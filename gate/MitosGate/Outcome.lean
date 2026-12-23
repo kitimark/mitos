@@ -344,8 +344,8 @@ in CI's `cheat-logs` artifact for main at c79e03f, unless the comment says other
 examples are not from a cheat log. The exit codes are the ones Lake's `CLI/Check.lean` returns: 0
 for an accepted run, 1 for any error once the run has started. -/
 
--- The `cd core && lake comparator --paranoid` step of the same CI run: the gate prints no
--- comparator output for an accepted run.
+-- The step of the same CI run that compared core's proofs with their Challenge: `accept`
+-- prints no comparator output for an accepted run.
 example : Outcome.parse 0 ⟨"Running con-ron kernel on solution
 con-ron: accepted 1885 declarations (--verified)
 con-ron kernel accepts the solution

@@ -35,7 +35,6 @@ inductive Layer where
   | spec
   | impl
   | proofs
-  | challenge
   | table
   | protocol
   | base
@@ -53,7 +52,6 @@ def Layer.own : Layer → List String
   | .spec => ["Mitos.Core"]
   | .impl => ["Mitos.Core", "Mitos.Impl"]
   | .proofs => ["Mitos.Core", "Mitos.Impl", "Mitos.Proofs"]
-  | .challenge => ["Mitos.Core"]
   | .table | .protocol => []
   | .base => ["Lean.Data.Json", "MitosGate.Base"]
   | .seam => ["Lean", "MitosGate", vendorName]
@@ -69,7 +67,7 @@ def Layer.own : Layer → List String
 def Layer.allowed (l : Layer) : List String := libraryRoots ++ l.own
 
 def Layer.all : List Layer :=
-  [.spec, .impl, .proofs, .challenge, .table, .protocol, .base, .seam, .vendor, .gate, .tool, .gateTest, .plugin,
+  [.spec, .impl, .proofs, .table, .protocol, .base, .seam, .vendor, .gate, .tool, .gateTest, .plugin,
     .examples, .outside]
 
 theorem Layer.mem_all (l : Layer) : l ∈ Layer.all := by
@@ -137,7 +135,6 @@ structure Row where
 def rows : List Row := [
   ⟨"core/Mitos/Core", .tree, .spec⟩,
   ⟨"core/Mitos/Proofs", .tree, .proofs⟩,
-  ⟨"core/Challenge", .tree, .challenge⟩,
   ⟨"core/MitosTable", .tree, .table⟩,
   ⟨"core/MitosProtocol", .tree, .protocol⟩,
   ⟨"core", .tree, .impl⟩,
@@ -171,7 +168,6 @@ def Layer.place : Layer → String
   | .spec => "core/Mitos/Core.lean and core/Mitos/Core/ (spec and plugin surface)"
   | .impl => "core/Mitos/Impl and other core/"
   | .proofs => "core/Mitos/Proofs"
-  | .challenge => "core/Challenge"
   | .table => "core/MitosTable.lean and core/MitosTable/ (the shared table reader)"
   | .protocol => "core/MitosProtocol.lean and core/MitosProtocol/ (shared protocol)"
   | .base => "gate/MitosGate/Base.lean and gate/MitosGate/Base/"
@@ -202,7 +198,6 @@ def sayRoots : List String → String
   libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
 #guard allowedFor "core/Mitos/Core/Graph.lean" == Layer.spec.allowed
 #guard allowedFor "core/Mitos/Core.lean" == Layer.spec.allowed
-#guard allowedFor "core/Challenge/Resolver.lean" == Layer.challenge.allowed
 #guard allowedFor "gate/MitosGate/ContentId.lean" ==
   libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml", "MitosTable", "MitosProtocol.Identifier",
     "MitosProtocol.PathList", "MitosProtocol.PathClass", "MitosProtocol.ByteSplit"]

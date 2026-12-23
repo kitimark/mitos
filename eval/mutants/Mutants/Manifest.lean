@@ -227,7 +227,8 @@ theorem inArea_head {area path : String} (h : inArea area path = true) :
 #guard (parse "why=w\nbreaks=t\nfile=Mitos/Core/Spec/Resolve.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nfile=Mitos/Impl/../Core.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nfile=Mitos/Proofs/Resolver.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nfile=../Challenge/Core.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nfile=../Mitos/Core.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nfile=.lake/challenge/Challenge/Core.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nsurvives=g\nfile=Mitos/Proofs/Resolver.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nrejects=refutation\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption ==
   some { why := "w", expect := .breaks ["t"], rejects := some .refutation,

@@ -36,7 +36,7 @@ core|lake exe mitos-gate imports
 core|lake exe mitos-gate manifests
 core|lake --dir core build --wfail
 core|bash -c 'cd core && lake check'
-core|bash -c 'cd core && lake comparator --paranoid'
+core|lake exe mitos-gate core --paranoid
 core|.github/scripts/run-boundary.sh
 eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build --wfail'
@@ -431,7 +431,7 @@ mutate listed-mutant-tests "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants
 mutate one-mutant-shard "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants test --wfail -- --shard 0/2 '
 mutate mutants-not-awaited "$sh" 'background.sh wait mutant-suites' 'background.sh wait mutant-suites || true'
 mutate mutants-awaited-early "$sh" 'eval/oracle/leanimport" lean_imports' 'eval/oracle/leanimport" .github/scripts/background.sh wait mutant-suites'
-mutate comparator-not-paranoid "$sh" "lake comparator --paranoid'" "lake comparator'"
+mutate comparator-not-paranoid "$sh" "mitos-gate core --paranoid" "mitos-gate core"
 mutate set-plus-e "$sh" 'cd "$(dirname "$0")/../.."' $'set +e\ncd "$(dirname "$0")/../.."'
 mutate set-o-errexit "$sh" $'cd "$(dirname "$0")/../.."\n' $'cd "$(dirname "$0")/../.."\nset +o errexit\n'
 mutate lake-cache-on "$sh" 'cd "$(dirname "$0")/../.."' $'export LAKE_NO_CACHE=0\ncd "$(dirname "$0")/../.."'

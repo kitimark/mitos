@@ -23,6 +23,10 @@ def usage : String := s!"usage:
                                                  loads, a model import is not
   mitos-gate imports [--policy]                  check repository imports or print the policy
   mitos-gate vendor check                       verify the pinned vendor tree offline
+  mitos-gate core [--paranoid]                   from the repository root: write what core must prove to
+                                                 core/.lake/challenge/ and compare core's proofs with it
+                                                 in the sandboxed lake comparator, with the external
+                                                 kernels under --paranoid
   mitos-gate manifests                           from the repository root: the root, examples/acme,
                                                  eval/score and eval/mutants have core's git
                                                  dependencies and this checkout's own folders, eval/diff
@@ -136,6 +140,7 @@ def cli (args : List String) : IO UInt32 := do
   | "imports" :: rest => ImportsCli.cli rest usage
   | ["vendor", "check"] => Vendor.cli
   | ["manifests"] => Manifests.cli
+  | "core" :: rest => CoreContract.cli rest usage
   | "accept-ci" :: rest => AcceptanceCi.cli rest usage
   | "accept" :: "--all" :: rest => AcceptAll.cli rest usage
   | "accept" :: rest =>

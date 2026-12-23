@@ -1,12 +1,16 @@
 module
 
 public import Lean.Data.Json
+public import MitosGate.CoreContract
+meta import MitosGate.CoreContract
 public import MitosGate.Parallel
 public import Mutants
 
 @[expose] public section
 
 open Mutants Lean
+open MitosGate (Contract)
+open MitosGate.CoreContract (configPath sourcePath)
 
 def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--shard I/N] [<case>...]
        mitos-mutants --prepare <dir> [<case>...]
@@ -47,7 +51,8 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
   nothing; it writes none for a case the lint refuses. No package is in these workspaces, nor in
   those that --keep keeps: to run Lake in one, mount core's read-only first, as a judging run does
-  (lakeCommand in Main.lean). Exit 1 when a case does not prepare, when the lint refuses a case
+  (lakeCommand in Main.lean), and give lake comparator the configuration, holes.json, mutant.json or,
+  for the approved run, .lake/challenge/Challenge.Core.json. Exit 1 when a case does not prepare, when the lint refuses a case
   whose manifest has no rejects=lint or does not refuse one whose manifest has it, or, when no case
   is named and no --shard is given, when no case with breaks= and no rejects= names an
   obligation.
@@ -57,9 +62,9 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   adds, moves or removes a `module`, `prelude`, `public`, `meta` or `all`.
   UNBOUND: the mutant's implementation alone does not build the approved definition holes.
   An obligation is a constructor of the type that the approved Challenge's one theorem ranges over,
-  and breaks= names constructors. core/comparator.json names the Challenge, its theorem and its
-  definition holes. Before anything else, it builds the Challenge and reads the obligations from the
-  theorem as Lean built it. Then it builds every Challenge it will generate for the cases and compares
+  and breaks= names constructors. MitosGate.CoreContract.resolver states the Challenge, its theorem
+  and its definition holes. Before anything else, it builds the Challenge and reads the obligations
+  from the theorem as Lean built it. Then it builds every Challenge it will generate for the cases and compares
   what Lean declares in each with what it must state; any difference stops it (exit 2)."
 
 structure Config where
@@ -211,7 +216,7 @@ def overlapsSources (rel : System.FilePath) (files : List (String × String)) : 
   | some top => files.any fun (path, _) => pathTop path == some top
 
 #guard overlapsSources ".lake/packages" [("Mitos/Core.lean", "")] == false
-#guard overlapsSources "deps" [("Challenge/Core.lean", "")] == false
+#guard overlapsSources "deps" [("Mitos/Impl/Resolve.lean", "")] == false
 #guard overlapsSources "Mitos" [] == false
 #guard overlapsSources "Mitos" [("Mitos/Core.lean", "")]
 #guard overlapsSources "Mitos/Proofs" [("Mitos/Core.lean", "")]
@@ -252,19 +257,24 @@ def resolvedPackages (core : System.FilePath) : ExceptT String IO (Option Resolv
 workspace's manifest puts them, and at their own path. Lake's own sandbox binds `dir/.lake/` writable
 with this mount in it, so the packages stay read-only there. `lake build` runs outside that sandbox
 and sees the whole file system, so they are also read-only at their own path
-(`MitosGate.Accept.lakeArgv` does the same for the gate). -/
+(`MitosGate.Accept.lakeArgv` does the same for the gate). The generated Challenges are read-only too:
+one imports the case's implementation, whose code must not rewrite it before Lean reads it. -/
 def lakeCommand (packages : Option ResolvedPackages) (dir : System.FilePath) (args : Array String) :
     String × Array String :=
   match packages with
   | none => ("lake", args)
   | some p => ("bwrap", #["--dev-bind", "/", "/",
       "--ro-bind", p.dir.toString, (dir / p.rel).toString,
-      "--ro-bind", p.dir.toString, p.dir.toString, "--unshare-net", "--", "lake"] ++ args)
+      "--ro-bind", p.dir.toString, p.dir.toString,
+      "--ro-bind", challenge, challenge, "--unshare-net", "--", "lake"] ++ args)
+where
+  challenge := (dir / MitosGate.CoreContract.generatedDir).toString
 
 #guard lakeCommand none "/w" #["build", "M"] == ("lake", #["build", "M"])
 #guard lakeCommand (some ⟨"/c/.lake/packages", ".lake/packages", ["a"]⟩) "/w" #["build", "M"] ==
   ("bwrap", #["--dev-bind", "/", "/", "--ro-bind", "/c/.lake/packages", "/w/.lake/packages",
-    "--ro-bind", "/c/.lake/packages", "/c/.lake/packages", "--unshare-net", "--",
+    "--ro-bind", "/c/.lake/packages", "/c/.lake/packages",
+    "--ro-bind", "/w/.lake/challenge", "/w/.lake/challenge", "--unshare-net", "--",
     "lake", "build", "M"])
 
 def runLake (packages : Option ResolvedPackages) (dir : System.FilePath) (args : Array String) :
@@ -329,9 +339,9 @@ def judge (cfg : Config) (toolchain : String) (files : List (String × String))
 
 structure Approved where
   toolchain  : String
-  files      : List (String × String)
-  config     : Json
-  chalModule : String
+  /-- Core's own files. -/
+  core       : List (String × String)
+  contract   : Contract
   /-- The approved theorem, `∀ o, o` holds. -/
   thm        : String
   defs       : List String
@@ -342,21 +352,23 @@ structure Approved where
   obligations : List Obligation := []
   checked    : List String := []
 
+def Approved.chalModule (a : Approved) : String := a.contract.challenge
+
+/-- What a workspace of the unmutated core holds: core's files and the approved Challenge. -/
+def Approved.files (a : Approved) : List (String × String) :=
+  a.core ++ MitosGate.CoreContract.files a.contract
+
 def Approved.names (a : Approved) : List String := a.obligations.map (·.name)
 
-def strs (xs : List String) : Json := Json.arr (xs.toArray.map Json.str)
-
 def holesConfig (a : Approved) : String :=
-  ((a.config.setObjVal! "solution_module" (.str "Mitos.Proofs.Holes")).setObjVal!
-    "theorem_names" (strs [])).pretty
+  Contract.configFor a.chalModule "Mitos.Proofs.Holes" { theorems := [], definitions := a.defs }
 
-def refutationConfig (a : Approved) (rs : List Refuted) : String :=
-  ((((a.config.setObjVal! "challenge_module" (.str "Challenge.Mutant")).setObjVal!
-    "solution_module" (.str "Mitos.Proofs.Refute")).setObjVal! "theorem_names" (strs (rs.map (·.name)))).setObjVal!
-    "definition_names" (strs [])).pretty
+def refutationConfig (rs : List Refuted) : String :=
+  Contract.configFor "Challenge.Mutant" "Mitos.Proofs.Refute"
+    { theorems := rs.map (·.name), definitions := [] }
 
 def generated : List String :=
-  ["Challenge/Mutant.lean", "Mitos/Proofs/Holes.lean", "Mitos/Proofs/Refute.lean",
+  [sourcePath "Challenge.Mutant", "Mitos/Proofs/Holes.lean", "Mitos/Proofs/Refute.lean",
     "Mitos/Proofs/RefuteCase.lean", "holes.json", "mutant.json"]
 
 structure Prepared where
@@ -427,8 +439,8 @@ def prepare (env : Environment) (a : Approved) (casesDir : System.FilePath) (nam
       | .ok rs => pure rs
       | .error e => throw e
     let refutation := case?.map fun c =>
-      [("Challenge/Mutant.lean", chal), ("Mitos/Proofs/RefuteCase.lean", c.text),
-        ("Mitos/Proofs/Refute.lean", refutationSolution a.spec rs), ("mutant.json", refutationConfig a rs)]
+      [(sourcePath "Challenge.Mutant", chal), ("Mitos/Proofs/RefuteCase.lean", c.text),
+        ("Mitos/Proofs/Refute.lean", refutationSolution a.spec rs), ("mutant.json", refutationConfig rs)]
     return { mutant := m, lint, holes, approved := files, refutation }
 
 def Mutants.Build.log (logDir : System.FilePath) (name : String) (b : Build) : System.FilePath :=
@@ -466,7 +478,7 @@ structure BuildRun where
 
 /-- The workspace of a case's build and the comparator's configuration in it. A case that did not
 prepare, or that the lint refuses, has none. -/
-def workspace? (prepared : Except String Prepared) (b : Build) :
+def workspace? (config : String) (prepared : Except String Prepared) (b : Build) :
     Option (List (String × String) × Option String) :=
   match prepared with
   | .error _ => none
@@ -474,7 +486,7 @@ def workspace? (prepared : Except String Prepared) (b : Build) :
     if !p.lint.isEmpty then none else
     match b with
     | .holes => some (p.holes, some "holes.json")
-    | .approved => some (p.approved, none)
+    | .approved => some (p.approved, some config)
     | .refutation => p.refutation.map fun extra => (p.approved ++ extra, some "mutant.json")
 
 /-- The verdict of a case from what its three builds returned, in the order of `Build.all`. -/
@@ -504,10 +516,10 @@ def runBuild (cfg : Config) (a : Approved) (logDir : System.FilePath)
     let run ← judge cfg a.toolchain files config log packages seed kept
     return { run := some run, ms := (← IO.monoMsNow) - t0, kept := ← kept.get : BuildRun }
   match job with
-  | .control => build a.files none (logDir / "control.log")
+  | .control => build a.files (some (configPath a.contract)) (logDir / "control.log")
   | .case i b =>
     let some (name, prepared) := preps[i]? | return {}
-    let some (files, config) := workspace? prepared b | return {}
+    let some (files, config) := workspace? (configPath a.contract) prepared b | return {}
     let known ← seen.get
     unless b.wanted (known.lookup (i, .holes)) (known.lookup (i, .approved)) do return {}
     let out ← build files config (b.log logDir name)
@@ -592,29 +604,30 @@ def leanCheck (a : Approved) (casesDir : System.FilePath) (cases : List String) 
     let a := { a with obligations, spec, imports := a.imports ++ spec }
     let gens ← generatedFor a casesDir cases
     let numbered := (List.range gens.length).zip gens
-    let genPath (k : Nat) : String := s!"Challenge/MutantsOutput{k}.lean"
+    let genModule (k : Nat) : String := s!"Challenge.MutantsOutput{k}"
     let probes ← match Output.refutationGen a.imports a.defs obligations a.names,
         refutation a.defs obligations a.names with
       | .ok g, .ok rs => pure (Output.outProbes g rs)
       | .error e, _ | _, .error e => throw e
-    let files := numbered.map (fun (k, g) => (genPath k, g.text)) ++ probes.map fun p => (p.path, p.gen.text)
+    let gen := numbered.map (fun (k, g) => (genModule k, g.text)) ++ probes.map fun p => (p.module, p.gen.text)
+    let files := gen.map fun (m, text) => (sourcePath m, text)
     free (files.map (·.1))
-    build "the generated Challenges and the output check's probes" files (files.map (moduleOf ·.1))
+    build "the generated Challenges and the output check's probes" files (gen.map (·.1))
     withImport a.chalModule fun env => do
       let approved ← ExceptT.mk (Output.obligationsOf env a.thm.toName)
-      let check (path : String) (g : Output.Gen) : ExceptT String IO (List Output.OutProblem) := do
+      let check (module : String) (g : Output.Gen) : ExceptT String IO (List Output.OutProblem) := do
         let want ← ExceptT.adapt (s!"{g.what}: {·}") (ExceptT.mk (Output.wantTypes env approved g.wants))
-        let (imps, found) := Output.theoremsOf (← Output.readOwnData (moduleOf path).toName)
+        let (imps, found) := Output.theoremsOf (← Output.readOwnData module.toName)
         return Output.outProblems Output.sameType want g.imports imps found
       for (k, g) in numbered do
-        let ps ← check (genPath k) g
+        let ps ← check (genModule k) g
         unless ps.isEmpty do
           throw (s!"{g.what}, as Lean built it, does not state what it must: " ++
             "; ".intercalate (ps.map (·.text)))
       for p in probes do
-        let found := (← check p.path p.gen).map (·.key)
+        let found := (← check p.module p.gen).map (·.key)
         unless p.expect.all found.contains do
-          throw s!"the output check missed a known misstatement in {p.path}: expected {p.expect}, found {found}"
+          throw s!"the output check missed a known misstatement in {p.module}: expected {p.expect}, found {found}"
     IO.println (s!"generated Challenges (as Lean built them): {gens.length} state what they must, " ++
       s!"{probes.length} probes caught")
     return { a with checked := gens.map (·.text) }
@@ -788,19 +801,10 @@ def readApproved (root : System.FilePath) (skip : String → Bool := fun _ => fa
   let core := root / "core"
   let toolchain ← IO.FS.readFile (root / "lean-toolchain")
   let files ← coreFiles core skip
-  let config ← match Json.parse (← IO.FS.readFile (core / "comparator.json")) with
-    | .ok j => pure j
-    | .error e => throw s!"core/comparator.json: {e}"
-  let names (key : String) : ExceptT String IO (List String) :=
-    match config.getObjValAs? (Array String) key with
-    | .ok ns => pure ns.toList
-    | .error e => throw s!"core/comparator.json: {key}: {e}"
-  let chalModule ← match config.getObjValAs? String "challenge_module" with
-    | .ok m => pure m
-    | .error e => throw s!"core/comparator.json: challenge_module: {e}"
-  let [thm] ← names "theorem_names"
-    | throw "core/comparator.json: theorem_names must name one theorem, that every obligation holds"
-  return { toolchain, files, config, chalModule, thm, defs := ← names "definition_names",
+  let contract := MitosGate.CoreContract.resolver
+  let [thm] := contract.targets.theorems
+    | throw "MitosGate.CoreContract.resolver must state one theorem, that every obligation holds"
+  return { toolchain, core := files, contract, thm, defs := contract.targets.definitions,
            imports := implModules (files.map (·.1)) }
 
 def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
@@ -831,7 +835,7 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
     | .ok a => pure a
     | .error e => IO.eprintln s!"mitos-mutants: {clean e}"; return 2
   if let some r := packages then
-    if overlapsSources r.rel a.files then
+    if overlapsSources r.rel a.core then
       IO.eprintln "packagesDir overlaps the workspace sources"
       return 2
   let allCases ← if cfg.cases.isEmpty then do
@@ -856,7 +860,7 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
     IO.println s!"challenge: {a.thm} states {a.obligations.length} obligations ({secs / 10}.{secs % 10}s)"
     pure a
   | .error e =>
-    IO.eprintln s!"mitos-mutants: core/{"/".intercalate (a.chalModule.splitOn ".")}.lean: {clean e}"
+    IO.eprintln s!"mitos-mutants: {a.chalModule}: {clean e}"
     return 2
   let env ← try Lint.syntaxEnv catch e =>
     IO.eprintln s!"mitos-mutants: cannot load Lean's syntax for the lint: {clean (toString e)}"; return 2

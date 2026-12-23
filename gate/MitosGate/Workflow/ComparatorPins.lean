@@ -11,7 +11,7 @@ namespace MitosGate.Workflow.ComparatorPins
 
 open Yaml PinNode
 
-def command : String := "cd core && lake comparator --paranoid"
+def command : String := "lake exe mitos-gate core --paranoid"
 
 private def canaryLead : String :=
   "set -euo pipefail\n" ++
@@ -22,7 +22,7 @@ private def canaryLead : String :=
   "lake build\n" ++
   "(cd core && lake check)\n"
 
-private def canaryLine : String := "(cd core && lake comparator)"
+private def canaryLine : String := "lake exe mitos-gate core"
 
 @[no_expose]
 def canaryPrefix : String := canaryLead ++ canaryLine ++ "\n"
@@ -138,12 +138,12 @@ private def step (entries : List (String × String)) : Node :=
   .map (entries.map fun (key, value) => (key, .text value))
 
 private def guarded : String :=
-  "if [ -f core/Mitos/Proofs/Resolver.lean ]; then\n  cd core && lake comparator --paranoid\nelse\n  echo \"No implementation yet (core/Mitos/Proofs/Resolver.lean); Challenge not judged.\"\nfi\n"
+  "if [ -f core/Mitos/Proofs/Resolver.lean ]; then\n  lake exe mitos-gate core --paranoid\nelse\n  echo \"No implementation yet (core/Mitos/Proofs/Resolver.lean); Challenge not judged.\"\nfi\n"
 
 example : runs isCommand (step [("name", "Judge"), ("run", command)]) = true := by decide +kernel
 example : runs isCommand (step [("name", "Judge"), ("run", guarded)]) = false := by decide +kernel
 example : runs isCommand (step [("run", command ++ " || true")]) = false := by decide +kernel
-example : runs isCommand (step [("run", "cd core && lake comparator")]) = false := by
+example : runs isCommand (step [("run", "lake exe mitos-gate core")]) = false := by
   decide +kernel
 example : runs isCommand
     (step [("if", "hashFiles('core/Mitos/Proofs/Resolver.lean') != ''"), ("run", command)]) =

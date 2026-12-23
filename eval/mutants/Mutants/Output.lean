@@ -63,7 +63,7 @@ theorem challengeProblems_nil {thm : String} {defs : List String} {ds : List (St
 
 def ChallengeProblem.text : ChallengeProblem → String
   | .unlisted n .other => s!"{n} is neither a theorem nor a definition whose value is exactly `sorry`"
-  | .unlisted n _ => s!"it declares {n}, which core/comparator.json does not name as it is declared"
+  | .unlisted n _ => s!"it declares {n}, which the contract does not name as it is declared"
   | .absent n .thm => s!"it does not declare the theorem {n}"
   | .absent n _ => s!"it does not declare the definition hole {n}"
 
@@ -284,7 +284,7 @@ def OutProblem.key : OutProblem → String × String
 /-! ### Probes: generated texts that the check must refuse -/
 
 structure OutProbe where
-  path   : String
+  module : String
   gen    : Gen
   expect : List (String × String)
 
@@ -297,9 +297,9 @@ def outProbes (g : Gen) (rs : List Refuted) : List OutProbe :=
   let true_ := mapped fun r => if negations.contains r.name then { r with stmt := "¬ True" } else r
   let false_ := mapped fun r => { r with stmt := "False → " ++ r.stmt }
   let exit := moduleHead g.imports ++ "\n#exit\n" ++ String.join (rs.map (·.text "sorry"))
-  [⟨"Challenge/OutputProbeTrue.lean", { g with text := true_ }, negations.map (("differs", ·))⟩,
-    ⟨"Challenge/OutputProbeFalse.lean", { g with text := false_ }, (holes ++ negations).map (("differs", ·))⟩,
-    ⟨"Challenge/OutputProbeExit.lean", { g with text := exit }, (holes ++ negations).map (("missing", ·))⟩]
+  [⟨"Challenge.OutputProbeTrue", { g with text := true_ }, negations.map (("differs", ·))⟩,
+    ⟨"Challenge.OutputProbeFalse", { g with text := false_ }, (holes ++ negations).map (("differs", ·))⟩,
+    ⟨"Challenge.OutputProbeExit", { g with text := exit }, (holes ++ negations).map (("missing", ·))⟩]
 
 #guard outProblems (· == ·) [("Mitos.Refute.t", "¬ P"), (holesName, "H")] ["Mitos.Core"]
     ["Init", "Mitos.Core"] [(holesName, some "H"), ("Mitos.Refute.t", some "¬ P")] == []

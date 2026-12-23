@@ -31,6 +31,9 @@ roots = ["MitosTable"]
 name = "MitosProtocol"
 globs = ["MitosProtocol.+"]
 
+# `mitos-gate core` writes this library, whose holes are `sorry`, before each comparison. It has no
+# tracked source, so it is not a default target.
 [[lean_lib]]
 name = "MitosChallenge"
+srcDir = ".lake/challenge"
 globs = ["Challenge.+"]

@@ -271,14 +271,14 @@ def envChanges (indent : String) : List (String × String × String) :=
 /-! ## The nightly workflow -/
 
 def guard : String := "if [ -f core/Mitos/Proofs/Resolver.lean ]; then"
-def judged : String := "        run: cd core && lake comparator --paranoid\n"
+def judged : String := "        run: lake exe mitos-gate core --paranoid\n"
 def skipped : String :=
-  "        run: |\n          " ++ guard ++ "\n            cd core && lake comparator --paranoid\n" ++
+  "        run: |\n          " ++ guard ++ "\n            lake exe mitos-gate core --paranoid\n" ++
   "          else\n            echo \"No implementation yet (core/Mitos/Proofs/Resolver.lean); Challenge not judged.\"\n" ++
   "          fi\n"
 def comparatorName : String := "Core implementation proves the approved Challenge (paranoid)"
 def judge : String := "      - name: " ++ comparatorName ++ "\n" ++ judged
-def canary : String := "          (cd core && lake comparator)\n"
+def canary : String := "          lake exe mitos-gate core\n"
 def canaryHead : String := "        shell: bash\n        run: |\n          set -euo pipefail\n          trap"
 
 def judgeMutations : List (String × String) :=
@@ -295,10 +295,10 @@ def judgeMutations : List (String × String) :=
     ("env", judge ++ "        env:\n          BASH_ENV: /tmp/hook\n") ]
 
 def canaryMutations : List (String × String × String) :=
-  [ ("file-guard", canary, "          " ++ guard ++ " (cd core && lake comparator); fi\n"),
+  [ ("file-guard", canary, "          " ++ guard ++ " lake exe mitos-gate core; fi\n"),
     ("block-guard", canary, "          " ++ guard ++ "\n  " ++ canary ++ "          fi\n"),
     ("early-exit", canary, "          [ -f core/Mitos/Proofs/Resolver.lean ] || exit 0\n" ++ canary),
-    ("masked", canary, canary.replace ")" ") || true"),
+    ("masked", canary, canary.replace "core\n" "core || true\n"),
     ("missing", canary, ""),
     ("no-errexit", "          set -euo pipefail\n          trap", "          set -uo pipefail\n          trap"),
     ("trap", "tripwires).\\n\" \"$VERSION\"", "tripwires).\\n\"; exit 0 #\"$VERSION\""),
