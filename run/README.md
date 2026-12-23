@@ -343,7 +343,7 @@ worker is. A report never supplies one.
 | Class | Go files (`GoImport`, `GoEnv`) | Effect on a fact |
 |---|---|---|
 | `source` | Any `.go` file not named below | Keeps the extractor's scope |
-| `test` | Name ends in `_test.go` | Scope `test` |
+| `test` | Name ends in `_test.go`, or under a folder named `test`, `tests`, `testing`, `testutil`, `testutils`, `mock`, `mocks`, `fake` or `fakes` | Scope `test` |
 | `example` | Under `example/` or `examples/` | Scope `dev` |
 | `generated` | `.pb.go`, `.pb.gw.go`, `zz_generated.*.go` | Keeps the extractor's scope. Not a production registration |
 | `vendored` | Under `vendor/` | Not read, listed in `excluded` |
@@ -355,10 +355,13 @@ facts from source files. It is a definition for later queries. Edge resolution
 does not use it and matches provided facts whatever their role or scope. Today only
 `GoMod` provides any.
 
-The exclusions apply first. The rules are in
+The exclusions apply first, then a `_test.go` name, then the example folders, the
+test folders and the generated names. So `examples/test/x.go` is an example and
+`test/x.pb.go` is a test. The rules are in
 [`Models/GoFiles.lean`](../examples/acme/Models/GoFiles.lean) and look at names
-only. A test helper outside `_test.go` or generated code under another name
-counts as source. A package that Go builds only when it is named directly, such as one
+only. A test helper outside `_test.go` and the test folders, or generated code under
+another name, counts as source. A production package under a test folder counts as
+test. A package that Go builds only when it is named directly, such as one
 under `testdata`, is still left out. The policy makes no exception for standard library imports.
 `GoMod` treats every `go.mod` as source, even under `testdata`, since the Go
 command finds a module by that file name alone (#332). `GhaUses` and
