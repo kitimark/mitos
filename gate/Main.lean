@@ -26,7 +26,9 @@ def usage : String := s!"usage:
   mitos-gate core [--paranoid]                   from the repository root: write what core must prove to
                                                  core/.lake/challenge/ and compare core's proofs with it
                                                  in the sandboxed lake comparator, with the external
-                                                 kernels under --paranoid
+                                                 kernels under --paranoid. Also fail when the spec
+                                                 declares an Obligation that has no contract and is
+                                                 not on the pending list
   mitos-gate manifests                           from the repository root: the root, examples/acme,
                                                  eval/score and eval/mutants have core's git
                                                  dependencies and this checkout's own folders, eval/diff
