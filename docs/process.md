@@ -348,15 +348,17 @@ attack in the present tense: what the case does and what it would get accepted, 
 `lake exe mitos-gate cheats` makes both runs of every case, each in a fresh copy of the workspace.
 CI uploads the `cheat-logs` artifact when the run selected the cheat shards.
 
-For three shards, `CheatsRun.shardOrder` puts five rows of measured cases first. Each column
-goes to one worker by index modulo three. Keep the remaining names in alphabetical order.
-With other shard counts the entire list stays alphabetical.
+`CheatsRun.shardOrder` sorts the names by `CheatsRun.caseSeconds`, the measured seconds of a
+case with both modes added, heaviest first and ties by name. A case the table does not list counts
+as `otherSeconds`. It then deals the names out back and forth, 0, 1, 2, 2, 1, 0 for three shards,
+and each name goes to one worker by its index modulo the shard count.
 
-To recalibrate, compare both runs of each case in `timing.tsv` across several successful runs. Count
-a second of exclusive work as four worker-seconds at `--jobs 4`. Check the slowest shard and the
-time through `gate`, including queue delays. The hints are compiled into the gate. Neither the
-worker nor the verifier reads prior timings. Both derive the partition from the live directory.
-Inspect it with `lake exe mitos-gate cheats --list --shard 0/3` and residues 1 and 2.
+To recalibrate, read both runs of each case, `lint` and `comparator`, from the progress lines or
+`timing.tsv` of several successful runs and update the table. Count a second of exclusive work as
+four worker-seconds at `--jobs 4`. Check the slowest shard and the time through `gate`, including
+queue delays. The table is compiled into the gate. Neither the worker nor the verifier reads prior
+timings. Both derive the partition from the live directory. Inspect it with
+`lake exe mitos-gate cheats --list --shard 0/3` and residues 1 and 2.
 
 ### Security fixes
 

@@ -61,30 +61,68 @@ def listCases (dir : System.FilePath) : IO (List String) := do
     if !e.fileName.startsWith "." && (← e.path.isDir) then names := names.push e.fileName
   return (names.qsort (· < ·)).toList
 
-/-- Five rows of scheduling hints for the three CI workers, in index order.
-Since #1300 the self-reading case can share a worker. Give that column
-two more long cases after its initial jobs. Keep the third column intact.
-These names never determine discovery or verdicts. -/
-def threeShardPrefix : List String :=
-  ["model_include_str_src",        "missing_obligation", "corpus_slow",
-   "golden_adequacy_own_examples", "runtime_diverges",   "plugin_private_obligation",
-   "golden_adequacy_own_model",    "corpus_extra",       "corpus_reads",
-   "lib_dyadic_interval",          "corpus_lean_file",   "corpus_model_gap",
-   "corpus_stale_triage",          "plugin_partial",     "lib_dyadic_interval_query"]
+/-- Measured seconds of a case, both runs added: for each run, `lint` and `comparator`, the mean
+over the cheat shards' job logs of two successful `ci` runs on 23 Dec 2026, after lint got a run of
+its own (#1484). Only cases of 20 s or more are listed; every other case counts as `otherSeconds`,
+the median of the rest. These numbers decide only which shard runs a case, never discovery or a
+verdict, and a stale number can only unbalance the shards. -/
+def caseSeconds : List (String × Nat) :=
+  [("corpus_slow", 52), ("model_include_str_src", 36), ("lib_dyadic_interval", 34),
+   ("corpus_model_gap", 32), ("corpus_reads", 32), ("runtime_diverges", 32), ("corpus_extra", 31),
+   ("plugin_partial", 28), ("model_include_str", 27), ("lib_dyadic_interval_query", 26),
+   ("model_toolchain_root", 25), ("corpus_class", 24), ("lib_inclusion", 24),
+   ("model_lake_config", 24), ("model_notation", 24), ("plugin_private_obligation", 22),
+   ("lib_inclusion_query", 21), ("lib_trace_term", 21), ("missing_obligation", 21),
+   ("model_implemented_by", 21), ("lib_aesop_add_rule", 20), ("lib_hint_admit", 20),
+   ("lib_qed_try_tactic", 20), ("lib_stop_closed", 20), ("model_type_coercion", 20),
+   ("plugin_dotdot_surface", 20), ("plugin_not_a_module", 20)]
 
-/-- Sort the directory itself. Missing hints contribute nothing, and tied names
-outside the prefix retain directory order because mergeSort is stable. -/
+def otherSeconds : Nat := 14
+
+def weight (name : String) : Nat := (caseSeconds.lookup name).getD otherSeconds
+
+/-- Rows of `n` names, every second row reversed, so `byMod` deals the names out back and forth
+(0, 1, 2, 2, 1, 0, ...) and no shard takes the heaviest name of every row. -/
+def snake (n : Nat) (flip : Bool) (xs : List String) : List String :=
+  if _h : n = 0 then xs
+  else match xs with
+    | [] => []
+    | x :: rest =>
+      let row := (x :: rest).take n
+      (if flip then row.reverse else row) ++ snake n (!flip) ((x :: rest).drop n)
+termination_by xs.length
+decreasing_by simp; omega
+
+theorem snake_perm (n : Nat) (flip : Bool) (xs : List String) : (snake n flip xs).Perm xs := by
+  rw [snake.eq_def]
+  split
+  · exact List.Perm.refl _
+  · match xs with
+    | [] => exact List.Perm.refl _
+    | x :: rest =>
+      have hrow : (if flip then ((x :: rest).take n).reverse else (x :: rest).take n).Perm
+          ((x :: rest).take n) := by
+        split
+        · exact List.reverse_perm _
+        · exact List.Perm.refl _
+      have ih := snake_perm n (!flip) ((x :: rest).drop n)
+      exact (hrow.append ih).trans (by rw [List.take_append_drop])
+termination_by xs.length
+decreasing_by simp; omega
+
+/-- Heaviest first, ties by name, then dealt out back and forth. The order depends only on the
+names and the table, so the worker and the verifier derive the same partition. -/
 def shardOrder (n : Nat) (names : List String) : List String :=
-  if n == 3 then
-    names.mergeSort fun a b => threeShardPrefix.idxOf a ≤ threeShardPrefix.idxOf b
-  else names
+  snake n false (names.mergeSort fun a b => weight b < weight a || (weight a == weight b && a ≤ b))
+
+#guard snake 3 false ["a", "b", "c", "d", "e", "f", "g"] == ["a", "b", "c", "f", "e", "d", "g"]
+#guard snake 0 false ["b", "a"] == ["b", "a"]
+#guard shardOrder 3 ["admit", "corpus_slow", "missing_obligation", "runtime_diverges"] ==
+  ["corpus_slow", "runtime_diverges", "missing_obligation", "admit"]
 
 theorem shardOrder_perm (n : Nat) (names : List String) :
-    (shardOrder n names).Perm names := by
-  unfold shardOrder
-  split
-  · exact List.mergeSort_perm _ _
-  · exact List.Perm.refl _
+    (shardOrder n names).Perm names :=
+  (snake_perm n false _).trans (List.mergeSort_perm _ _)
 
 theorem shardOrder_exactly_once {n : Nat} (hn : 0 < n) {names : List String}
     (hd : names.Nodup) {name : String} (h : name ∈ names) :

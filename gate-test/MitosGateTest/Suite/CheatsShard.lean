@@ -102,49 +102,52 @@ def run (ctx : Context) : CheckM Unit := do
 
   IO.FS.withTempDir fun work => do
     let dir := work / "cases"
-    let heavy := "model_include_str_src"
-    let slow := "missing_obligation"
-    let other := "corpus_slow"
+    -- 52, 32 and 21 s in `CheatsRun.caseSeconds`, so heaviest first they go to shards 0, 1, 2.
+    let first := "corpus_slow"
+    let second := "runtime_diverges"
+    let third := "missing_obligation"
     let listing (s : String) := gate #["cheats", "--list", "--shard", s, "--cases", dir.toString]
-    for name in [other, slow, heavy] do IO.FS.createDirAll (dir / name)
+    for name in [second, first, third] do IO.FS.createDirAll (dir / name)
     let agg := aggregate root work dir "success" "success" ""
-    for (k, name) in [(0, other), (1, slow), (2, heavy)] do fillShard work k name
+    for (k, name) in [(0, first), (1, third), (2, second)] do fillShard work k name
     let w := aggregateWrong "stale order" (some "case list is not the partition") (← agg)
     expect "the old alphabetic partition fails even with complete evidence" w.isNone (w.getD "")
     removeAll (work / "shards")
-    for (k, name) in [(0, heavy), (1, slow), (2, other)] do
+    for (k, name) in [(0, first), (1, second), (2, third)] do
       fillShard work k name
       let out ← listing s!"{k}/3"
       expectEq s!"planned shard {k}" (out.exitCode, lines out.stdout) (0, [name])
     let w := aggregateWrong "planned order" none (← agg)
-    expect "aggregate independently derives the three-way order" w.isNone (w.getD "")
+    expect "aggregate independently derives the weighted order" w.isNone (w.getD "")
     let out ← listing "0/2"
-    expectEq "other shard counts retain alphabetical order" (out.exitCode, lines out.stdout)
-      (0, [other, heavy])
+    expectEq "two shards deal the weighted order back and forth too" (out.exitCode, lines out.stdout)
+      (0, [first, third])
+    -- Unlisted names count 14 s each and sort by name: the second row, reversed, is
+    -- z-new, corpus_lean_file, a-new.
     IO.FS.createDirAll (dir / "z-new")
     IO.FS.createDirAll (dir / "a-new")
     IO.FS.createDirAll (dir / "corpus_lean_file")
-    for (k, want) in [(0, [heavy, "corpus_lean_file"]), (1, [slow, "a-new"]), (2, [other, "z-new"])] do
+    for (k, want) in [(0, [first, "z-new"]), (1, [second, "corpus_lean_file"]), (2, [third, "a-new"])] do
       let out ← listing s!"{k}/3"
-      expectEq s!"missing hints and new cases on shard {k}" (out.exitCode, lines out.stdout) (0, want)
+      expectEq s!"unlisted and new cases on shard {k}" (out.exitCode, lines out.stdout) (0, want)
 
-  -- The old three-worker plan has complete evidence for both modes but
-  -- assigns these cases to the wrong workers. Exercise each exchanged row.
-  for (costly, short, third) in
-      [("lib_dyadic_interval", "corpus_lean_file", "corpus_model_gap"),
-       ("corpus_stale_triage", "plugin_partial", "lib_dyadic_interval_query")] do
+  -- Evidence that a worker recorded in name order fails the aggregate, and evidence in the
+  -- weighted order passes. The heavier case of each triple is in the table, the others are not.
+  for (alpha, weighted) in
+      [(["corpus_lean_file", "corpus_missing", "corpus_model_gap"],
+        ["corpus_model_gap", "corpus_lean_file", "corpus_missing"]),
+       (["admit", "plugin_partial", "shadow_model"], ["plugin_partial", "admit", "shadow_model"])] do
     IO.FS.withTempDir fun work => do
       let dir := work / "cases"
       let agg := aggregate root work dir "success" "success" ""
-      for (k, name) in [(0, short), (1, costly), (2, third)] do
-        IO.FS.createDirAll (dir / name)
-        fillShard work k name
-      let w := aggregateWrong "previous hints" (some "case list is not the partition") (← agg)
-      expect s!"previous worker for {costly} fails" w.isNone (w.getD "")
+      for name in alpha do IO.FS.createDirAll (dir / name)
+      for (k, name) in (List.range 3).zip alpha do fillShard work k name
+      let w := aggregateWrong "name order" (some "case list is not the partition") (← agg)
+      expect s!"name-order evidence for {weighted.head!} fails" w.isNone (w.getD "")
       removeAll (work / "shards")
-      for (k, name) in [(0, costly), (1, short), (2, third)] do fillShard work k name
-      let w := aggregateWrong "rebalanced hints" none (← agg)
-      expect s!"rebalanced evidence for {costly} passes" w.isNone (w.getD "")
+      for (k, name) in (List.range 3).zip weighted do fillShard work k name
+      let w := aggregateWrong "weighted order" none (← agg)
+      expect s!"weighted evidence for {weighted.head!} passes" w.isNone (w.getD "")
 
   IO.FS.withTempDir fun work => do
     let tiny := work / "tiny"
