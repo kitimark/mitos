@@ -2,6 +2,7 @@ module
 
 public import MitosGate.AcceptAll
 public import MitosGate.Base.Text
+public import MitosGate.Workflow.NoCache
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Suite.WorkflowNoCache
@@ -26,6 +27,7 @@ Each of the two also rejects mutations of the live files, one for each of its ru
 namespace MitosGateTest.Suite.AcceptAll
 
 open System (FilePath)
+open MitosGate.Workflow.NoCache (pySpace)
 open Workspace (has)
 open WorkflowNoCache (clip replaceOnce Tree liveTree)
 
@@ -160,14 +162,6 @@ def a10Problems (source : String) (plugins : List String) (workflows : List (Str
 
 /-! ## A16-lint: the script test's Python check, on the lane script and two workflows -/
 
-/-- Python's `\s` and `str.isspace`, as `NoCache.pySpace` spells them. The suite keeps its own copy:
-importing `NoCache` would bring the YAML reader and its audit into the test driver. -/
-def sp (c : Char) : Bool :=
-  let n := c.toNat
-  (9 ≤ n && n ≤ 13) || (28 ≤ n && n ≤ 32) || n == 0x85 || n == 0xA0 || n == 0x1680 ||
-    (0x2000 ≤ n && n ≤ 0x200A) || n == 0x2028 || n == 0x2029 || n == 0x202F || n == 0x205F ||
-    n == 0x3000
-
 /-- The text as Python's `open(path).read()` gives it: `\r\n` and `\r` read as `\n`. -/
 def universal : List Char → List Char
   | '\r' :: '\n' :: cs => '\n' :: universal cs
@@ -189,8 +183,8 @@ where
     | '\r' :: '\n' :: cs => String.ofList cur.reverse :: go [] cs
     | c :: cs => if lineBreak c then String.ofList cur.reverse :: go [] cs else go (c :: cur) cs
 
-def lstrip (s : String) : String := String.ofList (s.toList.dropWhile sp)
-def strip (s : String) : String := String.ofList ((s.toList.dropWhile sp).reverse.dropWhile sp).reverse
+def lstrip (s : String) : String := String.ofList (s.toList.dropWhile pySpace)
+def strip (s : String) : String := String.ofList ((s.toList.dropWhile pySpace).reverse.dropWhile pySpace).reverse
 
 /-- `build`: `cd examples/acme && lake build|lake --dir eval/(?:score|diff) (?:build|exe)`. -/
 def judgedBuild (s : String) : Bool :=
@@ -253,14 +247,14 @@ where
   tail (r : List Char) : Option (List Char) :=
     match r with
     | [] => some []
-    | c :: cs => if sp c || c == ';' then some cs else none
+    | c :: cs => if pySpace c || c == ';' then some cs else none
   /-- A match at the start of `cs`, `atStart` when that is the start of a line: the rest after it. -/
   matchAt (atStart : Bool) (cs : List Char) : Option (List Char) :=
     match cs with
     | [] => none
     | c :: rest =>
-      if atStart && sp c then
-        let r := rest.dropWhile sp
+      if atStart && pySpace c then
+        let r := rest.dropWhile pySpace
         if name.toList.isPrefixOf r then tail (r.drop name.length) else none
       else if "\"';|&(".toList.contains c then
         let r := rest.dropWhile (· == ' ')
@@ -280,7 +274,7 @@ where
 
 /-- `(?m)^\s*continue-on-error:`. -/
 def continueOnError (text : String) : Bool :=
-  (text.splitOn "\n").any fun l => "continue-on-error:".toList.isPrefixOf (l.toList.dropWhile sp)
+  (text.splitOn "\n").any fun l => "continue-on-error:".toList.isPrefixOf (l.toList.dropWhile pySpace)
 
 /-- The group of the first match of `(?m)^\s*id:\s*(\S+)`. Each `\s*` may cross line ends. -/
 def idOf (text : String) : Option String :=
@@ -293,9 +287,9 @@ where
       | [] => none
       | c :: rest =>
         let found := if atStart then
-            let r := cs.dropWhile sp
+            let r := cs.dropWhile pySpace
             if "id:".toList.isPrefixOf r then
-              let tok := ((r.drop 3).dropWhile sp).takeWhile (!sp ·)
+              let tok := ((r.drop 3).dropWhile pySpace).takeWhile (!pySpace ·)
               if tok.isEmpty then none else some (String.ofList tok)
             else none
           else none
