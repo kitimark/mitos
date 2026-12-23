@@ -109,8 +109,9 @@ Where a module in `gate/`, `eval/`, `run/` or `examples/*/Models` decides someth
 plan, a schedule, a partition, a merge, a parse), the decision is a pure Lean function with a
 theorem that states its behaviour, proved against a library's model where one fits: `List` and
 `Multiset` lemmas for order and partition, `List.Pairwise` and `Relation` for chains and
-uniqueness, CSLib `LTS` and simulation for traces and refinement, `Std.Do` (`mvcgen`) for monadic
-code, Plausible for a property not yet proved, Aesop for routine closure. The IO driver around it
+uniqueness, CSLib `LTS` and simulation for traces and refinement, `Std.WP` (`vcgen`, under
+`set_option experimental.vcgen true`) for monadic code, Plausible for a property not yet proved,
+Aesop for routine closure. The IO driver around it
 stays thin: argv, files, processes and exit codes, covered by tests. A new or changed decision
 function without a theorem or property test blocks its PR unless identified as IO glue.
 Keep the decision and its coverage clear. Prefer existing lemmas from Lean,
