@@ -1,0 +1,11 @@
+package a.v1;
+message R {
+  optional group Rpc = 1 { optional int32 service = 1 [default = 0x1F]; }
+  extensions 100 to max;
+  optional double d = 2 [default = -1.5e+3];
+  optional float f = 3 [default = .5];
+  reserved 4, 5 to 9;
+}
+extend R { optional R service = 100; }
+service S { rpc Get(R) returns (R); }
+enum E { rpc = 0; }

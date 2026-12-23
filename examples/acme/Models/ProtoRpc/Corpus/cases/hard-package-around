@@ -1,0 +1,7 @@
+syntax = "proto3";
+/* q */ package /* before */ a.v1 // after
+;
+service S {
+  rpc Get(R) returns (R);
+}
+message R {}

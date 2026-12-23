@@ -12,6 +12,8 @@ echo "ok: the pinned Kubernetes and grpc files of trace/ are here"
 echo "ok: the pinned Mitos, Mathlib and Batteries files of leanimport/ are here"
 "$here/trace/fetch-pins.sh" "$here/leandecl/testdata/mitos"
 echo "ok: the pinned Mitos and Batteries files of leandecl/ are here"
+"$here/trace/fetch-pins.sh" "$here/testdata/upstream"
+echo "ok: the pinned gRPC stubs and .proto files of testdata/upstream/ are here"
 wait "$impact_pins"
 echo "ok: the pinned Mitos, Mathlib and Batteries files of leanimpact/ are here"
 (cd "$here" && go vet ./... && go test -count=1 ./...)

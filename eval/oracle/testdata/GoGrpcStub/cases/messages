@@ -1,0 +1,5 @@
+package p
+
+type R struct{}
+
+func (m *R) Reset() { *m = R{} }

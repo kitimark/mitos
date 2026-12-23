@@ -1,0 +1,11 @@
+package p
+
+func NewAClient(cc C) AClient { return &aClient{cc} }
+const (
+	A_Get = "/a.A/Get"
+	Old, New = "/a.A/Old", "/a.A/New"
+	Same
+)
+func (c *aClient) Get(ctx X, in, out *R) error { return c.cc.Invoke(ctx, A_Get, in, out) }
+func (c *aClient) New(ctx X, in, out *R) error { return c.cc.Invoke(ctx, New, in, out) }
+func (c *aClient) Watch(ctx X) (S, error) { return c.cc.NewStream(ctx, &D.Streams[0], A_Get) }

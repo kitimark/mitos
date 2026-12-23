@@ -24,9 +24,10 @@ type oracle struct {
 }
 
 var oracles = map[string]oracle{
-	"GoImport": {each(goImport), goTool},
-	"GoEnv":    {each(goEnv), goTool},
-	"GhaUses":  {ghaUses, ghaUsesTool},
+	"GoImport":   {each(goImport), goTool},
+	"GoEnv":      {each(goEnv), goTool},
+	"GoGrpcStub": {each(goGrpcStub), goTool},
+	"GhaUses":    {ghaUses, ghaUsesTool},
 }
 
 func each(read func(file string) ([]Observation, error)) func([]string) ([]reading, error) {
@@ -42,6 +43,7 @@ func each(read func(file string) ([]Observation, error)) func([]string) ([]readi
 
 var notRefreshed = map[string]string{
 	"GoMod":      "eval/diff --refresh writes it",
+	"ProtoRpc":   "eval/oracle/protorpc writes it, with a parser that this module does not require",
 	"ToyRequire": "its expected.tsv is written by hand",
 }
 

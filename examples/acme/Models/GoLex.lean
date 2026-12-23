@@ -27,7 +27,9 @@ model reads one, and it inserts no semicolons.
 Identifiers. A letter is an ASCII letter, `_` or any non-ASCII character, and an identifier is a
 letter followed by letters and ASCII digits. Go's rule is Unicode letters and digits; the models
 need no more, because a file that Go accepts has only letters and digits there (#953).
-U+FEFF is whitespace, so a byte order mark at the start of a file is skipped, as Go does.
+U+FEFF is whitespace, so a byte order mark at the start of a file is skipped, as Go does. So are a
+vertical tab and a form feed, for the `.proto` files that `ProtoRpc` reads: they are whitespace
+there, and Go accepts neither outside a comment or a literal.
 
 The lexer makes no promise on a file that Go rejects. What it does promise, for every file, is
 that each token's text sits in the file at its byte offset (`mem_tokens_anchor`) and the offsets
@@ -63,7 +65,8 @@ structure Token where
   text : List Char
   deriving DecidableEq, Repr
 
-def isSpace (c : Char) : Bool := c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\uFEFF'
+def isSpace (c : Char) : Bool :=
+  c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\uFEFF' || c == '\x0b' || c == '\x0c'
 
 def isLetter (c : Char) : Bool := c.isAlpha || c == '_' || 128 ≤ c.toNat
 

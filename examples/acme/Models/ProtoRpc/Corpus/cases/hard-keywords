@@ -1,0 +1,14 @@
+syntax = "proto3";
+package rpc.service.package;
+message package {
+  message service { string rpc = 1; }
+  service option = 1;
+  package package = 2;
+}
+message rpc { oneof service { string returns = 1; } }
+service service {
+  rpc rpc(package) returns (.rpc.service.package.rpc);
+  rpc stream(.rpc.service.package.rpc) returns (stream package);
+  rpc returns(stream package) returns (package.service);
+  rpc service(package) returns (package);
+}

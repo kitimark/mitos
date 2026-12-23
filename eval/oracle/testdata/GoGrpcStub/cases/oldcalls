@@ -1,0 +1,5 @@
+package p
+
+func NewAClient(cc C) AClient { return &aClient{cc} }
+func (c *aClient) Get(ctx X, in, out *R) error { return grpc.Invoke(ctx, "/a.A/Get", in, out, c.cc) }
+func (c *aClient) Watch(ctx X) (S, error) { return grpc.NewClientStream(ctx, &D.Streams[0], c.cc, "/a.A/Watch") }
