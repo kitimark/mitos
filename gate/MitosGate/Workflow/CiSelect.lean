@@ -45,90 +45,35 @@ def pinNames : List String :=
 
 def badSegment (s : String) : Bool := s == "" || s == "." || s == ".."
 
-/-- Split on a character by structural recursion, so that kernel `decide` reduces it. The file
-imports only `Init`, because `select` runs it with `lean --run` and no build, so it keeps this copy of
-`MitosGate.Base.Text.splitStr`'s contract instead of importing it. -/
-def splitChars (sep : Char) : List Char → List (List Char)
-  | [] => [[]]
-  | c :: cs =>
-    match splitChars sep cs with
-    | [] => [[c]]
-    | w :: ws => if c == sep then [] :: w :: ws else (c :: w) :: ws
+def segments (path : String) : List String := (path.toList.splitOn '/').map String.ofList
 
-def segments (path : String) : List String := (splitChars '/' path.toList).map String.ofList
-
-theorem splitChars_ne_nil (sep : Char) (cs : List Char) : splitChars sep cs ≠ [] := by
-  cases cs with
-  | nil => simp [splitChars]
-  | cons c cs =>
-    unfold splitChars
-    split
-    · simp
-    · split <;> simp
-
-/-- Splitting is undone by joining the pieces with the separator. -/
-theorem splitChars_join (sep : Char) (cs : List Char) :
-    List.intercalate [sep] (splitChars sep cs) = cs := by
+/-- No piece of `List.splitOn` holds the separator. `Init` states the join (`intercalate_splitOn`)
+but not this. -/
+theorem not_mem_of_mem_splitOn (sep : Char) (cs : List Char) :
+    ∀ w ∈ cs.splitOn sep, sep ∉ w := by
   induction cs with
-  | nil => simp [splitChars]
+  | nil => simp
   | cons c cs ih =>
-    unfold splitChars
+    rw [List.splitOn_cons_eq_ite_modifyHead]
     split
-    · next h => exact absurd h (splitChars_ne_nil sep cs)
-    · next w ws h =>
-      rw [h] at ih
-      split
-      · next hc =>
-        have hc' : c = sep := by simpa using hc
-        subst hc'
-        rw [List.intercalate_cons_cons]
-        simp [ih]
-      · next hc =>
-        cases ws with
-        | nil =>
-          rw [List.intercalate_singleton] at ih ⊢
-          simp [ih]
-        | cons w2 ws2 =>
-          rw [List.intercalate_cons_cons] at ih ⊢
-          simp [← ih]
-
-/-- No piece holds the separator. -/
-theorem splitChars_no_sep (sep : Char) (cs : List Char) :
-    ∀ w ∈ splitChars sep cs, sep ∉ w := by
-  induction cs with
-  | nil => simp [splitChars]
-  | cons c cs ih =>
-    unfold splitChars
-    split
-    · next h => exact absurd h (splitChars_ne_nil sep cs)
-    · next w ws h =>
-      rw [h] at ih
-      split
-      · next hc =>
-        intro v hv
-        simp only [List.mem_cons] at hv
-        rcases hv with rfl | rfl | hv
-        · simp
-        · exact ih _ (List.mem_cons_self ..)
-        · exact ih _ (List.mem_cons_of_mem _ hv)
-      · next hc =>
-        intro v hv
-        simp only [List.mem_cons] at hv
-        rcases hv with rfl | hv
-        · have hne : sep ≠ c := by intro h; subst h; simp at hc
-          simp [hne, ih w (List.mem_cons_self ..)]
-        · exact ih _ (List.mem_cons_of_mem _ hv)
+    · simpa using ih
+    · next hc =>
+      cases h : cs.splitOn sep with
+      | nil => simp
+      | cons w ws =>
+        rw [h] at ih
+        have hne : sep ≠ c := fun e => hc (by simp [e])
+        simpa [hne] using ih
 
 /-- `segments` characterized: the characters of the segments, joined by `/`, are the characters of
 the path, and no segment holds a `/`. It splits at every `/` and nowhere else. -/
 theorem segments_char (path : String) :
     List.intercalate ['/'] ((segments path).map String.toList) = path.toList ∧
       ∀ s ∈ segments path, '/' ∉ s.toList := by
-  have hmap : (segments path).map String.toList = splitChars '/' path.toList := by
+  have hmap : (segments path).map String.toList = path.toList.splitOn '/' := by
     simp [segments, List.map_map, Function.comp_def]
-  refine ⟨by rw [hmap]; exact splitChars_join _ _, fun s hs => ?_⟩
-  have : s.toList ∈ splitChars '/' path.toList := hmap ▸ List.mem_map_of_mem hs
-  exact splitChars_no_sep _ _ _ this
+  refine ⟨by rw [hmap]; exact List.intercalate_splitOn _, fun s hs => ?_⟩
+  exact not_mem_of_mem_splitOn _ _ _ (hmap ▸ List.mem_map_of_mem hs)
 
 def evalWorkDirs : List String := ["diff", "mutants", "score", "fixtures", "oracle"]
 
