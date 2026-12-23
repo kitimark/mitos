@@ -16,11 +16,10 @@ each piece of work is an issue in its milestone.
 |---|---|---|
 | Phase 0 and Phase 1 | Complete. | [Milestone 1](https://github.com/kitimark/mitos/milestone/1?closed=1) |
 | Phase 2: chains and the first real extractor | Complete (milestone closed 30 Nov): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. | [Milestone 2](https://github.com/kitimark/mitos/milestone/2?closed=1) |
-| Phase 3: agent-written extractors on real repos | Complete. GhaUses, GoImport and GoEnv all merged with acceptance records. GoEnv found 891 environment reads. They remain unresolved because the graph has no environment provider. See the [pilot report](reports/phase-3-pilot.md) for the 13-repository results and rule DSL requirements. | `plan/phase-3.md` |
+| Phase 3: agent-written extractors on real repos | Complete. GhaUses, GoImport and GoEnv all merged. GoEnv found 891 environment reads. They remain unresolved because the graph has no environment provider. See the [pilot report](reports/phase-3-pilot.md) for the 13-repository results and rule DSL requirements. | `plan/phase-3.md` |
 | Phase 4 | Planned. Trace Go gRPC calls and inspect dependencies offline. CLI text and JSON share one query contract and the same Lean guarantees. MCP follows Phase 4. | [Plan](plan/phase-4.md) · [Architecture](docs/architecture.md) · [Interfaces](plan/goal.md#application-interfaces) · [Milestone](https://github.com/kitimark/mitos/milestone/20) |
 | Lean source analysis | Planned alongside Phase 4. Use Mitos's own sources to investigate imports, change impact and proof dependencies. The initial study is diagnostic. | [Cases](reports/lean-source-study.md) · [Plan](plan/phase-4.md#lean-source-pilot) |
 | Land | An owner `/land` squash-merges the PR once its required checks pass. [How Land works](docs/land.md) | [Milestone 5](https://github.com/kitimark/mitos/milestone/5) |
-| Watch: one Lean waiter for GitHub ([#502](https://github.com/kitimark/mitos/issues/502)) | Dropped on 14 Dec. The pure Lean modules under `gate/MitosGate/Watch/` were removed unused, and the IO shell and the switch-over, P2-022 to P2-029, will not be built. Its design is in git history and on #502. | [Milestone 6](https://github.com/kitimark/mitos/milestone/6?closed=1) (closed) |
 | Mathlib adoption | Complete (milestone closed 23 Dec). Mathlib and CSLib v4.37.1, with the Batteries that Mathlib pins, are pinned in `core/`. Every Lean file, `gate-test/` included, may import them (`lake exe mitos-gate imports --policy`), and `mitos-gate` links them. The first spec statement on a Mathlib definition, `WellFormed.injOn` on `Set.InjOn`, landed with [#394](https://github.com/kitimark/mitos/issues/394). The plugin surface counts UTF-8 bytes with Batteries' `String.utf8Len` ([#659](https://github.com/kitimark/mitos/issues/659)). | [Milestone 12](https://github.com/kitimark/mitos/milestone/12?closed=1) |
 
 | Path | What it is |
@@ -84,15 +83,3 @@ provider in that view.
 [Check the source lines at both commits](run/README.md#read-the-real-sample-by-provider)
 or [verify a saved report](run/README.md#verify-a-saved-report).
 For a smaller example, [try two local repositories](run/README.md#local-example).
-
-## Read the PR-state hook
-
-The status hook lists up to 30 open PRs with GitHub check state, conflicts and owner comments. It does not decide which PRs can land.
-
-In a native GitHub stack, review and check each PR at its own head. Merging the bottom PR moves the next layer to `main`. To compare a reviewed head with the commit that landed, run the following with both commits available locally.
-
-```sh
-git rev-parse "${reviewed_head}^{tree}" "${landed_commit}^{tree}"
-```
-
-Matching tree IDs establish identical tracked contents. Commit IDs, review records and CI runs belong to their respective revisions. For example, PR #861’s head `c64cba7` and its merged commit `d2e72d0` both have tree `798496a`. The opening workflow captures same-repository PRs when they first open against `main`. A bottom stack layer opened against `main` can qualify. Retargeting an upper layer preserves its original opening. The planned [#855 observation](https://github.com/kitimark/mitos/issues/855) uses a fresh standalone ordinary PR. [Stack rules](.agents/skills/kitimark-mode/references/stacks.md) · [PR #861](https://github.com/kitimark/mitos/pull/861)
