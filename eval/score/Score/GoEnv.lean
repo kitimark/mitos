@@ -17,8 +17,8 @@ open Models.GoLex Models.GoEnv
 /-- The executable search deliberately includes comments, quoted text and longer names. -/
 def candidate (s : String) : Bool := s.contains "Getenv" || s.contains "LookupEnv"
 
-/-- Every fact has a reader token. Even on malformed Go, its text is verbatim source. -/
-theorem holds_candidate {s : String} {f : Mitos.Fact} (h : model.Holds s f) :
+/-- Every observation has a reader token. Even on malformed Go, its text is verbatim source. -/
+theorem holds_candidate {s : String} {f : Mitos.Observation} (h : model.Holds s f) :
     candidate s = true := by
   obtain ⟨_, ⟨i, hi, call, _⟩, _⟩ := h
   have reader := call.1
@@ -42,7 +42,7 @@ theorem candidate_bytes {s : String} (h : candidate s = true) :
   · obtain ⟨a, b, he⟩ := Literal.contains_bytes hl
     exact ⟨a, b, .inr he⟩
 
-/-- No fact means no mark, regardless of which fields the worker serializes. -/
+/-- No observation means no mark, regardless of which fields the worker serializes. -/
 theorem run_empty {s : String} (h : candidate s = false) :
     _root_.GoEnv.extractor.run s = [] :=
   Literal.run_empty (candidate := candidate) _root_.GoEnv.sound (@holds_candidate) h

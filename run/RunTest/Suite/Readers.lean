@@ -195,57 +195,45 @@ def selects : List (String × Bool) :=
 /-! ### Marks -/
 
 def scopes : List Scope := [.runtime, .dev, .test, .build]
-def kinds : List FactKind := [.provides, .requires, .binds ⟨"svc", "db"⟩]
+
+def goMark (module : Nat) : Run.Mark := ⟨"go.module", [("module", ⟨module, 15⟩)]⟩
+def reqMark (module : Nat) (len : Nat := 15) (version : Nat := module + 16) : Run.Mark :=
+  ⟨"go.requirement", [("module", ⟨module, len⟩), ("version", ⟨version, 2⟩)]⟩
 
 def allMarks : List Run.Mark :=
-  kinds.flatMap fun k => scopes.map fun s => { kind := k, identKind := "go-module", span := ⟨7, 13⟩, scope := s }
+  [goMark 7, reqMark 7 13 21, ⟨"go.import", [("alias", ⟨9, 1⟩), ("package", ⟨2, 3⟩)]⟩, ⟨"none", []⟩]
 
 def parseLine (s : String) : Except String Run.Mark := Json.parse s >>= parseMark
 
-def line (kind : String) (extra : String := "") (start : String := "0") (scope : String := "dev") :
-    String :=
-  "{\"kind\":\"" ++ kind ++ "\",\"identKind\":\"x\",\"start\":" ++ start ++ ",\"len\":1,\"scope\":\"" ++
-    scope ++ "\"" ++ extra ++ "}"
+def line (extra : String := "") (start : String := "0") (name : String := "\"module\"") : String :=
+  "{\"type\":\"go.module\",\"fields\":[{\"name\":" ++ name ++ ",\"start\":" ++ start ++
+    ",\"len\":1" ++ extra ++ "}]" ++ extra ++ "}"
 
 def marks : List (String × Bool) :=
-  [ ("parseMark reads back each kind and scope that markJson prints",
+  [ ("parseMark reads back each mark that markJson prints, its fields in order",
       allMarks.all fun m => okEq (parseMark (markJson m)) m),
-    ("the tags are the strings the worker prints (gate/MitosGate/Worker.lean, markJson)",
+    ("markJson prints the lines of the worker (gate/MitosGate/Wire.lean, Mark.toJson)",
       (allMarks.map fun m => (markJson m).compress) ==
-        [ "{\"identKind\":\"go-module\",\"kind\":\"provides\",\"len\":13,\"scope\":\"runtime\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"provides\",\"len\":13,\"scope\":\"dev\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"provides\",\"len\":13,\"scope\":\"test\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"provides\",\"len\":13,\"scope\":\"build\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"requires\",\"len\":13,\"scope\":\"runtime\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"requires\",\"len\":13,\"scope\":\"dev\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"requires\",\"len\":13,\"scope\":\"test\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"requires\",\"len\":13,\"scope\":\"build\",\"start\":7}",
-          "{\"identKind\":\"go-module\",\"kind\":\"binds\",\"len\":13,\"scope\":\"runtime\",\"start\":7,\"target\":{\"key\":\"db\",\"kind\":\"svc\"}}",
-          "{\"identKind\":\"go-module\",\"kind\":\"binds\",\"len\":13,\"scope\":\"dev\",\"start\":7,\"target\":{\"key\":\"db\",\"kind\":\"svc\"}}",
-          "{\"identKind\":\"go-module\",\"kind\":\"binds\",\"len\":13,\"scope\":\"test\",\"start\":7,\"target\":{\"key\":\"db\",\"kind\":\"svc\"}}",
-          "{\"identKind\":\"go-module\",\"kind\":\"binds\",\"len\":13,\"scope\":\"build\",\"start\":7,\"target\":{\"key\":\"db\",\"kind\":\"svc\"}}" ]),
-    ("the scope and kind tables hold each constructor once",
+        [ "{\"fields\":[{\"len\":15,\"name\":\"module\",\"start\":7}],\"type\":\"go.module\"}",
+          "{\"fields\":[{\"len\":13,\"name\":\"module\",\"start\":7},{\"len\":2,\"name\":\"version\",\"start\":21}],\"type\":\"go.requirement\"}",
+          "{\"fields\":[{\"len\":1,\"name\":\"alias\",\"start\":9},{\"len\":3,\"name\":\"package\",\"start\":2}],\"type\":\"go.import\"}",
+          "{\"fields\":[],\"type\":\"none\"}" ]),
+    ("the scope table holds each constructor once",
       (scopes.map Scope.tag) == ["runtime", "dev", "test", "build"] &&
-        (kinds.map FactKind.tag) == ["provides", "requires", "binds"] &&
-        scopes.all (fun s => Scope.ofTag s.tag == some s) &&
-        Scope.ofTag "prod" == none && FactKind.ofTag "binds" == none &&
-        FactKind.ofTag "provides" == some .provides && FactKind.ofTag "requires" == some .requires),
-    ("parseMark refuses an unknown kind", isErr (parseLine (line "needs"))),
-    ("parseMark refuses an unknown scope", isErr (parseLine (line "requires" (scope := "prod")))),
-    ("parseMark refuses a negative start", isErr (parseLine (line "requires" (start := "-1")))),
-    ("parseMark refuses a fractional start", isErr (parseLine (line "requires" (start := "1.5")))),
-    ("parseMark refuses a string start", isErr (parseLine (line "requires" (start := "\"0\"")))),
-    ("parseMark refuses a missing field",
-      isErr (parseLine "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1}")),
-    ("parseMark refuses binds with no target", isErr (parseLine (line "binds"))),
-    ("parseMark refuses requires with a target",
-      isErr (parseLine (line "requires" ",\"target\":{\"kind\":\"a\",\"key\":\"b\"}"))),
-    ("parseMark refuses provides with a target",
-      isErr (parseLine (line "provides" ",\"target\":{\"kind\":\"a\",\"key\":\"b\"}"))),
-    ("parseMark refuses a binds target with no key",
-      isErr (parseLine (line "binds" ",\"target\":{\"kind\":\"a\"}"))),
-    ("parseMark ignores an extra field", isOk (parseLine (line "requires" ",\"extra\":1"))),
-    ("parseMark reads a null target as none", isOk (parseLine (line "requires" ",\"target\":null"))),
+        scopes.all (fun s => Scope.ofTag s.tag == some s) && Scope.ofTag "prod" == none),
+    ("parseMark reads a line", okEq (parseLine line) ⟨"go.module", [("module", ⟨0, 1⟩)]⟩),
+    ("parseMark refuses a negative start", isErr (parseLine (line (start := "-1")))),
+    ("parseMark refuses a fractional start", isErr (parseLine (line (start := "1.5")))),
+    ("parseMark refuses a string start", isErr (parseLine (line (start := "\"0\"")))),
+    ("parseMark refuses a field name that is not a string", isErr (parseLine (line (name := "1")))),
+    ("parseMark refuses a missing type, a missing length and missing fields",
+      ["{\"fields\":[]}", "{\"type\":\"x\"}", "{\"type\":\"x\",\"fields\":[{\"name\":\"a\",\"start\":0}]}",
+        "{\"type\":\"x\",\"fields\":[{\"start\":0,\"len\":1}]}", "{\"type\":\"x\",\"fields\":{}}",
+        "{\"type\":\"x\",\"fields\":null}"].all fun l => isErr (parseLine l)),
+    ("parseMark refuses a mark of the old protocol", isErr (parseLine
+      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\"}")),
+    ("parseMark ignores an extra key, in a mark and in a field",
+      okEq (parseLine (line ",\"extra\":1")) ⟨"go.module", [("module", ⟨0, 1⟩)]⟩),
     ("parseMark refuses a line that is not an object", isErr (Json.parse "[1]" >>= parseMark)) ]
 
 /-! ### `extract run` -/
@@ -254,8 +242,8 @@ def runLine (file status : String) (ms : List Run.Mark := []) : String :=
   (Json.mkObj [("file", Lean.toJson file), ("status", Lean.toJson status),
     ("marks", Json.arr (ms.map markJson).toArray)]).compress ++ "\n"
 
-def m1 : Run.Mark := { kind := .requires, identKind := "go-module", span := ⟨7, 3⟩, scope := .runtime }
-def m2 : Run.Mark := { kind := .provides, identKind := "go-module", span := ⟨20, 3⟩, scope := .runtime }
+def m1 : Run.Mark := reqMark 7 3 11
+def m2 : Run.Mark := ⟨"go.module", [("module", ⟨20, 3⟩)]⟩
 
 def runs : List (String × Bool) :=
   [ ("parseRun reads one line per file, in order",
@@ -272,56 +260,100 @@ def runs : List (String × Bool) :=
 
 /-! ### Marks the runner takes -/
 
-/-- The emissions `m1` and `m2` have. -/
-def goModule : List Emission :=
-  [⟨.provides, "go-module", .runtime⟩, ⟨.requires, "go-module", .runtime⟩]
+def keyed (kind field : String) (fields : List String) : Shape :=
+  { fields, key := some ⟨kind, [.field field]⟩ }
+
+/-- The types of `m1` and `m2`, as the GoMod model declares them. -/
+def goModule : List ObsType :=
+  [{ name := "go.module", scope := .runtime, site := "module", shapes := [keyed "go-module" "module" ["module"]] },
+   { name := "go.requirement", scope := .runtime, site := "module",
+     shapes := [keyed "go-module" "module" ["module", "version"]] }]
+
+/-- One type in the shape and scope that no plugin of acme has, for the readers alone. -/
+def one (name : String := "x") (scope : Scope := .dev) (gap : Bool := false) : ObsType :=
+  { name, scope, gap, site := "at", shapes := [if gap then { fields := ["at"] } else keyed "k" "at" ["at"]] }
 
 def plugP : Plugin := ⟨"P", oid1 ++ tk 24 oid1, goModule⟩
-def plugEnv : Plugin := { plugP with name := "GoEnv" }
+def goEnv : List ObsType :=
+  [{ name := "go.env-read", scope := .runtime, site := "key", shapes := [keyed "env" "key" ["key"]] }]
+def plugEnv : Plugin := { plugP with name := "GoEnv", types := goEnv }
 
-def nMarks (n : Nat) : List Run.Mark :=
-  (List.range n).map fun i => { kind := .requires, identKind := "x", span := ⟨i, 1⟩, scope := .dev }
+def nMarks (n : Nat) : List Run.Mark := (List.range n).map fun i => ⟨"x", [("at", ⟨i, 1⟩)]⟩
 
 def marksProblems : List (String × Bool) :=
-  [ ("marksProblem: 10,000 marks pass", marksProblem [⟨.requires, "x", .dev⟩] (nMarks 10000) == none),
-    ("marksProblem: 10,001 marks are too many", marksProblem [⟨.requires, "x", .dev⟩] (nMarks 10001) == some (.tooMany 10001)),
-    ("marksProblem: a binds mark",
-      marksProblem [⟨.binds ⟨"a", "b"⟩, "x", .dev⟩] [{ kind := .binds ⟨"a", "b"⟩, identKind := "x", span := ⟨0, 1⟩, scope := .dev }] ==
-        some .binds),
+  let two : List ObsType := [{ one with shapes := [keyed "k" "at" ["at"], keyed "k" "at" ["by", "at"]] }]
+  [ ("marksProblem: 10,000 marks pass", marksProblem [one] (nMarks 10000) == none),
+    ("marksProblem: 10,001 marks are too many", marksProblem [one] (nMarks 10001) == some (.tooMany 10001)),
     ("marksProblem: a mark twice", marksProblem goModule [m1, m1] == some .repeated),
     ("marksProblem: an out-of-order pair", marksProblem goModule [m2, m1] == some .outOfOrder),
-    ("marksProblem: marks at one start, different lengths, pass",
-      marksProblem goModule [m1, { m1 with span := ⟨7, 5⟩ }] == none),
+    ("marksProblem: one type twice at one start is one occurrence told twice, whatever else differs",
+      marksProblem goModule [m1, reqMark 7 5 11] == some .repeated &&
+        marksProblem goModule [m1, reqMark 7 3 12] == some .repeated &&
+        marksProblem two [⟨"x", [("at", ⟨7, 3⟩)]⟩, ⟨"x", [("by", ⟨0, 1⟩), ("at", ⟨7, 3⟩)]⟩] == some .repeated),
+    ("marksProblem: two types at one start pass, in either order",
+      marksProblem goModule [m1, goMark 7] == none && marksProblem goModule [goMark 7, m1] == none),
+    ("marksProblem: the site gives the order, and no other field does",
+      marksProblem goModule [reqMark 7 3 90, reqMark 20 3 11] == none &&
+        marksProblem two [⟨"x", [("by", ⟨9, 1⟩), ("at", ⟨2, 1⟩)]⟩, ⟨"x", [("by", ⟨0, 1⟩), ("at", ⟨5, 1⟩)]⟩] == none &&
+        marksProblem two [⟨"x", [("by", ⟨0, 1⟩), ("at", ⟨5, 1⟩)]⟩, ⟨"x", [("by", ⟨9, 1⟩), ("at", ⟨2, 1⟩)]⟩] ==
+          some .outOfOrder),
     ("marksProblem: no marks pass", marksProblem goModule [] == none && marksProblem [] [] == none),
-    ("marksProblem: another identity kind, role or scope is undeclared, wherever it stands",
-      [{ m2 with identKind := "env" }, { m2 with scope := .dev }, { m2 with identKind := "" },
-        { m2 with identKind := "Go-module" }].all fun m =>
-          marksProblem goModule [m1, m] == some (.undeclared m.emission)),
-    ("marksProblem: a role alone is not enough",
-      marksProblem (goModule.take 1) [m1] == some (.undeclared m1.emission)),
+    ("marksProblem: another type is undeclared, wherever it stands",
+      ["go.import", "", "Go.module", "go.modul", "go.module "].all fun t =>
+        marksProblem goModule [m1, { m2 with type := t }] == some (.undeclared t ["module"])),
+    ("marksProblem: another field list is undeclared: missing, extra, twice, renamed, reordered or none",
+      [["module"], ["module", "version", "x"], ["module", "module"], ["module", "Version"], ["version", "module"],
+        []].all fun ns =>
+          marksProblem goModule [⟨"go.requirement", ns.map (·, ⟨7, 3⟩)⟩, m2] ==
+            some (.undeclared "go.requirement" ns)),
+    ("marksProblem: one declared type is not enough",
+      marksProblem (goModule.take 1) [m1] == some (.undeclared "go.requirement" ["module", "version"])),
     ("marksProblem: a model that declares nothing admits no mark",
-      marksProblem [] [m1] == some (.undeclared m1.emission)) ]
+      marksProblem [] [m1] == some (.undeclared "go.requirement" ["module", "version"])) ]
 
-/-! ### `extract emits` -/
+/-! ### `extract types` -/
 
-def emitsLine (kind identKind scope : String) (len : String := "0") : String :=
-  s!"\{\"identKind\":\"{identKind}\",\"kind\":\"{kind}\",\"len\":{len},\"scope\":\"{scope}\",\"start\":0}\n"
+def typeLine (t : ObsType) : String := (typeJson t).compress ++ "\n"
+
+/-- The line of `goModule`'s second type, as the worker prints it, with two texts to replace. -/
+def requirementLine (key : String := "key") (scope : String := "runtime") : String :=
+  "{\"gap\":false,\"name\":\"go.requirement\",\"scope\":\"" ++ scope ++
+    "\",\"shapes\":[{\"fields\":[\"module\",\"version\"],\"" ++ key ++
+    "\":{\"kind\":\"go-module\",\"parts\":[{\"field\":\"module\"}]}}],\"site\":\"module\"}\n"
 
 def declarations : List (String × Bool) :=
-  let provides := emitsLine "provides" "go-module" "runtime"
-  let requires := emitsLine "requires" "go-module" "runtime"
-  [ ("parseEmits reads each declared emission, in order", okEq (parseEmits (provides ++ requires)) goModule),
-    ("parseEmits refuses an empty declaration", isErr (parseEmits "")),
-    ("parseEmits refuses a missing final newline", isErr (parseEmits (dr 1 provides))),
-    ("parseEmits refuses a blank line", isErr (parseEmits (provides ++ "\n"))),
-    ("parseEmits refuses a line that has a span",
-      isErr (parseEmits (provides ++ emitsLine "requires" "go-module" "runtime" "3"))),
-    ("parseEmits refuses an unknown role or scope",
-      isErr (parseEmits (emitsLine "needs" "x" "dev")) && isErr (parseEmits (emitsLine "requires" "x" "prod"))),
-    ("emitsStep refuses a refused call and an unexpected exit, naming the plugin",
-      errIs (emitsStep "P" (.refused "x")) "plugin P: extract emits: x" &&
-        errIs (emitsStep "P" (.unexpected 139)) "plugin P: extract emits: exited 139"),
-    ("calledOfExit emits: 1 is unexpected, as no file ran", calledOfExit .emits 1 "o" "e" == .unexpected 1) ]
+  let provides := String.join ((goModule.take 1).map typeLine)
+  let lit : ObsType := { one with shapes := [{ fields := ["at"], key := some ⟨"k", [.lit "a/", .field "at"]⟩ }] }
+  let refusedTypes (ts : List ObsType) :=
+    errIs (parseTypes (String.join (ts.map typeLine))) "the declared types contradict each other"
+  [ ("parseTypes reads each declared type, in order", okEq (parseTypes (provides ++ requirementLine)) goModule),
+    ("parseTypes reads fixed text in a key, a gap and a shape without a key",
+      [lit, one (gap := true), { one with shapes := [{ fields := ["at"] }] }].all fun t =>
+        okEq (parseTypes (typeLine t)) [t]),
+    ("parseTypes reads each scope", scopes.all fun s => okEq (parseTypes (typeLine (one (scope := s)))) [one (scope := s)]),
+    ("parseTypes refuses an empty declaration", isErr (parseTypes "") && isErr (parseTypes "\n")),
+    ("parseTypes refuses a missing final newline", isErr (parseTypes (dr 1 provides))),
+    ("parseTypes refuses a blank line", isErr (parseTypes (provides ++ "\n"))),
+    ("parseTypes refuses a misspelled key, which would read as a shape without one",
+      errIs (parseTypes (requirementLine (key := "kye"))) "a line is not a declaration"),
+    ("parseTypes refuses a mark and an unknown scope",
+      isErr (parseTypes ((markJson m1).compress ++ "\n")) &&
+        errIs (parseTypes (requirementLine (scope := "prod"))) "unknown scope"),
+    ("parseTypes refuses types that fail TypesOk: a name twice, no shape, a field list or a field twice",
+      refusedTypes [one, one (scope := .test)] && refusedTypes [{ one with shapes := [] }] &&
+        refusedTypes [{ one with shapes := [keyed "k" "at" ["at"], { fields := ["at"] }] }] &&
+        refusedTypes [{ one with shapes := [keyed "k" "at" ["at", "at"]] }]),
+    ("parseTypes refuses types that fail TypesOk: a site or a key field outside the shape, a key without a field",
+      refusedTypes [{ one with site := "by" }] && refusedTypes [{ one with shapes := [keyed "k" "by" ["at"]] }] &&
+        refusedTypes [{ one with shapes := [{ fields := ["at"], key := some ⟨"k", [.lit "a"]⟩ }] }]),
+    ("parseTypes refuses types that fail TypesOk: a gap with a key", refusedTypes [{ one with gap := true }]),
+    ("typesStep refuses a refused call and an unexpected exit, naming the plugin",
+      errIs (typesStep "P" (.refused "x")) "plugin P: extract types: x" &&
+        errIs (typesStep "P" (.unexpected 139)) "plugin P: extract types: exited 139"),
+    ("typesStep refuses types that fail TypesOk, naming the plugin",
+      errIs (typesStep "P" (.ok (typeLine one ++ typeLine one) 0))
+        "plugin P: extract types: the declared types contradict each other"),
+    ("calledOfExit types: 1 is unexpected, as no file ran", calledOfExit .types 1 "o" "e" == .unexpected 1) ]
 
 /-! ### Chunks -/
 
@@ -372,11 +404,8 @@ def sdkText : String := "module example.com/sdk\n"
 def webSrc : Source := srcOf webRepo "go.mod" webText "w0"
 def sdkSrc : Source := srcOf sdkRepo "go.mod" sdkText "w1"
 
-def webMarks : List Run.Mark :=
-  [{ kind := .provides, identKind := "go-module", span := ⟨7, 15⟩, scope := .runtime },
-   { kind := .requires, identKind := "go-module", span := ⟨31, 15⟩, scope := .runtime }]
-def sdkMarks : List Run.Mark :=
-  [{ kind := .provides, identKind := "go-module", span := ⟨7, 15⟩, scope := .runtime }]
+def webMarks : List Run.Mark := [goMark 7, reqMark 31]
+def sdkMarks : List Run.Mark := [goMark 7]
 
 def twoLines (code : UInt32) (s1 s2 : String) : Called :=
   .ok (runLine "w0" s1 (if s1 == "ok" then webMarks else []) ++ runLine "w1" s2 (if s2 == "ok" then sdkMarks else [])) code
@@ -439,26 +468,37 @@ def goEnvOutcomes : List (String × Bool) :=
     ("GoEnv preserves a timeout even with no marks",
       observe (.ok (runLine "w0" "timeout") 1) == (1, [.ended "timeout"])),
     ("GoEnv preserves refused marks",
-      observe (.ok (runLine "w0" "ok" [m1, m1]) 0) == (1, [.refused .repeated])),
+      let read : Run.Mark := ⟨"go.env-read", [("key", ⟨0, 7⟩)]⟩
+      observe (.ok (runLine "w0" "ok" [read, read]) 0) == (1, [.refused .repeated]) &&
+        observe (.ok (runLine "w0" "ok" [read, m1]) 0) ==
+          (1, [.refused (.undeclared "go.requirement" ["module", "version"])])),
     ("GoEnv aborts on a refusal, a missing reply, a wrong path or an inconsistent exit",
       [Called.refused "inputs changed", .ok "" 0, .ok (runLine "w1" "ok") 0,
         .ok (runLine "w0" "timeout") 0].all fun call => observe call == (2, [])) ]
 
-def badMark : Run.Mark := { kind := .requires, identKind := "go-module", span := ⟨900, 3⟩, scope := .runtime }
+def badMark : Run.Mark := reqMark 900 3
 
 /-- A text with a 2-byte `é` at bytes 1-2 and a 4-byte emoji at bytes 5-8, 10 bytes in all. -/
 def mbText : String := "aé b😀c"
 
-def mbReading (start len : Nat) : Run.Reading :=
-  { repo := "r", rev := "c", path := "p", text := mbText, origin := .extractor "P", role := .source,
-    mark := { kind := .requires, identKind := "k", span := ⟨start, len⟩, scope := .runtime } }
+def mbReading (start len : Nat) (whole : Bool := false) : Run.Reading :=
+  let types : List ObsType := [{ one with shapes := [keyed "k" "at" ["at"], keyed "k" "at" ["at", "by"]] }]
+  { repo := "r", rev := "c", path := "p", text := mbText, origin := .extractor "P", role := .source, types,
+    mark := ⟨"x", if whole then [("at", ⟨0, 1⟩), ("by", ⟨start, len⟩)] else [("at", ⟨start, len⟩)]⟩ }
 
 /-- Every span of `mbText` from each start to each end, one byte past its end included. -/
-def mbReadings : List Run.Reading :=
+def mbSpans : List Span :=
   (List.range (mbText.utf8ByteSize + 2)).flatMap fun i =>
-    (List.range (mbText.utf8ByteSize + 2 - i)).map fun l => mbReading i l
+    (List.range (mbText.utf8ByteSize + 2 - i)).map fun l => ⟨i, l⟩
+
+/-- Each span as the site, and each beside a site that reads. -/
+def mbReadings : List Run.Reading :=
+  [false, true].flatMap fun whole => mbSpans.map fun sp => mbReading sp.start sp.len whole
 
 def admits : List (String × Bool) :=
+  let odd : List Run.Reading :=
+    [{ mbReading 0 1 with mark := ⟨"y", [("at", ⟨0, 1⟩)]⟩ }, { mbReading 0 1 with mark := ⟨"x", []⟩ },
+     { mbReading 0 1 with types := [] }, { mbReading 0 1 with types := [{ one with site := "by" }] }]
   [("spanText: the bytes of `é` read as `é`", spanText ⟨1, 2⟩ mbText == some "é"),
    ("spanText: the emoji and the next byte", spanText ⟨5, 5⟩ mbText == some "😀c"),
    ("spanText: a span that starts inside `é` is refused", spanText ⟨2, 2⟩ mbText == none),
@@ -467,17 +507,66 @@ def admits : List (String × Bool) :=
    ("spanText: an empty span at the end reads as empty",
       spanText ⟨mbText.utf8ByteSize, 0⟩ mbText == some ""),
    ("spanText reads what Span.text reads, on every span of a multi-byte text",
-      mbReadings.all fun r =>
-        spanText r.mark.span r.text == (r.mark.span.text r.text.toList).map String.ofList),
-   ("admitSplit: the facts are Run.admit's, on every span of a multi-byte text",
+      mbSpans.all fun sp => spanText sp mbText == (sp.text mbText.toList).map String.ofList),
+   ("admitSplit: the observations are Run.admit's, on every span of a multi-byte text",
       (admitSplit mbReadings).1 == Run.admit mbReadings),
-   ("admitSplit: some spans of the multi-byte text are refused, some read",
-      !(admitSplit mbReadings).2.isEmpty && !(admitSplit mbReadings).1.isEmpty),
+   ("admitSplit: a field that does not read refuses its observation, whether or not it is the site",
+      let read := (mbSpans.filter fun sp => (spanText sp mbText).isSome).length
+      read != 0 && read != mbSpans.length && (admitSplit mbReadings).1.length == 2 * read &&
+        (admitSplit mbReadings).2.length == 2 * (mbSpans.length - read)),
+   ("admitSplit: an undeclared type, shape or site is refused, as Run.admit does",
+      (admitSplit odd).1.isEmpty && (Run.admit odd).isEmpty && (admitSplit odd).2.map (·.2) == [0, 1, 2, 3]),
    ("build: the refused rows are refusedIds' rows, on every span of a multi-byte text",
       (build mbReadings).refused == (refusedIds mbReadings).filterMap (refusedRow mbReadings))]
 
+/-- Three observations at one file: a gap, one that `viewRows` has no row for, and one that it has. -/
+def viewed : List (String × Bool) :=
+  let types := [one "go.module" .runtime true, one "go.other" .runtime, one "gha.uses" .build]
+  let src := srcOf webRepo "f" "abc" "0"
+  let at' (type : String) (i : Nat) : Run.Mark := ⟨type, [("at", ⟨i, 1⟩)]⟩
+  let ms := [at' "go.module" 0, at' "go.other" 1, at' "gha.uses" 2]
+  let r := assemble { cannedGathered with
+    plugins := [{ plugP with types }], judged := [(fileRow src 3, some (src, ms))] }
+  let g := GraphJson.ofReport r
+  [("view: a gap and a type without a row are reported and give no fact, and ids stay",
+      marksProblem types ms == none && r.graph.observations.map (·.id) == [0, 1, 2] &&
+        g.facts.map (fun f => (f.id, f.fact)) == [(2, ⟨.requires, ⟨"gha-uses", "c"⟩, ⟨2, 1⟩, .build⟩)] &&
+        r.graph.unresolved == [2]),
+   ("a gap is counted and listed as incomplete coverage, and the run stays clean",
+      let out := String.intercalate "\n" (providerLines g)
+      r.clean && g.gaps.map (·.id) == [0] && (mdLines r).contains "gaps: 1" &&
+        (mdLines r).contains "observations: 3" && out.contains "unsupported forms 1" &&
+        out.contains s!"Unsupported go.module at web@{oid1}:f bytes 0+1" &&
+        out.contains "Incomplete coverage"),
+   ("an observation without a view row is counted and listed as incomplete coverage",
+      let out := String.intercalate "\n" (providerLines g)
+      g.unviewed.map (·.id) == [1] && (mdLines r).contains "unviewed: 1" &&
+        out.contains "outside the view 1" && out.contains s!"Outside the view go.other at web@{oid1}:f bytes 1+1"),
+   ("two repositories of types without a view row give no edge, and each view says what is missing",
+      let npm := [{ one "npm.package" .runtime with shapes := [keyed "npm" "at" ["at"]] },
+        { one "npm.requirement" .runtime with shapes := [keyed "npm" "at" ["at"]] }]
+      let file (repo : Repo) (type : String) : FileRow × Option (Source × List Run.Mark) :=
+        let s := srcOf repo "package.json" "left-pad" repo.name
+        (fileRow s 1, some (s, [⟨type, [("at", ⟨0, 8⟩)]⟩]))
+      let r := assemble { cannedGathered with
+        plugins := [{ plugP with types := npm }], judged := [file sdkRepo "npm.package", file webRepo "npm.requirement"] }
+      let g := GraphJson.ofReport r
+      let silent (ls : List String) := !(String.intercalate "\n" ls).contains "Incomplete coverage" ||
+        (String.intercalate "\n" ls).contains "No matches"
+      decide (TypesOk npm) && r.clean && g.facts.isEmpty && g.edges.isEmpty && g.unresolved.isEmpty &&
+        g.gaps.isEmpty && g.unviewed.length == 2 && (mdLines r).contains "unviewed: 2" &&
+        !silent (providerLines g) && !silent (Query.lines (.consumers "left-pad") g) &&
+        !silent (Query.lines (.explain "web" "sdk") g) &&
+        g.uncovered == some ("Incomplete coverage: 0 skipped, 0 non-UTF8 paths, 0 unsupported forms, " ++
+          "2 observations outside the view.") &&
+        (GraphJson.ofReport (assemble cannedGathered)).uncovered == none),
+   ("graph.json reads back with a gap, which has no key",
+      match (Json.parse (Lean.toJson g).compress).bind Verify.decode with
+      | .ok back => back == g && back.observations.map (·.ident) == [none, some ⟨"k", "b"⟩, some ⟨"k", "c"⟩]
+      | .error _ => false)]
+
 def graphs : List (String × Bool) :=
-  let fs := Run.admit (readingsAll cannedGathered)
+  let fs := Run.facts viewRows (readingsAll cannedGathered)
   let res := Impl.resolve fs
   -- the same facts twice: ids repeat, so a lookup must give the first, as `List.find?` does
   let twice := fs ++ fs.map fun l => { l with repo := l.repo ++ "-copy" }
@@ -496,14 +585,14 @@ def assembles : List (String × Bool) :=
         (assemble cannedGathered).graph.evidence.map (fun x => (x.edge.requiringRepo, x.edge.providingRepo)) ==
           [("web", "sdk")] && (assemble cannedGathered).readings == 3),
     ("assemble: the readings are in plugin, repository, path and mark order",
-      (readingsAll cannedGathered).map (fun r => (r.repo, r.path, r.mark.span.start)) ==
-        [("web", "go.mod", 7), ("web", "go.mod", 31), ("sdk", "go.mod", 7)]),
+      (readingsAll cannedGathered).map (fun r => (r.repo, r.path, r.mark.fields.map (·.2.start))) ==
+        [("web", "go.mod", [7]), ("web", "go.mod", [31, 47]), ("sdk", "go.mod", [7])]),
     ("assemble: a refused file makes the run unclean",
       !(assemble { cannedGathered with
         judged := cannedGathered.judged ++ [({ fileRow sdkSrc 0 with ends := .ended "timeout" }, none)] }).clean),
     ("assemble: a refused mark list makes the run unclean",
       !(assemble { cannedGathered with
-        judged := cannedGathered.judged ++ [({ fileRow sdkSrc 0 with ends := .refused .binds }, none)] }).clean),
+        judged := cannedGathered.judged ++ [({ fileRow sdkSrc 0 with ends := .refused .outOfOrder }, none)] }).clean),
     ("assemble: a refused reading makes the run unclean",
       !(assemble { cannedGathered with
         judged := (fileRow webSrc 3, some (webSrc, webMarks ++ [badMark])) :: (cannedGathered.judged.drop 1).take 1 }).clean),
@@ -530,6 +619,7 @@ def oddReport : Report :=
     { cannedGathered with
       repos := [{ webRepo with name := "we b" }, sdkRepo],
       plugins := [{ plugP with name := "GoMod" }, ⟨"bad`name", "x<y>", []⟩],
+      judged := cannedGathered.judged.map fun (fr, row) => ({ fr with plugin := "GoMod" }, row),
       skipped := [{ plugin := none, repo := "web", path := "a\tb", why := .unaskable }],
       excluded := ["vendor/a`b.go", "vendor/c.go"].map fun path =>
         { plugin := "GoImport", repo := "web", path, why := .vendored },
@@ -549,7 +639,7 @@ def mdChecks : List (String × Bool) :=
     ("mdLines holds each count of graph.json by name",
       let r := oddReport
       let all := mdLines r
-      all.contains "facts: 3" && all.contains "readings: 3" && all.contains "refused: 0" &&
+      all.contains "observations: 3" && all.contains "gaps: 0" && all.contains "unviewed: 0" && all.contains "readings: 3" && all.contains "refused: 0" &&
         all.contains "edges: 1" && all.contains "unresolved: 0" && all.contains "files: 2" &&
         all.contains "skipped: 1" && all.contains "excluded: 2" && all.contains "notUtf8: 4" && all.contains "repositories: 2" &&
         all.contains "plugins: 2" && all.contains "pinned: 1" && all.contains "pairs: 0"),
@@ -558,7 +648,7 @@ def mdChecks : List (String × Bool) :=
       counts.length == 8),
     ("renderMd: the golden file of the canned report", 
       renderMd (assemble cannedGathered) ==
-        "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nfacts: 3\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nexcluded: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
+        "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nobservations: 3\ngaps: 0\nunviewed: 0\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nexcluded: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
 
 def providerChecks : List (String × Bool) :=
   let report := GraphJson.ofReport (assemble cannedGathered)
@@ -584,34 +674,48 @@ def providerChecks : List (String × Bool) :=
     ("providers: only complete empty results say no matches",
       (view empty).contains "No matches" && gap refused && gap { empty with notUtf8Paths := 1 } &&
         gap { empty with skipped := oddReport.skipped } &&
-        gap { empty with files := [{ fileRow sdkSrc 0 with ends := .refused .binds }] } &&
+        gap { empty with files := [{ fileRow sdkSrc 0 with ends := .refused .outOfOrder }] } &&
         gap { empty with files := [{ fileRow sdkSrc 0 with ends := .ended "timeout" }] }),
     ("providers: policy exclusions are counted and are no gap",
       let v := view { empty with excluded := oddReport.excluded }
       v.contains "excluded by policy 2" && v.contains "No matches" && !v.contains "Incomplete"),
-    ("providers: an old report is refused by its version, not by a field it lacks",
-      match readProviders "{\"version\":1,\"facts\":[{}]}" with
-      | .error e => e.contains "unsupported graph.json version 1"
-      | .ok _ => false),
+    ("providers: an older or newer report is refused by its version, not by a field it lacks",
+      [1, 2, 4].all fun v => errIs (readProviders s!"\{\"version\":{v},\"facts\":[\{}]}")
+        s!"unsupported graph.json version {v}, scan again to write version 3"),
     ("providers: reject malformed and unsupported reports",
-      isErr (readProviders "{}") && isErr (readProviders (Lean.toJson { report with version := 1 }).compress)) ]
+      isErr (readProviders "{}") &&
+        [1, 2, 4].all fun v => isErr (readProviders (Lean.toJson { report with version := v }).compress)) ]
 
-/-- The fields of graph.json version 2, and the file end that refuses an undeclared mark. -/
+/-- The fields of graph.json version 3, one observation, and the file end that refuses an undeclared
+mark. -/
 def reportShape : List (String × Bool) :=
   let report := Lean.toJson (GraphJson.ofReport (assemble cannedGathered))
-  let fields := ["edges", "excluded", "facts", "files", "notUtf8Paths", "pinned", "pinnedPairs", "plugins",
-    "readings", "refused", "repos", "skipped", "unresolved", "version"]
-  let undeclared : FileEnd := .refused (.undeclared { m1 with identKind := "env" }.emission)
-  [ ("graph.json has the version 2 fields and writes a plugin as its name and digest",
+  let fields := ["edges", "excluded", "files", "notUtf8Paths", "observations", "pinned", "pinnedPairs", "plugins",
+    "readings", "refused", "repos", "skipped", "unresolved", "version", "view"]
+  let undeclared : FileEnd := .refused (.undeclared "x" ["a", "b"])
+  let at' (key : String) (i : Nat) := (report.getObjVal? key >>= (·.getArrVal? i)).toOption
+  [ ("graph.json has the version 3 fields",
       (match report with
         | .obj o => (o.toList.map (·.1)) == fields
         | _ => false) &&
-      (report.getObjVal? "version").toOption == some (2 : Nat) &&
-      (report.getObjVal? "plugins").toOption ==
-        some (.arr #[.arr #[.str "P", .str (oid1 ++ tk 24 oid1)]])),
-    ("graph.json names the undeclared emission of a refused file, and reads it back",
+      (report.getObjVal? "version").toOption == some (3 : Nat)),
+    ("graph.json writes a plugin with its digest and its declared types",
+      (at' "plugins" 0).map (·.compress) == some ("{\"digest\":\"" ++ oid1 ++ tk 24 oid1 ++
+        "\",\"name\":\"P\",\"types\":[{\"gap\":false,\"name\":\"go.module\",\"scope\":\"runtime\",\"shapes\":" ++
+        "[{\"fields\":[\"module\"],\"key\":{\"kind\":\"go-module\",\"parts\":[{\"field\":{\"name\":\"module\"}}]}}]," ++
+        "\"site\":\"module\"},{\"gap\":false,\"name\":\"go.requirement\",\"scope\":\"runtime\",\"shapes\":" ++
+        "[{\"fields\":[\"module\",\"version\"],\"key\":{\"kind\":\"go-module\",\"parts\":[{\"field\":" ++
+        "{\"name\":\"module\"}}]}}],\"site\":\"module\"}]}")),
+    ("graph.json writes an observation with its type and the text and span of each field",
+      (at' "observations" 1).map (·.compress) == some ("{\"gap\":false,\"id\":1,\"ident\":{\"key\":" ++
+        "\"example.com/sdk\",\"kind\":\"go-module\"},\"obs\":{\"fields\":[{\"name\":\"module\",\"span\":" ++
+        "{\"len\":15,\"start\":31},\"text\":\"example.com/sdk\"},{\"name\":\"version\",\"span\":{\"len\":2," ++
+        "\"start\":47},\"text\":\"v1\"}],\"type\":\"go.requirement\"},\"origin\":{\"extractor\":{\"name\":\"P\"}}," ++
+        "\"path\":\"go.mod\",\"repo\":\"web\",\"rev\":\"" ++ oid1 ++
+        "\",\"role\":\"source\",\"scope\":\"runtime\",\"site\":{\"len\":15,\"start\":31}}")),
+    ("graph.json names the undeclared type and fields of a refused file, and reads them back",
       (Lean.toJson undeclared).compress ==
-        "{\"refused\":{\"p\":{\"undeclared\":{\"e\":{\"identKind\":\"env\",\"kind\":\"requires\",\"scope\":\"runtime\"}}}}}" &&
+        "{\"refused\":{\"p\":{\"undeclared\":{\"fields\":[\"a\",\"b\"],\"type\":\"x\"}}}}" &&
       (Lean.fromJson? (Lean.toJson undeclared)).toOption == some undeclared) ]
 
 /-- Multiple origins, repeated consumers and ambiguous providers. Expected
@@ -621,17 +725,16 @@ def queryChecks : List (String × Bool) :=
   let byKey := Query.Request.consumers key
   let pair := Query.Request.explain "web" "sdk"
   let report := GraphJson.ofReport (assemble cannedGathered)
-  let fact (id : Nat) (repo plugin path kind : String) (role : FactKind) : Located :=
-    { id, repo, path, rev := oid1, origin := .extractor plugin,
-      fact := { kind := role, ident := ⟨kind, key⟩, span := ⟨0, 15⟩ } }
-  let p := fact 1 "sdk" "GoMod" "go.mod" "go-module" .provides
-  let other := { p with id := 2, repo := "also" }
-  let r := fact 3 "web" "GoMod" "go.mod" "go-module" .requires
-  let fs := [p, other, r, fact 4 "web" "GoImport" "a.go" "go-module" .requires,
-    fact 5 "web" "GoEnv" "env.go" "env" .requires,
-    fact 6 "web" "GhaUses" "test.yml" "gha-uses" .requires]
+  let seen (id : Nat) (repo plugin path type : String) : Run.Placed :=
+    { id, repo, path, rev := oid1, origin := .extractor plugin, role := .source, scope := .runtime,
+      gap := false, ident := some ⟨"any", key⟩, site := ⟨0, 15⟩, obs := ⟨type, [⟨"f", ⟨0, 15⟩, key⟩]⟩ }
+  let sdk := seen 1 "sdk" "GoMod" "go.mod" "go.module"
+  let observations := [sdk, { sdk with id := 2, repo := "also" }, seen 3 "web" "GoMod" "go.mod" "go.requirement",
+    seen 4 "web" "GoImport" "a.go" "go.import", seen 5 "web" "GoEnv" "env.go" "go.env-read",
+    seen 6 "web" "GhaUses" "test.yml" "gha.uses"]
+  let fs := GraphJson.facts { report with observations }
   let g := { report with
-    facts := fs, edges := Run.graph Impl.resolve fs,
+    observations, edges := Run.graph Impl.resolve fs,
     unresolved := (Impl.resolve fs).unresolved }
   let view (q : Query.Request) (j : GraphJson) := String.intercalate "\n" (Query.lines q j)
   let all := view byKey g
@@ -644,7 +747,8 @@ def queryChecks : List (String × Bool) :=
       all.contains "Ambiguous provider" && all.contains "web -> also" && all.contains "web -> sdk" &&
         all.contains "Consumers (1): web"),
     ("consumers: ambiguity requires distinct providers for one typed identity",
-      !Query.ambiguous [p, p, fact 7 "elsewhere" "P" "a" "other" .provides]),
+      fs.length == 6 && (fs.take 1).all fun p => !Query.ambiguous [p, p, { p with
+        id := 7, repo := "elsewhere", fact := { p.fact with ident := ⟨"other", key⟩ } }]),
     ("explain: only the requested direction and provider, distinguish declaration from source",
       why.contains "web -> sdk" && !why.contains "web -> also" &&
         why.contains "Go module declaration [go-module]" && why.contains "Go source import [go-module]" &&
@@ -692,6 +796,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ declarations ++ reportShape ++ chunkChecks ++
-    calls ++ settles ++ goEnvOutcomes ++ admits ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ goEnvOutcomes ++ admits ++ viewed ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers

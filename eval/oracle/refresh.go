@@ -14,28 +14,27 @@ import (
 
 // reading is what an oracle says about one file.
 type reading struct {
-	facts []Fact
-	err   error
+	observations []Observation
+	err          error
 }
 
 type oracle struct {
-	read     func(files []string) ([]reading, error)
-	tool     func() (string, error)
-	identity string
+	read func(files []string) ([]reading, error)
+	tool func() (string, error)
 }
 
 var oracles = map[string]oracle{
-	"GoImport": {each(goImport), goTool, "go-module"},
-	"GoEnv":    {each(goEnv), goTool, "env"},
-	"GhaUses":  {ghaUses, ghaUsesTool, "gha-uses"},
+	"GoImport": {each(goImport), goTool},
+	"GoEnv":    {each(goEnv), goTool},
+	"GhaUses":  {ghaUses, ghaUsesTool},
 }
 
-func each(read func(file string) ([]Fact, error)) func([]string) ([]reading, error) {
+func each(read func(file string) ([]Observation, error)) func([]string) ([]reading, error) {
 	return func(files []string) ([]reading, error) {
 		var readings []reading
 		for _, file := range files {
-			facts, err := read(file)
-			readings = append(readings, reading{facts, err})
+			observations, err := read(file)
+			readings = append(readings, reading{observations, err})
 		}
 		return readings, nil
 	}
@@ -154,23 +153,23 @@ func refresh(dir string, check bool) (out string, differs bool, err error) {
 	if err != nil {
 		return "", false, fmt.Errorf("%s: %w", model, err)
 	}
-	facts := map[string][]Fact{}
+	observations := map[string][]Observation{}
 	var refused []error
 	for i, c := range cases {
-		fs, err := readings[i].facts, readings[i].err
+		found, err := readings[i].observations, readings[i].err
 		if err == nil {
-			err = checkKeys(fs)
+			err = checkFields(found)
 		}
 		if err != nil {
 			refused = append(refused, fmt.Errorf("%s/%s: %w", model, c, err))
 			continue
 		}
-		facts[c] = fs
+		observations[c] = found
 	}
 	if len(refused) > 0 {
 		return "", false, errors.Join(append(refused, fmt.Errorf("%s: expected.tsv not written", model))...)
 	}
-	want := render(o.identity, facts)
+	want := render(observations)
 	path := filepath.Join(dir, "expected.tsv")
 	have, readErr := os.ReadFile(path)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {

@@ -18,7 +18,7 @@ and the tokens at `j - 1` and `j` (`open_succ`), so the pass is linear in the to
 
 namespace GoImport
 
-open Models.GoLex (Token tokens lex)
+open Models.GoLex (Token tokens)
 
 abbrev Entry : Type := Models.GoImport.Entry
 
@@ -38,18 +38,27 @@ def opens (a : Array Token) : Nat → Bool
   | 0 => false
   | i + 1 => a[i]?.any (Token.isWord "import") && a[i + 1]?.any (Token.isPunct '(')
 
-/-- The paths at positions `j` and later, with `op` the flag of an open group at `j`. -/
+/-- The alias just before `j`. -/
+def aliasAt (a : Array Token) : Nat → Option Models.GoLex.Stretch
+  | 0 => none
+  | i + 1 => a[i]?.bind Models.GoImport.Token.alias?
+
+/-- What the token `t` at `j` states, when it is an import path. -/
+def entry? (a : Array Token) (j : Nat) (t : Token) : Option Entry :=
+  (Models.GoImport.Token.path? t).map (⟨aliasAt a j, ·⟩)
+
+/-- The imports at positions `j` and later, with `op` the flag of an open group at `j`. -/
 def scan (a : Array Token) (j : Nat) (op : Bool) : List Entry :=
   if h : j < a.size then
     let t := a[j]
     (if t.isString && (direct a j || aliased a j || op) then
-      (Models.GoImport.Token.path? t).toList else []) ++
+      (entry? a j t).toList else []) ++
       scan a (j + 1) (opens a j || (op && !t.isPunct ')'))
   else []
 termination_by a.size - j
 
 def extractor : Mitos.Extractor where
-  run s := (scan (tokens s.toList).toArray 0 false).map Models.GoImport.fact
+  run s := (scan (tokens s.toList).toArray 0 false).map Models.GoImport.observation
 
 /-- An import group is open at `j`: an `import (` before `j` with no `)` between its `(` and `j`. -/
 def Open (ts : List Token) (j : Nat) : Prop :=
@@ -163,27 +172,28 @@ theorem path_iff (ts : List Token) (j : Nat) (hj : j < ts.length) (op : Bool)
       obtain ⟨i, hi, himp, hpar, hno⟩ := ho
       exact ⟨i, by omega, himp, Or.inr (Or.inr ⟨hpar, fun k h2 h1 => hno k h1 h2⟩)⟩
 
-/-- The paths the scan gives from `j` on are those of the import paths at `j` and later. -/
+/-- The imports the scan gives from `j` on are those of the import paths at `j` and later. -/
 theorem mem_scan (ts : List Token) (j : Nat) (op : Bool) (hop : op = true ↔ Open ts j)
     (e : Entry) :
     e ∈ scan ts.toArray j op ↔
       ∃ i, j ≤ i ∧ i < ts.length ∧ Models.GoImport.ImportPath ts i ∧
-        ts[i]?.bind Models.GoImport.Token.path? = some e := by
+        Models.GoImport.entryAt ts i = some e := by
   rw [scan]
   split
   · rename_i hj
     have hj' : j < ts.length := by simpa using hj
     rw [List.mem_append, mem_scan ts (j + 1) _ (open_succ ts j hj' op hop) e]
     simp only [List.getElem_toArray]
-    have hb : ts[j]?.bind Models.GoImport.Token.path? = Models.GoImport.Token.path? ts[j] := by
-      simp [List.getElem?_eq_getElem hj']
+    have hb : Models.GoImport.entryAt ts j = entry? ts.toArray j ts[j] := by
+      cases j <;> simp [Models.GoImport.entryAt, entry?, aliasAt, Models.GoImport.aliasAt,
+        List.getElem?_eq_getElem hj']
     have hhere : e ∈ (if (ts[j].isString && (direct ts.toArray j || aliased ts.toArray j || op))
-          then (Models.GoImport.Token.path? ts[j]).toList else []) ↔
-        Models.GoImport.ImportPath ts j ∧ ts[j]?.bind Models.GoImport.Token.path? = some e := by
+          then (entry? ts.toArray j ts[j]).toList else []) ↔
+        Models.GoImport.ImportPath ts j ∧ Models.GoImport.entryAt ts j = some e := by
       rw [path_iff ts j hj' op hop, hb]
       by_cases hc : (ts[j].isString && (direct ts.toArray j || aliased ts.toArray j || op)) = true
       · rw [ite_eq_left hc]
-        cases Models.GoImport.Token.path? ts[j] <;> simp [hc, eq_comm]
+        cases entry? ts.toArray j ts[j] <;> simp [hc, eq_comm]
       · rw [ite_eq_right hc]
         simp [hc]
     rw [hhere]
@@ -202,33 +212,21 @@ theorem mem_scan (ts : List Token) (j : Nat) (op : Bool) (hop : op = true ↔ Op
     omega
 termination_by ts.length - j
 
-theorem path?_start {t : Token} {e : Entry} (h : Models.GoImport.Token.path? t = some e) :
-    e.1 = t.start + 1 := by
-  unfold Models.GoImport.Token.path? at h
-  cases hp : t.plain? with
-  | none => simp [hp] at h
-  | some oe =>
-    obtain ⟨o, p⟩ := oe
-    have ho : o = t.start + 1 := by
-      unfold Token.plain? at hp
-      split at hp <;> (try split at hp) <;> simp_all
-    rw [hp] at h
-    simp only at h
-    split at h
-    · simp at h
-    · cases h
-      exact ho
+theorem entry?_start {a : Array Token} {j : Nat} {t : Token} {e : Entry}
+    (h : entry? a j t = some e) : e.path.1 = t.start + 1 := by
+  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
+  exact Models.GoImport.path?_start hp
 
 theorem mem_scan_index (a : Array Token) (j : Nat) (op : Bool) (e : Entry)
     (h : e ∈ scan a j op) :
-    ∃ i, ∃ hi : i < a.size, j ≤ i ∧ Models.GoImport.Token.path? a[i] = some e := by
+    ∃ i, ∃ hi : i < a.size, j ≤ i ∧ entry? a i a[i] = some e := by
   rw [scan] at h
   split at h
   · rename_i hj
     rcases List.mem_append.1 h with h | h
     · refine ⟨j, hj, Nat.le_refl _, ?_⟩
       split at h
-      · cases hp : Models.GoImport.Token.path? a[j] <;> simp_all
+      · cases hp : entry? a j a[j] <;> simp_all
       · simp at h
     · obtain ⟨i, hi, hji, he⟩ := mem_scan_index a (j + 1) _ e h
       exact ⟨i, hi, by omega, he⟩
@@ -237,74 +235,63 @@ termination_by a.size - j
 
 theorem scan_sorted (a : Array Token)
     (hs : ∀ i k (hi : i < a.size) (hk : k < a.size), i < k → a[i].start < a[k].start)
-    (j : Nat) (op : Bool) : (scan a j op).Pairwise (fun e f => e.1 < f.1) := by
+    (j : Nat) (op : Bool) : (scan a j op).Pairwise (fun e f => e.path.1 < f.path.1) := by
   rw [scan]
   split
   · rename_i hj
     rw [List.pairwise_append]
     refine ⟨?_, scan_sorted a hs (j + 1) _, ?_⟩
     · split
-      · cases Models.GoImport.Token.path? a[j] <;> simp
+      · cases entry? a j a[j] <;> simp
       · simp
     · intro e he f hf
-      have h1 : e.1 = a[j].start + 1 := by
+      have h1 : e.path.1 = a[j].start + 1 := by
         split at he
-        · cases hp : Models.GoImport.Token.path? a[j] with
-          | none => simp [hp] at he
-          | some x =>
-            simp [hp] at he
-            subst he
-            exact path?_start hp
+        · exact entry?_start (Option.mem_toList.1 he)
         · simp at he
       obtain ⟨i, hi, hji, hf'⟩ := mem_scan_index a (j + 1) _ f hf
       have := hs j i hj hi (by omega)
-      rw [h1, path?_start hf']
+      rw [h1, entry?_start hf']
       omega
   · simp
 termination_by a.size - j
 
-theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < String.utf8Len cs :=
-  Models.GoLex.utf8Len_pos h
-
-theorem lex_go_sorted (n : Nat) (cs : List Char) (start : Nat) :
-    (∀ t ∈ lex.go n cs start, start ≤ t.start) ∧
-      (lex.go n cs start).Pairwise (fun t u => t.start < u.start) :=
-  Models.GoLex.lex_go_sorted n cs start
-
-theorem tokens_sorted (cs : List Char) :
-    (tokens cs).Pairwise (fun t u => t.start < u.start) :=
-  Models.GoLex.tokens_sorted cs
+theorem run_eq (s : String) :
+    extractor.run s = (scan (tokens s.toList).toArray 0 false).map Models.GoImport.observation := by
+  rw [extractor]
 
 theorem sound : Mitos.SoundWrt Models.GoImport.model extractor := by
-  intro s f hf
-  have hf' : f ∈ (scan (tokens s.toList).toArray 0 false).map Models.GoImport.fact := hf
-  obtain ⟨e, he, rfl⟩ := List.mem_map.1 hf'
+  intro s o ho
+  rw [run_eq] at ho
+  obtain ⟨e, he, rfl⟩ := List.mem_map.1 ho
   obtain ⟨i, -, hl, hp, he⟩ :=
     (mem_scan (tokens s.toList) 0 false (by simp [open_zero]) e).1 he
-  exact (⟨e, ⟨i, hl, hp, he⟩, rfl⟩ : ∃ e', Models.GoImport.Imports s.toList e' ∧
-    Models.GoImport.fact e = Models.GoImport.fact e')
+  exact ⟨e, ⟨i, hl, hp, he⟩, rfl⟩
 
 theorem complete : Mitos.CompleteWrt Models.GoImport.model extractor := by
-  intro s f hf
-  obtain ⟨e, ⟨i, hl, hp, he⟩, rfl⟩ := hf
-  refine ⟨Models.GoImport.fact e, ?_, rfl, rfl⟩
-  show Models.GoImport.fact e ∈ (scan (tokens s.toList).toArray 0 false).map Models.GoImport.fact
+  rintro s o ⟨e, ⟨i, hl, hp, he⟩, rfl⟩
+  rw [run_eq]
   exact List.mem_map.2
     ⟨e, (mem_scan _ 0 false (by simp [open_zero]) e).2 ⟨i, Nat.zero_le _, hl, hp, he⟩, rfl⟩
 
-theorem anchored : Mitos.Anchored extractor := by
-  intro s
-  refine ⟨?_, fun f hf => Models.GoImport.holds_anchored (sound s f hf)⟩
-  apply Mitos.InFileOrder.of_lt
-  show ((scan (tokens s.toList).toArray 0 false).map Models.GoImport.fact).Pairwise _
-  rw [List.pairwise_map]
+theorem inFileOrder (s : String) :
+    (extractor.run s).Pairwise (Mitos.Before Models.GoImport.model.types) := by
+  rw [run_eq, List.pairwise_map]
   have hs : ∀ i k (hi : i < (tokens s.toList).toArray.size)
       (hk : k < (tokens s.toList).toArray.size), i < k →
       (tokens s.toList).toArray[i].start < (tokens s.toList).toArray[k].start := by
     intro i k hi hk hik
     simp only [List.getElem_toArray]
-    exact List.pairwise_iff_getElem.1 (tokens_sorted s.toList) i k (by simpa using hi)
-      (by simpa using hk) hik
-  exact (scan_sorted _ hs 0 false).imp fun h => by simpa [Models.GoImport.fact] using h
+    exact List.pairwise_iff_getElem.1 (Models.GoLex.tokens_sorted s.toList) i k
+      (by simpa using hi) (by simpa using hk) hik
+  refine (scan_sorted _ hs 0 false).imp fun {a b} h => Mitos.Before.of_lt fun x hx y hy => ?_
+  cases Option.some.inj ((Models.GoImport.site_observation a).symm.trans hx)
+  cases Option.some.inj ((Models.GoImport.site_observation b).symm.trans hy)
+  exact h
+
+theorem anchored : Mitos.Anchored Models.GoImport.model extractor := by
+  refine fun s => ⟨fun o ho => ?_, inFileOrder s⟩
+  obtain ⟨e, he, rfl⟩ := sound s o ho
+  exact ⟨Models.GoImport.conforms e, Models.GoImport.imports_read he⟩
 
 end GoImport

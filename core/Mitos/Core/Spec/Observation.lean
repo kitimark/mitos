@@ -1,296 +1,156 @@
 module
 
-public import Mitos.Core.Graph
+public import Mitos.Core
 public import Mathlib.Data.List.Nodup
 
 @[expose] public section
 
-/-!
-# Typed observations
+/-! What the observation contract of `Mitos.Core` gives, and what an adequate model refuses. -/
 
-An observation is one occurrence in one file: a type and named fields, each with its own bytes. A
-model declares its types (`ObsType`), and nothing in an observation says more than its type and its
-fields. A key is built from the fields' raw text (`KeyRule`), and the scope and the role come from
-the type and the file.
+namespace Mitos
 
-No model, plugin or runner uses these statements yet. `Mitos.Fact`, `Mitos.Model` and
-`Mitos.Run.admit` stay in force until they move here in one change (#1316). `view` gives that change
-the resolver's present input, and #1311 removes it.
--/
+/-! ## Types and fields -/
 
-namespace Mitos.Obs
+theorem declared?_eq_some {ts : List ObsType} {type : String} {names : List String}
+    {t : ObsType} {sh : Shape} (h : declared? ts type names = some (t, sh)) :
+    t ∈ ts ∧ t.name = type ∧ sh ∈ t.shapes ∧ sh.fields = names := by
+  simp only [declared?, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq, Prod.mk.injEq] at h
+  obtain ⟨t', ht, sh', hs, rfl, rfl⟩ := h
+  exact ⟨List.mem_of_find?_eq_some ht, by simpa using List.find?_some ht,
+    List.mem_of_find?_eq_some hs, by simpa using List.find?_some hs⟩
 
-/-! ## Observations -/
+theorem field?_eq_some {o : Observation} {n : String} {f : Field} (h : o.field? n = some f) :
+    f ∈ o.fields ∧ f.name = n :=
+  ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
-structure Field where
-  name : String
-  span : Span
-  text : String
-  deriving DecidableEq, Repr
+/-- A field name of an observation whose names are distinct finds that field. -/
+theorem field?_of_mem {o : Observation} (hn : o.names.Nodup) {f : Field} (hf : f ∈ o.fields) :
+    o.field? f.name = some f := by
+  cases h : o.field? f.name with
+  | none => exact absurd (List.find?_eq_none.1 h f hf) (by simp)
+  | some g =>
+    obtain ⟨hg, he⟩ := field?_eq_some h
+    rw [List.inj_on_of_nodup_map hn hg hf he]
 
-structure Observation where
-  type   : String
-  fields : List Field
-  deriving DecidableEq, Repr
+/-- An observation of a declared shape has a site, which is one of its fields. -/
+theorem site_of_conforms {ts : List ObsType} (hok : TypesOk ts) {o : Observation}
+    (h : Conforms ts o) :
+    ∃ t sh f, declared? ts o.type o.names = some (t, sh) ∧ o.names.Nodup ∧ f ∈ o.fields ∧
+      f.name = t.site ∧ site? ts o = some f.span := by
+  obtain ⟨⟨t, sh⟩, hd⟩ := Option.isSome_iff_exists.1 h
+  obtain ⟨ht, -, hs, hf⟩ := declared?_eq_some hd
+  obtain ⟨hnd, hsite, -⟩ := (hok.2 t ht).2.2 sh hs
+  rw [hf] at hnd hsite
+  obtain ⟨f, hm, hn⟩ := List.mem_map.1 hsite
+  refine ⟨t, sh, f, hd, hnd, hm, hn, ?_⟩
+  have := field?_of_mem hnd hm
+  rw [hn] at this
+  simp [site?, hd, this]
 
-def Observation.names (o : Observation) : List String := o.fields.map (·.name)
+private theorem type_eq {ts : List ObsType} (hok : TypesOk ts) {a b : Observation} {t t' : ObsType}
+    {sh sh' : Shape} (ha : declared? ts a.type a.names = some (t, sh))
+    (hb : declared? ts b.type b.names = some (t', sh')) (h : a.type = b.type) : t = t' := by
+  obtain ⟨hm, hn, -⟩ := declared?_eq_some ha
+  obtain ⟨hm', hn', -⟩ := declared?_eq_some hb
+  exact List.inj_on_of_nodup_map hok.1 hm hm' (hn.trans (h.trans hn'.symm))
 
-def Observation.texts (o : Observation) : List String := o.fields.map (·.text)
+/-- A key that is built has the kind of its rule, whose shape and type are declared, and a gap has
+no key. -/
+theorem ident?_not_gap {ts : List ObsType} (hok : TypesOk ts) {o : Observation} {i : Identity}
+    (h : ident? ts o = some i) :
+    ∃ t ∈ ts, t.name = o.type ∧ t.gap = false ∧ ∃ sh ∈ t.shapes, ∃ k ∈ sh.key, i.kind = k.kind := by
+  simp only [ident?, Option.bind_eq_bind, Option.bind_eq_some_iff, Prod.exists] at h
+  obtain ⟨t, sh, hd, k, hk, hi⟩ := h
+  obtain ⟨ht, hn, hs, -⟩ := declared?_eq_some hd
+  obtain ⟨-, -, hkey⟩ := (hok.2 t ht).2.2 sh hs
+  obtain ⟨ps, -, rfl⟩ := Option.map_eq_some_iff.1 hi
+  exact ⟨t, ht, hn, (hkey k hk).1, sh, hs, k, hk, rfl⟩
 
-def Observation.field? (o : Observation) (name : String) : Option Field :=
-  o.fields.find? (·.name == name)
+/-! ## No splicing -/
 
-/-! ## Types -/
+/-- **No observation is a mix of two others.** When `a`, `b` and `c` have one type and hold in one
+file, and each field of `c` is a field of `a` or of `b`, then `c` is `a` or `b`. -/
+theorem mix_holds {M : Model} (hok : TypesOk M.types)
+    (hc : ∀ s o, M.Holds s o → Conforms M.types o) (hu : SiteUnique M) {s : String}
+    {a b c : Observation} (ha : M.Holds s a) (hb : M.Holds s b) (h : M.Holds s c)
+    (hta : c.type = a.type) (htb : c.type = b.type)
+    (hmix : ∀ f ∈ c.fields, f ∈ a.fields ∨ f ∈ b.fields) : c = a ∨ c = b := by
+  obtain ⟨t, sh, f, hd, -, hf, hn, hsite⟩ := site_of_conforms hok (hc s c h)
+  have key : ∀ d, M.Holds s d → c.type = d.type → f ∈ d.fields → c = d := by
+    intro d hdh htd hfd
+    obtain ⟨t', sh', g, hd', hnd, hg, hgn, hsite'⟩ := site_of_conforms hok (hc s d hdh)
+    obtain rfl := type_eq hok hd hd' htd
+    have : f = g := List.inj_on_of_nodup_map hnd hfd hg (hn.trans hgn.symm)
+    exact hu s c d h hdh htd (by rw [hsite, hsite', this])
+  rcases hmix f hf with hfa | hfb
+  · exact .inl (key a ha hta hfa)
+  · exact .inr (key b hb htb hfb)
 
-/-- A piece of a key: fixed text, or the raw text of a field. -/
-inductive Part where
-  | lit (text : String)
-  | field (name : String)
-  deriving DecidableEq, Repr
+/-! ## Extractors of an adequate model -/
 
-/-- The identity that an observation names. Its key is raw source text and fixed text, joined. A
-decoded name, such as an unescaped path, is no key: a relation derives it and says so. No condition
-here stops two field lists that join to one text, such as `ab`, `c` and `a`, `bc`, so a rule of
-several fields needs a separator that they cannot hold. Its model review checks that. -/
-structure KeyRule where
-  kind  : String
-  parts : List Part
-  deriving DecidableEq, Repr
+theorem mem_run_iff {M : Model} {x : Extractor} (hs : SoundWrt M x) (hc : CompleteWrt M x)
+    {s : String} {o : Observation} : o ∈ x.run s ↔ M.Holds s o :=
+  ⟨hs s o, hc s o⟩
 
-/-- The fields of an observation, in this order. Their spans may come in any order. -/
-structure Shape where
-  fields : List String
-  key    : Option KeyRule := none
-  deriving DecidableEq, Repr
+/-- Two extractors that meet the obligations of one model find the same observations in each file,
+and each of them once. -/
+theorem run_perm {M : Model} (hok : TypesOk M.types) {x y : Extractor}
+    (hx : Anchored M x) (hxs : SoundWrt M x) (hxc : CompleteWrt M x)
+    (hy : Anchored M y) (hys : SoundWrt M y) (hyc : CompleteWrt M y) (s : String) :
+    (x.run s).Perm (y.run s) := by
+  have nodup : ∀ {z : Extractor}, Anchored M z → (z.run s).Nodup := by
+    intro z hz
+    refine (List.Pairwise.imp_of_mem ?_ (hz s).2)
+    rintro a b ha - hab rfl
+    obtain ⟨-, -, f, -, -, -, -, hsite⟩ := site_of_conforms hok ((hz s).1 a ha).1
+    exact Nat.lt_irrefl _ ((hab _ hsite _ hsite).2 rfl)
+  exact (List.perm_ext_iff_of_nodup (nodup hx) (nodup hy)).2 fun o =>
+    (mem_run_iff hxs hxc).trans (mem_run_iff hys hyc).symm
 
-structure ObsType where
-  name   : String
-  scope  : Scope
-  /-- The field whose span tells two occurrences of the type apart. -/
-  site   : String
-  shapes : List Shape
-  /-- A form that the model recognises and does not support. It is reported, and it has no key. -/
-  gap    : Bool := false
-  deriving DecidableEq, Repr
+def Extractor.empty : Extractor := ⟨fun _ => []⟩
 
-def KeyRule.fields (k : KeyRule) : List String :=
-  k.parts.filterMap fun | .field n => some n | .lit _ => none
+/-- One answer for every file is never right, nothing and everything included. -/
+theorem Model.Adequate.constant_not_sound_complete {M : Model} {ex : ModelExamples}
+    {x : Extractor} (h : M.Adequate ex) (hx : ∀ s t, x.run s = x.run t) :
+    ¬ (SoundWrt M x ∧ CompleteWrt M x) := fun ⟨hs, hc⟩ => by
+  obtain ⟨g, hg, g', hg', o, ho, hne⟩ := h.told_apart
+  have := hc _ _ ((h.exact g hg o).2 ho)
+  rw [hx g.file g'.file] at this
+  exact hne o ((h.exact g' hg' o).1 (hs _ _ this)) ⟨rfl, rfl⟩
 
-def Shape.Ok (t : ObsType) (sh : Shape) : Prop :=
-  sh.fields.Nodup ∧ t.site ∈ sh.fields ∧
-    ∀ k ∈ sh.key, t.gap = false ∧ k.fields ≠ [] ∧ ∀ n ∈ k.fields, n ∈ sh.fields
+/-- To give in each file all that some golden file holds is not right either. -/
+theorem Model.Adequate.everything_not_sound {M : Model} {ex : ModelExamples} (h : M.Adequate ex) :
+    ¬ SoundWrt M ⟨fun _ => ex.golden.flatMap (·.observations)⟩ := fun hs => by
+  obtain ⟨g, hg, g', hg', o, ho, hne⟩ := h.told_apart
+  exact hne o ((h.exact g' hg' o).1 (hs _ _ (List.mem_flatMap.2 ⟨g, hg, ho⟩))) ⟨rfl, rfl⟩
 
-/-- Each type has a name of its own, and each of its shapes a field list of its own, so an
-observation has at most one type and one shape. -/
-def TypesOk (ts : List ObsType) : Prop :=
-  (ts.map (·.name)).Nodup ∧
-    ∀ t ∈ ts, t.shapes ≠ [] ∧ (t.shapes.map (·.fields)).Nodup ∧ ∀ sh ∈ t.shapes, sh.Ok t
+theorem Model.Adequate.sound_on_golden {M : Model} {ex : ModelExamples} {x : Extractor}
+    (h : M.Adequate ex) (hs : SoundWrt M x) :
+    ∀ g ∈ ex.golden, ∀ o ∈ x.run g.file, o ∈ g.observations :=
+  fun g hg o ho => (h.exact g hg o).1 (hs g.file o ho)
 
-instance (t : ObsType) (sh : Shape) : Decidable (sh.Ok t) := by unfold Shape.Ok; infer_instance
+theorem Model.Adequate.complete_on_golden {M : Model} {ex : ModelExamples} {x : Extractor}
+    (h : M.Adequate ex) (hc : CompleteWrt M x) :
+    ∀ g ∈ ex.golden, ∀ o ∈ g.observations, o ∈ x.run g.file :=
+  fun g hg o ho => hc g.file o ((h.exact g hg o).2 ho)
 
-instance (ts : List ObsType) : Decidable (TypesOk ts) := by unfold TypesOk; infer_instance
+/-- A sound extractor emits only what an adequate model declares. -/
+theorem Model.Adequate.sound_declared {M : Model} {ex : ModelExamples} {x : Extractor}
+    (h : M.Adequate ex) (hs : SoundWrt M x) : ∀ s, ∀ o ∈ x.run s, Conforms M.types o :=
+  fun s o ho => h.conforms s o (hs s o ho)
 
-/-- The type and the shape that `ts` declares for an observation with this type and these field
-names. -/
-def declared? (ts : List ObsType) (type : String) (names : List String) :
-    Option (ObsType × Shape) := do
-  let t ← ts.find? (·.name == type)
-  let sh ← t.shapes.find? (·.fields == names)
-  pure (t, sh)
+theorem Model.Adequate.empty_not_complete {M : Model} {ex : ModelExamples} (h : M.Adequate ex) :
+    ¬ CompleteWrt M .empty := fun hc =>
+  h.constant_not_sound_complete (fun _ _ => rfl) ⟨fun _ _ ho => absurd ho List.not_mem_nil, hc⟩
 
-def Conforms (ts : List ObsType) (o : Observation) : Prop :=
-  (declared? ts o.type o.names).isSome
+theorem Model.nothing_holds_not_adequate (ts : List ObsType) (ex : ModelExamples) :
+    ¬ Model.Adequate ⟨ts, fun _ _ => False⟩ ex := fun h =>
+  h.empty_not_complete fun _ _ ho => ho.elim
 
-instance (ts : List ObsType) (o : Observation) : Decidable (Conforms ts o) := by
-  unfold Conforms; infer_instance
+theorem Model.everything_holds_not_adequate (ts : List ObsType) (ex : ModelExamples) :
+    ¬ Model.Adequate ⟨ts, fun _ _ => True⟩ ex := fun h => by
+  obtain ⟨g, -, g', hg', o, -, hne⟩ := h.told_apart
+  exact hne o ((h.exact g' hg' o).1 trivial) ⟨rfl, rfl⟩
 
-def Part.text? (o : Observation) : Part → Option String
-  | .lit s => some s
-  | .field n => (o.field? n).map (·.text)
-
-def KeyRule.ident? (k : KeyRule) (o : Observation) : Option Identity :=
-  (k.parts.mapM (Part.text? o)).map fun ps => ⟨k.kind, String.ofList (ps.flatMap String.toList)⟩
-
-/-- The identity that `o` names, when its shape has a key. -/
-def ident? (ts : List ObsType) (o : Observation) : Option Identity := do
-  let (_, sh) ← declared? ts o.type o.names
-  let k ← sh.key
-  k.ident? o
-
-/-- The span that tells `o` apart from the other observations of its type in the file. -/
-def site? (ts : List ObsType) (o : Observation) : Option Span := do
-  let (t, _) ← declared? ts o.type o.names
-  let f ← o.field? t.site
-  pure f.span
-
-/-! ## Extractors and models -/
-
-structure Extractor where
-  run : String → List Observation
-
-structure Model where
-  types : List ObsType
-  Holds : String → Observation → Prop
-
-def FieldsRead (s : String) (o : Observation) : Prop :=
-  ∀ f ∈ o.fields, f.span.text s.toList = some f.text.toList
-
-instance (s : String) (o : Observation) : Decidable (FieldsRead s o) := by
-  unfold FieldsRead; infer_instance
-
-/-- `a` may stand before `b`: its site starts no later, and earlier when the two have one type. -/
-def Before (ts : List ObsType) (a b : Observation) : Prop :=
-  ∀ x ∈ site? ts a, ∀ y ∈ site? ts b, x.start ≤ y.start ∧ (a.type = b.type → x.start < y.start)
-
-instance (ts : List ObsType) (a b : Observation) : Decidable (Before ts a b) := by
-  unfold Before; infer_instance
-
-/-- Every observation has a declared shape, every field reads its text in the file, and the
-observations come in the order of their sites. -/
-def Anchored (M : Model) (x : Extractor) : Prop :=
-  ∀ s, (∀ o ∈ x.run s, Conforms M.types o ∧ FieldsRead s o) ∧ (x.run s).Pairwise (Before M.types)
-
-def SoundWrt (M : Model) (x : Extractor) : Prop :=
-  ∀ s, ∀ o ∈ x.run s, M.Holds s o
-
-/-- Every occurrence is found, with its own spans: a second read of one key counts. -/
-def CompleteWrt (M : Model) (x : Extractor) : Prop :=
-  ∀ s o, M.Holds s o → o ∈ x.run s
-
-/-- The start of a site belongs to one occurrence of a type. So no mix of two occurrences holds
-(`mix_holds`). -/
-def SiteUnique (M : Model) : Prop :=
-  ∀ s a b, M.Holds s a → M.Holds s b → a.type = b.type →
-    (site? M.types a).map (·.start) = (site? M.types b).map (·.start) → a = b
-
-/-! ## Adequate models -/
-
-/-- An observation, and by hand what its type must make of it. Without the last three, a type with a
-wrong key, or with none, would pass each golden file. -/
-structure GoldenFact where
-  obs   : Observation
-  ident : Option Identity
-  scope : Scope
-  gap   : Bool := false
-  deriving DecidableEq, Repr
-
-structure GoldenFile where
-  file  : String
-  facts : List GoldenFact
-
-def GoldenFile.observations (g : GoldenFile) : List Observation := g.facts.map (·.obs)
-
-def GoldenFact.Meant (ts : List ObsType) (e : GoldenFact) : Prop :=
-  ident? ts e.obs = e.ident ∧
-    (declared? ts e.obs.type e.obs.names).map (fun d => (d.1.scope, d.1.gap)) =
-      some (e.scope, e.gap)
-
-instance (ts : List ObsType) (e : GoldenFact) : Decidable (e.Meant ts) := by
-  unfold GoldenFact.Meant; infer_instance
-
-structure ModelExamples where
-  golden : List GoldenFile
-
-/-- What the golden files must show about a field `n` that shares a shape with others: two
-occurrences in one file, since an exact golden file tells the right grouping from a wrong one only
-then. They take `n` from two places, or the model proves that all occurrences in a file share it,
-such as the package that a `.proto` file names once. A type that occurs at most once in a file, as
-the model then proves, has nothing to group. -/
-def Grouped (M : Model) (ex : ModelExamples) (t : ObsType) (sh : Shape) (n : String) : Prop :=
-  (∃ g ∈ ex.golden, ∃ a ∈ g.observations, ∃ b ∈ g.observations, a ≠ b ∧
-    a.type = t.name ∧ b.type = t.name ∧ a.names = sh.fields ∧ b.names = sh.fields ∧
-    ((a.field? n).map (·.span) ≠ (b.field? n).map (·.span) ∨
-      ∀ s a b, M.Holds s a → M.Holds s b → a.type = t.name → b.type = t.name →
-        a.names = sh.fields → b.names = sh.fields → a.field? n = b.field? n)) ∨
-  ∀ s a b, M.Holds s a → M.Holds s b → a.type = t.name → b.type = t.name → a = b
-
-structure Model.Adequate (M : Model) (ex : ModelExamples) : Prop where
-  typesOk : TypesOk M.types
-  exact : ∀ g ∈ ex.golden, ∀ o, M.Holds g.file o ↔ o ∈ g.observations
-  meant : ∀ g ∈ ex.golden, ∀ e ∈ g.facts, e.Meant M.types
-  read : ∀ g ∈ ex.golden, ∀ o ∈ g.observations, FieldsRead g.file o
-  conforms : ∀ s o, M.Holds s o → Conforms M.types o
-  siteUnique : SiteUnique M
-  /-- A model declares no shape that its golden files do not show. -/
-  shown : ∀ t ∈ M.types, ∀ sh ∈ t.shapes, ∃ g ∈ ex.golden, ∃ o ∈ g.observations,
-    o.type = t.name ∧ o.names = sh.fields
-  grouped : ∀ t ∈ M.types, ∀ sh ∈ t.shapes, ∀ n ∈ sh.fields, n ≠ t.site → Grouped M ex t sh n
-  told_apart : ∃ g ∈ ex.golden, ∃ g' ∈ ex.golden, ∃ o ∈ g.observations,
-    ∀ e ∈ g'.observations, ¬ (e.type = o.type ∧ e.texts = o.texts)
-
-/-! ## Admission -/
-
-/-- What a worker prints for an observation: all of it but the texts. -/
-structure Mark where
-  type   : String
-  fields : List (String × Span)
-  deriving DecidableEq, Repr
-
-def Observation.mark (o : Observation) : Mark := ⟨o.type, o.fields.map fun f => (f.name, f.span)⟩
-
-/-- A mark with what the trusted selection knows about its file. -/
-structure Reading where
-  repo   : String
-  rev    : String
-  path   : String
-  text   : String
-  origin : Assumption
-  role   : Role
-  /-- The types of the model that selected the file, never those of a mark or a report. -/
-  types  : List ObsType
-  mark   : Mark
-  deriving DecidableEq, Repr
-
-structure Placed where
-  id     : Nat
-  repo   : String
-  rev    : String
-  path   : String
-  origin : Assumption
-  role   : Role
-  scope  : Scope
-  gap    : Bool
-  ident  : Option Identity
-  site   : Span
-  obs    : Observation
-  deriving DecidableEq, Repr
-
-/-- The observation at the mark's spans. One field that does not read refuses all of it. -/
-def Mark.read (m : Mark) (text : String) : Option Observation :=
-  (m.fields.mapM fun (n, sp) => (Span.text sp text.toList).map fun t =>
-    (⟨n, sp, String.ofList t⟩ : Field)).map (⟨m.type, ·⟩)
-
-def Reading.place (r : Reading) (id : Nat) : Option Placed := do
-  let (t, _) ← declared? r.types r.mark.type (r.mark.fields.map (·.1))
-  let o ← r.mark.read r.text
-  let site ← site? r.types o
-  pure { id, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin, role := r.role
-         scope := t.scope.within r.role, gap := t.gap, ident := ident? r.types o, site, obs := o }
-
-/-- The reading at position `i` gives the observation with id `i`, or none. -/
-def admit (rs : List Reading) : List Placed :=
-  rs.zipIdx.filterMap fun (r, i) => r.place i
-
-/-! ## The view of the present resolver -/
-
-/-- How the present resolver reads a type: its fact kind, and the identity kind that it matches. -/
-structure ViewRow where
-  type      : String
-  kind      : FactKind
-  identKind : String
-  deriving DecidableEq, Repr
-
-/-- The fact that the present resolver reads for `p`. A gap has none. Neither has a key that is not
-the text of the site, since a `Fact` anchors its key at its one span. -/
-def view (rows : List ViewRow) (p : Placed) : Option Located := do
-  let row ← rows.find? (·.type == p.obs.type)
-  let i ← p.ident
-  let f ← p.obs.fields.find? (·.span == p.site)
-  if p.gap = false ∧ f.text = i.key then
-    pure { id := p.id, repo := p.repo, rev := p.rev, path := p.path, origin := p.origin
-           role := p.role
-           fact := { kind := row.kind, ident := ⟨row.identKind, i.key⟩, span := p.site
-                     scope := p.scope } }
-  else none
-
-end Mitos.Obs
+end Mitos

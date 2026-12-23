@@ -54,7 +54,7 @@ Read `web -> sdk` from consumer to provider. The requirement in web's
 `example.com/sdk`. The view gives both commits and zero-based UTF-8 byte
 offsets plus lengths. The assumptions name the extractors behind the edge.
 The CLI replaces characters outside printable ASCII with `?`. Use graph.json
-for exact text. Check the two lines and replay the report's fact spans against Git.
+for exact text. Check the two lines and replay the report's field spans against Git.
 
 ```sh
 git -C "$d/web" grep -nF example.com/sdk HEAD -- go.mod
@@ -118,9 +118,10 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
 mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clones" --rescan
 ```
 
-- **Supplied facts** checks the reported marks against selected files in
-  scan order. It rechecks mark limits, order and uniqueness, reads keys from
-  their UTF-8 byte spans, and regenerates facts, ids, endpoints, chains,
+- **Supplied observations** checks the reported marks against selected files in
+  scan order. It rechecks mark limits, order and uniqueness, reads the text of
+  each field from its UTF-8 byte span, and regenerates observations, keys, facts,
+  ids, endpoints, chains,
   assumptions, unresolved requirements and designated pairs. Roles, scopes
   and exclusions come from the workspace's models, never the report. The entire
   report must match, including the plugin input digests, counts and skips.
@@ -132,12 +133,13 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
   a mismatch. This verifies the scan under the current extraction policies.
   Both modes display the remaining coverage gaps for policy skips such as
   oversized blobs or unreadable paths.
-- **Kinds** come from each model's reviewed `emits` declaration: the
-  fact kind, identity kind and scope of every fact the model can state. Gate 6 proves
-  that it covers them. A scan and a verification both
-  read it from the plugin's worker with `mitos-gate extract emits`, never from
-  the report. A scan refuses a file that has an undeclared mark, and a
-  verification rejects a report that has one. A declaration gives the scope
+- **Types** come from each model's reviewed `types` declaration: the
+  name, scope and fields of every observation the model can state, and how its key
+  is made from the fields. Gate 6 proves that it covers them. A scan and a verification both
+  read it from the plugin's worker with `mitos-gate extract types`, never from
+  the report. Both stop when the types contradict each other. A scan refuses a file
+  that has a mark of an undeclared type or shape, or two marks of one type at the same site,
+  and a verification rejects a report that has one. A declaration gives the scope
   before the file's role narrows it, so a fact in a test file has scope
   `test` although no model declares that scope. Use `--rescan` to establish which
   marks the plugins actually emitted.
@@ -248,7 +250,7 @@ to one snapshot per plugin. Concurrent writers can cause misses.
 accidental corruption. Anyone who can replace both files can forge a result.
 Keep it private, avoid caches supplied by a repository or an untrusted CI job,
 and omit `--result-cache` for an independent replay. The runner rejects combining
-it with a custom `--gate`. The on-disk data under `mitos-results-v1/` contains
+it with a custom `--gate`. The on-disk data under `mitos-results-v2/` contains
 digests and mark metadata, including source positions.
 
 ## Read the real sample by provider
@@ -323,7 +325,7 @@ git -C "$clones/grpc.git" grep -nF 'module google.golang.org/grpc' c9ab42cdb0a2b
 
 [Argo CD line 119](https://github.com/argoproj/argo-cd/blob/94037c4d4e1af4bd0651d37a179fbd9e347e668c/go.mod#L119)
 requests v1.84.0. [gRPC line 1](https://github.com/grpc/grpc-go/blob/c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7/go.mod#L1)
-declares the module path. The version lies outside the 22-byte match.
+declares the module path. The requested version is a field of its own, outside the 22-byte key.
 An optional online check connects the sampled gRPC commit to v1.85.0.
 
 ```sh
@@ -365,14 +367,37 @@ command finds a module by that file name alone (#332). `GhaUses` and
 `excluded` in graph.json names the plugin, repository, path and reason.
 An exclusion follows the reviewed policy, so it does not make coverage
 incomplete. `skipped` still lists the gaps, such as links and oversized blobs.
-Version 2 of graph.json added `role` and `excluded`. The tools refuse
-version 1 reports. Scan again to replace one.
+
+## The report format
+
+graph.json is version 3. The tools refuse every other version. Scan again to
+replace an older report.
+
+| Part | What it holds |
+|---|---|
+| `plugins` | Each plugin's inputs digest and the types its model declares |
+| `observations` | Each occurrence: its type, its named fields with byte span and text, its key, role, scope and origin |
+| `view` | How each type reads as a `requires` or a `provides` for the resolver |
+| `edges`, `unresolved` | The answers. A chain holds the facts it rests on, each with the id of its observation |
+
+The resolver still works on facts, and `view` makes them: a row gives a type its fact kind,
+and the identity kind to match on. It maps `go-package` to `go-module`, so an
+import joins only a module with exactly its path. The view goes when
+the resolver reads observations (#1311).
+
+A type that `view` has no row for gives no fact, so its observations reach no
+edge and no unresolved requirement. They count as incomplete coverage: graph.md
+gives their number as `unviewed`, and the viewers and `verify` print it as
+`outside the view`. A new model needs a row in `viewRows` to join the graph.
 
 ## When a provider is missing
 
 Read the full-scan counts first. A skipped path never reached a worker.
 A worker failure, refused file or refused reading leaves a gap. Inspect
 `skipped`, `notUtf8Paths`, `files[].ends` and `refused` in graph.json.
+Inspect `observations` too. One with `gap: true` is a form that its model
+recognizes but does not resolve. One whose type has no row in `view` gives no
+fact, so it is listed as `Outside the view` and never as unresolved.
 Unresolved requirements were admitted but lack a match in the graph.
 Only a view with no edges, unresolved requirements or reported gaps says
 `No matches`. Without pins the view covers all files.

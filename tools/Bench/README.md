@@ -267,7 +267,8 @@ The full counts follow the [file role policy](../../run/README.md#file-roles-and
 A separate script, with its own copy of the policy, projected them from the reports of
 `d7f125b` and the pinned Git trees before the first scan with roles (#1315). A
 commit from before the policy has other full counts and another report version, so
-it cannot be an arm either.
+it cannot be an arm either. The same holds for a commit from before version 3 of
+graph.json (#1316), whose report has no `observations`.
 
 Before fetching repositories or building workers, the observer checks
 both exported workspaces against the names in `Bench.Compare.plugins`.

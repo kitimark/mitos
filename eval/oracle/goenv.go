@@ -13,13 +13,13 @@ type osImport struct {
 	dot   bool
 }
 
-func goEnv(file string) ([]Fact, error) {
+func goEnv(file string) ([]Observation, error) {
 	f, err := parseGo(file)
 	if err != nil {
 		return nil, err
 	}
 	imp := osImportOf(f)
-	var facts []Fact
+	var observations []Observation
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok || len(call.Args) != 1 || !imp.reads(ast.Unparen(call.Fun)) {
@@ -34,10 +34,10 @@ func goEnv(file string) ([]Fact, error) {
 			err = unquoteErr
 			return false
 		}
-		facts = append(facts, Fact{Requires, key})
+		observations = append(observations, Observation{"go.env-read", []Field{{"key", key}}})
 		return true
 	})
-	return facts, err
+	return observations, err
 }
 
 func osImportOf(f *ast.File) osImport {

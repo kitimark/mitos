@@ -17,6 +17,15 @@ table, wave schedule and path lists are in git history at 0a2c943.
 independent model authorship and sandboxed author evidence remain part of the experiment.
 Historical decisions below that name the label describe the policy at the time.
 
+**Observation update (#1316).** Typed observations replaced the marks and facts that this plan
+describes. A mark is now a type with named fields, each with its span. The model's `types` declares
+the scope and how a key is made. `CompleteWrt` asks for each occurrence, not for each key, and gate 7
+compares types and field texts. Version 3 of graph.json holds the observations, and `expected.tsv` and
+`triage.tsv` have the columns in the [oracle contract](../eval/oracle/README.md). `Mitos.InFileOrder`
+is now `List.Pairwise (Mitos.Before M.types)`, stated in `Mitos.Anchored`. In the GhaUses
+model `entriesFrom` replaced `factsFrom`, and `observations_read` replaced `facts_anchored`. Decisions
+below keep the words of their time.
+
 **Exit criteria**
 
 1. **Gates 0 to 7.** `lake exe mitos-gate accept --all --judge` accepts every plugin in
@@ -246,6 +255,9 @@ accept time against exit criterion 7 (#953).
 
 ## The corpus format
 
+
+This is the Phase 3 format. #1316 replaced the columns of `expected.tsv` and `triage.tsv`; the
+[oracle contract](../eval/oracle/README.md) has the present ones.
 
 ```text
 Models/<M>/Corpus/pins.tsv      case  path  repository  revision  licence (SPDX)

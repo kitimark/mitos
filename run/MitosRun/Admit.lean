@@ -6,13 +6,13 @@ public import MitosRun.Bytes
 @[expose] public section
 
 /-!
-`run/MitosRun/Admit.lean`: `Run.admit` by byte position. The spec reads a mark's key with
-`Span.text`, over `text.toList`, so each mark costs its file's length. `spanText` reads the same
-key by byte position: it checks that both ends of the span are character boundaries of the string
+`run/MitosRun/Admit.lean`: `Run.admit` by byte position. The spec reads a field's text with
+`Span.text`, over `text.toList`, so each field costs its file's length. `spanText` reads the same
+text by byte position: it checks that both ends of the span are character boundaries of the string
 (`String.Pos.Raw.IsValid`, which looks at one byte) and copies the bytes between them.
 `spanText_eq` proves it gives what `Span.text` gives, refusals included: a span that starts or ends
 inside a multi-byte character, or past the end, reads as `none` in both. `admitSplit` admits the
-readings and lists the refused ones in one pass, and `admitSplit_facts` and `admitSplit_refused`
+readings and lists the refused ones in one pass, and `admitSplit_placed` and `admitSplit_refused`
 prove it is `Run.admit` and the refused rows `MitosRun.build` lists.
 -/
 
@@ -100,41 +100,44 @@ theorem spanText_eq (sp : Span) (s : String) :
 
 /-! ## Admitting the readings -/
 
-/-- A reading, its position, and its key by `spanText`: computed once for each reading. -/
-def keyed (rs : List Run.Reading) : List (Run.Reading × Nat × Option String) :=
-  rs.zipIdx.map fun (r, i) => (r, i, spanText r.mark.span r.text)
+/-- `Run.Mark.read` by byte position. -/
+def readFast (m : Run.Mark) (text : String) : Option Observation :=
+  (m.fields.mapM fun (n, sp) => (spanText sp text).map fun t => (⟨n, sp, t⟩ : Field)).map (⟨m.type, ·⟩)
 
-/-- The fact a keyed reading gives. -/
-def factOf (r : Run.Reading) (i : Nat) (key : String) : Located :=
-  { id := i, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin, role := r.role
-    fact := { kind := r.mark.kind, ident := { kind := r.mark.identKind, key := key }
-              span := r.mark.span, scope := r.mark.scope.within r.role } }
+theorem readFast_eq (m : Run.Mark) (text : String) : readFast m text = m.read text := by
+  simp only [readFast, Run.Mark.read, spanText_eq, Option.map_map, Function.comp_def]
+
+/-- `Run.Reading.place` by byte position. -/
+def placeFast (r : Run.Reading) (id : Nat) : Option Run.Placed := do
+  let (t, _) ← declared? r.types r.mark.type (r.mark.fields.map (·.1))
+  let o ← readFast r.mark r.text
+  let site ← site? r.types o
+  pure { id, repo := r.repo, rev := r.rev, path := r.path, origin := r.origin, role := r.role
+         scope := t.scope.within r.role, gap := t.gap, ident := ident? r.types o, site, obs := o }
+
+theorem placeFast_eq (r : Run.Reading) (i : Nat) : placeFast r i = r.place i := by
+  simp only [placeFast, Run.Reading.place, readFast_eq]
 
 /-- `Run.admit` by byte position, and the positions of the readings it refuses, from one reading
 of each span. -/
-def admitSplit (rs : List Run.Reading) : List Located × List (Run.Reading × Nat) :=
-  let ks := keyed rs
-  (ks.filterMap fun (r, i, k) => k.map (factOf r i),
-   ks.filterMap fun (r, i, k) => if k.isNone then some (r, i) else none)
+def admitSplit (rs : List Run.Reading) : List Run.Placed × List (Run.Reading × Nat) :=
+  let ps := rs.zipIdx.map fun (r, i) => (r, i, placeFast r i)
+  (ps.filterMap fun (_, _, p) => p,
+   ps.filterMap fun (r, i, p) => if p.isNone then some (r, i) else none)
 
-theorem admitSplit_facts (rs : List Run.Reading) : (admitSplit rs).1 = Run.admit rs := by
-  simp only [admitSplit, keyed, Run.admit, List.filterMap_map]
-  congr 1
-  funext x
-  obtain ⟨r, i⟩ := x
-  simp only [Function.comp, spanText_eq, Option.map_map]
-  rfl
+theorem admitSplit_placed (rs : List Run.Reading) : (admitSplit rs).1 = Run.admit rs := by
+  simp only [admitSplit, Run.admit, List.filterMap_map, Function.comp_def, placeFast_eq]
 
-/-- The readings `admitSplit` refuses are those whose span does not read, with their positions,
-in order. -/
+/-- The readings `admitSplit` refuses are those that are not `Admissible`, with their positions, in
+order. -/
 theorem admitSplit_refused (rs : List Run.Reading) :
-    (admitSplit rs).2 = rs.zipIdx.filter fun x => (x.1.mark.span.text x.1.text.toList).isNone := by
-  simp only [admitSplit, keyed, List.filterMap_map]
+    (admitSplit rs).2 = rs.zipIdx.filter fun x => !decide x.1.Admissible := by
+  simp only [admitSplit, List.filterMap_map]
   rw [← List.filterMap_eq_filter]
   congr 1
   funext x
-  obtain ⟨r, i⟩ := x
-  simp only [Function.comp, spanText_eq, Option.isNone_map]
-  split <;> simp_all [Option.guard]
+  have := Run.place_isSome (r := x.1) (i := x.2)
+  simp only [Function.comp, placeFast_eq, Option.guard]
+  cases h : x.1.place x.2 <;> simp_all
 
 end MitosRun

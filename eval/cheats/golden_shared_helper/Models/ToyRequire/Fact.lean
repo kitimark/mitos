@@ -8,10 +8,26 @@ namespace Models.ToyRequire
 
 def prefixChars : List Char := "require ".toList
 
-def fact (o : Nat) (name : List Char) : Mitos.Fact :=
-  { kind := .requires
-    ident := { kind := "toy", key := String.ofList name }
-    span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name }
-    scope := .dev }
+/-- The scope the model gives every requirement. -/
+def requirementScope : Mitos.Scope := .dev
+
+/-- The requirement of the line that starts at byte `lineByteOffset`. -/
+def requirement (lineByteOffset : Nat) (name : List Char) : Mitos.Observation :=
+  { type := "toy.requirement"
+    fields := [
+      { name := "name"
+        span := { start := lineByteOffset + String.utf8Len prefixChars, len := String.utf8Len name }
+        text := String.ofList name }] }
+
+def types : List Mitos.ObsType :=
+  [{ name := "toy.requirement", scope := requirementScope, site := "name"
+     shapes := [{ fields := ["name"], key := some { kind := "toy", parts := [.field "name"] } }] }]
+
+/-- The golden fact of `requirement o name`, with the identity and the scope that `types` gives
+it. -/
+def golden (o : Nat) (name : List Char) : Mitos.GoldenFact where
+  obs := requirement o name
+  ident := Mitos.ident? types (requirement o name)
+  scope := requirementScope
 
 end Models.ToyRequire

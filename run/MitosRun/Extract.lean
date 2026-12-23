@@ -1,6 +1,5 @@
 module
 
-public import Mitos.Core.Obligations
 public import MitosProtocol.Identifier
 public import MitosProtocol.PathClass
 public import MitosProtocol.PathList
@@ -17,8 +16,9 @@ import all Lean.Data.Json.FromToJson.Basic
 protocol). The runner calls `select` on path lists and `run` on one or more independent
 groups per list. Calls share the compiled worker cache. Every line they
 print is read back against what was asked. A worker's marks pass the runner only when they are
-what an `Anchored` extractor prints: no `binds`, each once, in file order, at most `maxMarks`, and
-each of an emission that the plugin's model declares (`Mitos.Model.emits`).
+what an `Anchored` extractor prints: each of a type and a shape that the plugin's model declares
+(`Mitos.Model.types`), in the order of their sites, no site twice for one type, and at most
+`maxMarks`.
 -/
 
 namespace MitosRun
@@ -302,7 +302,7 @@ theorem parseSelect_eq_ok_iff {plugin out : String} {asked : List String} {sel :
 
 /-! ## Marks, as the worker prints them -/
 
-/-- A scope's tag, as `WorkerMain.markJson` prints it. -/
+/-- A scope's tag, as `extract types` prints it. -/
 def _root_.Mitos.Scope.tag : Scope → String
   | .runtime => "runtime" | .dev => "dev" | .test => "test" | .build => "build"
 
@@ -327,315 +327,212 @@ theorem _root_.Mitos.Scope.ofTag_eq_some_iff {s : String} {x : Scope} :
 theorem _root_.Mitos.Scope.ofTag_tag (x : Scope) : Scope.ofTag x.tag = some x :=
   Scope.ofTag_eq_some_iff.2 (Scope.table_complete x)
 
-/-- A fact kind's tag: `binds` carries a target on top of its tag. -/
-def _root_.Mitos.FactKind.tag : FactKind → String
-  | .provides => "provides" | .requires => "requires" | .binds _ => "binds"
-
-/-- The kinds that carry no target. -/
-def _root_.Mitos.FactKind.table : List (String × FactKind) := [("provides", .provides), ("requires", .requires)]
-
-theorem _root_.Mitos.FactKind.table_complete (x : FactKind) (h : ∀ t, x ≠ .binds t) : (x.tag, x) ∈ FactKind.table := by
-  cases x with
-  | provides => simp [FactKind.tag, FactKind.table]
-  | requires => simp [FactKind.tag, FactKind.table]
-  | binds t => exact absurd rfl (h t)
-
-theorem _root_.Mitos.FactKind.table_nodup_keys : (FactKind.table.map (·.1)).Nodup := by
-  simp [FactKind.table]
-
-def _root_.Mitos.FactKind.ofTag (s : String) : Option FactKind := (FactKind.table.find? (·.1 == s)).map (·.2)
-
-theorem _root_.Mitos.FactKind.ofTag_eq_some_iff {s : String} {x : FactKind} :
-    FactKind.ofTag s = some x ↔ (s, x) ∈ FactKind.table := by
-  unfold FactKind.ofTag FactKind.table
-  by_cases h1 : s = "provides" <;> by_cases h2 : s = "requires" <;> cases x <;> simp_all <;> grind
-
-/-- A mark as `WorkerMain.markJson` (`gate/MitosGate/Worker.lean`, `source`) prints it. -/
-def markJson (m : Run.Mark) : Json :=
-  let extra : List (String × Json) := match m.kind with
-    | .binds t => [("target", Json.mkObj [("kind", Lean.toJson t.kind), ("key", Lean.toJson t.key)])]
-    | _ => []
-  Json.mkObj ([("kind", Lean.toJson m.kind.tag), ("identKind", Lean.toJson m.identKind),
-    ("start", Lean.toJson m.span.start), ("len", Lean.toJson m.span.len),
-    ("scope", Lean.toJson m.scope.tag)] ++ extra)
-
-/-- What a mark's `target` field says of its kind: for a `binds` mark the target, for the other
-kinds nothing (the field is absent or null). -/
-def KindRead (fk : FactKind) (t : Except String Json) : Prop :=
-  match fk with
-  | .binds x => ∃ tj, t = .ok tj ∧ tj.getObjValAs? String "kind" = .ok x.kind ∧
-      tj.getObjValAs? String "key" = .ok x.key
-  | _ => t = .ok .null ∨ ∃ e, t = .error e
-
-def _root_.Mitos.Run.Mark.TargetRead (j : Json) (m : Run.Mark) : Prop :=
-  KindRead m.kind (j.getObjVal? "target")
-
-/-- The `kind` and `key` of a `binds` mark's target. -/
-def readTarget (t : Json) : Except String Identity := do
-  let kd ← t.getObjValAs? String "kind"
-  let v ← t.getObjValAs? String "key"
-  pure ⟨kd, v⟩
-
-theorem readTarget_eq_ok_iff {t : Json} {x : Identity} :
-    readTarget t = .ok x ↔ t.getObjValAs? String "kind" = .ok x.kind ∧
-      t.getObjValAs? String "key" = .ok x.key := by
-  obtain ⟨kd, v⟩ := x
-  unfold readTarget
-  cases h1 : t.getObjValAs? String "kind" <;> cases h2 : t.getObjValAs? String "key" <;>
-    simp [bind, Except.bind, pure, Except.pure]
-
-/-- A kind that carries no target, from its tag. -/
-def plainKind (k : String) : Except String FactKind :=
-  match FactKind.ofTag k with
-  | some fk => pure fk
-  | none => throw "unknown kind"
-
-theorem plainKind_eq_ok_iff {k : String} {fk : FactKind} :
-    plainKind k = .ok fk ↔ (k, fk) ∈ FactKind.table := by
-  unfold plainKind
-  cases h : FactKind.ofTag k with
-  | none =>
-    simp only [reduceCtorEq, false_iff]
-    intro hm
-    have := FactKind.ofTag_eq_some_iff.2 hm
-    simp_all
-  | some y =>
-    simp only [pure, Except.pure, Except.ok.injEq]
-    rw [FactKind.ofTag_eq_some_iff] at h
-    constructor
-    · rintro rfl; exact h
-    · intro hm
-      simp only [FactKind.table, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hm h
-      grind
-
-/-- A mark's kind from its tag and its `target` field. -/
-def parseKind (k : String) (target : Except String Json) : Except String FactKind :=
-  if k == "binds" then
-    match target with
-    | .ok t => match readTarget t with
-      | .ok x => .ok (.binds x)
-      | .error e => .error e
-    | .error _ => throw "a binds mark has no target"
-  else
-    match target with
-    | .ok .null | .error _ => plainKind k
-    | .ok _ => throw "a mark that is not binds has a target"
-
-theorem parseKind_eq_ok_iff {k : String} {t : Except String Json} {fk : FactKind} :
-    parseKind k t = .ok fk ↔ k = fk.tag ∧ KindRead fk t := by
-  unfold parseKind
-  by_cases hk : (k == "binds") = true
-  · have hk' : k = "binds" := by simpa using hk
-    subst hk'
-    simp only [hk, ↓reduceIte]
-    cases t with
-    | error e => cases fk <;> simp [_root_.Mitos.FactKind.tag, KindRead]
-    | ok tj =>
-      cases fk with
-      | provides =>
-        simp only [_root_.Mitos.FactKind.tag, KindRead]
-        cases hr : readTarget tj <;> simp
-      | requires =>
-        simp only [_root_.Mitos.FactKind.tag, KindRead]
-        cases hr : readTarget tj <;> simp
-      | binds x =>
-        simp only [_root_.Mitos.FactKind.tag, KindRead, true_and, Except.ok.injEq, exists_eq_left']
-        cases hr : readTarget tj with
-        | error e =>
-          simp only [reduceCtorEq, false_iff]
-          intro ⟨h1, h2⟩
-          have := readTarget_eq_ok_iff.2 ⟨h1, h2⟩
-          simp_all
-        | ok y =>
-          have := readTarget_eq_ok_iff.1 hr
-          simp only [Except.ok.injEq, FactKind.binds.injEq]
-          constructor
-          · rintro rfl; exact this
-          · intro ⟨h1, h2⟩
-            obtain ⟨y1, y2⟩ := y
-            obtain ⟨x1, x2⟩ := x
-            simp_all
-  · have hk' : ¬ k = "binds" := by simpa using hk
-    simp only [hk, Bool.false_eq_true, ↓reduceIte]
-    cases t with
-    | error e =>
-      cases fk with
-      | provides => simp [plainKind_eq_ok_iff, _root_.Mitos.FactKind.tag, KindRead, FactKind.table]
-      | requires => simp [plainKind_eq_ok_iff, _root_.Mitos.FactKind.tag, KindRead, FactKind.table]
-      | binds x => simp [plainKind_eq_ok_iff, FactKind.table, _root_.Mitos.FactKind.tag, KindRead, hk']
-    | ok tj =>
-      cases tj <;> cases fk <;>
-        simp [plainKind_eq_ok_iff, _root_.Mitos.FactKind.tag, KindRead, FactKind.table, hk']
-
-/-- One mark: the closed grammar of `MitosGate.Worker.Mark.parse`, read into core's `Run.Mark`. Each
-tag is read through its table. -/
-def parseMark (j : Json) : Except String Run.Mark := do
-  let kindTag ← j.getObjValAs? String "kind"
-  let identKind ← j.getObjValAs? String "identKind"
-  let start ← j.getObjValAs? Nat "start"
-  let len ← j.getObjValAs? Nat "len"
-  let tag ← j.getObjValAs? String "scope"
-  let some scope := Scope.ofTag tag | throw "unknown scope"
-  let kind ← parseKind kindTag (j.getObjVal? "target")
-  return { kind, identKind, span := ⟨start, len⟩, scope }
-
-/-- The runner reads what the worker writes. -/
 theorem bind_ok {α β : Type} (a : α) (f : α → Except String β) : (Except.ok a >>= f) = f a := rfl
 
-theorem parseMark_markJson (m : Run.Mark) : parseMark (markJson m) = .ok m := by
-  obtain ⟨kind, ik, ⟨st, ln⟩, sc⟩ := m
-  have hsc := Scope.ofTag_tag sc
-  cases kind with
-  | provides =>
-    have g1 : (markJson ⟨.provides, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "kind" = .ok "provides" := rfl
-    have g2 : (markJson ⟨.provides, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
-    have g3 : (markJson ⟨.provides, ik, ⟨st, ln⟩, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
-    have g4 : (markJson ⟨.provides, ik, ⟨st, ln⟩, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
-    have g5 : (markJson ⟨.provides, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "scope" =
-      .ok sc.tag := rfl
-    obtain ⟨e, g6⟩ : ∃ e, (markJson ⟨.provides, ik, ⟨st, ln⟩, sc⟩).getObjVal? "target" = .error e :=
-      ⟨_, rfl⟩
-    simp only [parseMark, parseKind, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
-    rfl
-  | requires =>
-    have g1 : (markJson ⟨.requires, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "kind" = .ok "requires" := rfl
-    have g2 : (markJson ⟨.requires, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
-    have g3 : (markJson ⟨.requires, ik, ⟨st, ln⟩, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
-    have g4 : (markJson ⟨.requires, ik, ⟨st, ln⟩, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
-    have g5 : (markJson ⟨.requires, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "scope" =
-      .ok sc.tag := rfl
-    obtain ⟨e, g6⟩ : ∃ e, (markJson ⟨.requires, ik, ⟨st, ln⟩, sc⟩).getObjVal? "target" = .error e :=
-      ⟨_, rfl⟩
-    simp only [parseMark, parseKind, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
-    rfl
-  | binds t =>
-    obtain ⟨k, v⟩ := t
-    have g1 : (markJson ⟨.binds ⟨k, v⟩, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "kind" = .ok "binds" := rfl
-    have g2 : (markJson ⟨.binds ⟨k, v⟩, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
-    have g3 : (markJson ⟨.binds ⟨k, v⟩, ik, ⟨st, ln⟩, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
-    have g4 : (markJson ⟨.binds ⟨k, v⟩, ik, ⟨st, ln⟩, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
-    have g5 : (markJson ⟨.binds ⟨k, v⟩, ik, ⟨st, ln⟩, sc⟩).getObjValAs? String "scope" =
-      .ok sc.tag := rfl
-    have g6 : (markJson ⟨.binds ⟨k, v⟩, ik, ⟨st, ln⟩, sc⟩).getObjVal? "target" =
-        .ok (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]) := rfl
-    have g7 : readTarget (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]) =
-      .ok ⟨k, v⟩ := rfl
-    simp only [parseMark, parseKind, g1, g2, g3, g4, g5, g6, g7, hsc, bind_ok]
-    rfl
+theorem bind_eq_ok {α β : Type} {x : Except String α} {f : α → Except String β} {b : β} :
+    (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x <;> simp [bind, Except.bind]
+
+theorem return_eq_ok {α : Type} {a b : α} : (pure a : Except String α) = .ok b ↔ a = b := by
+  simp [pure, Except.pure]
+
+/-- The list under `key`, each element read by `parse`. -/
+def listAt {α : Type} (parse : Json → Except String α) (j : Json) (key : String) :
+    Except String (List α) := do
+  (← (← j.getObjVal? key).getArr?).toList.mapM parse
+
+def arrOf {α : Type} (print : α → Json) (xs : List α) : Json := .arr (xs.map print).toArray
+
+theorem listAt_arrOf {α : Type} {parse : Json → Except String α} {print : α → Json}
+    (h : ∀ x, parse (print x) = .ok x) {j : Json} {key : String} {xs : List α}
+    (hj : j.getObjVal? key = .ok (arrOf print xs)) : listAt parse j key = .ok xs := by
+  have : (xs.map print).mapM parse = .ok xs := by
+    clear hj
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => simp only [List.map_cons, List.mapM_cons, h, ih, bind_ok]; rfl
+  simp only [listAt, hj, bind_ok, arrOf, Json.getArr?]
+  exact this
+
+def fieldJson (f : String × Span) : Json :=
+  Json.mkObj [("name", Lean.toJson f.1), ("start", Lean.toJson f.2.start),
+    ("len", Lean.toJson f.2.len)]
+
+/-- A mark as the worker prints it (`MitosGate.Worker.Mark.toJson` in `gate/MitosGate/Wire.lean`):
+its type, and a name and a span for each field. -/
+def markJson (m : Run.Mark) : Json :=
+  Json.mkObj [("type", Lean.toJson m.type), ("fields", arrOf fieldJson m.fields)]
+
+def parseField (j : Json) : Except String (String × Span) := do
+  let name ← j.getObjValAs? String "name"
+  let start ← j.getObjValAs? Nat "start"
+  let len ← j.getObjValAs? Nat "len"
+  return (name, ⟨start, len⟩)
+
+/-- One mark: the closed grammar of `MitosGate.Worker.Mark.parse`, read into core's `Run.Mark`. -/
+def parseMark (j : Json) : Except String Run.Mark := do
+  let type ← j.getObjValAs? String "type"
+  let fields ← listAt parseField j "fields"
+  return { type, fields }
+
+theorem parseField_eq_ok_iff {j : Json} {f : String × Span} :
+    parseField j = .ok f ↔ j.getObjValAs? String "name" = .ok f.1 ∧
+      j.getObjValAs? Nat "start" = .ok f.2.start ∧ j.getObjValAs? Nat "len" = .ok f.2.len := by
+  obtain ⟨n, st, ln⟩ := f
+  simp only [parseField, bind_eq_ok, return_eq_ok, Prod.mk.injEq, Span.mk.injEq]
+  constructor
+  · rintro ⟨_, h1, _, h2, _, h3, rfl, rfl, rfl⟩; exact ⟨h1, h2, h3⟩
+  · rintro ⟨h1, h2, h3⟩; exact ⟨_, h1, _, h2, _, h3, rfl, rfl, rfl⟩
 
 theorem parseMark_eq_ok_iff {j : Json} {m : Run.Mark} :
-    parseMark j = .ok m ↔ j.getObjValAs? String "kind" = .ok m.kind.tag ∧
-      j.getObjValAs? String "identKind" = .ok m.identKind ∧
-      j.getObjValAs? Nat "start" = .ok m.span.start ∧ j.getObjValAs? Nat "len" = .ok m.span.len ∧
-      j.getObjValAs? String "scope" = .ok m.scope.tag ∧ m.TargetRead j := by
-  obtain ⟨kind, ik, ⟨st, ln⟩, sc⟩ := m
-  unfold parseMark
-  simp only [Run.Mark.TargetRead]
-  cases h1 : j.getObjValAs? String "kind" with
-  | error e => simp [bind, Except.bind]
-  | ok kt =>
-  cases h2 : j.getObjValAs? String "identKind" with
-  | error e => simp [bind, Except.bind]
-  | ok ik' =>
-  cases h3 : j.getObjValAs? Nat "start" with
-  | error e => simp [bind, Except.bind]
-  | ok st' =>
-  cases h4 : j.getObjValAs? Nat "len" with
-  | error e => simp [bind, Except.bind]
-  | ok ln' =>
-  cases h5 : j.getObjValAs? String "scope" with
-  | error e => simp [bind, Except.bind]
-  | ok tag =>
-  cases hs : Scope.ofTag tag with
+    parseMark j = .ok m ↔ j.getObjValAs? String "type" = .ok m.type ∧
+      listAt parseField j "fields" = .ok m.fields := by
+  obtain ⟨type, fields⟩ := m
+  simp only [parseMark, bind_eq_ok, return_eq_ok, Run.Mark.mk.injEq]
+  constructor
+  · rintro ⟨_, h1, _, h2, rfl, rfl⟩; exact ⟨h1, h2⟩
+  · rintro ⟨h1, h2⟩; exact ⟨_, h1, _, h2, rfl, rfl⟩
+
+/-- The runner reads what the worker writes. -/
+theorem parseMark_markJson (m : Run.Mark) : parseMark (markJson m) = .ok m :=
+  parseMark_eq_ok_iff.2 ⟨rfl, listAt_arrOf (print := fieldJson)
+    (fun _ => parseField_eq_ok_iff.2 ⟨rfl, rfl, rfl⟩) rfl⟩
+
+/-! ## `extract types` -/
+
+def partJson : Part → Json
+  | .lit s => Json.mkObj [("lit", Lean.toJson s)]
+  | .field n => Json.mkObj [("field", Lean.toJson n)]
+
+def keyJson (k : KeyRule) : Json :=
+  Json.mkObj [("kind", Lean.toJson k.kind), ("parts", arrOf partJson k.parts)]
+
+def shapeJson (s : Shape) : Json :=
+  match s.key with
+  | none => Json.mkObj [("fields", arrOf Json.str s.fields)]
+  | some k => Json.mkObj [("fields", arrOf Json.str s.fields), ("key", keyJson k)]
+
+/-- A declared type as the worker prints it (`MitosGate.Worker.TypeDecl.toJson`). -/
+def typeJson (t : ObsType) : Json :=
+  Json.mkObj [("name", Lean.toJson t.name), ("scope", Lean.toJson t.scope.tag),
+    ("site", Lean.toJson t.site), ("gap", Lean.toJson t.gap), ("shapes", arrOf shapeJson t.shapes)]
+
+def parsePart (j : Json) : Except String Part := do
+  match j.getObjVal? "lit", j.getObjVal? "field" with
+  | .ok s, .error _ => return .lit (← s.getStr?)
+  | .error _, .ok n => return .field (← n.getStr?)
+  | _, _ => throw "a part of a key is not one text or one field"
+
+def parseKey (j : Json) : Except String KeyRule := do
+  return { kind := ← j.getObjValAs? String "kind", parts := ← listAt parsePart j "parts" }
+
+def parseShape (j : Json) : Except String Shape := do
+  let fields ← listAt Json.getStr? j "fields"
+  match j.getObjVal? "key" with
+  | .error _ => return { fields, key := none }
+  | .ok k => return { fields, key := some (← parseKey k) }
+
+def parseType (j : Json) : Except String ObsType := do
+  let some scope := Scope.ofTag (← j.getObjValAs? String "scope") | throw "unknown scope"
+  return { name := ← j.getObjValAs? String "name", scope, site := ← j.getObjValAs? String "site",
+           shapes := ← listAt parseShape j "shapes", gap := ← j.getObjValAs? Bool "gap" }
+
+theorem parsePart_partJson (p : Part) : parsePart (partJson p) = .ok p := by
+  cases p <;> rfl
+
+theorem parseKey_keyJson (k : KeyRule) : parseKey (keyJson k) = .ok k := by
+  have g1 : (keyJson k).getObjValAs? String "kind" = .ok k.kind := rfl
+  have g2 : listAt parsePart (keyJson k) "parts" = .ok k.parts := listAt_arrOf parsePart_partJson rfl
+  simp only [parseKey, g1, g2, bind_ok]
+  rfl
+
+theorem parseShape_shapeJson (s : Shape) : parseShape (shapeJson s) = .ok s := by
+  obtain ⟨fields, key⟩ := s
+  cases key with
   | none =>
-    have : ¬ (tag = sc.tag) := fun h => by
-      have := Scope.ofTag_tag sc
-      rw [← h, hs] at this; cases this
-    simp [bind, Except.bind, hs, this]
-  | some sc' =>
-    have hsc : (tag, sc') ∈ Scope.table := Scope.ofTag_eq_some_iff.1 hs
-    cases hk : parseKind kt (j.getObjVal? "target") with
-    | error e =>
-      simp only [bind, Except.bind, hs, hk]
-      simp only [reduceCtorEq, false_iff, not_and]
-      intro h1' _ _ _ h5' hr
-      have := parseKind_eq_ok_iff.2 ⟨Except.ok.inj h1', hr⟩
-      rw [hk] at this; cases this
-    | ok fk =>
-      simp only [bind, Except.bind, hs, hk, pure, Except.pure, Except.ok.injEq, Run.Mark.mk.injEq,
-        Span.mk.injEq]
-      have hk' := parseKind_eq_ok_iff.1 hk
-      constructor
-      · rintro ⟨rfl, rfl, ⟨rfl, rfl⟩, rfl⟩
-        refine ⟨hk'.1, rfl, rfl, rfl, ?_, hk'.2⟩
-        have := Scope.ofTag_eq_some_iff.1 hs
-        revert this
-        cases sc' <;> simp [Scope.table, Scope.tag]
-      · rintro ⟨h1', h2', h3', h4', h5', hr⟩
-        have e1 : kt = kind.tag := h1'
-        have e2 : ik' = ik := h2'
-        have e3 : st' = st := h3'
-        have e4 : ln' = ln := h4'
-        have e5 : tag = sc.tag := h5'
-        have hk2 : fk = kind := by
-          have := parseKind_eq_ok_iff.2 ⟨e1, hr⟩
-          rw [hk] at this; exact Except.ok.inj this
-        have hs2 : sc' = sc := by
-          have := Scope.ofTag_tag sc
-          rw [← e5, hs] at this; exact Option.some.inj this
-        exact ⟨hk2, e2, ⟨e3, e4⟩, hs2⟩
+    have g1 : listAt Json.getStr? (shapeJson ⟨fields, none⟩) "fields" = .ok fields :=
+      listAt_arrOf (print := Json.str) (fun _ => rfl) rfl
+    obtain ⟨e, g2⟩ : ∃ e, (shapeJson ⟨fields, none⟩).getObjVal? "key" = .error e := ⟨_, rfl⟩
+    simp only [parseShape, g1, g2, bind_ok]
+    rfl
+  | some k =>
+    have g1 : listAt Json.getStr? (shapeJson ⟨fields, some k⟩) "fields" = .ok fields :=
+      listAt_arrOf (print := Json.str) (fun _ => rfl) rfl
+    have g2 : (shapeJson ⟨fields, some k⟩).getObjVal? "key" = .ok (keyJson k) := rfl
+    simp only [parseShape, g1, g2, bind_ok, parseKey_keyJson]
+    rfl
 
-/-! ## `extract emits` -/
+theorem parseType_typeJson (t : ObsType) : parseType (typeJson t) = .ok t := by
+  have g1 : (typeJson t).getObjValAs? String "scope" = .ok t.scope.tag := rfl
+  have g2 : (typeJson t).getObjValAs? String "name" = .ok t.name := rfl
+  have g3 : (typeJson t).getObjValAs? String "site" = .ok t.site := rfl
+  have g4 : (typeJson t).getObjValAs? Bool "gap" = .ok t.gap := rfl
+  have g5 : listAt parseShape (typeJson t) "shapes" = .ok t.shapes :=
+    listAt_arrOf parseShape_shapeJson rfl
+  simp only [parseType, g1, g2, g3, g4, g5, bind_ok, Scope.ofTag_tag]
+  rfl
 
-/-- What a mark says besides its span: the emission of the fact it stands for. -/
-def _root_.Mitos.Run.Mark.emission (m : Run.Mark) : Emission := ⟨m.kind, m.identKind, m.scope⟩
+/-- One line of `extract types`. It must be the very declaration that it reads as, so that a
+misspelled `key` is refused and not read as a shape without a key. -/
+def parseTypeLine (l : String) : Except String ObsType := do
+  let j ← Json.parse l
+  let t ← parseType j
+  if !(typeJson t == j) then throw "a line is not a declaration"
+  return t
 
-/-- An emission as `extract emits` prints it: a mark of the empty span at 0. -/
-def emissionMark (e : Emission) : Run.Mark :=
-  { kind := e.kind, identKind := e.identKind, span := ⟨0, 0⟩, scope := e.scope }
+/-- A line is read only when printing what it reads as gives the line's own JSON. -/
+theorem parseTypeLine_eq_ok_iff {l : String} {t : ObsType} :
+    parseTypeLine l = .ok t ↔
+      ∃ j, Json.parse l = .ok j ∧ parseType j = .ok t ∧ (typeJson t == j) = true := by
+  simp only [parseTypeLine, bind_eq_ok]
+  refine exists_congr fun j => and_congr_right fun _ => ?_
+  constructor
+  · rintro ⟨u, hu, h⟩
+    by_cases e : (typeJson u == j) = true
+    · simp only [e, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      cases h
+      exact ⟨hu, e⟩
+    · simp [e, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+  · rintro ⟨hu, e⟩
+    exact ⟨t, hu, by simp [e, pure, Except.pure]⟩
 
-/-- One line of a protocol answer, read as a mark. -/
-def parseMarkLine (l : String) : Except String Run.Mark := do parseMark (← Json.parse l)
-
-/-- The emissions a model declares, from `extract emits`' lines. An adequate model holds a fact, so
-an empty declaration is refused. -/
-def parseEmits (out : String) : Except String (List Emission) := do
+/-- The types a model declares, from the lines of `extract types`. An adequate model holds an
+observation, so an empty declaration is refused, and so are types that contradict each other
+(`TypesOk`): the marks are read by them. -/
+def parseTypes (out : String) : Except String (List ObsType) := do
   let lines := splitStr '\n' out
   if lines.getLast? != some "" then throw "the output does not end in a newline"
-  let ms ← lines.dropLast.mapM parseMarkLine
-  if ms.isEmpty then throw "the model declares nothing"
-  if ms != ms.map (emissionMark ·.emission) then throw "a line is not a declaration"
-  return ms.map (·.emission)
+  let ts ← lines.dropLast.mapM parseTypeLine
+  if ts.isEmpty then throw "the model declares nothing"
+  if !decide (TypesOk ts) then throw "the declared types contradict each other"
+  return ts
 
-theorem parseEmits_eq_ok_iff {out : String} {es : List Emission} :
-    parseEmits out = .ok es ↔ (splitStr '\n' out).getLast? = some "" ∧ es ≠ [] ∧
-      (splitStr '\n' out).dropLast.mapM parseMarkLine = .ok (es.map emissionMark) := by
-  have back : ∀ es : List Emission, (es.map emissionMark).map (·.emission) = es := fun es => by
-    simp [Function.comp_def, emissionMark, Run.Mark.emission]
-  unfold parseEmits
+theorem parseTypes_eq_ok_iff {out : String} {ts : List ObsType} :
+    parseTypes out = .ok ts ↔ (splitStr '\n' out).getLast? = some "" ∧ ts ≠ [] ∧ TypesOk ts ∧
+      (splitStr '\n' out).dropLast.mapM parseTypeLine = .ok ts := by
+  unfold parseTypes
   by_cases hl : (splitStr '\n' out).getLast? = some ""
-  · cases hm : (splitStr '\n' out).dropLast.mapM parseMarkLine with
+  · cases hm : (splitStr '\n' out).dropLast.mapM parseTypeLine with
     | error e => simp [hl, hm, bind, Except.bind]
-    | ok ms =>
+    | ok us =>
       simp only [hl, hm, bind, Except.bind, pure, Except.pure, bne_self_eq_false,
         Bool.false_eq_true, ↓reduceIte, true_and, Except.ok.injEq]
-      by_cases he : ms = []
+      by_cases he : us = []
       · subst he
-        cases es <;> simp [throw, throwThe, MonadExceptOf.throw]
-      · by_cases hs : ms = ms.map (emissionMark ·.emission)
-        · have hb : (ms != ms.map (emissionMark ·.emission)) = false := by simpa using hs
-          simp only [List.isEmpty_iff, he, hb, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq]
+        simp only [List.isEmpty_nil, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, reduceCtorEq,
+          false_iff, not_and]
+        rintro h - rfl
+        exact h rfl
+      · by_cases hk : TypesOk us
+        · simp only [List.isEmpty_iff, he, hk, decide_true, Bool.not_true, Bool.false_eq_true,
+            ↓reduceIte, Except.ok.injEq]
           constructor
-          · rintro rfl
-            exact ⟨by simpa using he, by rw [List.map_map]; exact hs⟩
-          · rintro ⟨-, rfl⟩
-            exact back es
-        · have hb : (ms != ms.map (emissionMark ·.emission)) = true := by simpa using hs
-          simp only [List.isEmpty_iff, he, hb, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
-            reduceCtorEq, false_iff, not_and]
-          rintro - rfl
-          apply hs
-          simp [Function.comp_def, emissionMark, Run.Mark.emission]
+          · rintro rfl; exact ⟨he, hk, rfl⟩
+          · exact fun h => h.2.2
+        · simp only [List.isEmpty_iff, he, hk, decide_false, Bool.not_false, ↓reduceIte, throw,
+            throwThe, MonadExceptOf.throw, reduceCtorEq, false_iff, not_and]
+          rintro - h rfl
+          exact hk h
   · simp [hl, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
 
 /-! ## `extract run` -/
@@ -683,123 +580,121 @@ theorem parseRun_files {files : List String} {out : String} {rans : List Ran}
 inductive MarksProblem where
   /-- More marks than `maxMarks`: admitting costs O(marks × file size). -/
   | tooMany (n : Nat)
-  /-- A `binds` mark, whose target crosses as text (plan, Deferred: anchoring of a binds target);
-  gate 7 stops on one too. -/
-  | binds
-  /-- A mark of an emission, such as an identity kind, that the plugin's model does not declare. -/
-  | undeclared (e : Emission)
-  /-- A mark printed twice, which would give two facts, with two ids, for one place. -/
+  /-- A mark whose type, or whose list of fields, the plugin's model does not declare. -/
+  | undeclared (type : String) (fields : List String)
+  /-- Two marks of one type at one site, which would give two observations of one occurrence. -/
   | repeated
-  /-- A mark that starts before the one printed before it. -/
+  /-- A mark whose site starts before that of the mark printed before it. -/
   | outOfOrder
   deriving DecidableEq, Repr
 
 /-- The most marks one file may give. -/
 def maxMarks : Nat := 10000
 
-def isBinds (m : Run.Mark) : Bool :=
-  match m.kind with
-  | .binds _ => true
-  | _ => false
+def names (m : Run.Mark) : List String := m.fields.map (·.1)
 
-/-- The first emission among `ms` that is not one of `emits`. -/
-def undeclared (emits : List Emission) (ms : List Run.Mark) : Option Emission :=
-  (ms.map (·.emission)).find? (!emits.contains ·)
+/-- Where the site of a declared mark starts: the span of the field that its type names. -/
+def siteStart (ts : List ObsType) (m : Run.Mark) : Option Nat := do
+  let (t, _) ← declared? ts m.type (names m)
+  let (_, sp) ← m.fields.find? (·.1 == t.site)
+  pure sp.start
 
-theorem undeclared_eq_none_iff {emits : List Emission} {ms : List Run.Mark} :
-    undeclared emits ms = none ↔ ∀ m ∈ ms, m.emission ∈ emits := by
-  simp [undeclared]
+/-- The runner reads a site from a mark alone, as core reads it from the observation. -/
+theorem siteStart_mark (ts : List ObsType) (o : Observation) :
+    siteStart ts o.mark = (site? ts o).map (·.start) := by
+  have hf : ∀ n, o.mark.fields.find? (·.1 == n) =
+      (o.field? n).map fun f => (f.name, f.span) := by
+    intro n
+    simp only [Observation.mark, Observation.field?, List.find?_map]
+    rfl
+  have hn : names o.mark = o.names := Run.mark_names o
+  have ht : o.mark.type = o.type := rfl
+  simp only [siteStart, site?, hn, ht]
+  cases declared? ts o.type o.names with
+  | none => rfl
+  | some d =>
+    simp only [Option.bind_eq_bind, Option.bind_some, hf]
+    cases o.field? d.1.site <;> rfl
 
-def marksProblem (emits : List Emission) (ms : List Run.Mark) : Option MarksProblem :=
+/-- The first mark of `ms` that `ts` does not declare. -/
+def undeclared (ts : List ObsType) (ms : List Run.Mark) : Option Run.Mark :=
+  ms.find? fun m => (declared? ts m.type (names m)).isNone
+
+theorem undeclared_eq_none_iff {ts : List ObsType} {ms : List Run.Mark} :
+    undeclared ts ms = none ↔ ∀ m ∈ ms, (declared? ts m.type (names m)).isSome := by
+  simp [undeclared, Option.isSome_iff_ne_none]
+
+/-- A site and its type. The start comes first, since a comparison mostly ends there. -/
+def siteKey (ts : List ObsType) (m : Run.Mark) : Option Nat × String := (siteStart ts m, m.type)
+
+def InOrder (a b : Option Nat × String) : Prop := ∀ x ∈ a.1, ∀ y ∈ b.1, x ≤ y
+
+instance (a b : Option Nat × String) : Decidable (InOrder a b) := by unfold InOrder; infer_instance
+
+def marksProblem (ts : List ObsType) (ms : List Run.Mark) : Option MarksProblem :=
   if maxMarks < ms.length then some (.tooMany ms.length)
-  else if ms.any isBinds then some .binds
-  else if let some e := undeclared emits ms then some (.undeclared e)
-  else if !decide ms.Nodup then some .repeated
-  else if !decide (ms.Pairwise fun a b => a.span.start ≤ b.span.start) then some .outOfOrder
-  else none
+  else if let some m := undeclared ts ms then some (.undeclared m.type (names m))
+  else
+    let sites := ms.map (siteKey ts)
+    if !decide sites.Nodup then some .repeated
+    else if !decide (sites.Pairwise InOrder) then some .outOfOrder
+    else none
 
-theorem marksProblem_eq_none_iff {emits : List Emission} {ms : List Run.Mark} :
-    marksProblem emits ms = none ↔ ms.length ≤ maxMarks ∧ (∀ m ∈ ms, ∀ t, m.kind ≠ .binds t) ∧
-      (∀ m ∈ ms, m.emission ∈ emits) ∧ ms.Nodup ∧
-      ms.Pairwise (fun a b => a.span.start ≤ b.span.start) := by
-  have hb : ms.any isBinds = true ↔ ∃ m ∈ ms, ∃ t, m.kind = .binds t := by
-    simp only [List.any_eq_true, isBinds]
-    refine exists_congr fun m => and_congr_right fun _ => ?_
-    cases m.kind <;> simp
+theorem marksProblem_eq_none_iff {ts : List ObsType} {ms : List Run.Mark} :
+    marksProblem ts ms = none ↔ ms.length ≤ maxMarks ∧
+      (∀ m ∈ ms, (declared? ts m.type (names m)).isSome) ∧ (ms.map (siteKey ts)).Nodup ∧
+      (ms.map (siteKey ts)).Pairwise InOrder := by
   unfold marksProblem
+  rw [← undeclared_eq_none_iff]
   by_cases h1 : maxMarks < ms.length
   · simp only [h1, ↓reduceIte, reduceCtorEq, false_iff, not_and]
     intro h; omega
-  · simp only [h1, ↓reduceIte]
-    by_cases h2 : ms.any isBinds = true
-    · simp only [h2, ↓reduceIte, reduceCtorEq, false_iff, not_and]
-      intro _ h
-      obtain ⟨m, hm, t, ht⟩ := hb.1 h2
-      exact absurd ht (h m hm t)
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
-      have h2' : ∀ m ∈ ms, ∀ t, m.kind ≠ .binds t := fun m hm t ht => h2 (hb.2 ⟨m, hm, t, ht⟩)
-      rw [← undeclared_eq_none_iff]
-      cases h5 : undeclared emits ms with
-      | some e => simp
-      | none =>
-        by_cases h3 : ms.Nodup
-        · simp only [h3, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          by_cases h4 : ms.Pairwise (fun a b => a.span.start ≤ b.span.start)
-          · simp only [h4, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            simp only [true_iff, and_true]
-            exact ⟨by omega, h2'⟩
-          · simp [h4]
-        · simp [h3]
+  · simp only [h1, ↓reduceIte, show ms.length ≤ maxMarks by omega, true_and]
+    cases undeclared ts ms with
+    | some m => simp
+    | none =>
+      by_cases h3 : (ms.map (siteKey ts)).Nodup <;>
+        by_cases h4 : (ms.map (siteKey ts)).Pairwise InOrder <;> simp [h3, h4]
 
-/-- The mark of a fact: all of it but the key. -/
-def markOf (f : Fact) : Run.Mark :=
-  { kind := f.kind, identKind := f.ident.kind, span := f.span, scope := f.scope }
+/-- No accepted list holds a mark twice. -/
+theorem marksProblem_nodup {ts : List ObsType} {ms : List Run.Mark}
+    (h : marksProblem ts ms = none) : ms.Nodup :=
+  List.Nodup.of_map _ (marksProblem_eq_none_iff.1 h).2.2.1
 
-theorem markOf_emission (f : Fact) : (markOf f).emission = f.emission := rfl
-
-/-- What an accepted plugin's kernel term prints passes the runner, when it prints no `binds` and
-at most `maxMarks` facts, each of a declared emission (`accepted_marks_pass`): `Anchored` makes its
-facts each once and in file order, and a fact's key is its span's text, so two facts with one mark
-are one fact. A worker refused here is one whose compiled code does not run that term. -/
-theorem anchored_marks_pass {emits : List Emission} {x : Extractor} (hx : Anchored x) (s : String)
-    (he : ∀ f ∈ x.run s, f.emission ∈ emits)
-    (hb : ∀ f ∈ x.run s, ∀ t, f.kind ≠ .binds t) (hn : (x.run s).length ≤ maxMarks) :
-    marksProblem emits ((x.run s).map markOf) = none := by
-  obtain ⟨⟨hnd, hord⟩, hkey⟩ := hx s
-  refine marksProblem_eq_none_iff.2 ⟨by simpa using hn, ?_, ?_, ?_, ?_⟩
-  · intro m hm t ht
-    obtain ⟨f, hf, rfl⟩ := List.mem_map.1 hm
-    exact hb f hf t ht
+/-- What an accepted plugin's kernel term finds passes the runner, when it finds at most `maxMarks`
+observations: `Anchored` gives each a declared shape and puts the sites in order, each start once for
+each type. Gates 3 and 6 prove the premises. A worker refused here is one whose compiled code does
+not run that term. -/
+theorem anchored_marks_pass {M : Model} (hok : TypesOk M.types) {x : Extractor}
+    (hx : Anchored M x) (s : String) (hn : (x.run s).length ≤ maxMarks) :
+    marksProblem M.types ((x.run s).map (·.mark)) = none := by
+  obtain ⟨hread, hord⟩ := hx s
+  have hk : ((x.run s).map (·.mark)).map (siteKey M.types) =
+      (x.run s).map fun o => ((site? M.types o).map (·.start), o.type) := by
+    simp only [List.map_map]
+    exact List.map_congr_left fun o _ => Prod.ext (siteStart_mark M.types o) rfl
+  refine marksProblem_eq_none_iff.2 ⟨by simpa using hn, ?_, ?_, ?_⟩
   · intro m hm
-    obtain ⟨f, hf, rfl⟩ := List.mem_map.1 hm
-    exact he f hf
-  · refine hnd.map_on fun f hf g hg he => ?_
-    obtain ⟨kf, ⟨ikf, keyf⟩, spf, scf⟩ := f
-    obtain ⟨kg, ⟨ikg, keyg⟩, spg, scg⟩ := g
-    simp only [markOf, Run.Mark.mk.injEq] at he
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-    have h1 := hkey _ hf
-    have h2 := hkey _ hg
-    simp only at h1 h2
-    rw [h1] at h2
-    obtain rfl := String.toList_inj.1 (Option.some.inj h2)
-    rfl
-  · exact List.pairwise_map.2 hord
-
-/-- Gates 3 and 6 prove the premises for an accepted plugin and its model (`hm` is the declaration's
-part of `Model.Adequate`), so the declaration never refuses a mark that the plugin's kernel term
-prints. -/
-theorem accepted_marks_pass {M : Model} {x : Extractor}
-    (hm : ∀ s f, M.Holds s f → f.emission ∈ M.emits)
-    (hx : Anchored x) (hs : SoundWrt M x) (s : String)
-    (hb : ∀ f ∈ x.run s, ∀ t, f.kind ≠ .binds t) (hn : (x.run s).length ≤ maxMarks) :
-    marksProblem M.emits ((x.run s).map markOf) = none :=
-  anchored_marks_pass hx s (fun f hf => hm s f (hs s f hf)) hb hn
+    obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hm
+    rw [show names o.mark = o.names from Run.mark_names o]
+    exact (hread o ho).1
+  · rw [hk]
+    refine List.pairwise_map.2 (hord.imp_of_mem fun {a b} ha hb hab he => ?_)
+    obtain ⟨-, -, f, -, -, -, -, hf⟩ := site_of_conforms hok (hread a ha).1
+    obtain ⟨-, -, g, -, -, -, -, hg⟩ := site_of_conforms hok (hread b hb).1
+    simp only [hf, hg, Option.map_some, Prod.mk.injEq, Option.some.injEq] at he
+    have := (hab _ hf _ hg).2 he.2
+    omega
+  · rw [hk]
+    refine List.pairwise_map.2 (hord.imp fun {a b} hab p hp q hq => ?_)
+    obtain ⟨f, hf, rfl⟩ := Option.map_eq_some_iff.1 hp
+    obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.1 hq
+    exact (hab f hf g hg).1
 
 /-! ## The calls -/
 
 inductive Cmd where
-  | emits
+  | types
   | select
   | run
   deriving DecidableEq, Repr
@@ -887,7 +782,7 @@ inputs changed after `pluginDigests` listed them. One call builds the plugin's w
 paths it takes, and not at all when `cache` holds it. -/
 def extractCall (cmd : Cmd) (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
     (list : System.FilePath) (args : List String) : IO Called := do
-  let name := match cmd with | .emits => "emits" | .select => "select" | .run => "run"
+  let name := match cmd with | .types => "types" | .select => "select" | .run => "run"
   if let some dir := list.parent then IO.FS.createDirAll dir
   IO.FS.writeFile list (listText args)
   let (code, out, err) ← callProcess gate
@@ -896,10 +791,10 @@ def extractCall (cmd : Cmd) (gate : String) (ws root cache : System.FilePath) (p
       "--cache", cache.toString]
   return calledOfExit cmd code out err
 
-/-- `extract emits` for one plugin, which takes no paths: the list file `list` is empty. -/
-def extractEmits (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
+/-- `extract types` for one plugin, which takes no paths: the list file `list` is empty. -/
+def extractTypes (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
     (list : System.FilePath) : IO Called :=
-  extractCall .emits gate ws root cache plugin digest list []
+  extractCall .types gate ws root cache plugin digest list []
 
 /-- `extract select` for one plugin over one chunk of paths, through the list file `list`. -/
 def select (gate : String) (ws root cache : System.FilePath) (plugin digest : String)
@@ -915,11 +810,11 @@ def extractRun (gate : String) (ws root cache : System.FilePath) (plugin digest 
 /-! ## The plugins of the workspace -/
 
 /-- A plugin the runner calls: its name, the digest of its inputs that the gate computed for this run
-(`mitos-gate extract digest`) and the emissions its model declares. -/
+(`mitos-gate extract digest`) and the types its model declares. -/
 structure Plugin where
   name : String
   digest : String
-  emits : List Emission
+  types : List ObsType
   deriving DecidableEq, Repr
 
 /-- A digest as the gate prints one: 64 lowercase hex digits. -/

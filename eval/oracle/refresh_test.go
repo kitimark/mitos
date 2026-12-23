@@ -101,17 +101,17 @@ func TestCheckMode(t *testing.T) {
 	want := read(t, filepath.Join("testdata", "GoImport", "want.tsv"))
 
 	out, differs, err := refresh(dir, true)
-	if err != nil || !differs || !strings.Contains(out, ", differs (") || !strings.Contains(out, "+plain\trequires\tgo-module\tfmt") {
+	if err != nil || !differs || !strings.Contains(out, ", differs (") || !strings.Contains(out, "+plain\tgo.import\tpackage=fmt") {
 		t.Fatalf("no expected.tsv: %q, %v, %v", out, differs, err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("--check wrote expected.tsv")
 	}
 
-	stale := bytes.Replace(want, []byte("plain\trequires\tgo-module\tfmt\n"), []byte("plain\trequires\tgo-module\tfmts\n"), 1)
+	stale := bytes.Replace(want, []byte("plain\tgo.import\tpackage=fmt\n"), []byte("plain\tgo.import\tpackage=fmts\n"), 1)
 	must(t, os.WriteFile(path, stale, 0o644))
 	out, differs, err = refresh(dir, true)
-	if err != nil || !differs || !strings.Contains(out, "-plain\trequires\tgo-module\tfmts") || !strings.Contains(out, "+plain\trequires\tgo-module\tfmt\n") {
+	if err != nil || !differs || !strings.Contains(out, "-plain\tgo.import\tpackage=fmts") || !strings.Contains(out, "+plain\tgo.import\tpackage=fmt\n") {
 		t.Fatalf("stale expected.tsv: %q, %v, %v", out, differs, err)
 	}
 	if got := read(t, path); !bytes.Equal(got, stale) {
@@ -130,19 +130,19 @@ func TestCheckMode(t *testing.T) {
 
 var refusals = []struct{ model, file, needle string }{
 	{"GoImport", "syntax", "go/parser refuses it"},
-	{"GoImport", "tab-key", "a key with a control character"},
-	{"GoImport", "not-utf8-key", "a key that is not UTF-8"},
-	{"GoImport", "empty-key", "an empty key"},
-	{"GoImport", "del-key", "a key with a control character"},
+	{"GoImport", "tab-key", "a package with a control character"},
+	{"GoImport", "not-utf8-key", "a package that is not UTF-8"},
+	{"GoImport", "empty-key", "an empty package"},
+	{"GoImport", "del-key", "a package with a control character"},
 	{"GoEnv", "syntax", "go/parser refuses it"},
 	{"GhaUses", "two-docs", "expected a single document, found 2"},
 	{"GhaUses", "jobs-list", "jobs is not a mapping"},
 	{"GhaUses", "no-jobs", "the workflow has no jobs"},
 	{"GhaUses", "uses-mapping", "the uses of a step of jobs.a is not a scalar"},
 	{"GhaUses", "surrogate", "unicode escape out of range"},
-	{"GhaUses", "newline-key", "a key with a control character"},
+	{"GhaUses", "newline-key", "a value with a control character"},
 	{"GhaUses", "bad-yaml", "L4YAML refuses it"},
-	{"GhaUses", "empty-uses", "an empty key"},
+	{"GhaUses", "empty-uses", "an empty value"},
 	{"GhaUses", "not-utf8", "the file is not UTF-8"},
 	{"GhaUses", "repeated-key", "the key 'uses' is repeated"},
 	{"GhaUses", "repeated-jobs", "the key 'jobs' is repeated"},

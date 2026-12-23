@@ -11,8 +11,8 @@ def log (p ms : String) : String :=
   "GATE 3 statements: PASS\nGATE 4 axioms: PASS — propext, Quot.sound, Classical.choice\n" ++
   "GATE 5 kernels: PASS — nanoda, con-leche, con-ron, paranoid\n" ++
   s!"GATE 6 model adequacy: PASS — Models.{p}.model.adequate : Mitos.Model.Adequate Models.{p}.model Models.{p}.model.examples, examples from Models.{p}.Examples\n" ++
-  "GATE 7 corpus: PASS — 1 case(s), 1 key(s) in expected.tsv, 0 triage line(s), at most 20 s per case\n" ++
-  "  case example: 1 fact(s), 1 key(s)\n" ++
+  "GATE 7 corpus: PASS — 1 case(s), 1 row(s) in expected.tsv, 0 triage line(s), at most 20 s per case\n" ++
+  "  case example: 1 observation(s), 1 distinct\n" ++
   "VERDICT: ACCEPTED\n"
 
 end MitosGateTest.TrialFixture

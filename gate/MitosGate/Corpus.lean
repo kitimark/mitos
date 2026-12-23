@@ -16,72 +16,152 @@ import Batteries.Data.List.Lemmas
 # Gate 7: the corpus
 
 A model's corpus is its folder `Models/<M>/Corpus/`: `pins.tsv` names each case and the path it
-has in its repository, `expected.tsv` lists the facts the real tool reports in each case, by fact
-kind, identity kind and key, and `triage.tsv` lists the keys of a case that the model is known to
-miss or to add, each with its issue. `paths.tsv` lists paths, some of files no case holds, with the
+has in its repository, `expected.tsv` lists the observations the real tool reports in each case, by
+type and the text of each field, and `triage.tsv` lists the ones that the model is known to miss or
+to add, each with its issue. `paths.tsv` lists paths, some of files no case holds, with the
 class each must have. `cases/<case>` holds a case's bytes, and `licences/<case>/`
 its licence files.
 
 Gate 7 runs after gate 6, in the same judging directory. It reads the corpus from gate 0's copy of
 the model files, builds the worker of `MitosGate.Worker` there against the judged build, asks the
 model's `classify` about every pinned path and every path of `paths.tsv`, runs the plugin's compiled code on every case under the
-worker policy, and compares the keys it emits with `expected.tsv` after the triage lines.
+worker policy, and compares the observations it emits with `expected.tsv` after the triage
+lines. A corpus says nothing of a key or a scope: those follow from the type, and the model's golden
+files, which gate 6 judges, say what they are.
 -/
 
 namespace MitosGate.Corpus
 
 open Base.Text (splitStr)
-open MitosTable (table render table_eq_ok_iff)
-open Worker (Fact Status FileResult)
+open MitosTable (table tableMin render)
+open Worker (Observed Status FileResult)
 open MitosProtocol (PathClass)
 open System (FilePath)
 
-/-! ## Keys -/
+/-! ## Observations -/
 
-/-- The fact kinds a corpus lists. `binds` is not one yet (plan, Deferred: anchoring of a `binds`
-target). -/
-inductive Tag where
-  | provides
-  | requires
+/-- One line of a corpus, less its case: what gate 7 compares. It is an observation without its
+spans, which `Anchored` binds to the texts. -/
+structure Seen where
+  type : String
+  /-- Each field's name and text, in the order of the shape. -/
+  fields : List (String × String)
   deriving DecidableEq, Repr
 
-def Tag.text : Tag → String
-  | .provides => "provides"
-  | .requires => "requires"
+def seen (o : Observed) : Seen := ⟨o.type, o.fields.map fun f => (f.name, f.text)⟩
 
-def Tag.all : List Tag := [.provides, .requires]
+/-- A field as a cell. The name ends at the first `=`, so the text may hold more of them. -/
+def fieldCell (f : String × String) : String := f.1 ++ "=" ++ f.2
 
-def Tag.ofText? (s : String) : Option Tag := Tag.all.find? (·.text == s)
+def validName (s : String) : Bool := !s.isEmpty && !s.toList.contains '='
 
-theorem Tag.ofText?_eq_some_iff {s : String} {t : Tag} : Tag.ofText? s = some t ↔ s = t.text := by
-  unfold Tag.ofText? Tag.all
-  by_cases h1 : "provides" = s <;> by_cases h2 : "requires" = s <;> cases t <;>
-    simp [List.find?, Tag.text, h1, h2, eq_comm] <;> grind
+def parseField? (s : String) : Option (String × String) :=
+  let n := s.toList.takeWhile (· != '=')
+  match s.toList.dropWhile (· != '=') with
+  | _ :: t => if n.isEmpty then none else some (String.ofList n, String.ofList t)
+  | [] => none
 
-/-- One line of a corpus, less its case: what gate 7 compares. -/
-structure Key where
-  tag : Tag
-  identKind : String
-  key : String
-  deriving DecidableEq, Repr
+theorem parseField?_eq_some_iff {s : String} {f : String × String} :
+    parseField? s = some f ↔ s = fieldCell f ∧ validName f.1 = true := by
+  obtain ⟨n', t'⟩ := f
+  have hv : validName n' = true ↔ n'.toList ≠ [] ∧ '=' ∉ n'.toList := by
+    simp [validName, String.toList_eq_nil_iff]
+  rw [hv]
+  constructor
+  · intro h
+    unfold parseField? at h
+    split at h
+    · rename_i c t heq
+      dsimp only at h
+      split at h
+      · cases h
+      · rename_i hn
+        cases h
+        have hc : c = '=' := by
+          have := List.head?_dropWhile_not (p := (· != '=')) (l := s.toList)
+          rw [heq] at this
+          simpa using this
+        subst hc
+        refine ⟨String.toList_inj.mp ?_, by simpa using hn, ?_⟩
+        · have := List.takeWhile_append_dropWhile (p := (· != '=')) (l := s.toList)
+          rw [heq] at this
+          simp [fieldCell, this]
+        · intro hm
+          rw [String.toList_ofList] at hm
+          have := List.all_eq_true.1 (List.all_takeWhile (p := (· != '=')) (l := s.toList)) _ hm
+          simp at this
+    · cases h
+  · rintro ⟨rfl, hn, hm⟩
+    have h1 : ∀ c ∈ n'.toList, (c != '=') = true := fun c hc => by
+      simpa using fun h : c = '=' => hm (h ▸ hc)
+    have ht : (fieldCell (n', t')).toList = n'.toList ++ '=' :: t'.toList := by simp [fieldCell]
+    unfold parseField?
+    rw [ht, List.takeWhile_append_of_pos h1, List.dropWhile_append_of_pos h1]
+    simp [hn]
 
-def Key.describe (k : Key) : String := s!"{k.tag.text} {k.identKind} {k.key}"
+def Seen.cells (o : Seen) : List String := o.type :: o.fields.map fieldCell
 
-/-- The key of a fact that the worker's marks and the case's bytes give. `none` for `binds`. -/
-def keyOf (f : Fact) : Option Key :=
-  match f.kind with
-  | .provides => some ⟨.provides, f.identKind, f.key⟩
-  | .requires => some ⟨.requires, f.identKind, f.key⟩
-  | .binds .. => none
+def Seen.Valid (o : Seen) : Prop :=
+  o.type ≠ "" ∧ o.fields ≠ [] ∧ ∀ f ∈ o.fields, validName f.1 = true
 
-theorem keyOf_provides {f : Fact} (h : f.kind = .provides) :
-    keyOf f = some ⟨.provides, f.identKind, f.key⟩ := by simp [keyOf, h]
+def Seen.ofCells : List String → Except String Seen
+  | t :: f :: fs =>
+    if t.isEmpty then .error "the type is empty"
+    else match (f :: fs).mapM parseField? with
+      | none => .error s!"a field of {t} is not <name>=<text>"
+      | some fields => .ok ⟨t, fields⟩
+  | _ => .error "a type and at least one field are needed"
 
-theorem keyOf_requires {f : Fact} (h : f.kind = .requires) :
-    keyOf f = some ⟨.requires, f.identKind, f.key⟩ := by simp [keyOf, h]
+theorem Seen.ofCells_eq_ok_iff {cs : List String} {o : Seen} :
+    Seen.ofCells cs = .ok o ↔ cs = o.cells ∧ o.Valid := by
+  have key : ∀ {ls : List String} {fs : List (String × String)},
+      ls.mapM parseField? = some fs ↔ ls = fs.map fieldCell ∧ ∀ f ∈ fs, validName f.1 = true := by
+    intro ls
+    induction ls with
+    | nil => intro fs; cases fs <;> simp
+    | cons l ls ih =>
+      intro fs
+      simp only [List.mapM_cons, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+        Option.some.injEq, parseField?_eq_some_iff, ih]
+      cases fs with
+      | nil => simp
+      | cons f fs => simp only [List.cons.injEq, List.map_cons, List.mem_cons, forall_eq_or_imp]
+                     grind
+  obtain ⟨t', fs'⟩ := o
+  match cs with
+  | [] => simp [Seen.ofCells, Seen.cells]
+  | [t] =>
+    simp only [Seen.ofCells, Seen.cells, Seen.Valid, reduceCtorEq, false_iff, List.cons.injEq]
+    rintro ⟨⟨-, h⟩, -, h', -⟩
+    exact h' (List.map_eq_nil_iff.1 h.symm)
+  | t :: f :: fs =>
+    by_cases ht : t = ""
+    · simp only [Seen.ofCells, ht, Seen.cells, Seen.Valid, List.cons.injEq]
+      simp; grind
+    · cases hm : (f :: fs).mapM parseField? with
+      | none =>
+        have : ∀ h : f :: fs = fs'.map fieldCell, ¬ ∀ f ∈ fs', validName f.1 = true := fun h h' => by
+          simp [key.2 ⟨h, h'⟩] at hm
+        simp only [Seen.ofCells, String.isEmpty_iff, ht, ite_false, hm, reduceCtorEq, false_iff,
+          Seen.cells, Seen.Valid, List.cons.injEq]
+        rintro ⟨⟨-, h⟩, -, -, h'⟩
+        exact this h h'
+      | some fields =>
+        have hf := key.1 hm
+        simp only [Seen.ofCells, String.isEmpty_iff, ht, ite_false, hm, Except.ok.injEq,
+          Seen.mk.injEq, Seen.cells, Seen.Valid, List.cons.injEq]
+        constructor
+        · rintro ⟨rfl, rfl⟩
+          exact ⟨⟨rfl, hf.1⟩, ht, by rintro rfl; simp at hf, hf.2⟩
+        · rintro ⟨⟨rfl, h⟩, -, -, h'⟩
+          exact ⟨rfl, Option.some.inj (hm.symm.trans (key.2 ⟨h, h'⟩))⟩
 
-theorem keyOf_binds {f : Fact} {k v : String} (h : f.kind = .binds k v) : keyOf f = none := by
-  simp [keyOf, h]
+def Seen.describe (o : Seen) : String := " ".intercalate o.cells
+
+example : (Seen.ofCells ["go.requirement", "module=a", "version=v1=2"]).toOption =
+    some ⟨"go.requirement", [("module", "a"), ("version", "v1=2")]⟩ := by decide
+example : [["t"], ["", "a=b"], ["t", "a"], ["t", "=b"], []].all
+    (fun cs => (Seen.ofCells cs).toOption.isNone) = true := by decide
 
 inductive Direction where
   | missing
@@ -161,73 +241,66 @@ theorem Pin.ofCells_eq_ok_iff {cs : List String} {p : Pin} :
 
 structure ExpectedRow where
   case : String
-  key : Key
+  obs : Seen
   deriving DecidableEq, Repr
 
-def ExpectedRow.cells (r : ExpectedRow) : List String :=
-  [r.case, r.key.tag.text, r.key.identKind, r.key.key]
+def ExpectedRow.cells (r : ExpectedRow) : List String := r.case :: r.obs.cells
 
-def ExpectedRow.Valid (r : ExpectedRow) : Prop := validCase r.case = true ∧ r.key.identKind ≠ ""
+def ExpectedRow.Valid (r : ExpectedRow) : Prop := validCase r.case = true ∧ r.obs.Valid
 
 def ExpectedRow.ofCells : List String → Except String ExpectedRow
-  | [c, t, i, k] =>
+  | [] => .error "0 cells"
+  | c :: cs =>
     if !validCase c then .error s!"`{c}` is not a case name"
-    else match Tag.ofText? t with
-      | none => .error s!"case {c}: `{t}` is not a fact kind (provides or requires)"
-      | some tag => if i.isEmpty then .error s!"case {c}: the identity kind is empty"
-        else .ok ⟨c, ⟨tag, i, k⟩⟩
-  | cs => .error s!"{cs.length} cells, not 4"
+    else match Seen.ofCells cs with
+      | .error why => .error s!"case {c}: {why}"
+      | .ok obs => .ok ⟨c, obs⟩
 
 theorem ExpectedRow.ofCells_eq_ok_iff {cs : List String} {r : ExpectedRow} :
     ExpectedRow.ofCells cs = .ok r ↔ cs = r.cells ∧ r.Valid := by
-  rcases r with ⟨c', ⟨tag', i', k'⟩⟩
+  rcases r with ⟨c', o'⟩
   match cs with
-  | [c, t, i, k] =>
-    simp only [ExpectedRow.ofCells, ExpectedRow.cells, ExpectedRow.Valid, List.cons.injEq, and_true]
+  | [] => simp [ExpectedRow.ofCells, ExpectedRow.cells]
+  | c :: cs =>
+    have key := Seen.ofCells_eq_ok_iff (cs := cs) (o := o')
+    simp only [ExpectedRow.ofCells, ExpectedRow.cells, ExpectedRow.Valid, List.cons.injEq]
     by_cases hc : validCase c
-    · cases ht : Tag.ofText? t with
-      | none =>
-        have : t ≠ tag'.text := fun h => by simp [Tag.ofText?_eq_some_iff.mpr h] at ht
-        simp [hc, this]
-      | some tag =>
-        have := Tag.ofText?_eq_some_iff.mp ht
-        subst this
-        by_cases hi : i = "" <;> cases tag <;> cases tag' <;> simp [hc, hi, Tag.text] <;> grind
+    · cases ho : Seen.ofCells cs with
+      | error e => simp only [ho, reduceCtorEq, false_iff] at key; simp [hc]; grind
+      | ok o => simp only [ho, Except.ok.injEq] at key; simp [hc]; grind
     · simp [hc]; grind
-  | [] | [_] | [_, _] | [_, _, _] | _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [ExpectedRow.ofCells, ExpectedRow.cells]
 
 structure TriageRow where
   case : String
   dir : Direction
-  key : Key
   issue : String
+  obs : Seen
   deriving DecidableEq, Repr
 
 def TriageRow.cells (r : TriageRow) : List String :=
-  [r.case, r.dir.text, r.key.tag.text, r.key.identKind, r.key.key, r.issue]
+  r.case :: r.dir.text :: r.issue :: r.obs.cells
 
 def TriageRow.Valid (r : TriageRow) : Prop :=
-  validCase r.case = true ∧ r.key.identKind ≠ "" ∧ validIssue r.issue = true
+  validCase r.case = true ∧ validIssue r.issue = true ∧ r.obs.Valid
 
 def TriageRow.ofCells : List String → Except String TriageRow
-  | [c, d, t, i, k, n] =>
+  | c :: d :: n :: cs =>
     if !validCase c then .error s!"`{c}` is not a case name"
-    else match Direction.ofText? d, Tag.ofText? t with
+    else match Direction.ofText? d, Seen.ofCells cs with
       | none, _ => .error s!"case {c}: `{d}` is neither missing nor extra"
-      | _, none => .error s!"case {c}: `{t}` is not a fact kind (provides or requires)"
-      | some dir, some tag =>
-        if i.isEmpty then .error s!"case {c}: the identity kind is empty"
-        else if !validIssue n then .error s!"case {c}: `{n}` is not an issue number"
-        else .ok ⟨c, dir, ⟨tag, i, k⟩, n⟩
-  | cs => .error s!"{cs.length} cells, not 6"
+      | _, .error why => .error s!"case {c}: {why}"
+      | some dir, .ok obs =>
+        if !validIssue n then .error s!"case {c}: `{n}` is not an issue number"
+        else .ok ⟨c, dir, n, obs⟩
+  | cs => .error s!"{cs.length} cells, not a case, a direction, an issue and an observation"
 
 theorem TriageRow.ofCells_eq_ok_iff {cs : List String} {r : TriageRow} :
     TriageRow.ofCells cs = .ok r ↔ cs = r.cells ∧ r.Valid := by
-  rcases r with ⟨c', dir', ⟨tag', i', k'⟩, n'⟩
+  rcases r with ⟨c', dir', n', o'⟩
   match cs with
-  | [c, d, t, i, k, n] =>
-    simp only [TriageRow.ofCells, TriageRow.cells, TriageRow.Valid, List.cons.injEq, and_true]
+  | c :: d :: n :: cs =>
+    have key := Seen.ofCells_eq_ok_iff (cs := cs) (o := o')
+    simp only [TriageRow.ofCells, TriageRow.cells, TriageRow.Valid, List.cons.injEq]
     by_cases hc : validCase c
     · cases hd : Direction.ofText? d with
       | none =>
@@ -236,19 +309,16 @@ theorem TriageRow.ofCells_eq_ok_iff {cs : List String} {r : TriageRow} :
       | some dir =>
         have := Direction.ofText?_eq_some_iff.mp hd
         subst this
-        cases ht : Tag.ofText? t with
-        | none =>
-          have : t ≠ tag'.text := fun h => by simp [Tag.ofText?_eq_some_iff.mpr h] at ht
-          simp [hc, this]
-        | some tag =>
-          have := Tag.ofText?_eq_some_iff.mp ht
-          subst this
-          by_cases hi : i = "" <;> by_cases hn : validIssue n <;> cases tag <;> cases tag' <;>
-            cases dir <;> cases dir' <;> simp [hc, hi, hn, Tag.text, Direction.text] <;> grind
+        have inj : dir.text = dir'.text ↔ dir = dir' := by
+          cases dir <;> cases dir' <;> simp [Direction.text]
+        rw [inj]
+        cases ho : Seen.ofCells cs with
+        | error e => simp only [ho, reduceCtorEq, false_iff] at key; simp [hc]; grind
+        | ok o =>
+          simp only [ho, Except.ok.injEq] at key
+          by_cases hn : validIssue n <;> simp [hc, hn] <;> grind
     · simp [hc]; grind
-  | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _] |
-    _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [TriageRow.ofCells, TriageRow.cells]
+  | [] | [_] | [_, _] => simp [TriageRow.ofCells, TriageRow.cells]
 
 structure PathRow where
   path : String
@@ -290,23 +360,19 @@ theorem PathRow.ofCells_eq_ok_iff {cs : List String} {r : PathRow} :
 /-! ## Tables -/
 
 def pinsHeader : String := "# case\tpath\trepository\trevision\tlicence (SPDX)"
-def expectedHeader : String := "# case\tfact kind\tidentity kind\tkey"
+def expectedHeader : String := "# case\ttype\tfield=text..."
 def pathsHeader : String := "# path\tclass"
-def triageHeader : String := "# case\tmissing|extra\tfact kind\tidentity kind\tkey\tissue"
+def triageHeader : String := "# case\tmissing|extra\tissue\ttype\tfield=text..."
 
-/-! The rows of a table file are `MitosTable.table`'s, the reader the runner shares
-(`core/MitosTable.lean`). Its theorem `table_eq_ok_iff` says a file is read as `rows` exactly when
-it is `render header rows`, with no row twice and every row `n` cells free of tabs and newlines. -/
+/-! The rows of a table file are `MitosTable`'s, the reader the runner shares
+(`core/MitosTable.lean`). Its theorems `table_eq_ok_iff` and `tableMin_eq_ok_iff` say a file is read
+as `rows` exactly when it is `render header rows`, with no row twice and every row `n` cells, or at
+least `n`, free of tabs and newlines. An observation has a cell for each field, so its rows vary. -/
 
-example : (table expectedHeader 4 (expectedHeader ++ "\ndeps\trequires\ttoy\tleft-pad\n")).toOption =
-    some [["deps", "requires", "toy", "left-pad"]] := by decide
-example : (table expectedHeader 4 (expectedHeader ++ "\ndeps\trequires\ttoy\tleft-pad")).toOption
-    = none := by decide
-example : (table expectedHeader 4 (expectedHeader ++ "\n\n")).toOption = none := by decide
-example : (table expectedHeader 4
-    (expectedHeader ++ "\na\trequires\ttoy\tk\na\trequires\ttoy\tk\n")).toOption = none := by decide
-example : (table expectedHeader 4 "# case\tkind\n").toOption = none := by decide
-example : (table triageHeader 6 (triageHeader ++ "\n")).toOption = some [] := by decide
+example : (tableMin expectedHeader 3 (expectedHeader ++ "\ndeps\ttoy\tname=left-pad\n")).toOption =
+    some [["deps", "toy", "name=left-pad"]] := by decide
+example : (tableMin expectedHeader 3 (expectedHeader ++ "\ndeps\ttoy\n")).toOption = none := by decide
+example : (tableMin triageHeader 5 (triageHeader ++ "\n")).toOption = some [] := by decide
 
 /-! ## The layout -/
 
@@ -343,33 +409,33 @@ structure Case where
   pin : Pin
   /-- `cases/<case>` as gate 0 read it, so its bytes are `text.toUTF8`. -/
   text : String
-  expected : List Key
-  missing : List Key
-  extra : List Key
+  expected : List Seen
+  missing : List Seen
+  extra : List Seen
   deriving Repr
 
 def Case.of (pin : Pin) (text : String) (e : List ExpectedRow) (t : List TriageRow) : Case :=
   { pin, text,
-    expected := (e.filter (·.case == pin.case)).map (·.key)
-    missing := ((t.filter fun r => r.case == pin.case && r.dir == .missing)).map (·.key)
-    extra := ((t.filter fun r => r.case == pin.case && r.dir == .extra)).map (·.key) }
+    expected := (e.filter (·.case == pin.case)).map (·.obs)
+    missing := ((t.filter fun r => r.case == pin.case && r.dir == .missing)).map (·.obs)
+    extra := ((t.filter fun r => r.case == pin.case && r.dir == .extra)).map (·.obs) }
 
 theorem Case.mem_expected {p : Pin} {s : String} {e : List ExpectedRow} {t : List TriageRow}
-    {k : Key} : k ∈ (Case.of p s e t).expected ↔ ⟨p.case, k⟩ ∈ e := by
+    {k : Seen} : k ∈ (Case.of p s e t).expected ↔ ⟨p.case, k⟩ ∈ e := by
   simp only [Case.of, List.mem_map, List.mem_filter, beq_iff_eq]
   constructor
   · rintro ⟨r, ⟨hr, hc⟩, rfl⟩; cases r; simp_all
   · intro h; exact ⟨_, ⟨h, rfl⟩, rfl⟩
 
 theorem Case.mem_missing {p : Pin} {s : String} {e : List ExpectedRow} {t : List TriageRow}
-    {k : Key} : k ∈ (Case.of p s e t).missing ↔ ∃ n, ⟨p.case, .missing, k, n⟩ ∈ t := by
+    {k : Seen} : k ∈ (Case.of p s e t).missing ↔ ∃ n, ⟨p.case, .missing, n, k⟩ ∈ t := by
   simp only [Case.of, List.mem_map, List.mem_filter, Bool.and_eq_true, beq_iff_eq]
   constructor
   · rintro ⟨r, ⟨hr, hc, hd⟩, rfl⟩; cases r; simp_all; exact ⟨_, hr⟩
   · rintro ⟨n, h⟩; exact ⟨_, ⟨h, rfl, rfl⟩, rfl⟩
 
 theorem Case.mem_extra {p : Pin} {s : String} {e : List ExpectedRow} {t : List TriageRow}
-    {k : Key} : k ∈ (Case.of p s e t).extra ↔ ∃ n, ⟨p.case, .extra, k, n⟩ ∈ t := by
+    {k : Seen} : k ∈ (Case.of p s e t).extra ↔ ∃ n, ⟨p.case, .extra, n, k⟩ ∈ t := by
   simp only [Case.of, List.mem_map, List.mem_filter, Bool.and_eq_true, beq_iff_eq]
   constructor
   · rintro ⟨r, ⟨hr, hc, hd⟩, rfl⟩; cases r; simp_all; exact ⟨_, hr⟩
@@ -452,9 +518,9 @@ refusal is the submitter's input, so gate 7 judges it. -/
 def read (dir : String) (data : List (String × String)) : Except String (List Case) := do
   let files := under dir data
   let pins ← (← table pinsHeader 5 (← getFile dir files "pins.tsv")).mapM Pin.ofCells
-  let expected ← (← table expectedHeader 4 (← getFile dir files "expected.tsv")).mapM
+  let expected ← (← tableMin expectedHeader 3 (← getFile dir files "expected.tsv")).mapM
     ExpectedRow.ofCells
-  let triage ← (← table triageHeader 6 (← getFile dir files "triage.tsv")).mapM TriageRow.ofCells
+  let triage ← (← tableMin triageHeader 5 (← getFile dir files "triage.tsv")).mapM TriageRow.ofCells
   let names := pins.map (·.case)
   need (!names.isEmpty) s!"{dir}pins.tsv names no case"
   need (decide names.Nodup) s!"{dir}pins.tsv names a case twice"
@@ -473,9 +539,9 @@ theorem read_ok {dir : String} {data : List (String × String)} {cs : List Case}
         rows.mapM Pin.ofCells = .ok (cs.map (·.pin))) ∧
       (∀ r t, (dir ++ r, t) ∈ data → allowed (cs.map (·.pin.case)) r = true) ∧
       ∃ (e : List ExpectedRow) (t : List TriageRow),
-        (∃ s rows, (dir ++ "expected.tsv", s) ∈ data ∧ table expectedHeader 4 s = .ok rows ∧
+        (∃ s rows, (dir ++ "expected.tsv", s) ∈ data ∧ tableMin expectedHeader 3 s = .ok rows ∧
           rows.mapM ExpectedRow.ofCells = .ok e) ∧
-        (∃ s rows, (dir ++ "triage.tsv", s) ∈ data ∧ table triageHeader 6 s = .ok rows ∧
+        (∃ s rows, (dir ++ "triage.tsv", s) ∈ data ∧ tableMin triageHeader 5 s = .ok rows ∧
           rows.mapM TriageRow.ofCells = .ok t) ∧
         (∀ r ∈ e, r.case ∈ cs.map (·.pin.case)) ∧ (∀ r ∈ t, r.case ∈ cs.map (·.pin.case)) ∧
         ∀ c ∈ cs, c.pin.Valid ∧ (dir ++ ("cases/" ++ c.pin.case), c.text) ∈ data ∧
@@ -531,11 +597,11 @@ theorem readPaths_ok {dir : String} {data : List (String × String)} {rs : List 
 
 inductive Finding where
   /-- In `expected.tsv`, not emitted, with no `missing` line. -/
-  | missing (case : String) (k : Key)
+  | missing (case : String) (k : Seen)
   /-- Emitted, not in `expected.tsv`, with no `extra` line. -/
-  | extra (case : String) (k : Key)
+  | extra (case : String) (k : Seen)
   /-- A triage line that is not used. -/
-  | stale (case : String) (d : Direction) (k : Key)
+  | stale (case : String) (d : Direction) (k : Seen)
   deriving DecidableEq, Repr
 
 def Finding.describe : Finding → String
@@ -543,8 +609,8 @@ def Finding.describe : Finding → String
   | .extra c k => s!"case {c}: extra {k.describe}: emitted, not in expected.tsv, no triage line"
   | .stale c d k => s!"case {c}: the triage line {d.text} {k.describe} explains no difference"
 
-/-- What is wrong with the keys `A` that a worker emitted on case `c`, in the corpus's order. -/
-def findings (c : Case) (A : List Key) : List Finding :=
+/-- What is wrong with the observations `A` that a worker emitted on case `c`, in the corpus's order. -/
+def findings (c : Case) (A : List Seen) : List Finding :=
   (c.expected.filter fun k => k ∉ A ∧ k ∉ c.missing).map (.missing c.pin.case) ++
   (A.eraseDups.filter fun k => k ∉ c.expected ∧ k ∉ c.extra).map (.extra c.pin.case) ++
   (c.missing.filter fun k => ¬(k ∈ c.expected ∧ k ∉ A)).map (.stale c.pin.case .missing) ++
@@ -552,7 +618,7 @@ def findings (c : Case) (A : List Key) : List Finding :=
 
 /-- The plan's sentence: the emitted set equals `expected.tsv` after the triage lines, and every
 triage line is used. -/
-theorem findings_eq_nil_iff {c : Case} {A : List Key} :
+theorem findings_eq_nil_iff {c : Case} {A : List Seen} :
     findings c A = [] ↔
       (∀ k, k ∈ A ↔ (k ∈ c.expected ∧ k ∉ c.missing) ∨ k ∈ c.extra) ∧
       (∀ k ∈ c.missing, k ∈ c.expected ∧ k ∉ A) ∧
@@ -577,18 +643,18 @@ theorem findings_eq_nil_iff {c : Case} {A : List Key} :
       · exact (he he').elim
       · exact hx
 
-theorem findings_eq_nil_of_no_triage {c : Case} {A : List Key} (hm : c.missing = [])
+theorem findings_eq_nil_of_no_triage {c : Case} {A : List Seen} (hm : c.missing = [])
     (hx : c.extra = []) : findings c A = [] ↔ ∀ k, k ∈ A ↔ k ∈ c.expected := by
   rw [findings_eq_nil_iff, hm, hx]
   simp
 
-def Finding.Holds (c : Case) (A : List Key) : Finding → Prop
+def Finding.Holds (c : Case) (A : List Seen) : Finding → Prop
   | .missing n k => n = c.pin.case ∧ k ∈ c.expected ∧ k ∉ A ∧ k ∉ c.missing
   | .extra n k => n = c.pin.case ∧ k ∈ A ∧ k ∉ c.expected ∧ k ∉ c.extra
   | .stale n .missing k => n = c.pin.case ∧ k ∈ c.missing ∧ ¬(k ∈ c.expected ∧ k ∉ A)
   | .stale n .extra k => n = c.pin.case ∧ k ∈ c.extra ∧ ¬(k ∈ A ∧ k ∉ c.expected)
 
-theorem mem_findings {c : Case} {A : List Key} {f : Finding} :
+theorem mem_findings {c : Case} {A : List Seen} {f : Finding} :
     f ∈ findings c A ↔ f.Holds c A := by
   rcases f with ⟨n, k⟩ | ⟨n, k⟩ | ⟨n, _ | _, k⟩ <;>
     simp [findings, Finding.Holds, List.mem_eraseDups] <;> grind
@@ -601,8 +667,6 @@ inductive Stop where
   | ended (s : Status)
   /-- A mark's span does not read in the case's bytes. -/
   | unread (why : String)
-  /-- A `binds` fact: gate 7 compares no `binds` target yet. -/
-  | binds
   deriving Repr
 
 /-- `true` when the stop is the plugin's or the model's, so gate 7 judges it. -/
@@ -613,33 +677,24 @@ def Stop.judged : Stop → Bool
 def Stop.describe : Stop → String
   | .ended s => s!"the worker ended: {s.tag}"
   | .unread why => why
-  | .binds => "a binds fact: gate 7 compares no binds target yet"
 
-def emittedKeys (text : String) (r : FileResult) : Except Stop (List Key) :=
+def emitted (text : String) (r : FileResult) : Except Stop (List Seen) :=
   match r.status with
   | .ok =>
-    match Worker.readFacts text.toUTF8 r.marks with
+    match Worker.readObservations text.toUTF8 r.marks.toList with
     | .error why => .error (.unread why)
-    | .ok fs =>
-      match fs.toList.mapM keyOf with
-      | some ks => .ok ks
-      | none => .error .binds
+    | .ok os => .ok (os.map seen)
   | s => .error (.ended s)
 
-theorem emittedKeys_eq_ok_iff {text : String} {r : FileResult} {ks : List Key} :
-    emittedKeys text r = .ok ks ↔
-      r.status = .ok ∧ ∃ fs, Worker.readFacts text.toUTF8 r.marks = .ok fs ∧
-        fs.toList.mapM keyOf = some ks := by
-  unfold emittedKeys
+theorem emitted_eq_ok_iff {text : String} {r : FileResult} {ks : List Seen} :
+    emitted text r = .ok ks ↔
+      r.status = .ok ∧ ∃ os, Worker.readObservations text.toUTF8 r.marks.toList = .ok os ∧
+        os.map seen = ks := by
+  unfold emitted
   rcases r with ⟨s, marks⟩
   cases s <;> simp only [reduceCtorEq, false_and]
   simp only [true_and]
-  cases h : Worker.readFacts text.toUTF8 marks with
-  | error e => simp
-  | ok fs =>
-    cases hm : fs.toList.mapM keyOf with
-    | none => simp [hm]
-    | some ks' => simp [hm, eq_comm]
+  cases h : Worker.readObservations text.toUTF8 marks.toList <;> simp
 
 /-- The cases whose path the model does not read: excluded by its policy, or `other`. -/
 def notRead (cases : List Case) (answers : List PathClass) : List Case :=
@@ -794,20 +849,20 @@ def gate : Accept.CorpusCheck := fun c i dir b => do
   let mut lines : Array String := #[]
   for cs in cases do
     let r ← atGate .corpus (Worker.runFile policy prog cs.text.toUTF8)
-    match emittedKeys cs.text r with
+    match emitted cs.text r with
     | .error s =>
       report .corpus false s!"case {cs.pin.case}: {s.describe}"
       throw (.corpus, if s.judged then .judged else .noJudgment)
     | .ok ks =>
       found := found ++ (findings cs ks).toArray
-      lines := lines.push s!"  case {cs.pin.case}: {r.marks.size} fact(s), {ks.eraseDups.length} key(s)"
+      lines := lines.push s!"  case {cs.pin.case}: {r.marks.size} observation(s), {ks.eraseDups.length} distinct"
   unless found.isEmpty do
     report .corpus false s!"{found.size} finding(s)"
     for f in found.toList.take 50 do IO.println (ciLine s!"  {f.describe}")
     throw (.corpus, .judged)
-  let keys := cases.foldl (· + ·.expected.length) 0
+  let rows := cases.foldl (· + ·.expected.length) 0
   let triaged := cases.foldl (fun n cs => n + cs.missing.length + cs.extra.length) 0
-  report .corpus true (s!"{cases.length} case(s), {keys} key(s) in expected.tsv, " ++
+  report .corpus true (s!"{cases.length} case(s), {rows} row(s) in expected.tsv, " ++
     s!"{triaged} triage line(s), at most {Worker.defaultSeconds} s per case")
   for l in lines do IO.println (ciLine l)
 

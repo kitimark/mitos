@@ -36,7 +36,7 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL: $1" >&2; cat "$tmp/err" >&2 2> /dev/null || true; exit 1; }
 
 for golden in "$here"/testdata/*/want.tsv; do
-  [ "$(head -n 1 "$golden")" = "$(printf '# case\tfact kind\tidentity kind\tkey')" ] || fail "$golden: line 1 is not the header"
+  [ "$(head -n 1 "$golden")" = "$(printf '# case\ttype\tfield=text...')" ] || fail "$golden: line 1 is not the header"
   tail -n +2 "$golden" | LC_ALL=C sort -c -u || fail "$golden: rows are not LC_ALL=C sort -u order"
 done
 echo "ok: every golden is a header and rows in LC_ALL=C sort -u order"
@@ -56,13 +56,13 @@ grep -Fqx "GhaUses: $cases cases, $rows rows, unchanged ($tool)" "$tmp/out" || f
 echo "ok: refresh.sh writes the golden, a second run changes nothing, and no other file is written"
 
 cp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/golden"
-sed -i '/^steps\trequires\tgha-uses\tactions\/setup-go@v5$/d' "$tmp/Models/GhaUses/Corpus/expected.tsv"
+sed -i '/^steps\tgha.uses\tvalue=actions\/setup-go@v5$/d' "$tmp/Models/GhaUses/Corpus/expected.tsv"
 cp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/drifted"
 got=0
 "$here/refresh.sh" --check "$tmp/Models/GhaUses/Corpus" > "$tmp/out" 2> "$tmp/err" || got=$?
 [ "$got" = 1 ] || fail "refresh.sh --check on a drifted corpus exited $got, wanted 1"
 grep -Eq "^GhaUses: .* differs \(" "$tmp/out" || fail "--check did not say differs"
-grep -qx '+steps	requires	gha-uses	actions/setup-go@v5' "$tmp/out" || fail "--check printed no diff line"
+grep -qx '+steps	gha.uses	value=actions/setup-go@v5' "$tmp/out" || fail "--check printed no diff line"
 cmp "$tmp/Models/GhaUses/Corpus/expected.tsv" "$tmp/drifted" || fail "--check wrote"
 "$here/refresh.sh" "$tmp/Models/GhaUses/Corpus" > /dev/null
 "$here/refresh.sh" --check "$tmp/Models/GhaUses/Corpus" > "$tmp/out"

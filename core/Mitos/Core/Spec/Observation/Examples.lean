@@ -1,15 +1,15 @@
 module
 
-public import Mitos.Core.Spec.Observation.Theorems
+public import Mitos.Core.Spec.Observation
 
 @[expose] public section
 
-/-! Examples of `Mitos.Core.Spec.Observation`: a model that meets every condition, and the models,
-extractors, types and marks that the conditions refuse. `rpcCheck` and `wireCheck`
+/-! Examples of the observation contract: a model that meets every condition, and the models,
+extractors and types that the conditions refuse. `rpcCheck` and `wireCheck`
 have the spans of the fixture `eval/oracle/trace/testdata/status`, and `aliased` those of
 `pkg/probe/grpc/grpc.go` in Kubernetes. -/
 
-namespace Mitos.Obs.Examples
+namespace Mitos.Observation.Examples
 
 /-! ## The types that move from the five models -/
 
@@ -315,77 +315,4 @@ theorem alias_not_in_key :
       some ⟨"go-package", "google.golang.org/grpc/health/grpc_health_v1"⟩ := by
   decide
 
-/-! ## Admission -/
-
-def reading (m : Mark) : Reading :=
-  { repo := "web", rev := "a1", path := "go.mod", text := web.file, origin := .extractor "GoMod"
-    role := .test, types := goMod.types, mark := m }
-
-def good : Reading := reading (requirement "a" 19 "v1" 21).mark
-
-/-- The texts come from the file, and the scope from the type and the role. -/
-theorem good_placed :
-    good.place 4 = some
-      { id := 4, repo := "web", rev := "a1", path := "go.mod", origin := .extractor "GoMod"
-        role := .test, scope := .test, gap := false, ident := some ⟨"go-module", "a"⟩
-        site := ⟨19, 1⟩, obs := requirement "a" 19 "v1" 21 } := by
-  decide
-
-/-- One bad field refuses the whole mark, and the next one keeps its position as its id. -/
-theorem bad_marks_refused :
-    (admit [reading ⟨"go.requirement", [("module", ⟨19, 1⟩), ("version", ⟨90, 2⟩)]⟩,
-      reading ⟨"go.requirement", [("module", ⟨19, 1⟩)]⟩,
-      reading ⟨"go.requirement", [("version", ⟨21, 2⟩), ("module", ⟨19, 1⟩)]⟩,
-      reading ⟨"go.import", [("package", ⟨19, 1⟩)]⟩, good]).map (·.id) = [4] := by
-  decide
-
-theorem mid_character_refused :
-    Reading.place { good with
-      text := "é", mark := ⟨"go.module", [("module", ⟨1, 1⟩)]⟩ } 0 = none := by
-  decide
-
-/-- Another role is not what the selection knew. -/
-theorem moved_role_not_from {p : Placed} (h : p.role = .source) : ¬ From p good := by
-  rintro ⟨-, -, -, -, hr, -⟩
-  rw [h] at hr
-  cases hr
-
-/-! ## The view -/
-
-def rows : List ViewRow :=
-  [⟨"go.module", .provides, "go-module"⟩, ⟨"go.requirement", .requires, "go-module"⟩,
-    ⟨"grpc.gap", .requires, "go-module"⟩, ⟨"proto.rpc", .provides, "grpc-method"⟩]
-
-theorem good_viewed :
-    (good.place 4).bind (view rows) = some
-      { id := 4, repo := "web", rev := "a1", path := "go.mod", origin := .extractor "GoMod"
-        role := .test
-        fact := { kind := .requires, ident := ⟨"go-module", "a"⟩, span := ⟨19, 1⟩
-                  scope := .test } } := by
-  decide
-
-/-- A gap is admitted and reported, and the resolver never sees it. -/
-theorem gap_not_viewed :
-    let r : Reading := { good with
-      types := [{ name := "grpc.gap", scope := .runtime, site := "form", gap := true
-                  shapes := [⟨["form"], none⟩] }]
-      mark := ⟨"grpc.gap", [("form", ⟨19, 1⟩)]⟩ }
-    ((r.place 0).map fun p => (p.gap, p.ident)) = some (true, none) ∧
-      (r.place 0).bind (view rows) = none := by
-  decide
-
-/-- The view checks the gap mark itself, should a gap ever carry a key. -/
-theorem keyed_gap_not_viewed :
-    (good.place 4).bind (fun p => view rows { p with gap := true }) = none := by
-  decide
-
-/-- A key made of several fields has no one span, so it has no `Fact`. -/
-theorem joined_key_not_viewed :
-    let r : Reading := { good with
-      text := "p S M", types := [protoRpc]
-      mark := ⟨"proto.rpc", [("package", ⟨0, 1⟩), ("service", ⟨2, 1⟩), ("method", ⟨4, 1⟩)]⟩ }
-    ((r.place 0).map (·.ident)) = some (some ⟨"grpc-method", "/p.S/M"⟩) ∧
-      (r.place 0).bind (view rows) = none := by
-  decide
-
-end Mitos.Obs.Examples
+end Mitos.Observation.Examples

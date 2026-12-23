@@ -94,7 +94,7 @@ import {modelModule model}
 -- `{p}._root_.Mitos.SoundWrt` and `Mitos.SoundWrt` as `{p}.Mitos.SoundWrt` first, so a model
 -- module that declared either would change what the Challenge states.
 def _root_.{p}.extractor : _root_.Mitos.Extractor := sorry
-theorem _root_.{p}.anchored : _root_.Mitos.Anchored _root_.{p}.extractor := sorry
+theorem _root_.{p}.anchored : _root_.Mitos.Anchored _root_.{model} _root_.{p}.extractor := sorry
 theorem _root_.{p}.sound : _root_.Mitos.SoundWrt _root_.{model} _root_.{p}.extractor := sorry
 theorem _root_.{p}.complete : _root_.Mitos.CompleteWrt _root_.{model} _root_.{p}.extractor := sorry
 "
@@ -646,7 +646,7 @@ error: build failed
 error: Child exited with 1
 "⟩ = true := by decide +kernel
 
-example : buildRejected (some 1) ⟨"", "error: Models/ToyRequire/Adequacy.lean:16:13: Unknown identifier `golden_of_requirements`
+example : buildRejected (some 1) ⟨"", "error: Models/ToyRequire/Adequacy.lean:16:13: Unknown identifier `exact_of_requirements`
 error: Models/ToyRequire/Adequacy.lean:15:58: unsolved goals
 ⊢ model.Adequate examples
 Some required targets logged failures:
@@ -1030,11 +1030,11 @@ It reads no workspace data. Edits, including a new import or include_str, must
 fall back to fresh exports until the closure has been checked again. These are
 optimization inputs only: they accept nothing, and `matchModelExports` compares what it built. -/
 def modelPins : List (String × String) :=
-  [("Models/ToyRequire.lean", "284bce455ead9e1f3c3f5736288ec036f07c8b13201896a79b636d88a53e95ea"),
+  [("Models/ToyRequire.lean", "de0383e671f0a78bb87ef0a0578a03d905a93d7b69c32170220acb0d99e1087e"),
    ("Models/ToyRequire/Examples.lean",
-    "f0b6bfcb9588c9f3e69f4cbb3be1cf0f0e853ffefa2e391697160c186e573ae8"),
+    "2578832cb53fa470004f36719490832264a9a6a34ec8ff895ff4c49b3eeb438a"),
    ("Models/ToyRequire/Adequacy.lean",
-    "899fbeae2261553feda76b7a05f550b7b1f9bc2eb0e111d59b565b96f652419c")]
+    "bb56a9541a888c4af7891357b63d656c364ea3cc37b74eb7d061a3f5d43e3efa")]
 
 def referencePlugin := "ToyRequire"
 def referenceModule := "Challenge." ++ referencePlugin

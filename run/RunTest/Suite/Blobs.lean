@@ -119,9 +119,10 @@ def ioChecks : IO (List (String × Bool)) := do
   let t1 : Tree := { repo, dir, listing }
   let t2 : Tree := { repo := { repo with name := "again" }, dir, listing }
   -- "q" reads a.go as a test, and its policy leaves out run.sh, which is never read
-  let sels : List (String × Selection) :=
-    [("p", .ofList [("go.mod", .source), ("a.go", .source), ("link", .source)]),
-     ("q", .ofList [("a.go", .test), ("b.go", .example), ("empty", .source), ("bin", .source),
+  let typed (name : String) : Plugin := ⟨name, "", [⟨name, .runtime, "f", [⟨["f"], none⟩], false⟩]⟩
+  let sels : List (Plugin × Selection) :=
+    [(typed "p", .ofList [("go.mod", .source), ("a.go", .source), ("link", .source)]),
+     (typed "q", .ofList [("a.go", .test), ("b.go", .example), ("empty", .source), ("bin", .source),
        ("run.sh", .vendored)])]
   let s : Setting := { gate := "", ws := tmp, root := tmp, work := tmp / "work", cache := tmp }
   let got ← (gatherAll s sels [t1, t2] counting).run
@@ -137,6 +138,19 @@ def ioChecks : IO (List (String × Bool)) := do
   let left := match got with
     | .ok [p, q] => p.excluded.isEmpty && q.excluded.toList ==
         ["fixture", "again"].map fun repo => { plugin := "q", repo, path := "run.sh", why := .vendored }
+    | _ => false
+  let types := match got with
+    | .ok [p, q] =>
+      -- A row of each plugin over one tree, and a row that names no called plugin.
+      let row (plugin : String) (src : Source) : FileRow × Option (Source × List Mitos.Run.Mark) :=
+        (⟨plugin, src.repo.name, src.path, .read 1⟩, some (src, [⟨plugin, [("f", ⟨0, 1⟩)]⟩]))
+      let judged := (p.sources.toList.take 1).map (row "p") ++ (q.sources.toList.take 1).map (row "q") ++
+        (p.sources.toList.take 1).map (row "none")
+      let data : Gathered :=
+        { repos := [repo], plugins := [typed "q", typed "p"], judged, skipped := [], excluded := []
+          notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
+      (readingsAll data).map (fun r => (r.origin, r.types)) ==
+        [(.extractor "p", (typed "p").types), (.extractor "q", (typed "q").types), (.extractor "none", [])]
     | _ => false
   let written ← match got with
     | .ok [p, _] => p.sources.toList.mapM fun x => do return (← IO.FS.readFile x.work) == x.text
@@ -195,6 +209,7 @@ def ioChecks : IO (List (String × Bool)) := do
          ("again", "b.go", "package a\n", .example), ("again", "empty", "", .source)],
         [("fixture", "bin", Skip.notUtf8), ("again", "bin", Skip.notUtf8)])),
     ("gatherAll: an excluded file is listed for its plugin and never read", left),
+    ("readingsAll: each reading carries the types of its own plugin, and none for an unknown one", types),
     ("gatherAll: each source's file holds its text", written.all id && !written.isEmpty)]
 
 def checks : IO (List (String × Bool)) := do

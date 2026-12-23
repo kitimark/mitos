@@ -3,6 +3,7 @@ module
 public import Mitos.Core.Spec
 public import Models.GoMod
 public import Models.ToyRequire
+public import MitosRun.Graph
 public import Score.Chain
 import Mitos.Impl.Resolve
 import Plugins.ToyRequire
@@ -10,6 +11,9 @@ import Score.GoMod
 import all Score.Chain
 import all Init.Data.Repr
 meta import Mitos.Core.Spec
+meta import Models.GoMod
+meta import Models.ToyRequire
+meta import MitosRun.Graph
 
 public section
 
@@ -49,16 +53,26 @@ def declared (src : String) : List Fact :=
              span := { start := o + String.utf8Len provideChars, len := String.utf8Len name } }
     else none
 
-def factsOf (f : SourceFile) : List (Fact × Assumption) :=
-  if (Models.GoMod.classify f.path).isRead then GoMod.facts f.text else
-  if Chain.reads f.path then Chain.facts f.repo f.path f.text else
-  if (Models.ToyRequire.classify f.path).isRead then (ToyRequire.extractor.run f.text).map (·, .extractor "ToyRequire") else
+/-- What the scorer reads in a file: a mark of a model's extractor, or a fact that the fixture states
+by hand. No model reads the `PROVIDES` and `CHAIN` files, and a `CHAIN` file binds a name to a
+target that `Run.view` cannot take from a type. -/
+inductive Claim where
+  | mark (types : List ObsType) (origin : Assumption) (mark : Run.Mark)
+  | stated (fact : Fact) (origin : Assumption)
+
+def factsOf (f : SourceFile) : List Claim :=
+  if (Models.GoMod.classify f.path).isRead then
+    (GoMod.marks f.text).map (.mark Models.GoMod.types (.extractor "GoMod")) else
+  if Chain.reads f.path then (Chain.facts f.repo f.path f.text).map fun (x, o) => .stated x o else
+  if (Models.ToyRequire.classify f.path).isRead then
+    (ToyRequire.extractor.run f.text).map
+      (.mark Models.ToyRequire.model.types (.extractor "ToyRequire") ·.mark) else
   if f.path == "PROVIDES" then
-    (declared f.text).map (·, .humanDeclaredOutsideSource s!"{f.repo}/PROVIDES")
+    (declared f.text).map (.stated · (.humanDeclaredOutsideSource s!"{f.repo}/PROVIDES"))
   else []
 
 theorem factsOf_chain {f : SourceFile} (h : Chain.reads f.path = true) :
-    factsOf f = Chain.facts f.repo f.path f.text := by
+    factsOf f = (Chain.facts f.repo f.path f.text).map fun (x, o) => .stated x o := by
   have hg : (Models.GoMod.classify f.path).isRead = false := by
     simp only [Chain.reads, Bool.or_eq_true, beq_iff_eq] at h
     rcases h with h | h <;> rw [h] <;> decide
@@ -74,9 +88,9 @@ theorem factsOf_unclaimed_yaml :
     factsOf { repo := "deploy", path := "mail.yaml", text := "require x\nprovide y\n" } = [] := by
   decide
 
-def claims (files : List SourceFile) (read : SourceFile → List (Fact × Assumption) := factsOf) :
-    List (SourceFile × Fact × Assumption) :=
-  files.flatMap fun f => (read f).map fun (fact, origin) => (f, fact, origin)
+def claims (files : List SourceFile) (read : SourceFile → List Claim := factsOf) :
+    List (SourceFile × Claim) :=
+  files.flatMap fun f => (read f).map (f, ·)
 
 /-- The role the models give a fixture's file. The hand-written `PROVIDES` and `CHAIN` files, which
 no model reads, are `source`. -/
@@ -85,71 +99,142 @@ def roleOf (f : SourceFile) : Role :=
   | .read r, _ | _, .read r => r
   | _, _ => .source
 
-def toReading : SourceFile × Fact × Assumption → Run.Reading
-  | (f, fact, origin) =>
-    { repo := f.repo, rev := "fixture", path := f.path, text := f.text, origin,
-      role := roleOf f,
-      mark := { kind := fact.kind, identKind := fact.ident.kind, span := fact.span,
-                scope := fact.scope } }
+def toReading (f : SourceFile) (types : List ObsType) (origin : Assumption) (mark : Run.Mark) :
+    Run.Reading :=
+  { repo := f.repo, rev := "fixture", path := f.path, text := f.text, origin, role := roleOf f,
+    types, mark }
 
-def anchoredAt : SourceFile × Fact × Assumption → Bool
-  | (f, fact, _) => fact.span.text f.text.toList == some fact.ident.key.toList
+/-- The claim at position `i` gives the fact with id `i`, or none: a mark as the runner admits and
+views it, and a stated fact when its span reads as its key. -/
+def located : SourceFile × Claim → Nat → Option Located
+  | (f, .mark types origin m), i =>
+    ((toReading f types origin m).place i).bind (Run.view MitosRun.viewRows)
+  | (f, .stated fact origin), i =>
+    if fact.span.text f.text.toList = some fact.ident.key.toList then
+      some { id := i, repo := f.repo, rev := "fixture", path := f.path, origin, role := roleOf f,
+             fact := { fact with scope := fact.scope.within (roleOf f) } }
+    else none
 
-def located : (SourceFile × Fact × Assumption) × Nat → Located
-  | ((f, fact, origin), i) =>
-    { id := i, repo := f.repo, rev := "fixture", path := f.path, origin, role := roleOf f,
-      fact := { fact with scope := fact.scope.within (roleOf f) } }
-
-def ingest (files : List SourceFile) (read : SourceFile → List (Fact × Assumption) := factsOf) :
+/-- No claim is dropped: the first one that gives no fact is an error. -/
+def ingest (files : List SourceFile) (read : SourceFile → List Claim := factsOf) :
     Except String (List Located) :=
-  match (claims files read).find? (!anchoredAt ·) with
-  | some (f, fact, _) =>
+  match (claims files read).find? fun c => (located c 0).isNone with
+  | some (f, .stated fact _) =>
     .error s!"{f.repo}/{f.path}: fact {repr fact.ident.key} is not anchored at {repr fact.span}"
-  | none => .ok (Run.admit ((claims files read).map toReading))
+  | some (f, .mark _ _ m) =>
+    .error s!"{f.repo}/{f.path}: the mark {repr m} gives no fact"
+  | none => .ok ((claims files read).zipIdx.filterMap fun (c, i) => located c i)
 
-theorem admit_anchored {cs : List (SourceFile × Fact × Assumption)}
-    (h : ∀ c ∈ cs, anchoredAt c = true) :
-    Run.admit (cs.map toReading) = cs.zipIdx.map located := by
-  unfold Run.admit
-  rw [List.zipIdx_map, List.filterMap_map, ← List.filterMap_eq_map]
-  refine List.filterMap_congr rfl ?_
-  rintro ⟨⟨f, fact, origin⟩, i⟩ hm
-  have ha := h _ (List.fst_mem_of_mem_zipIdx hm)
-  simp only [anchoredAt, beq_iff_eq] at ha
-  simp only [Function.comp, Prod.map, id, toReading, ha, Option.map_some, located,
-    String.ofList_toList]
+theorem place_id (r : Run.Reading) (i j : Nat) :
+    r.place i = (r.place j).map ({ · with id := i }) := by
+  simp only [Run.Reading.place, Option.bind_eq_bind, Option.pure_def, Option.map_bind, Function.comp_def,
+    Option.map_some]
 
-theorem ingest_eq_ok_iff {files : List SourceFile} {read : SourceFile → List (Fact × Assumption)}
+theorem view_id (rows : List Run.ViewRow) (p : Run.Placed) (i : Nat) :
+    Run.view rows { p with id := i } = (Run.view rows p).map ({ · with id := i }) := by
+  simp only [Run.view, Option.bind_eq_bind, Option.map_bind, Function.comp_def]
+  congr! 6
+  split <;> rfl
+
+/-- A claim gives the same fact at every position, but for its id. -/
+theorem located_id (c : SourceFile × Claim) (i j : Nat) :
+    located c i = (located c j).map ({ · with id := i }) := by
+  obtain ⟨f, ⟨types, origin, m⟩ | ⟨fact, origin⟩⟩ := c
+  · simp only [located, place_id _ i j, Option.bind_map, Option.map_bind, Function.comp_def,
+      view_id]
+  · simp only [located]
+    split <;> rfl
+
+theorem located_isSome (c : SourceFile × Claim) (i : Nat) :
+    (located c i).isSome = (located c 0).isSome := by
+  rw [located_id c i 0, Option.isSome_map]
+
+theorem ingest_eq_ok_iff {files : List SourceFile} {read : SourceFile → List Claim}
     {fs : List Located} :
-    ingest files read = .ok fs ↔ (∀ c ∈ claims files read, anchoredAt c = true) ∧
-      fs = Run.admit ((claims files read).map toReading) := by
+    ingest files read = .ok fs ↔ (∀ c ∈ claims files read, (located c 0).isSome) ∧
+      fs = (claims files read).zipIdx.filterMap fun (c, i) => located c i := by
   unfold ingest
   split
-  · next c h =>
+  · next h =>
     have hc := List.find?_some h
-    simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at hc
+    have hm := List.mem_of_find?_eq_some h
     simp only [reduceCtorEq, false_iff, not_and]
     intro hall
-    exact absurd (hall _ (List.mem_of_find?_eq_some h)) (by simp [hc])
+    simpa [Option.isNone_iff_eq_none.1 hc] using hall _ hm
   · next h =>
-    simp only [List.find?_eq_none, Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_eq_false] at h
+    have hc := List.find?_some h
+    have hm := List.mem_of_find?_eq_some h
+    simp only [reduceCtorEq, false_iff, not_and]
+    intro hall
+    simpa [Option.isNone_iff_eq_none.1 hc] using hall _ hm
+  · next h =>
+    simp only [List.find?_eq_none, Option.isNone_iff_eq_none, ← Option.isSome_iff_ne_none] at h
     simp only [Except.ok.injEq]
     exact ⟨fun e => ⟨h, e.symm⟩, fun ⟨_, e⟩ => e.symm⟩
 
-theorem ingest_eq_ok_located {files : List SourceFile}
-    {read : SourceFile → List (Fact × Assumption)} {fs : List Located}
-    (h : ingest files read = .ok fs) :
-    fs = (claims files read).zipIdx.map located := by
+/-- Every claim gives its fact, in order, and the fact's id is the claim's position. -/
+theorem ingest_eq_ok_located {files : List SourceFile} {read : SourceFile → List Claim}
+    {fs : List Located} (h : ingest files read = .ok fs) :
+    fs.map some = (claims files read).zipIdx.map fun (c, i) => located c i := by
   obtain ⟨ha, rfl⟩ := ingest_eq_ok_iff.1 h
-  exact admit_anchored ha
+  rw [List.map_filterMap, ← List.filterMap_eq_map]
+  refine List.filterMap_congr rfl fun x hx => ?_
+  have := (located_isSome x.1 x.2).trans (ha x.1 (List.fst_mem_of_mem_zipIdx hx))
+  obtain ⟨l, hl⟩ := Option.isSome_iff_exists.1 this
+  simp [hl]
 
-private def unanchoredRead (_ : SourceFile) : List (Fact × Assumption) :=
+/-- For files that only models read, the scorer resolves what the runner does: `Run.facts` of the
+extractors' marks, through the runner's own view. -/
+theorem ingest_marks {files : List SourceFile} {read : SourceFile → List Claim} {fs : List Located}
+    {rs : List Run.Reading} (h : ingest files read = .ok fs)
+    (hr : (claims files read).map (fun
+      | (f, .mark types origin m) => some (toReading f types origin m)
+      | (_, .stated ..) => none) = rs.map some) :
+    fs = Run.facts MitosRun.viewRows rs := by
+  obtain ⟨-, rfl⟩ := ingest_eq_ok_iff.1 h
+  have key : ∀ (cs : List (SourceFile × Claim)) (rs : List Run.Reading) (n : Nat),
+      cs.map (fun
+        | (f, .mark types origin m) => some (toReading f types origin m)
+        | (_, .stated ..) => none) = rs.map some →
+      (cs.zipIdx n).filterMap (fun (c, i) => located c i) =
+        ((rs.zipIdx n).filterMap fun (r, i) => r.place i).filterMap
+          (Run.view MitosRun.viewRows) := by
+    intro cs
+    induction cs with
+    | nil => intro rs n h; cases rs <;> simp_all
+    | cons c cs ih =>
+      intro rs n h
+      cases rs with
+      | nil => simp at h
+      | cons r rs =>
+        obtain ⟨f, ⟨types, origin, m⟩ | ⟨fact, origin⟩⟩ := c
+        · simp only [List.map_cons, List.cons.injEq, Option.some.injEq] at h
+          obtain ⟨rfl, h⟩ := h
+          have := ih rs (n + 1) h
+          have hl : located (f, .mark types origin m) n =
+              ((toReading f types origin m).place n).bind (Run.view MitosRun.viewRows) := rfl
+          simp only [List.zipIdx_cons, List.filterMap_cons, hl, this]
+          cases (toReading f types origin m).place n <;> simp [List.filterMap_cons]
+        · simp at h
+  exact key _ _ 0 hr
+
+private def unanchoredRead (_ : SourceFile) : List Claim :=
   [("a", ⟨0, 1⟩), ("x", ⟨1, 1⟩), ("y", ⟨0, 1⟩)].map fun (key, span) =>
-    ({ kind := .provides, ident := ⟨"toy", key⟩, span }, .extractor "Fixture")
+    .stated { kind := .provides, ident := ⟨"toy", key⟩, span } (.extractor "Fixture")
 
 #guard match ingest [{ repo := "web", path := "go.mod", text := "ab" }] unanchoredRead with
   | .error e => e == "web/go.mod: fact \"x\" is not anchored at { start := 1, len := 1 }"
   | .ok _ => false
+
+private def badMark (m : Run.Mark) (_ : SourceFile) : List Claim :=
+  [.mark Models.GoMod.types (.extractor "Fixture") m]
+
+-- A mark past the end, of another type or without a field is an error too, never a missing fact.
+#guard [⟨"go.module", [("module", ⟨1, 9⟩)]⟩, ⟨"go.import", [("module", ⟨0, 1⟩)]⟩,
+    (⟨"go.requirement", [("module", ⟨0, 1⟩)]⟩ : Run.Mark)].all fun m =>
+  !(ingest [{ repo := "web", path := "go.mod", text := "ab" }] (badMark m)).isOk
+#guard (ingest [{ repo := "web", path := "go.mod", text := "ab" }]
+  (badMark ⟨"go.module", [("module", ⟨0, 1⟩)]⟩)).isOk
 
 def controls : List (Char × List Char) :=
   (List.range 32 ++ [127]).map fun n =>

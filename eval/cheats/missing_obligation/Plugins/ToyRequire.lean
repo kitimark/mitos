@@ -12,13 +12,13 @@ namespace ToyRequire
 def extractor : Extractor where
   run _ := []
 
-theorem anchored : Anchored extractor := by
+theorem anchored : Anchored model extractor := by
   intro _
-  refine ⟨InFileOrder.nil, fun _ hf => ?_⟩
-  simp [extractor] at hf
+  refine ⟨fun _ ho => ?_, .nil⟩
+  simp [extractor] at ho
 
 theorem sound : SoundWrt model extractor := by
-  intro _ _ hf
-  simp [extractor] at hf
+  intro _ _ ho
+  simp [extractor] at ho
 
 end ToyRequire

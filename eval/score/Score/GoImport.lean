@@ -14,7 +14,7 @@ def candidate (s : String) : Bool := s.contains "import"
 
 /-- Every import path has an earlier keyword token. The shared Go lexer
 anchors it verbatim even on input that is not well-formed Go. -/
-theorem holds_candidate {s : String} {f : Mitos.Fact} (h : model.Holds s f) :
+theorem holds_candidate {s : String} {f : Mitos.Observation} (h : model.Holds s f) :
     candidate s = true := by
   obtain ⟨_, ⟨j, hj, ⟨_, i, hi, keyword, _⟩, _⟩, _⟩ := h
   have bound := Nat.lt_trans hi hj

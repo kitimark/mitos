@@ -1,6 +1,7 @@
 module
 
 public import Lean.Data.Json
+public import MitosGate.Corpus
 public import MitosGate.Sandbox
 public import MitosGate.Worker
 public import MitosGateTest.Suite
@@ -14,12 +15,12 @@ public import MitosGateTest.Workspace
 The worker (P3-005, #666): `mitos-gate extract`, and the pieces of `MitosGate.Worker` that it runs.
 
 The pure half reads worker output as the gate does: `Mark.parse` takes the closed grammar and
-refuses what is off it, and `readFacts` reads each key from the bytes the gate holds, so a span
-that cuts a character or leaves the file gives no fact.
+refuses what is off it, and `readObservations` reads the text of each field from the bytes the gate
+holds, so one span that cuts a character or leaves the file refuses the whole file.
 
 The program half runs `extract run` on acme's accepted GoMod plugin over the 13 cases of the GoMod
 corpus and compares what the gate reads from the marks with `expected.tsv`; reads what `extract
-emits` prints for each plugin; takes the digest of the
+types` prints for each plugin; takes the digest of the
 plugin's inputs, changes one byte of the plugin or of its corpus, and requires another digest, and
 exit 2 with no run for `--expect` with the old one; and runs
 `extract select` over paths; and runs both with `--cache`, which keeps a worker and serves it only
@@ -49,63 +50,52 @@ def parseLine (s : String) : Except String Mark := Json.parse s >>= Mark.parse
 
 def ok (s : String) : Bool := (parseLine s).isOk
 
-def good : String :=
-  "{\"kind\":\"requires\",\"identKind\":\"go-module\",\"start\":7,\"len\":13,\"scope\":\"runtime\"}"
+/-- A mark's line: its type, and each field as the JSON given. -/
+def markOf (type : String) (fields : List String) : String :=
+  s!"\{\"type\":{type},\"fields\":[{",".intercalate fields}]}"
 
-/-- Each of these differs from `good` by one thing the grammar refuses. -/
+def good : String :=
+  markOf "\"go.requirement\"" ["{\"name\":\"module\",\"start\":7,\"len\":13}",
+    "{\"name\":\"version\",\"start\":21,\"len\":6}"]
+
+/-- Each of these differs from a good mark by one thing the grammar refuses. -/
 def refused : List (String × String) :=
-  [ ("an unknown scope",
-      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"prod\"}"),
-    ("an unknown kind",
-      "{\"kind\":\"needs\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
-    ("a binds with no target",
-      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
-    ("a target on a provides",
-      "{\"kind\":\"provides\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\",\"key\":\"b\"}}"),
-    ("a target on a requires",
-      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\",\"key\":\"b\"}}"),
-    ("a negative start",
-      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":-1,\"len\":1,\"scope\":\"dev\"}"),
-    ("a fractional length",
-      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1.5,\"scope\":\"dev\"}"),
-    ("a string start",
-      "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":\"0\",\"len\":1,\"scope\":\"dev\"}"),
-    ("a missing scope", "{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":1}"),
-    ("a missing identKind", "{\"kind\":\"requires\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
-    ("a binds target with no key",
-      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\"}}"),
-    ("an empty identKind",
-      "{\"kind\":\"requires\",\"identKind\":\"\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
-    ("an identKind with a tab",
-      "{\"kind\":\"requires\",\"identKind\":\"go\\tmodule\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
-    ("an identKind with a C1 control",
-      "{\"kind\":\"requires\",\"identKind\":\"go\\u0085\",\"start\":0,\"len\":1,\"scope\":\"dev\"}"),
-    ("a binds target key with a newline",
-      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"a\",\"key\":\"b\\nc\"}}"),
-    ("a binds target with an empty kind",
-      "{\"kind\":\"binds\",\"identKind\":\"x\",\"start\":0,\"len\":1,\"scope\":\"dev\",\"target\":{\"kind\":\"\",\"key\":\"b\"}}"),
+  let field := fun (f : String) => markOf "\"t\"" ["{\"name\":\"n\",\"start\":0,\"len\":1}", f]
+  [ ("no type", "{\"fields\":[{\"name\":\"n\",\"start\":0,\"len\":1}]}"),
+    ("a type that is a number", markOf "1" ["{\"name\":\"n\",\"start\":0,\"len\":1}"]),
+    ("an empty type", markOf "\"\"" ["{\"name\":\"n\",\"start\":0,\"len\":1}"]),
+    ("a type with a tab", markOf "\"go\\tmodule\"" ["{\"name\":\"n\",\"start\":0,\"len\":1}"]),
+    ("a type with a C1 control",
+      markOf "\"go\\u0085\"" ["{\"name\":\"n\",\"start\":0,\"len\":1}"]),
+    ("no fields", "{\"type\":\"t\"}"),
+    ("an empty list of fields", markOf "\"t\"" []),
+    ("fields that are not a list",
+      "{\"type\":\"t\",\"fields\":{\"name\":\"n\",\"start\":0,\"len\":1}}"),
+    ("a field that is not an object", field "[\"n\",0,1]"),
+    ("a negative start", field "{\"name\":\"m\",\"start\":-1,\"len\":1}"),
+    ("a fractional length", field "{\"name\":\"m\",\"start\":0,\"len\":1.5}"),
+    ("a string start", field "{\"name\":\"m\",\"start\":\"0\",\"len\":1}"),
+    ("a field with no start", field "{\"name\":\"m\",\"len\":1}"),
+    ("a field with no length", field "{\"name\":\"m\",\"start\":0}"),
+    ("a field with no name", field "{\"start\":0,\"len\":1}"),
+    ("an empty field name", field "{\"name\":\"\",\"start\":0,\"len\":1}"),
+    ("a field name with a newline", field "{\"name\":\"b\\nc\",\"start\":0,\"len\":1}"),
     ("a line that is not an object", "[1,2]"),
-    ("a line that is not JSON", "requires go-module 7 13") ]
+    ("a line that is not JSON", "go.module 7 13") ]
 
 def grammar : CheckM Unit := do
   expect "Mark.parse reads a mark" (ok good) "the good line is refused"
-  expectEq "Mark.parse keeps each field"
-    ((parseLine good).toOption.map fun m => (m.kind.tag, m.identKind, m.start, m.len, m.scope.tag))
-    (some ("requires", "go-module", 7, 13, "runtime"))
-  expect "Mark.parse reads a binds target"
-    (match parseLine
-      "{\"kind\":\"binds\",\"identKind\":\"env\",\"start\":0,\"len\":3,\"scope\":\"test\",\"target\":{\"kind\":\"svc\",\"key\":\"db\"}}" with
-     | .ok { kind := .binds "svc" "db", .. } => true
-     | _ => false) "the target is not kept"
+  expectEq "Mark.parse keeps each field" (parseLine good).toOption
+    (some ⟨"go.requirement", [⟨"module", 7, 13⟩, ⟨"version", 21, 6⟩]⟩)
   expect "Mark.parse ignores a key it does not know"
     (ok ((good.dropEnd 1).toString ++ ",\"extra\":1}")) "an extra key is refused"
   for (what, line) in refused do
     expect s!"Mark.parse refuses {what}" (!ok line) s!"{line} is read"
-  let m : Mark := { kind := .binds "svc" "db", identKind := "env", start := 3, len := 4, scope := .build }
+  let m : Mark := ⟨"env.bind", [⟨"name", 3, 4⟩, ⟨"target", 9, 2⟩]⟩
   expectEq "Mark.parse reads what Mark.toJson writes" (Mark.parse m.toJson |>.toOption) (some m)
   expect "Mark.parse keeps text that is not ASCII"
-    (ok "{\"kind\":\"requires\",\"identKind\":\"módulo\",\"start\":0,\"len\":1,\"scope\":\"dev\"}")
-    "an identKind that is not ASCII is refused"
+    (ok (markOf "\"módulo\"" ["{\"name\":\"é\",\"start\":0,\"len\":1}"]))
+    "a type that is not ASCII is refused"
   let line := good ++ "\n"
   expect "parseMarks reads lines that each end in a newline" (parseMarks line.toUTF8).isOk line
   expect "parseMarks refuses output that ends inside a line"
@@ -113,20 +103,58 @@ def grammar : CheckM Unit := do
      | .error e => (e.splitOn "ends inside a line").length > 1
      | .ok _ => false) good
 
-/-- Marks of every kind and scope, whose numbers run up to 19 digits and whose text fields are full
-of digits, quotes and backslashes: what `longNumber` must not take for a long number. -/
-def generatedMarks : List Mark := Id.run do
-  let texts := ["k", "1234567890123456789012345", "\"12345678901234567890123\"", "a\\",
+/-- A declared type's line, with these texts in place of its scope and of its one shape. -/
+def typeOf (scope shape : String) : String :=
+  s!"\{\"name\":\"t\",\"scope\":{scope},\"site\":\"a\",\"gap\":false,\"shapes\":[{shape}]}"
+
+def shapeOf (parts : String) : String :=
+  s!"\{\"fields\":[\"a\"],\"key\":\{\"kind\":\"k\",\"parts\":[{parts}]}}"
+
+def typeGrammar : CheckM Unit := do
+  let parse := fun (s : String) => (Json.parse s >>= TypeDecl.parse).toOption
+  expectEq "TypeDecl.parse keeps each part" (parse (typeOf "\"test\"" (shapeOf "{\"lit\":\"/\"},{\"field\":\"a\"}")))
+    (some ⟨"t", .test, "a", false, [⟨["a"], some ⟨"k", [.lit "/", .field "a"]⟩⟩]⟩)
+  expectEq "TypeDecl.parse reads a shape without a key" (parse (typeOf "\"dev\"" "{\"fields\":[\"a\"]}"))
+    (some ⟨"t", .dev, "a", false, [⟨["a"], none⟩]⟩)
+  for (what, line) in [
+      ("an unknown scope", typeOf "\"prod\"" (shapeOf "{\"field\":\"a\"}")),
+      ("a key that is null", typeOf "\"dev\"" "{\"fields\":[\"a\"],\"key\":null}"),
+      ("a part that is a text and a field",
+        typeOf "\"dev\"" (shapeOf "{\"lit\":\"/\",\"field\":\"a\"}")),
+      ("a part that is neither", typeOf "\"dev\"" (shapeOf "{}")),
+      ("an empty text in a key", typeOf "\"dev\"" (shapeOf "{\"lit\":\"\"}")),
+      ("a field name with a control character", typeOf "\"dev\"" "{\"fields\":[\"a\\tb\"]}"),
+      ("a type with no gap",
+        "{\"name\":\"t\",\"scope\":\"dev\",\"site\":\"a\",\"shapes\":[]}"),
+      ("a mark", good)] do
+    expect s!"TypeDecl.parse refuses {what}" (parse line).isNone line
+
+/-- Texts full of digits, quotes and backslashes. -/
+def oddTexts : List String :=
+  ["k", "1234567890123456789012345", "\"12345678901234567890123\"", "a\\",
     "\\\"0000000000000000000000", "módulo/ä€𝄞", "{\"start\":99999999999999999999999}"]
-  let nums := [0, 7, 67108864, 9999999999999999999]
+
+/-- Marks of one to three fields, whose numbers run up to 19 digits and whose texts are
+`oddTexts`: what `longNumber` must not take for a long number. -/
+def generatedMarks : List Mark := Id.run do
+  let mut out := #[]
+  for t in oddTexts do
+    for u in oddTexts do
+      for n in [0, 7, 67108864, 9999999999999999999] do
+        let f : FieldMark := ⟨u, n, 9999999999999999999 - n⟩
+        for fields in [[f], [f, ⟨"x", n, 0⟩], [⟨t, 0, n⟩, f, f]] do
+          out := out.push ⟨t, fields⟩
+  return out.toList
+
+/-- Declared types of every scope, with and without a key, with each of `texts` in every place. -/
+def generatedTypes (texts : List String) : List TypeDecl := Id.run do
   let mut out := #[]
   for t in texts do
-    for k in [Kind.provides, .requires, .binds t "x", .binds "svc" t] do
-      for sc in Scope.all do
-        for n in nums do
-          let m : Mark :=
-            { kind := k, identKind := t, start := n, len := 9999999999999999999 - n, scope := sc }
-          out := out.push m
+    for sc in Scope.all do
+      for gap in [false, true] do
+        for shapes in [[], [⟨[], none⟩], [⟨[t, "x"], none⟩, ⟨["x"], some ⟨t, []⟩⟩],
+            [⟨["x"], some ⟨"k", [.lit t, .field t, .lit "/"]⟩⟩]] do
+          out := out.push ⟨t, sc, t, gap, shapes⟩
   return out.toList
 
 def numberGuard : CheckM Unit := do
@@ -136,12 +164,16 @@ def numberGuard : CheckM Unit := do
   expectEq "parseMarks reads back every generated mark"
     ((parseMarks (String.join (lines.map (· ++ "\n"))).toUTF8).toOption.map (·.toList))
     (some generatedMarks)
+  let types := generatedTypes oddTexts
+  expectEq "parseTypes reads back every generated type"
+    ((parseTypes (String.join (types.map (·.toJson.compress ++ "\n"))).toUTF8).toOption.map (·.toList))
+    (some types)
   let digits := fun (n : Nat) => String.ofList (List.replicate n '9')
-  let at20 := s!"\{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":{digits 20},\"len\":1,\"scope\":\"dev\"}\n"
+  let at20 := markOf "\"t\"" [s!"\{\"name\":\"x\",\"start\":{digits 20},\"len\":1}"] ++ "\n"
   expect "parseMarks reads a number of 20 digits" (parseMarks at20.toUTF8).isOk at20
   let at21 := at20.replace (digits 20) (digits 21)
   expect "parseMarks refuses a number of 21 digits" (!(parseMarks at21.toUTF8).isOk) at21
-  let huge := s!"\{\"kind\":\"requires\",\"identKind\":\"x\",\"start\":0,\"len\":{digits 4000000},\"scope\":\"dev\"}\n"
+  let huge := markOf "\"t\"" [s!"\{\"name\":\"x\",\"start\":0,\"len\":{digits 4000000}}"] ++ "\n"
   let t0 ← IO.monoMsNow
   let r := parseMarks huge.toUTF8
   let refused := !r.isOk
@@ -157,7 +189,7 @@ def digestMessage : CheckM Unit := do
   expect "another digest is refused, and both are named"
     (((digestError (some "aa") "bb").map fun m => !lacks m "aa" && !lacks m "bb") == some true)
 
-/-! ### Reading keys -/
+/-! ### Reading texts -/
 
 def readTable : CheckM Unit := do
   let bytes := "módulo/α".toUTF8
@@ -172,14 +204,17 @@ def readTable : CheckM Unit := do
   expectEq "readSlice reads the empty span at the end" (at_ bytes.size 0) (some "")
   expectEq "readSlice reads the empty span at the start" (at_ 0 0) (some "")
   expectEq "readSlice refuses an empty span that starts inside a character" (at_ 2 0) none
-  let mark := fun (s l : Nat) =>
-    ({ kind := .requires, identKind := "k", start := s, len := l, scope := .runtime } : Mark)
-  expectEq "readFacts keys each mark by its span"
-    ((readFacts bytes #[mark 0 1, mark 1 2]).toOption.map (·.map (·.key))) (some #["m", "ó"])
-  expect "readFacts refuses a file when one mark does not read"
-    (!(readFacts bytes #[mark 0 1, mark 2 1]).isOk) "a mark that cuts a character gave a fact"
-  expect "readFacts refuses a file that is not UTF-8"
-    (!(readFacts (ByteArray.mk #[0xff, 0x61]) #[]).isOk) "bytes that are not UTF-8 gave facts"
+  let mark := fun (spans : List (Nat × Nat)) =>
+    (⟨"t", spans.map fun (s, l) => ⟨"f", s, l⟩⟩ : Mark)
+  expectEq "readObservations gives each field the text at its span"
+    ((readObservations bytes [mark [(0, 1), (1, 2)], mark [(1, 2)]]).toOption.map
+      (·.map fun o => o.fields.map (·.text))) (some [["m", "ó"], ["ó"]])
+  for (what, marks) in [("mark", [mark [(0, 1)], mark [(2, 1)]]),
+      ("field of a mark whose other field reads", [mark [(0, 1), (2, 1)]])] do
+    expect s!"readObservations refuses a file when one {what} does not read"
+      (!(readObservations bytes marks).isOk) "a span that cuts a character gave an observation"
+  expect "readObservations refuses a file that is not UTF-8"
+    (!(readObservations (ByteArray.mk #[0xff, 0x61]) []).isOk) "bytes that are not UTF-8 gave observations"
 
 /-! ### The launch -/
 
@@ -279,7 +314,7 @@ def rootCase (ctx : Context) : CheckM Unit := do
 
 def corpus (root : FilePath) : FilePath := root / "examples" / "acme" / "Models" / "GoMod" / "Corpus"
 
-/-- `expected.tsv`: for each case, its lines `kind TAB identity kind TAB key`, in a sorted list. -/
+/-- `expected.tsv`: for each case, its lines less the case, in a sorted list. -/
 def expectedByCase (text : String) : List (String × List String) :=
   let rows := (text.splitOn "\n").filterMap fun l =>
     if l.isEmpty || l.startsWith "#" then none
@@ -289,7 +324,7 @@ def expectedByCase (text : String) : List (String × List String) :=
   let cases := (rows.map (·.1)).eraseDups
   cases.map fun c => (c, ((rows.filter (·.1 == c)).map (·.2)).mergeSort (· ≤ ·))
 
-def factLine (f : Fact) : String := s!"{f.kind.tag}\t{f.identKind}\t{f.key}"
+def rowOf (o : Observed) : String := "\t".intercalate (Corpus.seen o).cells
 
 def copyTree (src dst : FilePath) : IO Unit :=
   Workspace.runOk "cp" #["-r", src.toString, dst.toString]
@@ -333,14 +368,14 @@ def thirteen (ctx : Context) : CheckM Unit := do
     | .ok (file, marks, status) =>
       expectEq s!"go.mod case {n}: the file named is the one run" file (dir / "cases" / n).toString
       expectEq s!"go.mod case {n}: its status" status "ok"
-      match readFacts bytes marks with
+      match readObservations bytes marks.toList with
       | .error e => expect s!"go.mod case {n}: every span reads" false e
-      | .ok facts =>
-        let got := (facts.toList.map factLine).mergeSort (· ≤ ·)
+      | .ok os =>
+        let got := (os.map rowOf).mergeSort (· ≤ ·)
         let exp := (want.lookup n).getD []
-        expect s!"go.mod case {n}: the gate's reading of the marks gives the model's facts"
+        expect s!"go.mod case {n}: the gate's reading of the marks gives the model's observations"
           (got == exp && !exp.isEmpty)
-          s!"{got.length} facts, expected.tsv has {exp.length}; first difference: {(got.zip exp).find? (fun (a, b) => a != b)}"
+          s!"{got.length} observations, expected.tsv has {exp.length}; first difference: {(got.zip exp).find? (fun (a, b) => a != b)}"
   expect "expected.tsv names no case the run did not read" (want.all fun (c, _) => names.contains c)
     (toString (want.map (·.1)))
   IO.eprintln s!"extract run: 13 files, build and run, {ms} ms"
@@ -523,34 +558,40 @@ def selecting (ctx : Context) : CheckM Unit := do
     expectEq "a list one byte past 64 MiB exits 2" r.exitCode 2
     expectContains "the cap applies before UTF-8 validation" r.stderr "67108865 bytes, more than 67108864"
 
-/-- `extract emits` prints what each model declares: the reviewed lines, written here by
-hand, one per emission, for every plugin in `Plugins/`. -/
+/-- `extract types` prints what each model declares: the reviewed lines, written here by hand, one
+per type, for every plugin in `Plugins/`. -/
 def declaring (ctx : Context) : CheckM Unit := do
-  let line := fun (identKind kind scope : String) =>
-    s!"\{\"identKind\":\"{identKind}\",\"kind\":\"{kind}\",\"len\":0,\"scope\":\"{scope}\",\"start\":0}\n"
+  let shape := fun (kind key : String) (fields : List String) =>
+    let names := ",".intercalate (fields.map fun f => s!"\"{f}\"")
+    s!"\{\"fields\":[{names}],\"key\":\{\"kind\":\"{kind}\",\"parts\":[\{\"field\":\"{key}\"}]}}"
+  let line := fun (name scope site : String) (shapes : List String) =>
+    s!"\{\"gap\":false,\"name\":\"{name}\",\"scope\":\"{scope}\",\"shapes\":[" ++
+      ",".intercalate shapes ++ s!"],\"site\":\"{site}\"}\n"
   let reviewed : List (String × String) :=
-    [ ("GhaUses", line "gha-uses" "requires" "build"),
-      ("GoEnv", line "env" "requires" "runtime"),
-      ("GoImport", line "go-module" "requires" "runtime"),
-      ("GoMod", line "go-module" "provides" "runtime" ++ line "go-module" "requires" "runtime"),
-      ("ToyRequire", line "toy" "requires" "runtime") ]
+    [ ("GhaUses", line "gha.uses" "build" "value" [shape "gha-uses" "value" ["value"]]),
+      ("GoEnv", line "go.env-read" "runtime" "key" [shape "env" "key" ["key"]]),
+      ("GoImport", line "go.import" "runtime" "package"
+        [shape "go-package" "package" ["package"], shape "go-package" "package" ["alias", "package"]]),
+      ("GoMod", line "go.module" "runtime" "module" [shape "go-module" "module" ["module"]] ++
+        line "go.requirement" "runtime" "module" [shape "go-module" "module" ["module", "version"]]),
+      ("ToyRequire", line "toy.requirement" "runtime" "name" [shape "toy" "name" ["name"]]) ]
   expectEq "every plugin has a reviewed declaration"
     (← workspacePlugins (acme ctx)).toOption (some (reviewed.map (·.1)))
-  let emits := fun (args : Array String) =>
-    runExtract ctx (#["emits", "--workspace", (acme ctx).toString] ++ args)
+  let ask := fun (args : Array String) =>
+    runExtract ctx (#["types", "--workspace", (acme ctx).toString] ++ args)
   for (plugin, want) in reviewed do
-    let r ← emits #["--plugin", plugin]
-    expectEq s!"extract emits {plugin} exits 0" r.exitCode 0
-    expectEq s!"extract emits {plugin} prints what its model declares" r.stdout want
+    let r ← ask #["--plugin", plugin]
+    expectEq s!"extract types {plugin} exits 0" r.exitCode 0
+    expectEq s!"extract types {plugin} prints what its model declares" r.stdout want
   for (what, args, why) in ([
-      ("with no plugin", #[], "emits takes one --plugin"),
-      ("with two plugins", #["--plugin", "GoMod", "--plugin", "GoEnv"], "emits takes one --plugin"),
-      ("with a path", #["--plugin", "GoMod", "--", "go.mod"], "emits takes no paths")]
+      ("with no plugin", #[], "types takes one --plugin"),
+      ("with two plugins", #["--plugin", "GoMod", "--plugin", "GoEnv"], "types takes one --plugin"),
+      ("with a path", #["--plugin", "GoMod", "--", "go.mod"], "types takes no paths")]
       : List (String × Array String × String)) do
-    let r ← emits args
-    expectEq s!"extract emits {what} exits 2" r.exitCode 2
-    expectContains s!"extract emits {what} says why" r.stderr why
-    expect s!"extract emits {what} prints nothing" r.stdout.isEmpty r.stdout
+    let r ← ask args
+    expectEq s!"extract types {what} exits 2" r.exitCode 2
+    expectContains s!"extract types {what} says why" r.stderr why
+    expect s!"extract types {what} prints nothing" r.stdout.isEmpty r.stdout
 
 /-- The entries of a worker cache: its directories, less any `.new-` one a store left. -/
 def cacheEntries (cache : FilePath) : IO (Array FilePath) := do
@@ -614,11 +655,11 @@ def caching (ctx : Context) : CheckM Unit := do
     expectEq "extract select with the cache exits 0" sel.exitCode 0
     expectContains "select runs the worker that run kept" sel.stderr "the worker from the cache"
     expectEq "and answers as the model reads" sel.stdout "go.mod\tGoMod\tsource\ntools/go.mod\tGoMod\tsource\n"
-    let declared ← runExtract ctx #["emits", "--workspace", ws.toString, "--plugin", "GoMod",
+    let declared ← runExtract ctx #["types", "--workspace", ws.toString, "--plugin", "GoMod",
       "--cache", cache.toString]
-    expectEq "extract emits with the cache exits 0" declared.exitCode 0
-    expectContains "emits runs the worker that run kept" declared.stderr "the worker from the cache"
-    expectEq "and prints both roles GoMod declares" ((declared.stdout.splitOn "\n").length) 3
+    expectEq "extract types with the cache exits 0" declared.exitCode 0
+    expectContains "types runs the worker that run kept" declared.stderr "the worker from the cache"
+    expectEq "and prints both types GoMod declares" ((declared.stdout.splitOn "\n").length) 3
     let list := tmp / "paths"
     let byFile (cmd : String) := runExtract ctx #[cmd, "--workspace", ws.toString, "--plugin",
       "GoMod", "--cache", cache.toString, "--paths-from", list.toString]
@@ -652,8 +693,8 @@ def caching (ctx : Context) : CheckM Unit := do
     let r ← runExtract ctx (runArgs ++ expecting)
     expectEq "with a kept worker, extract run --expect still exits 2 after a one-byte plugin edit"
       r.exitCode 2
-    let e ← runExtract ctx (#["emits", "--workspace", ws.toString, "--plugin", "GoMod"] ++ expecting)
-    expect "and extract emits --expect prints no declaration for it" (e.exitCode == 2 && e.stdout.isEmpty)
+    let e ← runExtract ctx (#["types", "--workspace", ws.toString, "--plugin", "GoMod"] ++ expecting)
+    expect "and extract types --expect prints no declaration for it" (e.exitCode == 2 && e.stdout.isEmpty)
       s!"exit {e.exitCode}: {e.stdout}"
     expectContains "it names the old digest" e.stderr digest
     expect "it ran nothing" r.stdout.isEmpty r.stdout
@@ -666,25 +707,30 @@ def caching (ctx : Context) : CheckM Unit := do
 library printer even for rejected fields, so no escape can change line framing
 or turn a control character into an accepted identity. -/
 def encoderProbe : String := Worker.encoder ++ r#"
-open MitosGate.Worker in
+open MitosGate.Worker MitosGateTest.Suite.Extract in
 #eval show IO Unit from do
   let controls := (List.range 32 ++ List.range' 127 33).map (fun n => String.singleton (Char.ofNat n))
-  let extra := ("" :: controls).map fun s =>
-    Mark.mk (.binds ("left" ++ s) (s ++ "right")) s 0 1 .runtime
-  let marks := MitosGateTest.Suite.Extract.generatedMarks ++ extra
+  let odd := "" :: controls
+  let marks := generatedMarks ++ (Mark.mk "t" []) :: odd.flatMap fun s =>
+    [⟨s, [⟨"x", 0, 1⟩]⟩, ⟨"t", [⟨"x", 0, 1⟩, ⟨"left" ++ s, 0, 1⟩]⟩]
   for m in marks do
-    let kind : Mitos.FactKind := match m.kind with
-      | .provides => .provides
-      | .requires => .requires
-      | .binds k v => .binds ⟨k, v⟩
-    let scope : Mitos.Scope := match m.scope with
-      | .runtime => .runtime | .dev => .dev | .test => .test | .build => .build
-    let line := markLine ⟨kind, ⟨m.identKind, "never emitted"⟩, ⟨m.start, m.len⟩, scope⟩
+    let line := markLine ⟨m.type, m.fields.map fun f => ⟨f.name, ⟨f.start, f.len⟩, "never emitted"⟩⟩
     unless line == m.toJson.compress do
       throw (IO.userError s!"expected {m.toJson.compress}, got {repr line}")
     unless (parseMarks (line ++ "\n").toUTF8).isOk == m.textOk do
       throw (IO.userError s!"wrong verdict for {repr line}")
-  IO.println s!"encoder: {marks.length} marks agree"
+  let types := generatedTypes (oddTexts ++ odd)
+  for t in types do
+    let scope : Mitos.Scope := match t.scope with
+      | .runtime => .runtime | .dev => .dev | .test => .test | .build => .build
+    let shapes : List Mitos.Shape := t.shapes.map fun s => ⟨s.fields, s.key.map fun k =>
+      ⟨k.kind, k.parts.map fun | .lit s => .lit s | .field n => .field n⟩⟩
+    let line := typeLine ⟨t.name, scope, t.site, shapes, t.gap⟩
+    unless line == t.toJson.compress do
+      throw (IO.userError s!"expected {t.toJson.compress}, got {repr line}")
+    unless (parseTypes (line ++ "\n").toUTF8).isOk == t.textOk do
+      throw (IO.userError s!"wrong verdict for {repr line}")
+  IO.println s!"encoder: {marks.length} marks and {types.length} types agree"
 "#
 
 /-! ### `readSlice` and core's `Span.text` -/
@@ -727,11 +773,12 @@ def bridge : CheckM Unit := do
     expect "readSlice agrees with core's Span.text on every span of the generated strings"
       (r.exitCode == 0 && (r.stdout.splitOn " spans agree").length > 1) s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
     expect "worker encoder agrees with the gate printer and parser"
-      (r.exitCode == 0 && r.stdout.contains " marks agree") s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
+      (r.exitCode == 0 && r.stdout.contains " types agree") s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
     IO.eprintln (trim r.stdout)
 
 def run (ctx : Context) : CheckM Unit := do
   grammar
+  typeGrammar
   numberGuard
   digestMessage
   readTable

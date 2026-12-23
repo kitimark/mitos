@@ -7,7 +7,7 @@ when the benchmark was built from the checkout's plugin sources and Lean version
 the files, run all other plugins normally and write both reports. Only
 the full scan's reports reach the requested directory.
 
-A GoImport fact requires a preceding `import` token. The shared lexer
+A GoImport observation requires a preceding `import` token. The shared lexer
 anchors that token in the source. The [model proof](Score/GoImport.lean)
 connects this requirement to the executable search, and
 [`mark_bytes`](GoImportBench.lean) shows that every mark requires those

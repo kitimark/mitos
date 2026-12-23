@@ -80,7 +80,7 @@ else:
     raise RuntimeError("writable inputs")
 out = Path("/out/graph")
 out.mkdir()
-(out / "graph.json").write_text('{"files":[],"facts":[],"edges":[],"unresolved":[],"skipped":[],"refused":[]}')
+(out / "graph.json").write_text('{"files":[],"observations":[],"edges":[],"unresolved":[],"skipped":[],"refused":[]}')
 (out / "graph.md").write_text("not the reference")
 for phase in ["fetch", "read blobs", "assemble", "write"] + [
         f"{k} {p}" for k in ["select", "run"] for p in ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]]:

@@ -125,9 +125,9 @@ def streamHashes (sources : List Source) : IO (List String) := do
 (`extract digest`), computed for this scan. The gate binary also
 covers the worker harness. Change the version when the snapshot semantics change. -/
 def header (plugin inputs gate : String) : String :=
-  s!"mitos-results-v1 {plugin} {inputs} {gate}"
+  s!"mitos-results-v2 {plugin} {inputs} {gate}"
 
-def decode (emits : List Emission) (expected text : String) : Except String Index := do
+def decode (types : List ObsType) (expected text : String) : Except String Index := do
   let first :: lines := text.splitOn "\n" | throw "empty snapshot"
   unless first == expected do throw "different inputs"
   let mut index : Index := {}
@@ -136,25 +136,26 @@ def decode (emits : List Emission) (expected text : String) : Except String Inde
     unless validDigest key do throw "bad content digest"
     let json ← Json.parse (line.drop 64).toString
     let ms ← (← json.getArr?).toList.mapM parseMark
-    if (marksProblem emits ms).isSome then throw "invalid marks"
+    if (marksProblem types ms).isSome then throw "invalid marks"
     index := index.insert key ms
   return index
 
 /-- Only store successful responses with readable spans, including empty successes. -/
-def reusable (emits : List Emission) (src : Source) (ms : List Run.Mark) : Bool :=
-  (marksProblem emits ms).isNone && ms.all fun m => (spanText m.span src.text).isSome
+def reusable (types : List ObsType) (src : Source) (ms : List Run.Mark) : Bool :=
+  (marksProblem types ms).isNone &&
+    ms.all fun m => m.fields.all fun f => (spanText f.2 src.text).isSome
 
-theorem reusable_iff (emits : List Emission) (src : Source) (ms : List Run.Mark) :
-    reusable emits src ms ↔ marksProblem emits ms = none ∧
-      ∀ m ∈ ms, (spanText m.span src.text).isSome := by
+theorem reusable_iff (types : List ObsType) (src : Source) (ms : List Run.Mark) :
+    reusable types src ms ↔ marksProblem types ms = none ∧
+      ∀ m ∈ ms, ∀ f ∈ m.fields, (spanText f.2 src.text).isSome := by
   simp [reusable, List.all_eq_true]
 
-def encode (emits : List Emission) (context : String) (keys : List String) (rows : List Row) :
+def encode (types : List ObsType) (context : String) (keys : List String) (rows : List Row) :
     String := Id.run do
   let mut parts := #[context]
   for key in keys, row in rows do
     if let some (src, ms) := row.2 then
-      if reusable emits src ms then
+      if reusable types src ms then
         parts := parts.push ("\n" ++ key ++ (Json.arr (ms.toArray.map markJson)).compress)
   return String.join parts.toList
 
@@ -170,7 +171,7 @@ def load (dir work : FilePath) (accepted : Plugin) (context : String) : IO Index
     unless (← digest copy) == (← IO.FS.readFile (dir / (plugin ++ ".sha256"))) do
       throw (IO.userError "checksum mismatch")
     let some text := String.fromUTF8? bytes | throw (IO.userError "bad encoding")
-    return (decode accepted.emits context text).toOption.getD {}
+    return (decode accepted.types context text).toOption.getD {}
   catch e =>
     if ← file.pathExists then IO.eprintln s!"mitos-run: ignoring {plugin} snapshot: {e}"
     return {}
@@ -189,7 +190,7 @@ def save (dir : FilePath) (plugin text : String) : IO Unit := do
 
 def lookup (plugin : Plugin) (index : Index) (src : Source) (key : String) : Option Row := do
   let ms ← index[key]?
-  guard (reusable plugin.emits src ms)
+  guard (reusable plugin.types src ms)
   return judgeOne plugin src ⟨src.work, "ok", ms⟩
 
 /-- IO glue. Keep selection and admission on both paths. Cache failures never catch an
@@ -211,7 +212,7 @@ def run (dir work : FilePath) (called : Plugin) (gate : String) (srcs : List Sou
   let fresh ← extract missing
   let some rows := fill slots fresh | throw s!"{plugin}: inconsistent result count"
   unless missing.isEmpty do
-    try save dir plugin (encode called.emits context keys rows)
+    try save dir plugin (encode called.types context keys rows)
     catch e => IO.eprintln s!"mitos-run: could not save {plugin} results: {e}"
   return rows
 

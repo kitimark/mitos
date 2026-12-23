@@ -10,62 +10,74 @@ namespace Models.GoEnv
 
 open Models.GoLex
 
--- Check both directions together so kernel reduction can share the token stream.
-theorem golden_of_paired {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.facts = es.map fact)
-    (both : (∀ m < (tokens g.file.toList).length, EnvCall (tokens g.file.toList) m →
-      ((tokens g.file.toList)[m + 2]?.bind Token.path?).all (fun e => decide (e ∈ es)) = true)
-    ∧ (∀ e ∈ es, ∃ m < (tokens g.file.toList).length,
-      EnvCall (tokens g.file.toList) m ∧
-        (tokens g.file.toList)[m + 2]?.bind Token.path? = some e)) :
-    (∀ f, model.Holds g.file f ↔ f ∈ g.facts) ∧
-    (∀ f ∈ g.facts, f.span.text g.file.toList = some f.ident.key.toList) := by
-  exact golden_of_entries es hf both.1 both.2
-
 set_option maxHeartbeats 1600000 in
-theorem model.adequate : model.Adequate model.examples := by
-  have all : ∀ g ∈ model.examples.golden,
-      (∀ f, model.Holds g.file f ↔ f ∈ g.facts) ∧
-      (∀ f ∈ g.facts, f.span.text g.file.toList = some f.ident.key.toList) := by
-    simp only [model.examples, List.forall_mem_cons]
-    refine ⟨
-      golden_of_paired (g := singleGetenv) [(56, "HOME".toList)] ?_ ?_,
-      golden_of_paired (g := lookupEnv) [(65, "PATH".toList)] ?_ ?_,
-      golden_of_paired (g := importGroupAndAlias) [(60, "A".toList)] ?_ ?_,
-      golden_of_paired (g := dotImport) [(42, "A".toList), (87, "C".toList)] ?_ ?_,
-      golden_of_paired (g := noOsImport) [] ?_ ?_,
-      golden_of_paired (g := blankImport) [] ?_ ?_,
-      golden_of_paired (g := commentOrString) [(134, "E".toList)] ?_ ?_,
-      golden_of_paired (g := argumentIsNotOneLiteral) [(167, "F".toList)] ?_ ?_,
-      golden_of_paired (g := escapedKeyIsNotRead) [(70, "RAW\\X".toList), (97, "PLAIN".toList)] ?_ ?_,
-      golden_of_paired (g := carriageReturnRawKeyIsNotRead) [(68, "C".toList)] ?_ ?_,
-      golden_of_paired (g := otherFunctionsAreNotReads) [(191, "G".toList)] ?_ ?_,
-      golden_of_paired (g := qualifiedNameIsNotOs) [(117, "D".toList)] ?_ ?_,
-      golden_of_paired (g := nonAsciiKeyAndOffset) [(44, "É".toList), (72, "ÜBER".toList)] ?_ ?_,
-      golden_of_paired (g := crlfLines) [(47, "A".toList), (71, "B".toList)] ?_ ?_,
-      golden_of_paired (g := commentsInsideCall) [(62, "A".toList), (117, "B".toList)] ?_ ?_,
-      golden_of_paired (g := twoNamesForOs) [(56, "A".toList), (78, "B".toList)] ?_ ?_,
-      golden_of_paired (g := emptyKeyIsNotRead) [(65, "B".toList)] ?_ ?_,
-      golden_of_paired (g := importInGroupAfterOthers) [(81, "V".toList)] ?_ ?_,
-      golden_of_paired (g := noReads) [] ?_ ?_,
-      fun _ h => absurd h List.not_mem_nil⟩
-    -- Rewrite the source and span prefixes with String.toList_ofList before kernel reduction.
-    -- Otherwise each proof decodes the same long UTF-8 literals byte by byte.
-    all_goals
-      simp only [singleGetenv, lookupEnv, importGroupAndAlias, dotImport, noOsImport, blankImport,
-        commentOrString, argumentIsNotOneLiteral, escapedKeyIsNotRead, carriageReturnRawKeyIsNotRead,
-        otherFunctionsAreNotReads, qualifiedNameIsNotOs, nonAsciiKeyAndOffset, crlfLines,
-        commentsInsideCall, twoNamesForOs, emptyKeyIsNotRead, importInGroupAfterOthers, noReads]
-    all_goals
-      -- For the facts, simplify the literal string equalities before computing spans.
-      try
-        unfold fact
-        simp <;> unfold Mitos.Span.after
-    all_goals
-      repeat rw [String.toList_ofList]
-      decide +kernel
-  exact ⟨fun g hg => (all g hg).1, fun g hg => (all g hg).2,
-    fun _ _ ⟨_, _, hf⟩ => hf ▸ .head _, singleGetenv, (.head _),
-    noReads, (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))))))))))))), _, .head _, fun _ h => absurd h List.not_mem_nil⟩
+theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
+  simp only [model.examples, List.forall_mem_cons]
+  refine ⟨
+    exact_of_keys (g := singleGetenv) [(56, "HOME".toList)] rfl ?_,
+    exact_of_keys (g := lookupEnv) [(65, "PATH".toList)] rfl ?_,
+    exact_of_keys (g := importGroupAndAlias) [(60, "A".toList)] rfl ?_,
+    exact_of_keys (g := dotImport) [(42, "A".toList), (87, "C".toList)] rfl ?_,
+    exact_of_keys (g := noOsImport) [] rfl ?_,
+    exact_of_keys (g := blankImport) [] rfl ?_,
+    exact_of_keys (g := commentOrString) [(134, "E".toList)] rfl ?_,
+    exact_of_keys (g := argumentIsNotOneLiteral) [(167, "F".toList)] rfl ?_,
+    exact_of_keys (g := escapedKeyIsNotRead) [(70, "RAW\\X".toList), (97, "PLAIN".toList)] rfl ?_,
+    exact_of_keys (g := carriageReturnRawKeyIsNotRead) [(68, "C".toList)] rfl ?_,
+    exact_of_keys (g := otherFunctionsAreNotReads) [(191, "G".toList)] rfl ?_,
+    exact_of_keys (g := qualifiedNameIsNotOs) [(117, "D".toList)] rfl ?_,
+    exact_of_keys (g := nonAsciiKeyAndOffset) [(44, "É".toList), (72, "ÜBER".toList)] rfl ?_,
+    exact_of_keys (g := crlfLines) [(47, "A".toList), (71, "B".toList)] rfl ?_,
+    exact_of_keys (g := commentsInsideCall) [(62, "A".toList), (117, "B".toList)] rfl ?_,
+    exact_of_keys (g := twoNamesForOs) [(56, "A".toList), (78, "B".toList)] rfl ?_,
+    exact_of_keys (g := emptyKeyIsNotRead) [(65, "B".toList)] rfl ?_,
+    exact_of_keys (g := importInGroupAfterOthers) [(81, "V".toList)] rfl ?_,
+    exact_of_keys (g := noReads) [] rfl ?_,
+    fun _ h => absurd h List.not_mem_nil⟩
+  -- Expose the source as characters before kernel reduction, which decodes its UTF-8 once.
+  all_goals
+    simp only [singleGetenv, lookupEnv, importGroupAndAlias, dotImport, noOsImport, blankImport,
+      commentOrString, argumentIsNotOneLiteral, escapedKeyIsNotRead, carriageReturnRawKeyIsNotRead,
+      otherFunctionsAreNotReads, qualifiedNameIsNotOs, nonAsciiKeyAndOffset, crlfLines,
+      commentsInsideCall, twoNamesForOs, emptyKeyIsNotRead, importInGroupAfterOthers, noReads]
+    repeat rw [String.toList_ofList]
+    decide +kernel
+
+theorem reads_meant (before key : String) : (reads before key).Meant types :=
+  ⟨congrArg some (congrArg (Mitos.Identity.mk "env") (by simp)), rfl⟩
+
+theorem model.adequate : model.Adequate model.examples where
+  typesOk := by decide
+  exact := exact
+  meant := by
+    simp only [model.examples, List.forall_mem_cons, singleGetenv, lookupEnv, importGroupAndAlias,
+      dotImport, noOsImport, blankImport, commentOrString, argumentIsNotOneLiteral,
+      escapedKeyIsNotRead, carriageReturnRawKeyIsNotRead, otherFunctionsAreNotReads,
+      qualifiedNameIsNotOs, nonAsciiKeyAndOffset, crlfLines, commentsInsideCall, twoNamesForOs,
+      emptyKeyIsNotRead, importInGroupAfterOthers, noReads, model, reads_meant, List.not_mem_nil,
+      false_implies, implies_true, and_true]
+  read := by
+    intro g hg o ho
+    obtain ⟨key, h, rfl⟩ := (exact g hg o).2 ho
+    exact reads_read h
+  conforms := by
+    rintro s o ⟨key, -, rfl⟩
+    exact conforms key
+  siteUnique := by
+    rintro s a b ⟨k, hk, rfl⟩ ⟨k', hk', rfl⟩ - h
+    simp only [model, site_observation, Option.map_some, Option.some.injEq] at h
+    rw [reads_unique hk hk' h]
+  shown := by
+    intro t ht sh hsh
+    cases List.mem_singleton.1 ht
+    cases List.mem_singleton.1 hsh
+    exact ⟨singleGetenv, .head _, _, .head _, rfl, rfl⟩
+  grouped := by
+    intro t ht sh hsh n hn hne
+    cases List.mem_singleton.1 ht
+    cases List.mem_singleton.1 hsh
+    exact absurd (List.mem_singleton.1 hn) hne
+  told_apart := ⟨singleGetenv, .head _, noReads, by simp only [model.examples, List.mem_cons,
+    true_or, or_true], _, .head _, fun _ h => absurd h List.not_mem_nil⟩
 
 end Models.GoEnv

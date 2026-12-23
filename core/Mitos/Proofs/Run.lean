@@ -8,12 +8,12 @@ public import Mitos.Proofs.Resolve.Edges
 namespace Mitos.Proofs
 open Mitos Mitos.Impl Mitos.Run
 
-theorem graph_evidenced_impl (rs : List Reading) :
-    EveryEdgeEvidenced rs (admit rs) (graph resolve (admit rs)) :=
-  graph_evidenced resolve_sound (admit_wellFormed rs) (admit_admitted rs)
+theorem graph_evidenced_impl (rows : List ViewRow) (rs : List Reading) :
+    EveryEdgeEvidenced rows rs (facts rows rs) (graph resolve (facts rows rs)) :=
+  graph_evidenced resolve_sound (facts_wellFormed rows rs) (facts_traced rows rs)
 
-theorem graph_keeps_edges_impl (rs : List Reading) :
-    (graph resolve (admit rs)).map (·.edge) = (resolve (admit rs)).edges :=
-  graph_keeps_edges resolve_sound (admit_wellFormed rs)
+theorem graph_keeps_edges_impl (rows : List ViewRow) (rs : List Reading) :
+    (graph resolve (facts rows rs)).map (·.edge) = (resolve (facts rows rs)).edges :=
+  graph_keeps_edges resolve_sound (facts_wellFormed rows rs)
 
 end Mitos.Proofs

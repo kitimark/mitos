@@ -224,7 +224,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
-      - name: Every span of the graph reads its key at its pinned commit (check-evidence.sh)
+      - name: Every span of the graph reads its text at its pinned commit (check-evidence.sh)
         if: ${{ !cancelled() && steps.graph.outcome != 'skipped' }}
         shell: bash
         run: |

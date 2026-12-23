@@ -20,14 +20,14 @@ ended ok and its marks pass `marksProblem`, the file with its marks. -/
 def judgeOne (plugin : Plugin) (src : Source) (r : Ran) : FileRow × Option (Source × List Run.Mark) :=
   let row (e : FileEnd) : FileRow := { plugin := plugin.name, repo := src.repo.name, path := src.path, ends := e }
   if r.status != "ok" then (row (.ended r.status), none)
-  else match marksProblem plugin.emits r.marks with
+  else match marksProblem plugin.types r.marks with
     | some p => (row (.refused p), none)
     | none => (row (.read r.marks.length), some (src, r.marks))
 
 theorem judgeOne_fst_ends (plugin : Plugin) (src : Source) (r : Ran) :
     (judgeOne plugin src r).1.ends =
       (if r.status ≠ "ok" then .ended r.status
-       else match marksProblem plugin.emits r.marks with
+       else match marksProblem plugin.types r.marks with
          | some p => .refused p
          | none => .read r.marks.length) := by
   unfold judgeOne
@@ -45,7 +45,7 @@ theorem judgeOne_fst_file (plugin : Plugin) (src : Source) (r : Ran) :
 theorem judgeOne_snd_eq_some_iff {plugin : Plugin} {src src' : Source} {r : Ran}
     {ms : List Run.Mark} :
     (judgeOne plugin src r).2 = some (src', ms) ↔
-      src' = src ∧ ms = r.marks ∧ r.status = "ok" ∧ marksProblem plugin.emits r.marks = none := by
+      src' = src ∧ ms = r.marks ∧ r.status = "ok" ∧ marksProblem plugin.types r.marks = none := by
   unfold judgeOne
   by_cases hs : r.status = "ok"
   · simp only [hs, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, true_and]
@@ -89,17 +89,17 @@ theorem selectStep_unexpected (plugin : String) (asked : List String) (code : UI
     selectStep plugin asked (.unexpected code) =
       .error s!"plugin {plugin}: extract select: exited {code}" := rfl
 
-/-- The emissions a plugin's model declares, out of a worker's answer: as `selectStep`, but for
-`extract emits`. -/
-def emitsStep (plugin : String) (c : Called) : Except String (List Emission) :=
+/-- The types a plugin's model declares, out of a worker's answer: as `selectStep`, but for
+`extract types`. -/
+def typesStep (plugin : String) (c : Called) : Except String (List ObsType) :=
   match c with
-  | .refused why => .error s!"plugin {plugin}: extract emits: {why}"
-  | .unexpected code => .error s!"plugin {plugin}: extract emits: exited {code}"
-  | .ok out _ => (parseEmits out).mapError (s!"plugin {plugin}: extract emits: " ++ ·)
+  | .refused why => .error s!"plugin {plugin}: extract types: {why}"
+  | .unexpected code => .error s!"plugin {plugin}: extract types: exited {code}"
+  | .ok out _ => (parseTypes out).mapError (s!"plugin {plugin}: extract types: " ++ ·)
 
-theorem emitsStep_eq_ok_iff {plugin : String} {es : List Emission} {c : Called} :
-    emitsStep plugin c = .ok es ↔ ∃ out code, c = .ok out code ∧ parseEmits out = .ok es := by
-  cases c <;> simp [emitsStep]
+theorem typesStep_eq_ok_iff {plugin : String} {ts : List ObsType} {c : Called} :
+    typesStep plugin c = .ok ts ↔ ∃ out code, c = .ok out code ∧ parseTypes out = .ok ts := by
+  cases c <;> simp [typesStep]
 
 /-- The pure step after a call of `extract run`: one row per file given, in order, from the lines
 the worker printed. A refusal, an unexpected exit code, lines that do not name the files given, or
@@ -229,7 +229,7 @@ theorem settle_empty_iff (plugin : Plugin) (srcs : List Source) (c : Called) :
 matter. Its row alone forces exit 1, even if no readings reach the graph. -/
 theorem worker_failure_exit {plugin : Plugin} {src : Source} {r : Ran} {g : Gathered}
     (row : judgeOne plugin src r ∈ g.judged)
-    (bad : r.status ≠ "ok" ∨ marksProblem plugin.emits r.marks ≠ none) :
+    (bad : r.status ≠ "ok" ∨ marksProblem plugin.types r.marks ≠ none) :
     (Outcome.finished (assemble g)).exitCode = 1 := by
   have dirty : (assemble g).clean ≠ true := by
     intro clean
@@ -238,7 +238,7 @@ theorem worker_failure_exit {plugin : Plugin} {src : Source} {r : Ran} {g : Gath
     split at hn
     · contradiction
     · rename_i ok
-      cases h : marksProblem plugin.emits r.marks with
+      cases h : marksProblem plugin.types r.marks with
       | none => exact (bad.resolve_left ok) h
       | some p => simp [h] at hn
   simp [Outcome.exitCode, dirty]

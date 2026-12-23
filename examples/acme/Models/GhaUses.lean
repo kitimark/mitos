@@ -9,8 +9,9 @@ public import Batteries.Data.List.Basic
 # The `uses:` values of a GitHub Actions workflow
 
 A `uses:` key of a job (a reusable workflow) or of a step (an action) names what the workflow
-runs. The fact is `requires` of the identity `gha-uses` whose key is the value exactly as written,
-`actions/checkout@v4` or `./.github/actions/setup`. The model reads the workflow as lines and
+runs. It is one `gha.uses`, whose field `value` is the value exactly as written,
+`actions/checkout@v4` or `./.github/actions/setup`, and is its key with the identity kind
+`gha-uses`. The model reads the workflow as lines and
 tracks the keys that enclose each line by their indentation.
 
 What it reads is a `uses` key whose enclosing keys are `jobs`, a job id, and for a step also
@@ -319,24 +320,10 @@ theorem step_anchor {st st' : State} {line : List Char} {u : Use}
     · exact scan_anchor h
   · exact scan_anchor h
 
+/-- A value: the byte offset where it starts, and its characters. -/
 abbrev Entry : Type := Nat × List Char
 
-def toFact (e : Entry) : Mitos.Fact :=
-  { kind := .requires
-    ident := { kind := "gha-uses", key := String.ofList e.2 }
-    span := { start := e.1, len := String.utf8Len e.2 }
-    scope := .build }
-
 def entry (o : Nat) (u : Use) : Entry := (o + String.utf8Len u.pre, u.name)
-
-def fact (o : Nat) (u : Use) : Mitos.Fact := toFact (entry o u)
-
-def factsFrom : State → List (Nat × List Char) → List Mitos.Fact
-  | _, [] => []
-  | st, (o, line) :: rest =>
-    match step st line with
-    | (st', some u) => fact o u :: factsFrom st' rest
-    | (st', none) => factsFrom st' rest
 
 def entriesFrom : State → List (Nat × List Char) → List Entry
   | _, [] => []
@@ -345,53 +332,54 @@ def entriesFrom : State → List (Nat × List Char) → List Entry
     | (st', some u) => entry o u :: entriesFrom st' rest
     | (st', none) => entriesFrom st' rest
 
-theorem factsFrom_eq_map (st : State) (ls : List (Nat × List Char)) :
-    factsFrom st ls = (entriesFrom st ls).map toFact := by
-  induction ls generalizing st with
-  | nil => rfl
-  | cons l rest ih =>
-    obtain ⟨o, line⟩ := l
-    rcases hs : step st line with ⟨st', r⟩
-    cases r <;> simp [factsFrom, entriesFrom, hs, ih, fact]
-
 def entries (s : String) : List Entry := entriesFrom .empty (Mitos.lines s.toList)
 
-def facts (s : String) : List Mitos.Fact := factsFrom .empty (Mitos.lines s.toList)
-
-inductive Reads : State → List (Nat × List Char) → Mitos.Fact → Prop where
+inductive Reads : State → List (Nat × List Char) → Entry → Prop where
   | here {st st' : State} {o : Nat} {line : List Char} {rest : List (Nat × List Char)} {u : Use} :
-    step st line = (st', some u) → Reads st ((o, line) :: rest) (fact o u)
+    step st line = (st', some u) → Reads st ((o, line) :: rest) (entry o u)
   | next {st st' : State} {o : Nat} {line : List Char} {rest : List (Nat × List Char)}
-      {r : Option Use} {f : Mitos.Fact} :
-    step st line = (st', r) → Reads st' rest f → Reads st ((o, line) :: rest) f
+      {r : Option Use} {e : Entry} :
+    step st line = (st', r) → Reads st' rest e → Reads st ((o, line) :: rest) e
+
+def observation (e : Entry) : Mitos.Observation :=
+  { type := "gha.uses"
+    fields := [
+      { name := "value"
+        span := { start := e.1, len := String.utf8Len e.2 }
+        text := String.ofList e.2 }] }
+
+def observations (s : String) : List Mitos.Observation := (entries s).map observation
+
+def types : List Mitos.ObsType :=
+  [{ name := "gha.uses", scope := .build, site := "value"
+     shapes := [{ fields := ["value"],
+                  key := some { kind := "gha-uses", parts := [.field "value"] } }] }]
 
 def model : Mitos.Model where
-  emits := [⟨.requires, "gha-uses", .build⟩]
-  Holds s f := Reads .empty (Mitos.lines s.toList) f
+  types := types
+  Holds s o := ∃ e, Reads .empty (Mitos.lines s.toList) e ∧ o = observation e
 
-/-- Every fact that holds is one the model declares. -/
-theorem reads_declared {st : State} {ls : List (Nat × List Char)} {f : Mitos.Fact}
-    (h : Reads st ls f) : f.emission ∈ model.emits := by
-  induction h with
-  | here => exact .head _
-  | next _ _ ih => exact ih
+theorem conforms (e : Entry) : Mitos.Conforms types (observation e) := rfl
 
-theorem factsFrom_step {st st' : State} {o : Nat} {line : List Char}
+theorem site_observation (e : Entry) :
+    Mitos.site? types (observation e) = some ⟨e.1, String.utf8Len e.2⟩ := rfl
+
+theorem entriesFrom_step {st st' : State} {o : Nat} {line : List Char}
     {rest : List (Nat × List Char)} {r : Option Use} (h : step st line = (st', r)) :
-    factsFrom st ((o, line) :: rest) = (r.map (fact o)).toList ++ factsFrom st' rest := by
-  cases r <;> simp [factsFrom, h]
+    entriesFrom st ((o, line) :: rest) = (r.map (entry o)).toList ++ entriesFrom st' rest := by
+  cases r <;> simp [entriesFrom, h]
 
-theorem reads_iff {st : State} {ls : List (Nat × List Char)} {f : Mitos.Fact} :
-    Reads st ls f ↔ f ∈ factsFrom st ls := by
+theorem reads_iff {st : State} {ls : List (Nat × List Char)} {e : Entry} :
+    Reads st ls e ↔ e ∈ entriesFrom st ls := by
   induction ls generalizing st with
   | nil =>
     constructor
     · intro h; cases h
-    · intro h; simp [factsFrom] at h
+    · intro h; simp [entriesFrom] at h
   | cons l rest ih =>
     obtain ⟨o, line⟩ := l
     rcases hs : step st line with ⟨st', r⟩
-    rw [factsFrom_step hs]
+    rw [entriesFrom_step hs]
     constructor
     · intro h
       cases h with
@@ -415,37 +403,76 @@ theorem reads_iff {st : State} {ls : List (Nat × List Char)} {f : Mitos.Fact} :
           exact .here hs
       · exact .next hs (ih.2 h)
 
-theorem facts_anchored {s : String} {f : Mitos.Fact} (h : f ∈ facts s) :
-    f.span.text s.toList = some f.ident.key.toList := by
-  have key : ∀ (st : State) (ls : List (Nat × List Char)),
-      (∀ p ∈ ls, p ∈ Mitos.lines s.toList) → ∀ f ∈ factsFrom st ls,
-        f.span.text s.toList = some f.ident.key.toList := by
-    intro st ls
-    induction ls generalizing st with
-    | nil => intro _ f hf; simp [factsFrom] at hf
-    | cons l rest ih =>
-      obtain ⟨o, line⟩ := l
-      intro hls f hf
-      rcases hs : step st line with ⟨st', r⟩
-      rw [factsFrom_step hs] at hf
-      rcases List.mem_append.1 hf with hf | hf
-      · cases r with
-        | none => simp at hf
-        | some u =>
-          simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hf
-          subst hf
-          obtain ⟨pre, post, hsrc, ho, -⟩ :=
-            Mitos.Span.text_eq_some.1 (Mitos.mem_lines (hls _ List.mem_cons_self))
-          have hu := step_anchor hs
-          refine Mitos.Span.text_eq_some.2 ⟨pre ++ u.pre, u.post ++ post, ?_, ?_, ?_⟩
-          · simp only [fact, toFact, entry, String.toList_ofList, hsrc, hu, List.append_assoc]
-          · simp only [fact, toFact, entry, String.utf8Len_append, ho]
-          · simp [fact, toFact]
-      · exact ih st' (fun p hp => hls p (List.mem_cons_of_mem _ hp)) f hf
-  exact key .empty _ (fun _ hp => hp) f h
+theorem holds_iff {s : String} {o : Mitos.Observation} :
+    model.Holds s o ↔ o ∈ observations s := by
+  simp only [model, reads_iff, observations, entries, List.mem_map, eq_comm]
 
-theorem holds_anchored {s : String} {f : Mitos.Fact} (h : model.Holds s f) :
-    f.span.text s.toList = some f.ident.key.toList :=
-  facts_anchored (reads_iff.1 h)
+/-- Each entry comes from one line, and stands in it. -/
+theorem mem_entriesFrom {st : State} {ls : List (Nat × List Char)} {e : Entry}
+    (h : e ∈ entriesFrom st ls) :
+    ∃ o line pre post, (o, line) ∈ ls ∧ line = pre ++ e.2 ++ post ∧
+      e.1 = o + String.utf8Len pre := by
+  induction ls generalizing st with
+  | nil => simp [entriesFrom] at h
+  | cons l rest ih =>
+    obtain ⟨o, line⟩ := l
+    rcases hs : step st line with ⟨st', r⟩
+    rw [entriesFrom_step hs] at h
+    rcases List.mem_append.1 h with h | h
+    · cases r with
+      | none => simp at h
+      | some u =>
+        simp only [Option.map_some, Option.toList_some, List.mem_singleton] at h
+        subst h
+        exact ⟨o, line, u.pre, u.post, List.mem_cons_self, step_anchor hs, rfl⟩
+    · obtain ⟨o', line', pre, post, hl, h⟩ := ih h
+      exact ⟨o', line', pre, post, List.mem_cons_of_mem _ hl, h⟩
+
+theorem observations_read {s : String} {o : Mitos.Observation} (h : o ∈ observations s) :
+    Mitos.FieldsRead s o := by
+  obtain ⟨e, he, rfl⟩ := List.mem_map.1 h
+  obtain ⟨o, line, pre, post, hl, hline, hstart⟩ := mem_entriesFrom he
+  obtain ⟨pre', post', hs, ho, -⟩ := Mitos.Span.text_eq_some.1 (Mitos.mem_lines hl)
+  intro f hf
+  cases List.mem_singleton.1 hf
+  refine Mitos.Span.text_eq_some.2 ⟨pre' ++ pre, post ++ post', ?_, ?_, ?_⟩
+  · simp only [String.toList_ofList, hs, hline, List.append_assoc]
+  · simp only [String.utf8Len_append, ho, hstart]
+  · simp only [String.toList_ofList]
+
+theorem entriesFrom_pairwise (st : State) {ls : List (Nat × List Char)}
+    (h : ls.Pairwise fun a b => a.1 + String.utf8Len a.2 < b.1) :
+    (entriesFrom st ls).Pairwise fun a b => a.1 < b.1 := by
+  induction ls generalizing st with
+  | nil => exact List.Pairwise.nil
+  | cons l rest ih =>
+    obtain ⟨o, line⟩ := l
+    obtain ⟨head, tail⟩ := List.pairwise_cons.1 h
+    rcases hs : step st line with ⟨st', r⟩
+    rw [entriesFrom_step hs]
+    cases r with
+    | none => simpa using ih st' tail
+    | some u =>
+      refine List.Pairwise.cons (fun e he => ?_) (ih st' tail)
+      obtain ⟨o', line', pre, post, hl, -, hstart⟩ := mem_entriesFrom he
+      have hlt : o + String.utf8Len line < o' := head (o', line') hl
+      have hlen := congrArg String.utf8Len (step_anchor hs)
+      simp only [String.utf8Len_append] at hlen
+      simp only [entry]
+      omega
+
+/-- Each value starts after the value before it. -/
+theorem entries_pairwise (s : String) : (entries s).Pairwise fun a b => a.1 < b.1 :=
+  entriesFrom_pairwise .empty (Mitos.lines_pairwise s.toList)
+
+theorem entries_unique {s : String} {a b : Entry} (ha : a ∈ entries s) (hb : b ∈ entries s)
+    (h : a.1 = b.1) : a = b := by
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
+  have hp := List.pairwise_iff_getElem.1 (entries_pairwise s)
+  rcases Nat.lt_trichotomy i j with hij | rfl | hij
+  · exact absurd h (Nat.ne_of_lt (hp i j hi hj hij))
+  · rfl
+  · exact absurd h.symm (Nat.ne_of_lt (hp j i hj hi hij))
 
 end Models.GhaUses

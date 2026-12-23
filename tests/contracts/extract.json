@@ -4,5 +4,5 @@
   "asked": ["é a/go.mod", "notes", "go.mod", "é a/go.mod"],
   "wire": "é a/go.mod\u0000notes\u0000go.mod\u0000é a/go.mod\u0000",
   "selected": "é a/go.mod\tGoMod\tsource\ngo.mod\tGoMod\tsource\né a/go.mod\tGoMod\tsource\n",
-  "badMark": {"kind":"requires","identKind":"go-module","scope":"runtime","start":-1,"len":15}
+  "badMark": {"type":"go.module","fields":[{"name":"module","start":-1,"len":15}]}
 }

@@ -6,63 +6,57 @@ public import Mitos.Core.Obligations
 
 namespace Mitos
 
+/-- An observation, and by hand what its type must make of it. Without the last three, a type with a
+wrong key, or with none, would pass each golden file. -/
+structure GoldenFact where
+  obs   : Observation
+  ident : Option Identity
+  scope : Scope
+  gap   : Bool := false
+  deriving DecidableEq, Repr
+
 structure GoldenFile where
   file  : String
-  facts : List Fact
+  facts : List GoldenFact
+
+def GoldenFile.observations (g : GoldenFile) : List Observation := g.facts.map (·.obs)
+
+def GoldenFact.Meant (ts : List ObsType) (e : GoldenFact) : Prop :=
+  ident? ts e.obs = e.ident ∧
+    (declared? ts e.obs.type e.obs.names).map (fun d => (d.1.scope, d.1.gap)) =
+      some (e.scope, e.gap)
+
+instance (ts : List ObsType) (e : GoldenFact) : Decidable (e.Meant ts) := by
+  unfold GoldenFact.Meant; infer_instance
 
 structure ModelExamples where
   golden : List GoldenFile
 
-def Model.Adequate (M : Model) (ex : ModelExamples) : Prop :=
-  (∀ g ∈ ex.golden, ∀ f, M.Holds g.file f ↔ f ∈ g.facts) ∧
-  (∀ g ∈ ex.golden, ∀ f ∈ g.facts, f.span.text g.file.toList = some f.ident.key.toList) ∧
-  (∀ s f, M.Holds s f → f.emission ∈ M.emits) ∧
-  (∃ g ∈ ex.golden, ∃ g' ∈ ex.golden, ∃ f ∈ g.facts,
-    ∀ e ∈ g'.facts, ¬ (e.kind = f.kind ∧ e.ident = f.ident))
+/-- What the golden files must show about a field `n` that shares a shape with others: two
+occurrences in one file, since an exact golden file tells the right grouping from a wrong one only
+then. They take `n` from two places, or the model proves that all occurrences in a file share it,
+such as the package that a `.proto` file names once. A type that occurs at most once in a file, as
+the model then proves, has nothing to group. -/
+def Grouped (M : Model) (ex : ModelExamples) (t : ObsType) (sh : Shape) (n : String) : Prop :=
+  (∃ g ∈ ex.golden, ∃ a ∈ g.observations, ∃ b ∈ g.observations, a ≠ b ∧
+    a.type = t.name ∧ b.type = t.name ∧ a.names = sh.fields ∧ b.names = sh.fields ∧
+    ((a.field? n).map (·.span) ≠ (b.field? n).map (·.span) ∨
+      ∀ s a b, M.Holds s a → M.Holds s b → a.type = t.name → b.type = t.name →
+        a.names = sh.fields → b.names = sh.fields → a.field? n = b.field? n)) ∨
+  ∀ s a b, M.Holds s a → M.Holds s b → a.type = t.name → b.type = t.name → a = b
 
-theorem Model.Adequate.sound_on_golden {M : Model} {ex : ModelExamples} {x : Extractor}
-    (h : M.Adequate ex) (hs : SoundWrt M x) : ∀ g ∈ ex.golden, ∀ f ∈ x.run g.file, f ∈ g.facts :=
-  fun g hg f hf => (h.1 g hg f).1 (hs g.file f hf)
-
-theorem Model.Adequate.complete_on_golden {M : Model} {ex : ModelExamples} {x : Extractor}
-    (h : M.Adequate ex) (hc : CompleteWrt M x) :
-    ∀ g ∈ ex.golden, ∀ f ∈ g.facts, ∃ e ∈ x.run g.file, e.kind = f.kind ∧ e.ident = f.ident :=
-  fun g hg f hf => hc g.file f ((h.1 g hg f).2 hf)
-
-/-- A sound extractor emits only what an adequate model declares. -/
-theorem Model.Adequate.sound_declared {M : Model} {ex : ModelExamples} {x : Extractor}
-    (h : M.Adequate ex) (hs : SoundWrt M x) : ∀ s, ∀ f ∈ x.run s, f.emission ∈ M.emits :=
-  fun s f hf => h.2.2.1 s f (hs s f hf)
-
-def Extractor.empty : Extractor := ⟨fun _ => []⟩
-
-def ModelExamples.everyListedGoldenFact (ex : ModelExamples) : Extractor :=
-  ⟨fun _ => ex.golden.flatMap (·.facts)⟩
-
-theorem Model.Adequate.empty_not_complete {M : Model} {ex : ModelExamples} (h : M.Adequate ex) :
-    ¬ CompleteWrt M Extractor.empty := fun hc => by
-  obtain ⟨g, hg, -, -, f, hf, -⟩ := h.2.2.2
-  obtain ⟨e, he, -⟩ := h.complete_on_golden hc g hg f hf
-  simp [Extractor.empty] at he
-
-theorem Model.Adequate.everything_not_sound {M : Model} {ex : ModelExamples} (h : M.Adequate ex) :
-    ¬ SoundWrt M ex.everyListedGoldenFact := fun hs => by
-  obtain ⟨g, hg, g', hg', f, hf, hf'⟩ := h.2.2.2
-  exact hf' f (h.sound_on_golden hs g' hg' f (List.mem_flatMap.2 ⟨g, hg, hf⟩)) ⟨rfl, rfl⟩
-
-theorem Model.Adequate.constant_not_sound_complete {M : Model} {ex : ModelExamples}
-    {x : Extractor} (h : M.Adequate ex) (hx : ∀ s t, x.run s = x.run t) :
-    ¬ (SoundWrt M x ∧ CompleteWrt M x) := fun ⟨hs, hc⟩ => by
-  obtain ⟨g, hg, g', hg', f, hf, hf'⟩ := h.2.2.2
-  obtain ⟨e, he, hk, hi⟩ := h.complete_on_golden hc g hg f hf
-  exact hf' e (h.sound_on_golden hs g' hg' e (hx g.file g'.file ▸ he)) ⟨hk, hi⟩
-
-theorem Model.nothing_holds_not_adequate (es : List Emission) (ex : ModelExamples) :
-    ¬ Model.Adequate ⟨es, fun _ _ => False⟩ ex := fun h =>
-  h.empty_not_complete fun _ _ hf => hf.elim
-
-theorem Model.everything_holds_not_adequate (es : List Emission) (ex : ModelExamples) :
-    ¬ Model.Adequate ⟨es, fun _ _ => True⟩ ex := fun h =>
-  h.everything_not_sound fun _ _ _ => trivial
+structure Model.Adequate (M : Model) (ex : ModelExamples) : Prop where
+  typesOk : TypesOk M.types
+  exact : ∀ g ∈ ex.golden, ∀ o, M.Holds g.file o ↔ o ∈ g.observations
+  meant : ∀ g ∈ ex.golden, ∀ e ∈ g.facts, e.Meant M.types
+  read : ∀ g ∈ ex.golden, ∀ o ∈ g.observations, FieldsRead g.file o
+  conforms : ∀ s o, M.Holds s o → Conforms M.types o
+  siteUnique : SiteUnique M
+  /-- A model declares no shape that its golden files do not show. -/
+  shown : ∀ t ∈ M.types, ∀ sh ∈ t.shapes, ∃ g ∈ ex.golden, ∃ o ∈ g.observations,
+    o.type = t.name ∧ o.names = sh.fields
+  grouped : ∀ t ∈ M.types, ∀ sh ∈ t.shapes, ∀ n ∈ sh.fields, n ≠ t.site → Grouped M ex t sh n
+  told_apart : ∃ g ∈ ex.golden, ∃ g' ∈ ex.golden, ∃ o ∈ g.observations,
+    ∀ e ∈ g'.observations, ¬ (e.type = o.type ∧ e.texts = o.texts)
 
 end Mitos

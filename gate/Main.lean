@@ -64,7 +64,7 @@ def usage : String := s!"usage:
   mitos-gate extract run --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep] <file>...
                                                  run a plugin's worker on each file: one line of
                                                  JSON per file, in order, with its status and its marks
-                                                 (no keys). Exit 0 when every file ended ok, 1 when one
+                                                 (no text of the file). Exit 0 when every file ended ok, 1 when one
                                                  did not, 2 when nothing ran: gate 0 or 1 refused the plugin,
                                                  or a failed build
   mitos-gate extract select --workspace <dir> [--plugin <P>]... [--mitos-root <dir>] [--seconds N] [--keep] -- <path>...
@@ -73,22 +73,21 @@ def usage : String := s!"usage:
                                                  Plugins/). The class is source, test, example or
                                                  generated, or why the model's policy leaves the file
                                                  out: vendored, testdata or ignored
-  mitos-gate extract emits --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep]
-                                                 the role, identity kind and scope of each fact that a
-                                                 plugin's model declares: one line of JSON each,
-                                                 written as a mark of the empty span at 0
+  mitos-gate extract types --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep]
+                                                 the types that a plugin's model declares: one line of
+                                                 JSON each, with its scope, site, shapes and keys
   mitos-gate extract digest --workspace <dir> [--plugin <P>]... [--mitos-root <dir>]
                                                  <digest><TAB><plugin> for each plugin that gate 0
                                                  passes: a SHA-256 of the plugin, every file under Models/,
                                                  the core files a plugin reaches, core's manifest and the
                                                  toolchain. It names inputs and shows no acceptance
-  mitos-gate extract run|select|emits ... --expect <digest>
+  mitos-gate extract run|select|types ... --expect <digest>
                                                  the same, but exit 2 when the plugin's digest is another
   mitos-gate extract run|select ... --paths-from <list>
                                                  the same, with the files or paths read from <list>, each
                                                  followed by a NUL, in place of arguments: one worker
                                                  build serves any number of paths
-  mitos-gate extract run|select|emits ... --cache <dir>
+  mitos-gate extract run|select|types ... --cache <dir>
                                                  the same, with the worker of each plugin kept in <dir>,
                                                  named by what its build reads; a later call with the
                                                  same inputs runs it with no build

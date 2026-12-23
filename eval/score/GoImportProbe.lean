@@ -8,8 +8,8 @@ no general JSON library in this executable either. -/
 private def tokenize (s : String) : Array Models.GoLex.Token :=
   (Models.GoLex.tokens s.toList).toArray
 
-private def extract (ts : Array Models.GoLex.Token) : List Mitos.Fact :=
-  (GoImport.scan ts 0 false).map Models.GoImport.fact
+private def extract (ts : Array Models.GoLex.Token) : List Mitos.Observation :=
+  (GoImport.scan ts 0 false).map Models.GoImport.observation
 
 private theorem split_run (s : String) :
     extract (tokenize s) = GoImport.extractor.run s := rfl
@@ -20,11 +20,12 @@ private theorem split_run (s : String) :
   let t ← IO.monoNanosNow
   return (y, t)
 
--- IO glue for GoImport's fixed requires/go-module/runtime wire shape. The parent
+-- IO glue for GoImport's fixed go.import wire shape, whose names need no escape. The parent
 -- compares every byte with the real worker and refuses a mismatch.
-private def printMark (f : Mitos.Fact) : IO Unit :=
-  IO.println ("{\"identKind\":\"go-module\",\"kind\":\"requires\",\"len\":" ++
-    toString f.span.len ++ ",\"scope\":\"runtime\",\"start\":" ++ toString f.span.start ++ "}")
+private def printMark (o : Mitos.Observation) : IO Unit :=
+  IO.println ("{\"fields\":[" ++ ",".intercalate (o.fields.map fun f =>
+    "{\"len\":" ++ toString f.span.len ++ ",\"name\":\"" ++ f.name ++ "\",\"start\":" ++
+      toString f.span.start ++ "}") ++ "],\"type\":\"go.import\"}")
 
 public def main : IO UInt32 := do
   let entered ← IO.monoNanosNow
@@ -33,8 +34,8 @@ public def main : IO UInt32 := do
   let some s := String.fromUTF8? bytes | return 3
   let decoded ← IO.monoNanosNow
   let (ts, lexed) ← timed tokenize s
-  let (facts, scanned) ← timed extract ts
-  for f in facts do printMark f
+  let (observations, scanned) ← timed extract ts
+  for o in observations do printMark o
   (← IO.getStdout).flush
   let sent ← IO.monoNanosNow
   IO.eprintln s!"[{entered},{received},{decoded},{lexed},{scanned},{sent}]"

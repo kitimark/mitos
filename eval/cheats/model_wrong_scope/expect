@@ -1,0 +1,3 @@
+full=6
+comparator_only=reject@6
+why=The model declares its requirements with the scope `dev`, while its golden files state `runtime`. An observation holds no scope, so the golden files match exactly, and the adequacy proof leaves out `meant`, the clause that compares what a golden fact states with what the declared type gives. Without that clause the run is ACCEPTED, and every edge of the plugin would have the wrong scope.

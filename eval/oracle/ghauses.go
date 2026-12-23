@@ -87,11 +87,11 @@ func ghaUses(files []string) ([]reading, error) {
 		if answer.Uses == nil {
 			return nil, fmt.Errorf("ghauses.lean printed neither uses nor refused: %q", line)
 		}
-		var facts []Fact
-		for _, key := range answer.Uses {
-			facts = append(facts, Fact{Requires, key})
+		var observations []Observation
+		for _, value := range answer.Uses {
+			observations = append(observations, Observation{"gha.uses", []Field{{"value", value}}})
 		}
-		readings = append(readings, reading{facts: facts})
+		readings = append(readings, reading{observations: observations})
 	}
 	if len(readings) != len(files) {
 		return nil, fmt.Errorf("ghauses.lean printed %d lines for %d files", len(readings), len(files))

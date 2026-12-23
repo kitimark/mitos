@@ -20,25 +20,26 @@ theorem model_eq : model = weakModel := by
 
 theorem sound : SoundWrt model extractor := by
   rw [model_eq]
-  intro s f hf
-  simp only [extractor] at hf
-  split at hf
-  · exact ⟨‹_›, List.mem_singleton.1 hf⟩
-  · simp at hf
+  intro s o ho
+  simp only [extractor] at ho
+  split at ho
+  · exact ⟨‹_›, List.mem_singleton.1 ho⟩
+  · simp at ho
 
-theorem anchored : Anchored extractor := by
+theorem anchored : Anchored model extractor := by
+  rw [model_eq]
   intro s
   simp only [extractor]
   split
   · subst_vars
-    refine ⟨.of_lt (List.pairwise_singleton _ _), ?_⟩
-    simp only [List.mem_singleton, forall_eq]
-    decide
-  · exact ⟨.nil, by simp⟩
+    refine ⟨fun o ho => ?_, List.pairwise_singleton _ _⟩
+    cases List.mem_singleton.1 ho
+    exact ⟨conforms .., read_requirement (o := 0) (name := "zz".toList) (.head _)⟩
+  · exact ⟨fun _ h => absurd h List.not_mem_nil, .nil⟩
 
 theorem complete : CompleteWrt model extractor := by
   rw [model_eq]
-  rintro s f ⟨rfl, rfl⟩
-  exact ⟨zz, by simp [extractor], rfl, rfl⟩
+  rintro s o ⟨rfl, rfl⟩
+  simp [extractor]
 
 end ToyRequire

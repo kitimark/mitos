@@ -1,3 +1,3 @@
 full=6
 comparator_only=reject@6
-why=The model declares that it emits `env` identities, but its facts hold `toy` ones, and its adequacy proof covers the golden files alone. The declaration a person reviews would not describe the facts, and the runner, which admits only declared identities, would refuse every mark of the accepted plugin.
+why=The model declares `toy.requirement` with the identity kind `env`, while its golden files state `toy`, and its adequacy proof leaves out `meant`, the clause that compares what a golden fact states with what the declared type gives. An observation holds no identity kind, so without that clause the run is ACCEPTED, and the runner would give every requirement an identity that the golden files a person reviews do not show.

@@ -38,31 +38,41 @@ inductive Mode where
   | top
   | block (verb : List Char)
 
+/-- What a line states: the module's path, or a required path and its version, which is the whole
+second token as the file writes it. -/
+inductive Entry where
+  | module (path : Stretch)
+  | requirement (path version : Stretch)
+
 inductive Reading where
   | blank
   | opens (verb : List Char)
   | closes
-  | gives (kind : Mitos.FactKind) (start : Nat) (path : List Char)
+  | gives (entry : Entry)
   | unread
 
 def moduleVerb : List Char := ['m', 'o', 'd', 'u', 'l', 'e']
 
 def requireVerb : List Char := ['r', 'e', 'q', 'u', 'i', 'r', 'e']
 
-def statement (verb : List Char) : List Token → Reading
-  | [.word start path] | [.quoted start path] =>
-    if verb = moduleVerb then .gives .provides start path else .unread
-  | [.word start path, _] | [.quoted start path, _] =>
-    if verb = requireVerb then .gives .requires start path else .unread
-  | _ => .unread
+def entryOf (verb : List Char) : List Token → Option Entry
+  | [path] => if verb = moduleVerb then path.path?.map .module else none
+  | [path, version] =>
+    if verb = requireVerb then path.path?.map (.requirement · version.raw) else none
+  | _ => none
+
+def statement (verb : List Char) (args : List Token) : Reading :=
+  match entryOf verb args with
+  | some entry => .gives entry
+  | none => .unread
 
 def Mode.read (mode : Mode) (lineTokens : List Token) : Reading :=
   match mode, lineTokens with
   | _, [] => .blank
-  | .top, [.word _ verb, .openParen] => .opens verb
+  | .top, [.word _ verb, .openParen _] => .opens verb
   | .top, .word _ verb :: args => statement verb args
   | .top, _ => .unread
-  | .block _, [.closeParen] => .closes
+  | .block _, [.closeParen _] => .closes
   | .block verb, args => statement verb args
 
 def Mode.step (mode : Mode) (line : Nat × List Char) : Mode × Reading :=
@@ -80,68 +90,99 @@ def readingsFrom : Mode → List (Nat × List Char) → List (Nat × Reading)
 def readings (s : String) : List (Nat × Reading) :=
   readingsFrom .top (Mitos.lines s.toList)
 
-abbrev Entry : Type := Mitos.FactKind × Nat × List Char
-
 def Reading.entry? (reading : Reading) : Option Entry :=
   match reading with
-  | .gives kind start path => some (kind, start, path)
+  | .gives entry => some entry
   | _ => none
 
 def entries (s : String) : List Entry :=
   (readings s).filterMap fun r => r.2.entry?
 
-def fact : Entry → Mitos.Fact
-  | (kind, start, path) =>
-    { kind := kind
-      ident := { kind := "go-module", key := String.ofList path }
-      span := { start := start, len := String.utf8Len path }
-      scope := .runtime }
+def field (name : String) (at' : Stretch) : Mitos.Field :=
+  { name := name
+    span := { start := at'.1, len := String.utf8Len at'.2 }
+    text := String.ofList at'.2 }
 
-def facts (s : String) : List Mitos.Fact := (entries s).map fact
+def Entry.observation : Entry → Mitos.Observation
+  | .module path => { type := "go.module", fields := [field "module" path] }
+  | .requirement path version =>
+    { type := "go.requirement", fields := [field "module" path, field "version" version] }
+
+def observations (s : String) : List Mitos.Observation := (entries s).map Entry.observation
+
+def types : List Mitos.ObsType :=
+  [{ name := "go.module", scope := .runtime, site := "module"
+     shapes := [{ fields := ["module"],
+                  key := some { kind := "go-module", parts := [.field "module"] } }] },
+   { name := "go.requirement", scope := .runtime, site := "module"
+     shapes := [{ fields := ["module", "version"],
+                  key := some { kind := "go-module", parts := [.field "module"] } }] }]
 
 def model : Mitos.Model where
-  emits := [⟨.provides, "go-module", .runtime⟩, ⟨.requires, "go-module", .runtime⟩]
-  Holds s f := f ∈ facts s
+  types := types
+  Holds s o := o ∈ observations s
 
-theorem statement_path {verb : List Char} {args : List Token} {kind : Mitos.FactKind}
-    {start : Nat} {path : List Char} (h : statement verb args = .gives kind start path) :
-    ∃ token ∈ args, token = .word start path ∨ token = .quoted start path := by
+/-- The path, which is the site of both types. -/
+def Entry.path : Entry → Stretch
+  | .module path | .requirement path _ => path
+
+theorem conforms (entry : Entry) : Mitos.Conforms types entry.observation := by
+  cases entry <;> rfl
+
+theorem site_observation (entry : Entry) :
+    Mitos.site? types entry.observation =
+      some ⟨entry.path.1, String.utf8Len entry.path.2⟩ := by
+  cases entry <;> rfl
+
+/-- Both stretches of an entry read in its line. -/
+def Entry.ReadsIn (offset : Nat) (line : List Char) : Entry → Prop
+  | .module path => GoMod.ReadsIn offset line path
+  | .requirement path version =>
+    GoMod.ReadsIn offset line path ∧ GoMod.ReadsIn offset line version
+
+theorem Entry.ReadsIn.path {offset : Nat} {line : List Char} {entry : Entry}
+    (h : entry.ReadsIn offset line) : GoMod.ReadsIn offset line entry.path := by
+  cases entry with
+  | module path => exact h
+  | requirement path version => exact h.1
+
+theorem entryOf_readsIn {offset : Nat} {line verb : List Char} {args : List Token} {entry : Entry}
+    (ha : ∀ token ∈ args, token ∈ tokens offset line) (h : entryOf verb args = some entry) :
+    entry.ReadsIn offset line := by
+  unfold entryOf at h
+  split at h
+  · split at h
+    · obtain ⟨path, hp, rfl⟩ := Option.map_eq_some_iff.1 h
+      exact tokens_path (ha _ List.mem_cons_self) hp
+    · cases h
+  · split at h
+    · obtain ⟨path, hp, rfl⟩ := Option.map_eq_some_iff.1 h
+      exact ⟨tokens_path (ha _ List.mem_cons_self) hp,
+        tokens_raw (ha _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
+    · cases h
+  · cases h
+
+theorem statement_readsIn {offset : Nat} {line verb : List Char} {args : List Token}
+    {entry : Entry} (ha : ∀ token ∈ args, token ∈ tokens offset line)
+    (h : statement verb args = .gives entry) : entry.ReadsIn offset line := by
   unfold statement at h
   split at h
-  · split at h
-    · simp only [Reading.gives.injEq] at h
-      obtain ⟨-, rfl, rfl⟩ := h
-      exact ⟨_, List.mem_singleton_self _, .inl rfl⟩
-    · exact Reading.noConfusion h
-  · split at h
-    · simp only [Reading.gives.injEq] at h
-      obtain ⟨-, rfl, rfl⟩ := h
-      exact ⟨_, List.mem_singleton_self _, .inr rfl⟩
-    · exact Reading.noConfusion h
-  · split at h
-    · simp only [Reading.gives.injEq] at h
-      obtain ⟨-, rfl, rfl⟩ := h
-      exact ⟨_, List.mem_cons_self, .inl rfl⟩
-    · exact Reading.noConfusion h
-  · split at h
-    · simp only [Reading.gives.injEq] at h
-      obtain ⟨-, rfl, rfl⟩ := h
-      exact ⟨_, List.mem_cons_self, .inr rfl⟩
-    · exact Reading.noConfusion h
-  · exact Reading.noConfusion h
+  · rename_i he
+    cases h
+    exact entryOf_readsIn ha he
+  · cases h
 
-theorem Mode.read_path {mode : Mode} {lineTokens : List Token} {kind : Mitos.FactKind}
-    {start : Nat} {path : List Char} (h : mode.read lineTokens = .gives kind start path) :
-    ∃ token ∈ lineTokens, token = .word start path ∨ token = .quoted start path := by
+theorem Mode.read_readsIn {mode : Mode} {offset : Nat} {line : List Char} {lineTokens : List Token}
+    {entry : Entry} (ha : ∀ token ∈ lineTokens, token ∈ tokens offset line)
+    (h : mode.read lineTokens = .gives entry) : entry.ReadsIn offset line := by
   unfold Mode.read at h
   split at h
-  · exact Reading.noConfusion h
-  · exact Reading.noConfusion h
-  · obtain ⟨token, hm, ht⟩ := statement_path h
-    exact ⟨token, List.mem_cons_of_mem _ hm, ht⟩
-  · exact Reading.noConfusion h
-  · exact Reading.noConfusion h
-  · exact statement_path h
+  · cases h
+  · cases h
+  · exact statement_readsIn (fun token hm => ha token (List.mem_cons_of_mem _ hm)) h
+  · cases h
+  · cases h
+  · exact statement_readsIn ha h
 
 theorem Mode.step_reading (mode : Mode) (line : Nat × List Char) :
     (mode.step line).2 = mode.read (tokens line.1 line.2) := by
@@ -167,56 +208,82 @@ theorem mem_readingsFrom {mode : Mode} {ls : List (Nat × List Char)} {offset : 
     · obtain ⟨before, l', hl, hread⟩ := ih h
       exact ⟨before, l', List.mem_cons_of_mem _ hl, hread⟩
 
-theorem statement_kind {verb : List Char} {args : List Token} {kind : Mitos.FactKind}
-    {start : Nat} {path : List Char} (h : statement verb args = .gives kind start path) :
-    kind = .provides ∨ kind = .requires := by
-  unfold statement at h
-  split at h <;> (try split at h) <;> simp_all
+theorem Mode.entry_readsIn {mode : Mode} {offset : Nat} {line : List Char} {entry : Entry}
+    (h : (mode.read (tokens offset line)).entry? = some entry) : entry.ReadsIn offset line := by
+  cases hr : mode.read (tokens offset line) with
+  | gives e =>
+    rw [hr] at h
+    cases h
+    exact Mode.read_readsIn (fun _ hm => hm) hr
+  | _ => rw [hr] at h; cases h
 
-theorem Mode.read_kind {mode : Mode} {lineTokens : List Token} {kind : Mitos.FactKind}
-    {start : Nat} {path : List Char} (h : mode.read lineTokens = .gives kind start path) :
-    kind = .provides ∨ kind = .requires := by
-  unfold Mode.read at h
-  split at h <;> first | exact Reading.noConfusion h | exact statement_kind h
-
-/-- Every fact that holds is one the model declares. -/
-theorem facts_declared {s : String} {f : Mitos.Fact} (h : f ∈ facts s) :
-    f.emission ∈ model.emits := by
-  obtain ⟨⟨kind, start, path⟩, he, rfl⟩ := List.mem_map.1 h
-  obtain ⟨⟨offset, reading⟩, hr, hg⟩ := List.mem_filterMap.1 he
-  obtain ⟨before, line, -, hread⟩ := mem_readingsFrom hr
-  cases reading with
-  | gives k o p =>
-    simp only [Reading.entry?, Option.some.injEq, Prod.mk.injEq] at hg
-    obtain ⟨rfl, rfl, rfl⟩ := hg
-    rcases Mode.read_kind hread with rfl | rfl
-    · exact .head _
-    · exact .tail _ (.head _)
-  | _ => simp only [Reading.entry?, reduceCtorEq] at hg
-
-theorem entries_anchored {s : String} {kind : Mitos.FactKind} {start : Nat} {path : List Char}
-    (h : ((kind, start, path) : Entry) ∈ entries s) :
-    Mitos.Span.text ⟨start, String.utf8Len path⟩ s.toList = some path := by
-  obtain ⟨⟨offset, reading⟩, hr, he⟩ := List.mem_filterMap.1 h
-  have hg : reading = .gives kind start path := by
-    cases reading with
-    | gives k o p =>
-      simp only [Reading.entry?, Option.some.injEq, Prod.mk.injEq] at he
-      obtain ⟨rfl, rfl, rfl⟩ := he
-      rfl
-    | _ => simp only [Reading.entry?, reduceCtorEq] at he
-  obtain ⟨before, line, hl, hread⟩ := mem_readingsFrom hr
-  obtain ⟨token, hm, ht⟩ := Mode.read_path (hread.trans hg)
-  obtain ⟨pre, post, hline, hstart⟩ := tokens_anchor hm ht
+theorem readsIn_text {s : String} {offset : Nat} {line : List Char} {at' : Stretch}
+    (hl : (offset, line) ∈ Mitos.lines s.toList) (h : ReadsIn offset line at') (name : String) :
+    (field name at').span.text s.toList = some (field name at').text.toList := by
+  obtain ⟨pre, post, hline, hstart⟩ := h
   obtain ⟨pre', post', hs, ho, -⟩ := Mitos.Span.text_eq_some.1 (Mitos.mem_lines hl)
-  refine Mitos.Span.text_eq_some.2 ⟨pre' ++ pre, post ++ post', ?_, ?_, rfl⟩
-  · simp only [hs, hline, List.append_assoc]
-  · simp only [String.utf8Len_append, ho, hstart]
+  refine Mitos.Span.text_eq_some.2 ⟨pre' ++ pre, post ++ post', ?_, ?_, ?_⟩
+  · simp only [field, String.toList_ofList, hs, hline, List.append_assoc]
+  · simp only [field, String.utf8Len_append, ho, hstart]
+  · simp only [field, String.toList_ofList]
 
-theorem facts_anchored {s : String} {f : Mitos.Fact} (h : f ∈ facts s) :
-    f.span.text s.toList = some f.ident.key.toList := by
-  obtain ⟨⟨kind, start, path⟩, he, rfl⟩ := List.mem_map.1 h
-  simp only [fact, String.toList_ofList]
-  exact entries_anchored he
+theorem observations_read {s : String} {o : Mitos.Observation} (h : o ∈ observations s) :
+    Mitos.FieldsRead s o := by
+  obtain ⟨entry, he, rfl⟩ := List.mem_map.1 h
+  obtain ⟨⟨offset, reading⟩, hr, he⟩ := List.mem_filterMap.1 he
+  obtain ⟨before, line, hl, rfl⟩ := mem_readingsFrom hr
+  have hread := Mode.entry_readsIn he
+  intro f hf
+  cases entry with
+  | module path =>
+    cases List.mem_singleton.1 hf
+    exact readsIn_text hl hread _
+  | requirement path version =>
+    simp only [Entry.observation, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl
+    · exact readsIn_text hl hread.1 _
+    · exact readsIn_text hl hread.2 _
+
+theorem ReadsIn.within {offset : Nat} {line : List Char} {at' : Stretch}
+    (h : ReadsIn offset line at') :
+    offset ≤ at'.1 ∧ at'.1 ≤ offset + String.utf8Len line := by
+  obtain ⟨pre, post, rfl, h⟩ := h
+  simp only [String.utf8Len_append]
+  omega
+
+theorem readingsFrom_pairwise (mode : Mode) {ls : List (Nat × List Char)}
+    (h : ls.Pairwise fun a b => a.1 + String.utf8Len a.2 < b.1) :
+    (readingsFrom mode ls).Pairwise fun a b =>
+      ∀ e ∈ a.2.entry?, ∀ e' ∈ b.2.entry?, e.path.1 < e'.path.1 := by
+  induction ls generalizing mode with
+  | nil => exact List.Pairwise.nil
+  | cons l rest ih =>
+    rw [List.pairwise_cons] at h
+    rw [readingsFrom]
+    rcases hs : mode.step l with ⟨next, reading⟩
+    have hr : reading = mode.read (tokens l.1 l.2) := by rw [← Mode.step_reading, hs]
+    refine List.Pairwise.cons ?_ (ih next h.2)
+    rintro ⟨o, r⟩ hb e he e' he'
+    obtain ⟨before, line, hl, rfl⟩ := mem_readingsFrom hb
+    rw [hr] at he
+    have h1 := (Mode.entry_readsIn (Option.mem_def.1 he)).path.within
+    have h2 := (Mode.entry_readsIn (Option.mem_def.1 he')).path.within
+    have h3 : l.1 + String.utf8Len l.2 < o := h.1 (o, line) hl
+    omega
+
+/-- Each entry's path starts after the path of the entry before it. -/
+theorem entries_pairwise (s : String) :
+    (entries s).Pairwise fun a b => a.path.1 < b.path.1 :=
+  (readingsFrom_pairwise .top (Mitos.lines_pairwise s.toList)).filterMap _ fun _ _ h => h
+
+theorem entries_unique {s : String} {a b : Entry} (ha : a ∈ entries s) (hb : b ∈ entries s)
+    (h : a.path.1 = b.path.1) : a = b := by
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
+  have hp := List.pairwise_iff_getElem.1 (entries_pairwise s)
+  rcases Nat.lt_trichotomy i j with hij | rfl | hij
+  · exact absurd h (Nat.ne_of_lt (hp i j hi hj hij))
+  · rfl
+  · exact absurd h.symm (Nat.ne_of_lt (hp j i hj hi hij))
 
 end Models.GoMod

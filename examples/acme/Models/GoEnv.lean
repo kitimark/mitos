@@ -10,8 +10,8 @@ public import Models.GoLex
 # The GoEnv model
 
 A call of `os.Getenv` or `os.LookupEnv` with one string literal reads an environment variable, so
-the file requires it: a fact of kind `requires`, with the identity kind `env` and the literal's
-value as its key. The model states which string literals of a file are such keys as a relation
+the file states one `go.env-read`: its field `key` is the literal's value, and its key with the
+identity kind `env`. The model states which string literals of a file are such keys as a relation
 over token positions of `GoLex.tokens`, not as membership in a list it computes, so a plugin has
 to find them itself.
 
@@ -23,17 +23,17 @@ and no `.` comes before `name`. A file gives the name `os` to the package with
 `_ "os"` gives no name. An import is a string literal in the import section, as `GoImport` reads
 it: after `import`, or after `import` and an alias, or inside the parentheses after `import`.
 
-A fact's span is the text between the quotes. The model and the oracle (`eval/oracle/goenv.go`)
+The span of a key is the text between the quotes. The model and the oracle (`eval/oracle/goenv.go`)
 differ in three ways, and `triage.tsv` lists each one that the corpus shows (#997):
 - a literal with an escape (`"A\x42"`) has a value that differs from its text, so no span reads as
-  the key (`Token.plain?`). A raw string with a carriage return has no fact for the same reason,
+  the key (`Token.plain?`). A raw string with a carriage return is not read for the same reason,
   and the empty key has none; golden files pin both, because the corpus has no such case (the
   oracle refuses a file with an empty key).
 - a parenthesised argument or callee (`os.Getenv(("A"))`, `(os.Getenv)("A")`) is no call here.
   The oracle reads through the parentheses.
 - a call where the file declares the name itself (`os := …`, a parameter called `os`) is a call
   on something else. The oracle drops it. The model does not read declarations, so it keeps it.
-An argument that is not one literal (`"A" + "B"`, a variable, two arguments) has no fact in both.
+An argument that is not one literal (`"A" + "B"`, a variable, two arguments) is no read in both.
 -/
 
 namespace Models.GoEnv
@@ -60,9 +60,6 @@ theorem classify_eq_other_iff {path : String} :
   cases ".go".toList.isSuffixOf path.toList
   · simp only [Bool.false_eq_true, ite_false]
   · simp only [ite_true, GoFiles.policy_ne_other, Bool.true_eq_false]
-
-/-- The text of the key and the byte offset where it starts. -/
-abbrev Entry : Type := Nat × List Char
 
 def readers : List (List Char) := ["Getenv".toList, "LookupEnv".toList]
 
@@ -108,78 +105,81 @@ abbrev EnvCall (ts : List Token) (m : Nat) : Prop :=
     ts[m - 2]?.any (fun t => t.kind == .ident && decide (t.text ≠ ['_'])) = true ∧
     OsName ts (ts[m - 2]?.map Token.text)))
 
-/-- The key of a literal, when it has a fact. -/
-def Token.path? (t : Token) : Option Entry :=
-  match t.plain? with
-  | some (o, p) => if p = [] then none else some (o, p)
-  | none => none
+/-- The key of a literal that the model reads. -/
+def Token.path? (t : Token) : Option Stretch :=
+  t.plain?.filter fun p => !p.2.isEmpty
 
-/-- `e` is the key of an environment read of the file `s`. -/
-def Reads (s : List Char) (e : Entry) : Prop :=
-  ∃ m < (tokens s).length, EnvCall (tokens s) m ∧ (tokens s)[m + 2]?.bind Token.path? = some e
+/-- `key` is the key of an environment read of the file `s`. -/
+def Reads (s : List Char) (key : Stretch) : Prop :=
+  ∃ m < (tokens s).length, EnvCall (tokens s) m ∧ (tokens s)[m + 2]?.bind Token.path? = some key
 
-def fact (e : Entry) : Mitos.Fact :=
-  { kind := .requires
-    ident := { kind := "env", key := String.ofList e.2 }
-    span := { start := e.1, len := String.utf8Len e.2 }
-    scope := .runtime }
+def observation (key : Stretch) : Mitos.Observation :=
+  { type := "go.env-read", fields := [field "key" key] }
+
+def types : List Mitos.ObsType :=
+  [{ name := "go.env-read", scope := .runtime, site := "key"
+     shapes := [{ fields := ["key"], key := some { kind := "env", parts := [.field "key"] } }] }]
 
 def model : Mitos.Model where
-  emits := [⟨.requires, "env", .runtime⟩]
-  Holds s f := ∃ e, Reads s.toList e ∧ f = fact e
+  types := types
+  Holds s o := ∃ key, Reads s.toList key ∧ o = observation key
 
-theorem reads_anchored {s : List Char} {e : Entry} (h : Reads s e) :
-    Mitos.Span.text ⟨e.1, String.utf8Len e.2⟩ s = some e.2 := by
-  obtain ⟨i, hi, -, he⟩ := h
-  obtain ⟨t, ht, hp⟩ := Option.bind_eq_some_iff.1 he
-  have hm : t ∈ tokens s := List.mem_of_getElem? ht
-  obtain ⟨o, p, hop⟩ : ∃ o p, t.plain? = some (o, p) := by
-    unfold Token.path? at hp
-    split at hp
-    · rename_i o p hq
-      exact ⟨o, p, hq⟩
-    · simp at hp
-  have hpath : e = (o, p) := by
-    unfold Token.path? at hp
-    rw [hop] at hp
-    simp only at hp
-    split at hp
-    · simp at hp
-    · exact (Option.some.inj hp).symm
-  subst hpath
-  obtain ⟨pre, post, hs, ho⟩ := plain?_anchor hm hop
-  exact Mitos.Span.text_eq_some.2 ⟨pre, post, hs, ho, rfl⟩
+theorem conforms (key : Stretch) : Mitos.Conforms types (observation key) := rfl
 
-theorem holds_anchored {s : String} {f : Mitos.Fact} (h : model.Holds s f) :
-    f.span.text s.toList = some f.ident.key.toList := by
-  obtain ⟨e, he, rfl⟩ := h
-  simpa [fact] using reads_anchored he
+theorem site_observation (key : Stretch) :
+    Mitos.site? types (observation key) = some ⟨key.1, String.utf8Len key.2⟩ := rfl
 
-/-- A golden file is exact and anchored when its facts are those of `es`, and `es` is the list
-of the keys at the file's token positions: every position that is an environment read has its
-key in `es`, and every key in `es` is the key of such a position. Both halves are bounded
-searches over the positions, so `decide +kernel` closes them, comparing keys as offsets and
-characters and never `String`s. -/
-theorem golden_of_entries {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.facts = es.map fact)
-    (h1 : ∀ m < (tokens g.file.toList).length, EnvCall (tokens g.file.toList) m →
-      ((tokens g.file.toList)[m + 2]?.bind Token.path?).all (fun e => decide (e ∈ es)) = true)
-    (h2 : ∀ e ∈ es, ∃ m < (tokens g.file.toList).length,
-      EnvCall (tokens g.file.toList) m ∧
-        (tokens g.file.toList)[m + 2]?.bind Token.path? = some e) :
-    (∀ f, model.Holds g.file f ↔ f ∈ g.facts) ∧
-    (∀ f ∈ g.facts, f.span.text g.file.toList = some f.ident.key.toList) := by
-  have iff : ∀ f, model.Holds g.file f ↔ f ∈ g.facts := by
-    intro f
-    rw [hf, List.mem_map]
-    constructor
-    · rintro ⟨e, ⟨i, hi, hp, hs⟩, rfl⟩
-      have := h1 i hi hp
-      rw [hs] at this
-      exact ⟨e, by simpa using this, rfl⟩
-    · rintro ⟨e, he, rfl⟩
-      obtain ⟨i, hi, hp, hs⟩ := h2 e he
-      exact ⟨e, ⟨i, hi, hp, hs⟩, rfl⟩
-  exact ⟨iff, fun f hf => holds_anchored ((iff f).2 hf)⟩
+/-- A key starts one byte after its opening quote or backquote. -/
+theorem path?_start {t : Token} {key : Stretch} (h : Token.path? t = some key) :
+    key.1 = t.start + 1 :=
+  plain?_start (Option.filter_eq_some_iff.1 h).1
+
+theorem reads_read {s : String} {key : Stretch} (h : Reads s.toList key) :
+    Mitos.FieldsRead s (observation key) := by
+  obtain ⟨m, -, -, h⟩ := h
+  obtain ⟨t, ht, hp⟩ := Option.bind_eq_some_iff.1 h
+  intro f hf
+  cases List.mem_singleton.1 hf
+  exact field_read "key"
+    (plain?_anchor (List.mem_of_getElem? ht) (Option.filter_eq_some_iff.1 hp).1)
+
+/-- The start of a key belongs to one read. -/
+theorem reads_unique {s : List Char} {a b : Stretch} (ha : Reads s a) (hb : Reads s b)
+    (h : a.1 = b.1) : a = b := by
+  obtain ⟨i, -, -, ha⟩ := ha
+  obtain ⟨j, -, -, hb⟩ := hb
+  obtain ⟨t, ht, hp⟩ := Option.bind_eq_some_iff.1 ha
+  obtain ⟨u, hu, hq⟩ := Option.bind_eq_some_iff.1 hb
+  have hstart : t.start = u.start := by
+    have h1 := path?_start hp
+    have h2 := path?_start hq
+    omega
+  have := tokens_index ht hu hstart
+  rw [this, hu] at ht
+  cases ht
+  exact Option.some.inj (hp.symm.trans hq)
+
+/-- A golden file is exact when its observations are those of `es`, and `es` is the list of the
+keys at the file's token positions: every position that is an environment read has its key in
+`es`, and every key in `es` is the key of such a position. Both halves are bounded searches over
+the positions, so `decide +kernel` closes them, comparing keys as offsets and characters and
+never `String`s. -/
+theorem exact_of_keys {g : Mitos.GoldenFile} (es : List Stretch)
+    (hf : g.observations = es.map observation)
+    (both : (∀ m < (tokens g.file.toList).length, EnvCall (tokens g.file.toList) m →
+        ((tokens g.file.toList)[m + 2]?.bind Token.path?).all (fun e => decide (e ∈ es)) = true) ∧
+      ∀ e ∈ es, ∃ m < (tokens g.file.toList).length,
+        EnvCall (tokens g.file.toList) m ∧
+          (tokens g.file.toList)[m + 2]?.bind Token.path? = some e) :
+    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
+  intro o
+  rw [hf, List.mem_map]
+  constructor
+  · rintro ⟨e, ⟨m, hm, hc, hs⟩, rfl⟩
+    have := both.1 m hm hc
+    rw [hs] at this
+    exact ⟨e, by simpa using this, rfl⟩
+  · rintro ⟨e, he, rfl⟩
+    exact ⟨e, both.2 e he, rfl⟩
 
 end Models.GoEnv

@@ -12,27 +12,22 @@ namespace Mitos.Proofs
 open Mitos Mitos.Impl Mitos.Run
 
 theorem graph_resolve_chain :
-    admit Examples.chainReadings = Spec.Chains.chain ∧
-      (graph resolve (admit Examples.chainReadings)).map
+    facts Examples.chainRows Examples.chainReadings = Spec.Chains.chain ∧
+      (graph resolve (facts Examples.chainRows Examples.chainReadings)).map
           (fun x => (x.edge.key, x.edge.through, x.chain)) =
         [(.bound 0 1 2, ["deploy"],
           Chain.bound Spec.Chains.needDb Spec.Chains.bindDb Spec.Chains.provDb)] := by
   decide
 
+/-- The second reading's span leaves the file, so its position stays unused. -/
 def gapReadings : List Reading :=
-  [ { repo := "web", rev := "a1", path := "go.mod", text := "require sdk", origin := .extractor "GoMod"
-      role := .source
-      mark := { kind := .requires, identKind := "go-module", span := ⟨8, 3⟩, scope := .runtime } },
-    { repo := "web", rev := "a1", path := "go.mod", text := "require sdk", origin := .extractor "GoMod"
-      role := .source
-      mark := { kind := .requires, identKind := "go-module", span := ⟨8, 9⟩, scope := .runtime } },
-    { repo := "sdk", rev := "b2", path := "go.mod", text := "module sdk", origin := .extractor "GoMod"
-      role := .source
-      mark := { kind := .provides, identKind := "go-module", span := ⟨7, 3⟩, scope := .runtime } } ]
+  let need := { Examples.needSdk with
+    text := "require sdk", mark := ⟨"need", [("name", ⟨8, 3⟩)]⟩ }
+  [need, { need with mark := ⟨"need", [("name", ⟨8, 9⟩)]⟩ }, Examples.provSdk]
 
 theorem graph_resolve_gap :
-    (admit gapReadings).map (·.id) = [0, 2] ∧
-      (graph resolve (admit gapReadings)).map
+    (facts Examples.needHave gapReadings).map (·.id) = [0, 2] ∧
+      (graph resolve (facts Examples.needHave gapReadings)).map
           (fun x => (x.edge.key, x.chain.requirement.id, x.chain.provision.id)) =
         [(.direct 0 2, 0, 2)] := by
   decide

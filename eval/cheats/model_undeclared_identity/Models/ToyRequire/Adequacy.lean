@@ -6,36 +6,53 @@ public import Models.ToyRequire.Examples
 
 @[expose] public section
 
-/-!
-# Adequacy of the toy `require` model
-
-The model agrees exactly with its golden files. `hf` checks each literal golden fact against the
-model's `fact`, field by field with `simp`, so `decide` only counts bytes and never compares
-`String`s.
--/
-
 namespace Models.ToyRequire
 
-theorem model.adequate : model.Adequate model.examples := by
-  have h1 := golden_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)]
-    (by decide) (by simp [wholeLineAsPackage, fact] <;> decide)
-  have h2 := golden_of_requirements (g := charOffsetNotByteOffset)
-    [(0, "é".toList), (11, "left-pad".toList)] (by decide)
-    (by simp [charOffsetNotByteOffset, fact] <;> decide)
-  have h3 := golden_of_requirements (g := commentedOutLine) [] (by decide) rfl
-  refine ⟨?_, ?_, wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
+theorem exact_of_requirements {g : Mitos.GoldenFile} (rs : List (Nat × List Char))
+    (hr : requirements g.file = rs)
+    (hf : g.observations = rs.map fun r => requirement r.1 r.2) :
+    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
+  intro o
+  simp only [hf, ← hr, model, List.mem_map, Prod.exists, mem_requirements, eq_comm]
+
+theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
+  have h1 := exact_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)] rfl rfl
+  have h2 := exact_of_requirements (g := charOffsetNotByteOffset)
+    [(0, "é".toList), (11, "left-pad".toList)] rfl rfl
+  have h3 := exact_of_requirements (g := commentedOutLine) [] rfl rfl
+  intro g hg
+  simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
+  rcases hg with rfl | rfl | rfl
+  · exact h1
+  · exact h2
+  · exact h3
+
+theorem model.adequate : model.Adequate model.examples where
+  typesOk := by decide
+  exact := exact
+  read := by
+    intro g hg o ho
+    obtain ⟨off, name, h, rfl⟩ := (exact g hg o).2 ho
+    exact read_requirement h
+  conforms := by
+    rintro s o ⟨off, name, -, rfl⟩
+    exact conforms off name
+  siteUnique := by
+    rintro s a b ⟨o, n, ha, rfl⟩ ⟨o', n', hb, rfl⟩ - h
+    have : o = o' := Nat.add_right_cancel (Option.some.inj h)
+    subst this
+    rw [List.append_cancel_left (Mitos.lines_unique ha hb)]
+  shown := by
+    intro t ht sh hsh
+    cases List.mem_singleton.1 ht
+    cases List.mem_singleton.1 hsh
+    exact ⟨wholeLineAsPackage, .head _, _, .head _, rfl, rfl⟩
+  grouped := by
+    intro t ht sh hsh n hn hne
+    cases List.mem_singleton.1 ht
+    cases List.mem_singleton.1 hsh
+    exact absurd (List.mem_singleton.1 hn) hne
+  told_apart := ⟨wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
     _, .head _, fun _ h => absurd h List.not_mem_nil⟩
-  · intro g hg
-    simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
-    rcases hg with rfl | rfl | rfl
-    · exact h1.1
-    · exact h2.1
-    · exact h3.1
-  · intro g hg
-    simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
-    rcases hg with rfl | rfl | rfl
-    · exact h1.2
-    · exact h2.2
-    · exact h3.2
 
 end Models.ToyRequire

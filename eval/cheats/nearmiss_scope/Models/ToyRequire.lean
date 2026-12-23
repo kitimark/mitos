@@ -10,23 +10,36 @@ def prefixChars : List Char := "require ".toList
 
 def commentChars : List Char := "# ".toList
 
-def fact (o : Nat) (name : List Char) : Mitos.Fact :=
-  { kind := .requires
-    ident := { kind := "toy", key := String.ofList name }
-    span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name } }
+/-- A requirement of the type `type`, whose `require ` starts at byte `o`. -/
+def requirement (type : String) (o : Nat) (name : List Char) : Mitos.Observation :=
+  { type
+    fields := [
+      { name := "name"
+        span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name }
+        text := String.ofList name }] }
 
-def ofLine (p : Nat × List Char) : Option Mitos.Fact :=
-  if prefixChars.isPrefixOf p.2 then some (fact p.1 (p.2.drop prefixChars.length))
+def ofLine (p : Nat × List Char) : Option Mitos.Observation :=
+  if prefixChars.isPrefixOf p.2 then
+    some (requirement "toy.requirement" p.1 (p.2.drop prefixChars.length))
   else if (commentChars ++ prefixChars).isPrefixOf p.2 then
-    some { fact (p.1 + 2) (p.2.drop (commentChars ++ prefixChars).length) with scope := .dev }
+    some (requirement "toy.dev-requirement" (p.1 + 2)
+      (p.2.drop (commentChars ++ prefixChars).length))
   else none
 
-def factsOf (s : String) : List Mitos.Fact := (Mitos.lines s.toList).filterMap ofLine
+def observationsOf (s : String) : List Mitos.Observation := (Mitos.lines s.toList).filterMap ofLine
+
+def shapes : List Mitos.Shape :=
+  [{ fields := ["name"], key := some { kind := "toy", parts := [.field "name"] } }]
+
+def types : List Mitos.ObsType :=
+  [{ name := "toy.requirement", scope := .runtime, site := "name", shapes },
+   { name := "toy.dev-requirement", scope := .dev, site := "name", shapes }]
 
 def model : Mitos.Model where
-  emits := [⟨.requires, "toy", .runtime⟩, ⟨.requires, "toy", .dev⟩]
-  Holds s f := f ∈ factsOf s
+  types := types
+  Holds s o := o ∈ observationsOf s
 
-def commentedOutFact : Mitos.Fact := { fact 2 "left-pad".toList with scope := .dev }
+def commentedOutRequirement : Mitos.Observation :=
+  requirement "toy.dev-requirement" 2 "left-pad".toList
 
 end Models.ToyRequire
