@@ -8,7 +8,8 @@ public import Mitos.Core.Spec.Rules.Theorems
 /-!
 # Examples of `Mitos.Core.Spec.Rules`
 
-Three tables: the Go dependencies that ship, a small gRPC trace, and the providers of a Lean import.
+Two tables: the Go dependencies that ship, and a small gRPC trace. Those of a Lean import are in
+`Mitos.Core.Spec.Rules.LeanImport.Examples`.
 The trace uses the observation types of the hand labels in `eval/oracle/trace`, cut down: an import
 names its package outright, with no requirement and no module between. It shows that the statements
 can say what a trace needs. It is not the product's rules, which #1364 and #1365 own.
@@ -814,84 +815,5 @@ def selfTable : Table where
 /-- Its edges would go from a repository to itself for want of a provider. -/
 theorem one_step_dependency_not_ok : ¬ selfTable.Ok := fun h =>
   absurd (h.dependency_value _ (List.mem_singleton_self _)).2 (by decide)
-
-/-! ## Providers of a Lean import
-
-The table is built from what a scan found in the Lake files. A context gives a question of its own. -/
-
-structure Context where
-  name    : String
-  builds  : List String
-  /-- Target, module and file. -/
-  targets : List (String × String × String)
-
-def provider (c : Context) (t : String × String × String) : Rule where
-  name  := "lean.import"
-  param := [c.name, t.1, t.2.1]
-  steps := [{ types := ["lean.import"], ok := fun _ p => Has p "name" (some t.2.1) }]
-  value _ := .file "mitos" t.2.2
-
-def leanTable (cs : List Context) : Table where
-  rules
-    | .provider n => ((cs.find? (·.name == n)).map fun c => c.targets.map (provider c)).getD []
-    | _ => []
-  asks
-    | .provider n, p => p.obs.type == "lean.import" && cs.any fun c => c.name == n && c.builds.contains p.path
-    | _, _ => false
-
-def contexts : List Context :=
-  [⟨"core", ["A.lean", "T.lean"], [("Core", "M", "core/M.lean")]⟩,
-    ⟨"run", ["T.lean"], [("Run", "M", "run/M.lean"), ("Extra", "M", "run/M.lean")]⟩]
-
-def leanImport : Placed := obs 0 "mitos" "T.lean" "lean.import" [("name", "M")]
-
-/-- One import in two contexts has two questions. Two targets that map one file are two answers with
-one value. -/
-theorem lean_providers :
-    answersOf (leanTable contexts) ⟨[leanImport], [], []⟩ (.provider "core") leanImport =
-        [([0], .file "mitos" "core/M.lean")] ∧
-      (derivations (leanTable contexts) [leanImport] (.provider "run") leanImport).map (·.key.param) =
-        [["run", "Run", "M"], ["run", "Extra", "M"]] ∧
-      Supported (leanTable contexts) ⟨[leanImport], [], []⟩ (.provider "run") leanImport := by
-  decide
-
-/-- An incomplete context keeps its own answers open, whatever the chain, and no others. -/
-theorem incomplete_context :
-    let S : Scan := ⟨[leanImport], [], [⟨.provider "run", "lakefile.lean"⟩]⟩
-    ¬ Supported (leanTable contexts) S (.provider "run") leanImport ∧
-      Supported (leanTable contexts) S (.provider "core") leanImport := by
-  decide
-
-theorem lean_ok : (leanTable contexts).Ok where
-  rule_unique q := by
-    cases q <;> simp only [leanTable, contexts, List.map_nil, List.nodup_nil]
-    rename_i n
-    by_cases h : n = "core"
-    · subst h; decide
-    · by_cases h' : n = "run"
-      · subst h'; decide
-      · simp [Ne.symm h, Ne.symm h']
-  rule_question q q' r hr r' hr' _ hp := by
-    cases q <;> cases q' <;> simp only [leanTable, List.not_mem_nil] at hr hr'
-    rename_i n n'
-    have key : ∀ {n r}, r ∈ (leanTable contexts).rules (.provider n) → r.param.head? = some n := by
-      intro n r h
-      simp only [leanTable] at h
-      cases hf : contexts.find? (·.name == n) with
-      | none => simp [hf] at h
-      | some c =>
-        have : c.name = n := by simpa using List.find?_some hf
-        simp only [hf, Option.map_some, Option.getD_some, List.mem_map] at h
-        obtain ⟨t, -, rfl⟩ := h
-        simp [provider, this]
-    have h1 := key (n := n) (r := r) hr
-    have h2 := key (n := n') (r := r') hr'
-    rw [hp, h2] at h1
-    rw [Option.some.inj h1]
-  rests_trans := by simp [leanTable]
-  rests_irrefl := by simp [leanTable]
-  gaps_named := by simp [leanTable]
-  dependency_ident s h := by simp [leanTable] at h
-  dependency_value r hr := by simp [leanTable] at hr
 
 end Mitos.Rules.Examples

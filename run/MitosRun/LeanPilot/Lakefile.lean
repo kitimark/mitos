@@ -4,7 +4,7 @@ public import Lake.Load.Manifest
 public import Lake.Load.Toml
 public import Lake.Toml.Load
 public import Lean.Parser.Extension
-public import MitosRun.LeanPilot.Provider
+public import Mitos.Core.Spec.LeanProvider
 public import MitosTable
 
 @[expose] public section
@@ -12,7 +12,7 @@ public import MitosTable
 /-!
 # The build context of a Lake folder (#1390)
 
-`Inputs.context` builds the `Context` of `MitosRun.LeanPilot.Provider` from a folder's Lake file, its
+`Inputs.context` builds the `Context` of `Mitos.Core.Spec.LeanProvider` from a folder's Lake file, its
 manifest and the Lake files of the packages that the manifest lists. It reads them with the
 decoders of the pinned toolchain's Lake, which only parse. A `lakefile.lean` is a program, so it is
 never loaded: its package has the targets that a person read there (`Inputs.reviewed`), or none.
@@ -29,6 +29,7 @@ The decoding is glue around Lake's functions. The decision about folders is `ent
 namespace MitosRun.LeanPilot
 
 open Lean (Name)
+open Mitos.LeanProvider
 
 /-! ## Folders -/
 

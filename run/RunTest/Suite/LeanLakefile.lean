@@ -7,14 +7,15 @@ public import MitosRun.LeanPilot.Role
 `MitosRun.LeanPilot.Inputs.context` on Lake files held in memory. The decoders are Lake's, which no
 theorem reaches, so the suite pins what the pilot takes from them: Lake's defaults, how the source
 folders add up, and that a Lake file or a manifest that is not read leaves no answer unique.
-`Provider` and `Role` have theorems. This suite also builds them under `run/`'s own options.
+`Mitos.Core.Spec.LeanProvider` and `Role` have theorems. This suite also builds `Role` under `run/`'s
+own options.
 -/
 
 public section
 
 namespace RunTest.Suite.LeanLakefile
 
-open MitosRun.LeanPilot
+open Mitos.LeanProvider MitosRun.LeanPilot
 
 def manifest (packages : String) : String :=
   "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"name\": \"a\", \"lakeDir\": \".lake\", " ++
