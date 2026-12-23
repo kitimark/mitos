@@ -39,7 +39,7 @@ private def steps : Node := .seq [
     ("env", .map [("GH_TOKEN", .text "${{ github.token }}"), ("MINT_OUTCOME", .text "${{ steps.app.outcome }}")]),
     ("run", .text "python3 -IB .github/scripts/land-command/report.py")]]
 
-/-- A job that changes the `landing` label: no trusted environment, no App token, not in the queue. -/
+/-- A job that changes the `landing` and `conflict` labels: no trusted environment, no App token, not in the queue. -/
 private def labelJob (condition name phase : String) (extra stepExtra env : List (String × Node)) : Node :=
   .map (extra ++ [("if", .text condition), ("continue-on-error", .text "true"),
     ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "10"),
@@ -55,12 +55,14 @@ private def root : Node := .map [
     ("if", .text (guard "/land")),
     ("environment", .text "trusted"), ("concurrency", .map [("group", .text "land-owner-commands"), ("queue", .text "max")]),
     ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "45"),
+    ("outputs", .map [("conflict", .text "${{ steps.prepare.outputs.conflict }}")]),
     ("permissions", .map [("contents", .text "write"), ("pull-requests", .text "write"),
       ("issues", .text "write"), ("actions", .text "read"), ("checks", .text "read")]), ("steps", steps)]),
     ("mark", labelJob (guard "/land") "Label the PRs this command covers" "mark"
       [("outputs", .map [("prs", .text "${{ steps.mark.outputs.prs }}")])] [("id", .text "mark")] []),
     ("unmark", labelJob ("always() && " ++ guard "/land") "Remove the label once Land ends" "unmark"
-      [("needs", .seq [.text "mark", .text "land"])] [] [("MARKED", .text "${{ needs.mark.outputs.prs }}")]),
+      [("needs", .seq [.text "mark", .text "land"])] [] [("MARKED", .text "${{ needs.mark.outputs.prs }}"),
+        ("CONFLICT", .text "${{ needs.land.outputs.conflict }}")]),
     ("hold", labelJob (guard "/hold") "Remove the label from the held landing" "hold" [] [] [])])]
 
 @[no_expose]

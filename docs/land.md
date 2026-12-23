@@ -44,7 +44,7 @@ neither start nor withdraw Land. Only the [sample benchmark](bench.md) can run o
 Land requires no Lean installation. Its offline reference in `tools/PR/Commands.lean`
 and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
 
-## The `landing` label
+## The `landing` and `conflict` labels
 
 [Open PRs with the `landing` label](https://github.com/kitimark/mitos/pulls?q=is%3Aopen+label%3Alanding)
 are the ones that an unfinished `/land` covers, queued or running. Three jobs beside Land keep it
@@ -57,8 +57,17 @@ are the ones that an unfinished `/land` covers, queued or running. Three jobs be
 
 An open PR keeps the label while another unfinished `/land` covers it. After a `/hold`, a missing
 label means that the hold was seen. Land stops at its next read, and a merge can still get there
-first. The label is display only: Land never reads it, and a failed label change is a warning in the
-run that does not affect the merge. If GitHub is unavailable, a label can stay behind. Remove it by hand.
+first.
+
+[Open PRs with the `conflict` label](https://github.com/kitimark/mitos/pulls?q=is%3Aopen+label%3Aconflict)
+are the ones whose code conflict stopped Land. When a conflict stops Land, `unmark` puts the label on
+the PR that conflicts, which in a stack can be any open PR. Other stops do not add it. A push takes the
+label off if the PR's branch then merges cleanly into `main` (`.github/workflows/land-conflict.yml`), and
+so does a new `/land` on its stack, because Land checks the PRs again. A PR without the label can still
+conflict, because Land looks only at a PR's turn.
+
+Both labels are display only: Land never reads them, and a failed label change is a warning in the run
+that does not affect the merge. If GitHub is unavailable, a label can stay behind. Remove it by hand.
 
 ## What a job does
 

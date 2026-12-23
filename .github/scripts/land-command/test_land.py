@@ -1,7 +1,7 @@
 import ast
 import copy
 import http.client
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from email.message import Message
 import io
 import itertools
@@ -151,6 +151,19 @@ class OwnerCommand(unittest.TestCase):
                 except SystemExit:
                     report.report()
                     raise
+
+    @contextmanager
+    def prepare_outputs(self):
+        """What each candidate preparation writes as step outputs, whether it stops or not."""
+        real, seen = land.prepare, []
+        def prepare(*args):
+            try:
+                return real(*args)
+            finally:
+                path = Path(os.environ["GITHUB_OUTPUT"])
+                seen.append(path.read_text() if path.exists() else "")
+        with patch.object(land, "prepare", prepare):
+            yield seen
 
     def advance_main(self):
         (self.repo / "independent.txt").write_text("base advanced\n")
@@ -712,10 +725,11 @@ class OwnerCommand(unittest.TestCase):
     def test_conflict_keeps_source_unchanged(self):
         (self.repo / "src.py").write_text("another change\n")
         self.advance_main()
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(RuntimeError), self.prepare_outputs() as outputs:
             self.invoke()
         self.assertEqual(self.tip(SOURCE), self.head)
         self.assertEqual((self.pushes,self.requests), ([],[]))
+        self.assertEqual(outputs, [f"conflict=29:{self.head}\n"])
 
     def test_push_credentials_confined_to_https(self):
         with patch.object(subprocess, "run") as call:
@@ -1295,6 +1309,18 @@ class OwnerCommand(unittest.TestCase):
             self.assertNotIn("secrets.", json.dumps(job))
             self.assertEqual(job["steps"][-1]["run"], f"python3 -IB .github/scripts/land-command/label.py {name}")
         self.assertEqual(wf["jobs"]["unmark"]["needs"], ["mark", "land"])
+        self.assertEqual(workflow_tree.load(land.ROOT / ".github/workflows/land-conflict.yml"), {
+            "name": "Land conflict", "on": {"pull_request_target": {"types": ["synchronize"]}}, "permissions": {},
+            "jobs": {"pushed": {
+                "if": "github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' && "
+                      "contains(github.event.pull_request.labels.*.name, 'conflict')",
+                "runs-on": "ubuntu-24.04", "timeout-minutes": "10",
+                "permissions": {"contents": "read", "pull-requests": "write"},
+                "steps": [
+                    {"uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+                     "with": {"ref": "refs/heads/main", "persist-credentials": "false"}},
+                    {"name": "Remove the label if the PR merges cleanly", "env": {"GH_TOKEN": "${{ github.token }}"},
+                     "run": "python3 -IB .github/scripts/land-command/label.py pushed"}]}}})
 
 
 class StackCommand(OwnerCommand):
@@ -1442,7 +1468,9 @@ class StackCommand(OwnerCommand):
         old = self.heads()
         (self.repo / "src.py").write_text("main's own\n")
         self.advance_main()
-        body, log = self.stopped()
+        with self.prepare_outputs() as outputs:
+            body, log = self.stopped()
+        self.assertEqual(outputs, [f"conflict=29:{old[29]}\n"])
         self.assertIn("PR #29 onto its new base conflicts", log)
         self.assertIn("Rebase stack", body)
         self.assertEqual((self.pushes, self.requests, self.heads()), ([], [], old))
@@ -1585,6 +1613,8 @@ class LandingLabel(unittest.TestCase):
         self.order, self.closed = [27, 29, 30], set()
         self.rows, self.runs, self.events = {n: [] for n in (27, 29, 30, 40)}, [], {}
         self.labels, self.failing, self.on_write = set(), set(), None
+        self.conflicts, self.heads, self.clean = set(), {n: "a" * 40 for n in self.rows}, set()
+        self.enterContext(patch.object(label, "merges_cleanly", lambda pr: pr in self.clean))
         self.enterContext(patch.object(land, "get", self.get))
         self.enterContext(patch.object(label, "write", self.write))
 
@@ -1601,7 +1631,7 @@ class LandingLabel(unittest.TestCase):
                                "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO}}
         return number
 
-    def job(self, phase, number, marked=""):
+    def job(self, phase, number, marked="", conflict=""):
         event, output = self.root / "event.json", self.root / "output"
         event.write_text(json.dumps(self.events[number]))
         output.write_text("")
@@ -1609,7 +1639,7 @@ class LandingLabel(unittest.TestCase):
                 "GITHUB_REPOSITORY": land.REPO, "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main",
                 "GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTOR": "kitimark", "GITHUB_ACTOR_ID": str(land.OWNER_ID),
                 "GITHUB_EVENT_PATH": str(event), "GITHUB_OUTPUT": str(output), "GITHUB_RUN_NUMBER": str(number),
-                "MARKED": marked}), redirect_stdout(io.StringIO()) as log:
+                "MARKED": marked, "CONFLICT": conflict}), redirect_stdout(io.StringIO()) as log:
             label.run(phase)
         self.log = log.getvalue()
         return output.read_text().strip().removeprefix("prs=")
@@ -1618,9 +1648,9 @@ class LandingLabel(unittest.TestCase):
         number = self.say(pr, "/land")
         return number, self.job("mark", number)
 
-    def end(self, number, marked, merged=()):
+    def end(self, number, marked, merged=(), conflict=""):
         self.closed |= set(merged)
-        self.job("unmark", number, marked)
+        self.job("unmark", number, marked, conflict)
         self.runs[number - 1]["status"] = "completed"
 
     def hold(self, pr):
@@ -1637,21 +1667,23 @@ class LandingLabel(unittest.TestCase):
             return [{"number": 969, "pull_requests": [
                 {"number": n, "state": "closed" if n in self.closed else "open"} for n in self.order]}]
         if m := re.fullmatch(r"pulls/([0-9]+)", path):
-            return {"state": "closed" if int(m[1]) in self.closed else "open"}
+            return {"state": "closed" if int(m[1]) in self.closed else "open", "head": {"sha": self.heads[int(m[1])]}}
         if (m := re.fullmatch(r"issues/([0-9]+)/comments\?since=.*", path)) and pages:
             return copy.deepcopy(self.rows[int(m[1])])
         raise AssertionError("unexpected GET " + path)
 
     def write(self, method, path, body=None):
         pr = int(path.split("/")[1])
-        if (method, pr) in self.failing:
+        name = body["labels"][0] if method == "POST" else path.split("/")[-1]
+        if (method, pr, name) in self.failing:
             raise land.Stop("refused")
+        labels = {"landing": self.labels, "conflict": self.conflicts}[name]
         if method == "POST":
-            self.assertEqual((path, body), (f"issues/{pr}/labels", {"labels": ["landing"]}))
-            self.labels.add(pr)
+            self.assertEqual((path, body), (f"issues/{pr}/labels", {"labels": [name]}))
+            labels.add(pr)
         else:
-            self.assertEqual((method, path, body), ("DELETE", f"issues/{pr}/labels/landing", None))
-            self.labels.discard(pr)
+            self.assertEqual((method, path, body), ("DELETE", f"issues/{pr}/labels/{name}", None))
+            labels.discard(pr)
         if self.on_write:
             hook, self.on_write = self.on_write, None
             hook()
@@ -1762,14 +1794,90 @@ class LandingLabel(unittest.TestCase):
         self.assertEqual(self.labels, {40})
 
     def test_failed_calls_warn_and_the_other_prs_still_change(self):
-        self.failing = {("POST", 27)}
+        self.failing = {("POST", 27, "landing")}
         number, marked = self.command(29)
         self.assertEqual((marked, self.labels), ("27,29", {29}))
         self.assertIn("::warning::Could not add the landing label on PR #27", self.log)
-        self.labels, self.failing = {27, 29}, {("DELETE", 27)}
+        self.labels, self.failing = {27, 29}, {("DELETE", 27, "landing")}
         self.job("unmark", number, marked)
         self.assertEqual(self.labels, {27})
         self.assertIn("::warning::Could not remove the landing label on PR #27", self.log)
+
+    def push(self, pr, head):
+        """A push, and land-conflict.yml if the PR has the label when the push happens."""
+        self.heads[pr] = head * 40
+        if pr in self.conflicts:
+            self.pushed({"action": "synchronize", "number": pr, "repository": {"id": land.REPO_ID}})
+
+    def pushed(self, event):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(event))
+        with patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)), redirect_stdout(io.StringIO()) as log:
+            label.run("pushed")
+        self.log = log.getvalue()
+
+    def test_conflict_replaces_landing_until_a_push_fixes_it(self):
+        self.end(*self.command(40), conflict="40:" + "a" * 40)
+        self.assertEqual((self.labels, self.conflicts), (set(), {40}))
+        self.push(40, "b")
+        self.assertEqual(self.conflicts, {40})
+        self.clean = {40}
+        self.push(40, "c")
+        self.assertEqual(self.conflicts, set())
+
+    def test_stop_without_a_conflict_adds_no_conflict_label(self):
+        self.end(*self.command(40))
+        self.assertEqual((self.labels, self.conflicts), (set(), set()))
+
+    def test_only_the_conflicting_pr_of_a_stack_is_marked_until_the_next_land(self):
+        for conflict in (27, 29, 30):
+            self.end(*self.command(29), conflict=f"{conflict}:" + "a" * 40)
+            self.assertEqual((self.labels, self.conflicts), (set(), {conflict}))
+        self.command(29)
+        self.assertEqual((self.labels, self.conflicts), ({27, 29}, set()))
+
+    def test_push_before_the_conflict_label_is_checked_when_the_label_goes_on(self):
+        for clean, left in ((set(), {40}), ({40}, set())):
+            self.heads[40], self.clean = "a" * 40, clean
+            number, marked = self.command(40)
+            self.push(40, "b")
+            self.end(number, marked, conflict="40:" + "a" * 40)
+            self.assertEqual(self.conflicts, left)
+
+    def test_an_unmoved_head_keeps_the_conflict_label(self):
+        # A conflict in a stack can be with the replayed PR below, which a merge into main does not show.
+        self.clean = {29}
+        self.end(*self.command(29), conflict="29:" + "a" * 40)
+        self.assertEqual(self.conflicts, {29})
+
+    def test_newer_land_or_closed_pr_gets_no_conflict_label(self):
+        first, second = self.command(40), self.command(40)
+        self.end(*first, conflict="40:" + "a" * 40)
+        self.assertEqual((self.labels, self.conflicts), ({40}, set()))
+        self.end(*second, merged=[40], conflict="40:" + "a" * 40)
+        self.assertEqual((self.labels, self.conflicts), (set(), set()))
+
+    def test_failed_conflict_label_calls_warn_and_landing_still_changes(self):
+        self.failing = {("POST", 40, "conflict")}
+        self.end(*self.command(40), conflict="40:" + "a" * 40)
+        self.assertEqual((self.labels, self.conflicts), (set(), set()))
+        self.assertIn("::warning::Could not add the conflict label on PR #40", self.log)
+        self.conflicts, self.clean, self.failing = {40}, {40}, {("DELETE", 40, "conflict")}
+        self.push(40, "b")
+        self.assertIn("::warning::Could not check the conflict label on PR #40", self.log)
+        self.command(40)
+        self.assertEqual((self.labels, self.conflicts), ({40}, {40}))
+        self.assertIn("::warning::Could not remove the conflict label on PR #40", self.log)
+        self.job("unmark", len(self.runs), "40", "40:main")
+        self.assertIn("(invalid conflict)", self.log)
+
+    def test_push_event_of_another_repository_or_action_changes_nothing(self):
+        self.conflicts, self.clean = {40}, {40}
+        good = {"action": "synchronize", "number": 40, "repository": {"id": land.REPO_ID}}
+        for change in ({"action": "opened"}, {"repository": {"id": 1}}, {"number": "40"}):
+            self.pushed({**good, **change})
+            self.assertIn("The conflict label was not updated (unexpected workflow invocation)", self.log)
+            self.assertEqual(self.conflicts, {40})
 
     def test_unmark_without_a_list_clears_the_commanded_pr(self):
         number, _ = self.command(40)
@@ -1792,6 +1900,61 @@ class LandingLabel(unittest.TestCase):
                         self.assertEqual(pr in result, bool(live))
                     if result:
                         self.assertEqual(result, set(range(1, max(result) + 1)))
+
+
+class MergesCleanly(unittest.TestCase):
+    """The merge check of the conflict label, on real Git with a local origin."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.origin = Path(tmp.name) / "origin"
+        land.git("init", "-q", "--template=", "-b", "main", self.origin)
+        self.commit("a.txt", "one")
+        self.git("checkout", "-qb", "topic")
+        self.commit("a.txt", "topic")
+        self.git("checkout", "-q", "main")
+        self.lag = 0
+        self.wait = self.enterContext(patch.object(land, "sleep"))
+        self.enterContext(patch.object(land, "network_git", self.transport))
+        self.enterContext(patch.object(land, "get", lambda path: {"head": {"sha": self.git("rev-parse", "topic")}}))
+        self.enterContext(patch.dict(os.environ, GH_TOKEN="offline-placeholder"))
+
+    def git(self, *args):
+        return land.git("-C", self.origin, *args)
+
+    def commit(self, name, text):
+        (self.origin / name).write_text(text + "\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", text)
+
+    def transport(self, local, token, *args):
+        self.assertEqual((token, args[0]), ("offline-placeholder", "fetch"))
+        self.git("update-ref", "refs/pull/40/head", "topic~1" if self.lag else "topic")
+        self.lag -= bool(self.lag)
+        args = [str(self.origin) if arg == land.WEB + ".git" else arg for arg in args]
+        return subprocess.run(["git", local.git_dir, "-c", "protocol.file.allow=always", *args],
+                              check=True, capture_output=True, text=True).stdout
+
+    def test_conflict_and_fix(self):
+        self.assertTrue(label.merges_cleanly(40))
+        self.commit("b.txt", "other file")
+        self.assertTrue(label.merges_cleanly(40))
+        self.commit("a.txt", "main")
+        self.assertFalse(label.merges_cleanly(40))
+        self.git("checkout", "-q", "-B", "topic")
+        self.commit("a.txt", "resolved")
+        self.assertTrue(label.merges_cleanly(40))
+        self.wait.assert_not_called()
+
+    def test_lagging_pull_ref_is_fetched_again(self):
+        self.commit("a.txt", "main")
+        self.lag = 1
+        self.assertFalse(label.merges_cleanly(40))
+        self.assertEqual([call.args for call in self.wait.call_args_list], [(2,)])
+        self.lag = 3
+        with self.assertRaisesRegex(land.Stop, "did not settle"):
+            label.merges_cleanly(40)
 
 
 class LabelWrite(unittest.TestCase):

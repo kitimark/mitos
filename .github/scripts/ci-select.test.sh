@@ -148,7 +148,7 @@ allowed=(
   # select reads the base's table and toolchain before projection in build.
   .github/scripts/ci-lane.sh=2
   # the scratch repositories of Land's tests.
-  .github/scripts/land-command/test_land.py=12
+  .github/scripts/land-command/test_land.py=15
   # rules: a clone of upstream in a scratch folder, and the scratch repositories of its test.
   .github/scripts/vendor-provenance.sh=2
   .github/scripts/vendor-provenance.test.sh=2
