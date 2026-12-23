@@ -309,7 +309,7 @@ case $lane in
   build) build ;;
   prove) prove ;;
   *)
-    event_lanes | grep -qxF -- "$lane" || usage
+    grep -qxF -- "$lane" <<<"$(event_lanes)" || usage
     out=${RUNNER_TEMP:?}/out
     if [ "$lane" = run-tests-0 ]; then
       step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
