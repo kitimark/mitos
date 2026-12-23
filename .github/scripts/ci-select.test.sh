@@ -48,9 +48,9 @@ select_with() {  # EVENT RESULT NOISE EXIT [nofile]: the job output `lanes`
 
 repo with-selector
 expect "the selector's choice is the output" "$(select_with pull_request '[]' '' 0)" '[]'
-expect "the eval lane is kept" "$(select_with pull_request '["eval"]\n' '' 0)" '["eval"]'
-for bad in '["eval-1"]' '["eval-1","eval-2"]' '["eval","eval-1"]' '["eval","eval-1","eval-2"]' '["eval","eval"]'; do
-  expect "a retired or repeated eval lane selects every lane" "$(select_with pull_request "$bad" '' 0)" "$pr"
+expect "the two eval lanes are kept" "$(select_with pull_request '["eval","eval-1"]\n' '' 0)" '["eval","eval-1"]'
+for bad in '["eval"]' '["eval-1"]' '["eval-1","eval-2"]' '["eval","eval-1","eval-2"]' '["eval","eval"]' '["eval","eval-1","eval-1"]'; do
+  expect "a partial, retired or repeated eval lane selects every lane" "$(select_with pull_request "$bad" '' 0)" "$pr"
 done
 expect "the whole test set is kept, in any order" "$(select_with pull_request '["run-tests-0","lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]' '' 0)" \
   '["run-tests-0","lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]'
@@ -250,7 +250,7 @@ if [ "$1" = workflow ]; then
     '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]') want='lean-tests run-tests' ;;
     '["gate-tests-0"]') want=gate-tests ;;
     '["cheat-shard-0","cheat-shard-1","cheat-shard-2"]') want=cheat-shard ;;
-    '["core"]'|'["eval"]'|'[]'|'[ ]') want='' ;;
+    '["core"]'|'["eval","eval-1"]'|'[]'|'[ ]') want='' ;;
     *) exit 1 ;;
   esac
   mode=$3
@@ -318,10 +318,10 @@ for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-
   '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-4","run-tests-0"]'; do
   expect "prove rejects a partial or repeated test pair" "$(prove_with success "$bad")" fail
 done
-expect "the eval lane needs matrix success only" "$(prove_with success '["eval"]')" "pass 0"
-expect "a failed eval job blocks prove" "$(prove_with failure '["eval"]')" fail
-for bad in '["eval-1"]' '["eval","eval-1","eval-2"]' '["eval","eval"]'; do
-  expect "prove rejects a retired or repeated eval lane" "$(prove_with success "$bad")" fail
+expect "the eval lanes need matrix success only" "$(prove_with success '["eval","eval-1"]')" "pass 0"
+expect "a failed eval job blocks prove" "$(prove_with failure '["eval","eval-1"]')" fail
+for bad in '["eval"]' '["eval-1"]' '["eval","eval-1","eval-2"]' '["eval","eval"]'; do
+  expect "prove rejects a partial, retired or repeated eval lane" "$(prove_with success "$bad")" fail
 done
 expect "a complete gate-tests selection verifies every shard" "$(prove_with success '["gate-tests-0"]')" "pass 1"
 expect "and it is called over every shard" "$(cat calls)" \
@@ -392,8 +392,9 @@ for sel in '' '{}' '[["core"]]' '[] []' null nope; do
 done
 expect "a selection that is not set fails prove" "$(NO_SELECTED=1 prove_run)" fail
 expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
-expect "a selection of a retired eval lane fails prove" "$(prove_run SELECTED='["eval","eval-1"]')" fail
-expect "the eval selection passes prove" "$(prove_run SELECTED='["eval"]')" pass
+expect "a selection of a retired eval lane fails prove" "$(prove_run SELECTED='["eval","eval-1","eval-2"]')" fail
+expect "a selection of one eval lane fails prove" "$(prove_run SELECTED='["eval"]')" fail
+expect "the eval selection passes prove" "$(prove_run SELECTED='["eval","eval-1"]')" pass
 expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
 expect "an obsolete gate-tests shard fails" "$(prove_run SELECTED='["gate-tests-1"]')" fail
 expect "a complete selection verifies every gate-tests shard" "$(prove_run SELECTED='["gate-tests-0"]')" pass
