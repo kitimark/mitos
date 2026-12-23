@@ -1,6 +1,7 @@
 module
 
 public import Lean
+import Mathlib.Data.List.Nodup
 public import MitosGate.Upgrade
 public import MitosGate.Util
 
@@ -135,14 +136,6 @@ revision and `subDir`) is in one exactly when it is in the other. -/
 theorem gitPinDisagreements_eq_nil_iff_mem (a b : String) (xs ys : List GitPin) :
     gitPinDisagreements a b xs ys = [] ↔
     (xs.map GitPin.name).Nodup ∧ (ys.map GitPin.name).Nodup ∧ ∀ p, p ∈ xs ↔ p ∈ ys := by
-  have uniq : ∀ {zs : List GitPin}, (zs.map GitPin.name).Nodup →
-      ∀ p ∈ zs, ∀ q ∈ zs, p.name = q.name → p = q := by
-    intro zs h
-    induction zs with
-    | nil => simp
-    | cons z zs ih =>
-      simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at h
-      grind
   rw [gitPinDisagreements_eq_nil_iff]
   constructor
   · rintro ⟨hx, hy, hxy, hyx, hsame⟩
@@ -154,11 +147,12 @@ theorem gitPinDisagreements_eq_nil_iff_mem (a b : String) (xs ys : List GitPin) 
       | some q => exact hsame p hp q hf ▸ List.mem_of_find?_eq_some hf
     refine ⟨hx, hy, fun p => ⟨sub p, fun hp => ?_⟩⟩
     obtain ⟨x, hx', hn⟩ := hyx p hp
-    exact uniq hy x (sub x hx') p hp hn ▸ hx'
+    exact List.inj_on_of_nodup_map hy (sub x hx') hp hn ▸ hx'
   · rintro ⟨hx, hy, h⟩
     refine ⟨hx, hy, fun x hx' => ⟨x, (h x).1 hx', rfl⟩, fun y hy' => ⟨y, (h y).2 hy', rfl⟩, ?_⟩
     intro x hx' y hf
-    exact uniq hy y (List.mem_of_find?_eq_some hf) x ((h x).1 hx') (by simpa using List.find?_some hf)
+    exact List.inj_on_of_nodup_map hy (List.mem_of_find?_eq_some hf) ((h x).1 hx')
+      (by simpa using List.find?_some hf)
 
 /-- The packages of the workspaces that are folders of this checkout, each with its folder. Lake
 builds the folder that the manifest names, and gives no warning when the lakefile names another.

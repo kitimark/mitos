@@ -1,11 +1,14 @@
 module
 
+import MitosGate.Base.Lookup
+
 @[expose] public section
 
 /-!
 The reorder buffer behind `Hooks.onReady`: results arrive in the order jobs end, and it releases
 them in input order, each as soon as every result before it has arrived. It holds a `next` index
-and the results that arrived early.
+and the results that arrived early. `MitosGate.SuitesAudit` audits this module with everything it
+imports, and refuses the `csimp` overrides that `Mathlib.Data.List.Nodup` brings in.
 -/
 
 namespace MitosGate.Parallel
@@ -39,29 +42,14 @@ structure Ok (r : Reorder γ) : Prop where
   nodup : (r.held.map Prod.fst).Nodup
   ge : ∀ p ∈ r.held, r.next ≤ p.1
 
-theorem mem_of_lookup {k : Nat} {b : γ} : ∀ {l : List (Nat × γ)}, l.lookup k = some b → (k, b) ∈ l
-  | [], h => by simp [List.lookup] at h
-  | (a, c) :: t, h => by
-    rw [List.lookup_cons] at h
-    split at h
-    · rename_i hk
-      cases h
-      simp only [beq_iff_eq] at hk
-      subst hk
-      simp
-    · exact List.mem_cons_of_mem _ (mem_of_lookup h)
+theorem mem_of_lookup {k : Nat} {b : γ} {l : List (Nat × γ)} (h : l.lookup k = some b) :
+    (k, b) ∈ l :=
+  Base.Lookup.mem_of_lookup_eq_some h
 
 theorem key_inj {l : List (Nat × γ)} (hnd : (l.map Prod.fst).Nodup) {p q : Nat × γ} (hp : p ∈ l)
     (hq : q ∈ l) (h : p.1 = q.1) : p = q := by
-  induction l with
-  | nil => cases hp
-  | cons a t ih =>
-    have hnd' := List.nodup_cons.mp (show (a.1 :: t.map Prod.fst).Nodup from hnd)
-    rcases List.mem_cons.mp hp with hpa | hp' <;> rcases List.mem_cons.mp hq with hqa | hq'
-    · rw [hpa, hqa]
-    · exact absurd (by rw [← hpa, h]; exact List.mem_map_of_mem hq') hnd'.1
-    · exact absurd (by rw [← hqa, ← h]; exact List.mem_map_of_mem hp') hnd'.1
-    · exact ih hnd'.2 hp' hq'
+  obtain ⟨_, _, rfl⟩ := List.append_of_mem hp
+  grind
 
 theorem drain_spec : ∀ (f : Nat) (r : Reorder γ), Ok r → r.held.length ≤ f →
     ∃ m, (drain f r).1.next = r.next + m ∧ (drain f r).2.map Prod.fst = List.range' r.next m ∧
