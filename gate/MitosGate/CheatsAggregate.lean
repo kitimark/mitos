@@ -85,9 +85,9 @@ def AggregateAccepts : Prop :=
             f.casesText = some ct ∧ parseCaseList ct = byMod i.directory i.count k ∧
             f.timingText = some timing ∧ timingHeaded timing = true ∧ f.tableText = some table ∧
             (∀ name ∈ parseCaseList ct,
-              timingHas timing name modeFull = true ∧
+              timingHas timing name modeLint = true ∧
                 timingHas timing name modeComparator = true ∧
-                f.regularFiles.contains (logName name modeFull) = true ∧
+                f.regularFiles.contains (logName name modeLint) = true ∧
                 f.regularFiles.contains (logName name modeComparator) = true ∧
                 tableOk table name = true)) ∧
       firstDup (recordedUnion i) = none ∧
@@ -167,13 +167,13 @@ theorem eq_plan_of_accept {i : AggregateInput} {p : MergePlan} (h : verdict i = 
   · cases h
 
 private def logsOf (name : String) : List String :=
-  [modeFull, modeComparator].map (logName name)
+  [modeLint, modeComparator].map (logName name)
 
 /-- What an accepted corpus copies: both logs of every case in the directory, each once, under names
 that do not collide, and each from a shard that holds that file. -/
 theorem accept_copies {i : AggregateInput} {p : MergePlan} (h : verdict i = .accept p) :
     (p.copies.map (·.file)).Perm
-        (i.directory.flatMap fun name => [logName name modeFull, logName name modeComparator]) ∧
+        (i.directory.flatMap fun name => [logName name modeLint, logName name modeComparator]) ∧
       (p.copies.map (·.file)).Nodup ∧
       ∀ c ∈ p.copies, ∃ f, i.shards[c.shard]? = some (.present f) ∧ c.file ∈ f.regularFiles := by
   obtain ⟨_, _, _, _, _, _, hslots, _, hsame⟩ := (aggregateAccepts i).1 ⟨p, h⟩
@@ -248,7 +248,7 @@ theorem accept_stdout {i : AggregateInput} {p : MergePlan} (h : verdict i = .acc
 /-- The merged `timing.tsv` of an accepted corpus has a row for both runs of every case. The merge
 drops the first line of each shard's file, and refuses a shard whose first line is not its header. -/
 theorem accept_timing {i : AggregateInput} {p : MergePlan} (h : verdict i = .accept p)
-    {name mode : String} (hname : name ∈ i.directory) (hmode : mode ∈ [modeFull, modeComparator]) :
+    {name mode : String} (hname : name ∈ i.directory) (hmode : mode ∈ [modeLint, modeComparator]) :
     timingHas p.timing name mode = true := by
   obtain ⟨_, _, hpos, _, _, _, hslots, _, _⟩ := (aggregateAccepts i).1 ⟨p, h⟩
   obtain rfl := eq_plan_of_accept h

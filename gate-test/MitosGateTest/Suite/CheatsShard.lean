@@ -45,8 +45,8 @@ def fillShard (work : FilePath) (k : Nat) (name : String) (exit : Nat := 0) : IO
   IO.FS.writeFile (dir / "shard-exit") s!"{exit}\n"
   IO.FS.writeFile (dir / "shard-cases") s!"{name}\n"
   IO.FS.writeFile (dir / "timing.tsv")
-    s!"case\tmode\tstart_ms\tend_ms\texit\ttimed_out\n{name}\tfull\t0\t1\t1\tfalse\n{name}\tcomparator\t1\t2\t1\tfalse\n"
-  IO.FS.writeFile (dir / s!"{name}.full.log") "ran\n"
+    s!"case\tmode\tstart_ms\tend_ms\texit\ttimed_out\n{name}\tlint\t0\t1\t1\tfalse\n{name}\tcomparator\t1\t2\t1\tfalse\n"
+  IO.FS.writeFile (dir / s!"{name}.lint.log") "ran\n"
   IO.FS.writeFile (dir / s!"{name}.comparator.log") "ran\n"
   IO.FS.writeFile (dir / "table.txt") s!"CASE FULL\n{name} REJECTED\n"
 
@@ -179,12 +179,12 @@ def run (ctx : Context) : CheckM Unit := do
     if let some w := aggregateWrong "complete records" none r then why := why.push w
     unless Workspace.has r.stdout "cheat corpus: all 3 cases behave as expected" do
       why := why.push "verdict line missing"
-    unless ← (merged / "one.full.log").pathExists do why := why.push "full log was not published"
+    unless ← (merged / "one.lint.log").pathExists do why := why.push "lint log was not published"
     unless ← (merged / "two.comparator.log").pathExists do why := why.push "comparator log was not published"
     let timing ← if ← (merged / "timing.tsv").pathExists then IO.FS.readFile (merged / "timing.tsv") else pure ""
     unless Workspace.has timing "false\t0" do why := why.push "timing has no shard column"
     if let some w := aggregateWrong "republish" none (← agg) then why := why.push w
-    unless ← (merged / "one.full.log").pathExists do why := why.push "republish dropped a log"
+    unless ← (merged / "one.lint.log").pathExists do why := why.push "republish dropped a log"
     expect "a complete record publishes, and a second run replaces it" why.isEmpty (", ".intercalate why.toList)
 
     removeAll (work / "shards" / "cheat-shard-logs-1")
@@ -203,13 +203,13 @@ def run (ctx : Context) : CheckM Unit := do
 
     fillGood work
     IO.FS.writeFile (work / "shards/cheat-shard-logs-0/timing.tsv")
-      "case\tmode\tstart_ms\tend_ms\texit\ttimed_out\none\tfull\t0\t1\t1\tfalse\n"
+      "case\tmode\tstart_ms\tend_ms\texit\ttimed_out\none\tlint\t0\t1\t1\tfalse\n"
     let w := aggregateWrong "timing drop" (some "drops one") (← agg)
     expect "a dropped timing mode fails" w.isNone (w.getD "")
 
     fillGood work
     IO.FS.writeFile (work / "shards/cheat-shard-logs-0/timing.tsv")
-      "one\tfull\t0\t1\t1\tfalse\none\tcomparator\t1\t2\t1\tfalse\n"
+      "one\tlint\t0\t1\t1\tfalse\none\tcomparator\t1\t2\t1\tfalse\n"
     let w := aggregateWrong "headerless timing" (some "shard 0 timing.tsv does not start with its header") (← agg)
     expect "a timing file without its header fails" w.isNone (w.getD "")
 
@@ -225,9 +225,9 @@ def run (ctx : Context) : CheckM Unit := do
     expect "a failed table row fails" w.isNone (w.getD "")
 
     fillGood work
-    IO.FS.removeFile (work / "shards/cheat-shard-logs-0/one.full.log")
-    Workspace.runOk "ln" #["-s", "one.comparator.log", (work / "shards/cheat-shard-logs-0/one.full.log").toString]
-    let w := aggregateWrong "symlink log" (some "has no full log") (← agg)
+    IO.FS.removeFile (work / "shards/cheat-shard-logs-0/one.lint.log")
+    Workspace.runOk "ln" #["-s", "one.comparator.log", (work / "shards/cheat-shard-logs-0/one.lint.log").toString]
+    let w := aggregateWrong "symlink log" (some "has no lint log") (← agg)
     expect "a symlink is not a log" w.isNone (w.getD "")
 
     fillGood work
@@ -246,9 +246,9 @@ def run (ctx : Context) : CheckM Unit := do
       expect name w.isNone (w.getD "")
 
     fillGood work
-    IO.FS.removeFile (work / "shards/cheat-shard-logs-0/one.full.log")
-    IO.FS.createDirAll (work / "shards/cheat-shard-logs-0/one.full.log")
-    let w := aggregateWrong "directory log" (some "has no full log") (← agg)
+    IO.FS.removeFile (work / "shards/cheat-shard-logs-0/one.lint.log")
+    IO.FS.createDirAll (work / "shards/cheat-shard-logs-0/one.lint.log")
+    let w := aggregateWrong "directory log" (some "has no lint log") (← agg)
     expect "a directory in place of a log is not a log" w.isNone (w.getD "")
 
     fillGood work

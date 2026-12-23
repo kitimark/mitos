@@ -68,7 +68,7 @@ def tableTexts (i : AggregateInput) : List String :=
 def plan (i : AggregateInput) : MergePlan :=
   let copies := (List.range i.count).flatMap fun k =>
     (recorded i k).flatMap fun name =>
-      [modeFull, modeComparator].map fun mode => { shard := k, file := logName name mode : LogCopy }
+      [modeLint, modeComparator].map fun mode => { shard := k, file := logName name mode : LogCopy }
   { copies
     timing := timingText i
     stdout := stdoutText i.directory i.count (tableTexts i) }
@@ -156,7 +156,7 @@ theorem tabFields_append (row s : String) :
 
 theorem mem_plan_copies_iff (i : AggregateInput) (c : LogCopy) :
     c ∈ (plan i).copies ↔ c.shard < i.count ∧ ∃ name ∈ recorded i c.shard,
-      ∃ mode ∈ [modeFull, modeComparator], c.file = logName name mode := by
+      ∃ mode ∈ [modeLint, modeComparator], c.file = logName name mode := by
   obtain ⟨k, file⟩ := c
   simp only [plan, List.mem_flatMap, List.mem_range, List.mem_map, LogCopy.mk.injEq]
   constructor
@@ -165,15 +165,15 @@ theorem mem_plan_copies_iff (i : AggregateInput) (c : LogCopy) :
   · rintro ⟨hk, name, hn, mode, hm, rfl⟩
     exact ⟨k, hk, name, hn, mode, hm, rfl, rfl⟩
 
-theorem logName_inj {a b m n : String} (hm : m ∈ [modeFull, modeComparator])
-    (hn : n ∈ [modeFull, modeComparator]) (h : logName a m = logName b n) : a = b ∧ m = n := by
+theorem logName_inj {a b m n : String} (hm : m ∈ [modeLint, modeComparator])
+    (hn : n ∈ [modeLint, modeComparator]) (h : logName a m = logName b n) : a = b ∧ m = n := by
   have h : a ++ "." ++ m = b ++ "." ++ n := by simpa [logName, toString] using h
   have hlast := congrArg (·.toList.getLast?) h
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hm hn
   rcases hm with rfl | rfl <;> rcases hn with rfl | rfl
   · simpa using h
-  · simp [modeFull, modeComparator, String.toList_append] at hlast
-  · simp [modeFull, modeComparator, String.toList_append] at hlast
+  · simp [modeLint, modeComparator, String.toList_append] at hlast
+  · simp [modeLint, modeComparator, String.toList_append] at hlast
   · simpa using h
 
 end MitosGate.CheatsAggregate

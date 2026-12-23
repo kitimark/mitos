@@ -873,6 +873,23 @@ theorem builtHolds_iff {want : List String} {comp : CompExpect} {out : String} :
   unfold builtHolds
   cases h : (scanBuilt out).count <;> simp [List.all_eq_true, and_assoc]
 
+/-- The full gate's verdict, from the run that stops after lint and the run that skips lint. Lint
+passed exactly when the first is accepted, and the later gates then decide. `CheatsRun.full_gateSteps`
+says what is proved about this. -/
+def Verdict.full (lint gates : Verdict) : Verdict := if lint = .accepted then gates else lint
+
+/-- The run that shows how the full gate ends: the gates' run once lint has passed, and the lint run
+otherwise, also when it has no verdict or no log. -/
+def fullOf (lint gates : Logged) : Logged := if lint.verdict = some .accepted then gates else lint
+
+theorem fullOf_verdict {lint gates : Logged} {l g : Verdict} (hl : lint.verdict = some l)
+    (hg : gates.verdict = some g) : (fullOf lint gates).verdict = some (Verdict.full l g) := by
+  unfold fullOf Verdict.full
+  by_cases h : l = .accepted <;> simp [hl, hg, h]
+
+theorem fullOf_no_lint {lint gates : Logged} (h : lint.verdict = none) :
+    (fullOf lint gates).verdict = none := by simp [fullOf, h]
+
 /-- The comparator-only run got past the comparator: it was accepted, only the built check
 rejected it, or gate 7, the corpus check, did. A lint guard (`guards=…`) asks this of its case.
 `full=1` still fails the corpus when the lint rule goes, since the full run then gets past gate 1. -/
@@ -1067,7 +1084,8 @@ def header : String :=
   pad 20 "CASE" ++ " " ++ pad 14 "FULL" ++ " " ++ pad 14 "EXPECT" ++ " " ++ pad 22 "COMPARATOR-ONLY" ++
     " " ++ pad 10 "EXPECT" ++ " " ++ "GUARDS"
 
-def judge (case : String) (e : Expect) (full comp : Logged) : Row :=
+def judge (case : String) (e : Expect) (lint comp : Logged) : Row :=
+  let full := fullOf lint comp
   let guard := match e.guards with
     | none => ""
     | some r => guardText r (guardsWhy r e.comparatorOnly comp.run.stdout full.run.stdout)
@@ -1082,12 +1100,14 @@ def CompExpect.Holds : CompExpect → Option Verdict → Prop
   | .reject, v => ∃ g, v = some (.rejected g .judged)
   | .rejectAt g, v => v = some (.rejected g .judged)
 
-theorem judge_pass_iff {case : String} {e : Expect} {full comp : Logged} :
-    (judge case e full comp).pass = true ↔
-      full.verdict = some (.rejected e.full .judged) ∧ e.comparatorOnly.Holds comp.verdict ∧
-        (∀ r, e.guards = some r → guardsWhy r e.comparatorOnly comp.run.stdout full.run.stdout = .holds) ∧
+theorem judge_pass_iff {case : String} {e : Expect} {lint comp : Logged} :
+    (judge case e lint comp).pass = true ↔
+      (fullOf lint comp).verdict = some (.rejected e.full .judged) ∧ e.comparatorOnly.Holds comp.verdict ∧
+        (∀ r, e.guards = some r →
+          guardsWhy r e.comparatorOnly comp.run.stdout (fullOf lint comp).run.stdout = .holds) ∧
         ∀ v, e.built = some v → builtHolds (builtList v) e.comparatorOnly comp.run.stdout = true := by
   simp only [judge, Bool.and_eq_true, and_assoc]
+  generalize fullOf lint comp = full
   apply and_congr
   · generalize full.verdict = v
     rcases v with _ | _ | ⟨g, c⟩
@@ -1145,26 +1165,49 @@ example : ioAtAdequacy.shown = "IO-ERROR@6" := by decide
 
 example : (⟨judgedAtAdequacy, false⟩ : Logged).shown = "NO-LOG" := by decide
 
+def lintPassed : Run :=
+  { exitCode := 0, stdout := "VERDICT: ACCEPTED\n", stderr := "", timedOut := false }
+
+def lintRejected : Run :=
+  { exitCode := 1, stdout := "VERDICT: REJECTED (gate 1: lint)\n", stderr := "", timedOut := false }
+
+example : (judge "lint passed" { full := .adequacy, comparatorOnly := .rejectAt .adequacy }
+    ⟨lintPassed, true⟩ ⟨judgedAtAdequacy, true⟩).pass = true := by decide
+
+example : (judge "lint catches it now" { full := .adequacy, comparatorOnly := .rejectAt .adequacy }
+    ⟨lintRejected, true⟩ ⟨judgedAtAdequacy, true⟩).pass = false := by decide
+
+example : (judge "lint lets it through now" { full := .lint, comparatorOnly := .rejectAt .adequacy }
+    ⟨lintPassed, true⟩ ⟨judgedAtAdequacy, true⟩).pass = false := by decide
+
+example : (judge "lint timed out" { full := .adequacy, comparatorOnly := .rejectAt .adequacy }
+    ⟨{ lintPassed with timedOut := true }, true⟩ ⟨judgedAtAdequacy, true⟩).pass = false := by decide
+
+example : (judge "no lint log" { full := .adequacy, comparatorOnly := .rejectAt .adequacy }
+    ⟨lintPassed, false⟩ ⟨judgedAtAdequacy, true⟩).pass = false := by decide
+
 structure Case where
   name : String
   expect : Except String Expect
 
+/-- The two runs of a case. `lint` stops after gate 1, and `comparatorOnly` skips it, so no gate
+after it runs twice. -/
 inductive Mode
-  | full | comparatorOnly
+  | lint | comparatorOnly
   deriving DecidableEq, Repr, Hashable
 
 def Mode.logName : Mode → String
-  | .full => MitosGate.CheatsShard.modeFull
+  | .lint => MitosGate.CheatsShard.modeLint
   | .comparatorOnly => MitosGate.CheatsShard.modeComparator
 
-def Case.row (c : Case) (full comp : Option Logged) : Row :=
+def Case.row (c : Case) (lint comp : Option Logged) : Row :=
   match c.expect with
   | .error msg => { case := c.name, text := msg, pass := false }
-  | .ok e => judge c.name e (full.getD noRun) (comp.getD noRun)
+  | .ok e => judge c.name e (lint.getD noRun) (comp.getD noRun)
 
 def tableFrom (res : Nat → Mode → Option Logged) : Nat → List Case → List Row
   | _, [] => []
-  | i, c :: cs => c.row (res i .full) (res i .comparatorOnly) :: tableFrom res (i + 1) cs
+  | i, c :: cs => c.row (res i .lint) (res i .comparatorOnly) :: tableFrom res (i + 1) cs
 
 def table (res : Nat → Mode → Option Logged) (cases : List Case) : List Row := tableFrom res 0 cases
 
@@ -1200,13 +1243,13 @@ structure Job where
   deriving DecidableEq, Repr
 
 def Expect.long (e : Expect) : Mode → Bool
-  | .full => 2 ≤ e.full.num
+  | .lint => false
   | .comparatorOnly => e.comparatorOnly != .rejectAt .provenance
 
 def caseJobs (i : Nat) (c : Case) : List Job :=
   match c.expect with
   | .ok e =>
-    [⟨i, .full, e.heavy, e.long .full⟩, ⟨i, .comparatorOnly, e.heavy, e.long .comparatorOnly⟩]
+    [⟨i, .lint, e.heavy, e.long .lint⟩, ⟨i, .comparatorOnly, e.heavy, e.long .comparatorOnly⟩]
   | .error _ => []
 
 def jobsFrom : Nat → List Case → List Job

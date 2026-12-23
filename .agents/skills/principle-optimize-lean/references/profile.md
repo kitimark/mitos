@@ -81,7 +81,7 @@ test "$status" -eq 0
 ```
 
 - For a full run, take every non-hidden directory in `eval/cheats` and pair it with
-  both `full` and `comparator`. Require exactly one row per key in `logs/timing.tsv`
+  both `lint` and `comparator`. Require exactly one row per key in `logs/timing.tsv`
   and a fresh log per key on each side. Fail on duplicates, omissions or timeouts.
 - Compare the complete output table including guards. For each key compare the verdict,
   rejection gate, gate sequence, exit code and timeout flag. Ignore only identified
