@@ -15,6 +15,8 @@ implementation and the proofs one module, `Mitos.Proofs.Correct`, whose programs
 comparator compares only their types. The `sorry` case is the control: its statement and its programs
 match the Challenge, so the comparator gets as far as its axioms. CI's core lane judges the real proofs.
 
+The same copy shows that the command reports an `Obligation` of the spec that no component answers.
+
 Like the other suites that build, it needs `bwrap`, `lake` and core's built packages.
 -/
 
@@ -72,11 +74,15 @@ def Mitos.Spec.Correct (_ : Mitos.Spec.Programs) : Prop := True\n" approved "tri
       contract := { resolver with decls := resolver.decls ++ [.goal "Mitos.Proofs.extra" "_root_.True"] }
       error := "Constant Mitos.Proofs.extra not found in environment." } ]
 
-/-- Run the comparator as `mitos-gate core` does, with core's packages mounted read-only. -/
-def judge (packages core : FilePath) (c : Contract) : IO (Outcome × String) := do
-  let r ← runOutput "bwrap" (#["--dev-bind", "/", "/",
+/-- Run Lake in the copy, with core's packages mounted read-only. -/
+def lake (packages core : FilePath) (args : Array String) : IO IO.Process.Output :=
+  runOutput "bwrap" (#["--dev-bind", "/", "/",
     "--ro-bind", packages.toString, (core / ".lake" / "packages").toString, "--unshare-net", "--",
-    "lake"] ++ comparatorArgs c false) (some core)
+    "lake"] ++ args) (some core)
+
+/-- Run the comparator as `mitos-gate core` does. -/
+def judge (packages core : FilePath) (c : Contract) : IO (Outcome × String) := do
+  let r ← lake packages core (comparatorArgs c false)
   return (Outcome.parse r.exitCode ⟨r.stdout, r.stderr⟩, r.stdout ++ r.stderr)
 
 /-- A copy of core's spec, with what the checkout has built of it. -/
@@ -90,10 +96,54 @@ def prepare (root core : FilePath) : IO Unit := do
     let built := root / "core" / ".lake" / "build" / dir
     if ← built.isDir then CheatsRun.copyTree built (core / ".lake" / "build" / dir)
 
+def noContract (obligation : String) : String :=
+  s!"{obligation} has no contract: add one to MitosGate.CoreContract, or list it as pending with its issue"
+
+/-- The problems that the command finds in the copy, before and after a change that leaves an
+obligation with no component. -/
+def specCases (packages core : FilePath) : CheckM Unit := do
+  let check (name : String) (cs : List Component) (waiting : List SpecObligations.Pending)
+      (want : List String) : CheckM Unit := do
+    let found ← specProblems core cs waiting (lake packages core)
+    expect name (found == want) (toString found)
+  check "the spec's obligations are all judged or pending" components pending []
+  for c in components do
+    check s!"reported: the entry of {c.spec} is removed" (components.filter (·.spec != c.spec)) pending
+      [noContract c.obligation]
+  for p in pending do
+    check s!"reported: {p.obligation} is no longer pending" components
+      (pending.filter (·.obligation != p.obligation)) [noContract p.obligation]
+  let added := core / "Mitos" / "Core" / "Spec" / "Added.lean"
+  for (kind, scope, shown) in [("a public", "public section", "Mitos.Added.Obligation"),
+      ("a private", "", "_private.Mitos.Core.Spec.Added.0.Mitos.Added.Obligation")] do
+    IO.FS.writeFile added s!"module\n\n{scope}\n\ninductive Mitos.Added.Obligation where\n  | one\n"
+    check s!"reported: {kind} obligation that a new spec file adds" components pending [noContract shown]
+  for o in (components.map (·.obligation)) ++ pending.map (·.obligation) do
+    IO.FS.writeFile added s!"module\n\npublic inductive {o} where\n  | one\n"
+    check s!"reported: a new spec file declares another {o}" components pending
+      [s!"{o} is declared by more than one spec module, and a contract judges only one of them"]
+  IO.FS.writeFile added "module\n\nexample : False := trivial\n"
+  let failed ← try
+      discard <| specProblems core components pending (lake packages core)
+      pure ""
+    catch e => pure (toString e)
+  expect "refused: a spec that does not build" (Workspace.has failed "the spec does not build") failed
+  IO.FS.removeFile added
+  -- The comparator's answer is given here, so only the spec's obligations decide the exit code.
+  let accepting (args : Array String) : IO IO.Process.Output :=
+    if args[0]? == some "comparator" then
+      return { exitCode := 0, stdout := "Your solution is okay!\n", stderr := "" }
+    else lake packages core args
+  expect "exit 0 when every obligation is judged or pending"
+    ((← judgeAll core components pending false accepting) == 0)
+  expect "exit 1 when the comparator accepts and an obligation has no contract"
+    ((← judgeAll core components [] false accepting) == 1)
+
 def run (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun tmp => do
   let packages ← IO.FS.realPath (ctx.root / "core" / ".lake" / "packages")
   let core := tmp / "core"
   prepare ctx.root core
+  specCases packages core
   let proofs := core / "Mitos" / "Proofs"
   IO.FS.createDirAll proofs
   for c in cases do

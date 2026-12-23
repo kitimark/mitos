@@ -50,7 +50,9 @@ For new statements:
   of them hold and the programs it is about. `mitos-gate core` generates the Challenge from it on
   every run, in `core/.lake/challenge/`, because the comparator needs `sorry` holes there, so no
   tracked file holds them. The mutant runner reads the obligations from that theorem, and a case's
-  `breaks=` names constructors.
+  `breaks=` names constructors. A component with an `Obligation` of its own, declared under
+  `Mitos.Core`, needs an entry in `components` there, or a line in `pending` with the open issue that
+  will add it. `mitos-gate core` fails without one.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
   namespace, so it changes no spec file. `lake exe mitos-gate core` checks that the proofs state
   exactly what the contract states.
@@ -167,7 +169,7 @@ lakefile key for this, so pass the flag by hand, as in `lake build --wfail`.
 | `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row | changes under `gate/`, `gate-test/` or `tools/` |
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
-| `lake exe mitos-gate core --paranoid` | the implementation proves exactly what `gate/MitosGate/CoreContract.lean` states, on every kernel. It generates the Challenge, so a bare `lake comparator` in `core/` has nothing to compare | any change under `core/`, or to the contract |
+| `lake exe mitos-gate core --paranoid` | the implementation proves exactly what `gate/MitosGate/CoreContract.lean` states, on every kernel, and every `Obligation` of the spec has a contract or is on the pending list. It generates the Challenge, so a bare `lake comparator` in `core/` has nothing to compare | any change under `core/`, or to the contract |
 | `lake exe mitos-gate accept --all --lint-only`, then `--judge` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/` | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
