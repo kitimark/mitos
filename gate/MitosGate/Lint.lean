@@ -4,6 +4,7 @@ public import Lean
 public import MitosGate.Imports
 public import MitosGate.Loaded
 import all Init.Prelude
+import all Lean.Environment
 
 @[expose] public section
 
@@ -448,30 +449,19 @@ def envEdges (env : Environment) (m : Name) : List Loaded.Edge :=
       d.imports.toList.map fun i => (⟨i.module, i.isExported⟩ : Loaded.Edge)).getD []
   | none => []
 
-/-- The search budget needs just the count. Avoid constructing the imports of
-every module as a list of edges before following any of them. -/
-private def importCount (env : Environment) (m : Name) : Nat :=
-  match env.getModuleIdx? m with
-  | none => 0
-  | some idx => (env.header.moduleData[idx.toNat]?.map fun d => d.imports.size).getD 0
-
-private theorem envEdges_length (env : Environment) (m : Name) :
-    (envEdges env m).length = importCount env m := by
-  unfold envEdges importCount
-  cases env.getModuleIdx? m with
-  | none => rfl
-  | some idx => cases h : env.header.moduleData[idx.toNat]? <;> simp [h]
-
-def parserPositions (env : Environment) (mods : Array Name) :=
-  Loaded.positions env.header.moduleNames (envEdges env) mods
-
+/-- The positions in `env` of the modules Lean loads for a `module` that imports `mods`. The fuel is
+the size of the index that `getModuleIdx?` reads, one unit for each module of `env`. -/
 @[no_expose]
-def parserPositionsFast (env : Environment) (mods : Array Name) :=
-  Loaded.positionsWithCounts env.header.moduleNames (envEdges env) mods (importCount env)
+def parserPositions (env : Environment) (mods : Array Name) : Option (Array Nat) :=
+  Loaded.positions env.header.moduleNames (envEdges env) mods env.header.moduleName2Idx.size
 
-@[csimp] theorem parserPositions_eq_fast : @parserPositions = @parserPositionsFast := by
-  funext env mods
-  simp only [parserPositions, Loaded.positions_eq_positionsWithCounts, envEdges_length, parserPositionsFast]
+/-- **The search over an environment never runs out of fuel**, whatever `env` holds. -/
+theorem parserPositions_isSome (env : Environment) (mods : Array Name) :
+    (parserPositions env mods).isSome := by
+  refine Loaded.positions_isSome (univ := env.header.moduleName2Idx.keys) (fun m hm => ?_) mods
+    (Nat.le_of_eq Std.HashMap.length_keys)
+  refine Std.HashMap.mem_keys.mpr (Decidable.byContradiction fun hn => hm ?_)
+  simp [envEdges, Environment.getModuleIdx?, Std.HashMap.getElem?_eq_none hn]
 
 /-- Lean's own record of the namespaces each module declares. It is private to `Lean.Namespace`,
 so it is found among the registered extensions by its name. -/
