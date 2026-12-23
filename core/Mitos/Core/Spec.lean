@@ -16,8 +16,12 @@ public import Mitos.Core.Spec.Observation.Examples
 public import Mitos.Core.Spec.JsonText
 public import Mitos.Core.Spec.JsonText.Obligation
 public import Mitos.Core.Spec.JsonText.Examples
+public import Mitos.Core.Spec.LeanProvider
 public import Mitos.Core.Spec.Rules
 public import Mitos.Core.Spec.Rules.Obligation
 public import Mitos.Core.Spec.Rules.Theorems
 public import Mitos.Core.Spec.Rules.Go
 public import Mitos.Core.Spec.Rules.Examples
+public import Mitos.Core.Spec.Rules.LeanImport
+public import Mitos.Core.Spec.Rules.LeanImport.Theorems
+public import Mitos.Core.Spec.Rules.LeanImport.Examples

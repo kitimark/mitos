@@ -23,7 +23,7 @@ each context is asked about. Every other table is read only by `compare`.
 
 namespace LeanImports
 
-open MitosRun.LeanPilot MitosTable
+open Mitos.LeanProvider MitosRun.LeanPilot MitosTable
 
 /-! ## Reading a fixture -/
 

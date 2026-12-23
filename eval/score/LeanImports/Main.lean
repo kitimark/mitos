@@ -2,7 +2,7 @@ module
 
 import LeanImports
 
-open LeanImports MitosRun.LeanPilot
+open LeanImports Mitos.LeanProvider MitosRun.LeanPilot
 
 def usage : String := "usage: lean-imports compare <fixture-dir>...
        lean-imports show <fixture-dir> <repository>/<path>

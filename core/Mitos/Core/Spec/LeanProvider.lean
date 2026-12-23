@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Core.Fact
+public import Mathlib.Data.List.Basic
 public import Mathlib.Data.List.Dedup
 
 @[expose] public section
@@ -10,8 +10,8 @@ public import Mathlib.Data.List.Dedup
 
 `answer` derives the providers of a module from one Lake build context: its packages in order, the
 libraries and executables that their Lake files declare, and the paths of the files that are known.
-It reads no file and runs no Lake configuration. Its result is diagnostic: no relation is admitted
-from it (`docs/architecture.md`, Lean source analysis).
+It reads no file and runs no Lake configuration. `Mitos.Rules.LeanImport` makes a table of rules
+from it.
 
 The rule follows Lake 4.37.1 (`Lake.LeanLibConfig.isBuildableModule`): a library maps a module that
 a glob matches, or that lies under a root which a glob matches. Lake then takes one library and
@@ -23,7 +23,7 @@ A provider is a file, a target and the module name that follows. It has no span,
 not spell its own module name.
 -/
 
-namespace MitosRun.LeanPilot
+namespace Mitos.LeanProvider
 
 /-- The parts of a module name. -/
 abbrev Module := List String
@@ -299,6 +299,10 @@ def noContextAnswer (m : Module) : Answer where
 def Context.providers (c : Context) : List (Target × Loc × Module) :=
   c.targets.flatMap fun t => c.files.filterMap fun f => (t.moduleOf f).map (t, f, ·)
 
+/-- Whether a target of the context, a library or an executable, builds the file. -/
+def Context.builds (c : Context) (f : Loc) : Bool :=
+  c.files.contains f && c.targets.any fun t => (t.moduleOf f).isSome
+
 /-! ## What an answer means -/
 
 /-- **Provider derivation.** The witnesses are the libraries of the context that map the module,
@@ -322,6 +326,12 @@ theorem Context.mem_providers {c : Context} {t : Target} {f : Loc} {m : Module} 
   constructor
   · rintro ⟨u, hu, g, hg, n, hn, rfl, rfl, rfl⟩; exact ⟨hu, hg, hn⟩
   · rintro ⟨ht, hf, hm⟩; exact ⟨t, ht, f, hf, m, hm, rfl, rfl, rfl⟩
+
+theorem Context.builds_iff {c : Context} {f : Loc} :
+    c.builds f = true ↔ ∃ t m, (t, f, m) ∈ c.providers := by
+  simp only [builds, Bool.and_eq_true, List.contains_iff_mem, List.any_eq_true,
+    Option.isSome_iff_exists, mem_providers]
+  exact ⟨fun ⟨hf, t, ht, m, hm⟩ => ⟨t, m, ht, hf, hm⟩, fun ⟨t, m, ht, hf, hm⟩ => ⟨hf, t, ht, m, hm⟩⟩
 
 /-- Each witness of an answer is a provider of that module. -/
 theorem Context.mem_providers_of_mem_witnesses {c : Context} {m : Module} {t : Target} {f : Loc}
@@ -360,7 +370,7 @@ theorem linked_sound {ps : List Package} (h : linked ps) :
 library of the context that maps the module maps it to `f`, every file of the context is known, each
 package's Lake file is a `lakefile.toml` that was read, the packages have the names that `Loaded`
 gives, and Lean ships no module under the same root. Whether the context is the one on disk is up to
-`Inputs.context`. -/
+whoever reads the Lake files. -/
 theorem Context.unique_sound {c : Context} {m : Module} (h : (c.answer m).unique) :
     supported m ∧ fromToolchain m = false ∧ c.complete ∧ (∀ p ∈ c.packages, p.mapping = .toml) ∧
       (∀ s, s ∈ c.packages.map (·.name) ↔ Loaded c.packages s) ∧
@@ -420,4 +430,4 @@ theorem Context.reasons_ne_nil {c : Context} {m : Module} (h : c.witnesses m = [
       simp_all
   · simp [reasons, hs]
 
-end MitosRun.LeanPilot
+end Mitos.LeanProvider
