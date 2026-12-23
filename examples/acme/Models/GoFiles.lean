@@ -17,13 +17,17 @@ folders and its file name alone. The first rule that applies decides.
    leave it out too: `ignored`.
 4. A name that ends in `_test.go` is a `test`.
 5. Under a folder `example` or `examples`, it is an `example`.
-6. A name that ends in `.pb.go` or `.pb.gw.go`, or a `.go` name that starts with `zz_generated.`,
+6. Under a folder named `test`, `tests`, `testing`, `testutil`, `testutils`, `mock`, `mocks`, `fake`
+   or `fakes`, it is a `test`: a helper or a test double that other tests import.
+7. A name that ends in `.pb.go` or `.pb.gw.go`, or a `.go` name that starts with `zz_generated.`,
    is `generated`.
-7. Any other file is `source`.
+8. Any other file is `source`.
 
 Names are compared exactly, with their case. A package under rule 2 or 3 can still be built when an
 import names it, and the policy leaves it out all the same. The policy does not see what a path does not say: a
-generated file with another name, or a test helper or test double outside `_test.go`, is `source`.
+generated file with another name, or a test helper or test double outside `_test.go` and those
+folders, is `source`. A production package under one of those folders is `test`, such as
+`golang.org/x/tools/go/analysis/passes/tests`.
 -/
 
 namespace Models.GoFiles
@@ -59,6 +63,13 @@ def isTest (name : List Char) : Bool := "_test.go".toList.isSuffixOf name
 def isExample (dirs : List (List Char)) : Bool :=
   decide ("example".toList ∈ dirs) || decide ("examples".toList ∈ dirs)
 
+/-- The folder names that say their code is for tests. -/
+def testFolders : List (List Char) :=
+  ["test", "tests", "testing", "testutil", "testutils", "mock", "mocks", "fake", "fakes"].map
+    String.toList
+
+def inTestFolder (dirs : List (List Char)) : Bool := dirs.any fun d => decide (d ∈ testFolders)
+
 def isGenerated (name : List Char) : Bool :=
   ".pb.go".toList.isSuffixOf name || ".pb.gw.go".toList.isSuffixOf name ||
     ("zz_generated.".toList.isPrefixOf name && ".go".toList.isSuffixOf name)
@@ -66,6 +77,7 @@ def isGenerated (name : List Char) : Bool :=
 def role (dirs : List (List Char)) (name : List Char) : Role :=
   if isTest name then .test
   else if isExample dirs then .example
+  else if inTestFolder dirs then .test
   else if isGenerated name then .generated
   else .source
 
@@ -111,16 +123,20 @@ theorem policy_ne_other (path : String) : policy path ≠ .other := by
   cases h : exclusion (parts path).1 (parts path).2 <;> simp [h]
 
 theorem role_eq_test_iff {dirs : List (List Char)} {name : List Char} :
-    role dirs name = .test ↔ isTest name = true := by
+    role dirs name = .test ↔
+      isTest name = true ∨ isExample dirs = false ∧ inTestFolder dirs = true := by
   unfold role
-  cases isTest name <;> cases isExample dirs <;> cases isGenerated name <;> simp
+  cases isTest name <;> cases isExample dirs <;> cases inTestFolder dirs <;>
+    cases isGenerated name <;> simp
 
-/-- A fact of a file read as `source` is not from a test, an example or a generated file. -/
+/-- A fact of a file read as `source` is not from a test, a test folder, an example or a generated
+file. -/
 theorem role_eq_source_iff {dirs : List (List Char)} {name : List Char} :
-    role dirs name = .source ↔
-      isTest name = false ∧ isExample dirs = false ∧ isGenerated name = false := by
+    role dirs name = .source ↔ isTest name = false ∧ isExample dirs = false ∧
+      inTestFolder dirs = false ∧ isGenerated name = false := by
   unfold role
-  cases isTest name <;> cases isExample dirs <;> cases isGenerated name <;> simp
+  cases isTest name <;> cases isExample dirs <;> cases inTestFolder dirs <;>
+    cases isGenerated name <;> simp
 
 theorem policy_cases :
     ["main.go", "pkg/server.go", "vendored/x.go", "pkg/vendor.go", "mytestdata/x.go",
@@ -133,6 +149,23 @@ theorem policy_cases :
       .read .example, .read .example, .read .source, .read .test,
       .read .generated, .read .generated, .read .generated,
       .read .example, .read .source] := by
+  decide
+
+/-- Every test folder counts, at any depth and also for a generated file. A name that only contains
+one of the names does not. -/
+theorem policy_test_folder_cases :
+    ["test/images/agnhost/main.go", "tests/framework/cluster.go", "pkg/testing/x.go",
+      "pkg/testutil/x.go", "internal/testutils/rls/fake_server.go", "client/v3/mock/server.go",
+      "util/db/mocks/DB.go", "pkg/fake/runtime.go", "pkg/client/fakes/x.go", "test/api/x.pb.go",
+      "examples/test/x.go", "test/examples/x.go", "vendor/test/x.go", "test/testdata/x.go",
+      "contest/x.go", "pkg/grpctesting/stub_server.go", "Test/x.go", "pkg/test.go",
+      "pkg/mock_x.go"].map policy =
+    [.read .test, .read .test, .read .test,
+      .read .test, .read .test, .read .test,
+      .read .test, .read .test, .read .test, .read .test,
+      .read .example, .read .example, .excluded .vendored, .excluded .testdata,
+      .read .source, .read .source, .read .source, .read .source,
+      .read .source] := by
   decide
 
 theorem policy_excluded_cases :

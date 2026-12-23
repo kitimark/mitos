@@ -91,8 +91,8 @@ The call is `client.Check` in `pkg/probe/grpc/grpc.go`.
 - **Destination.** Open. The kubelet dials `status.PodIP` and the port of the probe spec, and no
   pinned file ties them to a service.
 - **Registrations.** None in production. The five in `grpc_test.go` are mocks. The one in `agnhost`
-  is an image that Kubernetes builds for its tests. If the reviewed file policy does not give
-  `test/` the test role, that one becomes a candidate, and the destination stays open.
+  is an image that Kubernetes builds for its tests. The Go file policy
+  (`Models/GoFiles.lean`) gives `test/` the test role, so that one is no candidate either.
 - **Not fetched.** `vendor/` is outside the production view. It holds the v1.82.1 stub, with the
   same blob, and etcd's server, which also registers the health service.
 
