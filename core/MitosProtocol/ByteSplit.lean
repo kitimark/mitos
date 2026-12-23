@@ -52,6 +52,47 @@ private theorem extract_succ {bytes : ByteArray} {start i : Nat} (hs : start ≤
     getElem!_pos bytes i h]
   simp
 
+/-- The loop of `split` after `k` bytes. The pieces so far, then the split of the unread bytes with
+the open piece put back in front, are the split of all the bytes. It is a definition so that `vcgen`
+leaves it whole: Lean 4.37 and 4.38 take a bare `∧` apart in different ways. -/
+private def SplitAt (sep : UInt8) (bytes : ByteArray) (k : Nat) (out : Array ByteArray)
+    (start : Nat) : Prop :=
+  start ≤ k ∧ out.toList.map (·.data.toList) ++
+    List.splitOnPPrepend (· == sep) (bytes.data.toList.drop k)
+      (bytes.extract start k).data.toList.reverse = bytes.data.toList.splitOn sep
+
+private theorem SplitAt.init (sep : UInt8) (bytes : ByteArray) : SplitAt sep bytes 0 #[] 0 := by
+  simp [SplitAt, List.splitOn_eq_splitOnP]
+
+private theorem SplitAt.finish {sep : UInt8} {bytes : ByteArray} {out : Array ByteArray}
+    {start : Nat} (inv : SplitAt sep bytes (ForIn.toList [:bytes.size]).length out start) :
+    (out.push (bytes.extract start bytes.size)).toList.map (·.data.toList) =
+      bytes.data.toList.splitOn sep := by
+  have := inv.2
+  rw [Std.Internal.ForIn.toList_range, List.length_range',
+    List.drop_eq_nil_of_le (by simp)] at this
+  simpa using this
+
+private theorem SplitAt.hit {sep : UInt8} {bytes : ByteArray} {out : Array ByteArray}
+    {start cur : Nat} {pref suff : List Nat} (inv : SplitAt sep bytes pref.length out start)
+    (cut : ForIn.toList [:bytes.size] = pref ++ cur :: suff) (hsep : (bytes[cur]! == sep) = true) :
+    SplitAt sep bytes (pref ++ [cur]).length (out.push (bytes.extract start cur)) (cur + 1) := by
+  obtain ⟨rfl, hlt⟩ := range_cut cut
+  refine ⟨by simp, ?_⟩
+  rw [← inv.2, drop_eq hlt, List.splitOnPPrepend_cons_pos (p := (· == sep)) hsep]
+  simp
+
+private theorem SplitAt.miss {sep : UInt8} {bytes : ByteArray} {out : Array ByteArray}
+    {start cur : Nat} {pref suff : List Nat} (inv : SplitAt sep bytes pref.length out start)
+    (cut : ForIn.toList [:bytes.size] = pref ++ cur :: suff)
+    (hsep : ¬(bytes[cur]! == sep) = true) :
+    SplitAt sep bytes (pref ++ [cur]).length out start := by
+  obtain ⟨rfl, hlt⟩ := range_cut cut
+  refine ⟨by have := inv.1; simp; omega, ?_⟩
+  rw [← inv.2, drop_eq hlt, List.splitOnPPrepend_cons_neg (by simpa using hsep),
+    List.length_append, List.length_singleton, extract_succ inv.1 hlt]
+  simp
+
 open Std.Internal.Order in
 set_option experimental.vcgen true in
 /-- `split` is `List.splitOn` on the bytes. -/
@@ -60,34 +101,43 @@ theorem split_eq (sep : UInt8) (bytes : ByteArray) :
   generalize h : split sep bytes = r
   apply Std.WP.Id.of_run_eq_wp h
     (P := fun r => r.map (·.data.toList) = bytes.data.toList.splitOn sep)
-  -- The pieces so far, then the split of the unread bytes with the open piece put back in front.
   vcgen invariants
-  · fun pref _ s => s.2 ≤ pref.length ∧ s.1.toList.map (·.data.toList) ++
-      List.splitOnPPrepend (· == sep) (bytes.data.toList.drop pref.length)
-        (bytes.extract s.2 pref.length).data.toList.reverse = bytes.data.toList.splitOn sep
-  case vc1 => simp
-  case vc2 => simp [List.splitOn_eq_splitOnP]
-  case vc3 out start inv =>
-    have := inv.2
-    rw [Std.Internal.ForIn.toList_range, List.length_range',
-      List.drop_eq_nil_of_le (by simp)] at this
-    simpa using this
-  case vc4 => grind
-  case vc5 cut _ _ inv hsep =>
-    obtain ⟨rfl, hlt⟩ := range_cut cut
-    rw [← inv.2, drop_eq hlt, List.splitOnPPrepend_cons_pos (p := (· == sep)) hsep]
-    simp [out, start]
-  case vc6 => grind
-  case vc7 cut _ _ inv hsep =>
-    obtain ⟨rfl, hlt⟩ := range_cut cut
-    rw [← inv.2, drop_eq hlt, List.splitOnPPrepend_cons_neg (by simpa using hsep),
-      List.length_append, List.length_singleton, extract_succ inv.1 hlt]
-    simp
+  · fun pref _ s => SplitAt sep bytes pref.length s.1 s.2
+  case vc1 => exact .init sep bytes
+  case vc2 => exact SplitAt.finish ‹_›
+  case vc3 => exact SplitAt.hit ‹_› ‹_› ‹_›
+  case vc4 => exact SplitAt.miss ‹_› ‹_› ‹_›
 
 /-- What `splitFirst` returns, as one statement for its loop to reach. -/
 private def FirstOf (sep : UInt8) (l : List UInt8) : Option (ByteArray × ByteArray) → Prop
   | none => sep ∉ l
   | some (x, y) => l = x.data.toList ++ sep :: y.data.toList ∧ sep ∉ x.data.toList
+
+private theorem firstOf_finish {sep : UInt8} {bytes : ByteArray}
+    (inv : sep ∉ bytes.data.toList.take (ForIn.toList [:bytes.size]).length) :
+    FirstOf sep bytes.data.toList none := by
+  simpa [Std.Internal.ForIn.toList_range, List.take_of_length_le, FirstOf] using inv
+
+private theorem firstOf_hit {sep : UInt8} {bytes : ByteArray} {cur : Nat} {pref suff : List Nat}
+    (inv : sep ∉ bytes.data.toList.take pref.length)
+    (cut : ForIn.toList [:bytes.size] = pref ++ cur :: suff) (hsep : (bytes[cur]! == sep) = true) :
+    FirstOf sep bytes.data.toList
+      (some (bytes.extract 0 cur, bytes.extract (cur + 1) bytes.size)) := by
+  obtain ⟨rfl, hlt⟩ := range_cut cut
+  have hd := drop_eq hlt
+  rw [beq_iff_eq.1 hsep] at hd
+  refine ⟨?_, by simpa using inv⟩
+  conv => lhs; rw [← List.take_append_drop _ bytes.data.toList, hd]
+  simp [List.take_of_length_le]
+
+private theorem firstOf_miss {sep : UInt8} {bytes : ByteArray} {cur : Nat} {pref suff : List Nat}
+    (inv : sep ∉ bytes.data.toList.take pref.length)
+    (cut : ForIn.toList [:bytes.size] = pref ++ cur :: suff)
+    (hsep : ¬(bytes[cur]! == sep) = true) :
+    sep ∉ bytes.data.toList.take (pref ++ [cur]).length := by
+  obtain ⟨rfl, hlt⟩ := range_cut cut
+  have hd := drop_eq hlt
+  grind
 
 open Std.Internal.Order in
 set_option experimental.vcgen true in
@@ -95,32 +145,15 @@ private theorem splitFirst_firstOf (sep : UInt8) (bytes : ByteArray) :
     FirstOf sep bytes.data.toList (splitFirst sep bytes) := by
   generalize h : splitFirst sep bytes = r
   apply Std.WP.Id.of_run_eq_wp h (P := FirstOf sep bytes.data.toList)
+  -- Lean 4.37 keeps the early return in the loop's state `s`. Lean 4.38 sends it straight to the
+  -- goal, so `s` has no `s.1`, the second form applies and there is one goal fewer.
   vcgen invariants
-  · fun pref suff s => match s.1 with
-      | none => sep ∉ bytes.data.toList.take pref.length
-      | some r => suff = [] ∧ FirstOf sep bytes.data.toList r
-  case vc1 => simp
-  case vc2 inv _ hr => subst hr; exact inv.2
-  case vc3 inv hr =>
-    subst hr
-    simpa [Std.Internal.ForIn.toList_range, List.take_of_length_le, FirstOf] using inv
-  case vc4 cut s _ inv hsep =>
-    obtain ⟨rfl, hlt⟩ := range_cut cut
-    cases s with
-    | some => simp at inv
-    | none =>
-      have hd := drop_eq hlt
-      rw [beq_iff_eq.1 hsep] at hd
-      refine ⟨?_, by simpa using inv⟩
-      conv => lhs; rw [← List.take_append_drop _ bytes.data.toList, hd]
-      simp [List.take_of_length_le]
-  case vc5 cut s _ inv hsep =>
-    obtain ⟨rfl, hlt⟩ := range_cut cut
-    cases s with
-    | some => simp at inv
-    | none =>
-      have hd := drop_eq hlt
-      grind
+  · by first
+      | exact fun pref suff s => match s.1 with
+          | none => sep ∉ bytes.data.toList.take pref.length
+          | some r => suff = [] ∧ FirstOf sep bytes.data.toList r
+      | exact fun pref _ _ => sep ∉ bytes.data.toList.take pref.length
+  all_goals grind [firstOf_finish, firstOf_hit, firstOf_miss]
 
 theorem splitFirst_eq_none_iff {sep : UInt8} {bytes : ByteArray} :
     splitFirst sep bytes = none ↔ sep ∉ bytes.data.toList := by

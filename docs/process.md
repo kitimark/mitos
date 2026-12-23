@@ -157,13 +157,12 @@ A local or agent build may use Lake's cache for speed. CI and the nightly run ev
 cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) in CI.
 
 Every `lake build` in `.github/` that compiles passes `--wfail`, so a warning fails it, one of
-Lake's own included, such as a missing `module` header: the CI lanes, the nightly, the benchmark,
-the acceptance trial and `mutants-warn.sh`. `ci-lane.test.sh` refuses one without the flag. The
-nightly's canary goes without it, because it tries a newer Lean, whose deprecations are for the
-upgrade to fix. Lake has no lakefile key for this, so pass the flag by hand, as in
-`lake build --wfail`. `lake comparator` takes no such flag. For core's generated Challenge,
-`core/lakefile.toml` turns off the warning about its `sorry` holes and makes every other Lean
-warning in it an error, in the canary too.
+Lake's own included, such as a missing `module` header: the CI lanes, the nightly and its canary,
+the benchmark, the acceptance trial and `mutants-warn.sh`. `ci-lane.test.sh` refuses one without
+the flag. Lake has no lakefile key for this, so pass the flag by hand, as in `lake build --wfail`.
+`lake comparator` takes no such flag. For core's generated Challenge, `core/lakefile.toml` turns off
+the warning about its `sorry` holes and makes every other Lean warning in it an error, in the canary
+too.
 
 | Command | Checks | Run it on |
 |---|---|---|

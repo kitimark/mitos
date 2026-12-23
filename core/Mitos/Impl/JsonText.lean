@@ -99,7 +99,8 @@ def shortEscape : Char → Option Char
   | 't' => some '\t'
   | _ => none
 
-def scalar? (n : Nat) : Option Char := if n.isValidChar then some (Char.ofNat n) else none
+def scalar? (n : Nat) : Option Char :=
+  if n < 0xD800 ∨ 0xDFFF < n ∧ n < 0x110000 then some (Char.ofNat n) else none
 
 /-- One character of a string, and what follows it. -/
 def readChar : List Char → Option (Char × List Char)
