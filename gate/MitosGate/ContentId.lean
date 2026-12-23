@@ -1,10 +1,5 @@
 module
 
--- `MitosGate.RunLog` brought in the Batteries and Mathlib modules below until it was deleted with the
--- run log. The proofs of this file were checked with them in scope, so they stay.
-public import Batteries.Data.List.Perm
-public import Mathlib.Data.List.Nodup
-public import Mathlib.Data.List.Perm.Subperm
 public import MitosGate.Util
 public import Std.Data.String.ToNat
 import all Init.Data.Repr

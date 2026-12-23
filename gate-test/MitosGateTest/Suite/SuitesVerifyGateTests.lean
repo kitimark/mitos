@@ -55,7 +55,7 @@ def makeFix (base : FilePath) (count : Nat) (localMarker := false) : IO Fix := d
   for (name, i) in names.zip (List.range count) do
     Workspace.writeFile root name s!"#!/bin/sh\nprintf \"%s\\n\" \"{name}\" >> {marker}\nprintf \"ran {i}\\n\"\n"
   unless names.isEmpty do
-    Workspace.runOk "chmod" (#["755"] ++ (names.map fun name => (root / name).toString).toArray)
+    Workspace.runOk "chmod" (#["755"] ++ (names.map fun name : String => (root / name).toString).toArray)
   commit root "fixture"
   return { base, names }
 
