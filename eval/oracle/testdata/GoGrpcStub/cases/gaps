@@ -1,0 +1,22 @@
+package p
+
+func NewAClient(cc C) AClient { return &aClient{cc} }
+var v = "/a.A/Var"
+const joined = "/a.A/" + "Joined"
+const (
+	n = "/a.A/N"
+	again
+)
+func (c *aClient) Var(ctx X, in, out *R) error { return c.cc.Invoke(ctx, v, in, out) }
+func (c *aClient) Joined(ctx X, in, out *R) error { return c.cc.Invoke(ctx, joined, in, out) }
+func (c *aClient) Again(ctx X, in, out *R) error { return c.cc.Invoke(ctx, again, in, out) }
+func (c *aClient) Elsewhere(ctx X, in, out *R) error { return c.cc.Invoke(ctx, elsewhere, in, out) }
+func (c *aClient) Empty(ctx X, in, out *R) error { return c.cc.Invoke(ctx, "", in, out) }
+func (c *aClient) Qualified(ctx X, in, out *R) error { return c.cc.Invoke(ctx, names.Get, in, out) }
+func (c *aClient) Two(ctx X) { c.cc.Invoke(ctx, n, nil, nil); c.cc.Invoke(ctx, "/a.A/M", nil, nil) }
+func (c *aClient) Local(ctx X) { const n = "/a.A/L"; c.cc.Invoke(ctx, n, nil, nil) }
+func (c *aClient) Later(ctx X) { go func() { c.cc.Invoke(ctx, n, nil, nil) }() }
+func (c *aClient) Other(ctx X, d *aClient) { d.cc.Invoke(ctx, n, nil, nil) }
+func (c *aClient) Shadow(ctx X) { { c := d; c.cc.Invoke(ctx, n, nil, nil) } }
+func (c *aClient) Field(ctx X) { c.conn.Invoke(ctx, n, nil, nil); c.cc.Close(ctx, n) }
+func (c *aClient) Short(ctx X) { c.cc.Invoke(ctx) }

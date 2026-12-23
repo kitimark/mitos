@@ -1,0 +1,35 @@
+package p
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+)
+
+type AClient interface {
+	Get(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error)
+}
+
+type aClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAClient(cc grpc.ClientConnInterface) AClient {
+	return &aClient{cc}
+}
+
+func (c *aClient) Get(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error) {
+	out := new(R)
+	err := c.cc.Invoke(ctx, "/a.v1.A/Get", in, out, opts...)
+	if err != nil {
+		err = c.cc.Invoke(ctx, "/a.v2.A/Get", in, out, opts...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *aClient) Close() error {
+	return nil
+}

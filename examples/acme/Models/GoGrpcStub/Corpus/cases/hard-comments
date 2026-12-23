@@ -1,0 +1,65 @@
+// Code generated. DO NOT EDIT. café
+// func NewAClient(cc C) AClient { return &aClient{cc} }
+
+/* package q */
+
+package p
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+)
+
+const (
+	A_Get_FullMethodName = "/a.v1.A/Get" // not "/a.v1.A/Old"
+	A_Put_FullMethodName = "/a.v1.A/Put"
+)
+
+// A_Get_FullMethodName = "/a.v1.A/Commented"
+
+type AClient interface {
+	Get(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error)
+}
+
+type aClient struct {
+	cc grpc.ClientConnInterface
+}
+
+// Deprecated: use c.cc.Invoke(ctx, "/x", in, out).
+func NewAClient(cc grpc.ClientConnInterface) AClient {
+	return &aClient{cc}
+}
+
+// func (c *aClient) Hidden(ctx context.Context) error {
+// 	return c.cc.Invoke(ctx, "/a.v1.A/Hidden", nil, nil)
+// }
+
+func (c *aClient) Get(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error) {
+	out := new(R)
+	err := c.cc.Invoke(ctx, /* wire name */ A_Get_FullMethodName /* "/a.v1.A/Other" */, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+const example = `
+func (c *aClient) Quoted(ctx context.Context) error {
+	return c.cc.Invoke(ctx, "/a.v1.A/Quoted", nil, nil)
+}
+var A_ServiceDesc = grpc.ServiceDesc{ServiceName: "raw",}
+`
+
+func RegisterAServer(s grpc.ServiceRegistrar, srv AServer) {
+	/* s.RegisterService(&B_ServiceDesc, srv) */ s.RegisterService(&A_ServiceDesc, srv)
+}
+
+var A_ServiceDesc = grpc.ServiceDesc{
+	// ServiceName: "a.v1.Old",
+	ServiceName: "a.v1.A",
+	HandlerType: (*AServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams:     []grpc.StreamDesc{},
+	Metadata:    "a.proto",
+}

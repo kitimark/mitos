@@ -1,0 +1,56 @@
+package p
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+)
+
+const (
+	A_Get_FullMethodName = "/a.v1.A/Get"
+	A_Put_FullMethodName = "/a.v1.A/Put"
+)
+
+type AClient interface {
+	Get(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error)
+}
+
+type aClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAClient(
+	cc grpc.ClientConnInterface,
+) AClient {
+	return &aClient{
+		cc: cc,
+	}
+}
+
+func (c *aClient) Get(
+	ctx context.Context,
+	in *R,
+	opts ...grpc.CallOption,
+) (*R, error) {
+	out := new(R)
+	err := c.cc.Invoke(
+		ctx,
+		A_Get_FullMethodName,
+		in,
+		out,
+		opts...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *aClient) Put(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+	return c.cc.NewStream(
+		ctx,
+		&A_ServiceDesc.Streams[12],
+		A_Put_FullMethodName,
+		opts...,
+	)
+}

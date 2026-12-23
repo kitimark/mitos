@@ -1,0 +1,8 @@
+syntax = "proto3";
+package a
+  .v1
+;
+service S {
+  rpc Get(R) returns (R);
+}
+message R {}

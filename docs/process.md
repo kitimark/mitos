@@ -191,7 +191,8 @@ The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, th
 `.github/scripts/`. `prove` fails unless every job before it succeeded and the evidence of each
 lane that `build` selected verifies; `gate`, the only required check, reads `prove`. The nightly
 (`.github/workflows/nightly.yml`) adds the scorecard trend; the differential run, which refreshes
-each model corpus with its oracle and fails on any change, checks the go.mod pins online, runs
+each model corpus with its oracle (but `ProtoRpc` and `ToyRequire`, `eval/oracle/README.md`) and fails
+on any change, checks the go.mod pins online, runs
 `mitos scan` on the 13 pinned repositories with the 20 designated pairs and re-reads every span
 with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
 and runs every lane on main.

@@ -1,0 +1,3 @@
+package p
+
+func NewAClient(cc C) A { return &aClient{cc} 

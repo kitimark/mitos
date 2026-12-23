@@ -56,6 +56,11 @@ eval/oracle/refresh.sh --check
   | GoImport | `go.import` | `alias` when the import has a name, `package` |
   | GoEnv | `go.env-read` | `key` |
   | GhaUses | `gha.uses` | `value` |
+  | GoGrpcStub | `grpc.stub-method` | `package`, `constructor`, `client`, `method`, `constant` when the call names one, `operation` |
+  | | `grpc.stub-gap` | `package`, `constructor`, `client`, `method` |
+  | | `grpc.stub-service` | `package`, `register`, `descriptor`, `service` |
+  | ProtoRpc (written by [`protorpc/`](#protorpc), not by this tool) | `proto.rpc` | `package` when the file has one, `service`, `method` |
+  | | `proto.rpc-gap` | `method` |
 
 - text: the value that the tool reads, after unquoting and unescaping. It is not the source text.
   It is non-empty, valid UTF-8, and has no character U+0000 to U+001F or U+007F. A case with a text
@@ -94,6 +99,42 @@ them.
   non-literal argument (a variable, a constant, a concatenation, a call), `syscall.Getenv`,
   `os.Setenv`, `os.Unsetenv`, `os.ExpandEnv`, another package imported as `os`, and a field named
   `os`.
+- **GoGrpcStub** (`gogrpcstub.go`): the same parse.
+  - A *constructor* is a function `New…Client`, with something between, that returns `&T{…}`. The
+    methods with a named receiver `*T` are read when the file has exactly one constructor of `T`.
+    Each gives one row.
+  - The row is a `grpc.stub-method` when the method makes exactly one call `c.cc.Invoke(ctx, name,
+    …)` or `c.cc.NewStream(ctx, desc, name, …)` on its receiver `c`, and the name has a value here:
+    a string literal, or a constant that the file declares at package level with a string literal.
+    `operation` is the literal's value after `strconv.Unquote`. go/parser's object resolution tells a
+    package-level constant and the receiver from a local name that shadows them.
+  - Every other method of `T` is a `grpc.stub-gap`: a call of `grpc.Invoke` or
+    `grpc.NewClientStream`, which the stubs of 2017 make, no call or two, a call in a function
+    literal, which is another function, and a name that is a variable, a concatenation, an empty
+    string or a constant with no literal of its own or of another file.
+  - A function `Register…Server` gives a `grpc.stub-service` when it makes exactly one call
+    `x.RegisterService(&D, srv)`, and `D` is a package-level variable that the file declares as
+    `x.ServiceDesc{…}` with a `ServiceName` that is a string literal, and assigns nowhere else.
+  - It checks no types, so it does not ask whether `cc` is a gRPC connection. A client that another
+    generator writes in the same form gives rows too.
+- <a id="protorpc"></a>**ProtoRpc** (`protorpc/`): `github.com/bufbuild/protocompile` v0.14.1 parses
+  the case to a FileDescriptorProto. It gives one `proto.rpc` row for each method of each service. It
+  resolves no import, type or option, so it accepts some files that `protoc` rejects. A package name
+  that is written with whitespace or a comment between its parts gives a `proto.rpc-gap` row for each
+  method instead, because no span of the file holds the name. The parser's syntax tree tells this:
+  the source of the name is not the name. It refuses a case with a syntax error, two packages, a case
+  with no pin and a pin with no case.
+
+  It is a Go module of its own, because this one has no requirements and uses no network. CI and the
+  nightly do not run it. After a change to the corpus, run it by hand, with the Go module proxy or a
+  filled module cache, and commit what it writes:
+
+  ```text
+  eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream"
+  cd eval/oracle/protorpc
+  go test ./...
+  go run . [--check] ../../../examples/acme/Models/ProtoRpc/Corpus
+  ```
 - **GhaUses** (`ghauses.lean`): the L4YAML of `gate/vendor/l4yaml` reads the case as one YAML
   document of UTF-8 text. Every scalar is a string, so `on:` stays `on`. An alias gives the nearest
   earlier node with its anchor. Merge keys (`<<`) are not applied. It gives one `gha.uses` row for
@@ -119,7 +160,7 @@ The same goes for a `.` path or a `docker://` reference: the key is the string.
 
 **The corpus that refresh accepts.** The directory is `.../Models/<M>/Corpus`. Refresh checks only
 the `<M>/Corpus` part: the name of the directory above `<M>` is not read. `<M>` has an oracle,
-or is listed as not refreshed (GoMod, ToyRequire). `pins.tsv` lists at least one case, none twice,
+or is listed as not refreshed (GoMod, ProtoRpc, ToyRequire). `pins.tsv` lists at least one case, none twice,
 in its first column, and refresh reads no other column. Lines that are empty or start with `#` are
 skipped. The regular files of `cases/` whose names do not start with `.` are exactly those cases.
 Refresh reads `cases/<case>` and writes only `expected.tsv`, in place and only when its bytes
@@ -145,6 +186,16 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 
 **The Lean declaration labels.** [`leandecl/`](leandecl/README.md) holds the hand labels of the uses
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
+
+**The upstream stubs and protos.** [`testdata/upstream/`](testdata/upstream/) checks the GoGrpcStub
+and ProtoRpc oracles on 12 generated stubs and 12 `.proto` files of Kubernetes, grpc-go, argo-cd,
+etcd, Prometheus, the GitHub CLI and Traefik. The model corpora hold only cases written here, so no
+upstream file is committed: `pins.tsv` names each file by its commit, path, blob and licence, and
+`trace/fetch-pins.sh` puts them in `testdata/upstream/repos/`, which Git ignores. `GoGrpcStub.tsv`
+and `ProtoRpc.tsv` are the rows each oracle reads, with the file's `repository/path` as the case.
+`TestUpstreamGoGrpcStub`, which `test.sh` runs, compares the first, and `protorpc/`'s
+`TestUpstream`, run by hand as above, compares the second. Gate 7 does not run a plugin on these
+files.
 
 **The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import
 paths and module impact. `refresh.sh` does not write them either.

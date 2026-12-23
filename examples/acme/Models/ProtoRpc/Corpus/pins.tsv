@@ -1,0 +1,18 @@
+# case	path	repository	revision	licence (SPDX)
+hard-bom	bom.proto	-	-	-
+hard-comments	comments.proto	-	-	-
+hard-crlf	crlf.proto	-	-	-
+hard-editions	editions.proto	-	-	-
+hard-empty-service	empty.proto	-	-	-
+hard-formfeed	formfeed.proto	-	-	-
+hard-keywords	keywords.proto	-	-	-
+hard-none	none.proto	-	-	-
+hard-nopackage	nopackage.proto	-	-	-
+hard-options	options.proto	-	-	-
+hard-package-around	around.proto	-	-	-
+hard-package-comment	comment.proto	-	-	-
+hard-package-last	last.proto	-	-	-
+hard-package-lines	lines.proto	-	-	-
+hard-package-space	space.proto	-	-	-
+hard-proto2	proto2.proto	-	-	-
+hard-strings	strings.proto	-	-	-

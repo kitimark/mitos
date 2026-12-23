@@ -82,9 +82,10 @@ func TestFixtureCorpora(t *testing.T) {
 
 func TestSummaryNamesTheTools(t *testing.T) {
 	for model, want := range map[string]*regexp.Regexp{
-		"GoImport": regexp.MustCompile(`^GoImport: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
-		"GoEnv":    regexp.MustCompile(`^GoEnv: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
-		"GhaUses":  regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
+		"GoImport":   regexp.MustCompile(`^GoImport: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GoGrpcStub": regexp.MustCompile(`^GoGrpcStub: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GoEnv":      regexp.MustCompile(`^GoEnv: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GhaUses":    regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
 	} {
 		t.Run(model, func(t *testing.T) {
 			line, _, err := refresh(copyCorpus(t, model), false)
@@ -135,6 +136,7 @@ var refusals = []struct{ model, file, needle string }{
 	{"GoImport", "empty-key", "an empty package"},
 	{"GoImport", "del-key", "a package with a control character"},
 	{"GoEnv", "syntax", "go/parser refuses it"},
+	{"GoGrpcStub", "syntax", "go/parser refuses it"},
 	{"GhaUses", "two-docs", "expected a single document, found 2"},
 	{"GhaUses", "jobs-list", "jobs is not a mapping"},
 	{"GhaUses", "no-jobs", "the workflow has no jobs"},
@@ -322,6 +324,7 @@ func TestCorpusShape(t *testing.T) {
 	for model, line := range map[string]string{
 		"ToyRequire": "ToyRequire: not refreshed, its expected.tsv is written by hand",
 		"GoMod":      "GoMod: not refreshed, eval/diff --refresh writes it",
+		"ProtoRpc":   "ProtoRpc: not refreshed, eval/oracle/protorpc writes it, with a parser that this module does not require",
 	} {
 		t.Run("not refreshed "+model, func(t *testing.T) {
 			got, differs, err := refresh(filepath.Join(t.TempDir(), model, "Corpus"), true)
