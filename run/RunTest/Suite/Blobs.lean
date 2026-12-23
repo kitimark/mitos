@@ -153,10 +153,12 @@ def ioChecks : IO (List (String × Bool)) := do
         [(.extractor "p", (typed "p").types), (.extractor "q", (typed "q").types), (.extractor "none", [])]
     | _ => false
   let written ← match got with
-    | .ok [p, _] => p.sources.toList.mapM fun x => do return (← IO.FS.readFile x.work) == x.text
+    | .ok [p, _] => do
+      stageOnce (← IO.mkRef {}) p.sources.toList
+      p.sources.toList.mapM fun x => do return (← IO.FS.readFile x.work) == x.text
     | _ => pure [false]
   let delayed := { s with work := tmp / "delayed" }
-  let lazyFiles ← (gatherAll delayed sels [t1] (stage := false)).run
+  let lazyFiles ← (gatherAll delayed sels [t1]).run
   let (shared, unstaged, onDemand, fallback) ← match lazyFiles with
     | .ok [fp, fq] => do
       let p :: _ := fp.sources.toList | pure (false, false, false, false)
@@ -173,7 +175,7 @@ def ioChecks : IO (List (String × Bool)) := do
         (← staged.get).size == 2 && fallbackKeys[p.work]? == keys[p.work]? &&
         fallbackKeys[b.work]? == keys[b.work]?)
     | _ => pure (false, false, false, false)
-  let incomplete ← (gatherAll delayed sels [t1] (fun _ _ => pure (.ok [])) false).run
+  let incomplete ← (gatherAll delayed sels [t1] (fun _ _ => pure (.ok []))).run
   IO.FS.removeDirAll tmp
   return [
     ("firstBy: keep the first occurrence in order, including a repeated empty string",
@@ -210,7 +212,7 @@ def ioChecks : IO (List (String × Bool)) := do
         [("fixture", "bin", Skip.notUtf8), ("again", "bin", Skip.notUtf8)])),
     ("gatherAll: an excluded file is listed for its plugin and never read", left),
     ("readingsAll: each reading carries the types of its own plugin, and none for an unknown one", types),
-    ("gatherAll: each source's file holds its text", written.all id && !written.isEmpty)]
+    ("stageOnce: each source's file holds its text", written.all id && !written.isEmpty)]
 
 def checks : IO (List (String × Bool)) := do
   return parses ++ (← ioChecks)

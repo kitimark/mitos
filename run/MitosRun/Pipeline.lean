@@ -158,12 +158,11 @@ structure Files where
   skipped : Array SkipRow := #[]
   excluded : Array ExcludedRow := #[]
 
-/-- One numbered path per selected regular input, shared by all plugins. The graph
-driver delays writes until a worker needs the bytes. Direct callers can request the
-materialized inputs as before. A missing Git object still aborts before extraction. -/
+/-- One numbered path per selected regular input, shared by all plugins. `stageOnce`
+writes the files. A missing Git object aborts before extraction. -/
 def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
-    (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs)
-    (stage : Bool := true) : RunM (List Files) := do
+    (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs) :
+    RunM (List Files) := do
   let mut acc : Array Files := sels.toArray.map fun _ => {}
   let dir := s.work / "blobs"
   IO.FS.createDirAll dir
@@ -179,7 +178,6 @@ def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
       | .ok text =>
         let file := dir / toString next
         next := next + 1
-        if stage then IO.FS.writeBinFile file bytes
         byPath := byPath.insert e.path (.ok (text, file.toString))
     for h : k in [0:sels.length] do
       let (plugin, sel) := sels[k]
@@ -332,7 +330,7 @@ def prepare (a : Args) : RunM Prepared := do
     let sel ← selectAll s name digest paths
     return (({ name, digest, types := ← declared s name digest } : Plugin), Std.HashMap.ofList sel)
   let plugins := asked.map (·.1)
-  let files ← timed "read blobs" (gatherAll s asked ts (stage := false))
+  let files ← timed "read blobs" (gatherAll s asked ts)
   let base : Gathered :=
     { repos, plugins, judged := [], skipped := unaskable ++ files.flatMap (·.skipped.toList),
       excluded := files.flatMap (·.excluded.toList),
