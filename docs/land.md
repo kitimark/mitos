@@ -78,6 +78,21 @@ conflict, because Land looks only at a PR's turn.
 The labels are display only: Land never reads them, and a failed label change is a warning in the run
 that does not affect the merge. If GitHub is unavailable, a label can stay behind. Remove it by hand.
 
+## When commits change after `/land`
+
+A `/land` covers the commits at the time of the comment. A push, a rebase or any other change to the
+branch of a PR it covers ends it, and the owner checks the new head and posts `/land` again:
+
+- **While it waits**, `.github/workflows/land-moved.yml` cancels its run, removes `landing:queue` and
+  posts the same comment as a stop at its turn. It uses Land's own rule: each branch must be unchanged
+  since the comment. A `/land` posted after the push stays.
+- **While it runs**, Land stops at its next read, disables its own auto-merge, comments and frees the
+  queue. The workflow never cancels a running Land job, because that could leave auto-merge enabled.
+
+Land's own push does not end the command it runs. It does end a waiting `/land` on a PR above in the
+same stack, whose branch Land replayed. The workflow runs only on a PR with a landing label. If it fails,
+or the push comes before the label, Land rejects the command at its turn.
+
 ## What a job does
 
 1. It reads the command, the PR, its branch and `main`. The PR must be open, not a draft, and
@@ -109,13 +124,14 @@ message as a direct merge. A PR already green takes the direct path below. If th
 fails because checks finished in the meantime, Land first checks for an existing request or
 merge and repeats the checks before submitting directly.
 
-**The owner authorizes the PR, including later pushes while auto-merge remains enabled.**
-GitHub enforces required checks on the head it merges. Land holds the queue and polls every
-30 seconds for up to 35 minutes. A green check or an accepted request alone cannot complete
+**The owner authorizes the head at the command, not later pushes.** Land holds the queue and polls
+every 30 seconds for up to 35 minutes. If the branch moves, Land disables its auto-merge and stops at
+the next poll, and the new head needs a new `/land`. GitHub enforces required checks on the head it
+merges, so a new head can merge before that poll only if its checks are already green. A green check or an accepted request alone cannot complete
 the job. Land verifies the merged PR, its source, target and actual head, and the merge commit
 on `main` before closing linked issues.
 
-Land tries to disable its own request on withdrawal, failed required checks, a changed target,
+Land tries to disable its own request on withdrawal, a push, failed required checks, a changed target,
 stack membership or `main`, timeout or monitoring failure. If GitHub disables the request,
 Land stops. A stopped runner or an API outage can leave auto-merge active after the job exits.
 Check the PR on GitHub and disable it there if necessary before retrying.

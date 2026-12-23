@@ -165,6 +165,10 @@ jobs:
       - name: Go from eval/diff/.go-version (SHA256 pinned in install-go.sh, retried)
         run: .github/scripts/install-go.sh
 
+      - name: Fetch the pinned upstream go.mod files of eval/oracle/testdata/upstream/GoMod
+        id: fetched
+        run: eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
+
       - name: Judged files pass gate 1 before any build
         id: judged
         run: lake exe mitos-gate accept --all --lint-only
@@ -175,9 +179,9 @@ jobs:
           lake --dir eval/diff build --wfail
           lake --dir eval/diff test --wfail
 
-      - name: The pins match the GoMod corpus's bytes, sum.golang.org and the reviewed licence sources
-        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
-        run: lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus --online
+      - name: The pins match the fetched go.mod files, sum.golang.org and the reviewed licence sources
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.fetched.outcome == 'success' }}
+        run: lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod --online
 
       - name: Refresh each corpus with its oracle (eval/oracle for GoImport, GoEnv, GoGrpcStub, GhaUses, DeployBinding and LeanImport, Go for GoMod)
         id: refresh
@@ -187,7 +191,8 @@ jobs:
           status=0
           {
             eval/oracle/refresh.sh examples/acme/Models/*/Corpus &&
-              lake --dir eval/diff exe mitos-diff --refresh examples/acme/Models/GoMod/Corpus
+              lake --dir eval/diff exe mitos-diff --refresh examples/acme/Models/GoMod/Corpus &&
+              lake --dir eval/diff exe mitos-diff --refresh-upstream eval/oracle/testdata/upstream/GoMod
           } > "$RUNNER_TEMP/refresh.txt" || status=$?
           cat "$RUNNER_TEMP/refresh.txt"
           { echo '### Corpus refresh'; echo '```'; cat "$RUNNER_TEMP/refresh.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -196,11 +201,11 @@ jobs:
       - name: The refresh changed no corpus
         if: ${{ !cancelled() && steps.refresh.outcome != 'skipped' }}
         run: |
-          moved=$(git status --porcelain --untracked-files=all -- examples/acme/Models)
+          moved=$(git status --porcelain --untracked-files=all -- examples/acme/Models eval/oracle/testdata/upstream/GoMod/want.tsv)
           if [ -n "$moved" ]; then
             printf '%s\n' "$moved"
-            git diff -- examples/acme/Models
-            echo "::error::an oracle no longer prints a committed corpus table (examples/acme/Models/*/Corpus); refresh it in a PR, which gate 7 then judges"
+            git diff -- examples/acme/Models eval/oracle/testdata/upstream/GoMod/want.tsv
+            echo "::error::an oracle no longer prints a committed corpus table (examples/acme/Models/*/Corpus) or the GoMod upstream rows (eval/oracle/testdata/upstream/GoMod/want.tsv); refresh it in a PR, which gate 7 then judges"
             exit 1
           fi
 
@@ -213,13 +218,13 @@ jobs:
 
       - name: The graph on the 13 pinned repositories, with exactly the 20 designated GoMod pairs
         id: graph
-        if: ${{ !cancelled() && steps.runner.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.runner.outcome == 'success' && steps.fetched.outcome == 'success' }}
         shell: bash
         run: |
           status=0
           start=$(date +%s)
           run/.lake/build/bin/mitos scan --repos run/repos.tsv --out "$RUNNER_TEMP/graph" \
-            --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv || status=$?
+            --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv || status=$?
           {
             echo "### Graph on the pinned repositories: mitos scan exit $status, $(( $(date +%s) - start )) s"
             if [ -f "$RUNNER_TEMP/graph/graph.md" ]; then cat "$RUNNER_TEMP/graph/graph.md"; else echo 'No graph.md: the run wrote no result.'; fi

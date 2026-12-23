@@ -260,17 +260,20 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 **The Lean declaration labels.** [`leandecl/`](leandecl/README.md) holds the hand labels of the uses
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
 
-**The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of DeployBinding,
-GhaUses, GoEnv, GoGrpcStub, GoImport, LeanImport and ProtoRpc on files of the pinned repositories, such as
-Kubernetes, grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI, Traefik, Mathlib and Batteries. The model
-corpora hold only cases written here, so no upstream file is committed. Each model has a folder `<M>/`: its `pins.tsv` names
-each file by its commit, path, blob and licence, `trace/fetch-pins.sh` puts the files in
-`<M>/repos/`, which Git ignores, and `want.tsv` lists the rows that the oracle reads, with the
-file's `repository/path` as the case. `TestUpstream`, which `test.sh` runs, compares them for the
-six oracles of this module, and `protorpc/`'s `TestUpstream`, run by hand as above, compares
-ProtoRpc. No file of DeployBinding
-has the form that it reads, so four give no row, and one, whose prose holds both words, gives a gap.
-Gate 7 does not run a plugin on these files.
+**The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of
+DeployBinding, GhaUses, GoEnv, GoGrpcStub, GoImport, GoMod, LeanImport and ProtoRpc on files of the
+pinned repositories, such as Kubernetes, grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI, Traefik,
+Mathlib and Batteries.
+The model corpora hold only cases written here, so no upstream file is committed. Each model has a
+folder `<M>/`: its `pins.tsv` names each file by its commit, path, blob and licence,
+`trace/fetch-pins.sh` puts the files in `<M>/repos/`, which Git ignores, and `want.tsv` lists the
+rows that the oracle reads, with the file's `repository/path` as the case. `TestUpstream`, which
+`test.sh` runs, compares them for the six oracles of this module, and `protorpc/`'s `TestUpstream`,
+run by hand as above, compares ProtoRpc. For GoMod the repository column is the case of
+`eval/diff/pins.tsv`: `mitos-diff pins` checks each fetched `go.mod` against its pinned hash,
+`mitos-diff --refresh-upstream` writes its `want.tsv`, and `mitos scan --pinned` reads the folder as
+its designated files. No file of DeployBinding has the form that it reads, so four give no row, and
+one, whose prose holds both words, gives a gap. Gate 7 does not run a plugin on these files.
 
 **The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import
 paths and module impact. `refresh.sh` does not write them either.

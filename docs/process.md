@@ -59,9 +59,8 @@ For new statements:
   namespace, so it changes no spec file. `lake exe mitos-gate core` checks that the proofs state
   exactly what the contract states.
 
-Spec paths are `core/Mitos/Core.lean`, `core/Mitos/Core/`,
-`gate/MitosGate/CoreContract.lean`, `examples/acme/Models/` and the pins (see Libraries).
-Keeping spec changes out of an impl PR is a review rule.
+Spec paths are the ones kitimark-mode lists (`.claude/skills/kitimark-mode/SKILL.md`, What stays with
+the user) and the pins (see Libraries). Keeping spec changes out of an impl PR is a review rule.
 
 ### Roles
 
@@ -73,8 +72,8 @@ Use GitHub's native squash merge by default for a current PR with `gate` and eve
 check green at its head. Agents may squash-merge ordinary implementation PRs, pinned to the
 checked head. Only the owner may post `/land`. Only the trusted Land workflow may enable
 auto-merge on the owner's behalf, and only for a standalone PR. After any catch-up to `main`,
-GitHub may squash-merge that PR once its required checks pass, including on a later head while
-auto-merge is active. A stacked PR keeps the existing head-pinned flow. See [Land](land.md)
+GitHub may squash-merge that PR once its required checks pass. A later push to any PR that a
+`/land` covers ends that command, and the new head needs a new `/land`. See [Land](land.md)
 for cancellation and recovery. For ordinary work no verdict, PASS, reviewer of a given model or
 effort, or claim of which model wrote the code is required. Agents hand off PRs touching the paths
 the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
@@ -110,8 +109,9 @@ Where a module in `gate/`, `eval/`, `run/` or `examples/*/Models` decides someth
 plan, a schedule, a partition, a merge, a parse), the decision is a pure Lean function with a
 theorem that states its behaviour, proved against a library's model where one fits: `List` and
 `Multiset` lemmas for order and partition, `List.Pairwise` and `Relation` for chains and
-uniqueness, CSLib `LTS` and simulation for traces and refinement, `Std.Do` (`mvcgen`) for monadic
-code, Plausible for a property not yet proved, Aesop for routine closure. The IO driver around it
+uniqueness, CSLib `LTS` and simulation for traces and refinement, `Std.WP` (`vcgen`, under
+`set_option experimental.vcgen true`) for monadic code, Plausible for a property not yet proved,
+Aesop for routine closure. The IO driver around it
 stays thin: argv, files, processes and exit codes, covered by tests. A new or changed decision
 function without a theorem or property test blocks its PR unless identified as IO glue.
 Keep the decision and its coverage clear. Prefer existing lemmas from Lean,
@@ -156,13 +156,8 @@ A local or agent build may use Lake's cache for speed. CI and the nightly run ev
 `LAKE_NO_CACHE=1`, and `mitos-gate workflow no-cache` checks that, so a pass that depends on the
 cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, sandbox) in CI.
 
-Every `lake build` in `.github/` that compiles passes `--wfail`, so a warning fails it, one of
-Lake's own included, such as a missing `module` header: the CI lanes, the nightly and its canary,
-the benchmark, the acceptance trial and `mutants-warn.sh`. `ci-lane.test.sh` refuses one without
-the flag. Lake has no lakefile key for this, so pass the flag by hand, as in `lake build --wfail`.
-`lake comparator` takes no such flag. For core's generated Challenge, `core/lakefile.toml` turns off
-the warning about its `sorry` holes and makes every other Lean warning in it an error, in the canary
-too.
+A warning fails CI. Lake has no lakefile key for this, so pass the flag by hand in a local build, as
+in `lake build --wfail`.
 
 | Command | Checks | Run it on |
 |---|---|---|
@@ -176,7 +171,7 @@ too.
 | `lake exe mitos-gate accept --all --lint-only`, then `--judge` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/` | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
-| `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the GoMod corpus's `go.mod` files and licence texts, and `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`; gate 7 compares the corpus with the plugin | a change to `eval/diff/` or to the GoMod corpus |
+| `eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"`, `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the fetched upstream `go.mod` files, `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`, and `mitos-diff --refresh-upstream`, which writes the fixture's `want.tsv` the same way; gate 7 compares the corpus with the plugin | a change to `eval/diff/`, to the GoMod corpus or to its fixture |
 | `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Spec.Obligation`; with `--contract json --cases-dir eval/mutants/cases-json`, the same for the JSON codec and `Mitos.JsonText.Obligation` | a change to the contract, the proofs or `eval/mutants/` |
 | `lake --dir eval/mutants test`, or one suite with `lake --dir eval/mutants test -- --suite <Name>` | the Lean suites in `eval/mutants/MutantsTest/Suite/`, on the driver of `lake test` and with its options: both runs of the `--prepare` row above; `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. The copy of core starts with a copy of the checkout's built packages, so build core first | a change to `eval/mutants/` or to core's packages |
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` on `PATH`, after `lake build L4YAML.Parser.Composition` | the Go and Lean oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, `refresh.sh` refuses another Go and an L4YAML that is not built from its sources, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
@@ -196,9 +191,8 @@ on any change, checks the go.mod pins online, runs
 with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
 and runs every lane on main.
 
-Every Lean package is on the module system (`requiresModuleSystem = true`), and none sets
-`allowNonModules` to hide Lake's warning (`Suite.ModuleSystem`). An executable root that is a module
-declares a public `main`, because a private one links another `main` from the toolchain that exits 0.
+An executable root declares a public `main`, because a private one links another `main` from the
+toolchain that exits 0.
 
 ### Lane selection
 
@@ -215,9 +209,16 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   Only an explicit empty list permits a skipped matrix. The adapter records each family after
   its verifier succeeds. `workflow evidence confirm` checks that list against the same job
   results and selection. A bad selection at this stage fails the run.
-- **Shared paths.** The Lean modules of `gate/` are shared: every lane runs one linked binary, and
-  no projection can tell which of its modules a lane uses. A pull request that changes only paths
-  no lane reads (docs, plans, tasks, agent rules) selects no lane; `gate` still runs.
+- **Shared paths.** The Lean modules of `gate/` are read by every lane but `kernel`: every such lane
+  runs one linked binary, and no projection can tell which of its modules a lane uses. A pull
+  request that changes only paths no lane reads (docs, plans, tasks, agent rules) selects no lane;
+  `gate` still runs.
+- **The kernel lane.** `kernel` runs `cd core && lake check` alone, the sandboxed kernel replay of
+  core. It reads only the shared area: `core/`, the toolchain and every pin, `.github/` and every
+  path no row names. A pull request that changes only the gate, its tests, the example workspace,
+  the tools, the runner or the cheat corpus skips it. Its projection deletes those files, so it
+  does not check the handed-over gate tree. `core` still builds core and runs
+  `mitos-gate core --paranoid` on every pull request that selects it.
 - **Runner inputs.** When selected, `run-tests-0` starts on a fresh hosted runner without a
   checkout. Build packs the tracked paths in `.github/scripts/runner-inputs.sh` and the commit
   and tree IDs. Setup extracts the gate binary and core dependencies from this run's build.

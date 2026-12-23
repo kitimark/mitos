@@ -25,3 +25,9 @@ public import Mitos.Core.Spec.Rules.Examples
 public import Mitos.Core.Spec.Rules.LeanImport
 public import Mitos.Core.Spec.Rules.LeanImport.Theorems
 public import Mitos.Core.Spec.Rules.LeanImport.Examples
+public import Mitos.Core.Query.Request
+public import Mitos.Core.Query.Diagnostic
+public import Mitos.Core.Query.Result
+public import Mitos.Core.Query.Check
+public import Mitos.Core.Query.Codec
+public import Mitos.Core.Query.Examples

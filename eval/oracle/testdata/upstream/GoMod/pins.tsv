@@ -1,0 +1,14 @@
+# repository	url	commit	path	blob	licence (SPDX)
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	go.mod	9eb363d9731e2f34539ee8db683d3d149d496a94	Apache-2.0
+cobra	https://github.com/spf13/cobra	88b30ab89da2d0d0abb153818746c5a2d30eccec	go.mod	206c6fdd3469080006cdd1baa677571b33efb634	Apache-2.0
+etcd	https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	go.mod	fa105e1ef6ad5d3de2e43f6352ae35192ab15134	Apache-2.0
+gh-cli	https://github.com/cli/cli	3d5a9e355a837f2f5ee78d7484c118cc1342ad1a	go.mod	7920b633fa7d95263566a4d29f642a12294cc4a1	MIT
+go-redis	https://github.com/redis/go-redis	6f2b2639e563b11709e06f42bc0addbfb5a1abb6	go.mod	696b57360782cc582825e9e62fd89d46579ebcea	BSD-2-Clause
+gopls	https://github.com/golang/tools	1f9922d1dcc5836d5c5bcb552c8fed230f885372	gopls/go.mod	37727b64a320ce350db6a695e134ac5f3e0eb434	BSD-3-Clause
+grpc	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	go.mod	90d8b28dec58c06522d6a1dcf967b5087a167e6f	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	go.mod	9750a986436714632ff4d7a74f780651bd18cda4	Apache-2.0
+prometheus	https://github.com/prometheus/prometheus	e2e28adeee2c5883d000fc82aca6008cfbf7e96d	go.mod	1755c3e93ade33f029f966c5df498e95886ca91c	Apache-2.0
+rsc-quote	https://github.com/rsc/quote	c4d4236f92427c64bfbcf1cc3f8142ab18f30b22	go.mod	5585b91dc78fe8a1a57666d283d63ef259408ba0	BSD-3-Clause
+tailscale	https://github.com/tailscale/tailscale	cbc74fe48ef1b1649f69a4d9a602319427e25102	go.mod	1030e333be5807215cc930d89d058e3f9e6ef7d5	BSD-3-Clause
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	go.mod	95ec92f199ab6ff1daf5c4c57a722253084b80ac	MIT
+zap	https://github.com/uber-go/zap	5b81b37b81b8e2ed447a6f57991e372ee4fa5c8f	go.mod	dc707b202c1be72a08aafe2396d70a02af090014	MIT

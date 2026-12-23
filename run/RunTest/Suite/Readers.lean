@@ -115,6 +115,13 @@ def tables : List (String × Bool) :=
       isErr (readPins (pinsHeader ++ "\ncase1\t\thttps://example.com/a\t" ++ oid1 ++ "\tMIT\n"))),
     ("readPins refuses a case that is not a name",
       isErr (readPins (pinsHeader ++ "\n../x\tgo.mod\thttps://example.com/a\t" ++ oid1 ++ "\tMIT\n"))),
+    ("readFetchedPins reads a row as a pin, its repository column the case",
+      okEq (readFetchedPins (fetchedPinsHeader ++ "\ncobra\thttps://example.com/a\t" ++ oid1 ++ "\tgo.mod\tb0\tMIT\n"))
+        [⟨"cobra", "go.mod", "https://example.com/a", oid1, "MIT"⟩]),
+    ("readFetchedPins refuses a case that is not a name",
+      isErr (readFetchedPins (fetchedPinsHeader ++ "\n../x\thttps://example.com/a\t" ++ oid1 ++ "\tgo.mod\tb0\tMIT\n"))),
+    ("readFetchedPins refuses a corpus's pins.tsv",
+      isErr (readFetchedPins (pinsHeader ++ "\ncase1\tgo.mod\thttps://example.com/a\t" ++ oid1 ++ "\tMIT\n"))),
     ("readPairs reads two names",
       okEq (readPairs (pairsHeader ++ "\nweb\tsdk\n")) [("web", "sdk")]),
     ("readPairs refuses a row twice", isErr (readPairs (pairsHeader ++ "\nweb\tsdk\nweb\tsdk\n"))),

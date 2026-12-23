@@ -281,7 +281,8 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
     cmd = ["run/.lake/build/bin/mitos-run", "graph", "--out", "/out/graph",
            "--clones", "/clones", "--repos", "/repos.tsv", "--worker-cache", "workers", "--jobs", "4"]
     if full:
-        cmd += ["--pinned", "examples/acme/Models/GoMod/Corpus", "--expect", "run/pinned-pairs.tsv"]
+        # The pinned go.mod files are fetched, with eval/oracle/trace/fetch-pins.sh, before a full run.
+        cmd += ["--pinned", "eval/oracle/testdata/upstream/GoMod", "--expect", "run/pinned-pairs.tsv"]
     if mode != "first":
         cache = folder / ("results-" + job["side"])
         if mode == "prime":

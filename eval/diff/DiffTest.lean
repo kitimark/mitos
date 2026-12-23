@@ -6,12 +6,17 @@ import Diff.Pins
 /-!
 The `lake test` driver of `eval/diff/`, `testDriver` in `eval/diff/lakefile.toml`:
 `lake --dir eval/diff test`. It runs `mitos-diff pins` (`Diff.checkPins`) on the live `pins.tsv`
-and `licences.tsv` with the GoMod corpus, and on scratch copies of the `cobra` and `grpc` rows and
-of their corpus files (`cases/<case>`, `licences/<case>/`): every case of the `check-pins.sh` part
-of the old `selftest.sh`, as S1 to S14 in its order, then the cases of what the script did that the
-selftest did not test, and of what the Lean command does beyond it (N1 to N19, O1 to O11), and of
-the command line (C1 to C4). Then `mitos-diff --refresh` (`Diff.refresh`) on a scratch copy of the
-GoMod corpus, with the real `go` on `PATH` (R1 to R9): a missing or other Go fails the suite.
+and `licences.tsv` with the fetched fixture `eval/oracle/testdata/upstream/GoMod`, and on scratch
+copies of the `cobra` and `grpc` rows and of their fixture rows and fetched files
+(`repos/<case>/go.mod`): the cases of the `check-pins.sh` part of the old `selftest.sh` that still
+apply, as S1 to S14 in its order, then the cases of what the script did that the selftest did not
+test, and of what the Lean command does beyond it (N1 to N19, J1, F1 to F5, O1 to O11), and of the
+command line (C1 to C4). The fixture's files must be fetched first, with
+`eval/oracle/trace/fetch-pins.sh`. Then `mitos-diff --refresh` (`Diff.refresh`) on a scratch copy of
+the GoMod corpus, and `mitos-diff --refresh-upstream` (`Diff.refreshUpstream`) on a scratch copy of
+the fixture, with the real `go` on `PATH` (R1 to R9, U1 to U4): a missing or other Go fails the
+suite. No licence text is committed, so the scratch `licences.tsv` names the hash of a stand-in
+text that the stand-in `curl` serves.
 
 `--online` runs only against a stand-in `curl` that serves files from the scratch folder and logs
 its arguments, so the suite needs no network. It proves the logic around the fetch, not the fetch:
@@ -24,10 +29,11 @@ open Diff
 
 namespace DiffTest
 
-/-- The scratch folders of one run, `eval/diff`, whose rows the copies take, and the GoMod corpus,
-whose files they take. -/
+/-- The scratch folders of one run, `eval/diff`, whose rows the copies take, the fetched fixture,
+whose rows and files they take, and the GoMod corpus, which `--refresh` reads. -/
 structure Fx where
   src : FilePath
+  fixture : FilePath
   corpus : FilePath
   tmp : FilePath
 
@@ -41,7 +47,7 @@ def lookupBody (m v : String) (goMod : List String) : String :=
 namespace Fx
 
 def dir (fx : Fx) : FilePath := fx.tmp / "d"
-/-- The scratch corpus of `mitos-diff pins`: `cases/<case>` and `licences/<case>/`. -/
+/-- The scratch fixture of `mitos-diff pins`: its `pins.tsv` and `repos/<case>/go.mod`. -/
 def cor (fx : Fx) : FilePath := fx.tmp / "c"
 def web (fx : Fx) : FilePath := fx.tmp / "web"
 def log (fx : Fx) : FilePath := fx.tmp / "curl.log"
@@ -66,22 +72,40 @@ def field (fx : Fx) (file c : String) (k : Nat) : IO String := do
     if fs.headD "" == c then return fs.getD k ""
   throw <| IO.userError s!"eval/diff/{file} has no row for {c}"
 
+/-- The stand-in text that the stand-in `curl` serves for the licence source `name` of case `c`. -/
+def sourceText (c name : String) : ByteArray := s!"{name} of {c}, a stand-in\n".toUTF8
+
+/-- The rows of `cases` in `file`, in its order. -/
+def rowsIn (file : FilePath) (cases : List String) : IO (List String) :=
+  return ((← IO.FS.readFile file).splitOn "\n").filter fun l => cases.contains ((l.splitOn "\t").headD "")
+
 /-- A scratch copy of `cases`: their rows of `pins.tsv` and `licences.tsv`, in the files' order,
-and their corpus files, each case's `go.mod` and its licence folder. -/
+with each licence hash set to that of its stand-in text, and a scratch fixture of their fixture rows
+and fetched `go.mod` files. -/
 def fresh (fx : Fx) (cases : List String) : IO Unit := do
   for d in [fx.dir, fx.cor] do
     if ← d.pathExists then IO.FS.removeDirAll d
   IO.FS.createDirAll fx.dir
-  IO.FS.createDirAll (fx.cor / "cases")
-  for file in ["pins.tsv", "licences.tsv"] do
-    let rows := ((← IO.FS.readFile (fx.src / file)).splitOn "\n").filter fun l =>
-      cases.contains ((l.splitOn "\t").headD "")
-    IO.FS.writeFile (fx.dir / file) (String.join (rows.map (· ++ "\n")))
-  for c in cases do
-    IO.FS.writeBinFile (fx.cor / "cases" / c) (← IO.FS.readBinFile (fx.corpus / "cases" / c))
-    IO.FS.createDirAll (fx.cor / "licences" / c)
-    for e in ← (fx.corpus / "licences" / c).readDir do
-      IO.FS.writeBinFile (fx.cor / "licences" / c / e.fileName) (← IO.FS.readBinFile e.path)
+  IO.FS.writeFile (fx.dir / "pins.tsv") (String.join ((← Fx.rowsIn (fx.src / "pins.tsv") cases).map (· ++ "\n")))
+  let mut licences := #[]
+  for l in ← Fx.rowsIn (fx.src / "licences.tsv") cases do
+    let fs := l.splitOn "\t"
+    let c := fs.headD ""
+    let lic ← sha256Hex {} (sourceText c "LICENSE")
+    let fs := fs.set 5 lic
+    let fs ← if fs.getD 6 "-" == "-" then pure fs else
+      pure (fs.set 7 (← sha256Hex {} (sourceText c "NOTICE")))
+    licences := licences.push ("\t".intercalate fs)
+  IO.FS.writeFile (fx.dir / "licences.tsv") (String.join (licences.toList.map (· ++ "\n")))
+  let rows ← Fx.rowsIn (fx.fixture / "pins.tsv") cases
+  IO.FS.createDirAll fx.cor
+  IO.FS.writeFile (fx.cor / "pins.tsv") (String.join (rows.map (· ++ "\n")))
+  for l in rows do
+    let fs := l.splitOn "\t"
+    let rel := (fs.headD "") ++ "/" ++ fs.getD 3 ""
+    let dest := fx.cor / "repos" / rel
+    if let some d := dest.parent then IO.FS.createDirAll d
+    IO.FS.writeBinFile dest (← IO.FS.readBinFile (fx.fixture / "repos" / rel))
 
 def edit (fx : Fx) (file : String) (f : String → String) : IO Unit := do
   let p := fx.dir / file
@@ -93,16 +117,20 @@ def setField (fx : Fx) (file c : String) (k : Nat) (value : String) : IO Unit :=
     let fs := l.splitOn "\t"
     if fs.headD "" == c then "\t".intercalate (fs.set k value) else l)
 
+/-- Set the field `k` (from 0) of the row of `c` in the scratch fixture's `pins.tsv`. -/
+def setFixture (fx : Fx) (c : String) (k : Nat) (value : String) : IO Unit := do
+  let p := fx.cor / "pins.tsv"
+  IO.FS.writeFile p ("\n".intercalate (((← IO.FS.readFile p).splitOn "\n").map fun l =>
+    let fs := l.splitOn "\t"
+    if fs.headD "" == c then "\t".intercalate (fs.set k value) else l))
+
 /-- Change every line of the copy's `file`. -/
 def eachLine (fx : Fx) (file : String) (f : String → String) : IO Unit :=
   fx.edit file fun text => "\n".intercalate ((text.splitOn "\n").map fun l =>
     if l.isEmpty then l else f l)
 
-/-- The copy's `go.mod` of case `c`. -/
-def modFile (fx : Fx) (c : String) : FilePath := fx.cor / "cases" / c
-
-/-- The copy's licence text `name` of case `c`. -/
-def licFile (fx : Fx) (c name : String) : FilePath := fx.cor / "licences" / c / name
+/-- The copy's fetched `go.mod` of case `c`, which `cobra` and `grpc` keep at the root. -/
+def modFile (fx : Fx) (c : String) : FilePath := fx.cor / "repos" / c / "go.mod"
 
 /-- Where the stand-in keeps the file it serves at `url`. -/
 def served (fx : Fx) (url : String) : FilePath :=
@@ -121,10 +149,8 @@ def webOk (fx : Fx) : IO Unit := do
     let m ← fx.field "pins.tsv" c 1
     let v ← fx.field "pins.tsv" c 2
     fx.serve (lookupUrl m v) (lookupBody m v [← fx.field "pins.tsv" c 3]).toUTF8
-    fx.serve (← fx.field "licences.tsv" c 4)
-      (← IO.FS.readBinFile (fx.corpus / "licences" / c / "LICENSE"))
-  fx.serve (← fx.field "licences.tsv" "grpc" 6)
-    (← IO.FS.readBinFile (fx.corpus / "licences" / "grpc" / "NOTICE"))
+    fx.serve (← fx.field "licences.tsv" c 4) (sourceText c "LICENSE")
+  fx.serve (← fx.field "licences.tsv" "grpc" 6) (sourceText "grpc" "NOTICE")
 
 def clearLog (fx : Fx) : IO Unit := do
   if ← fx.log.pathExists then IO.FS.removeFile fx.log
@@ -163,19 +189,17 @@ def cobraChangedH1 : String := "h1:dw3yR0xAKj9QB09K7Id2O+BE6WzRl9UoRTiG//mMNjY="
 /-! ## The cases -/
 
 /-- The `check-pins.sh` cases of the old `selftest.sh`, in its order, as S1 to S14, each named after its
-`ok:` line. S7 starts from a fresh copy, where the selftest ran it with S6's changed LICENSE still
-in place. -/
+`ok:` line. S6, S8 and S9 checked committed licence texts, which are no longer committed: `--online`
+checks the sources (O7 to O9). -/
 def selftestCases (fx : Fx) : CheckM Unit := do
   let cobraH1 ← fx.field "pins.tsv" "cobra" 3
-  let cobraLicence ← fx.field "licences.tsv" "cobra" 4
-  let grpcNotice ← fx.field "licences.tsv" "grpc" 6
   fx.fresh ["cobra"]
-  check fx "S1 accepts a pin as committed" 0 []
+  check fx "S1 accepts a pin as fetched" 0 []
   fx.fresh ["cobra"]
   IO.FS.writeBinFile (fx.modFile "cobra")
     ((← IO.FS.readBinFile (fx.modFile "cobra")) ++ "\n".toUTF8)
   check fx "S2 refuses a changed go.mod" 1
-    [s!"cobra: pins.tsv says {cobraH1}, cases/cobra hashes to {cobraChangedH1}"]
+    [s!"cobra: pins.tsv says {cobraH1}, repos/cobra/go.mod hashes to {cobraChangedH1}"]
   fx.fresh ["cobra"]
   fx.setField "pins.tsv" "cobra" 5 "GPL-3.0"
   let gpl := ["cobra: pin does not match reviewed licence metadata", allowMsg "cobra" "GPL-3.0"]
@@ -187,19 +211,9 @@ def selftestCases (fx : Fx) : CheckM Unit := do
   fx.edit "pins.tsv" fun t => String.ofList (t.toList.reverse.dropWhile (· == '\n')).reverse
   check fx "S5 checks a last row with no newline" 1 gpl
   fx.fresh ["cobra"]
-  IO.FS.writeFile (fx.licFile "cobra" "LICENSE") "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n"
-  check fx "S6 LICENSE differs from reviewed source" 1
-    [s!"cobra: LICENSE differs from reviewed source {cobraLicence}"]
-  fx.fresh ["cobra"]
   fx.setField "pins.tsv" "cobra" 5 "MIT"
   check fx "S7 pin does not match reviewed licence metadata" 1
     ["cobra: pin does not match reviewed licence metadata"]
-  fx.fresh ["grpc"]
-  IO.FS.removeFile (fx.licFile "grpc" "NOTICE")
-  check fx "S8 no NOTICE" 1 ["grpc: no NOTICE"]
-  IO.FS.writeFile (fx.licFile "grpc" "NOTICE") "changed notice\n"
-  check fx "S9 NOTICE differs from reviewed source" 1
-    [s!"grpc: NOTICE differs from reviewed source {grpcNotice}"]
   fx.fresh ["grpc"]
   IO.FS.writeFile (fx.dir / "pins.tsv") ""
   check fx "S10 pins.tsv has no pins (empty)" 2 [tool "pins.tsv has no pins"]
@@ -212,23 +226,23 @@ def selftestCases (fx : Fx) : CheckM Unit := do
   check fx "S13 no reviewed licence row" 1 ["grpc: no reviewed licence row"]
   fx.fresh ["cobra", "grpc"]
   fx.edit "pins.tsv" fun t => "\n".intercalate ((t.splitOn "\n").filter (!·.startsWith "cobra\t"))
-  check fx "S14 reviewed licence row has no pin" 1 ["cobra: reviewed licence row has no pin"]
+  check fx "S14 reviewed licence row has no pin" 1
+    ["cobra: reviewed licence row has no pin", "cobra: the fixture's row has no pin"]
 
 /-- What `check-pins.sh` did that the selftest did not test, and what the Lean command adds. -/
 def newCases (fx : Fx) : CheckM Unit := do
   let cobraH1 ← fx.field "pins.tsv" "cobra" 3
-  let cobraLicence ← fx.field "licences.tsv" "cobra" 4
-  -- N1: the live files, which check-pins.sh passed on main
-  let (code, lines) ← checkPins fx.src fx.corpus false fx.tools
+  -- N1: the live files, with the fetched fixture
+  let (code, lines) ← checkPins fx.src fx.fixture false fx.tools
   let live ← IO.ofExcept (parsePins (← IO.FS.readFile (fx.src / "pins.tsv")))
-  expect "N1 the live pins.tsv and licences.tsv pass, as check-pins.sh passed them on main"
+  expect "N1 the live pins.tsv and licences.tsv pass with the fetched fixture"
     (code == 0 && lines.isEmpty && live.length ≥ 13) s!"exit {code}, lines {repr lines}, {live.length} pins"
   expect "N1: offline, curl is never called" (← fx.curlCalls).isEmpty s!"{← fx.curlCalls}"
   fx.fresh ["cobra"]
   let grpcH1 ← fx.field "pins.tsv" "grpc" 3
   fx.setField "pins.tsv" "cobra" 3 grpcH1
-  check fx "N2 another h1: in pins.tsv, and the go.mod hashes to the committed one" 1
-    [s!"cobra: pins.tsv says {grpcH1}, cases/cobra hashes to {cobraH1}"]
+  check fx "N2 another h1: in pins.tsv, and the go.mod hashes to the fetched one" 1
+    [s!"cobra: pins.tsv says {grpcH1}, repos/cobra/go.mod hashes to {cobraH1}"]
   for l in allowedLicences do
     fx.fresh ["cobra"]
     fx.setField "pins.tsv" "cobra" 5 l
@@ -251,18 +265,16 @@ def newCases (fx : Fx) : CheckM Unit := do
   IO.FS.removeFile (fx.modFile "cobra")
   fx.setField "pins.tsv" "cobra" 5 "GPL-3.0"
   check fx "N7 no go.mod, and the pin's later checks are skipped" 1
-    ["cobra: pin does not match reviewed licence metadata", "cobra: no go.mod at cases/cobra in the corpus"]
+    ["cobra: pin does not match reviewed licence metadata",
+      "cobra: no go.mod at repos/cobra/go.mod in the fixture: run eval/oracle/trace/fetch-pins.sh on it"]
   IO.FS.createDir (fx.modFile "cobra")
   check fx "N8 the go.mod is a directory" 1
-    ["cobra: pin does not match reviewed licence metadata", "cobra: no go.mod at cases/cobra in the corpus"]
+    ["cobra: pin does not match reviewed licence metadata",
+      "cobra: no go.mod at repos/cobra/go.mod in the fixture: run eval/oracle/trace/fetch-pins.sh on it"]
   fx.fresh ["cobra"]
-  IO.FS.writeFile (fx.licFile "cobra" "LICENSE") ""
-  check fx "N9 an empty LICENSE" 1 ["cobra: no LICENSE"]
-  IO.FS.removeFile (fx.licFile "cobra" "LICENSE")
-  check fx "N9 no LICENSE" 1 ["cobra: no LICENSE"]
-  IO.FS.createDir (fx.licFile "cobra" "LICENSE")
-  check fx "N10 LICENSE is a directory" 1
-    [s!"cobra: LICENSE differs from reviewed source {cobraLicence}"]
+  IO.FS.writeBinFile (fx.cor / "repos" / "cobra" / "LICENSE") "GNU GENERAL PUBLIC LICENSE\n".toUTF8
+  check fx "N9 a licence text in the fixture is not read offline" 0 []
+  expect "N9: offline, curl is never called" (← fx.curlCalls).isEmpty s!"{← fx.curlCalls}"
   fx.fresh ["cobra"]
   IO.FS.writeFile (fx.dir / "licences.tsv") ""
   IO.FS.removeFile (fx.modFile "cobra")
@@ -283,8 +295,8 @@ def newCases (fx : Fx) : CheckM Unit := do
   let every := "Az09_-"
   fx.setField "pins.tsv" "cobra" 0 every
   fx.setField "licences.tsv" "cobra" 0 every
-  IO.FS.rename (fx.cor / "cases" / "cobra") (fx.cor / "cases" / every)
-  IO.FS.rename (fx.cor / "licences" / "cobra") (fx.cor / "licences" / every)
+  fx.setFixture "cobra" 0 every
+  IO.FS.rename (fx.cor / "repos" / "cobra") (fx.cor / "repos" / every)
   check fx "N13 a case name of letters, digits, _ and - passes" 0 []
   fx.fresh ["cobra"]
   fx.setField "pins.tsv" "cobra" 4 ""
@@ -328,6 +340,39 @@ def newCases (fx : Fx) : CheckM Unit := do
   fx.fresh ["cobra", "grpc"]
   fx.edit "pins.tsv" fun t => t ++ "\n# a comment\n"
   check fx "N19 blank and comment lines are skipped" 0 []
+
+/-- The fixture's rows and files. J1 is the join that `run/`'s suite made when the GoMod corpus held
+these files: `mitos scan --pinned` reads the fixture, and its lane does not take `eval/oracle/`. -/
+def fixtureCases (fx : Fx) : CheckM Unit := do
+  let repos := ((← IO.FS.readFile (fx.src / ".." / ".." / "run" / "repos.tsv")).splitOn "\n").filterMap
+    fun l => if l.isEmpty || l.startsWith "#" then none else some (l.splitOn "\t")
+  let rows ← IO.ofExcept (parseFetched (← IO.FS.readFile (fx.fixture / "pins.tsv")))
+  let joins := fun (f : Fetched) => repos.any fun r => r == [f.case, f.url, f.commit, f.licence]
+  expect "J1 every fixture row is a run/repos.tsv row: its case the name, the same URL, commit and licence"
+    (!rows.isEmpty && rows.all joins) s!"{(rows.filter (!joins ·)).map (·.case)} do not join"
+  let url ← fx.field "pins.tsv" "cobra" 4
+  fx.fresh ["cobra", "grpc"]
+  IO.FS.writeFile (fx.cor / "pins.tsv") (String.join ((← Fx.rowsIn (fx.fixture / "pins.tsv") ["grpc"]).map (· ++ "\n")))
+  check fx "F1 a pin with no fixture row" 1 ["cobra: the fixture's pins.tsv has no row"]
+  fx.fresh ["cobra"]
+  fx.setFixture "cobra" 1 "https://github.com/spf13/cobra2"
+  check fx "F2 a fixture row of another repository" 1
+    [s!"cobra: pins.tsv names {url}, the fixture's row https://github.com/spf13/cobra2"]
+  for path in ["../go.mod", "/go.mod", "a/../go.mod", "./go.mod"] do
+    fx.fresh ["cobra"]
+    fx.setFixture "cobra" 3 path
+    check fx s!"F3 the fixture path {repr path} is refused" 1
+      [s!"cobra: the fixture's path {path} is not a path below the repository"]
+  fx.fresh ["cobra"]
+  fx.edit "pins.tsv" fun _ => ""
+  fx.edit "licences.tsv" fun _ => ""
+  IO.FS.writeFile (fx.dir / "pins.tsv") (String.join ((← Fx.rowsIn (fx.src / "pins.tsv") ["grpc"]).map (· ++ "\n")))
+  IO.FS.writeFile (fx.dir / "licences.tsv") (String.join ((← Fx.rowsIn (fx.src / "licences.tsv") ["grpc"]).map (· ++ "\n")))
+  check fx "F4 a fixture row with no pin" 1
+    ["grpc: the fixture's pins.tsv has no row", "cobra: the fixture's row has no pin"]
+  fx.fresh ["cobra"]
+  IO.FS.removeFile (fx.cor / "pins.tsv")
+  check fx "F5 refuses a missing fixture pins.tsv" 2 [tool "cannot read the fixture's pins.tsv"]
 
 /-- `--online`, against the stand-in. -/
 def onlineCases (fx : Fx) : CheckM Unit := do
@@ -381,9 +426,9 @@ def onlineCases (fx : Fx) : CheckM Unit := do
     [s!"grpc: NOTICE source differs from reviewed hash: {grpcNotice}"] true
   fx.webOk
   fx.fresh ["cobra"]
-  IO.FS.writeFile (fx.licFile "cobra" "LICENSE") "changed\n"
-  check fx "O10 a matching source does not hide a changed vendored LICENSE" 1
-    [s!"cobra: LICENSE differs from reviewed source {cobraLicence}"] true
+  fx.setField "licences.tsv" "cobra" 5 ("".pushn '0' 64)
+  check fx "O10 a reviewed hash that the source does not have" 1
+    [s!"cobra: LICENSE source differs from reviewed hash: {cobraLicence}"] true
   fx.fresh ["cobra"]
   check fx "O11 --online with no curl" 2 [tool "--online needs curl"] true
     (some { curl := (fx.tmp / "no-such-tool").toString })
@@ -421,7 +466,7 @@ def cliCases (fx : Fx) : CheckM Unit := do
       (o.1 == "" && o.2.1 == pinsUsage ++ "\n" && o.2.2 == 2) (seen o)
 
 /-- A scratch copy of the GoMod corpus at `<tmp>/r/Models/GoMod/Corpus`: its `cases/`, `pins.tsv`
-and `expected.tsv`. -/
+and `expected.tsv`. Its cases are the ones written for it. -/
 def Fx.freshCorpus (fx : Fx) : IO FilePath := do
   let root := fx.tmp / "r"
   if ← root.pathExists then IO.FS.removeDirAll root
@@ -464,13 +509,13 @@ def refreshCases (fx : Fx) : CheckM Unit := do
   expect "R2 a deleted row is written back, byte for byte" (isOk r (summary rows "written") && now == golden)
     (seen r)
   -- R3: a new require in a case changes expected.tsv, which the nightly fails on
-  let zap := c / "cases" / "zap"
-  IO.FS.writeFile zap ((← IO.FS.readFile zap) ++ "\nrequire example.com/new v1.0.0\n")
+  let one := c / "cases" / "hard-single"
+  IO.FS.writeFile one ((← IO.FS.readFile one) ++ "\nrequire example.com/new v1.0.0\n")
   let r ← run c
   let now ← IO.FS.readFile (c / "expected.tsv")
   expect "R3 a require added to a case adds its row, so the corpus changes"
     (isOk r (summary (rows + 1) "written") && now != golden &&
-      (now.splitOn "\n").contains "zap\tgo.requirement\tmodule=example.com/new\tversion=v1.0.0") (seen r)
+      (now.splitOn "\n").contains "hard-single\tgo.requirement\tmodule=example.com/new\tversion=v1.0.0") (seen r)
   -- R4: a case that pins.tsv does not list
   let c ← fx.freshCorpus
   IO.FS.writeFile (c / "cases" / "extra") "module example.com/extra\n"
@@ -490,12 +535,12 @@ def refreshCases (fx : Fx) : CheckM Unit := do
       now == "left as it was\n") (seen r)
   -- R6: a go.mod that Go rejects
   let c ← fx.freshCorpus
-  IO.FS.writeFile (c / "cases" / "zap") "module (\n"
+  IO.FS.writeFile (c / "cases" / "hard-single") "module (\n"
   IO.FS.writeFile (c / "expected.tsv") "left as it was\n"
   let r ← run c
   let now ← IO.FS.readFile (c / "expected.tsv")
   expect "R6 a case that Go rejects is refused, and nothing is written"
-    ((match r with | .error e => e.startsWith s!"GoMod/zap: {go} rejects it:" | .ok _ => false) &&
+    ((match r with | .error e => e.startsWith s!"GoMod/hard-single: {go} rejects it:" | .ok _ => false) &&
       now == "left as it was\n") (seen r)
   -- R7: expected.tsv is a link
   let c ← fx.freshCorpus
@@ -518,16 +563,71 @@ def refreshCases (fx : Fx) : CheckM Unit := do
     (seen r)
   -- R9: new replaces in a case, two of which differ only in versions, which a row leaves out
   let c ← fx.freshCorpus
-  let zap := c / "cases" / "zap"
-  IO.FS.writeFile zap ((← IO.FS.readFile zap) ++ "\nreplace (\n\texample.com/old v1.0.0 => example.com/new v1.1.0\n\
+  let one := c / "cases" / "hard-single"
+  IO.FS.writeFile one ((← IO.FS.readFile one) ++ "\nreplace (\n\texample.com/old v1.0.0 => example.com/new v1.1.0\n\
     \texample.com/old v1.2.0 => example.com/new v1.3.0\n\texample.com/lib => ../lib\n)\n")
   let r ← run c
   let now ← IO.FS.readFile (c / "expected.tsv")
   let added := (now.splitOn "\n").filter fun l => !lines.contains l
   expect "R9 replaces added to a case add their rows, without versions and each once"
     (isOk r (summary (rows + 2) "written") &&
-      added == ["zap\tgo.replace\tmodule=example.com/lib\ttarget=../lib",
-        "zap\tgo.replace\tmodule=example.com/old\ttarget=example.com/new"]) (seen r)
+      added == ["hard-single\tgo.replace\tmodule=example.com/lib\ttarget=../lib",
+        "hard-single\tgo.replace\tmodule=example.com/old\ttarget=example.com/new"]) (seen r)
+
+/-- A scratch copy of the fetched fixture at `<tmp>/u/upstream/GoMod`: its `pins.tsv`, `want.tsv`
+and fetched files. -/
+def Fx.freshFixture (fx : Fx) : IO FilePath := do
+  let root := fx.tmp / "u"
+  if ← root.pathExists then IO.FS.removeDirAll root
+  let u := root / "upstream" / "GoMod"
+  IO.FS.createDirAll u
+  for f in ["pins.tsv", "want.tsv"] do
+    IO.FS.writeBinFile (u / f) (← IO.FS.readBinFile (fx.fixture / f))
+  for l in ← Fx.rowsIn (fx.fixture / "pins.tsv") ((← IO.ofExcept (parseFetched
+      (← IO.FS.readFile (fx.fixture / "pins.tsv")))).map (·.case)) do
+    let fs := l.splitOn "\t"
+    let rel := (fs.headD "") ++ "/" ++ fs.getD 3 ""
+    let dest := u / "repos" / rel
+    if let some d := dest.parent then IO.FS.createDirAll d
+    IO.FS.writeBinFile dest (← IO.FS.readBinFile (fx.fixture / "repos" / rel))
+  return u
+
+/-- `mitos-diff --refresh-upstream` (`Diff.refreshUpstream`) on a scratch copy of the fetched
+fixture, with the `go` on `PATH`. -/
+def upstreamCases (fx : Fx) : CheckM Unit := do
+  let go := "go" ++ (← IO.FS.readFile (fx.src / ".go-version")).trimAscii.toString
+  let golden ← IO.FS.readFile (fx.fixture / "want.tsv")
+  let rows := ((golden.splitOn "\n").filter fun l => !l.isEmpty && !l.startsWith "#").length
+  let files := (← IO.ofExcept (parseFetched (← IO.FS.readFile (fx.fixture / "pins.tsv")))).length
+  let summary := fun (n : Nat) (state : String) =>
+    s!"GoMod upstream: {files} files, {n} rows, {state} ({go})"
+  let seen := fun (r : Except String String) => match r with
+    | .ok l => s!"ok {repr l}"
+    | .error e => s!"error {repr e}"
+  let isOk := fun (r : Except String String) (want : String) => match r with
+    | .ok l => l == want
+    | .error _ => false
+  let u ← fx.freshFixture
+  let r ← (refreshUpstream u go).run
+  expect "U1 the committed want.tsv of the fixture is what go mod edit -json prints: unchanged"
+    (isOk r (summary rows "unchanged") && (← IO.FS.readFile (u / "want.tsv")) == golden) (seen r)
+  IO.FS.writeFile (u / "want.tsv") ("\n".intercalate ((golden.splitOn "\n").eraseIdx 3))
+  let r ← (refreshUpstream u go).run
+  expect "U2 a deleted row is written back, byte for byte"
+    (isOk r (summary rows "written") && (← IO.FS.readFile (u / "want.tsv")) == golden) (seen r)
+  let u ← fx.freshFixture
+  IO.FS.removeFile (u / "repos" / "cobra" / "go.mod")
+  IO.FS.writeFile (u / "want.tsv") "left as it was\n"
+  let r ← (refreshUpstream u go).run
+  expect "U3 a file that is not fetched is refused, and nothing is written"
+    ((match r with | .error e => e.startsWith "GoMod: no repos/cobra/go.mod" | .ok _ => false) &&
+      (← IO.FS.readFile (u / "want.tsv")) == "left as it was\n") (seen r)
+  let other := fx.tmp / "u" / "elsewhere"
+  IO.FS.createDirAll other
+  let r ← (refreshUpstream other go).run
+  expect "U4 a folder that is not .../upstream/GoMod is refused"
+    (match r with | .error e => e.endsWith "--refresh-upstream writes only a .../upstream/GoMod" | .ok _ => false)
+    (seen r)
 
 /-- One check's line of the log, on one line whatever its name holds. -/
 def logLine (name : String) (ok : Bool) (detail : String) : String :=
@@ -546,9 +646,11 @@ def runAll (fx : Fx) : IO (Array (String × Bool × String)) := do
     catch e => results.modify (·.push (s!"the {name} cases run to their end", false, toString e))
   part "selftest" (selftestCases fx)
   part "new" (newCases fx)
+  part "fixture" (fixtureCases fx)
   part "online" (onlineCases fx)
   part "command line" (cliCases fx)
   part "refresh" (refreshCases fx)
+  part "upstream" (upstreamCases fx)
   results.get
 
 end DiffTest
@@ -564,8 +666,9 @@ public def main (args : List String) : IO UInt32 := do
     | IO.eprintln s!"mitos-diff-test: cannot find eval/diff from {bin}"
       return 2
   let corpus := src / ".." / ".." / "examples" / "acme" / "Models" / "GoMod" / "Corpus"
+  let fixture := src / ".." / "oracle" / "testdata" / "upstream" / "GoMod"
   let tmp ← IO.FS.createTempDir
-  let results ← tryFinally (runAll ({ src, corpus, tmp } : Fx)) (IO.FS.removeDirAll tmp)
+  let results ← tryFinally (runAll ({ src, fixture, corpus, tmp } : Fx)) (IO.FS.removeDirAll tmp)
   for (name, ok, detail) in results do IO.println (logLine name ok detail)
   let failed := results.filter (!·.2.1)
   IO.println s!"mitos-diff-test: {results.size} checks, {failed.size} failed"

@@ -156,4 +156,41 @@ def refresh (corpus : System.FilePath) (goVersion : String) : ExceptT String IO 
   if state == "written" then IO.FS.writeFile path want
   return s!"GoMod: {sorted.length} cases, {expectedRows stated.toList} rows, {state} ({goVersion})"
 
+/-- `mitos-diff --refresh-upstream <fixture>`: rewrite the `want.tsv` of the fetched GoMod fixture
+(`eval/oracle/testdata/upstream/GoMod`) from `go mod edit -json` of each file its `pins.tsv` names,
+at `repos/<case>/<path>`, with the Go release `goVersion` names. A row's case is `<case>/<path>`,
+as in the other fixtures of `eval/oracle/testdata/upstream/`. The summary line, or an error, in
+which case nothing was written. -/
+def refreshUpstream (fixture : System.FilePath) (goVersion : String) : ExceptT String IO String := do
+  ExceptT.mk (notLinked fixture "GoMod: the fixture directory" true)
+  let abs ← IO.FS.realPath fixture
+  unless abs.fileName == some "GoMod" && (abs.parent.bind (·.fileName)) == some "upstream" do
+    throw s!"{fixture}: --refresh-upstream writes only a .../upstream/GoMod"
+  for (name, dir) in [("repos", true), ("pins.tsv", false), ("want.tsv", false)] do
+    ExceptT.mk (notLinked (abs / name) s!"GoMod: {name}" dir)
+  let version ← runGo #["env", "GOVERSION"]
+  unless version.exitCode == 0 && version.stdout.trimAscii.toString == goVersion do
+    throw s!"--refresh-upstream needs {goVersion}; `go env GOVERSION` printed {repr version.stdout.trimAscii.toString}"
+  let rows ← ExceptT.mk (pure (parseFetched (← IO.FS.readFile (abs / "pins.tsv"))))
+  if rows.isEmpty then throw "the fixture's pins.tsv lists no file"
+  let mut stated := #[]
+  for f in rows do
+    unless relativePath f.path do throw s!"GoMod/{f.case}: {f.path} is not a path below the repository"
+    let file := abs / "repos" / f.case / f.path
+    ExceptT.mk (notLinked file s!"GoMod: repos/{f.case}/{f.path}" false)
+    unless ← isFile file do
+      throw s!"GoMod: no repos/{f.case}/{f.path}: run eval/oracle/trace/fetch-pins.sh on the fixture"
+    let out ← runGo #["mod", "edit", "-json", file.toString]
+    unless out.exitCode == 0 do
+      throw s!"GoMod/{f.case}: {goVersion} rejects it: {out.stderr.trimAscii.toString}"
+    match Stated.ofGoJson out.stdout with
+    | .error e => throw s!"GoMod/{f.case}: go mod edit -json: {e}"
+    | .ok k => stated := stated.push (s!"{f.case}/{f.path}", k)
+  let want := expectedTsv stated.toList
+  let path := abs / "want.tsv"
+  let have_ ← try some <$> IO.FS.readFile path catch _ => pure none
+  let state := if have_ == some want then "unchanged" else "written"
+  if state == "written" then IO.FS.writeFile path want
+  return s!"GoMod upstream: {rows.length} files, {expectedRows stated.toList} rows, {state} ({goVersion})"
+
 end Diff

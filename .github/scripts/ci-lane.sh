@@ -20,7 +20,7 @@ accept_shards=1
 accept_jobs=5
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 
-lanes() { printf '%s\n' core eval eval-1 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core kernel eval eval-1 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -167,8 +167,9 @@ diff_runner() {
   local go_bin
   go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
   .github/scripts/install-go.sh
+  eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
   lake --dir eval/diff build --wfail
-  lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus
+  lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod
   PATH="$go_bin:$PATH" lake --dir eval/diff test --wfail
 }
 
@@ -247,16 +248,22 @@ core() {
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "Every workspace manifest holds core's pins, and Mitos.Core.Spec reaches every spec module" lake exe mitos-gate manifests
   step "Core builds with no warning" lake --dir core build --wfail
-  step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
   step "Core implementation proves the approved Challenge" lake exe mitos-gate core --paranoid
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
+}
+
+# Its own lane, so that a pull request that leaves core, the pins and .github/ alone skips it: the
+# replay takes about 150 s and depends on nothing else. The projection deletes the gate's sources,
+# so this lane does not check the handed-over gate.
+kernel() {
+  step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
 }
 
 # The scorecard comment reads this lane's artifact. Prove takes this lane's result from the matrix.
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build --wfail'
-  step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
+  step "eval/diff builds, its go.mod pins match the fetched GoMod files, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
   step "The Lean import reader and its Lake provider rule match the hand labels of eval/oracle/leanimport" lean_imports
@@ -319,12 +326,15 @@ case $lane in
     out=${RUNNER_TEMP:?}/out
     if [ "$lane" = run-tests-0 ]; then
       step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
+    elif [ "$lane" = kernel ]; then
+      step "On a pull request, delete the files this lane does not read" project "$lane"
     else
       step "On a pull request, delete the files this lane does not read" project "$lane"
       step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
     fi
     case $lane in
       core) core ;;
+      kernel) kernel ;;
       eval) eval_lane ;;
       eval-1) eval_mutants ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;

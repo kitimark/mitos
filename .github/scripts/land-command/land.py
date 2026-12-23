@@ -792,7 +792,7 @@ def land_auto_request(pull, node):
 def auto_merged(req, pull):
     if not pull["merged"]:
         return False
-    # Once enabled, the owner trusts GitHub's required checks on a later head of this PR too.
+    # Land stops on a later push, but GitHub can merge a head whose checks are green before Land reads it.
     repository, source, head = source_of(pull)
     require((repository, source) == (req.repository, req.source)
             and confirm_merged(req, {req.pr: head}), "unconfirmed auto-merge")
@@ -851,6 +851,9 @@ def auto_merge(req, heads, deadline):
             require(land_auto_request(state, node), "auto-merge was disabled")
             require(target(state, req.pr) and state["state"] == "open" and state["draft"] is False
                     and source_of(state)[:2] == (req.repository, req.source), "auto-merge PR changed")
+            # The branch, because the PR can still show the head before Land's own push.
+            if read_ref(req.source, req.repository) != heads[req.pr]:
+                raise Stop("the PR branch moved while auto-merge was enabled", "moved")
             command(req)
             require(not state.get("stack") and stack_of(req.pr) is None, "PR joined a stack")
             expect_ref("main", req.base)

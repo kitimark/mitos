@@ -309,6 +309,40 @@ theorem readPins_eq_ok_iff {text : String} {ps : List Pin} :
     simp only [bind, Except.bind, htab]
     exact mapM_cells fun a ha => Pin.ofCells_eq_ok_iff.2 ⟨rfl, (hp a ha).1⟩
 
+/-- The header of a fetched fixture's `pins.tsv`, the table `eval/oracle/trace/fetch-pins.sh` reads,
+such as `eval/oracle/testdata/upstream/GoMod/pins.tsv`. -/
+def fetchedPinsHeader : String := "# repository\turl\tcommit\tpath\tblob\tlicence (SPDX)"
+
+/-- A row of a fetched fixture as a pin. Its repository column is the case, which is also the folder
+of the fixture's `repos/` that holds the fetched file. The blob is left out: `checkPins` compares the
+fetched bytes with the tree's. -/
+def Pin.ofFetched : List String → Except String Pin
+  | [r, u, c, p, _, l] => Pin.ofCells [r, p, u, c, l]
+  | cs => .error s!"{cs.length} cells, not 6"
+
+theorem Pin.ofFetched_valid {cs : List String} {p : Pin} (h : Pin.ofFetched cs = .ok p) :
+    p.Valid := by
+  unfold Pin.ofFetched at h
+  split at h
+  · exact (Pin.ofCells_eq_ok_iff.1 h).2
+  · cases h
+
+/-- A fetched fixture's `pins.tsv`, read as the pins of `--pinned`. -/
+def readFetchedPins (text : String) : Except String (List Pin) := do
+  (← table fetchedPinsHeader 6 text).mapM Pin.ofFetched
+
+/-- Every pin of a fetched fixture that reads is valid: its case is a name and its path is not
+empty. -/
+theorem readFetchedPins_valid {text : String} {ps : List Pin} (h : readFetchedPins text = .ok ps) :
+    ∀ p ∈ ps, p.Valid := by
+  unfold readFetchedPins at h
+  simp only [bind, Except.bind] at h
+  split at h
+  · cases h
+  · intro p hp
+    obtain ⟨r, -, hr⟩ := mem_of_mapM_ok h p hp
+    exact Pin.ofFetched_valid hr
+
 def pairOfCells : List String → Except String (String × String)
   | [a, b] => if validName a && validName b then .ok (a, b) else .error s!"`{a}` or `{b}` is not a name"
   | cs => .error s!"{cs.length} cells, not 2"

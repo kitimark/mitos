@@ -166,7 +166,10 @@ def classTags : String :=
 /-- The text of `WorkerMain.lean`. Every name starts from `_root_`, as the Challenge's do. `run`
 prints one line of JSON per observation of the extractor on standard input; `classify` prints one tag of
 `MitosProtocol.PathClass` for each path of its input, which holds each path followed by a NUL byte,
-as the model's `classify` says; `types` prints one line of JSON per type the model declares. -/
+as the model's `classify` says; `types` prints one line of JSON per type the model declares.
+`run-batch` reads files one after another, each framed as `frame` writes it, until an empty line or
+the end of its input, and prints for each the length in bytes of what `run` would print, a newline,
+and those bytes. -/
 def source (plugin model : String) : String :=
   s!"import Mitos.Core
 import Plugins.{plugin}
@@ -176,7 +179,40 @@ import {Accept.modelModule model}
 
 {encoder}
 {classTags}
+partial def readExact (h : IO.FS.Stream) (n : Nat) (acc : ByteArray) : IO (Option ByteArray) := do
+  if n ≤ acc.size then return some acc
+  let chunk ← h.read (n - acc.size).toUSize
+  if chunk.isEmpty then return none
+  readExact h n (acc ++ chunk)
+
+partial def batch (stdin stdout : IO.FS.Stream) : IO UInt32 := do
+  let line ← stdin.getLine
+  match line.toList.reverse with
+  | [] => return 0
+  | '\\n' :: ds =>
+    let ds := ds.reverse
+    if ds.isEmpty then return 0
+    if !ds.all Char.isDigit then
+      IO.eprintln \"a frame does not start with its length\"
+      return 2
+    let n := ds.foldl (fun a c => 10 * a + (c.toNat - 48)) 0
+    let some bytes ← readExact stdin n ByteArray.empty
+      | do IO.eprintln \"standard input ends inside a file\"; return 2
+    let some s := String.fromUTF8? bytes
+      | do IO.eprintln \"a file is not UTF-8\"; return 3
+    let mut out := \"\"
+    for o in (_root_.{plugin}.extractor).run s do
+      out := out ++ markLine o ++ \"\\n\"
+    stdout.putStrLn (toString out.utf8ByteSize)
+    stdout.putStr out
+    stdout.flush
+    batch stdin stdout
+  | _ =>
+    IO.eprintln \"a frame does not end its length with a newline\"
+    return 2
+
 def main (args : List String) : IO UInt32 := do
+  if args == [\"run-batch\"] then return ← batch (← IO.getStdin) (← IO.getStdout)
   let bytes ← (← IO.getStdin).readBinToEnd
   let some s := String.fromUTF8? bytes
     | do IO.eprintln \"standard input is not UTF-8\"; return 3
@@ -193,7 +229,7 @@ def main (args : List String) : IO UInt32 := do
     for t in (_root_.{model}).types do
       IO.println (typeLine t)
     return 0
-  | _ => IO.eprintln \"usage: worker run | worker classify | worker types\"; return 2
+  | _ => IO.eprintln \"usage: worker run | worker run-batch | worker classify | worker types\"; return 2
 "
 
 def lakefile (base : String) : String :=
@@ -352,18 +388,217 @@ structure FileResult where
   status : Status
   marks : Array Mark
 
-/-- One file through a worker: its launch, then its marks when the launch ended well. -/
-def runFile (policy : Sandbox.Policy) (program : String) (input : ByteArray) (caps : Caps := {}) :
-    IO FileResult := do
-  let r ← launch policy program #["run"] input caps
+/-- One file through a worker started with `args`: its launch, then its marks when the launch ended
+well. -/
+def runFileWith (args : Array String) (policy : Sandbox.Policy) (program : String) (input : ByteArray)
+    (caps : Caps := {}) : IO FileResult := do
+  let r ← launch policy program args input caps
   if r.status != .ok then return ⟨r.status, #[]⟩
   match parseMarks r.out with
   | .ok marks => return ⟨.ok, marks⟩
   | .error why => return ⟨.badOutput why, #[]⟩
 
+/-- One file through a worker: `run` in a process of its own. -/
+def runFile (policy : Sandbox.Policy) (program : String) (input : ByteArray) (caps : Caps := {}) :
+    IO FileResult :=
+  runFileWith #["run"] policy program input caps
+
 def FileResult.toJson (file : String) (r : FileResult) : Json :=
   Json.mkObj [("file", Lean.toJson file), ("status", Lean.toJson r.status.tag),
     ("marks", Json.arr (r.marks.map Mark.toJson))]
+
+/-! ## Many files through one worker
+
+`extract run` hands a worker its files in batches: one process reads one file after another, so the
+Lean start-up of the worker, about 40 ms, is paid once per batch and not once per file. Each file
+keeps its own time limit and output cap. A file whose batch cannot settle it on its own runs again
+alone, in a process of its own, and the result is that run's. -/
+
+/-- The bytes that hand one file to a batch: its length in decimal, a newline and the file. An empty
+line ends the batch. -/
+def frame (input : ByteArray) : ByteArray := (toString input.size ++ "\n").toUTF8 ++ input
+
+#guard frame "ab".toUTF8 == "2\nab".toUTF8
+#guard frame .empty == "0\n".toUTF8
+
+/-- The number of a line of a batch that gives the length of a file's output: one to `maxDigits`
+ASCII digits. -/
+def lengthOf (ds : List Char) : Option Nat :=
+  if ds.isEmpty || maxDigits < ds.length || !ds.all Char.isDigit then none
+  else some (ds.foldl (fun a c => 10 * a + (c.toNat - 48)) 0)
+
+/-- A length line that `lengthOf` reads has one to `maxDigits` digits and nothing else. -/
+theorem lengthOf_eq_some {ds : List Char} {n : Nat} (h : lengthOf ds = some n) :
+    ds ≠ [] ∧ ds.length ≤ maxDigits ∧ ∀ c ∈ ds, c.isDigit = true := by
+  unfold lengthOf at h
+  split at h
+  · cases h
+  · rename_i hc
+    simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true', not_or,
+      List.isEmpty_iff, Bool.not_eq_false, List.all_eq_true] at hc
+    obtain ⟨⟨hne, hlen⟩, hall⟩ := hc
+    exact ⟨hne, Nat.le_of_not_lt hlen, hall⟩
+
+#guard lengthOf "12".toList == some 12
+#guard lengthOf "0".toList == some 0
+#guard [0, 7, 1048576, 64 * 1024 * 1024].all fun n => lengthOf (toString n).toList == some n
+#guard lengthOf [] == none
+#guard lengthOf "1a".toList == none
+#guard lengthOf "-1".toList == none
+#guard lengthOf (List.replicate (maxDigits + 1) '1') == none
+
+/-- The milliseconds a batch keeps free at the end of its own time limit, for the sandbox to start
+and stop. -/
+def batchMarginMs : Nat := 5000
+
+/-- Whether a file may start `elapsedMs` into a batch whose own limit is `limitSeconds`, when one
+file may take `seconds`: its whole time and the margin must fit before the batch's limit. -/
+def fits (elapsedMs seconds limitSeconds : Nat) : Bool :=
+  elapsedMs + seconds * 1000 + batchMarginMs ≤ limitSeconds * 1000
+
+/-- The batch's own limit never ends a file that `fits` let start before the file's own limit. -/
+theorem fits_lt {e s l : Nat} (h : fits e s l = true) : e + s * 1000 < l * 1000 := by
+  unfold fits batchMarginMs at h
+  have := of_decide_eq_true h
+  omega
+
+#guard fits 0 20 300 && fits 275000 20 300 && !fits 275001 20 300
+#guard !fits 0 296 300
+
+/-- How one file of a batch ended. -/
+inductive Batched where
+  /-- Its whole output came. -/
+  | done (out : ByteArray)
+  /-- Its output is longer than its cap. -/
+  | over
+  /-- The batch ended before its output, or printed something that is not a length line. -/
+  | lost
+
+/-- Reads the length line of one file's output, a byte at a time so that nothing after it is read:
+at most `maxDigits` digits and a newline. -/
+partial def readLength (h : IO.FS.Handle) (acc : List Char := []) : IO (Option Nat) := do
+  if maxDigits < acc.length then return none
+  let b ← h.read 1
+  if b.isEmpty then return none
+  let c := Char.ofNat b[0]!.toNat
+  if c == '\n' then return lengthOf acc.reverse
+  if c.isDigit then readLength h (c :: acc) else return none
+
+/-- Reads `n` bytes of `h`, or fewer when it ends first. -/
+partial def readExactly (h : IO.FS.Handle) (n : Nat) (acc : ByteArray := .empty) : IO ByteArray := do
+  if n ≤ acc.size then return acc
+  let chunk ← h.read (n - acc.size).toUSize
+  if chunk.isEmpty then return acc
+  readExactly h n (acc ++ chunk)
+
+/-- Reads one file's output from a batch: its length line, then that many bytes, none of them read
+when the length is past `cap`. -/
+def readOutput (h : IO.FS.Handle) (cap : Nat) : IO Batched := do
+  let some n ← readLength h | return .lost
+  if cap < n then return .over
+  let out ← readExactly h n
+  return if out.size < n then .lost else .done out
+
+/-- Kills `child` once the time in `deadline`, when not 0, has passed, and says so in `fired`. Ends
+when `stop` is set. -/
+partial def watch {cfg : IO.Process.StdioConfig} (child : IO.Process.Child cfg) (deadline : IO.Ref Nat)
+    (stop fired : IO.Ref Bool) : IO Unit := do
+  if ← stop.get then return
+  let d ← deadline.get
+  if d != 0 && d ≤ (← IO.monoMsNow) then
+    fired.set true
+    child.kill
+    return
+  IO.sleep 20
+  watch child deadline stop fired
+
+/-- Runs `files` from the first through one process of `program args` under `policy`, as long as each
+next file `fits` in the policy's limit, each with `seconds` and the output cap of `caps`. The answer
+holds one entry for each file the batch took, in order: its result, or `none` for one that must run
+alone, whose output did not parse or that the batch lost. A file past its time is `timeout` and one
+past its cap is `output-too-large`; either ends the batch. -/
+def batch (policy : Sandbox.Policy) (program : String) (args : Array String) (seconds : Nat)
+    (caps : Caps) (files : Array ByteArray) :
+    IO (Except (List Sandbox.Refusal) (Array (Option FileResult))) := do
+  flushParentStdoutBeforeChild
+  let t0 ← IO.monoMsNow
+  let child ← match ← Sandbox.spawn policy program args Sandbox.Input.piped with
+    | .ok child => pure child
+    | .error rs => return .error rs
+  let (stdin, child) ← child.takeStdin
+  let stdin : IO.FS.Handle := stdin
+  let err ← IO.asTask (BuiltScan.drainKeep child.stderr caps.stderr) .dedicated
+  let deadline ← IO.mkRef 0
+  let stop ← IO.mkRef false
+  let fired ← IO.mkRef false
+  let dog ← IO.asTask (watch child deadline stop fired) .dedicated
+  let finish := fun (alive : Bool) => do
+    if alive then
+      try stdin.write "\n".toUTF8; stdin.flush catch _ => pure ()
+    else child.kill
+    let _ ← child.wait
+    stop.set true
+    discard <| IO.wait dog
+    discard <| IO.wait err
+  let mut got : Array (Option FileResult) := #[]
+  let mut alive := true
+  try
+    for input in files do
+      if !fits ((← IO.monoMsNow) - t0) seconds policy.limits.seconds then break
+      deadline.set ((← IO.monoMsNow) + seconds * 1000)
+      try stdin.write (frame input); stdin.flush catch _ => pure ()
+      let r ← readOutput child.stdout caps.output
+      deadline.set 0
+      let late ← fired.get
+      match r with
+      | .done out =>
+        got := got.push (match parseMarks out with
+          | .ok marks => some ⟨.ok, marks⟩
+          | .error _ => none)
+      | .over => got := got.push (some ⟨.outputTooLarge, #[]⟩)
+      | .lost => got := got.push (if late then some ⟨.timeout, #[]⟩ else none)
+      if late || !(r matches .done _) then
+        alive := false
+        break
+  catch e =>
+    finish false
+    throw e
+  finish alive
+  return .ok got
+
+/-- The files of `extract run` through `program`, `emit` called on each result in order. Inputs past
+the input cap (`none`) are `input-too-large` and run nowhere. A file that is not UTF-8 runs alone
+under `policy`, which ends it as one process per file would. The others go in batches under
+`batchPolicy`, whose own limit must leave room for `seconds` and the margin, or they too run alone,
+as does every file after a batch that settled none of its files. -/
+def runFiles (policy batchPolicy : Sandbox.Policy) (program : String) (seconds : Nat)
+    (inputs : Array (Option ByteArray)) (emit : FileResult → IO Unit) (caps : Caps := {})
+    (alone : Array String := #["run"]) (batched : Array String := #["run-batch"]) : IO Unit := do
+  let one := fun b => runFileWith alone policy program b caps
+  let mut solo := !fits 0 seconds batchPolicy.limits.seconds
+  let mut i := 0
+  while i < inputs.size do
+    match inputs[i]! with
+    | none => emit ⟨.inputTooLarge, #[]⟩; i := i + 1
+    | some b =>
+      if solo || (String.fromUTF8? b).isNone then
+        emit (← one b); i := i + 1
+      else
+        let run := (inputs.extract i inputs.size).toList.takeWhile fun
+          | some b => (String.fromUTF8? b).isSome
+          | none => false
+        match ← batch batchPolicy program batched seconds caps (run.filterMap id).toArray with
+        | .error rs => emit ⟨.refused rs, #[]⟩; i := i + 1
+        | .ok got =>
+          if got.isEmpty then
+            emit (← one b); i := i + 1
+          else
+            if got.all Option.isNone then solo := true
+            for k in [0:got.size] do
+              match got[k]! with
+              | some r => emit r
+              | none => emit (← one ((inputs[i + k]!).getD .empty))
+            i := i + got.size
 
 /-- What a worker answered for `n` paths: one tag of the closed set for each, and nothing else. -/
 def parseClasses (n : Nat) (text : String) : Except String (List PathClass) :=
@@ -618,6 +853,11 @@ def policyFor (program : FilePath) (seconds : Nat) : IO Sandbox.Policy := do
   let p ← Sandbox.workerPolicy program.toString (← Sandbox.systemLinks "/")
   IO.ofExcept (p.tighten seconds)
 
+/-- The policy of a batch: the worker policy at its own time limit, which `fits` shares out among
+the files of the batch. -/
+def batchPolicyFor (program : FilePath) : IO Sandbox.Policy := do
+  Sandbox.workerPolicy program.toString (← Sandbox.systemLinks "/")
+
 /-- Why the worker policy refuses `--seconds`, before anything is built. -/
 def secondsError (seconds : Nat) : Option String :=
   match Sandbox.AbsPath.parse "/worker" with
@@ -670,14 +910,14 @@ def runCommand (a : Args) (usage : String) : IO UInt32 := do
   | .ok i =>
     let run := fun (program : FilePath) => do
       let policy ← policyFor program a.seconds
-      let mut bad := false
-      for (f, bytes) in inputs do
-        let r ← match bytes with
-          | some b => runFile policy program.toString b
-          | none => pure ⟨.inputTooLarge, #[]⟩
-        IO.println (FileResult.toJson f r).compress
-        if r.status != .ok then bad := true
-      return bad
+      let next ← IO.mkRef 0
+      let bad ← IO.mkRef false
+      runFiles policy (← batchPolicyFor program) program.toString a.seconds (inputs.map (·.2))
+        fun r => do
+          let k ← next.modifyGet fun k => (k, k + 1)
+          IO.println (FileResult.toJson (inputs[k]!).1 r).compress
+          if r.status != .ok then bad.set true
+      bad.get
     match ← withWorker c i a.keep (a.cache.map FilePath.mk) run with
     | .error e => refuse usage s!"{plugin}: {e}"
     | .ok bad => return if bad then 1 else 0

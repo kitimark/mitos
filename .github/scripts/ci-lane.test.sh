@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane eval_mutants gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
+listed='rules build core kernel eval_lane eval_mutants gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
 helpers='classify select_lanes project selected_lanes diff_runner oracle_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
@@ -35,9 +35,9 @@ core|python3 -I .github/scripts/prove.test.py
 core|lake exe mitos-gate imports
 core|lake exe mitos-gate manifests
 core|lake --dir core build --wfail
-core|bash -c 'cd core && lake check'
 core|lake exe mitos-gate core --paranoid
 core|.github/scripts/run-boundary.sh
+kernel|bash -c 'cd core && lake check'
 eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build --wfail'
 eval_lane|diff_runner
@@ -71,7 +71,7 @@ cheat_shards=3
 accept_shards=N
 accept_jobs=N
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
-lanes() { printf '%s\n' core eval eval-1 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core kernel eval eval-1 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -168,12 +168,15 @@ case $lane in
     out=${RUNNER_TEMP:?}/out
     if [ "$lane" = run-tests-0 ]; then
       step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
+    elif [ "$lane" = kernel ]; then
+      step "On a pull request, delete the files this lane does not read" project "$lane"
     else
       step "On a pull request, delete the files this lane does not read" project "$lane"
       step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
     fi
     case $lane in
       core) core ;;
+      kernel) kernel ;;
       eval) eval_lane ;;
       eval-1) eval_mutants ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
@@ -208,7 +211,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval eval-1 gate-tests-0 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core kernel eval eval-1 gate-tests-0 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
@@ -421,9 +424,10 @@ mutate suite-conditional "$sh" "$suite" "  if false; then"$'\n'"$suite"$'\n'"  f
 mutate suite-twice "$sh" "$suite" "$suite"$'\n'"$suite"
 mutate suite-or-else "$sh" "$suite" "$suite || echo skipped"
 mutate oracle-test-dropped "$sh" $'  step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test\n' ''
-mutate missing-eval-lane "$sh" 'core eval eval-1 gate-tests-0' 'core eval-1 gate-tests-0'
-mutate missing-mutant-lane "$sh" 'core eval eval-1 gate-tests-0' 'core eval gate-tests-0'
-mutate split-eval-lane "$sh" 'core eval eval-1 gate-tests-0' 'core eval eval-1 eval-2 gate-tests-0'
+mutate missing-eval-lane "$sh" 'core kernel eval eval-1 gate-tests-0' 'core kernel eval-1 gate-tests-0'
+mutate missing-mutant-lane "$sh" 'core kernel eval eval-1 gate-tests-0' 'core kernel eval gate-tests-0'
+mutate split-eval-lane "$sh" 'core kernel eval eval-1 gate-tests-0' 'core kernel eval eval-1 eval-2 gate-tests-0'
+mutate missing-kernel-lane "$sh" 'core kernel eval eval-1 gate-tests-0' 'core eval eval-1 gate-tests-0'
 mutate eval-dispatch-noop "$sh" '      eval) eval_lane ;;' '      eval) : ;;'
 mutate mutant-dispatch-noop "$sh" '      eval-1) eval_mutants ;;' '      eval-1) : ;;'
 mutate mutant-dispatch-to-eval "$sh" '      eval-1) eval_mutants ;;' '      eval-1) eval_lane ;;'
@@ -514,6 +518,9 @@ mutate run-not-last "$sh" '  step "run/ requires only core, it builds with examp
 mutate logs-packed "$sh" '--exclude=.lake/cheats --exclude=.lake/mutants ' ''
 mutate lane-runs-own-command "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - run: lake build'
 mutate dispatch-core-noop "$sh" '      core) core ;;' '      core) : ;;'
+mutate dispatch-kernel-noop "$sh" '      kernel) kernel ;;' '      kernel) : ;;'
+mutate kernel-check-swallowed "$sh" "'cd core && lake check'" "'cd core && lake check || true'"
+mutate kernel-not-projected "$sh" $'    elif [ "$lane" = kernel ]; then\n      step "On a pull request, delete the files this lane does not read" project "$lane"\n' ''
 mutate dispatch-rules-noop "$sh" '  rules) rules ;;' '  rules) : ;;'
 mutate dispatch-build-noop "$sh" '  build) build ;;' '  build) : ;;'
 mutate dispatch-prove-noop "$sh" '  prove) prove ;;' '  prove) : ;;'
