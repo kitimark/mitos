@@ -1,1 +1,1 @@
-Proofs that Mitos.Impl meets the contract in gate/MitosGate/CoreContract.lean, in JsonText.lean that its JSON codec meets Mitos.JsonText.Obligation, and in Run.lean that the run's admission and evidence hold for Impl.resolve (not locked).
+Proofs that Mitos.Impl meets the contracts in gate/MitosGate/CoreContract.lean, in Correct.lean for the resolver and in JsonText.lean for the JSON codec, and in Run.lean that the run's admission and evidence hold for Impl.resolve (not locked).

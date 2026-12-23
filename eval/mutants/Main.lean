@@ -17,6 +17,7 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
        mitos-mutants --generate <file> [--seed N] [--shard I/N] [--limit K] [--out <dir>]
        mitos-mutants --aggregate <record>...
        mitos-mutants --cases-dir <dir> [...]
+       mitos-mutants --contract <name> [...]
   Run from the repository root. Lints each case's Lean text, then judges every case in
   eval/mutants/cases/, or the named ones, with the sandboxed lake comparator. --paranoid also runs
   the external kernels. --keep keeps the workspaces. Logs go to .lake/mutants/. Exit 0: every case
@@ -47,12 +48,15 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   --cases-dir <dir> reads the cases from <dir> in place of eval/mutants/cases/. Name the cases when
   you do: a whole-folder run also wants every obligation broken by a refuted case, so a folder
   of generated candidates exits 1. A candidate the comparator still accepts prints as a known gap.
+  --contract <name> judges the cases against that contract of MitosGate.CoreContract.named in place of
+  resolver. Give the folder of its cases with it: --contract json --cases-dir eval/mutants/cases-json
+  judges the JSON codec. Its logs and shard record go to .lake/mutants/<name>/.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
   nothing; it writes none for a case the lint refuses. No package is in these workspaces, nor in
   those that --keep keeps: to run Lake in one, mount core's read-only first, as a judging run does
   (lakeCommand in Main.lean), and give lake comparator the configuration, holes.json, mutant.json or,
-  for the approved run, .lake/challenge/Challenge.Core.json. Exit 1 when a case does not prepare, when the lint refuses a case
+  for the approved run, the .json in .lake/challenge/. Exit 1 when a case does not prepare, when the lint refuses a case
   whose manifest has no rejects=lint or does not refuse one whose manifest has it, or, when no case
   is named and no --shard is given, when no case with breaks= and no rejects= names an
   obligation.
@@ -62,8 +66,8 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   adds, moves or removes a `module`, `prelude`, `public`, `meta` or `all`.
   UNBOUND: the mutant's implementation alone does not build the approved definition holes.
   An obligation is a constructor of the type that the approved Challenge's one theorem ranges over,
-  and breaks= names constructors. MitosGate.CoreContract.resolver states the Challenge, its theorem
-  and its definition holes. Before anything else, it builds the Challenge and reads the obligations
+  and breaks= names constructors. The contract states the Challenge, its theorem and its
+  definition holes. Before anything else, it builds the Challenge and reads the obligations
   from the theorem as Lean built it. Then it builds every Challenge it will generate for the cases and compares
   what Lean declares in each with what it must state; any difference stops it (exit 2)."
 
@@ -79,6 +83,9 @@ structure Config where
   limit    : Option Nat := none
   out      : System.FilePath := ".lake/mutants-gen"
   casesDir : System.FilePath := "eval/mutants/cases"
+  /-- The contract's name, a key of `MitosGate.CoreContract.named`. -/
+  contractName : String := "resolver"
+  contract : Contract := MitosGate.CoreContract.resolver
 
 def parseArgs : List String → Config → Except String Config
   | [], c => .ok c
@@ -87,6 +94,10 @@ def parseArgs : List String → Config → Except String Config
   | "--prepare" :: d :: rest, c => parseArgs rest { c with prepare := some d }
   | "--generate" :: f :: rest, c => parseArgs rest { c with generate := some f }
   | "--cases-dir" :: d :: rest, c => parseArgs rest { c with casesDir := d }
+  | "--contract" :: n :: rest, c =>
+    match MitosGate.CoreContract.named.lookup n with
+    | some k => parseArgs rest { c with contractName := n, contract := k.contract }
+    | none => .error s!"--contract takes one of {MitosGate.CoreContract.named.map (·.1)}, not {n}"
   | "--out" :: d :: rest, c => parseArgs rest { c with out := d }
   | "--seed" :: n :: rest, c =>
     match n.toNat? with
@@ -106,6 +117,11 @@ def parseArgs : List String → Config → Except String Config
     | none => .error s!"--shard takes I/N with I < N, not {sh}"
   | a :: rest, c =>
     if a.startsWith "-" then .error s!"unknown option {a}" else parseArgs rest { c with cases := c.cases ++ [a] }
+
+#guard match parseArgs ["--contract", "json"] {} with
+  | .ok c => c.contractName == "json" && c.contract.challenge == "Challenge.JsonText"
+  | .error _ => false
+#guard (parseArgs ["--contract", "other"] {}).toOption.isNone
 
 def clean (s : String) : String :=
   String.join <| s.toList.map fun c =>
@@ -797,13 +813,12 @@ def runAggregate (files : List String) : IO UInt32 := do
       IO.println l
     return if a.pass then 0 else 1
 
-def readApproved (root : System.FilePath) (skip : String → Bool := fun _ => false) : ExceptT String IO Approved := do
+def readApproved (root : System.FilePath) (contract : Contract) (skip : String → Bool := fun _ => false) : ExceptT String IO Approved := do
   let core := root / "core"
   let toolchain ← IO.FS.readFile (root / "lean-toolchain")
   let files ← coreFiles core skip
-  let contract := MitosGate.CoreContract.resolver
   let [thm] := contract.targets.theorems
-    | throw "MitosGate.CoreContract.resolver must state one theorem, that every obligation holds"
+    | throw s!"the contract of {contract.challenge} must state one theorem, that every obligation holds"
   return { toolchain, core := files, contract, thm, defs := contract.targets.definitions,
            imports := implModules (files.map (·.1)) }
 
@@ -818,7 +833,11 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
     return 2
   if let some f := cfg.generate then
     return ← Gen.run cfg.casesDir cfg.out f { seed := cfg.seed, shard := cfg.shard, limit := cfg.limit }
-  let recordFile := root / ".lake" / "mutants" / "shard.tsv"
+  let defaultDir := root / ".lake" / "mutants"
+  -- A run under another contract keeps its logs and its shard record apart from the default's.
+  let logDir := if cfg.contractName == ({} : Config).contractName then defaultDir
+    else defaultDir / cfg.contractName
+  let recordFile := logDir / "shard.tsv"
   if cfg.prepare.isNone && (← recordFile.pathExists) then IO.FS.removeFile recordFile
   let resolved ← try (resolvedPackages (root / "core")).run catch e => pure (.error (toString e))
   let packages ← match resolved with
@@ -826,12 +845,11 @@ def runMain (args : List String) (seed : System.FilePath) : IO UInt32 := do
     | .error e => IO.eprintln e; return 2
   if packages.isSome then IO.eprintln "packages: read-only mount"
   let casesDir := cfg.casesDir
-  let logDir := root / ".lake" / "mutants"
   IO.FS.createDirAll logDir
   let skip := match packages with
     | some r => inPackage r.rel.toString r.names
     | none => fun _ => false
-  let a ← match ← (readApproved root skip).run with
+  let a ← match ← (readApproved root cfg.contract skip).run with
     | .ok a => pure a
     | .error e => IO.eprintln s!"mitos-mutants: {clean e}"; return 2
   if let some r := packages then

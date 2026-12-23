@@ -1,0 +1,11 @@
+why=Writes true as false and false as true, and reads them back the same way, so a round trip holds and every text is valid JSON.
+breaks=write_exact write_valid
+file=Mitos/Impl/JsonText.lean
+find=  | .bool true => acc ++ "true"
+replace=  | .bool true => acc ++ "false"
+find=  | .bool false => acc ++ "false"
+replace=  | .bool false => acc ++ "true"
+find=    | 't' :: 'r' :: 'u' :: 'e' :: r => some (.bool true, r)
+replace=    | 't' :: 'r' :: 'u' :: 'e' :: r => some (.bool false, r)
+find=    | 'f' :: 'a' :: 'l' :: 's' :: 'e' :: r => some (.bool false, r)
+replace=    | 'f' :: 'a' :: 'l' :: 's' :: 'e' :: r => some (.bool true, r)

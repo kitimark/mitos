@@ -1,0 +1,11 @@
+why=Writes a line feed as \t and a tab as \n, and reads them back the same way, so a round trip holds.
+breaks=write_exact
+file=Mitos/Impl/JsonText.lean
+find=  else if c = '\n' then acc ++ "\\n" else if c = '\r' then acc ++ "\\r"
+replace=  else if c = '\n' then acc ++ "\\t" else if c = '\r' then acc ++ "\\r"
+find=  else if c = '\t' then acc ++ "\\t"
+replace=  else if c = '\t' then acc ++ "\\n"
+find=  | 'n' => some '\n'
+replace=  | 'n' => some '\t'
+find=  | 't' => some '\t'
+replace=  | 't' => some '\n'
