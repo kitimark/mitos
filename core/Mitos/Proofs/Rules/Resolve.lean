@@ -1,13 +1,13 @@
 module
 
-public import Mitos.Impl.Rules.Resolve
+public import Mitos.Proofs.Rules.Plain
 public import Mitos.Core.Spec.Rules.Theorems
 
 @[expose] public section
 
-namespace Mitos.Proofs.Rules
+namespace Mitos.Proofs.Rules.Plain
 
-open Mitos.Rules Mitos.Impl.Rules
+open Mitos.Rules
 open Run (Placed)
 
 variable {T : Table} {S : Scan} {q : Question} {s : Placed}
@@ -167,4 +167,4 @@ theorem edges_nodup : EdgesNodup edges := by
     exact hab (key_inj hT wf (List.mem_filter.1 ha).1 (List.mem_filter.1 hb).1 hd hd'
       (h1.trans h2.symm)).1
 
-end Mitos.Proofs.Rules
+end Mitos.Proofs.Rules.Plain
