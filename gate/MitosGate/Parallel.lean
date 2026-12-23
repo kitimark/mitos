@@ -508,6 +508,120 @@ theorem program_spec {γ : Type} {n : Nat} {heavy : Nat → Bool} (len : Nat) (h
     (init_inv n heavy len) (by simp [Sched.measure, Core.init, Sched.init, fuelFor])
   simpa [program] using this
 
+/-! ### The bound on every prefix of the log -/
+
+def awaitOf {γ : Type} (es : List (Ev γ)) : List Nat :=
+  es.filterMap fun | .await i _ => some i | _ => none
+
+/-- The jobs that the log launches and holds no `await` answer for, in launch order. -/
+def inFlight {γ : Type} (es : List (Ev γ)) : List Nat :=
+  (launchOf es).filter (· ∉ awaitOf es)
+
+theorem inFlight_append_le {γ : Type} (l q : List (Ev γ)) (hq : launchOf q = []) :
+    (inFlight (l ++ q)).length ≤ (inFlight l).length := by
+  have hl : launchOf (l ++ q) = launchOf l := by
+    rw [launchOf, List.filterMap_append]
+    exact (congrArg (launchOf l ++ ·) hq).trans (List.append_nil _)
+  rw [inFlight, inFlight, hl]
+  refine (List.monotone_filter_right _ fun i hi => ?_).length_le
+  rw [decide_eq_true_eq] at hi ⊢
+  rw [awaitOf, List.filterMap_append, List.mem_append] at hi
+  exact fun h => hi (.inl h)
+
+/-- After a whole `Trace`, the jobs in flight in the log are the ones running in the state. -/
+theorem trace_inFlight {γ : Type} {n : Nat} {heavy : Nat → Bool} {len : Nat} (hn : 1 ≤ n)
+    {c c' : Core γ} {es : List (Ev γ)} (t : Trace n heavy c es c') (hc : CInv n heavy len c) :
+    ∀ l : List (Ev γ), awaitOf l = c.sched.done → inFlight l = c.sched.running →
+      inFlight (l ++ es) = c'.sched.running := by
+  induction t with
+  | nil c => intro l _ hr; simpa using hr
+  | @launch c i s es c'' h _ ih =>
+    intro l hd hr
+    have hc' := launch_inv h hc
+    obtain ⟨rest, -, -, rfl⟩ := Sched.start?_eq_some h
+    have hi : i ∉ c.sched.done := by
+      have := not_mem_done hn hc' (i := i) (by simp)
+      rwa [hc'.res] at this
+    rw [List.append_cons]
+    refine ih hc' (l ++ [.launch i]) (by simpa [awaitOf] using hd) ?_
+    simp only [inFlight, hd] at hr
+    simp only [inFlight, launchOf, awaitOf, List.filterMap_append] at hd hr ⊢
+    simpa [hd, hi] using hr
+  | @complete c c1 out i v es c2 ha _ ih =>
+    intro l hd hr
+    obtain ⟨hc1, -⟩ := accept_inv hn hc ha
+    have hnd : c.sched.running.Nodup := by
+      obtain ⟨⟨k, -, hperm⟩, -, -⟩ := Sched.inv hn hc.reach
+      exact (List.nodup_append.mp (hperm.nodup_iff.mpr
+        ((List.nodup_range).sublist (List.take_sublist _ _)))).2.1
+    have hs : c1.sched = c.sched.finish i := by
+      unfold Core.accept at ha
+      split at ha
+      · cases ha; rfl
+      · cases ha
+    rw [← List.append_assoc]
+    refine ih hc1 _ ?_ ?_
+    · simpa [hs, Sched.finish, awaitOf, List.filterMap_append, List.filterMap_map,
+        Function.comp_def] using hd
+    · rw [hs, Sched.finish, hnd.erase_eq_filter, ← hr]
+      simp only [inFlight, launchOf, awaitOf, List.filterMap_append, List.filter_filter]
+      simp [List.filterMap_map]
+      grind
+
+/-- Every prefix of a `Trace` is a shorter `Trace` and then events that launch nothing. -/
+theorem trace_prefix {γ : Type} {n : Nat} {heavy : Nat → Bool} {c c' : Core γ}
+    {es : List (Ev γ)} (t : Trace n heavy c es c') :
+    ∀ p, p <+: es → ∃ es0 q c0, p = es0 ++ q ∧ Trace n heavy c es0 c0 ∧ launchOf q = [] := by
+  induction t with
+  | nil c =>
+    intro p hp
+    exact ⟨[], [], c, by simpa using hp, .nil c, rfl⟩
+  | @launch c i s es c'' h _ ih =>
+    intro p hp
+    rcases List.prefix_cons_iff.mp hp with rfl | ⟨p', rfl, hp'⟩
+    · exact ⟨[], [], c, rfl, .nil c, rfl⟩
+    · obtain ⟨es0, q, c0, rfl, t0, hq⟩ := ih p' hp'
+      exact ⟨.launch i :: es0, q, c0, rfl, .launch h t0, hq⟩
+  | @complete c c1 out i v es c2 ha _ ih =>
+    intro p hp
+    rcases List.prefix_or_prefix_of_prefix hp (List.prefix_append _ es) with hp | ⟨p', rfl⟩
+    · refine ⟨[], p, c, rfl, .nil c, ?_⟩
+      obtain ⟨r, hr⟩ := hp
+      have := congrArg launchOf hr
+      simp only [launchOf, List.filterMap_append] at this ⊢
+      simp [List.filterMap_map] at this
+      simpa using this.1
+    · obtain ⟨es0, q, c0, rfl, t0, hq⟩ := ih p' ((List.prefix_append_right_inj _).mp hp)
+      exact ⟨_, q, c0, by rw [List.append_assoc], .complete ha t0, hq⟩
+
+theorem trace_prefix_bound {γ : Type} {n : Nat} {heavy : Nat → Bool} {len : Nat} (hn : 1 ≤ n)
+    {c' : Core γ} {es p : List (Ev γ)} (t : Trace n heavy (Core.init len) es c')
+    (hp : p <+: es) : (inFlight p).length ≤ n := by
+  obtain ⟨es0, q, c0, rfl, t0, hq⟩ := trace_prefix t p hp
+  have hc := init_inv (γ := γ) n heavy len
+  have h0 : inFlight es0 = c0.sched.running := by
+    simpa using trace_inFlight hn t0 hc [] rfl rfl
+  exact (inFlight_append_le es0 q hq).trans
+    (h0 ▸ (Sched.inv hn (trace_spec hn t0 hc).1.reach).atMost)
+
+/-- For every answer the outside world could give, and at every point of the run's log, at most `n`
+jobs are launched and not yet awaited. It covers a run that ends by refusing an answer too. -/
+theorem program_prefix_bound {γ : Type} {n : Nat} {heavy : Nat → Bool} (len : Nat) (hn : 1 ≤ n)
+    (o : List (Ev γ) → Nat × γ) {p : List (Ev γ)}
+    (hp : p <+: (model o (program n heavy len) []).2) : (inFlight p).length ≤ n := by
+  obtain ⟨es, c', hes, hout, hfuel⟩ := program_spec (heavy := heavy) len hn o
+  rw [hes] at hp
+  generalize (model o (program n heavy len) []).1 = r at hout hfuel
+  rcases r with (_ | j | _) | c2
+  · exact absurd rfl hfuel
+  · obtain ⟨es0, v, rfl, t, -⟩ := hout
+    rcases List.prefix_concat_iff.mp hp with rfl | hp
+    · exact (inFlight_append_le es0 [.await j v] rfl).trans
+        (trace_prefix_bound hn t (List.prefix_refl _))
+    · exact trace_prefix_bound hn t hp
+  · exact hout.elim
+  · exact trace_prefix_bound hn hout.1 hp
+
 /-! ### Running it -/
 
 /-- What a caller may hook into a run. Both run on the scheduler's thread, before the next job
@@ -571,6 +685,18 @@ theorem reversedPair :
     (model (inOrder [1, 0, 2]) (program 2 noHeavy 3) []).2 =
       [.launch 0, .launch 1, .await 1 101, .done 1 101, .launch 2, .await 0 100, .done 0 100,
         .ready 0 100, .ready 1 101, .await 2 102, .done 2 102, .ready 2 102] := by
+  decide
+
+/-- `program_prefix_bound` is tight: two at once are reached, twice. A launch adds its job at once,
+and the `await` that names a job removes it. -/
+theorem prefixesOfReversedPair :
+    (model (inOrder [1, 0, 2]) (program 2 noHeavy 3) []).2.inits.map inFlight =
+      [[], [0], [0, 1], [0], [0], [0, 2], [2], [2], [2], [2], [], [], []] := by
+  decide
+
+/-- An answer for a job that is not running leaves the jobs in flight as they were. -/
+theorem foreignAnswerInFlight :
+    inFlight (model (fun _ => (7, 0)) (program 1 noHeavy 1) []).2 = [0] := by
   decide
 
 /-- A heavy job waits for everything before it to end, and holds back the jobs behind it. -/
