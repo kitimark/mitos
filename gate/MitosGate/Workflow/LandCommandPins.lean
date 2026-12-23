@@ -26,6 +26,9 @@ private def guard (word : String) : String :=
 
 private def steps : Node := .seq [
   checkout,
+  .map [("name", .text "Show that the turn started"), ("continue-on-error", .text "true"),
+    ("timeout-minutes", .text "1"), ("env", .map [("GH_TOKEN", .text "${{ github.token }}")]),
+    ("run", .text "python3 -IB .github/scripts/land-command/label.py now")],
   runStep "Prepare the candidate" "prepare" [("id", .text "prepare")] [],
   .map [("name", .text "Mint the Mitos source-push token"), ("id", .text "app"), ("if", .text needsPush),
     ("uses", .text "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510"),
@@ -39,7 +42,7 @@ private def steps : Node := .seq [
     ("env", .map [("GH_TOKEN", .text "${{ github.token }}"), ("MINT_OUTCOME", .text "${{ steps.app.outcome }}")]),
     ("run", .text "python3 -IB .github/scripts/land-command/report.py")]]
 
-/-- A job that changes the `landing` and `conflict` labels: no trusted environment, no App token, not in the queue. -/
+/-- A job that changes the landing and `conflict` labels: no trusted environment, no App token, not in the queue. -/
 private def labelJob (condition name phase : String) (extra stepExtra env : List (String × Node)) : Node :=
   .map (extra ++ [("if", .text condition), ("continue-on-error", .text "true"),
     ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "10"),
