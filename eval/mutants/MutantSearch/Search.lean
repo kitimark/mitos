@@ -83,41 +83,44 @@ theorem Universe.input_wf (u : Universe) (len n : Nat) : WellFormed (u.input len
 carries the proof that the input is well formed and that `falsify` returned the witness, so every
 hit refutes its property (`Hit.refutes`). -/
 structure Hit (R : Resolver) where
-  target  : Target
+  target  : Spec.Obligation
   input   : List Located
   witness : Witness
   index   : Nat
   wf      : WellFormed input
   falsified : falsify R input target = some witness
 
-/-- What the `Refute.lean` of a hit states is true: the Challenge property is false for `R`. -/
-theorem Hit.refutes {R : Resolver} (h : Hit R) : ¬ h.target.Holds R :=
+/-- What the `Refute.lean` of a hit states is true: the obligation is false for `R`. -/
+theorem Hit.refutes {p : Spec.Programs} (h : Hit p.resolve) : ¬ h.target.Holds p :=
   falsify_refutes h.wf h.falsified
+
+/-- The obligations the search decides. -/
+def searched : List Spec.Obligation := obligations.filter decides
 
 structure Result (R : Resolver) where
   /-- The targets found false, in the order asked. -/
   hits    : List (Hit R)
   /-- The targets not found false, when the search looked for each. -/
-  missing : List Target
-  /-- The first input at which any of `Target.all` is false, and the first such target. -/
+  missing : List Spec.Obligation
+  /-- The first input at which any of `searched` is false, and the first such target. -/
   first   : Option (Hit R)
   /-- How many inputs it tried. -/
   tried   : Nat
 
-def Result.found {R : Resolver} (r : Result R) : List Target := r.hits.map (·.target)
+def Result.found {R : Resolver} (r : Result R) : List Spec.Obligation := r.hits.map (·.target)
 
 /-- The hits in the order of `targets`. Only a search for each target (not `stopAtFirst`) has
 targets it missed. -/
-def Result.of {R : Resolver} (targets : List Target) (stopAtFirst : Bool) (hits : List (Hit R))
+def Result.of {R : Resolver} (targets : List Spec.Obligation) (stopAtFirst : Bool) (hits : List (Hit R))
     (first : Option (Hit R)) (tried : Nat) : Result R :=
   { hits := targets.filterMap fun t => hits.find? (·.target == t),
     missing := if stopAtFirst then [] else targets.filter fun t => !hits.any (·.target == t),
     first, tried }
 
 /-- Tries the inputs of `us` in order. With `stopAtFirst`, it stops at the first input where any of
-`Target.all` is false and reports every target of `targets` false there; otherwise it goes on until
+`searched` is false and reports every target of `targets` false there; otherwise it goes on until
 each of `targets` has its own first input, or the inputs run out. -/
-def search (R : Resolver) (us : List Universe) (targets : List Target) (stopAtFirst : Bool) :
+def search (R : Resolver) (us : List Universe) (targets : List Spec.Obligation) (stopAtFirst : Bool) :
     Result R := Id.run do
   let mut hits : List (Hit R) := []
   let mut first : Option (Hit R) := none
@@ -130,7 +133,7 @@ def search (R : Resolver) (us : List Universe) (targets : List Target) (stopAtFi
           return Result.of targets stopAtFirst hits first tried
         let fs := u.input len n
         tried := tried + 1
-        let check := if first.isNone then Target.all else open_
+        let check := if first.isNone then searched else open_
         -- `falsifyWith fs res ds t` is `falsify R fs t`, with `R fs` and `derivations fs`
         -- computed once for all targets.
         let res := R fs
@@ -186,8 +189,8 @@ def haveText (fsName : String) : Witness → String
   | .none => s!"  have := h {fsName} (by unfold WellFormed; decide)"
   | .id i => s!"  have := h {fsName} (by unfold WellFormed; decide) {i}"
 
-def theoremText (t : Target) (fsName : String) (w : Witness) : String :=
-  s!"theorem {t.thm} : ¬ Spec.{t.spec} Impl.resolve := by\n  intro h\n{haveText fsName w}\n" ++
+def theoremText (o : Spec.Obligation) (fsName : String) (w : Witness) : String :=
+  s!"theorem {nameOf o} : ¬ Spec.Obligation.Holds ⟨Impl.resolve, Impl.impact⟩ .{nameOf o} := by\n  intro h\n{haveText fsName w}\n" ++
     "  revert this\n  decide\n"
 
 /-- The `Refute.lean` for `hits`, in the shape of the hand-written ones: one `fsN` per distinct input,
@@ -202,37 +205,41 @@ def refuteText {R : Resolver} (hits : List (Hit R)) : String := Id.run do
     if i == inputs.size then inputs := inputs.push h.input
     thms := thms.push (theoremText h.target s!"fs{i}" h.witness)
   let defs := (inputs.toList.zipIdx.map fun (fs, i) => inputText s!"fs{i}" fs)
-  return "import Mitos.Impl.Resolve\nimport Mitos.Impl.Impact\n\nnamespace Mitos.Refute\nopen Mitos\n\n" ++
+  return "import Mitos.Core.Spec.Obligation\nimport Mitos.Impl.Resolve\nimport Mitos.Impl.Impact\n\nnamespace Mitos.Refute\nopen Mitos\n\n" ++
     "def strNoLiterals (cs : List Char) : String := String.ofList cs\n\n" ++
     "\n".intercalate defs ++ "\n" ++ "\n".intercalate thms.toList ++ "\nend Mitos.Refute\n"
 
 /-! ### The program `mitos-refute` runs -/
 
-/-- `run R [out, mode, thm…]`. `mode` is `all` (each named theorem's own first input, over `u1` then
+/-- `run R [out, mode, name…]`. `mode` is `all` (each named obligation's own first input, over `u1` then
 `u2`), `first` (the first input where any target is false, over `u1` then `u2`), or `control` (as
 `first` over `u1` only, for the unmutated resolver). It writes `out` when it finds anything and
 prints one line per fact, after any message Lean printed while it elaborated the file:
-`search: tried N`, `search: first <thm> <index>`, `search: found <thm> <index>`,
-`search: missing <thm>`. -/
+`search: tried N`, `search: first <name> <index>`, `search: found <name> <index>`,
+`search: missing <name>`, and `search: undecided <name>` for each obligation asked for that it does not
+decide. -/
 def run (R : Resolver) (args : List String) : IO UInt32 := do
   let out :: mode :: names := args
-    | IO.eprintln "usage: <run file> <out> all|first|control [<theorem>...]"; return 2
-  let mut named : List Target := []
+    | IO.eprintln "usage: <run file> <out> all|first|control [<obligation>...]"; return 2
+  let mut named : List Spec.Obligation := []
   for n in names do
-    match Target.ofThm? n with
-    | some t => named := named ++ [t]
-    | none => IO.eprintln s!"not a resolver theorem the search decides: {n}"; return 2
+    match ofName? n with
+    | some o => named := named ++ [o]
+    | none => IO.eprintln s!"not an obligation: {n}"; return 2
   let (us, stop) ← match mode with
     | "all" => pure ([u1, u2], false)
     | "first" => pure ([u1, u2], true)
     | "control" => pure ([u1], true)
     | m => do IO.eprintln s!"unknown mode {m}"; return 2
-  let targets := if mode == "all" then named else Target.all
+  let targets := if mode == "all" then named.filter decides else searched
   let r := search R us targets stop
   IO.println s!"search: tried {r.tried}"
-  if let some h := r.first then IO.println s!"search: first {h.target.thm} {h.index}"
-  for h in r.hits do IO.println s!"search: found {h.target.thm} {h.index}"
-  for t in r.missing do IO.println s!"search: missing {t.thm}"
+  let asked := match mode with | "all" => named | "control" => obligations | _ => []
+  for o in asked.filter (!decides ·) do
+    IO.println s!"search: undecided {nameOf o}"
+  if let some h := r.first then IO.println s!"search: first {nameOf h.target} {h.index}"
+  for h in r.hits do IO.println s!"search: found {nameOf h.target} {h.index}"
+  for t in r.missing do IO.println s!"search: missing {nameOf t}"
   unless r.hits.isEmpty || mode == "control" do IO.FS.writeFile out (refuteText r.hits)
   return 0
 
