@@ -32,8 +32,12 @@ name = "MitosProtocol"
 globs = ["MitosProtocol.+"]
 
 # `mitos-gate core` writes this library, whose holes are `sorry`, before each comparison. It has no
-# tracked source, so it is not a default target.
+# tracked source, so it is not a default target. The comparator needs the holes, so their warning is
+# off, and any other Lean warning in a Challenge fails its build, as `--wfail` would. `warningAsError`
+# does not reach the warning about importing a deprecated module, so an argument names that one.
 [[lean_lib]]
 name = "MitosChallenge"
 srcDir = ".lake/challenge"
 globs = ["Challenge.+"]
+leanOptions = { warn.sorry = false, warningAsError = true }
+moreLeanArgs = ["--error=Lean.deprecatedModuleExt"]

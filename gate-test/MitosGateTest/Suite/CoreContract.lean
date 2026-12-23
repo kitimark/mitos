@@ -152,6 +152,23 @@ def run (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun tmp => do
     let (outcome, out) ← judge packages core c.contract
     expect s!"refused: {c.name}" (outcome == c.expect && Workspace.has out c.error) out
   IO.FS.writeFile (proofs / "Correct.lean") unproved
+  -- `core/lakefile.toml` makes every warning in a Challenge an error, but for the one about its holes.
+  let old := core / "Mitos" / "Core" / "Old.lean"
+  let warns := { resolver with
+    imports := resolver.imports ++ ["Mitos.Core.Old"]
+    decls := resolver.decls ++ [.goal "Mitos.Proofs.old" "_root_.Mitos.Old"] }
+  write core [warns]
+  for (what, header, attr, line, message) in [
+      ("deprecated name", "", "@[deprecated \"unused\" (since := \"2026-12-23\")]\n", 13,
+        "`Mitos.Old` has been deprecated"),
+      ("deprecated import", "deprecated_module \"unused\" (since := \"2026-12-23\")\n\n", "", 4,
+        "'Mitos.Core.Old' has been deprecated")] do
+    IO.FS.writeFile old s!"module\n\n{header}{attr}public def Mitos.Old : Prop := True\n"
+    let (outcome, out) ← judge packages core warns
+    expect s!"refused: a Challenge that warns about a {what}"
+      (outcome == .failed .noJudgment && Workspace.has out s!"error: .lake/challenge/Challenge/Core.lean:{line}:" &&
+        Workspace.has out message && !Workspace.has out "declaration uses") out
+  IO.FS.removeFile old
   write core [resolver]
   IO.FS.removeFile (core / sourcePath resolver.challenge)
   let (outcome, out) ← judge packages core resolver
