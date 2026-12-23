@@ -13,7 +13,7 @@ Two modules imported `Mitos.Impl.Resolve` directly. Reverse traversal found 20
 downstream modules in the sample. In the selected elaborated environments, 26
 source-mapped declarations in nine modules referred directly to the constant
 `Mitos.Impl.resolve`. They included ten of the twelve theorem names in the
-[comparator configuration](../core/comparator.json). The two counts describe
+[comparator configuration](https://github.com/kitimark/mitos/blob/d2a89df941815ccc16dc913198a3c23cbed9bf1f/core/comparator.json). The two counts describe
 different relationships. Neither predicts the number of failures.
 
 Start at [the runner call](https://github.com/kitimark/mitos/blob/d2a89df941815ccc16dc913198a3c23cbed9bf1f/run/MitosRun/Graph.lean#L136-L142).

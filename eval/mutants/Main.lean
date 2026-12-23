@@ -56,7 +56,9 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   enters or opens a name outside the namespaces it may use, changes an edited file's header, or
   adds, moves or removes a `module`, `prelude`, `public`, `meta` or `all`.
   UNBOUND: the mutant's implementation alone does not build the approved definition holes.
-  Before anything else, it builds the approved Challenge and compares what Lean declares in it
+  A Challenge theorem here is one of core/Challenge/Resolver.lean, which states each obligation of
+  the approved Challenge as a theorem of its own.
+  Before anything else, it builds that file and compares what Lean declares in it
   and how Lean's parser reads it with what its line reader read, and it builds every Challenge it
   will generate for the cases and compares what Lean declares in each with what it must state; any
   difference stops it (exit 2)."
@@ -809,9 +811,10 @@ def readApproved (root : System.FilePath) (skip : String → Bool := fun _ => fa
   let config ← match Json.parse (← IO.FS.readFile (core / "comparator.json")) with
     | .ok j => pure j
     | .error e => throw s!"core/comparator.json: {e}"
-  let chalModule ← match config.getObjValAs? String "challenge_module" with
-    | .ok m => pure m
-    | .error e => throw s!"core/comparator.json: {e}"
+  -- The runner reads one theorem per obligation, and the approved `Challenge.Core` has one for all.
+  -- `Mitos.Spec.correct_iff_twelve` restates this file's list and proves it equivalent to
+  -- `Mitos.Spec.Correct`. Nothing compares the file with that theorem, so an edit here needs review.
+  let chalModule := "Challenge.Resolver"
   let chalPath := "/".intercalate (chalModule.splitOn ".") ++ ".lean"
   let some chalSrc := files.lookup chalPath | throw s!"core/{chalPath} not found"
   let challenge ← match readChallenge chalSrc with

@@ -143,7 +143,7 @@ revision and evidence gaps independently of the complete fixture.
 
 Extend the [extractor](../core/Mitos/Core/Obligations.lean), [admission](../core/Mitos/Core/Spec/Run.lean)
 and [resolver](../core/Mitos/Core/Spec/Resolve.lean) contracts in Lean. Preserve every property of the
-[resolver Challenge](../core/Challenge/Resolver.lean) under the new semantics.
+[obligations](../core/Mitos/Core/Spec/Obligation.lean) under the new semantics.
 
 - Prove anchoring of every field, grouping, file order, uniqueness, model soundness and
   completeness at occurrence granularity. Prove admission accounts for inputs, preserves

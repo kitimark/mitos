@@ -4,6 +4,8 @@ public import Mitos.Core.Spec
 
 @[expose] public section
 
+-- Read by the mutant runner only (`eval/mutants`). The approved Challenge is `Challenge.Core`.
+
 def Mitos.Impl.resolve : Mitos.Resolver := sorry
 def Mitos.Impl.impact : List Mitos.Edge → String → List String := sorry
 

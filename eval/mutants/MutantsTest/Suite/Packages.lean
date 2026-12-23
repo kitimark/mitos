@@ -10,8 +10,8 @@ meta import MutantsTest.Support
 /-!
 P1 to P25: `mitos-mutants` reuses core's packages. While judging one case in the checkout,
 it prepares a scratch copy of core, then judges the case there. The copy requires a scratch git
-package that the Challenge and a proof import, and the proof runs a command of that package which
-appends to one of the package's files. `lake update` (in the copy's core, root and
+package that the Challenge, the list of theorems the runner reads and a proof import, and the proof
+runs a command of that package which appends to one of the package's files. `lake update` (in the copy's core, root and
 `eval/mutants`, which share core's packages) clones the packages from their URLs. `lake build`
 builds core there. The second verdict and summary must match the first. The run must leave the
 copy's packages tree byte for byte as it was, though that command tried to write in it, and fetch
@@ -197,6 +197,7 @@ def prepareCopy (root tmp : FilePath) : CheckM FilePath := do
   let h ← IO.FS.Handle.mk (wt / "core" / "lakefile.toml") .append
   h.putStr s!"\n[[require]]\nname = \"toypkg\"\ngit = \"{toy}\"\nrev = \"{rev}\"\n"
   h.flush
+  insertImport (wt / "core" / "Challenge" / "Core.lean") "public import Mitos.Core.Spec.Obligation\n"
   insertImport (wt / "core" / "Challenge" / "Resolver.lean") "public import Mitos.Core.Spec\n"
   insertImport (wt / "core" / "Mitos" / "Proofs" / "Impact.lean") "public import Mitos.Impl.Impact\n"
   let impact := wt / "core" / "Mitos" / "Proofs" / "Impact.lean"
