@@ -1,0 +1,7 @@
+environment: production
+workload: checkout
+environments: a
+Workload: b
+pre-environment: c
+workload_x: d
+# environment and workload

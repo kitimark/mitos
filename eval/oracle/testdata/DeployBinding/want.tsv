@@ -1,0 +1,166 @@
+# case	type	field=text...
+binding	deploy.binding	environment=production	workload=checkout	key=AUDIT_ADDR	service=south
+binding	deploy.binding	environment=production	workload=checkout	key=STATUS_ADDR	service=north
+body-environment	deploy.binding-gap	at=environment
+body-environment-comment	deploy.binding-gap	at=environment
+body-workload	deploy.binding-gap	at=environment
+clean-characters	deploy.workload	environment=production	workload=checkout	program=example.test/shop/cmd/a
+crlf	deploy.binding-gap	at=environment
+deeper-first	deploy.binding-gap	environment=production	workload=checkout	at=env:
+entries	deploy.binding-gap	environment=production	workload=checkout	at="program":
+entries	deploy.binding-gap	environment=production	workload=checkout	at=-
+entries	deploy.binding-gap	environment=production	workload=checkout	at=---
+entries	deploy.binding-gap	environment=production	workload=checkout	at=größe:
+entries	deploy.binding-gap	environment=production	workload=checkout	at=ports:
+entries	deploy.binding-gap	environment=production	workload=checkout	at=replicas
+entries	deploy.binding-gap	environment=production	workload=checkout	at=}
+entries-near-words	deploy.binding-gap	environment=production	workload=checkout	at=Workload:
+entries-near-words	deploy.binding-gap	environment=production	workload=checkout	at=environments:
+entries-near-words	deploy.binding-gap	environment=production	workload=checkout	at=pre-environment:
+entries-near-words	deploy.binding-gap	environment=production	workload=checkout	at=workload_x:
+env-column-zero	deploy.binding-gap	environment=production	workload=checkout	at=-
+env-column-zero	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-comment	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-dash	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-flow	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-indent	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-key-comment	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-key-quoted	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-key-reserved	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-service-first	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-then-entry	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-then-entry	deploy.binding-gap	environment=production	workload=checkout	at=replicas:
+env-then-program	deploy.binding-gap	environment=production	workload=checkout	at=env:
+env-then-program	deploy.binding-gap	environment=production	workload=checkout	at=program:
+env-three-spaces	deploy.binding-gap	environment=production	workload=checkout	at=env:
+head-comment	deploy.binding-gap	at=environment
+head-indented	deploy.binding-gap	at=environment
+head-later	deploy.binding-gap	at=environment
+head-marker	deploy.binding-gap	at=environment
+head-only	deploy.binding-gap	at=environment
+head-quoted	deploy.binding-gap	at=environment
+head-reserved	deploy.binding-gap	at=environment
+head-swapped	deploy.binding-gap	at=environment
+head-then-space	deploy.binding-gap	at=environment
+head-then-tab	deploy.binding-gap	at=environment
+item-gaps	deploy.binding	environment=production	workload=checkout	key=GOOD	service=north
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=BARE	at=BARE
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=COMMENT	at=service:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=EMPTY	at=value:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=EXTRA	at=service:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=FROM	at=valueFrom:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=HASH	at=value:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=KEY	at=9a.b_/-C:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=LAST	at=LAST
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=NEAR	at=host-name:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=NOTE	at=value:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=NOTHING	at=value:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=PUNCTUATION	at=value:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=QUOTED	at=service:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=SINGLE	at=service:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=SPACES	at=service:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=TRAILING	at=service:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=TWICE	at=service:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=VALUE	at=value:
+item-gaps	deploy.binding-gap	environment=production	workload=checkout	key=WORDS	at=value:
+later-item-unsafe	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-continued	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-dash	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-key-empty	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-key-quoted	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-key-space	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-key-unicode	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-no-colon	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-no-space	deploy.binding-gap	environment=production	workload=checkout	at=env:
+line-tagged	deploy.binding-gap	environment=production	workload=checkout	at=env:
+no-final-newline	deploy.binding	environment=production	workload=checkout	key=STATUS_ADDR	service=north
+no-items	deploy.binding-gap	environment=production	workload=checkout	at=env:
+one-key	deploy.binding	environment=production	workload=checkout	key=ADDR	service=north
+one-key	deploy.binding	environment=production	workload=checkout	key=ADDR	service=south
+program	deploy.workload	environment=production	workload=checkout	program=example.test/shop/cmd/a
+program-comment	deploy.binding-gap	environment=production	workload=checkout	at=program:
+program-quoted	deploy.binding-gap	environment=production	workload=checkout	at=program:
+program-reserved	deploy.binding-gap	environment=production	workload=checkout	at=program:
+program-then-deeper	deploy.binding-gap	environment=production	workload=checkout	at=program:
+program-then-entry	deploy.binding-gap	environment=production	workload=checkout	at=program:
+program-then-entry	deploy.binding-gap	environment=production	workload=checkout	at=replicas:
+program-trailing-space	deploy.binding-gap	environment=production	workload=checkout	at=program:
+program-twice	deploy.binding-gap	environment=production	workload=checkout	at=program:
+program-unicode	deploy.binding-gap	environment=production	workload=checkout	at=program:
+quote-after-spaces	deploy.binding-gap	environment=production	workload=checkout	at=env:
+quote-alone	deploy.binding-gap	environment=production	workload=checkout	at=env:
+quote-in-quotes	deploy.binding-gap	environment=production	workload=checkout	at=env:
+quote-open	deploy.binding-gap	environment=production	workload=checkout	at=env:
+quote-then-comment	deploy.binding-gap	environment=production	workload=checkout	at=env:
+quote-then-space	deploy.binding-gap	environment=production	workload=checkout	at=env:
+quote-unsafe	deploy.binding-gap	environment=production	workload=checkout	at=env:
+scalar-characters	deploy.workload	environment=P0-a.b_c/d~e+f	workload=nothing	program=yesterday
+second-name	deploy.binding-gap	environment=production	workload=checkout	at=env:
+second-name-later	deploy.binding-gap	environment=production	workload=checkout	at=env:
+service-scalars	deploy.binding	environment=production	workload=checkout	key=G0	service=yes1
+service-scalars	deploy.binding	environment=production	workload=checkout	key=G1	service=none
+service-scalars	deploy.binding	environment=production	workload=checkout	key=G2	service=a.on
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=B0	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=B1	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=B2	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=B3	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=B4	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=B5	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=EMPTY	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R0	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R1	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R2	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R3	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R4	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R5	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R6	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R7	at=service:
+service-scalars	deploy.binding-gap	environment=production	workload=checkout	key=R8	at=service:
+skipped-binding	deploy.binding	environment=production	workload=checkout	key=STATUS_ADDR	service=north
+skipped-binding	deploy.binding-gap	environment=production	workload=checkout	key=BARE	at=BARE
+skipped-program	deploy.workload	environment=production	workload=checkout	program=example.test/shop/cmd/a
+tab-after-colon	deploy.binding-gap	environment=production	workload=checkout	at=env:
+tab-comment	deploy.binding-gap	environment=production	workload=checkout	at=program:
+tab-first	deploy.binding-gap	environment=production	workload=checkout	at=env:
+tab-in-value	deploy.binding-gap	environment=production	workload=checkout	at=env:
+tab-later	deploy.binding-gap	environment=production	workload=checkout	at=env:
+tab-line-env	deploy.binding-gap	environment=production	workload=checkout	at=env:
+tab-line-first	deploy.binding-gap	at=environment
+tab-line-program	deploy.binding-gap	environment=production	workload=checkout	at=program:
+unclean-0000	deploy.binding-gap	at=environment
+unclean-0008	deploy.binding-gap	at=environment
+unclean-000b	deploy.binding-gap	at=environment
+unclean-000d	deploy.binding-gap	at=environment
+unclean-001f	deploy.binding-gap	at=environment
+unclean-007f	deploy.binding-gap	at=environment
+unclean-009f	deploy.binding-gap	at=environment
+unclean-2028	deploy.binding-gap	at=environment
+unclean-2029	deploy.binding-gap	at=environment
+unclean-braces	deploy.binding-gap	at=environment
+unclean-braces-value	deploy.binding-gap	at=environment
+unclean-feff	deploy.binding-gap	at=environment
+unclean-fffe	deploy.binding-gap	at=environment
+unclean-ffff	deploy.binding-gap	at=environment
+unparsed	deploy.binding-gap	at=environment
+unsafe-21	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-22	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-26	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-27	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-2a	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-3b	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-3c	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-3e	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-3f	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-5b	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-5c	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-5d	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-5e	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-60	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-7b	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-7c	deploy.binding-gap	environment=production	workload=checkout	at=env:
+unsafe-7d	deploy.binding-gap	environment=production	workload=checkout	at=env:
+value-unicode	deploy.binding-gap	environment=production	workload=checkout	at=env:
+words-as-texts	deploy.binding	environment=production	workload=checkout	key=name	service=name
+words-as-texts	deploy.binding	environment=production	workload=checkout	key=workload	service=environment
+words-in-comment	deploy.binding-gap	at=environment
+words-next-to-text	deploy.binding-gap	at=environment

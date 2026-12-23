@@ -1,0 +1,7 @@
+environment: production
+workload: checkout
+env:
+  - name: STATUS_ADDR
+    service: north
+  - name: AUDIT_ADDR
+    service: south

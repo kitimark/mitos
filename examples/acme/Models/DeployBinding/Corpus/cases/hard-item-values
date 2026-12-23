@@ -1,0 +1,17 @@
+environment: staging
+workload: billing
+env:
+  - name: A_ADDR
+    service: 'ledger'
+  - name: B_ADDR
+    service: ledger # now
+  - name: C_ADDR
+    service: no
+  - name: D_ADDR
+    service: 10
+  - name: E_ADDR
+    service:  ledger
+  - name: F_ADDR
+    service:
+  - name: G_ADDR
+    service: ledger:443

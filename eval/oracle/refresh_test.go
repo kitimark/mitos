@@ -82,10 +82,11 @@ func TestFixtureCorpora(t *testing.T) {
 
 func TestSummaryNamesTheTools(t *testing.T) {
 	for model, want := range map[string]*regexp.Regexp{
-		"GoImport":   regexp.MustCompile(`^GoImport: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
-		"GoGrpcStub": regexp.MustCompile(`^GoGrpcStub: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
-		"GoEnv":      regexp.MustCompile(`^GoEnv: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
-		"GhaUses":    regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
+		"GoImport":      regexp.MustCompile(`^GoImport: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GoGrpcStub":    regexp.MustCompile(`^GoGrpcStub: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GoEnv":         regexp.MustCompile(`^GoEnv: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GhaUses":       regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
+		"DeployBinding": regexp.MustCompile(`^DeployBinding: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
 	} {
 		t.Run(model, func(t *testing.T) {
 			line, _, err := refresh(copyCorpus(t, model), false)
@@ -154,9 +155,16 @@ var refusals = []struct{ model, file, needle string }{
 	{"GhaUses", "complex-key", "a key is not a scalar"},
 	{"GhaUses", "own-alias", "the alias 'j' is not resolved"},
 	{"GhaUses", "no-document", "expected a single document, found 0"},
+	{"DeployBinding", "not-utf8", "the file is not UTF-8"},
+	{"DeployBinding", "colon-value", "L4YAML refuses it"},
+	{"DeployBinding", "percent-value", "L4YAML refuses it"},
+	{"DeployBinding", "at-value", "L4YAML refuses it"},
+	{"DeployBinding", "dash-value", "L4YAML refuses it"},
+	{"DeployBinding", "nested-under-value", "L4YAML refuses it"},
+	{"DeployBinding", "between-indents", "L4YAML refuses it"},
 }
 
-// One corpus holds every refused case of a model, because each GhaUses refresh starts Lean.
+// One corpus holds every refused case of a model, because each GhaUses or DeployBinding refresh starts Lean.
 func TestRefusedCaseWritesNothing(t *testing.T) {
 	for model := range oracles {
 		t.Run(model, func(t *testing.T) {
