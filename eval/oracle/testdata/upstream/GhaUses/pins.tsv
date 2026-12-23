@@ -1,0 +1,14 @@
+# repository	url	commit	path	blob	licence (SPDX)
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	.github/workflows/ci-build.yaml	c701cff08c47e0fc20c22f9058e757027c88c6c9	Apache-2.0
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	.github/workflows/image.yaml	fbbeefd6f9e86083181eb095aa2fd263d71efd18	Apache-2.0
+cli	https://github.com/cli/cli	3d5a9e355a837f2f5ee78d7484c118cc1342ad1a	.github/workflows/deployment.yml	5d5627a695ab3059306eb2556742ccd46c4d58df	MIT
+cli	https://github.com/cli/cli	3d5a9e355a837f2f5ee78d7484c118cc1342ad1a	.github/workflows/go.yml	33b085bf49fa58fb1edb924cfefebfc89962836e	MIT
+cobra	https://github.com/spf13/cobra	88b30ab89da2d0d0abb153818746c5a2d30eccec	.github/workflows/test.yml	a7bf8c4f36d4a20d9cd42c2285dcacdd7ac004e1	Apache-2.0
+etcd	https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	.github/workflows/codeql-analysis.yml	a8468a3527d375a38e1530556ecd7513532525fd	Apache-2.0
+go-redis	https://github.com/redis/go-redis	6f2b2639e563b11709e06f42bc0addbfb5a1abb6	.github/workflows/build.yml	05474015e8744e9fa20eee5a04b926e74124649e	BSD-2-Clause
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	.github/workflows/testing.yml	de029e5b4f97e7974a29ebe8ff94a5d7f958a19d	Apache-2.0
+prometheus	https://github.com/prometheus/prometheus	e2e28adeee2c5883d000fc82aca6008cfbf7e96d	.github/workflows/ci.yml	24fb75d6f8a688e5152296a25021cb88f1541c56	Apache-2.0
+tailscale	https://github.com/tailscale/tailscale	cbc74fe48ef1b1649f69a4d9a602319427e25102	.github/workflows/installer.yml	757c1fd9eef7e7dc72c36f3f355f923debbb14ab	BSD-3-Clause
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	.github/workflows/release.yaml	4859aeb0c8144a67879511fc95e1a32e6bf5ebdc	MIT
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	.github/workflows/test-unit.yaml	ec7667f71c1bcc97b931d5820f325fa9ea7b7312	MIT
+zap	https://github.com/uber-go/zap	5b81b37b81b8e2ed447a6f57991e372ee4fa5c8f	.github/workflows/go.yml	52b61521940a8a97f9747ff66668abd421bc4818	MIT

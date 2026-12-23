@@ -83,11 +83,11 @@ func TestRefresh(t *testing.T) {
 	}
 }
 
-// TestUpstream reads each pinned .proto file of ../testdata/upstream with protoRpc and compares the rows with
-// ../testdata/upstream/ProtoRpc.tsv, whose case is the file's repository/path. It fails, and does not skip,
-// when a file is not fetched: run ../trace/fetch-pins.sh on ../testdata/upstream first.
+// TestUpstream reads each pinned .proto file of ../testdata/upstream/ProtoRpc with protoRpc and compares
+// the rows with its want.tsv, whose case is the file's repository/path. It fails, and does not skip,
+// when a file is not fetched: run ../trace/fetch-pins.sh on ../testdata/upstream/ProtoRpc first.
 func TestUpstream(t *testing.T) {
-	const dir = "../testdata/upstream"
+	const dir = "../testdata/upstream/ProtoRpc"
 	pins, err := os.ReadFile(filepath.Join(dir, "pins.tsv"))
 	if err != nil {
 		t.Fatal(err)
@@ -96,13 +96,13 @@ func TestUpstream(t *testing.T) {
 	files := 0
 	for line := range strings.Lines(string(pins)) {
 		cells := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
-		if strings.HasPrefix(line, "#") || len(cells) < 4 || !strings.HasSuffix(cells[3], ".proto") {
+		if strings.HasPrefix(line, "#") || len(cells) < 4 {
 			continue
 		}
 		file := cells[0] + "/" + cells[3]
 		src, err := os.ReadFile(filepath.Join(dir, "repos", file))
 		if err != nil {
-			t.Fatalf("%v: run eval/oracle/trace/fetch-pins.sh eval/oracle/testdata/upstream first, which needs the network", err)
+			t.Fatalf("%v: run eval/oracle/trace/fetch-pins.sh eval/oracle/testdata/upstream/ProtoRpc first, which needs the network", err)
 		}
 		found, err := protoRpc(src)
 		if err != nil {
@@ -114,16 +114,16 @@ func TestUpstream(t *testing.T) {
 		files++
 	}
 	if files == 0 {
-		t.Fatal("../testdata/upstream/pins.tsv has no .proto file")
+		t.Fatal("../testdata/upstream/ProtoRpc/pins.tsv has no file")
 	}
 	slices.Sort(rows)
 	rows = slices.Compact(rows)
 	got := strings.Join(append([]string{"# case\ttype\tfield=text..."}, rows...), "\n") + "\n"
-	want, err := os.ReadFile(filepath.Join(dir, "ProtoRpc.tsv"))
+	want, err := os.ReadFile(filepath.Join(dir, "want.tsv"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != string(want) {
-		t.Fatalf("protocompile reads other rows than ../testdata/upstream/ProtoRpc.tsv:\n%s", got)
+		t.Fatalf("protocompile reads other rows than ../testdata/upstream/ProtoRpc/want.tsv:\n%s", got)
 	}
 }

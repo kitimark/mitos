@@ -1,17 +1,4 @@
 # case	type	field=text...
-cobra-command	go.import	alias=flag	package=github.com/spf13/pflag
-cobra-command	go.import	package=bytes
-cobra-command	go.import	package=context
-cobra-command	go.import	package=errors
-cobra-command	go.import	package=fmt
-cobra-command	go.import	package=io
-cobra-command	go.import	package=os
-cobra-command	go.import	package=path/filepath
-cobra-command	go.import	package=sort
-cobra-command	go.import	package=strings
-gopls-main	go.import	alias=versionpkg	package=golang.org/x/tools/gopls/internal/version
-gopls-main	go.import	package=golang.org/x/telemetry
-gopls-main	go.import	package=golang.org/x/tools/gopls/internal/cmd
 hard-after-imports	go.import	package=a
 hard-after-imports	go.import	package=b
 hard-alias	go.import	alias=.	package=strings
@@ -40,69 +27,3 @@ hard-separators	go.import	package=d
 hard-separators	go.import	package=e
 hard-separators	go.import	package=f
 hard-unicode	go.import	package=example.com/café
-kube-scheduler	go.import	alias=_	package=k8s.io/component-base/logs/json/register
-kube-scheduler	go.import	alias=_	package=k8s.io/component-base/metrics/prometheus/clientgo
-kube-scheduler	go.import	alias=_	package=k8s.io/component-base/metrics/prometheus/version
-kube-scheduler	go.import	package=k8s.io/component-base/cli
-kube-scheduler	go.import	package=k8s.io/kubernetes/cmd/kube-scheduler/app
-kube-scheduler	go.import	package=os
-rsc-quote	go.import	package=rsc.io/sampler
-tailscale-serialnumber	go.import	package=C
-tailscale-serialnumber	go.import	package=fmt
-tailscale-serialnumber	go.import	package=strings
-tailscale-serialnumber	go.import	package=tailscale.com/types/logger
-tailscale-serialnumber	go.import	package=tailscale.com/util/syspolicy/policyclient
-traefik-main	go.import	alias=cmdVersion	package=github.com/traefik/traefik/v3/cmd/version
-traefik-main	go.import	alias=gokitmetrics	package=github.com/go-kit/kit/metrics
-traefik-main	go.import	alias=otypes	package=github.com/traefik/traefik/v3/pkg/observability/types
-traefik-main	go.import	alias=stdlog	package=log
-traefik-main	go.import	alias=tcli	package=github.com/traefik/traefik/v3/pkg/cli
-traefik-main	go.import	alias=traefiktls	package=github.com/traefik/traefik/v3/pkg/tls
-traefik-main	go.import	package=context
-traefik-main	go.import	package=crypto/x509
-traefik-main	go.import	package=fmt
-traefik-main	go.import	package=github.com/coreos/go-systemd/v22/daemon
-traefik-main	go.import	package=github.com/go-acme/lego/v5/challenge
-traefik-main	go.import	package=github.com/rs/zerolog/log
-traefik-main	go.import	package=github.com/sirupsen/logrus
-traefik-main	go.import	package=github.com/spiffe/go-spiffe/v2/workloadapi
-traefik-main	go.import	package=github.com/traefik/paerser/cli
-traefik-main	go.import	package=github.com/traefik/traefik/v3/cmd
-traefik-main	go.import	package=github.com/traefik/traefik/v3/cmd/healthcheck
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/collector
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/config/dynamic
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/config/runtime
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/config/static
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/middlewares/accesslog
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/observability/logs
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/observability/metrics
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/observability/tracing
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/provider/acme
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/provider/aggregator
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/provider/tailscale
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/provider/traefik
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/proxy
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/proxy/httputil
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/redactor
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/safe
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/server
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/server/middleware
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/server/service
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/tcp
-traefik-main	go.import	package=github.com/traefik/traefik/v3/pkg/version
-traefik-main	go.import	package=io
-traefik-main	go.import	package=maps
-traefik-main	go.import	package=net/http
-traefik-main	go.import	package=os
-traefik-main	go.import	package=os/signal
-traefik-main	go.import	package=slices
-traefik-main	go.import	package=strings
-traefik-main	go.import	package=syscall
-traefik-main	go.import	package=time
-zap-logger	go.import	package=fmt
-zap-logger	go.import	package=go.uber.org/zap/internal/bufferpool
-zap-logger	go.import	package=go.uber.org/zap/internal/stacktrace
-zap-logger	go.import	package=go.uber.org/zap/zapcore
-zap-logger	go.import	package=io
-zap-logger	go.import	package=os
-zap-logger	go.import	package=strings
