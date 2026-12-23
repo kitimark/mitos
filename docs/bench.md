@@ -78,7 +78,8 @@ the check stops. A missing commit never falls back to a newer one.
   or saving an Actions cache. It fetches the head by SHA without a token.
   Only the trusted checkout drives Lake outside Bubblewrap. The comparison
   sandboxes have no credentials or network, with private writable build
-  and result directories. The normal per-file workers remain isolated.
+  and result directories. The normal workers of `extract run` stay sandboxed,
+  one process to a batch of files.
 - Only the publisher has PR write permission, for the result comment.
   It reads at most 16 KiB of benchmark archive and checks the digest
   from the worker. Only a single
