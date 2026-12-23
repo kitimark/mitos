@@ -473,17 +473,18 @@ private def verification (root tmp clones : System.FilePath) (onReq : String →
 unlike its case. They leave `outPin` and `outDiff`, which `offlineQueries` reads. -/
 private def pinnedScans (tmp bin clones : System.FilePath) (commit : String → String)
     (flags : List String) : IO (List (String × Bool)) := do
-  -- --expect differs from the pinned pairs, and a pin differs from its case
+  -- --expect differs from the pinned pairs, and a pin differs from its fetched file
   let corpus := tmp / "corpus"
-  IO.FS.createDirAll (corpus / "cases")
+  IO.FS.createDirAll (corpus / "repos" / "web")
+  IO.FS.createDirAll (corpus / "repos" / "sdk")
   IO.FS.writeFile (corpus / "pins.tsv")
-    ("# case\tpath\trepository\trevision\tlicence (SPDX)\n" ++
-      s!"web\tgo.mod\tfile://{tmp}/web\t{commit "web"}\tMIT\n" ++
-      s!"sdk\tgo.mod\tfile://{tmp}/sdk\t{commit "sdk"}\tMIT\n")
+    ("# repository\turl\tcommit\tpath\tblob\tlicence (SPDX)\n" ++
+      s!"web\tfile://{tmp}/web\t{commit "web"}\tgo.mod\t-\tMIT\n" ++
+      s!"sdk\tfile://{tmp}/sdk\t{commit "sdk"}\tgo.mod\t-\tMIT\n")
   let (_, webMod) ← sh "git" #["-C", (tmp / "web").toString, "show", s!"{commit "web"}:go.mod"]
-  IO.FS.writeFile (corpus / "cases" / "web") webMod
+  IO.FS.writeFile (corpus / "repos" / "web" / "go.mod") webMod
   let (_, sdkMod) ← sh "git" #["-C", (tmp / "sdk").toString, "show", s!"{commit "sdk"}:go.mod"]
-  IO.FS.writeFile (corpus / "cases" / "sdk") sdkMod
+  IO.FS.writeFile (corpus / "repos" / "sdk" / "go.mod") sdkMod
   let expectBad := tmp / "expect.tsv"
   IO.FS.writeFile expectBad "# requiring\tproviding\nsdk\tweb\n"
   let expectOk := tmp / "expectOk.tsv"
@@ -493,7 +494,7 @@ private def pinnedScans (tmp bin clones : System.FilePath) (commit : String → 
   let (cPin, pinParity) ← compareScan bin outPin (pinned ++ ["--expect", expectOk.toString]) 0
   let outExp := tmp / "outExp"
   let (cExp, expParity) ← compareScan bin outExp (pinned ++ ["--expect", expectBad.toString]) 1
-  IO.FS.writeFile (corpus / "cases" / "web") (webMod ++ "x")
+  IO.FS.writeFile (corpus / "repos" / "web" / "go.mod") (webMod ++ "x")
   let outDiff := tmp / "outDiff"
   let (cDiff, diffParity) ← compareScan bin outDiff pinned 1
   return [

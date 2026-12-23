@@ -149,7 +149,8 @@ only for the plugin digests it computes, so a report made before a plugin's
 inputs changed needs a new scan.
 
 Supply trusted `--pinned` and `--expect` inputs when verifying a designated
-corpus and its expected pairs. The expected pairs are an external check and
+set of files and its expected pairs. `--pinned` takes a fetched fixture, such as
+`eval/oracle/testdata/upstream/GoMod`, after `eval/oracle/trace/fetch-pins.sh`. The expected pairs are an external check and
 are absent from graph.json. A private `--worker-cache` can reuse compiled
 workers. Both modes refuse `--result-cache`, `--gate` and `--out`.
 Use the [independent Git checker](check-evidence.sh) for a separate span
@@ -268,8 +269,9 @@ root after building the CLI and gate.
 
 ```sh
 d=$(mktemp -d)
+eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
 mitos scan --repos run/repos.tsv --out "$d/sample" \
-  --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv
+  --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv
 report="$d/sample/graph.json"
 clones="$d/sample/clones"
 ```

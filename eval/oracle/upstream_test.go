@@ -15,7 +15,8 @@ import (
 const upstream = "testdata/upstream"
 
 // readHere lists the models of upstream/ whose oracle is in this module. ProtoRpc's is in protorpc/,
-// whose TestUpstream reads testdata/upstream/ProtoRpc.
+// whose TestUpstream reads testdata/upstream/ProtoRpc, and GoMod's is eval/diff, whose lake test
+// reads testdata/upstream/GoMod.
 var readHere = []string{"DeployBinding", "GhaUses", "GoEnv", "GoGrpcStub", "GoImport"}
 
 // upstreamFiles gives each file of a fixture's pins.tsv as repository/path, and fails, and does not
@@ -57,7 +58,7 @@ func TestUpstreamFixtures(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	want := append(slices.Clone(readHere), "ProtoRpc")
+	want := append(slices.Clone(readHere), "GoMod", "ProtoRpc")
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
 		t.Fatalf("%s holds %v, and the tests read %v", upstream, names, want)

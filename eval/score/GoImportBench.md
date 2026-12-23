@@ -30,8 +30,9 @@ lake --dir eval/score build goimport-bench
 bench=eval/score/.lake/build/bin/goimport-bench
 "$bench" check
 work=$(mktemp -d)
+eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
 args=(--repos run/repos.tsv --clones "$work/clones" --worker-cache "$work/workers"
-      --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv --jobs 4)
+      --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv --jobs 4)
 run/.lake/build/bin/mitos scan "${args[@]}" --out "$work/setup"
 for mode in observe full-first project-first; do
   "$bench" "$mode" "${args[@]}" --out "$work/$mode"

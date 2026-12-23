@@ -32,7 +32,7 @@ def parseFlags : List String → List (String × String) → Except String (List
 
 def usageFor (program scan : String) : String :=
   s!"usage: {program} {scan} --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
-    [--gate <exe>] [--clones <dir>] [--pinned <corpus> [--expect <tsv>]] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>] \
+    [--gate <exe>] [--clones <dir>] [--pinned <fixture> [--expect <tsv>]] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>] \
     | {program} providers <graph.json>"
 
 def usage : String := usageFor "mitos-run" "graph"
@@ -114,7 +114,7 @@ def graphMain (args : List String) : IO UInt32 := do
 
 def verifyUsage : String :=
   "mitos verify <graph.json> --repos <tsv> [--rescan] [--clones <dir>] [--worker-cache <dir>] " ++
-  "[--workspace <dir>] [--mitos-root <dir>] [--pinned <corpus> [--expect <tsv>]] [--jobs <1..4>]"
+  "[--workspace <dir>] [--mitos-root <dir>] [--pinned <fixture> [--expect <tsv>]] [--jobs <1..4>]"
 
 /-- Reuse scan's flag checks. Only the fresh temporary directory is an output.
 No user-supplied result cache or alternate gate may enter verification. -/

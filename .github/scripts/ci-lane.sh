@@ -167,8 +167,9 @@ diff_runner() {
   local go_bin
   go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
   .github/scripts/install-go.sh
+  eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
   lake --dir eval/diff build --wfail
-  lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus
+  lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod
   PATH="$go_bin:$PATH" lake --dir eval/diff test --wfail
 }
 
@@ -262,7 +263,7 @@ kernel() {
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build --wfail'
-  step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
+  step "eval/diff builds, its go.mod pins match the fetched GoMod files, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
   step "The Lean import reader and its Lake provider rule match the hand labels of eval/oracle/leanimport" lean_imports

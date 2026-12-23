@@ -5,11 +5,12 @@ public section
 namespace Diff
 
 /-!
-`pins.tsv` and `licences.tsv`, and `mitos-diff pins`, which checks them against the vendored files
-of the GoMod corpus (`examples/acme/Models/GoMod/Corpus/`: each case's `go.mod` at `cases/<case>`,
-its licence texts under `licences/<case>/`) and, with `--online`, against sum.golang.org and the
-reviewed licence sources. It replaced `check-pins.sh`. `sha256sum` and `curl` stay external
-programs.
+`pins.tsv` and `licences.tsv`, and `mitos-diff pins`, which checks them against the fetched
+upstream files of the GoMod model (`eval/oracle/testdata/upstream/GoMod/`: its `pins.tsv` names each
+case's repository, commit, path and blob, and `eval/oracle/trace/fetch-pins.sh` puts the file at
+`repos/<case>/<path>`) and, with `--online`, against sum.golang.org and the reviewed licence
+sources. No upstream file or licence text is committed. It replaced `check-pins.sh`. `sha256sum` and
+`curl` stay external programs.
 -/
 
 structure Pin where
@@ -159,12 +160,45 @@ theorem parseLicences_case {text : String} {ls : List Licence} (h : parseLicence
       simpa using hc
     · cases hf
 
+/-- A row of the fixture's `pins.tsv`, the format `eval/oracle/trace/fetch-pins.sh` reads: the
+case, which is also the folder under `repos/`, the repository's URL, the commit, the path of the file
+there, its Git blob and its licence. -/
+structure Fetched where
+  case : String
+  url : String
+  commit : String
+  path : String
+  blob : String
+  licence : String
+
+def parseFetched (text : String) : Except String (List Fetched) := do
+  let rows ← parseRows "the fixture's pins.tsv" 6 text
+  return rows.filterMap fun
+    | [case, url, commit, path, blob, licence] => some { case, url, commit, path, blob, licence }
+    | _ => none
+
+/-- A path below a folder: not empty, not absolute, and no part empty, `.` or `..`. -/
+def relativePath (p : String) : Bool :=
+  !p.isEmpty && !p.startsWith "/" && (p.splitOn "/").all fun s => s != "" && s != "." && s != ".."
+
+theorem relativePath_parts {p : String} (h : relativePath p = true) :
+    ∀ s ∈ p.splitOn "/", s ≠ ".." := by
+  simp only [relativePath, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, bne_iff_ne,
+    ne_eq] at h
+  exact fun s hs => (h.2 s hs).2
+
+#guard ["go.mod", "gopls/go.mod"].all relativePath
+#guard !(["", "/go.mod", "../go.mod", "a/../go.mod", "a//go.mod", "./go.mod", "a/"].any relativePath)
+#guard (parseFetched "# h\ncobra\thttps://x\tc0\tgo.mod\tb0\tMIT\n").toOption.map (·.map (·.path)) ==
+  some ["go.mod"]
+#guard (parseFetched "cobra\thttps://x\tc0\tgo.mod\tb0\n").toOption.isNone
+
 #guard (parsePins "# header\n\na\tm\tv\th1:x\t-\tMIT").toOption.map (·.map (·.case)) == some ["a"]
 #guard (parsePins "a\tm\tv\th1:x\t\tMIT\n").toOption.isNone
 #guard (parsePins "../a\tm\tv\th1:x\t-\tMIT\n").toOption.isNone
 #guard (parseLicences "a\tm\tv\tMIT\tu\th\t-\t-\na\tm\tv\tMIT\tu\th\t-\t-\n").toOption.isNone
 
-/-- The licences the design allows a vendored case to carry. Another is the owner's call. -/
+/-- The licences the design allows a pinned case to carry. Another is the owner's call. -/
 def allowedLicences : List String := ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "MIT"]
 
 /-! ## The go.mod hash, as go.sum and sum.golang.org print it -/
@@ -288,10 +322,11 @@ def isFile (p : System.FilePath) : IO Bool := do
 def sizeOf (p : System.FilePath) : IO (Option UInt64) := do
   try return some (← p.metadata).byteSize catch _ => return none
 
-/-- `mitos-diff pins` on `dir` and the GoMod corpus `corpus`: the exit code and the lines for
-standard error. 0 when every pin matches its bytes and its reviewed licence row, 1 with a line per
-problem, 2 on bad input or a missing tool. -/
-def checkPins (dir corpus : System.FilePath) (online : Bool) (tools : Tools := {}) :
+/-- `mitos-diff pins` on `dir` and the fetched GoMod fixture `fixture`: the exit code and the lines for
+standard error. 0 when every pin matches its fetched bytes, its fixture row and its reviewed licence
+row, 1 with a line per problem, 2 on bad input or a missing tool. Offline it reads no licence text,
+since none is committed; `--online` checks each reviewed source against its hash. -/
+def checkPins (dir fixture : System.FilePath) (online : Bool) (tools : Tools := {}) :
     IO (UInt32 × Array String) := do
   let lines ← IO.mkRef (#[] : Array String)
   let status ← IO.mkRef (0 : UInt32)
@@ -301,22 +336,13 @@ def checkPins (dir corpus : System.FilePath) (online : Bool) (tools : Tools := {
   let failedFetch (err : String) : IO Unit :=
     unless err.isEmpty do lines.modify (·.push err)
   let checkSource (c name url hash : String) : IO Unit := do
-    let file := corpus / "licences" / c / name
-    if (← sizeOf file).getD 0 == 0 then
-      problem c s!"no {name}"
-      return
-    let actual ← match ← (try some <$> IO.FS.readBinFile file catch _ => pure none) with
-      | some bytes => sha256Hex tools bytes
-      | none => pure ""
-    unless actual == hash do problem c s!"{name} differs from reviewed source {url}"
-    if online then
-      match ← fetch tools url with
-      | .ok body =>
-        unless (← sha256Hex tools body) == hash do
-          problem c s!"{name} source differs from reviewed hash: {url}"
-      | .error err =>
-        failedFetch err
-        problem c s!"cannot fetch {name} source: {url}"
+    match ← fetch tools url with
+    | .ok body =>
+      unless (← sha256Hex tools body) == hash do
+        problem c s!"{name} source differs from reviewed hash: {url}"
+    | .error err =>
+      failedFetch err
+      problem c s!"cannot fetch {name} source: {url}"
   try
     unless ← works tools.sha256sum do throw <| IO.userError s!"needs {tools.sha256sum}"
     if online then
@@ -325,8 +351,11 @@ def checkPins (dir corpus : System.FilePath) (online : Bool) (tools : Tools := {
       try IO.FS.readFile (dir / name) catch _ => throw <| IO.userError s!"cannot read {name}"
     let pinsText ← read "pins.tsv"
     let licencesText ← read "licences.tsv"
+    let fetchedText ← try IO.FS.readFile (fixture / "pins.tsv")
+      catch _ => throw <| IO.userError "cannot read the fixture's pins.tsv"
     let licences ← IO.ofExcept (parseLicences licencesText)
     let pins ← IO.ofExcept (parsePins pinsText)
+    let fetched ← IO.ofExcept (parseFetched fetchedText)
     if pins.isEmpty then throw <| IO.userError "pins.tsv has no pins"
     for p in pins do
       let some r := licences.find? (·.case == p.case)
@@ -334,13 +363,22 @@ def checkPins (dir corpus : System.FilePath) (online : Bool) (tools : Tools := {
           continue
       if p.module != r.module || p.version != r.version || p.licence != r.licence then
         problem p.case "pin does not match reviewed licence metadata"
-      let modFile := corpus / "cases" / p.case
+      let some f := fetched.find? (·.case == p.case)
+        | problem p.case "the fixture's pins.tsv has no row"
+          continue
+      if f.url != p.repository then
+        problem p.case s!"pins.tsv names {p.repository}, the fixture's row {f.url}"
+      unless relativePath f.path do
+        problem p.case s!"the fixture's path {f.path} is not a path below the repository"
+        continue
+      let rel := s!"repos/{p.case}/{f.path}"
+      let modFile := fixture / "repos" / p.case / f.path
       unless ← isFile modFile do
-        problem p.case s!"no go.mod at cases/{p.case} in the corpus"
+        problem p.case s!"no go.mod at {rel} in the fixture: run eval/oracle/trace/fetch-pins.sh on it"
         continue
       let got ← goModHash tools (← try some <$> IO.FS.readBinFile modFile catch _ => pure none)
       unless got == p.goModHash do
-        problem p.case s!"pins.tsv says {p.goModHash}, cases/{p.case} hashes to {got}"
+        problem p.case s!"pins.tsv says {p.goModHash}, {rel} hashes to {got}"
       if online then
         let url := s!"https://sum.golang.org/lookup/{p.module}@{p.version}"
         match ← fetch tools url with
@@ -353,10 +391,10 @@ def checkPins (dir corpus : System.FilePath) (online : Bool) (tools : Tools := {
         | .error err =>
           failedFetch err
           problem p.case s!"cannot fetch {url}"
-      checkSource p.case "LICENSE" r.licenceUrl r.licenceHash
-      if r.noticeUrl != "-" then
-        checkSource p.case "NOTICE" r.noticeUrl r.noticeHash
-      else if r.noticeHash != "-" then
+        checkSource p.case "LICENSE" r.licenceUrl r.licenceHash
+        if r.noticeUrl != "-" then
+          checkSource p.case "NOTICE" r.noticeUrl r.noticeHash
+      if r.noticeUrl == "-" && r.noticeHash != "-" then
         problem p.case "NOTICE hash without a source URL"
       unless allowedLicences.contains p.licence do
         problem p.case s!"licence {p.licence} is not one of the four the design allows; the owner decides"
@@ -364,23 +402,26 @@ def checkPins (dir corpus : System.FilePath) (online : Bool) (tools : Tools := {
         problem p.case "module path has an upper-case letter, which the proxy escapes"
     for r in licences do
       unless pins.any (·.case == r.case) do problem r.case "reviewed licence row has no pin"
+    for f in fetched do
+      unless pins.any (·.case == f.case) do problem f.case "the fixture's row has no pin"
     return (← status.get, ← lines.get)
   catch e =>
     return (2, (← lines.get).push s!"mitos-diff pins: {e}")
 
-def pinsUsage : String := "usage: mitos-diff pins <dir> <corpus> [--online]
+def pinsUsage : String := "usage: mitos-diff pins <dir> <fixture> [--online]
   <dir>/pins.tsv                     case, module, version, go.mod hash, repository, licence
   <dir>/licences.tsv                 case, module, version, licence, LICENSE URL and SHA-256,
                                      NOTICE URL and SHA-256 (- if none)
-  <corpus>/cases/<case>              the go.mod: hashes to the pin's go.mod hash
-  <corpus>/licences/<case>/LICENSE   and NOTICE where licences.tsv names one: the reviewed bytes
-<corpus> is the GoMod corpus, examples/acme/Models/GoMod/Corpus.
-Each pin must match its licence row, and its licence must be Apache-2.0, BSD-2-Clause,
-BSD-3-Clause or MIT. --online also fetches each go.mod hash from sum.golang.org and each licence
-source with curl. Prints one line per problem on standard error. Exit 0 when there is none, 1 when
-there is one, 2 on bad input or a missing tool."
+  <fixture>/pins.tsv                 case, repository, commit, path, blob, licence
+  <fixture>/repos/<case>/<path>      the fetched go.mod: hashes to the pin's go.mod hash
+<fixture> is eval/oracle/testdata/upstream/GoMod, after eval/oracle/trace/fetch-pins.sh.
+Each pin must match its licence row and its fixture row, and its licence must be Apache-2.0,
+BSD-2-Clause, BSD-3-Clause or MIT. --online also fetches each go.mod hash from sum.golang.org and
+each licence source with curl, and checks the source against its reviewed hash. Prints one line per
+problem on standard error. Exit 0 when there is none, 1 when there is one, 2 on bad input or a
+missing tool."
 
-/-- The directory, the corpus and whether `--online` is set, or `none` for arguments the command
+/-- The directory, the fixture and whether `--online` is set, or `none` for arguments the command
 does not take. -/
 def parsePinsArgs : List String → Option (String × String × Bool)
   | [dir, corpus] =>

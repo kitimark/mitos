@@ -38,14 +38,16 @@ each piece of work is an issue in its milestone.
 
 From the repository root after [Linux setup](docs/process.md#4-local-setup),
 scan the sample into a new directory. The last two flags designate 13 Go
-manifests for the report views and check the 20 expected repository pairs.
+manifests, fetched at their pinned commits, for the report views and check the
+20 expected repository pairs.
 
 ```sh
 lake build mitos-gate
 lake --dir run build mitos
+eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
 export PATH="$PWD/run/.lake/build/bin:$PATH"
 mitos scan --repos run/repos.tsv --out results \
-  --pinned examples/acme/Models/GoMod/Corpus --expect run/pinned-pairs.tsv
+  --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv
 ```
 
 ### Who declares a dependency on gRPC?
