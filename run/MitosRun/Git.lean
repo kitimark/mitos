@@ -269,17 +269,20 @@ theorem parseTree_paths_nodup {out : String} {es : List TreeEntry} (h : parseTre
 
 /-! ## Git, as a program -/
 
-/-- `git` with no system or global configuration, no hooks and no prompt, in `dir`, with `input`
-on its standard input; its standard output as bytes, or why it failed. A `dir` that is not there
-is a failure too: since Lean v4.37 the spawn throws there, where git used to exit 255. The input
-is written from its own thread, so that git can print while it reads. -/
+/-- `git args` in `dir`, with no system or global configuration, no hooks and no prompt. Every call
+to git in this file starts from here. -/
+def gitCommand (dir : Option System.FilePath) (args : Array String) : IO.Process.SpawnArgs :=
+  { cmd := "git", args := #["-c", "core.hooksPath=/dev/null"] ++ args, cwd := dir,
+    env := #[("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null"),
+      ("GIT_TERMINAL_PROMPT", some "0")] }
+
+/-- `gitCommand` run with `input` on its standard input; its standard output as bytes, or why it
+failed. A `dir` that is not there is a failure too: since Lean v4.37 the spawn throws there, where git
+used to exit 255. The input is written from its own thread, so that git can print while it reads. -/
 def gitBytesIn (dir : Option System.FilePath) (args : Array String) (input : ByteArray) :
     IO (Except String ByteArray) := do
   let spawned ← (IO.Process.spawn
-    { cmd := "git", args := #["-c", "core.hooksPath=/dev/null"] ++ args, cwd := dir,
-      env := #[("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null"),
-        ("GIT_TERMINAL_PROMPT", some "0")],
-      stdin := .piped, stdout := .piped, stderr := .piped }).toBaseIO
+    { gitCommand dir args with stdin := .piped, stdout := .piped, stderr := .piped }).toBaseIO
   let child ← match spawned with
     | .ok child => pure child
     | .error e => return .error s!"git {args.toList.take 2}: {e}"
@@ -294,14 +297,10 @@ def gitBytesIn (dir : Option System.FilePath) (args : Array String) (input : Byt
   if let .error e := fed then return .error s!"git {args.toList.take 2}: writing its input: {e}"
   return .ok out
 
-/-- `git` as `gitBytesIn` runs it, with no standard input; its standard output as bytes, or why it
-failed. -/
+/-- `gitCommand` run with no standard input; its standard output as bytes, or why it failed. -/
 def gitBytes (dir : Option System.FilePath) (args : Array String) : IO (Except String ByteArray) := do
   let spawned ← (IO.Process.spawn
-    { cmd := "git", args := #["-c", "core.hooksPath=/dev/null"] ++ args, cwd := dir,
-      env := #[("GIT_CONFIG_NOSYSTEM", some "1"), ("GIT_CONFIG_GLOBAL", some "/dev/null"),
-        ("GIT_TERMINAL_PROMPT", some "0")],
-      stdin := .null, stdout := .piped, stderr := .piped }).toBaseIO
+    { gitCommand dir args with stdin := .null, stdout := .piped, stderr := .piped }).toBaseIO
   let child ← match spawned with
     | .ok child => pure child
     | .error e => return .error s!"git {args.toList.take 2}: {e}"
