@@ -61,7 +61,7 @@ core/MitosProtocol.lean and core/MitosProtocol/ (shared protocol): Init, Std, Ba
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, {vendor}
 gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, {vendor}
-other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier, MitosProtocol.PathList, MitosProtocol.PathClass
+other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier, MitosProtocol.PathList, MitosProtocol.PathClass, MitosProtocol.ByteSplit
 tools/Bench/ and tools/PR/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Bench, PR
 gate-test/, tools/BenchTest/, tools/PRTest/ and tools/TestSupport/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest, Bench, PR, TestSupport
 a judged plugin or model module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
@@ -271,8 +271,10 @@ def run (ctx : Context) : CheckM Unit := do
     chk "the gate may import the path-list contract" 0 "protocol" zero (some 0)
     put consumer "import MitosProtocol.PathClass\n"
     chk "the gate may import the path-class contract" 0 "protocol" zero (some 0)
+    put consumer "import MitosProtocol.ByteSplit\n"
+    chk "the gate may import the byte splitters" 0 "protocol" zero (some 0)
     for m in ["MitosProtocol", "MitosProtocol.Other", "MitosProtocol.IdentifierX", "MitosProtocol.PathListX",
-        "MitosProtocol.PathClassX"] do
+        "MitosProtocol.PathClassX", "MitosProtocol.ByteSplitX"] do
       put consumer s!"import {m}\n"
       chk s!"the gate may not import {m}" 1 "protocol" "gate/MitosGate/Accept.lean:1:" (some 1)
     rm consumer
@@ -285,6 +287,8 @@ def run (ctx : Context) : CheckM Unit := do
       chk s!"{file} may not import the path-list contract" 1 "protocol" s!"{file}:1:" (some 1)
       put s!"protocol/{file}" "import MitosProtocol.PathClass\n"
       chk s!"{file} may not import the path-class contract" 1 "protocol" s!"{file}:1:" (some 1)
+      put s!"protocol/{file}" "import MitosProtocol.ByteSplit\n"
+      chk s!"{file} may not import the byte splitters" 1 "protocol" s!"{file}:1:" (some 1)
       rm s!"protocol/{file}"
 
     put "lake-prefix/core/.lakex/Bad.lean" "import Lean\n"

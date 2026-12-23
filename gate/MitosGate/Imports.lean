@@ -22,10 +22,11 @@ core's package). `run/` requires only `mitos-core`, and the gate imports no `Mit
 lives in core's package under a root that is not `Mitos`. -/
 def tableRoot : String := "MitosTable"
 
-/-- The two wire contracts the gate imports from the neutral protocol library. -/
+/-- The modules the gate imports from the neutral protocol library. -/
 def identifierRoot : String := "MitosProtocol.Identifier"
 def pathListRoot : String := "MitosProtocol.PathList"
 def pathClassRoot : String := "MitosProtocol.PathClass"
+def byteSplitRoot : String := "MitosProtocol.ByteSplit"
 
 /-- The library of `lake test` (gate and engineering-tool tests), which `mitos-gate` never links. -/
 def testRoot : String := "MitosGateTest"
@@ -58,7 +59,7 @@ def Layer.own : Layer → List String
   | .seam => ["Lean", "MitosGate", vendorName]
   | .vendor => ["Lean", vendorName]
   | .gate => ["Lean", "MitosGate", lakeToml, tableRoot, identifierRoot, pathListRoot,
-    pathClassRoot]
+    pathClassRoot, byteSplitRoot]
   | .tool => ["Lean", "MitosGate", "Bench", "PR"]
   | .gateTest => ["Lean", "MitosGate", testRoot, "Bench", "PR", "TestSupport"]
   | .plugin => ["Mitos.Core", "Models"]
@@ -204,7 +205,7 @@ def sayRoots : List String → String
 #guard allowedFor "core/Challenge/Resolver.lean" == Layer.challenge.allowed
 #guard allowedFor "gate/MitosGate/ContentId.lean" ==
   libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml", "MitosTable", "MitosProtocol.Identifier",
-    "MitosProtocol.PathList", "MitosProtocol.PathClass"]
+    "MitosProtocol.PathList", "MitosProtocol.PathClass", "MitosProtocol.ByteSplit"]
 #guard allowedFor "core/MitosProtocol.lean" == libraryRoots
 #guard allowedFor "core/MitosProtocol/Identifier.lean" == libraryRoots
 #guard allowedFor "core/MitosProtocolX.lean" == Layer.impl.allowed

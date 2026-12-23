@@ -387,6 +387,9 @@ scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT
   mv core/MitosProtocol/PathClass.lean "$scratch/path-class"
   reject 'a missing shared path-class module'
   mv "$scratch/path-class" core/MitosProtocol/PathClass.lean
+  mv core/MitosProtocol/ByteSplit.lean "$scratch/byte-split"
+  reject 'a missing shared byte-split module'
+  mv "$scratch/byte-split" core/MitosProtocol/ByteSplit.lean
   mv run/RunTest/mkfixtures.sh "$scratch/fixture"
   reject 'a missing fixture script'
   ln -s "$scratch/fixture" run/RunTest/mkfixtures.sh
