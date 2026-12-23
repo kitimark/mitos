@@ -20,7 +20,7 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 0
 fi
 
-lake --dir eval/mutants build
+lake --dir eval/mutants build --wfail
 rm -rf "$work"
 survived=0
 {

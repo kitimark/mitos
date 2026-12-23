@@ -59,8 +59,8 @@ jobs:
         run: |
           .github/scripts/install-bubblewrap.sh
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          lake build mitos-gate mitos-bench
-          lake -d run build mitos-run
+          lake build --wfail mitos-gate mitos-bench
+          lake -d run build --wfail mitos-run
           git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/kitimark/mitos.git "$BENCH_HEAD_SHA"
       - if: steps.request.outputs.head != ''
         env:

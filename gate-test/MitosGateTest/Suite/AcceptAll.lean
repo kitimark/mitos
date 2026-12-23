@@ -662,7 +662,7 @@ def lintMutations (live : Tree) : CheckM Unit := do
   let buildLine := "  step \"Example workspace builds\" bash -c 'cd examples/acme && lake build --wfail'\n"
   let lanes := live.lanes
   let gatedBuild := "        if: ${{ success() && steps.judged.outcome == 'success' }}\n" ++
-    "        run: cd examples/acme && lake build\n"
+    "        run: cd examples/acme && lake build --wfail\n"
   let diffLint := "      - name: Judged files pass gate 1 before any build\n        id: judged\n" ++
     "        run: lake exe mitos-gate accept --all --lint-only\n\n      - name: Build eval/diff"
   let cases : List (String × String × String × String × Option String) :=
@@ -693,7 +693,7 @@ def lintMutations (live : Tree) : CheckM Unit := do
         replaceOnce nightly "        id: judged\n" "        id: judged\n        continue-on-error: true\n",
         some "nightly.yml full: the lint step sets continue-on-error"),
       ("W3 a judged build does not wait for the lint", lanes, ci,
-        replaceOnce nightly gatedBuild "        run: cd examples/acme && lake build\n",
+        replaceOnce nightly gatedBuild "        run: cd examples/acme && lake build --wfail\n",
         some "nightly.yml full: a judged build does not require judged to succeed"),
       ("W4 a job's judged build waits on another job's lint", lanes, ci,
         replaceOnce nightly diffLint "      - name: Build eval/diff",
