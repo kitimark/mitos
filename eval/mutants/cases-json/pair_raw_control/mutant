@@ -1,0 +1,7 @@
+why=Writes control characters as they are, and reads them, so a round trip holds and the text is not JSON.
+breaks=write_exact
+file=Mitos/Impl/JsonText.lean
+find=  else if isControl c then ((acc ++ "\\u00").push (hexDigit (c.toNat / 16))).push (hexDigit c.toNat)
+replace=  else if false then ((acc ++ "\\u00").push (hexDigit (c.toNat / 16))).push (hexDigit c.toNat)
+find=  | c :: rest => if c = '"' ∨ c.toNat < 0x20 then none else some (c, rest)
+replace=  | c :: rest => if c = '"' then none else some (c, rest)

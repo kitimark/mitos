@@ -1,0 +1,5 @@
+why=Refuses the escape \/, which RFC 8259 allows and the writer never uses.
+breaks=read_exact
+file=Mitos/Impl/JsonText.lean
+find=  | '/' => some '/'
+replace=  | '/' => none

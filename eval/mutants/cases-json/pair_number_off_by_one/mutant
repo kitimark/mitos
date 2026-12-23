@@ -1,0 +1,7 @@
+why=Writes each number one too high, and reads it back one lower, so a round trip holds.
+breaks=write_exact
+file=Mitos/Impl/JsonText.lean
+find=  | .num n => acc ++ n.repr
+replace=  | .num n => acc ++ (n + 1).repr
+find=    | cs => (readInt max cs).map fun (k, r) => (.num k, r)
+replace=    | cs => (readInt (max + 1) cs).map fun (k, r) => (.num (k - 1), r)

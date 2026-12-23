@@ -1,23 +1,17 @@
 module
 
+public import Mitos.Core.Spec.JsonText.Obligation
 public import Mitos.Proofs.JsonText.Read
 
 @[expose] public section
 
-/-! A theorem for each constructor of `Mitos.JsonText.Obligation`. -/
+namespace Mitos.Proofs
 
-theorem Mitos.Proofs.json_write_exact : Mitos.JsonText.WriteExact Mitos.Impl.JsonText.write :=
-  Mitos.Proofs.JsonText.json_write_exact
+theorem json_correct : JsonText.Correct ⟨Impl.JsonText.write, Impl.JsonText.read⟩
+  | .write_exact  => JsonText.json_write_exact
+  | .write_valid  => JsonText.json_write_valid
+  | .read_exact   => JsonText.json_read_exact
+  | .read_refuses => JsonText.json_read_refuses
+  | .round_trip   => JsonText.json_round_trip
 
-theorem Mitos.Proofs.json_write_valid : Mitos.JsonText.WriteValid Mitos.Impl.JsonText.write :=
-  Mitos.Proofs.JsonText.json_write_valid
-
-theorem Mitos.Proofs.json_read_exact : Mitos.JsonText.ReadExact Mitos.Impl.JsonText.read :=
-  Mitos.Proofs.JsonText.json_read_exact
-
-theorem Mitos.Proofs.json_read_refuses : Mitos.JsonText.ReadRefuses Mitos.Impl.JsonText.read :=
-  Mitos.Proofs.JsonText.json_read_refuses
-
-theorem Mitos.Proofs.json_round_trip :
-    Mitos.JsonText.RoundTrip Mitos.Impl.JsonText.write Mitos.Impl.JsonText.read :=
-  Mitos.Proofs.JsonText.json_round_trip
+end Mitos.Proofs

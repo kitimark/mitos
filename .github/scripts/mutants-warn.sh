@@ -31,13 +31,18 @@ survived=0
 } >> "$summary"
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
+  # The contract that this file's proofs answer.
+  case $f in
+    core/Mitos/Impl/JsonText.lean | core/Mitos/Impl/JsonText/*) contract=json ;;
+    *) contract=resolver ;;
+  esac
   dir="$work/$(basename "$f" .lean)"
   total=$(lake --dir eval/mutants exe mitos-mutants --generate "$f" --out "$dir" | sed -n 's/^generate [^:]*: [0-9]* candidates, \([0-9]*\) usable.*/\1/p')
   rm -rf "$dir"
   lake --dir eval/mutants exe mitos-mutants --generate "$f" --seed "$seed" --limit "$cap" --out "$dir" > /dev/null
   mapfile -t ids < <(ls "$dir")
   log="$work/$(basename "$f" .lean).log"
-  timeout 1500 lake --dir eval/mutants exe mitos-mutants --cases-dir "$dir" "${ids[@]}" > "$log" 2>&1 || true
+  timeout 1500 lake --dir eval/mutants exe mitos-mutants --contract "$contract" --cases-dir "$dir" "${ids[@]}" > "$log" 2>&1 || true
   rows=$(awk -v ids="${ids[*]}" 'BEGIN { n = split(ids, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 } ($1 in want) { print }' "$log")
   judged=$(printf '%s\n' "$rows" | grep -c . || true)
   caught=$(printf '%s\n' "$rows" | grep -c 'REJECTED' || true)

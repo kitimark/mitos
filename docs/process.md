@@ -46,13 +46,15 @@ For new statements:
   adequacy theorems (`Mitos.Core.Spec.Adequacy`) that obviously wrong implementations fail, so a
   later edit that weakens a statement stops one of them proving; a constructor of
   `Mitos.Spec.Obligation` and its case in `Obligation.Holds` for each statement the implementation
-  must prove. **The contract** (`gate/MitosGate/CoreContract.lean`) states the one theorem that all
-  of them hold and the programs it is about. `mitos-gate core` generates the Challenge from it on
-  every run, in `core/.lake/challenge/`, because the comparator needs `sorry` holes there, so no
-  tracked file holds them. The mutant runner reads the obligations from that theorem, and a case's
-  `breaks=` names constructors. A component with an `Obligation` of its own, declared under
-  `Mitos.Core`, needs an entry in `components` there, or a line in `pending` with the open issue that
-  will add it. `mitos-gate core` fails without one.
+  must prove. **The contract** (`gate/MitosGate/CoreContract.lean`) has one entry for each
+  component. The entry `resolver` states the one theorem that all of them hold and the programs it
+  is about. `mitos-gate core` generates a Challenge from each entry on every run, in
+  `core/.lake/challenge/`, because the comparator needs `sorry` holes there, so no tracked file
+  holds them. The mutant runner reads the obligations from that theorem, and a case's `breaks=`
+  names constructors. The JSON codec has a set of its own: `Mitos.JsonText.Obligation`, the entry
+  `json` and the cases of `eval/mutants/cases-json/`. A spec that declares
+  another `Obligation` under `Mitos.Core` needs an entry in `named` there, or a line in `pending` with
+  the open issue that will add it. `mitos-gate core` fails without one.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
   namespace, so it changes no spec file. `lake exe mitos-gate core` checks that the proofs state
   exactly what the contract states.
@@ -169,15 +171,15 @@ warning in it an error, in the canary too.
 | `lake exe mitos-gate imports` | checks import roots under `core/`, `gate/`, `gate-test/` and `tools/`. See `--policy` for the table | any import change |
 | `lake exe mitos-gate manifests` | `Mitos.Core.Spec` reaches every spec module in this checkout's `core/`; the root, `examples/acme`, `eval/score` and `eval/mutants` `lake-manifest.json` list core's git packages at the same URL, revision and `subDir`, and take `mitos-core`, `mitos` and `acme` from this checkout's own folders; `eval/diff`'s lists no package. `run/` has its own check, `mitos-gate run-boundary` | any change under `core/`, to a pin or to a `lake-manifest.json` |
 | `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row | changes under `gate/`, `gate-test/` or `tools/` |
-| `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
+| `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists, one of which runs the compiled JSON codec on JSONTestSuite (`run/RunTest/Json/`) | any change under `run/`, or to the JSON codec |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
-| `lake exe mitos-gate core --paranoid` | the implementation proves exactly what `gate/MitosGate/CoreContract.lean` states, on every kernel, and every `Obligation` of the spec has a contract or is on the pending list. It generates the Challenge, so a bare `lake comparator` in `core/` has nothing to compare | any change under `core/`, or to the contract |
+| `lake exe mitos-gate core --paranoid` | the resolver and the JSON codec each prove exactly what `gate/MitosGate/CoreContract.lean` states, on every kernel, and every `Obligation` of the spec has a contract or is on the pending list. It generates the Challenge, so a bare `lake comparator` in `core/` has nothing to compare | any change under `core/`, or to the contract |
 | `lake exe mitos-gate accept --all --lint-only`, then `--judge` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/` | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the GoMod corpus's `go.mod` files and licence texts, and `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`; gate 7 compares the corpus with the plugin | a change to `eval/diff/` or to the GoMod corpus |
-| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Spec.Obligation` | a change to the contract, the proofs or `eval/mutants/` |
-| `lake --dir eval/mutants test`, or one suite with `lake --dir eval/mutants test -- --suite <Name>` | the Lean suites in `eval/mutants/MutantsTest/Suite/`, on the driver of `lake test` and with its options: the `--prepare` row above; `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. The copy of core starts with a copy of the checkout's built packages, so build core first | a change to `eval/mutants/` or to core's packages |
+| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Spec.Obligation`; with `--contract json --cases-dir eval/mutants/cases-json`, the same for the JSON codec and `Mitos.JsonText.Obligation` | a change to the contract, the proofs or `eval/mutants/` |
+| `lake --dir eval/mutants test`, or one suite with `lake --dir eval/mutants test -- --suite <Name>` | the Lean suites in `eval/mutants/MutantsTest/Suite/`, on the driver of `lake test` and with its options: both runs of the `--prepare` row above; `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. The copy of core starts with a copy of the checkout's built packages, so build core first | a change to `eval/mutants/` or to core's packages |
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` on `PATH`, after `lake build L4YAML.Parser.Composition` | the Go and Lean oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, `refresh.sh` refuses another Go and an L4YAML that is not built from its sources, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
 | `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake (`plan/phase-3.md`, Tests) | a change to one of those areas |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/`, `.claude/agents/` or `.agents/`, or to `AGENTS.md` |

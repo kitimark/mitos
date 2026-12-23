@@ -10,7 +10,7 @@ files=(
   run/{lakefile.toml,lake-manifest.json,lean-toolchain,Product.lean,Main.lean,MitosRun.lean,RunTest.lean}
   run/{repos.tsv,pinned-pairs.tsv,check-evidence.sh} run/RunTest/{Record.lean,mkfixtures.sh}
 )
-dirs=(core/Mitos examples/acme run/MitosRun run/RunTest/Suite)
+dirs=(core/Mitos examples/acme run/MitosRun run/RunTest/{Suite,Json})
 for path in "${files[@]}" "${dirs[@]}"; do
   [[ $(realpath -e "$path" 2>/dev/null) == "$PWD/$path" ]] || fail "missing or symlinked $path"
 done

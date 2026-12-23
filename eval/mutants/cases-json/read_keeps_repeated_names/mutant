@@ -1,0 +1,5 @@
+why=Reads an object that repeats a name.
+breaks=read_refuses
+file=Mitos/Impl/JsonText.lean
+find=  | d + 1, .obj ms => distinct ∅ (ms.map Prod.fst) && members maxNat d ms
+replace=  | d + 1, .obj ms => members maxNat d ms
