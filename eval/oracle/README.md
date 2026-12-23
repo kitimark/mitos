@@ -18,11 +18,11 @@ eval/oracle/refresh.sh --check
   prints a unified diff of what would change.
 - It needs Go at the release in `eval/diff/.go-version` (1.24.7) on `PATH`. For a GhaUses corpus,
   it also needs Lean and a current `lake build L4YAML.Parser.Composition`, which `lake build`
-  includes. It uses no network.
+  includes. For a LeanImport corpus it needs that Lean only. It uses no network.
 - It prints one line per corpus on stdout: `<M>: <n> cases, <r> rows, <state> (<tool>)`, with
   `<state>` `written`, `unchanged` or, under `--check`, `differs` (then the diff follows), and
-  `<tool>` `go1.24.7` or `lean 4.37.1, L4YAML 37d8025e`. A corpus that is not refreshed prints
-  `<M>: not refreshed, <reason>`. Each refused case goes on stderr, as `<M>/<case>: <reason>`.
+  `<tool>` `go1.24.7`, `lean 4.37.1` or `lean 4.37.1, L4YAML 37d8025e`. A corpus that is not
+  refreshed prints `<M>: not refreshed, <reason>`. Each refused case goes on stderr, as `<M>/<case>: <reason>`.
 - Exit 0: every named corpus was written, unchanged, or not refreshed by design. Exit 1: `--check`
   found a corpus that differs, and no corpus was refused. Exit 2: anything else, a refusal first.
   A corpus with a refused case keeps its old `expected.tsv` byte for byte. Each corpus is all or
@@ -56,6 +56,9 @@ eval/oracle/refresh.sh --check
   | GoImport | `go.import` | `alias` when the import has a name, `package` |
   | GoEnv | `go.env-read` | `key` |
   | GhaUses | `gha.uses` | `value` |
+  | LeanImport | `lean.import` | `public`, `meta`, `import`, `all`, `name`: the modifiers that the import has |
+  | | `lean.header` | `end`, `module` and `prelude` when the header has them |
+  | | `lean.header-invalid`, `lean.header-unsupported` | `at` |
   | GoGrpcStub | `grpc.stub-method` | `package`, `constructor`, `client`, `method`, `constant` when the call names one, `operation` |
   | | `grpc.stub-gap` | `package`, `constructor`, `client`, `method` |
   | | `grpc.stub-service` | `package`, `register`, `descriptor`, `service` |
@@ -64,7 +67,8 @@ eval/oracle/refresh.sh --check
 
 - text: the value that the tool reads, after unquoting and unescaping. It is not the source text.
   It is non-empty, valid UTF-8, and has no character U+0000 to U+001F or U+007F. A case with a text
-  that breaks this rule is refused.
+  that breaks this rule is refused. Only `end` of `lean.header` and `at` of `lean.header-invalid` may
+  be empty, because each names a place: where the header ends, and where Lean stops.
 
 A triage line is `case<TAB>missing|extra<TAB>issue<TAB>type<TAB>field=text...`, with the same
 spellings.
@@ -154,6 +158,19 @@ them.
     the line as comment. YamlDotNet 5.3.0, which the source of GitHub's runner references, starts a
     new line there and reads a `uses:` on it. The `unicode-break` fixture pins that no row is written.
 
+- **LeanImport** (`leanheader.lean`): Lean's own parser of the header, with the tokens it has before
+  any import, and `ParseImports.main`, the parser that Lake uses. It gives one `lean.import` for each
+  import, with the words as the file spells them, and one `lean.header`. When Lean reports an error in
+  the header, it gives one `lean.header-invalid` instead, at the word or character of that error. When
+  Lean takes the header and Lake gives an error, other imports or another `module`, it gives one
+  `lean.header-unsupported` instead, at the first word that they read differently. A file that starts
+  with a byte order mark is unsupported too. It refuses only a file that is not UTF-8. The program
+  shares no code with the model `Models.LeanImport`.
+
+  One limit: the model does not scan a symbol or a literal after the header, or in the place of a name.
+  So the two can differ on a file such as `import A` and then `@[` with a tab after it, which Lean
+  refuses. No case holds one.
+
 **What the oracle does not evaluate.** A `uses:` value that holds a `${{ }}` expression is a row
 as YAML reads it, unchanged: the oracle runs no expression, reads no matrix and resolves no input.
 The same goes for a `.` path or a `docker://` reference: the key is the string.
@@ -188,13 +205,13 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
 
 **The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of GhaUses,
-GoEnv, GoGrpcStub, GoImport and ProtoRpc on files of the pinned repositories, such as Kubernetes,
-grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI and Traefik. The model corpora hold only cases
-written here, so no upstream file is committed. Each model has a folder `<M>/`: its `pins.tsv` names
+GoEnv, GoGrpcStub, GoImport, LeanImport and ProtoRpc on files of the pinned repositories, such as
+Kubernetes, grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI, Traefik, Mathlib and Batteries. The
+model corpora hold only cases written here, so no upstream file is committed. Each model has a folder `<M>/`: its `pins.tsv` names
 each file by its commit, path, blob and licence, `trace/fetch-pins.sh` puts the files in
 `<M>/repos/`, which Git ignores, and `want.tsv` lists the rows that the oracle reads, with the
 file's `repository/path` as the case. `TestUpstream`, which `test.sh` runs, compares them for the
-four oracles of this module, and `protorpc/`'s `TestUpstream`, run by hand as above, compares
+five oracles of this module, and `protorpc/`'s `TestUpstream`, run by hand as above, compares
 ProtoRpc. Gate 7 does not run a plugin on these files.
 
 **The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import

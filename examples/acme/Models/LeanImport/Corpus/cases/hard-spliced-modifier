@@ -1,0 +1,7 @@
+module
+
+-- meta
+import Acme.Store
+/- public -/ import Acme.Clock
+meta -- kept
+  import Acme.Meta

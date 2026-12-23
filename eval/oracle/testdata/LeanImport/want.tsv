@@ -1,0 +1,34 @@
+# case	type	field=text...
+after	lean.header	end=
+after	lean.import	import=import	name=A
+at-character	lean.header-invalid	at=(
+at-comment	lean.header-invalid	at=
+at-crlf	lean.header-invalid	at=open
+at-end	lean.header-invalid	at=
+at-word	lean.header-invalid	at=meta
+byte-order-mark	lean.header-unsupported	at=﻿
+comments	lean.header	end=
+comments	lean.import	import=import	name=A
+comments	lean.import	import=import	name=B
+crlf	lean.header	end=	module=module
+crlf	lean.import	import=import	name=B
+crlf	lean.import	public=public	import=import	name=A
+escaped	lean.header	end=
+escaped	lean.import	import=import	name=A.«b c»
+escaped	lean.import	import=import	name=«A»
+lake-all	lean.header-unsupported	at=allB
+lake-module	lean.header-unsupported	at=moduleX
+lake-prelude	lean.header-unsupported	at=preludeX
+lake-trailing	lean.header-unsupported	at=important
+modifiers	lean.header	end=	module=module
+modifiers	lean.import	import=import	all=all	name=Q
+modifiers	lean.import	meta=meta	import=import	all=all	name=R
+modifiers	lean.import	meta=meta	import=import	name=M
+modifiers	lean.import	public=public	import=import	name=P
+modifiers	lean.import	public=public	meta=meta	import=import	name=N
+no-import	lean.header	end=
+plain	lean.header	end=
+plain	lean.import	import=import	name=A
+plain	lean.import	import=import	name=B.C
+prelude	lean.header	end=	module=module	prelude=prelude
+prelude	lean.import	import=import	name=Init.Core

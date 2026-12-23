@@ -28,6 +28,7 @@ var oracles = map[string]oracle{
 	"GoEnv":      {each(goEnv), goTool},
 	"GoGrpcStub": {each(goGrpcStub), goTool},
 	"GhaUses":    {ghaUses, ghaUsesTool},
+	"LeanImport": {leanHeader, leanHeaderTool},
 }
 
 func each(read func(file string) ([]Observation, error)) func([]string) ([]reading, error) {

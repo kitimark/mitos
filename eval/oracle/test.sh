@@ -95,7 +95,7 @@ echo "ok: refresh.sh without --check needs a corpus, and refuses a later argumen
 tree="$tmp/tree"
 mkdir -p "$tree/eval/diff" "$tree/eval/oracle" "$tree/examples/acme/Models/GoImport" "$tree/examples/acme/Models/GoMod/Corpus" "$tree/examples/acme/Models/ToyRequire/Corpus"
 cp "$here/../diff/.go-version" "$tree/eval/diff/"
-cp "$here/refresh.sh" "$here/go.mod" "$here"/*.go "$here/ghauses.lean" "$tree/eval/oracle/"
+cp "$here/refresh.sh" "$here/go.mod" "$here"/*.go "$here/ghauses.lean" "$here/leanheader.lean" "$tree/eval/oracle/"
 # A Lake workspace that holds its own copy of the vendored parser, sources and build.
 mkdir -p "$tree/gate/vendor" "$tree/.lake/build/lib/lean" "$tree/.lake/build/ir"
 cp "$root/lakefile.toml" "$root/lake-manifest.json" "$root/lean-toolchain" "$tree/"

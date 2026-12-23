@@ -1,0 +1,68 @@
+# case	type	field=text...
+hard-after-header	lean.header	end=
+hard-after-header	lean.import	import=import	name=Acme.Store
+hard-byte-order-mark	lean.header-unsupported	at=﻿
+hard-comments	lean.header	end=
+hard-comments	lean.import	import=import	name=Acme.Clock
+hard-comments	lean.import	import=import	name=Acme.Store
+hard-crlf	lean.header	end=	module=module
+hard-crlf	lean.import	import=import	name=Acme.Clock
+hard-crlf	lean.import	public=public	import=import	name=Acme.Store
+hard-double-dot	lean.header	end=
+hard-double-dot	lean.import	import=import	name=Acme
+hard-empty	lean.header	end=
+hard-escaped	lean.header	end=
+hard-escaped	lean.import	import=import	name=Acme.«Store»
+hard-escaped	lean.import	import=import	name=Acme.«open»
+hard-escaped	lean.import	import=import	name=«Acme».Clock
+hard-escaped	lean.import	import=import	name=«my package».Main
+hard-escaped	lean.import	import=import	name=«x.y».Z
+hard-in-string	lean.header	end=
+hard-in-string	lean.import	import=import	name=Acme.Store
+hard-keyword-name	lean.header-invalid	at=open
+hard-lake-all	lean.header-unsupported	at=allocator
+hard-lake-module	lean.header-unsupported	at=modules
+hard-lake-trailing	lean.header-unsupported	at=importance
+hard-missing-name	lean.header-invalid	at=
+hard-modifier-without-module	lean.header-invalid	at=public
+hard-modifiers	lean.header	end=	module=module
+hard-modifiers	lean.import	import=import	all=all	name=Acme.All
+hard-modifiers	lean.import	import=import	name=Acme.Plain
+hard-modifiers	lean.import	meta=meta	import=import	all=all	name=Acme.MetaAll
+hard-modifiers	lean.import	meta=meta	import=import	name=Acme.Meta
+hard-modifiers	lean.import	public=public	import=import	name=Acme.Public
+hard-modifiers	lean.import	public=public	meta=meta	import=import	name=Acme.PublicMeta
+hard-no-import	lean.header	end=
+hard-no-module	lean.header	end=
+hard-no-module	lean.import	import=import	name=Acme.Store
+hard-no-module	lean.import	import=import	name=Acme.Store.Disk
+hard-one-line	lean.header	end=	module=module
+hard-one-line	lean.import	import=import	all=all	name=Acme.All
+hard-one-line	lean.import	meta=meta	import=import	name=Acme.Clock
+hard-one-line	lean.import	public=public	import=import	name=Acme.Store
+hard-open-comment	lean.header-invalid	at=
+hard-open-escape	lean.header-invalid	at=Clock
+hard-prelude	lean.header	end=	module=module	prelude=prelude
+hard-prelude	lean.import	import=import	name=Init.Data.Nat
+hard-prelude	lean.import	public=public	import=import	name=Init.Core
+hard-prelude-alone	lean.header	end=	prelude=prelude
+hard-public-all	lean.header-invalid	at=all
+hard-repeated	lean.header	end=
+hard-repeated	lean.import	import=import	name=Acme.Clock
+hard-repeated	lean.import	import=import	name=Acme.Store
+hard-same-module	lean.header	end=	module=module
+hard-same-module	lean.import	import=import	all=all	name=Acme.Store
+hard-same-module	lean.import	import=import	name=Acme.Store
+hard-same-module	lean.import	meta=meta	import=import	name=Acme.Store
+hard-same-module	lean.import	public=public	import=import	name=Acme.Store
+hard-spliced-modifier	lean.header	end=	module=module
+hard-spliced-modifier	lean.import	import=import	name=Acme.Clock
+hard-spliced-modifier	lean.import	import=import	name=Acme.Store
+hard-spliced-modifier	lean.import	meta=meta	import=import	name=Acme.Meta
+hard-string-name	lean.header-invalid	at="
+hard-trailing-dot	lean.header-invalid	at=
+hard-unicode	lean.header	end=
+hard-unicode	lean.import	import=import	name=Acme.Store'
+hard-unicode	lean.import	import=import	name=Acme.isOk!
+hard-unicode	lean.import	import=import	name=Acme.Ünit
+hard-unicode	lean.import	import=import	name=Δelta.x₁

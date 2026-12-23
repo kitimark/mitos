@@ -22,10 +22,17 @@ type Observation struct {
 
 const header = "# case\ttype\tfield=text..."
 
+// mayBeEmpty names each field that is a place and not a value: a header ends before the next
+// character, and an error can be at the end of the file.
+var mayBeEmpty = map[[2]string]bool{
+	{"lean.header", "end"}:        true,
+	{"lean.header-invalid", "at"}: true,
+}
+
 func checkFields(observations []Observation) error {
 	for _, o := range observations {
 		for _, f := range o.Fields {
-			if f.Text == "" {
+			if f.Text == "" && !mayBeEmpty[[2]string{o.Type, f.Name}] {
 				return fmt.Errorf("an empty %s", f.Name)
 			}
 			if !utf8.ValidString(f.Text) {

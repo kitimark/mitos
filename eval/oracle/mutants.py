@@ -38,7 +38,7 @@ mutants = [
     ("render keeps duplicates", "expected.go", "\trows = slices.Compact(rows)\n", ""),
     ("render drops the header", "expected.go", '\tb.WriteString(header + "\\n")\n', ""),
     ("no control-character rule", "expected.go", "\t\t\t\tif r < 0x20 || r == 0x7f {", "\t\t\t\tif false {"),
-    ("empty fields pass", "expected.go", '\t\t\tif f.Text == "" {', "\t\t\tif false {"),
+    ("empty fields pass", "expected.go", '\t\t\tif f.Text == "" && !mayBeEmpty[[2]string{o.Type, f.Name}] {', "\t\t\tif false {"),
     ("goimport drops the alias", "goimport.go", "\t\tif spec.Name != nil {", "\t\tif false {"),
     ("goimport puts the alias after the path", "goimport.go", 'fields = append(fields, Field{"package", path})', 'fields = append([]Field{{"package", path}}, fields...)'),
     ("a row drops the field names", "expected.go", 'f.Name+"="+f.Text', "f.Text"),
@@ -55,6 +55,15 @@ mutants = [
     ("ghauses reads the first of two documents", "ghauses.lean", "  let #[doc] := docs | throw", "  let some doc := docs[0]? | throw"),
     ("ghauses leaves aliases unresolved", "ghauses.lean", "TokenParser.parseYaml src", "TokenParser.parseYamlRaw src"),
     ("a refusal of ghauses is lost", "ghauses.go", "reading{err: fmt.Errorf(\"ghauses.lean refuses it: %s\", *answer.Refused)}", "reading{}"),
+    ("leanheader keeps the offsets of the text with no CRLF", "leanheader.lean", "    | '\\r' :: '\\n' :: rest => raw := raw + 2; left := left - 1; cs := rest\n", ""),
+    ("leanheader ignores a message about a modifier", "leanheader.lean", "messages.toList.head?", "(messages.toList.drop 9).head?"),
+    ("leanheader ignores Lake", "leanheader.lean", "  if lake.error?.isNone && lean", "  if true || lake.error?.isNone && lean"),
+    ("leanheader reads a file with a byte order mark", "leanheader.lean", "  if src.startsWith \"\\uFEFF\" then", "  if false then"),
+    ("leanheader puts an open comment at its start", "leanheader.lean", "err.unexpected == \"unterminated comment\"", "err.unexpected == \"another error\""),
+    ("leanheader drops all", "leanheader.lean", "          optional \"all\" a ++ s.token", "          s.token"),
+    ("leanheader drops prelude", "leanheader.lean", " ++\n      (preludeTk.map (s.token \"prelude\")).getD []", ""),
+    ("a refusal of leanheader is lost", "leanheader.go", "reading{err: fmt.Errorf(\"leanheader.lean refuses it: %s\", *answer.Refused)}", "reading{}"),
+    ("a header that ends nowhere is refused", "expected.go", "\t{\"lean.header\", \"end\"}:        true,\n", ""),
     ("refresh writes a new file and renames it", "refresh.go", "\t\tif err := os.WriteFile(path, want, 0o644); err != nil {", "\t\tif err := errors.Join(os.WriteFile(path+\".new\", want, 0o644), os.Rename(path+\".new\", path)); err != nil {"),
     ("refresh rewrites an unchanged file", "refresh.go", "\tcase \"written\":", "\tcase \"written\", \"unchanged\":"),
     ("refresh follows links", "refresh.go", "\tif !dir && !fi.Mode().IsRegular() {", "\tif !dir && fi.IsDir() {"),
@@ -162,8 +171,11 @@ def run(i, mutant):
     p.write_text(text.replace(old, new))
     package = "./" + file.split("/")[0] if "/" in file else "."
     # One failing test catches the mutant, so -failfast skips only tests that cannot change the verdict.
-    # Each GhaUses subtest starts Lean. Without them, a mutant of another file must fail another test.
-    skip = [] if file.startswith("ghauses.") else ["-skip", "/^GhaUses$"]
+    # Each GhaUses and LeanImport subtest starts Lean. A mutant of another file must fail without them,
+    # but for a rule of expected.go that only LeanImport's rows use.
+    leans = {"GhaUses": "ghauses.", "LeanImport": "leanheader."}
+    skipped = [m for m, own in leans.items() if not file.startswith(own) and not (m == "LeanImport" and "lean.header" in old)]
+    skip = ["-skip", "/^(" + "|".join(skipped) + ")$"]
     r = subprocess.run(["go", "test", "-count=1", "-failfast", *skip, package], cwd=dir, env=env, capture_output=True, text=True)
     shutil.rmtree(dir)
     return r.returncode != 0
