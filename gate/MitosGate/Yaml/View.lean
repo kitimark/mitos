@@ -39,10 +39,7 @@ def Leaf.exprCount : Leaf → Nat
   | ⟨_, .text s⟩ => Base.Text.count exprTok s.toList
   | _ => 0
 
-private def indexed (xs : List α) (i : Nat := 0) : List (Seg × α) :=
-  match xs with
-  | [] => []
-  | x :: xs => (.idx i, x) :: indexed xs (i + 1)
+private def indexed (xs : List α) : List (Seg × α) := xs.zipIdx.map fun (x, i) => (.idx i, x)
 
 def Node.children : Node → List (Seg × Node)
   | .text _ => []
@@ -123,42 +120,13 @@ mutual
     | (k, n) :: es => (.key k, n.firstProblem?) :: mapProblems es
 end
 
-private theorem indexed_map (f : α → β) (xs : List α) (i : Nat) :
-    indexed (xs.map f) i = (indexed xs i).map (fun (s, x) => (s, f x)) := by
-  induction xs generalizing i with
-  | nil => rfl
-  | cons x xs ih => simp [indexed, ih]
+private theorem indexed_map (f : α → β) (xs : List α) :
+    indexed (xs.map f) = (indexed xs).map (fun (s, x) => (s, f x)) := by
+  simp [indexed, List.zipIdx_map, Function.comp_def]
 
-private theorem indexed_snd (xs : List α) (i : Nat) :
-    ((indexed xs i).map Prod.snd) = xs := by
-  induction xs generalizing i with
-  | nil => rfl
-  | cons x xs ih => simp [indexed, ih]
-
-private theorem indexed_lower (xs : List α) (i : Nat) (s : Seg) (x : α)
-    (h : (s, x) ∈ indexed xs i) : ∃ j, s = .idx j ∧ i ≤ j := by
-  induction xs generalizing i with
-  | nil => simp [indexed] at h
-  | cons y ys ih =>
-    simp only [indexed, List.mem_cons] at h
-    rcases h with h | h
-    · cases h; exact ⟨i, rfl, Nat.le_refl _⟩
-    · obtain ⟨j, hj, hi⟩ := ih _ h
-      exact ⟨j, hj, by omega⟩
-
-private theorem indexed_nodup (xs : List α) (i : Nat) :
-    ((indexed xs i).map Prod.fst).Nodup := by
-  induction xs generalizing i with
-  | nil => simp [indexed]
-  | cons x xs ih =>
-    simp only [indexed, List.map_cons, List.nodup_cons]
-    refine ⟨?_, ih _⟩
-    intro h
-    obtain ⟨⟨s, y⟩, hm, hs⟩ := List.mem_map.mp h
-    obtain ⟨j, hj, hi⟩ := indexed_lower xs (i + 1) s y hm
-    subst s
-    have : j = i := Seg.idx.inj hs
-    omega
+private theorem indexed_nodup (xs : List α) : ((indexed xs).map Prod.fst).Nodup := by
+  have h : (xs.zipIdx.map Prod.snd).Nodup := by simp [List.zipIdx_map_snd, List.nodup_range']
+  simpa only [indexed, List.nodup_iff_pairwise_ne, List.pairwise_map, ne_eq, Seg.idx.injEq] using h
 
 private theorem seqLeaves_eq (ns : List Node) : seqLeaves ns = ns.map Node.leaves := by
   induction ns with
@@ -246,7 +214,7 @@ private theorem children_nodup (n : Node) (h : n.firstProblem? = none) :
     (n.children.map Prod.fst).Nodup := by
   cases n with
   | text t => simp [Node.children]
-  | seq ns => exact indexed_nodup _ _
+  | seq ns => exact indexed_nodup _
   | map es =>
     have hk := (keyProblem_none _ ((orElse_none _ _).mp h).1).1
     simpa [Node.children, List.map_map, List.nodup_iff_pairwise_ne, List.pairwise_map] using hk
@@ -256,9 +224,7 @@ private theorem children_key_no_expr (n : Node) (h : n.firstProblem? = none)
     Base.Text.hasSub exprTok k.toList = false := by
   cases n with
   | text t => simp [Node.children] at hm
-  | seq ns =>
-    obtain ⟨j, hj, _⟩ := indexed_lower ns 0 (.key k) child hm
-    contradiction
+  | seq ns => simp [Node.children, indexed] at hm
   | map es =>
     have hk := (keyProblem_none _ ((orElse_none _ _).mp h).1).2
     simp only [Node.children, List.mem_map] at hm
@@ -277,7 +243,7 @@ private theorem leaves_eq (n : Node) : n.leaves =
     | nil => rfl
     | cons n ns =>
       simpa only [Node.leaves, Node.asScalar?, Node.children, seqLeaves_eq, List.map_cons] using
-        congrArg branchLeaves (indexed_map Node.leaves (n :: ns) 0)
+        congrArg branchLeaves (indexed_map Node.leaves (n :: ns))
   | map es => cases es with
     | nil => rfl
     | cons e es => cases e; simp [Node.leaves, Node.asScalar?, Node.children, mapLeaves_eq, Function.comp_def]
@@ -300,8 +266,9 @@ private theorem tree_induction (P : Node → Prop)
     apply step
     intro s child hm
     apply ih child
-    have hc : child ∈ (indexed ns).map Prod.snd := List.mem_map.mpr ⟨(s, child), hm, rfl⟩
-    simpa [indexed_snd] using hc
+    obtain ⟨_, hz, he⟩ := List.mem_map.mp hm
+    cases he
+    exact List.fst_mem_of_mem_zipIdx hz
   · intro es ih
     apply step
     intro s child hm
