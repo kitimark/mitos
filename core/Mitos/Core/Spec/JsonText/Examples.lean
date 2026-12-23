@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Core.Spec.JsonText
+public import Mitos.Core.Spec.JsonText.Obligation
 
 @[expose] public section
 
@@ -12,6 +12,12 @@ must be refused beside those that are accepted. -/
 namespace Mitos.JsonText
 
 /-! ## What follows from the statements for any reader and writer -/
+
+/-- `Correct` is the five statements that the Challenge listed one by one before it was one theorem. -/
+theorem correct_iff {w r} : Correct ⟨w, r⟩ ↔
+    WriteExact w ∧ WriteValid w ∧ ReadExact r ∧ ReadRefuses r ∧ RoundTrip w r :=
+  ⟨fun h => ⟨h .write_exact, h .write_valid, h .read_exact, h .read_refuses, h .round_trip⟩,
+    fun ⟨a, b, c, d, e⟩ o => by cases o <;> assumption⟩
 
 theorem roundTrip_of {w r} (hw : WriteExact w) (hv : WriteValid w) (hr : ReadExact r) :
     RoundTrip w r := fun lim v b h => (hr lim v b).2 ⟨hv lim v b h, ((hw lim v b).1 h).1⟩

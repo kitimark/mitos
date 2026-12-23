@@ -15,4 +15,5 @@ public import Mitos.Core.Spec.Observation
 public import Mitos.Core.Spec.Observation.Theorems
 public import Mitos.Core.Spec.Observation.Examples
 public import Mitos.Core.Spec.JsonText
+public import Mitos.Core.Spec.JsonText.Obligation
 public import Mitos.Core.Spec.JsonText.Examples
