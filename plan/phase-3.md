@@ -35,7 +35,7 @@ below keep the words of their time.
    logs (`mitos-gate cheats aggregate`, in the same script's `prove`).
 2. **The run spec.** `cd core && lake check` and `lake exe mitos-gate manifests` pass with
    `core/Mitos/Core/Spec/Run.lean`, and `Mitos.Proofs.graph_evidenced_impl` has
-   standard axioms only. `lake comparator --paranoid` passes with the Challenge unchanged.
+   standard axioms only. `lake exe mitos-gate core --paranoid` passes with the contract unchanged.
 3. **The graph.** `lake --dir run exe mitos-run graph --repos run/repos.tsv --out <dir>` exits 0 on
    the 13 repositories of `eval/diff/pins.tsv`, each at the commit of its pinned version. Counting
    only edges whose two facts sit in the `go.mod` files of the pinned modules, the files of the
@@ -287,7 +287,7 @@ Libraries: any pinned library, in any file, with all its tactics and notation (r
   change that the owner merges.
 Gate before each push, the lines the change can affect (docs/process.md, "What runs where"):
   lake build && lake test && lake exe mitos-gate imports && lake exe mitos-gate manifests
-  cd core && lake check && lake comparator --paranoid
+  (cd core && lake check) && lake exe mitos-gate core --paranoid
   lake exe mitos-gate accept --all --judge
   lake exe mitos-gate cheats <new or edited cases>
   lake --dir run build && lake --dir run test && .github/scripts/run-boundary.sh

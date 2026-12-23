@@ -253,9 +253,9 @@ def holesSolution (paths : List String) : String := moduleHead (implModules path
 theorem holesSolution_def (paths : List String) : holesSolution paths = moduleHead (implModules paths) :=
   rfl
 
-#guard holesSolution ["Challenge/Core.lean", "Mitos/Core/Graph.lean",
+#guard holesSolution [".lake/challenge/Challenge/Core.lean", "Mitos/Core/Graph.lean",
     "Mitos/Impl/Impact.lean", "Mitos/Impl/README.md", "Mitos/Impl/Resolve.lean",
-    "Mitos/Proofs/Resolver.lean", "comparator.json"] =
+    "Mitos/Proofs/Resolver.lean", ".lake/challenge/Challenge.Core.json"] =
   "module\n\npublic import Mitos.Impl.Impact\npublic import Mitos.Impl.Resolve\n\n@[expose] public section\n"
 #guard (refutation ["a", "b"] [⟨"x", "P"⟩, ⟨"y", "Q"⟩] ["y"]).toOption.map (refutationChallenge ["M"]) ==
   some ("module\n\npublic import M\n\n@[expose] public section\n" ++

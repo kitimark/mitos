@@ -22,7 +22,7 @@ and replies, including on outside PRs. Never call your own work independently re
    `references/stacks.md`, **Stacks**).
 2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
    can affect. For Lean work, that includes `cd core && lake check` and
-   `lake comparator --paranoid`.
+   `lake exe mitos-gate core --paranoid`.
    Prefer existing lemmas. Check coverage of changed decisions as described in
    `docs/process.md`, Libraries. No proof-search report is needed.
 3. Review the committed diff and draft PR body. Use **pre-pr-review** or specialist

@@ -4,7 +4,7 @@ public import Mitos.Proofs.JsonText.Read
 
 @[expose] public section
 
-/-! The theorems that `Challenge/JsonText.lean` asks for, under its names. -/
+/-! A theorem for each constructor of `Mitos.JsonText.Obligation`. -/
 
 theorem Mitos.Proofs.json_write_exact : Mitos.JsonText.WriteExact Mitos.Impl.JsonText.write :=
   Mitos.Proofs.JsonText.json_write_exact

@@ -55,7 +55,6 @@ def expectedPolicy : String :=
   s!"core/Mitos/Core.lean and core/Mitos/Core/ (spec and plugin surface): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
 core/Mitos/Impl and other core/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Mitos.Impl
 core/Mitos/Proofs: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Mitos.Impl, Mitos.Proofs
-core/Challenge: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
 core/MitosTable.lean and core/MitosTable/ (the shared table reader): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
 core/MitosProtocol.lean and core/MitosProtocol/ (shared protocol): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
 gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean.Data.Json, MitosGate.Base
@@ -279,7 +278,7 @@ def run (ctx : Context) : CheckM Unit := do
       chk s!"the gate may not import {m}" 1 "protocol" "gate/MitosGate/Accept.lean:1:" (some 1)
     rm consumer
     for file in ["core/Mitos/Core/A.lean", "core/Mitos/Impl/A.lean", "core/Mitos/Proofs/A.lean",
-        "core/Challenge/A.lean", "gate/MitosGate/Base/A.lean", "gate/MitosGate/Yaml.lean",
+        "gate/MitosGate/Base/A.lean", "gate/MitosGate/Yaml.lean",
         "gate/vendor/l4yaml/A.lean", "gate-test/A.lean"] do
       put s!"protocol/{file}" "import MitosProtocol.Identifier\n"
       chk s!"{file} may not import the identifier rule" 1 "protocol" s!"{file}:1:" (some 1)
@@ -294,7 +293,7 @@ def run (ctx : Context) : CheckM Unit := do
     put "lake-prefix/core/.lakex/Bad.lean" "import Lean\n"
     chk "a core/.lake prefix lookalike is still checked" 1 "lake-prefix" "core/.lakex/Bad.lean:1:" (some 1)
 
-    for d in ["c0b/core/Challenge", "c0b/core/Mitos/Core", "c0b/gate/MitosGate/Base", "c0b/gate/vendor/l4yaml"] do
+    for d in ["c0b/core/Mitos/Core", "c0b/gate/MitosGate/Base", "c0b/gate/vendor/l4yaml"] do
       mk d
     for m in ["Mathlib.Data.List.Nodup", "Batteries.Data.List.Perm", "Cslib.Init"] do
       put "c0b/gate/MitosGate/Base/Source.lean" s!"import {m}\n"
@@ -303,12 +302,6 @@ def run (ctx : Context) : CheckM Unit := do
       put "c0b/gate/vendor/l4yaml/Source.lean" s!"import {m}\n"
       chk s!"the vendor layer may import {m}" 0 "c0b" zero (some 0)
       rm "c0b/gate/vendor/l4yaml/Source.lean"
-      put "c0b/core/Challenge/Source.lean" s!"import {m}\n"
-      chk s!"Challenge may import {m}" 0 "c0b" zero (some 0)
-    put "c0b/core/Challenge/Source.lean" "import Mitos.Impl.Resolve\n"
-    chk "Challenge cannot import Mitos.Impl.Resolve" 1 "c0b" "core/Challenge/Source.lean:1:" (some 1)
-    put "c0b/core/Challenge/Source.lean" "import Mitos.Core.Spec\n"
-    chk "Challenge may import the resolver spec" 0 "c0b" zero (some 0)
     put "c0b/core/Mitos/Core.lean" "import Mitos.Core.Fact\n"
     put "c0b/core/Mitos/Core/Fact.lean" "import Batteries.Data.List.Basic\n"
     chk "a surface file may import Batteries" 0 "c0b" zero (some 0)

@@ -46,15 +46,17 @@ For new statements:
   adequacy theorems (`Mitos.Core.Spec.Adequacy`) that obviously wrong implementations fail, so a
   later edit that weakens a statement stops one of them proving; a constructor of
   `Mitos.Spec.Obligation` and its case in `Obligation.Holds` for each statement the implementation
-  must prove. **The Challenge** (`core/Challenge/Core.lean`) is the one theorem that all of them
-  hold, with `sorry` holes and outside the default build, so `lake check` never sees it. The mutant
-  runner reads the obligations from that theorem, and a case's `breaks=` names constructors.
+  must prove. **The contract** (`gate/MitosGate/CoreContract.lean`) states the one theorem that all
+  of them hold and the programs it is about. `mitos-gate core` generates the Challenge from it on
+  every run, in `core/.lake/challenge/`, because the comparator needs `sorry` holes there, so no
+  tracked file holds them. The mutant runner reads the obligations from that theorem, and a case's
+  `breaks=` names constructors.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
-  namespace, so it changes no spec file. `cd core && lake comparator` checks that the proofs state
-  exactly what the Challenge states.
+  namespace, so it changes no spec file. `lake exe mitos-gate core` checks that the proofs state
+  exactly what the contract states.
 
-Spec paths are `core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`,
-`core/comparator.json`, `examples/acme/Models/` and the pins (see Libraries).
+Spec paths are `core/Mitos/Core.lean`, `core/Mitos/Core/`,
+`gate/MitosGate/CoreContract.lean`, `examples/acme/Models/` and the pins (see Libraries).
 Keeping spec changes out of an impl PR is a review rule.
 
 ### Roles
@@ -113,8 +115,8 @@ Mathlib, CSLib and Batteries. Search where useful and flag obvious reinventions 
 Explain a non-obvious proof or tradeoff when it helps the reader. No search diary is required.
 
 A library's tactics run while a file elaborates. The kernel, axiom and comparator checks
-apply to the proofs they produce as to any other. The core permits only the axioms in
-`core/comparator.json`, so a lemma that needs `native_decide` fails there.
+apply to the proofs they produce as to any other. The core permits only
+`MitosGate.permittedAxioms`, so a lemma that needs `native_decide` fails there.
 
 - **A new pin is a manifest change that the owner merges.** A PR that adds a `[[require]]` to
   `core/lakefile.toml`, or moves `lean-toolchain`, `core/lakefile.toml` or a `lake-manifest.json`,
@@ -154,7 +156,7 @@ Every `lake build` in `.github/` that compiles passes `--wfail`, so a warning fa
 Lake's own included, such as a missing `module` header: the CI lanes, the nightly, the benchmark,
 the acceptance trial and `mutants-warn.sh`. `ci-lane.test.sh` refuses one without the flag. Two
 builds go without it. The nightly's canary tries a newer Lean, whose deprecations are for the
-upgrade to fix, and `lake comparator` builds a Challenge, whose holes are `sorry`. Lake has no
+upgrade to fix, and `lake comparator` builds a generated Challenge, whose holes are `sorry`. Lake has no
 lakefile key for this, so pass the flag by hand, as in `lake build --wfail`.
 
 | Command | Checks | Run it on |
@@ -165,12 +167,12 @@ lakefile key for this, so pass the flag by hand, as in `lake build --wfail`.
 | `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row | changes under `gate/`, `gate-test/` or `tools/` |
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists | any change under `run/` |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
-| `cd core && lake comparator --paranoid` | the implementation proves exactly the Challenge, on every kernel | any change under `core/` |
+| `lake exe mitos-gate core --paranoid` | the implementation proves exactly what `gate/MitosGate/CoreContract.lean` states, on every kernel. It generates the Challenge, so a bare `lake comparator` in `core/` has nothing to compare | any change under `core/`, or to the contract |
 | `lake exe mitos-gate accept --all --lint-only`, then `--judge` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/` | a change to the gate, a plugin, a model or `core/` |
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the GoMod corpus's `go.mod` files and licence texts, and `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`; gate 7 compares the corpus with the plugin | a change to `eval/diff/` or to the GoMod corpus |
-| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Spec.Obligation` | a change to the Challenge, the proofs or `eval/mutants/` |
+| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Spec.Obligation` | a change to the contract, the proofs or `eval/mutants/` |
 | `lake --dir eval/mutants test`, or one suite with `lake --dir eval/mutants test -- --suite <Name>` | the Lean suites in `eval/mutants/MutantsTest/Suite/`, on the driver of `lake test` and with its options: the `--prepare` row above; `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. The copy of core starts with a copy of the checkout's built packages, so build core first | a change to `eval/mutants/` or to core's packages |
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` on `PATH`, after `lake build L4YAML.Parser.Composition` | the Go and Lean oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, `refresh.sh` refuses another Go and an L4YAML that is not built from its sources, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
 | `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake (`plan/phase-3.md`, Tests) | a change to one of those areas |
@@ -229,8 +231,8 @@ No lock or acceptance record is in Git. The files made parallel branches conflic
 removed them for the experimental phase. So no CI check reports that the meaning of
 `Mitos.Core.*` or of a model changed: the diff of the spec paths does, and the owner merges those.
 A library or toolchain bump can change what a statement means without changing a spec file, and
-its review has to look for that. `core/Challenge/Core.lean` and `core/comparator.json` state what
-the core implementation must prove, and `lake comparator` still checks that.
+its review has to look for that. `gate/MitosGate/CoreContract.lean` states what the core
+implementation must prove, and `mitos-gate core` still checks that.
 
 A model's instances, classes and attributes can change what its statements and the gate's Challenge
 mean, as an instance of `LT` changes `<`. Gate 1 allows them in models (#941), and changing one goes

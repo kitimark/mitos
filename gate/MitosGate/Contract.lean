@@ -15,7 +15,8 @@ examples run uses it to compare one declaration of a Challenge that a later run 
 
 The Challenge needs its `sorry`: the comparator refuses a definition whose body is anything else and
 an axiom where the solution has a theorem, and a Challenge with a real proof would pass as its own
-solution. It is only ever written to a judging directory.
+solution. It is only ever written to a judging directory, or for core to `core/.lake/challenge/`, which
+Git ignores (`MitosGate.CoreContract`).
 -/
 
 public section
@@ -54,6 +55,8 @@ structure Contract where
   challenge : String
   solution  : String
   imports   : List String
+  /-- Whether the Challenge has a `module` header, which core's package requires. -/
+  isModule  : Bool := false
   /-- The text of the Challenge's module comment. -/
   doc       : String
   decls     : List Decl
@@ -62,7 +65,9 @@ namespace Contract
 
 /-- The Challenge. -/
 def source (c : Contract) : String :=
-  String.join (c.imports.map (s!"import {·}\n")) ++ s!"\n/-! {c.doc} -/\n\n" ++
+  let (head, keyword, scope) :=
+    if c.isModule then ("module\n\n", "public import", "@[expose] public section\n\n") else ("", "import", "")
+  head ++ String.join (c.imports.map (s!"{keyword} {·}\n")) ++ s!"\n/-! {c.doc} -/\n\n" ++ scope ++
     String.join (c.decls.map Decl.text)
 
 @[expose] def targets (c : Contract) : Targets where

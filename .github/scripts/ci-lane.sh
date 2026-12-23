@@ -245,9 +245,9 @@ core() {
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/prove.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "Every workspace manifest holds core's pins, and Mitos.Core.Spec reaches every spec module" lake exe mitos-gate manifests
-  step "Core builds with no warning (the Challenge, whose holes are sorry, is outside this build)" lake --dir core build --wfail
+  step "Core builds with no warning" lake --dir core build --wfail
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
-  step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'
+  step "Core implementation proves the approved Challenge" lake exe mitos-gate core --paranoid
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
 }
 

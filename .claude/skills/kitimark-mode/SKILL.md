@@ -117,8 +117,8 @@ This section is in `references/stacks.md`.
 Agents may start, build and verify changes to these paths, but hand the green PR to the
 owner instead of merging it themselves. This is a rule for agents, not an extra GitHub approval gate.
 
-- **Spec paths.** `core/Mitos/Core.lean`, `core/Mitos/Core/`, `core/Challenge/`,
-  `core/comparator.json` and `examples/acme/Models/`. Everything in `core/Mitos/Core/` is spec,
+- **Spec paths.** `core/Mitos/Core.lean`, `core/Mitos/Core/`,
+  `gate/MitosGate/CoreContract.lean` and `examples/acme/Models/`. Everything in `core/Mitos/Core/` is spec,
   and so is every model file and corpus.
 - **Trust infrastructure.** `gate/`, `gate-test/`, `eval/cheats/`, `.github/`, the root
   `lean-toolchain` and `lakefile.toml`, `core/lakefile.toml`, the root `lake-manifest.json`, and

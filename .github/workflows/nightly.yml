@@ -46,7 +46,7 @@ jobs:
       - run: cd core && lake check
 
       - name: Core implementation proves the approved Challenge (paranoid)
-        run: cd core && lake comparator --paranoid
+        run: lake exe mitos-gate core --paranoid
 
       - name: Judged files pass gate 1 before any build
         id: judged
@@ -344,7 +344,7 @@ jobs:
           trap 'kill "$sampler" 2>/dev/null || true' EXIT
           lake build
           (cd core && lake check)
-          (cd core && lake comparator)
+          lake exe mitos-gate core
           lake exe mitos-gate accept --all --judge
           # Fresh candidates lack the test-only syntax imports normally built by mitos-test.
           lake build LintLibraries

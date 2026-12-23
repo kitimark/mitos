@@ -1,7 +1,0 @@
-{
-  "challenge_module": "Challenge.Core",
-  "solution_module": "Mitos.Proofs.Correct",
-  "theorem_names": ["Mitos.Proofs.correct"],
-  "definition_names": ["Mitos.Impl.resolve", "Mitos.Impl.impact"],
-  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
-}
