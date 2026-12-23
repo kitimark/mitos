@@ -4,8 +4,8 @@ public import Mutants.Gen
 meta import Mutants.Gen
 
 /-!
-The driver of `mitos-refute` (#1084): for each mutant case folder, search for an input that makes a
-Challenge theorem about the resolver false, and write a case folder whose `Refute.lean` states that
+The driver of `mitos-refute` (#1084): for each mutant case folder, search for an input that makes an
+obligation about the resolver false, and write a case folder whose `Refute.lean` states that
 counterexample, for `mitos-mutants --cases-dir` to judge. The search itself (`MutantSearch.Search`)
 imports the core spec, so this program does not link it: it writes the mutated
 `Mitos/Impl/Resolve.lean` with an import of the search and a `main`, and runs it with `lean --run`.
@@ -20,15 +20,16 @@ open System (FilePath)
 def usage : String := "usage: mitos-refute [--out <dir>] [--work <dir>] <case-folder>...
   Run from the repository root, after lake --dir eval/mutants build. For each case folder (a mutant
   manifest, hand-written or from mitos-mutants --generate), it applies the edits to
-  core/Mitos/Impl/Resolve.lean and tries small fact lists in a fixed order (no seed) until a Challenge
-  theorem about the resolver is false. For a breaks= case it looks for each theorem the case names;
+  core/Mitos/Impl/Resolve.lean and tries small fact lists in a fixed order (no seed) until an
+  obligation about the resolver is false. For a breaks= case it looks for each obligation the case names;
   for a survives= case it stops at the first input where any is false. It writes <out>/<case>/ (default
-  .lake/mutants-refute/) with the manifest, breaks= naming the theorems found, and a Refute.lean that
+  .lake/mutants-refute/) with the manifest, breaks= naming the obligations found, and a Refute.lean that
   states the counterexample. It is a hint: judge it with
   mitos-mutants --cases-dir <out> <case>..., where the sandboxed comparator decides.
   A case it does not cover or finds nothing for goes to the hint list, <work>/hints.tsv (default
   .lake/mutants-refute-work/). It first runs the search on the unmutated resolver and stops (exit 2)
-  if any theorem is false there. Exit 0: every case was searched; 2: could not run."
+  if any obligation is false there. It says which obligations it does not decide: those about impact,
+  which take a list of edges. Exit 0: every case was searched; 2: could not run."
 
 structure Config where
   out   : FilePath := ".lake/mutants-refute"
@@ -93,6 +94,8 @@ structure Report where
   first   : Option (String × Nat) := none
   found   : List (String × Nat) := []
   missing : List String := []
+  /-- The obligations asked for that the search does not decide. -/
+  undecided : List String := []
   deriving Repr, DecidableEq
 
 /-- Reads the `search: ` lines of the program's output. Lean prints its messages about the file,
@@ -116,6 +119,7 @@ where
       | some v => .ok { r with found := r.found ++ [(t, v)] }
       | none => .error l
     | ["missing", t] => .ok { r with missing := r.missing ++ [t] }
+    | ["undecided", t] => .ok { r with undecided := r.undecided ++ [t] }
     | _ => .error l
 
 def sampleReport : Report :=
@@ -127,14 +131,21 @@ def sampleReport : Report :=
 #guard (readReport "search: tried x\n").toOption == none
 #guard (readReport "search: found resolve_sound 2\n").toOption == none
 
-/-- The theorems the search decides; it prints any other name of `breaks=` as missing. -/
-def decided : List String :=
-  ["resolve_sound", "resolve_complete", "resolve_unresolved_exact", "resolve_assumptions_exact",
-    "resolve_status_honest", "resolve_edges_nodup", "resolve_unresolved_nodup", "resolve_assumptions_nodup"]
+#guard (readReport "search: tried 3\nsearch: undecided impact_nodup\n").toOption ==
+  some { tried := 3, undecided := ["impact_nodup"] }
+
+/-- What a report says of the obligations it has no counterexample for; none when it has all. -/
+def Report.gaps (r : Report) : List String :=
+  (if r.missing.isEmpty then [] else [s!"no counterexample for {" ".intercalate r.missing}"]) ++
+    if r.undecided.isEmpty then [] else [s!"the search does not decide {" ".intercalate r.undecided}"]
+
+#guard { sampleReport with missing := ["a", "b"], undecided := ["c"] }.gaps ==
+  ["no counterexample for a b", "the search does not decide c"]
+#guard sampleReport.gaps == []
 
 inductive Outcome where
-  /-- A `Refute.lean` for `found`; `missing` are the `breaks=` theorems it has none for. -/
-  | refute (r : Report) (missing : List String)
+  /-- A `Refute.lean` for what the report found. -/
+  | refute (r : Report)
   | hint (reason : String)
   deriving Repr, DecidableEq
 
@@ -173,18 +184,14 @@ def runCase (cfg : Config) (resolveSrc : String) (dir : FilePath) : IO (String �
   if let some s := m.rejects then
     return (name, .hint s!"rejects={s.name}: a case that attacks the runner, not a resolver mutant")
   if let some e := m.edits.find? (·.file != resolveFile) then
-    return (name, .hint (s!"edits {e.file}: the search decides the resolver theorems only " ++
-      "(impact_correct and impact_nodup take a list of edges)"))
+    return (name, .hint s!"edits {e.file}: the search runs a mutated {resolveFile} only")
   let mutated ← match applyEdits [(resolveFile, resolveSrc)] m.edits with
     | .ok [(_, t)] => pure t
     | .ok _ => return (name, .hint "the edits do not give one file")
     | .error e => return (name, .hint s!"the edits do not apply: {e}")
   let (mode, thms) := match m.expect with
-    | .breaks ts => ("all", ts.filter decided.contains)
+    | .breaks ts => ("all", ts)
     | .survives _ => ("first", [])
-  let unsupported := m.expect.theorems.filter (!decided.contains ·)
-  if mode == "all" && thms.isEmpty then
-    return (name, .hint s!"breaks= names no theorem the search decides: {m.expect.theorems}")
   let caseOut := cfg.out / name
   if ← caseOut.isDir then IO.FS.removeDirAll caseOut
   IO.FS.createDirAll caseOut
@@ -196,23 +203,22 @@ def runCase (cfg : Config) (resolveSrc : String) (dir : FilePath) : IO (String �
   | .ok r =>
     if r.found.isEmpty then
       IO.FS.removeDirAll caseOut
-      hint s!"no counterexample among the first {r.tried} inputs"
+      hint ("; ".intercalate (s!"no counterexample among the first {r.tried} inputs" :: r.gaps))
     else
       let ts := r.found.map (·.1)
       let manifest := renderBreaks m ts
       unless (parse manifest).toOption == some { m with expect := .breaks ts, rejects := none } do
         throw <| IO.userError s!"{name}: the manifest it writes does not read back"
       IO.FS.writeFile (caseOut / "mutant") manifest
-      return (name, .refute r (r.missing ++ unsupported))
+      return (name, .refute r)
 
 def describe : Outcome → String
-  | .refute r missing =>
+  | .refute r =>
     let firstNote := match r.first with
       | some (t, i) => s!"; first false: {t} at input {i}"
       | none => ""
     let found := ", ".intercalate (r.found.map fun (t, i) => s!"{t} at input {i}")
-    let names := " ".intercalate missing
-    let miss := if missing.isEmpty then "" else s!"; none for {names}"
+    let miss := String.join (r.gaps.map ("; " ++ ·))
     s!"Refute.lean for {found}{miss}{firstNote}; {r.tried} inputs"
   | .hint r => s!"hint: {r}"
 
@@ -235,7 +241,8 @@ def run (cfg : Config) : IO UInt32 := do
     if let some (t, i) := r.first then
       IO.eprintln s!"mitos-refute: the unmutated resolver fails {t} at input {i}: the search is wrong"
       return 2
-    IO.println s!"control (unmutated resolver): no theorem false among {r.tried} inputs ({((← IO.monoMsNow) - start)} ms)"
+    IO.println s!"control (unmutated resolver): no obligation false among {r.tried} inputs ({((← IO.monoMsNow) - start)} ms)"
+    for g in r.gaps do IO.println s!"control: {g}"
   let mut hints : Array (String × String) := #[]
   let mut refuted := 0
   for dir in cfg.cases do
@@ -244,10 +251,9 @@ def run (cfg : Config) : IO UInt32 := do
     IO.println s!"{name}: {describe o} ({(← IO.monoMsNow) - t0} ms)"
     match o with
     | .hint r => hints := hints.push (name, r)
-    | .refute _ missing =>
+    | .refute r =>
       refuted := refuted + 1
-      let names := " ".intercalate missing
-      unless missing.isEmpty do hints := hints.push (name, s!"no counterexample for {names}")
+      for g in r.gaps do hints := hints.push (name, g)
   IO.FS.writeFile (cfg.work / "hints.tsv") (String.join (hints.toList.map fun (n, r) => s!"{n}\t{r}\n"))
   IO.println (s!"refute: {cfg.cases.length} case(s), {refuted} with a Refute.lean in {cfg.out}, " ++
     s!"{hints.size} hint(s) in {cfg.work / "hints.tsv"} ({((← IO.monoMsNow) - start) / 1000}s)")

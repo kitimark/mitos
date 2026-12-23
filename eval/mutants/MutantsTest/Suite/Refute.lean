@@ -6,10 +6,11 @@ meta import MitosGateTest.Suite
 @[expose] public section
 
 /-!
-R1 to R8: `mitos-refute` passes the unmutated resolver, writes a `Refute.lean` for each
-theorem a `breaks=` case names and a `breaks=` manifest for a `survives=` candidate, puts an Impact
+R1 to R9: `mitos-refute` passes the unmutated resolver, writes a `Refute.lean` for each
+obligation a `breaks=` case names and a `breaks=` manifest for a `survives=` candidate, puts an Impact
 case, a cheat case and an ill-typed candidate on the hint list, writes the same folders on a second
-run, and refuses an `--out` inside a cases folder. It judges nothing: the comparator does that.
+run, refuses an `--out` inside a cases folder, and names the obligations it does not decide. It
+judges nothing: the comparator does that.
 -/
 
 namespace MutantsTest.Suite.Refute
@@ -53,12 +54,12 @@ def checks (root exe tmp : FilePath) : CheckM Unit := do
       (gen / "cand_000000000002").toString]
   let a ← exec exe.toString (args "a") root
   expect "R1 a run exits 0 and first passes the unmutated resolver" (a.code == 0 &&
-    (lines a.out).any (·.startsWith "control (unmutated resolver): no theorem false")) (a.out ++ a.err)
+    (lines a.out).any (·.startsWith "control (unmutated resolver): no obligation false")) (a.out ++ a.err)
   let out := tmp / "a" / "out"
   let refute ← IO.FS.readFile (out / "same_repo_skipped" / "Refute.lean")
   expect "R2 a breaks= case gets a Refute.lean for each obligation it names"
-    (has refute "theorem resolve_complete : ¬ Spec.Complete Impl.resolve" &&
-      has refute "theorem resolve_unresolved_exact : ¬ Spec.UnresolvedExact Impl.resolve") refute
+    (["resolve_complete", "resolve_unresolved_exact"].all fun n =>
+      has refute s!"theorem {n} : ¬ Spec.Obligation.Holds ⟨Impl.resolve, Impl.impact⟩ .{n}") refute
   let want := (parse (← IO.FS.readFile (cases / "same_repo_skipped" / "mutant"))).toOption
   let got := (parse (← IO.FS.readFile (out / "same_repo_skipped" / "mutant"))).toOption
   expect "R3 its manifest is the case's own" (want.isSome && got == want)
@@ -72,6 +73,8 @@ def checks (root exe tmp : FilePath) : CheckM Unit := do
   let written := (← readTree out).map (·.1)
   expect "R6 it writes a folder only for a case it found a counterexample for"
     (written == ["cand_000000000001", "same_repo_skipped"]) (toString written)
+  expect "R9 it says which obligations it does not decide"
+    ((lines a.out).contains "control: the search does not decide impact_correct impact_nodup") a.out
   let b ← exec exe.toString (args "b") root
   expect "R7 a second run writes the same folders" (b.code == 0 &&
     (← readTree out) == (← readTree (tmp / "b" / "out")))
