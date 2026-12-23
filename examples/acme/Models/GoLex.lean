@@ -36,6 +36,14 @@ increase strictly even after filtering comments (`tokens_sorted`).
 
 namespace Models.GoLex
 
+/-- A stretch of a file: the byte offset where it starts, and its characters. -/
+abbrev Stretch : Type := Nat × List Char
+
+def field (name : String) (at' : Stretch) : Mitos.Field :=
+  { name := name
+    span := { start := at'.1, len := String.utf8Len at'.2 }
+    text := String.ofList at'.2 }
+
 inductive Kind where
   | ident
   | number
@@ -157,7 +165,7 @@ def Token.isString (t : Token) : Bool := t.kind == .interpreted || t.kind == .ra
 an interpreted string with no backslash, or a raw string with no carriage return (Go drops the
 carriage returns of a raw string from its value). A literal with an escape has a value that
 differs from its text, so it has no `plain?`. -/
-def Token.plain? (t : Token) : Option (Nat × List Char) :=
+def Token.plain? (t : Token) : Option Stretch :=
   match t.kind, t.text with
   | .interpreted, c :: rest =>
     if c = '"' ∧ rest.getLast? = some '"' ∧ '\\' ∉ rest.dropLast
@@ -359,6 +367,19 @@ theorem plain?_anchor {cs : List Char} {t : Token} {o : Nat} {p : List Char}
     · simp at hp
   · simp at hp
 
+/-- A field whose characters stand in the file at its offset reads its text there. -/
+theorem field_read {s : String} {at' : Stretch} (name : String)
+    (h : ∃ pre post, s.toList = pre ++ at'.2 ++ post ∧ String.utf8Len pre = at'.1) :
+    (field name at').span.text s.toList = some (field name at').text.toList := by
+  obtain ⟨pre, post, hs, ho⟩ := h
+  simp only [field, String.toList_ofList]
+  exact Mitos.Span.text_eq_some.2 ⟨pre, post, hs, ho, rfl⟩
+
+theorem plain?_start {t : Token} {at' : Stretch} (h : t.plain? = some at') :
+    at'.1 = t.start + 1 := by
+  unfold Token.plain? at h
+  split at h <;> (try split at h) <;> simp_all [Prod.ext_iff]
+
 /-- Every nonempty token consumes at least one byte. -/
 theorem utf8Len_pos {cs : List Char} (h : cs ≠ []) : 0 < String.utf8Len cs := by
   cases cs with
@@ -397,6 +418,17 @@ theorem tokens_sorted (cs : List Char) :
     (tokens cs).Pairwise (fun t u => t.start < u.start) := by
   unfold tokens lex
   exact List.Pairwise.sublist List.filter_sublist (lex_go_sorted _ cs 0).2
+
+/-- A start belongs to one position, so to one token. -/
+theorem tokens_index {cs : List Char} {i j : Nat} {t u : Token} (hi : (tokens cs)[i]? = some t)
+    (hj : (tokens cs)[j]? = some u) (h : t.start = u.start) : i = j := by
+  obtain ⟨li, rfl⟩ := List.getElem?_eq_some_iff.1 hi
+  obtain ⟨lj, rfl⟩ := List.getElem?_eq_some_iff.1 hj
+  have hp := List.pairwise_iff_getElem.1 (tokens_sorted cs)
+  rcases Nat.lt_trichotomy i j with hij | rfl | hij
+  · exact absurd h (Nat.ne_of_lt (hp i j li lj hij))
+  · rfl
+  · exact absurd h.symm (Nat.ne_of_lt (hp j i lj li hij))
 
 end Proofs
 

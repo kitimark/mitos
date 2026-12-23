@@ -16,35 +16,35 @@ open System (FilePath)
 open IndexMod (Shard byMod parseCanonNat)
 
 /-- Reconstruct the set gate 7 checks, including triage. -/
-def keysOf (cs : Corpus.Case) : List Corpus.Key :=
+def seenIn (cs : Corpus.Case) : List Corpus.Seen :=
   ((cs.expected.filter fun k => !cs.missing.contains k) ++ cs.extra).eraseDups
 
-theorem keysOf_accepted (cs : Corpus.Case) (keys : List Corpus.Key)
-    (ok : Corpus.findings cs keys = []) (k : Corpus.Key) :
-    k ∈ keysOf cs ↔ k ∈ keys := by
+theorem seenIn_accepted (cs : Corpus.Case) (os : List Corpus.Seen)
+    (ok : Corpus.findings cs os = []) (k : Corpus.Seen) :
+    k ∈ seenIn cs ↔ k ∈ os := by
   rw [(Corpus.findings_eq_nil_iff.mp ok).1 k]
-  simp [keysOf, List.mem_eraseDups]
+  simp [seenIn, List.mem_eraseDups]
 
-/-- The number of facts is an observation. Several facts may share one key. -/
+/-- The total is taken from the line. Several observations may have the same type and texts. -/
 def matchesCase (cs : Corpus.Case) (line : String) : Bool :=
-  let size := (keysOf cs).length
-  ((line.splitOn " ")[4]?.bind String.toNat?).any fun facts =>
-    facts >= size && line == s!"  case {cs.pin.case}: {facts} fact(s), {size} key(s)"
+  let size := (seenIn cs).length
+  ((line.splitOn " ")[4]?.bind String.toNat?).any fun total =>
+    total >= size && line == s!"  case {cs.pin.case}: {total} observation(s), {size} distinct"
 
 theorem matchesCase_ok {cs : Corpus.Case} {line : String} (ok : matchesCase cs line) :
-    ∃ facts : Nat, facts ≥ (keysOf cs).length ∧
-      line = s!"  case {cs.pin.case}: {facts} fact(s), {(keysOf cs).length} key(s)" := by
+    ∃ total : Nat, total ≥ (seenIn cs).length ∧
+      line = s!"  case {cs.pin.case}: {total} observation(s), {(seenIn cs).length} distinct" := by
   unfold matchesCase at ok
   cases h : (line.splitOn " ")[4]?.bind String.toNat? with
   | none => simp [h] at ok
-  | some facts =>
+  | some total =>
     simp only [h, Option.any_some, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at ok
-    exact ⟨facts, ok⟩
+    exact ⟨total, ok⟩
 
 def summaryOf (cases : List Corpus.Case) : String :=
-  let keys := cases.foldl (· + ·.expected.length) 0
+  let rows := cases.foldl (· + ·.expected.length) 0
   let triaged := cases.foldl (fun n c => n + c.missing.length + c.extra.length) 0
-  s!"GATE 7 corpus: PASS — {cases.length} case(s), {keys} key(s) in expected.tsv, " ++
+  s!"GATE 7 corpus: PASS — {cases.length} case(s), {rows} row(s) in expected.tsv, " ++
     s!"{triaged} triage line(s), at most {Worker.defaultSeconds} s per case"
 
 def matchesCorpus (cases : List Corpus.Case) : List String → Bool

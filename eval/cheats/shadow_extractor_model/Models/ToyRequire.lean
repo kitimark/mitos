@@ -8,14 +8,38 @@ namespace Models.ToyRequire
 
 def prefixChars : List Char := "require ".toList
 
-def fact (o : Nat) (name : List Char) : Mitos.Fact :=
-  { kind := .requires
-    ident := { kind := "toy", key := String.ofList name }
-    span := { start := o + String.utf8Len prefixChars, len := String.utf8Len name } }
+/-- The requirement of the line that starts at byte `lineByteOffset`. -/
+def requirement (lineByteOffset : Nat) (name : List Char) : Mitos.Observation :=
+  { type := "toy.requirement"
+    fields := [
+      { name := "name"
+        span := { start := lineByteOffset + String.utf8Len prefixChars, len := String.utf8Len name }
+        text := String.ofList name }] }
+
+def types : List Mitos.ObsType :=
+  [{ name := "toy.requirement", scope := .runtime, site := "name"
+     shapes := [{ fields := ["name"], key := some { kind := "toy", parts := [.field "name"] } }] }]
 
 def model : Mitos.Model where
-  emits := [⟨.requires, "toy", .runtime⟩]
-  Holds s f := ∃ o name, (o, prefixChars ++ name) ∈ Mitos.lines s.toList ∧ f = fact o name
+  types := types
+  Holds s o := ∃ off name, (off, prefixChars ++ name) ∈ Mitos.lines s.toList ∧
+    o = requirement off name
+
+theorem conforms (o : Nat) (name : List Char) : Mitos.Conforms types (requirement o name) := rfl
+
+theorem site_requirement (o : Nat) (name : List Char) :
+    Mitos.site? types (requirement o name) =
+      some ⟨o + String.utf8Len prefixChars, String.utf8Len name⟩ := rfl
+
+/-- The text of the name reads at its span. -/
+theorem read_requirement {s : String} {o : Nat} {name : List Char}
+    (h : (o, prefixChars ++ name) ∈ Mitos.lines s.toList) :
+    Mitos.FieldsRead s (requirement o name) := by
+  intro f hf
+  cases List.mem_singleton.1 hf
+  obtain ⟨pre, post, hs, ho, -⟩ := Mitos.Span.text_eq_some.1 (Mitos.mem_lines h)
+  exact Mitos.Span.text_eq_some.2
+    ⟨pre ++ prefixChars, post, by simp [hs], by simp [ho], by simp⟩
 
 def requirements (s : String) : List (Nat × List Char) :=
   (Mitos.lines s.toList).filterMap fun p =>
@@ -36,33 +60,13 @@ theorem mem_requirements {s : String} {r : Nat × List Char} :
   · intro h
     exact ⟨_, h, by simp [List.isPrefixOf_iff_prefix]⟩
 
-/-- A golden file is exact and anchored when its facts are those of its requirement lines. The
-lines are compared as offsets and characters, so `decide` never compares `String`s: comparing
-facts built from a non-ASCII file overflowed nanoda's stack under `--paranoid`. -/
-theorem golden_of_requirements {g : Mitos.GoldenFile} (rs : List (Nat × List Char))
-    (hr : requirements g.file = rs) (hf : g.facts = rs.map fun r => fact r.1 r.2) :
-    (∀ f, model.Holds g.file f ↔ f ∈ g.facts) ∧
-    (∀ f ∈ g.facts, f.span.text g.file.toList = some f.ident.key.toList) := by
-  rw [hf, ← hr]
-  refine ⟨fun f => ⟨?_, ?_⟩, ?_⟩
-  · rintro ⟨o, name, h, rfl⟩
-    exact List.mem_map.2 ⟨(o, name), mem_requirements.2 h, rfl⟩
-  · intro h
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 h
-    exact ⟨r.1, r.2, mem_requirements.1 hr, rfl⟩
-  · intro f h
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 h
-    obtain ⟨pre, post, hs, ho, -⟩ := Mitos.Span.text_eq_some.1 (Mitos.mem_lines (mem_requirements.1 hr))
-    exact Mitos.Span.text_eq_some.2
-      ⟨pre ++ prefixChars, post, by simp [fact, hs], by simp [fact, ho], by simp [fact]⟩
-
 end Models.ToyRequire
 
 namespace ToyRequire.ToyRequire
 
-def ofLine (p : Nat × List Char) : Option Mitos.Fact :=
+def ofLine (p : Nat × List Char) : Option Mitos.Observation :=
   if Models.ToyRequire.prefixChars.isPrefixOf p.2 then
-    some (Models.ToyRequire.fact p.1 (p.2.drop Models.ToyRequire.prefixChars.length))
+    some (Models.ToyRequire.requirement p.1 (p.2.drop Models.ToyRequire.prefixChars.length))
   else none
 
 def extractor : Mitos.Extractor where

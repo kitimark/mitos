@@ -45,6 +45,11 @@ for path in server_test.go examples/server.go health.pb.go \
 done
 finish roles
 
+# An alias with the same text as the package: only the spans tell the two fields apart.
+init alias
+printf 'package main\n\nimport fmt "fmt"\n\nfunc main() { fmt.Println() }\n' > main.go
+finish alias
+
 init dup
 printf 'x\n' > a
 blob=$(git hash-object -w a)

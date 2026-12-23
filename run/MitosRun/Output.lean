@@ -17,21 +17,26 @@ open Lean (Json ToJson FromJson toJson fromJson?)
 open Mitos
 
 deriving instance ToJson, FromJson for Mitos.Identity, Mitos.Scope, Mitos.Role, Mitos.Exclusion, Mitos.Span, Mitos.FactKind, Mitos.Fact, Mitos.Assumption, Mitos.Located,
-  Mitos.Derivation, Mitos.Status, Mitos.RepoKey, Mitos.Edge, Mitos.Chain, Mitos.Run.Mark, Mitos.Run.Evidence
+  Mitos.Derivation, Mitos.Status, Mitos.RepoKey, Mitos.Edge, Mitos.Chain, Mitos.Field, Mitos.Observation,
+  Mitos.Part, Mitos.KeyRule, Mitos.Shape, Mitos.ObsType, Mitos.Run.Mark, Mitos.Run.Placed,
+  Mitos.Run.ViewRow, Mitos.Run.Evidence
 
-deriving instance ToJson, FromJson for Emission, Repo, MarksProblem, FileEnd, Skip, FileRow,
+deriving instance ToJson, FromJson for Plugin, Repo, MarksProblem, FileEnd, Skip, FileRow,
   SkipRow, ExcludedRow, PinRow, RefusedRow
 
-/-- graph.json. `facts` is `Run.admit rs` and `edges` is `Run.graph Impl.resolve (Run.admit rs)`
-(`build_facts`, `build_evidence`). `skipped` lists the gaps, and `excluded` the files that a model's
-policy leaves out. Every fact, in `facts` and in each edge's chain, carries its
-repository, commit, path, span and key, which `run/check-evidence.sh` reads back with git. -/
+/-- graph.json. `observations` is `Run.admit rs`, each with its type, its fields and the bytes of each
+field, and `plugins` holds the types that each model declares. `edges` is `Run.graph Impl.resolve` of
+the facts that `view` makes of the observations (`GraphJson.facts`, `build_facts`, `build_evidence`),
+and each chain carries its facts. An id in `unresolved` is that of an observation. `skipped` and the
+observations with `gap` list what the scan could not read, and `excluded` the files that a model's
+policy leaves out. `run/check-evidence.sh` reads each field back with git. -/
 structure GraphJson where
-  version : Nat := 2
+  version : Nat := 3
   repos : List Repo
-  plugins : List (String × String)
+  plugins : List Plugin
+  view : List Run.ViewRow
   readings : Nat
-  facts : List Located
+  observations : List Run.Placed
   refused : List RefusedRow
   edges : List Run.Evidence
   unresolved : List Nat
@@ -43,12 +48,44 @@ structure GraphJson where
   pinnedPairs : List (String × String)
   deriving ToJson, FromJson
 
+/-- The facts that the resolver read, by the report's own `view`. -/
+def GraphJson.facts (g : GraphJson) : List Located := g.observations.filterMap (Run.view g.view)
+
+/-- The forms that a model recognises and does not support. -/
+def GraphJson.gaps (g : GraphJson) : List Run.Placed := g.observations.filter (·.gap)
+
+/-- The observations that are no gap and that the view makes no fact of, such as those of a type that
+`rows` has no row for. The resolver never saw them, so an answer does not cover them. -/
+def unviewed (rows : List Run.ViewRow) (ps : List Run.Placed) : List Run.Placed :=
+  ps.filter fun p => !p.gap && (Run.view rows p).isNone
+
+theorem mem_unviewed {rows : List Run.ViewRow} {ps : List Run.Placed} {p : Run.Placed} :
+    p ∈ unviewed rows ps ↔ p ∈ ps ∧ p.gap = false ∧ Run.view rows p = none := by
+  simp [unviewed]
+
+def GraphJson.unviewed (g : GraphJson) : List Run.Placed := MitosRun.unviewed g.view g.observations
+
+/-- No observation leaves the answers in silence: each one is a gap, gives a fact, or is listed as
+unviewed. -/
+theorem GraphJson.observation_accounted (g : GraphJson) {p : Run.Placed} (h : p ∈ g.observations) :
+    p ∈ g.gaps ∨ (∃ f ∈ g.facts, Run.view g.view p = some f) ∨ p ∈ g.unviewed := by
+  cases hg : p.gap with
+  | true => exact .inl (by simp [gaps, h, hg])
+  | false =>
+    cases hv : Run.view g.view p with
+    | none => exact .inr (.inr (mem_unviewed.2 ⟨h, hg, hv⟩))
+    | some f => exact .inr (.inl ⟨f, List.mem_filterMap.2 ⟨p, h, hv⟩, rfl⟩)
+
 def GraphJson.ofReport (r : Report) : GraphJson :=
-  { repos := r.repos, plugins := r.plugins.map fun p => (p.name, p.digest),
-    readings := r.readings, facts := r.graph.facts,
+  { repos := r.repos, plugins := r.plugins, view := viewRows,
+    readings := r.readings, observations := r.graph.observations,
     refused := r.graph.refused, edges := r.graph.evidence, unresolved := r.graph.unresolved, files := r.files,
     skipped := r.skipped, excluded := r.excluded, notUtf8Paths := r.notUtf8Paths, pinned := r.pins,
     pinnedPairs := r.pairs }
+
+/-- The facts are not stored, and a reader finds the resolver's own. -/
+theorem GraphJson.ofReport_facts (g : Gathered) :
+    (ofReport (assemble g)).facts = (assemble g).graph.facts := rfl
 
 /-! ## graph.md -/
 
@@ -133,7 +170,9 @@ def pairLine (p : (String × String) × Nat) : String :=
 def mdHead (r : Report) : List String :=
   [ "# mitos-run graph", "",
     countLine "repositories" r.repos.length, countLine "plugins" r.plugins.length,
-    countLine "readings" r.readings, countLine "facts" r.graph.facts.length,
+    countLine "readings" r.readings, countLine "observations" r.graph.observations.length,
+    countLine "gaps" (r.graph.observations.countP (·.gap)),
+    countLine "unviewed" (unviewed viewRows r.graph.observations).length,
     countLine "refused" r.graph.refused.length, countLine "edges" r.graph.evidence.length,
     countLine "unresolved" r.graph.unresolved.length, countLine "files" r.files.length,
     countLine "skipped" r.skipped.length, countLine "excluded" r.excluded.length,
@@ -214,9 +253,12 @@ theorem renderMd_no_markup (r : Report) :
     fun hm => (h _ hm).2.2.2.2.1 rfl, fun hm => (h _ hm).2.2.2.2.2 rfl⟩
 
 /-- The count lines of graph.md hold the lengths of the arrays graph.json prints under the same
-names (`notUtf8` is graph.json's `notUtf8Paths`). `run/check-evidence.sh` reads them back. -/
+names (`notUtf8` is graph.json's `notUtf8Paths`, and
+`gaps` counts the observations with `gap`, and `unviewed` those that `view` makes no fact of). `run/check-evidence.sh` reads them back. -/
 theorem mdLines_counts (r : Report) :
-    countLine "facts" r.graph.facts.length ∈ mdLines r ∧
+    countLine "observations" r.graph.observations.length ∈ mdLines r ∧
+    countLine "gaps" (r.graph.observations.countP (·.gap)) ∈ mdLines r ∧
+    countLine "unviewed" (GraphJson.ofReport r).unviewed.length ∈ mdLines r ∧
     countLine "readings" r.readings ∈ mdLines r ∧
     countLine "refused" r.graph.refused.length ∈ mdLines r ∧
     countLine "edges" r.graph.evidence.length ∈ mdLines r ∧
@@ -225,6 +267,6 @@ theorem mdLines_counts (r : Report) :
     countLine "skipped" r.skipped.length ∈ mdLines r ∧
     countLine "excluded" r.excluded.length ∈ mdLines r ∧
     countLine "notUtf8" r.notUtf8Paths ∈ mdLines r := by
-  simp [mdLines, mdHead]
+  simp [mdLines, mdHead, GraphJson.unviewed, GraphJson.ofReport]
 
 end MitosRun

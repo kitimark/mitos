@@ -7,42 +7,53 @@ import (
 	"unicode/utf8"
 )
 
-type FactKind string
-
-const (
-	Provides FactKind = "provides"
-	Requires FactKind = "requires"
-)
-
-type Fact struct {
-	Kind FactKind
-	Key  string
+// Field is a named field of an observation, with the value that the tool reads.
+type Field struct {
+	Name string
+	Text string
 }
 
-const header = "# case\tfact kind\tidentity kind\tkey"
+// Observation is one thing that a tool reads in a file: its type, and its fields in the order in
+// which the model declares them.
+type Observation struct {
+	Type   string
+	Fields []Field
+}
 
-func checkKeys(facts []Fact) error {
-	for _, f := range facts {
-		if f.Key == "" {
-			return fmt.Errorf("an empty key")
-		}
-		if !utf8.ValidString(f.Key) {
-			return fmt.Errorf("a key that is not UTF-8: %q", f.Key)
-		}
-		for _, r := range f.Key {
-			if r < 0x20 || r == 0x7f {
-				return fmt.Errorf("a key with a control character: %q", f.Key)
+const header = "# case\ttype\tfield=text..."
+
+func checkFields(observations []Observation) error {
+	for _, o := range observations {
+		for _, f := range o.Fields {
+			if f.Text == "" {
+				return fmt.Errorf("an empty %s", f.Name)
+			}
+			if !utf8.ValidString(f.Text) {
+				return fmt.Errorf("a %s that is not UTF-8: %q", f.Name, f.Text)
+			}
+			for _, r := range f.Text {
+				if r < 0x20 || r == 0x7f {
+					return fmt.Errorf("a %s with a control character: %q", f.Name, f.Text)
+				}
 			}
 		}
 	}
 	return nil
 }
 
-func render(identity string, facts map[string][]Fact) []byte {
+func row(c string, o Observation) string {
+	cells := []string{c, o.Type}
+	for _, f := range o.Fields {
+		cells = append(cells, f.Name+"="+f.Text)
+	}
+	return strings.Join(cells, "\t")
+}
+
+func render(observations map[string][]Observation) []byte {
 	var rows []string
-	for c, fs := range facts {
-		for _, f := range fs {
-			rows = append(rows, strings.Join([]string{c, string(f.Kind), identity, f.Key}, "\t"))
+	for c, found := range observations {
+		for _, o := range found {
+			rows = append(rows, row(c, o))
 		}
 	}
 	slices.Sort(rows)

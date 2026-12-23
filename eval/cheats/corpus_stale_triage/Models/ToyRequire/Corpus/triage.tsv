@@ -1,2 +1,2 @@
-# case	missing|extra	fact kind	identity kind	key	issue
-unicode	missing	requires	toy	right-pad	#667
+# case	missing|extra	issue	type	field=text...
+unicode	missing	#667	toy.requirement	name=right-pad

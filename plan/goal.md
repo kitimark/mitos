@@ -27,7 +27,7 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
   accepted only with machine-checked proofs.
 - **[Repo]** The [current resolver](../core/Mitos/Core/Spec/Derivations.lean) matches a requirement
   to a provision directly or through one binding. The [binding example](../core/Mitos/Core/Spec/Chains.lean)
-  is hand-written. No accepted extractor emits `binds` today.
+  is hand-written. No accepted extractor states a binding today.
 
 ## Questions a maintainer should be able to answer
 

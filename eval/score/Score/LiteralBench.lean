@@ -53,7 +53,7 @@ def emptyRow (s : Source) : ResultCache.Row :=
 /-- This equality is about the extractor's mathematical output. It cannot prove a
 worker will start, exit successfully or meet its timeout. Always run the control. -/
 theorem absent_row {p : Plugin} (hp : p.name = t.plugin) {s : Source} (h : absent t s) :
-    judgeOne p s ⟨s.work, "ok", (t.extractor.run s.text).map markOf⟩ =
+    judgeOne p s ⟨s.work, "ok", (t.extractor.run s.text).map Observation.mark⟩ =
       emptyRow t s := by
   rw [t.run_empty ((absent_iff t).mp h).2, emptyRow, ← hp]
   rfl
@@ -98,7 +98,7 @@ theorem projection_exact {plugin : Plugin} {digest version : String}
     (h : covered t plugin.name digest version)
     (xs : List Source) :
     let run := fun s : Source =>
-      judgeOne plugin s ⟨s.work, "ok", (t.extractor.run s.text).map markOf⟩
+      judgeOne plugin s ⟨s.work, "ok", (t.extractor.run s.text).map Observation.mark⟩
     plugin.name = t.plugin ∧ digest = t.sources ∧ version = t.version ∧
       ResultCache.fill (slots t (plan t xs)) ((jobs (plan t xs)).map run) = some (xs.map run) := by
   obtain ⟨name, sources, version⟩ := (covered_iff t).mp h
@@ -376,8 +376,8 @@ def controlCases (target : Target) (other literal : String) : Bool :=
   texts [row {src with text := literal}] == []
 
 def reading : Run.Reading :=
-  ⟨"repo", "rev", "f.go", "import \"x\"", .extractor "GoImport", .source,
-    ⟨.requires, "go-module", ⟨8, 1⟩, .runtime⟩⟩
+  ⟨"repo", "rev", "f.go", "import \"x\"", .extractor "GoImport", .source, [],
+    ⟨"go.import", [("package", ⟨8, 1⟩)]⟩⟩
 
 def clean : Sample := ⟨[], 0, ⟨#[]⟩, ⟨#[]⟩, [src.text]⟩
 def unclean := { clean with code := 1 }

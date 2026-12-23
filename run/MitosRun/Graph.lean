@@ -12,9 +12,10 @@ meta import Lean.Util.CollectAxioms
 
 /-!
 `run/MitosRun/Graph.lean`: the readings, the one call of `Run.admit` (by byte position,
-`MitosRun.admitSplit`) and of `Impl.resolve`, the graph with its chains (by lookup,
-`MitosRun.graphFast`), the pinned pairs and the run's outcome. Importing
-`MitosRun.ResolveIndexed` makes the compiled call `Impl.resolveIndexed` (its `@[csimp]` theorem).
+`MitosRun.admitSplit`), the facts that `Run.view` makes of the admitted observations for the one call
+of `Impl.resolve`, the graph with its chains (by lookup, `MitosRun.graphFast`), the pinned pairs and
+the run's outcome. Importing `MitosRun.ResolveIndexed` makes the compiled call
+`Impl.resolveIndexed` (its `@[csimp]` theorem).
 -/
 
 namespace MitosRun
@@ -45,16 +46,17 @@ structure Source where
   role : Role
 
 /-- The reading of one mark: the repository, commit, path, text and role are the runner's, the origin
-names the plugin the runner called, and only the mark is the worker's. -/
-def reading (plugin : String) (f : Source) (m : Run.Mark) : Run.Reading :=
+and the types are those of the plugin the runner called, and only the mark is the worker's. A source
+holds no types, so no input can be read by the declaration of another plugin. -/
+def reading (plugin : Plugin) (f : Source) (m : Run.Mark) : Run.Reading :=
   { repo := f.repo.name, rev := f.repo.commit, path := f.path, text := f.text,
-    origin := .extractor plugin, role := f.role, mark := m }
+    origin := .extractor plugin.name, role := f.role, types := plugin.types, mark := m }
 
 /-- The readings of one plugin's files, in file order and then in the worker's order. -/
-def readingsOf (plugin : String) (fs : List (Source × List Run.Mark)) : List Run.Reading :=
+def readingsOf (plugin : Plugin) (fs : List (Source × List Run.Mark)) : List Run.Reading :=
   fs.flatMap fun (f, ms) => ms.map (reading plugin f)
 
-theorem mem_readingsOf {plugin : String} {fs : List (Source × List Run.Mark)} {r : Run.Reading} :
+theorem mem_readingsOf {plugin : Plugin} {fs : List (Source × List Run.Mark)} {r : Run.Reading} :
     r ∈ readingsOf plugin fs ↔ ∃ f ms, (f, ms) ∈ fs ∧ ∃ m ∈ ms, r = reading plugin f m := by
   simp only [readingsOf, List.mem_flatMap, List.mem_map, Prod.exists]
   constructor
@@ -63,7 +65,7 @@ theorem mem_readingsOf {plugin : String} {fs : List (Source × List Run.Mark)} {
 
 /-- The runner refuses no duplicated reading because it builds none: one plugin's files are each
 one (repository, path), and each file's marks passed `marksProblem` (`Nodup`). -/
-theorem nodup_readingsOf {plugin : String} {fs : List (Source × List Run.Mark)}
+theorem nodup_readingsOf {plugin : Plugin} {fs : List (Source × List Run.Mark)}
     (hf : (fs.map fun x => (x.1.repo.name, x.1.path)).Nodup) (hm : ∀ x ∈ fs, x.2.Nodup) :
     (readingsOf plugin fs).Nodup := by
   unfold readingsOf
@@ -82,9 +84,20 @@ theorem nodup_readingsOf {plugin : String} {fs : List (Source × List Run.Mark)}
 
 /-! ## The graph -/
 
-/-- The positions of the readings whose span does not read in their text. -/
+/-- How the present resolver reads each type (`Run.view`), until #1311 lets it read observations. The
+rows are trusted and written here: no plugin and no report supplies one. An import is matched as a
+Go module, as a package path that equals a module path was before the types. -/
+def viewRows : List Run.ViewRow :=
+  [⟨"go.module", .provides, "go-module"⟩, ⟨"go.requirement", .requires, "go-module"⟩,
+   ⟨"go.import", .requires, "go-module"⟩, ⟨"go.env-read", .requires, "env"⟩,
+   ⟨"gha.uses", .requires, "gha-uses"⟩, ⟨"toy.requirement", .requires, "toy"⟩]
+
+/-- No type has two rows, so the order of the rows does not matter. -/
+theorem viewRows_nodup : (viewRows.map (·.type)).Nodup := by decide
+
+/-- The positions of the readings that admission refuses. -/
 def refusedIds (rs : List Run.Reading) : List Nat :=
-  (rs.zipIdx.filter fun x => (x.1.mark.span.text x.1.text.toList).isNone).map (·.2)
+  (rs.zipIdx.filter fun x => !decide x.1.Admissible).map (·.2)
 
 theorem mem_refusedIds {rs : List Run.Reading} {i : Nat} :
     i ∈ refusedIds rs ↔ i < rs.length ∧ i ∉ (Run.admit rs).map (·.id) := by
@@ -108,8 +121,7 @@ theorem mem_refusedIds {rs : List Run.Reading} {i : Nat} :
   · rintro ⟨hi, hn⟩
     refine ⟨rs[i], List.getElem?_eq_getElem hi, ?_⟩
     by_contra hc
-    exact hn ⟨rs[i], List.getElem?_eq_getElem hi, by
-      simpa [Option.isSome_iff_ne_none] using hc⟩
+    exact hn ⟨rs[i], List.getElem?_eq_getElem hi, by simpa using hc⟩
 
 /-- A reading that `Run.admit` refused, as graph.json lists it: its position and all of it but
 its text. -/
@@ -130,23 +142,30 @@ def refusedRow (rs : List Run.Reading) (i : Nat) : Option RefusedRow :=
   rs[i]?.map fun r => rowOf r i
 
 structure Graph where
+  observations : List Run.Placed
   facts : List Located
   refused : List RefusedRow
   evidence : List Run.Evidence
   unresolved : List Nat
 
-/-- One call of `Impl.resolve`, whose result gives both the edges, through `Run.graph`, and the
-unresolved requirements. The facts and the refused readings come from one pass of `admitSplit`,
-which reads each span by byte position. -/
+/-- One pass of `admitSplit`, which reads each span by byte position, gives the observations and the
+refused readings. The view stands between it and one call of `Impl.resolve`, whose result gives both
+the edges, through `Run.graph`, and the unresolved requirements. -/
 def build (rs : List Run.Reading) : Graph :=
-  let (fs, bad) := admitSplit rs
+  let (ps, bad) := admitSplit rs
+  let fs := ps.filterMap (Run.view viewRows)
   let res := Impl.resolve fs
-  { facts := fs, refused := bad.map fun (r, i) => rowOf r i,
+  { observations := ps, facts := fs, refused := bad.map fun (r, i) => rowOf r i,
     evidence := graphFast (fun _ => res) fs,
     unresolved := res.unresolved }
 
-theorem build_facts (rs : List Run.Reading) : (build rs).facts = Run.admit rs :=
-  admitSplit_facts rs
+theorem build_observations (rs : List Run.Reading) : (build rs).observations = Run.admit rs :=
+  admitSplit_placed rs
+
+theorem build_facts (rs : List Run.Reading) : (build rs).facts = Run.facts viewRows rs := by
+  show (admitSplit rs).1.filterMap _ = _
+  rw [admitSplit_placed]
+  rfl
 
 /-- graph.json's refused rows are those of the positions `refusedIds` lists, as `refusedRow`
 reads them by position. -/
@@ -171,27 +190,27 @@ theorem build_refused (rs : List Run.Reading) :
   conv_rhs => rw [← List.filterMap_some (l := refusedIds rs)]
   exact List.filterMap_congr rfl h
 
-/-- The graph is `Run.graph Impl.resolve (Run.admit rs)`, so P3-004's statements apply to it. -/
+/-- The graph is `Run.graph Impl.resolve (Run.facts viewRows rs)`, so the spec's statements apply to
+it. -/
 theorem build_evidence (rs : List Run.Reading) :
-    (build rs).evidence = Run.graph Impl.resolve (Run.admit rs) := by
-  show graphFast (fun _ => Impl.resolve (admitSplit rs).1) (admitSplit rs).1 = _
-  rw [graphFast_eq, admitSplit_facts]
-  rfl
+    (build rs).evidence = Run.graph Impl.resolve (Run.facts viewRows rs) := by
+  rw [← build_facts]
+  exact graphFast_eq _ _
 
 theorem build_evidenced (rs : List Run.Reading) :
-    Run.EveryEdgeEvidenced rs (build rs).facts (build rs).evidence := by
+    Run.EveryEdgeEvidenced viewRows rs (build rs).facts (build rs).evidence := by
   rw [build_facts, build_evidence]
-  exact Proofs.graph_evidenced_impl rs
+  exact Proofs.graph_evidenced_impl viewRows rs
 
 theorem build_edges (rs : List Run.Reading) :
-    (build rs).evidence.map (·.edge) = (Impl.resolve (Run.admit rs)).edges := by
+    (build rs).evidence.map (·.edge) = (Impl.resolve (Run.facts viewRows rs)).edges := by
   rw [build_evidence]
-  exact Proofs.graph_keeps_edges_impl rs
+  exact Proofs.graph_keeps_edges_impl viewRows rs
 
 theorem build_unresolved (rs : List Run.Reading) :
-    (build rs).unresolved = (Impl.resolve (Run.admit rs)).unresolved := by
-  show (Impl.resolve (admitSplit rs).1).unresolved = _
-  rw [admitSplit_facts]
+    (build rs).unresolved = (Impl.resolve (Run.facts viewRows rs)).unresolved := by
+  rw [← build_facts]
+  rfl
 
 /-! ## Pinned pairs -/
 
@@ -354,17 +373,34 @@ structure Gathered where
   expected : Option (List (String × String))
   pinned : List Pinned
 
+/-- The called plugin of that name. A name that no called plugin has declares nothing, so admission
+refuses each of its marks and the run is not clean. -/
+def pluginNamed (ps : List Plugin) (name : String) : Plugin :=
+  (ps.find? (·.name == name)).getD ⟨name, "", []⟩
+
+theorem pluginNamed_eq {ps : List Plugin} {p : Plugin} (hn : (ps.map (·.name)).Nodup) (hp : p ∈ ps) :
+    pluginNamed ps p.name = p := by
+  induction ps with
+  | nil => cases hp
+  | cons q qs ih =>
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.1 hp with rfl | h
+    · simp [pluginNamed]
+    · have ne : q.name ≠ p.name := fun e => hn.1 (e ▸ List.mem_map_of_mem h)
+      have := ih hn.2 h
+      simpa [pluginNamed, List.find?_cons, ne] using this
+
 /-- The readings of the files whose marks passed, in the order of `judged`, each file's marks in
-the worker's order. -/
+the worker's order, read by the types of the plugin that its row names. -/
 def readingsAll (g : Gathered) : List Run.Reading :=
   g.judged.flatMap fun (fr, k) =>
     match k with
-    | some (src, ms) => ms.map (reading fr.plugin src)
+    | some (src, ms) => ms.map (reading (pluginNamed g.plugins fr.plugin) src)
     | none => []
 
 theorem mem_readingsAll {g : Gathered} {r : Run.Reading} :
     r ∈ readingsAll g ↔ ∃ fr src ms, (fr, some (src, ms)) ∈ g.judged ∧
-      ∃ m ∈ ms, r = reading fr.plugin src m := by
+      ∃ m ∈ ms, r = reading (pluginNamed g.plugins fr.plugin) src m := by
   simp only [readingsAll, List.mem_flatMap, Prod.exists]
   constructor
   · rintro ⟨fr, k, hk, hr⟩

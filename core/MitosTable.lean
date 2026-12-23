@@ -14,7 +14,7 @@ its own library outside the spec, because `run/` requires only `mitos-core`
 
 `table_eq_ok_iff` says what the reader accepts: a file is read as `rows` exactly when it is
 `render header rows`, byte for byte, with no row twice and every row `n` cells free of tabs and
-newlines.
+newlines. `tableMin_eq_ok_iff` says the same of a file whose rows have at least `n` cells.
 -/
 
 namespace MitosTable
@@ -34,9 +34,10 @@ theorem sep_not_mem_split (sep : Char) (cs : List Char) :
     rw [h] at ih
     split <;> simp_all [Ne.symm]
 
-/-- The rows of a table file: the header line exactly, then rows of `n` tab-separated cells, each
-line ending in a newline, no line twice. An empty line has one cell, so it fails the count. -/
-def table (header : String) (n : Nat) (text : String) : Except String (List (List String)) :=
+/-- The rows of a table file: the header line exactly, then rows of tab-separated cells whose number
+`width` allows (`want` says which it is), each line ending in a newline, no line twice. -/
+def tableOf (header : String) (width : Nat → Bool) (want text : String) :
+    Except String (List (List String)) :=
   match splitStr '\n' text with
   | [] => .error "the file is empty"
   | h :: rest =>
@@ -44,9 +45,17 @@ def table (header : String) (n : Nat) (text : String) : Except String (List (Lis
     else if rest.getLast? != some "" then .error "the file does not end in a newline"
     else
       let rows := rest.dropLast
-      match rows.find? (fun l => (splitStr '\t' l).length != n) with
-      | some l => .error s!"the line `{l}` has {(splitStr '\t' l).length} cells, not {n}"
+      match rows.find? (fun l => !width (splitStr '\t' l).length) with
+      | some l => .error s!"the line `{l}` has {(splitStr '\t' l).length} cells, not {want}"
       | none => if rows.Nodup then .ok (rows.map (splitStr '\t')) else .error "a line appears twice"
+
+/-- `tableOf` with rows of exactly `n` cells. An empty line has one cell, so it fails the count. -/
+def table (header : String) (n : Nat) (text : String) : Except String (List (List String)) :=
+  tableOf header (· == n) (toString n) text
+
+/-- `tableOf` with rows of at least `n` cells. An empty line fails the count when `n` is over 1. -/
+def tableMin (header : String) (n : Nat) (text : String) : Except String (List (List String)) :=
+  tableOf header (n ≤ ·) s!"{n} or more" text
 
 def render (header : String) (rows : List (List String)) : String :=
   header ++ "\n" ++ String.join (rows.map fun r => "\t".intercalate r ++ "\n")
@@ -119,14 +128,14 @@ theorem toList_render (header : String) (rows : List (List String)) :
       header.toList ++ '\n' :: (rows.map fun r => ("\t".intercalate r).toList).flatMap (· ++ ['\n']) := by
   simp [render, String.toList_join, List.flatMap_map]
 
-theorem table_eq_ok_iff {header text : String} {n : Nat} {rows : List (List String)}
-    (hh : '\n' ∉ header.toList) (hn : 0 < n) :
-    table header n text = .ok rows ↔
+theorem tableOf_eq_ok_iff {header want text : String} {width : Nat → Bool}
+    {rows : List (List String)} (hh : '\n' ∉ header.toList) (hn : width 0 = false) :
+    tableOf header width want text = .ok rows ↔
       text = render header rows ∧ rows.Nodup ∧
-        ∀ r ∈ rows, r.length = n ∧ ∀ c ∈ r, '\t' ∉ c.toList ∧ '\n' ∉ c.toList := by
+        ∀ r ∈ rows, width r.length = true ∧ ∀ c ∈ r, '\t' ∉ c.toList ∧ '\n' ∉ c.toList := by
   constructor
   · intro h
-    unfold table at h
+    unfold tableOf at h
     cases hsplit : splitStr '\n' text with
     | nil => rw [hsplit] at h; cases h
     | cons hd rest =>
@@ -138,7 +147,7 @@ theorem table_eq_ok_iff {header text : String} {n : Nat} {rows : List (List Stri
       by_cases hl : (rest.getLast? != some "") = true
       · simp [hhd, hl] at h
       have hl : rest.getLast? = some "" := by simpa using hl
-      cases hf : rest.dropLast.find? (fun l => (splitStr '\t' l).length != n) with
+      cases hf : rest.dropLast.find? (fun l => !width (splitStr '\t' l).length) with
       | some l => simp [hhd, hl, hf] at h
       | none =>
         by_cases hnd : rest.dropLast.Nodup
@@ -193,10 +202,10 @@ theorem table_eq_ok_iff {header text : String} {n : Nat} {rows : List (List Stri
       simp [Function.comp_def, ofList_line]
     have hback : ∀ r ∈ rows, splitStr '\t' ("\t".intercalate r) = r := fun r hr =>
       splitStr_intercalate (by
-        intro h0; have := (hrows r hr).1; rw [h0] at this; simp at this; omega)
+        intro h0; have := (hrows r hr).1; rw [h0] at this; simp [hn] at this)
         (fun c hc => ((hrows r hr).2 c hc).1)
     have hfind : (rows.map ("\t".intercalate ·)).find?
-        (fun l => (splitStr '\t' l).length != n) = none := by
+        (fun l => !width (splitStr '\t' l).length) = none := by
       rw [List.find?_eq_none]
       intro l hl
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hl
@@ -209,9 +218,27 @@ theorem table_eq_ok_iff {header text : String} {n : Nat} {rows : List (List Stri
       rw [List.map_map]
       conv => rhs; rw [← List.map_id rows]
       exact List.map_congr_left fun r hr => hback r hr
-    unfold table
+    unfold tableOf
     rw [hsplit]
     simp [hfind, hnd', hmap]
+
+theorem table_eq_ok_iff {header text : String} {n : Nat} {rows : List (List String)}
+    (hh : '\n' ∉ header.toList) (hn : 0 < n) :
+    table header n text = .ok rows ↔
+      text = render header rows ∧ rows.Nodup ∧
+        ∀ r ∈ rows, r.length = n ∧ ∀ c ∈ r, '\t' ∉ c.toList ∧ '\n' ∉ c.toList := by
+  unfold table
+  rw [tableOf_eq_ok_iff hh (by simp; omega)]
+  simp only [beq_iff_eq]
+
+theorem tableMin_eq_ok_iff {header text : String} {n : Nat} {rows : List (List String)}
+    (hh : '\n' ∉ header.toList) (hn : 0 < n) :
+    tableMin header n text = .ok rows ↔
+      text = render header rows ∧ rows.Nodup ∧
+        ∀ r ∈ rows, n ≤ r.length ∧ ∀ c ∈ r, '\t' ∉ c.toList ∧ '\n' ∉ c.toList := by
+  unfold tableMin
+  rw [tableOf_eq_ok_iff hh (by simp; omega)]
+  simp only [decide_eq_true_eq]
 
 def exampleHeader : String := "# case\tfact kind\tidentity kind\tkey"
 
@@ -224,5 +251,8 @@ example : (table exampleHeader 4
     (exampleHeader ++ "\na\trequires\ttoy\tk\na\trequires\ttoy\tk\n")).toOption = none := by decide
 example : (table exampleHeader 4 "# case\tkind\n").toOption = none := by decide
 example : (table "# a\tb" 2 "# a\tb\n").toOption = some [] := by decide
+example : (tableMin "# a\tb" 2 "# a\tb\nx\ty\nx\ty\tz\n").toOption =
+    some [["x", "y"], ["x", "y", "z"]] := by decide
+example : (tableMin "# a\tb" 2 "# a\tb\nx\n").toOption = none := by decide
 
 end MitosTable

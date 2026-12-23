@@ -1,8 +1,8 @@
-# case	fact kind	identity kind	key
-deps	requires	toy	left-pad
-ignored-lines	requires	toy	pad
-nested	requires	toy	left-pad
-no-final-newline	requires	toy	left-pad
-twice	requires	toy	left-pad
-unicode	requires	toy	naïve-date
-unicode	requires	toy	é
+# case	type	field=text...
+deps	toy.requirement	name=left-pad
+ignored-lines	toy.requirement	name=pad
+nested	toy.requirement	name=left-pad
+no-final-newline	toy.requirement	name=left-pad
+twice	toy.requirement	name=left-pad
+unicode	toy.requirement	name=naïve-date
+unicode	toy.requirement	name=é

@@ -109,7 +109,7 @@ def graphMain (args : List String) : IO UInt32 := do
     let o ← graphRun a
     match o with
     | .aborted why => IO.eprintln s!"mitos-run: {printable why}"
-    | .finished rep => IO.println (printable s!"mitos-run: {rep.graph.facts.length} facts, {rep.graph.evidence.length} edges, exit {o.exitCode}")
+    | .finished rep => IO.println (printable s!"mitos-run: {rep.graph.observations.length} observations, {rep.graph.evidence.length} edges, exit {o.exitCode}")
     return o.exitCode
 
 def verifyUsage : String :=
@@ -153,15 +153,14 @@ def verifyMain (file : String) (args : List String) : IO UInt32 := do
       | .error msg => IO.eprintln s!"mitos verify: {printable msg}"; return 2
       | .ok (replay, g, checked) =>
         unless Verify.accepts g checked do
-          IO.eprintln s!"mitos verify: {if replay then "rescan" else "supplied facts"}: {Verify.diagnosis g checked}"
+          IO.eprintln s!"mitos verify: {if replay then "rescan" else "supplied observations"}: {Verify.diagnosis g checked}"
           return 1
         if replay then
           IO.println "Full rescan matched all selected inputs with the result cache disabled."
         else
-          IO.println "Verified supplied facts only. Completeness requires --rescan."
-        IO.println s!"{g.facts.length} facts, {g.edges.length} edges, {g.unresolved.length} unresolved"
-        if !g.skipped.isEmpty || g.notUtf8Paths != 0 then
-          IO.println s!"Incomplete coverage: {g.skipped.length} skipped, {g.notUtf8Paths} non-UTF8 paths."
+          IO.println "Verified supplied observations only. Completeness requires --rescan."
+        IO.println s!"{g.observations.length} observations, {g.edges.length} edges, {g.unresolved.length} unresolved"
+        if let some why := g.uncovered then IO.println why
         return 0
   catch e =>
     IO.eprintln s!"mitos verify: {printable e.toString}"

@@ -42,7 +42,7 @@ abbrev Imports (ts : List Token) := { js : List Nat // js = osImports ts }
 /-- Check the indexed token before doing any list lookups. Only a reader name
 can start a call, and its sole argument is two tokens later. -/
 def entry? (ts : List Token) (imports : Imports ts)
-    (p : Token × Nat) : Option Entry :=
+    (p : Token × Nat) : Option Stretch :=
   letI : ∀ n, Decidable (OsName ts n) := fun n =>
     decidable_of_iff (hasName ts imports.val n = true) (by
       rw [imports.property]
@@ -51,7 +51,7 @@ def entry? (ts : List Token) (imports : Imports ts)
     if EnvCall ts p.2 then ts[p.2 + 2]?.bind Token.path? else none
   else none
 
-def entries (ts : List Token) : List Entry :=
+def entries (ts : List Token) : List Stretch :=
   -- A generated table can contain "os" as data and no reader identifiers.
   if ts.any Token.isReader then
     ts.zipIdx.filterMap (entry? ts ⟨osImports ts, rfl⟩)
@@ -72,10 +72,10 @@ theorem entries_eq (ts : List Token) :
     exact ite_eq_right hr
 
 def extractor : Mitos.Extractor where
-  run s := (entries (tokens s.toList)).map fact
+  run s := (entries (tokens s.toList)).map observation
 
 theorem entry?_eq_some {ts : List Token} {imports : Imports ts}
-    {p : Token × Nat} {e : Entry} :
+    {p : Token × Nat} {e : Stretch} :
     entry? ts imports p = some e ↔ Token.isReader p.1 = true ∧ EnvCall ts p.2 ∧
       ts[p.2 + 2]?.bind Token.path? = some e := by
   unfold entry?
@@ -87,7 +87,7 @@ theorem entry?_eq_some {ts : List Token} {imports : Imports ts}
     · simp [*]
   · simp [*]
 
-theorem mem_entries {cs : List Char} {e : Entry} :
+theorem mem_entries {cs : List Char} {e : Stretch} :
     e ∈ entries (tokens cs) ↔ Reads cs e := by
   rw [entries_eq, List.mem_filterMap]
   constructor
@@ -99,31 +99,9 @@ theorem mem_entries {cs : List Char} {e : Entry} :
       entry?_eq_some.mpr ⟨?_, hc, he⟩⟩
     simpa [ht] using hc.1
 
-theorem mem_run {s : String} {f : Mitos.Fact} :
-    f ∈ extractor.run s ↔ model.Holds s f := by
-  simp only [extractor, List.mem_map, mem_entries, model, eq_comm (a := f)]
-
-/-- Each lexer step consumes a nonempty piece of text. Every subsequent token
-starts at or beyond the end of that piece, even when comments are skipped. -/
-theorem lex_order (n : Nat) (cs : List Char) (start : Nat) :
-    (lex.go n cs start).Pairwise fun a b => a.start < b.start :=
-  (Models.GoLex.lex_go_sorted n cs start).2
-
-/-- A key starts one byte after its opening quote or backquote. -/
-theorem path_start {t : Token} {e : Entry} (h : Token.path? t = some e) :
-    e.1 = t.start + 1 := by
-  unfold Token.path? at h
-  split at h
-  · rename_i o p hp
-    split at h
-    · contradiction
-    · cases h
-      unfold Token.plain? at hp
-      split at hp
-      · split at hp <;> cases hp <;> rfl
-      · split at hp <;> cases hp <;> rfl
-      · contradiction
-  · contradiction
+theorem mem_run {s : String} {o : Mitos.Observation} :
+    o ∈ extractor.run s ↔ model.Holds s o := by
+  simp only [extractor, List.mem_map, mem_entries, model, eq_comm (a := o)]
 
 theorem entries_order (cs : List Char) :
     (entries (tokens cs)).Pairwise fun a b => a.1 < b.1 := by
@@ -136,18 +114,25 @@ theorem entries_order (cs : List Char) :
   obtain ⟨tb, htb, hpb⟩ := Option.bind_eq_some_iff.mp (entry?_eq_some.mp hb).2.2
   obtain ⟨hi', rfl⟩ := List.getElem?_eq_some_iff.mp hta
   obtain ⟨hj', rfl⟩ := List.getElem?_eq_some_iff.mp htb
-  rw [path_start hpa, path_start hpb]
+  rw [path?_start hpa, path?_start hpb]
   exact Nat.add_lt_add_right (hts.rel_getElem_of_lt hi' hj' (Nat.add_lt_add_right hij 2)) 1
 
-theorem anchored : Mitos.Anchored extractor := by
-  intro s
-  refine ⟨Mitos.InFileOrder.of_lt ?_, fun _ hf => holds_anchored (mem_run.mp hf)⟩
-  exact (entries_order s.toList).map fact fun _ _ h => h
+theorem inFileOrder (s : String) : (extractor.run s).Pairwise (Mitos.Before model.types) := by
+  refine List.pairwise_map.2 ((entries_order s.toList).imp fun {a b} h =>
+    Mitos.Before.of_lt fun x hx y hy => ?_)
+  cases Option.some.inj ((site_observation a).symm.trans hx)
+  cases Option.some.inj ((site_observation b).symm.trans hy)
+  exact h
 
 theorem sound : Mitos.SoundWrt Models.GoEnv.model extractor :=
-  fun _ _ hf => mem_run.mp hf
+  fun _ _ h => mem_run.mp h
+
+theorem anchored : Mitos.Anchored Models.GoEnv.model extractor := by
+  refine fun s => ⟨fun o ho => ?_, inFileOrder s⟩
+  obtain ⟨key, h, rfl⟩ := sound s o ho
+  exact ⟨conforms key, reads_read h⟩
 
 theorem complete : Mitos.CompleteWrt Models.GoEnv.model extractor :=
-  fun _ f hf => ⟨f, mem_run.mpr hf, rfl, rfl⟩
+  fun _ _ h => mem_run.mpr h
 
 end GoEnv

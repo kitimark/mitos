@@ -12,24 +12,28 @@ namespace Diff
 
 open Lean (Json)
 
-def Keys.ofGoJson (text : String) : Except String Keys := do
+def Stated.ofGoJson (text : String) : Except String Stated := do
   let json ← Json.parse text
   let module ← json.getObjVal? "Module"
   let modulePath ← module.getObjValAs? String "Path"
   let requires ← match json.getObjValD "Require" with
     | .null => pure #[]
     | value => value.getArr?
-  let requirePaths ← requires.mapM (·.getObjValAs? String "Path")
+  let requirements ← requires.mapM fun r =>
+    return { path := ← r.getObjValAs? String "Path", version := ← r.getObjValAs? String "Version" }
   return { modules := if modulePath.isEmpty then [] else [modulePath],
-           requires := requirePaths.toList }
+           requires := requirements.toList }
 
-#guard (Keys.ofGoJson "{\"Module\": {\"Path\": \"\"}, \"Require\": null}").toOption == some ⟨[], []⟩
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"\"}, \"Require\": null}").toOption == some ⟨[], []⟩
 
-#guard (Keys.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": [{\"Path\": \"a\"}, {\"Path\": \"b\", \"Indirect\": true}]}").toOption == some ⟨["m"], ["a", "b"]⟩
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": [{\"Path\": \"a\", \"Version\": \"v1\"}, {\"Path\": \"b\", \"Version\": \"v2\", \"Indirect\": true}]}").toOption ==
+  some ⟨["m"], [⟨"a", "v1"⟩, ⟨"b", "v2"⟩]⟩
 
-#guard (Keys.ofGoJson "{\"Require\": []}").toOption.isNone
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": [{\"Path\": \"a\"}]}").toOption.isNone
 
-#guard (Keys.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": 3}").toOption.isNone
+#guard (Stated.ofGoJson "{\"Require\": []}").toOption.isNone
+
+#guard (Stated.ofGoJson "{\"Module\": {\"Path\": \"m\"}, \"Require\": 3}").toOption.isNone
 
 def goEnv : Array (String × Option String) :=
   #[("GOTOOLCHAIN", some "local"), ("GOWORK", some "off"), ("GOFLAGS", some ""),
@@ -123,18 +127,18 @@ def refresh (corpus : System.FilePath) (goVersion : String) : ExceptT String IO 
   let files ← ExceptT.mk (caseFiles (abs / "cases"))
   let sorted := pinned.mergeSort fun a b => decide (a ≤ b)
   unless files == sorted do throw s!"cases/ holds {files}, pins.tsv lists {sorted}"
-  let mut keys := #[]
+  let mut stated := #[]
   for c in sorted do
     let out ← runGo #["mod", "edit", "-json", (abs / "cases" / c).toString]
     unless out.exitCode == 0 do throw s!"GoMod/{c}: {goVersion} rejects it: {out.stderr.trimAscii.toString}"
-    match Keys.ofGoJson out.stdout with
+    match Stated.ofGoJson out.stdout with
     | .error e => throw s!"GoMod/{c}: go mod edit -json: {e}"
-    | .ok k => keys := keys.push (c, k)
-  let want := expectedTsv keys.toList
+    | .ok k => stated := stated.push (c, k)
+  let want := expectedTsv stated.toList
   let path := abs / "expected.tsv"
   let have_ ← try some <$> IO.FS.readFile path catch _ => pure none
   let state := if have_ == some want then "unchanged" else "written"
   if state == "written" then IO.FS.writeFile path want
-  return s!"GoMod: {sorted.length} cases, {expectedRows keys.toList} rows, {state} ({goVersion})"
+  return s!"GoMod: {sorted.length} cases, {expectedRows stated.toList} rows, {state} ({goVersion})"
 
 end Diff

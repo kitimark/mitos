@@ -470,7 +470,7 @@ def refreshCases (fx : Fx) : CheckM Unit := do
   let now ← IO.FS.readFile (c / "expected.tsv")
   expect "R3 a require added to a case adds its row, so the corpus changes"
     (isOk r (summary (rows + 1) "written") && now != golden &&
-      (now.splitOn "\n").contains "zap\trequires\tgo-module\texample.com/new") (seen r)
+      (now.splitOn "\n").contains "zap\tgo.requirement\tmodule=example.com/new\tversion=v1.0.0") (seen r)
   -- R4: a case that pins.tsv does not list
   let c ← fx.freshCorpus
   IO.FS.writeFile (c / "cases" / "extra") "module example.com/extra\n"

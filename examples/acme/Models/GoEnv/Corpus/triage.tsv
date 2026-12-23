@@ -1,7 +1,7 @@
-# case	missing|extra	fact kind	identity kind	key	issue
-hard-escape	missing	requires	env	ESCAPED_A	997
-hard-escape	missing	requires	env	UNICODE_B	997
-hard-parens	missing	requires	env	PAREN_ARGUMENT	997
-hard-parens	missing	requires	env	PAREN_CALLEE	997
-hard-shadow	extra	requires	env	SHADOWED_LOCAL	997
-hard-shadow	extra	requires	env	SHADOWED_PARAM	997
+# case	missing|extra	issue	type	field=text...
+hard-escape	missing	997	go.env-read	key=ESCAPED_A
+hard-escape	missing	997	go.env-read	key=UNICODE_B
+hard-parens	missing	997	go.env-read	key=PAREN_ARGUMENT
+hard-parens	missing	997	go.env-read	key=PAREN_CALLEE
+hard-shadow	extra	997	go.env-read	key=SHADOWED_LOCAL
+hard-shadow	extra	997	go.env-read	key=SHADOWED_PARAM

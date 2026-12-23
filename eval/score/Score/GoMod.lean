@@ -10,18 +10,18 @@ namespace Score.GoMod
 
 open Mitos
 
-def facts (text : String) : List (Fact × Assumption) :=
-  (_root_.GoMod.extractor.run text).map (·, .extractor "GoMod")
+def marks (text : String) : List Run.Mark :=
+  (_root_.GoMod.extractor.run text).map (·.mark)
 
-theorem facts_eq (text : String) :
-    facts text = (Models.GoMod.facts text).map (·, .extractor "GoMod") := by
-  rw [facts, _root_.GoMod.run_eq]
+theorem marks_eq (text : String) :
+    marks text = (Models.GoMod.observations text).map (·.mark) := by
+  rw [marks, _root_.GoMod.run_eq]
 
-theorem facts_kind {text : String} {p : Fact × Assumption} (h : p ∈ facts text) :
-    p.1.ident.kind = "go-module" ∧ p.1.scope = .runtime := by
-  rw [facts_eq] at h
-  obtain ⟨f, hf, rfl⟩ := List.mem_map.1 h
-  obtain ⟨e, -, rfl⟩ := List.mem_map.1 hf
-  exact ⟨rfl, rfl⟩
+theorem observations_kind {text : String} {o : Observation}
+    (h : o ∈ Models.GoMod.observations text) :
+    (ident? Models.GoMod.types o).map (·.kind) = some "go-module" ∧
+      (declared? Models.GoMod.types o.type o.names).map (·.1.scope) = some .runtime := by
+  obtain ⟨e, -, rfl⟩ := List.mem_map.1 h
+  cases e <;> exact ⟨rfl, rfl⟩
 
 end Score.GoMod

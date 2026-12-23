@@ -48,7 +48,7 @@ is read in parent and child. The seven intervals sum to `probe_ns` per row.
 | `stdin_ns` | Child reading stdin through EOF, including any wait for input |
 | `decode_ns` | UTF-8 decoding |
 | `tokens_ns` | String to characters, GoLex tokenization and conversion to an array |
-| `extract_ns` | GoImport scan and conversion of entries to facts |
+| `extract_ns` | GoImport scan and conversion of entries to observations |
 | `stdout_ns` | Formatting GoImport's fixed mark shape, printing and flushing stdout |
 | `exit_ns` | Reporting clocks on stderr, teardown and parent completion of launch |
 

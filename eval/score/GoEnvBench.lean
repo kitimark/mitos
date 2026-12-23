@@ -21,7 +21,7 @@ def target : Target where
 /-- A mark from the exact extractor implies a byte infix in the very blob decoded
 by the runner, including when the surrounding text is non-ASCII or invalid Go. -/
 theorem mark_bytes {b : ByteArray} {s : String} {m : Run.Mark}
-    (hb : decodeBlob b = .ok s) (hm : m ∈ (GoEnv.extractor.run s).map markOf) :
+    (hb : decodeBlob b = .ok s) (hm : m ∈ (GoEnv.extractor.run s).map Observation.mark) :
     ∃ pre post : ByteArray, b = pre ++ "Getenv".toUTF8 ++ post ∨
       b = pre ++ "LookupEnv".toUTF8 ++ post := by
   obtain ⟨f, hf, _⟩ := List.mem_map.mp hm

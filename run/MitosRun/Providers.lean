@@ -9,8 +9,10 @@ namespace MitosRun
 
 open Mitos
 
-def factLocation (f : Located) : String :=
-  s!"{f.repo}@{f.rev}:{f.path} bytes {f.fact.span.start}+{f.fact.span.len}"
+def location (repo rev path : String) (sp : Span) : String :=
+  s!"{repo}@{rev}:{path} bytes {sp.start}+{sp.len}"
+
+def factLocation (f : Located) : String := location f.repo f.rev f.path f.fact.span
 
 private def evidenceLines (e : Run.Evidence) : List String :=
   let r := e.chain.requirement
@@ -51,13 +53,16 @@ def GraphJson.viewHeader (g : GraphJson) (caveat : String) : List String × Bool
   let failed := g.files.countP fun f => !f.ends.isRead
   let different := g.pinned.countP fun p => !p.same
   let incomplete := g.plugins.isEmpty || !g.skipped.isEmpty || g.notUtf8Paths != 0 ||
-    failed != 0 || !g.refused.isEmpty || different != 0
+    failed != 0 || !g.refused.isEmpty || !g.gaps.isEmpty || !g.unviewed.isEmpty || different != 0
   let mut lines := [
     s!"Full scan | edges {g.edges.length}, unresolved {g.unresolved.length}, skipped {g.skipped.length}, excluded by policy {g.excluded.length}, non-UTF8 paths {g.notUtf8Paths}",
-    s!"Plugins {g.plugins.length}, failed/refused files {failed}, refused readings {g.refused.length}, differing pins {different}",
+    s!"Plugins {g.plugins.length}, failed/refused files {failed}, refused readings {g.refused.length}, unsupported forms {g.gaps.length}, outside the view {g.unviewed.length}, differing pins {different}",
     s!"View | {scope}. {caveat}"]
   if incomplete then lines := lines ++ ["Incomplete coverage. Check graph.json for details."]
   return (lines, incomplete)
+
+private def placedLines (label : String) (ps : List Run.Placed) : List String :=
+  ps.map fun p => s!"{label} {p.obs.type} at {location p.repo p.rev p.path p.site}"
 
 def providerLines (g : GraphJson) : List String := Id.run do
   let edges := g.viewEdges
@@ -71,20 +76,31 @@ def providerLines (g : GraphJson) : List String := Id.run do
     let consumers := (es.map (·.edge.requiringRepo)).dedup
     let names := String.intercalate ", " consumers
     s!"Provider {provider} | consumers ({consumers.length}): {names}" :: es.flatMap evidenceLines
-  return lines ++ groups ++ g.viewUnresolved.map fun f =>
-    s!"Unresolved {f.fact.ident.key} at {factLocation f}"
+  return lines ++ groups ++ (g.viewUnresolved.map fun f =>
+    s!"Unresolved {f.fact.ident.key} at {factLocation f}") ++
+    placedLines "Unsupported" g.gaps ++ placedLines "Outside the view" g.unviewed
+
+/-- What a verified report does not cover, if anything. -/
+def GraphJson.uncovered (g : GraphJson) : Option String :=
+  if g.skipped.isEmpty && g.notUtf8Paths == 0 && g.gaps.isEmpty && g.unviewed.isEmpty then none
+  else some <| s!"Incomplete coverage: {g.skipped.length} skipped, {g.notUtf8Paths} non-UTF8 paths, " ++
+    s!"{g.gaps.length} unsupported forms, {g.unviewed.length} observations outside the view."
+
+theorem GraphJson.uncovered_eq_none_iff {g : GraphJson} :
+    g.uncovered = none ↔ g.skipped = [] ∧ g.notUtf8Paths = 0 ∧ g.gaps = [] ∧ g.unviewed = [] := by
+  simp [uncovered, and_assoc]
 
 /-- The version is read first, so an older report is refused by its version and not by the first
 field it lacks. -/
 def decodeGraphJson (j : Lean.Json) : Except String GraphJson := do
   if let .ok v := j.getObjValAs? Nat "version" then
-    if v != 2 then throw s!"unsupported graph.json version {v}, scan again to write version 2"
+    if v != 3 then throw s!"unsupported graph.json version {v}, scan again to write version 3"
   let g : GraphJson ← Lean.fromJson? j
-  if g.version != 2 then throw "unsupported graph.json version"
+  if g.version != 3 then throw "unsupported graph.json version"
   return g
 
 theorem decodeGraphJson_version {j : Lean.Json} {g : GraphJson} (h : decodeGraphJson j = .ok g) :
-    g.version = 2 := by
+    g.version = 3 := by
   simp only [decodeGraphJson, bind, Except.bind, pure, Except.pure, throw, throwThe,
     MonadExceptOf.throw] at h
   grind

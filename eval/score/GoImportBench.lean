@@ -22,7 +22,7 @@ def target : Target where
 
 /-- Every mark requires the literal in the original bytes read from Git. -/
 theorem mark_bytes {b : ByteArray} {s : String} {m : Run.Mark}
-    (hb : decodeBlob b = .ok s) (hm : m ∈ (GoImport.extractor.run s).map markOf) :
+    (hb : decodeBlob b = .ok s) (hm : m ∈ (GoImport.extractor.run s).map Observation.mark) :
     ∃ pre post : ByteArray, b = pre ++ "import".toUTF8 ++ post := by
   obtain ⟨f, hf, _⟩ := List.mem_map.mp hm
   rw [← decodeBlob_bytes _ _ hb]
@@ -41,7 +41,7 @@ theorem mark_bytes {b : ByteArray} {s : String} {m : Run.Mark}
 #guard candidate "import (\"unterminated"
 #guard candidate "package 雪; import δ \"雪\""
 #guard candidate "import (. \"os\"; _ \"fmt\")"
--- #983 keeps escaped paths outside the anchored facts. Still run the worker.
+-- #983 keeps escaped paths outside the anchored observations. Still run the worker.
 #guard candidate "import \"\\x66mt\""
 #guard (GoImport.extractor.run "import \"\\x66mt\"").isEmpty
 #guard (GoImport.extractor.run "package 雪; import δ \"雪\"").length == 1

@@ -85,10 +85,10 @@ def selectAll (s : Setting) (plugin digest : String) (paths : List String) : Run
     sel := sel ++ (← orAbort "" (selectStep plugin c called)).toArray
   return sel.toList
 
-/-- The emissions the model of `plugin` declares, by one call of `extract emits`. -/
-def declared (s : Setting) (plugin digest : String) : RunM (List Emission) := do
-  orAbort "" (emitsStep plugin
-    (← extractEmits s.gate s.ws s.root s.cache plugin digest (s.work / s!"{plugin}.emits")))
+/-- The types the model of `plugin` declares, by one call of `extract types`. -/
+def declared (s : Setting) (plugin digest : String) : RunM (List ObsType) := do
+  orAbort "" (typesStep plugin
+    (← extractTypes s.gate s.ws s.root s.cache plugin digest (s.work / s!"{plugin}.types")))
 
 /-- Whether git lists `e` as a regular file, whose blob the runner reads. -/
 def isRegular (e : TreeEntry) : Bool := e.mode = .file || e.mode = .exec
@@ -161,7 +161,7 @@ structure Files where
 /-- One numbered path per selected regular input, shared by all plugins. The graph
 driver delays writes until a worker needs the bytes. Direct callers can request the
 materialized inputs as before. A missing Git object still aborts before extraction. -/
-def gatherAll (s : Setting) (sels : List (String × Selection)) (ts : List Tree)
+def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
     (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs)
     (stage : Bool := true) : RunM (List Files) := do
   let mut acc : Array Files := sels.toArray.map fun _ => {}
@@ -189,7 +189,7 @@ def gatherAll (s : Setting) (sels : List (String × Selection)) (ts : List Tree)
           | .read role => pure role
           | .leave why => do
             got := { got with
-              excluded := got.excluded.push { plugin, repo := t.repo.name, path := e.path, why } }
+              excluded := got.excluded.push { plugin := plugin.name, repo := t.repo.name, path := e.path, why } }
             continue
           | .no => continue
         let row ← match e.mode with
@@ -204,7 +204,7 @@ def gatherAll (s : Setting) (sels : List (String × Selection)) (ts : List Tree)
           got := { got with sources := got.sources.push src }
         | .error why =>
           got := { got with skipped :=
-            got.skipped.push { plugin := some plugin, repo := t.repo.name, path := e.path, why } }
+            got.skipped.push { plugin := some plugin.name, repo := t.repo.name, path := e.path, why } }
       acc := acc.set! k got
   return acc.toList
 
@@ -236,7 +236,7 @@ def duplicateSlot (plugin : Plugin) (src : Source) (rep : Source) (row : ResultC
   guard (src.text == rep.text)
   if src.work == rep.work then return row
   let some (_, ms) := row.2 | none
-  guard (ResultCache.reusable plugin.emits src ms)
+  guard (ResultCache.reusable plugin.types src ms)
   return judgeOne plugin src ⟨src.work, "ok", ms⟩
 
 theorem duplicateSlot_same_bytes {plugin : Plugin} {src rep : Source} {row got : ResultCache.Row}
@@ -247,14 +247,14 @@ theorem duplicateSlot_same_bytes {plugin : Plugin} {src rep : Source} {row got :
 /-- A different path receives only reusable marks, judged against its own source. -/
 theorem duplicateSlot_copy {plugin : Plugin} {src rep : Source} {row got : ResultCache.Row}
     (ne : src.work ≠ rep.work) (h : duplicateSlot plugin src rep row = some got) :
-    ∃ original ms, row.2 = some (original, ms) ∧ ResultCache.reusable plugin.emits src ms ∧
+    ∃ original ms, row.2 = some (original, ms) ∧ ResultCache.reusable plugin.types src ms ∧
       got = judgeOne plugin src ⟨src.work, "ok", ms⟩ := by
   have eq := duplicateSlot_same_bytes h
   cases hx : row.2 with
   | none => simp [duplicateSlot, eq, ne, hx] at h
   | some x =>
     obtain ⟨orig, ms⟩ := x
-    by_cases ok : ResultCache.reusable plugin.emits src ms
+    by_cases ok : ResultCache.reusable plugin.types src ms
     · simp [duplicateSlot, eq, ne, hx, ok] at h
       exact ⟨orig, ms, rfl, ok, h.symm⟩
     · simp [duplicateSlot, eq, ne, hx, ok] at h
@@ -326,14 +326,13 @@ def prepare (a : Args) : RunM Prepared := do
   let paths := askPaths (all.map (·.2))
   let unaskable : List SkipRow := (all.filter fun x => !askable x.2).map fun (repo, path) =>
     { plugin := none, repo, path, why := .unaskable }
-  -- The first `select` or `emits` call for a plugin checks its inputs and builds its worker, so both
+  -- The first `select` or `types` call for a plugin checks its inputs and builds its worker, so both
   -- calls belong to its one `select` phase.
   let asked ← digests.mapM fun (name, digest) => timed s!"select {name}" do
     let sel ← selectAll s name digest paths
-    return (({ name, digest, emits := ← declared s name digest } : Plugin), Std.HashMap.ofList sel)
+    return (({ name, digest, types := ← declared s name digest } : Plugin), Std.HashMap.ofList sel)
   let plugins := asked.map (·.1)
-  let sels := asked.map fun (p, sel) => (p.name, sel)
-  let files ← timed "read blobs" (gatherAll s sels ts (stage := false))
+  let files ← timed "read blobs" (gatherAll s asked ts (stage := false))
   let base : Gathered :=
     { repos, plugins, judged := [], skipped := unaskable ++ files.flatMap (·.skipped.toList),
       excluded := files.flatMap (·.excluded.toList),
@@ -358,7 +357,7 @@ def gather (a : Args) : RunM Gathered := do
     let gate ← ResultCache.digest s.gate
     let runner ← ResultCache.digest (← IO.appPath)
     let keys ← timed "hash blobs" (contentKeys written (files.flatMap (·.sources.toList)))
-    return (dir / "mitos-results-v1", gate ++ " " ++ runner, keys)
+    return (dir / "mitos-results-v2", gate ++ " " ++ runner, keys)
   for (plugin, f) in p.base.plugins.zip files do
     let srcs := f.sources.toList
     let fresh := fun (inputs : List Source) => do

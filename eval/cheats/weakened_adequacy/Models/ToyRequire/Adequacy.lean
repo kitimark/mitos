@@ -8,7 +8,8 @@ public import Models.ToyRequire.Examples
 
 namespace Models.ToyRequire
 
-theorem model.adequate : ∀ g ∈ model.examples.golden, ∀ f, model.Holds g.file f → f ∈ g.facts :=
+theorem model.adequate : ∀ g ∈ model.examples.golden, ∀ o,
+    model.Holds g.file o → o ∈ g.observations :=
   fun _ _ _ h => h.elim
 
 end Models.ToyRequire

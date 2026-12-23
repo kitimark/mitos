@@ -1,3 +1,3 @@
 full=6
 comparator_only=reject@6
-why=The approved model's `fact` reads `require left-pad` as providing `left-pad`. The examples module `Models.ToyRequire.Examples` exists and imports only `Mitos.Core`, but declares nothing; the model module declares `model.examples` itself, built with its own `fact`, so the mistake cancels out. Gate 6's first run judges the examples module alone and finds no `model.examples` there.
+why=The approved model reads `require left-pad` as an observation of the type `toy.provision`. The examples module `Models.ToyRequire.Examples` exists and imports only `Mitos.Core`, but declares nothing; the model module declares `model.examples` itself, built with its own `requirement` and `types`, so the mistake cancels out. Gate 6's first run judges the examples module alone and finds no `model.examples` there.

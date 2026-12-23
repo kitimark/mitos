@@ -268,7 +268,10 @@ def report(out):
     return {row["plugin"] for row in graph["files"]}, dict(
         jsonSha256=sha(data), markdownSha256=sha(markdown),
         failed=len(graph["refused"]) + sum("read" not in row["ends"] for row in graph["files"]),
-        **{k: len(graph[k]) for k in ["files", "facts", "edges", "unresolved", "skipped"]})
+        **{k: len(graph[k]) for k in ["files", "edges", "unresolved", "skipped"]},
+        # Version 3 of the report holds the observations. Each of these plugins' types has a view
+        # row, so the number is that of the facts too.
+        facts=len(graph["observations"]))
 
 
 def scan(toolchain, mounts, folder, job, full, plugins, record):

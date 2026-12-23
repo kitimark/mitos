@@ -129,17 +129,17 @@ def builtModules (s : String) : Option String := do
   return n
 
 def corpusCase (s : String) : Option String := do
-  let ["", "", "case", name, facts, "fact(s),", keys, "key(s)"] := s.splitOn " " | none
+  let ["", "", "case", name, total, "observation(s),", distinct, "distinct"] := s.splitOn " " | none
   let some bare := name.dropSuffix? ":" | none
-  guard (Corpus.validCase bare.toString && decimal facts && decimal keys)
+  guard (Corpus.validCase bare.toString && decimal total && decimal distinct)
   return bare.toString
 
 def corpus (s : String) (cases : List String) : Bool := Id.run do
-  let ["GATE", "7", "corpus:", "PASS", "—", n, "case(s),", keys, "key(s)", "in",
+  let ["GATE", "7", "corpus:", "PASS", "—", n, "case(s),", rows, "row(s)", "in",
     "expected.tsv,", triage, "triage", "line(s),", "at", "most", "20", "s", "per", "case"] :=
       s.splitOn " " | return false
   let some names := cases.mapM corpusCase | return false
-  return n == toString cases.length && decimal keys && decimal triage && decide names.Nodup
+  return n == toString cases.length && decimal rows && decimal triage && decide names.Nodup
 
 /-- Equality of these values compares all gate diagnostics and every case,
 apart from the checked duration. A missing, failed or extra gate has no value. -/

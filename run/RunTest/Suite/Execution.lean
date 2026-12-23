@@ -44,6 +44,8 @@ private def drained : IO Bool := do
 /-- A worker stand-in records exactly which inputs reached it. Change only the middle
 blob, then move and repeat a successful blob. Each hit must use its current source. -/
 private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
+  let mark : Mitos.Run.Mark := ⟨"go.env-read", [("key", ⟨0, 1⟩)]⟩
+  let types : List Mitos.ObsType := [⟨"go.env-read", .runtime, "key", [⟨["key"], none⟩], false⟩]
   let fileAs := fun (role : Mitos.Role) (path text : String) => do
     let work := dir / path
     IO.FS.writeFile work text
@@ -53,15 +55,14 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let b ← file "b.go" "xyz"
   let c ← fileAs .test "renamed.go" "abc"
   let seen ← IO.mkRef ([] : List String)
-  let mark : Mitos.Run.Mark := ⟨.requires, "env", ⟨0, 1⟩, .runtime⟩
-  let test : Plugin := ⟨"Test", "rec", [mark.emission]⟩
+  let test : Plugin := ⟨"Test", "rec", types⟩
   let worker := fun (srcs : List Source) => do
     seen.set (srcs.map (·.path))
     return srcs.map fun src =>
       judgeOne test src <| match src.text with
         | "fail" => ⟨src.work, "timeout", []⟩
         | "bad" => ⟨src.work, "ok", [mark, mark]⟩
-        | "short" => ⟨src.work, "ok", [{ mark with span := ⟨0, 99⟩ }]⟩
+        | "short" => ⟨src.work, "ok", [{ mark with fields := [("key", ⟨0, 99⟩)] }]⟩
         | "" => ⟨src.work, "ok", []⟩
         | _ => ⟨src.work, "ok", [mark]⟩
   let scan := fun (srcs : List Source) (inputs gate : String) => do
@@ -81,13 +82,13 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let (cold, _) ← scan [a,b] "rec" "gate"
   let key ← ResultCache.digest a.work
   let ctx := ResultCache.header "Test" "rec" "gate"
-  let emptyIndex := (ResultCache.decode test.emits ctx ctx).toOption
-  let roundTrip := [[], [mark], [mark, { mark with span := ⟨1, 2⟩ }]].all fun ms =>
+  let emptyIndex := (ResultCache.decode test.types ctx ctx).toOption
+  let roundTrip := [[], [mark], [mark, { mark with fields := [("key", ⟨1, 2⟩)] }]].all fun ms =>
     let row := judgeOne test a ⟨a.work,"ok",ms⟩
-    let payload := ResultCache.encode test.emits ctx [key] [row]
-    match ResultCache.decode test.emits ctx payload with
+    let payload := ResultCache.encode test.types ctx [key] [row]
+    match ResultCache.decode test.types ctx payload with
     | .ok index => index[key]? == some ms &&
-        (ResultCache.decode test.emits (ResultCache.header "Other" "rec" "gate") payload).toOption.isNone
+        (ResultCache.decode test.types (ResultCache.header "Other" "rec" "gate") payload).toOption.isNone
     | .error _ => false
   let changed ← file "b.go" "ABC"
   let (mixed, rows) ← scan [c,changed,a] "rec" "gate"
@@ -136,16 +137,19 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
       (ResultCache.readDigests 1 key).isNone),
     ("successful snapshots round-trip and never cross plugins", roundTrip && emptyIndex.isSome),
     ("a snapshot never supplies a mark the model does not declare",
-      let payload := ResultCache.encode test.emits ctx [key] [judgeOne test a ⟨a.work,"ok",[mark]⟩]
-      let other : Plugin := { test with emits := [{ mark.emission with identKind := "toy" }] }
-      (ResultCache.decode test.emits ctx payload).toOption.isSome &&
-        (ResultCache.decode other.emits ctx payload).toOption.isNone &&
-        ResultCache.reusable test.emits a [mark] && !ResultCache.reusable other.emits a [mark] &&
+      let payload := ResultCache.encode test.types ctx [key] [judgeOne test a ⟨a.work,"ok",[mark]⟩]
+      -- The same type, whose shape has another field.
+      let others : List Mitos.ObsType := [⟨"go.env-read", .runtime, "name", [⟨["name"], none⟩], false⟩]
+      (ResultCache.decode test.types ctx payload).toOption.isSome &&
+        (ResultCache.decode others ctx payload).toOption.isNone &&
+        ResultCache.reusable test.types a [mark] && !ResultCache.reusable others a [mark] &&
         (duplicateSlot test moved a (judgeOne test a ⟨a.work,"ok",[mark]⟩)).isSome &&
-        (duplicateSlot other moved a (judgeOne test a ⟨a.work,"ok",[mark]⟩)).isNone),
+        (duplicateSlot { test with types := others } moved a (judgeOne test a ⟨a.work,"ok",[mark]⟩)).isNone),
+    ("a snapshot of the old format misses", (ResultCache.header "Test" "rec" "gate").startsWith "mitos-results-v2 " &&
+      (ResultCache.decode test.types ctx ("mitos-results-v1 Test rec gate\n" ++ key ++ "[]")).toOption.isNone),
     ("malformed payloads miss even with the expected header",
       ["", "bad[]", key ++ "{}", key ++ "[{}]", key ++ "["].all fun line =>
-        (ResultCache.decode test.emits ctx (ctx ++ "\n" ++ line)).toOption.isNone),
+        (ResultCache.decode test.types ctx (ctx ++ "\n" ++ line)).toOption.isNone),
     ("digest parser checks the whole hash and original file name",
       ResultCache.digestOf "abc" (key ++ "  abc") == some key &&
       (ResultCache.digestOf "abc" (key ++ "  xyz")).isNone &&

@@ -50,7 +50,7 @@ private def profile (normal : FilePath) (files : List String) : IO Unit := do
     let after ← IO.monoNanosNow
     unless r.status == .ok do throw <| IO.userError s!"file {i}: worker {r.status.tag}"
     let marks ← IO.ofExcept (parseMarks r.out)
-    discard <| IO.ofExcept (readFacts bytes marks)
+    discard <| IO.ofExcept (readObservations bytes marks.toList)
     let start ← IO.monoNanosNow
     let p ← launch probePolicy probe.toString #["run"] bytes
     let stop ← IO.monoNanosNow

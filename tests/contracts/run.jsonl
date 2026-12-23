@@ -1,2 +1,2 @@
-{"file":"tests/contracts/web/go.mod","marks":[{"identKind":"go-module","kind":"provides","len":15,"scope":"runtime","start":7},{"identKind":"go-module","kind":"requires","len":15,"scope":"runtime","start":41}],"status":"ok"}
-{"file":"tests/contracts/sdk/go.mod","marks":[{"identKind":"go-module","kind":"provides","len":15,"scope":"runtime","start":7}],"status":"ok"}
+{"file":"tests/contracts/web/go.mod","marks":[{"fields":[{"len":15,"name":"module","start":7}],"type":"go.module"},{"fields":[{"len":15,"name":"module","start":41},{"len":6,"name":"version","start":57}],"type":"go.requirement"}],"status":"ok"}
+{"file":"tests/contracts/sdk/go.mod","marks":[{"fields":[{"len":15,"name":"module","start":7}],"type":"go.module"}],"status":"ok"}

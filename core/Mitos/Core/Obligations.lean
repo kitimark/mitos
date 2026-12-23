@@ -1,48 +1,51 @@
 module
 
-public import Mitos.Core.Fact
+public import Mitos.Core.Observation
 
 @[expose] public section
+
+/-! What an extractor owes its model. -/
 
 namespace Mitos
 
 structure Extractor where
-  run : String → List Fact
+  run : String → List Observation
 
-/-- What a fact says besides its key and its place: its role, the kind of its identity and its
-scope. A `binds` role carries its whole target. -/
-structure Emission where
-  kind      : FactKind
-  identKind : String
-  scope     : Scope
-  deriving DecidableEq, Repr
-
-def Fact.emission (f : Fact) : Emission := ⟨f.kind, f.ident.kind, f.scope⟩
-
-/-- `emits` declares the emissions of the facts that can hold (`Model.Adequate` proves it covers
-them). The runner refuses a mark of any other emission. -/
+/-- `types` declares the types of the observations that can hold (`Model.Adequate`, `conforms`). The
+runner refuses a mark of any other type or shape. -/
 structure Model where
-  emits : List Emission
-  Holds : String → Fact → Prop
+  types : List ObsType
+  Holds : String → Observation → Prop
 
-/-- Facts in file order, each once: no fact occurs twice, and each fact starts no earlier than
-every fact before it in the list. Facts that start at the same byte may come in either order. -/
-def InFileOrder (fs : List Fact) : Prop :=
-  fs.Nodup ∧ fs.Pairwise fun f g => f.span.start ≤ g.span.start
+/-- `a` may stand before `b`: its site starts no later, and earlier when the two have one type. -/
+def Before (ts : List ObsType) (a b : Observation) : Prop :=
+  ∀ x ∈ site? ts a, ∀ y ∈ site? ts b, x.start ≤ y.start ∧ (a.type = b.type → x.start < y.start)
 
-def Anchored (x : Extractor) : Prop :=
-  ∀ s, InFileOrder (x.run s) ∧ ∀ f ∈ x.run s, f.span.text s.toList = some f.ident.key.toList
+instance (ts : List ObsType) (a b : Observation) : Decidable (Before ts a b) := by
+  unfold Before; infer_instance
+
+/-- Every observation has a declared shape, every field reads its text in the file, and the
+observations come in the order of their sites. -/
+def Anchored (M : Model) (x : Extractor) : Prop :=
+  ∀ s, (∀ o ∈ x.run s, Conforms M.types o ∧ FieldsRead s o) ∧ (x.run s).Pairwise (Before M.types)
 
 def SoundWrt (M : Model) (x : Extractor) : Prop :=
-  ∀ s, ∀ f ∈ x.run s, M.Holds s f
+  ∀ s, ∀ o ∈ x.run s, M.Holds s o
 
+/-- Every occurrence is found, with its own spans: a second read of one key counts. -/
 def CompleteWrt (M : Model) (x : Extractor) : Prop :=
-  ∀ s f, M.Holds s f → ∃ g ∈ x.run s, g.kind = f.kind ∧ g.ident = f.ident
+  ∀ s o, M.Holds s o → o ∈ x.run s
 
-theorem InFileOrder.nil : InFileOrder [] := ⟨List.nodup_nil, List.Pairwise.nil⟩
+/-- The start of a site belongs to one occurrence of a type. So no mix of two occurrences holds
+(`mix_holds`). -/
+def SiteUnique (M : Model) : Prop :=
+  ∀ s a b, M.Holds s a → M.Holds s b → a.type = b.type →
+    (site? M.types a).map (·.start) = (site? M.types b).map (·.start) → a = b
 
-theorem InFileOrder.of_lt {fs : List Fact}
-    (h : fs.Pairwise fun f g => f.span.start < g.span.start) : InFileOrder fs :=
-  ⟨h.imp fun hlt he => by subst he; exact Nat.lt_irrefl _ hlt, h.imp Nat.le_of_lt⟩
+/-- Observations whose sites start one after the other come in the order that `Anchored` asks
+for. -/
+theorem Before.of_lt {ts : List ObsType} {a b : Observation}
+    (h : ∀ x ∈ site? ts a, ∀ y ∈ site? ts b, x.start < y.start) : Before ts a b :=
+  fun x hx y hy => ⟨Nat.le_of_lt (h x hx y hy), fun _ => h x hx y hy⟩
 
 end Mitos

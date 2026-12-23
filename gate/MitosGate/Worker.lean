@@ -12,8 +12,7 @@ public import MitosGate.BuiltScan
 public import MitosGate.CacheEntry
 public import MitosGate.Sandbox
 public import MitosGate.Util
-import all Lean.Data.Json.Basic
-import all Lean.Data.Json.FromToJson.Basic
+public import MitosGate.Wire
 meta import MitosProtocol.PathClass
 meta import MitosProtocol.PathList
 
@@ -23,13 +22,13 @@ meta import MitosProtocol.PathList
 # The worker
 
 A worker is one plugin built into a program that reads a file's bytes on standard input and prints
-its facts as marks: fact kind, identity kind, byte span and scope, with no key. The gate writes the
+its observations as marks: a type and named byte spans, with no text (`MitosGate.Wire`). The gate writes the
 program into a judging directory, builds it there with core's packages read-only, and runs it under
 the `worker` policy of `MitosGate.Sandbox`, one process per file. Whatever the program prints is
-untrusted: `Mark.parse` reads each line as a closed grammar, and the consumer reads each key from
-bytes it holds (`readFacts`), so a mark whose span does not read gives no fact.
+untrusted: `Mark.parse` reads each line as a closed grammar, and the consumer reads each text
+from bytes it holds (`readObservations`), so a file with a span that does not read gives none.
 
-`mitos-gate extract run`, `extract select` and `extract emits` run a plugin only when gates 0 and 1
+`mitos-gate extract run`, `extract select` and `extract types` run a plugin only when gates 0 and 1
 pass on it and on its model `Models.<P>.model` (`checkInputs`). They do not run gates 2 to 7:
 `mitos-gate accept` does, on every plugin of `Plugins/` in CI. With `--expect <digest>` they also
 refuse inputs whose digest (`Accept.inputsDigest`, which `extract digest` prints) is another one.
@@ -45,147 +44,7 @@ open System (FilePath)
 open CacheEntry
 open MitosProtocol (PathClass)
 
-/-! ## Marks -/
-
-inductive Kind where
-  | provides
-  | requires
-  | binds (kind key : String)
-  deriving BEq, Repr
-
-inductive Scope where
-  | runtime | dev | test | build
-  deriving BEq, Repr
-
-def Scope.tag : Scope → String
-  | .runtime => "runtime" | .dev => "dev" | .test => "test" | .build => "build"
-
-def Scope.all : List Scope := [.runtime, .dev, .test, .build]
-
-def Scope.ofTag? (s : String) : Option Scope := Scope.all.find? (·.tag == s)
-
-theorem Scope.ofTag?_tag (s : Scope) : Scope.ofTag? s.tag = some s := by
-  cases s <;> rfl
-
-/-- What a worker prints for a fact: all of it but the key. -/
-structure Mark where
-  kind : Kind
-  identKind : String
-  start : Nat
-  len : Nat
-  scope : Scope
-  deriving BEq, Repr
-
-def Kind.tag : Kind → String
-  | .provides => "provides" | .requires => "requires" | .binds .. => "binds"
-
-def Mark.toJson (m : Mark) : Json :=
-  let target : List (String × Json) := match m.kind with
-    | .binds k v => [("target", Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)])]
-    | _ => []
-  Json.mkObj ([("kind", Lean.toJson m.kind.tag), ("identKind", Lean.toJson m.identKind),
-    ("start", Lean.toJson m.start), ("len", Lean.toJson m.len), ("scope", Lean.toJson m.scope.tag)] ++
-    target)
-
-/-- A text field of a mark that the gate passes on: an identity kind, a `binds` target's kind or
-key. It is not empty and holds no control character, so it cannot end a line or a column of the
-lines the runner writes from it. What the text names is the plugin's: the gate cannot read an
-identity kind or a target from the file's bytes (#1071, "The anchoring of a `binds` target"). -/
-def fieldText (s : String) : Bool := !s.isEmpty && !s.any fun c => c.toNat < 32 || (127 ≤ c.toNat && c.toNat ≤ 159)
-
-/-- Every text field of `m` is a `fieldText`. -/
-def Mark.textOk (m : Mark) : Bool :=
-  fieldText m.identKind && match m.kind with
-    | .binds k v => fieldText k && fieldText v
-    | _ => true
-
-/-- The shape of one mark from one line's JSON. The keys are read by name and a key a worker adds is
-ignored; the values are a closed grammar: the three kinds, the four scopes, natural numbers, and a
-`target` on a `binds` and on no other kind. -/
-def Mark.parseShape (j : Json) : Except String Mark := do
-  let kind ← j.getObjValAs? String "kind"
-  let identKind ← j.getObjValAs? String "identKind"
-  let start ← j.getObjValAs? Nat "start"
-  let len ← j.getObjValAs? Nat "len"
-  let tag ← j.getObjValAs? String "scope"
-  let some scope := Scope.ofTag? tag | throw s!"unknown scope {tag}"
-  let target := j.getObjVal? "target"
-  let kind ← match kind, target with
-    | "provides", .error _ => pure Kind.provides
-    | "requires", .error _ => pure Kind.requires
-    | "binds", .ok t => pure (.binds (← t.getObjValAs? String "kind") (← t.getObjValAs? String "key"))
-    | "binds", .error _ => throw "a binds mark has no target"
-    | "provides", .ok _ | "requires", .ok _ => throw s!"a {kind} mark has a target"
-    | k, _ => throw s!"unknown kind {k}"
-  return { kind, identKind, start, len, scope }
-
-/-- One mark from one line's JSON: its shape (`parseShape`) with text fields the gate passes on
-(`Mark.textOk`). -/
-def Mark.parse (j : Json) : Except String Mark := do
-  let m ← Mark.parseShape j
-  unless m.textOk do throw "an identity kind or a target is empty or holds a control character"
-  return m
-
-theorem bind_ok {α β : Type} (a : α) (f : α → Except String β) :
-    (Except.ok a >>= f) = f a := rfl
-
-/-- The grammar's shape reads back what `toJson` writes. -/
-theorem Mark.parseShape_toJson (m : Mark) : Mark.parseShape m.toJson = .ok m := by
-  obtain ⟨kind, ik, st, ln, sc⟩ := m
-  have hsc : Scope.ofTag? sc.tag = some sc := Scope.ofTag?_tag sc
-  cases kind with
-  | provides =>
-    have g1 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "provides" := rfl
-    have g2 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
-    have g3 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
-    have g4 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
-    have g5 : (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
-    have g6 : ∃ e, (Mark.toJson ⟨.provides, ik, st, ln, sc⟩).getObjVal? "target" = .error e := ⟨_, rfl⟩
-    obtain ⟨e, g6⟩ := g6
-    simp only [Mark.parseShape, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
-    rfl
-  | requires =>
-    have g1 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "requires" := rfl
-    have g2 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
-    have g3 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
-    have g4 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
-    have g5 : (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
-    have g6 : ∃ e, (Mark.toJson ⟨.requires, ik, st, ln, sc⟩).getObjVal? "target" = .error e := ⟨_, rfl⟩
-    obtain ⟨e, g6⟩ := g6
-    simp only [Mark.parseShape, g1, g2, g3, g4, g5, g6, hsc, bind_ok]
-    rfl
-  | binds k v =>
-    have g1 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? String "kind" = .ok "binds" := rfl
-    have g2 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? String "identKind" = .ok ik := rfl
-    have g3 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? Nat "start" = .ok st := rfl
-    have g4 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? Nat "len" = .ok ln := rfl
-    have g5 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjValAs? String "scope" = .ok sc.tag := rfl
-    have g6 : (Mark.toJson ⟨.binds k v, ik, st, ln, sc⟩).getObjVal? "target" =
-        .ok (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]) := rfl
-    have g7 : (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]).getObjValAs? String "kind" = .ok k := rfl
-    have g8 : (Json.mkObj [("kind", Lean.toJson k), ("key", Lean.toJson v)]).getObjValAs? String "key" = .ok v := rfl
-    simp only [Mark.parseShape, g1, g2, g3, g4, g5, g6, g7, g8, hsc, bind_ok]
-    rfl
-
-/-- The grammar reads back what `toJson` writes for every mark whose text fields it passes on. -/
-theorem Mark.parse_toJson {m : Mark} (h : m.textOk = true) : Mark.parse m.toJson = .ok m := by
-  simp [Mark.parse, Mark.parseShape_toJson, bind_ok, h]
-  rfl
-
-/-- A mark the grammar reads has text fields the gate passes on. -/
-theorem Mark.textOk_of_parse {j : Json} {m : Mark} (h : Mark.parse j = .ok m) : m.textOk = true := by
-  unfold Mark.parse at h
-  cases hs : Mark.parseShape j with
-  | error e => rw [hs] at h; cases h
-  | ok m' =>
-    rw [hs] at h
-    by_cases ht : m'.textOk = true
-    · simp [bind_ok, ht] at h
-      cases h; exact ht
-    · simp only [bind_ok, ht] at h
-      cases h
-
-/-! ## Reading keys from bytes the consumer holds -/
+/-! ## Reading texts from bytes the consumer holds -/
 
 /-- Whether byte `i` of `bytes` starts a character: it is the end, or a byte that is not a UTF-8
 continuation byte (`10xxxxxx`). In UTF-8 text that is exactly a character boundary. -/
@@ -212,33 +71,38 @@ theorem readSlice_eq_some_iff {bytes : ByteArray} {start len : Nat} {k : String}
 #guard readSlice "é".toUTF8 1 0 == none && readSlice "é".toUTF8 0 0 == some "" &&
   readSlice "é".toUTF8 2 0 == some "" && readSlice "é".toUTF8 3 0 == none
 
-/-- One fact the consumer holds: a mark and the key its span reads. -/
-structure Fact where
-  kind : Kind
-  identKind : String
-  key : String
-  scope : Scope
+/-- One field the consumer holds: a mark's name and span, and the text that the span reads. -/
+structure Field where
+  name : String
   start : Nat
   len : Nat
+  text : String
   deriving BEq, Repr
 
-/-- The facts of `marks` over the file `bytes`, each keyed by the text at its span. A file that is
-not UTF-8, or a mark whose span does not read, is an error: no fact is kept for a mark that is not
-anchored. -/
-def readFacts (bytes : ByteArray) (marks : Array Mark) : Except String (Array Fact) := do
+structure Observed where
+  type : String
+  fields : List Field
+  deriving BEq, Repr
+
+def readField (bytes : ByteArray) (type : String) (f : FieldMark) : Except String Field :=
+  match readSlice bytes f.start f.len with
+  | some text => .ok { name := f.name, start := f.start, len := f.len, text }
+  | none => .error
+      s!"the span {f.start}+{f.len} of field {f.name} of a {type} mark does not read in the file"
+
+/-- The observations of `marks` over the file `bytes`, each field with the text at its span. A file
+that is not UTF-8, or one field whose span does not read, is an error: nothing is kept of a file
+with a mark that is not anchored. -/
+def readObservations (bytes : ByteArray) (marks : List Mark) : Except String (List Observed) := do
   unless (String.fromUTF8? bytes).isSome do throw "the file is not UTF-8"
-  marks.mapM fun m => do
-    let some key := readSlice bytes m.start m.len
-      | throw s!"the span {m.start}+{m.len} of a {m.kind.tag} mark does not read in the file"
-    return { kind := m.kind, identKind := m.identKind, key, scope := m.scope, start := m.start,
-             len := m.len }
+  marks.mapM fun m => return { type := m.type, fields := ← m.fields.mapM (readField bytes m.type) }
 
 /-! ## The worker program -/
 
 def modelNamespace (model : String) : String := Accept.modelModule model
 
-/-- The generated worker only writes one fixed shape. Keep the general JSON library
-in the gate. Field order and escaping match `Mark.toJson.compress`, including for
+/-- The generated worker only writes two fixed shapes. Keep the general JSON library
+in the gate. Field order and escaping match the `compress` of `Mark.toJson` and `TypeDecl.toJson`, including for
 invalid text that the gate must see and reject. The Extract suite compares the
 compiled source with the library printer. This text is part of the worker cache key. -/
 def encoder : String := r#"
@@ -255,24 +119,37 @@ private def quotedField (s : String) : String :=
       else acc.push c) "\""
   body.push '"'
 
-private def markLine (f : _root_.Mitos.Fact) : String :=
-  let (kind, target) : String × String := match f.kind with
-    | .provides => ("provides", "")
-    | .requires => ("requires", "")
-    | .binds t => ("binds", ",\"target\":{\"key\":" ++ quotedField t.key ++
-        ",\"kind\":" ++ quotedField t.kind ++ "}")
-  let scope := match f.scope with
+private def jsonList (xs : List String) : String := "[" ++ ",".intercalate xs ++ "]"
+
+private def markLine (o : _root_.Mitos.Observation) : String :=
+  "{\"fields\":" ++ jsonList (o.fields.map fun f =>
+      "{\"len\":" ++ toString f.span.len ++ ",\"name\":" ++ quotedField f.name ++
+        ",\"start\":" ++ toString f.span.start ++ "}") ++
+    ",\"type\":" ++ quotedField o.type ++ "}"
+
+private def partLine (p : _root_.Mitos.Part) : String :=
+  match p with
+  | .lit s => "{\"lit\":" ++ quotedField s ++ "}"
+  | .field n => "{\"field\":" ++ quotedField n ++ "}"
+
+private def shapeLine (s : _root_.Mitos.Shape) : String :=
+  let key := match s.key with
+    | none => ""
+    | some k => ",\"key\":{\"kind\":" ++ quotedField k.kind ++ ",\"parts\":" ++
+        jsonList (k.parts.map partLine) ++ "}"
+  "{\"fields\":" ++ jsonList (s.fields.map quotedField) ++ key ++ "}"
+
+private def typeLine (t : _root_.Mitos.ObsType) : String :=
+  let scope := match t.scope with
     | .runtime => "runtime" | .dev => "dev" | .test => "test" | .build => "build"
-  "{\"identKind\":" ++ quotedField f.ident.kind ++ ",\"kind\":\"" ++ kind ++
-    "\",\"len\":" ++ toString f.span.len ++ ",\"scope\":\"" ++ scope ++
-    "\",\"start\":" ++ toString f.span.start ++ target ++ "}"
+  "{\"gap\":" ++ toString t.gap ++ ",\"name\":" ++ quotedField t.name ++ ",\"scope\":\"" ++ scope ++
+    "\",\"shapes\":" ++ jsonList (t.shapes.map shapeLine) ++ ",\"site\":" ++ quotedField t.site ++ "}"
 "#
 
 /-- The text of `WorkerMain.lean`. Every name starts from `_root_`, as the Challenge's do. `run`
-prints one line of JSON per fact of the extractor on standard input; `classify` prints one tag of
+prints one line of JSON per observation of the extractor on standard input; `classify` prints one tag of
 `MitosProtocol.PathClass` for each path of its input, which holds each path followed by a NUL byte,
-as the model's `classify` says; `emits` prints each emission the model declares as a mark of the
-empty span at 0. -/
+as the model's `classify` says; `types` prints one line of JSON per type the model declares. -/
 def source (plugin model : String) : String :=
   s!"import Mitos.Core
 import Plugins.{plugin}
@@ -294,18 +171,18 @@ def main (args : List String) : IO UInt32 := do
     | do IO.eprintln \"standard input is not UTF-8\"; return 3
   match args with
   | [\"run\"] =>
-    for f in (_root_.{plugin}.extractor).run s do
-      IO.println (markLine f)
+    for o in (_root_.{plugin}.extractor).run s do
+      IO.println (markLine o)
     return 0
   | [\"classify\"] =>
     for path in (s.splitOn \"\\x00\").dropLast do
       IO.println (classTag (_root_.{modelNamespace model}.classify path))
     return 0
-  | [\"emits\"] =>
-    for e in (_root_.{model}).emits do
-      IO.println (markLine ⟨e.kind, ⟨e.identKind, \"\"⟩, ⟨0, 0⟩, e.scope⟩)
+  | [\"types\"] =>
+    for t in (_root_.{model}).types do
+      IO.println (typeLine t)
     return 0
-  | _ => IO.eprintln \"usage: worker run | worker classify | worker emits\"; return 2
+  | _ => IO.eprintln \"usage: worker run | worker classify | worker types\"; return 2
 "
 
 def lakefile (base : String) : String :=
@@ -445,15 +322,20 @@ where
       if c.isDigit then (maxDigits ≤ run) || go cs false false (run + 1)
       else go cs (c == '"') false 0
 
-/-- The marks of a worker's output: one line of JSON each, and no line but those. A line with a
-number longer than `maxDigits` digits is refused before it is parsed. -/
-def parseMarks (out : ByteArray) : Except String (Array Mark) := do
+/-- What `parse` reads in a worker's output: one line of JSON each, and no line but those. A line with
+a number longer than `maxDigits` digits is refused before it is parsed. -/
+def parseLines {α : Type} (parse : Json → Except String α) (out : ByteArray) :
+    Except String (Array α) := do
   let some text := String.fromUTF8? out | throw "the output is not UTF-8"
   let lines := (text.splitOn "\n").filter (!·.isEmpty)
   if text.length > 0 && !text.endsWith "\n" then throw "the output ends inside a line"
   lines.toArray.mapM fun l => do
     if longNumber l then throw s!"a number has more than {maxDigits} digits"
-    Mark.parse (← Json.parse l)
+    parse (← Json.parse l)
+
+def parseMarks : ByteArray → Except String (Array Mark) := parseLines Mark.parse
+
+def parseTypes : ByteArray → Except String (Array TypeDecl) := parseLines TypeDecl.parse
 
 structure FileResult where
   status : Status
@@ -512,11 +394,12 @@ def runClassify (policy : Sandbox.Policy) (program : String) (paths : Array Stri
   let some text := String.fromUTF8? r.out | return .error "the worker's answers are not UTF-8"
   return parseClasses paths.size text
 
-/-- The declaration the worker prints for its model's `emits`, read with the grammar of marks. -/
-def runEmits (policy : Sandbox.Policy) (program : String) : IO (Except String (Array Mark)) := do
-  let r ← launch policy program #["emits"] .empty
+/-- The types that the worker prints for its model. -/
+def runTypes (policy : Sandbox.Policy) (program : String) :
+    IO (Except String (Array TypeDecl)) := do
+  let r ← launch policy program #["types"] .empty
   if r.status != .ok then return .error s!"the worker ended: {r.status.tag}: {oneLine r.err}"
-  return parseMarks r.out
+  return parseTypes r.out
 
 /-! ## The input check -/
 
@@ -569,7 +452,7 @@ def checkInputs (c : Accept.Config) (expect : Option String := none) :
 
 /-- The layout of a cache entry and of `cacheInputs`. A change to either changes it, so an entry of
 an older gate is never read as one of this gate. -/
-def cacheFormat : String := "mitos-worker-cache 1"
+def cacheFormat : String := "mitos-worker-cache 2"
 
 /-- What a worker's build reads that the gate writes or pins, in a fixed order: the cache's format,
 the commit of the Lean that built the gate, the toolchain pin and core's Lake manifest, then core's
@@ -837,23 +720,23 @@ def selectCommand (a : Args) (usage : String) : IO UInt32 := do
   for (path, plugin, c) in hits do IO.println s!"{path}\t{plugin}\t{c.tag}"
   return 0
 
-/-- `extract emits`: one line of JSON per emission that a plugin's model declares, each a
-mark of the empty span at 0. The runner checks the span and admits no other mark. -/
-def emitsCommand (a : Args) (usage : String) : IO UInt32 := do
-  let [plugin] := a.plugins | refuse usage "emits takes one --plugin"
-  let some ws := a.workspace | refuse usage "emits needs --workspace"
+/-- `extract types`: one line of JSON per type that a plugin's model declares (`TypeDecl`). The
+runner admits no mark of another type or shape. -/
+def typesCommand (a : Args) (usage : String) : IO UInt32 := do
+  let [plugin] := a.plugins | refuse usage "types takes one --plugin"
+  let some ws := a.workspace | refuse usage "types needs --workspace"
   if let some e := secondsError a.seconds then return ← refuse usage e
-  unless a.rest.isEmpty do return ← refuse usage "emits takes no paths"
+  unless a.rest.isEmpty do return ← refuse usage "types takes no paths"
   let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
   match ← checkInputs c a.expect with
   | .error e => refuse usage e
   | .ok i =>
     let ask := fun (program : FilePath) => do
-      runEmits (← policyFor program a.seconds) program.toString
+      runTypes (← policyFor program a.seconds) program.toString
     match ← withWorker c i a.keep (a.cache.map FilePath.mk) ask with
     | .error e | .ok (.error e) => refuse usage s!"{plugin}: {e}"
-    | .ok (.ok marks) =>
-      for m in marks do IO.println m.toJson.compress
+    | .ok (.ok types) =>
+      for t in types do IO.println t.toJson.compress
       return 0
 
 def cli (args : List String) (usage : String) : IO UInt32 := do
@@ -870,15 +753,15 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
           match cmd with
           | "run" => runCommand a usage
           | "select" => selectCommand a usage
-          | "emits" => emitsCommand a usage
+          | "types" => typesCommand a usage
           | "digest" => digestCommand a usage
-          | _ => refuse usage s!"there is no command {cmd}: run, select, emits or digest"
-    | [] => refuse usage "expected run, select, emits or digest"
+          | _ => refuse usage s!"there is no command {cmd}: run, select, types or digest"
+    | [] => refuse usage "expected run, select, types or digest"
   catch e =>
     IO.eprintln (ciLine s!"extract: {e}")
     return 2
 
-#guard !longNumber "{\"start\":12345678901234567890,\"identKind\":\"123456789012345678901\"}"
+#guard !longNumber "{\"start\":12345678901234567890,\"name\":\"123456789012345678901\"}"
 #guard longNumber "{\"start\":123456789012345678901}"
 #guard !longNumber "{\"k\":\"a\\\"123456789012345678901\"}" && longNumber "{\"k\":\"\\\\\"123456789012345678901}"
 #guard statusOfExit 0 0 20 == .ok && statusOfExit 124 0 20 == .timeout &&
@@ -894,7 +777,8 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
         (`MitosProtocol.PathList).isPrefixOf n || (`MitosProtocol.PathClass).isPrefixOf n)
     then acc.push n else acc) #[]
   for required in [``Scope.ofTag?_tag, ``Mark.parseShape_toJson, ``Mark.parse_toJson,
-      ``Mark.textOk_of_parse, ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
+      ``Mark.textOk_of_parse, ``TypeDecl.parse_toJson, ``TypeDecl.textOk_of_parse,
+      ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
       ``digestError_eq_none_iff, ``cacheHit_eq_true_iff, ``readList_eq_ok,
       ``MitosProtocol.PathList.parse_eq_ok_iff, ``MitosProtocol.PathList.decode_eq_some_ok_iff,
       ``MitosProtocol.PathClass.ofTag?_eq_some_iff, ``parseClasses_eq_ok] do

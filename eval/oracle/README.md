@@ -1,7 +1,7 @@
-# eval/oracle: the expected facts of a model corpus
+# eval/oracle: the expected observations of a model corpus
 
 `refresh.sh` writes a corpus's `expected.tsv` from the real tool for its model. Gate 7 compares a
-plugin's facts with that file. This is the contract `refresh.go`, `expected.go` and the oracle files
+plugin's observations with that file. This is the contract `refresh.go`, `expected.go` and the oracle files
 implement. `test.sh` and `go test` pin each line, and `mutants.py` checks that the tests catch a
 broken rule.
 
@@ -31,33 +31,43 @@ eval/oracle/refresh.sh --check
 **The file.** `Models/<M>/Corpus/expected.tsv`, as `refresh.sh` writes it:
 
 1. UTF-8 with no BOM, LF line ends, and an LF after the last line.
-2. Line 1 is exactly `# case<TAB>fact kind<TAB>identity kind<TAB>key`.
-3. Every other line is one row of 4 TAB-separated fields: case, fact kind, identity kind, key.
+2. Line 1 is exactly `# case<TAB>type<TAB>field=text...`.
+3. Every other line is one row of TAB-separated cells: the case, the type of the observation, then
+   one cell `<name>=<text>` for each of its fields, in the order in which the model declares them.
+   A name ends at the first `=`, so a text may hold more of them.
 4. The rows are distinct and sorted by their bytes, as `LC_ALL=C sort -u` sorts them. A hand-written
    file passes `tail -n +2 expected.tsv | LC_ALL=C sort -c -u`.
-5. A row means that the real tool, at the pinned release, reads this fact kind, identity kind and
-   key from that case's bytes at least once. Count, order and position are not recorded.
-6. A case with no fact has no row. Every row's case is a case of `pins.tsv`.
+5. A row means that the real tool, at the pinned release, reads this observation, with these texts
+   together, from that case's bytes at least once. Count, order and position are not recorded, and
+   neither are the key and the scope, which follow from the type.
+6. A case with no observation has no row. Every row's case is a case of `pins.tsv`.
 
 **The fields.**
 
 - case: a name from the first column of `pins.tsv`, matching `[A-Za-z0-9_-][A-Za-z0-9._-]*`. It is
   also the name of the file `cases/<case>`.
-- fact kind: `provides` or `requires`, the names of `Mitos.FactKind`'s constructors. The oracles
-  never write `binds`. GoImport, GoEnv and GhaUses write `requires` only.
-- identity kind, one per model: GoMod `go-module` (written by `eval/diff --refresh`, not by this
-  tool), GoImport `go-module`, GoEnv `env`, GhaUses `gha-uses`.
-- key: the value that the tool reads, after unquoting and unescaping. It is not the source text.
-  It is non-empty, valid UTF-8, and has no character U+0000 to U+001F or U+007F. A case with a key
+- type and fields, as each model declares them:
+
+  | Model | Type | Fields |
+  |---|---|---|
+  | GoMod (written by `eval/diff --refresh`, not by this tool) | `go.module` | `module` |
+  | | `go.requirement` | `module`, `version` |
+  | GoImport | `go.import` | `alias` when the import has a name, `package` |
+  | GoEnv | `go.env-read` | `key` |
+  | GhaUses | `gha.uses` | `value` |
+
+- text: the value that the tool reads, after unquoting and unescaping. It is not the source text.
+  It is non-empty, valid UTF-8, and has no character U+0000 to U+001F or U+007F. A case with a text
   that breaks this rule is refused.
 
-Triage lines use the same spellings for the fact kind, the identity kind and the key.
+A triage line is `case<TAB>missing|extra<TAB>issue<TAB>type<TAB>field=text...`, with the same
+spellings.
 
-**Escapes.** A fact's key in a plugin's output is the text at its span (`Mitos.Span.text`). The
-oracle's key is the tool's value. When the two differ, no plugin can give the key: for `"a\x62c"`
+**Escapes.** A field's text in a plugin's output is the text at its span (`Mitos.Span.text`). The
+oracle's text is the tool's value. When the two differ, no plugin can give it: for `"a\x62c"`
 the oracle says `abc` (and for `"h\151j"` it says `hij`, and for `"\x66mt"` it says `fmt`), and the
 bytes at the span are the source text. Such a row is a model gap that gate 7 shows. It ends as a
-`missing` triage line with an issue, never as a model fix, because no model can read the key from
+`missing` triage line with an issue, never as a model fix, because no model can read the value from
 the span. The oracle does not hide it, and the `escape` fixtures keep these cases on purpose. A raw
 string, a quoted YAML value without escapes and an unquoted one are anchored, and a model can read
 them.
@@ -65,14 +75,14 @@ them.
 **The truth of each oracle.**
 
 - **GoImport** (`goimport.go`): go/parser of Go 1.24.7 parses the whole case. It gives one
-  `requires` row for each import spec: the path after `strconv.Unquote` (escapes decoded, raw
-  strings read). This holds whatever the import's name is (`_`, `.` or an alias), and includes
-  `"C"`. Build constraints are ignored, so a `//go:build ignore` file still imports. CRLF line ends
+  `go.import` row for each import spec: `package` is the path after `strconv.Unquote` (escapes
+  decoded, raw strings read), and `alias` is the import's name when it has one (`_` and `.`
+  included). `"C"` counts too. Build constraints are ignored, so a `//go:build ignore` file still imports. CRLF line ends
   change nothing. A case that go/parser rejects is refused, and so is a case with invalid UTF-8,
   since the scanner rejects it. go/parser is the truth, not `go list`: go/parser accepts import
   paths that `go list` rejects, such as `"a b"`, `"a\\b"`, `"fmt "` and a path with U+0085, and
   the oracle writes a row for each.
-- **GoEnv** (`goenv.go`): the same parse. It gives one `requires` row for each call, anywhere in the
+- **GoEnv** (`goenv.go`): the same parse. It gives one `go.env-read` row for each call, anywhere in the
   file, of package os's `Getenv` or `LookupEnv` with exactly one argument that is a string literal
   once its parentheses are removed. The key is the literal's value. The file's `import "os"` specs
   give package os's names: `os`, an alias, or a dot import (then a bare `Getenv(...)` counts).
@@ -85,7 +95,7 @@ them.
   `os`.
 - **GhaUses** (`ghauses.lean`): the L4YAML of `gate/vendor/l4yaml` reads the case as one YAML
   document of UTF-8 text. Every scalar is a string, so `on:` stays `on`. An alias gives the nearest
-  earlier node with its anchor. Merge keys (`<<`) are not applied. It gives one `requires` row for
+  earlier node with its anchor. Merge keys (`<<`) are not applied. It gives one `gha.uses` row for
   each `jobs.<id>.uses` and each `jobs.<id>.steps[n].uses`: the value as YAML reads it (quotes
   removed, block scalars folded, CRLF read as a line end). `uses` anywhere else gives no row: under
   `with:` or `env:`, at the top level, in a comment, or in `run:` text. `mem_usesValues` proves this
@@ -121,7 +131,7 @@ that release. L4YAML is the revision in `gate/vendor/l4yaml/PIN`, and Lean is th
 `lean-toolchain`. `lake build --no-build` checks on every run that the parser is built from the
 vendored sources with that Lean. There is no
 network: the module has no requirements, and `GOPROXY=off`. The versions are in the summary line
-and in no file, so a tool bump that changes no fact changes no corpus.
+and in no file, so a tool bump that changes no observation changes no corpus.
 
 **Determinism.** The bytes are a function of the case bytes, the Go release, the Lean release, L4YAML
 and the source of `eval/oracle/`. A second run writes nothing.

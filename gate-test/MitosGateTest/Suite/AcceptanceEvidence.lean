@@ -53,7 +53,7 @@ def requiredCi (ctx : MitosGateTest.Context) : CheckM Unit := do
       let d := s!"Models/{p}/Corpus/"
       put (d ++ "pins.tsv") (MitosGate.Corpus.pinsHeader ++ "\nexample\tx\t-\t-\t-\n")
       put (d ++ "cases/example") "key"
-      put (d ++ "expected.tsv") (MitosGate.Corpus.expectedHeader ++ "\nexample\trequires\tm\tkey\n")
+      put (d ++ "expected.tsv") (MitosGate.Corpus.expectedHeader ++ "\nexample\tm\tname=key\n")
       put (d ++ "triage.tsv") (MitosGate.Corpus.triageHeader ++ "\n")
       Workspace.writeFile tmp (p ++ ".log") (log p "9")
     Workspace.writeFile tmp "lint.log" (lintLog 1)
@@ -141,8 +141,8 @@ esac
     refuse "serial timing control cannot supply a PR result"
       (← invoke #["run", "serial", (tmp / "serial").toString])
     let record := tmp / "GhaUses.log"
-    for (old, new) in [("case example:", "case missing:"), ("1 key(s) in expected", "2 key(s) in expected"),
-        ("1 fact(s)", "0 fact(s)"), ("1 key(s)\n", "0 key(s)\n"), ("GATE 3 statements: PASS\n", "")] do
+    for (old, new) in [("case example:", "case missing:"), ("1 row(s) in expected", "2 row(s) in expected"),
+        ("1 observation(s)", "0 observation(s)"), ("1 distinct\n", "0 distinct\n"), ("GATE 3 statements: PASS\n", "")] do
       IO.FS.removeDirAll (out / "accept-0")
       IO.FS.writeFile record ((log "GhaUses" "9").replace old new)
       let emit ← invoke #["run", "--shard", "0/1", "--jobs", "5", (out / "accept-0").toString]
@@ -219,7 +219,7 @@ def run (ctx : MitosGateTest.Context) : CheckM Unit := do
       ("GATE 0", "GATE 1"), ("0 violation(s)", "1 violation(s)"), ("21 ms", "-1 ms"),
       ("GATE 3 statements: PASS\n", ""), ("axioms", "skipped"),
       (", paranoid", ""), ("Models.GhaUses.model", "Models.Other.model"),
-      ("1 case(s)", "2 case(s)"), ("case example:", "case .bad:"), ("  case example: 1 fact(s), 1 key(s)\n", ""),
+      ("1 case(s)", "2 case(s)"), ("case example:", "case .bad:"), ("  case example: 1 observation(s), 1 distinct\n", ""),
       ("VERDICT: ACCEPTED", "VERDICT: REJECTED"),
       ("VERDICT: ACCEPTED", "VERDICT: ACCEPTED\nVERDICT: ACCEPTED")] do
     let bad := (log "GhaUses" "21").replace before after
@@ -246,7 +246,7 @@ def run (ctx : MitosGateTest.Context) : CheckM Unit := do
     let file := dir / "judge-GhaUses.log"
     IO.FS.writeFile file (log "GhaUses" "20")
     expect "even a timing change invalidates the raw log digest" (← rejected root)
-    IO.FS.writeFile file ((log "GhaUses" "1").replace "1 fact(s)" "2 fact(s)")
+    IO.FS.writeFile file ((log "GhaUses" "1").replace "1 observation(s)" "2 observation(s)")
     let changed : Slot := ⟨lint, [("GhaUses", ← IO.FS.readFile file)]⟩
     IO.FS.writeFile header (← changed.header inputs 2 .left)
     expect "regenerated digest cannot hide changed corpus results" (← rejected root)

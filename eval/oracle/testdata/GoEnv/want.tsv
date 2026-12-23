@@ -1,15 +1,15 @@
-# case	fact kind	identity kind	key
-alias	requires	env	TMPDIR
-crlf	requires	env	CRLF_A
-crlf	requires	env	CRLF_B
-dot	requires	env	USER
-dotshadow	requires	env	REAL_DOT
-duplicate	requires	env	HOME
-escape	requires	env	ESCAPED
-escape	requires	env	OCT
-escape	requires	env	RAW_NAME
-paren	requires	env	PAREN_ARG
-paren	requires	env	PAREN_FUN
-plain	requires	env	HOME
-plain	requires	env	MITOS_DEBUG
-shadow	requires	env	REAL
+# case	type	field=text...
+alias	go.env-read	key=TMPDIR
+crlf	go.env-read	key=CRLF_A
+crlf	go.env-read	key=CRLF_B
+dot	go.env-read	key=USER
+dotshadow	go.env-read	key=REAL_DOT
+duplicate	go.env-read	key=HOME
+escape	go.env-read	key=ESCAPED
+escape	go.env-read	key=OCT
+escape	go.env-read	key=RAW_NAME
+paren	go.env-read	key=PAREN_ARG
+paren	go.env-read	key=PAREN_FUN
+plain	go.env-read	key=HOME
+plain	go.env-read	key=MITOS_DEBUG
+shadow	go.env-read	key=REAL

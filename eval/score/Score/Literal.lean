@@ -18,7 +18,7 @@ theorem contains_bytes {s t : String} (h : s.contains t = true) :
   simp
 
 /-- Model necessity and extractor soundness suffice. A positive search alone
-says nothing about the presence of a fact. -/
+says nothing about the presence of an observation. -/
 theorem run_empty {m : Mitos.Model} {x : Mitos.Extractor} {candidate : String → Bool}
     (sound : Mitos.SoundWrt m x)
     (necessary : ∀ {s f}, m.Holds s f → candidate s = true)
