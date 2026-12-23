@@ -558,9 +558,6 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool) (cache : Op
 worker the same paths under. -/
 def maxListBytes : Nat := ({} : Caps).input
 
-/-- Complete entries before NUL delimiters in the shared wire format. -/
-abbrev listPieces := MitosProtocol.PathList.pieces
-
 /-- The paths of a `--paths-from` list, preserving duplicates and order. -/
 abbrev readList := MitosProtocol.PathList.parse
 
