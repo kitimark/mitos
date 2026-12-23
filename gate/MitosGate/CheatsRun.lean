@@ -192,11 +192,26 @@ def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (t
   let err ← IO.ofExcept (← IO.wait err)
   return { exitCode := code, stdout := out, stderr := err, timedOut }
 
+/-- The two runs of a case give the verdict of one run through every gate, whatever each gate
+decides. The gates here are values of `Except`, so this assumes that a gate decides the same in both
+processes. It does not cover the IO: gate 1 loads library modules into the gate's process, and that
+this leaves the later gates' decisions alone is not proved. -/
+theorem full_gateSteps {α : Type} (provenance : Except (Accept.GateId × Accept.Cause) α)
+    (lint judge : α → Except (Accept.GateId × Accept.Cause) Unit) :
+    Verdict.full (.ofGate (Accept.gateSteps false true provenance (pure ()) lint judge))
+        (.ofGate (Accept.gateSteps true false provenance (pure ()) lint judge)) =
+      .ofGate (Accept.gateSteps false false provenance (pure ()) lint judge) := by
+  rcases provenance with e | i
+  · rfl
+  · change Verdict.full (.ofGate (lint i >>= fun _ => pure ())) (.ofGate (judge i)) =
+      .ofGate (lint i >>= fun _ => judge i)
+    cases lint i <;> rfl
+
 def runGate (gate : String) (root ws tmp : System.FilePath) (m : Mode) (timeout : Nat)
     (modelRun : Option String := none) : IO Run :=
   runChild gate (#["accept", "--workspace", ws.toString, "--plugin", "ToyRequire",
       "--model", "Models.ToyRequire.model", "--mitos-root", root.toString] ++
-      (match m with | .full => #[] | .comparatorOnly => #["--skip-lint"]))
+      (match m with | .lint => #["--lint-only"] | .comparatorOnly => #["--skip-lint"]))
     root tmp (timeout * 1000) modelRun
 
 def inRunDir (act : System.FilePath → IO Run) : IO Run := do

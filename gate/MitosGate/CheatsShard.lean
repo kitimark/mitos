@@ -13,7 +13,7 @@ namespace MitosGate.CheatsShard
 open MitosGate.Base.Text
 open MitosGate.IndexMod
 
-def modeFull : String := "full"
+def modeLint : String := "lint"
 def modeComparator : String := "comparator"
 def failNeedle : String := "<-- FAIL"
 def failMark : String := "  " ++ failNeedle

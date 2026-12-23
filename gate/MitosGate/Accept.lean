@@ -442,10 +442,10 @@ def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   return { toolchain := tc, core, lake, pluginSrc,
            models := { model := c.model, files := modules, data, digests } }
 
+def lintSkipped : GateM Unit :=
+  IO.println s!"{GateId.lint.label}: SKIPPED (--skip-lint: measuring the later gates only)"
+
 def lint (c : Config) (pluginFile : System.FilePath) (i : Inputs) : GateM Unit := do
-  if c.skipLint then
-    IO.println s!"{GateId.lint.label}: SKIPPED (--skip-lint: measuring the later gates only)"
-    return
   let ctx ← atGate .lint <|
     Lint.Context.new c.mitosRoot (i.core ++ i.models.files) (#[i.pluginSrc] ++ i.models.files.map (·.2))
   let mut shown := #[]
@@ -1460,13 +1460,20 @@ def inputsDigest (plugin : String) (i : Inputs) : IO String := do
   sha256 (CacheEntry.entryText (digestInputs plugin i.models.model (trim i.toolchain) manifest
     source chal adequacy core i.models.digests))
 
+/-- The order of the gates, and what `--skip-lint` and `--lint-only` leave out. `runAccept` runs it
+in `GateM`, and `CheatsRun.full_gateSteps` is about it in `Except`, without IO. -/
+@[expose] def gateSteps {m : Type → Type} [Monad m] {α : Type} (skipLint lintOnly : Bool)
+    (provenance : m α) (skipped : m Unit) (lint judge : α → m Unit) : m Unit := do
+  let i ← provenance
+  if skipLint then skipped else lint i
+  unless lintOnly do judge i
+
 def runAccept (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) : IO UInt32 := do
   let pluginFile := c.pluginFile.getD (c.workspace / "Plugins" / s!"{c.plugin}.lean")
-  let gates : GateM Unit := do
-    let i ← atGate .provenance (provenance c pluginFile)
-    atGate .lint (lint c pluginFile i)
-    unless c.lintOnly do
-      judge c built corpus i (challenge c.plugin i.models.model) (adequacyChallenge i.models)
+  let gates : GateM Unit := gateSteps c.skipLint c.lintOnly
+    (atGate .provenance (provenance c pluginFile)) (atGate .lint lintSkipped)
+    (fun i => atGate .lint (lint c pluginFile i))
+    (fun i => judge c built corpus i (challenge c.plugin i.models.model) (adequacyChallenge i.models))
   let v := Cheats.Verdict.ofGate (← gates.run)
   IO.println v.render
   return v.exitCode

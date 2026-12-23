@@ -37,7 +37,7 @@ def timingTextOf (name : String) (modes : List String) : String :=
   "case\tmode\tstart_ms\tend_ms\texit\ttimed_out\n" ++
     String.join (modes.map fun m => s!"{name}\t{m}\t0\t1\t1\tfalse\n")
 
-def filesFor (name exitText casesText : String) (modes : List String := [modeFull, modeComparator])
+def filesFor (name exitText casesText : String) (modes : List String := [modeLint, modeComparator])
     (fail : Bool := false) : ShardFiles where
   exitText := some exitText
   casesText := some casesText
@@ -111,7 +111,7 @@ theorem duplicateRecordRejects :
 
 theorem timingDropsComparator :
     rejectOf (verdict (edit good 0 fun f =>
-      { f with timingText := some (timingTextOf "one" [modeFull]) })) =
+      { f with timingText := some (timingTextOf "one" [modeLint]) })) =
       some (.timingDrops 0 "one") := by
   decide
 
@@ -147,13 +147,13 @@ theorem tableOmitsCaseRejects :
       some (.tableDrops 0 "one") := by
   decide
 
-theorem missingFullLogRejects :
+theorem missingLintLogRejects :
     rejectOf (verdict (edit good 0 fun f =>
       { f with regularFiles := [logName "one" modeComparator] })) =
-      some (.missingLog 0 "one" modeFull) := by
+      some (.missingLog 0 "one" modeLint) := by
   decide
 
-theorem timingDropsFull :
+theorem timingDropsLint :
     rejectOf (verdict (edit good 0 fun f =>
       { f with timingText := some (timingTextOf "one" [modeComparator]) })) =
       some (.timingDrops 0 "one") := by
@@ -162,7 +162,7 @@ theorem timingDropsFull :
 /-- Both rows of `one` are here, but the merge would drop the first as the header. -/
 theorem timingWithoutHeaderRejects :
     rejectOf (verdict (edit good 0 fun f =>
-      { f with timingText := some "one\tfull\t0\t1\t1\tfalse\none\tcomparator\t0\t1\t1\tfalse\n" })) =
+      { f with timingText := some "one\tlint\t0\t1\t1\tfalse\none\tcomparator\t0\t1\t1\tfalse\n" })) =
       some (.timingHeader 0) := by
   decide
 
@@ -174,7 +174,7 @@ theorem timingHeaderNotFirstRejects :
 
 theorem timingForOtherCaseRejects :
     rejectOf (verdict (edit good 0 fun f =>
-      { f with timingText := some (timingTextOf "other" [modeFull, modeComparator]) })) =
+      { f with timingText := some (timingTextOf "other" [modeLint, modeComparator]) })) =
       some (.timingDrops 0 "one") := by
   decide
 
@@ -195,7 +195,7 @@ theorem shortDirectoryRejectsEmptyShard :
   decide
 
 theorem missingLogRejects :
-    rejectOf (verdict (edit good 0 fun f => { f with regularFiles := [logName "one" modeFull] })) =
+    rejectOf (verdict (edit good 0 fun f => { f with regularFiles := [logName "one" modeLint] })) =
       some (.missingLog 0 "one" modeComparator) := by
   decide
 

@@ -339,22 +339,24 @@ carries that case. Gate 8 names the Phase 3 human review of the model and corpus
 
 Each `eval/cheats/<case>/` is an attack: it overlays the example workspace's plugin, model modules
 or corpus data, and its `expect` file says how the full gate must end and how the run with lint
-skipped must end, so a check after gate 1 stays pinned even where lint also stops the case. The
-keys and their parser are in `gate/MitosGate/Cheats.lean`; an unknown key or a key given twice is
-an error. `why=` states the attack in the present tense: what the case does and what it would get
-accepted, with no history. `lake exe mitos-gate cheats`
-runs every case both ways, each in a fresh copy of the workspace. CI uploads the `cheat-logs`
-artifact when the run selected the cheat shards.
+skipped must end, so a check after gate 1 stays pinned even where lint also stops the case. Each
+case gets two runs: `--lint-only`, which stops after gate 1, and `--skip-lint`. The full gate's
+result is the lint run's when that rejects, and the other run's when lint passes, so no gate after
+lint runs twice (`CheatsRun.full_gateSteps`). The keys and their parser are in
+`gate/MitosGate/Cheats.lean`; an unknown key or a key given twice is an error. `why=` states the
+attack in the present tense: what the case does and what it would get accepted, with no history.
+`lake exe mitos-gate cheats` makes both runs of every case, each in a fresh copy of the workspace.
+CI uploads the `cheat-logs` artifact when the run selected the cheat shards.
 
 For three shards, `CheatsRun.shardOrder` puts five rows of measured cases first. Each column
 goes to one worker by index modulo three. Keep the remaining names in alphabetical order.
 With other shard counts the entire list stays alphabetical.
 
-To recalibrate, compare both modes in `timing.tsv` across several successful runs. Count a
-second of exclusive work as four worker-seconds at `--jobs 4`. Check the slowest shard and the
-time through `gate`, including queue delays. The hints are compiled into the gate. Neither
-the worker nor the verifier reads prior timings. Both derive the partition from the live
-directory. Inspect it with `lake exe mitos-gate cheats --list --shard 0/3` and residues 1 and 2.
+To recalibrate, compare both runs of each case in `timing.tsv` across several successful runs. Count
+a second of exclusive work as four worker-seconds at `--jobs 4`. Check the slowest shard and the
+time through `gate`, including queue delays. The hints are compiled into the gate. Neither the
+worker nor the verifier reads prior timings. Both derive the partition from the live directory.
+Inspect it with `lake exe mitos-gate cheats --list --shard 0/3` and residues 1 and 2.
 
 ### Security fixes
 
@@ -363,7 +365,7 @@ directory. Inspect it with `lake exe mitos-gate cheats --list --shard 0/3` and r
   Enforce it by isolation, so that untrusted code cannot reach what the property rules out. A
   token ban adds defence in depth on top of isolation; it does not replace it.
 - **A cheat case per check.** Each check that a fix adds or restores lands with a corpus case
-  that the check rejects. With the check removed, the case's full run, or its `--skip-lint` run
+  that the check rejects. With the check removed, the case's full result, or its `--skip-lint` run
   for a check after gate 1, no longer matches its `expect`: it is ACCEPTED, or rejected at another
   gate. So a rebase that drops the check turns the corpus red. The PR shows that flip with one run
   of the case on the gate without the check. A run that another check rejects at the same gate

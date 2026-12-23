@@ -119,14 +119,14 @@ def logWrite (root : FilePath) : IO (List String) := do
     let ok := dir / "ok"
     let lost := dir / "lost"
     IO.FS.createDirAll ok
-    IO.FS.createDirAll (lost / "stub.full.log")
+    IO.FS.createDirAll (lost / "stub.lint.log")
     let mut errs : Array String := #[]
-    let kept ← CheatsRun.runJob stub.toString root ok 0 60 "stub" .full
+    let kept ← CheatsRun.runJob stub.toString root ok 0 60 "stub" .lint
     unless kept.verdict == some (.rejected .provenance .judged) do
       errs := errs.push s!"a written log: the row would show {kept.shown}"
-    unless (← IO.FS.readFile (ok / "stub.full.log")) == kept.run.log do
+    unless (← IO.FS.readFile (ok / "stub.lint.log")) == kept.run.log do
       errs := errs.push "the log does not hold the run's output"
-    let gone ← CheatsRun.runJob stub.toString root lost 0 60 "stub" .full
+    let gone ← CheatsRun.runJob stub.toString root lost 0 60 "stub" .lint
     unless gone.verdict == none && gone.shown == "NO-LOG" do
       errs := errs.push s!"a log that could not be written: the row would show {gone.shown}"
     pure errs
@@ -145,15 +145,17 @@ def run (ctx : Context) : CheckM Unit := do
   let good : CheatsRun.Done := { run := Cheats.exited Cheats.statementsLine "", logged := true,
                                  startMs := 0, endMs := 1 }
   let lost := { good with logged := false }
-  let full : Cheats.Job := ⟨0, .full, false, true⟩
-  let comp := { full with mode := .comparatorOnly }
+  let passed := { good with run := Cheats.lintPassed }
+  let lint : Cheats.Job := ⟨0, .lint, false, true⟩
+  let comp := { lint with mode := .comparatorOnly }
   let cases : List Cheats.Case :=
     [⟨"test", .ok { full := .statements, comparatorOnly := .rejectAt .statements }⟩]
   let passes := fun ds => Cheats.exitCode (CheatsRun.finishedRows ds cases) == 0
   expect "a later duplicate cannot hide a missing log, and modes are independent"
-    (passes #[(comp, good), (full, good), (comp, lost)] &&
-     !passes #[(comp, lost), (full, good), (comp, good)] &&
-     !passes #[(full, good), (full, good)])
+    (passes #[(comp, good), (lint, passed), (comp, lost)] &&
+     !passes #[(comp, lost), (lint, passed), (comp, good)] &&
+     !passes #[(lint, { passed with logged := false }), (comp, good)] &&
+     !passes #[(lint, passed), (lint, passed)])
   let closed ← CheatsRun.inRunDir fun dir =>
     CheatsRun.runChild "bash" #["-c", "exec 1>&- 2>&-; sleep 0.1; exit 7"] (dir / "ws") (dir / "tmp") 5000
   expect "closing both pipes before exit still waits for the exit code"

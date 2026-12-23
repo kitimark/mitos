@@ -13,10 +13,10 @@ open MitosGate.IndexMod
 /-- The first witness check that fails, or `none` when timing, both logs and the table all hold.
 The shard index is only the reject text: `none` does not depend on it. -/
 def witnessFault (k : Nat) (files : List String) (timing table name : String) : Option CorpusReject :=
-  if !(timingHas timing name modeFull) || !(timingHas timing name modeComparator) then
+  if !(timingHas timing name modeLint) || !(timingHas timing name modeComparator) then
     some (.timingDrops k name)
-  else if !files.contains (logName name modeFull) then
-    some (.missingLog k name modeFull)
+  else if !files.contains (logName name modeLint) then
+    some (.missingLog k name modeLint)
   else if !files.contains (logName name modeComparator) then
     some (.missingLog k name modeComparator)
   else if !tableOk table name then
@@ -179,8 +179,8 @@ theorem slotFault_none_iff (directory : List String) (count : Nat) (f : ShardFil
 
 theorem witnessFault_none_iff (k : Nat) (files : List String) (timing table name : String) :
     witnessFault k files timing table name = none ↔
-      timingHas timing name modeFull = true ∧ timingHas timing name modeComparator = true ∧
-        files.contains (logName name modeFull) = true ∧
+      timingHas timing name modeLint = true ∧ timingHas timing name modeComparator = true ∧
+        files.contains (logName name modeLint) = true ∧
         files.contains (logName name modeComparator) = true ∧
         tableOk table name = true := by
   unfold witnessFault
@@ -203,8 +203,8 @@ theorem witnessFault_none_iff (k : Nat) (files : List String) (timing table name
 theorem witness_none_iff (k : Nat) (files : List String) (timing table : String) (names : List String) :
     witnessProblem k files timing table names = none ↔
       ∀ name ∈ names,
-        timingHas timing name modeFull = true ∧ timingHas timing name modeComparator = true ∧
-          files.contains (logName name modeFull) = true ∧
+        timingHas timing name modeLint = true ∧ timingHas timing name modeComparator = true ∧
+          files.contains (logName name modeLint) = true ∧
           files.contains (logName name modeComparator) = true ∧
           tableOk table name = true := by
   induction names with
