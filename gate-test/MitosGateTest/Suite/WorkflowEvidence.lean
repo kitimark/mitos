@@ -21,7 +21,7 @@ def tests := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "r
 def cheats := ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"]
 
 def groups : List (List String × List String) := [
-  (["core"], []), (["eval", "eval-1"], []), (gates, ["gate-tests"]),
+  (["core"], []), (["kernel"], []), (["eval", "eval-1"], []), (gates, ["gate-tests"]),
   (tests, ["lean-tests", "run-tests"]), (cheats, ["cheat-shard"]), (["accept"], [])]
 
 def combinations := groups.foldr (fun g rest =>
@@ -43,7 +43,7 @@ def run (ctx : Context) : CheckM Unit := do
   expect "live inventory agrees with the independent groups"
     (script.exitCode == 0 && script.stdout == String.join (inventory.map (· ++ "\n")))
   expectEq "selector inventory" MitosGate.Workflow.CiSelect.ciLanes inventory
-  expectEq "all combinations" combinations.length 64
+  expectEq "all combinations" combinations.length 128
   for (xs, fs) in combinations do
     let jobs := if xs.isEmpty then { success with matrix := "skipped" } else success
     expect s!"complete selection {xs}" (plan jobs xs == some fs && confirm jobs xs.reverse fs)

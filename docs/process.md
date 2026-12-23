@@ -215,9 +215,16 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   Only an explicit empty list permits a skipped matrix. The adapter records each family after
   its verifier succeeds. `workflow evidence confirm` checks that list against the same job
   results and selection. A bad selection at this stage fails the run.
-- **Shared paths.** The Lean modules of `gate/` are shared: every lane runs one linked binary, and
-  no projection can tell which of its modules a lane uses. A pull request that changes only paths
-  no lane reads (docs, plans, tasks, agent rules) selects no lane; `gate` still runs.
+- **Shared paths.** The Lean modules of `gate/` are read by every lane but `kernel`: every such lane
+  runs one linked binary, and no projection can tell which of its modules a lane uses. A pull
+  request that changes only paths no lane reads (docs, plans, tasks, agent rules) selects no lane;
+  `gate` still runs.
+- **The kernel lane.** `kernel` runs `cd core && lake check` alone, the sandboxed kernel replay of
+  core. It reads only the shared area: `core/`, the toolchain and every pin, `.github/` and every
+  path no row names. A pull request that changes only the gate, its tests, the example workspace,
+  the tools, the runner or the cheat corpus skips it. Its projection deletes those files, so it
+  does not check the handed-over gate tree. `core` still builds core and runs
+  `mitos-gate core --paranoid` on every pull request that selects it.
 - **Runner inputs.** When selected, `run-tests-0` starts on a fresh hosted runner without a
   checkout. Build packs the tracked paths in `.github/scripts/runner-inputs.sh` and the commit
   and tree IDs. Setup extracts the gate binary and core dependencies from this run's build.
