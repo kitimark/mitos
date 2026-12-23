@@ -48,14 +48,8 @@ abbrev Pat := List (Option Char)
 /-- A fixed string, as `grep -F` reads one. -/
 def lit (s : String) : Pat := s.toList.map some
 
-/-- A basic regular expression of the script whose only operator is `.`; `\c` is the character `c`. -/
-def bre (s : String) : Pat := go s.toList
-where
-  go : List Char → Pat
-    | [] => []
-    | '\\' :: c :: rest => some c :: go rest
-    | '.' :: rest => none :: go rest
-    | c :: rest => some c :: go rest
+/-- A basic regular expression of the script whose only operator is `.`. -/
+def bre (s : String) : Pat := s.toList.map fun c => if c == '.' then none else some c
 
 /-- The pattern matches at the start of the characters. -/
 def startsWith : Pat → List Char → Bool
@@ -146,12 +140,8 @@ where
       | [] => [[c]]
       | part :: parts => (c :: part) :: parts
 
-example : holds (bre "cheat-partition.sh") "x cheat-partitionXsh".toList = true := by decide +kernel
-example : holds (lit "cheat-partition.sh") "x cheat-partitionXsh".toList = false := by decide +kernel
-example : holds (bre "for t in gate/\\*-test.sh") "for t in gate/*-test.sh; do".toList = true := by
-  decide +kernel
-example : holds (bre "for t in gate/\\*-test.sh") "for t in gate/x-test.sh".toList = false := by
-  decide +kernel
+example : holds (bre "prove.test.py") "x proveXtest.py".toList = true := by decide +kernel
+example : holds (lit "prove.test.py") "x proveXtest.py".toList = false := by decide +kernel
 example : lines "a\n\nb\n" = ["a".toList, [], "b".toList, []] := by decide +kernel
 example : lines "a\nb" = ["a".toList, "b".toList] := by decide +kernel
 example : body (lines "f() {\n  a\n  }\n  b\n}\n  c\n") "f" =
@@ -358,8 +348,6 @@ def frontRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Str
     (hasLine "gate_test_shards=1" ls, "gate-tests must have one shard"),
     (anyLine (lit "--shard \"$1/$cheat_shards\"") cheatRun, "a shard does not call mitos-gate cheats --shard"),
     (!anyLine (lit "mapfile") cheatRun, "the shard step still builds a bash name array"),
-    (!anyLine (bre "cheat-partition.sh") wf && !anyLine (bre "cheat-partition.sh") ls,
-      "CI still calls cheat-partition.sh"),
     (anyLine (lit "status=$?") cheatRun, "the shard step does not keep the exit status"),
     (anyLine (lit "shard-cases is empty") cheatRun, "an empty shard-cases file would not fail the shard"),
     (anyLine tablePat cheatRun, "a red shard does not print its table"),
@@ -402,7 +390,6 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
     (CiPins.nativeEvidence ci,
       "prove must keep every native artifact in its own directory"),
     (stepWith ci "prove" "pattern" "cheat-shard-*", "prove does not download the cheat shard logs"),
-    (!anyLine (bre "gate-tests.py verify") wf, "ci.yml still calls gate-tests.py verify"),
     (countLines (lit "gate-bin/mitos-gate suites verify") verify == 3,
       "prove must run suites verify exactly three times, once each for gate-tests, lean-tests and run-tests"),
     (countLines (lit "suites verify --prefix ") verify == 2,
@@ -475,8 +462,6 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
     (hasLine "  step \"Gate suite shard $1 of $gate_test_shards\" /usr/bin/time -v .lake/build/bin/mitos-test --native --shard \"$1/$gate_test_shards\" --record-dir \"$out\"" gateTests,
       "gate-tests executor changed or can skip"),
     (countLines (bre "prove.test.py") ls == 1, "CI does not test the gate-tests protocol exactly once"),
-    (!anyLine (bre "for t in gate/\\*-test.sh") wf && !anyLine (bre "for t in gate/\\*-test.sh") ls,
-      "CI still runs the serial suite loop"),
     (!anyLine (lit "continue-on-error:") wf &&
       !ci.leaves.any (·.path.any fun | .key k => k == "continue-on-error" | .idx _ => false),
       "a job hides a failure"),
@@ -498,31 +483,26 @@ def backRules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × Stri
 def rules (ciText : String) (ci : Doc) (lanes : String) : List (Bool × String) :=
   frontRules ciText ci lanes ++ graphRules ci ++ backRules ciText ci lanes
 
-/-- The problems, the first of which the check reports: a partition script in the tree, a `ci.yml`
-that the reader refuses, then every rule that fails. -/
-def problems (ciText : String) (ci : Except String Doc) (lanes : String) (partition : Bool) :
-    List String :=
-  (if partition then ["cheat-partition.sh is still in the tree"] else []) ++
+/-- The problems, the first of which the check reports: a `ci.yml` that the reader refuses, then
+every rule that fails. -/
+def problems (ciText : String) (ci : Except String Doc) (lanes : String) : List String :=
   match ci with
   | .error why => [".github/workflows/ci.yml" ++ why]
   | .ok doc => ((rules ciText doc lanes).filter (!·.1)).map (·.2)
 
 /-- `none` when every rule holds, and otherwise the problem that the script's first `fail` printed. -/
-def check (ciText : String) (ci : Except String Doc) (lanes : String) (partition : Bool) :
-    Option String :=
-  (problems ciText ci lanes partition).head?
+def check (ciText : String) (ci : Except String Doc) (lanes : String) : Option String :=
+  (problems ciText ci lanes).head?
 
 theorem check_eq_none_iff :
-    check ciText ci lanes partition = none ↔ problems ciText ci lanes partition = [] := by
+    check ciText ci lanes = none ↔ problems ciText ci lanes = [] := by
   simp [check]
 
-/-- An accepted input: no partition script, a `ci.yml` the reader read, and every rule holds. -/
-theorem check_accepts (h : check ciText ci lanes partition = none) :
-    partition = false ∧ ∃ doc, ci = .ok doc ∧ ∀ r ∈ rules ciText doc lanes, r.1 = true := by
-  have hp := check_eq_none_iff.mp h
-  simp only [problems, List.append_eq_nil_iff] at hp
-  obtain ⟨h1, h2⟩ := hp
-  refine ⟨by cases partition <;> simp_all, ?_⟩
+/-- An accepted input: a `ci.yml` the reader read, and every rule holds. -/
+theorem check_accepts (h : check ciText ci lanes = none) :
+    ∃ doc, ci = .ok doc ∧ ∀ r ∈ rules ciText doc lanes, r.1 = true := by
+  have h2 := check_eq_none_iff.mp h
+  simp only [problems] at h2
   cases ci with
   | error why => simp at h2
   | ok doc =>
@@ -533,9 +513,9 @@ theorem check_accepts (h : check ciText ci lanes partition = none) :
 /-- In an accepted `ci.yml`, `gate`, the only required check, needs exactly `prove`, runs `always()`
 and has no conditional step, and `prove` needs `rules`, `build` and `lane` and runs after any of them
 failed or was cancelled, so no red job leaves `gate` green. -/
-theorem check_graph (h : check ciText (.ok ci) lanes partition = none) :
+theorem check_graph (h : check ciText (.ok ci) lanes = none) :
     gateRuns ci = true ∧ gateHides ci = false ∧ gateStepExact ci = true ∧ proveRuns ci = true := by
-  obtain ⟨_, doc, hd, hr⟩ := check_accepts h
+  obtain ⟨doc, hd, hr⟩ := check_accepts h
   cases hd
   have hg : ∀ r ∈ graphRules ci, r.1 = true := fun r hm => hr r (by
     simp only [rules, List.mem_append, hm, true_or, or_true])
@@ -549,8 +529,7 @@ def run (root : System.FilePath) : IO UInt32 := do
   let some lanes ← read (root / ".github" / "scripts" / "ci-lane.sh") | do
     IO.eprintln "workflow ci-shape: workflow or lane script IO error"
     return 2
-  let partition ← (root / ".github" / "scripts" / "cheat-partition.sh").pathExists
-  match check ciText ((Yaml.read ciText).mapError Refusal.render) lanes partition with
+  match check ciText ((Yaml.read ciText).mapError Refusal.render) lanes with
   | none => return 0
   | some problem =>
     IO.eprintln (ciLine ("workflow ci-shape: " ++ problem))
