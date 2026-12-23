@@ -4,6 +4,7 @@ at-character	AtCharacter.lean	-	-	-
 at-comment	AtComment.lean	-	-	-
 at-crlf	AtCrlf.lean	-	-	-
 at-end	AtEnd.lean	-	-	-
+at-raw-string	AtRawString.lean	-	-	-
 at-word	AtWord.lean	-	-	-
 byte-order-mark	ByteOrderMark.lean	-	-	-
 comments	Comments.lean	-	-	-

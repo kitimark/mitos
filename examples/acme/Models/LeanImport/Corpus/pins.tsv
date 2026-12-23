@@ -1,5 +1,6 @@
 # case	path	repository	revision	licence (SPDX)
 hard-after-header	Acme/AfterHeader.lean	-	-	-
+hard-all-without-module	Acme/AllWithoutModule.lean	-	-	-
 hard-byte-order-mark	Acme/ByteOrderMark.lean	-	-	-
 hard-comments	Acme/Comments.lean	-	-	-
 hard-crlf	Acme/Crlf.lean	-	-	-
@@ -22,6 +23,7 @@ hard-open-escape	Acme/OpenEscape.lean	-	-	-
 hard-prelude	Acme/Prelude.lean	-	-	-
 hard-prelude-alone	Acme/PreludeAlone.lean	-	-	-
 hard-public-all	Acme/PublicAll.lean	-	-	-
+hard-raw-string-name	Acme/RawStringName.lean	-	-	-
 hard-repeated	Acme/Repeated.lean	-	-	-
 hard-same-module	Acme/SameModule.lean	-	-	-
 hard-spliced-modifier	Acme/SplicedModifier.lean	-	-	-

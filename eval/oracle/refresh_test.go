@@ -156,6 +156,7 @@ var refusals = []struct{ model, file, needle string }{
 	{"GhaUses", "own-alias", "the alias 'j' is not resolved"},
 	{"GhaUses", "no-document", "expected a single document, found 0"},
 	{"LeanImport", "not-utf8", "the file is not UTF-8"},
+	{"LeanImport", "quotation", "an import of another form"},
 	{"LeanImport", "tab", "a at with a control character"},
 	{"LeanImport", "newline-name", "a name with a control character"},
 }

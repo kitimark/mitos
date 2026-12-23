@@ -63,6 +63,7 @@ mutants = [
     ("leanheader drops all", "leanheader.lean", "          optional \"all\" a ++ s.token", "          s.token"),
     ("leanheader drops prelude", "leanheader.lean", " ++\n      (preludeTk.map (s.token \"prelude\")).getD []", ""),
     ("a refusal of leanheader is lost", "leanheader.go", "reading{err: fmt.Errorf(\"leanheader.lean refuses it: %s\", *answer.Refused)}", "reading{}"),
+    ("an error at the end of the file is refused", "expected.go", "\t{\"lean.header-invalid\", \"at\"}: true,\n", ""),
     ("a header that ends nowhere is refused", "expected.go", "\t{\"lean.header\", \"end\"}:        true,\n", ""),
     ("refresh writes a new file and renames it", "refresh.go", "\t\tif err := os.WriteFile(path, want, 0o644); err != nil {", "\t\tif err := errors.Join(os.WriteFile(path+\".new\", want, 0o644), os.Rename(path+\".new\", path)); err != nil {"),
     ("refresh rewrites an unchanged file", "refresh.go", "\tcase \"written\":", "\tcase \"written\", \"unchanged\":"),

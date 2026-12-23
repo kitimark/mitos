@@ -164,12 +164,13 @@ them.
   the header, it gives one `lean.header-invalid` instead, at the word or character of that error. When
   Lean takes the header and Lake gives an error, other imports or another `module`, it gives one
   `lean.header-unsupported` instead, at the first word that they read differently. A file that starts
-  with a byte order mark is unsupported too. It refuses only a file that is not UTF-8. The program
-  shares no code with the model `Models.LeanImport`.
+  with a byte order mark is unsupported too. It refuses a file that is not UTF-8, and
+  one with a quotation such as `$x:import`, which Lean's parser takes for an import. The program shares
+  no code with the model `Models.LeanImport`.
 
-  One limit: the model does not scan a symbol or a literal after the header, or in the place of a name.
-  So the two can differ on a file such as `import A` and then `@[` with a tab after it, which Lean
-  refuses. No case holds one.
+  One limit: the model reads names and keywords, and no other token. So the two can differ on a file
+  that Lean refuses at a symbol or a literal, such as `import A` and then `@[` with a tab after it, and
+  on one with a quotation. The model's docstring lists the forms. No case holds one.
 
 **What the oracle does not evaluate.** A `uses:` value that holds a `${{ }}` expression is a row
 as YAML reads it, unchanged: the oracle runs no expression, reads no matrix and resolves no input.

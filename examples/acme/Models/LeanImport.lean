@@ -18,7 +18,8 @@ Every file has exactly one of three more observations:
   imports of `Init`, which have no text.
 - `lean.header-invalid`, when Lean reports an error in the header. `at` is where it stops.
 - `lean.header-unsupported`, when Lean takes the header and Lake reads another one. `at` is the
-  first word that they read differently, or the byte order mark.
+  first word that they read differently. A file that starts with a byte order mark has it too, with
+  the mark as `at`: both read an empty header there, whatever the file imports.
 
 A file with one of the two gaps has no `lean.import` (`gaps_alone`).
 
@@ -47,9 +48,16 @@ which Lean reads as a line feed.
 
 ## What the model does not check
 
-After the header, or in the place of a name, Lean's scan of a symbol or a literal can fail, such as
-`@[` with a tab after it. The model does not scan those. So it can call a header valid that Lean
-refuses, or put `at` at the start of the literal and not inside it. It hides no import by that.
+- **A symbol or a literal that Lean cannot scan**, such as `@[` or `:` with a tab after it, `binop%`
+  with a lone carriage return after it, or a string with no end. The model reads names and keywords
+  only. When such a token stands after the header, touches its last name, or stands in the place of
+  `module` or of a name, the model can call a header valid or unsupported that Lean refuses, with the
+  imports before the token, or put `at` at the start of a literal and not inside it.
+- **A `$`.** Lean's parsers for syntax quotations take `$x:import` for an import and `$x:ident` for a
+  name, with no message, and `lean` then fails on the file. The model ends the header at the first, and
+  calls the second invalid.
+
+Lean compiles no such file. The model never leaves out an import that stands before the token.
 -/
 
 namespace Models.LeanImport
@@ -208,11 +216,16 @@ def keyword (k : String) (s : List Char) : Read (Option Cut × List Char) := do
 def isToken (s : List Char) (w : Cut) : Bool :=
   tokens.any fun t => t.isPrefixOf s && decide (w.text.length ≤ t.length)
 
+/-- A raw string, such as `r"a"` or `r#"a"#`, starts here. Lean looks for one before a name. -/
+def startsRaw : List Char → Bool
+  | 'r' :: rest => (rest.dropWhile (· == '#')).head? == some '"'
+  | _ => false
+
 /-- A module's name. Lean looks for a dot right after it. It refuses one, unless it starts `..`, `.(` or
 `.{`, and it refuses an error in a word that stands there, or in that word's blanks. -/
 def name (s : List Char) : Read (Cut × List Char) := do
   let some (w, rest) ← spaced s | throw s
-  if isToken s w then throw s
+  if isToken s w || startsRaw s then throw s
   match w.after with
   | '.' :: next =>
     if next.head?.any (· ∈ ['.', '(', '{']) then return (w, rest) else throw (← blanks next)
@@ -392,17 +405,24 @@ def model : Mitos.Model where
 
 theorem skip_place {cr : Bool} {b : Blank} {s r : List Char}
     (h : skip cr b s = .ok r ∨ skip cr b s = .error r) : r <:+ s := by
-  fun_induction skip cr b s <;>
+  unfold skip at h
+  split at h
+  all_goals try split at h
+  all_goals
     first
-    | (rename_i ih; exact (ih h).trans ⟨[_], rfl⟩)
-    | (rename_i ih; exact (ih h).trans ⟨[_, _], rfl⟩)
-    | (rename_i ih; exact (ih h).trans ⟨[_, _, _], rfl⟩)
+    | exact (skip_place h).trans ⟨[_], rfl⟩
+    | exact (skip_place h).trans ⟨[_, _], rfl⟩
+    | exact (skip_place h).trans ⟨[_, _, _], rfl⟩
+    | (split at h <;>
+        (simp only [Except.ok.injEq, Except.error.injEq, reduceCtorEq, or_false, false_or] at h
+         subst h
+         exact List.suffix_rfl))
     | (simp only [Except.ok.injEq, Except.error.injEq, reduceCtorEq, or_false, false_or] at h
        subst h
-       exact ⟨_, List.append_nil _⟩)
-    | (simp only [Except.ok.injEq, Except.error.injEq, reduceCtorEq, or_false, false_or] at h
-       subst h
-       exact List.suffix_rfl)
+       first
+       | exact List.suffix_rfl
+       | exact ⟨_, List.append_nil _⟩)
+termination_by s.length
 
 theorem scan_place {m : Within} {s : List Char} :
     (∀ w, scan m s = .ok w → w.place = s ∧ (m = .start → s ≠ [] → w.text ≠ [])) ∧
@@ -421,36 +441,48 @@ theorem scan_place {m : Within} {s : List Char} :
       refine ⟨nofun, fun e h => ?_⟩
       cases h
       exact (ih.2 _ hs).imp_left (·.trans (List.suffix_cons _ _))
-  fun_induction scan m s with
-  | case1 c rest ih =>
-    refine ⟨fun w h => ⟨((push ih).1 w h).1, fun _ _ => ((push ih).1 w h).2⟩, fun e h => .inl ?_⟩
-    rcases (push ih).2 e h with h | h
-    · exact h
-    · split at h <;> cases h
-      exact List.suffix_cons _ _
-  | case2 from' c rest ih =>
-    refine ⟨fun w h => ⟨((push ih).1 w h).1, nofun⟩, fun e h => ?_⟩
-    rcases (push ih).2 e h with h | h
-    · exact .inl h
-    · split at h <;> cases h
+  induction s generalizing m with
+  | nil =>
+    cases m with
+    | escaped from' =>
+      refine ⟨nofun, fun e h => ?_⟩
+      cases h
       exact .inr rfl
-  | case3 c rest _ ih | case4 c rest _ _ ih | case6 c rest _ ih =>
-    refine ⟨fun w h => ⟨((push ih).1 w h).1, nofun⟩, fun e h => .inl ?_⟩
-    rcases (push ih).2 e h with h | h
-    · exact h
-    · cases h
-  | case5 | case7 =>
-    refine ⟨fun w h => ?_, nofun⟩
-    cases h
-    exact ⟨rfl, nofun⟩
-  | case8 =>
-    refine ⟨nofun, fun e h => ?_⟩
-    cases h
-    exact .inr rfl
-  | case9 =>
-    refine ⟨fun w h => ?_, nofun⟩
-    cases h
-    exact ⟨rfl, fun _ h => absurd rfl h⟩
+    | start | bare | closed =>
+      refine ⟨fun w h => ?_, nofun⟩
+      cases h
+      exact ⟨rfl, fun _ h => absurd rfl h⟩
+  | cons c rest ih =>
+    have stop {m : Within} (hm : m ≠ .start) :
+        (∀ w, (.ok ⟨[], c :: rest⟩ : Read Cut) = .ok w →
+          w.place = c :: rest ∧ (m = .start → c :: rest ≠ [] → w.text ≠ [])) ∧
+          ∀ e, (.ok ⟨[], c :: rest⟩ : Read Cut) = .error e → e <:+ c :: rest ∨ m = .escaped e :=
+      ⟨fun w h => by cases h; exact ⟨rfl, fun h => absurd h hm⟩, nofun⟩
+    cases m with
+    | start =>
+      unfold scan
+      refine ⟨fun w h => ⟨((push ih).1 w h).1, fun _ _ => ((push ih).1 w h).2⟩, fun e h => .inl ?_⟩
+      rcases (push ih).2 e h with h | h
+      · exact h
+      · split at h <;> cases h
+        exact List.suffix_cons _ _
+    | escaped from' =>
+      unfold scan
+      refine ⟨fun w h => ⟨((push ih).1 w h).1, nofun⟩, fun e h => ?_⟩
+      rcases (push ih).2 e h with h | h
+      · exact .inl h
+      · split at h <;> cases h
+        exact .inr rfl
+    | bare | closed =>
+      unfold scan
+      repeat' split
+      all_goals
+        first
+        | exact stop nofun
+        | (refine ⟨fun w h => ⟨((push ih).1 w h).1, nofun⟩, fun e h => .inl ?_⟩
+           rcases (push ih).2 e h with h | h
+           · exact h
+           · cases h)
 
 /-- A word is read at the place `s`, and what follows it is left at `rest`. -/
 structure Cut.At (w : Cut) (s rest : List Char) : Prop where
@@ -958,6 +990,14 @@ theorem entries_once {s : List Char} {a b : Entry} (ha : a ∈ entries s) (hb : 
     rw [last ha hat, last hb hbt]
   · rw [List.mem_singleton.1 ha, List.mem_singleton.1 hb]
   · rw [List.mem_singleton.1 ha, List.mem_singleton.1 hb]
+
+/-- So every file has exactly one, by `entries_once`. -/
+theorem entries_one (s : List Char) : ∃ e ∈ entries s, e.observation.type ≠ "lean.import" := by
+  unfold entries
+  split
+  · exact ⟨_, List.mem_append_right _ (List.mem_singleton.2 rfl), by simp [Entry.observation]⟩
+  · exact ⟨_, List.mem_singleton.2 rfl, by simp [Entry.observation]⟩
+  · exact ⟨_, List.mem_singleton.2 rfl, by simp [Entry.observation]⟩
 
 /-- **A gap is all that a file states.** So no import is read from a header that Lean refuses, or
 that Lake reads otherwise. `Score.LeanImport.gapsAlone` states it for the rule table of core. -/

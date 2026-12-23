@@ -222,6 +222,17 @@ def noModule : Mitos.GoldenFile where
   facts :=
     [ invalidFact ("import A\n", "meta") ]
 
+/-- `public` and `all` are modifiers too. -/
+def publicNoModule : Mitos.GoldenFile where
+  file := "public import A\n"
+  facts :=
+    [ invalidFact ("", "public") ]
+
+def allNoModule : Mitos.GoldenFile where
+  file := "import A\nimport all B\n"
+  facts :=
+    [ invalidFact ("import A\nimport ", "all") ]
+
 /-- Lean refuses `all` on a `public import`. -/
 def publicAll : Mitos.GoldenFile where
   file := "module\npublic import all A\n"
@@ -238,6 +249,12 @@ def literalAsName : Mitos.GoldenFile where
   file := "import \"A\"\n"
   facts :=
     [ invalidFact ("import ", "\"") ]
+
+/-- Lean looks for a raw string before a name, and `r` alone would be one. Lake reads `r`. -/
+def rawStringAsName : Mitos.GoldenFile where
+  file := "import A\nimport r#\"B\"#\n"
+  facts :=
+    [ invalidFact ("import A\nimport ", "r") ]
 
 /-- `binop%` is one token of Lean, and `binop` alone would be a name. -/
 def keywordWithSymbol : Mitos.GoldenFile where
@@ -334,9 +351,9 @@ def lakeName : Mitos.GoldenFile where
 def model.examples : Mitos.ModelExamples where
   golden :=
     [ sixShapes, repeated, modulePrelude, preludeAlone, hiddenImports, oneLine, names, crlf,
-      noImport, empty, twoDots, tabAfterImport, notLake, noModule, publicAll, keywordAsName,
-      literalAsName, keywordWithSymbol, trailingDot, brokenAfterName, noName, openComment,
-      openEscape, tab, loneReturn, byteOrderMark, lakeModule, lakePrelude, lakeAll, lakeImport,
-      lakePublicImport, lakeReturn, lakeName ]
+      noImport, empty, twoDots, tabAfterImport, notLake, noModule, publicNoModule, allNoModule,
+      publicAll, keywordAsName, literalAsName, rawStringAsName, keywordWithSymbol,
+      trailingDot, brokenAfterName, noName, openComment, openEscape, tab, loneReturn, byteOrderMark, lakeModule, lakePrelude,
+      lakeAll, lakeImport, lakePublicImport, lakeReturn, lakeName ]
 
 end Models.LeanImport

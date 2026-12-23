@@ -1,6 +1,7 @@
 # case	type	field=text...
 hard-after-header	lean.header	end=
 hard-after-header	lean.import	import=import	name=Acme.Store
+hard-all-without-module	lean.header-invalid	at=all
 hard-byte-order-mark	lean.header-unsupported	at=﻿
 hard-comments	lean.header	end=
 hard-comments	lean.import	import=import	name=Acme.Clock
@@ -47,6 +48,7 @@ hard-prelude	lean.import	import=import	name=Init.Data.Nat
 hard-prelude	lean.import	public=public	import=import	name=Init.Core
 hard-prelude-alone	lean.header	end=	prelude=prelude
 hard-public-all	lean.header-invalid	at=all
+hard-raw-string-name	lean.header-invalid	at=r
 hard-repeated	lean.header	end=
 hard-repeated	lean.import	import=import	name=Acme.Clock
 hard-repeated	lean.import	import=import	name=Acme.Store

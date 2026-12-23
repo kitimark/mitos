@@ -25,12 +25,15 @@ theorem gapsAlone {ps : List Run.Placed} (text : LeanProvider.Loc → String)
   rw [this] at ht
   rcases hgap with h | h <;> simp [h] at ht
 
-/-- The names on which that depends: the table asks about the type that has the model's key, and its
-gap types are the model's. -/
+/-- The names on which that depends: the table asks about the observations of the model's type that has
+a key, and its gap types are the model's. -/
 theorem names_agree :
-    ((Models.LeanImport.types.filter (·.gap)).map (·.name) = Rules.LeanImport.headerGaps) ∧
-      (Models.LeanImport.types.filter (·.shapes.any (·.key.isSome))).map (·.name) =
-        ["lean.import"] := by
-  decide
+    (Models.LeanImport.types.filter (·.gap)).map (·.name) = Rules.LeanImport.headerGaps ∧
+      ∀ p : Run.Placed, Rules.LeanImport.isImport p = true ↔ p.gap = false ∧
+        p.obs.type ∈ (Models.LeanImport.types.filter (·.shapes.any (·.key.isSome))).map (·.name) := by
+  refine ⟨by decide, fun p => ?_⟩
+  have : (Models.LeanImport.types.filter (·.shapes.any (·.key.isSome))).map (·.name) =
+      ["lean.import"] := by decide
+  simp [this, Rules.LeanImport.isImport]
 
 end Score.LeanImport

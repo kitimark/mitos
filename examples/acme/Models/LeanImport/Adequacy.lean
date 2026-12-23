@@ -69,12 +69,18 @@ theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔
         .header (9, "".toList) none none] rfl ?_,
     exact_of_entries (g := noModule)
       [.invalid (9, "meta".toList)] rfl ?_,
+    exact_of_entries (g := publicNoModule)
+      [.invalid (0, "public".toList)] rfl ?_,
+    exact_of_entries (g := allNoModule)
+      [.invalid (16, "all".toList)] rfl ?_,
     exact_of_entries (g := publicAll)
       [.invalid (21, "all".toList)] rfl ?_,
     exact_of_entries (g := keywordAsName)
       [.invalid (16, "open".toList)] rfl ?_,
     exact_of_entries (g := literalAsName)
       [.invalid (7, "\"".toList)] rfl ?_,
+    exact_of_entries (g := rawStringAsName)
+      [.invalid (16, "r".toList)] rfl ?_,
     exact_of_entries (g := keywordWithSymbol)
       [.invalid (7, "binop".toList)] rfl ?_,
     exact_of_entries (g := trailingDot)
@@ -111,8 +117,9 @@ theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔
   -- Expose the source as characters before kernel reduction, which decodes its UTF-8 once.
   all_goals
     simp only [sixShapes, repeated, modulePrelude, preludeAlone, hiddenImports, oneLine, names, crlf,
-    noImport, empty, twoDots, tabAfterImport, notLake, noModule, publicAll, keywordAsName,
-    literalAsName, keywordWithSymbol, trailingDot, brokenAfterName, noName, openComment,
+    noImport, empty, twoDots, tabAfterImport, notLake, noModule, publicNoModule, allNoModule,
+    publicAll, keywordAsName,
+    literalAsName, rawStringAsName, keywordWithSymbol, trailingDot, brokenAfterName, noName, openComment,
     openEscape, tab, loneReturn, byteOrderMark, lakeModule, lakePrelude, lakeAll, lakeImport,
     lakePublicImport, lakeReturn, lakeName]
     repeat rw [String.toList_ofList]
@@ -129,8 +136,9 @@ theorem importFact_meant {ps : List (String × Place)} {key : String}
 theorem meant : ∀ g ∈ model.examples.golden, ∀ e ∈ g.facts, e.Meant model.types := by
   simp only [model.examples, List.forall_mem_cons,
     sixShapes, repeated, modulePrelude, preludeAlone, hiddenImports, oneLine, names, crlf,
-    noImport, empty, twoDots, tabAfterImport, notLake, noModule, publicAll, keywordAsName,
-    literalAsName, keywordWithSymbol, trailingDot, brokenAfterName, noName, openComment,
+    noImport, empty, twoDots, tabAfterImport, notLake, noModule, publicNoModule, allNoModule,
+    publicAll, keywordAsName,
+    literalAsName, rawStringAsName, keywordWithSymbol, trailingDot, brokenAfterName, noName, openComment,
     openEscape, tab, loneReturn, byteOrderMark, lakeModule, lakePrelude, lakeAll, lakeImport,
     lakePublicImport, lakeReturn, lakeName, List.not_mem_nil, false_implies, implies_true, and_true]
   repeat' with_reducible apply And.intro

@@ -5,6 +5,7 @@ at-character	lean.header-invalid	at=(
 at-comment	lean.header-invalid	at=
 at-crlf	lean.header-invalid	at=open
 at-end	lean.header-invalid	at=
+at-raw-string	lean.header-invalid	at=r
 at-word	lean.header-invalid	at=meta
 byte-order-mark	lean.header-unsupported	at=﻿
 comments	lean.header	end=
