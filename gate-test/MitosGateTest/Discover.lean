@@ -51,7 +51,8 @@ def prDir := MitosGate.SuitesVerify.prSuites.dir
 def mutantsDir : String := "eval/mutants/MutantsTest/Suite"
 
 /-- One driver: its program, which `find` imports with the suites, the folders of its suite files,
-each of which must hold one, and the `lake` arguments that build the suites' libraries. -/
+each of which must hold one, and the `lake` arguments that build the suites' libraries. A warning
+fails that build, which is the only one in CI that covers the mutant suites. -/
 structure Layout where
   program : Name
   dirs : List String
@@ -60,12 +61,14 @@ structure Layout where
 /-- `lake test`, whose libraries the root `lakefile.toml` declares. -/
 def gate : Layout :=
   { program := `MitosGateTest.Main, dirs := [suiteDir, benchDir, prDir],
-    build := #["build", "MitosGateSuites", "BenchSuites", "PRSuites"] }
+    build := #["build", "--wfail", "MitosGateSuites", "BenchSuites", "PRSuites"] }
 
 /-- `lake --dir eval/mutants test`, run from the repository root. -/
 def mutants : Layout :=
   { program := `MutantsTest, dirs := [mutantsDir],
-    build := #["--dir", "eval/mutants", "build", "MutantsSuites"] }
+    build := #["--dir", "eval/mutants", "build", "--wfail", "MutantsSuites"] }
+
+example : [gate, mutants].all (·.build.contains "--wfail") = true := by decide +kernel
 
 /-- The module of a suite file, named with its folder, so that identical basenames in two folders
 never collapse in the path ordering. -/

@@ -166,9 +166,9 @@ diff_runner() {
   local go_bin
   go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
   .github/scripts/install-go.sh
-  lake --dir eval/diff build
+  lake --dir eval/diff build --wfail
   lake --dir eval/diff exe mitos-diff pins eval/diff examples/acme/Models/GoMod/Corpus
-  PATH="$go_bin:$PATH" lake --dir eval/diff test
+  PATH="$go_bin:$PATH" lake --dir eval/diff test --wfail
 }
 
 oracle_test() {
@@ -179,7 +179,7 @@ oracle_test() {
 }
 
 scorecard() {
-  lake --dir eval/score build
+  lake --dir eval/score build --wfail
   mkdir -p "$out"
   : > "$out/scorecard.md"
   for f in eval/fixtures/*/; do
@@ -233,7 +233,7 @@ rules() {
 
 build() {
   step "On a pull request, delete the files no lane reads, so the tree every lane takes cannot depend on them" project build
-  step "Build the gate, its test driver and fixtures" lake build "${targets[@]}"
+  step "Build the gate, its test driver and fixtures" lake build --wfail "${targets[@]}"
   step "The gate binary does not need the toolchain at runtime" standalone_gate
   step "Pack .lake and core/.lake into one file" pack_tree
 }
@@ -245,6 +245,7 @@ core() {
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/prove.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "Every workspace manifest holds core's pins, and Mitos.Core.Spec reaches every spec module" lake exe mitos-gate manifests
+  step "Core builds with no warning (the Challenge, whose holes are sorry, is outside this build)" lake --dir core build --wfail
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
   step "Core implementation proves the approved Challenge" bash -c 'cd core && lake comparator --paranoid'
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
@@ -254,9 +255,9 @@ core() {
 # "$out" and run beside the steps between their start and their wait: they are the longest step. Prove takes this lane's result from the matrix, not from them.
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
-  step "Example workspace builds" bash -c 'cd examples/acme && lake build'
+  step "Example workspace builds" bash -c 'cd examples/acme && lake build --wfail'
   step "The folder of this lane's evidence exists before the suites write to it" mkdir -p "$out"
-  step "Start the mutant suites beside the steps below" .github/scripts/background.sh start mutant-suites lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
+  step "Start the mutant suites beside the steps below" .github/scripts/background.sh start mutant-suites lake --dir eval/mutants test --wfail -- --jobs 2 --record-dir "$out/mutants"
   step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
