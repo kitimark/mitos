@@ -18,8 +18,11 @@ srcDir = "gate"
 root = "Main"
 supportInterpreter = true
 # `extract` builds a plugin's worker with core's packages mounted read-only, so the native objects of
-# every library module that the plugin surface imports must be built before it runs.
-needs = ["mitos-core/+Mitos.Core.Spec:olean", "mitos-core/+Mitos.Core:linkInfoNoExport"]
+# every library module that the plugin surface imports must be built before it runs. `Mitos.Core.Spec`
+# imports that surface, so this one target builds its `.olean` and those objects. Keep it to one:
+# with two targets that share modules, Lake builds those modules twice at once, and now and then one
+# build finds the other's `.olean` gone.
+needs = ["mitos-core/+Mitos.Core.Spec:linkInfoNoExport"]
 
 [[lean_lib]]
 name = "MitosGateTest"
