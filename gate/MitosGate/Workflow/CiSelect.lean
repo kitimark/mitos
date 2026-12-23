@@ -30,8 +30,8 @@ inductive Area where
   | noLane
   /-- `eval/{diff,mutants,score,fixtures,oracle}/`: read by the eval family only. -/
   | evalWork
-  /-- The non-Lean files of `gate/`: the helper scripts directly below it and the two fixture
-  folders. Read by `core`, `gate-tests`, `lean-tests` and `run-tests` only. -/
+  /-- The non-Lean files of `gate/`: the helper scripts directly below it and the folders
+  of `fixtureDirs`. Read by `core`, `gate-tests`, `lean-tests` and `run-tests` only. -/
   | gateScript
   /-- Every other path: every trust path, and every path no row names. Every job reads it. -/
   | shared

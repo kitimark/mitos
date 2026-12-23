@@ -30,7 +30,6 @@ def maxLines : Nat := errorMessages * (messageLines + 1) + tailLines
 
 example : maxLines = 120 := rfl
 
--- Structural prefix tests reduce in the kernel on both toolchains.
 def isError (l : String) : Bool := List.isPrefixOf "error:".toList l.toList
 
 def isHeader (l : String) : Bool :=

@@ -45,10 +45,9 @@ theorem pauseAt_eq (k : Nat) : pauseAt k = min (2 ^ k) pollCapMs := by
 output.
 
 With `timeoutMs`, the child starts a session of its own. When it has not exited and closed both
-streams in that time, its whole process group gets SIGKILL, once: `Child.kill` on a child spawned
-with `setsid`, which `MitosGate.CheatsRun.runChild` documents and `Suite.CheatsRunner` pins on
-Lean v4.36.0. The exit code is then the killed child's, and `stderr` ends with a line that names
-the timeout.
+streams in that time, its whole process group gets SIGKILL, once, as in
+`MitosGate.CheatsRun.runChild`. The exit code is then the killed child's, and `stderr` ends with a
+line that names the timeout.
 
 It polls the child, first after 1 ms and then twice as long each time up to `pollCapMs`, so a child
 that exits at once costs a few milliseconds rather than a fixed 100 ms sleep (#1168). It reaps the
@@ -73,7 +72,7 @@ def runProc (cmd : String) (args : Array String) (cwd : Option FilePath := none)
         break
     if !timedOut && (← IO.monoMsNow) - start ≥ limit then
       timedOut := true
-      child.kill
+      child.kill (force := true)
     IO.sleep pause.toUInt32
     pause := nextPause pause
   let stdout ← IO.ofExcept (← IO.wait out)

@@ -43,7 +43,7 @@ def toolLibraries : List Name := [`BenchTest, `PRTest, `TestSupport, `Bench, `PR
 
 def suiteDirs : List Name := [suiteDir, `BenchTest.Suite, `PRTest.Suite]
 
-/-- `m` is a suite module, at any depth under `suiteDir`. -/
+/-- `m` is a suite module, at any depth under one of `suiteDirs`. -/
 def isSuiteModule (m : Name) : Bool :=
   suiteDirs.any fun p => p.isPrefixOf m && m != p
 

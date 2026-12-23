@@ -150,11 +150,8 @@ exited and no process holds its stdout or stderr any more. If that takes `timeou
 process group gets SIGKILL, once, and the run is marked timed out. There is no SIGTERM step first:
 `inRunDir` removes what a killed run leaves, so a chance to clean up would buy nothing.
 
-The kill is `Child.kill`, which on Lean v4.36.0 sends SIGKILL to the whole group of a child spawned
-with `setsid`, although its docstring says SIGTERM. `Suite.CheatsRunner` of `lake test` pins this:
-it times out a child that ignores SIGTERM and leaves a grandchild that ignores it too, and requires
-exit 137 and both gone. So a toolchain that sends SIGTERM instead fails CI, rather than leaving the
-runner waiting on a survivor.
+`Suite.CheatsRunner` of `lake test` pins the kill: it times out a child that ignores SIGTERM and
+leaves a grandchild that ignores it too, and requires exit 137 and both gone.
 
 The child is reaped only after both pipes have closed. Until then its pid, which is the group's id,
 cannot be reused, so the kill reaches only this run's processes. -/
@@ -184,7 +181,7 @@ def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (t
         break
     if !timedOut && (← IO.monoMsNow) ≥ deadline then
       timedOut := true
-      child.kill
+      child.kill (force := true)
     -- With closed pipes, unshare can still be exiting, or the child can still be running.
     if timedOut then
       IO.sleep 100
