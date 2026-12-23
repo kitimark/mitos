@@ -4,17 +4,15 @@
 # first mirror that serves the pinned file, then apt-get. A file that does not match the pin is
 # refused, so no host is trusted. To bump the pin, copy Version and SHA256 of bubblewrap from
 # Ubuntu's signed index (dists/noble-updates/InRelease, then main/binary-amd64/Packages.gz).
-# Tests set BWRAP_MIRRORS and BWRAP_DEB_DIR in place of the mirror list and the cache folder.
 set -euo pipefail
 
 BWRAP_VERSION="0.9.0-1ubuntu0.3"
 BWRAP_SHA256="2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094"
 deb="bubblewrap_${BWRAP_VERSION}_amd64.deb"
 pool="pool/main/b/bubblewrap/$deb"
-dir="${BWRAP_DEB_DIR:-$HOME/.cache/bubblewrap-deb}"
+dir="$HOME/.cache/bubblewrap-deb"
 mirrors=(https://azure.archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu
   https://mirrors.mit.edu/ubuntu https://archive.ubuntu.com/ubuntu)
-if [ -n "${BWRAP_MIRRORS:-}" ]; then read -r -a mirrors <<< "$BWRAP_MIRRORS"; fi
 
 if [ "${1:-}" = --cache-key ]; then
   echo "key=bubblewrap-deb-${BWRAP_VERSION}-${BWRAP_SHA256}"
