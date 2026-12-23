@@ -250,16 +250,18 @@ core() {
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
 }
 
-# The scorecard comment reads this lane's artifact. The scorecard makes "$out", and the mutant suites
-# write their logs in a folder of it. Prove takes this lane's result from the matrix, not from them.
+# The scorecard comment reads this lane's artifact. The mutant suites write their logs in a folder of
+# "$out" and run beside the steps between their start and their wait: they are the longest step. Prove takes this lane's result from the matrix, not from them.
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build'
+  step "The folder of this lane's evidence exists before the suites write to it" mkdir -p "$out"
+  step "Start the mutant suites beside the steps below" .github/scripts/background.sh start mutant-suites lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
   step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
   step "The Lean import reader and its Lake provider rule match the hand labels of eval/oracle/leanimport" lean_imports
-  step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test -- --jobs 2 --record-dir "$out/mutants"
+  step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" .github/scripts/background.sh wait mutant-suites
 }
 
 gate_tests() {
