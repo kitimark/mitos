@@ -289,14 +289,15 @@ structure OutProbe where
   expect : List (String × String)
 
 /-- Texts that keep what `g` wants but do not state it: each obligation replaced by `True`, a
-hypothesis `False` before each theorem, and a file that ends before its theorems. -/
+hypothesis `False` before each theorem, and a file that ends before its theorems. `#exit` warns, and
+the Challenge library makes a warning an error, so that file sets the option back. -/
 def outProbes (g : Gen) (rs : List Refuted) : List OutProbe :=
   let negations := g.wants.filterMap fun | (n, .negated _) => some n | _ => none
   let holes := g.wants.filterMap fun | (n, .holes _) => some n | _ => none
   let mapped (f : Refuted → Refuted) : String := refutationChallenge g.imports (rs.map f)
   let true_ := mapped fun r => if negations.contains r.name then { r with stmt := "¬ True" } else r
   let false_ := mapped fun r => { r with stmt := "False → " ++ r.stmt }
-  let exit := moduleHead g.imports ++ "\n#exit\n" ++ String.join (rs.map (·.text "sorry"))
+  let exit := moduleHead g.imports ++ "\nset_option warningAsError false\n#exit\n" ++ String.join (rs.map (·.text "sorry"))
   [⟨"Challenge.OutputProbeTrue", { g with text := true_ }, negations.map (("differs", ·))⟩,
     ⟨"Challenge.OutputProbeFalse", { g with text := false_ }, (holes ++ negations).map (("differs", ·))⟩,
     ⟨"Challenge.OutputProbeExit", { g with text := exit }, (holes ++ negations).map (("missing", ·))⟩]
