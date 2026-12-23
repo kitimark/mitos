@@ -32,6 +32,20 @@ def post(pr, body):
                    input=json.dumps({"body": body}), capture_output=True, text=True, check=True, timeout=30)
 
 
+def text(run, reason):
+    return f"Land stopped. {ADVICE[reason]} [Actions run]({land.WEB}/actions/runs/{run}/attempts/1)"
+
+
+def marker(run):
+    return f"<!-- mitos-land-failure-{run} -->"
+
+
+def posted(rows, run):
+    """Whether the comments hold the notice about this run."""
+    return any(row["user"]["id"] == 41898282 and row["user"]["type"] == "Bot"
+               and row["user"]["login"] == "github-actions[bot]" and row["body"].endswith(marker(run)) for row in rows)
+
+
 def report():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     try:
@@ -50,10 +64,7 @@ def report():
         return
     if attempted and reason not in ("moved", "refused", "partial"):
         reason = "unknown"
-    advice = ADVICE[reason]
-    url = f"{land.WEB}/actions/runs/{run}/attempts/1"
-    land.summary(f"Land stopped. {advice} [Actions run]({url})")
-    marker = f"<!-- mitos-land-failure-{run} -->"
+    land.summary(text(run, reason))
     comment = event["comment"]
     try:
         rows = land.comments(pr, comment["created_at"])
@@ -62,14 +73,13 @@ def report():
         except land.Stop as error:
             if error.notice != "withdrawn" or (not attempted and reason != "auto"):
                 return
-        if any(row["user"]["id"] == 41898282 and row["user"]["type"] == "Bot"
-               and row["user"]["login"] == "github-actions[bot]" and row["body"].endswith(marker) for row in rows):
+        if posted(rows, run):
             return
         try:
             (root / "land-command-notice-attempted").touch(exist_ok=False)
         except FileExistsError:
             return
-        post(pr, f"Land stopped. {advice} [Actions run]({url})\n\n{marker}")
+        post(pr, text(run, reason) + "\n\n" + marker(run))
     except Exception as error:
         status = re.search(r"\(HTTP ([1-5][0-9][0-9])\)", getattr(error, "stderr", None) or "")
         land.summary(f"PR notification could not be confirmed{f' (HTTP {status[1]})' if status else ''}. "

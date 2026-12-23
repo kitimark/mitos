@@ -72,8 +72,8 @@ Use GitHub's native squash merge by default for a current PR with `gate` and eve
 check green at its head. Agents may squash-merge ordinary implementation PRs, pinned to the
 checked head. Only the owner may post `/land`. Only the trusted Land workflow may enable
 auto-merge on the owner's behalf, and only for a standalone PR. After any catch-up to `main`,
-GitHub may squash-merge that PR once its required checks pass, including on a later head while
-auto-merge is active. A stacked PR keeps the existing head-pinned flow. See [Land](land.md)
+GitHub may squash-merge that PR once its required checks pass. A later push to any PR that a
+`/land` covers ends that command, and the new head needs a new `/land`. See [Land](land.md)
 for cancellation and recovery. For ordinary work no verdict, PASS, reviewer of a given model or
 effort, or claim of which model wrote the code is required. Agents hand off PRs touching the paths
 the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and

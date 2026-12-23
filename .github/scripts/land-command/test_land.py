@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
 real_get = land.get
 import label
+import moved
 import report
 sys.path.append(str(land.ROOT / "gate"))
 import workflow_tree
@@ -271,8 +272,8 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(self.issue_log(), ["read", "close 25 " + self.CLOSE])
         self.assertEqual(len(self.changes), 1)
 
-    def test_auto_cancels_on_hold_replacement_failure_retarget_stack_or_timeout(self):
-        for reason in ("hold", "land", "failure", "retarget", "stack", "timeout", "main"):
+    def test_auto_cancels_on_hold_replacement_push_failure_retarget_stack_or_timeout(self):
+        for reason in ("hold", "land", "push", "failure", "retarget", "stack", "timeout", "main"):
             with self.subTest(reason=reason):
                 self.fake_auto()
                 self.rows = [self.comment]
@@ -283,6 +284,8 @@ class OwnerCommand(unittest.TestCase):
                     self.assertEqual(seconds, 30)
                     if reason in ("hold", "land"):
                         self.rows.append(dict(self.comment, id=17, body="/" + reason))
+                    if reason == "push":
+                        self.push_later()
                     if reason == "failure":
                         Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"fail","state":"FAILURE"}]')
                     if reason == "retarget":
@@ -1243,12 +1246,36 @@ class OwnerCommand(unittest.TestCase):
         self.assertIn("branch changed after /land", body)
         self.assertEqual((self.pushes, self.requests), ([], []))
 
-    def test_later_head_is_eligible_only_after_auto_merge_is_enabled(self):
+    def push_later(self):
+        later = self.git("commit-tree", self.tip(self.head + "^{tree}"), "-p", self.head, "-m", "later head")
+        self.git("update-ref", f"refs/heads/{SOURCE}", later)
+        return later
+
+    def test_push_during_auto_merge_disables_it_and_reports_moved(self):
+        self.fake_auto()
+        def push_once(_):
+            self.assertEqual(self.wait.call_count, 1)
+            self.push_later()
+        self.wait.side_effect = push_once
+        body, _ = self.stopped()
+        self.assertIn("branch changed after /land", body)
+        self.assertEqual((len(self.changes), self.changes[-1], self.auto, self.requests), (2, None, None, []))
+
+    def test_lagging_pr_head_during_auto_merge_is_no_push(self):
+        self.fake_auto()
+        def lag(path, data):
+            if path == "pulls/29" and self.wait.call_count == 1 and not self.merged_sha:
+                data["head"]["sha"] = "d" * 40
+            return data
+        self.transform = lag
+        self.wait.side_effect = lambda _: self.wait.call_count == 2 and setattr(self, "merged_sha", self.head)
+        self.invoke()
+        self.assertEqual((self.wait.call_count, len(self.changes)), (2, 1))
+
+    def test_merge_of_a_later_head_before_the_next_poll_is_reported_as_merged(self):
         self.fake_auto()
         def push_and_merge(_):
-            later = self.git("commit-tree", self.tip(self.head + "^{tree}"), "-p", self.head, "-m", "later head")
-            self.git("update-ref", f"refs/heads/{SOURCE}", later, self.head)
-            self.merged_sha = later
+            self.merged_sha = self.push_later()
         self.wait.side_effect = push_and_merge
         self.invoke()
         self.assertNotEqual(self.merged_sha, self.head)
@@ -1324,6 +1351,20 @@ class OwnerCommand(unittest.TestCase):
                      "with": {"ref": "refs/heads/main", "persist-credentials": "false"}},
                     {"name": "Remove the label if the PR merges cleanly", "env": {"GH_TOKEN": "${{ github.token }}"},
                      "run": "python3 -IB .github/scripts/land-command/label.py pushed"}]}}})
+        self.assertEqual(workflow_tree.load(land.ROOT / ".github/workflows/land-moved.yml"), {
+            "name": "Land moved", "on": {"pull_request_target": {"types": ["synchronize"]}}, "permissions": {},
+            "jobs": {"cancel": {
+                "if": "github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' && "
+                      "(contains(github.event.pull_request.labels.*.name, 'landing:queue') || "
+                      "contains(github.event.pull_request.labels.*.name, 'landing:now'))",
+                "concurrency": {"group": "land-moved", "queue": "max"},
+                "runs-on": "ubuntu-24.04", "timeout-minutes": "10",
+                "permissions": {"contents": "read", "pull-requests": "write", "actions": "write"},
+                "steps": [
+                    {"uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+                     "with": {"ref": "refs/heads/main", "persist-credentials": "false"}},
+                    {"name": "Cancel the waiting Land run", "env": {"GH_TOKEN": "${{ github.token }}"},
+                     "run": "python3 -IB .github/scripts/land-command/moved.py"}]}}})
 
 
 class StackCommand(OwnerCommand):
@@ -2021,6 +2062,158 @@ class LandingLabel(unittest.TestCase):
                 self.assertEqual(label.wanted(order, last, waiting, running),
                                  {**{pr: "landing:queue" for pr in any_live}, **{pr: "landing:now" for pr in now}})
                 self.assertLessEqual(now, any_live)
+
+
+class MovedLand(LandingLabel):
+    """A push to stack 969 or PR 40 while a /land waits or runs, and land-moved.yml after it."""
+
+    def setUp(self):
+        super().setUp()
+        self.after = {n: ["b" * 40] for n in self.rows}
+        self.pushed_at, self.posts, self.cancelled, self.refuse = None, [], [], False
+        self.enterContext(patch.object(report, "post", lambda pr, body: self.posts.append((pr, body))))
+        self.sleep = self.enterContext(patch.object(land, "sleep"))
+
+    def get(self, path, repository=land.REPO, *, pages=False):
+        if m := re.fullmatch(r"activity\?ref=refs%2Fheads%2Fpr-([0-9]+)&direction=desc&per_page=1", path):
+            after = self.after[int(m[1])]
+            return [{"ref": f"refs/heads/pr-{m[1]}", "after": after.pop(0) if len(after) > 1 else after[0],
+                     "timestamp": self.pushed_at}]
+        data = super().get(path, repository, pages=pages)
+        if m := re.fullmatch(r"pulls/([0-9]+)", path):
+            data["head"].update(ref=f"pr-{m[1]}", repo={"full_name": land.REPO})
+        return data
+
+    def write(self, method, path, body=None):
+        if m := re.fullmatch(r"actions/runs/([0-9]+)/cancel", path):
+            self.assertEqual((method, body), ("POST", None))
+            self.cancelled.append(int(m[1]) - 5000)
+            if self.refuse:
+                raise land.Stop("GitHub did not confirm POST")
+            self.runs[int(m[1]) - 5001].update(land="completed", status="completed")
+            return
+        super().write(method, path, body)
+
+    def change(self, pr, seconds=5):
+        """A push `seconds` after the latest command, and the workflow it starts."""
+        self.pushed_at = (self.start + timedelta(seconds=10 * len(self.runs) + seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        path = self.root / "event.json"
+        path.write_text(json.dumps({"action": "synchronize", "number": pr, "after": "b" * 40, "repository": {"id": land.REPO_ID}}))
+        with patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)), redirect_stdout(io.StringIO()) as log:
+            moved.main()
+        self.log = log.getvalue()
+
+    def test_push_cancels_a_waiting_land_and_comments_once(self):
+        number, _ = self.command(40)
+        self.change(40)
+        self.assertEqual((self.cancelled, self.labels), ([number], set()))
+        self.assertEqual(self.posts, [(40, "Land stopped. " + report.ADVICE["moved"] + f" [Actions run]({land.WEB}/actions/runs/"
+                                           f"{5000 + number}/attempts/1)\n\n<!-- mitos-land-failure-{5000 + number} -->")])
+        self.change(40)
+        self.assertEqual((len(self.cancelled), len(self.posts)), (1, 1))
+
+    def test_push_at_the_second_of_the_command_cancels_and_an_earlier_one_does_not(self):
+        number, _ = self.command(40)
+        self.change(40, seconds=-1)
+        self.assertEqual((self.cancelled, self.labels, self.posts), ([], {40}, []))
+        self.change(40, seconds=0)
+        self.assertEqual(self.cancelled, [number])
+
+    def test_push_leaves_a_running_land_to_stop_itself(self):
+        number, _ = self.command(40)
+        self.turn(number)
+        self.change(40)
+        self.assertEqual((self.cancelled, self.now, self.posts), ([], {40}, []))
+
+    def test_push_in_a_stack_cancels_only_the_landings_that_cover_it(self):
+        for pushed, left in ((27, set()), (29, {27}), (30, {27, 29})):
+            low, high = self.command(27), self.command(29)
+            self.cancelled.clear()
+            self.posts.clear()
+            self.change(pushed)
+            self.assertEqual(self.cancelled, [run for run, pr in ((low[0], 27), (high[0], 29)) if pr >= pushed])
+            self.assertEqual([pr for pr, _ in self.posts], [pr for pr in (27, 29) if pr >= pushed])
+            self.assertEqual(self.labels, left)
+            for number, marked in (low, high):
+                self.end(number, marked)
+
+    def test_lands_own_replay_cancels_a_waiting_land_above_and_not_itself(self):
+        low = self.command(27)
+        self.turn(low[0])
+        high = self.command(29)
+        for pr in self.order:
+            self.change(pr)
+        self.assertEqual((self.cancelled, self.queue, self.now), ([high[0]], set(), {27}))
+
+    def test_held_and_ended_lands_are_left_alone(self):
+        self.command(40)
+        self.hold(40)
+        self.change(40)
+        self.end(*self.command(40))
+        self.change(40)
+        self.command(29)
+        self.closed = {27}
+        self.change(27)
+        self.assertEqual((self.cancelled, self.posts), ([], []))
+
+    def test_a_land_posted_during_the_cancel_keeps_its_label_and_gets_no_comment(self):
+        self.command(40)
+        real = moved.cancel
+        def cancel(run):
+            real(run)
+            self.command(40)
+        with patch.object(moved, "cancel", cancel):
+            self.change(40)
+        self.assertEqual((self.queue, self.posts), ({40}, []))
+
+    def test_an_existing_notice_is_not_repeated(self):
+        number, _ = self.command(40)
+        self.rows[40].append({"id": 900, "user": {"id": 41898282, "login": "github-actions[bot]", "type": "Bot"},
+                              "body": "Land stopped.\n\n" + report.marker(5000 + number)})
+        self.rows[40][-1].update(created_at=self.rows[40][0]["created_at"], updated_at=self.rows[40][0]["created_at"])
+        self.change(40)
+        self.assertEqual((self.cancelled, self.posts), ([number], []))
+
+    def test_unconfirmed_cancel_warns_and_keeps_label_and_silence(self):
+        self.command(40)
+        self.refuse = True
+        self.change(40)
+        self.assertEqual((self.queue, self.posts), ({40}, []))
+        self.assertIn("::warning::The waiting /land on PR #40 was not fully cancelled (GitHub did not confirm that run", self.log)
+
+    def test_late_activity_is_read_again(self):
+        number, _ = self.command(40)
+        self.after[40] = ["a" * 40, "b" * 40]
+        self.change(40)
+        self.assertEqual((self.cancelled, self.sleep.call_args_list[0].args), ([number], (2,)))
+        self.command(40)
+        self.after[40] = ["c" * 40]
+        self.change(40)
+        self.assertEqual(len(self.cancelled), 2)
+
+    def test_another_event_changes_nothing(self):
+        self.command(40)
+        good = {"action": "synchronize", "number": 40, "after": "b" * 40, "repository": {"id": land.REPO_ID}}
+        for change in ({"action": "opened"}, {"repository": {"id": 1}}, {"number": "40"}, {"after": "main"}):
+            path = self.root / "event.json"
+            path.write_text(json.dumps({**good, **change}))
+            with patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)), self.assertRaisesRegex(land.Stop, "unexpected"):
+                moved.main()
+        self.assertEqual((self.cancelled, self.queue), ([], {40}))
+
+    def test_stale_is_exactly_what_land_rejects_at_its_turn(self):
+        order = [1, 2, 3]
+        for times in itertools.product((None, 4, 5, 6), repeat=3):
+            for said in itertools.product(("/land", "/hold"), repeat=3):
+                commands = {pr: (at, word) for pr, at, word in zip(order, times, said) if at}
+                for pushed in order:
+                    self.assertEqual(moved.stale(order, pushed, 5, commands), [
+                        pr for pr in commands if commands[pr][1] == "/land" and pushed in label.scope(order, pr)
+                        and not 5 < commands[pr][0]])
+
+
+for _name in [n for n in vars(LandingLabel) if n.startswith("test") and n not in vars(MovedLand)]:
+    setattr(MovedLand, _name, None)
 
 
 class MergesCleanly(unittest.TestCase):

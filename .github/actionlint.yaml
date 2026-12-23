@@ -1,5 +1,5 @@
 # actionlint 1.7.12 does not know `concurrency.queue`, which GitHub supports. Drop this when it does.
 paths:
-  .github/workflows/{bench,land-command}.yml:
+  .github/workflows/{bench,land-command,land-moved}.yml:
     ignore:
       - '^unexpected key "queue" for "concurrency" section\.'

@@ -66,10 +66,16 @@ def land_job(run):
     return {"in_progress": "running", "completed": "ended"}.get(status, "waiting")
 
 
+def run_of(runs, pr, command):
+    """The run that a command started: the first one for its PR created at or after the comment."""
+    own = [run for run in runs if run["display_title"] == f"Land PR {pr}"
+           and land.timestamp(run["created_at"]) >= land.timestamp(command["created_at"])]
+    return min(own, key=lambda run: run["run_number"], default=None)
+
+
 def current_labels(order, comment, phase):
-    """The landing label that each covered PR of `order` should have now. The run of a command is the
-    first one for its PR created at or after the comment. This run's own Land job runs in phase `now`
-    and has ended in `unmark`."""
+    """The landing label that each covered PR of `order` should have now. This run's own Land job
+    runs in phase `now` and has ended in `unmark`."""
     rows = {pr: row for pr in order if (row := latest_command(pr, comment["created_at"]))}
     jobs, runs = {"waiting": set(), "running": set(), "ended": set()}, None
     for pr, row in rows.items():
@@ -79,9 +85,7 @@ def current_labels(order, comment, phase):
             job = {"now": "running", "unmark": "ended"}.get(phase) or land_job(os.environ["GITHUB_RUN_ID"])
         else:
             runs = runs or land.get(RUNS)["workflow_runs"]
-            own = [run for run in runs if run["display_title"] == f"Land PR {pr}"
-                   and land.timestamp(run["created_at"]) >= land.timestamp(row["created_at"])]
-            run = min(own, key=lambda run: run["run_number"], default=None)
+            run = run_of(runs, pr, row)
             job = land_job(run["id"]) if run and run["status"] != "completed" else "ended"
         jobs[job].add(row["id"])
     last = {pr: (row["id"], land.word(row["body"])) for pr, row in rows.items()}
