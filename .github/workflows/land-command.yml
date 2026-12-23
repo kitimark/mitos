@@ -18,6 +18,8 @@ jobs:
       queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      conflict: ${{ steps.prepare.outputs.conflict }}
     permissions:
       contents: write
       pull-requests: write
@@ -60,8 +62,8 @@ jobs:
           MINT_OUTCOME: ${{ steps.app.outcome }}
         run: python3 -IB .github/scripts/land-command/report.py
 
-  # The `landing` label (docs/land.md). These jobs stay out of the Land queue and the trusted
-  # environment. Land never reads the label, and a failure here never fails the run.
+  # The `landing` and `conflict` labels (docs/land.md). These jobs stay out of the Land queue and the trusted
+  # environment. Land never reads the labels, and a failure here never fails the run.
   mark:
     if: >-
       github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
@@ -111,6 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MARKED: ${{ needs.mark.outputs.prs }}
+          CONFLICT: ${{ needs.land.outputs.conflict }}
         run: python3 -IB .github/scripts/land-command/label.py unmark
 
   hold:

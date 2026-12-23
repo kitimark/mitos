@@ -200,7 +200,9 @@ def landPublish : List (String × String × String) :=
     ("unmark-early", "needs: [mark, land]", "needs: [mark]"),
     ("unmark-only-on-success", "always() && github.repository", "github.repository"),
     ("hold-trigger", "github.event.comment.body, '/hold')", "github.event.comment.body, 'hold')"),
-    ("label-phase", "label.py hold", "label.py unmark") ]
+    ("label-phase", "label.py hold", "label.py unmark"),
+    ("conflict-output", "steps.prepare.outputs.conflict", "steps.prepare.outputs.push"),
+    ("conflict-source", "needs.land.outputs.conflict", "github.event.comment.body") ]
 
 /-! ## The CI workflow -/
 

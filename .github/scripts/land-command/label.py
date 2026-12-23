@@ -1,12 +1,15 @@
-"""Show the `landing` label on the PRs that an unfinished /land covers.
+"""Show the `landing` label on the PRs that an unfinished /land covers, and the `conflict` label on
+a PR whose code conflict stopped Land.
 
-The label is display only: Land never reads it, and a failure here is a warning. `mark` runs on
-/land and `hold` on /hold, both outside the Land queue. `unmark` runs after the Land job ends."""
+The labels are display only: Land never reads them, and a failure here is a warning. `mark` runs on
+/land and `hold` on /hold, both outside the Land queue. `unmark` runs after the Land job ends.
+`pushed` runs on a push to a PR that has the `conflict` label (land-conflict.yml)."""
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -14,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import land
 
 LABEL = "landing"
+CONFLICT = "conflict"
 RUNS = "actions/workflows/land-command.yml/runs?event=issue_comment&per_page=100"
 
 
@@ -83,12 +87,14 @@ def write(method, path, body=None):
     raise land.Stop(f"GitHub did not confirm {method} {path}")
 
 
-def warn(pr, action):
-    land.summary(f"Could not {action} the {LABEL} label on PR #{pr}. This does not affect the merge.", "::warning::")
+def warn(pr, action, name=LABEL):
+    land.summary(f"Could not {action} the {name} label on PR #{pr}. This does not affect the merge.", "::warning::")
 
 
 def clear(prs, created, later_only):
-    """Remove the label from each PR, unless it is open and another live /land still covers it."""
+    """Remove the label from each PR, unless it is open and another live /land still covers it.
+    Returns the PRs that another /land covers."""
+    covers = set()
     kept = {}
     for pr in prs:
         try:
@@ -97,11 +103,62 @@ def clear(prs, created, later_only):
                 kept[order] = still_covered(order, created, later_only)
             if pr in kept[order]:
                 print(f"PR {pr} keeps the label: another /land covers it", flush=True)
+                covers.add(pr)
                 continue
             write("DELETE", f"issues/{pr}/labels/{LABEL}")
             print(f"PR {pr}: label removed", flush=True)
         except Exception:
             warn(pr, "remove")
+    return covers
+
+
+def merges_cleanly(pr):
+    """Whether the PR's current head merges into main without a conflict, by the merge that Land makes
+    for a PR behind main. Only Git objects are read, and no code of the PR runs."""
+    for attempt in (1, 2, 3):
+        if attempt > 1:
+            land.sleep(2 * (attempt - 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            land.git("init", "--bare", "--quiet", "--template=", tmp)
+            local = land.LocalGit(tmp)
+            land.fetch(local, [pr])
+            # refs/pull/<n>/head can lag behind a push.
+            if local.tip(f"source-{pr}") != land.get(f"pulls/{pr}")["head"]["sha"]:
+                continue
+            try:
+                land.git(local.git_dir, "merge-tree", "--write-tree", "--no-messages", "main", f"source-{pr}")
+            except land.GitError:
+                return False
+            return True
+    raise land.Stop("the PR head did not settle")
+
+
+def pushed(pr):
+    """After a push, remove the conflict label if the new head no longer conflicts with main."""
+    try:
+        if merges_cleanly(pr):
+            write("DELETE", f"issues/{pr}/labels/{CONFLICT}")
+            print(f"PR {pr}: {CONFLICT} label removed", flush=True)
+        else:
+            print(f"PR {pr} still conflicts with main", flush=True)
+    except Exception:
+        warn(pr, "check", CONFLICT)
+
+
+def conflicted(pr, head):
+    """Mark the PR whose conflict stopped Land at `head`. A push since then may have fixed it before
+    the label was there for land-conflict.yml to see, so a moved head is checked here."""
+    try:
+        if land.get(f"pulls/{pr}")["state"] != "open":
+            return
+        write("POST", f"issues/{pr}/labels", {"labels": [CONFLICT]})
+        print(f"PR {pr}: {CONFLICT} label added", flush=True)
+        moved = land.get(f"pulls/{pr}")["head"]["sha"] != head
+    except Exception:
+        warn(pr, "add", CONFLICT)
+        return
+    if moved:
+        pushed(pr)
 
 
 def mark(pr, comment):
@@ -116,6 +173,12 @@ def mark(pr, comment):
             print(f"PR {number}: label added", flush=True)
         except Exception:
             warn(number, "add")
+    # Land checks the whole stack again, so an earlier conflict no longer counts.
+    for number in order:
+        try:
+            write("DELETE", f"issues/{number}/labels/{CONFLICT}")
+        except Exception:
+            warn(number, "remove", CONFLICT)
     # A command that came while the labels went on may have cleared them too early.
     if any((row := latest_command(number, comment["created_at"])) and row["id"] > comment["id"] for number in prs):
         clear(prs, comment["created_at"], later_only=False)
@@ -123,6 +186,11 @@ def mark(pr, comment):
 
 def main(phase):
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    if phase == "pushed":
+        land.require(event["repository"]["id"] == land.REPO_ID and event["action"] == "synchronize"
+                     and land.positive(event["number"]), "unexpected workflow invocation")
+        pushed(event["number"])
+        return
     try:
         pr = land.owner_event(os.environ, event, "/hold" if phase == "hold" else "/land")
     except land.Stop:
@@ -134,7 +202,14 @@ def main(phase):
     elif phase == "unmark":
         marked = os.environ.get("MARKED", "")
         land.require(re.fullmatch(r"([1-9][0-9]*(,[1-9][0-9]*)*)?", marked), "invalid PR list")
-        clear([int(n) for n in marked.split(",")] if marked else [pr], comment["created_at"], later_only=True)
+        conflict = os.environ.get("CONFLICT", "")
+        land.require(re.fullmatch(r"([1-9][0-9]*:[0-9a-f]{40})?", conflict), "invalid conflict")
+        covers = clear([int(n) for n in marked.split(",")] if marked else [pr], comment["created_at"], later_only=True)
+        if conflict:
+            number, head = conflict.split(":")
+            # Another /land that waits on this PR checks it again.
+            if int(number) not in covers:
+                conflicted(int(number), head)
     elif phase == "hold":
         clear(open_stack(pr), comment["created_at"], later_only=False)
     else:
@@ -146,7 +221,7 @@ def run(phase):
         main(phase)
     except Exception as error:
         reason = str(error) if isinstance(error, land.Stop) else type(error).__name__
-        land.summary(f"The {LABEL} label was not updated ({reason}). This does not affect the merge.", "::warning::")
+        land.summary(f"The {CONFLICT if phase == 'pushed' else LABEL} label was not updated ({reason}). This does not affect the merge.", "::warning::")
 
 
 if __name__ == "__main__":

@@ -741,6 +741,9 @@ def prepare(req, local):
             try:
                 tree = git(local.git_dir, "merge-tree", "--write-tree", "--no-messages", *explicit, new_below, head)
             except GitError:
+                # label.py marks the PR that conflicts, at this head.
+                with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                    print(f"conflict={n}:{head}", file=out)
                 raise Stop("local Git merge of the PR into main conflicts" if len(members(req)) == 1
                            else f"local Git merge of PR #{n} onto its new base conflicts", "rebase") from None
             require(re.fullmatch("[0-9a-f]{40}", tree) is not None, "unreadable merge tree")
