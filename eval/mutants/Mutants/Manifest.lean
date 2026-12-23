@@ -89,9 +89,9 @@ def Mutant.problem (m : Mutant) : String :=
   | some e => s!"{e.file}: this case may not edit it (breaks= edits Mitos/Impl/ only; survives= also Mitos/Proofs/)"
   | none => match m.expect with
   | .breaks ts =>
-    if ts.isEmpty then "breaks= names no theorem"
-    else if !ts.Nodup then "breaks= names a theorem twice"
-    else "breaks= names something that is not a plain theorem name"
+    if ts.isEmpty then "breaks= names no obligation"
+    else if !ts.Nodup then "breaks= names an obligation twice"
+    else "breaks= names something that is not a plain name"
   | .survives g =>
     if g.isEmpty then "survives= is empty"
     else "rejects=refutation needs breaks= (only a breaks= case has a refutation run)"
@@ -227,7 +227,7 @@ theorem inArea_head {area path : String} (h : inArea area path = true) :
 #guard (parse "why=w\nbreaks=t\nfile=Mitos/Core/Spec/Resolve.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nfile=Mitos/Impl/../Core.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nfile=Mitos/Proofs/Resolver.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nfile=../Challenge/Resolver.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nfile=../Challenge/Core.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nsurvives=g\nfile=Mitos/Proofs/Resolver.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nrejects=refutation\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption ==
   some { why := "w", expect := .breaks ["t"], rejects := some .refutation,

@@ -131,12 +131,12 @@ def search (R : Resolver) (us : List Universe) (targets : List Target) (stopAtFi
         let fs := u.input len n
         tried := tried + 1
         let check := if first.isNone then Target.all else open_
-        -- `falsifyWith R fs res ds t` is `falsify R fs t`, with `R fs` and `derivations fs`
+        -- `falsifyWith fs res ds t` is `falsify R fs t`, with `R fs` and `derivations fs`
         -- computed once for all targets.
         let res := R fs
         let ds := derivations fs
         for t in check do
-          match hw : falsifyWith R fs res ds t with
+          match hw : falsifyWith fs res ds t with
           | none => pure ()
           | some w =>
             let h : Hit R := { target := t, input := fs, witness := w, index := tried,
@@ -170,10 +170,6 @@ def originText : Assumption → String
   | .humanDeclaredOutsideSource n => s!"(.humanDeclaredOutsideSource {strText n})"
   | .ai n => s!"(.ai {strText n})"
 
-def derivationText : Derivation → String
-  | .direct r p => s!"(.direct {r} {p})"
-  | .bound r b p => s!"(.bound {r} {b} {p})"
-
 /-- One fact of an input, from column 3. A field on a continuation line starts in the column of the
 first field of its braces, as Lean's parser of a structure instance wants it. -/
 def locText (l : Located) : String :=
@@ -185,12 +181,10 @@ def locText (l : Located) : String :=
 def inputText (name : String) (fs : List Located) : String :=
   s!"def {name} : List Located :=\n  [" ++ ",\n   ".intercalate (fs.map locText) ++ "]\n"
 
-/-- The `have` line: `fs`, then `a` for `RetractExact`, the well-formedness proof, then `i` or `k`. -/
+/-- The `have` line: `fs`, the well-formedness proof, then `i` for `UnresolvedExact`. -/
 def haveText (fsName : String) : Witness → String
   | .none => s!"  have := h {fsName} (by unfold WellFormed; decide)"
   | .id i => s!"  have := h {fsName} (by unfold WellFormed; decide) {i}"
-  | .retract a k =>
-    s!"  have := h {fsName} {originText a} (by unfold WellFormed; decide) {derivationText k}"
 
 def theoremText (t : Target) (fsName : String) (w : Witness) : String :=
   s!"theorem {t.thm} : ¬ Spec.{t.spec} Impl.resolve := by\n  intro h\n{haveText fsName w}\n" ++

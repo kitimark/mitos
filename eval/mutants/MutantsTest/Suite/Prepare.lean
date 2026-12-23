@@ -7,7 +7,7 @@ meta import MitosGateTest.Suite
 
 /-!
 `mitos-mutants --prepare` on every case of `eval/mutants/cases/`: each case prepares as its manifest
-says, and each Challenge theorem has a case that claims to break it. It judges nothing: the nightly does.
+says, and each obligation of the Challenge has a case that claims to break it. It judges nothing: the nightly does.
 -/
 
 namespace MutantsTest.Suite.Prepare
@@ -18,7 +18,7 @@ def run (ctx : Context) : CheckM Unit := do
   let exe ← program "mitos-mutants"
   IO.FS.withTempDir fun tmp => do
     let r ← exec exe.toString #["--prepare", (tmp / "out").toString] ctx.root
-    expect "every mutant case prepares as its manifest says, and a case claims every Challenge theorem"
+    expect "every mutant case prepares as its manifest says, and a case claims every obligation"
       (r.code == 0) s!"exit {r.code}: {r.err}"
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }

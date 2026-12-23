@@ -198,7 +198,6 @@ def prepareCopy (root tmp : FilePath) : CheckM FilePath := do
   h.putStr s!"\n[[require]]\nname = \"toypkg\"\ngit = \"{toy}\"\nrev = \"{rev}\"\n"
   h.flush
   insertImport (wt / "core" / "Challenge" / "Core.lean") "public import Mitos.Core.Spec.Obligation\n"
-  insertImport (wt / "core" / "Challenge" / "Resolver.lean") "public import Mitos.Core.Spec\n"
   insertImport (wt / "core" / "Mitos" / "Proofs" / "Impact.lean") "public import Mitos.Impl.Impact\n"
   let impact := wt / "core" / "Mitos" / "Proofs" / "Impact.lean"
   IO.FS.writeFile impact ((← IO.FS.readFile impact) ++ "\ntoy_write\n")

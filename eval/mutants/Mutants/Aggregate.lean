@@ -17,7 +17,7 @@ public import MitosTable
 `mitos-mutants --shard I/N` judges the cases at the positions `I mod N` of the sorted case list
 (`MitosGate.IndexMod.byMod`) and writes what it judged to a shard record. `mitos-mutants
 --aggregate <record>...` reads the records of the `N` shards and gives the verdict that the
-unsharded run gives, including the check that every Challenge theorem is broken by a refuted case,
+unsharded run gives, including the check that every obligation is broken by a refuted case,
 which no shard can make alone (`Scope.shard`).
 
 What is proved here:
@@ -62,7 +62,7 @@ instance : Inhabited CaseRecord :=
 def CaseRecord.name (c : CaseRecord) : String := c.result.name
 
 /-- What one shard run writes: its shard, whether it ran with `--paranoid`, its wall time in
-seconds, its control, the Challenge theorems it read, the whole case list it was cut from, and the
+seconds, its control, the obligations it read, the whole case list it was cut from, and the
 cases it judged, in the order it judged them. -/
 structure ShardRecord where
   shard    : Shard
@@ -487,7 +487,7 @@ def bySlot (recs : List ShardRecord) : List ShardRecord :=
   recs.mergeSort fun a b => decide (a.shard.residue ≤ b.shard.residue)
 
 /-- The check of the record in slot `k` of `n`: it is the record of shard `k/n`, it ran as the first
-record did, read the same Challenge theorems and was cut from the same case list, and it judged
+record did, read the same obligations and was cut from the same case list, and it judged
 the cases `expected`, the `byMod` share of shard `k`, in their order. -/
 def checkRecord (r0 : ShardRecord) (expected : List String) (k n : Nat) (r : ShardRecord) :
     Except String (List String) :=
@@ -496,7 +496,7 @@ def checkRecord (r0 : ShardRecord) (expected : List String) (k n : Nat) (r : Sha
   else if r.paranoid != r0.paranoid then
     .error s!"shards {r0.shard.render} and {r.shard.render} differ on --paranoid"
   else if r.theorems != r0.theorems then
-    .error s!"shards {r0.shard.render} and {r.shard.render} read different Challenge theorems"
+    .error s!"shards {r0.shard.render} and {r.shard.render} read different obligations"
   else if r.cases != r0.cases then
     .error s!"shards {r0.shard.render} and {r.shard.render} were cut from different case lists"
   else if r.results.map CaseRecord.name == expected then .ok expected
@@ -550,7 +550,7 @@ theorem shards_perm {α : Type} {n : Nat} (hn : 0 < n) (cases : List String) (f 
   rw [← List.map_flatMap]
   exact (byMod_join_perm cases hn).map f
 
-/-- The whole-set check (which Challenge theorems no refuted case breaks) is a function of the case
+/-- The whole-set check (which obligations no refuted case breaks) is a function of the case
 list and of how each case was judged: not of the shard split `n`, nor of the order in which the
 shards' results arrive. -/
 theorem unbroken_shards {n : Nat} (hn : 0 < n) {cases theorems : List String}
@@ -576,7 +576,7 @@ theorem allShards_residues (n : Nat) : (allShards n).map Shard.residue = List.ra
   rw [allShards, List.map_filterMap, List.filterMap_eq_map_iff_forall_eq_some.2 h, List.map_id]
 
 /-- The records of an honest run cut into `n` shards: every shard ran as the others did, read the
-same Challenge theorems and the same case list, judged its `byMod` share, and each case judged as
+same obligations and the same case list, judged its `byMod` share, and each case judged as
 `judge` says, whichever shard judged it. -/
 def honest (n : Nat) (paranoid : Bool) (theorems cases : List String) (control : Run)
     (secs : Nat → Nat) (judge : String → CaseRecord) : List ShardRecord :=
@@ -732,7 +732,7 @@ theorem checkRecord_ok {r0 r : ShardRecord} {expected names : List String} {k n 
 cases, once each and in its order; they are the records' results, nothing dropped or added; its
 control is the shards' combined, which does not depend on their order (`combine_perm`); there is
 one record per shard; and every record is its shard's
-`byMod` share of the same case list, read with the same Challenge theorems and flags. -/
+`byMod` share of the same case list, read with the same obligations and flags. -/
 theorem aggregate_sound {recs : List ShardRecord} {a : Aggregated} (h : aggregate recs = .ok a) :
     a.results.map CaseRecord.name = a.cases ∧
     a.results.Perm (recs.flatMap (·.results)) ∧

@@ -20,7 +20,7 @@ Start at [the runner call](https://github.com/kitimark/mitos/blob/d2a89df941815c
 Check the [compiler substitution theorem](https://github.com/kitimark/mitos/blob/d2a89df941815ccc16dc913198a3c23cbed9bf1f/run/MitosRun/ResolveIndexed.lean#L214-L219)
 as well as the reference implementation. [Issue #1184](https://github.com/kitimark/mitos/issues/1184)
 records how edits to the resolver broke these proofs before mutants could be judged.
-The [challenge stub](../core/Challenge/Resolver.lean) deliberately uses the same
+The [challenge stub](https://github.com/kitimark/mitos/blob/d2a89df941815ccc16dc913198a3c23cbed9bf1f/core/Challenge/Resolver.lean) deliberately uses the same
 qualified name as the implementation. A name-only lookup can take an agent to the
 wrong environment.
 

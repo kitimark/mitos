@@ -307,7 +307,7 @@ theorem mem_unclaimed {theorems : List String} {ms : List Mutant} {t : String} :
     t ∈ unclaimed theorems ms ↔ t ∈ theorems ∧ t ∉ claimed ms := by
   simp [unclaimed, List.mem_filter]
 
-/-- Which cases a run judges. Only a run of the whole directory can say that every Challenge theorem
+/-- Which cases a run judges. Only a run of the whole directory can say that every obligation
 is broken by some case; a named run and a shard (one `byMod` share of the directory) cannot. -/
 inductive Scope where
   | corpus
@@ -361,7 +361,7 @@ theorem breakers_perm {rs rs' : List Result} (h : rs.Perm rs') (t : String) :
     (breakers rs t).Perm (breakers rs' t) :=
   h.filterMap _
 
-/-- Which Challenge theorems no refuted case breaks depends on the results as a multiset only. -/
+/-- Which obligations no refuted case breaks depends on the results as a multiset only. -/
 theorem unbroken_perm {theorems : List String} {rs rs' : List Result} (h : rs.Perm rs') :
     unbroken theorems rs = unbroken theorems rs' := by
   unfold unbroken

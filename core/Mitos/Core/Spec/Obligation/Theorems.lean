@@ -92,7 +92,7 @@ theorem Correct.impact_unique (hp : Correct p) (hq : Correct q) (es : List Edge)
   (List.perm_ext_iff_of_nodup (hp .impact_nodup es x) (hq .impact_nodup es x)).2 fun y =>
     (hp .impact_correct es x y).trans (hq .impact_correct es x y).symm
 
-/-- `Correct` is the twelve statements of `Challenge/Resolver.lean`, which the mutant runner reads. -/
+/-- `Correct` is the twelve statements that the Challenge listed one by one before it was one theorem. -/
 theorem correct_iff_twelve : Correct p ↔
     Sound p.resolve ∧ Complete p.resolve ∧ UnresolvedExact p.resolve ∧ Total p.resolve ∧
     AssumptionsExact p.resolve ∧ StatusHonest p.resolve ∧ RetractExact p.resolve ∧

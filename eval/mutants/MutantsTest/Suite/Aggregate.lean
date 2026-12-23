@@ -69,7 +69,7 @@ def pureChecks : CheckM Unit := do
     (isError (aggregate [r0, { r1 with cases := Fixture.cases ++ ["e"] }, r2]))
   expect "A11 a record run without --paranoid is refused"
     (isError (aggregate [r0, { r1 with paranoid := false }, r2]))
-  expect "A12 a record that read other Challenge theorems is refused"
+  expect "A12 a record that read other obligations is refused"
     (isError (aggregate [r0, r1, { r2 with theorems := ["t1"] }]))
   expect "A13 a record that judged less than its share is refused"
     (isError (aggregate [r0, { r1 with results := [] }, r2]))
@@ -124,8 +124,8 @@ def cli (exe tmp : FilePath) : CheckM Unit := do
   let g1 ← write "t1.tsv" (t3 1 (by decide))
   let g2 ← write "t2.tsv" (t3 2 (by decide))
   let c ← agg [g0, g1, g2]
-  expect "C6 a theorem that no case breaks exits 1 and is named"
-    (c.code == 1 && has c.out "UNBROKEN THEOREMS" && (lines c.out).contains "t3") c.out
+  expect "C6 an obligation that no case breaks exits 1 and is named"
+    (c.code == 1 && has c.out "UNBROKEN OBLIGATIONS" && (lines c.out).contains "t3") c.out
   let d ← agg [f0, f2]
   expect "C7 a missing shard exits 2 and prints no report"
     (d.code == 2 && d.out.isEmpty && has d.err "do not make one run") s!"exit {d.code}: {d.err}"

@@ -566,7 +566,7 @@ def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO 
 #guard (Kind.refute []).imports == MitosGate.Imports.libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
 #guard Kind.ofPath? "Mitos/Impl/Resolve.lean" == some .impl
 #guard Kind.ofPath? "Mitos/Proofs/Resolve/Basic.lean" == some .proofs
-#guard (Kind.ofPath? "Challenge/Resolver.lean").isNone
+#guard (Kind.ofPath? "Challenge/Core.lean").isNone
 #guard importOk .impl (some ["Mathlib", "Data", "List", "Defs"]) &&
   importOk .proofs (some ["Mathlib", "Data", "List", "Dedup"])
 #guard !importOk .impl (some ["Mitos", "Proofs", "Resolve"]) &&
