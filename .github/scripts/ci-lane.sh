@@ -20,7 +20,7 @@ accept_shards=1
 accept_jobs=5
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 
-lanes() { printf '%s\n' core eval gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core eval eval-1 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -100,6 +100,7 @@ selected_lanes() {
     then .[0] else empty end |
     select(length == ([.[]] | unique | length) and
       (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ([range($n) | "accept-\(.)"] | sort)) and
+      (map(select(test("^eval(-|$)"))) | sort | . == [] or . == ["eval", "eval-1"]) and
       (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
         . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
 }
@@ -251,18 +252,23 @@ core() {
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
 }
 
-# The scorecard comment reads this lane's artifact. The mutant suites write their logs in a folder of
-# "$out" and run beside the steps between their start and their wait: they are the longest step. Prove takes this lane's result from the matrix, not from them.
+# The scorecard comment reads this lane's artifact. Prove takes this lane's result from the matrix.
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds" bash -c 'cd examples/acme && lake build --wfail'
-  step "The folder of this lane's evidence exists before the suites write to it" mkdir -p "$out"
-  step "Start the mutant suites beside the steps below" .github/scripts/background.sh start mutant-suites lake --dir eval/mutants test --wfail -- --jobs 2 --record-dir "$out/mutants"
   step "eval/diff builds, its go.mod pins match the GoMod corpus, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
   step "The Lean import reader and its Lake provider rule match the hand labels of eval/oracle/leanimport" lean_imports
-  step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" .github/scripts/background.sh wait mutant-suites
+}
+
+# The mutant suites have a runner of their own: beside the oracle on one runner they slowed it from
+# about 84 s to about 180 s, and the shared lane was the last to finish in most PR runs. They write
+# their logs in a folder of "$out", and prove takes this lane's result from the matrix, not from them.
+eval_mutants() {
+  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
+  step "The folder of this lane's evidence exists before the suites write to it" mkdir -p "$out"
+  step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test --wfail -- --jobs 2 --record-dir "$out/mutants"
 }
 
 gate_tests() {
@@ -320,6 +326,7 @@ case $lane in
     case $lane in
       core) core ;;
       eval) eval_lane ;;
+      eval-1) eval_mutants ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       run-tests-0) run_tests ;;

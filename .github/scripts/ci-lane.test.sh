@@ -5,7 +5,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
-listed='rules build core eval_lane gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
+listed='rules build core eval_lane eval_mutants gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
 helpers='classify select_lanes project selected_lanes diff_runner oracle_test scorecard cheat_run'
 
 inventory=$(cat <<'LIST'
@@ -40,13 +40,13 @@ core|lake exe mitos-gate core --paranoid
 core|.github/scripts/run-boundary.sh
 eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|bash -c 'cd examples/acme && lake build --wfail'
-eval_lane|mkdir -p "$out"
-eval_lane|.github/scripts/background.sh start mutant-suites lake --dir eval/mutants test --wfail -- --jobs 2 --record-dir "$out/mutants"
 eval_lane|diff_runner
 eval_lane|oracle_test
 eval_lane|scorecard
 eval_lane|lean_imports
-eval_lane|.github/scripts/background.sh wait mutant-suites
+eval_mutants|lake exe mitos-gate accept --all --lint-only
+eval_mutants|mkdir -p "$out"
+eval_mutants|lake --dir eval/mutants test --wfail -- --jobs 2 --record-dir "$out/mutants"
 gate_tests|/usr/bin/time -v .lake/build/bin/mitos-test --native --shard "$1/$gate_test_shards" --record-dir "$out"
 lean_tests|lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
 run_tests|lake --dir run test -- --record-dir "$out"
@@ -71,7 +71,7 @@ cheat_shards=3
 accept_shards=N
 accept_jobs=N
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
-lanes() { printf '%s\n' core eval gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core eval eval-1 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -175,6 +175,7 @@ case $lane in
     case $lane in
       core) core ;;
       eval) eval_lane ;;
+      eval-1) eval_mutants ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       run-tests-0) run_tests ;;
@@ -207,7 +208,7 @@ check() {
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
-  want='core eval gate-tests-0 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
+  want='core eval eval-1 gate-tests-0 lean-tests-0 lean-tests-1 lean-tests-2 lean-tests-3 run-tests-0 cheat-shard-0 cheat-shard-1 cheat-shard-2 accept'
   got=$(bash "$lane" --lanes | tr '\n' ' ')
   [ "${got% }" = "$want" ] || fail "ci-lane.sh --lanes is [${got% }], pinned [$want]"
   [ "$(job lane | grep -cE '^        lane: ')" = 1 ] && job lane | grep -qFx '        lane: ${{ fromJSON(needs.build.outputs.lanes) }}' \
@@ -281,6 +282,8 @@ check() {
     || fail "run/ does not go last in core, so a later step could run with examples/ moved aside"
   [ "$(steps eval_lane | head -1)" = 'lake exe mitos-gate accept --all --lint-only' ] \
     || fail "the eval lane builds a judged workspace before gate 1"
+  [ "$(steps eval_mutants | head -1)" = 'lake exe mitos-gate accept --all --lint-only' ] \
+    || fail "the mutant lane builds a judged workspace before gate 1"
   [ "$(steps accept | tr '\n' '|')" = 'lake exe mitos-gate accept --all --lint-only|lake exe mitos-gate accept --all --judge|' ] \
     || fail "accept does not lint every plugin before it judges them"
   body rules | grep -qE '(^|[^A-Za-z0-9_./-])lake( |$)' && fail "rules runs Lake, so a red build would hide it"
@@ -418,16 +421,17 @@ mutate suite-conditional "$sh" "$suite" "  if false; then"$'\n'"$suite"$'\n'"  f
 mutate suite-twice "$sh" "$suite" "$suite"$'\n'"$suite"
 mutate suite-or-else "$sh" "$suite" "$suite || echo skipped"
 mutate oracle-test-dropped "$sh" $'  step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test\n' ''
-mutate missing-eval-lane "$sh" 'core eval gate-tests-0' 'core gate-tests-0'
-mutate split-eval-lane "$sh" 'core eval gate-tests-0' 'core eval eval-1 gate-tests-0'
+mutate missing-eval-lane "$sh" 'core eval eval-1 gate-tests-0' 'core eval-1 gate-tests-0'
+mutate missing-mutant-lane "$sh" 'core eval eval-1 gate-tests-0' 'core eval gate-tests-0'
+mutate split-eval-lane "$sh" 'core eval eval-1 gate-tests-0' 'core eval eval-1 eval-2 gate-tests-0'
 mutate eval-dispatch-noop "$sh" '      eval) eval_lane ;;' '      eval) : ;;'
+mutate mutant-dispatch-noop "$sh" '      eval-1) eval_mutants ;;' '      eval-1) : ;;'
+mutate mutant-dispatch-to-eval "$sh" '      eval-1) eval_mutants ;;' '      eval-1) eval_lane ;;'
 mutate missing-mutant-tests "$sh" ' lake --dir eval/mutants test --wfail -- --jobs 2' ' true -- --jobs 2'
 mutate swallowed-mutant-tests "$sh" '--record-dir "$out/mutants"' '--record-dir "$out/mutants" || true'
 mutate partial-mutant-tests "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants test --wfail -- --suite Gen '
 mutate listed-mutant-tests "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants test --wfail -- --list '
 mutate one-mutant-shard "$sh" ' eval/mutants test --wfail -- ' ' eval/mutants test --wfail -- --shard 0/2 '
-mutate mutants-not-awaited "$sh" 'background.sh wait mutant-suites' 'background.sh wait mutant-suites || true'
-mutate mutants-awaited-early "$sh" 'eval/oracle/leanimport" lean_imports' 'eval/oracle/leanimport" .github/scripts/background.sh wait mutant-suites'
 mutate comparator-not-paranoid "$sh" "mitos-gate core --paranoid" "mitos-gate core"
 mutate set-plus-e "$sh" 'cd "$(dirname "$0")/../.."' $'set +e\ncd "$(dirname "$0")/../.."'
 mutate set-o-errexit "$sh" $'cd "$(dirname "$0")/../.."\n' $'cd "$(dirname "$0")/../.."\nset +o errexit\n'
