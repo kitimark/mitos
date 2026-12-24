@@ -1,6 +1,7 @@
 import concurrent.futures
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -34,10 +35,10 @@ mutants = [
     ("gogrpcstub takes any Register function", "gogrpcstub.go", "between(fn.Name.Name, \"Register\", \"Server\")", "true"),
     ("gogrpcstub takes any descriptor type", "gogrpcstub.go", "!ok || t.Sel.Name != \"ServiceDesc\"", "!ok || t == nil"),
     ("gogrpcstub reads another field as the service name", "gogrpcstub.go", "ok && key.Name == \"ServiceName\"", "ok && key != nil"),
-    ("goimport keeps the source text", "goimport.go", "path, err := strconv.Unquote(spec.Path.Value)", "path, err := spec.Path.Value, error(nil)"),
+    ("goimport keeps the source text", "goimport.go", "path, err := strconv.Unquote(spec.Path.Value)", "path, err := spec.Path.Value, error(nil)\n\t\t_ = strconv.Unquote"),
     ("render keeps duplicates", "expected.go", "\trows = slices.Compact(rows)\n", ""),
     ("render drops the header", "expected.go", '\tb.WriteString(header + "\\n")\n', ""),
-    ("no control-character rule", "expected.go", "\t\t\t\tif r < 0x20 || r == 0x7f {", "\t\t\t\tif false {"),
+    ("no control-character rule", "expected.go", "\t\t\t\tif r < 0x20 || r == 0x7f {", "\t\t\t\tif _ = r; false {"),
     ("empty fields pass", "expected.go", '\t\t\tif f.Text == "" && !mayBeEmpty[[2]string{o.Type, f.Name}] {', "\t\t\tif false {"),
     ("goimport drops the alias", "goimport.go", "\t\tif spec.Name != nil {", "\t\tif false {"),
     ("goimport puts the alias after the path", "goimport.go", 'fields = append(fields, Field{"package", path})', 'fields = append([]Field{{"package", path}}, fields...)'),
@@ -48,7 +49,7 @@ mutants = [
     ("ghauses skips job-level uses", "ghauses.lean", "return (← direct job v) ++ (← gather", "return (← gather"),
     ("ghauses reads the last repeated key", "ghauses.lean", "  check doc.value\n", ""),
     ("check mode writes", "refresh.go", "\t\tif check {\n\t\t\tstate = \"differs\"\n\t\t}\n", ""),
-    ("the summary drops the tool", "refresh.go", "state, tool)", "state, \"\")"),
+    ("the summary drops the tool", "refresh.go", "state, tool)", "state, tool[:0])"),
     ("goenv ignores shadowing of a dot import", "goenv.go", "return imp.dot && !declaredInFile(fun) && envReaders[fun.Name]", "return imp.dot && envReaders[fun.Name]"),
     ("the control-character rule lets DEL pass", "expected.go", "\t\t\t\tif r < 0x20 || r == 0x7f {", "\t\t\t\tif r < 0x20 {"),
     ("ghauses refuses only a repeated uses", "ghauses.lean", "    if t ∈ ts then", "    if t = \"uses\" ∧ t ∈ ts then"),
@@ -70,14 +71,14 @@ mutants = [
     ("refresh follows links", "refresh.go", "\tif !dir && !fi.Mode().IsRegular() {", "\tif !dir && fi.IsDir() {"),
     ("a linked directory passes", "refresh.go", "\tif dir && !fi.IsDir() {", "\tif false {"),
     ("non-regular case files pass", "refresh.go", "\t\tif !e.Type().IsRegular() {", "\t\tif false {"),
-    ("a later argument may start with -", "refresh.go", "\t\tif strings.HasPrefix(a, \"-\") {", "\t\tif false {"),
+    ("a later argument may start with -", "refresh.go", "\t\tif strings.HasPrefix(a, \"-\") {", "\t\tif _ = a; false {"),
     ("trace reads a conflict as one answer", "trace/derive.go", '\t\to.outcome = "conflict"\n', '\t\to.outcome = "one"\n'),
     ("trace calls a provisional answer unique", "trace/derive.go", "len(reasons) == 0 && len(gaps) == 0", "len(reasons) == 0"),
     ("trace binds a key of another workload", "trace/derive.go", 'o.text("workload") == w.text("workload") && ', ""),
     ("trace binds across environments", "trace/derive.go", 'o.text("environment") == environment && o.text("workload") == w', 'o.text("workload") == w'),
     ("trace binds another key", "trace/derive.go", ' && o.text("key") == key', ""),
     ("trace counts a test double as a registration", "trace/derive.go", 'fs.pick("production", "registration"', 'fs.pick("", "registration"'),
-    ("trace selects a registration of another program", "trace/derive.go", 'program != w.text("program")', "false"),
+    ("trace selects a registration of another program", "trace/derive.go", 'program != w.text("program")', "len(program) < 0"),
     ("trace ignores a withdrawal", "trace/derive.go", " && !slices.Contains(v.withdraw, o.id)", ""),
     ("trace ignores a skip", "trace/derive.go", "\t\t\t!slices.Contains(v.skip, o.file()) && ", "\t\t\t"),
     ("trace accepts a splice", "trace/labels.go", '\treturn "no-such-occurrence", nil', '\treturn "", nil'),
@@ -92,9 +93,9 @@ mutants = [
     ("a new call site has no label", "trace/testdata/status/repos/checkout/cmd/checkout/main.go", "\treturn nil\n}\n", "\tclient.Check(ctx, nil)\n\treturn nil\n}\n"),
     ("leanimport reads one level of nested comments", "leanimport/check.go", "depth, j = depth+1, j+2", "depth, j = depth, j+2"),
     ("leanimport ignores an import after the end", "leanimport/check.go", "\tif moreHeader.MatchString(src[i:]) {", "\tif false {"),
-    ("leanimport splits an escaped name at its dots", "leanimport/check.go", "case r == '.' && !escaped:", "case r == '.':"),
+    ("leanimport splits an escaped name at its dots", "leanimport/check.go", "case r == '.' && !escaped:", "case r == '.' && (escaped || !escaped):"),
     ("leanimport maps an executable root for importers", "leanimport/lake.go", "\t\t\tif t.kind == \"exe\" {\n\t\t\t\tadd(", "\t\t\tif false {\n\t\t\t\tadd("),
-    ("leanimport ignores srcDir", "leanimport/lake.go", "return path.Join(p.repo, p.dir, src)", "return path.Join(p.repo, p.dir)"),
+    ("leanimport ignores srcDir", "leanimport/lake.go", "return path.Join(p.repo, p.dir, src)", "return path.Join(p.repo, p.dir, src[:0])"),
     ("leanimport lets A.+ hold A", "leanimport/lake.go", "isPrefix(root, module) && len(root) < len(module)", "isPrefix(root, module)"),
     ("leanimport calls an answer with unexamined packages unique", "leanimport/lake.go", "complete = complete && p.mapping == \"toml\"", "complete = true"),
     ("leanimport follows a .. component", "leanimport/lake.go", " && s != \"..\"", ""),
@@ -133,7 +134,7 @@ mutants = [
     ("a new pinned use has no label", "leandecl/testdata/mitos/repos/mitos/run/MitosRun/Output.lean", "Impl.resolve", "Impl.resolve, Impl.resolve"),
     ("leanimpact keeps one of two providers", "leanimpact/check.go", "for _, p := range to {", "for _, p := range to[:min(1, len(to))] {"),
     ("leanimpact ignores a withdrawal", "leanimpact/check.go", "if slices.Contains(withdraw, o.id) {", "if false {"),
-    ("leanimpact ignores a missing repository", "leanimpact/check.go", "return slices.Contains(unpinned, file) || slices.Contains(unpinned, repo)", "return slices.Contains(unpinned, file)"),
+    ("leanimpact ignores a missing repository", "leanimpact/check.go", "return slices.Contains(unpinned, file) || slices.Contains(unpinned, repo)", "return slices.Contains(unpinned, file) || slices.Contains(unpinned[:0], repo)"),
     ("leanimpact hides an unreadable importer", "leanimpact/check.go", "if g.modules[file] != \"\" && slices.Contains(f.unreadable, file) {", "if false {"),
     ("leanimpact stops at direct importers", "leanimpact/check.go", "(p[1] == of || in[p[1]])", "p[1] == of"),
     ("a leanimpact label loses a downstream module", "leanimpact/testdata/mitos/impact.tsv", "score\tbase\tmitos/core/Mitos/Impl/Resolve.lean\tmitos\teval/score/GoEnvBench.lean\tGoEnvBench\t4\tenvbench-2,envbench-4\tno\n", ""),
@@ -197,17 +198,24 @@ def run(i, mutant):
     skip = ["-skip", "/^(" + "|".join(m for m in leans if m not in own) + ")$"]
     r = subprocess.run(["go", "test", "-count=1", "-failfast", *skip, package], cwd=dir, env=env, capture_output=True, text=True)
     shutil.rmtree(dir)
-    return r.returncode != 0
+    # A mutant that does not build, or fails the vet that go test runs first, plants no bug for a test
+    # to catch, so it is broken and not caught.
+    if r.returncode != 0 and re.search(r"^FAIL\t\S+ \[(build|setup) failed\]$", r.stdout, re.MULTILINE):
+        return "broken", r.stdout + r.stderr
+    return ("caught" if r.returncode != 0 else "missed"), r.stdout
 
 
 if work.exists():
     shutil.rmtree(work)
 work.mkdir(parents=True)
 with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
-    killed = list(pool.map(run, range(len(mutants)), mutants))
-caught = 0
-for (name, _, _, _), k in zip(mutants, killed):
-    caught += k
-    print(f"{'caught' if k else 'MISSED'}: {name}")
-print(f"{caught} of {len(mutants)} mutants caught")
-sys.exit(0 if caught == len(mutants) else 1)
+    results = list(pool.map(run, range(len(mutants)), mutants))
+counts = {"caught": 0, "missed": 0, "broken": 0}
+for (name, _, _, _), (verdict, out) in zip(mutants, results):
+    counts[verdict] += 1
+    if verdict == "broken":
+        print(f"BROKEN: {name} does not build or fails go vet:\n{out}")
+    else:
+        print(f"{'caught' if verdict == 'caught' else 'MISSED'}: {name}")
+print(f"{counts['caught']} of {len(mutants)} mutants caught, {counts['broken']} broken")
+sys.exit(0 if counts["caught"] == len(mutants) else 1)
