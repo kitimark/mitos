@@ -371,7 +371,7 @@ command finds a module by that file name alone (#332). `GhaUses` and
 `ToyRequire` also have only source files.
 
 [`Models/LeanFiles.lean`](../examples/acme/Models/LeanFiles.lean) holds the same kind of policy for
-Lean files, and no accepted plugin uses it yet (#1390). It reads a copy under `vendor/` as
+Lean files, which `LeanImport` uses. It reads a copy under `vendor/` as
 `vendored-source` and a cheat case, a mutant or a file under `testdata/` as `fixture`.
 
 `excluded` in graph.json names the plugin, repository, path and reason.
@@ -397,6 +397,8 @@ and refuse a report with an edge that its observations do not show.
 An observation that no rule takes and that is not unresolved counts as incomplete coverage:
 graph.md gives the number as `unused`, and the viewers and `verify` print it as
 `outside the rules`. A new model needs a rule in the table to join the graph.
+No rule takes `lean.import`: an import joins a file only through the Lake context that
+builds it (#1390). None takes `lean.header` either, so each Lean file read adds to the count.
 No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
 a replaced module can name the wrong provider, and the count says that such lines exist.
 

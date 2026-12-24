@@ -623,9 +623,10 @@ def declaring (ctx : Context) : CheckM Unit := do
   let shape := fun (kind key : String) (fields : List String) =>
     let names := ",".intercalate (fields.map fun f => s!"\"{f}\"")
     s!"\{\"fields\":[{names}],\"key\":\{\"kind\":\"{kind}\",\"parts\":[\{\"field\":\"{key}\"}]}}"
-  let line := fun (name scope site : String) (shapes : List String) =>
-    s!"\{\"gap\":false,\"name\":\"{name}\",\"scope\":\"{scope}\",\"shapes\":[" ++
+  let lineOf := fun (gap : Bool) (name scope site : String) (shapes : List String) =>
+    s!"\{\"gap\":{gap},\"name\":\"{name}\",\"scope\":\"{scope}\",\"shapes\":[" ++
       ",".intercalate shapes ++ s!"],\"site\":\"{site}\"}\n"
+  let line := lineOf false
   let reviewed : List (String × String) :=
     [ ("GhaUses", line "gha.uses" "build" "value" [shape "gha-uses" "value" ["value"]]),
       ("GoEnv", line "go.env-read" "runtime" "key" [shape "env" "key" ["key"]]),
@@ -634,6 +635,14 @@ def declaring (ctx : Context) : CheckM Unit := do
       ("GoMod", line "go.module" "runtime" "module" [shape "go-module" "module" ["module"]] ++
         line "go.requirement" "runtime" "module" [shape "go-module" "module" ["module", "version"]] ++
         line "go.replace" "runtime" "module" ["{\"fields\":[\"module\",\"target\"]}"]),
+      ("LeanImport", line "lean.import" "build" "import"
+          (([["import", "name"], ["public", "import", "name"], ["meta", "import", "name"],
+            ["public", "meta", "import", "name"], ["import", "all", "name"],
+            ["meta", "import", "all", "name"]] : List (List String)).map (shape "lean-module" "name")) ++
+        line "lean.header" "build" "end" ["{\"fields\":[\"end\"]}", "{\"fields\":[\"end\",\"module\"]}",
+          "{\"fields\":[\"end\",\"prelude\"]}", "{\"fields\":[\"end\",\"module\",\"prelude\"]}"] ++
+        lineOf true "lean.header-invalid" "build" "at" ["{\"fields\":[\"at\"]}"] ++
+        lineOf true "lean.header-unsupported" "build" "at" ["{\"fields\":[\"at\"]}"]),
       ("ToyRequire", line "toy.requirement" "runtime" "name" [shape "toy" "name" ["name"]]) ]
   expectEq "every plugin has a reviewed declaration"
     (← workspacePlugins (acme ctx)).toOption (some (reviewed.map (·.1)))

@@ -294,6 +294,17 @@ private def reviewed : List (String × List Mitos.ObsType) :=
    ("GoMod", [type "go.module" .runtime "module" "go-module" [["module"]],
      type "go.requirement" .runtime "module" "go-module" [["module", "version"]],
      { name := "go.replace", scope := .runtime, site := "module", shapes := [⟨["module", "target"], none⟩] }]),
+   ("LeanImport",
+     [{ name := "lean.import", scope := .build, site := "import"
+        shapes := [["import", "name"], ["public", "import", "name"], ["meta", "import", "name"],
+          ["public", "meta", "import", "name"], ["import", "all", "name"],
+          ["meta", "import", "all", "name"]].map (⟨·, some ⟨"lean-module", [.field "name"]⟩⟩) },
+      { name := "lean.header", scope := .build, site := "end"
+        shapes := [["end"], ["end", "module"], ["end", "prelude"], ["end", "module", "prelude"]].map
+          (⟨·, none⟩) },
+      { name := "lean.header-invalid", scope := .build, site := "at", shapes := [⟨["at"], none⟩], gap := true },
+      { name := "lean.header-unsupported", scope := .build, site := "at", shapes := [⟨["at"], none⟩]
+        gap := true }]),
    ("ToyRequire", [type "toy.requirement" .runtime "name" "toy" [["name"]]])]
 
 /-- For each plugin, with the declaration its built worker printed: a mark of each declared type and
@@ -311,15 +322,17 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
     (readBy ruleRows p, table.asks .dependency p)
   ("each model declares what was reviewed",
     base.plugins.map (fun p => (p.name, p.types)) == reviewed) ::
-  ("the rules read these types, and each other declared type with a key but a toy requirement is asked about",
+  ("the rules read these types, and each other declared type with a key but a toy requirement and a Lean import is asked about",
     ruleRows == [⟨"go.require", [], [["go.requirement"], ["go.module"]]⟩,
       ⟨"go.import-root", [], [["go.import"], ["go.module"]]⟩] &&
     (all.filter fun t => t.shapes.any (·.key.isSome)).map (fun t => (t.name, spoken t)) ==
       [("gha.uses", (false, true)), ("go.env-read", (false, true)), ("go.import", (true, true)),
-        ("go.module", (true, false)), ("go.requirement", (true, true)), ("toy.requirement", (false, false))]) ::
+        ("go.module", (true, false)), ("go.requirement", (true, true)), ("lean.import", (false, false)),
+        ("toy.requirement", (false, false))]) ::
   base.plugins.flatMap fun plugin =>
   [Mitos.Role.source, .test, .example, .generated, .vendored, .fixture].flatMap fun role =>
-    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcd", "0", role⟩
+    -- Each field of a mark takes one byte, so the text is as long as the longest field list tried.
+    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcde", "0", role⟩
     let gathered (judged : List ResultCache.Row) : Gathered :=
       { repos := [src.repo], plugins := [plugin], judged, skipped := [], excluded := [],
         notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
@@ -362,20 +375,20 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
      (s!"{plugin.name}: each declared type and shape is admitted and verifies in role {repr role}",
         !own.isEmpty && own.all fun (t, fields) =>
           (judge t fields).1.ends == .read 1 && agrees (forge t fields) true &&
-          -- One observation is asked about, provides, or is listed as unused.
+          -- One observation is asked about, provides, or is listed as unused. A gap is none of them.
           (forge t fields).unresolved.length == (if t.shapes.any (·.key.isSome) && (spoken t).2 then 1 else 0) &&
           (forge t fields).unused.length ==
-            (if t.shapes.any (·.key.isSome) && ((spoken t).1 || (spoken t).2) then 0 else 1)),
+            (if t.gap || t.shapes.any (·.key.isSome) && ((spoken t).1 || (spoken t).2) then 0 else 1)),
      (s!"{plugin.name}: every other type or field list is refused and does not verify in role {repr role}",
         foreign.length ≥ 5 && !reshaped.isEmpty && (foreign ++ reshaped).all fun (t, fields) =>
           (judge t fields).1.ends == .refused (.undeclared t.name fields) && (judge t fields).2.isNone &&
           agrees (forge t fields) false),
-     (s!"{plugin.name}: another scope does not verify where the observation differs, and a gap never does, " ++
+     (s!"{plugin.name}: another scope does not verify where the observation differs, and the other gap flag never does, " ++
         s!"in role {repr role}",
         own.all fun (t, fields) =>
           ([Mitos.Scope.runtime, .dev, .test, .build].all fun s =>
             agrees (forge { t with scope := s } fields) (s.within role == t.scope.within role)) &&
-          agrees (forge { t with gap := true, shapes := [{ fields }] } fields) false)]
+          agrees (forge { t with gap := !t.gap, shapes := [{ fields }] } fields) false)]
 
 /-- Compare both verifier verdicts against independent jq edits, including the
 external checker's existing tampering cases. One trusted selection suffices for all

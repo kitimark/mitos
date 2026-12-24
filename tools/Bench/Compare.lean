@@ -38,7 +38,7 @@ theorem parsed_revisions {args : List String} {p : Plan} {dest : String}
   · contradiction
 
 /-- The plugins that both arms run. The observer checks each arm's `Plugins/` against them. -/
-def plugins : List String := ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
+def plugins : List String := ["GhaUses", "GoEnv", "GoImport", "GoMod", "LeanImport", "ToyRequire"]
 
 structure Job where
   pair : Nat

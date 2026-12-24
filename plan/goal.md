@@ -68,7 +68,7 @@ tracks implementation.
 | Call, contract, registration and definition | No end-to-end query | Direct Go gRPC trace, including candidate source locations |
 | Deployment | No extracted service bindings | One scoped, anchored YAML binding form |
 | Reverse impact | `ImpactCorrect` in the [core](../core/Mitos/Core/Spec/Rules.lean) | Retain reachability guarantees. A dedicated command and PR checks remain future work. |
-| Lean source analysis | No accepted Lean source extractor | [Parallel pilot](phase-4.md#lean-source-pilot) on Mitos, with module impact and declaration diagnostics |
+| Lean source analysis | [LeanImport](../examples/acme/Plugins/LeanImport.lean) reads the imports of a file. No query uses them yet | [Parallel pilot](phase-4.md#lean-source-pilot) on Mitos, with module impact and declaration diagnostics |
 
 ## Lean source investigations
 

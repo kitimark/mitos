@@ -269,8 +269,7 @@ def report(out):
         jsonSha256=sha(data), markdownSha256=sha(markdown),
         failed=len(graph["refused"]) + sum("read" not in row["ends"] for row in graph["files"]),
         **{k: len(graph[k]) for k in ["files", "edges", "unresolved", "skipped"]},
-        # Version 3 of the report holds the observations. Each of these plugins' types has a view
-        # row, so the number is that of the facts too.
+        # The report holds observations, and the pinned counts call them facts.
         facts=len(graph["observations"]))
 
 

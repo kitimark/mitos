@@ -46,7 +46,9 @@ produced 390 file and plugin combinations, 1,370 facts, 2 edges, 1,366
 unresolved rows and zero skips or refusals. Comparisons require these
 counts, and matching reports from both arms on every scan. The report
 hashes are not kept here, because a report holds each plugin's inputs
-digest.
+digest. `LeanImport` joined later and reads none of the inputs, neither here nor in the full
+profile: the sample has no `.lean` file, and neither do the 13 pinned trees of
+[run/repos.tsv](../../run/repos.tsv).
 
 | File | SHA-256 |
 | --- | --- |

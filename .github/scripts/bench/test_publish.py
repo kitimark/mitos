@@ -38,7 +38,7 @@ def comparison():
     summary = dict(outcome="equivalent", firstScans="faster", matchingEvidence=reference,
                    speedup="repeatable", pairs=[dict(baseMs=900, headMs=600)] * 5,
                    base=stats(900), head=stats(600))
-    plugins = ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]
+    plugins = ["GhaUses", "GoEnv", "GoImport", "GoMod", "LeanImport", "ToyRequire"]
     return dict(schema="mitos-bench/1", harness=REQUEST["base"], rows=rows, summary=summary,
                 plan=dict(profile="sample", request=plan, plugins=plugins))
 
