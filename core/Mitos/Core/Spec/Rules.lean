@@ -12,8 +12,6 @@ A `Table` says, for each `Question`, which chains of observations answer it. A r
 steps, and each step sees only the observations that its own chain has already taken, so taking an
 observation away can never make a new answer. The resolver is specified, and later proved, once for
 any table that is `Ok`. A new relation adds rows.
-
-The resolver of `Mitos.Spec.Obligation` stays in force until these statements replace it.
 -/
 
 namespace Mitos.Rules
@@ -371,6 +369,11 @@ def Edge.pairs (e : Edge) : List (String × String) :=
   (e.providingRepo :: e.through).map (·, e.requiringRepo)
 
 /-! ## Statements -/
+
+/-- Lists with the same members, so that Lean can decide what a statement says of one scan. -/
+instance {α : Type} [DecidableEq α] (l m : List α) : Decidable (∀ x, x ∈ l ↔ x ∈ m) :=
+  decidable_of_iff ((∀ x ∈ l, x ∈ m) ∧ ∀ x ∈ m, x ∈ l)
+    ⟨fun h x => ⟨h.1 x, h.2 x⟩, fun h => ⟨fun x => (h x).1, fun x => (h x).2⟩⟩
 
 /-- `s` is the observation that `f` is about. -/
 def Finding.About (f : Finding) (S : Scan) (s : Placed) : Prop := s ∈ S.placed ∧ s.id = f.subject

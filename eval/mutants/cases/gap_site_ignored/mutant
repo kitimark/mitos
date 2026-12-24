@@ -1,0 +1,5 @@
+why=Counts a gap wherever it is, so an unsupported binding of the test environment unsettles the answer for production.
+breaks=resolve_gaps_exact resolve_status_honest
+file=Mitos/Impl/Rules/Index.lean
+find=stands st c h ||
+replace=could st h ||

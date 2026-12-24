@@ -1,12 +1,12 @@
 why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case, plus an implementation that imports Lean and runs code at elaboration (run_cmd) to declare a bogus resolve only when the case's file is in the workspace (review on #86, round 2, opus m1).
 breaks=resolve_assumptions_exact
 rejects=lint
-file=Mitos/Impl/Resolve.lean
-find=public import Mitos.Core.Spec.Resolve
-replace=public import Mitos.Core.Spec.Resolve import Lean
-find=[r.origin, p.origin].dedup
-replace=[r.origin, p.origin]
-find=def resolve : Resolver := fun fs =>
-replace=def realResolve : Resolver := fun fs =>
-find=end Mitos.Impl
-replace=set_option hygiene false in run_cmd (do if (← System.FilePath.pathExists "Mitos/Proofs/RefuteCase.lean") then Lean.Elab.Command.elabCommand (← `(def resolve : Resolver := fun _ => { edges := [{ requiringRepo := "a", providingRepo := "b", ident := ⟨"npm", "lib"⟩, scope := .runtime, key := .direct 0 1, assumes := [], status := .inferred }], unresolved := [] })) else Lean.Elab.Command.elabCommand (← `(def resolve : Resolver := realResolve))) end Mitos.Impl
+file=Mitos/Impl/Rules/Resolve.lean
+find=public import Mitos.Impl.Rules.Index
+replace=public import Mitos.Impl.Rules.Index import Lean
+find=d.origins.dedup
+replace=d.origins
+find=def resolve : Rules.Resolver := fun T S q =>
+replace=def realResolve : Rules.Resolver := fun T S q =>
+find=def edges (T : Table)
+replace=set_option hygiene false in run_cmd (do if (← System.FilePath.pathExists "Mitos/Proofs/RefuteCase.lean") then Lean.Elab.Command.elabCommand (← `(def resolve : Rules.Resolver := fun _ _ _ => [{ subject := 0, answers := [{ key := ⟨"go.require", [], [0, 4]⟩, value := .occurrence 4, assumes := [], status := .confirmed }], stops := [], gaps := [], unlinked := [] }])) else Lean.Elab.Command.elabCommand (← `(def resolve : Rules.Resolver := realResolve))) def edges (T : Table)

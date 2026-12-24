@@ -16,20 +16,6 @@ open Run (Placed)
 
 /-! ## Lookups -/
 
-theorem bucket_getD {κ : Type} [BEq κ] [LawfulBEq κ] [Hashable κ] [LawfulHashable κ]
-    (key : Placed → Option κ) (ps : List Placed) (k : κ) :
-    (bucket key ps).getD k [] = ps.filter fun p => key p == some k := by
-  induction ps with
-  | nil => simp [bucket]
-  | cons p ps ih =>
-    simp only [bucket, List.foldr_cons] at ih ⊢
-    cases h : key p with
-    | none => simpa [h] using ih
-    | some k' =>
-      by_cases hk : k' = k
-      · subst hk; simp [h, ih]
-      · simp [h, hk, ih, Std.HashMap.getD_insert]
-
 theorem next_eq (ps : List Placed) (st : Rules.Step) (c : List Placed) :
     (index ps).next st c = ps.filter (st.takes c) := by
   have sub : ∀ q : Placed → Bool, (∀ p, st.takes c p = true → q p = true) →
@@ -39,13 +25,11 @@ theorem next_eq (ps : List Placed) (st : Rules.Step) (c : List Placed) :
     cases ht : st.takes c p with
     | false => simp
     | true => simp [h p ht]
-  unfold Index.next index
-  dsimp only
+  simp only [Index.next, index, lookup_eq]
   split
   · rename_i t f ht hj
     split
     · rename_i i hi
-      rw [bucket_getD]
       refine sub _ fun p hp => ?_
       simp only [Rules.Step.takes, Rules.Step.joins, hj, hi, ht, Bool.and_eq_true] at hp
       obtain ⟨⟨⟨⟨hg, h1⟩, -⟩, h2⟩, -⟩ := hp
@@ -54,7 +38,6 @@ theorem next_eq (ps : List Placed) (st : Rules.Step) (c : List Placed) :
       refine (List.filter_eq_nil_iff.2 fun p _ hp => ?_).symm
       simp [Rules.Step.takes, Rules.Step.joins, hj, hi] at hp
   · rename_i t ht hj
-    rw [bucket_getD]
     refine sub _ fun p hp => ?_
     simp only [Rules.Step.takes, ht, Bool.and_eq_true] at hp
     obtain ⟨⟨⟨⟨hg, h1⟩, -⟩, -⟩, -⟩ := hp
@@ -93,7 +76,7 @@ def hold (ps : List Placed) (g : Gap) : Held :=
 
 theorem held_eq (S : Scan) : held S = S.gaps.map (hold S.placed) := by
   refine List.map_congr_left fun g _ => ?_
-  cases g <;> simp [hold, bucket_getD]
+  cases g <;> simp [hold, lookup_eq]
 
 theorem stands_eq (ps : List Placed) (st : Rules.Step) (c : List Placed) (g : Gap) :
     stands st c (hold ps g) = g.stands ps st c := by
@@ -225,9 +208,9 @@ theorem resolve_eq : resolve = Plain.resolve := by
   funext T S q
   exact List.map_congr_left fun s _ => findingOf_eq T S q s
 
-theorem edgeBy_eq (ps : List Placed) : edgeBy (bucket (some ·.id) ps) = edgeOf ps := by
+theorem edgeBy_eq (ps : List Placed) : edgeBy (lookup (some ·.id) ps) = edgeOf ps := by
   funext a
-  simp [edgeBy, edgeOf, chainOf, bucket_getD, List.head?_filter]
+  simp [edgeBy, edgeOf, chainOf, lookup_eq, List.head?_filter]
 
 theorem edges_eq : edges = Plain.edges := by
   funext T S

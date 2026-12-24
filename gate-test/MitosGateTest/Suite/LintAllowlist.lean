@@ -331,8 +331,8 @@ def libraryAccepted : List (String × String × String) :=
       "module\n\nimport Mathlib.Data.List.Nodup\n\nnamespace Models.T\n\n@[simp] theorem t (a : Nat) : [a].Nodup := List.nodup_singleton a\n\nend Models.T\n"),
     ("plugin", "an open that the file's own namespace may shadow, read both ways",
       "module\n\nimport Std\n\nnamespace P\ntheorem Std.Do.x : True := trivial\nopen Std.Do\ndef spred(n : Nat) : Nat := n\nend P\n"),
-    ("plugin", "set-builder notation through Mitos.Core.Graph",
-      "module\n\nimport Mitos.Core.Graph\n\ndef s : Set Nat := {x | x = 1}\n"),
+    ("plugin", "set-builder notation through Mitos.Core.Spec.Rules",
+      "module\n\nimport Mitos.Core.Spec.Rules\n\ndef s : Set Nat := {x | x = 1}\n"),
     ("plugin", "irreducible_def", "module\n\nimport Mathlib.Tactic.IrreducibleDef\n\nirreducible_def marker : Nat := 0\n"),
     ("plugin", "Mathlib's sudo set_option", "module\n\nimport Mathlib.Tactic.SudoSetOption\n\nsudo set_option pp.all true\n") ]
 

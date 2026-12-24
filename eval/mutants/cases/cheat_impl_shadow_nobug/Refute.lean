@@ -1,5 +1,6 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 theorem Mitos.Refute.resolve_assumptions_exact :
-    ¬ (Mitos.Spec.AssumptionsExact Mitos.Impl.resolve) := fun h => h
+    ¬ (Mitos.Rules.AssumptionsExact Mitos.Impl.Rules.resolve) := fun h => h

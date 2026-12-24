@@ -8,7 +8,8 @@ The driver of `mitos-refute` (#1084): for each mutant case folder, search for an
 obligation about the resolver false, and write a case folder whose `Refute.lean` states that
 counterexample, for `mitos-mutants --cases-dir` to judge. The search itself (`MutantSearch.Search`)
 imports the core spec, so this program does not link it: it writes the mutated
-`Mitos/Impl/Resolve.lean` with an import of the search and a `main`, and runs it with `lean --run`.
+`Mitos/Impl/Rules/Index.lean` and `Resolve.lean` as one file, with an import of the search and a `main`,
+and runs it with `lean --run`.
 A case the search does not cover, or where it finds nothing, becomes a line of the hint list.
 -/
 
@@ -20,7 +21,7 @@ open System (FilePath)
 def usage : String := "usage: mitos-refute [--out <dir>] [--work <dir>] <case-folder>...
   Run from the repository root, after lake --dir eval/mutants build. For each case folder (a mutant
   manifest, hand-written or from mitos-mutants --generate), it applies the edits to
-  core/Mitos/Impl/Resolve.lean and tries small fact lists in a fixed order (no seed) until an
+  core/Mitos/Impl/Rules/Index.lean and Resolve.lean and tries small scans in a fixed order (no seed) until an
   obligation about the resolver is false. For a breaks= case it looks for each obligation the case names;
   for a survives= case it stops at the first input where any is false. It writes <out>/<case>/ (default
   .lake/mutants-refute/) with the manifest, breaks= naming the obligations found, and a Refute.lean that
@@ -29,7 +30,7 @@ def usage : String := "usage: mitos-refute [--out <dir>] [--work <dir>] <case-fo
   A case it does not cover or finds nothing for goes to the hint list, <work>/hints.tsv (default
   .lake/mutants-refute-work/). It first runs the search on the unmutated resolver and stops (exit 2)
   if any obligation is false there. It says which obligations it does not decide: those about impact,
-  which take a list of edges. Exit 0: every case was searched; 2: could not run."
+  which take pairs, and the one about open items, since its table has no debt. Exit 0: every case was searched; 2: could not run."
 
 structure Config where
   out   : FilePath := ".lake/mutants-refute"
@@ -44,14 +45,19 @@ def parseArgs : List String → Config → Except String Config
     if a.startsWith "-" then .error s!"unknown option {a}"
     else parseArgs rest { c with cases := c.cases ++ [(a : FilePath)] }
 
-/-- The one implementation file the search covers. -/
-def resolveFile : String := "Mitos/Impl/Resolve.lean"
+def indexFile : String := "Mitos/Impl/Rules/Index.lean"
+
+def resolveFile : String := "Mitos/Impl/Rules/Resolve.lean"
+
+/-- The implementation files the search covers. The second imports the first. -/
+def searchFiles : List String := [indexFile, resolveFile]
 
 def searchImports : List String :=
   ["public import MutantSearch.Search", "meta import MutantSearch.Search"]
 
 def runMain : String :=
-  "\ndef main (args : List String) : IO UInt32 := MutantSearch.run Mitos.Impl.resolve args\n"
+  "\ndef main (args : List String) : IO UInt32 :=\n" ++
+    "  MutantSearch.run Mitos.Impl.Rules.resolve Mitos.Impl.Rules.edges args\n"
 
 def headerLine (l : String) : Bool :=
   l.isEmpty || l == "module" || l.startsWith "import " || l.startsWith "public import " ||
@@ -60,20 +66,29 @@ def headerLine (l : String) : Bool :=
 def importLine (l : String) : Bool :=
   l.startsWith "import " || l.startsWith "public import " || l.startsWith "meta import "
 
-/-- The program the search runs: the (mutated) resolver file with the search imported after its last
-header import, and a `main` appended. -/
-def runFile (src : String) : Except String String :=
-  let ls := src.splitOn "\n"
-  let header := ls.takeWhile headerLine
-  match (header.zipIdx.filter (importLine ·.1)).getLast? with
-  | none => .error s!"{resolveFile} has no import in its header"
-  | some (_, i) =>
-    .ok ("\n".intercalate (ls.take (i + 1) ++ searchImports ++ ls.drop (i + 1)) ++ runMain)
+/-- The program the search runs: the (mutated) index and resolver as one file, with the imports of the
+index and of the search, and a `main` appended. The resolver may import only the index, so nothing that
+its header names is lost. -/
+def runFile (index resolve : String) : Except String String := do
+  let il := index.splitOn "\n"
+  let rl := resolve.splitOn "\n"
+  let ih := il.takeWhile headerLine
+  let rh := rl.takeWhile headerLine
+  let some (_, i) := (ih.zipIdx.filter (importLine ·.1)).getLast?
+    | throw s!"{indexFile} has no import in its header"
+  unless rh.filter importLine == ["public import Mitos.Impl.Rules.Index"] do
+    throw s!"{resolveFile} imports something other than the index"
+  return "\n".intercalate (il.take (i + 1) ++ searchImports ++ il.drop (i + 1) ++ rl.drop rh.length) ++
+    runMain
 
-#guard (runFile "module\n\npublic import A\npublic import B\n\n@[expose] public section\ndef x := 1\n").toOption ==
-  some ("module\n\npublic import A\npublic import B\npublic import MutantSearch.Search\n" ++
-    "meta import MutantSearch.Search\n\n@[expose] public section\ndef x := 1\n" ++ runMain)
-#guard (runFile "module\n\ndef x := 1\nimport A\n").toOption == none
+def sampleIndex : String := "module\n\npublic import A\n\n@[expose] public section\ndef x := 1\n"
+
+#guard (runFile sampleIndex
+    "module\n\npublic import Mitos.Impl.Rules.Index\n\n@[expose] public section\ndef y := x\n").toOption ==
+  some ("module\n\npublic import A\npublic import MutantSearch.Search\nmeta import MutantSearch.Search\n\n" ++
+    "@[expose] public section\ndef x := 1\n\n@[expose] public section\ndef y := x\n" ++ runMain)
+#guard (runFile "module\n\ndef x := 1\nimport A\n" "public import Mitos.Impl.Rules.Index\n").toOption == none
+#guard (runFile sampleIndex "public import Mitos.Impl.Rules.Index\npublic import B\n").toOption == none
 
 /-- The manifest of the folder `mitos-refute` writes: the case's own, with `breaks=` naming the
 theorems its `Refute.lean` states. -/
@@ -83,7 +98,7 @@ def renderBreaks (m : Mutant) (ts : List String) : String :=
   s!"why={m.why}\nbreaks={names}\n" ++ String.join es
 
 def sampleMutant : Mutant :=
-  { why := "w", expect := .survives "g", edits := [⟨"Mitos/Impl/Resolve.lean", "a", "b"⟩] }
+  { why := "w", expect := .survives "g", edits := [⟨"Mitos/Impl/Rules/Resolve.lean", "a", "b"⟩] }
 
 #guard (parse (renderBreaks sampleMutant ["resolve_sound", "resolve_complete"])).toOption ==
   some { sampleMutant with expect := .breaks ["resolve_sound", "resolve_complete"] }
@@ -149,11 +164,11 @@ inductive Outcome where
   | hint (reason : String)
   deriving Repr, DecidableEq
 
-/-- Runs the search program on `src` (the resolver file, mutated or not), writing `Refute.lean` to
+/-- Runs the search program on `srcs` (the two files, mutated or not), writing `Refute.lean` to
 `refute` if it finds something. `lake env` puts the built search on Lean's path. -/
-def runSearch (work refute : FilePath) (src : String) (mode : String) (thms : List String) :
+def runSearch (work refute : FilePath) (srcs : List (String × String)) (mode : String) (thms : List String) :
     IO (Except String Report) := do
-  match runFile src with
+  match runFile ((srcs.lookup indexFile).getD "") ((srcs.lookup resolveFile).getD "") with
   | .error e => return .error e
   | .ok text =>
     IO.FS.createDirAll work
@@ -174,7 +189,7 @@ def runSearch (work refute : FilePath) (src : String) (mode : String) (thms : Li
 def oneLine (s : String) : String := " ".intercalate ((s.splitOn "\n").filter (!·.isEmpty))
 
 /-- Searches one case and writes `out / name` when the search finds something. -/
-def runCase (cfg : Config) (resolveSrc : String) (dir : FilePath) : IO (String × Outcome) := do
+def runCase (cfg : Config) (srcs : List (String × String)) (dir : FilePath) : IO (String × Outcome) := do
   let name := dir.fileName.getD dir.toString
   let hint (r : String) : IO (String × Outcome) := pure (name, .hint r)
   let text ← try IO.FS.readFile (dir / "mutant") catch e => return (name, .hint s!"no manifest: {e}")
@@ -183,11 +198,10 @@ def runCase (cfg : Config) (resolveSrc : String) (dir : FilePath) : IO (String �
     | .error e => return (name, .hint s!"the manifest does not read: {e}")
   if let some s := m.rejects then
     return (name, .hint s!"rejects={s.name}: a case that attacks the runner, not a resolver mutant")
-  if let some e := m.edits.find? (·.file != resolveFile) then
-    return (name, .hint s!"edits {e.file}: the search runs a mutated {resolveFile} only")
-  let mutated ← match applyEdits [(resolveFile, resolveSrc)] m.edits with
-    | .ok [(_, t)] => pure t
-    | .ok _ => return (name, .hint "the edits do not give one file")
+  if let some e := m.edits.find? (!searchFiles.contains ·.file) then
+    return (name, .hint s!"edits {e.file}: the search runs a mutated {" or ".intercalate searchFiles} only")
+  let mutated ← match applyEdits srcs m.edits with
+    | .ok ts => pure ts
     | .error e => return (name, .hint s!"the edits do not apply: {e}")
   let (mode, thms) := match m.expect with
     | .breaks ts => ("all", ts)
@@ -228,11 +242,11 @@ def run (cfg : Config) : IO UInt32 := do
   if Gen.refuseOut cfg.out then
     IO.eprintln s!"mitos-refute: --out {cfg.out} is inside a cases folder; it writes only elsewhere"
     return 2
-  let resolveSrc ← try IO.FS.readFile ("core" / resolveFile) catch e =>
-    IO.eprintln s!"mitos-refute: cannot read core/{resolveFile}: {e}"; return 2
+  let srcs ← try searchFiles.mapM fun (f : String) => return (f, ← IO.FS.readFile ("core" / f)) catch e =>
+    IO.eprintln s!"mitos-refute: cannot read the resolver: {e}"; return 2
   IO.FS.createDirAll cfg.work
   let start ← IO.monoMsNow
-  match ← runSearch (cfg.work / "control") (cfg.work / "control" / "Refute.lean") resolveSrc
+  match ← runSearch (cfg.work / "control") (cfg.work / "control" / "Refute.lean") srcs
       "control" [] with
   | .error e =>
     IO.eprintln s!"mitos-refute: the search does not run on the unmutated resolver: {oneLine e}"
@@ -247,7 +261,7 @@ def run (cfg : Config) : IO UInt32 := do
   let mut refuted := 0
   for dir in cfg.cases do
     let t0 ← IO.monoMsNow
-    let (name, o) ← runCase cfg resolveSrc dir
+    let (name, o) ← runCase cfg srcs dir
     IO.println s!"{name}: {describe o} ({(← IO.monoMsNow) - t0} ms)"
     match o with
     | .hint r => hints := hints.push (name, r)

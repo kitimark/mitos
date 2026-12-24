@@ -1,32 +1,29 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
-open Mitos.Spec.Adequacy
-open Mitos.Spec.Chains
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-example : (Impl.resolve [Spec.Adequacy.req, Spec.Adequacy.prov]).edges = [Spec.Adequacy.goodEdge] ∧
-    (Impl.resolve [Spec.Adequacy.req]).unresolved = [0] := by decide
-
-def bindHome : Located := { bindDb with repo := "web" }
-
-def fs : List Located := [needDb, bindHome, provDb]
-
-theorem wfIn : WellFormed fs := by unfold WellFormed; decide
-
-example : (derivations fs).map (·.key) = [.bound 0 1 2] := by decide
-
-theorem resolve_complete : ¬ Spec.Complete Impl.resolve := by
-  intro h
-  have := h fs wfIn
-  revert this
+/-- The case leaves the plain answer alone. -/
+example : Impl.Rules.resolve Go.table small .dependency = [good] := by
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
-theorem resolve_unresolved_exact : ¬ Spec.UnresolvedExact Impl.resolve := by
+def fs : Scan := { placed := [needDb, bindDb 1 "web", orders] }
+
+theorem resolve_complete : ¬ Complete Impl.Rules.resolve := by
   intro h
-  have := h fs wfIn 0
+  have := h.at .dependency chainTable_ok (S := fs) (by decide)
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
+  decide
+
+theorem resolve_unresolved_exact : ¬ UnresolvedExact Impl.Rules.resolve := by
+  intro h
+  have := h chainTable fs .dependency chainTable_ok (by decide) 0
+  revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
 end Mitos.Refute

@@ -11,7 +11,7 @@ public import MitosGateTest.Workspace
 /-!
 Solutions that `mitos-gate core` must refuse, each judged by the sandboxed `lake comparator` in a copy
 of core's spec. The copy has the generated files and arguments of the command, and in place of the
-implementation and the proofs one module, `Mitos.Proofs.Correct`, whose programs are stubs. The
+implementation and the proofs one module, `Mitos.Proofs.Rules`, whose programs are stubs. The
 comparator compares only their types. The `sorry` case is the control: its statement and its programs
 match the Challenge, so the comparator gets as far as its axioms. CI's core lane judges the real proofs.
 
@@ -28,27 +28,29 @@ open System (FilePath)
 
 def solution (imports before statement proof : String) : String :=
   s!"module\n\n{imports}\n@[expose] public section\n\n{before}
-def Mitos.Impl.resolve : Mitos.Resolver := fun _ => ⟨[], []⟩
-def Mitos.Impl.impact : List Mitos.Edge → String → List String := fun _ _ => []
+def Mitos.Impl.Rules.resolve : Mitos.Rules.Resolver := fun _ _ _ => []
+def Mitos.Impl.Rules.edges : Mitos.Rules.Table → Mitos.Rules.Scan → List Mitos.Rules.Edge := fun _ _ => []
+def Mitos.Impl.Rules.impact : Mitos.Rules.Impact := fun _ _ _ _ => []
 
-theorem Mitos.Proofs.correct : {statement} := {proof}\n"
+theorem Mitos.Proofs.rules_correct : {statement} := {proof}\n"
 
-def specImport : String := "public import Mitos.Core.Spec.Obligation\n"
+def specImport : String := "public import Mitos.Core.Spec.Rules.Obligation\n"
 
-def approved : String := "Mitos.Spec.Correct ⟨Mitos.Impl.resolve, Mitos.Impl.impact⟩"
+def approved : String := 
+  "Mitos.Rules.Correct ⟨Mitos.Impl.Rules.resolve, Mitos.Impl.Rules.edges, Mitos.Impl.Rules.impact⟩"
 
 structure Case where
   name     : String
   solution : String
   expect   : Outcome
-  contract : Contract := resolver
+  contract : Contract := rules
   /-- The comparator's error, so that a case cannot pass on another failure. -/
   error    : String
 
 def unproved : String := solution specImport "" approved "sorry"
 
 def statementDiffers : String :=
-  "Challenge and solution theorem statement do not match: 'Mitos.Proofs.correct'"
+  "Challenge and solution theorem statement do not match: 'Mitos.Proofs.rules_correct'"
 
 def cases : List Case :=
   [ { name := "the approved statement, proved with sorry"
@@ -57,21 +59,22 @@ def cases : List Case :=
     { name := "a weaker theorem under the approved name"
       solution := solution specImport "" "True" "trivial", expect := .failed .statement
       error := statementDiffers },
-    { name := "Mitos.Spec.Correct redefined as True"
-      solution := solution "public import Mitos.Core.Spec.Resolve\n"
-        "structure Mitos.Spec.Programs where
-  resolve : Mitos.Resolver
-  impact  : List Mitos.Edge → String → List String
-def Mitos.Spec.Correct (_ : Mitos.Spec.Programs) : Prop := True\n" approved "trivial"
+    { name := "Mitos.Rules.Correct redefined as True"
+      solution := solution "public import Mitos.Core.Spec.Rules\n"
+        "structure Mitos.Rules.Programs where
+  resolve : Mitos.Rules.Resolver
+  edges   : Mitos.Rules.Table → Mitos.Rules.Scan → List Mitos.Rules.Edge
+  impact  : Mitos.Rules.Impact
+def Mitos.Rules.Correct (_ : Mitos.Rules.Programs) : Prop := True\n" approved "trivial"
       expect := .failed .statement
-      error := "Const does not match between challenge and target 'Mitos.Spec.Correct'" },
+      error := "Const does not match between challenge and target 'Mitos.Rules.Correct'" },
     { name := "a macro that turns the statement into True"
       solution := solution specImport
-        "macro_rules | `(Mitos.Spec.Correct $_) => `(True)\n" approved "trivial"
+        "macro_rules | `(Mitos.Rules.Correct $_) => `(True)\n" approved "trivial"
       expect := .failed .statement, error := statementDiffers },
     { name := "a goal of the contract that core does not prove"
       solution := unproved, expect := .failed .missingConst
-      contract := { resolver with decls := resolver.decls ++ [.goal "Mitos.Proofs.extra" "_root_.True"] }
+      contract := { rules with decls := rules.decls ++ [.goal "Mitos.Proofs.extra" "_root_.True"] }
       error := "Constant Mitos.Proofs.extra not found in environment." } ]
 
 /-- Run Lake in the copy, with core's packages mounted read-only. -/
@@ -110,9 +113,11 @@ def specCases (packages core : FilePath) : CheckM Unit := do
   for c in components do
     check s!"reported: the entry of {c.spec} is removed" (components.filter (·.spec != c.spec)) pending
       [noContract c.obligation]
-  for p in pending do
-    check s!"reported: {p.obligation} is no longer pending" components
-      (pending.filter (·.obligation != p.obligation)) [noContract p.obligation]
+    let waiting : SpecObligations.Pending := { obligation := c.obligation, issue := 1 }
+    check s!"accounted for: {c.obligation} is pending and has no entry"
+      (components.filter (·.spec != c.spec)) (waiting :: pending) []
+    check s!"reported: {c.obligation} is pending and has an entry" components (waiting :: pending)
+      [s!"{c.obligation} is pending (#1), but a contract judges it: take it off the list"]
   let added := core / "Mitos" / "Core" / "Spec" / "Added.lean"
   for (kind, scope, shown) in [("a public", "public section", "Mitos.Added.Obligation"),
       ("a private", "", "_private.Mitos.Core.Spec.Added.0.Mitos.Added.Obligation")] do
@@ -137,7 +142,7 @@ def specCases (packages core : FilePath) : CheckM Unit := do
   expect "exit 0 when every obligation is judged or pending"
     ((← judgeAll core components pending false accepting) == 0)
   expect "exit 1 when the comparator accepts and an obligation has no contract"
-    ((← judgeAll core components [] false accepting) == 1)
+    ((← judgeAll core (components.drop 1) pending false accepting) == 1)
 
 def run (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun tmp => do
   let packages ← IO.FS.realPath (ctx.root / "core" / ".lake" / "packages")
@@ -147,36 +152,36 @@ def run (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun tmp => do
   let proofs := core / "Mitos" / "Proofs"
   IO.FS.createDirAll proofs
   for c in cases do
-    IO.FS.writeFile (proofs / "Correct.lean") c.solution
+    IO.FS.writeFile (proofs / "Rules.lean") c.solution
     write core [c.contract]
     let (outcome, out) ← judge packages core c.contract
     expect s!"refused: {c.name}" (outcome == c.expect && Workspace.has out c.error) out
-  IO.FS.writeFile (proofs / "Correct.lean") unproved
+  IO.FS.writeFile (proofs / "Rules.lean") unproved
   -- `core/lakefile.toml` makes every warning in a Challenge an error, but for the one about its holes.
   let old := core / "Mitos" / "Core" / "Old.lean"
-  let warns := { resolver with
-    imports := resolver.imports ++ ["Mitos.Core.Old"]
-    decls := resolver.decls ++ [.goal "Mitos.Proofs.old" "_root_.Mitos.Old"] }
+  let warns := { rules with
+    imports := rules.imports ++ ["Mitos.Core.Old"]
+    decls := rules.decls ++ [.goal "Mitos.Proofs.old" "_root_.Mitos.Old"] }
   write core [warns]
   for (what, header, attr, line, message) in [
-      ("deprecated name", "", "@[deprecated \"unused\" (since := \"2026-12-23\")]\n", 13,
+      ("deprecated name", "", "@[deprecated \"unused\" (since := \"2026-12-23\")]\n", 14,
         "`Mitos.Old` has been deprecated"),
       ("deprecated import", "deprecated_module \"unused\" (since := \"2026-12-23\")\n\n", "", 4,
         "'Mitos.Core.Old' has been deprecated")] do
     IO.FS.writeFile old s!"module\n\n{header}{attr}public def Mitos.Old : Prop := True\n"
     let (outcome, out) ← judge packages core warns
     expect s!"refused: a Challenge that warns about a {what}"
-      (outcome == .failed .noJudgment && Workspace.has out s!"error: .lake/challenge/Challenge/Core.lean:{line}:" &&
+      (outcome == .failed .noJudgment && Workspace.has out s!"error: .lake/challenge/Challenge/Rules.lean:{line}:" &&
         Workspace.has out message && !Workspace.has out "declaration uses") out
   IO.FS.removeFile old
-  write core [resolver]
-  IO.FS.removeFile (core / sourcePath resolver.challenge)
-  let (outcome, out) ← judge packages core resolver
+  write core [rules]
+  IO.FS.removeFile (core / sourcePath rules.challenge)
+  let (outcome, out) ← judge packages core rules
   expect "refused: no generated Challenge" (outcome == .failed .noJudgment &&
-    Workspace.has out "no such file or directory" && Workspace.has out "- Challenge.Core\n") out
+    Workspace.has out "no such file or directory" && Workspace.has out "- Challenge.Rules\n") out
   let stale := core / sourcePath "Challenge.Stale"
   IO.FS.writeFile stale ""
-  write core [resolver]
+  write core [rules]
   expect "writing the contracts removes an earlier run's Challenge" (!(← stale.pathExists))
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }

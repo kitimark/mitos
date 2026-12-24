@@ -1,21 +1,13 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-def edge (src dst : String) : Edge :=
-  { requiringRepo := src, providingRepo := dst, ident := ⟨"npm", "lib"⟩, scope := .runtime,
-    key := .direct 0 0, assumes := [],
-    status := .confirmed }
-
-def es : List Edge := [edge "b" "a", edge "c" "b"]
-
-theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
+theorem impact_correct : ¬ ImpactCorrect Impl.Rules.impact := by
   intro h
-  have hc := (h es "a" "c").mpr
-    (Relation.TransGen.tail (b := "b") (.single (.provides (e := edge "b" "a") (by decide)))
-      (.provides (e := edge "c" "b") (by decide)))
-  exact absurd hc (by decide +kernel)
+  have := (h String [("a", "b"), ("b", "c")] "a" "c").mpr (Relation.TransGen.tail (b := "b") (.single (by decide)) (by decide))
+  exact absurd this (by decide +kernel)
 
 end Mitos.Refute

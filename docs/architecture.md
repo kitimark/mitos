@@ -82,8 +82,8 @@ verified unless the reader has actually established that fact.
 
 ### Typed relations in Lean
 
-Replace the fixed [direct and bound chains](../core/Mitos/Core/Spec/Derivations.lean)
-with small positive relations over observations. Each rule is a pure function with a
+[One rule table](../core/Mitos/Core/Spec/Rules.lean) replaced the fixed direct and bound chains
+(#1311). Its rules are small positive relations over observations, each a pure function with a
 specification. It adds a result when its own premises hold. Avoid rules that choose a
 winner because some other candidate is absent.
 
@@ -141,7 +141,7 @@ A module belongs to a pinned repository and Lake package in a specific build
 context. Record the toolchain, dependency revisions, target, source roots and
 module name. A declaration adds its originating module, environment and qualified
 name. Keep the challenge and solution environments separate even when both declare
-`Mitos.Impl.resolve`. Preserve the source path, blob and file role on each occurrence.
+`Mitos.Impl.Rules.resolve`. Preserve the source path, blob and file role on each occurrence.
 
 | Relation | Support and limits |
 |---|---|

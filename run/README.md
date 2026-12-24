@@ -120,9 +120,8 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
 
 - **Supplied observations** checks the reported marks against selected files in
   scan order. It rechecks mark limits, order and uniqueness, reads the text of
-  each field from its UTF-8 byte span, and regenerates observations, keys, facts,
-  ids, endpoints, chains,
-  assumptions, unresolved requirements and designated pairs. Roles, scopes
+  each field from its UTF-8 byte span, and regenerates observations, keys, ids,
+  edges, assumptions, unresolved requirements and designated pairs. Roles, scopes
   and exclusions come from the workspace's models, never the report. The entire
   report must match, including the plugin input digests, counts and skips.
   A consistent subset can pass. An author could delete a requirement, its
@@ -140,7 +139,7 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
   the report. Both stop when the types contradict each other. A scan refuses a file
   that has a mark of an undeclared type or shape, or two marks of one type at the same site,
   and a verification rejects a report that has one. A declaration gives the scope
-  before the file's role narrows it, so a fact in a test file has scope
+  before the file's role narrows it, so an observation in a test file has scope
   `test` although no model declares that scope. Use `--rescan` to establish which
   marks the plugins actually emitted.
 
@@ -354,10 +353,10 @@ worker is. A report never supplies one.
 | `testdata` | Under `testdata/` | Not read, listed in `excluded` |
 | `ignored` | A folder or file name starts with `_` or `.` | Not read, listed in `excluded` |
 
-`Mitos.Run.registrations` keeps the production registrations: runtime `provides`
-facts from source files. It is a definition for later queries. Edge resolution
-does not use it and matches provided facts whatever their role or scope. Today only
-`GoMod` provides any.
+`Mitos.Run.registrations` keeps the production registrations: runtime observations
+of a declaring type from source files. It is a definition for later queries. Edge
+resolution does not use it and matches declarations whatever their role or scope.
+Today only `GoMod` declares any.
 
 The exclusions apply first, then a `_test.go` name, then the example folders, the
 test folders and the generated names. So `examples/test/x.go` is an example and
@@ -381,26 +380,24 @@ incomplete. `skipped` still lists the gaps, such as links and oversized blobs.
 
 ## The report format
 
-graph.json is version 3. The tools refuse every other version. Scan again to
+graph.json is version 4. The tools refuse every other version. Scan again to
 replace an older report.
 
 | Part | What it holds |
 |---|---|
 | `plugins` | Each plugin's inputs digest and the types its model declares |
 | `observations` | Each occurrence: its type, its named fields with byte span and text, its key, role, scope and origin |
-| `view` | How each type reads as a `requires` or a `provides` for the resolver |
-| `edges`, `unresolved` | The answers. A chain holds the facts it rests on, each with the id of its observation |
+| `rules` | The rules that the edges come from, each with the types that its steps take |
+| `edges`, `unresolved` | The answers. An edge holds its rule and the ids of its observations, from the requirement to the provider |
 
-The resolver still works on facts, and `view` makes them: a row gives a type its fact kind,
-and the identity kind to match on. It maps `go-package` to `go-module`, so an
-import joins only a module with exactly its path. The view goes when
-the resolver reads observations (#1311).
+The rules are `Mitos.Rules.Go.table` in the core. An import joins only a module with exactly
+its path. An edge has no copy of its observations, so the tools read its chain from the ids,
+and refuse a report with an edge that its observations do not show.
 
-A type that `view` has no row for gives no fact, so its observations reach no
-edge and no unresolved requirement. They count as incomplete coverage: graph.md
-gives their number as `unviewed`, and the viewers and `verify` print it as
-`outside the view`. A new model needs a row in `viewRows` to join the graph.
-`go.replace` has no row: the resolver does not apply a `replace`, so an edge through
+An observation that no rule takes and that is not unresolved counts as incomplete coverage:
+graph.md gives the number as `unused`, and the viewers and `verify` print it as
+`outside the rules`. A new model needs a rule in the table to join the graph.
+No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
 a replaced module can name the wrong provider, and the count says that such lines exist.
 
 ## When a provider is missing
@@ -409,8 +406,8 @@ Read the full-scan counts first. A skipped path never reached a worker.
 A worker failure, refused file or refused reading leaves a gap. Inspect
 `skipped`, `notUtf8Paths`, `files[].ends` and `refused` in graph.json.
 Inspect `observations` too. One with `gap: true` is a form that its model
-recognizes but does not resolve. One whose type has no row in `view` gives no
-fact, so it is listed as `Outside the view` and never as unresolved.
+recognizes but does not resolve. One that no rule takes
+and that is not unresolved is listed as `Outside the rules`.
 Unresolved requirements were admitted but lack a match in the graph.
 Only a view with no edges, unresolved requirements or reported gaps says
 `No matches`. Without pins the view covers all files.

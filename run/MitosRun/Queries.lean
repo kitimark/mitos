@@ -19,70 +19,72 @@ inductive Request where
 
 /-- A key is literal. A named pair is directed. For a bound edge the lookup key
 is the identity actually provided, which can differ from the requirement. -/
-def acceptsEdge (q : Request) (e : Run.Evidence) : Bool :=
+def acceptsEdge (q : Request) (e : Rules.Evidence) : Bool :=
   match q with
-  | .consumers key => e.chain.provision.fact.ident.key == key
+  | .consumers key => (e.chain.getLast?.any fun p => p.ident.any (·.key == key))
   | .explain consumer provider =>
-    e.chain.requirement.repo == consumer && e.chain.provision.repo == provider
+    e.edge.requiringRepo == consumer && e.edge.providingRepo == provider
 
-def edges (q : Request) (g : GraphJson) : List Run.Evidence :=
+def edges (q : Request) (g : GraphJson) : List Rules.Evidence :=
   g.viewEdges.filter (acceptsEdge q)
 
-theorem mem_edges {q : Request} {g : GraphJson} {e : Run.Evidence} :
-    e ∈ edges q g ↔ e ∈ g.edges ∧ g.selected e.chain.requirement = true ∧
-      g.selected e.chain.provision = true ∧
+theorem mem_edges {q : Request} {g : GraphJson} {e : Rules.Evidence} :
+    e ∈ edges q g ↔ e ∈ g.evidence ∧ bothEnds g.selected e = true ∧
       match q with
-      | .consumers key => e.chain.provision.fact.ident.key = key
-      | .explain c p => e.chain.requirement.repo = c ∧ e.chain.provision.repo = p := by
-  cases q <;> simp [edges, acceptsEdge, GraphJson.mem_viewEdges, and_assoc]
+      | .consumers key => ∃ p ∈ e.chain.getLast?, ∃ i ∈ p.ident, i.key = key
+      | .explain c p => e.edge.requiringRepo = c ∧ e.edge.providingRepo = p := by
+  cases q <;> simp [edges, acceptsEdge, GraphJson.mem_viewEdges, and_assoc, Option.any_eq_true]
 
-def consumers (es : List Run.Evidence) : List String :=
-  (es.map (·.chain.requirement.repo)).dedup.mergeSort
+def consumers (es : List Rules.Evidence) : List String :=
+  (es.map (·.edge.requiringRepo)).dedup.mergeSort
 
-theorem mem_consumers {c : String} {es : List Run.Evidence} :
-    c ∈ consumers es ↔ ∃ e ∈ es, e.chain.requirement.repo = c := by
+theorem mem_consumers {c : String} {es : List Rules.Evidence} :
+    c ∈ consumers es ↔ ∃ e ∈ es, e.edge.requiringRepo = c := by
   simp [consumers]
 
+/-- Whether a rule ends at observations like `p`, so that `p` can be a provider. -/
+def provides (rows : List RuleRow) (p : Run.Placed) : Bool :=
+  !p.gap && p.ident.isSome && rows.any (·.steps.getLast?.any (·.contains p.obs.type))
+
 /-- Read the provisions themselves. A provider can have zero incoming edges. -/
-def provisions (q : Request) (g : GraphJson) : List Located :=
-  g.facts.filter fun f => f.fact.kind == .provides && g.selected f &&
+def provisions (q : Request) (g : GraphJson) : List Run.Placed :=
+  g.observations.filter fun f => provides g.rules f && g.selected f &&
     match q with
-    | .consumers key => f.fact.ident.key == key
+    | .consumers key => f.ident.any (·.key == key)
     | .explain _ p => f.repo == p
 
-theorem mem_provisions {q : Request} {g : GraphJson} {f : Located} :
-    f ∈ provisions q g ↔ f ∈ g.facts ∧ f.fact.kind = .provides ∧ g.selected f = true ∧
+theorem mem_provisions {q : Request} {g : GraphJson} {f : Run.Placed} :
+    f ∈ provisions q g ↔ f ∈ g.observations ∧ provides g.rules f = true ∧ g.selected f = true ∧
       match q with
-      | .consumers key => f.fact.ident.key = key
+      | .consumers key => ∃ i ∈ f.ident, i.key = key
       | .explain _ p => f.repo = p := by
-  cases q <;> simp [provisions, and_assoc]
+  cases q <;> simp [provisions, and_assoc, Option.any_eq_true]
 
 /-- Repeated declarations by one repository, or two different identity kinds
 sharing the same text, do not make the provider repository ambiguous. -/
-def ambiguous (ps : List Located) : Bool :=
-  ps.any fun a => ps.any fun b => a.fact.ident == b.fact.ident && a.repo != b.repo
+def ambiguous (ps : List Run.Placed) : Bool :=
+  ps.any fun a => ps.any fun b => a.ident == b.ident && a.repo != b.repo
 
-theorem ambiguous_iff {ps : List Located} :
-    ambiguous ps = true ↔ ∃ a ∈ ps, ∃ b ∈ ps, a.fact.ident = b.fact.ident ∧ a.repo ≠ b.repo := by
+theorem ambiguous_iff {ps : List Run.Placed} :
+    ambiguous ps = true ↔ ∃ a ∈ ps, ∃ b ∈ ps, a.ident = b.ident ∧ a.repo ≠ b.repo := by
   simp [ambiguous]
 
 /-- A missing reference has no provider. For a pair we can report the consumer's
 unresolved references as context only. -/
-def unresolved (q : Request) (g : GraphJson) : List Located :=
+def unresolved (q : Request) (g : GraphJson) : List Run.Placed :=
   g.viewUnresolved.filter fun f =>
     match q with
-    | .consumers key => f.fact.ident.key == key
+    | .consumers key => f.ident.any (·.key == key)
     | .explain c _ => f.repo == c
 
-theorem mem_unresolved {q : Request} {g : GraphJson} {f : Located} :
-    f ∈ unresolved q g ↔ f ∈ g.facts ∧ f.id ∈ g.unresolved ∧ g.selected f = true ∧
+theorem mem_unresolved {q : Request} {g : GraphJson} {f : Run.Placed} :
+    f ∈ unresolved q g ↔ f ∈ g.observations ∧ f.id ∈ g.unresolved ∧ g.selected f = true ∧
       match q with
-      | .consumers key => f.fact.ident.key = key
+      | .consumers key => ∃ i ∈ f.ident, i.key = key
       | .explain c _ => f.repo = c := by
-  cases q <;> simp [unresolved, GraphJson.mem_viewUnresolved, and_assoc]
+  cases q <;> simp [unresolved, GraphJson.mem_viewUnresolved, and_assoc, Option.any_eq_true]
 
-/-- Display glue. GoMod and GoImport use the same identity kind. The origin
-specifies which observation was made. -/
+/-- Display glue. The origin specifies which observation was made. -/
 def observation : Assumption → String
   | .extractor "GoMod" => "Go module declaration"
   | .extractor "GoImport" => "Go source import"
@@ -90,17 +92,17 @@ def observation : Assumption → String
   | .extractor "GoEnv" => "environment read"
   | a => (Lean.toJson a).compress
 
-def describe (f : Located) : String :=
-  s!"{observation f.origin} [{f.fact.ident.kind}] {f.fact.ident.key} at {factLocation f}"
+def describe (f : Run.Placed) : String :=
+  s!"{observation f.origin} [{(f.ident.map (·.kind)).getD ""}] {keyOf f} at {siteOf f}"
 
-def evidence (e : Run.Evidence) : List String :=
-  let r := e.chain.requirement
-  let p := e.chain.provision
-  let how := if e.chain.via.isEmpty then "direct" else "bound"
-  [s!"{r.repo} -> {p.repo} | {how}, status {(Lean.toJson e.edge.status).compress}, scope {(Lean.toJson e.edge.scope).compress}",
-   s!"  requires {describe r}"] ++
-  e.chain.via.map (fun f => s!"  via {describe f}") ++
-  [s!"  provides {describe p}", s!"  assumptions {(Lean.toJson e.edge.assumes).compress}"]
+def evidence (e : Rules.Evidence) : List String :=
+  let via := e.chain.tail.dropLast
+  let how := if via.isEmpty then "direct" else "bound"
+  [s!"{e.edge.requiringRepo} -> {e.edge.providingRepo} | {how}, status {(Lean.toJson e.edge.status).compress}, scope {(Lean.toJson e.edge.scope).compress}"] ++
+  e.chain.head?.toList.map (fun p => s!"  requires {describe p}") ++
+  via.map (fun p => s!"  via {describe p}") ++
+  e.chain.tail.getLast?.toList.map (fun p => s!"  provides {describe p}") ++
+  [s!"  assumptions {(Lean.toJson e.edge.assumes).compress}"]
 
 /-- Terminal formatting. An explicit scope and coverage warning qualify even
 an empty answer. Limit unrelated context for a pair on large reports. -/

@@ -1,5 +1,5 @@
-why=Keeps only the first provider, so the edges to the other candidates vanish.
+why=Keeps only the first provider, so the answers for the other candidates vanish.
 breaks=resolve_complete
-file=Mitos/Impl/Resolve.lean
-find=direct.map (fun p => mkEdge fs r p (summary.accepts p.id))
-replace=(direct.take 1).map (fun p => mkEdge fs r p (summary.accepts p.id))
+file=Mitos/Impl/Rules/Resolve.lean
+find=answers := ds.map (answerOf supported)
+replace=answers := (ds.take 1).map (answerOf supported)

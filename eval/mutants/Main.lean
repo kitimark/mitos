@@ -49,7 +49,7 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   you do: a whole-folder run also wants every obligation broken by a refuted case, so a folder
   of generated candidates exits 1. A candidate the comparator still accepts prints as a known gap.
   --contract <name> judges the cases against that contract of MitosGate.CoreContract.named in place of
-  resolver. Give the folder of its cases with it: --contract json --cases-dir eval/mutants/cases-json
+  rules. Give the folder of its cases with it: --contract json --cases-dir eval/mutants/cases-json
   judges the JSON codec. Its logs and shard record go to .lake/mutants/<name>/.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
@@ -84,8 +84,8 @@ structure Config where
   out      : System.FilePath := ".lake/mutants-gen"
   casesDir : System.FilePath := "eval/mutants/cases"
   /-- The contract's name, a key of `MitosGate.CoreContract.named`. -/
-  contractName : String := "resolver"
-  contract : Contract := MitosGate.CoreContract.resolver
+  contractName : String := "rules"
+  contract : Contract := MitosGate.CoreContract.rules
 
 def parseArgs : List String → Config → Except String Config
   | [], c => .ok c
@@ -232,7 +232,7 @@ def overlapsSources (rel : System.FilePath) (files : List (String × String)) : 
   | some top => files.any fun (path, _) => pathTop path == some top
 
 #guard overlapsSources ".lake/packages" [("Mitos/Core.lean", "")] == false
-#guard overlapsSources "deps" [("Mitos/Impl/Resolve.lean", "")] == false
+#guard overlapsSources "deps" [("Mitos/Impl/Rules/Resolve.lean", "")] == false
 #guard overlapsSources "Mitos" [] == false
 #guard overlapsSources "Mitos" [("Mitos/Core.lean", "")]
 #guard overlapsSources "Mitos/Proofs" [("Mitos/Core.lean", "")]

@@ -108,6 +108,32 @@ theorem nothing_not_exact : ¬ SubjectsExact fun _ _ _ => [] := fun h =>
 theorem extra_subject_not_exact : ¬ SubjectsExact (always { good with subject := 4 }) := fun h =>
   absurd (h Go.table small .dependency Go.table_ok (by decide)) (by decide)
 
+theorem doubled_subject_not_exact : ¬ SubjectsExact fun _ _ _ => [good, good] := fun h =>
+  absurd (h Go.table small .dependency Go.table_ok (by decide)) (by decide)
+
+theorem dropping_not_total : ¬ Total fun _ _ _ => [] := fun h => by
+  obtain ⟨f, hf, -⟩ := h Go.table small .dependency Go.table_ok (by decide) need (by decide) (by decide)
+  cases hf
+
+theorem nothing_unresolved_not_exact : ¬ UnresolvedExact fun _ _ _ => [] := fun h => by
+  obtain ⟨f, hf, -⟩ := (h Go.table { placed := [need] } .dependency Go.table_ok (by decide) 0).2
+    ⟨need, by decide⟩
+  cases hf
+
+/-- An answer that stays when what it rests on is taken away. -/
+theorem sticky_not_retract_exact : ¬ RetractExact (always good) := fun h => by
+  obtain ⟨f, hf, a, ha, -, hn⟩ := (h Go.table small .dependency Go.table_ok (by decide)
+    (.extractor "go.module") answer.key).1 (by decide)
+  simp only [always, List.mem_singleton] at hf
+  subst hf
+  simp only [good, List.mem_singleton] at ha
+  subst ha
+  exact absurd hn (by decide)
+
+theorem sticky_not_withdraw_exact : ¬ WithdrawExact (always good) := fun h =>
+  absurd ((h Go.table small .dependency Go.table_ok (by decide) [4] answer.key).1 (by decide)).2
+    (by decide)
+
 theorem silent_not_complete : ¬ Complete (always { good with answers := [] }) := fun h =>
   absurd (always_each h (S := small) (s := need) (by decide) (about_need (by decide) rfl)) (by decide)
 
@@ -251,6 +277,10 @@ theorem doubled_edge_not_nodup :
 
 /-! ### Impact -/
 
+theorem binding_change_affects_reader {I : Impact} (h : ImpactCorrect I) :
+    "web" ∈ I String { edge with through := ["deploy"] }.pairs "deploy" :=
+  (h String _ "deploy" "web").2 (.single (by simp [Edge.pairs, edge]))
+
 theorem silent_impact_not_correct : ¬ ImpactCorrect fun _ _ _ _ => [] := fun h =>
   absurd ((h String [("sdk", "web")] "sdk" "web").2 (.single (by simp))) (by simp)
 
@@ -263,7 +293,13 @@ theorem doubled_impact_not_nodup : ¬ ImpactNodup fun _ _ _ x => [x, x] := fun h
 
 /-! ## A chain through a binding
 
-The rows that the scorer's fixtures and the old `Mitos.Spec.Chains` cases need. They are for tests. -/
+The rows that the scorer's fixtures and the mutants of the resolver need. They are for tests. -/
+
+def direct : Rule where
+  name  := "chain.direct"
+  steps := [{ types := ["env.need"] },
+    { types := ["env.have"], join := some fun c => c.head?.bind (·.ident) }]
+  value := lastOccurrence
 
 def bound : Rule where
   name  := "chain.bound"
@@ -274,19 +310,19 @@ def bound : Rule where
   value := lastOccurrence
 
 def chainTable : Table where
-  rules | .dependency => [bound] | _ => []
+  rules | .dependency => [direct, bound] | _ => []
   asks | .dependency, p => p.obs.type == "env.need" && p.ident.isSome | _, _ => false
 
 theorem chainTable_ok : chainTable.Ok where
-  rule_unique q := by cases q <;> simp [chainTable]
+  rule_unique q := by cases q <;> simp [chainTable, direct, bound]
   rule_question q q' r hr r' hr' _ _ := by cases q <;> cases q' <;> simp_all [chainTable]
   rests_trans := by simp [chainTable]
   rests_irrefl := by simp [chainTable]
   gaps_named := by simp [chainTable]
   dependency_ident s h := by simp only [chainTable, Bool.and_eq_true] at h; exact h.2
   dependency_value r hr := by
-    simp only [chainTable, List.mem_singleton] at hr
-    rw [hr]; exact ⟨rfl, by decide⟩
+    simp only [chainTable, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl <;> exact ⟨rfl, by decide⟩
 
 def needDb : Placed := obs 0 "web" "app.env" "env.need" [("key", "DB")] (some ⟨"env", "DB"⟩)
 
@@ -298,6 +334,22 @@ def orders : Placed := obs 2 "orders" "svc.yaml" "svc.have" [("name", "orders")]
 theorem two_bindings :
     answersOf chainTable { placed := [needDb, bindDb 1 "deploy", orders, bindDb 3 "staging"] }
       .dependency needDb = [([0, 1, 2], .occurrence 2), ([0, 3, 2], .occurrence 2)] := by
+  decide
+
+def haveDb : Placed := obs 4 "legacy" "db.env" "env.have" [("key", "DB")] (some ⟨"env", "DB"⟩)
+
+/-- A direct provider and a chain to another one are two answers, so neither is confirmed. -/
+theorem direct_and_bound :
+    let S : Scan := { placed := [needDb, bindDb 1 "deploy", orders, haveDb] }
+    answersOf chainTable S .dependency needDb = [([0, 4], .occurrence 4), ([0, 1, 2], .occurrence 2)] ∧
+      ¬ Supported chainTable S .dependency needDb := by
+  decide
+
+/-- Without its only binding the chain goes. With another one the provider stays. -/
+theorem binding_withdrawn :
+    let S : Scan := { placed := [needDb, bindDb 1 "deploy", orders, bindDb 3 "staging"] }
+    answersOf chainTable (S.withdraw [1]) .dependency needDb = [([0, 3, 2], .occurrence 2)] ∧
+      answersOf chainTable (S.withdraw [1, 3]) .dependency needDb = [] := by
   decide
 
 /-- Two supports of one provider are one value. -/
@@ -324,6 +376,109 @@ theorem nothing_matches_nothing :
     answersOf chainTable
       { placed := [needDb, obs 1 "deploy" "web.yaml" "env.bind" [("key", "DB")] (some ⟨"env", "DB"⟩),
         { orders with ident := none }] } .dependency needDb = [] := by
+  decide
+
+/-! ### What each part of a step is for
+
+A resolver that skips a part answers what the table refuses (`eval/mutants/cases`). A table that leaves
+the part out does the same, with a resolver that is right. -/
+
+/-- `chainTable` with other steps after the subject. -/
+def chainWith (steps : List Step) : Table :=
+  { chainTable with rules := fun
+    | .dependency => [{ bound with steps := { types := ["env.need"] } :: steps }]
+    | _ => [] }
+
+def ofNeed (c : List Placed) : Option Identity := c.head?.bind (·.ident)
+
+def ofTarget (c : List Placed) : Option Identity :=
+  (c[1]?.bind (·.obs.field? "target")).map fun f => ⟨"svc", f.text⟩
+
+theorem chainWith_bound (S : Scan) (s : Placed) :
+    answersOf (chainWith [{ types := ["env.bind"], join := some ofNeed },
+      { types := ["svc.have"], join := some ofTarget }]) S .dependency s =
+      answersOf { chainTable with rules := fun | .dependency => [bound] | _ => [] } S .dependency s :=
+  rfl
+
+/-- A binding of another name says nothing about this one. -/
+theorem binding_ident_needed :
+    let S : Scan := { placed := [needDb, { bindDb 1 "deploy" with ident := some ⟨"env", "LOG"⟩ }, orders] }
+    answersOf chainTable S .dependency needDb = [] ∧
+      answersOf (chainWith [{ types := ["env.bind"] },
+        { types := ["svc.have"], join := some ofTarget }]) S .dependency needDb =
+        [([0, 1, 2], .occurrence 2)] := by
+  decide
+
+/-- Nor does a service that the binding does not name. -/
+theorem binding_target_needed :
+    let S : Scan := { placed := [needDb, bindDb 1 "deploy", { orders with ident := some ⟨"svc", "mail"⟩ }] }
+    answersOf chainTable S .dependency needDb = [] ∧
+      answersOf (chainWith [{ types := ["env.bind"], join := some ofNeed }, { types := ["svc.have"] }])
+        S .dependency needDb = [([0, 1, 2], .occurrence 2)] := by
+  decide
+
+/-- Another reader of the name does not bind it. -/
+theorem binding_type_needed :
+    let S : Scan := { placed := [needDb, { bindDb 1 "deploy" with obs.type := "env.need" }, orders] }
+    answersOf chainTable S .dependency needDb = [] ∧
+      answersOf (chainWith [{ types := ["env.bind", "env.need"], join := some ofNeed },
+        { types := ["svc.have"], join := some ofTarget }]) S .dependency needDb =
+        [([0, 1, 2], .occurrence 2)] := by
+  decide
+
+/-- Nor does another reader of the service provide it. -/
+theorem provider_type_needed :
+    let S : Scan := { placed := [needDb, bindDb 1 "deploy", { orders with obs.type := "svc.call" }] }
+    answersOf chainTable S .dependency needDb = [] ∧
+      answersOf (chainWith [{ types := ["env.bind"], join := some ofNeed },
+        { types := ["svc.have", "svc.call"], join := some ofTarget }]) S .dependency needDb =
+        [([0, 1, 2], .occurrence 2)] := by
+  decide
+
+/-- The same text under another kind is another thing. -/
+theorem ident_kind_needed :
+    let S : Scan := { placed := [needDb, bindDb 1 "deploy", { orders with ident := some ⟨"npm", "orders"⟩ }] }
+    answersOf chainTable S .dependency needDb = [] ∧
+      answersOf (chainWith [{ types := ["env.bind"], join := some ofNeed },
+        { types := ["svc.have"]
+          ok := fun c p => p.ident.any fun i => (ofTarget c).any fun t => i.key == t.key }])
+        S .dependency needDb = [([0, 1, 2], .occurrence 2)] := by
+  decide
+
+/-- An alias gives a name another one. `other` says that it is not the same. -/
+def aliasWith (other : Placed → Bool) : Table :=
+  { chainTable with rules := fun
+    | .dependency => [{ bound with
+        name := "chain.alias"
+        steps := [{ types := ["env.need"] },
+          { types := ["env.alias"], join := some ofNeed, ok := fun _ => other },
+          { types := ["env.have"], join := some fun c => (c[1]?.bind (·.obs.field? "target")).map
+              fun f => ⟨"env", f.text⟩ }] }]
+    | _ => [] }
+
+def aliasTable : Table := aliasWith fun p =>
+  (p.obs.field? "target").all fun f => p.ident != some ⟨"env", f.text⟩
+
+theorem aliasTable_ok : aliasTable.Ok where
+  rule_unique q := by cases q <;> simp [aliasTable, aliasWith]
+  rule_question q q' r hr r' hr' _ _ := by
+    cases q <;> cases q' <;> simp_all [aliasTable, aliasWith]
+  rests_trans := by simp [aliasTable, aliasWith, chainTable]
+  rests_irrefl := by simp [aliasTable, aliasWith, chainTable]
+  gaps_named := by simp [aliasTable, aliasWith, chainTable]
+  dependency_ident := chainTable_ok.dependency_ident
+  dependency_value r hr := by
+    simp only [aliasTable, aliasWith, List.mem_singleton] at hr
+    rw [hr]; exact ⟨rfl, by decide⟩
+
+def aliasDb (target : String) : Placed :=
+  obs 1 "deploy" "web.yaml" "env.alias" [("key", "DB"), ("target", target)] (some ⟨"env", "DB"⟩)
+
+/-- A name that stands for itself is no step on the way to a provider. -/
+theorem self_binding_refused :
+    let S : Scan := { placed := [needDb, aliasDb "DB", haveDb] }
+    answersOf aliasTable S .dependency needDb = [] ∧
+      answersOf (aliasWith fun _ => true) S .dependency needDb = [([0, 1, 4], .occurrence 4)] := by
   decide
 
 /-- A resolver that takes the binding for the provider answers with the wrong ids. -/

@@ -1,17 +1,19 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
-open Mitos.Spec.Adequacy
-open Mitos.Spec.Chains
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-example : Impl.impact [Spec.Adequacy.goodEdge] "sdk" = ["web"] := by decide +kernel
+example : Impl.Rules.impact String edge.pairs "sdk" = ["web"] := by decide +kernel
 
-theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
+/-- An edge whose requirement is bound in another repo. -/
+def es : List (String × String) :=
+  { edge with providingRepo := "orders", through := ["deploy"] }.pairs
+
+theorem impact_correct : ¬ ImpactCorrect Impl.Rules.impact := by
   intro h
-  have hc := (h [chainEdge] "deploy" "web").mpr
-    (.single (.through (e := chainEdge) (by decide) (by decide)))
-  exact absurd hc (by decide +kernel)
+  have := (h String es "deploy" "web").mpr (.single (by decide))
+  exact absurd this (by decide +kernel)
 
 end Mitos.Refute

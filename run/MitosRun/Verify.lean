@@ -49,7 +49,7 @@ def decode (j : Lean.Json) : Except String GraphJson := do
   return g
 
 theorem decode_exact {j : Lean.Json} {g : GraphJson} (h : decode j = .ok g) :
-    g.version = 3 ∧ (Lean.toJson g == j) = true := by
+    g.version = 4 ∧ (Lean.toJson g == j) = true := by
   simp only [decode, bind, Except.bind, pure, Except.pure] at h
   split at h
   · cases h
@@ -148,7 +148,7 @@ theorem rescan_independent (a : Args) (g : GraphJson) :
   simp [expected]
 
 /-- Check the complete typed value, including order, file outcomes, pin rows,
-coverage gaps, chain copies, assumptions and unresolved ids. An origin names a plugin, so two called
+coverage gaps, chain ids, assumptions and unresolved ids. An origin names a plugin, so two called
 plugins of one name are refused. -/
 def accepts (g : GraphJson) (r : Report) : Bool :=
   !g.repos.isEmpty && decide (r.plugins.map (·.name)).Nodup && g.observations.all (supported r.plugins) && r.clean && decide (g = GraphJson.ofReport r)
@@ -161,23 +161,29 @@ theorem accepts_iff {g : GraphJson} {r : Report} :
       r.clean ∧ g = GraphJson.ofReport r := by
   simp [accepts, List.all_eq_true, supported_iff, and_assoc]
 
+/-- What a report gives the resolver: its observations and what it says that the scan did not read. -/
+def scan (g : GraphJson) : Rules.Scan :=
+  { placed := g.observations
+    skipped := unread g.repos g.plugins g.files g.skipped g.notUtf8Paths g.refused }
+
 /-- In either mode every accepted edge and every unresolved id are exactly what
-the proved resolver returns on the view of the admitted observations. The theorem does not assume
-the set of supplied marks was complete. -/
+the proved resolver returns on the admitted observations and on what the report lists as not read, and
+the report holds each edge's whole chain. The theorem does not assume the set of supplied marks was
+complete. -/
 theorem accepts_evidence {g : GraphJson} {data : Gathered} (h : accepts g (assemble data)) :
     g.observations = Run.admit (readingsAll data) ∧
-    g.facts = Run.facts viewRows (readingsAll data) ∧
-    g.edges = Run.graph Impl.resolve g.facts ∧
-    g.unresolved = (Impl.resolve g.facts).unresolved ∧
-    Run.EveryEdgeEvidenced viewRows (readingsAll data) g.facts g.edges := by
+    g.edges = Impl.Rules.edges table (scan g) ∧
+    g.unresolved = ((Impl.Rules.resolve table (scan g) .dependency).filter (·.answers.isEmpty)).map
+      (·.subject) ∧
+    g.evidence.map (·.edge) = g.edges ∧
+    Rules.EveryEdgeEvidenced table (readingsAll data) g.observations g.evidence := by
   obtain ⟨_, _, _, _, rfl⟩ := accepts_iff.mp h
-  let rs := readingsAll data
-  change (build rs).observations = _ ∧ (build rs).facts = _ ∧
-    (build rs).evidence = Run.graph _ (build rs).facts ∧
-    (build rs).unresolved = (Impl.resolve (build rs).facts).unresolved ∧
-    Run.EveryEdgeEvidenced viewRows rs (build rs).facts (build rs).evidence
-  exact ⟨build_observations rs, build_facts rs, by rw [build_evidence, build_facts],
-    by rw [build_unresolved, build_facts], build_evidenced rs⟩
+  have hs : scan (GraphJson.ofReport (assemble data)) = scanOf data.unread (readingsAll data) := by
+    rw [scanOf_eq]
+    rfl
+  rw [hs]
+  exact ⟨build_observations data.unread _, build_edges .., build_unresolved .., build_evidence_edges ..,
+    build_evidenced data.unread _⟩
 
 /-- Each observation, a gap or one without an edge included, has a concrete source in the trusted
 selection. Its mark passed the types that the model of the selecting plugin declares, and its texts,
@@ -231,13 +237,13 @@ def diagnosis (g : GraphJson) (r : Report) : String :=
     "plugin digests differ"
   else if !decide (r.plugins.map (·.name)).Nodup then "two plugins have one name"
   else if g.plugins != r.plugins then "declared types differ"
-  else if g.view != viewRows then "the view of the types differs"
+  else if g.rules != ruleRows then "the rules differ"
   else if !g.observations.all (supported r.plugins) then
     "an extractor, type, shape or scope that no plugin's model declares"
   else if !r.clean then "incomplete checks, failed files, refused marks or unmatched pins"
   else if g.observations != r.graph.observations then
     "observations differ (check commits, ids, fields, keys, roles, scopes and byte spans)"
-  else if g.edges != r.graph.evidence then "edges, endpoints or evidence chains differ"
+  else if g.edges != r.graph.edges then "edges, endpoints or evidence chains differ"
   else if g.unresolved != r.graph.unresolved then "unresolved ids differ"
   else if g.pinned != r.pins || g.pinnedPairs != r.pairs then "designated pins or pairs differ (check --pinned)"
   else if g.excluded != r.excluded then "policy exclusions differ"

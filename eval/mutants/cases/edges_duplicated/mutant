@@ -1,5 +1,5 @@
-why=Walks the facts twice, so the resolver emits every edge twice.
-breaks=resolve_edges_nodup
-file=Mitos/Impl/Resolve.lean
-find=edges := rows.flatMap Prod.fst
-replace=edges := rows.flatMap Prod.fst ++ rows.flatMap Prod.fst
+why=Walks the findings twice, so every edge is emitted twice.
+breaks=edges_nodup
+file=Mitos/Impl/Rules/Resolve.lean
+find=edgesOf S (resolve T S .dependency)
+replace=edgesOf S (resolve T S .dependency ++ resolve T S .dependency)

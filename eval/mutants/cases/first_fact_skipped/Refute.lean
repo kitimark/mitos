@@ -1,36 +1,35 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-def loc (id : Nat) (repo : String) (kind : FactKind) (origin := Assumption.extractor "x")
-    (key := "lib") : Located :=
-  { id, repo, rev := "", path := "", origin,
-    fact := { kind, ident := ⟨"npm", key⟩, span := ⟨0, 0⟩ } }
-
-def fs : List Located := [loc 0 "a" .requires, loc 1 "b" .provides]
-
-def gs : List Located :=
-  [loc 0 "z" .requires (origin := .humanDeclaredOutsideSource "d") (key := "other"), loc 1 "a" .requires,
-    loc 2 "b" .provides]
-
-theorem resolve_complete : ¬ Spec.Complete Impl.resolve := by
+theorem resolve_subjects_exact : ¬ SubjectsExact Impl.Rules.resolve := by
   intro h
-  have := h fs (by unfold WellFormed; decide)
+  have := h Go.table small .dependency Go.table_ok (by decide)
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
-theorem resolve_total : ¬ Spec.Total Impl.resolve := by
+theorem resolve_total : ¬ Total Impl.Rules.resolve := by
   intro h
-  have := h fs (by unfold WellFormed; decide)
+  have := h Go.table small .dependency Go.table_ok (by decide) need (by decide) (by decide)
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
-theorem resolve_retract_exact : ¬ Spec.RetractExact Impl.resolve := by
+/-- The first subject has no provider. -/
+def other : Run.Placed :=
+  { need with id := 7, origin := .humanDeclaredOutsideSource "d", ident := some ⟨"go-module", "x/other"⟩ }
+
+def gs : Scan := { placed := [other, need, sdk] }
+
+theorem resolve_retract_exact : ¬ RetractExact Impl.Rules.resolve := by
   intro h
-  have := h gs (.humanDeclaredOutsideSource "d") (by unfold WellFormed; decide) (.direct 1 2)
+  have := h Go.table gs .dependency Go.table_ok (by decide) other.origin answer.key
   revert this
+  simp only [keys, Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
 end Mitos.Refute

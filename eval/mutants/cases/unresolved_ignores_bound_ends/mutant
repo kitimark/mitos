@@ -1,5 +1,5 @@
-why=Lists a requirement as unresolved when it has no direct provider, even if a chain reaches one.
-breaks=resolve_unresolved_exact
-file=Mitos/Impl/Resolve.lean
-find=if isRequirement r && allEnds.isEmpty then [r.id] else []
-replace=if isRequirement r && direct.isEmpty then [r.id] else []
+why=Also lists a requirement as unresolved when it has no direct provider, even if a chain reaches one.
+breaks=resolve_subjects_exact resolve_complete
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=((S.placed.filter a.asks).map (findingOf k a rests)).flatMap fun f => if f.answers.isEmpty || f.answers.any (·.key.support.length == 2) then [f] else [f, { f with answers := [] }]

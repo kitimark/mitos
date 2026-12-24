@@ -1,23 +1,11 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples
 
-def loc (id : Nat) (repo : String) (kind : FactKind) : Located :=
-  { id, repo, rev := "", path := "", origin := .extractor "x",
-    fact := { kind, ident := ⟨"npm", "lib"⟩, span := ⟨0, 0⟩ } }
-
-def bogus : Edge :=
-  { requiringRepo := "a", providingRepo := "b", ident := ⟨"npm", "lib"⟩, scope := .runtime,
-    key := .direct 0 1, assumes := [], status := .inferred }
-
-theorem resolve_assumptions_exact : ¬ Mitos.Spec.AssumptionsExact Mitos.Impl.resolve := by
-  intro h
-  have := h [loc 0 "a" .requires, loc 1 "b" .provides]
-    (by unfold WellFormed; decide) bogus (List.mem_singleton_self _)
-    (Chain.direct (loc 0 "a" .requires) (loc 1 "b" .provides)) (by decide) rfl
-  revert this
-  decide
+theorem resolve_assumptions_exact : ¬ Mitos.Rules.AssumptionsExact Mitos.Impl.Rules.resolve :=
+  forgetful_not_exact
 
 end Mitos.Refute

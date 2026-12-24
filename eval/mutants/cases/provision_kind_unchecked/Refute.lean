@@ -1,28 +1,25 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
-open Mitos.Spec.Adequacy
-open Mitos.Spec.Chains
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-example : (Impl.resolve [Spec.Adequacy.req, Spec.Adequacy.prov]).edges = [Spec.Adequacy.goodEdge] ∧
-    (Impl.resolve [Spec.Adequacy.req]).unresolved = [0] := by decide
+/-- The case leaves the plain answer alone. -/
+example : Impl.Rules.resolve Go.table small .dependency = [good] := by
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
+  decide
 
-def needSvc : Located :=
-  { id := 3, repo := "billing", rev := "e", path := "app.env", origin := .extractor "env"
-    fact := { kind := .requires, ident := ⟨"svc", "orders-db"⟩, span := ⟨0, 9⟩ } }
+/-- Another reader of the service provides nothing. -/
+def fs : Scan := { placed := [needDb, bindDb 1 "deploy", { orders with obs.type := "svc.call" }] }
 
-def fs : List Located := [needDb, bindDb, needSvc]
+example : answersOf chainTable fs .dependency needDb = [] := by decide
 
-theorem wfIn : WellFormed fs := by unfold WellFormed; decide
-
-example : derivations fs = [] := by decide
-
-theorem resolve_sound : ¬ Spec.Sound Impl.resolve := by
+theorem resolve_sound : ¬ Sound Impl.Rules.resolve := by
   intro h
-  have := h fs wfIn
+  have := h.at .dependency chainTable_ok (S := fs) (by decide)
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
 end Mitos.Refute

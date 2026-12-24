@@ -1,5 +1,5 @@
 why=Appends the binding's origin without checking that it is already listed, so a requirement and a binding from one extractor name that extractor twice.
 breaks=resolve_assumptions_nodup
-file=Mitos/Impl/Resolve.lean
-find=[b.origin, r.origin, p.origin].dedup
-replace=assumptionsOf r p ++ [b.origin]
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=((d.chain.take 1 ++ d.chain.getLast?.toList).map (·.origin)).dedup ++ d.chain.tail.dropLast.map (·.origin)

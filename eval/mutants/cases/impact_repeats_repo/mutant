@@ -1,5 +1,5 @@
 why=Lets an edge fire for a repo already reported, so a repo that needs the changed one through two edges is listed twice.
 breaks=impact_nodup
-file=Mitos/Impl/Impact.lean
-find=!seen.contains e.requiringRepo
+file=Mitos/Impl/Rules/Impact.lean
+find=!seen.contains e.2
 replace=true

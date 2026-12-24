@@ -10,31 +10,30 @@ open Score Mitos
 
 namespace Policy
 
-def sampleFact (kind : String) : Located :=
-  { id := 0, repo := "lib", rev := "fixture", path := "go.mod",
-    fact := { kind := .provides, ident := { kind, key := "example.com/lib" },
-              span := { start := 0, len := 1 }, scope := .runtime },
-    origin := .extractor "GoMod" }
+def sample (kind : String) : Run.Placed :=
+  { id := 0, repo := "lib", rev := "fixture", path := "go.mod", origin := .extractor "GoMod",
+    role := .source, scope := .runtime, gap := false, ident := some { kind, key := "example.com/lib" },
+    site := ⟨0, 1⟩, obs := ⟨"go.module", [⟨"module", ⟨0, 1⟩, "example.com/lib"⟩]⟩ }
 
 def sampleLabel (kind : String) : RepoKey :=
   { requiringRepo := "app", providingRepo := "lib",
     ident := { kind, key := "example.com/lib" }, scope := .runtime }
 
 theorem absent_kind_is_reported :
-    absentLabelKind [sampleFact "go-module"] [sampleLabel "go-mod"] = some "go-mod" := by
+    absentLabelKind [sample "go-module"] [sampleLabel "go-mod"] = some "go-mod" := by
   decide
 
 theorem present_kind_is_accepted :
-    absentLabelKind [sampleFact "go-module"] [sampleLabel "go-module"] = none := by
+    absentLabelKind [sample "go-module"] [sampleLabel "go-module"] = none := by
   decide
 
 theorem first_absent_kind_wins :
-    absentLabelKind [sampleFact "go-module"]
+    absentLabelKind [sample "go-module"]
       [sampleLabel "go-module", sampleLabel "go-mod", sampleLabel "typo"] = some "go-mod" := by
   decide
 
 theorem empty_labels_have_no_absent_kind :
-    absentLabelKind [sampleFact "go-module"] [] = none := by
+    absentLabelKind [sample "go-module"] [] = none := by
   decide
 
 def monoFiles : List SourceFile := [

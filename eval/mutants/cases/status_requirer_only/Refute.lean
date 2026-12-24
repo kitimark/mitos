@@ -1,24 +1,17 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-def strNoLiterals (cs : List Char) : String := String.ofList cs
+def fs : Scan := { placed := [need, { sdk with origin := .ai "g" }] }
 
-def loc (id : Nat) (repo : String) (kind : FactKind) (origin : Assumption) : Located :=
-  { id, repo, rev := strNoLiterals [], path := strNoLiterals [], origin,
-    fact := { kind, ident := ⟨strNoLiterals ['n', 'p', 'm'], strNoLiterals ['l', 'i', 'b']⟩,
-              span := ⟨0, 0⟩ } }
-
-def fs : List Located :=
-  [loc 0 (strNoLiterals ['a']) .requires (.extractor (strNoLiterals ['x'])),
-    loc 1 (strNoLiterals ['b']) .provides (.ai (strNoLiterals ['g']))]
-
-theorem resolve_status_honest : ¬ Spec.StatusHonest Impl.resolve := by
+theorem resolve_status_honest : ¬ StatusHonest Impl.Rules.resolve := by
   intro h
-  have := h fs (by unfold WellFormed; decide)
+  have := h.at .dependency Go.table_ok (S := fs) (by decide)
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
 end Mitos.Refute

@@ -42,12 +42,12 @@ agent that wrote a model never counts as its reviewer.
 For new statements:
 
 - **Spec PR** (small, the owner reviews it): statements as `Prop` definitions in
-  `Mitos.Core.Spec`, such as `Mitos.Spec.Sound : Resolver → Prop`, never theorems with `sorry`;
-  adequacy theorems (`Mitos.Core.Spec.Adequacy`) that obviously wrong implementations fail, so a
+  `Mitos.Core.Spec`, such as `Mitos.Rules.Sound : Resolver → Prop`, never theorems with `sorry`;
+  adequacy theorems (`Mitos.Core.Spec.Rules.Examples`) that obviously wrong implementations fail, so a
   later edit that weakens a statement stops one of them proving; a constructor of
-  `Mitos.Spec.Obligation` and its case in `Obligation.Holds` for each statement the implementation
+  `Mitos.Rules.Obligation` and its case in `Obligation.Holds` for each statement the implementation
   must prove. **The contract** (`gate/MitosGate/CoreContract.lean`) has one entry for each
-  component. The entry `resolver` states the one theorem that all of them hold and the programs it
+  component. The entry `rules` states the one theorem that all of them hold and the programs it
   is about. `mitos-gate core` generates a Challenge from each entry on every run, in
   `core/.lake/challenge/`, because the comparator needs `sorry` holes there, so no tracked file
   holds them. The mutant runner reads the obligations from that theorem, and a case's `breaks=`
@@ -172,7 +172,7 @@ in `lake build --wfail`.
 | `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
 | `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
 | `eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"`, `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the fetched upstream `go.mod` files, `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`, and `mitos-diff --refresh-upstream`, which writes the fixture's `want.tsv` the same way; gate 7 compares the corpus with the plugin | a change to `eval/diff/`, to the GoMod corpus or to its fixture |
-| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Spec.Obligation`; with `--contract json --cases-dir eval/mutants/cases-json`, the same for the JSON codec and `Mitos.JsonText.Obligation` | a change to the contract, the proofs or `eval/mutants/` |
+| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Rules.Obligation`; with `--contract json --cases-dir eval/mutants/cases-json`, the same for the JSON codec and `Mitos.JsonText.Obligation` | a change to the contract, the proofs or `eval/mutants/` |
 | `lake --dir eval/mutants test`, or one suite with `lake --dir eval/mutants test -- --suite <Name>` | the Lean suites in `eval/mutants/MutantsTest/Suite/`, on the driver of `lake test` and with its options: both runs of the `--prepare` row above; `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. The copy of core starts with a copy of the checkout's built packages, so build core first | a change to `eval/mutants/` or to core's packages |
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` on `PATH`, after `lake build L4YAML.Parser.Composition` | the Go and Lean oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, `refresh.sh` refuses another Go and an L4YAML that is not built from its sources, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
 | `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake (`plan/phase-3.md`, Tests) | a change to one of those areas |

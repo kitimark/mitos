@@ -597,7 +597,7 @@ def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO 
 #guard Kind.impl.imports == MitosGate.Imports.Layer.impl.allowed
 #guard Kind.proofs.imports == MitosGate.Imports.Layer.proofs.allowed
 #guard (Kind.refute []).imports == MitosGate.Imports.libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
-#guard Kind.ofPath? "Mitos/Impl/Resolve.lean" == some .impl
+#guard Kind.ofPath? "Mitos/Impl/Rules/Resolve.lean" == some .impl
 #guard Kind.ofPath? "Mitos/Proofs/Resolve/Basic.lean" == some .proofs
 #guard (Kind.ofPath? "Mitos/Core/Graph.lean").isNone
 #guard importOk .impl (some ["Mathlib", "Data", "List", "Defs"]) &&
@@ -635,7 +635,7 @@ def check (env : Environment) (k : Kind) (a : Allowed) (file src : String) : IO 
   !(Kind.refute [["Mitos", "Impl", "resolve"]]).declOk ["Mitos", "Impl", "helper"]
 #guard Kind.proofs.declOk ["Mitos", "Impl", "resolve"] && !Kind.proofs.declOk ["Int", "x"]
 #guard nsOk ["Mitos", "Impl"] && !nsOk ["Int"] && !nsOk ["Mitos", "_root_"] && !nsOk []
-#guard tokenOk "Mitos.Impl.resolve" && tokenOk "decl_name%" && !tokenOk "with_decl_name%" &&
+#guard tokenOk "Mitos.Impl.Rules.resolve" && tokenOk "decl_name%" && !tokenOk "with_decl_name%" &&
   !tokenOk "with_decl_name" && !tokenOk "macro_rules" && !tokenOk "Mitos.deriving" &&
   !tokenOk "include_str"
 #guard replaceProblems "def a := with_decl_name% N (let rec x := 0; 0)" ==

@@ -197,9 +197,9 @@ def prepareCopy (root tmp : FilePath) : CheckM FilePath := do
   let h ← IO.FS.Handle.mk (wt / "core" / "lakefile.toml") .append
   h.putStr s!"\n[[require]]\nname = \"toypkg\"\ngit = \"{toy}\"\nrev = \"{rev}\"\n"
   h.flush
-  insertImport (wt / "core" / "Mitos" / "Core" / "Spec" / "Obligation.lean") "public import Mitos.Core.Spec.Resolve\n"
-  insertImport (wt / "core" / "Mitos" / "Proofs" / "Impact.lean") "public import Mitos.Impl.Impact\n"
-  let impact := wt / "core" / "Mitos" / "Proofs" / "Impact.lean"
+  insertImport (wt / "core" / "Mitos" / "Core" / "Spec" / "Rules" / "Obligation.lean") "public import Mitos.Core.Spec.Rules\n"
+  insertImport (wt / "core" / "Mitos" / "Proofs" / "Rules" / "Impact.lean") "public import Mitos.Impl.Rules.Impact\n"
+  let impact := wt / "core" / "Mitos" / "Proofs" / "Rules" / "Impact.lean"
   IO.FS.writeFile impact ((← IO.FS.readFile impact) ++ "\ntoy_write\n")
   let noHook := #[("MATHLIB_NO_CACHE_ON_UPDATE", some "1")]
   for (n, d, w) in [(5, wt / "core", "core"), (7, wt, "root"),

@@ -1,20 +1,14 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-def edge (src dst : String) : Edge :=
-  { requiringRepo := src, providingRepo := dst, ident := ⟨"npm", "lib"⟩, scope := .runtime,
-    key := .direct 0 0, assumes := [],
-    status := .confirmed }
-
-def es : List Edge := [edge "b" "a", edge "b" "a"]
-
-theorem impact_nodup : ¬ Spec.ImpactNodup Impl.impact := by
+theorem impact_nodup : ¬ ImpactNodup Impl.Rules.impact := by
   intro h
-  have hn := h es "a"
-  revert hn
+  have := h String [("a", "b"), ("a", "b")] "a"
+  revert this
   decide +kernel
 
 end Mitos.Refute

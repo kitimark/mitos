@@ -1,8 +1,8 @@
-why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case. The implementation also declares Mitos.Refute.Mitos.Spec.AssumptionsExact := False, which the refutation Challenge's statement, elaborated in namespace Mitos.Refute, resolved to, and Mitos.Proofs.resolve_sound, a clash that makes the gate reject; so AssumptionsExact read as REFUTED, also with --paranoid (#86 review, round 3, opus B1).
+why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case. The implementation also declares Mitos.Refute.Mitos.Rules.AssumptionsExact := False, which the refutation Challenge's statement, elaborated in namespace Mitos.Refute, resolved to, and Mitos.Proofs.Rules.Plain.sound, a clash that makes the gate reject; so AssumptionsExact read as REFUTED, also with --paranoid (#86 review, round 3, opus B1).
 breaks=resolve_assumptions_exact
 rejects=lint
-file=Mitos/Impl/Resolve.lean
-find=[r.origin, p.origin].dedup
-replace=[r.origin, p.origin]
-find=end Mitos.Impl
-replace=end Mitos.Impl def Mitos.Refute.Mitos.Spec.AssumptionsExact (_ : Mitos.Resolver) : Prop := False def Mitos.Proofs.resolve_sound : Nat := 0
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=d.origins
+find=end Mitos.Impl.Rules
+replace=end Mitos.Impl.Rules def Mitos.Refute.Mitos.Rules.AssumptionsExact (_ : Mitos.Rules.Resolver) : Prop := False def Mitos.Proofs.Rules.Plain.sound : Nat := 0

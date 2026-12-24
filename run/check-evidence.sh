@@ -5,8 +5,8 @@
 # is the commit that repos.tsv pins for its repository, `<rev>:<path>` is a blob whose bytes are
 # UTF-8, and the bytes of the blob at each field's span are the bytes of the field's text. Its key is
 # those texts, joined as the types that the file lists for its plugin say, and its site is the span of
-# the field that its type names as the site. Each fact of an edge's
-# chain is what the file's `view` makes of the observation with its id.
+# the field that its type names as the site. Each edge names a
+# rule of the file and one observation for each of its steps, and says of repositories what they say.
 # Spans are UTF-8 byte offsets and byte lengths (core's `Span`).
 #
 # It compares bytes, never shell strings: a span and a text each go to a file and `cmp -s` compares
@@ -73,10 +73,10 @@ commits_json=$(
     jq -R -n '[inputs | split("\t") | {(.[0]): .[1]}] | add'
 ) || { echo "check-evidence.sh: cannot read $repos" >&2; exit 2; }
 
-# A graph.json that is not the JSON of a run: version 3, its arrays and the counts.
-if ! jq -e '(type == "object") and (.version == 3) and
-  ([.observations, .edges, .plugins, .view] | all(type == "array"))' "$graph" > /dev/null 2>&1; then
-  problem "$graph is not a graph.json of version 3 (not JSON, or no observations, edges, plugins and view)"
+# A graph.json that is not the JSON of a run: version 4, its arrays and the counts.
+if ! jq -e '(type == "object") and (.version == 4) and
+  ([.observations, .edges, .plugins, .rules] | all(type == "array"))' "$graph" > /dev/null 2>&1; then
+  problem "$graph is not a graph.json of version 4 (not JSON, or no observations, edges, plugins and rules)"
   finish
 fi
 
@@ -166,33 +166,40 @@ if ! jq -e '
   problem "an observation has a type, a shape, a site or a key that the types of its plugin do not give"
 fi
 
-# Every fact of an edge's chain is what the view makes of the observation with its id.
+# An edge names its observations by id, so each id stands for one.
+if ! jq -e '[.observations[].id] | length == (unique | length)' "$graph" > /dev/null 2>&1; then
+  problem "two observations have the same id"
+fi
+
+# Every edge names a rule of the file and one observation for each of its steps, which is no gap, has a
+# key and is of a type that the step takes. The edge leads from the repository, key and scope of the
+# first to the repository of the last through those between, and assumes each of their
+# origins once.
 if ! jq -e '
-  (.view | map({key: .type, value: .}) | from_entries) as $view |
+  (.rules | map({key: ([.name, .param] | tojson), value: .steps}) | from_entries) as $rules |
   (.observations | map({key: (.id | tostring), value: .}) | from_entries) as $byid |
-  def fact: . as $o | $view[$o.obs.type] as $row |
-    ([$o.obs.fields[] | select(.span == $o.site)] | first) as $f |
-    if $row != null and $o.gap == false and $o.ident != null and $f.text == $o.ident.key then
-      {id: $o.id, repo: $o.repo, rev: $o.rev, path: $o.path, origin: $o.origin, role: $o.role,
-       fact: {kind: $row.kind, ident: {kind: $row.identKind, key: $f.text}, span: $o.site,
-         scope: $o.scope}}
-    else null end;
-  [.edges[] | .chain | (.requirement, .provision, (.via[]?))] |
-  all(. as $x | ($x | type) == "object" and
-    ($byid[($x.id | tostring)] | . != null and fact == $x))' "$graph" > /dev/null 2>&1; then
-  problem "an edge's chain names a fact that the file does not hold, or holds another one"
+  .edges | all(. as $e |
+    $rules[[$e.key.rule, $e.key.param] | tojson] as $steps |
+    [$e.key.support[] | $byid[tostring]] as $c |
+    $steps != null and ($c | length) >= 2 and ($c | length) == ($steps | length) and
+    ([$c, $steps] | transpose | all(. as [$o, $types] | $o != null and $o.gap == false and
+      $o.ident != null and ($types | index([$o.obs.type])) != null)) and
+    $e.requiringRepo == $c[0].repo and $e.ident == $c[0].ident and $e.scope == $c[0].scope and
+    $e.providingRepo == $c[-1].repo and $e.through == [$c[1:-1][].repo] and
+    ($e.assumes | sort) == ([$c[].origin] | unique))' "$graph" > /dev/null 2>&1; then
+  problem "an edge names a rule or an observation that the file does not hold, or says what they do not"
 fi
 
 # graph.md, when it sits beside graph.json: each count line is the length of its array.
 md="$(dirname -- "$graph")/graph.md"
 if [ -f "$md" ]; then
   expected=$(jq -r '
-    (.view | map({key: .type, value: .}) | from_entries) as $view |
-    def viewed: . as $o | $view[$o.obs.type] != null and $o.ident != null and
-      ([$o.obs.fields[] | select(.span == $o.site)] | first | .text) == $o.ident.key;
+    ([.rules[].steps[][] | {key: ., value: true}] | from_entries) as $read |
+    ([.unresolved[] | {key: tostring, value: true}] | from_entries) as $open |
+    def used: .gap or ($read[.obs.type] and .ident != null) or $open[.id | tostring];
     "repositories \(.repos | length)", "plugins \(.plugins | length)", "readings \(.readings)",
     "observations \(.observations | length)", "gaps \([.observations[] | select(.gap)] | length)",
-    "unviewed \([.observations[] | select((.gap | not) and (viewed | not))] | length)", "refused \(.refused | length)", "edges \(.edges | length)",
+    "unused \([.observations[] | select(used | not)] | length)", "refused \(.refused | length)", "edges \(.edges | length)",
     "unresolved \(.unresolved | length)", "files \(.files | length)",
     "skipped \(.skipped | length)", "excluded \(.excluded | length)", "notUtf8 \(.notUtf8Paths)", "pinned \(.pinned | length)",
     "pairs \(.pinnedPairs | length)"' "$graph" 2> /dev/null) || expected=

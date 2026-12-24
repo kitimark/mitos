@@ -1,17 +1,13 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-theorem not_affects_nil {x y : String} : ¬ Affects [] x y := by
-  intro hxy
-  induction hxy with
-  | single h => cases h <;> simp_all
-  | tail _ _ ih => exact ih
-
-theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
+theorem impact_correct : ¬ ImpactCorrect Impl.Rules.impact := by
   intro h
-  exact not_affects_nil ((h [] "a" "a").mp (by decide +kernel))
+  have := (h String [] "a" "a").mp (by decide +kernel)
+  cases this <;> simp_all
 
 end Mitos.Refute

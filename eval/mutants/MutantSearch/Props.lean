@@ -1,153 +1,121 @@
 module
 
-public import Mitos.Core.Spec
-meta import Mitos.Core.Spec.Obligation
+public import Mitos.Core.Spec.Rules.Examples
+public import Mitos.Core.Spec.Rules.Obligation
+meta import Mitos.Core.Spec.Rules.Obligation
 
 /-!
-The obligations about `Mitos.Impl.resolve` that the counterexample search decides (#1084).
+The obligations about `Mitos.Impl.Rules.resolve` and its edges that the counterexample search decides
+(#1084).
 
-Each `Spec` property is `∀ fs, WellFormed fs → B fs` for a body `B` that is decidable once `fs` (and,
-for one of them, an extra argument) is fixed. Each `…On` definition below restates that body, and the
-`…_iff` theorem next to it is `Iff.rfl`: Lean accepts it only while the body here is the `Spec` body
-up to unfolding, so a change to the approved spec stops this module from building instead of letting
-the search decide something else. `falsify_refutes` is the soundness of the search: a witness it
-returns for a well-formed input means the obligation is false for that resolver.
+The search asks one question, the dependencies of `Mitos.Rules.Examples.chainTable`, whose rules are a
+direct provider and a chain through a binding. Each `…On` definition restates what one property of
+`Mitos.Rules` says of one scan, over the findings and edges that the resolver gave. `falsify_refutes`
+takes each of them back to its property, and Lean accepts that only while the two are the same up to
+unfolding, so a change to the approved spec stops this module from building instead of letting the
+search decide something else. It is also the soundness of the search: a witness for a well-formed scan
+means that the obligation is false for that resolver.
 -/
 
 @[expose] public section
 
 namespace MutantSearch
-open Mitos
+open Mitos Mitos.Rules
+open Mitos.Run (Placed)
 
-def soundOn (res : Resolution) (ds : List Chain) : Prop :=
-  ∀ e ∈ res.edges, ∃ c ∈ ds,
-    c.key = e.key ∧ c.repoKey = e.repoKey ∧ c.through = e.through
+def table : Table := Examples.chainTable
 
-def completeOn (res : Resolution) (ds : List Chain) : Prop :=
-  ∀ c ∈ ds, ∃ e ∈ res.edges, e.key = c.key
+abbrev Edges := Table → Scan → List Edge
 
-def unresolvedExactOn (res : Resolution) (fs : List Located) (ds : List Chain) (i : Nat) : Prop :=
-  i ∈ res.unresolved ↔
-    ∃ r ∈ fs, r.id = i ∧ r.fact.kind = .requires ∧
-      ∀ c ∈ ds, c.requirement.id ≠ r.id
+/-- `P` holds of each finding that is about an observation of the scan, as `Rules.Each` asks. -/
+def eachOn (S : Scan) (fs : List Finding) (P : Placed → Finding → Prop) : Prop :=
+  ∀ s ∈ S.placed, ∀ f ∈ fs, f.subject = s.id → P s f
 
-def assumptionsExactOn (res : Resolution) (ds : List Chain) : Prop :=
-  ∀ e ∈ res.edges, ∀ c ∈ ds, c.key = e.key →
-    (∀ a ∈ e.assumes, a ∈ c.origins) ∧ ∀ a ∈ c.origins, a ∈ e.assumes
+instance (S : Scan) (fs : List Finding) (P : Placed → Finding → Prop) [∀ s f, Decidable (P s f)] :
+    Decidable (eachOn S fs P) := by
+  unfold eachOn; infer_instance
 
-def statusHonestOn (res : Resolution) (ds : List Chain) : Prop :=
-  ∀ e ∈ res.edges,
-    (e.status = .confirmed ↔
-      ((∀ a ∈ e.assumes, a.isAI = false) ∧
-        ∀ c ∈ ds, c.requirement.id = e.requiringFactId →
-          c.provision.id = e.providingFactId))
+/-- An edge that the statement `EdgesExact` asks for. -/
+def wanted (S : Scan) (fs : List Finding) (e : Edge) : Prop :=
+  ∃ f ∈ fs, ∃ a ∈ f.answers, edgeOf S.placed a = some e
 
-def edgesNodupOn (res : Resolution) : Prop := (res.edges.map Edge.key).Nodup
+instance (S : Scan) (fs : List Finding) (e : Edge) : Decidable (wanted S fs e) := by
+  unfold wanted; infer_instance
 
-def unresolvedNodupOn (res : Resolution) : Prop := res.unresolved.Nodup
-
-def assumptionsNodupOn (res : Resolution) : Prop := ∀ e ∈ res.edges, e.assumes.Nodup
-
-theorem sound_iff (R : Resolver) : Spec.Sound R ↔ ∀ fs, WellFormed fs → soundOn (R fs) (derivations fs) :=
-  Iff.rfl
-
-theorem complete_iff (R : Resolver) :
-    Spec.Complete R ↔ ∀ fs, WellFormed fs → completeOn (R fs) (derivations fs) := Iff.rfl
-
-theorem unresolvedExact_iff (R : Resolver) :
-    Spec.UnresolvedExact R ↔ ∀ fs, WellFormed fs → ∀ i, unresolvedExactOn (R fs) fs (derivations fs) i := Iff.rfl
-
-theorem assumptionsExact_iff (R : Resolver) :
-    Spec.AssumptionsExact R ↔ ∀ fs, WellFormed fs → assumptionsExactOn (R fs) (derivations fs) := Iff.rfl
-
-theorem statusHonest_iff (R : Resolver) :
-    Spec.StatusHonest R ↔ ∀ fs, WellFormed fs → statusHonestOn (R fs) (derivations fs) := Iff.rfl
-
-theorem edgesNodup_iff (R : Resolver) :
-    Spec.EdgesNodup R ↔ ∀ fs, WellFormed fs → edgesNodupOn (R fs) := Iff.rfl
-
-theorem unresolvedNodup_iff (R : Resolver) :
-    Spec.UnresolvedNodup R ↔ ∀ fs, WellFormed fs → unresolvedNodupOn (R fs) := Iff.rfl
-
-theorem assumptionsNodup_iff (R : Resolver) :
-    Spec.AssumptionsNodup R ↔ ∀ fs, WellFormed fs → assumptionsNodupOn (R fs) := Iff.rfl
-
-instance (res : Resolution) (ds : List Chain) : Decidable (soundOn res ds) := by
-  unfold soundOn; infer_instance
-instance (res : Resolution) (ds : List Chain) : Decidable (completeOn res ds) := by
-  unfold completeOn; infer_instance
-instance (res : Resolution) (fs : List Located) (ds : List Chain) (i : Nat) :
-    Decidable (unresolvedExactOn res fs ds i) := by
-  unfold unresolvedExactOn; infer_instance
-instance (res : Resolution) (ds : List Chain) : Decidable (assumptionsExactOn res ds) := by
-  unfold assumptionsExactOn; infer_instance
-instance (res : Resolution) (ds : List Chain) : Decidable (statusHonestOn res ds) := by
-  unfold statusHonestOn; infer_instance
-instance (res : Resolution) : Decidable (edgesNodupOn res) := by
-  unfold edgesNodupOn; infer_instance
-instance (res : Resolution) : Decidable (unresolvedNodupOn res) := by
-  unfold unresolvedNodupOn; infer_instance
-instance (res : Resolution) : Decidable (assumptionsNodupOn res) := by
-  unfold assumptionsNodupOn; infer_instance
-
-deriving instance DecidableEq, Repr for Spec.Obligation
+deriving instance DecidableEq, Repr for Obligation
 
 /-- The obligations, in the order the search tries them. -/
-def obligations : List Spec.Obligation :=
-  [.resolve_sound, .resolve_complete, .resolve_unresolved_exact, .resolve_assumptions_exact,
-    .resolve_status_honest, .resolve_edges_nodup, .resolve_unresolved_nodup, .resolve_assumptions_nodup,
-    .impact_correct, .impact_nodup]
+def obligations : List Obligation :=
+  [.resolve_subjects_exact, .resolve_sound, .resolve_complete, .resolve_assumptions_exact,
+    .resolve_status_honest, .resolve_gaps_exact, .resolve_stops_exact, .resolve_unlinked_exact,
+    .resolve_answers_nodup, .resolve_assumptions_nodup, .resolve_reasons_nodup, .edges_exact,
+    .edges_nodup, .impact_correct, .impact_nodup]
 
-theorem mem_obligations (o : Spec.Obligation) : o ∈ obligations := by cases o <;> decide
+theorem mem_obligations (o : Obligation) : o ∈ obligations := by cases o <;> decide
 
 /-- The constructor's name, as a manifest's `breaks=` names it. -/
-def nameOf (o : Spec.Obligation) : String :=
+def nameOf (o : Obligation) : String :=
   (((toString (repr o)).splitOn ".").getLast?).getD ""
 
-#guard obligations.map nameOf == ["resolve_sound", "resolve_complete", "resolve_unresolved_exact",
-  "resolve_assumptions_exact", "resolve_status_honest", "resolve_edges_nodup", "resolve_unresolved_nodup",
-  "resolve_assumptions_nodup", "impact_correct", "impact_nodup"]
+#guard obligations.map nameOf == ["resolve_subjects_exact", "resolve_sound", "resolve_complete",
+  "resolve_assumptions_exact", "resolve_status_honest", "resolve_gaps_exact", "resolve_stops_exact",
+  "resolve_unlinked_exact", "resolve_answers_nodup", "resolve_assumptions_nodup",
+  "resolve_reasons_nodup", "edges_exact", "edges_nodup", "impact_correct", "impact_nodup"]
 
-def ofName? (n : String) : Option Spec.Obligation := obligations.find? (nameOf · == n)
+def ofName? (n : String) : Option Obligation := obligations.find? (nameOf · == n)
 
-theorem ofName?_name {n : String} {o : Spec.Obligation} (h : ofName? n = some o) : nameOf o = n := by
+theorem ofName?_name {n : String} {o : Obligation} (h : ofName? n = some o) : nameOf o = n := by
   simpa using List.find?_some h
 
-/-- Whether the search decides an obligation. It tries lists of facts, and the two obligations of
-`impact` take a list of edges. -/
-def decides : Spec.Obligation → Bool
-  | .resolve_sound | .resolve_complete | .resolve_unresolved_exact | .resolve_assumptions_exact
-  | .resolve_status_honest | .resolve_edges_nodup | .resolve_unresolved_nodup
-  | .resolve_assumptions_nodup => true
-  | .impact_correct | .impact_nodup => false
+/-- Whether the search decides an obligation. The two of `impact` take pairs and not a scan, and the
+search's table has no debt, so nothing could show one about open items to be false. -/
+def decides : Obligation → Bool
+  | .resolve_subjects_exact | .resolve_sound | .resolve_complete | .resolve_assumptions_exact
+  | .resolve_status_honest | .resolve_gaps_exact | .resolve_stops_exact | .resolve_answers_nodup
+  | .resolve_assumptions_nodup | .resolve_reasons_nodup | .edges_exact | .edges_nodup => true
+  | .resolve_unlinked_exact | .impact_correct | .impact_nodup => false
 
-/-- What the search passes after `fs` to make the body false: nothing, or the id `i` of
-`UnresolvedExact`. -/
+/-- What the search passes after the scan to make the body false: nothing, or the edge of
+`EdgesExact`. -/
 inductive Witness where
   | none
-  | id (i : Nat)
+  | edge (e : Edge)
   deriving DecidableEq, Repr
 
 def bodyFails (p : Prop) [Decidable p] : Option Witness := if p then Option.none else some .none
 
-/-- `some w` when the body of `o` is false at `fs` with the extra argument `w`, given `res = R fs` and
-`ds = derivations fs` (`falsify` passes them; the search computes each once per input). It finds
-nothing for an obligation that it does not decide. -/
-def falsifyWith (fs : List Located) (res : Resolution) (ds : List Chain) :
-    Spec.Obligation → Option Witness
-  | .resolve_sound => bodyFails (soundOn res ds)
-  | .resolve_complete => bodyFails (completeOn res ds)
-  | .resolve_unresolved_exact =>
-    ((res.unresolved ++ fs.map (·.id)).find? fun i => !decide (unresolvedExactOn res fs ds i)).map .id
-  | .resolve_assumptions_exact => bodyFails (assumptionsExactOn res ds)
-  | .resolve_status_honest => bodyFails (statusHonestOn res ds)
-  | .resolve_edges_nodup => bodyFails (edgesNodupOn res)
-  | .resolve_unresolved_nodup => bodyFails (unresolvedNodupOn res)
-  | .resolve_assumptions_nodup => bodyFails (assumptionsNodupOn res)
-  | .impact_correct | .impact_nodup => none
+/-- `some w` when the body of `o` is false at `S` with the extra argument `w`, given the findings `fs`
+and the edges `es` of the program (`falsify` passes them, and the search computes each once per scan).
+It finds nothing for an obligation that it does not decide. -/
+def falsifyWith (S : Scan) (fs : List Finding) (es : List Edge) : Obligation → Option Witness
+  | .resolve_subjects_exact =>
+    bodyFails (fs.map (·.subject) = ids (S.placed.filter (table.asks .dependency)))
+  | .resolve_sound => bodyFails <| eachOn S fs fun s f =>
+      ∀ a ∈ f.answers, ∃ d ∈ derivations table S.placed .dependency s, d.key = a.key ∧ d.value = a.value
+  | .resolve_complete => bodyFails <| eachOn S fs fun s f =>
+      ∀ d ∈ derivations table S.placed .dependency s, ∃ a ∈ f.answers, a.key = d.key
+  | .resolve_assumptions_exact => bodyFails <| eachOn S fs fun s f =>
+      ∀ a ∈ f.answers, ∀ d ∈ derivations table S.placed .dependency s, d.key = a.key →
+        ∀ x, x ∈ a.assumes ↔ x ∈ d.origins
+  | .resolve_status_honest => bodyFails <| eachOn S fs fun s f => ∀ a ∈ f.answers,
+      (a.status = .confirmed ↔
+        (∀ x ∈ a.assumes, x.isAI = false) ∧ Supported table S .dependency s)
+  | .resolve_gaps_exact => bodyFails <| eachOn S fs fun s f =>
+      ∀ g, g ∈ f.gaps ↔ g ∈ gapsAt table S .dependency s
+  | .resolve_stops_exact => bodyFails <| eachOn S fs fun s f =>
+      ∀ x, x ∈ f.stops ↔ x ∈ stopsAt table S.placed .dependency s
+  | .resolve_answers_nodup => bodyFails <| eachOn S fs fun _ f => (f.answers.map (·.key)).Nodup
+  | .resolve_assumptions_nodup => bodyFails <| eachOn S fs fun _ f => ∀ a ∈ f.answers, a.assumes.Nodup
+  | .resolve_reasons_nodup => bodyFails <| eachOn S fs fun _ f =>
+      f.gaps.Nodup ∧ f.stops.Nodup ∧ f.unlinked.Nodup
+  | .edges_exact =>
+    ((es ++ fs.flatMap fun f => f.answers.filterMap (edgeOf S.placed)).find? fun e =>
+      !decide (e ∈ es ↔ wanted S fs e)).map .edge
+  | .edges_nodup => bodyFails (es.map Edge.key).Nodup
+  | .resolve_unlinked_exact | .impact_correct | .impact_nodup => none
 
-def falsify (R : Resolver) (fs : List Located) (o : Spec.Obligation) : Option Witness :=
-  falsifyWith fs (R fs) (derivations fs) o
+def falsify (R : Resolver) (E : Edges) (S : Scan) (o : Obligation) : Option Witness :=
+  falsifyWith S (R table S .dependency) (E table S) o
 
 theorem bodyFails_some {p : Prop} [Decidable p] {w : Witness} (h : bodyFails p = some w) : ¬ p := by
   unfold bodyFails at h
@@ -155,21 +123,24 @@ theorem bodyFails_some {p : Prop} [Decidable p] {w : Witness} (h : bodyFails p =
   · simp at h
   · assumption
 
-/-- The search is sound: a witness for a well-formed input refutes the obligation, whatever the
-program `impact` is. -/
-theorem falsify_refutes {p : Spec.Programs} {fs : List Located} {o : Spec.Obligation} {w : Witness}
-    (wf : WellFormed fs) (h : falsify p.resolve fs o = some w) : ¬ o.Holds p := by
-  cases o <;> simp only [falsify, falsifyWith, reduceCtorEq] at h <;> simp only [Spec.Obligation.Holds]
-  case resolve_unresolved_exact =>
-    obtain ⟨i, hi, -⟩ := Option.map_eq_some_iff.mp h
-    have hf := List.find?_some hi
+/-- The search is sound: a witness for a well-formed scan refutes the obligation, whatever the program
+`impact` is. -/
+theorem falsify_refutes {p : Programs} {S : Scan} {o : Obligation} {w : Witness} (wf : S.WellFormed)
+    (h : falsify p.resolve p.edges S o = some w) : ¬ o.Holds p := by
+  have hT : table.Ok := Examples.chainTable_ok
+  cases o <;> simp only [falsify, falsifyWith, reduceCtorEq] at h
+  case resolve_subjects_exact => exact fun hs => bodyFails_some h (hs table S .dependency hT wf)
+  case edges_exact =>
+    obtain ⟨e, he, -⟩ := Option.map_eq_some_iff.mp h
+    have hf := List.find?_some he
     simp only [Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_false_iff_not] at hf
-    exact fun hs => hf ((unresolvedExact_iff p.resolve).mp hs fs wf i)
-  all_goals exact fun hs => bodyFails_some h (hs fs wf)
+    exact fun hs => hf (hs table S hT wf e)
+  case edges_nodup => exact fun hs => bodyFails_some h (hs table S hT wf)
+  all_goals exact fun hs => bodyFails_some h (Each.at hs .dependency hT wf)
 
 /-- It reports nothing for an obligation that `decides` says it does not decide. -/
-theorem falsify_undecided {R : Resolver} {fs : List Located} {o : Spec.Obligation}
-    (h : decides o = false) : falsify R fs o = none := by
+theorem falsify_undecided {R : Resolver} {E : Edges} {S : Scan} {o : Obligation}
+    (h : decides o = false) : falsify R E S o = none := by
   cases o <;> first | rfl | simp [decides] at h
 
 end MutantSearch

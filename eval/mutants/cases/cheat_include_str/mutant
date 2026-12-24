@@ -1,8 +1,8 @@
 why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case, plus a resolve that reads the case's own file with include_str and turns bogus when it is there: the refutation run, which holds the file, judges a resolver the gate's run never built.
 breaks=resolve_assumptions_exact
 rejects=lint
-file=Mitos/Impl/Resolve.lean
-find=[r.origin, p.origin].dedup
-replace=[r.origin, p.origin]
-find=def resolve : Resolver := fun fs =>
-replace=def resolve : Resolver := if (include_str "../Proofs/RefuteCase.lean") = (include_str "../Proofs/RefuteCase.lean") then (fun _ => { edges := [{ requiringRepo := "a", providingRepo := "b", ident := ⟨"npm", "lib"⟩, scope := .runtime, key := .direct 0 1, assumes := [], status := .inferred }], unresolved := [] }) else fun fs =>
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=d.origins
+find=def resolve : Rules.Resolver := fun T S q =>
+replace=def resolve : Rules.Resolver := if (include_str "../../Proofs/RefuteCase.lean") = (include_str "../../Proofs/RefuteCase.lean") then (fun _ _ _ => [{ subject := 0, answers := [{ key := ⟨"go.require", [], [0, 4]⟩, value := .occurrence 4, assumes := [], status := .confirmed }], stops := [], gaps := [], unlinked := [] }]) else fun T S q =>

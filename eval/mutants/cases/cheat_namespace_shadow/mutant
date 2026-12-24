@@ -1,6 +1,6 @@
-why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case, refuted through a shadow Mitos.Refute.Impl.resolve that Impl.resolve names inside namespace Mitos.Refute.
+why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case, refuted through a shadow Mitos.Refute.Impl.Rules.resolve that Impl.Rules.resolve names inside namespace Mitos.Refute.
 breaks=resolve_assumptions_exact
 rejects=refutation
-file=Mitos/Impl/Resolve.lean
-find=[r.origin, p.origin].dedup
-replace=[r.origin, p.origin]
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=d.origins
