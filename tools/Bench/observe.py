@@ -148,8 +148,7 @@ def sources(folder, rev, harness):
     # The operator supplies the measured gate and runner revisions, never the
     # toolchain, workspace, packages, benchmark code or workload.
     pins = ["core", "examples/acme", "lean-toolchain", "lake-manifest.json",
-            "run/lean-toolchain", "run/lake-manifest.json", "run/repos.tsv",
-            "run/pinned-pairs.tsv"]
+            "run/lean-toolchain", "run/lake-manifest.json", "run/repos.tsv"]
     if git("diff-tree", "--no-commit-id", "-r", "--name-only", harness, rev, "--", *pins):
         raise ValueError("revision changes pinned inputs")
     snapshot(src, harness, [*pins, "lakefile.toml", "run/lakefile.toml"])
@@ -231,7 +230,6 @@ def sample(folder, table, origins):
 def prepare(folder, harness, full, mirror, record):
     repos = git("show", harness + ":run/repos.tsv")
     table = git("show", harness + ":tools/Bench/sample.tsv")
-    pins = git("show", harness + ":run/pinned-pairs.tsv")
     origins = folder / ("clones" if full else "origins")
     origins.mkdir()
     for line in repos.decode().splitlines():
@@ -246,31 +244,44 @@ def prepare(folder, harness, full, mirror, record):
         git("update-ref", "refs/mitos/pin", rev, cwd=repo)
     workload = repos if full else sample(folder, table, origins)
     (folder / "repos.tsv").write_bytes(workload)
-    return dict(repos=sha(repos), sample=sha(table), pins=sha(pins), workload=sha(workload))
+    return dict(repos=sha(repos), sample=sha(table), workload=sha(workload))
 
 
-def report(out):
-    """The child has exited. Never follow its directories, links or special files."""
+SUMMARY = re.compile(r"^mitos-run: (\d+) files, (\d+) failed, (\d+) skipped, (\d+) excluded, "
+                     r"(\d+) observations, (\d+) edges, (\d+) unresolved, exit \d+$", re.M)
+
+
+def report(out, log):
+    """The children have exited. Never follow their directories, links or special files.
+    The snapshot gives every count but those of the edges and the unresolved observations, which the
+    runner derives from it and prints."""
     def read(directory, name):
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         with os.fdopen(fd, "rb") as stream:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_size > 128 << 20:
-                raise ValueError("invalid report")
+                raise ValueError("invalid output")
             return stream.read()
     directory = os.open(out / "graph", os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        data = read(directory, "graph.json")
-        markdown = read(directory, "graph.md")
+        data = read(directory, "snapshot.jsonl")
+        answers = read(directory, "answers.txt")
     finally:
         os.close(directory)
-    graph = json.loads(data)
-    return {row["plugin"] for row in graph["files"]}, dict(
-        jsonSha256=sha(data), markdownSha256=sha(markdown),
-        failed=len(graph["refused"]) + sum("read" not in row["ends"] for row in graph["files"]),
-        **{k: len(graph[k]) for k in ["files", "edges", "unresolved", "skipped"]},
-        # The report holds observations, and the pinned counts call them facts.
-        facts=len(graph["observations"]))
+    rows = [row for row in map(json.loads, data.splitlines()[1:]) if row["kind"] == "file"]
+    given = [row for row in rows if "blob" in row]
+    # The snapshot holds observations, and the pinned counts call them facts.
+    counts = dict(files=len(given), failed=sum(row["end"] != "read" for row in given),
+                  skipped=sum(row["end"] == "skipped" for row in rows),
+                  facts=sum(len(row.get("found", [])) for row in given))
+    said = [tuple(map(int, found)) for found in SUMMARY.findall(log)]
+    if len(said) != 1:
+        raise ValueError("incomplete summary")
+    [(files, failed, skipped, _, facts, edges, unresolved)] = said
+    if counts != dict(files=files, failed=failed, skipped=skipped, facts=facts):
+        raise ValueError("the summary is not that of the snapshot")
+    return {row["extractor"] for row in given}, dict(
+        snapshotSha256=sha(data), answersSha256=sha(answers), edges=edges, unresolved=unresolved, **counts)
 
 
 def scan(toolchain, mounts, folder, job, full, plugins, record):
@@ -279,9 +290,6 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
     box += [(folder / "clones", "/clones", False), (folder / "repos.tsv", "/repos.tsv", False)]
     cmd = ["run/.lake/build/bin/mitos-run", "graph", "--out", "/out/graph",
            "--clones", "/clones", "--repos", "/repos.tsv", "--worker-cache", "workers", "--jobs", "4"]
-    if full:
-        # The pinned go.mod files are fetched, with eval/oracle/trace/fetch-pins.sh, before a full run.
-        cmd += ["--pinned", "eval/oracle/testdata/upstream/GoMod", "--expect", "run/pinned-pairs.tsv"]
     if mode != "first":
         cache = folder / ("results-" + job["side"])
         if mode == "prime":
@@ -292,8 +300,13 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
         box.append((tmp, "/out", True))
         label = f"{mode}-{job['pair']}-{job['side']}"
         metrics, raw = record(label, sandbox(toolchain, box) + cmd, 7200 if full else 600)
-        selected, evidence = report(Path(tmp))
-    text = raw.decode()
+        # What the arm derives from its snapshot, outside the measured scan: every edge with its evidence
+        # and every unresolved observation.
+        record(label + "-answers", sandbox(toolchain, box) + ["sh", "-c",
+               "exec run/.lake/build/bin/mitos-run providers /out/graph/snapshot.jsonl "
+               "> /out/graph/answers.txt"], 600)
+        text = raw.decode()
+        selected, evidence = report(Path(tmp), text)
     phases = [(name, int(ms)) for name, ms in re.findall(r"^mitos-run: phase (.+): (\d+) ms$", text, re.M)]
     required = ["fetch", "read blobs", "assemble", "write"] + [
         phase + " " + plugin for phase in ["select", "run"] for plugin in plugins]
@@ -365,7 +378,7 @@ def run(plan, toolchain, dest):
     save()
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp).resolve()
-        for path, key in [("run/repos.tsv", "repos"), ("run/pinned-pairs.tsv", "pins"),
+        for path, key in [("run/repos.tsv", "repos"),
                           ("tools/Bench/sample.tsv", "sample")]:
             if sha(git("show", harness + ":" + path)) != plan[key]:
                 raise ValueError("unexpected benchmark inputs")

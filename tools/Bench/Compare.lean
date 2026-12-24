@@ -69,24 +69,25 @@ structure Counts where
   failed : Nat
   deriving DecidableEq, FromJson, ToJson
 
-/-- One scan's two reports. The whole-file SHA-256 covers every ordered field, including spans,
-origins, identities, unresolved rows, skips and failures. No hash is pinned: a report holds each
+/-- One scan's snapshot and the answers derived from it. The SHA-256 of the snapshot covers every file,
+span, text, type, skip and failure. That of the answers, as `mitos-run providers` prints them, covers
+each edge with its evidence and each unresolved observation. No hash is pinned: a snapshot holds each
 plugin's inputs digest, which any model edit changes. `agree` compares the hashes across scans. -/
 structure Evidence extends Counts where
-  jsonSha256 : String
-  markdownSha256 : String
+  snapshotSha256 : String
+  answersSha256 : String
   deriving DecidableEq
 
 instance : ToJson Evidence where
   toJson e := (toJson e.toCounts).mergeObj <| Json.mkObj
-    [("jsonSha256", toJson e.jsonSha256), ("markdownSha256", toJson e.markdownSha256)]
+    [("snapshotSha256", toJson e.snapshotSha256), ("answersSha256", toJson e.answersSha256)]
 
 instance : FromJson Evidence where
   fromJson? j := return { toCounts := ← Lean.fromJson? j
-                          jsonSha256 := ← j.getObjValAs? String "jsonSha256"
-                          markdownSha256 := ← j.getObjValAs? String "markdownSha256" }
+                          snapshotSha256 := ← j.getObjValAs? String "snapshotSha256"
+                          answersSha256 := ← j.getObjValAs? String "answersSha256" }
 
-/-- The counts of a correct scan, from the reports that Sample.md and README.md describe. -/
+/-- The counts of a correct scan, as Sample.md and README.md describe. -/
 def reference (full : Bool) : Counts :=
   if full then ⟨47735, 184897, 2512, 182261, 30, 0⟩ else ⟨390, 1370, 2, 1366, 0, 0⟩
 
@@ -105,7 +106,7 @@ def valid (full : Bool) (r : Row) : Bool :=
     (if r.job.mode == "warm" then r.cacheHits == r.evidence.files && r.launches == 0
      else r.cacheHits == 0 && r.launches == (if full then 47028 else 390))
 
-/-- Every scan, of either arm and in any cache mode, gave the same two reports byte for byte. -/
+/-- Every scan, of either arm and in any cache mode, gave the same snapshot and the same answers byte for byte. -/
 def agree (rows : List Row) : Bool :=
   rows.all fun a => rows.all fun b => a.evidence == b.evidence
 

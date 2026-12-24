@@ -315,8 +315,8 @@ rows that the oracle reads, with the file's `repository/path` as the case. `Test
 `test.sh` runs, compares them for the eight oracles of this module, and `protorpc/`'s `TestUpstream`,
 run by hand as above, compares ProtoRpc. For GoMod the repository column is the case of
 `eval/diff/pins.tsv`: `mitos-diff pins` checks each fetched `go.mod` against its pinned hash,
-`mitos-diff --refresh-upstream` writes its `want.tsv`, and `mitos scan --pinned` reads the folder as
-its designated files. No file of DeployBinding has the form that it reads, so four give no row, and
+`mitos-diff --refresh-upstream` writes its `want.tsv`, and `scan-report --pinned` takes the designated
+files from its `pins.tsv`. No file of DeployBinding has the form that it reads, so four give no row, and
 one, whose prose holds both words, gives a gap. Gate 7 does not run a plugin on these files.
 
 **The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import

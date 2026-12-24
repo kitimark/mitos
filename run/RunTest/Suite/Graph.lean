@@ -5,9 +5,9 @@ public import Lean.Data.Json
 
 /-!
 `mitos scan` and the compatibility CLI end to end on fixture git repositories (`RunTest/mkfixtures.sh`): the real
-worker pipeline runs through the Lean driver and the built CLI, with private caches. The `tampered-` cases edit a copy of the
-first run's graph.json (a wrong commit, a changed key, a displaced byte span, an edge chain that
-names no observation) and expect `run/check-evidence.sh` to refuse it; an untampered copy is the control.
+worker pipeline runs through the Lean driver and the built CLI, with private caches. The edits change a
+copy of the first run's snapshot with `jq`. The reader, both modes of `mitos verify` and
+`run/check-evidence.sh` each have to refuse the ones in their reach, and accept the unchanged copy.
 The suite needs `bwrap`, unprivileged user namespaces, a non-root user and the built `mitos-gate`,
 as the worker does.
 -/
@@ -37,9 +37,31 @@ def together {α : Type} (actions : List (IO α)) : IO (List α) := do
 
 def exists' (p : System.FilePath) : IO Bool := p.pathExists
 
+/-- What `jq` prints for `program` over the lines of a snapshot, taken as one array. `fix` puts the counts of
+the first line and the ids right again after a change, so nothing but the change itself is wrong. -/
+def jqLines (program : String) (file : System.FilePath) (flags : Array String := #["-c"]) : IO String := do
+  let fix := "def fix: .[0].files = ([.[1:][] | select(.kind == \"file\")] | length) | " ++
+    ".[0].builds = ([.[1:][] | select(.kind == \"build\")] | length) | " ++
+    ".[0].entries = ([.[1:][] | (.found // []) | length] | add // 0) | " ++
+    "reduce range(1; length) as $i ({a: ., n: 0}; if .a[$i].found then " ++
+    "reduce range(0; .a[$i].found | length) as $j (.; .a[$i].found[$j].id = .n | .n += 1) else . end) | .a; "
+  let o ← IO.Process.output { cmd := "jq", args := flags ++ #["-s", fix ++ program, file.toString] }
+  unless o.exitCode == 0 do throw (IO.userError s!"jq {program}: {o.stderr}")
+  return o.stdout
+
+/-- Whether `program` holds of the lines of a snapshot. -/
+def jqHolds (program : String) (file : System.FilePath) : IO Bool := do
+  return (← jqLines program file).trimAscii.toString == "true"
+
 /-- The entries of a worker cache, less any `.new-` directory a store left; 0 when it is missing. -/
 def countEntries (d : System.FilePath) : IO Nat := do
   try return ((← d.readDir).filter fun e => !e.fileName.startsWith ".").size catch _ => return 0
+
+/-- The blob that an extractor read at the `go.mod` of a repository. -/
+def blobOf (s : Mitos.Snapshot) (repo : String) : Option String :=
+  s.files.findSome? fun f => match f.outcome with
+    | .read _ blob _ => if f.repo == repo && f.path == "go.mod" then some blob else none
+    | _ => none
 
 /-- When `d` was last changed, as its metadata says, if it exists. -/
 def stampOf (d : System.FilePath) : IO (Option IO.FS.SystemTime) := do
@@ -90,26 +112,25 @@ private def compareView (bin file : System.FilePath) (expected : UInt32) : IO Bo
       new.stdout == old.stdout && new.stderr == old.stderr &&
       (if expected == 0 then new.stdout.contains "Full scan" else !new.stderr.isEmpty)
 
-/-- The product queries read a real report with the checkout, Git, Lean and
+/-- The product queries read a real snapshot with the checkout, Git, Lean and
 credentials absent from the working directory and environment. -/
-private def offlineQueries (bin pin missing bad : System.FilePath) :
+private def offlineQueries (bin pin missing : System.FilePath) :
     IO (List (String × Bool)) :=
   IO.FS.withTempDir fun empty => do
     let run (args : Array String) := IO.Process.output {
       cmd := "env", cwd := some empty,
       args := #["-i", "PATH=/nonexistent", (bin / "mitos").toString] ++ args }
     let view (args : Array String) (dir : System.FilePath) :=
-      run (args ++ #["--report", (dir / "graph.json").toString])
+      run (args ++ #["--report", (dir / "snapshot.jsonl").toString])
     let byKey := #["consumers", "example.com/sdk"]
     let pair := #["explain", "web", "sdk"]
     let first ← view byKey pin
     let again ← view byKey pin
     let why ← view pair pin
     let alone ← view byKey missing
-    let diff ← view pair bad
     let absent ← view pair empty
     let unsafePath ← run (byKey ++ #["--report", "bad\n\x1b[31m.json"])
-    IO.FS.writeFile (empty / "graph.json") "{"
+    IO.FS.writeFile (empty / "snapshot.jsonl") "{"
     let malformed ← view byKey empty
     let usage ← run (pair ++ #["--report", "x", "--report", "y"])
     let evidence (r : IO.Process.Output) := r.exitCode == 0 && r.stderr.isEmpty &&
@@ -123,17 +144,15 @@ private def offlineQueries (bin pin missing bad : System.FilePath) :
         evidence first && evidence again && first.stdout.contains "Consumers (1): web" &&
           first.stdout == again.stdout),
       ("offline explain includes scope, both locations and gaps", evidence why &&
-        why.stdout.contains "2 designated files" && why.stdout.contains "Incomplete coverage"),
+        why.stdout.contains "Full scan | edges 1," && why.stdout.contains "Incomplete coverage"),
       ("missing provider leaves the actual unresolved reference", alone.exitCode == 0 &&
         alone.stdout.contains "No provider recorded" && alone.stdout.contains "Unresolved for this key" &&
         alone.stdout.contains "go.mod bytes 41+15" && !alone.stdout.contains "web -> sdk"),
-      ("offline explain names a differing pin count", diff.exitCode == 0 &&
-        diff.stdout.contains "differing pins 1" && diff.stdout.contains "Incomplete coverage"),
-      ("a missing report exits 1", absent.exitCode == 1 && absent.stdout.isEmpty && !absent.stderr.isEmpty),
+      ("a missing snapshot exits 1", absent.exitCode == 1 && absent.stdout.isEmpty && !absent.stderr.isEmpty),
       ("unreadable paths cannot inject a new line or control sequence", unsafePath.exitCode == 1 &&
-        unsafePath.stdout.isEmpty && unsafePath.stderr.startsWith "cannot read report bad??[31m.json" &&
+        unsafePath.stdout.isEmpty && unsafePath.stderr.startsWith "cannot read snapshot bad??[31m.json" &&
         !unsafePath.stderr.contains "\x1b" && (unsafePath.stderr.splitOn "\n").length == 2),
-      ("malformed JSON exits 2", malformed.exitCode == 2 && malformed.stdout.isEmpty && !malformed.stderr.isEmpty),
+      ("a file that is no snapshot exits 2", malformed.exitCode == 2 && malformed.stdout.isEmpty && !malformed.stderr.isEmpty),
       ("a repeated --report exits 2", usage.exitCode == 2 && usage.stderr.startsWith "usage: mitos scan") ]
 
 /-- Keep every diagnostic and phase in order, ignoring only elapsed time. -/
@@ -143,8 +162,8 @@ private def stableLines (err : String) : List String :=
       String.intercalate ": " (line.splitOn ": ").dropLast
     else line
 
-/-- Compare both executables on the same inputs. Exit 1 publishes both reports.
-Exit 2 must leave neither report nor an unfinished JSON file. -/
+/-- Compare both executables on the same inputs. Exit 1 publishes the snapshot.
+Exit 2 must leave neither a snapshot nor an unfinished one. -/
 private def compareScan (bin out : System.FilePath) (flags : List String) (expected : UInt32)
     (diagnostic : String := "") : IO (UInt32 × Bool) := do
   let other := System.FilePath.mk (out.toString ++ "-legacy")
@@ -155,18 +174,18 @@ private def compareScan (bin out : System.FilePath) (flags : List String) (expec
   let mut same := old.exitCode == expected && new.exitCode == expected &&
     new.stdout == old.stdout && stableLines new.stderr == stableLines old.stderr &&
     (diagnostic.isEmpty || new.stderr.contains diagnostic)
-  for name in ["graph.json", "graph.md", "graph.json.tmp"] do
-    if expected == 2 || name == "graph.json.tmp" then
+  for name in ["snapshot.jsonl", "snapshot.jsonl.tmp"] do
+    if expected == 2 || name == "snapshot.jsonl.tmp" then
       if (← (out / name).pathExists) || (← (other / name).pathExists) then same := false
     else
       unless (← IO.FS.readBinFile (out / name)) == (← IO.FS.readBinFile (other / name)) do same := false
-  -- An absent report exits 1 in the original viewer. Malformed report bytes exit 2.
-  let view ← compareView bin (out / "graph.json") (if expected == 2 then 1 else 0)
+  -- An absent snapshot exits 1 in the viewer.
+  let view ← compareView bin (out / "snapshot.jsonl") (if expected == 2 then 1 else 0)
   return (new.exitCode, same && view)
 
 /-- Exercise the installed entry point with its built-in gate, including reuse across
 two commits at the same URL. All caches, clones and fault injection stay in tmp. -/
-private def replay (root tmp clones : System.FilePath) (webRow header json md : String) :
+private def replay (root tmp clones : System.FilePath) (webRow header saved : String) :
     IO (List (String × Bool)) := do
   let run := root / "run"
   let bin := run / ".lake" / "build" / "bin"
@@ -178,15 +197,15 @@ private def replay (root tmp clones : System.FilePath) (webRow header json md : 
   let cached (repos out : System.FilePath) (jobs : String) :=
     sh cli (args repos out ++ #["--jobs", jobs, "--result-cache", (tmp / "results").toString])
   let same (d : System.FilePath) : IO Bool := do
-    return (← IO.FS.readFile (d / "graph.json")) == json && (← IO.FS.readFile (d / "graph.md")) == md
-  let providers (d : System.FilePath) := sh cli #["providers", (d / "graph.json").toString]
+    return (← IO.FS.readFile (d / "snapshot.jsonl")) == saved
+  let providers (d : System.FilePath) := sh cli #["providers", (d / "snapshot.jsonl").toString]
   let repos := tmp / "repos.tsv"
   let cold := tmp / "cold"
   let warm := tmp / "warm"
   let (c1, l1) ← cached repos cold "1"
   let (c4, l4) ← cached repos warm "4"
   let (view, lines) ← providers warm
-  let viewed ← compareView bin (warm / "graph.json") 0
+  let viewed ← compareView bin (warm / "snapshot.jsonl") 0
   IO.FS.writeFile (tmp / "results" / "mitos-results-v2" / "GoMod.marks") "damaged"
   let repaired := tmp / "repaired"
   let (cr, lr) ← cached repos repaired "1"
@@ -204,36 +223,36 @@ private def replay (root tmp clones : System.FilePath) (webRow header json md : 
   let next := tmp / "changed.tsv"
   IO.FS.writeFile next (header ++ webRow ++ s!"sdk\tfile://{sdk}\t{rev.trimAscii}\tMIT\n")
   let (cc, lc) ← cached next changed "4"
-  let (empty, _) ← sh "jq" #["-e",
-    "[.files[] | select(.plugin == \"GoEnv\" and .repo == \"sdk\" and .path == \"empty.go\") | .ends] == [{read:{readings:0}}]",
-    (changed / "graph.json").toString]
-  let (fact, _) ← sh "jq" #["-e",
-    ".edges == [] and any(.observations[]; .repo == \"sdk\" and .obs.type == \"go.module\" and .ident.key == \"example.com/tools\" and .site.len == 17)",
-    (changed / "graph.json").toString]
+  let empty ← jqHolds ("[.[] | select(.extractor == \"GoEnv\" and .repo == \"sdk\" and .path == \"empty.go\") | " ++
+    "[.end, .found]] == [[\"read\", []]]") (changed / "snapshot.jsonl")
+  let fact ← jqHolds ("any(.[] | select(.repo == \"sdk\") | (.found // [])[]; .type == \"go.module\" and " ++
+    ".fields[0].text == \"example.com/tools\" and .fields[0].len == 17)") (changed / "snapshot.jsonl")
+  let (_, replaced) ← providers changed
   let (evidence, _) ← sh (run / "check-evidence.sh").toString
-    #[next.toString, clones.toString, (changed / "graph.json").toString]
+    #[next.toString, clones.toString, (changed / "snapshot.jsonl").toString]
   let missing := tmp / "missing"
   let alone := tmp / "alone.tsv"
   IO.FS.writeFile alone (header ++ webRow)
   let (cm, lm) ← cached alone missing "1"
   let (vm, unresolved) ← providers missing
-  let gap ← compareView bin (missing / "graph.json") 0
+  let gap ← compareView bin (missing / "snapshot.jsonl") 0
   return [
-    ("cold private results at one job match both ordered reports",
+    ("cold private results at one job give the same snapshot",
       c1 == 0 && l1.contains "GoMod: 0 reused, 2 fresh" && (← same cold)),
-    ("warm private results at four jobs match both ordered reports",
+    ("warm private results at four jobs give the same snapshot",
       c4 == 0 && l4.contains "GoMod: 2 reused, 0 fresh" && l4.contains "staged 0 blobs" && (← same warm)),
     ("both offline viewers preserve gaps and evidence", viewed && gap && lines.contains "Incomplete coverage"),
-    ("a damaged private snapshot forces fresh extraction and both reports still agree",
-      cr == 0 && lr.contains "ignoring GoMod snapshot" && lr.contains "GoMod: 0 reused, 2 fresh" &&
+    ("damaged private results force fresh extraction and the snapshot is still the same",
+      cr == 0 && lr.contains "ignoring the cached GoMod entry" && lr.contains "GoMod: 0 reused, 2 fresh" &&
       (← same repaired)),
-    ("providers shows the two sides of the pinned edge", view == 0 &&
+    ("providers shows the two sides of the edge", view == 0 &&
       lines.contains "web -> sdk  example.com/sdk" && lines.contains "bytes 41+15" && lines.contains "bytes 7+15"),
     ("changed bytes replace the provider and replay against Git",
-      cc == 0 && lc.contains "GoMod: 1 reused, 1 fresh" && fact == 0 && evidence == 0),
+      cc == 0 && lc.contains "GoMod: 1 reused, 1 fresh" && fact && evidence == 0 &&
+        replaced.contains "Full scan | edges 0,"),
     ("a fresh Go file without environment lookups has one successful empty GoEnv row",
-      cc == 0 && lc.contains "GoEnv: 0 reused, 1 fresh" && empty == 0),
-    ("a missing provider leaves a successful graph and an unresolved requirement",
+      cc == 0 && lc.contains "GoEnv: 0 reused, 1 fresh" && empty),
+    ("a missing provider leaves a successful scan and an unresolved requirement",
       cm == 0 && lm.contains "GoMod: 1 reused, 0 fresh" && vm == 0 &&
       unresolved.contains "Unresolved example.com/sdk at web@" && !unresolved.contains "web -> sdk") ]
 
@@ -256,31 +275,41 @@ private def faults (root tmp clones : System.FilePath) (webRow header : String) 
   let r ← IO.Process.output {
     cmd := cli, args := args alone lost ++ #["--gate", stop.toString],
     env := #[("GATE", some (root / ".lake" / "build" / "bin" / "mitos-gate").toString)] }
-  -- A worker whose every line is well formed, but whose toy marks name another model's type. The
-  -- control passes the same lines through unchanged.
+  -- A worker whose every line is well formed, but whose toy marks name another model's type or a span that
+  -- the file does not have. The control passes the same lines through unchanged.
   let relabel := tmp / "relabel.sh"
   IO.FS.writeFile relabel r#"#!/bin/sh
 if [ "$2" != run ]; then exec "$GATE" "$@"; fi
 out=$("$GATE" "$@"); code=$?
-[ -z "$out" ] || printf '%s\n' "$out" | sed "s/\"type\":\"toy.requirement\"/\"type\":\"$TYPE\"/g"
+[ -z "$out" ] || printf '%s\n' "$out" | sed "/\"type\":\"toy.requirement\"/$EDIT"
 exit $code
 "#
   discard <| sh "chmod" #["+x", relabel.toString]
-  let relabeled (type : String) (out : System.FilePath) := IO.Process.output {
+  let relabeled (edit : String) (out : System.FilePath) := IO.Process.output {
     cmd := cli, args := args repos out ++ #["--gate", relabel.toString],
     env := #[("GATE", some (root / ".lake" / "build" / "bin" / "mitos-gate").toString),
-      ("TYPE", some type)] }
-  let kept ← relabeled "toy.requirement" (tmp / "kept")
-  let mismatch ← relabeled "go.env-read" (tmp / "mismatch")
-  let (refusal, _) ← sh "jq" #["-e",
-    "([.files[] | select(.plugin == \"ToyRequire\") | .ends.refused.p.undeclared] | length > 0 and all(. == {type: \"go.env-read\", fields: [\"name\"]})) and all(.observations[]; .origin.extractor.name != \"ToyRequire\") and .edges != []",
-    (tmp / "mismatch" / "graph.json").toString]
+      ("EDIT", some edit)] }
+  let kept ← relabeled "s/toy.requirement/toy.requirement/g" (tmp / "kept")
+  let mismatch ← relabeled "s/toy.requirement/go.env-read/g" (tmp / "mismatch")
+  let outside ← relabeled "s/\"start\":[0-9]*/\"start\":99999999999999999999/g" (tmp / "outside")
+  let ends (why : String) (dir : String) := jqHolds ("[.[] | select(.extractor == \"ToyRequire\" and .role) | " ++
+    s!"[.end, .why]] | length > 0 and all(. == [\"refused\", {why}])") (tmp / dir / "snapshot.jsonl")
+  let refusal ← ends "{kind: \"undeclared\", type: \"go.env-read\", fields: [\"name\"]}" "mismatch"
+  let unread ← ends "{kind: \"unread\", mark: 0}" "outside"
+  let verify ← IO.Process.output { cmd := cli, args := #["verify", (tmp / "mismatch" / "snapshot.jsonl").toString,
+    "--repos", repos.toString, "--mitos-root", root.toString,
+    "--workspace", (root / "examples" / "acme").toString, "--clones", clones.toString] }
   return [
+    ("verify refuses the snapshot of a scan with refused marks and prints no identity",
+      verify.exitCode == 1 && !verify.stdout.contains "sha256:" &&
+        (verify.stdout ++ verify.stderr).contains "the snapshot has a file whose worker failed or whose marks were refused"),
     ("a worker's undeclared type is refused, and the same lines unchanged are admitted",
-      kept.exitCode == 0 && mismatch.exitCode == 1 && refusal == 0),
-    ("a failed extraction exits 2 and leaves neither report",
+      kept.exitCode == 0 && mismatch.exitCode == 1 && refusal && mismatch.stdout.contains " 1 edges"),
+    ("a worker's span outside the file refuses its file, and the scan is saved",
+      outside.exitCode == 1 && unread && outside.stdout.contains " 1 edges"),
+    ("a failed extraction exits 2 and leaves no snapshot",
       r.exitCode == 2 && r.stderr.contains "extract run: exited 137" &&
-      !(← exists' (lost / "graph.json")) && !(← exists' (lost / "graph.md"))) ]
+      !(← exists' (lost / "snapshot.jsonl")) && !(← exists' (lost / "snapshot.jsonl.tmp"))) ]
 
 /-- What a person reviewed in each model, written again here. A model that joins acme or
 changes its declaration changes this table too. -/
@@ -307,11 +336,10 @@ private def reviewed : List (String × List Mitos.ObsType) :=
         gap := true }]),
    ("ToyRequire", [type "toy.requirement" .runtime "name" "toy" [["name"]]])]
 
-/-- For each plugin, with the declaration its built worker printed: a mark of each declared type and
-shape is admitted and its report verifies, in every role; a well-formed mark of another type or field
-list is refused. A report forged by a writer with other types, whose every other part is consistent,
-is refused too, unless its observation is the very one that the declared types give: in a test,
-example or fixture file the role sets the scope, so another declared scope does not show. -/
+/-- For each plugin, with the declaration its built worker printed: a mark of each declared type and shape is
+admitted and its snapshot verifies, in every role. A well-formed mark of another type or field list refuses
+its file, and the reader refuses a snapshot that claims one. A snapshot that lists other types than the
+workspace's model declares is refused too, even where each of its observations is the very same. -/
 private def declarationChecks (base : Gathered) : List (String × Bool) :=
   let all := reviewed.flatMap (·.2)
   -- Whether a rule reads an observation of the type, and whether the table asks about it.
@@ -332,24 +360,19 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
   base.plugins.flatMap fun plugin =>
   [Mitos.Role.source, .test, .example, .generated, .vendored, .fixture].flatMap fun role =>
     -- Each field of a mark takes one byte, so the text is as long as the longest field list tried.
-    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcde", "0", role⟩
-    let gathered (judged : List ResultCache.Row) : Gathered :=
-      { repos := [src.repo], plugins := [plugin], judged, skipped := [], excluded := [],
-        notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
+    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcde", "0", role, "blob"⟩
+    let prepared (plugin : Plugin) : Prepared :=
+      ⟨⟨"", "", "", "", ""⟩, [⟨"r", "url", "rev", "MIT", 0⟩], [plugin], [], [[.ask src]]⟩
     let mark (t : Mitos.ObsType) (fields : List String) : Mitos.Run.Mark :=
       ⟨t.name, fields.zipIdx.map fun (n, i) => (n, ⟨i, 1⟩)⟩
-    let judge (t : Mitos.ObsType) (fields : List String) :=
+    let judge (plugin : Plugin) (t : Mitos.ObsType) (fields : List String) :=
       judgeOne plugin src ⟨src.work, "ok", [mark t fields]⟩
-    -- A report whose writer read the mark by the type `t` alone, and lists the plugin's own types.
-    let forge (t : Mitos.ObsType) (fields : List String) : GraphJson :=
-      let writer := { gathered [(⟨plugin.name, src.repo.name, src.path, .read 1⟩,
-        some (src, [mark t fields]))] with plugins := [{ plugin with types := [t] }] }
-      { GraphJson.ofReport (assemble writer) with plugins := [plugin] }
-    let verifies (g : GraphJson) := Verify.accepts g
-      (assemble (gathered (Verify.rows [(plugin, src)] g.files g.observations [])))
-    -- Both ways to refuse a forged report: the check of its declarations and the replay.
-    let agrees (g : GraphJson) (want : Bool) := g.observations.length == 1 &&
-      g.observations.all (Verify.supported [plugin] · == want) && verifies g == want
+    -- The snapshot of a scan whose model declares `types` alone.
+    let scanned (types : List Mitos.ObsType) (t : Mitos.ObsType) (fields : List String) : Mitos.Snapshot :=
+      let plugin := { plugin with types }
+      { (prepared plugin).base with items := [.ran (judge plugin t fields)] }.snapshot
+    let verifies (s : Mitos.Snapshot) := (encode s).isSome &&
+      Verify.accepts s (Verify.replay (prepared plugin) s).snapshot
     let shapes (ts : List Mitos.ObsType) := ts.flatMap fun t => t.shapes.map fun sh => (t, sh.fields)
     let own := shapes plugin.types
     let unregistered : Mitos.ObsType := ⟨"unregistered", .runtime, "x", [⟨["x"], none⟩], false⟩
@@ -358,185 +381,167 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
     let reshaped := own.flatMap fun (t, fields) =>
       ([fields ++ ["other"], fields.reverse].filter (!(t.shapes.map (·.fields)).contains ·)).map fun ns =>
         ({ t with shapes := [{ fields := ns }] }, ns)
-    -- The declared type and shape, whose key begins with a fixed text.
+    -- The declared type and shape, whose key begins with a fixed text. A gap has no key.
     let rekeyed (t : Mitos.ObsType) (fields : List String) : Mitos.ObsType :=
-      { t with shapes := [{ fields, key := some ⟨"other", [.lit "x/", .field t.site]⟩ }] }
-    -- A report that lists one plugin twice, and a runner that called it twice.
-    let doubled (t : Mitos.ObsType) (fields : List String) :=
-      let two := { gathered [judge t fields] with plugins := [plugin, plugin] }
-      Verify.accepts (GraphJson.ofReport (assemble two)) (assemble two)
-    [(s!"{plugin.name}: a key that another key rule gives does not verify in role {repr role}",
-        own.all fun (t, fields) =>
-          let g := forge (rekeyed t fields) fields
-          -- The declaration holds, so only the replay by the plugin's own rule refuses the key.
-          g.observations.length == 1 && g.observations.all (Verify.supported [plugin]) && !verifies g),
-     (s!"{plugin.name}: two called plugins of one name do not verify in role {repr role}",
-        own.all fun (t, fields) => !doubled t fields),
-     (s!"{plugin.name}: each declared type and shape is admitted and verifies in role {repr role}",
+      { t with gap := false, shapes := [{ fields, key := some ⟨"other", [.lit "x/", .field t.site]⟩ }] }
+    -- The snapshot of another model reads by itself and does not verify.
+    let foreignModel (t : Mitos.ObsType) (fields : List String) :=
+      let s := scanned [t] t fields
+      (encode s).isSome && s.entries.length == 1 && !verifies s
+    [(s!"{plugin.name}: each declared type and shape is admitted and verifies in role {repr role}",
         !own.isEmpty && own.all fun (t, fields) =>
-          (judge t fields).1.ends == .read 1 && agrees (forge t fields) true &&
+          let v := view (scanned plugin.types t fields)
+          (judge plugin t fields).ends == .read [mark t fields] && verifies v.snapshot &&
+          v.observations.map (fun p => (p.scope, p.gap)) == [(t.scope.within role, t.gap)] &&
           -- One observation is asked about, provides, or is listed as unused. A gap is none of them.
-          (forge t fields).unresolved.length == (if t.shapes.any (·.key.isSome) && (spoken t).2 then 1 else 0) &&
-          (forge t fields).unused.length ==
+          v.unresolved.length == (if t.shapes.any (·.key.isSome) && (spoken t).2 then 1 else 0) &&
+          v.unused.length ==
             (if t.gap || t.shapes.any (·.key.isSome) && ((spoken t).1 || (spoken t).2) then 0 else 1)),
-     (s!"{plugin.name}: every other type or field list is refused and does not verify in role {repr role}",
+     (s!"{plugin.name}: every other type or field list refuses its file, and its snapshot does not read, in role {repr role}",
         foreign.length ≥ 5 && !reshaped.isEmpty && (foreign ++ reshaped).all fun (t, fields) =>
-          (judge t fields).1.ends == .refused (.undeclared t.name fields) && (judge t fields).2.isNone &&
-          agrees (forge t fields) false),
-     (s!"{plugin.name}: another scope does not verify where the observation differs, and the other gap flag never does, " ++
-        s!"in role {repr role}",
+          let forged := { scanned [t] t fields with extractors := [⟨plugin.name, plugin.digest, plugin.types⟩] }
+          (judge plugin t fields).ends == .refused (.undeclared t.name fields) &&
+          forged.entries.length == 1 && (encode forged).isNone),
+     (s!"{plugin.name}: another key rule, scope or gap flag for a declared type does not verify in role {repr role}",
+        own.all fun (t, fields) => foreignModel (rekeyed t fields) fields &&
+          ([Mitos.Scope.runtime, .dev, .test, .build].filter (· != t.scope)).all
+            (fun s => foreignModel { t with scope := s } fields) &&
+          foreignModel { t with gap := !t.gap, shapes := [{ fields }] } fields),
+     (s!"{plugin.name}: two called plugins of one name give no snapshot in role {repr role}",
         own.all fun (t, fields) =>
-          ([Mitos.Scope.runtime, .dev, .test, .build].all fun s =>
-            agrees (forge { t with scope := s } fields) (s.within role == t.scope.within role)) &&
-          agrees (forge { t with gap := !t.gap, shapes := [{ fields }] } fields) false)]
+          let g : Gathered := { (prepared plugin).base with
+            plugins := [plugin, plugin], items := [.ran (judge plugin t fields)] }
+          (encode g.snapshot).isNone)]
 
-/-- Compare both verifier verdicts against independent jq edits, including the
-external checker's existing tampering cases. One trusted selection suffices for all
+/-- Where an edited snapshot is refused. -/
+private inductive By where
+  /-- The reader, by its form alone, so every command. -/
+  | reader
+  /-- Both modes of `mitos verify`, by the pinned files and the workspace. -/
+  | verify
+  deriving BEq
+
+/-- One edit for each row of the threat model of #1313: what it does, the `jq` program over the lines as one
+array, and who refuses it. `fix` keeps the counts and the ids right, so only the change itself can be
+noticed. -/
+private def edits : List (String × String × By) :=
+  let on (x repo : String) (f : String) :=
+    s!"map(if .extractor == \"{x}\" and .repo == \"{repo}\" and .end == \"read\" then {f} else . end) | fix"
+  let req := on "GoMod" "web"
+  let sel (cond : String) := s!"map(select({cond} | not)) | fix"
+  [ ("a later version", ".[0].version = 6", .reader),
+    ("another version of the rules", ".[0].rules = 2", .reader),
+    ("an id twice", "fix | map(if .extractor == \"GoMod\" and .repo == \"web\" then .found[1].id = 0 else . end)", .reader),
+    ("ids that do not start at 0", "map(if .found then .found |= map(.id += 1) else . end)", .reader),
+    ("a last line cut off", ".[:-1]", .reader),
+    ("a wrong count", ".[0].entries += 1", .reader),
+    ("a field with no span", req "del(.found[1].fields[0].start)", .reader),
+    ("a text shorter than its span", req ".found[1].fields[0].text |= .[1:]", .reader),
+    ("an unknown field in the manifest", ".[0].extra = 1", .reader),
+    ("an unknown field in an observation", req ".found[0].scope = \"runtime\"", .reader),
+    ("a missing field", ".[0] |= del(.builds)", .reader),
+    ("a renamed field", req ".found[1].fields[1].name = \"alias\"", .reader),
+    ("a dropped field", req ".found[1].fields |= .[:1]", .reader),
+    ("reordered fields", req ".found[1].fields |= reverse", .reader),
+    ("observations out of order", req ".found |= reverse", .reader),
+    ("another type of observation", req ".found[1].type = \"go.import\"", .reader),
+    ("a relabeled toy requirement", on "ToyRequire" "web" ".found |= map(.type = \"go.env-read\" | .fields[0].name = \"key\")", .reader),
+    ("another extractor's record", on "ToyRequire" "web" ".extractor = \"GoEnv\"", .reader),
+    ("a record of an undeclared repository", req ".repo = \"other\"", .reader),
+    ("a record twice", ". + [last(.[] | select(.end == \"skipped\"))] | fix", .reader),
+    ("a hidden plugin with records", ".[0].extractors |= map(select(.name != \"GoMod\"))", .reader),
+    ("no repository", ".[:1] | .[0].repos = [] | fix", .reader),
+    ("no extractor", ".[:1] | .[0].extractors = [] | fix", .reader),
+    ("a text that is not in the file", req ".found[1].fields[0].text |= .[:-1] + \"x\"", .verify),
+    ("another version in a requirement", req ".found[1].fields[1].text |= .[:-1] + \"9\"", .verify),
+    ("a displaced span", req ".found[1].fields[0].start += 1", .verify),
+    ("another commit", ".[0].repos[0].commit = .[0].repos[1].commit", .verify),
+    ("an untrusted repository URL", ".[0].repos[0].url = \"file:///missing\"", .verify),
+    ("another licence", ".[0].repos[0].licence = \"ISC\"", .verify),
+    ("hidden unreadable paths", ".[0].repos |= map(.unnamed = 0)", .verify),
+    ("another blob", req ".blob = \"0123456789012345678901234567890123456789\"", .verify),
+    ("another digest", ".[0].extractors[0].inputs = .[0].extractors[1].inputs", .verify),
+    ("other declared scopes", ".[0].extractors |= map(.types |= map(.scope = \"build\"))", .verify),
+    ("a hidden declared type", ".[0].extractors |= map(if .name == \"GoMod\" then .types |= .[:-1] else . end)", .verify),
+    ("another role", req ".role = \"test\"", .verify),
+    ("a missing record", sel ".extractor == \"GoMod\" and .repo == \"sdk\"", .verify),
+    ("a hidden gap", sel ".end == \"skipped\" and .extractor == null", .verify),
+    ("every gap hidden", sel ".end == \"skipped\"", .verify),
+    ("another reason for a gap", "map(if .end == \"skipped\" and .extractor then .why = \"too_large\" else . end)", .verify),
+    ("a gap told as an exclusion", "map(if .end == \"skipped\" and .extractor then .end = \"excluded\" | .why = \"ignored\" else . end)", .verify),
+    ("a worker that failed", on "GoMod" "sdk" "del(.found) | .end = \"failed\" | .status = \"timeout\"", .verify),
+    ("refused marks", on "GoMod" "sdk" "del(.found) | .end = \"refused\" | .why = {kind: \"repeated\"}", .verify),
+    ("records in another order", ".[:1] + (.[1:] | reverse) | fix", .verify),
+    ("a build context that no scan derives", ".[:1] + [{kind: \"build\", name: \"shop\", toolchain: \"v4\", " ++
+      "inputs: [], complete: true, packages: [], files: []}] + .[1:] | fix", .verify) ]
+
+/-- Compare both verifier modes against independent `jq` edits. One trusted selection suffices for all
 edits. A real rescan below checks the reference and the coordinated omission. -/
-private def verification (root tmp clones : System.FilePath) (onReq : String → String → String) :
-    IO (List (String × Bool)) := do
-  let report := tmp / "out1" / "graph.json"
+private def verification (root tmp clones : System.FilePath) : IO (List (String × Bool)) := do
+  let saved := tmp / "out1" / "snapshot.jsonl"
   let cli := root / "run" / ".lake" / "build" / "bin" / "mitos"
   let flags := ["--repos", (tmp / "repos.tsv").toString, "--mitos-root", root.toString,
     "--workspace", (root / "examples" / "acme").toString, "--clones", clones.toString,
     "--worker-cache", (tmp / "worker-cache").toString]
   let verify (file : System.FilePath) (args : List String) :=
     sh cli.toString (["verify", file.toString] ++ flags ++ args).toArray
-  let parse (text : String) := IO.ofExcept ((Json.parse text).bind Verify.decode)
-  let edit (program : String) : IO String := do
-    let (code, out) ← sh "jq" #[program, report.toString]
-    unless code == 0 do throw (IO.userError out)
-    return out
   let (a, _) ← IO.ofExcept (verifyArgs (tmp / "prepare") flags)
   let p ← IO.ofExcept (← (prepare a).run)
-  let inputs := Verify.inputs p
-  let supplied (g : GraphJson) :=
-    assemble { p.base with judged := Verify.rows inputs g.files g.observations [] }
-  let control ← parse (← IO.FS.readFile report)
+  let supplied (s : Mitos.Snapshot) := (Verify.replay p s).snapshot
+  let original ← IO.FS.readFile saved
+  let control ← IO.ofExcept (readSnapshot original.toUTF8)
   let reference := supplied control
-  let rejects (g : GraphJson) :=
-    !Verify.accepts g (supplied g) && !Verify.accepts g reference
-  let mut tests := [("verify rebuilds the complete fixture from the supplied claims",
-    Verify.accepts control reference && control.edges.length == 1)]
-  for name in ["wrong-commit", "changed-key", "displaced-span", "bad-chain", "changed-version",
-      "other-type", "other-key", "other-ident", "moved-site", "missing-part",
-      "other-rule", "short-chain", "other-end"] do
-    let g ← parse (← IO.FS.readFile (tmp / s!"tampered-{name}" / "graph.json"))
-    tests := (s!"both modes reject {name}", rejects g) :: tests
-  for (name, program) in [
-      ("missing edge", ".edges = []"),
-      ("relabeled endpoint", ".edges[0].providingRepo = \"web\""),
-      ("incorrect pin", ".repos[0].commit = .repos[1].commit"),
-      ("untrusted repository URL", ".repos[0].url = \"file:///missing\""),
-      ("incorrect digest", ".plugins[0].digest = .plugins[1].digest"),
-      ("unknown kind", onReq ".ident.kind = \"env\"" ".ident.kind = \"env\""),
-      ("wrong scope", onReq ".scope = \"build\"" ".scope = \"build\""),
-      ("another rule", ".edges[0].key.rule = \"go.import-root\""),
-      ("another status", ".edges[0].status |= if . == \"inferred\" then \"confirmed\" else \"inferred\" end"),
-      ("a longer chain", ".edges[0].key.support += [.edges[0].key.support[1]]"),
-      ("a repository between", ".edges[0].through = [\"web\"]"),
-      ("renamed field", onReq ".obs.fields[1].name = \"alias\"" "."),
-      ("dropped field", onReq ".obs.fields |= .[:1]" "."),
-      ("reordered fields", onReq ".obs.fields |= reverse" "."),
-      ("moved site", onReq ".site = .obs.fields[1].span" "."),
-      ("claimed gap", onReq ".gap = true" "."),
-      ("dropped key", onReq ".ident = null" "."),
-      ("other rules", ".rules[0].steps[1] = [\"go.import\"]"),
-      ("other declared types", ".plugins[0].types = .plugins[1].types"),
-      ("hidden declared type", ".plugins |= map(if .name == \"GoMod\" then .types |= .[1:] else . end)"),
-      -- Keep all relationships unchanged. Only the model's declaration can reject this edit.
-      ("a relabeled toy requirement", ".observations |= map(if .obs.type == \"toy.requirement\" then .obs.type = \"go.env-read\" | .obs.fields[0].name = \"key\" | .ident.kind = \"env\" else . end)"),
-      ("altered assumption", ".edges[0].assumes = []"),
-      ("forged designated pair", ".pinnedPairs = [[\"web\", \"sdk\"]]"),
-      ("hidden gap", ".skipped = []"),
-      ("a resolved requirement listed as unresolved", ".unresolved = [.edges[0].key.support[0]]"),
-      ("missing file", ".files |= .[1:]"),
-      ("incomplete worker", ".files[0].ends = {\"ended\":{\"status\":\"timeout\"}}")] do
-    tests := (s!"both modes reject {name}", rejects (← parse (← edit program))) :: tests
-  -- Drop the requirement and edge, adjust both counts and renumber all later
-  -- observations and unresolved ids. Nothing in the retained ones implies the omission.
-  let removed := tmp / "subset.json"
-  IO.FS.writeFile removed (← edit (
-    ".edges[0].key.support[0] as $id | .edges = [] | .readings -= 1 | " ++
-    ".observations |= map(select(.id != $id) | if .id > $id then .id -= 1 else . end) | " ++
-    ".files |= map(if .plugin == \"GoMod\" and .repo == \"web\" then " ++
-    ".ends.read.readings -= 1 else . end) | " ++
-    ".unresolved |= map(if . > $id then . - 1 else . end)"))
-  let (c, summary) ← verify report ["--rescan"]
+  let mut tests := [("verify rebuilds the complete fixture from the supplied marks",
+      Verify.accepts control reference && (view control).edges.length == 1),
+    ("the edits start from the snapshot itself, byte for byte",
+      (← jqLines ".[]" saved) == original && (← jqLines "fix | .[]" saved) == original)]
+  for (name, program, by') in edits do
+    let text ← jqLines s!"{program} | .[]" saved
+    let got := match readSnapshot text.toUTF8 with
+      | .error _ => some By.reader
+      | .ok s => if !Verify.accepts s (supplied s) && !Verify.accepts s reference then some .verify else none
+    tests := (s!"{if by' == .reader then "the reader refuses" else "both modes refuse"} {name}",
+      text != original && got == some by') :: tests
+  -- Drop the requirement and put the counts and the later ids right. Nothing in what is left implies it.
+  let removed := tmp / "subset.jsonl"
+  IO.FS.writeFile removed (← jqLines
+    "map(if .extractor == \"GoMod\" and .repo == \"web\" then .found |= .[:1] else . end) | fix | .[]" saved)
+  let (c, summary) ← verify saved ["--rescan"]
+  let (q, quick) ← verify saved []
   let (s, subset) ← verify removed []
   let (d, different) ← verify removed ["--rescan"]
-  let (m, missing) ← verify (tmp / "missing-report") ["--rescan"]
-  let (f, failed) ← verify report ["--rescan", "--pinned", (tmp / "missing-pins").toString]
-  let unknown ← edit ".extra = 1"
-  let noVersion ← edit "del(.version)"
+  let (m, missing) ← verify (tmp / "missing-snapshot") ["--rescan"]
+  let (f, failed) ← verify saved ["--rescan", "--repos", (tmp / "missing-repos").toString]
+  let (_, digest) ← sh "sha256sum" #[saved.toString]
+  let identity := s!"sha256:{(digest.take 64).toString}\n"
   let mut oldRefused := true
-  for v in [2, 3] do
+  for v in [2, 3, 4] do
     let old := tmp / s!"old-report-{v}.json"
-    IO.FS.writeFile old (← edit s!".version = {v}")
+    IO.FS.writeFile old (s!"\{\"edges\":[],\"facts\":null,\"version\":{v}}\n")
     let (o, oldVerify) ← verify old []
     let (op, oldView) ← sh cli.toString #["providers", old.toString]
-    let oldMsg := s!"unsupported graph.json version {v}, scan again to write version 4"
-    oldRefused := oldRefused && o == 2 && oldVerify.contains oldMsg && op == 2 && oldView.contains oldMsg
-  let forged := tmp / "forged-chain.json"
-  IO.FS.writeFile forged (← edit ".edges[0].key.support[1] = 999")
-  let (fc, forgedView) ← sh cli.toString #["providers", forged.toString]
-  let duplicate := "{\"version\":4," ++ ((← IO.FS.readFile report).drop 1).toString
+    let oldMsg := s!"unsupported_snapshot_version: the file has version {v}"
+    oldRefused := oldRefused && o == 2 && oldVerify.contains oldMsg && op == 2 && oldView.contains oldMsg &&
+      oldView.contains "scan again"
   return tests.reverse ++ declarationChecks p.base ++ [
-    ("verify requires exact JSON fields and unique keys",
-      [unknown, noVersion, duplicate].all fun text => !((Json.parse text).bind Verify.decode).isOk),
-    ("verify and the queries refuse a report of version 2 or 3 and name the version", oldRefused),
-    ("the queries refuse a report with an edge whose chain is not in it",
-      fc == 2 && forgedView.contains "an edge of graph.json is not what its chain says"),
+    ("verify and the queries refuse a report of version 2, 3 or 4, name the version and ask for a scan", oldRefused),
     ("verify cannot substitute a gate, result cache or output directory",
       [["--gate", "other"], ["--result-cache", "old"], ["--out", "here"],
         ["--rescan", "--rescan"]].all fun extra => !(verifyArgs tmp (flags ++ extra)).isOk),
-    ("verify rescan re-extracts through the built-in gate and displays policy skips",
+    ("verify rescan re-extracts through the built-in gate, prints the identity and displays policy skips",
       c == 0 && summary.contains "Full rescan matched" && summary.contains "Incomplete coverage" &&
-        summary.contains "phase run GoMod" && !summary.contains "reused,"),
+        summary.contains identity && summary.contains "phase run GoMod" && !summary.contains "reused,"),
+    ("verify supplied observations accepts the whole snapshot and prints the same identity",
+      q == 0 && quick.contains identity && quick.contains "Completeness requires --rescan" &&
+        !quick.contains "phase run GoMod"),
     ("verify supplied observations accepts a consistent subset and disclaims completeness",
-      s == 0 && subset.contains "Verified supplied observations only" && subset.contains "0 edges" &&
+      s == 0 && subset.contains "Verified supplied observations only" && subset.contains " 0 edges" &&
         subset.contains "Completeness requires --rescan" && !subset.contains "phase run GoMod"),
-    ("verify rescan catches coordinated omission of a requirement and all its consequences",
-      d == 1 && different.contains "rescan: observations differ" && different.contains "phase run GoMod"),
+    ("verify rescan catches coordinated omission of a requirement and names its file",
+      d == 1 && different.contains "rescan: the number of observations differs: GoMod, web, go.mod" &&
+        different.contains "phase run GoMod"),
     ("verify refuses missing inputs without publishing success",
-      m == 2 && missing.contains "missing-report" && f == 2 && failed.contains "missing-pins" &&
-        !failed.contains "Full rescan matched") ]
-
-/-- Pinned scans on fixture-graph's repositories: the pairs that `--expect` names, and a pinned file
-unlike its case. They leave `outPin` and `outDiff`, which `offlineQueries` reads. -/
-private def pinnedScans (tmp bin clones : System.FilePath) (commit : String → String)
-    (flags : List String) : IO (List (String × Bool)) := do
-  -- --expect differs from the pinned pairs, and a pin differs from its fetched file
-  let corpus := tmp / "corpus"
-  IO.FS.createDirAll (corpus / "repos" / "web")
-  IO.FS.createDirAll (corpus / "repos" / "sdk")
-  IO.FS.writeFile (corpus / "pins.tsv")
-    ("# repository\turl\tcommit\tpath\tblob\tlicence (SPDX)\n" ++
-      s!"web\tfile://{tmp}/web\t{commit "web"}\tgo.mod\t-\tMIT\n" ++
-      s!"sdk\tfile://{tmp}/sdk\t{commit "sdk"}\tgo.mod\t-\tMIT\n")
-  let (_, webMod) ← sh "git" #["-C", (tmp / "web").toString, "show", s!"{commit "web"}:go.mod"]
-  IO.FS.writeFile (corpus / "repos" / "web" / "go.mod") webMod
-  let (_, sdkMod) ← sh "git" #["-C", (tmp / "sdk").toString, "show", s!"{commit "sdk"}:go.mod"]
-  IO.FS.writeFile (corpus / "repos" / "sdk" / "go.mod") sdkMod
-  let expectBad := tmp / "expect.tsv"
-  IO.FS.writeFile expectBad "# requiring\tproviding\nsdk\tweb\n"
-  let expectOk := tmp / "expectOk.tsv"
-  IO.FS.writeFile expectOk "# requiring\tproviding\nweb\tsdk\n"
-  let outPin := tmp / "outPin"
-  let pinned := flags ++ ["--clones", clones.toString] ++ ["--pinned", corpus.toString]
-  let (cPin, pinParity) ← compareScan bin outPin (pinned ++ ["--expect", expectOk.toString]) 0
-  let outExp := tmp / "outExp"
-  let (cExp, expParity) ← compareScan bin outExp (pinned ++ ["--expect", expectBad.toString]) 1
-  IO.FS.writeFile (corpus / "repos" / "web" / "go.mod") (webMod ++ "x")
-  let outDiff := tmp / "outDiff"
-  let (cDiff, diffParity) ← compareScan bin outDiff pinned 1
-  return [
-    ("pinned reports, output and provider views agree on exits 0 and 1", pinParity && expParity && diffParity),
-    ("pin-matches: --pinned and --expect that hold give exit 0", cPin == 0),
-    ("expect-differs: pairs unlike --expect give exit 1, graph written",
-      cExp == 1 && (← exists' (outExp / "graph.json"))),
-    ("pin-differs: a pinned file unlike its case gives exit 1, graph written",
-      cDiff == 1 && (← exists' (outDiff / "graph.json"))) ]
+      m == 2 && missing.contains "missing-snapshot" && f == 2 && !failed.contains "Full rescan matched") ]
 
 /-- Plugins that change by a byte, before a run and during one, and a plugin file with a bad name. -/
 private def editedPlugins (root tmp bin : System.FilePath) (ws gate : String) (plugins : Nat)
@@ -580,8 +585,8 @@ private def editedPlugins (root tmp bin : System.FilePath) (ws gate : String) (p
       d0.length == plugins && d1.length == plugins && changed d0 d1 == ["GoMod"]),
     ("a corpus file changed by a byte gives every plugin another digest",
       d2.length == plugins && changed d0 d2 == names),
-    ("plugin-byte-changed: a plugin changed during the run aborts with no graph",
-      cEdit == 2 && !(← exists' (outEdit / "graph.json"))),
+    ("plugin-byte-changed: a plugin changed during the run aborts with no snapshot",
+      cEdit == 2 && !(← exists' (outEdit / "snapshot.jsonl"))),
     ("a plugin changed during the run aborts both scans even with a warm worker cache", editParity),
     ("a stray plugin name aborts both scans", strayParity) ]
 
@@ -599,57 +604,52 @@ private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List
     (tmp / "roles-results").toString] ++ flags).toArray
   let (cold, log) ← scan "roles-cold"
   let (warm, again) ← scan "roles-warm"
-  let report := tmp / "roles-cold" / "graph.json"
-  let text ← IO.FS.readFile report
-  let jq (program : String) := sh "jq" #["-r", program, report.toString]
-  let (_, facts) ← jq ("[.observations[] | select(.origin.extractor.name == \"GoEnv\") | " ++
-    "\"\\(.path) \\(.role) \\(.scope) \\(.ident.key)\"] | join(\"\\n\")")
-  let (_, twice) ← jq "[.observations[] | .origin.extractor.name] | group_by(.) | map(\"\\(.[0]) \\(length)\") | join(\",\")"
-  let (_, left) ← jq "[.excluded[] | select(.plugin == \"GoImport\") | \"\\(.path) \\(.why)\"] | join(\"\\n\")"
-  let (_, sides) ← jq "\"\\(.excluded | length) \\(.skipped | length) \\(.files | length)\""
+  let saved := tmp / "roles-cold" / "snapshot.jsonl"
+  let text ← IO.FS.readFile saved
+  let control ← IO.ofExcept (readSnapshot text.toUTF8)
+  let v := view control
+  let raw (program : String) := jqLines program saved #["-r"]
   let (a, _) ← IO.ofExcept (verifyArgs (tmp / "roles-prepare") flags)
   let p ← IO.ofExcept (← (prepare a).run)
-  let parse (t : String) := IO.ofExcept ((Json.parse t).bind Verify.decode)
-  let supplied (g : GraphJson) :=
-    assemble { p.base with judged := Verify.rows (Verify.inputs p) g.files g.observations [] }
-  let control ← parse text
+  let supplied (s : Mitos.Snapshot) := (Verify.replay p s).snapshot
   let reference := supplied control
   let mut tests := [
     ("roles: equal bytes at four read paths keep four roles and scopes", cold == 0 &&
-      facts.trimAscii.toString == "examples/server.go example dev HOME\nhealth.pb.go generated runtime HOME\n" ++
-        "server.go source runtime HOME\nserver_test.go test test HOME"),
+      ((v.observations.filter (·.origin == .extractor "GoEnv")).map fun o =>
+        (o.path, o.role, o.scope, o.ident.map (·.key))) ==
+        [("examples/server.go", .example, .dev, some "HOME"), ("health.pb.go", .generated, .runtime, some "HOME"),
+          ("server.go", .source, .runtime, some "HOME"), ("server_test.go", .test, .test, some "HOME")]),
     ("roles: each of the two Go plugins gives an observation for each read path",
-      twice.trimAscii.toString == "GoEnv 4,GoImport 4"),
-    ("roles: the policy's exclusions are listed with their reasons", left.trimAscii.toString ==
-      "_draft/server.go ignored\npkg/testdata/server.go testdata\nvendor/server.go vendored"),
+      ["GoEnv", "GoImport"].all (fun x => v.observations.countP (·.origin == .extractor x) == 4) &&
+        v.observations.length == 8),
+    ("roles: the policy's exclusions are listed with their reasons",
+      (← raw "[.[] | select(.extractor == \"GoImport\" and .end == \"excluded\") | \"\\(.path) \\(.why)\"] | join(\",\")") ==
+        "_draft/server.go ignored,pkg/testdata/server.go testdata,vendor/server.go vendored\n"),
     ("roles: an exclusion is neither a gap nor a file given to a worker",
-      sides.trimAscii.toString == "6 0 8"),
+      v.excluded.length == 6 && v.skipped.isEmpty && (summary v).startsWith "8 files, 0 failed, 0 skipped, 6 excluded"),
     ("roles: one worker call serves the four paths, and a warm cache changes nothing",
       log.contains "GoEnv: 3 duplicate inputs shared" && again.contains "GoEnv: 4 reused, 0 fresh" &&
-        warm == 0 && (← IO.FS.readFile (tmp / "roles-warm" / "graph.json")) == text),
+        warm == 0 && (← IO.FS.readFile (tmp / "roles-warm" / "snapshot.jsonl")) == text),
     ("roles: verify rebuilds the same roles and scopes", Verify.accepts control reference)]
-  let onTest (f : String) := ".observations |= map(if .path == \"server_test.go\" then " ++ f ++ " else . end)"
+  let onTest (f : String) := "map(if .path == \"server_test.go\" then " ++ f ++ " else . end)"
   for (name, program) in [
-      ("a test fact in runtime scope", onTest ".scope = \"runtime\""),
-      ("a test fact with the source role", onTest ".role = \"source\""),
-      ("a test fact with the source role and runtime scope",
-        onTest ".role = \"source\" | .scope = \"runtime\""),
-      ("a test fact at the source path", onTest ".path = \"server.go\" | .role = \"source\" | .scope = \"runtime\""),
-      ("a fact at an excluded path", onTest ".path = \"vendor/server.go\""),
-      ("hidden unresolved reads", ".unresolved = []"),
-      ("hidden exclusions", ".excluded = []"),
-      ("another reason for an exclusion", ".excluded[0].why = \"vendored\""),
+      ("a test file with the source role", onTest ".role = \"source\""),
+      ("the test and the source file with their roles changed over",
+        "map(if .path == \"server_test.go\" then .role = \"source\" elif .path == \"server.go\" then .role = \"test\" else . end)"),
+      ("the observations of an excluded path",
+        "(map(select(.path == \"server.go\"))[0]) as $s | map(if .path == \"vendor/server.go\" and " ++
+          ".extractor == $s.extractor then {kind, extractor, repo, path} + ($s | {role, blob, end, found}) else . end) | fix"),
+      ("hidden exclusions", "map(select(.end != \"excluded\")) | fix"),
+      ("another reason for an exclusion", "map(if .end == \"excluded\" then .why = \"vendored\" else . end)"),
       ("an exclusion moved to the gaps",
-        ".skipped = [.excluded[0] | .why = \"link\"] | .excluded |= .[1:]")] do
-    let (code, out) ← jq program
-    unless code == 0 do throw (IO.userError out)
-    let g ← parse out
+        "map(if .path == \"vendor/server.go\" then .end = \"skipped\" | .why = \"link\" else . end)")] do
+    let s ← IO.ofExcept (readSnapshot (← jqLines s!"{program} | .[]" saved).toUTF8)
     tests := tests ++ [(s!"roles: both verify modes reject {name}",
-      g != control && !Verify.accepts g (supplied g) && !Verify.accepts g reference)]
+      s != control && !Verify.accepts s (supplied s) && !Verify.accepts s reference)]
   return tests
 
-/-- `import fmt "fmt"`: the alias and the package hold one text at two spans. The site is the
-package's, and both readers refuse a report that puts it on the alias. -/
+/-- `import fmt "fmt"`: the alias and the package hold one text at two spans. The site is the package's. No
+snapshot says so, and `run/check-evidence.sh` refuses a report that puts it on the alias. -/
 private def aliased (root tmp clones : System.FilePath) (repo : String) : IO (List (String × Bool)) := do
   let repos := tmp / "alias.tsv"
   IO.FS.writeFile repos ("# name\turl\tcommit\tlicence (SPDX)\n" ++ repo)
@@ -659,32 +659,24 @@ private def aliased (root tmp clones : System.FilePath) (repo : String) : IO (Li
   let out := tmp / "alias-out"
   let (code, _) ← sh (root / "run" / ".lake" / "build" / "bin" / "mitos").toString
     (["scan", "--out", out.toString] ++ flags).toArray
-  let evidence (file : System.FilePath) := sh (root / "run" / "check-evidence.sh").toString
-    #[repos.toString, clones.toString, file.toString]
-  let (same, _) ← sh "jq" #["-e", "[.observations[] | select(.obs.type == \"go.import\") | " ++
-    "[.obs.fields[] | [.name, .text]] == [[\"alias\", \"fmt\"], [\"package\", \"fmt\"]] and " ++
-    ".site == .obs.fields[1].span and .site != .obs.fields[0].span] == [true]", (out / "graph.json").toString]
-  let (kept, keptOut) ← evidence (out / "graph.json")
-  let (moved, text) ← sh "jq" #[".observations |= map(if .obs.type == \"go.import\" then " ++
-    ".site = .obs.fields[0].span else . end)", (out / "graph.json").toString]
-  unless moved == 0 do throw (IO.userError text)
-  let dir := tmp / "tampered-alias"
-  IO.FS.createDirAll dir
-  IO.FS.writeFile (dir / "graph.json") text
-  let (refused, why) ← evidence (dir / "graph.json")
-  let (a, _) ← IO.ofExcept (verifyArgs (tmp / "alias-prepare") flags)
-  let p ← IO.ofExcept (← (prepare a).run)
-  let verifies (t : String) : IO Bool := do
-    let g ← IO.ofExcept ((Json.parse t).bind Verify.decode)
-    return Verify.accepts g (assemble { p.base with
-      judged := Verify.rows (Verify.inputs p) g.files g.observations [] })
+  let v := view (← IO.ofExcept (readSnapshot (← IO.FS.readBinFile (out / "snapshot.jsonl"))))
+  let imports := v.observations.filter (·.obs.type == "go.import")
+  let evidence (v : View) (name : String) : IO (UInt32 × String) := do
+    let file := tmp / name
+    IO.FS.writeFile file (Lean.toJson (Report.of v [])).compress
+    sh (root / "run" / "check-evidence.sh").toString
+      #[repos.toString, clones.toString, (out / "snapshot.jsonl").toString, file.toString]
+  let (kept, keptOut) ← evidence v "alias-report.json"
+  let onAlias := v.observations.map fun p =>
+    if p.obs.type == "go.import" then { p with site := (p.obs.fields.head?.map (·.span)).getD p.site } else p
+  let (refused, why) ← evidence { v with observations := onAlias } "alias-tampered.json"
   return [
     ("alias: an import whose alias is its package's text has its site on the package",
-      code == 0 && same == 0 && kept == 0 && keptOut.contains " 0 mismatches"),
+      code == 0 && kept == 0 && keptOut.contains " 0 mismatches" &&
+        imports.map (fun p => (p.obs.fields.map (fun f => (f.name, f.text)), p.obs.fields.map (·.span == p.site))) ==
+          [([("alias", "fmt"), ("package", "fmt")], [false, true])]),
     ("tampered-site: a site on the alias, whose text is the package's, gives exit 1",
-      refused == 1 && why.contains "a type, a shape, a site or a key" && why.contains " 1 mismatches"),
-    ("alias: verify accepts the scan and refuses the moved site",
-      (← verifies (← IO.FS.readFile (out / "graph.json"))) && !(← verifies text)) ]
+      refused == 1 && why.contains "a type, a shape, a site or a key" && why.contains " 1 mismatches") ]
 
 def checks : IO (List (String × Bool)) := do
   let root ← findRoot (← IO.currentDir)
@@ -729,76 +721,110 @@ def checks : IO (List (String × Bool)) := do
   let second := productMain (["scan", "--out", out2.toString] ++ scanFlags ws gate reposFile ++
     ["--clones", (tmp / "clones-second").toString, "--worker-cache", wc.toString, "--jobs", "1"])
   let [c1, c2] ← together [first, second] | throw (IO.userError "two runs gave no two results")
-  let json1 ← try IO.FS.readFile (out1 / "graph.json") catch _ => pure ""
-  let md1 ← try IO.FS.readFile (out1 / "graph.md") catch _ => pure ""
-  let parsed := Json.parse json1
-  let arr (k : String) : Nat :=
-    match parsed with
-    | .ok j => match j.getObjVal? k with
-      | .ok (.arr a) => a.size
-      | _ => 0
-    | .error _ => 0
-  let (ec, evid) ← sh (root / "run" / "check-evidence.sh").toString
-    #[reposFile.toString, clones.toString, (out1 / "graph.json").toString]
-  -- Tampered copies of the first run's graph.json, read back by check-evidence.sh. They reuse
-  -- that run's worker output, so no case builds a worker. Each copy changes one thing, and a
-  -- change to an observation is made in every edge that starts at it too, so only
-  -- the check under test can catch it.
-  let tampered (name prog : String) (args : Array String) : IO (UInt32 × String) := do
+  let saved := out1 / "snapshot.jsonl"
+  let text1 ← IO.FS.readFile saved
+  let v ← IO.ofExcept (readSnapshot text1.toUTF8)
+  let evidence (args : List System.FilePath) := sh (root / "run" / "check-evidence.sh").toString
+    ([reposFile, clones] ++ args |>.map (·.toString)).toArray
+  let reportDir := tmp / "report"
+  IO.FS.createDirAll reportDir
+  let report := reportDir / "report.json"
+  IO.FS.writeFile report (Lean.toJson (Report.of (view v) [])).compress
+  IO.FS.writeFile (reportDir / "report.md") (renderMd (Report.of (view v) []))
+  let (ec, evid) ← evidence [saved]
+  let (er, evidReport) ← evidence [saved, report]
+  -- Changed copies of the snapshot and of its report, read back by check-evidence.sh. They reuse the first
+  -- run's worker output, so no case builds a worker. Each copy changes one thing.
+  let tampered (name : String) (snapshotProg : String) (reportProg : Option String) :
+      IO (UInt32 × String) := do
     let dir := tmp / s!"tampered-{name}"
     IO.FS.createDirAll dir
-    let o ← IO.Process.output
-      { cmd := "jq", args := args ++ #[prog, (out1 / "graph.json").toString] }
-    if o.exitCode != 0 then return (255, s!"jq: {o.stderr}")
-    IO.FS.writeFile (dir / "graph.json") o.stdout
-    sh (root / "run" / "check-evidence.sh").toString
-      #[reposFile.toString, clones.toString, (dir / "graph.json").toString]
-  let onReq (obs edge : String) : String :=
-    ".edges[0].key.support[0] as $id | .observations |= map(if .id == $id then " ++ obs ++
-    " else . end) | .edges |= map(if .key.support[0] == $id then " ++ edge ++ " else . end)"
-  let has (out s : String) : Bool := (out.splitOn s).length ≥ 2
-  let spanMsg := "a field's text is not the bytes of its span"
-  let chainMsg := "an edge names a rule or an observation that the file does not hold"
-  let typesMsg := "a type, a shape, a site or a key that the types of its plugin do not give"
-  let (tCopy, oCopy) ← tampered "copy" "." #[]
-  let (tRev, oRev) ← tampered "wrong-commit" (onReq ".rev = $rev" ".")
-    #["--arg", "rev", commit "sdk"]
+    IO.FS.writeFile (dir / "snapshot.jsonl") (← jqLines (snapshotProg ++ " | .[]") saved)
+    let some prog := reportProg | evidence [dir / "snapshot.jsonl"]
+    let o ← IO.Process.output { cmd := "jq", args := #[prog, report.toString] }
+    unless o.exitCode == 0 do throw (IO.userError s!"jq {prog}: {o.stderr}")
+    IO.FS.writeFile (dir / "report.json") o.stdout
+    evidence [dir / "snapshot.jsonl", dir / "report.json"]
+  let has (out s : String) : Bool := out.contains s
+  -- The requirement of the one edge, in the snapshot and in the report.
+  let onReq (f : String) :=
+    "map(if .extractor == \"GoMod\" and .repo == \"web\" then .found[1] |= (" ++ f ++ ") else . end)"
   let changed (path : String) := path ++ " |= .[0:-1] + (if .[-1:] == \"x\" then \"y\" else \"x\" end)"
-  let (tKey, oKey) ← tampered "changed-key"
-    (onReq (changed ".ident.key" ++ " | " ++ changed ".obs.fields[0].text") (changed ".ident.key")) #[]
-  let (tSpan, oSpan) ← tampered "displaced-span"
-    (onReq ".site.start += 1 | .obs.fields[0].span.start += 1" ".") #[]
-  -- The version is in no edge and no key, so only its own bytes can refuse the change.
-  let (tVersion, oVersion) ← tampered "changed-version" (onReq (changed ".obs.fields[1].text") ".") #[]
-  let (tType, oType) ← tampered "other-type"
-    ".observations |= map(if .obs.type == \"toy.requirement\" then .obs.type = \"go.module\" else . end)" #[]
-  let (tJoin, oJoin) ← tampered "other-key"
-    (".observations |= map(if .obs.type == \"toy.requirement\" then " ++ changed ".ident.key" ++ " else . end)") #[]
-  let (tFact, oFact) ← tampered "other-ident" ".edges[0].ident.kind = \"env\"" #[]
-  -- A site is in no edge, and with none left only the type's own site can refuse the version's span.
-  let (tSite, oSite) ← tampered "moved-site"
-    (".edges = [] | .observations |= map(if .obs.type == \"go.requirement\" then " ++
-      ".site = .obs.fields[1].span else . end)") #[]
-  -- A part that names no field once joined as the empty text, which leaves the key as it was.
-  let (tPart, oPart) ← tampered "missing-part"
-    (".plugins |= map(if .name == \"ToyRequire\" then " ++
-      ".types[0].shapes[0].key.parts += [{field: {name: \"gone\"}}] else . end)") #[]
-  let (tOld, oOld) ← tampered "version-3" ".version = 3" #[]
-  let (tChain, oChain) ← tampered "bad-chain"
-    ".edges[0].key.support[1] = ([.observations[].id] | max + 1)" #[]
-  let (tRule, oRule) ← tampered "other-rule" ".edges[0].key.rule = \"go.import-root\"" #[]
-  let (tShort, oShort) ← tampered "short-chain" ".edges[0].key.support |= .[:1]" #[]
-  let (tTwice, oTwice) ← tampered "same-id" ".edges = [] | .observations += [.observations[0]]" #[]
-  let (tEnd, oEnd) ← tampered "other-end" ".edges[0].providingRepo = \"web\"" #[]
-  let md2 ← IO.FS.readFile (out2 / "graph.md")
-  let json2 ← try IO.FS.readFile (out2 / "graph.json") catch _ => pure ""
+  let onType (type f : String) :=
+    ".observations |= map(if .obs.type == \"" ++ type ++ "\" then " ++ f ++ " else . end)"
+  let refused : List (String × String × Option String × String × Bool) := [
+    -- a name, the change of the snapshot, the change of the report, the reason, and whether it is the only one
+    ("another repository's commit", ".[0].repos[0].commit = .[0].repos[1].commit", none, "pins other repositories", true),
+    ("another blob", onReq "." ++ " | map(if .blob then .blob = \"0123456789012345678901234567890123456789\" else . end)",
+      none, "a blob that its path does not have", true),
+    ("a text changed by a byte", onReq (changed ".fields[0].text"), none, "is not the bytes of its span", true),
+    ("a version that no key holds, changed by a byte", onReq (changed ".fields[1].text"), none,
+      "is not the bytes of its span", true),
+    ("a span moved by a byte", onReq ".fields[0].start += 1", none, "is not the bytes of its span", true),
+    ("a wrong count", ".[0].entries += 1", none, "the counts of the snapshot or the ids", true),
+    ("an id twice", onReq ".id = 0", none, "the counts of the snapshot or the ids", true),
+    ("a snapshot of version 4", ".[0].version = 4", none, "is not a snapshot of version 5", false),
+    ("a report that lacks an observation", ".", some ".edges = [] | .observations |= .[1:]",
+      "observations of the report are not those of the snapshot", false),
+    ("a report with another commit for an observation", ".", some ".observations[0].rev |= (.[1:] + \"0\")",
+      "observations of the report are not those of the snapshot", true),
+    ("a report with another commit for a repository", ".", some ".repos[0].commit = .repos[1].commit",
+      "repositories of the report are not those of the snapshot", true),
+    ("a report that hides unreadable paths", ".", some ".notUtf8Paths = 0",
+      "repositories of the report are not those of the snapshot", false),
+    ("a report with another end of a file", ".", some ".files[0].ends = {failed: {status: \"timeout\"}}",
+      "files of the report are not those of the snapshot", true),
+    ("a file that was read and has no blob", onReq "." ++ " | map(if .found then del(.blob) else . end)", none,
+      "lacks a part", false),
+    ("a report that lacks a file", ".", some ".files |= .[1:]", "files of the report are not those of the snapshot", false),
+    ("a report with another type for a plugin", ".", some ".plugins[0].types[0].scope = \"test\"",
+      "types of the report are not those of the snapshot", true),
+    ("a type that the plugin's types do not list",
+      "map(if .extractor == \"ToyRequire\" and .found then .found |= map(.type = \"go.module\") else . end)",
+      some (onType "toy.requirement" ".obs.type = \"go.module\""), "a type, a shape, a site or a key", true),
+    ("a key unlike its fields", ".", some (onType "toy.requirement" (changed ".ident.key")),
+      "a type, a shape, a site or a key", true),
+    ("a site moved to a field that the type does not name", ".",
+      some (".edges = [] | " ++ onType "go.requirement" ".site = .obs.fields[1].span"),
+      "a type, a shape, a site or a key", false),
+    -- A part that names no field once joined as the empty text, which leaves the key as it was.
+    ("a key part that names a missing field",
+      ".[0].extractors |= map(if .name == \"ToyRequire\" then " ++
+        ".types[0].shapes[0].key.parts += [{kind: \"field\", name: \"gone\"}] else . end)",
+      some (".plugins |= map(if .name == \"ToyRequire\" then " ++
+        ".types[0].shapes[0].key.parts += [{field: {name: \"gone\"}}] else . end)"),
+      "a type, a shape, a site or a key", true),
+    ("an edge that names no observation", ".",
+      some ".edges[0].key.support[1] = ([.observations[].id] | max + 1)", "an edge names a rule", true),
+    ("an edge whose key is not its first observation's", ".", some ".edges[0].ident.kind = \"env\"",
+      "an edge names a rule", true),
+    ("a rule whose steps do not take the chain", ".", some ".edges[0].key.rule = \"go.import-root\"",
+      "an edge names a rule", true),
+    ("a chain cut short", ".", some ".edges[0].key.support |= .[:1]", "an edge names a rule", true),
+    ("another end of an edge", ".", some ".edges[0].providingRepo = \"web\"", "an edge names a rule", true),
+    ("a second observation with an id", ".", some ".edges = [] | .observations += [.observations[0]]",
+      "two observations have the same id", false)]
+  let evidenceTests ← refused.mapM fun (name, change, reportChange, why, alone) => do
+    let (code, out) ← tampered (name.map fun c => if c.isAlphanum then c else '-') change reportChange
+    return (s!"check-evidence.sh gives exit 1 for {name}",
+      code == 1 && has out why && (!alone || has out " 1 mismatches"))
+  let (tCopy, oCopy) ← tampered "copy" "fix" (some ".")
+  -- The designated files of the evaluation, and the pairs that they must give.
+  let pinsOf (blob : String) := do
+    let pins ← readFetchedPins ("# repository\turl\tcommit\tpath\tblob\tlicence (SPDX)\n" ++
+      s!"web\tfile://{tmp}/web\t{commit "web"}\tgo.mod\t{blob}\tMIT\n" ++
+      s!"sdk\tfile://{tmp}/sdk\t{commit "sdk"}\tgo.mod\t{(blobOf v "sdk").getD ""}\tMIT\n")
+    let rows := v.repos.map fun r => (⟨r.name, r.url, r.commit, r.licence⟩ : MitosRun.Repo)
+    return (← pinJoin rows (pins.map (·.1))).zip (pins.map (·.2))
+  let designated := Report.of (view v) (← IO.ofExcept (pinsOf ((blobOf v "web").getD "")))
+  let differing := Report.of (view v) (← IO.ofExcept (pinsOf (String.ofList (List.replicate 40 '0'))))
+  let text2 ← IO.FS.readFile (out2 / "snapshot.jsonl")
   let entries ← countEntries wc
   let stamp ← stampOf wc
   -- once more with that cache full, which builds no worker: the same bytes
   let out3 := tmp / "out3"
   let c3 ← productMain (base reposFile out3 ++ ["--worker-cache", wc.toString, "--jobs", "4"])
-  let md3 ← IO.FS.readFile (out3 / "graph.md")
-  let json3 ← try IO.FS.readFile (out3 / "graph.json") catch _ => pure ""
+  let text3 ← IO.FS.readFile (out3 / "snapshot.jsonl")
   let stamp3 ← stampOf wc
   let entries3 ← countEntries wc
   -- --out exists
@@ -834,25 +860,22 @@ def checks : IO (List (String × Bool)) := do
     let (code, err) ← sh "cp" #["-r", clones.toString, dir.toString]
     unless code == 0 do throw (IO.userError err)
     return dir
-  let pinned := do
-    pinnedScans tmp bin (← own "pinned") commit
-      (scanFlags ws gate reposFile ++ ["--worker-cache", wc.toString])
   let edited := do
     let dir ← own "edited"
     editedPlugins root tmp bin ws gate plugins fun w g =>
       scanFlags w g reposFile ++ ["--clones", dir.toString]
-  let verified := do verification root tmp (← own "verified") onReq
-  let scans := do replay root tmp (← own "replay") (repoLine "web") head json1 md1
+  let verified := do verification root tmp (← own "verified")
+  let scans := do replay root tmp (← own "replay") (repoLine "web") head text1
   let faulty := do faults root tmp (← own "faults") (repoLine "web") head
   let classed := do roles root tmp (← own "roles") (repoLine "roles")
   let aliasing := do aliased root tmp (← own "aliased") (repoLine "alias")
-  let groups ← together [pinned, edited, scans, faulty, verified, classed, aliasing]
-  let queries ← offlineQueries bin (tmp / "outPin") (tmp / "missing") (tmp / "outDiff")
+  let groups ← together [edited, scans, faulty, verified, classed, aliasing]
+  let queries ← offlineQueries bin out1 (tmp / "missing")
   let tests : List (String × Bool) :=
     [ ("the product usage names scan, providers, verify and both queries", help.exitCode == 2 &&
         help.stdout.isEmpty && help.stderr.startsWith "usage: mitos scan " &&
-        help.stderr.contains "| mitos providers <graph.json>" && !help.stderr.contains "mitos-run" &&
-        help.stderr.contains "| mitos verify <graph.json>" && help.stderr.contains "--rescan" &&
+        help.stderr.contains "| mitos providers <snapshot.jsonl>" && !help.stderr.contains "mitos-run" &&
+        help.stderr.contains "| mitos verify <snapshot.jsonl>" && help.stderr.contains "--rescan" &&
         help.stderr.contains "| mitos consumers <key>" && help.stderr.contains "| mitos explain <consumer> <provider>"),
       ("the fixture pins have the reviewed bytes",
         commit "web" == "40828f5b815dbe8e19e27c121c7ee1393e0d4d83" &&
@@ -867,51 +890,32 @@ def checks : IO (List (String × Bool)) := do
         digestError s!"{hex}\tZ\n{hex}\tZ\n" && digestError s!"{hex}\tb\n{hex}\ta\n" &&
         digestError s!"{hex}\tZ" && digestError s!"{hex} Z\n" && digestError ""),
       ("fixture-graph: the run is clean, exit 0", c1 == 0),
-      ("fixture-graph: graph.json is JSON with an edge web to sdk", arr "edges" == 1),
-      ("fixture-graph: graph.json holds observations", arr "observations" ≥ 2),
-      ("fixture-graph: graph.md names the counts", 2 ≤ plugins && md1.startsWith s!"# mitos-run graph\n\nrepositories: 2\nplugins: {plugins}\n"),
-      ("fixture-evidence: check-evidence.sh finds no mismatch", ec == 0 && (evid.splitOn " 0 mismatches").length == 2),
-      ("tampered-copy: an untampered copy of graph.json passes check-evidence.sh",
-        tCopy == 0 && has oCopy " 0 mismatches"),
-      ("tampered-commit: an observation with another repository's commit gives exit 1",
-        tRev == 1 && has oRev "carries another commit" && !has oRev chainMsg),
-      ("tampered-key: a key changed by a byte gives exit 1",
-        tKey == 1 && has oKey spanMsg && has oKey " 1 mismatches" && !has oKey chainMsg),
-      ("tampered-span: a span moved by a byte gives exit 1",
-        tSpan == 1 && has oSpan spanMsg && has oSpan " 1 mismatches" && !has oSpan chainMsg),
-      ("tampered-chain: an edge naming no observation of the file gives exit 1",
-        tChain == 1 && has oChain chainMsg && has oChain " 1 mismatches"),
-      ("tampered-version: a field that no key holds, changed by a byte, gives exit 1",
-        tVersion == 1 && has oVersion spanMsg && has oVersion " 1 mismatches"),
-      ("tampered-type: a type that the plugin's types do not list gives exit 1",
-        tType == 1 && has oType typesMsg && has oType " 1 mismatches"),
-      ("tampered-join: a key unlike its fields gives exit 1",
-        tJoin == 1 && has oJoin typesMsg && has oJoin " 1 mismatches"),
-      ("tampered-fact: an edge whose key is not its first observation's gives exit 1",
-        tFact == 1 && has oFact chainMsg && has oFact " 1 mismatches"),
-      ("tampered-rule: a rule whose steps do not take the chain, a chain cut short and another end give exit 1",
-        [(tRule, oRule), (tShort, oShort), (tEnd, oEnd)].all fun (t, o) =>
-          t == 1 && has o chainMsg && has o " 1 mismatches"),
-      ("tampered-id: a second observation with an id gives exit 1",
-        tTwice == 1 && has oTwice "two observations have the same id"),
-      ("tampered-site: a site moved to a field that the type does not name gives exit 1",
-        tSite == 1 && has oSite typesMsg && has oSite " 1 mismatches"),
-      ("tampered-part: a key part that names a missing field gives exit 1",
-        tPart == 1 && has oPart typesMsg && has oPart " 1 mismatches"),
-      ("tampered-old: a report of version 3 gives exit 1", tOld == 1 && has oOld "is not a graph.json of version 4"),
-      ("rerun-same-bytes: a second run writes the same graph.json", c2 == 0 && json1 != "" && json1 == json2),
-      ("one and four jobs without result reuse preserve Markdown too", md1 != "" && md2 == md1 && md3 == md1),
+      ("fixture-graph: the snapshot has the edge web to sdk and more than one observation",
+        ((view v).edges.map fun e => (e.requiringRepo, e.providingRepo)) == [("web", "sdk")] && v.entries.length ≥ 2),
+      ("fixture-graph: report.md names the counts", 2 ≤ plugins &&
+        (renderMd (Report.of (view v) [])).startsWith s!"# mitos scan\n\nrepositories: 2\nplugins: {plugins}\n"),
+      ("fixture-evidence: check-evidence.sh finds no mismatch, with and without the report",
+        ec == 0 && has evid " 0 mismatches" && er == 0 && has evidReport " 0 mismatches"),
+      ("fixture-evidence: an unchanged copy passes too", tCopy == 0 && has oCopy " 0 mismatches"),
+      ("pin-matches: designated files with their blobs and the expected pairs pass",
+        designated.pinned.map (·.same) == [true, true] && designated.pinnedPairs == [("web", "sdk")] &&
+          designated.passes (some [("web", "sdk")])),
+      ("expect-differs: other pairs than the expected ones do not pass",
+        designated.passes none && !designated.passes (some [("sdk", "web")]) && !designated.passes (some [])),
+      ("pin-differs: a designated file with another blob does not pass",
+        differing.pinned.map (·.same) == [false, true] && !differing.passes none),
+      ("rerun-same-bytes: a second run writes the same snapshot", c2 == 0 && text1 != "" && text1 == text2),
       ("worker-cache: --worker-cache keeps one worker per plugin, and the default cache goes with work/",
         2 ≤ plugins && entries == plugins && !(← exists' (out1 / "work"))),
-      ("worker-cache-warm: a run with the cache full writes the same graph.json and adds no entry",
-        c3 == 0 && json3 == json1 && entries3 == plugins && stamp.isSome && stamp3 == stamp),
+      ("worker-cache-warm: a run with the cache full writes the same snapshot and adds no entry",
+        c3 == 0 && text3 == text1 && entries3 == plugins && stamp.isSome && stamp3 == stamp),
       ("out-exists: an existing --out aborts, exit 2", cExists == 2),
-      ("bad-repos-row: a row with no URL aborts with no graph", cBad == 2 && !(← exists' (outBad / "graph.json"))),
-      ("dup-path-tree: a tree with a path twice aborts with no graph", cDup == 2 && !(← exists' (outDup / "graph.json"))),
-      ("worker-killed: a worker that dies aborts with no graph", cKill == 2 && !(← exists' (outKill / "graph.json"))),
-      ("the two CLIs agree on bad repositories and malformed reports", badParity && badView),
+      ("bad-repos-row: a row with no URL aborts with no snapshot", cBad == 2 && !(← exists' (outBad / "snapshot.jsonl"))),
+      ("dup-path-tree: a tree with a path twice aborts with no snapshot", cDup == 2 && !(← exists' (outDup / "snapshot.jsonl"))),
+      ("worker-killed: a worker that dies aborts with no snapshot", cKill == 2 && !(← exists' (outKill / "snapshot.jsonl"))),
+      ("the two CLIs agree on bad repositories and malformed snapshots", badParity && badView),
       ("neither CLI allows a result cache with a custom gate", cacheParity) ]
   try IO.FS.removeDirAll tmp catch _ => pure ()
-  return shared ++ tests ++ groups.flatten ++ queries
+  return shared ++ tests ++ evidenceTests ++ groups.flatten ++ queries
 
 end RunTest.Suite.Graph

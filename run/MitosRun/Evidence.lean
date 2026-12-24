@@ -36,22 +36,4 @@ theorem evidence_eq (ps : List Run.Placed) (es : List Rules.Edge) :
     evidence ps es = Rules.evidence ps es := by
   simp only [evidence, Rules.evidence, chainBy_eq]
 
-/-- Each edge has its whole chain among the observations and says what that chain says. -/
-def coherent (ps : List Run.Placed) (es : List Rules.Edge) : Bool :=
-  let byId := lookup (some ·.id) ps
-  es.all fun e => (chainBy byId e.key).any fun c => decide (e.Shows c)
-
-theorem coherent_iff {ps : List Run.Placed} {es : List Rules.Edge} :
-    coherent ps es = true ↔ ∀ e ∈ es, ∃ c, Rules.chainOf ps e.key = some c ∧ e.Shows c := by
-  simp only [coherent, chainBy_eq, List.all_eq_true, Option.any_eq_true, decide_eq_true_eq]
-
-/-- So no edge of a coherent list is without its evidence. -/
-theorem evidence_edges {ps : List Run.Placed} {es : List Rules.Edge} (h : coherent ps es = true) :
-    (evidence ps es).map (·.edge) = es := by
-  rw [evidence_eq, Rules.evidence, List.map_filterMap, ← List.filterMap_some (l := es),
-    List.filterMap_filterMap]
-  refine List.filterMap_congr rfl fun e he => ?_
-  obtain ⟨c, hc, -⟩ := coherent_iff.1 h e he
-  simp [hc]
-
 end MitosRun

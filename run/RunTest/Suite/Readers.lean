@@ -5,9 +5,9 @@ public import Mitos.Core.Fact
 public import Mitos.Core.Spec.Run
 public import MitosRun.Tables
 public import MitosRun.Git
-public import MitosRun.Graph
+public import MitosRun.View
 public import MitosRun.Extract
-public import MitosRun.Output
+public import MitosRun.Report
 public import MitosRun.Cli
 
 /-!
@@ -116,10 +116,13 @@ def tables : List (String × Bool) :=
     ("readPins refuses a case that is not a name",
       isErr (readPins (pinsHeader ++ "\n../x\tgo.mod\thttps://example.com/a\t" ++ oid1 ++ "\tMIT\n"))),
     ("readFetchedPins reads a row as a pin, its repository column the case",
-      okEq (readFetchedPins (fetchedPinsHeader ++ "\ncobra\thttps://example.com/a\t" ++ oid1 ++ "\tgo.mod\tb0\tMIT\n"))
-        [⟨"cobra", "go.mod", "https://example.com/a", oid1, "MIT"⟩]),
+      okEq (readFetchedPins (fetchedPinsHeader ++ "\ncobra\thttps://example.com/a\t" ++ oid1 ++ "\tgo.mod\t" ++ oid2 ++ "\tMIT\n"))
+        [(⟨"cobra", "go.mod", "https://example.com/a", oid1, "MIT"⟩, oid2)]),
+    ("readFetchedPins refuses a blob that is no object id",
+      ["b0", "-", ""].all fun b =>
+        isErr (readFetchedPins (fetchedPinsHeader ++ "\ncobra\thttps://example.com/a\t" ++ oid1 ++ "\tgo.mod\t" ++ b ++ "\tMIT\n"))),
     ("readFetchedPins refuses a case that is not a name",
-      isErr (readFetchedPins (fetchedPinsHeader ++ "\n../x\thttps://example.com/a\t" ++ oid1 ++ "\tgo.mod\tb0\tMIT\n"))),
+      isErr (readFetchedPins (fetchedPinsHeader ++ "\n../x\thttps://example.com/a\t" ++ oid1 ++ "\tgo.mod\t" ++ oid2 ++ "\tMIT\n"))),
     ("readFetchedPins refuses a corpus's pins.tsv",
       isErr (readFetchedPins (pinsHeader ++ "\ncase1\tgo.mod\thttps://example.com/a\t" ++ oid1 ++ "\tMIT\n"))),
     ("readPairs reads two names",
@@ -399,7 +402,7 @@ def calls : List (String × Bool) :=
           .unexpected 127, .unexpected 137, .unexpected 139, .unexpected 255]) ]
 
 def srcOf (repo : Repo) (path text work : String) : Source :=
-  { repo, path, text, work, role := .source }
+  { repo, path, text, work, role := .source, blob := oid2 }
 
 def webRepo : Repo := ⟨"web", "https://example.com/web", oid1, "MIT"⟩
 def sdkRepo : Repo := ⟨"sdk", "https://example.com/sdk", oid2, "MIT"⟩
@@ -416,20 +419,20 @@ def sdkMarks : List Run.Mark := [goMark 7]
 def twoLines (code : UInt32) (s1 s2 : String) : Called :=
   .ok (runLine "w0" s1 (if s1 == "ok" then webMarks else []) ++ runLine "w1" s2 (if s2 == "ok" then sdkMarks else [])) code
 
-def isRowCount (n : Nat) : Except String (List (FileRow × Option (Source × List Run.Mark))) → Bool
-  | .ok rows => rows.length == n
+def endsAre (ends : List End) : Except String (List Row) → Bool
+  | .ok rows => rows.map (·.ends) == ends
   | .error _ => false
 
+def badMark : Run.Mark := reqMark 900 3
+
 def settles : List (String × Bool) :=
-  [ ("settle: every line ok and exit 0 gives a row per file",
-      isRowCount 2 (settle plugP [webSrc, sdkSrc] (twoLines 0 "ok" "ok"))),
+  [ ("settle: every line ok and exit 0 gives each file its marks",
+      endsAre [.read webMarks, .read sdkMarks] (settle plugP [webSrc, sdkSrc] (twoLines 0 "ok" "ok"))),
     ("settle refuses exit 137 with every line ok", isErr (settle plugP [webSrc, sdkSrc] (twoLines 137 "ok" "ok"))),
     ("settle refuses exit 1 with every line ok", isErr (settle plugP [webSrc, sdkSrc] (twoLines 1 "ok" "ok"))),
     ("settle refuses exit 0 with a line not ok", isErr (settle plugP [webSrc, sdkSrc] (twoLines 0 "ok" "timeout"))),
     ("settle: exit 1 with a line not ok gives its row",
-      (match settle plugP [webSrc, sdkSrc] (twoLines 1 "ok" "timeout") with
-        | .ok rows => rows.map (·.1.ends) == [.read 2, .ended "timeout"]
-        | .error _ => false)),
+      endsAre [.read webMarks, .failed "timeout"] (settle plugP [webSrc, sdkSrc] (twoLines 1 "ok" "timeout"))),
     ("settle refuses a line for another file",
       isErr (settle plugP [webSrc, sdkSrc] (.ok (runLine "w0" "ok" webMarks ++ runLine "w9" "ok") 0))),
     ("settle refuses a refused call, naming the plugin",
@@ -444,53 +447,55 @@ def settles : List (String × Bool) :=
       errIs (selectStep "P" ["a"] (.unexpected 139)) "plugin P: extract select: exited 139"),
     ("selectStep refuses a path not asked", isErr (selectStep "P" ["a"] (.ok "b\tP\tsource\n" 0))),
     ("judgeOne: a refused mark list ends the file",
-      (judgeOne plugP webSrc { file := "w0", status := "ok", marks := [m2, m1] }).1.ends ==
-        .refused .outOfOrder),
+      (judgeOne plugP webSrc { file := "w0", status := "ok", marks := [m2, m1] }).ends == .refused .outOfOrder),
+    ("judgeOne: a mark with a span that is no text of the file refuses the whole file and is named",
+      (judgeOne plugP webSrc { file := "w0", status := "ok", marks := webMarks ++ [badMark] }).ends ==
+        .refused (.unread 2)),
     ("judgeOne: a status not ok ends the file",
-      (judgeOne plugP webSrc { file := "w0", status := "timeout", marks := [] }).1.ends == .ended "timeout") ]
+      (judgeOne plugP webSrc { file := "w0", status := "timeout", marks := [] }).ends == .failed "timeout") ]
 
-/-! ### `assemble` -/
+/-! ### The snapshot of a run -/
 
-def fileRow (src : Source) (n : Nat) : FileRow :=
-  { plugin := "P", repo := src.repo.name, path := src.path, ends := .read n }
+def item (src : Source) (ends : End) (plugin : String := "P") : Item := .ran { plugin, src, ends }
+
+/-- The record of a path that no worker was given. -/
+def left (plugin : Option String) (path : String) (outcome : Snapshot.Outcome) : Item :=
+  .left { extractor := plugin, repo := "sdk", path, outcome }
 
 def cannedGathered : Gathered :=
-  { repos := [webRepo, sdkRepo], plugins := [plugP],
-    judged := [(fileRow webSrc 2, some (webSrc, webMarks)), (fileRow sdkSrc 1, some (sdkSrc, sdkMarks))],
-    skipped := [], excluded := [], notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
+  { repos := [webRepo, sdkRepo].map fun r => ⟨r.name, r.url, r.commit, r.licence, 0⟩, plugins := [plugP],
+    items := [item webSrc (.read webMarks), item sdkSrc (.read sdkMarks)] }
+
+/-- The canned run with more files after its own. -/
+def withItems (is : List Item) : Gathered := { cannedGathered with items := cannedGathered.items ++ is }
+
+def viewOf (g : Gathered) : View := view g.snapshot
 
 /-- The same valid Go input with no environment lookup can still time out.
-Exercise the worker protocol and the finished report together. -/
+Exercise the worker protocol and the finished run together. -/
 def goEnvOutcomes : List (String × Bool) :=
   let src := srcOf webRepo "main.go" "package main\n" "w0"
   let observe := fun call =>
     match settle plugEnv [src] call with
     | .error why => ((Outcome.aborted why).exitCode, [])
     | .ok rows =>
-      let report := assemble { cannedGathered with plugins := [plugEnv], judged := rows }
-      ((Outcome.finished report).exitCode, report.files.map (·.ends))
+      let s := { cannedGathered with plugins := [plugEnv], items := rows.map .ran }.snapshot
+      ((Outcome.finished s).exitCode, s.files.map (·.outcome))
   [ ("GoEnv accepts a confirmed empty reply",
-      observe (.ok (runLine "w0" "ok") 0) == (0, [.read 0])),
+      observe (.ok (runLine "w0" "ok") 0) == (0, [.read .source oid2 []])),
     ("GoEnv preserves a timeout even with no marks",
-      observe (.ok (runLine "w0" "timeout") 1) == (1, [.ended "timeout"])),
+      observe (.ok (runLine "w0" "timeout") 1) == (1, [.failed .source oid2 "timeout"])),
     ("GoEnv preserves refused marks",
       let read : Run.Mark := ⟨"go.env-read", [("key", ⟨0, 7⟩)]⟩
-      observe (.ok (runLine "w0" "ok" [read, read]) 0) == (1, [.refused .repeated]) &&
+      observe (.ok (runLine "w0" "ok" [read, read]) 0) == (1, [.refused .source oid2 .repeated]) &&
         observe (.ok (runLine "w0" "ok" [read, m1]) 0) ==
-          (1, [.refused (.undeclared "go.requirement" ["module", "version"])])),
+          (1, [.refused .source oid2 (.undeclared "go.requirement" ["module", "version"])])),
     ("GoEnv aborts on a refusal, a missing reply, a wrong path or an inconsistent exit",
       [Called.refused "inputs changed", .ok "" 0, .ok (runLine "w1" "ok") 0,
         .ok (runLine "w0" "timeout") 0].all fun call => observe call == (2, [])) ]
 
-def badMark : Run.Mark := reqMark 900 3
-
 /-- A text with a 2-byte `é` at bytes 1-2 and a 4-byte emoji at bytes 5-8, 10 bytes in all. -/
 def mbText : String := "aé b😀c"
-
-def mbReading (start len : Nat) (whole : Bool := false) : Run.Reading :=
-  let types : List ObsType := [{ one with shapes := [keyed "k" "at" ["at"], keyed "k" "at" ["at", "by"]] }]
-  { repo := "r", rev := "c", path := "p", text := mbText, origin := .extractor "P", role := .source, types,
-    mark := ⟨"x", if whole then [("at", ⟨0, 1⟩), ("by", ⟨start, len⟩)] else [("at", ⟨start, len⟩)]⟩ }
 
 /-- Every span of `mbText` from each start to each end, one byte past its end included. -/
 def mbSpans : List Span :=
@@ -498,13 +503,12 @@ def mbSpans : List Span :=
     (List.range (mbText.utf8ByteSize + 2 - i)).map fun l => ⟨i, l⟩
 
 /-- Each span as the site, and each beside a site that reads. -/
-def mbReadings : List Run.Reading :=
-  [false, true].flatMap fun whole => mbSpans.map fun sp => mbReading sp.start sp.len whole
+def mbMarks : List Run.Mark :=
+  [false, true].flatMap fun whole => mbSpans.map fun sp =>
+    ⟨"x", if whole then [("at", ⟨0, 1⟩), ("by", sp)] else [("at", sp)]⟩
 
-def admits : List (String × Bool) :=
-  let odd : List Run.Reading :=
-    [{ mbReading 0 1 with mark := ⟨"y", [("at", ⟨0, 1⟩)]⟩ }, { mbReading 0 1 with mark := ⟨"x", []⟩ },
-     { mbReading 0 1 with types := [] }, { mbReading 0 1 with types := [{ one with site := "by" }] }]
+def reads : List (String × Bool) :=
+  let types : List ObsType := [{ one with shapes := [keyed "k" "at" ["at"], keyed "k" "at" ["at", "by"]] }]
   [("spanText: the bytes of `é` read as `é`", spanText ⟨1, 2⟩ mbText == some "é"),
    ("spanText: the emoji and the next byte", spanText ⟨5, 5⟩ mbText == some "😀c"),
    ("spanText: a span that starts inside `é` is refused", spanText ⟨2, 2⟩ mbText == none),
@@ -514,16 +518,13 @@ def admits : List (String × Bool) :=
       spanText ⟨mbText.utf8ByteSize, 0⟩ mbText == some ""),
    ("spanText reads what Span.text reads, on every span of a multi-byte text",
       mbSpans.all fun sp => spanText sp mbText == (sp.text mbText.toList).map String.ofList),
-   ("admitSplit: the observations are Run.admit's, on every span of a multi-byte text",
-      (admitSplit mbReadings).1 == Run.admit mbReadings),
-   ("admitSplit: a field that does not read refuses its observation, whether or not it is the site",
+   ("readFast reads what Run.Mark.read reads, on every span of a multi-byte text",
+      mbMarks.all fun m => readFast m mbText == m.read mbText),
+   ("problem: a field that does not read refuses its file, whether or not it is the site",
       let read := (mbSpans.filter fun sp => (spanText sp mbText).isSome).length
-      read != 0 && read != mbSpans.length && (admitSplit mbReadings).1.length == 2 * read &&
-        (admitSplit mbReadings).2.length == 2 * (mbSpans.length - read)),
-   ("admitSplit: an undeclared type, shape or site is refused, as Run.admit does",
-      (admitSplit odd).1.isEmpty && (Run.admit odd).isEmpty && (admitSplit odd).2.map (·.2) == [0, 1, 2, 3]),
-   ("build: the refused rows are refusedIds' rows, on every span of a multi-byte text",
-      (build (fun _ => []) mbReadings).refused == (refusedIds mbReadings).filterMap (refusedRow mbReadings))]
+      let bad := mbMarks.filter fun m => problem types mbText [m] == some (.unread 0)
+      read != 0 && read != mbSpans.length && bad.length == 2 * (mbSpans.length - read) &&
+        mbMarks.all fun m => (problem types mbText [m]).isNone == (m.read mbText).isSome)]
 
 /-- Three observations at one file: a gap, one that the rules neither read nor ask about, and one that
 they ask about and have no provider for. -/
@@ -532,253 +533,242 @@ def accounted : List (String × Bool) :=
   let src := srcOf webRepo "f" "abc" "0"
   let at' (type : String) (i : Nat) : Run.Mark := ⟨type, [("at", ⟨i, 1⟩)]⟩
   let ms := [at' "go.module" 0, at' "go.other" 1, at' "gha.uses" 2]
-  let r := assemble { cannedGathered with
-    plugins := [{ plugP with types }], judged := [(fileRow src 3, some (src, ms))] }
-  let g := GraphJson.ofReport r
+  let g : Gathered := { cannedGathered with plugins := [{ plugP with types }], items := [item src (.read ms)] }
+  let v := viewOf g
+  let report := Report.of v []
   [("rules: a gap and a type that no rule reads are reported and are no subject, and ids stay",
-      marksProblem types ms == none && r.graph.observations.map (·.id) == [0, 1, 2] &&
-        g.observations.map (fun p => (p.gap, p.ident, p.scope)) ==
+      problem types "abc" ms == none && v.observations.map (·.id) == [0, 1, 2] &&
+        v.observations.map (fun p => (p.gap, p.ident, p.scope)) ==
           [(true, none, .runtime), (false, some ⟨"k", "b"⟩, .runtime), (false, some ⟨"k", "c"⟩, .build)] &&
-        g.edges.isEmpty && r.graph.unresolved == [2]),
+        v.edges.isEmpty && v.unresolved == [2]),
    ("a gap is counted and listed as incomplete coverage, and the run stays clean",
-      let out := String.intercalate "\n" (providerLines g)
-      r.clean && g.gaps.map (·.id) == [0] && (mdLines r).contains "gaps: 1" &&
-        (mdLines r).contains "observations: 3" && out.contains "unsupported forms 1" &&
+      let out := String.intercalate "\n" (providerLines v)
+      clean g.snapshot && v.gaps.map (·.id) == [0] && (mdLines report).contains "gaps: 1" &&
+        (mdLines report).contains "observations: 3" && out.contains "unsupported forms 1" &&
         out.contains s!"Unsupported go.module at web@{oid1}:f bytes 0+1" &&
         out.contains "Incomplete coverage"),
    ("an observation that no rule reads is counted and listed as incomplete coverage",
-      let out := String.intercalate "\n" (providerLines g)
-      g.unused.map (·.id) == [1] && (mdLines r).contains "unused: 1" &&
+      let out := String.intercalate "\n" (providerLines v)
+      v.unused.map (·.id) == [1] && (mdLines report).contains "unused: 1" &&
         out.contains "outside the rules 1" && out.contains s!"Outside the rules go.other at web@{oid1}:f bytes 1+1"),
    ("two repositories of types that no rule reads give no edge, and each view says what is missing",
       let npm := [{ one "npm.package" .runtime with shapes := [keyed "npm" "at" ["at"]] },
         { one "npm.requirement" .runtime with shapes := [keyed "npm" "at" ["at"]] }]
-      let file (repo : Repo) (type : String) : FileRow × Option (Source × List Run.Mark) :=
-        let s := srcOf repo "package.json" "left-pad" repo.name
-        (fileRow s 1, some (s, [⟨type, [("at", ⟨0, 8⟩)]⟩]))
-      let r := assemble { cannedGathered with
-        plugins := [{ plugP with types := npm }], judged := [file sdkRepo "npm.package", file webRepo "npm.requirement"] }
-      let g := GraphJson.ofReport r
+      let file (repo : Repo) (type : String) : Item :=
+        item (srcOf repo "package.json" "left-pad" repo.name) (.read [⟨type, [("at", ⟨0, 8⟩)]⟩])
+      let g := { cannedGathered with
+        plugins := [{ plugP with types := npm }], items := [file sdkRepo "npm.package", file webRepo "npm.requirement"] }
+      let v := viewOf g
       let silent (ls : List String) := !(String.intercalate "\n" ls).contains "Incomplete coverage" ||
         (String.intercalate "\n" ls).contains "No matches"
-      decide (TypesOk npm) && r.clean && g.edges.isEmpty && g.unresolved.isEmpty &&
-        g.gaps.isEmpty && g.unused.length == 2 && (mdLines r).contains "unused: 2" &&
-        !silent (providerLines g) && !silent (Query.lines (.consumers "left-pad") g) &&
-        !silent (Query.lines (.explain "web" "sdk") g) &&
-        g.uncovered == some ("Incomplete coverage: 0 skipped, 0 non-UTF8 paths, 0 unsupported forms, " ++
+      decide (TypesOk npm) && clean g.snapshot && v.edges.isEmpty && v.unresolved.isEmpty &&
+        v.gaps.isEmpty && v.unused.length == 2 && (mdLines (Report.of v [])).contains "unused: 2" &&
+        !silent (providerLines v) && !silent (Query.lines (.consumers "left-pad") v) &&
+        !silent (Query.lines (.explain "web" "sdk") v) &&
+        v.uncovered == some ("Incomplete coverage: 0 skipped, 0 non-UTF8 paths, 0 unsupported forms, " ++
           "2 observations outside the rules.") &&
-        (GraphJson.ofReport (assemble cannedGathered)).uncovered == none),
-   ("graph.json reads back with a gap, which has no key",
-      match (Json.parse (Lean.toJson g).compress).bind Verify.decode with
-      | .ok back => back == g && back.observations.map (·.ident) == [none, some ⟨"k", "b"⟩, some ⟨"k", "c"⟩]
-      | .error _ => false)]
+        (viewOf cannedGathered).uncovered == none)]
 
 def graphs : List (String × Bool) :=
-  let report := GraphJson.ofReport (assemble cannedGathered)
-  let ps := report.observations
-  let es := report.edges
+  let v := viewOf cannedGathered
+  let ps := v.observations
+  let es := v.edges
   -- the same observations twice: ids repeat, so a lookup must give the first, as `List.find?` does
   let twice := ps ++ ps.map fun p => { p with repo := p.repo ++ "-copy" }
-  let edit (f : Rules.Edge → Rules.Edge) := (Lean.toJson { report with edges := es.map f }).compress
-  let refused (f : Rules.Edge → Rules.Edge) :=
-    errIs (readGraphJson (edit f)) "an edge of graph.json is not what its chain says"
   [("evidence: the canned run's chains are Rules.evidence's",
       evidence ps es == Rules.evidence ps es && (evidence ps es).map (·.chain.map (·.id)) == [[1, 2]]),
    ("evidence: with repeated ids, the first observation of each id, as Rules.evidence finds it",
       evidence twice es == Rules.evidence twice es && evidence twice es == evidence ps es),
    ("evidence: an edge that names a missing observation has none, as in Rules.evidence",
-      evidence [] es == Rules.evidence [] es && (evidence [] es).isEmpty),
-   ("the readers refuse an edge without its whole chain, or unlike it",
-      okEq (readGraphJson (edit id)) report &&
-        refused ({ · with key.support := [1, 9] }) && refused ({ · with key.support := [] }) &&
-        refused ({ · with requiringRepo := "sdk" }) && refused ({ · with providingRepo := "web" }) &&
-        refused ({ · with ident.key := "x" }) && refused ({ · with scope := .build }) &&
-        refused ({ · with through := ["web"] })),
-   ("the readers refuse an edge of an unknown rule, and one whose rule takes other observations",
-      let unruled (f : Rules.Edge → Rules.Edge) :=
-        errIs (readGraphJson (edit f)) "an edge of graph.json does not follow its rule"
-      unruled ({ · with key.rule := "made.up" }) && unruled ({ · with key.param := ["x"] }) &&
-        unruled ({ · with key.support := [1], providingRepo := (es.map (·.requiringRepo)).headD "",
-                          through := [] }))]
+      evidence [] es == Rules.evidence [] es && (evidence [] es).isEmpty)]
 
 /-- What the scan could not read can hide another provider, so no answer beside it is confirmed. -/
 def statuses : List (String × Bool) :=
-  let of (g : Gathered) := (assemble g).graph.edges.map (·.status)
-  let failed (plugin : String) (ends : FileEnd) := { cannedGathered with
-    judged := cannedGathered.judged ++ [({ fileRow sdkSrc 0 with plugin, path := "b/go.mod", ends }, none)] }
+  let of (g : Gathered) := (viewOf g).edges.map (·.status)
+  let other := { sdkSrc with path := "b/go.mod" }
   let env : Plugin := { plugP with name := "E", types := [one "go.env-read" .runtime] }
-  let skip (plugin : Option String) : Gathered := { cannedGathered with
-    plugins := [plugP, env], skipped := [{ plugin, repo := "sdk", path := "b/go.mod", why := .unaskable }] }
+  let skip (plugin : Option String) (why : Snapshot.Skip) : Gathered :=
+    { withItems [left plugin "b/go.mod" (.skipped why)] with plugins := [plugP, env] }
   [("status: an edge of a scan that read everything is confirmed", of cannedGathered == [.confirmed]),
    ("status: a file whose worker failed or whose marks were refused leaves it inferred",
-      of (failed "P" (.ended "timeout")) == [.inferred] && of (failed "P" (.refused .outOfOrder)) == [.inferred]),
+      [End.failed "timeout", .refused .outOfOrder, .refused (.unread 0)].all fun ends =>
+        of (withItems [item other ends]) == [.inferred]),
    ("status: so does a skipped file that the plugin of the providers was to read, or any plugin",
-      of (skip (some "P")) == [.inferred] && of (skip none) == [.inferred] &&
-        of (skip (some "unknown")) == [.inferred]),
+      of (skip (some "P") .link) == [.inferred] && of (skip none .unaskable) == [.inferred] &&
+        of (skip (some "unknown") .link) == [.inferred]),
    ("status: a skipped file of a plugin that finds no provider changes nothing",
-      of (skip (some "E")) == [.confirmed]),
-   ("status: a refused mark and a path that is not UTF-8 leave it inferred",
-      of { cannedGathered with judged := cannedGathered.judged ++
-        [({ fileRow sdkSrc 1 with path := "b/go.mod" }, some ({ sdkSrc with path := "b/go.mod" }, [badMark]))] } ==
-          [.inferred] &&
-        of { cannedGathered with notUtf8Paths := 1 } == [.inferred]),
+      of (skip (some "E") .link) == [.confirmed]),
+   ("status: a path that is not UTF-8 leaves it inferred, in whichever repository",
+      [0, 1].all fun i => of { cannedGathered with
+        repos := cannedGathered.repos.modify i ({ · with unnamed := 1 }) } == [.inferred]),
    ("status: a file that the policy leaves out changes nothing",
-      of { cannedGathered with excluded := [{ plugin := "P", repo := "sdk", path := "vendor/go.mod", why := .vendored }] } ==
-        [.confirmed])]
+      of (withItems [left (some "P") "vendor/go.mod" (.excluded .vendored)]) == [.confirmed])]
+
+/-- One run with every kind of record. -/
+def oddGathered : Gathered :=
+  { repos := [⟨"we b", "https://example.com/web", oid1, "MIT", 3⟩, ⟨"sdk", "https://example.com/sdk", oid2, "MIT", 1⟩]
+    plugins := [plugP, ⟨"bad`name", "x<y>", goEnv⟩]
+    items := [left none "a\tb" (.skipped .unaskable),
+      item { webSrc with repo := { webRepo with name := "we b" } } (.read webMarks), item sdkSrc (.read sdkMarks),
+      left (some "P") "vendor/a`b.go" (.excluded .vendored), left (some "P") "vendor/c.go" (.excluded .vendored),
+      item { sdkSrc with path := "d.go" } (.failed "timeout") "bad`name",
+      item { sdkSrc with path := "e.go" } (.refused (.unread 0)) "bad`name"] }
 
 def assembles : List (String × Bool) :=
-  [ ("assemble: the canned run is clean, with one edge web to sdk",
-      (assemble cannedGathered).clean &&
-        (assemble cannedGathered).graph.edges.map (fun e => (e.requiringRepo, e.providingRepo)) ==
-          [("web", "sdk")] && (assemble cannedGathered).readings == 3),
-    ("assemble: the readings are in plugin, repository, path and mark order",
-      (readingsAll cannedGathered).map (fun r => (r.repo, r.path, r.mark.fields.map (·.2.start))) ==
-        [("web", "go.mod", [7]), ("web", "go.mod", [31, 47]), ("sdk", "go.mod", [7])]),
-    ("assemble: a refused file makes the run unclean",
-      !(assemble { cannedGathered with
-        judged := cannedGathered.judged ++ [({ fileRow sdkSrc 0 with ends := .ended "timeout" }, none)] }).clean),
-    ("assemble: a refused mark list makes the run unclean",
-      !(assemble { cannedGathered with
-        judged := cannedGathered.judged ++ [({ fileRow sdkSrc 0 with ends := .refused .outOfOrder }, none)] }).clean),
-    ("assemble: a refused reading makes the run unclean",
-      !(assemble { cannedGathered with
-        judged := (fileRow webSrc 3, some (webSrc, webMarks ++ [badMark])) :: (cannedGathered.judged.drop 1).take 1 }).clean),
-    ("assemble: a pin that differs makes the run unclean",
-      !(assemble { cannedGathered with pins := [{ case := "web", repo := "web", path := "go.mod", same := false }] }).clean),
-    ("assemble: a pin that matches keeps the run clean",
-      (assemble { cannedGathered with pins := [⟨"web", "web", "go.mod", true⟩] }).clean),
-    ("assemble: no plugin makes the run unclean", !(assemble { cannedGathered with plugins := [] }).clean),
-    ("assemble: pinned pairs that differ from --expect make the run unclean",
-      !(assemble { cannedGathered with expected := some [("sdk", "web")], pinned := [⟨"web", webRepo, "go.mod"⟩, ⟨"sdk", sdkRepo, "go.mod"⟩] }).clean),
-    ("assemble: the expected pairs make it clean",
-      (assemble { cannedGathered with expected := some [("web", "sdk")], pinned := [⟨"web", webRepo, "go.mod"⟩, ⟨"sdk", sdkRepo, "go.mod"⟩] }).clean),
-    ("assemble: the refused reading is listed by position",
-      (assemble { cannedGathered with
-        judged := (fileRow webSrc 3, some (webSrc, webMarks ++ [badMark])) :: (cannedGathered.judged.drop 1).take 1 }).graph.refused.map (·.id) == [2]),
+  let readBack (g : Gathered) := match encode g.snapshot with
+    | some b => okEq (readSnapshot b) g.snapshot
+    | none => false
+  [ ("snapshot: the canned run is clean, with one edge web to sdk",
+      clean cannedGathered.snapshot && (viewOf cannedGathered).edges.map (fun e => (e.requiringRepo, e.providingRepo)) ==
+          [("web", "sdk")]),
+    ("snapshot: the observations are in plugin, repository, path and mark order, with ids from 0",
+      cannedGathered.snapshot.entries.map (fun e => (e.id, e.obs.fields.map fun f => (f.span.start, f.text))) ==
+        [(0, [(7, "example.com/web")]), (1, [(31, "example.com/sdk"), (47, "v1")]), (2, [(7, "example.com/sdk")])]),
+    ("snapshot: its observations are Run.admit's of the readings",
+      [cannedGathered, oddGathered].all fun g => g.snapshot.scan.placed == Run.admit (readingsAll g) &&
+        !g.snapshot.scan.placed.isEmpty),
+    ("snapshot: each record keeps its place, and a run with every kind of record reads back",
+      oddGathered.snapshot.files.map (·.path) ==
+        ["a\tb", "go.mod", "go.mod", "vendor/a`b.go", "vendor/c.go", "d.go", "e.go"] &&
+        readBack oddGathered && readBack cannedGathered),
+    ("snapshot: a failed file and a refused mark list each make the run unclean",
+      [End.failed "timeout", .refused .outOfOrder, .refused (.unread 0)].all fun ends =>
+        !clean (withItems [item { sdkSrc with path := "x" } ends]).snapshot),
+    ("snapshot: skipped and excluded files leave it clean",
+      clean (withItems [left (some "P") "x" (.skipped .tooLarge), left (some "P") "y" (.excluded .ignored)]).snapshot),
+    ("encode gives nothing for a run without a plugin, a repository or a listed one, or with a file twice",
+      [{ cannedGathered with plugins := [] }, { cannedGathered with repos := [] },
+        { cannedGathered with repos := cannedGathered.repos.take 1 },
+        withItems [item sdkSrc (.read [])]].all fun g => (encode g.snapshot).isNone),
+    ("a run is saved only when each row has its repository's commit, a called plugin and marks that pass in its text",
+      cannedGathered.saved == some cannedGathered.snapshot &&
+        [item { sdkSrc with repo := { sdkSrc.repo with commit := oid1 }, path := "x" } (.read []),
+          item { sdkSrc with path := "x" } (.read []) "Other", item { sdkSrc with path := "x", text := "" } (.read sdkMarks),
+          item { sdkSrc with path := "x" } (.read (sdkMarks ++ sdkMarks))].all fun i => (withItems [i]).saved.isNone),
     ("Outcome.exitCode: aborted is 2, clean 0, unclean 1",
-      (Outcome.aborted "x").exitCode == 2 && (Outcome.finished (assemble cannedGathered)).exitCode == 0 &&
-        (Outcome.finished (assemble { cannedGathered with plugins := [] })).exitCode == 1) ]
+      (Outcome.aborted "x").exitCode == 2 && (Outcome.finished cannedGathered.snapshot).exitCode == 0 &&
+        (Outcome.finished oddGathered.snapshot).exitCode == 1) ]
 
-/-! ### graph.md -/
+/-! ### The evaluation's report -/
 
-def oddReport : Report :=
-  let g : Gathered :=
-    { cannedGathered with
-      repos := [{ webRepo with name := "we b" }, sdkRepo],
-      plugins := [{ plugP with name := "GoMod" }, ⟨"bad`name", "x<y>", []⟩],
-      judged := cannedGathered.judged.map fun (fr, row) => ({ fr with plugin := "GoMod" }, row),
-      skipped := [{ plugin := none, repo := "web", path := "a\tb", why := .unaskable }],
-      excluded := ["vendor/a`b.go", "vendor/c.go"].map fun path =>
-        { plugin := "GoImport", repo := "web", path, why := .vendored },
-      notUtf8Paths := 4,
-      pins := [{ case := "web", repo := "we b", path := "go.mod", same := true }] }
-  assemble g
+def pinWeb : Pinned × String := (⟨"web", webRepo, "go.mod"⟩, oid2)
+def pinSdk : Pinned × String := (⟨"sdk", sdkRepo, "go.mod"⟩, oid2)
+
+def reports : List (String × Bool) :=
+  let v := viewOf cannedGathered
+  let passes (pins : List (Pinned × String)) (want : Option (List (String × String))) :=
+    (Report.of v pins).passes want
+  [ ("report: a designated file with the blob that was read passes, and another blob, path or repository does not",
+      passes [pinWeb, pinSdk] none && !passes [(pinWeb.1, oid1)] none &&
+        !passes [({ pinWeb.1 with path := "go.sum" }, oid2)] none &&
+        !passes [({ pinWeb.1 with repo := { webRepo with name := "other" } }, oid2)] none),
+    ("report: a designated file that no worker read does not pass",
+      !(Report.of (viewOf (withItems [left (some "P") "x" (.skipped .link)]))
+        [({ pinSdk.1 with path := "x" }, oid2)]).passes none),
+    ("report: the pairs between designated files are the expected ones, or it does not pass",
+      passes [pinWeb, pinSdk] (some [("web", "sdk")]) && !passes [pinWeb, pinSdk] (some [("sdk", "web")]) &&
+        !passes [pinWeb, pinSdk] (some []) && !passes [pinWeb] (some [("web", "sdk")])),
+    ("report: a file whose worker failed does not pass",
+      !(Report.of (viewOf oddGathered) []).passes none) ]
 
 def mdChecks : List (String × Bool) :=
+  let odd := Report.of (viewOf oddGathered) [(⟨"web", { webRepo with name := "we b" }, "go.mod"⟩, oid2)]
   [ ("renderMd prints no text of a repository, a plugin or a path",
-      let md := renderMd oddReport
+      let md := renderMd odd
       !md.contains '`' && !md.contains '<' && !md.contains '[' && !md.contains '|' &&
         !md.contains '\t' && (md.splitOn "(not a name)").length > 1),
     ("renderMd: every character is a newline or printable ASCII",
-      (renderMd oddReport).toList.all fun c => c == '\n' || (0x20 ≤ c.toNat && c.toNat ≤ 0x7e)),
+      (renderMd odd).toList.all fun c => c == '\n' || (0x20 ≤ c.toNat && c.toNat ≤ 0x7e)),
     ("renderMd is its lines, each followed by a newline",
-      renderMd oddReport == String.join ((mdLines oddReport).map (· ++ "\n"))),
-    ("mdLines holds each count of graph.json by name",
-      let r := oddReport
-      let all := mdLines r
-      all.contains "observations: 3" && all.contains "gaps: 0" && all.contains "unused: 0" && all.contains "readings: 3" && all.contains "refused: 0" &&
-        all.contains "edges: 1" && all.contains "unresolved: 0" && all.contains "files: 2" &&
-        all.contains "skipped: 1" && all.contains "excluded: 2" && all.contains "notUtf8: 4" && all.contains "repositories: 2" &&
-        all.contains "plugins: 2" && all.contains "pinned: 1" && all.contains "pairs: 0"),
-    ("renderMd: the counts are all different where the fields differ",
-      let counts := [3, 3, 0, 1, 0, 2, 1, 4]
-      counts.length == 8),
-    ("renderMd: the golden file of the canned report", 
-      renderMd (assemble cannedGathered) ==
-        "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nobservations: 3\ngaps: 0\nunused: 0\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nexcluded: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
+      renderMd odd == String.join ((mdLines odd).map (· ++ "\n"))),
+    ("mdLines holds each count of report.json by name",
+      ["repositories: 2", "plugins: 2", "observations: 3", "gaps: 0", "unused: 0", "edges: 1", "unresolved: 0",
+        "files: 4", "skipped: 1", "excluded: 2", "notUtf8: 4", "pinned: 1", "pairs: 0"].all (mdLines odd).contains),
+    ("renderMd: the golden file of the canned report",
+      renderMd (Report.of (viewOf cannedGathered) []) ==
+        "# mitos scan\n\nrepositories: 2\nplugins: 1\nobservations: 3\ngaps: 0\nunused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nexcluded: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
 
-def providerChecks : List (String × Bool) :=
-  let report := GraphJson.ofReport (assemble cannedGathered)
-  let view (g : GraphJson) := String.intercalate "\n" (providerLines g)
-  let empty := GraphJson.ofReport (assemble { cannedGathered with judged := cannedGathered.judged.drop 1 })
-  let missing := GraphJson.ofReport (assemble { cannedGathered with judged := cannedGathered.judged.take 1 })
-  let refused := GraphJson.ofReport (assemble { cannedGathered with
-    judged := [(fileRow webSrc 1, some (webSrc, [badMark]))] })
-  let gap (g : GraphJson) := (view g).contains "Incomplete" && !(view g).contains "No matches"
-  [ ("providers: read the emitted JSON with both spans and assumptions",
-      let result := readProviders (Lean.toJson report).compress
-      let out := String.intercalate "\n" (result.toOption.getD [])
-      out.contains "web -> sdk  example.com/sdk" &&
-        out.contains s!"web@{oid1}:go.mod bytes 31+15" &&
-        out.contains s!"sdk@{oid2}:go.mod bytes 7+15" && out.contains "extractor"),
-    ("providers: count distinct consumers across edges",
-      (view { report with edges := report.edges ++ report.edges }).contains "Provider sdk | consumers (1): web"),
-    ("providers: the pair alone cannot select a different file",
-      let pins := [PinRow.mk "web" "web" "nested/go.mod" true, PinRow.mk "sdk" "sdk" "go.mod" true]
-      !(view { report with pinned := pins, pinnedPairs := [("web", "sdk")] }).contains "web -> sdk"),
-    ("providers: removing sdk leaves an unresolved requirement",
-      (view missing).contains "Unresolved example.com/sdk" && !(view missing).contains "No matches"),
-    ("providers: only complete empty results say no matches",
-      (view empty).contains "No matches" && gap refused && gap { empty with notUtf8Paths := 1 } &&
-        gap { empty with skipped := oddReport.skipped } &&
-        gap { empty with files := [{ fileRow sdkSrc 0 with ends := .refused .outOfOrder }] } &&
-        gap { empty with files := [{ fileRow sdkSrc 0 with ends := .ended "timeout" }] }),
-    ("providers: policy exclusions are counted and are no gap",
-      let v := view { empty with excluded := oddReport.excluded }
-      v.contains "excluded by policy 2" && v.contains "No matches" && !v.contains "Incomplete"),
-    ("providers: an older or newer report is refused by its version, not by a field it lacks",
-      [1, 2, 3, 5].all fun v => errIs (readProviders s!"\{\"version\":{v},\"facts\":[\{}]}")
-        s!"unsupported graph.json version {v}, scan again to write version 4"),
-    ("providers: reject malformed and unsupported reports",
-      isErr (readProviders "{}") &&
-        [1, 2, 3, 5].all fun v => isErr (readProviders (Lean.toJson { report with version := v }).compress)) ]
-
-/-- The fields of graph.json version 4, one observation, and the file end that refuses an undeclared
-mark. -/
+/-- The fields of report.json, one observation, and the file end that refuses an undeclared mark. -/
 def reportShape : List (String × Bool) :=
-  let report := Lean.toJson (GraphJson.ofReport (assemble cannedGathered))
+  let report := Lean.toJson (Report.of (viewOf cannedGathered) [])
   let fields := ["edges", "excluded", "files", "notUtf8Paths", "observations", "pinned", "pinnedPairs", "plugins",
-    "readings", "refused", "repos", "rules", "skipped", "unresolved", "version"]
+    "repos", "rules", "skipped", "unresolved"]
   let undeclared : FileEnd := .refused (.undeclared "x" ["a", "b"])
   let at' (key : String) (i : Nat) := (report.getObjVal? key >>= (·.getArrVal? i)).toOption
-  [ ("graph.json has the version 4 fields",
-      (match report with
+  [ ("report.json has these fields",
+      match report with
         | .obj o => (o.toList.map (·.1)) == fields
-        | _ => false) &&
-      (report.getObjVal? "version").toOption == some (4 : Nat)),
-    ("graph.json writes a plugin with its digest and its declared types",
-      (at' "plugins" 0).map (·.compress) == some ("{\"digest\":\"" ++ oid1 ++ tk 24 oid1 ++
+        | _ => false),
+    ("report.json writes a plugin with its digest and its declared types",
+      (at' "plugins" 0).map (·.compress) == some ("{\"inputs\":\"" ++ oid1 ++ tk 24 oid1 ++
         "\",\"name\":\"P\",\"types\":[{\"gap\":false,\"name\":\"go.module\",\"scope\":\"runtime\",\"shapes\":" ++
         "[{\"fields\":[\"module\"],\"key\":{\"kind\":\"go-module\",\"parts\":[{\"field\":{\"name\":\"module\"}}]}}]," ++
         "\"site\":\"module\"},{\"gap\":false,\"name\":\"go.requirement\",\"scope\":\"runtime\",\"shapes\":" ++
         "[{\"fields\":[\"module\",\"version\"],\"key\":{\"kind\":\"go-module\",\"parts\":[{\"field\":" ++
         "{\"name\":\"module\"}}]}}],\"site\":\"module\"}]}")),
-    ("graph.json writes an observation with its type and the text and span of each field",
+    ("report.json writes an observation with its type and the text and span of each field",
       (at' "observations" 1).map (·.compress) == some ("{\"gap\":false,\"id\":1,\"ident\":{\"key\":" ++
         "\"example.com/sdk\",\"kind\":\"go-module\"},\"obs\":{\"fields\":[{\"name\":\"module\",\"span\":" ++
         "{\"len\":15,\"start\":31},\"text\":\"example.com/sdk\"},{\"name\":\"version\",\"span\":{\"len\":2," ++
         "\"start\":47},\"text\":\"v1\"}],\"type\":\"go.requirement\"},\"origin\":{\"extractor\":{\"name\":\"P\"}}," ++
         "\"path\":\"go.mod\",\"repo\":\"web\",\"rev\":\"" ++ oid1 ++
         "\",\"role\":\"source\",\"scope\":\"runtime\",\"site\":{\"len\":15,\"start\":31}}")),
-    ("graph.json writes an edge with its rule and the ids of its chain, and the types of each rule's steps",
+    ("report.json writes an edge with its rule and the ids of its chain, and the types of each rule's steps",
       (at' "edges" 0).map (·.compress) == some ("{\"assumes\":[{\"extractor\":{\"name\":\"P\"}}],\"ident\":{\"key\":\"example.com/sdk\",\"kind\":\"go-module\"}," ++
         "\"key\":{\"param\":[],\"rule\":\"go.require\",\"support\":[1,2]},\"providingRepo\":\"sdk\"," ++
         "\"requiringRepo\":\"web\",\"scope\":\"runtime\",\"status\":\"confirmed\",\"through\":[]}") &&
       (report.getObjVal? "rules").toOption.map (·.compress) == some (
         "[{\"name\":\"go.require\",\"param\":[],\"steps\":[[\"go.requirement\"],[\"go.module\"]]}," ++
         "{\"name\":\"go.import-root\",\"param\":[],\"steps\":[[\"go.import\"],[\"go.module\"]]}]")),
-    ("graph.json names the undeclared type and fields of a refused file, and reads them back",
+    ("report.json names the undeclared type and fields of a refused file",
       (Lean.toJson undeclared).compress ==
-        "{\"refused\":{\"p\":{\"undeclared\":{\"fields\":[\"a\",\"b\"],\"type\":\"x\"}}}}" &&
-      (Lean.fromJson? (Lean.toJson undeclared)).toOption == some undeclared) ]
+        "{\"refused\":{\"why\":{\"undeclared\":{\"fields\":[\"a\",\"b\"],\"type\":\"x\"}}}}") ]
+
+/-! ### The commands' views -/
+
+def providerChecks : List (String × Bool) :=
+  let text (v : View) := String.intercalate "\n" (providerLines v)
+  let of (g : Gathered) := text (viewOf g)
+  let v := viewOf cannedGathered
+  let empty : Gathered := { cannedGathered with items := cannedGathered.items.drop 1 }
+  let gap (g : Gathered) := (of g).contains "Incomplete" && !(of g).contains "No matches"
+  let more (i : Item) : Gathered := { empty with items := empty.items ++ [i] }
+  let other := { sdkSrc with path := "b/go.mod" }
+  [ ("providers: read the saved bytes with both spans and assumptions",
+      let out := match encode cannedGathered.snapshot with
+        | some b => ((readSnapshot b).toOption.map (text ∘ view)).getD ""
+        | none => ""
+      out.contains "web -> sdk  example.com/sdk" &&
+        out.contains s!"web@{oid1}:go.mod bytes 31+15" &&
+        out.contains s!"sdk@{oid2}:go.mod bytes 7+15" && out.contains "extractor"),
+    ("providers: count distinct consumers across edges",
+      (text { v with edges := v.edges ++ v.edges }).contains "Provider sdk | consumers (1): web"),
+    ("providers: removing sdk leaves an unresolved requirement",
+      let missing := of { cannedGathered with items := cannedGathered.items.take 1 }
+      missing.contains "Unresolved example.com/sdk" && !missing.contains "No matches"),
+    ("providers: only complete empty results say no matches",
+      (of empty).contains "No matches" && gap { empty with repos := empty.repos.map ({ · with unnamed := 1 }) } &&
+        gap (more (left none "a\tb" (.skipped .unaskable))) && gap (more (item other (.refused .outOfOrder))) &&
+        gap (more (item other (.refused (.unread 0)))) && gap (more (item other (.failed "timeout")))),
+    ("providers: policy exclusions are counted and are no gap",
+      let v := of (more (left (some "P") "vendor/go.mod" (.excluded .vendored)))
+      v.contains "excluded by policy 1" && v.contains "No matches" && !v.contains "Incomplete"),
+    ("the commands refuse a report of version 1 to 4 and a later snapshot by the version, and ask for a scan",
+      let old (n : Nat) := s!"\{\"facts\":[],\"version\":{n}}\n".toUTF8
+      let later (n : Nat) := s!"\{\"version\":{n},\"rules\":1}\n".toUTF8
+      ([1, 2, 3, 4].all fun n => errIs (readSnapshot (old n)) s!"unsupported_snapshot_version: the file has version {n} and this mitos reads version 5, so scan again") &&
+        errIs (readSnapshot (later 6)) "unsupported_snapshot_version: the file has version 6 and this mitos reads version 5, so scan again" &&
+        errIs (readSnapshot "{\"version\":5,\"rules\":2,}".toUTF8) "unsupported_snapshot_version: the scan was made for version 2 of the rules and this mitos has version 1, so scan again"),
+    ("the commands refuse what is no snapshot",
+      ["", "{}", "null\n"].all fun t => errIs (readSnapshot t.toUTF8) "not a snapshot as mitos scan writes it") ]
 
 /-- Multiple origins, repeated consumers and ambiguous providers. Expected
 names and observations below are independent of the query implementation. -/
 def queryChecks : List (String × Bool) :=
   let key := "example.com/sdk"
-  let byKey := Query.Request.consumers key
-  let pair := Query.Request.explain "web" "sdk"
-  let report := GraphJson.ofReport (assemble cannedGathered)
+  let byKey := MitosRun.Query.Request.consumers key
+  let pair := MitosRun.Query.Request.explain "web" "sdk"
+  let canned := viewOf cannedGathered
   let seen (id : Nat) (repo plugin path type kind : String) : Run.Placed :=
     { id, repo, path, rev := oid1, origin := .extractor plugin, role := .source, scope := .runtime,
       gap := false, ident := some ⟨kind, key⟩, site := ⟨0, 15⟩, obs := ⟨type, [⟨"f", ⟨0, 15⟩, key⟩]⟩ }
@@ -788,15 +778,14 @@ def queryChecks : List (String × Bool) :=
     seen 6 "web" "GhaUses" "test.yml" "gha.uses" "gha-uses"]
   let S : Rules.Scan := { placed := observations }
   let found := Impl.Rules.resolve table S .dependency
-  let g := { report with
+  let g := { canned with
     observations, edges := Impl.Rules.edgesOf S found
     unresolved := (found.filter (·.answers.isEmpty)).map (·.subject) }
-  let view (q : Query.Request) (j : GraphJson) := String.intercalate "\n" (Query.lines q j)
+  let view (q : MitosRun.Query.Request) (v : View) := String.intercalate "\n" (Query.lines q v)
   let all := view byKey g
   let why := view pair g
-  let pinned := view byKey { g with pinned := [⟨"web", "web", "go.mod", true⟩, ⟨"sdk", "sdk", "go.mod", true⟩] }
-  let gap (j : GraphJson) :=
-    let s := view (.consumers "unknown") j
+  let gap (snapshot : Snapshot) :=
+    let s := view (.consumers "unknown") { g with snapshot }
     s.contains "Incomplete coverage" && !s.contains "No matches"
   [ ("consumers: show both providers and count a repeated consumer once",
       all.contains "Ambiguous provider" && all.contains "web -> also" && all.contains "web -> sdk" &&
@@ -811,18 +800,15 @@ def queryChecks : List (String × Bool) :=
     ("explain: missing references have their own types and no claimed provider",
       why.contains "unassigned to any provider (2 of 2)" && why.contains "environment read [env]" &&
         why.contains "workflow reference [gha-uses]"),
-    ("consumers: both endpoints and unresolved references respect pins",
-      pinned.contains "web -> sdk" && !pinned.contains "web -> also" && !pinned.contains "Ambiguous" &&
-        !pinned.contains "source import" && !pinned.contains "Unresolved for this key"),
     ("consumers: literal keys, no prefix matching",
       (view (.consumers "example.com/s") g).contains "No matches in this view."),
     ("consumers: a declared provider without matches is present",
-      let s := view (.consumers "example.com/web") report
+      let s := view (.consumers "example.com/web") canned
       s.contains "Provider " && s.contains "No matches" && !s.contains "No provider"),
     ("consumers: gaps never become a clean negative",
-      gap { g with plugins := [] } && gap { g with skipped := oddReport.skipped } &&
-        gap { g with notUtf8Paths := 1 } && gap { g with files := [{ fileRow webSrc 0 with ends := .ended "failed" }] } &&
-        gap { g with pinned := [⟨"sdk", "sdk", "go.mod", false⟩] }) ]
+      gap (withItems [left none "a\tb" (.skipped .unaskable)]).snapshot &&
+        gap (Gathered.snapshot { cannedGathered with repos := cannedGathered.repos.map ({ · with unnamed := 1 }) }) &&
+        gap (withItems [item { sdkSrc with path := "x" } (.failed "failed")]).snapshot) ]
 
 /-! ### Arguments -/
 
@@ -840,10 +826,9 @@ def argChecks : List (String × Bool) :=
     ("parseArgs refuses no --repos", isErr (parseArgs ["graph", "--out", "o"])),
     ("parseArgs refuses no --out", isErr (parseArgs ["graph", "--repos", "r"])),
     ("parseArgs refuses no graph", isErr (parseArgs ["--repos", "r", "--out", "o"])),
-    ("parseArgs refuses --expect without --pinned",
-      isErr (parseArgs ["graph", "--repos", "r", "--out", "o", "--expect", "e"])),
-    ("parseArgs: --pinned and --expect together",
-      isOk (parseArgs ["graph", "--repos", "r", "--out", "o", "--pinned", "p", "--expect", "e"])) ]
+    ("parseArgs refuses the designated files and pairs, which only the evaluation takes",
+      [["--pinned", "p"], ["--expect", "e"]].all fun flag =>
+        isErr (parseArgs (["graph", "--repos", "r", "--out", "o"] ++ flag))) ]
 
 def askChecks : List (String × Bool) :=
   [ ("askPaths: sorted, once each, askable only",
@@ -851,6 +836,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ declarations ++ reportShape ++ chunkChecks ++
-    calls ++ settles ++ goEnvOutcomes ++ admits ++ accounted ++ statuses ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ goEnvOutcomes ++ reads ++ accounted ++ statuses ++ graphs ++ assembles ++ reports ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers

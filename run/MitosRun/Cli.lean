@@ -2,13 +2,14 @@ module
 
 public import MitosRun.Pipeline
 public import MitosRun.Queries
+public import MitosRun.Sha256
 public import MitosRun.Verify
 
 @[expose] public section
 
 /-!
-Arguments, report files and terminal output for mitos and mitos-run. A pipeline abort exits 2.
-A finished report with failed files, refused readings or unmet expectations exits 1.
+Arguments, the snapshot file and terminal output for mitos and mitos-run. A pipeline abort exits 2.
+A finished scan with failed files or refused marks exits 1.
 -/
 
 namespace MitosRun
@@ -16,8 +17,8 @@ namespace MitosRun
 open Mitos
 
 def flagNames : List String :=
-  ["--repos", "--out", "--workspace", "--mitos-root", "--gate", "--clones", "--pinned", "--expect",
-    "--worker-cache", "--result-cache", "--jobs"]
+  ["--repos", "--out", "--workspace", "--mitos-root", "--gate", "--clones", "--worker-cache",
+    "--result-cache", "--jobs"]
 
 /-- `--flag value` pairs: each flag one of `flagNames`, each at most once, each with a value that
 is not empty and does not start with `--`. -/
@@ -32,8 +33,8 @@ def parseFlags : List String → List (String × String) → Except String (List
 
 def usageFor (program scan : String) : String :=
   s!"usage: {program} {scan} --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
-    [--gate <exe>] [--clones <dir>] [--pinned <fixture> [--expect <tsv>]] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>] \
-    | {program} providers <graph.json>"
+    [--gate <exe>] [--clones <dir>] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>] \
+    | {program} providers <snapshot.jsonl>"
 
 def usage : String := usageFor "mitos-run" "graph"
 
@@ -43,7 +44,6 @@ def parseArgs : List String → Except String Args
     let get (f : String) : Option System.FilePath := (kv.lookup f).map System.FilePath.mk
     let some repos := get "--repos" | throw "--repos is required"
     let some out := get "--out" | throw "--out is required"
-    if (get "--expect").isSome && (get "--pinned").isNone then throw "--expect needs --pinned"
     if (get "--result-cache").isSome && (get "--gate").isSome then
       throw "--result-cache requires the built-in gate path"
     let jobs ← match kv.lookup "--jobs" with
@@ -54,8 +54,8 @@ def parseArgs : List String → Except String Args
       | _ => throw "--jobs must be 1, 2, 3 or 4"
     return { repos, out, jobs, workspace := (get "--workspace").getD "examples/acme",
              mitosRoot := (get "--mitos-root").getD ".", gate := get "--gate",
-             clones := get "--clones", pinned := get "--pinned", expect := get "--expect",
-             workerCache := get "--worker-cache", resultCache := get "--result-cache" }
+             clones := get "--clones", workerCache := get "--worker-cache",
+             resultCache := get "--result-cache" }
   | _ => .error usage
 
 /-- The text of a message with every character outside printable ASCII replaced by `?`, so that no
@@ -66,55 +66,68 @@ def printable (s : String) : String :=
 theorem printable_length (s : String) : (printable s).length = s.length := by
   simp [printable, String.length_map]
 
-/-- Write `graph.md`, then `graph.json` through a temporary file and a rename, so a partial
-`graph.json` never stays. -/
-def writeOutputs (out : System.FilePath) (rep : Report) : IO Unit := do
-  IO.FS.writeFile (out / "graph.md") (renderMd rep)
-  let tmp := out / "graph.json.tmp"
-  IO.FS.writeFile tmp ((Lean.toJson (GraphJson.ofReport rep)).compress ++ "\n")
-  IO.FS.rename tmp (out / "graph.json")
+/-- The file that a scan writes in its `--out` directory. -/
+def snapshotName : String := "snapshot.jsonl"
 
-/-- The whole run: `.aborted` when any phase before the graph, or a write after it, fails, an IO
-error included; then no `graph.json` and no `graph.md` stay. -/
+/-- Write the snapshot through a temporary file and a rename, so a partial one never stays. -/
+def writeSnapshot (out : System.FilePath) (s : Snapshot) : IO Unit := do
+  let some bytes := encode s
+    | throw (IO.userError "the scan gives no snapshot that its reader would accept")
+  let tmp := out / (snapshotName ++ ".tmp")
+  IO.FS.writeBinFile tmp bytes
+  IO.FS.rename tmp (out / snapshotName)
+
+/-- The whole run: `.aborted` when any phase or the write fails, an IO error included; then no snapshot
+stays. -/
 def graphRun (a : Args) : IO Outcome := do
-  let r ← try ExceptT.run (graphPhases a) catch e => pure (.error s!"{e}")
+  let r ← try ExceptT.run (snapshotPhases a) catch e => pure (.error s!"{e}")
   match r with
   | .error why => return .aborted why
-  | .ok rep =>
+  | .ok s =>
     try
-      timed' "write" (writeOutputs a.out rep)
-      return .finished rep
+      let t0 ← IO.monoMsNow
+      writeSnapshot a.out s
+      IO.eprintln s!"mitos-run: phase write: {(← IO.monoMsNow) - t0} ms"
+      return .finished s
     catch e =>
-      for f in ["graph.md", "graph.json", "graph.json.tmp"] do
+      for f in [snapshotName, snapshotName ++ ".tmp"] do
         try IO.FS.removeFile (a.out / f) catch _ => pure ()
       return .aborted s!"{e}"
-where
-  timed' (name : String) (x : IO Unit) : IO Unit := do
-    let t0 ← IO.monoMsNow
-    x
-    IO.eprintln s!"mitos-run: phase {name}: {(← IO.monoMsNow) - t0} ms"
 
-/-- `mitos-run graph`: the exit code is `Outcome.exitCode`; graph.json and graph.md are written
-only when the run finished. -/
-def graphMain (args : List String) : IO UInt32 := do
-  if let ["providers", file] := args then
-    match (← (readText file).run) >>= readProviders with
+/-- What a scan found, in one line. The benchmarks read the counts (`tools/Bench/observe.py`). -/
+def summary (v : View) : String :=
+  let files := v.snapshot.files.length - v.skipped.length - v.excluded.length
+  s!"{files} files, {v.failed.length} failed, {v.skipped.length} skipped, {v.excluded.length} excluded, " ++
+    s!"{v.observations.length} observations, {v.edges.length} edges, {v.unresolved.length} unresolved"
+
+/-- Read a saved snapshot once and show what `lines` says of its answers. No repository or worker is
+needed. An unreadable file exits 1, and one that is no snapshot of this version exits 2. -/
+def showMain (lines : View → List String) (file : String) : IO UInt32 := do
+  match ← (IO.FS.readBinFile file).toBaseIO with
+  | .error why => IO.eprintln (printable s!"cannot read snapshot {file}: {why}"); return 1
+  | .ok bytes =>
+    match readSnapshot bytes with
     | .error why => IO.eprintln (printable why); return 2
-    | .ok lines =>
-      for line in lines do IO.println (printable line)
+    | .ok s =>
+      for line in lines (view s) do IO.println (printable line)
       return 0
+
+/-- `mitos-run graph`: the exit code is `Outcome.exitCode`, and the snapshot is written only when the run
+finished. -/
+def graphMain (args : List String) : IO UInt32 := do
+  if let ["providers", file] := args then return ← showMain providerLines file
   match parseArgs args with
   | .error e => IO.eprintln (printable e); return 2
   | .ok a =>
     let o ← graphRun a
     match o with
     | .aborted why => IO.eprintln s!"mitos-run: {printable why}"
-    | .finished rep => IO.println (printable s!"mitos-run: {rep.graph.observations.length} observations, {rep.graph.evidence.length} edges, exit {o.exitCode}")
+    | .finished s => IO.println s!"mitos-run: {summary (view s)}, exit {o.exitCode}"
     return o.exitCode
 
 def verifyUsage : String :=
-  "mitos verify <graph.json> --repos <tsv> [--rescan] [--clones <dir>] [--worker-cache <dir>] " ++
-  "[--workspace <dir>] [--mitos-root <dir>] [--pinned <fixture> [--expect <tsv>]] [--jobs <1..4>]"
+  "mitos verify <snapshot.jsonl> --repos <tsv> [--rescan] [--clones <dir>] [--worker-cache <dir>] " ++
+  "[--workspace <dir>] [--mitos-root <dir>] [--jobs <1..4>]"
 
 /-- Reuse scan's flag checks. Only the fresh temporary directory is an output.
 No user-supplied result cache or alternate gate may enter verification. -/
@@ -135,32 +148,34 @@ theorem verifyArgs_safe {out : System.FilePath} {args : List String} {a : Args} 
     · cases h
       simp_all
 
-/-- IO glue. Read the report once and put temporary scan output in a fresh directory. -/
+/-- IO glue. Read the snapshot once and put temporary scan output in a fresh directory. The identity
+names the bytes that were checked, and nothing marks the file as verified. -/
 def verifyMain (file : String) (args : List String) : IO UInt32 := do
   if file.isEmpty || file.startsWith "--" then
     IO.eprintln verifyUsage
     return 2
   try
     IO.FS.withTempDir fun tmp => do
-      let input : RunM (Bool × GraphJson × Report) := do
+      let input : RunM (Bool × ByteArray × Snapshot × Snapshot) := do
         let (a, replay) ← orAbort "arguments" (verifyArgs (tmp / "scan") args)
-        let some text := String.fromUTF8? (← IO.FS.readBinFile file)
-          | throw "graph.json is not UTF-8"
-        let g ← orAbort "graph.json" ((Lean.Json.parse text).bind Verify.decode)
-        let checked ← Verify.expected a replay g
-        return (replay, g, checked)
+        let bytes ← IO.FS.readBinFile file
+        let s ← orAbort "snapshot" (readSnapshot bytes)
+        return (replay, bytes, s, ← Verify.expected a replay s)
       match ← input.run with
       | .error msg => IO.eprintln s!"mitos verify: {printable msg}"; return 2
-      | .ok (replay, g, checked) =>
-        unless Verify.accepts g checked do
-          IO.eprintln s!"mitos verify: {if replay then "rescan" else "supplied observations"}: {Verify.diagnosis g checked}"
+      | .ok (replay, bytes, s, fresh) =>
+        unless Verify.accepts s fresh do
+          IO.eprintln <| "mitos verify: " ++ (if replay then "rescan" else "supplied observations") ++
+            s!": {printable (Verify.diagnosis s fresh)}"
           return 1
         if replay then
           IO.println "Full rescan matched all selected inputs with the result cache disabled."
         else
           IO.println "Verified supplied observations only. Completeness requires --rescan."
-        IO.println s!"{g.observations.length} observations, {g.edges.length} edges, {g.unresolved.length} unresolved"
-        if let some why := g.uncovered then IO.println why
+        IO.println s!"sha256:{Sha256.hex bytes}"
+        let v := view s
+        IO.println (summary v)
+        if let some why := v.uncovered then IO.println why
         return 0
   catch e =>
     IO.eprintln s!"mitos verify: {printable e.toString}"
@@ -168,21 +183,12 @@ def verifyMain (file : String) (args : List String) : IO UInt32 := do
 
 def productUsage : IO UInt32 := do
   IO.eprintln (usageFor "mitos" "scan" ++
-    " | mitos consumers <key> --report <graph.json>" ++
-    " | mitos explain <consumer> <provider> --report <graph.json> | " ++ verifyUsage)
+    " | mitos consumers <key> --report <snapshot.jsonl>" ++
+    " | mitos explain <consumer> <provider> --report <snapshot.jsonl> | " ++ verifyUsage)
   return 2
 
-/-- File and terminal glue. No repository or worker is needed for a query. -/
-def queryMain (q : Query.Request) (file : String) : IO UInt32 := do
-  if file.isEmpty || file.startsWith "--" then return ← productUsage
-  match ← (IO.FS.readFile file).toBaseIO with
-  | .error why => IO.eprintln (printable s!"cannot read report {file}: {why}"); return 1
-  | .ok text =>
-    match readGraphJson text with
-    | .error why => IO.eprintln (printable why); return 2
-    | .ok g =>
-      for line in Query.lines q g do IO.println (printable line)
-      return 0
+def queryMain (q : Query.Request) (file : String) : IO UInt32 :=
+  if file.isEmpty || file.startsWith "--" then productUsage else showMain (Query.lines q) file
 
 /-- One parser owns all scan options, including cache restrictions. Offline
 queries read just the named file. Verification requires trusted inputs. -/

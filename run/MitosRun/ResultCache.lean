@@ -6,7 +6,7 @@ public import Std.Data.HashMap
 @[expose] public section
 
 /-!
-A private, local snapshot per plugin. A worker sees only file bytes. Cache its
+A private, local entry per plugin. A worker sees only file bytes. Cache its
 successful marks by those bytes, never the caller's repository, path, revision or fact IDs.
 Selection still runs through the gate on every scan. Only misses reach extract run.
 -/
@@ -17,7 +17,6 @@ open Mitos
 open Lean (Json)
 open System (FilePath)
 
-abbrev Row := FileRow × Option (Source × List Run.Mark)
 abbrev Index := Std.HashMap String (List Run.Mark)
 
 /-- Fill the holes with fresh answers in order. Reject too few or too many answers. -/
@@ -123,12 +122,12 @@ def streamHashes (sources : List Source) : IO (List String) := do
 
 /-- `inputs` is the gate's digest of the plugin, the models, the toolchain, the manifests and core
 (`extract digest`), computed for this scan. The gate binary also
-covers the worker harness. Change the version when the snapshot semantics change. -/
+covers the worker harness. Change the version when the meaning of an entry changes. -/
 def header (plugin inputs gate : String) : String :=
   s!"mitos-results-v2 {plugin} {inputs} {gate}"
 
 def decode (types : List ObsType) (expected text : String) : Except String Index := do
-  let first :: lines := text.splitOn "\n" | throw "empty snapshot"
+  let first :: lines := text.splitOn "\n" | throw "empty entry"
   unless first == expected do throw "different inputs"
   let mut index : Index := {}
   for line in lines do
@@ -142,20 +141,18 @@ def decode (types : List ObsType) (expected text : String) : Except String Index
 
 /-- Only store successful responses with readable spans, including empty successes. -/
 def reusable (types : List ObsType) (src : Source) (ms : List Run.Mark) : Bool :=
-  (marksProblem types ms).isNone &&
-    ms.all fun m => m.fields.all fun f => (spanText f.2 src.text).isSome
+  (problem types src.text ms).isNone
 
 theorem reusable_iff (types : List ObsType) (src : Source) (ms : List Run.Mark) :
-    reusable types src ms ↔ marksProblem types ms = none ∧
-      ∀ m ∈ ms, ∀ f ∈ m.fields, (spanText f.2 src.text).isSome := by
-  simp [reusable, List.all_eq_true]
+    reusable types src ms ↔ marksProblem types ms = none ∧ ∀ m ∈ ms, reads src.text m := by
+  simp [reusable, problem_eq_none_iff]
 
 def encode (types : List ObsType) (context : String) (keys : List String) (rows : List Row) :
     String := Id.run do
   let mut parts := #[context]
   for key in keys, row in rows do
-    if let some (src, ms) := row.2 then
-      if reusable types src ms then
+    if let .read ms := row.ends then
+      if reusable types row.src ms then
         parts := parts.push ("\n" ++ key ++ (Json.arr (ms.toArray.map markJson)).compress)
   return String.join parts.toList
 
@@ -165,7 +162,7 @@ def load (dir work : FilePath) (accepted : Plugin) (context : String) : IO Index
   let plugin := accepted.name
   let file := dir / (plugin ++ ".marks")
   try
-    let copy := work / (plugin ++ ".snapshot")
+    let copy := work / (plugin ++ ".entry")
     let bytes ← IO.FS.readBinFile file
     IO.FS.writeBinFile copy bytes
     unless (← digest copy) == (← IO.FS.readFile (dir / (plugin ++ ".sha256"))) do
@@ -173,7 +170,7 @@ def load (dir work : FilePath) (accepted : Plugin) (context : String) : IO Index
     let some text := String.fromUTF8? bytes | throw (IO.userError "bad encoding")
     return (decode accepted.types context text).toOption.getD {}
   catch e =>
-    if ← file.pathExists then IO.eprintln s!"mitos-run: ignoring {plugin} snapshot: {e}"
+    if ← file.pathExists then IO.eprintln s!"mitos-run: ignoring the cached {plugin} entry: {e}"
     return {}
 
 def save (dir : FilePath) (plugin text : String) : IO Unit := do

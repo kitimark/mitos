@@ -84,7 +84,7 @@ the check stops. A missing commit never falls back to a newer one.
   It reads at most 16 KiB of benchmark archive and checks the digest
   from the worker. Only a single
   bounded receipt is allowed. Lean checks the exact request, schedule,
-  metrics and report hashes and recomputes the result. The artifact expires
+  metrics and output hashes and recomputes the result. The artifact expires
   after one day. No downloaded code or artifact prose is executed or posted.
 - This trusts GitHub's API, the hosted runner, the reviewed workflow and
   harness on main, and the system isolation and pinned build dependencies.

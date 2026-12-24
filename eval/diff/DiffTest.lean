@@ -342,7 +342,7 @@ def newCases (fx : Fx) : CheckM Unit := do
   check fx "N19 blank and comment lines are skipped" 0 []
 
 /-- The fixture's rows and files. J1 is the join that `run/`'s suite made when the GoMod corpus held
-these files: `mitos scan --pinned` reads the fixture, and its lane does not take `eval/oracle/`. -/
+these files: `scan-report --pinned` reads the fixture, and no lane of `run/` takes `eval/oracle/`. -/
 def fixtureCases (fx : Fx) : CheckM Unit := do
   let repos := ((← IO.FS.readFile (fx.src / ".." / ".." / "run" / "repos.tsv")).splitOn "\n").filterMap
     fun l => if l.isEmpty || l.startsWith "#" then none else some (l.splitOn "\t")

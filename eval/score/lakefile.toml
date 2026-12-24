@@ -1,5 +1,5 @@
 name = "mitos-score"
-defaultTargets = ["mitos-score", "Policy", "LeanImports", "lean-imports", "GoEnvBench", "GoImportBench"]
+defaultTargets = ["mitos-score", "Policy", "LeanImports", "lean-imports", "GoEnvBench", "GoImportBench", "scan-report", "ScanReportTest"]
 packagesDir = "../../core/.lake/packages"
 requiresModuleSystem = true
 
@@ -34,6 +34,18 @@ root = "LeanImports.Main"
 [[lean_lib]]
 name = "MitosRun"
 srcDir = "../../run"
+
+# What the evaluation says of a snapshot that `mitos scan` saved (`run/README.md`).
+[[lean_lib]]
+name = "ScanReport"
+
+# It runs `scan-report` when it is built, and a wrong exit code fails the build.
+[[lean_lib]]
+name = "ScanReportTest"
+
+[[lean_exe]]
+name = "scan-report"
+root = "ScanReport"
 
 [[lean_lib]]
 name = "GoEnvBench"

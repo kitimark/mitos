@@ -44,8 +44,8 @@ header from `run/repos.tsv`, then rows in the order below with fixture label
 On revision `a1f0e8d4` with four jobs and five plugins, the sample
 produced 390 file and plugin combinations, 1,370 facts, 2 edges, 1,366
 unresolved rows and zero skips or refusals. Comparisons require these
-counts, and matching reports from both arms on every scan. The report
-hashes are not kept here, because a report holds each plugin's inputs
+counts, and the same snapshot and answers from both arms on every scan. Their
+hashes are not kept here, because a snapshot holds each plugin's inputs
 digest. `LeanImport` joined later and reads none of the inputs, neither here nor in the full
 profile: the sample has no `.lean` file, and neither do the 13 pinned trees of
 [run/repos.tsv](../../run/repos.tsv).

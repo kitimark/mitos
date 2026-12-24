@@ -5,8 +5,8 @@ public import MitosRun.Providers
 @[expose] public section
 
 /-!
-Report queries preserve the saved order of evidence. They never try to resolve another
-edge, infer a provider from an unresolved key or open a path named inside the report.
+Queries of a saved snapshot, in the order of its evidence. They never infer a provider from an
+unresolved key or open a path named inside the snapshot.
 -/
 
 namespace MitosRun.Query
@@ -25,15 +25,14 @@ def acceptsEdge (q : Request) (e : Rules.Evidence) : Bool :=
   | .explain consumer provider =>
     e.edge.requiringRepo == consumer && e.edge.providingRepo == provider
 
-def edges (q : Request) (g : GraphJson) : List Rules.Evidence :=
-  g.viewEdges.filter (acceptsEdge q)
+def edges (q : Request) (g : View) : List Rules.Evidence := g.evidence.filter (acceptsEdge q)
 
-theorem mem_edges {q : Request} {g : GraphJson} {e : Rules.Evidence} :
-    e ∈ edges q g ↔ e ∈ g.evidence ∧ bothEnds g.selected e = true ∧
+theorem mem_edges {q : Request} {g : View} {e : Rules.Evidence} :
+    e ∈ edges q g ↔ e ∈ g.evidence ∧
       match q with
       | .consumers key => ∃ p ∈ e.chain.getLast?, ∃ i ∈ p.ident, i.key = key
       | .explain c p => e.edge.requiringRepo = c ∧ e.edge.providingRepo = p := by
-  cases q <;> simp [edges, acceptsEdge, GraphJson.mem_viewEdges, and_assoc, Option.any_eq_true]
+  cases q <;> simp [edges, acceptsEdge, Option.any_eq_true]
 
 def consumers (es : List Rules.Evidence) : List String :=
   (es.map (·.edge.requiringRepo)).dedup.mergeSort
@@ -47,18 +46,18 @@ def provides (rows : List RuleRow) (p : Run.Placed) : Bool :=
   !p.gap && p.ident.isSome && rows.any (·.steps.getLast?.any (·.contains p.obs.type))
 
 /-- Read the provisions themselves. A provider can have zero incoming edges. -/
-def provisions (q : Request) (g : GraphJson) : List Run.Placed :=
-  g.observations.filter fun f => provides g.rules f && g.selected f &&
+def provisions (q : Request) (g : View) : List Run.Placed :=
+  g.observations.filter fun f => provides ruleRows f &&
     match q with
     | .consumers key => f.ident.any (·.key == key)
     | .explain _ p => f.repo == p
 
-theorem mem_provisions {q : Request} {g : GraphJson} {f : Run.Placed} :
-    f ∈ provisions q g ↔ f ∈ g.observations ∧ provides g.rules f = true ∧ g.selected f = true ∧
+theorem mem_provisions {q : Request} {g : View} {f : Run.Placed} :
+    f ∈ provisions q g ↔ f ∈ g.observations ∧ provides ruleRows f = true ∧
       match q with
       | .consumers key => ∃ i ∈ f.ident, i.key = key
       | .explain _ p => f.repo = p := by
-  cases q <;> simp [provisions, and_assoc, Option.any_eq_true]
+  cases q <;> simp [provisions, Option.any_eq_true]
 
 /-- Repeated declarations by one repository, or two different identity kinds
 sharing the same text, do not make the provider repository ambiguous. -/
@@ -71,18 +70,18 @@ theorem ambiguous_iff {ps : List Run.Placed} :
 
 /-- A missing reference has no provider. For a pair we can report the consumer's
 unresolved references as context only. -/
-def unresolved (q : Request) (g : GraphJson) : List Run.Placed :=
-  g.viewUnresolved.filter fun f =>
+def unresolved (q : Request) (g : View) : List Run.Placed :=
+  g.unresolvedObservations.filter fun f =>
     match q with
     | .consumers key => f.ident.any (·.key == key)
     | .explain c _ => f.repo == c
 
-theorem mem_unresolved {q : Request} {g : GraphJson} {f : Run.Placed} :
-    f ∈ unresolved q g ↔ f ∈ g.observations ∧ f.id ∈ g.unresolved ∧ g.selected f = true ∧
+theorem mem_unresolved {q : Request} {g : View} {f : Run.Placed} :
+    f ∈ unresolved q g ↔ f ∈ g.observations ∧ f.id ∈ g.unresolved ∧
       match q with
       | .consumers key => ∃ i ∈ f.ident, i.key = key
       | .explain c _ => f.repo = c := by
-  cases q <;> simp [unresolved, GraphJson.mem_viewUnresolved, and_assoc, Option.any_eq_true]
+  cases q <;> simp [unresolved, View.mem_unresolvedObservations, and_assoc, Option.any_eq_true]
 
 /-- Display glue. The origin specifies which observation was made. -/
 def observation : Assumption → String
@@ -105,13 +104,13 @@ def evidence (e : Rules.Evidence) : List String :=
   [s!"  assumptions {(Lean.toJson e.edge.assumes).compress}"]
 
 /-- Terminal formatting. An explicit scope and coverage warning qualify even
-an empty answer. Limit unrelated context for a pair on large reports. -/
-def lines (q : Request) (g : GraphJson) : List String := Id.run do
+an empty answer. Limit unrelated context for a pair on large scans. -/
+def lines (q : Request) (g : View) : List String := Id.run do
   let es := edges q g
   let ps := provisions q g
   let cs := consumers es
   let missing := unresolved q g
-  let (header, incomplete) := g.viewHeader
+  let (header, incomplete) := g.header
     "Saved evidence only. Declarations do not establish source use. Deployment and deployed versions are unknown."
   let title := match q with
     | .consumers key => s!"Consumers of {key}"

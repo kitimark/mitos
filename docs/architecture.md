@@ -1,7 +1,7 @@
 # Mitos architecture
 
 This is the target for [Phase 4](../plan/phase-4.md). The [runner guide](../run/README.md)
-describes the commands and report that work today.
+describes the commands and the snapshot that work today.
 
 **Scan once, keep the evidence, answer each question separately.** A dependency query
 can start at a module. A trace starts at a call site in a pinned file. Both use the same
@@ -68,10 +68,9 @@ to catch a mistake in that decoder.
 
 ### One durable snapshot
 
-`mitos scan` is to write one file, `snapshot.jsonl`, with the evidence of a scan and none of its
+`mitos scan` writes one file, `snapshot.jsonl`, with the evidence of a scan and none of its
 answers (#1313). Its types, checks and format are in `core/Mitos/Core/Snapshot/`. `Mitos.Impl.Snapshot` reads
-and writes it, and `mitos-gate core` judges both. Until the runner switches, it still writes
-`graph.json`.
+and writes it, and `mitos-gate core` judges both. The runner's `View` derives the answers for each command.
 
 | Record | Contents |
 |---|---|
@@ -91,11 +90,12 @@ verified unless the reader has actually established that fact.
 
 A reader checks the form of the file, and refuses it whole when the form is wrong
 (`Mitos.Snapshot.Ok`). It cannot see that a text is not in the pinned file, that an occurrence is
-missing, or that a role, a blob or a digest is wrong. Only a new scan from the pins shows those.
+missing, or that a role, a blob or a digest is wrong. `mitos verify` finds a wrong text, role, blob or
+digest by building the snapshot again from the pins, and only its `--rescan` finds a missing occurrence.
 
 #### Snapshot fields, version 5
 
-Versions 1 to 4 are those of `graph.json`. The schema is `lines` in
+Versions 1 to 4 were those of `graph.json`. The schema is `lines` in
 `core/Mitos/Core/Snapshot/Schema.lean`, and `Snapshot/Examples.lean` shows a whole file. The file is
 lines of JSON: the manifest, then the build contexts, then the files. An object holds these fields in
 this order.
@@ -454,17 +454,18 @@ of resolution and trust decisions. See the [interface roadmap](../plan/goal.md#a
 Keep one `mitos` executable for scans, offline queries and verification. Keep providers,
 consumers, explanations, unresolved references and graph export. A provider may have
 no consumers. Preserve same-repository evidence even when a view groups repositories.
-Move designated test files, expected pairs and automatic benchmark reports into evaluation.
-Repository revision pins remain mandatory. A test corpus must never silently restrict a trace.
+Designated test files, expected pairs and JSON and Markdown reports belong to evaluation
+(`eval/score/ScanReport.lean`). Repository revision pins remain mandatory. A test corpus must never
+silently restrict a trace.
 
 Full verification independently repeats selection, extraction and admission from trusted
 pins and the plugin workspace, bypasses cached results and compares the entire canonical
-snapshot. Never take fetch locations, executables or trust decisions from a report.
+snapshot. Never take fetch locations, executables or trust decisions from the saved file.
 Keep supplied-mark validation and independent byte checks as diagnostics. A consistent
 subset can pass these checks, so only full replay can verify extraction completeness
 for the selected inputs and accepted models.
 
-Retire `mitos-run graph`, today's `graph.json`, copied chains and old plugin contracts at
-cutover. Reject incompatible snapshots and caches. Accept every plugin again
+`graph.json`, its copied chains and the old plugin contracts are gone, and `mitos-run` follows them
+(#1366). Reject incompatible snapshots and caches. Accept every plugin again
 and rescan from pins. No converter or parallel resolver is required. The
 [Phase 4 exit criteria](../plan/phase-4.md#exit-criteria) define what must still work.

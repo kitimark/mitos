@@ -38,51 +38,51 @@ each piece of work is an issue in its milestone.
 ## Scan repositories
 
 From the repository root after [Linux setup](docs/process.md#4-local-setup),
-scan the sample into a new directory. The last two flags designate 13 Go
-manifests, fetched at their pinned commits, for the report views and check the
-20 expected repository pairs.
+scan the sample into a new directory. The scan saves its evidence in one file,
+`results/snapshot.jsonl`.
 
 ```sh
 lake build mitos-gate
 lake --dir run build mitos
-eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
 export PATH="$PWD/run/.lake/build/bin:$PATH"
-mitos scan --repos run/repos.tsv --out results \
-  --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv
+mitos scan --repos run/repos.tsv --out results
 ```
 
 ### Who declares a dependency on gRPC?
 
 In five minutes, find the consumers, trace one match to both manifests
 and decide whether the evidence shows Argo CD deployed gRPC. You can
-work offline with just `mitos` and the saved report. If you only know the
+work offline with just `mitos` and the saved snapshot. If you only know the
 repository name, [find the module path](run/README.md#read-the-real-sample-by-provider)
 with `mitos providers`.
 
 ```sh
-mitos consumers google.golang.org/grpc --report results/graph.json
-mitos explain argo-cd grpc --report results/graph.json
+mitos consumers google.golang.org/grpc --report results/snapshot.jsonl
+mitos explain argo-cd grpc --report results/snapshot.jsonl
 ```
 
-Check the view says `13 designated files`. Without `--pinned` the view
-can also include Go imports. Use the module path for `consumers` and
-the two repository names in arrow order for `explain`.
+Both answers cover every file of the scan, so they list Go imports beside
+the `go.mod` lines. To see the two manifests alone, add
+`| grep -A2 'requires Go module declaration'` to the second command. Use the
+module path for `consumers` and the two repository names in arrow order for
+`explain`.
 
 <details>
 <summary>Check your answer and the limits of the evidence</summary>
 
-The [six declaring consumers](run/pinned-pairs.tsv) are argo-cd, etcd,
-gh-cli, kubernetes, prometheus and traefik. In `argo-cd -> grpc`, the
+The nine consumers are argo-cd, etcd, gh-cli, go-redis, grpc, kubernetes,
+prometheus, traefik and zap. grpc is on its own list because its examples and
+tools are modules of their own. The [root manifests](run/pinned-pairs.tsv) of
+six of them declare it, those of go-redis, grpc and zap do not. In `argo-cd -> grpc`, the
 same 22 bytes start at offset 5428 in Argo CD's `go.mod` and 7 in
 gRPC's. Offsets start at zero. The declarations match. Whether Argo CD
 deployed gRPC and which version it used remain unknown.
 
-The 30 skipped paths concern the full scan. The five unresolved
-references shown for Argo CD are a sample of 290 with no assigned
-provider in that view.
+The scan skipped 30 paths. The five unresolved references shown for
+Argo CD are a sample of 11,216 with no assigned provider.
 
 </details>
 
 [Check the source lines at both commits](run/README.md#read-the-real-sample-by-provider)
-or [verify a saved report](run/README.md#verify-a-saved-report).
+or [verify a saved snapshot](run/README.md#verify-a-saved-snapshot).
 For a smaller example, [try two local repositories](run/README.md#local-example).
