@@ -122,6 +122,11 @@ case $url in
     cat "$spec/list.json"
     exit 0
     ;;
+  */pulls)
+    record OPEN
+    cat "$spec/open"
+    exit 0
+    ;;
   */pulls/*)
     record PR
     cat "$spec/pr"
@@ -175,6 +180,7 @@ prepare() {
   mkdir -p "$spec/cancel" "$spec/status" "$spec/jobs" "$spec/tmp"
   printf '%s\n' "$WF $OWN_SHA $BRANCH" >"$spec/own"
   printf '%s\n' "open $OWN_SHA" >"$spec/pr"
+  printf '1\n' >"$spec/open"
   : >"$spec/calls"
   json='{"workflow_runs":['
   sep=
@@ -382,6 +388,33 @@ refuse "$spec" 200 "$phrase"
 status_of "$spec" 200 queued
 jobs_of "$spec" 200 FAIL
 run_case "failed jobs read on the 409 path" "$spec" 1 200
+
+spec=$work/twin
+prepare "$spec" "100:$OWN_SHA" "90:$OWN_SHA"
+run_case "an older run at the same head" "$spec" 0 90
+grep -qxF "Cancel run 90: this newer run tests the same head $OWN_SHA." "$spec/out" ||
+  { dump "$spec"; fail "the older run at the same head gave no reason"; }
+
+spec=$work/twin-newer
+prepare "$spec" "100:$OWN_SHA" "110:$OWN_SHA"
+run_case "a newer run at the same head is left alone" "$spec" 0 ""
+if saw_kind "$spec" OPEN; then fail "a run with no older twin listed the open PRs"; fi
+
+spec=$work/twin-two-prs
+prepare "$spec" "100:$OWN_SHA" "90:$OWN_SHA"
+printf '2\n' >"$spec/open"
+run_case "two open PRs from one branch keep both runs" "$spec" 0 ""
+
+spec=$work/twin-and-old
+prepare "$spec" "100:$OWN_SHA" "80:oldhead" "90:$OWN_SHA" "110:$OWN_SHA"
+run_case "an old head and an older twin, beside a newer run" "$spec" 0 "80,90"
+
+spec=$work/twin-refused
+prepare "$spec" "100:$OWN_SHA" "90:$OWN_SHA"
+refuse "$spec" 90 "$msg403"
+status_of "$spec" 90 in_progress
+jobs_of "$spec" 90 1
+run_case "an older twin refused with HTTP 403" "$spec" 1 90
 
 spec=$work/twice
 open_pair "$spec"

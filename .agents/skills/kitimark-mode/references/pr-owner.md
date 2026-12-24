@@ -42,7 +42,8 @@ and replies, including on outside PRs. Never call your own work independently re
    Once its run completes, re-run its failed jobs
    (`gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/rerun-failed-jobs`). When `prove`
    failed because a job it needs was cancelled (not timed out) at the current head, re-run the
-   run that `gate`'s message names, not the latest run.
+   run that `gate`'s message names, not the latest run. The one exception is a run that a newer run on
+   the same head cancelled (`cancel-superseded` in `ci.yml`). Leave it and read the newer run's `gate`.
 6. Check each review comment against the code. Answer every thread and leave security
    findings open for the owner. Keep `Closes #n` for finished work or `Part of #n` otherwise.
    Check every required result on the exact head.
