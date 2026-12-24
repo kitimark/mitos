@@ -34,6 +34,7 @@ for f in "${files[@]}"; do
   # The contract that this file's proofs answer.
   case $f in
     core/Mitos/Impl/JsonText.lean | core/Mitos/Impl/JsonText/*) contract=json ;;
+    core/Mitos/Impl/Query.lean) contract=response ;;
     *) contract=rules ;;
   esac
   dir="$work/$(basename "$f" .lean)"

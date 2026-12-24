@@ -81,11 +81,12 @@ anything else, but never a receipt, because no unit with one passes.
 | `lake test` suites | 55 | the suite's imports, its commands, its files |
 | Cheat cases | 113 | the case, `ToyRequire` and its model, `Mitos.Core`, the judging commands |
 | Plugins (`accept`) | 5 | the plugin, its model and corpus, `Mitos.Core`, the judging commands |
-| Mutant cases | 93 | the case, the resolver's or the JSON codec's modules, the mutant runner |
-| Core contracts | 2 | the resolver's or the JSON codec's modules, `CoreContract` |
+| Mutant cases | 109 | the case, the modules of the resolver or of one of the two codecs, the mutant runner |
+| Core contracts | 3 | the modules of the resolver or of one of the two codecs, `CoreContract` |
 | Scorecard fixtures | 3 | the fixture, the scorer, the resolver, the plugins, the judging commands |
 
-The other 8 units are whole checks (What must stay whole).
+The other 8 units are whole checks (What must stay whole). The times on this page are of 279 units,
+when there were 93 mutant cases and two contracts.
 
 `accept` already follows imports: gate 0 keeps only the core files that a plugin reaches
 (`Surface.surfaceClosure`).

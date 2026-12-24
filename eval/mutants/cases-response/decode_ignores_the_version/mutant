@@ -1,0 +1,5 @@
+why=Does not compare the response with the JSON it came from, so any version and any unknown field gets through.
+breaks=schema_exact
+file=Mitos/Impl/Query.lean
+find=  (lookResponse j).filter fun r => same (encode r) j && decide r.Ok
+replace=  (lookResponse j).filter fun r => decide r.Ok

@@ -1,0 +1,5 @@
+why=Prints an empty document for an error.
+breaks=print_exact print_valid bytes_round_trip
+file=Mitos/Impl/Query.lean
+find=def print (r : Response) : Option ByteArray := JsonText.write limits (encode r)
+replace=def print (r : Response) : Option ByteArray := match r with | .error _ => some .empty | r => JsonText.write limits (encode r)
