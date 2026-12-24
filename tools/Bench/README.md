@@ -237,7 +237,7 @@ then alternating the order. Each first scan has no result cache. Each
 arm then runs once to populate a private cache and once more warm.
 `--profile full` runs one first-scan pair over 13 repositories with
 the pinned GoMod corpus and expected pairs, followed by the same cache
-exercise. Both profiles use all five plugins and four jobs.
+exercise. Both profiles use all six plugins and four jobs.
 Budget up to ten minutes per sample scan, two hours per full scan,
 30 minutes per build invocation and ten minutes per repository fetch.
 

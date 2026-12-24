@@ -83,14 +83,14 @@ out.mkdir()
 (out / "graph.json").write_text('{"files":[],"observations":[],"edges":[],"unresolved":[],"skipped":[],"refused":[]}')
 (out / "graph.md").write_text("not the reference")
 for phase in ["fetch", "read blobs", "assemble", "write"] + [
-        f"{k} {p}" for k in ["select", "run"] for p in ["GhaUses", "GoEnv", "GoImport", "GoMod", "ToyRequire"]]:
+        f"{k} {p}" for k in ["select", "run"] for p in ["GhaUses", "GoEnv", "GoImport", "GoMod", "LeanImport", "ToyRequire"]]:
     print(f"mitos-run: phase {phase}: 1 ms")
 """)
     runner.chmod(0o755)
     mounts = [(root / "src", "/src", False)]
     job = dict(mode="first", pair=1, side="base")
     row = scan(Path("/usr"), mounts, root, job, False, plugins, record)
-    assert len(row["phasesMs"]) == 14
+    assert len(row["phasesMs"]) == 16
     box = sandbox(Path("/usr"), mounts)
     assert "--as=17179869184:17179869184" in box
     result, _ = measure(box + ["sh", "-c", "exit 17"], 10)
