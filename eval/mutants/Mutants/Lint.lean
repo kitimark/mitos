@@ -455,6 +455,39 @@ theorem mem_targets {m : Mutant} {e : Edit} (he : e ∈ m.edits) :
   simp only [targets, List.mem_map]
   exact ⟨e.file, List.mem_eraseDups.mpr (List.mem_map_of_mem he), rfl⟩
 
+/-- The module of the Lean file at `rel` under `core/`: `Mitos/Core/Graph.lean` is
+`Mitos.Core.Graph`. -/
+def moduleOf (rel : String) : String :=
+  (String.ofList (rel.toList.take (rel.length - 5))).replace "/" "."
+
+/-- The approved core files that no case may edit: each Lean file outside the Impl and Proofs
+import layers, where `Kind.ofPath?` is `none`. The runner builds their modules once per run, and
+every workspace starts from that build. -/
+def sharedSources (files : List (String × String)) : List String :=
+  (files.map (·.1)).filter fun rel => rel.endsWith ".lean" && (Kind.ofPath? rel).isNone
+
+/-- The modules of `sharedSources`. -/
+def sharedModules (files : List (String × String)) : List String :=
+  (sharedSources files).map moduleOf
+
+/-- No file that a case edits is a shared source: an edited file has a kind, and a shared source
+has none. -/
+theorem sharedSources_not_target {files : List (String × String)} {m : Mutant} {p : String}
+    {k : Kind} (ht : (p, some k) ∈ targets m) : p ∉ sharedSources files := by
+  intro hp
+  simp only [sharedSources, List.mem_filter, Bool.and_eq_true, Option.isNone_iff_eq_none] at hp
+  simp only [targets, List.mem_map] at ht
+  obtain ⟨q, _, hq⟩ := ht
+  simp only [Prod.mk.injEq] at hq
+  obtain ⟨rfl, hk⟩ := hq
+  rw [hp.2.2] at hk
+  cases hk
+
+#guard moduleOf "Mitos/Core/Graph.lean" == "Mitos.Core.Graph"
+#guard sharedModules [("Mitos/Core/Graph.lean", ""), ("Mitos/Impl/Resolve.lean", ""),
+  ("Mitos/Proofs/Resolve/Basic.lean", ""), ("lakefile.toml", ""), ("Mitos/Core.lean", "")] ==
+  ["Mitos.Core.Graph", "Mitos.Core"]
+
 def syntaxEnv : IO Environment := do
   unsafe enableInitializersExecution
   initSearchPath (← findSysroot)

@@ -315,8 +315,9 @@ def writeFiles (toolchain : String) (dir : System.FilePath) (files : List (Strin
     IO.FS.writeFile (dir / rel) txt
   if let some p := packages then IO.FS.createDirAll (dir / p.rel)
 
-/-- What `lake build` wrote for core's spec, `Mitos/Core*`, in the workspace that `leanCheck` builds
-from the approved files alone. Lake writes one tree under each of these folders. -/
+/-- What `lake build` wrote in the workspace that `leanCheck` builds from the approved files alone:
+the approved Challenge and every module that no case may edit (`Lint.sharedModules`). Lake writes
+one tree under each of these folders. -/
 def specBuild : List System.FilePath :=
   [".lake/build/lib/lean/Mitos", ".lake/build/ir/Mitos"]
 
@@ -604,7 +605,9 @@ def leanCheck (a : Approved) (casesDir : System.FilePath) (cases : List String) 
       unless out.exitCode == 0 do
         let err := ((text.splitOn "\n").find? (·.startsWith "error:")).getD ""
         throw s!"lake build of {what} failed: {err} ({log})"
-    build "the Challenge module" a.files [a.chalModule]
+    -- The modules that no case may edit are built here once, and `copySpecBuild` seeds every
+    -- workspace with them, so a workspace builds only the case's files and what imports them.
+    build "the Challenge module" a.files (a.chalModule :: Lint.sharedModules a.core)
     copySpecBuild dir seed
     initSearchPath (← findSysroot) (searchPath dir packages)
     let own ← Output.readOwnData a.chalModule.toName
