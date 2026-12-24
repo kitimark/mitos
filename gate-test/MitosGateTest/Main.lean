@@ -17,8 +17,8 @@ public import PR.Client
 The `lake test` driver (`testDriver = "«mitos-test»"` in `lakefile.toml`): `MitosGateTest.Entry` on
 the layout `Discover.gate`, from the directory `lake test` runs it in, the repository root. It imports the gate (`MitosGate`), so the suites call the gate's compiled code,
 and `MitosGateTest.Fixtures`, so `lake test` compiles every fixture module of the gate. It imports
-`MitosGate.Parallel` for the mutant runner and `MitosGate.AcceptanceEvidence` for the timing
-trial so their suites also call compiled code. Neither module needs to enter `mitos-gate`.
+`MitosGate.Parallel` for the mutant runner and `MitosGate.AcceptanceEvidence` for PR acceptance,
+so their suites also call compiled code. Neither module needs to enter `mitos-gate`.
 -/
 
 public def main (args : List String) : IO UInt32 := do

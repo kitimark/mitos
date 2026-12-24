@@ -457,7 +457,7 @@ on 1 December: the gate-tests suite `gate/provenance-hook-test.sh` (#736 to #916
 from the working tree. Projection is what keeps such a reader honest: the gate-tests lane drops both. -/
 #guard select ciLanes [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
   ".claude/skills/kitimark-mode/SKILL.md", ".agents/scripts/agents-roster.tsv"] == []
-#guard ["tools/Bench/Acceptance.lean", "tools/BenchTest/Suite/Trial.lean",
+#guard ["tools/Bench/Main.lean", "tools/BenchTest/Suite/Compare.lean",
     "gate-test/MitosGateTest/Suite/Vendor.lean", "gate/MitosGate/Vendor.lean",
     "tools/TestSupport/Shared.lean", "tools/TestSupport/Offline.lean",
     "tools/PRTest/Suite/Land.lean", "tools/PR/Main.lean"].all fun p =>

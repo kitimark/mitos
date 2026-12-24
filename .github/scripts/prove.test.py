@@ -228,15 +228,12 @@ class ProveTests(unittest.TestCase):
             for invalid in (workers[:-1], workers + [f"accept-{n}"], workers + ["accept"]):
                 self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(invalid)}))
 
-    def test_serial_acceptance_recovery(self):
-        # Rehearse the source edit in an isolated checkout. A missing base selector
-        # exercises the full inventory even if no paths normally select acceptance.
+    def test_serial_acceptance_on_main(self):
+        # A pull request takes the parallel workers. A push takes the serial lane, whose two checks
+        # each fail it.
         f = self.fixture()
         self.prove_root(f, STUB_GATE + 'if [ "$1" = accept-ci ]; then exit 42; fi\n')
-        scripts = f.root / ".github/scripts"
-        for name in ("ci-lane.sh", "ci-lane.test.sh", "ci-select.test.sh", "ci-select-mutants.test.py"):
-            shutil.copy2(LANES.parent / name, scripts / name)
-        patch = str(LANES.with_name("serial-acceptance.patch"))
+        shutil.copy2(LANES, f.root / ".github/scripts/ci-lane.sh")
         selector = f.root / "gate/MitosGate/Workflow/CiSelect.lean"
         selector.parent.mkdir(parents=True)
         selector.touch()
@@ -249,15 +246,15 @@ class ProveTests(unittest.TestCase):
         lake.write_text('#!/bin/sh\necho "$*" >> "$RUNNER_TEMP/commands"\n[ "$5" != "$FAIL" ]\n')
         lean.chmod(0o755)
         lake.chmod(0o755)
-        f.env.update(PATH=f"{f.base}:{f.env['PATH']}", GITHUB_EVENT_NAME="pull_request",
-                     GITHUB_OUTPUT=str(f.base / "output"))
+        f.env.update(PATH=f"{f.base}:{f.env['PATH']}", GITHUB_OUTPUT=str(f.base / "output"))
         ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
 
         def run(lane, fail="none"):
             return subprocess.run(["bash", ".github/scripts/ci-lane.sh", lane], cwd=f.root,
                                   env={**f.env, "FAIL": fail}, text=True, capture_output=True, timeout=20)
 
-        def select(expected):
+        def select(event, expected):
+            f.env["GITHUB_EVENT_NAME"] = event
             output = f.base / "output"
             output.write_text("")
             self.good(run("select"))
@@ -265,22 +262,11 @@ class ProveTests(unittest.TestCase):
             self.assertEqual(json.loads(selected), expected)
             return {**ok, "SELECTED": selected}
 
-        # This same test must work on an owner-reviewed rollback and after restoration.
-        serial = "  lanes accept\n" in LANES.read_text()
-        dispatch = scripts / "ci-lane.sh"
-        if serial:
-            f.git("apply", "--index", "-R", patch)
-        normal = dispatch.read_text()
-        parallel = select(ALL_LANES[:-1] + WORKERS)
+        parallel = select("pull_request", ALL_LANES[:-1] + WORKERS)
         self.assertEqual(run("accept").returncode, 2)
         self.bad(self.run_prove(f, parallel))
         self.assertIn(f"accept-ci verify --shards {ACCEPT_COUNT} success", (f.base / "calls").read_text())
-        f.git("apply", "--index", patch)
-        # Only the inventory changes in production. All steps, including prove, stay identical.
-        self.assertEqual(dispatch.read_text(), normal.replace(
-            '  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi',
-            '  lanes accept'))
-        control = select(ALL_LANES)
+        control = select("push", ALL_LANES)
         for worker in WORKERS:
             self.assertEqual(run(worker).returncode, 2)
         commands = f.base / "commands"
@@ -295,9 +281,6 @@ class ProveTests(unittest.TestCase):
             check(result)
             status = "failure" if result.returncode else "success"
             check(self.run_prove(f, {**control, "LANES": status}))
-        if not serial:
-            f.git("apply", "--index", "-R", patch)
-        f.git("diff", "--exit-code", "HEAD")
 
     def test_prove_fails_unless_every_job_succeeded(self):
         f = self.fixture()

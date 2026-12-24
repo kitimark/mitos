@@ -157,7 +157,7 @@ def pure' (f : String → String) : String → IO String := fun s => pure (f s)
 
 /-- The jobs that run Lake, as the old script listed them. -/
 def jobs : List (String × String) :=
-  [("accept-trial.yml", "measure"), ("accept-trial.yml", "verify"), ("bench.yml", "measure"),
+  [("bench.yml", "measure"),
     ("ci.yml", "rules"), ("ci.yml", "build"), ("ci.yml", "lane"), ("ci.yml", "prove"),
     ("main-cache.yml", "build"), ("nightly.yml", "full"), ("nightly.yml", "diff"),
     ("nightly.yml", "canary")]

@@ -316,14 +316,14 @@ def run (ctx : Context) : CheckM Unit := do
       chk s!"the gate may not import {m}" 1 "c0b" "gate/MitosGate/Source.lean:1:" (some 1)
     rm "c0b/gate/MitosGate/Source.lean"
 
-    put "bench/tools/BenchTest/Suite/Trial.lean" "import MitosGateTest.Suite\n"
-    put "bench/tools/Bench/Acceptance.lean" "import MitosGate.AcceptanceEvidence\n"
+    put "bench/tools/BenchTest/Suite/Compare.lean" "import MitosGateTest.Suite\n"
+    put "bench/tools/Bench/Main.lean" "import MitosGate.AcceptanceEvidence\n"
     put "bench/tools/PRTest/Suite/Land.lean" "import PR.Client\nimport TestSupport.Offline\n"
     put "bench/tools/TestSupport/Offline.lean" "import MitosGateTest.Workspace\n"
     put "bench/tools/PR/Main.lean" "import PR.Client\n"
     chk "benchmark and test dependencies" 0 "bench" zero (some 0)
-    for m in ["MitosGateTest.Suite", "BenchTest.Suite.Trial", "PRTest.Suite.Land", "TestSupport.Offline"] do
-      for p in ["tools/Bench/Acceptance.lean", "tools/PR/Main.lean", "gate/MitosGate/Something.lean"] do
+    for m in ["MitosGateTest.Suite", "BenchTest.Suite.Compare", "PRTest.Suite.Land", "TestSupport.Offline"] do
+      for p in ["tools/Bench/Main.lean", "tools/PR/Main.lean", "gate/MitosGate/Something.lean"] do
         put s!"bench/{p}" s!"import {m}\n"
         chk s!"{p} cannot import {m}" 1 "bench" s!"{p}:1:" (some 1)
         rm s!"bench/{p}"

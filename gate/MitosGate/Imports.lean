@@ -220,8 +220,8 @@ def sayRoots : List String → String
 #guard allowedFor "gate/MitosGateTest/X.lean" == Layer.gate.allowed
 #guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) ==
   ["gate-test", "tools/PRTest", "tools/TestSupport", "tools/BenchTest"]
-#guard allowedFor "tools/Bench/Acceptance.lean" == Layer.tool.allowed
-#guard allowedFor "tools/BenchTest/Suite/Trial.lean" == Layer.gateTest.allowed
+#guard allowedFor "tools/Bench/Main.lean" == Layer.tool.allowed
+#guard allowedFor "tools/BenchTest/Suite/Compare.lean" == Layer.gateTest.allowed
 
 theorem no_bench_test_import (l : Layer) :
     ∀ r ∈ l.allowed, rootHead r ≠ "BenchTest".toList := by
