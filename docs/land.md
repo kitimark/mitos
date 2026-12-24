@@ -125,7 +125,7 @@ fails because checks finished in the meantime, Land first checks for an existing
 merge and repeats the checks before submitting directly.
 
 **The owner authorizes the head at the command, not later pushes.** Land holds the queue and polls
-every 30 seconds for up to 35 minutes. If the branch moves, Land disables its auto-merge and stops at
+every 30 seconds for up to 90 minutes. If the branch moves, Land disables its auto-merge and stops at
 the next poll, and the new head needs a new `/land`. GitHub enforces required checks on the head it
 merges, so a new head can merge before that poll only if its checks are already green. A green check or an accepted request alone cannot complete
 the job. Land verifies the merged PR, its source, target and actual head, and the merge commit
@@ -140,7 +140,7 @@ Check the PR on GitHub and disable it there if necessary before retrying.
 
 Even a stack with one open PR follows this path. Standalone PRs already ready to merge use it too.
 
-3. It waits up to 35 minutes for the required checks at the head of every PR in the scope, and for
+3. It waits up to 90 minutes for the required checks at the head of every PR in the scope, and for
    every `ci` run on each of those heads to finish, reading the commands and the PRs again each
    time. A push that moves a stacked PR and the branch it targets starts two `ci` runs on its head,
    and GitHub's merge check reads the newer one while the check rollup shows only the `gate` that
@@ -182,3 +182,7 @@ Land posts a comment on the PR with the Actions run link and the next step, and 
 guidance to the job summary first. A stopped runner, an unavailable GitHub or an unreadable
 command history can prevent the comment. After an unconfirmed outcome, read the PR and the
 Actions log before posting another command.
+
+If the checks need more than 90 minutes, the comment says that Land timed out. The checks keep
+running. Once they pass, post `/land` again. If `main` has not moved, Land uses those checks and
+pushes nothing.

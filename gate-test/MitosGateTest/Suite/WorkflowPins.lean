@@ -468,7 +468,7 @@ def otherCases (root tmp : FilePath) : CheckM Unit := do
   k "safe-nightly.canary-later-line" "nightly.yml"
     (change · (canary ++ "          lake exe mitos-gate accept --all --judge\n") (canary ++ "          true\n"))
   k "safe-comment" "land-command.yml" (fun s => some ("# harmless comment\n" ++ s))
-  k "safe-quoted-value" "land-command.yml" (change · "    timeout-minutes: 45" "    timeout-minutes: '45'")
+  k "safe-quoted-value" "land-command.yml" (change · "    timeout-minutes: 120" "    timeout-minutes: '120'")
   let sentinel := tmp / "must-not-execute"
   k "safe-log-data" "ci.yml"
     (change · "name: Build the gate once, and pack the tree" s!"name: \"##[error]data $(touch {sentinel.toString})\"")
