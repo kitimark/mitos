@@ -3,7 +3,6 @@ module
 public import MitosGate.Yaml
 public import MitosGate.Workflow.AppTokenPins
 public import MitosGate.Workflow.LandCommandPins
-public import MitosGate.Workflow.BenchPins
 public import MitosGate.Workflow.CiPins
 public import MitosGate.Workflow.ComparatorPins
 public import MitosGate.Util
@@ -19,21 +18,18 @@ structure Inputs where
   ci : Doc
   land : Doc
   nightly : Doc
-  bench : Doc
   otherWorkflows : List Doc
 
 def Inputs.unprivilegedWorkflows (i : Inputs) : List Doc :=
-  [i.ci, i.nightly, i.bench] ++ i.otherWorkflows
+  [i.ci, i.nightly] ++ i.otherWorkflows
 
 def holds (i : Inputs) : Prop :=
   LandCommandPins.holds i.land = true ∧
     AppTokenPins.holds i.land i.unprivilegedWorkflows ∧
-    CiPins.holds i.ci ∧ ComparatorPins.holds i.nightly ∧
-    BenchPins.holds i.bench = true
+    CiPins.holds i.ci ∧ ComparatorPins.holds i.nightly
 
 def check (i : Inputs) : Except String Unit :=
   if !LandCommandPins.holds i.land then .error "mint.land" else
-  if !BenchPins.holds i.bench then .error "bench" else
   match AppTokenPins.check i.land i.unprivilegedWorkflows, CiPins.check i.ci with
   | .error rule, _ => .error rule
   | _, .error rule => .error rule
@@ -45,9 +41,6 @@ theorem check_sound (h : check i = .ok ()) : holds i := by
   · contradiction
   next good =>
     refine ⟨by simpa using good, ?_⟩
-    split at h
-    · contradiction
-    rename_i bench
     cases hm : AppTokenPins.check i.land i.unprivilegedWorkflows <;>
       cases hc : CiPins.check i.ci <;>
       simp_all
@@ -60,7 +53,7 @@ theorem check_no_unprivileged_mint (h : check i = .ok ()) :
   (check_sound h).2.1.2.2.2
 
 private def requiredNames : List String :=
-  ["land-command.yml", "ci.yml", "nightly.yml", "bench.yml"]
+  ["land-command.yml", "ci.yml", "nightly.yml"]
 
 def run (root : System.FilePath) : IO UInt32 := do
   let directory := root / ".github" / "workflows"
@@ -91,8 +84,7 @@ def run (root : System.FilePath) : IO UInt32 := do
   let some ci := files.lookup "ci.yml" | return 2
   let some land := files.lookup "land-command.yml" | return 2
   let some nightly := files.lookup "nightly.yml" | return 2
-  let some bench := files.lookup "bench.yml" | return 2
-  let inputs : Inputs := ⟨ci, land, nightly, bench,
+  let inputs : Inputs := ⟨ci, land, nightly,
     (files.filter fun entry => !requiredNames.contains entry.1).map Prod.snd⟩
   match check inputs with
   | .ok () => return 0

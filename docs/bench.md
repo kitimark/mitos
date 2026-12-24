@@ -156,7 +156,7 @@ lake test -- --jobs 1 --suite BenchTest.Suite.Hosted --suite BenchTest.Suite.Dis
   --suite WorkflowPins --suite WorkflowNoCache
 ```
 
-The replays use synthetic requests and artifacts. The pin tests mutate
-the decoded workflow's permissions, trigger, revision selection, job
-limits, actions, workload and evidence path. Keep the owner involved in
-any change to the workflow, its scripts or the trusted harness.
+The replays use synthetic requests and artifacts. `WorkflowPins` refuses
+an app token mint in the workflow, and `WorkflowNoCache` a Lake job that
+may use the cache. Nothing else pins the workflow's text, so keep the
+owner involved in any change to it, its scripts or the trusted harness.
