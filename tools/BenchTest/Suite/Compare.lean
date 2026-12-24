@@ -74,7 +74,7 @@ def cases : CheckM Unit := do
   let full := {sample with full := true}
   let f := replay full [⟨1518980, 1641655⟩]
   expect "#1240 full match, 25m19s to 27m22s is slower, speedup inconclusive"
-    ((reference true).facts == 184897 && (reference true).edges == 2512 &&
+    ((reference true).facts == 185256 && (reference true).edges == 2512 &&
      field f "firstScans" == some (toJson "slower") && field f "speedup" == some (toJson "inconclusive") &&
      field (replay full [⟨1641655, 1518980⟩]) "speedup" == some (toJson "inconclusive")) f.compress
 

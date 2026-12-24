@@ -142,7 +142,9 @@ paired and pinned corpora cover correctness.
 
 The full counts follow the [file role policy](../../run/README.md#file-roles-and-exclusions).
 A separate script, with its own copy of the policy, projected them from the reports of
-`d7f125b` and the pinned Git trees before the first scan with roles (#1315). A
+`d7f125b` and the pinned Git trees before the first scan with roles (#1315).
+The 359 `replace` lines in the `go.mod` files of those trees joined the facts
+with `go.replace` (#1461), and `go mod edit -json` counts as many. A
 commit from before the policy has other full counts, so
 it cannot be an arm either. The same holds for a commit whose scans wrote
 graph.json, from before the switch to snapshots (#1313).
