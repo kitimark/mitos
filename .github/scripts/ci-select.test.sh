@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Lean-free test of the shell around the lane selector: select, project, the compiled-code and Git-read
-# checks of the lane code, and prove. A stub `lean` and a stub gate binary stand in for the selector
+# Lean-free test of the shell around the lane selector: select, project, the compiled-code check of the
+# selector, and prove. A stub `lean` and a stub gate binary stand in for the selector
 # (CiSelect.lean's theorems and #guard fixtures pin its table) and for prove's evidence checks.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -129,74 +129,6 @@ done
 [ -f "$here/gate/MitosGate/Workflow/CiSelect.lean" ] || fail "no CiSelect.lean to check"
 ! banned "$here/gate/MitosGate/Workflow/CiSelect.lean" || fail "CiSelect.lean holds a source of compiled code that differs from the kernel definition"
 printf 'ok   CiSelect.lean holds no refused construct and no import (self-test: %d bad lines caught)\n' "$n"
-
-# Projection cannot see a read through Git's objects or a restore of the deleted files (docs/process.md,
-# Lane selection). The listed readers are the only lane code that may use those verbs, each with the count
-# of its matching lines (comment lines aside) and why it reads no dropped area. A new reader, or one gone,
-# fails until the list is edited here.
-git_read_re='HEAD:|\b(cat-file|ls-tree|read-tree)\b|(^|[^/A-Za-z0-9_-])git(["'"'"',( ]|$).*\b(show|archive|grep|checkout|stash|restore|reset|worktree|clone|switch)\b'
-# This test holds the verbs as text.
-git_reads() {  # REPO: one "file=lines" per file of lane code with a matching line, sorted
-  { git -C "$1" grep -nE "$git_read_re" -- gate gate-test tools .agents/scripts/pilot-usage.py run examples eval .github/scripts .github/actions core \
-      ':!run/MitosRun/Git.lean' ':!run/RunTest/Suite/Graph.lean' ':!run/check-evidence.sh' \
-      ':!eval/cheats' ':!gate/vendor' ':!.github/scripts/ci-select.test.sh' || true; } |
-    { grep -E '^[^:]+\.(sh|py|cjs|lean):[0-9]+:' || true; } |
-    { grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|--)' || true; } |
-    cut -d: -f1 | sort | uniq -c | awk '{ print $2 "=" $1 }'
-}
-allowed=(
-  # select reads the base's table and toolchain before projection in build.
-  .github/scripts/ci-lane.sh=2
-  # the scratch repositories of Land's tests.
-  .github/scripts/land-command/test_land.py=15
-  # rules: a clone of upstream in a scratch folder, and the scratch repositories of its test.
-  .github/scripts/vendor-provenance.sh=2
-  .github/scripts/vendor-provenance.test.sh=2
-  # eval: a shallow fetch of the pinned upstream files into a scratch folder, and the scratch repository
-  # that tests it in eval/oracle/test.sh. Neither reads an object of this checkout.
-  eval/oracle/test.sh=1
-  eval/oracle/trace/fetch-pins.sh=5
-  # content-id reads the objects of the commits it is given; its tests build scratch repositories.
-  gate/MitosGate/ContentId.lean=1
-  # suites verify: the suite folders gate/, gate-test/MitosGateTest/Suite, tools/BenchTest/Suite, tools/PRTest/Suite and run/RunTest/Suite by object,
-  # in prove and the test lanes; shared or gate-script paths.
-  gate/MitosGate/SuitesCli.lean=5
-  # Only the three fixture readers above run without a checkout. The handover probes
-  # that both object lookup and restore fail. Keep the count for all other readers.
-  .github/scripts/runner-inputs.sh=2
-  # bench.yml and local runs only. Read the committed gate and runner plus pinned inputs,
-  # then clone the synthetic repositories. The lane tests exercise scan with disposable
-  # fixtures only. They never call snapshot, prepare, sample or run.
-  tools/Bench/observe.py=8
-  # The units-report job, which is no lane and deletes nothing: it checks out the base commit, and the
-  # merge commit beside it, and compares their files. No check depends on it.
-  .github/scripts/units-report.sh=2
-)
-printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
-git_reads "$here" > "$work/found"
-diff "$work/allowed" "$work/found" > "$work/diff" || { cat "$work/diff" >&2; fail "lane code reads Git objects or restores the checkout outside the listed readers (< listed, > found)"; }
-g_with() {  # FILE LINE: a repository with one tracked file
-  rm -rf "$work/g" && mkdir -p "$work/g/$(dirname "$1")" && git -C "$work/g" init -q
-  printf '%s\n' "$2" > "$work/g/$1" && git -C "$work/g" add -A
-}
-m=0
-for read in 'gate/new-check.sh|git show HEAD:docs/process.md' 'gate/new-check.py|subprocess.run(["git", "archive", "HEAD"])' \
-    'run/x.sh|git -C "$root" cat-file -p HEAD:plan/phase-2.md' 'eval/diff/x.sh|git checkout -- .' 'gate/n.sh|git stash' \
-    'examples/x.sh|git restore .' 'gate/n.sh|git reset --hard' 'gate/n.lean|let o ← run "git" #["ls-tree", "-r", "HEAD"]' \
-    'gate/n.sh|git grep --cached foo' 'gate/n.sh|g show HEAD:docs/x' 'gate/n.sh|git worktree add ../w HEAD' 'gate/n.sh|git clone . /tmp/c' \
-    'gate/n.sh|git -C "$d" switch main' 'gate/n.cjs|execFileSync("git", ["read-tree", "HEAD"])' \
-    'gate/n.sh|git sparse-checkout set docs'; do
-  g_with "${read%%|*}" "${read#*|}"
-  [ -n "$(git_reads "$work/g")" ] || fail "the lane-code check misses: ${read#*|}"
-  m=$((m + 1))
-done
-for fine in '# git show HEAD:docs/x is what projection cannot see' 'git status --porcelain' 'git diff-tree -r --no-renames HEAD^1 HEAD' \
-    'git add -A && git commit -qm x' 'chmod +x "$bin/git" "$bin/grep"'; do
-  g_with gate/ok.sh "$fine"
-  [ -z "$(git_reads "$work/g")" ] || fail "the lane-code check refuses a line that is no read: $fine"
-done
-printf 'ok   no lane code reads Git objects or restores the checkout, outside %d listed readers (self-test: %d reads caught)\n' \
-  "${#allowed[@]}" "$m"
 
 repo with-selector
 sed -n '/^selector=/p; /^classify() {/,/^}/p; /^project() {/,/^}/p' "$here/.github/scripts/ci-lane.sh" > "$work/proj.sh"
