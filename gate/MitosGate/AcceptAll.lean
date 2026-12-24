@@ -3,6 +3,7 @@ module
 public import MitosProtocol.Identifier
 public import Lean.Data.Json
 public import MitosGate.Base.Text
+public import MitosGate.UnitView
 public import MitosGate.Util
 
 @[expose] public section
@@ -19,7 +20,8 @@ same `discover` (`MitosGate.Worker`).
    the naming rule (`select_eq_ok`, `select_model`).
 3. `run`: for each picked plugin in order, `lake exe mitos-gate accept --workspace examples/acme
    --plugin <P> --model Models.<P>.model --paranoid`, with `--lint-only` by the mode (`childArgs`),
-   under `LC_ALL=C`; the first exit code that is not 0 is the result.
+   under `LC_ALL=C`; the first exit code that is not 0 is the result. After `mitos-gate units plan`,
+   this binary judges in the plugin's view instead (`judgeChild`).
 
 `--list` prints the picked plugins as one JSON array and runs nothing.
 -/
@@ -281,6 +283,15 @@ def runChild (cmd : String) (args : List String) : IO UInt32 := do
   let child ← IO.Process.spawn { cmd, args := args.toArray, env := #[("LC_ALL", some "C")] }
   child.wait
 
+/-- Judge the plugin `p`. After `mitos-gate units plan` this binary does it, with only the files that the
+plugin declares, since Lake could not check the binary against the gate's sources there. -/
+def judgeChild (p m : String) : IO UInt32 := do
+  let args := childArgs .judge p m
+  UnitView.withinIfEnabled "." s!"{workspace}/Plugins/{p}.lean" fun _ view => do
+    if view.isEmpty then return ← runChild "lake" args
+    let words := view ++ #[(← IO.appPath).toString] ++ args.drop 2
+    runChild words[0]! (words.toList.drop 1)
+
 def run (a : Args) : IO UInt32 := do
   match discover (← folder s!"{workspace}/Plugins") with
   | .error e => fail e
@@ -292,7 +303,7 @@ def run (a : Args) : IO UInt32 := do
         IO.println (Json.arr (plan.map fun x => Json.str x.1).toArray).compress
         return 0
       for (p, m) in plan do
-        let code ← runChild "lake" (childArgs a.mode p m)
+        let code ← if a.mode = .judge then judgeChild p m else runChild "lake" (childArgs a.mode p m)
         if code ≠ 0 then return code
       return 0
 

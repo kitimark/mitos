@@ -1,6 +1,7 @@
 module
 
 public import MitosGate.SuitesCli
+public import MitosGate.UnitView
 public import MitosGateTest.Driver
 
 @[expose] public section
@@ -77,9 +78,10 @@ def launch (root : FilePath) (entry : SuiteEntry) (log : IO.FS.Handle) : IO Nat 
     unless first.startsWith "#!" && !(first.drop 2).trimAscii.isEmpty do
       log.putStr "could not start: missing interpreter\n"
       return 127
+  UnitView.withinIfEnabled root "check/gate-tests" fun _ view => do
   let child ← IO.Process.spawn
     { cmd := "/bin/sh", cwd := some root, stdout := .piped,
-      args := #["-c", "exec 2>&1; exec \"$@\"", "native"] ++ command root entry.path }
+      args := #["-c", "exec 2>&1; exec \"$@\"", "native"] ++ view ++ command root entry.path }
   let mut last := started
   let mut line := ByteArray.empty
   repeat

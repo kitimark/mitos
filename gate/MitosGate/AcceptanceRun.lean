@@ -2,6 +2,7 @@ module
 
 public import MitosGate.AcceptanceEvidence
 public import MitosGate.Parallel
+public import MitosGate.UnitView
 
 @[expose] public section
 
@@ -56,9 +57,10 @@ def nativeLint (names : List String) : IO String := do
   return log
 
 /-- One judgment by the built binary. The workspace is checked against Git before and after the
-batch. -/
+batch. After `mitos-gate units plan` the gate sees only the files that the plugin declares. -/
 def nativeJudge (p : String) : IO String := do
-  let log ← checked "env" (#["LC_ALL=C"] ++ direct .judge p) true
+  let log ← UnitView.withinIfEnabled "." s!"examples/acme/Plugins/{p}.lean" fun _ view =>
+    checked "env" (#["LC_ALL=C"] ++ view ++ direct .judge p) true
   unless receipts (.judge p) log do throw <| IO.userError s!"invalid receipt for {p}"
   return log
 

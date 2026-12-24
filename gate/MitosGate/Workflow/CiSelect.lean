@@ -127,7 +127,7 @@ def namedJobs : List String :=
 
 /-- Whether a job of the family reads files of the area. `build` is the build job: every lane
 takes its tree, so it reads only what every lane reads but `kernel`, which takes only core's
-packages from it. A family no row names reads everything. -/
+packages and the gate binary that makes its view from it. A family no row names reads everything. -/
 def reads (f : String) : Area → Bool
   | .shared => true
   | .notKernel => f != "kernel"

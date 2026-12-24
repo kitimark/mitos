@@ -49,13 +49,11 @@ def table (ctx : Context) (paths : List String) : CheckM Unit := do
     expect s!"{p} without a row is a problem"
       (((problems (p :: paths)).head?.getD "").startsWith s!"{p} has no row")
   for (p, u) in [("eval/cheats/new/expect", "eval/cheats/new"),
-      ("eval/mutants/cases/new/mutant", "eval/mutants/cases/new"),
-      ("eval/mutants/cases-json/new/mutant", "eval/mutants/cases-json/new"),
-      ("eval/mutants/cases-new/new/mutant", "eval/mutants/cases-new/new"),
       ("eval/fixtures/new/labels.tsv", "eval/fixtures/new"),
       ("examples/acme/Plugins/New.lean", "examples/acme/Plugins/New.lean")] do
+    let paths := p :: "examples/acme/Models/New/Examples.lean" :: paths
     expect s!"{u} is a unit once its files are there"
-      (problems (p :: paths) == [] && (units (p :: paths)).any (·.name == u))
+      (problems paths == [] && (units paths).any (·.name == u))
   for p in ["gate-test/MitosGateTest/Suite/Extract.lean", "tests/contracts/extract.json",
       "gate/MitosGate/Worker.lean", "lean-toolchain",
       "eval/mutants/MutantsTest/Suite/Prepare.lean"] do
@@ -85,12 +83,42 @@ def effects (c : Checkout) : CheckM Unit := do
       ("gate/MitosGate/Sandbox.lean", [true, true, true, false, false]),
       ("gate/Main.lean", [false, true, true, false, false]),
       ("eval/cheats/admit/expect", [true, true, true, true, false]),
-      ("examples/acme/Models/ToyRequire.lean", [true, true, true, false, false]),
+      ("examples/acme/Models/ToyRequire.lean", [true, true, true, true, false]),
+      ("examples/acme/Models/GoMod/Tokens.lean", [true, true, true, false, true]),
       ("core/Mitos/Core/Lines.lean", [true, true, false, false, false]),
       ("gate-test/MitosGateTest/Driver.lean", [false, false, true, true, true]) ] ++
       shared.map (·, us.map fun _ => false) do
     expect s!"{path} is tracked" (c.paths.contains path)
     expectEq s!"which units keep their key after a change of {path}" (← changed c path us) want
+
+/-- The module names in `text`, and other words. `Models.«..».` leads out of the models' folder. -/
+def words (text : String) : List String :=
+  ((text.replace "Models.«..»." "").split fun (c : Char) => !(c.isAlphanum || c == '_' || c == '.')).toList.map
+    fun w => (w.dropEndWhile '.').toString
+
+/-- A cheat case can be rejected only because its view lacks a file, and then it no longer tests the gate.
+So a view holds every module of the checkout that its case names. -/
+def cases (ctx : Context) (c : Checkout) : CheckM Unit := do
+  let files := c.paths.filterMap fun p =>
+    ["core/", "examples/acme/"].findSome? fun (d : String) =>
+      if d.isPrefixOf p && p.endsWith ".lean" then
+        some ((((p.drop d.length).dropEnd 5).toString.replace "/" "."), p) else none
+  let files := Std.HashMap.ofList files
+  let named (u : Entry) : IO (List String) := do
+    let texts ← (c.paths.filter (u.name ++ "/").isPrefixOf).mapM fun p => IO.FS.readFile (ctx.root / p)
+    return (texts.flatMap words).eraseDups.filterMap (files[·]?)
+  let mut count := 0
+  for u in units c.paths do
+    unless "eval/cheats/".isPrefixOf u.name do continue
+    let some i := input c.nodes.size (c.nodes[·]?) (unitName u.name)
+      | expect s!"{u.name} has a key" false; continue
+    let held := (plan c.paths i).filterMap (·.path?)
+    let missing := (← named u).filter (!held.contains ·)
+    count := count + (← named u).length
+    unless missing.isEmpty do expectEq s!"{u.name} has every module that it names" missing []
+  expect "the cheat cases name modules of the checkout" (count > 100) s!"{count}"
+  let spec := "core/Mitos/Core/Spec.lean"
+  expect s!"a case names {spec}" ((words "public import Mitos.Core.Spec.").any fun w => files[w]? == some spec)
 
 @[mitos_suite]
 def suite : Suite where
@@ -98,6 +126,12 @@ def suite : Suite where
   run ctx := do
     let c ← UnitsCli.graph ctx.root
     table ctx c.paths
+    cases ctx c
+    let run := ((units c.paths).find? (·.name == "check/run")).toList.flatMap (·.needs) |>.filterMap
+      fun | .command n => some n | _ => none
+    expectContains "the runner lane may run the commands of its row"
+      (← IO.FS.readFile (ctx.root / ".github/scripts/ci-lane.sh"))
+      s!"run-tests-0) {UnitView.commandsVar}={" ".intercalate run} run_tests ;;"
     effects c
     let out ← Workspace.runGate ctx.root #["units", "report", ctx.root.toString, ctx.root.toString]
     expectEq "the report exits 0" out.exitCode 0

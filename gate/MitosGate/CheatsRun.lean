@@ -11,6 +11,7 @@ public import MitosGate.CheatsAggregate
 public import MitosGate.CheatsFixture
 public import MitosGate.CheatsShard
 public import MitosGate.Parallel
+public import MitosGate.UnitView
 public import MitosGate.Util
 
 @[expose] public section
@@ -156,8 +157,10 @@ leaves a grandchild that ignores it too, and requires exit 137 and both gone.
 The child is reaped only after both pipes have closed. Until then its pid, which is the group's id,
 cannot be reused, so the kill reaches only this run's processes. -/
 def runChild (cmd : String) (args : Array String) (cwd tmp : System.FilePath) (timeoutMs : Nat)
-    (modelRun : Option String := none) : IO Run := do
+    (modelRun : Option String := none) (view : Array String := #[]) : IO Run := do
   let (cmd, args) := namespaced cmd args
+  let words := view ++ #[cmd] ++ args
+  let (cmd, args) := (words[0]!, words.drop 1)
   let child ← IO.Process.spawn
     { cmd, args, cwd := some cwd,
       env := #[("TMPDIR", some tmp.toString), ("MITOS_CHEAT_LAKE_CONFIG", some "1"),
@@ -208,11 +211,11 @@ theorem full_gateSteps {α : Type} (provenance : Except (Accept.GateId × Accept
     cases lint i <;> rfl
 
 def runGate (gate : String) (root ws tmp : System.FilePath) (m : Mode) (timeout : Nat)
-    (modelRun : Option String := none) : IO Run :=
+    (modelRun : Option String := none) (view : Array String := #[]) : IO Run :=
   runChild gate (#["accept", "--workspace", ws.toString, "--plugin", "ToyRequire",
       "--model", "Models.ToyRequire.model", "--mitos-root", root.toString] ++
       (match m with | .lint => #["--lint-only"] | .comparatorOnly => #["--skip-lint"]))
-    root tmp (timeout * 1000) modelRun
+    root tmp (timeout * 1000) modelRun view
 
 def inRunDir (act : System.FilePath → IO Run) : IO Run := do
   let dir ← IO.FS.createTempDir
@@ -245,12 +248,14 @@ def writeLog (c : String) (file : System.FilePath) (text : String) : IO Bool := 
     IO.eprintln (ciLine s!"warning: could not write the log of {c}, so its row fails: {err}")
     return false
 
+/-- After `mitos-gate units plan` the gate sees only the files that the case declares. -/
 def runJob (gate : String) (root logs : System.FilePath) (t0 : Nat) (timeout : Nat) (c : String)
     (m : Mode) (modelRun : Option String := none) : IO Done := do
   let startMs := (← IO.monoMsNow) - t0
   let run ← inRunDir fun dir => do
-    prepare root c (dir / "ws")
-    runGate gate root (dir / "ws") (dir / "tmp") m timeout modelRun
+    UnitView.withinIfEnabled root s!"eval/cheats/{c}" fun files view => do
+      prepare files c (dir / "ws")
+      runGate gate root (dir / "ws") (dir / "tmp") m timeout modelRun view
   let logged ← writeLog c (logs / s!"{c}.{m.logName}.log") run.log
   return { run, logged, startMs, endMs := (← IO.monoMsNow) - t0 }
 

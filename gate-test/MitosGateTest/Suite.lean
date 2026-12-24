@@ -1,6 +1,7 @@
 module
 
 public import Lean.Attributes
+public import Lean.Data.Json
 public import Lean.Elab.Term
 public import Lean.Util.Path
 public import MitosGate.Util
@@ -36,11 +37,11 @@ structure Context where
   /-- The repository root. `lake test` runs the driver there. -/
   root : System.FilePath
   /-- The modules of the suites that the driver loaded (`MitosGateTest.Discover`), for
-  `Suite.Reachability` and `Suite.Audits`. -/
+  `Suite.Reachability` and `Suite.Audits`. In a unit's view, those that the unit declares. -/
   discovered : List SuiteId
   /-- The environment that the driver imported to load the suites: `MitosGateTest.Main` with every
   suite module, at the private level, without extensions (`MitosGateTest.Discover.find`).
-  `Suite.Audits` reads it. -/
+  `Suite.Audits` reads it. In a unit's view it holds only the modules that the unit declares. -/
   program : Option Lean.Environment := none
   /-- Held while a suite imports modules in the driver's process (`Context.importing`). The
   driver sets it; a context without it does not lock. -/
@@ -79,7 +80,7 @@ def Context.lendSlot [Monad m] [MonadLiftT BaseIO m] [MonadFinally m] (ctx : Con
 inductive CheckStatus where
   | pass
   | fail
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Lean.ToJson, Lean.FromJson
 
 structure CheckResult where
   name : String
@@ -88,7 +89,7 @@ structure CheckResult where
   /-- `IO.monoMsNow` when the check was recorded. The driver turns the stamps into each check's
   time (`MitosGateTest.Driver.timed`); a check built without `expect` keeps 0. -/
   stampMs : Nat := 0
-  deriving Repr
+  deriving Repr, Lean.ToJson, Lean.FromJson
 
 /-- A suite's checks run here. Each records a result; none prints. -/
 abbrev CheckM := StateRefT (Array CheckResult) IO

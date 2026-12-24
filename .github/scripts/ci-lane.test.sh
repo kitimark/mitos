@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
 
 listed='rules build core kernel eval_lane eval_mutants gate_tests lean_tests run_tests cheat_shard accept accept_pr prove'
-helpers='classify select_lanes project selected_lanes diff_runner oracle_test scorecard cheat_run'
+helpers='classify select_lanes project selected_lanes cheat_run'
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
@@ -38,9 +38,10 @@ core|python3 -I .github/scripts/prove.test.py
 core|lake exe mitos-gate imports
 core|lake exe mitos-gate manifests
 core|lake --dir core build --wfail
-core|lake exe mitos-gate core --paranoid
-core|.github/scripts/run-boundary.sh
-kernel|bash -c 'cd core && lake check'
+core|in_unit check/core-contract .lake/build/bin/mitos-gate core --paranoid
+core|in_unit check/run-boundary .github/scripts/run-boundary.sh
+kernel|lake --dir core build --wfail
+kernel|in_unit check/kernel bash -c 'cd core && lake check'
 eval_lane|lake exe mitos-gate accept --all --lint-only
 eval_lane|lake exe mitos-gate sandbox build --workspace examples/acme
 eval_lane|lake --dir eval/score build --no-build acme/Models acme/Plugins
@@ -85,6 +86,7 @@ pr_lanes() {
 event_lanes() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi
 }
+in_unit() { .lake/build/bin/mitos-gate units run "$@"; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 standalone_gate() {
   ldd .lake/build/bin/mitos-gate | tee "$RUNNER_TEMP/mitos-gate.ldd"
@@ -155,8 +157,25 @@ verify_selected() {
   fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
 }
+diff_runner() {
+  in_unit check/oracles .github/scripts/oracles.sh diff
+}
+oracle_test() {
+  in_unit check/oracles .github/scripts/oracles.sh oracle
+}
 lean_imports() {
-  lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
+  in_unit check/oracles .github/scripts/oracles.sh lean-imports
+}
+scorecard() {
+  lake --dir eval/score build --wfail
+  mkdir -p "$out"
+  : > "$out/scorecard.md"
+  for f in eval/fixtures/*/; do
+    in_unit "${f%/}" eval/score/.lake/build/bin/mitos-score "${f%/}" >> "$out/scorecard.md"
+    echo >> "$out/scorecard.md"
+  done
+  cat "$out/scorecard.md"
+  cat "$out/scorecard.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 usage() { echo "usage: ci-lane.sh rules | select | build | prove | --lanes | --pr-lanes | <lane>" >&2; exit 2; }
 lane=${1:-}
@@ -179,6 +198,9 @@ case $lane in
       step "On a pull request, delete the files this lane does not read" project "$lane"
       step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
     fi
+    if [ "$lane" != run-tests-0 ]; then
+      step "List the files that each CI unit declares" .lake/build/bin/mitos-gate units plan
+    fi
     case $lane in
       core) core ;;
       kernel) kernel ;;
@@ -186,7 +208,7 @@ case $lane in
       eval-1) eval_mutants ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
-      run-tests-0) run_tests ;;
+      run-tests-0) MITOS_UNIT_COMMANDS=extract run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
       accept-*) accept_pr "${lane#accept-}" ;;
@@ -194,6 +216,33 @@ case $lane in
     esac ;;
 esac
 GLUE
+)
+
+# What the oracle steps run. The glue holds the calls.
+oracles_pinned=$(cat <<'ORACLES'
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+go_bin=${RUNNER_TEMP:?}/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
+case ${1:-} in
+  diff)
+    .github/scripts/install-go.sh
+    eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
+    lake --dir eval/diff build --wfail
+    lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod
+    PATH="$go_bin:$PATH" lake --dir eval/diff test --wfail
+    ;;
+  oracle)
+    .github/scripts/install-go.sh
+    PATH="$go_bin:$PATH" eval/oracle/test.sh
+    ;;
+  lean-imports)
+    eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/leanimport/testdata/mitos"
+    lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
+    ;;
+  *) echo "usage: oracles.sh diff | oracle | lean-imports" >&2; exit 2 ;;
+esac
+ORACLES
 )
 
 check() {
@@ -213,6 +262,9 @@ check() {
 
   [ "$(glue)" = "$glue_pinned" ] \
     || fail "the glue of ci-lane.sh, which decides whether any step runs, changed: $(diff <(printf '%s\n' "$glue_pinned") <(glue) | grep -m 2 '^[<>]' | tr '\n' ' ')"
+  got=$(awk 'NR == 1 || !/^[[:space:]]*(#.*)?$/' "$root/.github/scripts/oracles.sh")
+  [ "$got" = "$oracles_pinned" ] \
+    || fail "oracles.sh, the steps of the oracles, changed: $(diff <(printf '%s\n' "$oracles_pinned") <(printf '%s\n' "$got") | grep -m 2 '^[<>]' | tr '\n' ' ')"
   defs=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' "$lane" | sort)
   [ -z "$(uniq -d <<<"$defs")" ] || fail "ci-lane.sh defines $(uniq -d <<<"$defs" | head -1) twice, and bash runs the later one"
 
@@ -286,7 +338,7 @@ check() {
     [ "$(steps "$fn")" = "$(sed -n "s/^$fn|//p" <<<"$inventory")" ] \
       || fail "$fn does not run exactly the inventory's steps, in order: $(diff <(sed -n "s/^$fn|//p" <<<"$inventory") <(steps "$fn") | grep -m 2 '^[<>]' | tr '\n' ' ')"
   done
-  [ "$(steps core | tail -1)" = '.github/scripts/run-boundary.sh' ] \
+  [ "$(steps core | tail -1)" = 'in_unit check/run-boundary .github/scripts/run-boundary.sh' ] \
     || fail "run/ does not go last in core, so a later step could run with examples/ moved aside"
   [ "$(steps eval_lane | head -1)" = 'lake exe mitos-gate accept --all --lint-only' ] \
     || fail "the eval lane builds a judged workspace before gate 1"
@@ -299,7 +351,7 @@ check() {
   # A plain `lake build` exits 0 on a warning. `warningAsError` misses Lake's own, such as a missing
   # `module` header. The programs of `lake test` for the root and run/ come from builds pinned here.
   local file
-  for file in "$lane" "$root"/.github/scripts/{mutants-warn,units-report}.sh "$root"/.github/workflows/*.yml; do
+  for file in "$lane" "$root"/.github/scripts/{mutants-warn,oracles,units-report}.sh "$root"/.github/workflows/*.yml; do
     got=$(grep -vE '^[[:space:]]*#' "$file" \
       | grep -oE "(^|[^[:alnum:]_./-])lake(( (--dir|-d) [^ ]+)? build| (--dir|-d) eval/[a-z]+ test)( [^ ')]+)?" \
       | grep -vE ' (build|test) --wfail$| build --no-build$' || true)
@@ -448,16 +500,16 @@ mutate lake-cache-on "$sh" 'cd "$(dirname "$0")/../.."' $'export LAKE_NO_CACHE=0
 mutate env-i-in-scorecard "$sh" $'  lake --dir eval/score build --wfail\n' $'  env -i HOME="$HOME" PATH="$PATH" lake --dir eval/score build --wfail\n'
 mutate sudo-lake-in-scorecard "$sh" $'  lake --dir eval/score build --wfail\n' $'  sudo lake --dir eval/score build --wfail\n'
 mutate empty-env-in-mutants "$sh" ' lake --dir eval/mutants test' ' env -i lake --dir eval/mutants test'
-mutate handover-after-lane "$sh" $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    fi\n    case $lane in\n' \
-  $'    fi\n    case $lane in\n'
+mutate handover-after-lane "$sh" $'    step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete\n    fi\n' \
+  $'    fi\n'
 mutate skip-runner-check "$sh" '.github/scripts/runner-inputs.sh check' 'true'
 mutate handover-fewer-targets "$sh" 'lake build --no-build "${targets[@]}";' 'lake build --no-build;'
 mutate warnings-pass-in-build "$sh" 'lake build --wfail "${targets[@]}"' 'lake build "${targets[@]}"'
 mutate warnings-pass-in-core "$sh" 'lake --dir core build --wfail' 'lake --dir core build'
 mutate acme-on-the-runner "$sh" 'lake exe mitos-gate sandbox build --workspace examples/acme' "bash -c 'cd examples/acme && lake build --wfail'"
 mutate scorer-rebuilds-acme "$sh" 'eval/score build --no-build acme/Models acme/Plugins' 'eval/score build --wfail acme/Models acme/Plugins'
-mutate warnings-pass-in-diff "$sh" 'eval/diff build --wfail' 'eval/diff build'
-mutate warnings-pass-in-diff-test "$sh" 'eval/diff test --wfail' 'eval/diff test'
+mutate warnings-pass-in-diff .github/scripts/oracles.sh 'eval/diff build --wfail' 'eval/diff build'
+mutate warnings-pass-in-diff-test .github/scripts/oracles.sh 'eval/diff test --wfail' 'eval/diff test'
 mutate warnings-pass-in-score "$sh" 'eval/score build --wfail' 'eval/score build'
 mutate warnings-pass-in-mutants "$sh" 'eval/mutants test --wfail -- ' 'eval/mutants test -- --wfail '
 nightly=.github/workflows/nightly.yml bench=.github/workflows/bench.yml
@@ -510,20 +562,32 @@ mutate lean-tests-dispatch-noop "$sh" '      lean-tests-*) lean_tests "${lane#le
 mutate duplicate-evidence-upload "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - uses: actions/upload-artifact@v4'
 mutate run-tests-not-verified "$sh" '--shards 1 run-test-logs/run-tests-0' '--shards 1 run-test-logs/run-tests-x'
 mutate run-tests-no-record "$sh" 'run test -- --record-dir "$out"' 'run test'
-mutate run-tests-noop "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) : ;;'
-mutate run-tests-twice "$sh" 'run-tests-0) run_tests ;;' 'run-tests-0) run_tests; run_tests ;;'
+mutate run-tests-noop "$sh" 'run-tests-0) MITOS_UNIT_COMMANDS=extract run_tests ;;' 'run-tests-0) : ;;'
+mutate run-tests-twice "$sh" 'run-tests-0) MITOS_UNIT_COMMANDS=extract run_tests ;;' 'run-tests-0) MITOS_UNIT_COMMANDS=extract run_tests; MITOS_UNIT_COMMANDS=extract run_tests ;;'
 mutate test-driver-not-built "$sh" 'mitos-gate mitos-test MitosGateSuites' 'mitos-gate MitosGateSuites'
 mutate suites-not-built "$sh" ' mitos-test MitosGateSuites ' ' mitos-test '
 mutate bench-suites-not-built "$sh" ' MitosGateSuites BenchSuites PRSuites)' ' MitosGateSuites PRSuites)'
 mutate pr-suites-not-built "$sh" ' BenchSuites PRSuites)' ' BenchSuites)'
 mutate rules-builds "$sh" '  step "No tracked file lies under a .lake directory"' $'  step "Build" lake build\n  step "No tracked file lies under a .lake directory"'
-mutate run-not-last "$sh" '  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh' \
-  $'  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh\n  step "Import rule again" lake exe mitos-gate imports'
+mutate run-not-last "$sh" '  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" in_unit check/run-boundary .github/scripts/run-boundary.sh' \
+  $'  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" in_unit check/run-boundary .github/scripts/run-boundary.sh\n  step "Import rule again" lake exe mitos-gate imports'
 mutate logs-packed "$sh" '--exclude=.lake/cheats --exclude=.lake/mutants ' ''
 mutate lane-runs-own-command "$wf" '        run: .github/scripts/ci-lane.sh "$LANE"' $'        run: .github/scripts/ci-lane.sh "$LANE"\n      - run: lake build'
 mutate dispatch-core-noop "$sh" '      core) core ;;' '      core) : ;;'
 mutate dispatch-kernel-noop "$sh" '      kernel) kernel ;;' '      kernel) : ;;'
 mutate kernel-check-swallowed "$sh" "'cd core && lake check'" "'cd core && lake check || true'"
+mutate units-not-listed "$sh" ' .lake/build/bin/mitos-gate units plan' ' true'
+mutate unit-not-restricted "$sh" 'mitos-gate units run "$@"; }' 'true; "$@"; }'
+ora=.github/scripts/oracles.sh
+mutate oracle-interpreter "$ora" '#!/usr/bin/env bash' '#!/bin/true'
+mutate oracle-swallowed "$ora" 'eval/oracle/test.sh' 'eval/oracle/test.sh || true'
+mutate oracle-import-fixture-dropped "$ora" 'testdata/{headers,workspace,mitos}' 'testdata/headers'
+mutate oracle-cache-on "$ora" 'set -euo pipefail' $'set -euo pipefail\nexport LAKE_NO_CACHE=0'
+mutate runner-commands-not-limited "$sh" 'MITOS_UNIT_COMMANDS=extract run_tests' 'run_tests'
+mutate fixtures-not-restricted "$sh" '    in_unit "${f%/}" eval/score' '    eval/score'
+mutate oracles-not-restricted "$sh" '  in_unit check/oracles .github/scripts/oracles.sh oracle' '  .github/scripts/oracles.sh oracle'
+mutate kernel-not-built-first "$sh" $'needs, and a view cannot write packages.\n  step "Core builds with no warning" lake --dir core build --wfail\n' $'needs, and a view cannot write packages.\n'
+mutate kernel-not-restricted "$sh" ' in_unit check/kernel bash' ' bash'
 mutate kernel-not-projected "$sh" $'    elif [ "$lane" = kernel ]; then\n      step "On a pull request, delete the files this lane does not read" project "$lane"\n' ''
 mutate dispatch-rules-noop "$sh" '  rules) rules ;;' '  rules) : ;;'
 mutate dispatch-build-noop "$sh" '  build) build ;;' '  build) : ;;'

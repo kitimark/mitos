@@ -3,6 +3,7 @@ module
 public import MitosGate.Workflow.CiSelect
 import all MitosGate.Workflow.CiSelect
 meta import MitosGate.Workflow.CiSelect
+public import MitosGate.UnitView
 public import MitosGate.Workflow.UnitCache
 import Mathlib.Data.List.Basic
 
@@ -12,12 +13,13 @@ import Mathlib.Data.List.Basic
 The CI units: what each one is and what its verdict depends on (`plan/ci-cache.md`, Units). A unit is
 named by its module or its case folder, or by `check/..` for a check of a whole folder.
 
-Each cheat case, plugin, mutant case and scorecard fixture is a unit because its file or folder is
+Each cheat case, plugin and scorecard fixture is a unit because its file or folder is
 there, so none can be missing (`listed`). A suite needs a row in `suites`, which says what it reads,
-and `problems` reports a suite without one. `Suite.Units` fails CI on any problem.
+and `problems` reports a suite without one. The mutant cases are one unit, the suite `Prepare`: they
+share a build of about 28 s, so each alone would cost more than it could save. `Suite.Units` fails CI on any problem.
 
-The rows are declarations. Nothing here shows that one is complete: #1520 will run each unit with only
-what it declares.
+The rows are declarations. Nothing here shows that one is complete: `MitosGate.UnitView` runs a unit
+with only what it declares, which `plan` lists.
 -/
 
 namespace MitosGate.Workflow.Units
@@ -45,8 +47,7 @@ structure Entry where
 
 /-- The source folders of every Lean package here, for `UnitCache.read`. -/
 def sources : List System.FilePath :=
-  ["core", "gate", "gate/vendor/l4yaml", "gate-test", "tools", "examples/acme", "run",
-    "eval/mutants", "eval/score", "eval/diff"]
+  (UnitView.packages.flatMap (·.2)).eraseDups.map (System.FilePath.mk ·)
 
 /-- What every unit depends on: the toolchain, the pins, and how CI sets up and starts a unit. -/
 def shared : List String :=
@@ -96,8 +97,9 @@ def prSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
 /-- `core/` and the mutant runner are read whole: each case is judged on a copy of core. -/
 def mutants : List Need :=
   [.follow "eval/mutants/Main.lean", .follow "eval/mutants/RefuteMain.lean",
-    .follow "eval/mutants/MutantsTest.lean", .text "core/", .text "eval/mutants/lakefile.toml",
-    .text "eval/mutants/lean-toolchain", .text "eval/mutants/lake-manifest.json"]
+    .follow "eval/mutants/MutantsTest.lean", .follow "eval/mutants/MutantSearch/", .follow "core/",
+    .text "eval/mutants/lakefile.toml", .text "eval/mutants/lean-toolchain",
+    .text "eval/mutants/lake-manifest.json"]
 
 def mutantSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
   ⟨s!"eval/mutants/MutantsTest/Suite/{name}.lean", ms, mutants ++ needs⟩
@@ -119,7 +121,8 @@ def suites : List Entry :=
     gateSuite "CoreBuild" 4300 [],
     gateSuite "CoreContract" 63500 [.follow "core/Mitos/Core.lean", .text "core/Mitos/Core/"],
     gateSuite "Corpus" 100 [.text "examples/acme/Models/"],
-    gateSuite "Discover" 5300 [.text "gate-test/MitosGateTest/", .text "tools/BenchTest/Suite/",
+    gateSuite "Discover" 5300 [.follow "gate-test/MitosGateTest/Main.lean",
+      .text "gate-test/MitosGateTest/", .text "tools/BenchTest/Suite/",
       .text "tools/PRTest/Suite/"],
     gateSuite "Driver" 7100 [.command "suites"],
     gateSuite "Extract" 190800 [.command "extract", .text "examples/acme/", .text "core/Mitos/",
@@ -143,7 +146,8 @@ def suites : List Entry :=
     gateSuite "Parallel" 900 [],
     gateSuite "Reachability" 400 [.follow "gate/", .follow "gate-test/", .follow "tools/"],
     gateSuite "RunBoundary" 58000 [.command "run-boundary",
-      .text ".github/scripts/run-boundary.sh", .text "run/"],
+      .text ".github/scripts/run-boundary.sh", .text "run/", .text "core/",
+      .text "examples/acme/"],
     gateSuite "SandboxArgv" 700 [],
     gateSuite "SandboxAuthor" 58800 [.command "sandbox", .text "examples/acme/",
       .text "core/Mitos/", .follow "core/Mitos/Core.lean", .text ".gitignore"],
@@ -152,9 +156,14 @@ def suites : List Entry :=
       .follow "core/Mitos/Core.lean"],
     gateSuite "SuitesVerify" 29700 [.command "suites"],
     gateSuite "SuitesVerifyGateTests" 32600 [.command "suites"],
+    gateSuite "UnitView" 9000 [.command "units", .command "lint",
+      .follow "gate-test/MitosGateTest/Main.lean",
+      .follow "gate-test/MitosGateTest/Suite/LintRatchet.lean", .text "eval/cheats/",
+      .follow "tools/BenchTest/Suite/Hosted.lean", .follow "tools/PRTest/Suite/Land.lean"],
     gateSuite "Upgrade" 40900 ([.text ".github/scripts/bump-lean.sh",
       .text ".github/scripts/bump-lean.test.sh", .text ".github/workflows/nightly.yml"] ++ manifests),
     gateSuite "Vendor" 25800 [.command "vendor", .text "gate/vendor/",
+      .follow "gate/vendor/l4yaml/",
       .text ".github/scripts/vendor-provenance.sh",
       .text ".github/scripts/vendor-provenance.test.sh"],
     gateSuite "WorkflowCacheKey" 11300 [.command "workflow", .text ".github/actions/",
@@ -169,7 +178,8 @@ def suites : List Entry :=
     gateSuite "WorkflowSelect" 6800 [.command "workflow"],
     gateSuite "YamlViewProperty" 2300 [],
     benchSuite "Compare" 700 [.follow "tools/Bench/Main.lean", .text "tools/Bench/",
-      .text "tools/BenchTest/observer.py", .text "examples/acme/Plugins/"],
+      .text "tools/BenchTest/observer.py", .text "examples/acme/Plugins/", .text "run/repos.tsv",
+      .text "run/pinned-pairs.tsv"],
     benchSuite "Dispatch" 16600 [.text ".github/scripts/bench/", .text "tools/Bench/",
       .text "tools/PR/Commands.lean", .text "tools/PRTest/grammar.json"],
     benchSuite "Hosted" 10500 [.follow "tools/Bench/Hosted.lean"],
@@ -177,43 +187,51 @@ def suites : List Entry :=
     prSuite "History" 1100 [.text ".github/scripts/land-command/", .text "gate/land_local_git.py",
       .text "tools/PRTest/", .text "tools/PR/"],
     prSuite "Land" 300 [.text ".github/scripts/land-command/", .text "gate/land_local_git.py"],
-    mutantSuite "Gen" 32200 [.text "core/", .text "eval/mutants/"],
-    mutantSuite "Packages" 282900 [.text "core/", .text "eval/mutants/"],
-    mutantSuite "Refute" 25200 [.text "core/", .text "eval/mutants/"] ]
+    mutantSuite "Aggregate" 1000 [.text "eval/mutants/"],
+    mutantSuite "Gen" 32200 [.text "eval/mutants/"],
+    mutantSuite "Packages" 282900 [.text "eval/mutants/"],
+    mutantSuite "Prepare" 187000 [.text "eval/mutants/"],
+    mutantSuite "Refute" 25200 [.text "eval/mutants/"] ]
 
-/-- What judging a plugin reads besides the plugin and the case: `accept` opens every model and every
-file of `core/Mitos/`, whichever model it judges. -/
-def judged : List Need :=
-  [.text "examples/acme/Models/", .text "examples/acme/lakefile.toml",
-    .text "examples/acme/lean-toolchain", .text "examples/acme/lake-manifest.json",
-    .text "core/Mitos/", .follow "core/Mitos/Core.lean"]
+/-- What judging the plugin `p` reads besides the case: the plugin, its model's folder, what they import,
+and the core files that a plugin can reach. -/
+def judged (p : String) : List Need :=
+  [.follow s!"examples/acme/Plugins/{p}.lean", .follow s!"examples/acme/Models/{p}/",
+    .text "examples/acme/lakefile.toml", .text "examples/acme/lean-toolchain",
+    .text "examples/acme/lake-manifest.json", .follow "core/Mitos/Core.lean"]
 
 /-- The checks of a whole folder, which have one key each. -/
 def checks : List Entry :=
-  [ ⟨"check/core-contract", 55000, [.command "core", .text "core/"]⟩,
+  [ ⟨"check/core-contract", 55000, [.command "core", .follow "core/"]⟩,
     ⟨"check/gate-tests", 22000, [.command "workflow", .text ".github/scripts/land-command/",
       .text ".github/workflows/", .text ".github/actions/", .text "gate/land_local_git.py",
       .text "gate/workflow_tree.py", .text "gate/workflow-tree-check.py",
       .text "gate/workflow-differential.py", .text "gate/workflow-resource-benchmark.py",
       .text "gate/workflow-fixtures/"]⟩,
-    ⟨"check/kernel", 161000, [.text "core/"]⟩,
-    ⟨"check/oracles", 140000, [.text "eval/oracle/", .text "eval/diff/", .text "eval/score/",
-      .follow "eval/score/LeanImports.lean", .text "gate/vendor/l4yaml/",
-      .text "examples/acme/Models/", .text ".github/scripts/install-go.sh"]⟩,
+    ⟨"check/kernel", 161000, [.follow "core/"]⟩,
+    ⟨"check/oracles", 140000, [.text "eval/oracle/", .follow "eval/diff/", .text "eval/score/",
+      .follow "eval/score/LeanImports/", .text "gate/vendor/l4yaml/",
+      .follow "gate/vendor/l4yaml/", .text "examples/acme/", .text "run/repos.tsv",
+      .text "run/pinned-pairs.tsv", .text ".github/scripts/install-go.sh",
+      .text ".github/scripts/oracles.sh"]⟩,
     ⟨"check/run", 150000, [.command "extract", .text "run/", .text "core/", .text "examples/acme/",
       .text "tests/contracts/", .text ".github/scripts/runner-inputs.sh"]⟩,
-    ⟨"check/run-boundary", 30000, [.command "run-boundary", .text "run/", .text "core/",
-      .text ".github/scripts/run-boundary.sh"]⟩ ]
+    ⟨"check/run-boundary", 30000, [.command "run-boundary", .text "run/", .follow "core/",
+      .text ".github/scripts/run-boundary.sh", .text "examples/acme/lakefile.toml"]⟩ ]
 
-/-- The suites that are no unit and run every time: four ask about every tracked file, `Prepare`
-prepares the mutant cases, which are units, and `Aggregate` is about their set. -/
+/-- The suites that are no unit and run every time, in the whole checkout: they ask about every tracked
+file. -/
 def always : List String :=
   ["gate-test/MitosGateTest/Suite/CiSelect.lean", "gate-test/MitosGateTest/Suite/ModuleSystem.lean",
-    "gate-test/MitosGateTest/Suite/UnitCache.lean", "gate-test/MitosGateTest/Suite/Units.lean",
-    "eval/mutants/MutantsTest/Suite/Aggregate.lean", "eval/mutants/MutantsTest/Suite/Prepare.lean"]
+    "gate-test/MitosGateTest/Suite/UnitCache.lean", "gate-test/MitosGateTest/Suite/Units.lean"]
+
+/-- The units that build in the checkout, and not in a folder of their own, so a view gives them copies
+of Lake's output that they may write. -/
+def building : List String :=
+  ["check/core-contract", "check/kernel", "check/oracles", "check/run-boundary"]
 
 inductive Kind where
-  | suite | cheat | plugin | mutant | fixture
+  | suite | cheat | plugin | fixture
   deriving DecidableEq, Repr
 
 def isLean (f : String) : Bool := hasSuffix ".lean" f
@@ -230,8 +248,6 @@ def owner : List String → Option (Kind × List String)
   | "eval" :: "mutants" :: "MutantsTest" :: "Suite" :: f :: fs =>
     if isLean ((f :: fs).getLast (by simp)) then
       some (.suite, "eval" :: "mutants" :: "MutantsTest" :: "Suite" :: f :: fs) else none
-  | "eval" :: "mutants" :: d :: c :: _ :: _ =>
-    if d == "cases" || d.startsWith "cases-" then some (.mutant, ["eval", "mutants", d, c]) else none
   | _ => none
 
 def pathOf (segs : List String) : String := "/".intercalate segs
@@ -239,16 +255,22 @@ def pathOf (segs : List String) : String := "/".intercalate segs
 /-- A need that no checkout meets, so that the unit has no key and runs. -/
 def unmet : Need := .text "/"
 
+/-- The cheat cases that import a file which the gate keeps out of the judging directory. With that file
+missing from the view, the case would be rejected whatever the gate does. `Suite.Units` finds a case
+that belongs here. -/
+def keptOut : List String := ["eval/cheats/plugin_imports_resolver_spec"]
+
 /-- What the unit called `name` of kind `k` needs. -/
 def row (k : Kind) (name : String) : Entry :=
   match k with
   | .suite => match suites.find? (·.name == name) with
     | some u => { u with name, needs := .follow name :: u.needs }
     | none => ⟨name, 0, [unmet]⟩
-  | .cheat => ⟨name, 17000, .follow (name ++ "/") :: .command "cheats" ::
-      .text "gate-test/LintLibraries.lean" :: .text "examples/acme/Plugins/" :: judged⟩
-  | .plugin => ⟨name, 85000, .follow name :: .command "accept-ci" :: judged⟩
-  | .mutant => ⟨name, 1700, .text (name ++ "/") :: mutants⟩
+  | .cheat => ⟨name, 17000, .text (name ++ "/") :: .command "cheats" ::
+      .text "gate-test/LintLibraries.lean" :: judged "ToyRequire" ++
+      if keptOut.contains name then [.text "core/Mitos/"] else []⟩
+  | .plugin => ⟨name, 85000, .command "accept-ci" ::
+      judged ((name.dropPrefix "examples/acme/Plugins/").dropEnd 5).toString⟩
   | .fixture => ⟨name, 27000, [.text (name ++ "/"), .follow "eval/score/Main.lean",
       .text "eval/score/lakefile.toml", .text "eval/score/lake-manifest.json",
       .text "eval/score/lean-toolchain"]⟩
@@ -287,6 +309,13 @@ def nodes (paths : List String) : List (String × Node) :=
     commands.map (fun (c, needs) =>
       (commandName c, node (textOf "gate/Main.lean" :: needs.flatMap (Need.names paths)))) ++
     (units paths).map fun u => (unitName u.name, node (sharedName :: u.needs.flatMap (Need.names paths)))
+
+/-- What the view of a unit with the input `i` holds, in a checkout with the tracked `paths`. -/
+def plan (paths : List String) (i : Input) : List UnitView.Item :=
+  let reached := Std.HashSet.ofList (i.2.map (·.1))
+  paths.filterMap (fun p => if reached.contains p then some (.source p)
+      else if reached.contains (textOf p) then some (.text p) else none) ++
+    (commands.filter fun (c, _) => reached.contains (commandName c)).map fun (c, _) => .command c
 
 /-- What is wrong with the table for a checkout. `Suite.Units` refuses any. -/
 def problems (paths : List String) : List String :=
@@ -354,6 +383,33 @@ theorem nodes_slash (h : (n, x) ∈ nodes paths) : ['/'] <+: n.toList := by
   simp only [nodes, List.mem_append, List.mem_cons, List.mem_map, Prod.mk.injEq] at h
   rcases h with (⟨rfl, -⟩ | ⟨_, _, rfl, -⟩) | ⟨_, _, rfl, -⟩ <;>
     simp [sharedName, commandName, unitName]
+
+/-- **A unit's view holds a tracked file exactly when its key covers the file**, as a module or as text. So
+what the view leaves out is what `Check.sees` says the verdict does not depend on. -/
+theorem mem_plan {i : Input} (hi : input n r m = some i) (p : String) :
+    (∃ x ∈ plan paths i, x.path? = some p) ↔ p ∈ paths ∧ (Reach r m p ∨ Reach r m (textOf p)) := by
+  have reached (x : String) : (Std.HashSet.ofList (i.2.map (·.1))).contains x = true ↔ Reach r m x := by
+    simp only [Std.HashSet.contains_ofList, List.contains_iff_mem, List.mem_map, Prod.exists,
+      exists_and_right, exists_eq_right, mem_input hi]
+    exact ⟨fun ⟨_, h, _⟩ => h, fun h => (input_isSome_of_reach hi h).imp fun _ e => ⟨h, e⟩⟩
+  simp only [plan, List.mem_append, List.mem_filterMap, List.mem_map, or_and_right, exists_or]
+  constructor
+  · rintro (⟨x, ⟨q, hq, hx⟩, hp⟩ | ⟨x, ⟨c, -, rfl⟩, hp⟩)
+    · split at hx
+      · next h => cases hx; cases hp; exact ⟨hq, .inl ((reached _).mp h)⟩
+      · split at hx
+        · next h => cases hx; cases hp; exact ⟨hq, .inr ((reached _).mp h)⟩
+        · cases hx
+    · cases hp
+  · rintro ⟨hp, h⟩
+    refine .inl ?_
+    by_cases hs : Reach r m p
+    · exact ⟨.source p, ⟨p, hp, by simp [(reached p).mpr hs]⟩, rfl⟩
+    · have ht := h.resolve_left hs
+      refine ⟨.text p, ⟨p, hp, ?_⟩, rfl⟩
+      have : (Std.HashSet.ofList (i.2.map (·.1))).contains p = false := by
+        simpa using mt (reached p).mp hs
+      simp [this, (reached _).mpr ht]
 
 /-! ## The report -/
 

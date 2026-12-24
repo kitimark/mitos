@@ -2,7 +2,7 @@
 
 **Status.** Design, 24 December 2026. It replaces the first design, which cached whole CI checks. Stage
 1 (the nightly and the L4YAML pin) is built in #1514, the keys with their proofs in #1517, and the table of
-units with a report on each PR in #1518. CI skips nothing yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
+units with a report on each PR in #1518, and views, which give each unit only its declared files, in #1520. CI skips nothing yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
 small units linked by their dependencies, as golangci-lint does it.
 
 **Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
@@ -14,7 +14,7 @@ Yes, for most of the test time. The rule is the one golangci-lint uses:
 
 | | golangci-lint | Here |
 |---|---|---|
-| Unit | a Go package | a test suite, cheat case, plugin or mutant case |
+| Unit | a Go package | a test suite, cheat case, plugin, scorecard fixture or whole check |
 | Follows | Go imports | Lean imports |
 | Key | hash of own files and the keys of all imports, transitively (`HashModeNeedAllDeps`) | one hash of the unit and of everything it reaches |
 | Salt: a change re-checks all | linter binary, settings, `go.mod`, Go environment | toolchain, pins, `ci.yml`, `ci-lane.sh`, setup |
@@ -89,24 +89,24 @@ anything else, but never a receipt, because no unit with one passes.
 
 ### Units
 
-The table is `gate/MitosGate/Workflow/Units.lean`. It says what each unit depends on today:
+The table is `gate/MitosGate/Workflow/Units.lean`. It says what each unit depends on:
 
 | Units | Count | Depends on, besides the salt |
 |---|---|---|
-| `lake test` suites | 53 | the suite's imports, its commands, its files |
-| Cheat cases | 113 | the case, every model and plugin, `core/Mitos/`, the judging commands |
-| Plugins (`accept`) | 6 | the plugin, every model, `core/Mitos/`, the judging commands |
-| Mutant cases | 116 | the case, all of `core/`, the mutant runner |
-| Mutant suites | 3 | all of `core/`, all of `eval/mutants/` |
+| `lake test` suites | 52 | the suite's imports, its commands, its files |
+| Cheat cases | 113 | the case, `Models/ToyRequire`, the core files that they import, the judging commands. The case that imports a file which the gate keeps out also depends on `core/Mitos/` |
+| Plugins (`accept`) | 6 | the plugin, its own model, the core files that they import, the judging commands |
+| Mutant suites | 5 | all of `core/`, all of `eval/mutants/` |
 | Scorecard fixtures | 3 | the fixture, the scorer and what it imports |
 | Whole checks | 6 | their folders (What must stay whole) |
 
-The times on this page are of 279 units, when there were 93 mutant cases and 5 plugins.
+The times on this page are of 279 units, when there were 5 plugins and each of 93 mutant cases was a unit.
+The mutant cases are one unit now, the suite `Prepare`, which already ran them together: they share a build
+of about 28 s, so each alone would cost more than it could save.
 
-A cheat case, plugin, mutant case or fixture is a unit because its files are there. A suite needs a row, and
-`prove` fails without one on every PR. Six suites are no unit and always run: four read every tracked
-file, and two are about the set of mutant cases. Four cheat cases import a module by a name that the reader
-refuses, on purpose, so they have no key and always run. The checks with no unit also always run: the
+A cheat case, plugin or fixture is a unit because its files are there. A suite needs a row, and
+`prove` fails without one on every PR. Four suites are no unit and always run, because they ask about every tracked
+file. The checks with no unit also always run: the
 `rules` job, and the build, import, manifest, lint and script steps of the lanes.
 
 `accept` already follows imports: gate 0 keeps only the core files that a plugin reaches
@@ -127,8 +127,11 @@ So the separate `mitos-judge` program of the first design is no longer needed.
 
 ### Keeping the graph honest
 
-- **Files.** A unit runs in a sandbox that holds only its declared files, with no Git objects. A read
-  that nobody declared fails in the PR that adds it.
+- **Files.** A unit runs in a view (`gate/MitosGate/UnitView.lean`): a folder with only its declared files,
+  mounted over the checkout. It has a fresh Git history of those files, none of the checkout's Git objects,
+  and what Lake built from only the modules it builds on. A read that nobody declared fails in the PR that
+  adds it. The four suites with no unit run in the whole checkout. `check/run` has no view: its lane has
+  no checkout, only the files that `runner-inputs.sh` packs and the build of this run.
 - **Imports.** The selector reads headers with Lean's own parser, not a pattern match.
 - **Order.** The base commit's code computes the keys, before any code of the PR runs.
 - **Proof of coverage.** `prove` requires, for every unit, a pass in this run or a receipt with the same
@@ -178,7 +181,7 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `encode_injective` | Different inputs give different texts to hash |
 | `node_spec` | A file's dependencies are exactly the tracked files it imports, and any other import is a plain name under a pinned library's root |
 | `honest_cons` | Storing a pass keeps the ledger honest |
-| `listed` | Every file that belongs to a unit by its place has that unit, but for the six suites that always run |
+| `listed` | Every file that belongs to a unit by its place has that unit, but for the four suites that always run |
 | `problems_eq_nil` | An accepted table has one row for every other suite and command, and no two of its units share a name |
 | `shared_mem` | Every unit depends on every input of the salt |
 | `key_sound` | Units that the report calls unchanged reach the same files in both commits |

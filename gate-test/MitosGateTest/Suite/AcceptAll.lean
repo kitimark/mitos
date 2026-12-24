@@ -190,11 +190,12 @@ def strip (s : String) : String := String.ofList ((s.toList.dropWhile pySpace).r
 def sandboxBuild : String := "lake exe mitos-gate sandbox build --workspace examples/acme"
 
 /-- A step that builds or runs judged files: the sandboxed build, one that skips the sandbox, or
-`lake --dir eval/(?:score|diff) (?:build|exe)`. -/
+`lake --dir eval/(?:score|diff) (?:build|exe)`, also in the script that does so for the eval lane. -/
 def judgedBuild (s : String) : Bool :=
   [sandboxBuild, "cd examples/acme && lake", "lake --dir examples/acme", "lake -d examples/acme",
     "lake --dir eval/score build", "lake --dir eval/score exe",
-    "lake --dir eval/diff build", "lake --dir eval/diff exe"].any (has s)
+    "lake --dir eval/diff build", "lake --dir eval/diff exe",
+    ".github/scripts/oracles.sh"].any (has s)
 
 /-- A build of the example workspace on the runner, in the ways a step would spell it. A guard
 against putting the old step back, not against a hostile workflow, which the owner reviews. -/

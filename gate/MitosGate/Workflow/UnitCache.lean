@@ -10,7 +10,7 @@ public import Mathlib.Data.Set.Function
 
 /-!
 When CI may take a unit's earlier pass instead of running it. A unit is a test suite, a cheat case,
-a plugin or a mutant case. Its key is the SHA-256 of what it is and of everything it depends on, to
+a plugin, a scorecard fixture or a whole check. Its key is the SHA-256 of what it is and of everything it depends on, to
 any depth, so a pass that `main` stored under that key was a pass on the same files.
 
 Nothing in CI reads this yet (`plan/ci-cache.md`, Stages). `UnitCache.Read` reads a checkout.
