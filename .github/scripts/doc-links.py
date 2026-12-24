@@ -4,7 +4,7 @@ backticks, points at something in the tree.
 
     doc-links.py [<root>]
 
-Links are checked in every tracked .md file but the vendored pstack and the neutral skill copies,
+Links are checked in every tracked .md file but the vendored pstack and the skill copies under .agents,
 which agents-skills.py checks. The backtick check covers RULE_FILES only: plans, reports and
 research notes name files of their time on purpose. It reads a token as a path when its first part
 is a tracked top-level folder. It skips a token with a placeholder or a glob, one under .lake and
