@@ -827,7 +827,7 @@ def auto_merge(req, heads, deadline):
             and source_of(pull) == (req.repository, req.source, heads[req.pr]), "PR changed before auto-merge")
     final_checks(req, heads)
     if monotonic() >= deadline:
-        raise Stop("timed out before enabling auto-merge", "checks")
+        raise Stop("timed out before enabling auto-merge", "timeout")
     try:
         try:
             change_auto_merge(node, pull)
@@ -860,7 +860,7 @@ def auto_merge(req, heads, deadline):
             checks_passed(req.pr, req.source)  # A failed required check raises, green still needs merge readback.
             remaining = deadline - monotonic()
             if remaining <= 0:
-                raise Stop("timed out waiting for GitHub auto-merge", "checks")
+                raise Stop("timed out waiting for GitHub auto-merge", "timeout")
             sleep(min(30, remaining))
     except Exception:
         try:
@@ -871,9 +871,14 @@ def auto_merge(req, heads, deadline):
         raise
 
 
+# How long Land waits for the checks. A stack of 11 PRs starts 21 ci runs, which took 69 minutes on the
+# 20 jobs GitHub runs at once (stack 1562). The land job's timeout-minutes leaves 30 more for the rest.
+WAIT_MINUTES = 90
+
+
 def merge(req, candidates):
     heads = {n: candidates[n] for n, _, _ in scope(req)}
-    deadline = monotonic() + 35 * 60
+    deadline = monotonic() + WAIT_MINUTES * 60
     while monotonic() < deadline:
         command(req)
         if not current(req, heads, previous=True):
@@ -894,7 +899,7 @@ def merge(req, candidates):
                 summary(f"Land merged stack {req.stack} up to PR {req.pr}: " + ", ".join(f"#{n}" for n in heads))
             return
         sleep(20)
-    raise Stop("timed out waiting for exact PR CI", "checks")
+    raise Stop("timed out waiting for exact PR CI", "timeout")
 
 
 def main(phase):

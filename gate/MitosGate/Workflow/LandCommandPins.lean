@@ -57,7 +57,7 @@ private def root : Node := .map [
   ("jobs", .map [("land", .map [
     ("if", .text (guard "/land")),
     ("environment", .text "trusted"), ("concurrency", .map [("group", .text "land-owner-commands"), ("queue", .text "max")]),
-    ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "45"),
+    ("runs-on", .text "ubuntu-24.04"), ("timeout-minutes", .text "120"),
     ("outputs", .map [("conflict", .text "${{ steps.prepare.outputs.conflict }}")]),
     ("permissions", .map [("contents", .text "write"), ("pull-requests", .text "write"),
       ("issues", .text "write"), ("actions", .text "read"), ("checks", .text "read")]), ("steps", steps)]),

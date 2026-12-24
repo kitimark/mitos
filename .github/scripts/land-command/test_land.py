@@ -299,12 +299,49 @@ class OwnerCommand(unittest.TestCase):
                     if reason == "main":
                         self.advance_main()
                 self.wait.side_effect = stop
-                with patch.object(land, "monotonic", side_effect=[0, 0, 0, 0, 2200]), self.assertRaises(land.Stop):
+                with patch.object(land, "monotonic", side_effect=[0, 0, 0, 0, land.WAIT_MINUTES * 60]), self.assertRaises(land.Stop) as stop:
                     self.invoke()
+                self.assertEqual(stop.exception.notice == "timeout", reason == "timeout")
                 self.assertEqual(len(self.changes), 2)
                 self.assertIsNone(self.changes[-1])
                 self.assertIsNone(self.auto)
                 self.assertEqual((self.requests, self.issue_log()), ([], ["read"]))
+
+    def wait_for_checks(self, done, stacked):
+        """Land on checks that pass `done` minutes in. Each wait stands for ten minutes."""
+        self.fake_auto()
+        self.auto = None
+        self.requests.clear()
+        self.stacks = []
+        if stacked:
+            self.stack((29, "open"))
+        clock = [0]
+        def wait(seconds):
+            clock[0] += 10 * 60
+            if clock[0] >= done * 60:
+                Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass","state":"SUCCESS"}]')
+                if not stacked:
+                    self.merged_sha = self.head
+        self.wait.side_effect = wait
+        return patch.object(land, "monotonic", lambda: clock[0])
+
+    def test_checks_that_pass_within_the_limit_land(self):
+        # Stack 1562 needed 69 minutes of CI, and PR 1544 just over 35.
+        for stacked in (False, True):
+            for done in (40, 70, 80):
+                with self.subTest(stacked=stacked, done=done), self.wait_for_checks(done, stacked):
+                    self.invoke()
+                    self.assertEqual(len(self.requests), stacked)
+
+    def test_timeout_comment_says_that_land_timed_out(self):
+        for stacked, what in ((False, "timed out waiting for GitHub auto-merge"), (True, "timed out waiting for exact PR CI")):
+            with self.subTest(stacked=stacked), self.wait_for_checks(100, stacked):
+                (self.root / "land-command-notice-attempted").unlink(missing_ok=True)
+                body, log = self.stopped()
+                self.assertIn(f"Land merge stopped: {what}", log)
+                self.assertIn("Land timed out: it waited 90 minutes", body)
+                self.assertIsNone(self.auto)
+                self.assertEqual(self.requests, [])
 
     def test_auto_never_adopts_or_disables_a_manual_request(self):
         self.fake_auto()
@@ -1320,6 +1357,9 @@ class OwnerCommand(unittest.TestCase):
         self.assertEqual(set(wf["jobs"]), {"land", "mark", "unmark", "hold"})
         job = wf["jobs"]["land"]
         self.assertEqual(job["concurrency"], {"group":"land-owner-commands", "queue":"max"})
+        # After the wait a merge may poll for 5 minutes, let the checks settle for 10 and poll again. A job
+        # that GitHub kills could leave auto-merge enabled and posts no comment.
+        self.assertGreaterEqual(int(job["timeout-minutes"]), land.WAIT_MINUTES + 5 + 10 + 5)
         for guard in ("github.actor_id == '31288625'", "github.run_attempt == 1", "github.ref == 'refs/heads/main'"):
             self.assertIn(guard, job["if"])
         self.assertEqual(job["permissions"], {"contents":"write","pull-requests":"write","issues":"write","actions":"read","checks":"read"})

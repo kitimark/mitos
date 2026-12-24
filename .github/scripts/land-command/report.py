@@ -15,6 +15,7 @@ ADVICE = {
     "mint": "GitHub could not mint the source-push token. Check the trusted updater configuration.",
     "publish": "Land could not confirm the source push. Inspect the branch and run before trying again.",
     "checks": "Required checks failed or did not finish. Inspect the checks on the current PR head.",
+    "timeout": f"Land timed out: it waited {land.WAIT_MINUTES} minutes and the PR was still not ready to merge. The checks may still be running. Once they pass, post /land again.",
     "merge": "Land could not verify the merge conditions. Check the PR state, branch tips and required checks.",
     "refused": "GitHub did not merge the PR. The PR page shows what blocks it. If it shows nothing, the Actions run has GitHub's answer to Land.",
     "moved": "The PR's branch changed after /land, so Land did not merge it. Check the new head, then post /land again.",
