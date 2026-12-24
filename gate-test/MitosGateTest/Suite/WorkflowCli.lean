@@ -472,8 +472,8 @@ def run (ctx : Context) : CheckM Unit := do
     -- the live workflows and the setup action
     let live ← workflows root
     let names := live.toList.map (·.fileName.getD "")
-    expect "live: ci, nightly, owner-ping and land-command are among the workflows"
-      (["ci.yml", "nightly.yml", "owner-ping.yml", "land-command.yml"].all names.contains) s!"{names}"
+    expect "live: ci, nightly and land-command are among the workflows"
+      (["ci.yml", "nightly.yml", "land-command.yml"].all names.contains) s!"{names}"
     for file in live ++ #[root / ".github" / "actions" / "setup" / "action.yml"] do
       let p ← wf root #["parse", file.toString]
       let d ← wf root #["leaves", file.toString]

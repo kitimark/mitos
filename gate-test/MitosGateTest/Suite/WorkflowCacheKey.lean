@@ -126,7 +126,7 @@ def oldMutations : List (String × String × String × String × String) :=
     ("lane-from-cache", "workflows/ci.yml", "          tree: artifact", "          tree: cache", "the lanes do not take this run's tree"),
     ("retired-input", "workflows/nightly.yml", "          tree: none", "          cache: \"false\"", "a workflow passes a retired setup input"),
     ("ci-follows-land", "workflows/ci.yml", "  workflow_dispatch:\n", "  workflow_dispatch:\n  workflow_run:\n    workflows: [Land]\n    types: [completed]\n", "a workflow other than main-cache follows Land"),
-    ("second-land-follower", "workflows/owner-ping.yml", "on:", "on:\n  workflow_run:\n    workflows: [Land]\n    types: [completed]", "a workflow other than main-cache follows Land") ]
+    ("second-land-follower", "workflows/bench.yml", "on:", "on:\n  workflow_run:\n    workflows: [Land]\n    types: [completed]", "a workflow other than main-cache follows Land") ]
 
 /-- The script's mutations, each as one case. -/
 def oldCases (live : Tree) : List Case :=

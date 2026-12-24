@@ -8,7 +8,7 @@ input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input" 2>/dev/null) || exit 0
 [ -n "$tool" ] || exit 0
 
-instead="Instead, hand a PR on a path the owner keeps to the owner with a catch-up (.claude/skills/kitimark-mode/references/root.md, Catching the user up), and merge an ordinary PR yourself with GitHub's squash merge pinned to the checked head (docs/process.md, Roles), for example gh pr merge <n> --squash --match-head-commit <sha>."
+instead="Instead, hand a PR on a path the owner keeps to the owner in your report (.claude/skills/kitimark-mode/references/root.md, Handing over to the owner), and merge an ordinary PR yourself with GitHub's squash merge pinned to the checked head (docs/process.md, Roles), for example gh pr merge <n> --squash --match-head-commit <sha>."
 
 block() { printf '%s\n' "$1" >&2; exit 2; }
 land_msg() {

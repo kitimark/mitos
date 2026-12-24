@@ -467,11 +467,6 @@ def otherCases (root tmp : FilePath) : CheckM Unit := do
     m ("nightly.canary-" ++ name) "nightly.yml" (change · old replacement) (refused "nightly.canary")
   k "safe-nightly.canary-later-line" "nightly.yml"
     (change · (canary ++ "          lake exe mitos-gate accept --all --judge\n") (canary ++ "          true\n"))
-  m "owner-ping-drift" "owner-ping.yml"
-    (change · "name: Comment with the first line of the latest catch-up" "name: different" 1)
-    (refused "owner-ping.steps")
-  m "owner-ping-anchor" "owner-ping.yml"
-    (change · "      - name: Comment" "      - &ping\n        name: Comment") (some "reader-refusal")
   k "bench-comment" "bench.yml" (fun s => some ("# harmless comment\n" ++ s))
   for (name, before, after) in [
       ("event", "[created]", "[created, edited]"),
@@ -610,7 +605,7 @@ def run (ctx : Context) : CheckM Unit := do
       added root tmp name "extra.yaml" text (refused rule)
     for (name, text) in closedMints do
       added root tmp ("mint-closed-" ++ name) "extra.yml" text (refused "mint.inventory")
-    for file in ["ci.yml", "owner-ping.yml"] do
+    for file in ["ci.yml", "nightly.yml"] do
       mutated root tmp ("mint-in-" ++ file) file (fun s => some (s ++ removePrefix mint "jobs:"))
         (refused "mint.inventory")
     added root tmp "mint-retired-updater" "update-prs.yml" mint (refused "mint.inventory")
@@ -618,7 +613,7 @@ def run (ctx : Context) : CheckM Unit := do
     ciCases root tmp
     otherCases root tmp
     -- a required workflow that is missing, a directory where a file is expected, no directory
-    for name in ["land-command.yml", "ci.yml", "owner-ping.yml", "nightly.yml", "bench.yml"] do
+    for name in ["land-command.yml", "ci.yml", "nightly.yml", "bench.yml"] do
       let dir ← bundle root tmp ("missing-" ++ name)
       IO.FS.removeFile (dir / ".github" / "workflows" / name)
       check root dir ("missing-" ++ name) (some "required workflow missing") 2

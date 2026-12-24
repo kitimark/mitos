@@ -15,7 +15,7 @@ and replies, including on outside PRs. Never call your own work independently re
    the `landing:queue` and `landing:now` labels, and tell the owner that the new head needs a new
    `/land`. A conflict stops Land
    before it pushes: the run fails with `local Git rebase failed`, and the branch stays as it was.
-   The PR then gets a PR owner (see `references/root.md`, Catching the user up), who rebases by
+   The PR then gets a PR owner (see `references/root.md`, Handing over to the owner), who rebases by
    hand, resolves, reruns the checks and force-pushes with a lease. An outside agent's PR goes
    back to that agent instead (see Outside branches). Land replays no fork's PR. For a PR in a GitHub stack, Land
    replays the whole stack and merges the PR with every open PR below it (see

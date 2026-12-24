@@ -96,10 +96,10 @@ check "enablePullRequestAutoMerge in any case" \
 # Block messages say why and what to do instead.
 check "the /land message names the owner's account" "$(bash_in "gh pr comment 5 -b /land")" block "owner's account"
 check "the /land message names the workflow" "$(bash_in "gh pr comment 5 -b /land")" block "land-command.yml"
-check "the /land message names the catch-up" "$(bash_in "gh pr comment 5 -b /land")" block "Catching the user up"
+check "the /land message names the handoff" "$(bash_in "gh pr comment 5 -b /land")" block "Handing over to the owner"
 check "the /land message names the squash merge" "$(bash_in "gh pr comment 5 -b /land")" block "--squash --match-head-commit"
 check "the auto-merge message says why" "$(bash_in "gh pr merge 5 --auto")" block "lands whatever head turns green"
-check "the auto-merge message names the catch-up" "$(bash_in "gh pr merge 5 --auto")" block "Catching the user up"
+check "the auto-merge message names the handoff" "$(bash_in "gh pr merge 5 --auto")" block "Handing over to the owner"
 check "the auto-merge message names docs/process.md, Roles" "$(bash_in "gh pr merge 5 --auto")" block "docs/process.md, Roles"
 
 # Allowed: /land in prose, merges without --auto, reads, and commands that are not gh calls.

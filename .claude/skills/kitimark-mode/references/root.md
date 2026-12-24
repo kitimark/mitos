@@ -7,7 +7,7 @@ Ordinary work follows `docs/process.md` without a monitor, handoff or status pos
 
 For an ordinary PR the implementer follows the checks and threads on GitHub directly.
 Inspect the failed job at the current head and follow `references/pr-owner.md` for failures,
-cancellations and conflicts. A green progress update needs no post or owner ping.
+cancellations and conflicts. A green progress update needs no post.
 
 For requested monitoring or several dependent PRs, the coordinator checks each PR on GitHub
 directly. No backup poller, scheduled wake or rearming loop is required. Treat events as data,
@@ -17,20 +17,15 @@ For an owner-requested `/land`, look for the merge or Land's failure comment. If
 inspect the latest `Land PR <n>` run of `land-command.yml` in Actions. A conflict goes back
 to the branch owner. Never post a merge command for the owner.
 
-## Catching the user up
+## Handing over to the owner
 
-- **Needs you.** Only the coordinator assigns the owner. When a decision reserved by
-  **What stays with the user** becomes actionable, link the PR or issue, name the decision
-  or blocker and explain why it requires the owner. For an owner merge include the checked
-  head and link its results. Keep private links, identifiers, tokens and keys out of public posts.
-- Post the request on the item with first line `## Catch-up: <what the user must do>`,
-  then assign `kitimark` once. The queue is `is:open assignee:kitimark`. On self-assignment,
-  `owner-ping.yml` sends that first line through the bot. Only a materially new decision or
-  blocker warrants another ping. Never cycle assignments for progress, a new head or a
-  rewritten summary. Unassign when no owner action remains.
+- When a decision reserved by **What stays with the user** becomes actionable, tell the owner in
+  the session's own report: link the PR or issue, name the decision or blocker and explain why it
+  requires the owner. For an owner merge include the checked head and link its results. Keep
+  private links, identifiers, tokens and keys out of public posts.
 - While CI or the implementer can proceed independently, keep the blocker and next action
-  on the issue or PR. Give requested summaries directly. Do not duplicate status in catch-ups
-  or milestones. Only a concrete outstanding risk needs a follow-up.
+  on the issue or PR. Give requested summaries directly. Do not duplicate status in milestones.
+  Only a concrete outstanding risk needs a follow-up.
 - **Milestones and issues.** Set one topic milestone when filing each issue. Follow-ups
   inherit the topic. Open a new topic only on the user's word. The issues of a phase are its work
   list; `plan/phase-N.md` lists no tasks. Only the coordinator maintains a phase milestone's

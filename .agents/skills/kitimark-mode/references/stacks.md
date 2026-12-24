@@ -22,7 +22,7 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   `/land` on a stacked PR merges that PR and every open PR below it with one asynchronous merge
   request, one squash commit each (`docs/land.md`).
   If the stack is behind `main`, Land first replays the whole stack and pushes every branch in one atomic, leased push, so nobody rebases a stack only so
-  that it can land. A catch-up may ask the user to `/land` the highest PR of a stack whose PRs all
+  that it can land. A handoff may ask the user to `/land` the highest PR of a stack whose PRs all
   have a green `gate`, or a lower one to land only the PRs up to it. A conflict stops Land before
   it pushes. Then the stack's owner rebases the whole stack, or the root gives it to a PR owner,
   as it would a PR whose Land run stopped on a conflict.
