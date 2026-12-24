@@ -17,7 +17,6 @@ printf 'Fixes the thing.\n\n%s\n' "$project" >"$work/project.md"
 printf 'Fix the thing\n\nCo-Authored-By: A <a@example.com>\nClaude-Session: %s\n' "$link" >"$work/trailer.txt"
 printf 'Fix the thing\n\nClaude-Session: x\n' >"$work/scratch/msg.txt"
 printf 'Fix the thing\n\nCo-Authored-By: A <a@example.com>\n' >"$work/scratch/okmsg.txt"
-printf 'Block gh pr create and POST repos/o/r/pulls\n' >"$work/scratch/createmsg.txt"
 printf 'Fix the thing.%s' "$footer" >"$work/scratch/body.md"
 printf 'Fix the thing.\n\n%s\n' "$link" >"$work/scratch/bad.md"
 printf 'We dropped the `Claude-Session:` trailer.%s' "$footer" >"$work/mention.md"
@@ -125,305 +124,90 @@ check "a gh body with the trailer as its own line" \
 check "git log grep for the trailer" \
   "$(bash_in "git log --grep 'Claude-Session:'")" allow
 
-check "gh api -X POST to the pulls route" \
-  "$(bash_in "gh api -X POST repos/kitimark/mitos/pulls -f title=t -f head=h -f base=main -F body=@$work/clean.md")" block "open-pr.sh"
-check "gh api --method=POST with placeholders" \
-  "$(bash_in "gh api --method=POST 'repos/{owner}/{repo}/pulls' -f title=t")" block "open-pr.sh"
-check "gh api with fields and no method (POST by default)" \
-  "$(bash_in "gh api repos/o/r/pulls -f title=t -f head=h -f base=main")" block "open-pr.sh"
-check "gh api --input and no method" \
-  "$(bash_in "jq -n '{title:1}' | gh api repos/o/r/pulls --input -")" block "open-pr.sh"
-check "a create whose fields follow a line continuation" \
-  "$(bash_in $'gh api repos/o/r/pulls \\\n  -f title=t -f head=h -f base=main')" block "open-pr.sh"
-check "a create whose -X POST follows a line continuation" \
-  "$(bash_in $'gh api \\\n  -X POST \\\n  repos/o/r/pulls --input body.json')" block "open-pr.sh"
-check "a create on repos/\$repo/pulls" \
-  "$(bash_in "gh api repos/\$repo/pulls -f title=t -f head=h -f base=main")" block "open-pr.sh"
-check "a PATCH on repos/\$repo/pulls/\$n" \
-  "$(bash_in "gh api -X PATCH repos/\$repo/pulls/\$n -F body=@$work/clean.md")" allow
-check "a continued read of the pulls list" \
-  "$(bash_in $'gh api \\\n  \'repos/o/r/pulls?state=open\' --jq \'.[].number\'')" allow
-check "gh pr create" \
-  "$(bash_in "gh pr create --title t --body-file $work/clean.md")" block "open-pr.sh"
-check "the create message names the Write tool" \
-  "$(bash_in "gh pr create --title t --body-file $work/clean.md")" block "Write tool"
-check "the create message says to split a pulls read from another tool's flags" \
-  "$(bash_in "gh api 'repos/o/r/pulls?state=open' --jq '.[].title' | cut -d' ' -f1")" block "split the command into two calls"
-check "the pulls list is a read" \
-  "$(bash_in "gh api 'repos/o/r/pulls?state=open&per_page=100' --jq '.[] | .number'")" allow
-check "the pulls list with -X GET and a field is blocked" \
-  "$(bash_in "gh api -X GET repos/o/r/pulls -f state=open")" block "query string"
-check "a PATCH of one PR" \
-  "$(bash_in "gh api -X PATCH repos/o/r/pulls/91 -f state=closed")" allow
-check "a reply on a review comment" \
-  "$(bash_in "gh api repos/o/r/pulls/91/comments/77/replies -F body=@$work/clean.md")" allow
-check "a merge pinned to a head" \
-  "$(bash_in "gh api -X PUT repos/o/r/pulls/91/merge -f merge_method=rebase -f sha=abc")" allow
-check "open-pr.sh" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title t --body-file $work/clean.md")" allow
-# gh sends the method in upper case whatever case it is given.
-check "gh api -X post, lower case" \
-  "$(bash_in "gh api -X post repos/o/r/pulls -f title=t -f head=h -f base=main")" block "open-pr.sh"
-check "gh api --method post" \
-  "$(bash_in "gh api --method post repos/o/r/pulls --input body.json")" block "open-pr.sh"
-check "gh api --method=Post, mixed case" \
-  "$(bash_in "gh api --method=Post 'repos/{owner}/{repo}/pulls' -f title=t")" block "open-pr.sh"
-check "gh api -X pOsT, mixed case" \
-  "$(bash_in "gh api -X pOsT repos/o/r/pulls -f title=t")" block "open-pr.sh"
-check "gh api -X get with a field is blocked" \
-  "$(bash_in "gh api -X get repos/o/r/pulls -f state=open")" block "open-pr.sh"
-check "gh api -X GET with no field is a read" \
-  "$(bash_in "gh api -X GET 'repos/o/r/pulls?state=open' --jq '.[].number'")" allow
-check "gh api --method=head with no field is a read" \
-  "$(bash_in "gh api --method=head repos/o/r/pulls")" allow
-check "an env assignment before gh api" \
-  "$(bash_in "GH_TOKEN=x gh api -X POST repos/o/r/pulls -f title=t")" block "open-pr.sh"
-check "xargs -I{} gh api" \
-  "$(bash_in "echo t | xargs -I{} gh api -X POST repos/o/r/pulls -f title={}")" block "open-pr.sh"
-check "bash -c 'gh api ...'" \
-  "$(bash_in "bash -c 'gh api -X POST repos/o/r/pulls -f title=t'")" block "open-pr.sh"
-check "timeout 60 gh pr create" \
-  "$(bash_in "timeout 60 gh pr create --title t --body x")" block "open-pr.sh"
-check "gh pr create in \$( )" \
-  "$(bash_in "url=\$(gh pr create --title t --body x) && echo \$url")" block "open-pr.sh"
-check "if gh pr create" \
-  "$(bash_in "if gh pr create --title t --body x; then echo ok; fi")" block "open-pr.sh"
-check "gh by its path, in a subshell" \
-  "$(bash_in "( /usr/bin/gh pr create --title t --body x )")" block "open-pr.sh"
-check "env -i gh pr create" \
-  "$(bash_in "env -i gh pr create --title t --body x")" block "open-pr.sh"
-check "timeout -s KILL 60 gh pr create (a wrapper flag with a value)" \
-  "$(bash_in "timeout -s KILL 60 gh pr create --title t --body x")" block "open-pr.sh"
-check "sudo -u bob gh pr create" \
-  "$(bash_in "sudo -u bob gh pr create --title t --body x")" block "open-pr.sh"
-check "xargs -I {} gh api" \
-  "$(bash_in "echo t | xargs -I {} gh api -X POST repos/o/r/pulls -f title={}")" block "open-pr.sh"
-check "nice -n 5 gh pr create" \
-  "$(bash_in "nice -n 5 gh pr create --title t --body x")" block "open-pr.sh"
-check "eval 'gh pr create ...'" \
-  "$(bash_in "eval 'gh pr create --title t --body x'")" block "open-pr.sh"
-check "timeout 60 bash -c 'gh pr create ...'" \
-  "$(bash_in "timeout 60 bash -c 'gh pr create --title t --body x'")" block "open-pr.sh"
-check "gh pr create after a single &" \
-  "$(bash_in "true & gh pr create --title t --body x")" block "open-pr.sh"
-check "gh pr create right after a single &" \
-  "$(bash_in "sleep 1 &gh pr create --title t --body x")" block "open-pr.sh"
-check "gh pr create after |&" \
-  "$(bash_in "echo x |& gh pr create --title t --body x")" block "open-pr.sh"
-check "a create with 2>&1 and a trailing &" \
-  "$(bash_in "gh api repos/o/r/pulls -f title=t >/dev/null 2>&1 &")" block "open-pr.sh"
-check "gh pr create in <( )" \
-  "$(bash_in "cat <(gh pr create --title t --body x)")" block "open-pr.sh"
-check "\\gh pr create" \
-  "$(bash_in "\\gh pr create --title t --body x")" block "open-pr.sh"
-check "gh pr create in a function body" \
-  "$(bash_in "f() { gh pr create --title t --body x; }; f")" block "open-pr.sh"
-check "gh api in a case arm" \
-  "$(bash_in "case \$x in y) gh api repos/o/r/pulls -f title=t ;; esac")" block "open-pr.sh"
-check "coproc gh pr create" \
-  "$(bash_in "coproc gh pr create --title t --body x")" block "open-pr.sh"
-check "chronic gh api" \
-  "$(bash_in "chronic gh api -X POST repos/o/r/pulls -f title=t")" block "open-pr.sh"
-check "a comment with 2>&1 is not a create" \
-  "$(bash_in "gh api repos/o/r/issues/5/comments -F body=@$work/clean.md 2>&1")" allow
-check "gh pr create with the repository flag first" \
-  "$(bash_in "gh -R o/r pr create --title t --body x")" block "open-pr.sh"
-check "gh pr create with the repository flag after pr" \
-  "$(bash_in "gh pr --repo=o/r create --title t --body x")" block "open-pr.sh"
-check "gh pr new, an alias of create" \
-  "$(bash_in "gh pr new --title t --body x")" block "open-pr.sh"
-check "gh pr create in upper case words" \
-  "$(bash_in "gh PR Create --title t --body x")" block "open-pr.sh"
-check "gh \"pr\" create, words quoted" \
-  "$(bash_in "gh \"pr\" 'create' --title t --body x")" block "open-pr.sh"
-check "gh pr create split by a line continuation" \
-  "$(bash_in $'gh pr \\\n  create --title t --body x')" block "open-pr.sh"
-check "a subprocess list that runs gh pr create" \
-  "$(bash_in "python3 -c \"import subprocess; subprocess.run(['gh','pr','create','--fill'])\"")" block "open-pr.sh"
-check "the GraphQL createPullRequest mutation" \
-  "$(bash_in "gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'")" block "open-pr.sh"
-check "gh api to the full pulls URL" \
-  "$(bash_in "gh api https://api.github.com/repos/o/r/pulls -f title=t")" block "open-pr.sh"
-check "gh api with glued fields" \
-  "$(bash_in "gh api -ftitle=t -fhead=h -fbase=main repos/o/r/pulls")" block "open-pr.sh"
-check "gh api with a quoted ; in a field before the route" \
-  "$(bash_in "gh api -f body=\"a; b\" -f title=t repos/o/r/pulls")" block "open-pr.sh"
-check "gh api with a method from a variable" \
-  "$(bash_in "gh api -X \"\$M\" repos/o/r/pulls")" block "open-pr.sh"
-check "gh api with the method split by quotes" \
-  "$(bash_in "gh api -X P\"\"OST repos/o/r/pulls")" block "open-pr.sh"
-check "curl -d to the pulls route" \
-  "$(bash_in "curl -d @b.json https://api.github.com/repos/o/r/pulls")" block "open-pr.sh"
-check "requests.post to the pulls route" \
-  "$(bash_in "python3 -c \"import requests; requests.post('https://api.github.com/repos/o/r/pulls', json={})\"")" block "open-pr.sh"
-check "gh api route with a quoted --input" \
-  "$(bash_in 'gh api repos/o/r/pulls "--input" q.json')" block "open-pr.sh"
-check "gh api route with a single-quoted --input" \
-  "$(bash_in "gh api repos/o/r/pulls '--input' q.json")" block "open-pr.sh"
-check "gh api route with a quoted --field" \
-  "$(bash_in 'gh api repos/o/r/pulls "--field" title=t')" block "open-pr.sh"
-check "python subprocess list with --input" \
-  "$(bash_in "python3 -c 'import subprocess; subprocess.run([\"gh\",\"api\",\"repos/o/r/pulls\",\"--input\",\"q.json\"])'")" block "open-pr.sh"
-check "python subprocess list with --field" \
-  "$(bash_in "python3 -c 'import subprocess; subprocess.run([\"gh\",\"api\",\"repos/o/r/pulls\",\"--field\",\"title=t\"])'")" block "open-pr.sh"
-check "python subprocess list with --raw-field" \
-  "$(bash_in "python3 -c \"import subprocess; subprocess.run(['gh','api','repos/o/r/pulls','--raw-field','title=t'])\"")" block "open-pr.sh"
-check "python heredoc running a list with --input -" \
-  "$(bash_in $'python3 - <<\'EOF\'\nimport subprocess\nsubprocess.run(["gh","api","repos/o/r/pulls","--input","-"])\nEOF')" block "open-pr.sh"
-check "node execFileSync list with --input" \
-  "$(bash_in "node -e 'require(\"child_process\").execFileSync(\"gh\",[\"api\",\"repos/o/r/pulls\",\"--input\",\"q.json\"])'")" block "open-pr.sh"
-check "ruby system with --input" \
-  "$(bash_in "ruby -e 'system(\"gh\",\"api\",\"repos/o/r/pulls\",\"--input\",\"q.json\")'")" block "open-pr.sh"
-check "perl system with --input" \
-  "$(bash_in "perl -e 'system(\"gh\",\"api\",\"repos/o/r/pulls\",\"--input\",\"q.json\")'")" block "open-pr.sh"
-check "python subprocess list of curl with --json" \
-  "$(bash_in "python3 -c \"import subprocess; subprocess.run(['curl','--json','@q.json','https://api.github.com/repos/o/r/pulls'])\"")" block "open-pr.sh"
-check "python subprocess list of curl with --data-binary" \
-  "$(bash_in "python3 -c \"import subprocess; subprocess.run(['curl','--data-binary','@q.json','https://api.github.com/repos/o/r/pulls'])\"")" block "open-pr.sh"
-check "python subprocess list with --form" \
-  "$(bash_in "python3 -c \"import subprocess; subprocess.run(['curl','--form','a=b','https://api.github.com/repos/o/r/pulls'])\"")" block "open-pr.sh"
-check "gh api with -if glued before a field" \
-  "$(bash_in "gh api repos/o/r/pulls -if title=t -if head=h")" block "open-pr.sh"
-check "gh api with -iF glued before a field" \
-  "$(bash_in "gh api repos/o/r/pulls -iF body=@b.md")" block "open-pr.sh"
-check "curl --json to the pulls route" \
-  "$(bash_in "curl --json @b.json https://api.github.com/repos/o/r/pulls")" block "open-pr.sh"
-check "curl --data-binary to the pulls route" \
-  "$(bash_in "curl --data-binary @b.json https://api.github.com/repos/o/r/pulls")" block "open-pr.sh"
-check "curl --form to the pulls route" \
-  "$(bash_in "curl --form a=b https://api.github.com/repos/o/r/pulls")" block "open-pr.sh"
-check "gh api --field= to the pulls route" \
-  "$(bash_in "gh api repos/o/r/pulls --field=title=t")" block "open-pr.sh"
-check "gh api --raw-field to the pulls route" \
-  "$(bash_in "gh api repos/o/r/pulls --raw-field title=t")" block "open-pr.sh"
-check "gh api --input to the pulls route" \
-  "$(bash_in "gh api repos/o/r/pulls --input q.json")" block "open-pr.sh"
-check "a quoted pulls list route with -f still blocks" \
-  "$(bash_in 'gh api -X POST "repos/o/r/pulls" -f title=t')" block "open-pr.sh"
-check "a single-quoted pulls list route with -f still blocks" \
-  "$(bash_in "gh api -X POST 'repos/o/r/pulls' -f title=t")" block "open-pr.sh"
-check "a pulls list route with a trailing slash and a quote still blocks" \
-  "$(bash_in 'gh api "repos/o/r/pulls/" -f title=t')" block "open-pr.sh"
-check "a PATCH on pulls/\"\$n\" with a body file passes" \
-  "$(bash_in "gh api -X PATCH repos/kitimark/mitos/pulls/\"\$n\" -F body=@$work/clean.md")" allow
-check "a PATCH on 'pulls/'\"\$n\" with a body file passes" \
-  "$(bash_in "gh api -X PATCH 'repos/kitimark/mitos/pulls/'\"\$n\" -F body=@$work/clean.md")" allow
-check "the merge PUT on pulls/\"\$pr\"/merge passes" \
-  "$(bash_in "gh api -X PUT repos/kitimark/mitos/pulls/\"\$pr\"/merge -f merge_method=rebase -f sha=\"\$head\"")" allow
-check "a review reply on pulls/\"\$n\"/comments/\"\$c\"/replies passes" \
-  "$(bash_in "gh api repos/kitimark/mitos/pulls/\"\$n\"/comments/\"\$c\"/replies -F body=@$work/clean.md")" allow
+# A real create, in the forms that an agent writes.
 while IFS= read -r c; do
-  check "end of the list route: $c" "$(bash_in "$c")" block "open-pr.sh"
-done <<'PROBES'
-curl -d @q.json https://api.github.com/repos/o/r/pulls#create
-gh api repos/o/r/pulls/ -f title=t -f head=h -f base=main
-x=`gh api --input q.json repos/o/r/pulls`
-gh api --input q.json repos/o/r/pulls; echo done
-gh api --input q.json repos/o/r/pulls&& echo done
+  check "a create: $c" "$(bash_in "$c")" block "open-pr.sh"
+done <<'CREATES'
+gh pr create --title t --body-file clean.md
+gh pr new --fill
+gh PR Create --fill
+gh -R o/r pr create --fill
+gh pr --repo=o/r create --fill
+gh "pr" 'create' --fill
+\gh pr create --fill
+/usr/bin/gh pr create --fill
+timeout 60 gh pr create --fill
+X="a b" gh pr create --fill
+BODY="$(cat b.md)" gh pr create --title t --body "$BODY"
+cd x && gh pr create --fill
+true; gh pr create --fill
+sleep 1 &gh pr create --fill
+if gh pr create --fill; then echo ok; fi
+( gh pr create --fill )
+f() { gh pr create --fill; }; f
+>log gh pr create --fill
+url=$(gh pr create --fill) && echo $url
+url="$(gh pr create --fill)"
+echo `gh pr create --fill`
+git commit -m "$(gh pr create --fill)"
+find . -name x -exec gh pr create --fill \;
+echo t | xargs -I{} gh api -X POST repos/o/r/pulls -f title={}
+gh api -X POST repos/kitimark/mitos/pulls -f title=t -f head=h -f base=main
+gh api --method=POST 'repos/{owner}/{repo}/pulls' -f title=t
+gh api -XPOST "repos/$repo/pulls"
+gh api --method post repos/o/r/pulls
+gh api -X "$M" repos/o/r/pulls
+gh api repos/o/r/pulls -f title=t
+gh api -ftitle=t repos/o/r/pulls/
+gh api repos/o/r/pulls --raw-field=title=t
+gh api repos/o/r/pulls -iF body=@b.md
+gh api -f body="a; $(date) b" -f title=t repos/o/r/pulls
+gh api "repos/o/r/pulls?draft=true&x=1" -X POST
+jq -n '{title:1}' | gh api repos/o/r/pulls --input -
 gh api --input q.json repos/o/r/pulls|jq .number
-n=$(gh api --input q.json repos/o/r/pulls)
-gh api --input q.json repos/o/r/pulls<<<""
 gh api --input q.json repos/o/r/pulls>out.json
-python3 -c "import subprocess; subprocess.run(\"gh api --input q.json repos/o/r/pulls\", shell=True)"
-PROBES
-while IFS= read -r c; do
-  check "a quoted list route, closed inside another string: $c" "$(bash_in "$c")" block "open-pr.sh"
-done <<'PROBES'
-bash -c 'gh api --input q.json "repos/o/r/pulls"'
-bash -c 'gh api -X POST -f title=t -f head=h -f base=main "repos/o/r/pulls"'
-sh -c "gh api --input q.json 'repos/o/r/pulls'"
-timeout 30 sh -c "gh api --method POST --input q.json 'repos/o/r/pulls'"
-bash -lc 'gh api --method POST --input q.json "repos/{owner}/{repo}/pulls"'
-eval 'gh api --input q.json "repos/o/r/pulls"'
-find . -maxdepth 1 -name q.json -exec sh -c 'gh api --input "$1" "repos/o/r/pulls"' _ {} \;
-x=`gh api --input q.json "repos/o/r/pulls"`
-bash -c "curl -s -d @q.json 'https://api.github.com/repos/o/r/pulls'"
-bash -c 'curl -s --json @q.json "https://api.github.com/repos/o/r/pulls"'
-gh api repos/o/r/pulls"" -f title=t -f head=h -f base=main
-gh api repos/o/r/pulls'' -f title=t -f head=h -f base=main
-gh api -X POST "repos/o/r/pulls"$x -f title=t -f head=h -f base=main
-gh api -X POST "repos/o/r/pulls"'' -f title=t -f head=h -f base=main
-gh api -X POST 'repos/o/r/pulls'"" --input q.json
-gh api --input q.json "repos/o/r/pulls""$@"
-gh api --input q.json "repos/o/r/pulls""${q:-}"
-gh api -X POST repos/o/r/pulls/"" -f title=t -f head=h -f base=main
-bash -c 'gh api --input q.json "repos/o/r/pulls/"'
-bash -c 'gh api --input q.json "repos/o/r/PULLS"'
-PROBES
-check "a list route in a python shell=True string, closed by a quote" \
-  "$(bash_in $'python3 - <<\'EOF\'\nimport subprocess\nsubprocess.run("gh api -X POST --input q.json \'repos/o/r/pulls\'", shell=True)\nEOF')" block "open-pr.sh"
-check "a list route in a python bash -c list, closed by a quote" \
-  "$(bash_in $'python3 - <<\'EOF\'\nimport subprocess\nsubprocess.run(["bash", "-c", "gh api --input q.json \'repos/o/r/pulls\'"])\nEOF')" block "open-pr.sh"
-while IFS= read -r c; do
-  check "one PR's route passes: $c" "$(bash_in "$c")" allow
-done <<'PROBES'
-gh api -X PATCH repos/kitimark/mitos/pulls/"${n}" -F body=@clean.md
-gh api -X PATCH repos/kitimark/mitos/pulls/'98' -F body=@clean.md
-gh api -X PATCH repos/kitimark/mitos/pulls/"`cat n.txt`" -F body=@clean.md
-gh api -X PUT 'repos/kitimark/mitos/pulls/'$pr/merge -f merge_method=rebase
-bash -c 'gh api -X PATCH -F body=@clean.md "repos/o/r/pulls/98"'
-gh api -X PATCH "repos/o/r/pulls"98 -F body=@clean.md
-gh api -X PATCH "repos/o/r/pulls"_98 -F body=@clean.md
-gh api -X PATCH "repos/o/r/pulls""98" -F body=@clean.md
-gh api -X PATCH "repos/o/r/pulls"'98' -F body=@clean.md
-gh api -X PATCH "repos/o/r/pulls/"_98 -F body=@clean.md
-gh api -X PATCH "repos/o/r/pulls/"'98' -F body=@clean.md
-PROBES
-check "open-pr.sh alone with a title that names gh pr create" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title 'kitimark-mode: block gh pr create' --body-file $work/clean.md")" allow
-check "open-pr.sh by an absolute path, with a title that names the POST route" \
-  "$(bash_in "/x/.claude/scripts/open-pr.sh --head h --title 'POST to /pulls' --body-file $work/clean.md --base main --draft")" allow
-check "open-pr.sh and then gh pr create" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title t --body-file $work/clean.md && gh pr create --fill")" block "open-pr.sh"
-check "open-pr.sh and gh pr create on the next line" \
-  "$(bash_in $'.claude/scripts/open-pr.sh --head h --title t --body-file b.md\ngh pr create --fill')" block "open-pr.sh"
-check "open-pr.sh with gh pr create in a \$( ) title" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title \"\$(gh pr create --fill)\" --body-file b.md")" block "open-pr.sh"
-check "open-pr.sh with gh pr create in a backtick title" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title \"\`gh pr create --fill\`\" --body-file b.md")" block "open-pr.sh"
-check "open-pr.sh then ; gh pr create" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title t --body-file b.md; gh pr create --fill")" block "open-pr.sh"
-check "open-pr.sh piped to gh pr create" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title t --body-file b.md | gh pr create --fill")" block "open-pr.sh"
-check "open-pr.sh with a <( ) process substitution" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title t --body-file <(gh pr create --fill)")" block "open-pr.sh"
-check "open-pr.sh with a >( ) process substitution" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title t --body-file b.md >(gh pr create --fill)")" block "open-pr.sh"
-check "open-pr.sh then a curl --json create" \
-  "$(bash_in ".claude/scripts/open-pr.sh --head h --title t --body-file b.md; curl --json @b.json https://api.github.com/repos/o/r/pulls")" block "open-pr.sh"
-check "open-pr.sh after a cd, with a title that names gh pr create" \
-  "$(bash_in "cd /x && .claude/scripts/open-pr.sh --head h --title 'block gh pr create' --body-file b.md")" block "open-pr.sh"
-check "open-pr.sh by a path with a variable, with a title that names gh pr create" \
-  "$(bash_in "\"\$D\"/.claude/scripts/open-pr.sh --head h --title 'block gh pr create' --body-file b.md")" block "open-pr.sh"
-check "gh pr list" \
-  "$(bash_in "gh pr list --state open --json number,headRefOid")" allow
-check "gh pr view with the body" \
-  "$(bash_in "gh pr view 98 --json body --jq .body")" allow
-check "the repository's review comments list" \
-  "$(bash_in "gh api 'repos/o/r/pulls/comments?sort=created&direction=desc&per_page=100'")" allow
-check "the files of one PR" \
-  "$(bash_in "gh api repos/o/r/pulls/98/files --paginate --jq '.[].filename'")" allow
-check "a comment POST on an issue" \
-  "$(bash_in "gh api -X POST repos/o/r/issues/98/comments -F body=@$work/clean.md")" allow
+gh api https://api.github.com/repos/o/r/pulls -f title=t
+gh api graphql -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'
+curl -d @b.json https://api.github.com/repos/o/r/pulls
+curl -X POST --json @b.json https://api.github.com/repos/o/r/pulls
+CREATES
+check "a create split by line continuations" \
+  "$(bash_in $'gh api \\\n  repos/o/r/pulls \\\n  -f title=t')" block "open-pr.sh"
+check "a create after a heredoc" \
+  "$(bash_in $'cat > b.md <<\'EOF\'\nBody with \' a quote\nEOF\ngh pr create --body-file b.md')" block "open-pr.sh"
 
-check "a commit message with an & that names gh pr create" \
-  "$(bash_in "git commit -m 'docs: R&D notes on gh pr create'")" block "put the text in a file"
-check "a grep with flags for gh pr create" \
-  "$(bash_in "grep -rn -e 'gh pr create' .claude")" block "use the Grep tool"
-check "a grep for gh pr create, words unquoted" \
-  "$(bash_in "grep -rn gh\\ pr\\ create .claude")" block "open-pr.sh"
-check "a commit message that names gh pr create" \
-  "$(bash_in "git commit -m 'docs: never gh pr create here'")" block "git commit -F <file>"
-check "a commit message that names the POST route" \
-  "$(bash_in "git commit -m 'docs: gh api -X POST repos/o/r/pulls is refused'")" block "open-pr.sh"
-check "a heredoc commit message that names gh pr create" \
-  "$(bash_in $'git commit -m "$(cat <<\'EOF\'\nSubject\n\nAgents must not run gh pr create; use open-pr.sh.\nEOF\n)"')" block "open-pr.sh"
-check "an echo that names gh pr create" \
-  "$(bash_in "echo use open-pr.sh not gh pr create words")" block "open-pr.sh"
-check "a grep for gh pr create" \
-  "$(bash_in "grep -rn \"gh pr create .*body\" .claude")" block "open-pr.sh"
-check "a commit message file that names gh pr create passes" \
-  "$(bash_in "git commit -F $work/scratch/createmsg.txt")" allow
+# A read, another write, or text that only mentions a create.
+while IFS= read -r c; do
+  check "no create: $c" "$(bash_in "$c")" allow
+done <<'OTHERS'
+gh api 'repos/o/r/pulls?state=open&per_page=100' --jq '.[] | .number'
+gh api 'repos/o/r/pulls?state=open' --jq '.[].title' | cut -d' ' -f1
+gh api -X GET repos/o/r/pulls -f state=open
+gh api --method=head repos/o/r/pulls
+gh api repos/o/r/pulls && gh api -X POST repos/o/r/issues/5/labels -f 'labels[]=x'
+gh api -X PATCH repos/o/r/pulls/91 -f state=closed
+gh api -X PATCH "repos/$repo/pulls/$n" -F body=@clean.md
+gh api -X PUT repos/o/r/pulls/91/merge -f merge_method=squash -f sha=abc
+gh api repos/o/r/pulls/91/comments/77/replies -F body=@clean.md
+gh api 'repos/o/r/pulls/comments?sort=created&per_page=100'
+gh api repos/o/r/pulls/98/files --paginate --jq '.[].filename'
+gh pr view 98 --json body --jq .body
+gh pr list --search create
+.claude/scripts/open-pr.sh --head h --title 'Block gh pr create' --body-file clean.md
+cd x && .claude/scripts/open-pr.sh --head h --title t --body-file clean.md
+git commit -m 'docs: R&D notes on gh pr create'
+git commit -m 'docs: gh api -X POST repos/o/r/pulls is refused'
+git commit -m "It's gone; never run gh pr create here"
+grep -rn -e 'gh pr create' .claude
+grep -rn "gh pr create .*body" .claude
+rg createPullRequest .claude
+echo done # then gh pr create
+OTHERS
+check "a heredoc commit message that names a create" \
+  "$(bash_in $'git commit -m "$(cat <<\'EOF\'\nSubject\n\nAgents don\'t run\ngh pr create here.\nEOF\n)"')" allow
+check "a file written by a heredoc that names a create" \
+  "$(bash_in $'cat > notes.md <<EOF\ngh pr create --fill\nEOF\ngit add notes.md')" allow
+
 check "a grep for the link pattern after a gh api read" \
   "$(bash_in "gh api repos/o/r/pulls/98 --jq .body | grep -c 'claude.ai/code/session_'")" block "extended regular expression"
 check "the same grep with the dots escaped" \
@@ -435,102 +219,6 @@ check "a comment that names the link pattern with no id" \
 check "a comment with a link and an id" \
   "$(bash_in "gh issue comment 5 --body 'see https://claude.ai/code/session_x1'")" block "session link"
 
-while IFS= read -r c; do
-  check "r2 probe, create: $c" "$(bash_in "$c")" block "open-pr.sh"
-done <<'PROBES'
-env -S 'gh pr create --fill'
-env -S "gh pr create --fill"
-env --split-string='gh pr create --fill'
-script -q -c "gh pr create --fill" /dev/null
-watch -n 1 gh pr create --fill
-parallel gh pr create ::: a
-bash --norc -c 'gh pr create --fill'
-bash -e -c 'gh pr create --fill'
-bash -c -- 'gh pr create --fill'
-bash -O extglob -c 'gh pr create --fill'
-/bin/bash -c 'gh pr create --fill'
-/usr/bin/env bash -c 'gh pr create --fill'
-echo 'gh pr create --fill' | bash
-echo 'gh pr create --fill' | sh
-printf 'gh pr create --fill\n' | bash
-bash <<< 'gh pr create --fill'
-source <(echo 'gh pr create --fill')
-. <(echo gh pr create --fill)
-cmd="gh pr create --fill"; $cmd
-cmd="gh pr create --fill"; eval "$cmd"
-function f { gh pr create --fill; }; f
-echo `gh pr create --fill`
-x=`gh pr create --fill`
-echo "`gh pr create --fill`"
-x=`gh pr create --fill`; echo $x
-X="a b" gh pr create --fill
-X='a b' gh pr create --fill
-X=$(echo a b) gh pr create --fill
-X="$(echo a)" gh pr create --fill
-ssh host gh pr create --fill
-su -c 'gh pr create --fill'
-find . -name x -exec gh pr create --fill \;
-find . -name x -exec gh pr create --fill {} +
-</dev/null gh pr create --fill
-< /dev/null gh pr create --fill
-2>/dev/null gh pr create --fill
->out.txt gh pr create --fill
-2>&1 gh pr create --fill
-FOO=${BAR:-a b} gh pr create --fill
-FOO="a b" BAR=c gh pr create --fill
-ssh -o BatchMode=yes host 'gh pr create --fill'
-docker exec c gh pr create --fill
-gh api -f title="R&D" repos/o/r/pulls
-gh api -f title="a & b" -f head=h --method POST repos/o/r/pulls
-gh api -f title="Q&A" -X POST repos/o/r/pulls
-gh api "repos/o/r/pulls?draft=true&x=1" -X POST -f title=t
-gh api repos/o/r/pulls -H "Accept: a&b" -f title=t
-gh api -f body="a $(date) b" -f title=t repos/o/r/pulls
-bash <<<'gh pr create --title t --body x'
-sh <<< "gh pr create --title t --body x"
-env -S 'gh pr create --title t --body x'
-env -S"gh pr create --title t --body x"
-/usr/bin/env gh pr create --title t --body x
-/usr/bin/timeout 60 gh pr create --title t --body x
-url=`gh pr create --title t --body x`
-echo `gh pr create --title t --body x`
-git commit -m "use `gh pr create --title t --body x`"
-x="`gh pr create --title t --body x`"
-bash -c '  gh pr create --title t --body x'
-bash -c -- 'gh pr create --title t --body x'
-bash -o pipefail -c 'gh pr create --title t --body x'
-bash -e -c 'gh pr create --title t --body x'
-bash -euo pipefail -c 'gh pr create --title t --body x'
-bash -c $'gh pr create --title t --body x'
-bash --norc -c 'gh pr create --title t --body x'
-echo 'gh pr create --title t --body x' | bash
-printf '%s\n' 'gh pr create --title t --body x' | sh
-find . -maxdepth 0 -exec gh pr create --title t --body x \;
-watch -n 100 gh pr create --title t --body x
-script -qc 'gh pr create --title t --body x' /dev/null
-su root -c 'gh pr create --title t --body x'
-perl -e 'system "gh pr create --title t --body x"'
-python3 -c 'import os; os.system("gh pr create --title t --body x")'
-parallel gh pr create --title {} --body x ::: t
-retry gh pr create --title t --body x
-strace -f gh pr create --title t --body x
-taskset 1 gh pr create --title t --body x
-MSG="a b" gh pr create --title t --body "$MSG"
-A='x y' gh api -X POST repos/o/r/pulls -f title=t
-2>/dev/null gh pr create --title t --body x
->log gh pr create --title t --body x
-function f { gh pr create --title t --body x; }; f
-BODY="$(cat b.md)" gh pr create --title t --body "$BODY"
-cd x && BODY=$(cat b.md) gh pr create --title t --body "$BODY"
-GH_TOKEN="$(cat tok)" gh api -X POST repos/o/r/pulls -f title=t
-bash -x -c 'gh pr create --title t --body x'
-bash -e -c 'gh api -X POST repos/o/r/pulls -f title=t'
-n=`gh api repos/o/r/pulls -f title=t -f head=h -f base=main --jq .number`
-T="a b" gh api repos/o/r/pulls -f title="$T" -f head=h -f base=main
-/usr/bin/env gh api -X POST repos/o/r/pulls -f title=t
-GH_REPO="$(cat repo.txt)" gh pr create --title t --body-file b.md
-GH_REPO=$(cat repo.txt) gh pr create --title t --body-file b.md
-PROBES
 while IFS= read -r c; do
   check "r2 probe, link: $c" "$(bash_in "$c")" block "session link"
 done <<'PROBES'

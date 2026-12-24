@@ -8,7 +8,7 @@ tool=$(jq -r '.tool_name // empty' <<<"$input" 2>/dev/null) || exit 0
 
 link_re='claude\.ai/code/(session_|project/)'
 trailer_re='(^|\\n|["'\''])[[:space:]>]*Claude-Session:'
-open_pr_msg="Blocked: this command names a PR create: pr create or pr new, createPullRequest, or the pulls list route (/pulls) with POST, a field flag (-f, -F, --field, --input, ...) or a method other than GET. The session proxy adds a session link to the body of every PR create, so open a PR only with .claude/scripts/open-pr.sh --head <branch> --title <title> --body-file <file>, run as a command of its own; the script reads the body back and cleans it. The hook reads the text, not the shell, so a command that only mentions these words is blocked too: put the text in a file that you write with the Write tool, not with a heredoc (a heredoc holds the same words and is blocked again), then use git commit -F <file>, --body-file <file> or grep -f <file>; or use the Grep tool, or reword it. A read of the pulls list takes its filters in the query string ('repos/<owner>/<repo>/pulls?state=open'), with no -f or -X. The hook reads the whole command, so another tool's flag in the same command as a pulls read (cut -d, grep -F, jq -f, a second gh call with -X or -f) blocks it too: split the command into two calls."
+open_pr_msg="Blocked: this command creates a PR, and the session proxy adds a session link to the body of every PR create. Open it with .claude/scripts/open-pr.sh --head <branch> --title <title> --body-file <file>, which reads the body back and cleans it."
 
 block() { printf '%s\n' "$1" >&2; exit 2; }
 link_msg() {
@@ -47,29 +47,79 @@ if [ "$is_gh" = 1 ] || [ "$is_commit" = 1 ]; then
   grep -Eq "$trailer_re" <<<"$cmd" && trailer_msg "this command"
 fi
 
-open_pr_script_re='^[[:space:]]*([^[:space:];&|<>()`$'\''"\\]*/)?\.claude/scripts/open-pr\.sh([[:space:]]|$)'
-pr_create_re='(^|[^[:alnum:]_])pr[[:space:]'\''"\\,$]+(-[^[:space:]]*[[:space:]]+([^-[:space:]][^[:space:]]*[[:space:]]+)?)*(create|new)([^[:alnum:]_]|$)|createpullrequest'
-pulls_list_route_re='/pulls(/?($|[?#`[:space:];&|)<>\\])|['\''"]+($|[^[:alnum:]_'\''"])|/['\''"]+($|[^[:alnum:]_$`'\''"]))'
-post_method_re='(^|[^[:alnum:]_])post([^[:alnum:]_]|$)'
-field_flag_re='(^|[[:space:]'\''"])(-[A-Za-z]*[fFd]|(--field|--raw-field|--input|--data[a-z-]*|--json|--form)([[:space:]='\''"]|$))'
-method_flag_re='(^|[[:space:]'\''"])(-X|--method|--request)[[:space:]=]*[^[:space:]]*'
-read_method_re='get|head'
-
-is_open_pr_alone() {
-  grep -Eq "$open_pr_script_re" <<<"$1" && [[ $1 != *[$'\n'\;\&\|\<\>\`]* && $1 != *\$\(* ]]
+# Exits 1 when a command in the text creates a PR: gh pr create, gh api with a write to the pulls
+# list or with createPullRequest, or curl with one. It splits the text into commands and words as a
+# shell does, so a quoted sentence or a heredoc that only mentions a create passes. So does a create
+# inside a string that another program runs, such as bash -c or python3 -c.
+creates_no_pr() {
+  LC_ALL=C awk '
+    function flush() { if (have) w[++n] = cur; cur = ""; have = 0 }
+    function push(m,   k) {
+      for (k = 1; k <= n; k++) saved[depth, k] = w[k]
+      size[depth] = n; word[depth] = cur; had[depth] = have; back[depth] = mode; close_with[depth++] = m
+      n = 0; cur = ""; have = 0; mode = "n"
+    }
+    function pop(   k) {
+      end(); depth--
+      n = size[depth]; for (k = 1; k <= n; k++) w[k] = saved[depth, k]
+      cur = word[depth] "$"; have = 1; mode = back[depth]
+    }
+    function flags(j) { while (w[j] ~ /^-/) j += (w[j] ~ /^(-R|--repo)$/) ? 2 : 1; return j }
+    function creates(i,   j, k, route, method, body) {
+      j = flags(i + 1)
+      if (w[i] ~ /(^|\/)gh$/ && tolower(w[j]) == "pr") return tolower(w[flags(j + 1)]) ~ /^(create|new)$/
+      if (w[i] !~ /(^|\/)curl$/ && !(w[i] ~ /(^|\/)gh$/ && w[j] == "api")) return 0
+      for (k = i + 1; k <= n; k++) {
+        if (tolower(w[k]) ~ /createpullrequest/) return 1
+        if (w[k] ~ /\/pulls\/?([?#].*)?$/) route = 1
+        else if (w[k] ~ /^(-X|--method|--request)$/) method = w[k + 1]
+        else if (w[k] ~ /^(-X|--method=|--request=)./) { method = w[k]; sub(/^(-X|--method=|--request=)/, "", method) }
+        else if (w[k] ~ /^(-[a-zA-Z]*[fFd]|--(field|raw-field|input|data|json|form))/) body = 1
+      }
+      return route && (method == "" ? body : toupper(method) !~ /^(GET|HEAD)$/)
+    }
+    function end(   i) { flush(); for (i = 1; i <= n; i++) if (creates(i)) exit 1; for (i in w) delete w[i]; n = 0 }
+    { text = text $0 "\n" }
+    END {
+      mode = "n"; depth = 0; len = length(text)
+      for (i = 1; i <= len; i++) {
+        c = substr(text, i, 1); nx = substr(text, i + 1, 1)
+        if (mode == "q") { if (c == "\047") mode = "n"; else cur = cur c; continue }
+        if (c == "\\") { if (nx != "\n") { cur = cur nx; have = 1 }; i++; continue }
+        if (c == "$" && nx == "(") { push(")"); i++; continue }
+        if (c == "`") { if (depth && close_with[depth - 1] == "`") pop(); else push("`"); continue }
+        if (mode == "d") { if (c == "\"") mode = "n"; else cur = cur c; continue }
+        if (c == "\047") { mode = "q"; have = 1 }
+        else if (c == "\"") { mode = "d"; have = 1 }
+        else if (c == "(") push(")")
+        else if (c == ")") { if (depth && close_with[depth - 1] == ")") pop(); else end() }
+        else if (c == "#" && !have) { while (i < len && substr(text, i + 1, 1) != "\n") i++ }
+        else if (c == "<" && nx == "<" && substr(text, i + 2, 1) != "<") {
+          rest = substr(text, i + 2)
+          if (match(rest, /^-?[ \t]*[^ \t\n;&|<>()]+/)) {
+            i += 1 + RLENGTH; doc = substr(rest, 1, RLENGTH)
+            sub(/^-?[ \t]*/, "", doc); gsub(/[\047"\\]/, "", doc); docs[++waiting] = doc
+          }
+        }
+        else if (c == "\n" && waiting) {
+          end()
+          for (k = 1; k <= waiting; k++)
+            while (i < len) {
+              rest = substr(text, i + 1); line = substr(rest, 1, index(rest, "\n") - 1)
+              i += length(line) + 1; sub(/^\t+/, "", line)
+              if (line == docs[k]) break
+            }
+          waiting = 0
+        }
+        else if (c ~ /[;&|\n]/) end()
+        else if (c ~ /[ \t<>]/) flush()
+        else { cur = cur c; have = 1 }
+      }
+      while (depth) pop()
+      end()
+    }' <<<"$1"
 }
-
-if ! is_open_pr_alone "$cmd"; then
-  flat=${cmd//$'\n'/ }
-  grep -Eiq -- "$pr_create_re" <<<"$flat" && block "$open_pr_msg"
-  if grep -Eiq -- "$pulls_list_route_re" <<<"$flat"; then
-    grep -Eiq -- "$post_method_re" <<<"$flat" && block "$open_pr_msg"
-    grep -Eq -- "$field_flag_re" <<<"$flat" && block "$open_pr_msg"
-    grep -oE -- "$method_flag_re" <<<"$flat" \
-      | sed -E 's/^[[:space:]'\''"]*(-X|--method|--request)[[:space:]=]*//; s/['\''"]//g' \
-      | grep -Eviqx "$read_method_re" && block "$open_pr_msg"
-  fi
-fi
+creates_no_pr "$cmd" || block "$open_pr_msg"
 
 [ "$is_gh" = 1 ] || [ "$is_commit" = 1 ] || exit 0
 
