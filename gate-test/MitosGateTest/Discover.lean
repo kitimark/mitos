@@ -258,15 +258,23 @@ structure Loaded where
   env : Environment
   suites : List Suite
 
-unsafe def findUnsafe (layout : Layout) (root : FilePath) : IO (Except (List String) Loaded) := do
+unsafe def findUnsafe (layout : Layout) (root : FilePath) (view : Bool) :
+    IO (Except (List String) Loaded) := do
+  initSearchPath (← findSysroot)
+  let here (m : Name) : IO Bool := do
+    if !view then return true
+    return (← (← searchPathRef.get).findModuleWithExt "olean" m).isSome
   let mut names := []
   for dir in layout.dirs do
+    if view && !(← (root / dir).isDir) then continue
     let files := (← (root / dir).readDir).toList.map (·.fileName) |>.filter isSuiteFile
     if files.isEmpty then return .error [s!"{dir} holds no suite file"]
-    names := names ++ files.map (dir ++ "/" ++ ·)
+    names := names ++ (← (files.map (dir ++ "/" ++ ·)).filterM fun f => do
+      match moduleOf f with
+      | some m => here m
+      | none => return true)
   let mods := modulesOf names
-  initSearchPath (← findSysroot)
-  let env ← importModules ((layout.program :: mods).toArray.map ({ module := · })) {} (trustLevel := 0) (loadExts := false)
+  let env ← importModules (((← [layout.program].filterM here) ++ mods).toArray.map ({ module := · })) {} (trustLevel := 0) (loadExts := false)
     (level := .private)
   let tagged := mods.map fun m => (m, suiteDecl env m)
   let errors := tagged.filterMap fun (_, r) => match r with
@@ -281,8 +289,11 @@ unsafe def findUnsafe (layout : Layout) (root : FilePath) : IO (Except (List Str
   return (select names fun m => loaded.lookup m).map ({ env, suites := · })
 
 /-- The layout's suites of the checkout at `root`, with the environment they were loaded from, or the
-problems that stop the driver. -/
+problems that stop the driver. In a unit's view (`MitosGate.UnitView`) only the modules that the unit
+builds on have their `.olean`, and it loads those: the unit's suite, and more when the suite declares
+them. -/
 @[implemented_by findUnsafe]
-opaque find (layout : Layout) (root : FilePath) : IO (Except (List String) Loaded)
+opaque find (layout : Layout) (root : FilePath) (view : Bool) :
+    IO (Except (List String) Loaded)
 
 end MitosGateTest.Discover

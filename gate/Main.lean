@@ -116,7 +116,11 @@ def usage : String := s!"usage:
                                                  job conclusions, failing closed on any gap or mismatch
   mitos-gate units check <checkout>              fail when a suite has no row in the table of CI units
   mitos-gate units report <base> <head>          print which CI units of the checkout <head> depend on
-                                                 nothing that differs from the checkout <base>"
+                                                 nothing that differs from the checkout <base>
+  mitos-gate units plan                          list what each CI unit of this checkout declares, in
+                                                 .lake/units/plan/
+  mitos-gate units run <unit> <command>...       run a command with only the files that the unit
+                                                 declares in place of the checkout"
 
 partial def parseAccept (args : List String) (c : Accept.Config) : Except String Accept.Config :=
   match args with
@@ -133,6 +137,9 @@ partial def parseAccept (args : List String) (c : Accept.Config) : Except String
   | a :: _ => .error s!"unknown argument {a}"
 
 def cli (args : List String) : IO UInt32 := do
+  unless UnitView.permits (← IO.getEnv UnitView.commandsVar) args do
+    IO.eprintln (ciLine s!"this CI unit does not declare the command {args.headD ""} (gate/MitosGate/Workflow/Units.lean)")
+    return 2
   match args with
   | "lint" :: files@(_ :: _) =>
     let srcs ← files.mapM fun (f : String) => return (f, ← IO.FS.readFile f)

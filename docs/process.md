@@ -202,11 +202,21 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   rules: the base commit's table selects, a failed selection runs every lane, and `prove` checks
   what was selected (`gate/MitosGate/Workflow/Evidence.lean`). A pull request that changes only
   paths no lane reads (docs, plans, tasks, agent rules) selects no lane; `gate` still runs.
-- **No finer rows for the gate.** Every lane but `kernel` runs one linked gate binary, and no
-  projection can tell which of its modules a lane uses. So do not add a row for one module.
+- **No finer rows for the gate.** Every lane runs one linked gate binary, and no projection can tell which of
+  its modules a lane uses. So do not add a row for one module. `kernel` uses the binary only to make its
+  view, and a pull request that changes only `gate/` skips that lane. If the change breaks the view of
+  `kernel`, the first red run is on `main`.
 - **What projection misses.** On a pull request a lane deletes the tracked files it does not read,
-  so a new read of one fails. A read through Git's objects still succeeds, and no check on the pull
-  request looks for one.
+  so a new read of one fails. A read through Git's objects fails in a unit's view (below). In lane code
+  outside a view it still succeeds, and no check on the pull request looks for one.
+- **Views.** Every lane but `run-tests-0` lists what each CI unit declares (`mitos-gate units plan`)
+  and runs each unit with only those files, and none of the checkout's Git objects
+  (`gate/MitosGate/UnitView.lean`). Four suites ask about every tracked file and run in the whole
+  checkout (`always` in `gate/MitosGate/Workflow/Units.lean`).
+  When a suite does not find a tracked file in CI, declare the file in the suite's row of
+  `gate/MitosGate/Workflow/Units.lean`. To run the same way here, first run
+  `.lake/build/bin/mitos-gate units plan`. To stop, remove `.lake/units`. A view separates local inputs.
+  It does not prevent network access or reads outside the checkout.
 - **What the runner lane does not isolate.** `run-tests-0` has no checkout, only the files that
   `.github/scripts/runner-inputs.sh` packs. That separates local inputs. It does not prevent
   network access or replace the plugin sandbox.

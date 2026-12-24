@@ -34,6 +34,7 @@ structure Ran where
   results : Array CheckResult
   startMs : Nat
   endMs : Nat
+  deriving Lean.ToJson, Lean.FromJson
 
 /-- Run one suite. An exception it throws becomes a failed check, and a suite that records no
 check fails. -/
@@ -98,11 +99,12 @@ theorem collate_passed {suites : List Suite} {rs : Array (Except IO.Error Ran)} 
 
 /-- Run `suites`, at most `jobs` at once, through `MitosGate.Parallel.runJobs`: they start in the
 order of `suites`, each as soon as a worker is free, so a slow suite holds back no worker but its
-own. `onReady` gets each suite with its run in the order of `suites`, as soon as the suite and every
+own. `start` runs one suite. `onReady` gets each suite with its run in the order of `suites`, as soon as the suite and every
 suite before it have ended. Returns each suite with its run, in that order (`collate`). -/
 def runAll (ctx : Context) (suites : List Suite) (jobs : Nat)
-    (onReady : Suite → Ran → IO Unit := fun _ _ => pure ()) : IO (List (Suite × Ran)) := do
-  let rs ← Parallel.runJobs jobs suites (runSuite ctx) (hooks := { onReady := fun i r => do
+    (onReady : Suite → Ran → IO Unit := fun _ _ => pure ()) (start := runSuite ctx) :
+    IO (List (Suite × Ran)) := do
+  let rs ← Parallel.runJobs jobs suites start (hooks := { onReady := fun i r => do
     if let some s := suites[i]? then onReady s (ranOf (← IO.monoMsNow) (some r)) })
   return collate suites rs (← IO.monoMsNow)
 
@@ -187,6 +189,8 @@ structure Config where
   suites : List Suite
   program : Option Lean.Environment := none
   runId : Option String
+  /-- How to run one suite. -/
+  start : Context → Suite → IO Ran := runSuite
 
 def identity (root : FilePath) (runId : Option String) : IO CheckoutIdentity := do
   let runStr := runId.getD ""
@@ -215,8 +219,8 @@ def row (s : Suite) (digest : Sha256Hex) (exitCode pos : Nat) : IO RecordedRow :
 /-- Run the selection and, with a record directory, write its evidence. The directory must not
 exist yet. The identity and the suites' digests are read before the run and again after it, and a
 change refuses the record. -/
-def execute (ctx : Context) (runId : Option String) (o : Plan.Options) (selected : List Suite) :
-    IO UInt32 := do
+def execute (ctx : Context) (runId : Option String) (o : Plan.Options) (selected : List Suite)
+    (start := runSuite ctx) : IO UInt32 := do
   let shard := o.shard.getD Plan.allShard
   let before ← match o.recordDir with
     | none => pure none
@@ -224,7 +228,7 @@ def execute (ctx : Context) (runId : Option String) (o : Plan.Options) (selected
       if ← (FilePath.mk dir).pathExists then
         throw <| IO.userError s!"--record-dir {dir} exists; it must be a fresh directory"
       pure (some (← identity ctx.root runId, ← selected.mapM (digestOf ctx.root)))
-  let ran ← runAll ctx selected (o.jobs.getD 1) fun s r => IO.print (consoleText s r)
+  let ran ← runAll ctx selected (o.jobs.getD 1) (fun s r => IO.print (consoleText s r)) start
   IO.print (slowestText ran)
   let failed := ran.filter (!passed ·.2.results)
   if let (some dir, some (id, digests)) := (o.recordDir, before) then
@@ -269,7 +273,7 @@ def run (cfg : Config) (args : List String) : IO UInt32 := do
       { root := cfg.root, discovered := cfg.suites.map (·.module), program := cfg.program,
         imports := ← Std.Mutex.new (), jobs := o.jobs.getD 1,
         slots := some (← Std.Semaphore.new (max 1 (o.jobs.getD 1))) }
-    try execute ctx cfg.runId o selected
+    try execute ctx cfg.runId o selected (cfg.start ctx)
     catch e =>
       IO.eprintln (ciLine s!"mitos-test: {e}")
       return 1

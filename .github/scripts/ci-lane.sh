@@ -29,6 +29,8 @@ pr_lanes() {
 event_lanes() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi
 }
+# A command with only the files that the CI unit named first declares (gate/MitosGate/UnitView.lean).
+in_unit() { .lake/build/bin/mitos-gate units run "$@"; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
 # --- helpers that a step calls ---------------------------------------------------------------
@@ -164,20 +166,15 @@ verify_selected() {
 }
 
 diff_runner() {
-  local go_bin
-  go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
-  .github/scripts/install-go.sh
-  eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
-  lake --dir eval/diff build --wfail
-  lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod
-  PATH="$go_bin:$PATH" lake --dir eval/diff test --wfail
+  in_unit check/oracles .github/scripts/oracles.sh diff
 }
 
 oracle_test() {
-  local go_bin
-  go_bin=$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin
-  .github/scripts/install-go.sh
-  PATH="$go_bin:$PATH" eval/oracle/test.sh
+  in_unit check/oracles .github/scripts/oracles.sh oracle
+}
+
+lean_imports() {
+  in_unit check/oracles .github/scripts/oracles.sh lean-imports
 }
 
 scorecard() {
@@ -185,15 +182,11 @@ scorecard() {
   mkdir -p "$out"
   : > "$out/scorecard.md"
   for f in eval/fixtures/*/; do
-    lake --dir eval/score exe mitos-score "${f%/}" >> "$out/scorecard.md"
+    in_unit "${f%/}" eval/score/.lake/build/bin/mitos-score "${f%/}" >> "$out/scorecard.md"
     echo >> "$out/scorecard.md"
   done
   cat "$out/scorecard.md"
   cat "$out/scorecard.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-}
-
-lean_imports() {
-  lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
 }
 
 cheat_run() {
@@ -251,15 +244,17 @@ core() {
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "Every workspace manifest holds core's pins, and Mitos.Core.Spec reaches every spec module" lake exe mitos-gate manifests
   step "Core builds with no warning" lake --dir core build --wfail
-  step "Core implementation proves the approved Challenge" lake exe mitos-gate core --paranoid
-  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" .github/scripts/run-boundary.sh
+  step "Core implementation proves the approved Challenge" in_unit check/core-contract .lake/build/bin/mitos-gate core --paranoid
+  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" in_unit check/run-boundary .github/scripts/run-boundary.sh
 }
 
 # Its own lane, so that a pull request that leaves core, the pins and .github/ alone skips it: the
-# replay takes about 150 s and depends on nothing else. The projection deletes the gate's sources,
-# so this lane does not check the handed-over gate.
+# replay takes about 150 s and checks nothing else. It uses the gate only to make its view. The
+# projection deletes the gate's sources, so this lane does not check the handed-over gate.
 kernel() {
-  step "Core has no sorry and only standard axioms (sandboxed kernel replay)" bash -c 'cd core && lake check'
+  # The handed-over tree lacks the modules that only this package needs, and a view cannot write packages.
+  step "Core builds with no warning" lake --dir core build --wfail
+  step "Core has no sorry and only standard axioms (sandboxed kernel replay)" in_unit check/kernel bash -c 'cd core && lake check'
 }
 
 # The scorecard comment reads this lane's artifact. Prove takes this lane's result from the matrix.
@@ -337,6 +332,12 @@ case $lane in
       step "On a pull request, delete the files this lane does not read" project "$lane"
       step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
     fi
+    # The runners of the suites, the cheat cases and the plugins give each unit only its files once this
+    # list is there. The runner lane has no checkout, only the inputs of runner-inputs.sh, and names the
+    # command of the gate that its unit declares.
+    if [ "$lane" != run-tests-0 ]; then
+      step "List the files that each CI unit declares" .lake/build/bin/mitos-gate units plan
+    fi
     case $lane in
       core) core ;;
       kernel) kernel ;;
@@ -344,7 +345,7 @@ case $lane in
       eval-1) eval_mutants ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
-      run-tests-0) run_tests ;;
+      run-tests-0) MITOS_UNIT_COMMANDS=extract run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
       accept-*) accept_pr "${lane#accept-}" ;;

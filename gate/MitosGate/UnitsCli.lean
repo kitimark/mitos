@@ -12,6 +12,9 @@ the head and runs none.
 
 `mitos-gate units check <checkout>` fails when a suite has no row in the table, or a row is stale. `prove`
 runs it on every pull request, because one that skips the lanes of `lake test` can add a mutant suite.
+
+`mitos-gate units plan` lists what each unit of the current checkout declares, for `MitosGate.UnitView`,
+and `mitos-gate units run <unit> <command>..` runs a command with only that unit's files.
 -/
 
 namespace MitosGate.UnitsCli
@@ -22,6 +25,23 @@ open Workflow.UnitCache Workflow.Units
 def graph (root : System.FilePath) : IO Checkout := do
   let c ← read root sources
   return { c with nodes := (nodes c.paths).foldl (fun m (name, x) => m.insert name x) c.nodes }
+
+/-- Write the plan of each unit of the checkout at `root`. A lane has deleted the files it does not read.
+Those count as files without imports here, and the view leaves them out. A unit with a stale declaration
+gets no plan, so it cannot start (`UnitView.read`). -/
+def writePlans (root : System.FilePath) : IO Unit := do
+  let c ← graph root
+  let nodes := (c.paths ++ c.paths.map textOf).foldl (·.insertIfNew · ⟨"missing", "", []⟩) c.nodes
+  let write (unit : String) (items : List UnitView.Item) : IO Unit := do
+    let file := UnitView.planFile root unit
+    if let some dir := file.parent then IO.FS.createDirAll dir
+    IO.FS.writeFile file (String.join (items.map (·.render ++ "\n")))
+  if ← (UnitView.planDir root).pathExists then IO.FS.removeDirAll (UnitView.planDir root)
+  for u in units c.paths do
+    let some i := input nodes.size (nodes[·]?) (unitName u.name)
+      | IO.eprintln (ciLine s!"no plan for {u.name}: it declares something that does not exist"); continue
+    write u.name (plan c.paths i ++ if building.contains u.name then [.builds] else [])
+  for u in always do write u [.whole]
 
 /-- The key of each of `us` that has one, by the unit's name. -/
 def keys (c : Checkout) (us : List Entry) : IO (Std.HashMap String String) := do
@@ -47,6 +67,12 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     for l in report us (same (old[·]?) (new[·]?) us) (us.filter fun u => !new.contains u.name) do
       IO.println (ciLine l)
     return 0
+  | ["plan"] => writePlans "."; return 0
+  | "run" :: unit :: cmd :: args =>
+    UnitView.within "." unit fun _ view => do
+      let words := view ++ #[cmd] ++ args
+      let child ← IO.Process.spawn { cmd := words[0]!, args := words.drop 1 }
+      child.wait
   | _ => IO.eprintln usage; return 2
 
 end MitosGate.UnitsCli

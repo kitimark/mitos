@@ -244,6 +244,11 @@ class ProveTests(unittest.TestCase):
         lean, lake = f.base / "lean", f.base / "lake"
         lean.write_text('#!/bin/sh\n[ "$4" = drop ] && : > "$6"\n')
         lake.write_text('#!/bin/sh\necho "$*" >> "$RUNNER_TEMP/commands"\n[ "$5" != "$FAIL" ]\n')
+        # The gate of the lanes. Only `units plan`, which a passing lane calls first, may succeed.
+        gate = f.root / ".lake/build/bin/mitos-gate"
+        gate.parent.mkdir(parents=True)
+        gate.write_text('#!/bin/sh\n[ "$*" = "units plan" ] && echo "$*" >> "$RUNNER_TEMP/commands"\n')
+        gate.chmod(0o755)
         lean.chmod(0o755)
         lake.chmod(0o755)
         f.env.update(PATH=f"{f.base}:{f.env['PATH']}", GITHUB_OUTPUT=str(f.base / "output"))
@@ -276,7 +281,7 @@ class ProveTests(unittest.TestCase):
             result = run("accept", fail)
             expected = checks[:1] if fail == "--lint-only" else checks
             self.assertEqual(commands.read_text().splitlines(),
-                             ["build --no-build mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites", *expected])
+                             ["build --no-build mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites", "units plan", *expected])
             check = self.good if fail == "none" else self.bad
             check(result)
             status = "failure" if result.returncode else "success"
