@@ -69,8 +69,9 @@ to catch a mistake in that decoder.
 ### One durable snapshot
 
 `mitos scan` is to write one file, `snapshot.jsonl`, with the evidence of a scan and none of its
-answers (#1313). Its types, checks and format are in `core/Mitos/Core/Snapshot/`. Until the runner
-switches, it still writes `graph.json`.
+answers (#1313). Its types, checks and format are in `core/Mitos/Core/Snapshot/`. `Mitos.Impl.Snapshot` reads
+and writes it, and `mitos-gate core` judges both. Until the runner switches, it still writes
+`graph.json`.
 
 | Record | Contents |
 |---|---|

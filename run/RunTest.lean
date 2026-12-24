@@ -11,6 +11,7 @@ import RunTest.Suite.LeanLakefile
 import RunTest.Suite.QueryJson
 import RunTest.Suite.Readers
 import RunTest.Suite.Repos
+import RunTest.Suite.SnapshotJson
 
 /-!
 The `lake test` driver of `run/`, `testDriver` in `run/lakefile.toml`: `lake --dir run test`. It
@@ -34,7 +35,8 @@ def suites : List (String × IO (List (String × Bool))) :=
    ("run/RunTest/Suite/LeanLakefile.lean", Suite.LeanLakefile.checks),
    ("run/RunTest/Suite/QueryJson.lean", Suite.QueryJson.checks),
    ("run/RunTest/Suite/Readers.lean", Suite.Readers.checks),
-   ("run/RunTest/Suite/Repos.lean", Suite.Repos.checks)]
+   ("run/RunTest/Suite/Repos.lean", Suite.Repos.checks),
+   ("run/RunTest/Suite/SnapshotJson.lean", Suite.SnapshotJson.checks)]
 
 /-- The record directory, if any, or `none` for arguments the driver does not take. -/
 def parseArgs : List String → Option (Option String)

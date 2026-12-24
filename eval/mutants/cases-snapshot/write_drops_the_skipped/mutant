@@ -1,0 +1,5 @@
+why=Leaves out the files that were not read, so a gap is lost.
+breaks=write_exact
+file=Mitos/Impl/Snapshot.lean
+find=    (writeLines jBuild s.builds line).bind (writeLines jFile s.files)
+replace=    (writeLines jBuild s.builds line).bind (writeLines jFile (s.files.filter fun f => !(f.outcome matches .skipped _)))

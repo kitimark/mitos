@@ -1,0 +1,5 @@
+why=Looks at the start of a file only, so an old graph.json is called malformed.
+breaks=read_version
+file=Mitos/Impl/Snapshot.lean
+find=    | some n => some (.version n)
+replace=    | some _ => some .malformed
