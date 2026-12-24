@@ -214,11 +214,11 @@ namespace MitosGate.CheatsFixture
 open Lean in
 def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
-  -- Every `MitosGate` theorem in this file's import closure. A new imported module
+  -- Every `MitosGate` theorem in this file's import closure, private ones too. A new imported module
   -- is scanned without editing a prefix list. Theorems outside that closure are
   -- not in this environment.
   let theorems := (← getEnv).constants.fold (fun acc n c =>
-    if c.isTheorem && (`MitosGate).isPrefixOf n then acc.push n else acc) #[]
+    if c.isTheorem && (`MitosGate).isPrefixOf (privateToUserName n) then acc.push n else acc) #[]
   let fixtures := theorems.filter fun n =>
     (`MitosGate.IndexMod.Fixture).isPrefixOf n ||
       (`MitosGate.CheatsShard.Fixture).isPrefixOf n ||
