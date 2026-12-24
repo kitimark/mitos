@@ -78,9 +78,8 @@ GitHub may squash-merge that PR once its required checks pass. A later push to a
 `/land` covers ends that command, and the new head needs a new `/land`. See [Land](land.md)
 for cancellation and recovery. For ordinary work no verdict, PASS, reviewer of a given model or
 effort, or claim of which model wrote the code is required. Agents hand off PRs touching the paths
-the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green, and
-`.github/CODEOWNERS` shows the owner each PR on a trusted path. Required CI and normal GitHub
-merge permissions are sufficient. The required `gate` checks that `prove` succeeded in the
+the owner keeps (`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user). `main` is protected: changes arrive by pull request with `gate` green.
+Required CI and normal GitHub merge permissions are sufficient. The required `gate` checks that `prove` succeeded in the
 same run. Label changes do not start CI.
 
 ### Rules for builders
