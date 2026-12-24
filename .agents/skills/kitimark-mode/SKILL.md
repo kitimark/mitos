@@ -123,9 +123,6 @@ owner instead of merging it themselves. This is a rule for agents, not an extra 
 - The user merges every PR that touches a path in the first three bullets above. Those PRs stop
   at green, with one actionable owner handoff (see `references/root.md`). This is the one list of
   paths the user keeps. Other files point here.
-- `.github/CODEOWNERS` is wider on purpose. It also names all of `core/`, so GitHub
-  shows the user those PRs. Agents hand over changes to the spec paths above and may merge the
-  rest after required CI passes. `plan/` has no trusted code, so CODEOWNERS leaves it out.
 - **Outside the repo.** GitHub settings, branch protection, environment network access, pinning
   an issue, anything that sends messages or costs money. Automation that multiplies pushes, such
   as a bot that rebases every open PR on each merge, costs money too. Each push starts CI, so a
