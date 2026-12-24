@@ -149,10 +149,16 @@ def lookGap (j : J) : Option Gap := do
 def lookCoverage (j : J) : Option Coverage :=
   return ⟨← J.get j "read" asNum, ← J.get j "excluded" asNum, ← J.get j "gaps" (asList lookGap)⟩
 
+def lookExclusion : J → Option Exclusion
+  | .str "vendored" => some .vendored | .str "testdata" => some .testdata
+  | .str "ignored" => some .ignored | _ => none
+def lookExcluded (j : J) : Option Excluded :=
+  return ⟨← J.get j "extractor" asStr, ← J.get j "why" lookExclusion⟩
+
 def lookTrace (j : J) : Option Trace := do
   match ← J.get j "kind" asStr with
-  | "no_file" => return .noFile (← J.get j "gaps" (asList asNum))
-  | "no_site" => return .noSite (← J.get j "gaps" (asList asNum))
+  | "no_file" => return .noFile (← J.get j "gaps" (asList asNum)) (← J.get j "excluded" (asList lookExcluded))
+  | "no_site" => return .noSite (← J.get j "gaps" (asList asNum)) (← J.get j "excluded" (asList lookExcluded))
   | "choose" => return .choose (← J.get j "sites" (asList asNum))
   | "site" => return .site (← J.get j "id" asNum) (← J.get j "findings" (asList lookFinding))
   | _ => none
@@ -214,6 +220,7 @@ def lookErrorCode : J → Option ErrorCode
   | .str "unreadable_snapshot" => some .unreadableSnapshot
   | .str "malformed_snapshot" => some .malformedSnapshot
   | .str "unsupported_snapshot_version" => some .unsupportedSnapshotVersion
+  | .str "incomplete_scan" => some .incompleteScan
   | _ => none
 def lookFailure (j : J) : Option Failure :=
   return ⟨← J.get j "code" lookErrorCode, ← J.get j "message" asStr⟩

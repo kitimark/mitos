@@ -46,7 +46,7 @@ def Finding.refs (f : Finding) : List Nat :=
     f.reasons.flatMap Reason.refs
 
 def Trace.refs : Trace → List Nat
-  | .noFile _ | .noSite _ => []
+  | .noFile .. | .noSite .. => []
   | .choose sites => sites
   | .site i fs => i :: fs.flatMap Finding.refs
 
@@ -78,7 +78,7 @@ def Dependencies.premises (d : Dependencies) : List Nat :=
   d.providers ++ d.findings.flatMap Finding.premises
 
 def Body.premises : Body → List Nat
-  | .trace (.noFile _) | .trace (.noSite _) => []
+  | .trace (.noFile ..) | .trace (.noSite ..) => []
   | .trace (.choose sites) => sites
   | .trace (.site i fs) => i :: fs.flatMap Finding.premises
   | .dependencies d | .graph d _ => d.premises
@@ -299,6 +299,9 @@ def Gap.hides (ev : List Placed) (repo path : String) : Gap → Bool
   | .form i => (look ev i).any fun q => q.repo == repo && q.path == path
   | .question .. | .unnamed _ => false
 
+/-- An extractor has one reason for a file, so its name orders the list. -/
+def Excluded.order (a b : Excluded) : Ordering := compare a.extractor b.extractor
+
 /-- The gaps that could hide a call of one file, as positions. -/
 def fileGaps (ev : List Placed) (gaps : List Gap) (repo path : String) : List Nat :=
   (gaps.zipIdx.filter fun g => g.1.hides ev repo path).map (·.2)
@@ -339,8 +342,9 @@ instance (fs : List Finding) : (a : Answer) → Decidable (Joins fs a)
 
 def Trace.Ok (ev : List Placed) (gaps : List Gap) (scopes : List Scope) (repo path : String)
     (byte : Nat) (env : Option String) : Trace → Prop
-  | .noFile gs => gs = fileGaps ev gaps repo path ∧ ∀ p ∈ ev, p.repo = repo → p.path ≠ path
-  | .noSite gs => gs = fileGaps ev gaps repo path
+  | .noFile gs xs => gs = fileGaps ev gaps repo path ∧ Increasing Excluded.order xs ∧
+      ∀ p ∈ ev, p.repo = repo → p.path ≠ path
+  | .noSite gs xs => gs = fileGaps ev gaps repo path ∧ Increasing Excluded.order xs
   | .choose sites => 2 ≤ sites.length ∧ sites.Pairwise (· < ·) ∧ ∀ i ∈ sites, At ev repo path byte i
   | .site i fs =>
     At ev repo path byte i ∧ fs.map (·.topic) = Topic.ofTrace ∧
@@ -361,7 +365,7 @@ def Trace.Ok (ev : List Placed) (gaps : List Gap) (scopes : List Scope) (repo pa
 
 instance Trace.decidableOk (ev : List Placed) (g : List Gap) (ss : List Scope) (repo path : String)
     (b : Nat) (env : Option String) : (t : Trace) → Decidable (t.Ok ev g ss repo path b env)
-  | .noFile _ | .noSite _ | .choose _ | .site .. => by unfold Trace.Ok; infer_instance
+  | .noFile .. | .noSite .. | .choose _ | .site .. => by unfold Trace.Ok; infer_instance
 
 def Dependencies.Ok (ev : List Placed) (gaps : List Gap) (scopes : List Scope) (d : Dependencies) :
     Prop :=

@@ -83,8 +83,13 @@ theorem jGap_inj (a b : Gap) : jGap a = jGap b ↔ a = b := by
   | _ => cases b <;> simp [jGap]
 theorem jCoverage_inj (a b : Coverage) : jCoverage a = jCoverage b ↔ a = b := by
   cases a; cases b; simp [jCoverage, arr_map jGap_inj]
+theorem jExclusion_inj (a b : Exclusion) : jExclusion a = jExclusion b ↔ a = b := by
+  cases a <;> cases b <;> simp [jExclusion]
+theorem jExcluded_inj (a b : Excluded) : jExcluded a = jExcluded b ↔ a = b := by
+  cases a; cases b; simp [jExcluded, jExclusion_inj]
 theorem jTrace_inj (a b : Trace) : jTrace a = jTrace b ↔ a = b := by
-  cases a <;> cases b <;> simp [jTrace, jNums_inj, arr_map jFinding_inj]
+  cases a <;> cases b <;>
+    simp [jTrace, jNums_inj, arr_map jFinding_inj, arr_map jExcluded_inj]
 theorem dependencyFields_inj (a b : Dependencies) :
     dependencyFields a = dependencyFields b ↔ a = b := by
   cases a; cases b; simp [dependencyFields, jNums_inj, arr_map jFinding_inj]
