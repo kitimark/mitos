@@ -76,18 +76,18 @@ def changed (c : Checkout) (path : String) (us : List String) : CheckM (List Boo
 
 def effects (c : Checkout) : CheckM Unit := do
   let suite (n : String) := s!"gate-test/MitosGateTest/Suite/{n}.lean"
-  let us := [suite "ContentId", suite "WorkflowPins", suite "YamlViewProperty", "check/kernel",
+  let us := [suite "WorkflowPins", suite "YamlViewProperty", "check/kernel",
     "examples/acme/Plugins/GoMod.lean", "eval/cheats/admit"]
   for (path, want) in
-    [ ("gate/MitosGate/Vendor.lean", [true, true, true, true, true, true]),
-      ("gate/MitosGate/UnitsCli.lean", [true, true, true, true, true, true]),
-      ("gate/MitosGate/Workflow/CiPins.lean", [true, false, true, true, true, true]),
-      ("gate/MitosGate/Sandbox.lean", [true, true, true, true, false, false]),
-      ("gate/Main.lean", [false, false, true, true, false, false]),
-      ("eval/cheats/admit/expect", [true, true, true, true, true, false]),
-      ("examples/acme/Models/ToyRequire.lean", [true, true, true, true, false, false]),
-      ("core/Mitos/Core/Lines.lean", [true, true, true, false, false, false]),
-      ("gate-test/MitosGateTest/Driver.lean", [false, false, false, true, true, true]) ] ++
+    [ ("gate/MitosGate/Vendor.lean", [true, true, true, true, true]),
+      ("gate/MitosGate/UnitsCli.lean", [true, true, true, true, true]),
+      ("gate/MitosGate/Workflow/CiPins.lean", [false, true, true, true, true]),
+      ("gate/MitosGate/Sandbox.lean", [true, true, true, false, false]),
+      ("gate/Main.lean", [false, true, true, false, false]),
+      ("eval/cheats/admit/expect", [true, true, true, true, false]),
+      ("examples/acme/Models/ToyRequire.lean", [true, true, true, false, false]),
+      ("core/Mitos/Core/Lines.lean", [true, true, false, false, false]),
+      ("gate-test/MitosGateTest/Driver.lean", [false, false, true, true, true]) ] ++
       shared.map (·, us.map fun _ => false) do
     expect s!"{path} is tracked" (c.paths.contains path)
     expectEq s!"which units keep their key after a change of {path}" (← changed c path us) want

@@ -1,6 +1,5 @@
 module
 
-public import MitosGate.ContentId
 public import MitosGate.Parallel
 public import MitosGate.SuitesRecord
 public import MitosGateTest.Plan
@@ -202,7 +201,7 @@ def identity (root : FilePath) (runId : Option String) : IO CheckoutIdentity := 
   else throw <| IO.userError "GITHUB_RUN_ID is not a positive decimal run id"
 
 def digestOf (root : FilePath) (s : Suite) : IO Sha256Hex := do
-  let d ← ContentId.sha256Hex (← IO.FS.readBinFile (root / s.path))
+  let d ← MitosGate.sha256Hex (← IO.FS.readBinFile (root / s.path))
   if h : isLowerHex 64 d = true then return ⟨d, h⟩
   else throw <| IO.userError s!"invalid sha256 digest for {s.path}"
 

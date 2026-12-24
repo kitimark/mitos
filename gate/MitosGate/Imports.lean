@@ -198,7 +198,7 @@ def sayRoots : List String → String
   libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]
 #guard allowedFor "core/Mitos/Core/Graph.lean" == Layer.spec.allowed
 #guard allowedFor "core/Mitos/Core.lean" == Layer.spec.allowed
-#guard allowedFor "gate/MitosGate/ContentId.lean" ==
+#guard allowedFor "gate/MitosGate/Accept.lean" ==
   libraryRoots ++ ["Lean", "MitosGate", "Lake.Toml", "MitosTable", "MitosProtocol.Identifier",
     "MitosProtocol.PathList", "MitosProtocol.PathClass", "MitosProtocol.ByteSplit"]
 #guard allowedFor "core/MitosProtocol.lean" == libraryRoots
