@@ -35,6 +35,12 @@ root = "LeanImports.Main"
 name = "MitosRun"
 srcDir = "../../run"
 
+# The generated Lean headers of the runner's LeanHeader suite, for `lean-imports differential`.
+[[lean_lib]]
+name = "LeanHeaderTexts"
+srcDir = "../../run"
+roots = ["RunTest.Suite.LeanHeader"]
+
 # What the evaluation says of a snapshot that `mitos scan` saved (`run/README.md`).
 [[lean_lib]]
 name = "ScanReport"

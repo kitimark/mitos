@@ -23,6 +23,9 @@ public section
   contexts are the pilot's, as `compare` derives them, and not a scan's.
 * `show` prints what a maintainer can check about the imports of one file: the bytes, the build
   contexts, the candidate providers and the evidence that is missing.
+* `differential` needs no fixture. It compares the scan's `LeanImport` plugin with the pilot's reader
+  and with the parsers of Lean and Lake on the generated headers of the runner's `LeanHeader` suite
+  (`LeanImports.Differential`).
 
 The questions come from the fixture: its files, the folders of `contexts.tsv` and the files that
 each context is asked about. Every other table is read only by `compare`.

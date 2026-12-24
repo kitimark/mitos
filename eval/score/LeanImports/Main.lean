@@ -1,11 +1,13 @@
 module
 
 import LeanImports
+import LeanImports.Differential
 
 open LeanImports Mitos.LeanProvider MitosRun.LeanPilot
 
 def usage : String := "usage: lean-imports compare <fixture-dir>...
        lean-imports admitted <fixture-dir>...
+       lean-imports differential
        lean-imports show <fixture-dir> <repository>/<path>
 Run it from the repository root, on a fixture of eval/oracle/leanimport/testdata."
 
@@ -90,6 +92,9 @@ public def main : List String → IO UInt32
     try
       let same ← (d :: ds).mapM fun d => admittedFixture d
       return if same.all id then 0 else 1
+    catch e => IO.eprintln s!"lean-imports: {e}"; return 2
+  | ["differential"] => do
+    try return if ← LeanImports.Differential.run then 0 else 1
     catch e => IO.eprintln s!"lean-imports: {e}"; return 2
   | ["show", dir, file] => do
     match locOfText file with
