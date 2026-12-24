@@ -246,6 +246,7 @@ core() {
   step "Retired Land writers have no executable path" .github/scripts/land-retirement.test.sh
   step "Every app token is narrowed in trusted" .github/scripts/app-token.test.sh
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
+  step "The nightly ends as the ci run it starts on main ends, and an unknown result fails" .github/scripts/ci-on-main.test.sh
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/prove.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "Every workspace manifest holds core's pins, and Mitos.Core.Spec reaches every spec module" lake exe mitos-gate manifests

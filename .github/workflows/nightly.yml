@@ -10,17 +10,22 @@ permissions:
 
 jobs:
   # The backstop of ci.yml's lane selection: once a day every lane runs on main, on the whole tree
-  # (no file deleted), so what selection or its projection could miss still runs daily.
+  # (no file deleted), so what selection or its projection could miss still runs daily. The job ends
+  # as that run ends, so a red main turns the nightly red.
   ci-on-main:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 120
     permissions:
       actions: write
+      contents: read
     steps:
-      - env:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Run ci on main, and end as it ends
+        env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh workflow run ci.yml --ref main
+        run: .github/scripts/ci-on-main.sh
 
   full:
     runs-on: ubuntu-24.04
@@ -33,14 +38,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # No restored tree: this job rebuilds everything, so a bad cached build cannot hide here.
       - uses: ./.github/actions/setup
         with:
-          tree: cache
+          tree: none
 
       - name: Resources before the heavy steps
         run: .github/scripts/sample-resources.sh before
 
       - run: lake build --wfail
+      # A cold tree lacks the test-only syntax imports that the cheat cases read from it.
+      - run: lake build --wfail LintLibraries
       - run: lake exe mitos-gate imports
       - run: lake exe mitos-gate manifests
       - run: cd core && lake check

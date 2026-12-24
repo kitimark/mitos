@@ -189,7 +189,7 @@ each model corpus with its oracle (but `ProtoRpc` and `ToyRequire`, `eval/oracle
 on any change, checks the go.mod pins online, runs
 `mitos scan` on the 13 pinned repositories with the 20 designated pairs and re-reads every span
 with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
-and runs every lane on main.
+and runs every lane on main, and ends red when that run does. Its `full` job starts with no built tree.
 
 An executable root declares a public `main`, because a private one links another `main` from the
 toolchain that exits 0.
