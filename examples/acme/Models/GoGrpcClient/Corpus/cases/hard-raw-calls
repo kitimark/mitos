@@ -1,0 +1,29 @@
+package p
+
+import "google.golang.org/grpc"
+
+func (s *proxy) forward(ctx C, conn *grpc.ClientConn, opts []grpc.CallOption) error {
+	if err := conn.Invoke(ctx, "/shop.Orders/Get", in, out); err != nil {
+		return err
+	}
+	s.conns[0].Invoke(ctx, method, in, out, opts...)
+	s.pool.next().cc.
+		Invoke(ctx, method, in,
+			out)
+	s.pick(ctx).NewStream(ctx, &desc, method, opts...)
+	grpc.Invoke(ctx, method, in, out, conn)
+	desc.NewStream(ctx, func(a, b, c int) {}, "x")
+	conn.Invoke(ctx, func(a, b, c int) {}, []int{1, 2, 3})
+	conn.NewStream(ctx, "a, b, c")
+	x := conn.Invoke
+	x(ctx, method, in, out)
+	(conn.Invoke)(ctx, method, in, out)
+	conn.Invoke[int](ctx, method, in, out)
+	conn.(grpc.ClientConnInterface).Invoke(ctx, method, in, out)
+	return grpc.ClientConn{}.Invoke(ctx, method, in, out,)
+}
+
+type Invoker interface {
+	Invoke(ctx C, method string, in, out any) error
+	NewStream(ctx C, desc *D, method string) error
+}

@@ -1,0 +1,15 @@
+package p
+
+import "example.test/a/pb"
+
+type local struct{ a A }
+
+func f(ctx C, conn D) {
+	a := pb.NewAClient(conn)
+	a.Get(ctx)
+	use(pb.Options{a: 1}, local{a: nil})
+
+	b := pb.NewBClient(conn)
+	b.Get(ctx)
+	use(map[A]int{b: 1})
+}

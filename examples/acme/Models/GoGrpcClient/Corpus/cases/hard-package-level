@@ -1,0 +1,15 @@
+package p
+
+import "example.test/shop/pb"
+
+var shared = pb.NewAClient(connect())
+
+var name, client = "a", pb.NewBClient(connect())
+
+var ready = pb.NewCClient(connect()).Ready(background)
+
+func init() {
+	shared.Get(ctx)
+	client = pb.NewDClient(connect())
+	client.Get(ctx)
+}

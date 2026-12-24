@@ -1,0 +1,10 @@
+package p
+
+import "example.test/shop/pb"
+
+func run(ctx C, conn D) {
+	functions := pb.NewFunctionsClient(conn)
+	functions.Invoke(ctx, "name", in, out)
+	functions.Invoke(ctx, "name")
+	pb.NewFunctionsClient(conn).NewStream(ctx, "a", "b")
+}

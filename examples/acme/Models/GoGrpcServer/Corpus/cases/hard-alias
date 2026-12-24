@@ -1,0 +1,15 @@
+package main
+
+import (
+	. "example.test/shop/dotted"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"example.test/shop/go-stock/v2"
+)
+
+type Impl = healthpb.UnimplementedHealthServer
+
+func register(s S) {
+	healthpb.RegisterHealthServer(s, &Impl{})
+	stock.RegisterStockServer(s, stock.UnimplementedStockServer{})
+	RegisterDottedServer(s, &DottedImpl{})
+}

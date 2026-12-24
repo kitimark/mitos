@@ -1,0 +1,11 @@
+// Package p says pb.NewAClient(conn).Get(ctx) in a comment.
+package p
+
+import "example.test/a/pb"
+
+const text = `c := pb.NewAClient(conn)
+c.Get(ctx)`
+
+type client = pb.AClient
+
+func f() string { return "conn.Invoke(ctx, method, in, out)" + text }

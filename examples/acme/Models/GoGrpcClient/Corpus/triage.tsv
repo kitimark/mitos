@@ -1,0 +1,43 @@
+# case	missing|extra	issue	type	field=text...
+hard-address	extra	1364	grpc.client-gap	constructor=NewStockClient
+hard-address	missing	1364	grpc.client-call	client=other	package=orderspb	constructor=NewStockClient	receiver=other	method=Bits
+hard-address	missing	1364	grpc.client-call	client=other	package=orderspb	constructor=NewStockClient	receiver=other	method=Get
+hard-assign-forms	extra	1364	grpc.client-gap	constructor=NewCClient
+hard-assign-forms	missing	1364	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Get
+hard-chain	extra	1364	grpc.client-gap	constructor=NewEClient
+hard-chain	missing	1364	grpc.client-call	package=pb	constructor=NewEClient	method=Put
+hard-closures	extra	1364	grpc.client-gap	constructor=NewAClient
+hard-closures	extra	1364	grpc.client-gap	constructor=NewBClient
+hard-closures	missing	1364	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+hard-closures	missing	1364	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+hard-comments	extra	1364	grpc.client-gap	constructor=NewAClient
+hard-comments	missing	1364	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Watch
+hard-declared-names	extra	1364	grpc.client-gap	constructor=NewTypeClient
+hard-extra-uses	missing	1364	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+hard-extra-uses	missing	1364	grpc.client-call	client=f	package=pb	constructor=NewFClient	receiver=f	method=Get
+hard-field-names	extra	1364	grpc.client-gap	constructor=NewAClient
+hard-field-names	missing	1364	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Get
+hard-function-table	extra	1364	grpc.client-gap	constructor=NewAClient
+hard-function-table	extra	1364	grpc.client-gap	constructor=NewBClient
+hard-function-table	extra	1364	grpc.client-gap	constructor=NewCClient
+hard-function-table	missing	1364	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Get
+hard-function-table	missing	1364	grpc.client-call	client=client	package=pb	constructor=NewCClient	receiver=client	method=Put
+hard-function-table	missing	1364	grpc.client-call	client=other	package=pb	constructor=NewBClient	receiver=other	method=Ready
+hard-generic	extra	1364	grpc.client-gap	constructor=NewAClient
+hard-generic	missing	1364	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+hard-goto	extra	1364	grpc.client-gap	constructor=NewAClient
+hard-goto	missing	1364	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+hard-goto	missing	1364	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Put
+hard-local-scope	extra	1364	grpc.client-gap	constructor=NewDClient
+hard-local-scope	missing	1364	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Closure
+hard-local-scope	missing	1364	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-parentheses	missing	1364	grpc.client-call	client=e	package=pb	constructor=NewEClient	receiver=e	method=Put
+hard-reassigned	missing	1364	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-shadowed-package	extra	1364	grpc.client-gap	constructor=NewBClient
+hard-shadowed-package	extra	1364	grpc.client-gap	constructor=NewCClient
+hard-shadowed-package	extra	1364	grpc.client-gap	constructor=NewEClient
+hard-shadowed-package	extra	1364	grpc.client-gap	constructor=NewIClient
+hard-shadowed-package	missing	1364	grpc.client-call	client=c	package=stock	constructor=NewCClient	receiver=c	method=Get
+hard-shadowed-package	missing	1364	grpc.client-call	client=orders	package=orders	constructor=NewEClient	receiver=orders	method=Get
+hard-shadowed-package	missing	1364	grpc.client-call	package=stock	constructor=NewBClient	method=Get
+hard-shadowed-package	missing	1364	grpc.client-call	package=stock	constructor=NewIClient	method=Get

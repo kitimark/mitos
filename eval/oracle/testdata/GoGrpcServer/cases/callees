@@ -1,0 +1,40 @@
+package p
+
+type server struct{}
+
+var RegisterAServer(func(S, any)) = other
+
+var (
+	RegisterBServer(func(S, any))
+	RegisterCServer = other
+)
+
+func RegisterDServer(s S, impl any) {}
+
+type fields struct {
+	RegisterFieldServer(func(S, any))
+}
+
+func f(s S, RegisterEServer(func(S, any))) {
+	RegisterAServer(s, &server{})
+	RegisterBServer(s, server{})
+	RegisterCServer(s, other)
+	RegisterDServer(s, &server{})
+	RegisterEServer(s, &server{})
+	RegisterFServer(s, &server{})
+	{
+		RegisterGServer := RegisterDServer
+		RegisterGServer(s, &server{})
+	}
+	for _, RegisterHServer := range hooks {
+		RegisterHServer(s, &server{})
+	}
+	func(RegisterDServer func(any)) { RegisterDServer(s) }(nil)
+}
+
+func g(RegisterUnusedServer(func(S, any))) {}
+
+func h(s S) {
+	const RegisterIServer(int) = 1
+	RegisterIServer(s)
+}

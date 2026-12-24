@@ -1,0 +1,20 @@
+package main
+
+import "example.test/shop/pb"
+
+type server struct{ next *server }
+
+func register(s S, impls ...any) {
+	pb.RegisterAServer(s, &server{next: &server{}},)
+	pb.RegisterBServer(func(a, b int) S { return s }(1, 2), server{})
+	pb.RegisterCServer(pair())
+	pb.RegisterDServer()
+	pb.RegisterEServer(s, &server{}, impls)
+	pb.RegisterFServer(s, impls...)
+	pb.RegisterGServer(s, server{}.next)
+	pb.RegisterHServer(s, (&server{}).next)
+	pb.RegisterIServer(s, *&server{})
+	pb.RegisterJServer(s, &[]server{{}}[0])
+	pb.RegisterKServer(s, any(&server{}))
+	pb.RegisterLServer(s, func() *server { return &server{} }())
+}

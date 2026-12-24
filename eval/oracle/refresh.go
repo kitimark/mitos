@@ -27,6 +27,8 @@ var oracles = map[string]oracle{
 	"GoImport":      {each(goImport), goTool},
 	"GoEnv":         {each(goEnv), goTool},
 	"GoGrpcStub":    {each(goGrpcStub), goTool},
+	"GoGrpcClient":  {each(goGrpcClient), goTool},
+	"GoGrpcServer":  {each(goGrpcServer), goTool},
 	"GhaUses":       {ghaUses, l4yamlTool},
 	"DeployBinding": {deployBinding, l4yamlTool},
 	"LeanImport":    {leanHeader, leanHeaderTool},

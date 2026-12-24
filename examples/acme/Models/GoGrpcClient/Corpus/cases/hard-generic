@@ -1,0 +1,22 @@
+package p
+
+import "example.test/shop/pb"
+
+type caller[Client interface{ Get(ctx C) }] struct{ client Client }
+
+func (c *caller[Client]) run(ctx C, conn D) {
+	a := pb.NewAClient(conn)
+	a.Get(ctx, call[pb.Request, pb.Reply](ctx, nil))
+	b := pb.NewBClient[pb.Reply](conn)
+	b.Get(ctx)
+	c.client.Get(ctx)
+}
+
+func each[pb interface {
+	NewCClient(D) A
+	NewDClient(D) A
+}](ctx C, conn D, p pb) {
+	p.NewCClient(conn).Get(ctx)
+	d := pb.NewDClient(p, conn)
+	d.Get(ctx)
+}

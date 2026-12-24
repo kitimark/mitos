@@ -1,0 +1,37 @@
+package p
+
+import "example.test/shop/pb"
+
+func scope(ctx C, conn D) {
+	{
+		c := pb.NewAClient(conn)
+		c.First(ctx)
+	}
+	{
+		c := pb.NewBClient(conn)
+		c.Second(ctx)
+	}
+	c.Outside(ctx)
+	{
+		c.Before(ctx)
+		c := pb.NewCClient(conn)
+		{
+			c := c
+			c.Copied(ctx)
+		}
+		var c2 = func() { c.Closure(ctx) }
+		c2()
+	}
+	d := pb.NewDClient(conn)
+	d.Get(ctx)
+	{
+		var d A
+		d.Hidden(ctx)
+		d = nil
+	}
+	for _, d := range list {
+		d.Hidden(ctx)
+	}
+	type e struct{ d A }
+	const f, g = 1, 2
+}

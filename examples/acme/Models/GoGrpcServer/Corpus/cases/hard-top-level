@@ -1,0 +1,17 @@
+package main
+
+import "example.test/shop/go-registry"
+
+var registry = load()
+
+var impl = &server{}
+
+var _ = pb.RegisterAServer(all, impl)
+
+var _ = registry.RegisterBServer(all, &server{})
+
+func init() {
+	copy.RegisterCServer(all, &copy.Impl{})
+	pb.RegisterDServer(all, impl)
+	pb.RegisterEServer(all, &registry.Impl{})
+}

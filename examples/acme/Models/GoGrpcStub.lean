@@ -75,15 +75,6 @@ def header (ts : List Token) : Nat → Option Nat
   | 0 => none
   | i + 1 => if At ts i [.word "func"] then some i else header ts i
 
-/-- The token at `i` starts with `pre`, ends with `post` and has something between. -/
-def named (ts : List Token) (i : Nat) (pre post : String) : Bool :=
-  ts[i]?.any fun t => pre.toList.isPrefixOf t.text && post.toList.isSuffixOf t.text &&
-    decide (pre.toList.length + post.toList.length < t.text.length)
-
-/-- The name in the package clause, which is the first thing in a Go file. -/
-def packageName (ts : List Token) : Option Stretch :=
-  if At ts 0 [.word "package", .ident] then textAt ts 1 else none
-
 /-- `func (c *r) M(` -/
 def method : List Pat :=
   [.word "func", .punct '(', .ident, .punct '*', .ident, .punct ')', .ident, .punct '(']
@@ -217,13 +208,6 @@ def Entry.site : Entry → Stretch
 theorem site_observation (e : Entry) :
     Mitos.site? types e.observation = some ⟨e.site.1, String.utf8Len e.site.2⟩ := by
   rcases e with ⟨_, _, _, _, _ | _, _⟩ | _ | _ <;> rfl
-
-theorem packageName_text {ts : List Token} {p : Stretch} (h : packageName ts = some p) :
-    textAt ts 1 = some p := by
-  unfold packageName at h
-  split at h
-  · exact h
-  · cases h
 
 /-- The parts of a method's entry, and where each stands. -/
 theorem methodAt_parts {ts : List Token} {f : Nat} {e : Entry} (h : methodAt ts f = some e) :

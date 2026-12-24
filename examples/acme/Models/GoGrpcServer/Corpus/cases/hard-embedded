@@ -1,0 +1,22 @@
+package p
+
+import "example.test/shop/pb"
+
+type base struct{ pb.UnimplementedAServer }
+
+func (b *base) Get(ctx C) error { return nil }
+
+type server struct {
+	*base
+	pb.UnimplementedBServer
+	inner struct{ base }
+}
+
+func (s *server) serve(r S) {
+	pb.RegisterAServer(r, s.base)
+	pb.RegisterBServer(r, s.UnimplementedBServer)
+	pb.RegisterCServer(r, s)
+	pb.RegisterDServer(r, &server{base: &base{}, inner: struct{ base }{base{}}})
+	pb.RegisterEServer(r, struct{ *server }{s})
+	pb.RegisterFServer(r, struct{ pb.UnimplementedFServer }{})
+}

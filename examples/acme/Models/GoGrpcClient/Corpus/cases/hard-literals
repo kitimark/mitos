@@ -1,0 +1,13 @@
+package p
+
+import "example.test/shop/pb"
+
+func get(ctx C, conn D) {
+	c := pb.NewAClient(conn)
+	use(`"`, '"', '\'', "\"", '`', "c = nil // ", `
+c := pb.NewOldClient(conn)
+c.Old(ctx)
+}`)
+	c.Get(ctx, "}", '}', `{`, "/*")
+	c.Put(ctx, "*/", '\u007d', '\\', "\\")
+}

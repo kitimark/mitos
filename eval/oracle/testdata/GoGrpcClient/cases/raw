@@ -1,0 +1,18 @@
+package p
+
+func (s *service) f(ctx C, conn D, opts ...O) {
+	conn.Invoke(ctx, "/a.A/Get", in, out)
+	s.cc.Invoke(ctx, "/a.A/Get", in, out, opts...)
+	dial(ctx).Invoke(ctx, "/a.A/Get", in, out)
+	(conn).Invoke(ctx, "/a.A/Get", in, out)
+	stream.NewStream(ctx, desc, "/a.A/Watch")
+	s.conns[0].NewStream(ctx, desc, "/a.A/Watch")
+
+	few.Invoke(ctx, "/a.A/Get", in)
+	short.NewStream(ctx, desc)
+	Invoke(ctx, "/a.A/Get", in, out)
+	(held.Invoke)(ctx, "/a.A/Get", in, out)
+	use(value.Invoke, value.NewStream)
+}
+
+func (s *service) Invoke(ctx C, method string, in, out any) {}

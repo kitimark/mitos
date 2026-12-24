@@ -8,9 +8,9 @@ public import Models.GoLex
 /-!
 # Token patterns
 
-The gRPC models read code that a generator wrote, so what they look for is a fixed row of tokens. A
-model names a row with `At` and takes its fields from positions in it. Where a row must be the only
-one of its kind, `one` gives its position, and gives none when a second one fits.
+What the gRPC models look for is a row of tokens. A model names a row with `At` and takes its fields
+from positions in it. Where a row must be the only one of its kind, `one` gives its position, and
+gives none when a second one fits.
 -/
 
 namespace Models.GoPattern
@@ -116,6 +116,22 @@ theorem one_eq_some_iff {ts : List Token} {p : Nat → Bool} {i : Nat} :
 
 /-- The whole token at `i`. -/
 def textAt (ts : List Token) (i : Nat) : Option Stretch := ts[i]?.map fun t => (t.start, t.text)
+
+/-- The token at `i` starts with `pre`, ends with `post` and has something between. -/
+def named (ts : List Token) (i : Nat) (pre post : String) : Bool :=
+  ts[i]?.any fun t => pre.toList.isPrefixOf t.text && post.toList.isSuffixOf t.text &&
+    decide (pre.toList.length + post.toList.length < t.text.length)
+
+/-- The name in the package clause, which is the first thing in a Go file. -/
+def packageName (ts : List Token) : Option Stretch :=
+  if At ts 0 [.word "package", .ident] then textAt ts 1 else none
+
+theorem packageName_text {ts : List Token} {p : Stretch} (h : packageName ts = some p) :
+    textAt ts 1 = some p := by
+  unfold packageName at h
+  split at h
+  · exact h
+  · cases h
 
 /-- The value of the string literal at `i`, when it is its text and not empty. -/
 def literalAt (ts : List Token) (i : Nat) : Option Stretch :=

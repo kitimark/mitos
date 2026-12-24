@@ -1,0 +1,6 @@
+// Package p says pb.RegisterAServer(s, &server{}) in a comment.
+package p
+
+const text = `pb.RegisterAServer(s, &server{})`
+
+func f() string { return "s.RegisterService(&desc, srv)" + text }

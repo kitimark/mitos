@@ -1,0 +1,24 @@
+package p
+
+import "example.test/shop/pb"
+
+func get(
+	ctx C,
+	conn D,
+) {
+	c :=
+		pb.
+			NewAClient(
+				conn,
+			)
+	c.
+		Get(
+			ctx,
+			nil,
+		)
+	d := pb.NewBClient(conn); d.Get(ctx); if d.Ready(ctx) { d.Put(ctx) }
+	e :=
+		pb.NewCClient(conn).
+			Get(ctx)
+	use(e)
+}

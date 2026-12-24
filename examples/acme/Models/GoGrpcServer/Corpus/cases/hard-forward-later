@@ -1,0 +1,6 @@
+package p
+
+func (w *lazy) RegisterService(desc *D, impl any) {
+	defer func() { w.S.RegisterService(desc, impl) }()
+	desc = clone(desc)
+}

@@ -1,0 +1,30 @@
+package p
+
+type ShopServer interface {
+	Get(ctx C) error
+}
+
+type registrar interface {
+	RegisterService(d *D, impl any)
+	RegisterShopServer(impl ShopServer)
+}
+
+func RegisterShopServer(s registrar, srv ShopServer) {
+	s.RegisterService(&Shop_ServiceDesc, srv)
+}
+
+func (r *recorder) RegisterShopServer(impl ShopServer) { RegisterShopServer(r, impl) }
+
+type options struct {
+	RegisterFieldServer func(s registrar)
+}
+
+var defaults = options{RegisterFieldServer: nil}
+
+func RegisterService(d *D, impl any) {}
+
+func init() {
+	RegisterService(nil, nil)
+	defaults.RegisterFieldServer(nil)
+	defaults.RegisterFieldServer = nil
+}

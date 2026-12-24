@@ -1,0 +1,5 @@
+package p
+
+func registerService(s S) func(desc *D, impl any) {
+	return func(desc *D, impl any) { s.RegisterService(desc, impl) }
+}

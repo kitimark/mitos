@@ -1,0 +1,24 @@
+package p
+
+import "example.test/shop/pb"
+
+func loop(ctx C, conn D, n int) {
+	{
+		goto start
+	}
+start:
+	a := pb.NewAClient(conn)
+	a.Get(ctx)
+	if n > 1 {
+		goto start
+	}
+retry:
+	for b := pb.NewBClient(conn); ; b.Next(ctx) {
+		b.Get(ctx)
+		continue retry
+	}
+	_ = 0
+a:
+	a.Put(ctx)
+	goto a
+}

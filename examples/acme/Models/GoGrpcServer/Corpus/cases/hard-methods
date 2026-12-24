@@ -1,0 +1,27 @@
+package p
+
+type server struct{}
+
+func (s *server) Get(ctx C, in *In) (*Out, error)              { return nil, nil }
+func (s *server) Sum(ctx C, in *In) (out *Out, err error)      { return }
+func (s *server) Watch(in *In, stream Stream[Out]) error       { return nil }
+func (server) Value() error                                    { return nil }
+func (*server) Pointer() (_ int, _ error)                      { return 0, nil }
+func (_ *server) Blank() (a, b error)                          { return nil, nil }
+func (s *server) Callback() func() error                       { return nil }
+func (s *server) Takes(f func() error)                         {}
+func (s *server) Slice() []error                               { return nil }
+func (s *server) PointerTo() *error                            { return nil }
+func (s *server) Custom() (*Out, *Error)                       { return nil, nil }
+func (s *server) Early() (error, int)                          { return nil, 0 }
+func (s *server) lower() error                                 { return nil }
+func (s *server) Ärende() error                                { return nil }
+func (s *server) Get2_x() (map[string]func(int) error, error)  { return nil, nil }
+func (s сервер) Имя() error                                    { return nil }
+func (s сервер) Name() error                                   { return nil }
+func (s *(server)) Parens() error                              { return nil }
+func (s *server) ParensResult() (n int, err (error))           { return }
+func (s *server) External(ctx C) error
+func Plain() error                                             { return nil }
+
+var value = func(s *server) error { return nil }

@@ -1,0 +1,14 @@
+package p
+
+import "example.test/shop/pb"
+
+func hämta(ctx C, conn D) {
+	клиент := pb.NewЗаказClient(conn)
+	клиент.Получить(ctx)
+	é, note := 1, "é := nil"
+	use(é, note)
+	c := pb.NewÅClient(conn)
+	c.Get(ctx)
+	ç := c2
+	ç.Hidden(ctx)
+}

@@ -1,0 +1,8 @@
+package p
+
+func (s *server) RegisterService(sd *D, impl any) {
+again:
+	s.inner.RegisterService(sd, impl)
+	sd = nil
+	goto again
+}

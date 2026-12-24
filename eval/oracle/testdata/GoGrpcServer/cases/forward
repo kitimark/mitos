@@ -1,0 +1,12 @@
+package p
+
+func (s *server) RegisterService(sd *D, impl any) {
+	if sd != nil {
+		s.inner.RegisterService(sd, impl)
+	}
+}
+
+func (c *changed) RegisterService(sd *D, impl any) {
+	sd = &D{}
+	c.inner.RegisterService(sd, impl)
+}

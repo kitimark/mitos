@@ -1,0 +1,23 @@
+package p
+
+import "example.test/shop/pb"
+
+type RegisterShopServer func(s S, impl any)
+
+type hooks struct {
+	shop  RegisterShopServer
+	other pb.RegisterStockServer
+}
+
+func (r RegisterShopServer) run(s S) { r(s, nil) }
+
+func apply(s S, register RegisterElsewhereServer, all ...pb.RegisterStockServer) RegisterShopServer {
+	var last *RegisterElsewhereServer
+	seen := map[string][]RegisterElsewhereServer{}
+	if shop, ok := pick(s).(RegisterElsewhereServer); ok {
+		use(shop, last, seen, all)
+	}
+	return RegisterShopServer(register)
+}
+
+func table() any { return RegisterValueServer }

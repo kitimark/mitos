@@ -1,0 +1,20 @@
+package files
+
+type server struct{}
+
+func (s *server) Get(ctx C, in *In) (*Out, error)          { return nil, nil }
+func (server) Unnamed() error                              { return nil }
+func (s server) Named(a, b int) (n int, err error)         { return }
+func (s *server) Watch(in *In, stream Stream) error        { return nil }
+func (s *box[T]) Generic() error                           { return nil }
+func (s *server) private() error                           { return nil }
+func (s *server) Étude() error                             { return nil }
+func (s *server) First() (error, bool)                     { return nil, true }
+func (s *server) Nothing()                                 {}
+func (s *server) Wrapped() (n int, err pkg.error)          { return }
+func (s *server) Bodyless() error
+func Function() error { return nil }
+
+type api interface {
+	Declared() error
+}

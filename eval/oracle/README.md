@@ -62,6 +62,13 @@ eval/oracle/refresh.sh --check
   | GoGrpcStub | `grpc.stub-method` | `package`, `constructor`, `client`, `method`, `constant` when the call names one, `operation` |
   | | `grpc.stub-gap` | `package`, `constructor`, `client`, `method` |
   | | `grpc.stub-service` | `package`, `register`, `descriptor`, `service` |
+  | GoGrpcClient | `grpc.client-call` | `client` for a variable, `package`, `constructor`, `receiver` for a variable, `method` |
+  | | `grpc.client-gap` | `constructor` |
+  | | `grpc.raw-call` | `receiver` when a name stands before the last dot, `call` |
+  | GoGrpcServer | `grpc.registration` | `package` when the call names one, `register` |
+  | | `grpc.registration-gap`, `grpc.handler-gap` | `register` |
+  | | `grpc.handler` | `register`, `package` when the type has one, `type` |
+  | | `go.method` | `package`, `type`, `method` |
   | ProtoRpc (written by [`protorpc/`](#protorpc), not by this tool) | `proto.rpc` | `package` when the file has one, `service`, `method` |
   | | `proto.rpc-gap` | `method` |
   | DeployBinding | `deploy.workload` | `environment`, `workload`, `program` |
@@ -124,6 +131,42 @@ them.
     `x.ServiceDesc{…}` with a `ServiceName` that is a string literal, and assigns nowhere else.
   - It checks no types, so it does not ask whether `cc` is a gRPC connection. A client that another
     generator writes in the same form gives rows too.
+- **GoGrpcClient** (`gogrpcclient.go`): the same parse, and go/types of the same release on that one
+  file (`goscoped.go`), which tells what each name of the file means. It reads no other file and no
+  import, so it knows no type from outside. A name `q` that the file does not declare counts as an
+  imported package, because the last part of an import's path need not be its package's name. go/types
+  skips some code that it cannot type, such as a function literal in a map with a key of an unknown
+  type. There go/parser's object resolution answers. Parentheses around a form make it another form.
+  - A *constructor call* is a call `New…Client(conn)`, with something between and one argument. A
+    conversion to a type of that name is no call.
+  - `x := q.NewAClient(conn)`, a statement of its own in a block or a clause body, also after a label,
+    sets the client `x`. Each call `x.M(…)` gives a `grpc.client-call`, in nested blocks and function
+    literals too. It gives none when code in the block assigns `x` or takes `&x`.
+    `q.NewAClient(conn).M(…)` gives a row without `client` and `receiver`.
+  - A `grpc.client-gap` is a constructor call that gives no such row, or whose `x` is also used in
+    another way: passed on, returned, compared, or as `x.M` with no call. `x` as the key of a literal of
+    an unknown type `q.T{x: 1}` is the name of a field. `q.NewAClient` with no call, for any `q`, is a
+    gap too, and a `NewAClient` alone is not.
+  - A `grpc.raw-call` is any call `….Invoke(…)` with at least four arguments or `….NewStream(…)` with
+    at least three. Nothing says that the receiver is a gRPC connection.
+- **GoGrpcServer** (`gogrpcserver.go`): the same reading of names and forms.
+  - A call `Register…Server(…)` or `q.Register…Server(…)` is a `grpc.registration`, and one through
+    another selector, or of a name `Register…Server` that the file declares as a variable, a
+    constant or a parameter, is a `grpc.registration-gap`. So is each use of such a name that is no call, and
+    `x.RegisterService` with an argument or with no call. A declaration is no use, also with its type in
+    brackets, as in `var RegisterAServer(T)`, and neither is a name that stands for a type. A method
+    named `RegisterService` that passes on its own first parameter, unchanged, gives no row.
+  - Each of these calls gives one `grpc.handler` or one `grpc.handler-gap`. The type is read from a
+    second argument of two, not spread as `x...`, that is `T{…}`, `&T{…}`, `p.T{…}` or `&p.T{…}`, a variable that a statement
+    `x := …` sets to one of them, or the receiver of the method around the call. `T` is a type that the
+    file declares at package level or does not declare. An alias counts under its own name. A variable
+    keeps its type in Go, so an assignment to it, or `&x`, changes no row.
+  - The first parameter of such a `RegisterService` must keep its value until the call. A change is an
+    assignment to the name or `&x`, and not a write to a field. It counts when it stands before the call,
+    on another branch too. It also counts when it stands after the call and may run first: in a loop or a
+    `goto` around both, or when the call is in a function literal that is not called in place.
+  - A `go.method` is a method declaration of a type `T` that is not generic, with a name that starts
+    with `A` to `Z` and `error` as its last result. The file does not say whether it serves an RPC.
 - <a id="protorpc"></a>**ProtoRpc** (`protorpc/`): `github.com/bufbuild/protocompile` v0.14.1 parses
   the case to a FileDescriptorProto. It gives one `proto.rpc` row for each method of each service. It
   resolves no import, type or option, so it accepts some files that `protoc` rejects. A package name
@@ -261,14 +304,15 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
 
 **The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of
-DeployBinding, GhaUses, GoEnv, GoGrpcStub, GoImport, GoMod, LeanImport and ProtoRpc on files of the
+DeployBinding, GhaUses, GoEnv, GoGrpcClient, GoGrpcServer, GoGrpcStub, GoImport, GoMod, LeanImport
+and ProtoRpc on files of the
 pinned repositories, such as Kubernetes, grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI, Traefik,
 Mathlib and Batteries.
 The model corpora hold only cases written here, so no upstream file is committed. Each model has a
 folder `<M>/`: its `pins.tsv` names each file by its commit, path, blob and licence,
 `trace/fetch-pins.sh` puts the files in `<M>/repos/`, which Git ignores, and `want.tsv` lists the
 rows that the oracle reads, with the file's `repository/path` as the case. `TestUpstream`, which
-`test.sh` runs, compares them for the six oracles of this module, and `protorpc/`'s `TestUpstream`,
+`test.sh` runs, compares them for the eight oracles of this module, and `protorpc/`'s `TestUpstream`,
 run by hand as above, compares ProtoRpc. For GoMod the repository column is the case of
 `eval/diff/pins.tsv`: `mitos-diff pins` checks each fetched `go.mod` against its pinned hash,
 `mitos-diff --refresh-upstream` writes its `want.tsv`, and `mitos scan --pinned` reads the folder as
