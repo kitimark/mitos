@@ -288,6 +288,8 @@ def coreCases : List (String × String × Bool) :=
     ("tab before a later import", "import Init\n\timport Lean\n\ndef x : Nat := 1\n", false),
     ("import Lean", "import Lean\n\ndef x : Nat := 1\n", false),
     ("import Mitos.«..».Lean", "import Mitos.«..».Lean\n\ndef x : Nat := 1\n", false),
+    ("import Models, which only the plugin layer allows",
+      "import Models.ToyRequire\n\ndef x : Nat := 1\n", false),
     ("library imports",
       "import Mathlib.Data.List.Nodup\nimport Cslib.Foundations.Data.HasFresh\n\ndef x : Nat := 1\n", true),
     ("module header with every import modifier",
