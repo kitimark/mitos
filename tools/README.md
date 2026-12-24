@@ -17,7 +17,8 @@ command, retry time, visible request and withdrawal without contacting GitHub.
 
 Put a direct child in `tools/BenchTest/Suite/` or `tools/PRTest/Suite/`. Declare
 one `@[mitos_suite]` with `module := this_module%`. Record meaningful checks with
-`expect`. Give independent suites their own files. For a child process, check
+`expect`. Give independent suites their own files. Add
+the suite's row to `gate/MitosGate/Workflow/Units.lean`, with the files it reads. For a child process, check
 its status and its expected output so skipping a test cannot count as success.
 Place other fixtures outside these directories.
 

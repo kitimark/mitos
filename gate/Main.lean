@@ -112,7 +112,10 @@ def usage : String := s!"usage:
                                                  case directory; publish the logs into <dir>
   mitos-gate suites verify [--native] [--prefix <name>] [--root <dir>] --job <name>=<status>... --shards <n> <dir>...
                                                  verify gate suite shard records against Git HEAD and
-                                                 job conclusions, failing closed on any gap or mismatch"
+                                                 job conclusions, failing closed on any gap or mismatch
+  mitos-gate units check <checkout>              fail when a suite has no row in the table of CI units
+  mitos-gate units report <base> <head>          print which CI units of the checkout <head> depend on
+                                                 nothing that differs from the checkout <base>"
 
 partial def parseAccept (args : List String) (c : Accept.Config) : Except String Accept.Config :=
   match args with
@@ -164,6 +167,7 @@ def cli (args : List String) : IO UInt32 := do
   | "cheats" :: rest => CheatsRun.cli rest usage
   | "workflow" :: rest => WorkflowCli.cli rest usage
   | "suites" :: rest => SuitesCli.cli rest usage
+  | "units" :: rest => UnitsCli.cli rest usage
   | _ => IO.eprintln usage; return 2
 
 public def main (args : List String) : IO UInt32 := do

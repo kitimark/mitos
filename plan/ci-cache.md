@@ -1,8 +1,8 @@
 # CI verdict cache, per Lean module
 
 **Status.** Design, 24 December 2026. It replaces the first design, which cached whole CI checks. Stage
-1 (the nightly and the L4YAML pin) is built in #1514, and the keys with their proofs in #1517. CI does
-not use them yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
+1 (the nightly and the L4YAML pin) is built in #1514, the keys with their proofs in #1517, and the table of
+units with a report on each PR in #1518. CI skips nothing yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
 small units linked by their dependencies, as golangci-lint does it.
 
 **Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
@@ -57,6 +57,19 @@ suites together, and equal shares for mutant cases. I listed by hand which files
 model leaves out queueing, `build` (63 s), `rules` and `prove`. It counts a unit as rerun when its key
 differs from the parent commit's.
 
+**Update, 24 December 2026: the last row needs one more change.** For the table of #1518 I traced which
+files each suite and one case of each other kind open in a run. Judging a plugin or a cheat case opens
+every model and all of `core/Mitos/`, not only its own model, which is what the replay above assumed. The
+same replay with the table gives:
+
+| | Test work, median | Test work, mean |
+|---|---|---|
+| The files that CI opens today | 46 min | 34 min |
+| The same, but judging sees only its own model and the core files it imports | 16 min | 29 min |
+
+So most of the gain at the median comes with #1520, which gives each unit only its own files. Units with
+no fixed inputs, such as the suites that read every tracked file, are not in these numbers.
+
 ## Design
 
 ### One graph
@@ -76,17 +89,25 @@ anything else, but never a receipt, because no unit with one passes.
 
 ### Units
 
+The table is `gate/MitosGate/Workflow/Units.lean`. It says what each unit depends on today:
+
 | Units | Count | Depends on, besides the salt |
 |---|---|---|
-| `lake test` suites | 55 | the suite's imports, its commands, its files |
-| Cheat cases | 113 | the case, `ToyRequire` and its model, `Mitos.Core`, the judging commands |
-| Plugins (`accept`) | 5 | the plugin, its model and corpus, `Mitos.Core`, the judging commands |
-| Mutant cases | 109 | the case, the modules of the resolver or of one of the two codecs, the mutant runner |
-| Core contracts | 3 | the modules of the resolver or of one of the two codecs, `CoreContract` |
-| Scorecard fixtures | 3 | the fixture, the scorer, the resolver, the plugins, the judging commands |
+| `lake test` suites | 53 | the suite's imports, its commands, its files |
+| Cheat cases | 113 | the case, every model and plugin, `core/Mitos/`, the judging commands |
+| Plugins (`accept`) | 6 | the plugin, every model, `core/Mitos/`, the judging commands |
+| Mutant cases | 109 | the case, all of `core/`, the mutant runner |
+| Mutant suites | 3 | all of `core/`, all of `eval/mutants/` |
+| Scorecard fixtures | 3 | the fixture, the scorer and what it imports |
+| Whole checks | 6 | their folders (What must stay whole) |
 
-The other 8 units are whole checks (What must stay whole). The times on this page are of 279 units,
-when there were 93 mutant cases and two contracts.
+The times on this page are of 279 units, when there were 93 mutant cases and 5 plugins.
+
+A cheat case, plugin, mutant case or fixture is a unit because its files are there. A suite needs a row, and
+`prove` fails without one on every PR. Six suites are no unit and always run: four read every tracked
+file, and two are about the set of mutant cases. Four cheat cases import a module by a name that the reader
+refuses, on purpose, so they have no key and always run. The checks with no unit also always run: the
+`rules` job, and the build, import, manifest, lint and script steps of the lanes.
 
 `accept` already follows imports: gate 0 keeps only the core files that a plugin reaches
 (`Surface.surfaceClosure`).
@@ -145,8 +166,8 @@ of units, such as "some mutant breaks every obligation". No single unit can show
 
 ## What is proved, and what is assumed
 
-The model is in `gate/MitosGate/Workflow/UnitCache.lean`, and the encoding and the reader of a checkout
-are in the folder beside it. The proofs use only `propext`, `Quot.sound` and `Classical.choice`, and
+The model is in `gate/MitosGate/Workflow/UnitCache.lean`, the encoding and the reader of a checkout are
+in the folder beside it, and the units are in `Units.lean`. The proofs use only `propext`, `Quot.sound` and `Classical.choice`, and
 Mathlib's `ReflTransGen` and `Set.InjOn`.
 
 | Theorem | In words |
@@ -157,12 +178,16 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `encode_injective` | Different inputs give different texts to hash |
 | `node_spec` | A file's dependencies are exactly the tracked files it imports, and any other import is a plain name under a pinned library's root |
 | `honest_cons` | Storing a pass keeps the ledger honest |
+| `listed` | Every file that belongs to a unit by its place has that unit, but for the six suites that always run |
+| `problems_eq_nil` | An accepted table has one row for every other suite and command, and no two of its units share a name |
+| `shared_mem` | Every unit depends on every input of the salt |
+| `key_sound` | Units that the report calls unchanged reach the same files in both commits |
 
 | Assumption | What supports it |
 |---|---|
 | A unit's verdict depends only on its dependencies (`Check.sees`) | The sandbox, the checks above, and the nightly for the network, clock and runner image |
 | The same inputs give the same verdict | The nightly. A flaky test breaks it |
-| No two units share a name, counting every unit that still has a receipt | To be checked when CI lists the units (#1518). A retired name must not be reused while its receipts last |
+| No two units share a name, counting every unit that still has a receipt | `Suite.Units` checks the units of one commit. A unit's name is its path, and how a path is run is fixed by files in its key, so a retired name that comes back with the same key is the same run |
 | Every receipt records a real pass | Only a `main` run writes the ledger |
 | SHA-256 gives no two texts that CI hashed the same digest | Standard. No hash of bounded length is injective on every text, so the theorem names only these |
 
@@ -192,8 +217,9 @@ does not stop either.
 Each is one PR or a few. All touch paths the owner merges.
 
 1. **Fix the backstop.** Built in #1514. The canary's verdict is still open.
-2. **Compute the graph and report.** The keys and their proof in Lean. PRs print what they would skip and
-   run everything. This tests the savings table on real PRs.
+2. **Compute the graph and report.** The keys and their proof in Lean. The `units-report` job of a PR says
+   what a cache would skip, with the base commit's code, and every check still runs. This tests the
+   savings table on real PRs.
 3. **Isolate units.** Declared commands and files, the sandbox, and the `@[export]` check. Useful alone,
    because it finds hidden dependencies.
 4. **Receipts in shadow mode.** Write the ledger on `main`. Go on when 100 PR runs and 7 nightlies show no

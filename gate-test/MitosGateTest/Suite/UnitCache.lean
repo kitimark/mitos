@@ -29,7 +29,7 @@ def names : List String := files.map (·.1)
 
 def keys (dir : FilePath) (dirs : List FilePath := ["src", "lib"]) : IO (List (Option String)) := do
   Workspace.git dir #["add", "-A"] |> discard
-  let nodes ← read dir dirs
+  let nodes := (← read dir dirs).nodes
   names.mapM (keyOf nodes)
 
 /-- After `change`, exactly the files of `moved` have another key, and those of `lost` have none. -/
@@ -52,7 +52,7 @@ def case (name : String) (moved lost : List String) (change : FilePath → IO Un
 def chain : List String := ["src/Top.lean", "src/Mid.lean", "src/Leaf.lean"]
 
 def checkout (root : FilePath) : CheckM Unit := do
-  let nodes ← read root ["core", "gate", "gate/vendor/l4yaml", "gate-test", "tools"]
+  let nodes := (← read root ["core", "gate", "gate/vendor/l4yaml", "gate-test", "tools"]).nodes
   for path in ["gate/Main.lean", "gate-test/MitosGateTest/Main.lean"] do
     expect s!"{path} has a key" (← keyOf nodes path).isSome
 

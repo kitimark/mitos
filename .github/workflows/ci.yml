@@ -252,6 +252,27 @@ jobs:
       - name: Generated mutants that the approved proofs let through (warning only)
         run: .github/scripts/mutants-warn.sh "$BASE_REF"
 
+  # A report, not a check: neither prove nor gate waits for it, and its script exits 0 and warns. It says which CI units
+  # the pull request leaves unchanged. The base commit's gate computes it.
+  units-report:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tree: cache
+      - name: What a cache per CI unit would skip (report only)
+        run: .github/scripts/units-report.sh
+
   # Runs when a job before it failed, so a failed or cancelled job becomes a failed prove.
   prove:
     needs: [rules, build, lane]

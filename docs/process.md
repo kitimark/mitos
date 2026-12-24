@@ -165,7 +165,7 @@ in `lake build --wfail`.
 | `lake build` | the gate and the core spec compile | any Lean change |
 | `lake exe mitos-gate imports` | checks import roots under `core/`, `gate/`, `gate-test/` and `tools/`. See `--policy` for the table | any import change |
 | `lake exe mitos-gate manifests` | `Mitos.Core.Spec` reaches every spec module in this checkout's `core/`; the root, `examples/acme`, `eval/score` and `eval/mutants` `lake-manifest.json` list core's git packages at the same URL, revision and `subDir`, and take `mitos-core`, `mitos` and `acme` from this checkout's own folders; `eval/diff`'s lists no package. `run/` has its own check, `mitos-gate run-boundary` | any change under `core/`, to a pin or to a `lake-manifest.json` |
-| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row | changes under `gate/`, `gate-test/` or `tools/` |
+| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row. A new suite needs a row in `gate/MitosGate/Workflow/Units.lean` with the commands it runs and the files it reads | changes under `gate/`, `gate-test/` or `tools/` |
 | `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists, one of which runs the compiled JSON codec on JSONTestSuite (`run/RunTest/Json/`), and one of which compares the example query responses (`run/RunTest/Query/`) with their schema and runs the compiled response codec on them | any change under `run/`, to the JSON codec or to the query contract |
 | `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
 | `lake exe mitos-gate core --paranoid` | the resolver, the JSON codec and the codec of query responses each prove exactly what `gate/MitosGate/CoreContract.lean` states, on every kernel, and every `Obligation` of the spec has a contract or is on the pending list. It generates the Challenge, so a bare `lake comparator` in `core/` has nothing to compare | any change under `core/`, or to the contract |
@@ -213,6 +213,11 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   `.github/scripts/runner-inputs.sh` packs. That separates local inputs. It does not prevent
   network access or replace the plugin sandbox.
 - **A change to the table** is a change under `gate/`: every lane runs, and the owner merges it.
+- **The units report.** On a pull request the `units-report` job says in its summary which CI units
+  depend on nothing that the pull request changed, and their test time (`plan/ci-cache.md`). It skips
+  nothing. `prove` and `gate` do not wait for it, and an error in its script is a warning. Land waits
+  for the whole `ci` run, so also for this job. `prove` fails when a suite has no
+  row in the table of units.
 
 ### Review keeps meaning
 

@@ -168,6 +168,9 @@ allowed=(
   # then clone the synthetic repositories. The lane tests exercise scan with disposable
   # fixtures only. They never call snapshot, prepare, sample or run.
   tools/Bench/observe.py=8
+  # The units-report job, which is no lane and deletes nothing: it checks out the base commit, and the
+  # merge commit beside it, and compares their files. No check depends on it.
+  .github/scripts/units-report.sh=2
 )
 printf '%s\n' "${allowed[@]}" | grep -v '^ *#' | sort > "$work/allowed"
 git_reads "$here" > "$work/found"
@@ -385,7 +388,8 @@ expect "the calls, in order" "$(cat calls)" \
 "suites verify --native --job lane=success --shards 1 gate-test-logs/gate-tests-0
 suites verify --prefix lean-tests --job lane=success --shards 4 lean-test-logs/lean-tests-0 lean-test-logs/lean-tests-1 lean-test-logs/lean-tests-2 lean-test-logs/lean-tests-3
 suites verify --prefix run-tests --job lane=success --shards 1 run-test-logs/run-tests-0
-cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2"
+cheats aggregate --checks success --shards success --merged merged shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2
+units check ."
 for sel in '' '{}' '[["core"]]' '[] []' null nope; do
   expect "a selection '$sel' fails prove" "$(prove_run SELECTED="$sel")" fail
   expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
@@ -395,12 +399,14 @@ expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
 expect "a selection of a retired eval lane fails prove" "$(prove_run SELECTED='["eval","eval-1","eval-2"]')" fail
 expect "a selection of one eval lane fails prove" "$(prove_run SELECTED='["eval"]')" fail
 expect "the eval selection passes prove" "$(prove_run SELECTED='["eval","eval-1"]')" pass
-expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
+expect "and only the table of units was checked" "$(cat calls)" "units check ."
 expect "an obsolete gate-tests shard fails" "$(prove_run SELECTED='["gate-tests-1"]')" fail
 expect "a complete selection verifies every gate-tests shard" "$(prove_run SELECTED='["gate-tests-0"]')" pass
-expect "and one suites verify ran" "$(wc -l < calls)" 1
+expect "and one suites verify ran, and the table of units was checked" "$(cat calls)" \
+"suites verify --native --job lane=success --shards 1 gate-test-logs/gate-tests-0
+units check ."
 expect "no lane selected and the lane job skipped passes prove" "$(prove_run SELECTED='[]' LANES=skipped)" pass
-expect "and nothing ran" "$(wc -l 2>/dev/null < calls || echo 0)" 0
+expect "and only the table of units was checked" "$(cat calls)" "units check ."
 expect "no lane selected but the lane job ran fails prove" "$(prove_run SELECTED='[]')" fail
 expect "a selected lane that was skipped fails prove" "$(prove_run SELECTED='["core"]' LANES=skipped)" fail
 expect "a lane that failed fails prove before anything runs" "$(prove_run LANES=failure)" fail
@@ -410,11 +416,15 @@ expect "a build that failed fails prove" "$(prove_run BUILD=failure)" fail
 expect "rules that failed fail prove" "$(prove_run RULES=failure)" fail
 expect "a cancelled lane fails prove" "$(prove_run LANES=cancelled)" fail
 expect "the PR worker requires verification" "$(prove_run SELECTED="$ACCEPT_FIXTURE")" pass
-expect "acceptance is the only receipt" "$(cat calls)" "accept-ci verify --shards $ACCEPT_COUNT success $work/e/tmp/accept-logs"
+expect "acceptance is the only receipt" "$(cat calls)" \
+"accept-ci verify --shards $ACCEPT_COUNT success $work/e/tmp/accept-logs
+units check ."
 expect "incomplete or unknown acceptance worker fails" "$(prove_run SELECTED='["accept-1"]')" fail
 expect "a failed verification cannot pass" "$(prove_run STUB_FAIL=accept-ci SELECTED="$pr_inventory")" fail
 expect "a failed suites verify fails prove" "$(prove_run STUB_FAIL=suites)" fail
 expect "a failed corpus fails prove" "$(prove_run STUB_FAIL=cheats)" fail
+expect "a suite with no row in the table of units fails prove" "$(prove_run STUB_FAIL=units)" fail
+expect "also when no lane is selected" "$(prove_run STUB_FAIL=units SELECTED='[]' LANES=skipped)" fail
 expect "an aggregate that wrote no merged logs fails prove" "$(prove_run NO_MERGED=1)" fail
 rm -f "$work/e/tmp/lake-tree.tar.zst"
 expect "a run without the build job's tree fails prove" "$(prove_run)" fail
