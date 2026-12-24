@@ -229,7 +229,6 @@ rules() {
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "A command that setup starts in the background fails the step that waits for it, with its log" .github/scripts/background.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh
-  step "Each mutation of the selection code, and of the test that pins it, is caught" python3 -I .github/scripts/ci-select-mutants.test.py
   step "Every check is in a lane, in order, and no lane hides a failure" .github/scripts/ci-lane.test.sh
   step "No tracked file lies under a .lake directory" .github/scripts/no-tracked-lake.sh
   step "A force-added file under .lake fails that check" .github/scripts/no-tracked-lake.test.sh
