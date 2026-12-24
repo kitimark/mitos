@@ -200,36 +200,18 @@ A pull request runs the lanes that read what it changes; main runs every lane, o
 once a day. The table of areas and lanes is `gate/MitosGate/Workflow/CiSelect.lean`, with its
 theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
 
-- **The base selects.** The base commit's table selects, before any code of the pull request
-  runs, so a pull request cannot pick its own lanes. Selection fails closed: when the selector
-  fails or its result is not a list of known lanes, every lane runs.
-- **Prove checks the selected lanes.** Before unpacking the gate, the shell checks the job
-  results independently. The built gate's `workflow evidence plan` then requires unique names
-  from the selector inventory, complete shard groups, and the Lean and runner tests together.
-  Only an explicit empty list permits a skipped matrix. The adapter records each family after
-  its verifier succeeds. `workflow evidence confirm` checks that list against the same job
-  results and selection. A bad selection at this stage fails the run.
-- **Shared paths.** The Lean modules of `gate/` are read by every lane but `kernel`: every such lane
-  runs one linked binary, and no projection can tell which of its modules a lane uses. A pull
-  request that changes only paths no lane reads (docs, plans, tasks, agent rules) selects no lane;
-  `gate` still runs.
-- **The kernel lane.** `kernel` runs `cd core && lake check` alone, the sandboxed kernel replay of
-  core. It reads only the shared area: `core/`, the toolchain and every pin, `.github/` and every
-  path no row names. A pull request that changes only the gate, its tests, the example workspace,
-  the tools, the runner or the cheat corpus skips it. Its projection deletes those files, so it
-  does not check the handed-over gate tree. `core` still builds core and runs
-  `mitos-gate core --paranoid` on every pull request that selects it.
-- **Runner inputs.** When selected, `run-tests-0` starts on a fresh hosted runner without a
-  checkout. Build packs the tracked paths in `.github/scripts/runner-inputs.sh` and the commit
-  and tree IDs. Setup extracts the gate binary and core dependencies from this run's build.
-  The suite can use Git in its temporary fixture repositories. The job checks that an omitted
-  file cannot be read or restored from the checkout. In its own checkout, `prove` verifies the
-  run, revision, suite inventory, source hashes and results. This separates local inputs. It
-  does not prevent network access or replace the plugin sandbox.
-- **Projection.** Other matrix lanes delete tracked files outside their areas on pull requests.
-  Git objects remain available there, so `.github/scripts/ci-select.test.sh` still checks Git
-  readers except the three runner fixture readers. The daily run covers every lane. The `rules`,
-  `prove` and `gate` jobs delete nothing.
+- **What selects a lane.** That file and `.github/scripts/ci-select.test.sh` hold and explain the
+  rules: the base commit's table selects, a failed selection runs every lane, and `prove` checks
+  what was selected (`gate/MitosGate/Workflow/Evidence.lean`). A pull request that changes only
+  paths no lane reads (docs, plans, tasks, agent rules) selects no lane; `gate` still runs.
+- **No finer rows for the gate.** Every lane but `kernel` runs one linked gate binary, and no
+  projection can tell which of its modules a lane uses. So do not add a row for one module.
+- **What projection misses.** On a pull request a lane deletes the tracked files it does not read,
+  so a new read of one fails. A read through Git's objects still succeeds, so
+  `.github/scripts/ci-select.test.sh` lists the lane code that may do that.
+- **What the runner lane does not isolate.** `run-tests-0` has no checkout, only the files that
+  `.github/scripts/runner-inputs.sh` packs. That separates local inputs. It does not prevent
+  network access or replace the plugin sandbox.
 - **A change to the table** is a change under `gate/`: every lane runs, and the owner merges it.
 
 ### Review keeps meaning
@@ -340,24 +322,15 @@ carries that case. Gate 8 names the Phase 3 human review of the model and corpus
 
 Each `eval/cheats/<case>/` is an attack: it overlays the example workspace's plugin, model modules
 or corpus data, and its `expect` file says how the full gate must end and how the run with lint
-skipped must end, so a check after gate 1 stays pinned even where lint also stops the case. Each
-case gets two runs: `--lint-only`, which stops after gate 1, and `--skip-lint`. The full gate's
-result is the lint run's when that rejects, and the other run's when lint passes, so no gate after
-lint runs twice (`CheatsRun.full_gateSteps`). The keys and their parser are in
-`gate/MitosGate/Cheats.lean`; an unknown key or a key given twice is an error. `why=` states the
-attack in the present tense: what the case does and what it would get accepted, with no history.
-`lake exe mitos-gate cheats` makes both runs of every case, each in a fresh copy of the workspace.
-CI uploads the `cheat-logs` artifact when the run selected the cheat shards.
+skipped must end, so a check after gate 1 stays pinned even where lint also stops the case. The
+keys and their parser are in `gate/MitosGate/Cheats.lean`. `why=` states the attack in the present
+tense: what the case does and what it would get accepted, with no history.
 
-For three shards, `CheatsRun.shardOrder` puts five rows of measured cases first. Each column
-goes to one worker by index modulo three. Keep the remaining names in alphabetical order.
-With other shard counts the entire list stays alphabetical.
-
-To recalibrate, compare both runs of each case in `timing.tsv` across several successful runs. Count
-a second of exclusive work as four worker-seconds at `--jobs 4`. Check the slowest shard and the
-time through `gate`, including queue delays. The hints are compiled into the gate. Neither the
-worker nor the verifier reads prior timings. Both derive the partition from the live directory.
-Inspect it with `lake exe mitos-gate cheats --list --shard 0/3` and residues 1 and 2.
+`threeShardPrefix` in `gate/MitosGate/CheatsRun.lean` balances the three CI shards. To recalibrate
+it, compare both runs of each case in `timing.tsv` across several successful runs. Count a second
+of exclusive work as four worker-seconds at `--jobs 4`. Check the slowest shard and the time
+through `gate`, including queue delays. Inspect the result with
+`lake exe mitos-gate cheats --list --shard 0/3` and residues 1 and 2.
 
 ### Security fixes
 
