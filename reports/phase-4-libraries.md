@@ -29,7 +29,7 @@ for their claims are met.
 | Need | Reuse | Check separately |
 |---|---|---|
 | Import occurrence | [Gate header parsing](../gate/MitosGate/ImportsCli.lean) and [Lean's header syntax](https://github.com/leanprover/lean4/blob/v4.37.1/src/Lean/Elab/Import.lean#L29-L43) | A list of names loses spans and modifiers. Retain repeated imports and prove coverage for the supported grammar. |
-| Provider and impact | [Lake pin checks and module inventory](../gate/MitosGate/Lock.lean), [loaded modules](../gate/MitosGate/Loaded.lean) and the existing reachability proof | Check the source root and build context. Prove the typed module step and its projection. Keep the repository impact theorem. |
+| Provider and impact | [Lake pin checks and module inventory](../gate/MitosGate/Manifests.lean), [loaded modules](../gate/MitosGate/Loaded.lean) and the existing reachability proof | Check the source root and build context. Prove the typed module step and its projection. Keep the repository impact theorem. |
 | Declaration and proof navigation | [Lean reference metadata](https://github.com/leanprover/lean4/blob/v4.37.1/src/Lean/Server/References.lean#L206-L216), [constant traversal](../gate/MitosGate/SuitesAudit.lean) | Match artifacts to pinned inputs, convert editor ranges to checked UTF-8 spans and disclose omitted bodies, generated helpers and unresolved references. |
 
 ## Why own the response codec

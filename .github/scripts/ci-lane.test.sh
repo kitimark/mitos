@@ -10,6 +10,8 @@ helpers='classify select_lanes project selected_lanes diff_runner oracle_test sc
 
 inventory=$(cat <<'LIST'
 rules|python3 .agents/scripts/agents-skills.py check
+rules|python3 -I .github/scripts/doc-links.py
+rules|python3 -I .github/scripts/doc-links.test.py
 rules|.github/scripts/vendor-provenance.test.sh
 rules|.github/scripts/vendor-provenance.sh --if-changed
 rules|.claude/scripts/pstack.test.sh
