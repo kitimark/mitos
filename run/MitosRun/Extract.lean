@@ -856,26 +856,6 @@ theorem parseDigestLine_eq_ok {l plugin digest : String}
     · cases h
   · cases h
 
-private theorem mapM_ok_mem {α β : Type} {f : α → Except String β} :
-    ∀ {xs : List α} {ys : List β}, xs.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = .ok y
-  | [], ys, h => by
-    simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at h
-    simp [← h]
-  | x :: xs, ys, h => by
-    simp only [List.mapM_cons, bind, Except.bind, pure, Except.pure] at h
-    split at h
-    · cases h
-    · rename_i y hy
-      split at h
-      · cases h
-      · rename_i zs hz
-        cases h
-        intro w hw
-        rcases List.mem_cons.mp hw with rfl | hw
-        · exact ⟨x, by simp, hy⟩
-        · obtain ⟨v, hv, e⟩ := mapM_ok_mem hz w hw
-          exact ⟨v, by simp [hv], e⟩
-
 /-- Every plugin the runner calls is an identifier that comes with a digest, and none comes twice,
 so a report never holds two digests for one plugin. -/
 theorem parseDigests_ok {out : String} {ps : List (String × String)} (h : parseDigests out = .ok ps) :
@@ -891,7 +871,7 @@ theorem parseDigests_ok {out : String} {ps : List (String × String)} (h : parse
       · rename_i hp
         cases h
         refine ⟨fun p hm => ?_, (of_decide_eq_true hp).imp fun {a b} h (e : a = b) => ?_⟩
-        · obtain ⟨l, -, hl⟩ := mapM_ok_mem hq p hm
+        · obtain ⟨l, -, hl⟩ := mem_of_mapM_ok hq p hm
           exact (parseDigestLine_eq_ok hl).2.symm
         · subst e
           exact Std.lt_irrefl h

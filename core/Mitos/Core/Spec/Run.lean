@@ -98,20 +98,8 @@ def registrations (decl : List String) (i : Identity) (ps : List Placed) : List 
 
 theorem mapM_eq_some_iff {α β : Type} {f : α → Option β} {as : List α} {bs : List β} :
     as.mapM f = some bs ↔ as.map f = bs.map some := by
-  induction as generalizing bs with
-  | nil => cases bs <;> simp
-  | cons a as ih =>
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-      Option.some.injEq, List.map_cons, ih]
-    constructor
-    · rintro ⟨b, hb, bs', hbs, rfl⟩
-      simp [hb, hbs]
-    · cases bs with
-      | nil => simp
-      | cons b bs =>
-        intro h
-        simp only [List.map_cons, List.cons.injEq] at h
-        exact ⟨b, h.1, bs, h.2, rfl⟩
+  rw [List.mapM_eq_some_iff_forall₂, ← List.forall₂_eq_eq_eq, List.forall₂_map_left_iff,
+    List.forall₂_map_right_iff]
 
 theorem read_eq_some {m : Mark} {text : String} {o : Observation} (h : m.read text = some o) :
     o.mark = m ∧ FieldsRead text o := by
