@@ -32,7 +32,6 @@ build|project build
 build|lake build --wfail "${targets[@]}"
 build|standalone_gate
 build|pack_tree
-core|.github/scripts/land-retirement.test.sh
 core|.github/scripts/app-token.test.sh
 core|.github/scripts/nightly-baseline.test.sh
 core|.github/scripts/ci-on-main.test.sh

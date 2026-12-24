@@ -571,12 +571,6 @@ def run (ctx : Context) : CheckM Unit := do
   let root := ctx.root
   IO.FS.withTempDir fun tmp => do
     check root root "the live workflows are accepted"
-    -- the retired landing workflow, under three names and as a display name
-    for name in ["land.yml", "land.yaml", "Land.YML"] do
-      added root tmp ("retired-" ++ name) name "jobs: {}\n" (refused "retired land workflow")
-    added root tmp "retired-display-name" "report.yaml"
-      "name: \"land\"\npermissions:\n  issues: write\njobs:\n  report:\n    steps:\n      - run: true\n"
-      (refused "retired land workflow")
     -- the app-token mint
     for (name, text, rule) in mintCases do
       added root tmp name "extra.yaml" text (refused rule)

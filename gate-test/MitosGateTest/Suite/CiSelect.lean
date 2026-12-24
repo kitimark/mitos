@@ -114,7 +114,7 @@ def run (ctx : Context) : CheckM Unit := do
       (code == 0 && out.isEmpty && err.isEmpty && result == some "[\"core\",\"eval\"]\n")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "drop"
-      (paths ["docs/a.md", "gate/Main.lean", "plan/phase-3.md", ".claude/scripts/land.sh"]) ["build"]
+      (paths ["docs/a.md", "gate/Main.lean", "plan/phase-3.md", "lean-toolchain"]) ["build"]
     expect "drop: the files of areas a job does not read, NUL-terminated, and no shared file"
       (code == 0 && out.isEmpty && err.isEmpty && result == some "docs/a.md\x00plan/phase-3.md\x00")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"

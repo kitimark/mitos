@@ -94,11 +94,8 @@ def isScript (f : String) : Bool := scriptExts.any (hasSuffix · f)
 def fixtureDirs : List String := ["workflow-fixtures"]
 
 /-- The table. A folder row needs a file below the folder; the last row makes every path that no
-other row names shared. The first two rows keep shared the retired Land files that core's
-land-retirement.test.sh checks stay absent: land.sh, land-queue.py and a file under lib/. -/
+other row names shared. -/
 def narrow : List String → Area
-  | ".claude" :: "scripts" :: "lib" :: _ :: _ => .shared
-  | [".claude", "scripts", "land.sh"] | [".claude", "scripts", "land-queue.py"] => .shared
   -- The benchmark usage parity fixture invokes the existing local helper.
   | [".agents", "scripts", "pilot-usage.py"] => .shared
   | "docs" :: _ :: _ | "plan" :: _ :: _ | "tasks" :: _ :: _ | "reports" :: _ :: _
@@ -333,13 +330,6 @@ theorem cheats_wide (hs : segments path = "eval" :: "cheats" :: rest) :
   rw [hs]
   cases rest <;> simp [narrow]
 
-/-- The retired Land scripts that core's guard reads are shared. -/
-theorem land_shared (hs : segments path = [".claude", "scripts", n])
-    (h : n = "land.sh" ∨ n = "land-queue.py") : areaOf path = .shared := by
-  apply shared_of_narrow
-  rw [hs]
-  rcases h with rfl | rfl <;> simp [narrow]
-
 def knownFamilies : List String :=
   ["core", "eval", "gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept", "kernel"]
 
@@ -478,7 +468,7 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
   select ciLanes [p] == ciLanes && drop "build" [p] == [] && ciLanes.all fun lane => drop lane [p] == []
 
 #guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",
-  "gate/land_capture.py", ".claude/scripts/land.sh"] == [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh"]
+  "gate/land_capture.py", "lean-toolchain"] == [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh"]
 #guard [".github/scripts/land-command/test_land.py", "gate/workflow-tree-check.py",
     "gate/vendor-test.sh", "gate/workflow-fixtures/cases.json"].all fun path =>
   (select ciLanes [path]).contains "gate-tests-0" && drop "gate-tests-0" [path] == []
@@ -515,8 +505,8 @@ no row names: every lane but `kernel`. A lakefile, a bad segment or `gate` itsel
     ["run/RunTest.lean"]].all (select ciLanes · == ciLanes.erase "kernel")
 /- Core, the workflow side, every lakefile or pin name anywhere, and every unknown path: every lane,
 `kernel` included. -/
-#guard [["core/Mitos/Core/Spec.lean"], [".github/workflows/ci.yml"], [".claude/scripts/land.sh"],
-    ["examples/acme/lakefile.toml"], ["gate-test/MitosGateTest/Suite/X.lean", "core/Mitos/Impl/Resolve.lean"], [".claude/scripts/lib/land-snapshot.sh"], ["lean-toolchain"],
+#guard [["core/Mitos/Core/Spec.lean"], [".github/workflows/ci.yml"],
+    ["examples/acme/lakefile.toml"], ["gate-test/MitosGateTest/Suite/X.lean", "core/Mitos/Impl/Resolve.lean"], ["lean-toolchain"],
     ["eval/score/lakefile.toml"], ["docs/lakefile.toml"], ["tasks/x/.gitattributes"],
     ["docs/.gitignore"], ["plan/lakefile.lean"], ["docs/a/lake-manifest.json"], ["research_notes/.gitmodules"],
     ["docs/a/lean-toolchain"], ["eval/diff/lean-toolchain"], [".claude/hooks/lakefile.toml"],
@@ -539,9 +529,9 @@ workspace and every file no lane reads. -/
     "eval/diff/x", "gate/land_capture.py", "docs/a.md"]
 /- A lane this table does not know runs on any change. -/
 #guard select ["core", "new-lane-0"] ["docs/process.md"] == ["new-lane-0"]
-#guard drop "eval" ["gate/Main.lean", "eval/diff/x", "docs/a.md", ".claude/scripts/land.sh",
+#guard drop "eval" ["gate/Main.lean", "eval/diff/x", "docs/a.md", "lean-toolchain",
     "gate/land_capture.py"] == ["docs/a.md", "gate/land_capture.py"]
-#guard drop "core" ["docs/a.md", "run/Main.lean", ".claude/scripts/land.sh",
+#guard drop "core" ["docs/a.md", "run/Main.lean", "lean-toolchain",
   ".claude/scripts/pre-pr-check.sh", "eval/score/S.lean", "gate/land_capture.py"] ==
   ["docs/a.md", ".claude/scripts/pre-pr-check.sh", "eval/score/S.lean"]
 #guard drop "cheat-shard" ["gate/land_capture.py", "gate/workflow-fixtures/alias.yml",

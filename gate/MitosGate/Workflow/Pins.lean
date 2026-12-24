@@ -62,9 +62,6 @@ def run (root : System.FilePath) : IO UInt32 := do
     return 2
   let mut files : List (String × Doc) := []
   for entry in entries.qsort (·.fileName < ·.fileName) do
-    if ["land.yml", "land.yaml"].contains entry.fileName.toLower then
-      IO.eprintln "workflow pins: refused retired land workflow"
-      return 1
     if entry.path.extension == some "yml" || entry.path.extension == some "yaml" then
       let source ← try IO.FS.readFile entry.path catch _ =>
         IO.eprintln "workflow pins: workflow file IO error"
@@ -74,9 +71,6 @@ def run (root : System.FilePath) : IO UInt32 := do
         IO.eprintln "workflow pins: reader-refusal"
         return 1
       | .ok doc =>
-        if textAt? doc [.key "name"] == some "land" then
-          IO.eprintln "workflow pins: refused retired land workflow"
-          return 1
         files := files ++ [(entry.fileName, doc)]
   if requiredNames.any (fun name => (files.lookup name).isNone) then
     IO.eprintln "workflow pins: required workflow missing"
