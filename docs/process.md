@@ -93,8 +93,6 @@ same run. Label changes do not start CI.
 - **Counterexample exit.** If the agent finds a counterexample to a statement (checked with
   `decide` or Plausible), it stops and opens a spec issue with it. That is a success: it found a
   bug in a statement or a model. Rewriting the statement itself is never allowed.
-- **Parallelism.** At most about three builders at once. Tasks that touch `core/` run one at a
-  time, because proofs there depend on each other and proof merge conflicts are expensive.
 
 ### Libraries
 
