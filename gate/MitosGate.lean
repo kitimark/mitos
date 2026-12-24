@@ -15,6 +15,7 @@ public import MitosGate.ContentId
 public import MitosGate.CheatsRun
 public import MitosGate.SandboxCli
 public import MitosGate.WorkflowCli
+public import MitosGate.Workflow.UnitCache.Read
 public import MitosGate.SuitesCli
 public import MitosGate.Worker
 

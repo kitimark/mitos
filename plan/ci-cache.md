@@ -1,8 +1,9 @@
 # CI verdict cache, per Lean module
 
 **Status.** Design, 24 December 2026. It replaces the first design, which cached whole CI checks. Stage
-1 (the nightly and the L4YAML pin) is built in #1514. Nothing below is built. The owner asked for this
-version on 24 December 2026: small units linked by their dependencies, as golangci-lint does it.
+1 (the nightly and the L4YAML pin) is built in #1514, and the keys with their proofs in #1517. CI does
+not use them yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
+small units linked by their dependencies, as golangci-lint does it.
 
 **Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
 theorem says that the result equals a full run. The nightly uses no cache.
@@ -15,7 +16,7 @@ Yes, for most of the test time. The rule is the one golangci-lint uses:
 |---|---|---|
 | Unit | a Go package | a test suite, cheat case, plugin or mutant case |
 | Follows | Go imports | Lean imports |
-| Key | hash of own files and the keys of all imports, transitively (`HashModeNeedAllDeps`) | the same |
+| Key | hash of own files and the keys of all imports, transitively (`HashModeNeedAllDeps`) | one hash of the unit and of everything it reaches |
 | Salt: a change re-checks all | linter binary, settings, `go.mod`, Go environment | toolchain, pins, `ci.yml`, `ci-lane.sh`, setup |
 | Stored | the package's issues | only "this key passed" |
 
@@ -68,9 +69,10 @@ Every node has a name, a text and a list of what it depends on:
 - **Unit:** depends on its module or case folder, the test driver, the commands it runs, the files it
   reads, and the salt.
 
-`key(node) = SHA-256(name, text, dependency names, dependency keys)`. The text
-of a file includes its mode. A missing file or a cycle gives no
-key, and a unit with no key runs.
+The key of a unit is the SHA-256 of its name and of every node it reaches: each one's name, file mode,
+text and dependency names. `CodeAudit.closure`, the search that the gate's audits already use, finds
+those nodes. A missing file gives no key, and a unit with no key runs. An import cycle gets a key like
+anything else, but never a receipt, because no unit with one passes.
 
 ### Units
 
@@ -142,23 +144,26 @@ of units, such as "some mutant breaks every obligation". No single unit can show
 
 ## What is proved, and what is assumed
 
-Lean 4.37.1 accepts the model below, with only `propext`, `Quot.sound` and `Classical.choice`.
+The model is in `gate/MitosGate/Workflow/UnitCache.lean`, and the encoding and the reader of a checkout
+are in the folder beside it. The proofs use only `propext`, `Quot.sound` and `Classical.choice`, and
+Mathlib's `ReflTransGen` and `Set.InjOn`.
 
 | Theorem | In words |
 |---|---|
-| `gate_eq_full` | The cached gate and the full run give the same verdict |
-| `key_sound` | Equal keys mean that everything the unit depends on is equal, at any depth |
-| `changed_misses` | A change re-checks every unit that depends on it |
-| `unrelated_keeps` | A change re-checks nothing else |
+| `gate_eq_full` | The cached gate and the full run give the same verdict, also when the ledger holds receipts of units that no longer exist |
+| `input_eq_iff` | What a key hashes is the same exactly when nothing the unit reaches changed, at any depth |
+| `input_isSome_iff` | A key is missing only when a file is |
+| `encode_injective` | Different inputs give different texts to hash |
+| `node_spec` | A file's dependencies are exactly the tracked files it imports, and any other import is a plain name under a pinned library's root |
 | `honest_cons` | Storing a pass keeps the ledger honest |
-| `red_nightly` | If the nightly is red after a green gate, a receipt was dishonest or a digest collided |
 
 | Assumption | What supports it |
 |---|---|
 | A unit's verdict depends only on its dependencies (`Check.sees`) | The sandbox, the checks above, and the nightly for the network, clock and runner image |
 | The same inputs give the same verdict | The nightly. A flaky test breaks it |
+| No two units share a name, counting every unit that still has a receipt | To be checked when CI lists the units (#1518). A retired name must not be reused while its receipts last |
 | Every receipt records a real pass | Only a `main` run writes the ledger |
-| SHA-256 has no collision among our files | Standard |
+| SHA-256 gives no two texts that CI hashed the same digest | Standard. No hash of bounded length is injective on every text, so the theorem names only these |
 
 `Check.sees` is the weak point. The proof cannot show that a declared list is complete, only that the
 cache is right when it is. The shell and YAML around the model are glue, and tests cover them.
@@ -211,205 +216,3 @@ Accepted on 24 December 2026:
 
 4. There is no second trusted program. The first design split out `mitos-judge`. This one keeps one gate
    binary, with the three checks in Design instead.
-
-## The Lean model
-
-It imports only `Init`. Save it as a file and run `lean -DwarningAsError=true <file>`.
-
-```lean
-module
-
-public section
-
-/-! Prototype: when may CI take a unit's earlier pass instead of running it? Imports only `Init`. -/
-namespace MitosGate.Workflow.UnitCache
-
-/-- What the checkout holds under a name: a text, and the names it depends on. A node is a Lean module
-(its imports), a data file (nothing), or a unit (its module, its commands, its data, the salt). -/
-abbrev Repo := String → Option (String × List String)
-
-/-- `x` is `m`, or something that `m` depends on, directly or not. -/
-inductive Reach (r : Repo) : String → String → Prop where
-  | refl (m : String) : Reach r m m
-  | step : r m = some (src, deps) → d ∈ deps → Reach r d x → Reach r m x
-
-/-- A digest of a node: its name, its text, its dependencies, and their keys. -/
-abbrev Digest := String → String → List String → List String → String
-
-/-- The assumption about SHA-256: no two nodes share a digest. -/
-def Injective (h : Digest) : Prop :=
-  ∀ m s d k m' s' d' k', h m s d k = h m' s' d' k' → m = m' ∧ s = s' ∧ d = d' ∧ k = k'
-
-/-- Every element, or nothing when one is missing. -/
-def every : List (Option String) → Option (List String)
-  | [] => some []
-  | none :: _ => none
-  | some k :: ks => (every ks).map (k :: ·)
-
-/-- The key of a node. A missing file, or an import chain longer than the fuel, gives no key. -/
-def key (h : Digest) : Nat → Repo → String → Option String
-  | 0, _, _ => none
-  | n + 1, r, m =>
-    match r m with
-    | none => none
-    | some (src, deps) => (every (deps.map (key h n r))).map (h m src deps)
-
-/-- Lists of keys that agree come from keys that agree. -/
-theorem every_agree {f g : String → Option String} : ∀ {l : List String} {ks : List String},
-    every (l.map f) = some ks → every (l.map g) = some ks → ∀ x ∈ l, ∃ k, f x = some k ∧ g x = some k
-  | [], _, _, _, x, hx => nomatch hx
-  | a :: l, ks, hf, hg, x, hx => by
-    cases ha : f a <;> simp only [List.map_cons, ha, every, reduceCtorEq] at hf
-    cases hb : g a <;> simp only [List.map_cons, hb, every, reduceCtorEq] at hg
-    obtain ⟨as, h1, rfl⟩ := Option.map_eq_some_iff.mp hf
-    obtain ⟨bs, h2, e⟩ := Option.map_eq_some_iff.mp hg
-    obtain ⟨rfl, rfl⟩ := List.cons.inj e
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact ⟨_, ha, hb⟩
-    · exact every_agree h1 h2 x hx
-
-/-- **Equal keys, equal inputs.** Everything the node depends on is the same in both checkouts. -/
-theorem key_sound (inj : Injective h) : ∀ {n n' : Nat} {m k : String},
-    key h n r m = some k → key h n' r' m = some k → ∀ x, Reach r m x → r x = r' x
-  | 0, _, _, _, hk, _, _, _ => by simp [key] at hk
-  | _, 0, _, _, _, hk, _, _ => by simp [key] at hk
-  | n + 1, n' + 1, m, k, hk, hk', x, hx => by
-    cases e : r m with
-    | none => simp [key, e] at hk
-    | some p =>
-    cases e' : r' m with
-    | none => simp [key, e'] at hk'
-    | some p' =>
-    obtain ⟨s, d⟩ := p
-    obtain ⟨s', d'⟩ := p'
-    simp only [key, e] at hk
-    simp only [key, e'] at hk'
-    obtain ⟨ks, h1, rfl⟩ := Option.map_eq_some_iff.mp hk
-    obtain ⟨ks', h2, eq⟩ := Option.map_eq_some_iff.mp hk'
-    obtain ⟨-, rfl, rfl, rfl⟩ := inj _ _ _ _ _ _ _ _ eq
-    cases hx with
-    | refl => rw [e, e']
-    | step hm hd hr =>
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (e.symm.trans hm))
-      obtain ⟨c, a, b⟩ := every_agree h1 h2 _ hd
-      exact key_sound inj a b x hr
-
-/-- **A change re-checks what depends on it.** -/
-theorem changed_misses (inj : Injective h) (hk : key h n r m = some k) (hx : Reach r m x)
-    (ne : r x ≠ r' x) : key h n' r' m ≠ some k :=
-  fun hk' => ne (key_sound inj hk hk' x hx)
-
-/-- **And nothing else.** A node keeps its key when nothing it depends on changed. -/
-theorem unrelated_keeps : ∀ {n : Nat} {m : String}, (∀ x, Reach r m x → r x = r' x) →
-    key h n r m = key h n r' m
-  | 0, _, _ => rfl
-  | n + 1, m, same => by
-    simp only [key, ← same m (.refl m)]
-    cases e : r m with
-    | none => rfl
-    | some p =>
-      have : p.2.map (key h n r) = p.2.map (key h n r') :=
-        List.map_congr_left fun d hd => unrelated_keeps fun x hx => same x (.step e hd hx)
-      simp only [this]
-
-/-- A unit: its node, and its verdict on a checkout. `sees` is the assumption that CI enforces by
-removing every other file: the verdict depends only on what the node depends on. -/
-structure Check where
-  node : String
-  body : Repo → Bool
-  sees : ∀ r r', (∀ x, Reach r node x → r x = r' x) → body r = body r'
-
-/-- A unit has a receipt when it has a key and the ledger holds that key. -/
-def hit (h : Digest) (n : Nat) (ledger : List String) (r : Repo) (c : Check) : Bool :=
-  match key h n r c.node with
-  | some k => ledger.contains k
-  | none => false
-
-/-- The units a run executes. -/
-def todo (h : Digest) (n : Nat) (ledger : List String) (cs : List Check) (r : Repo) : List Check :=
-  cs.filter fun c => !hit h n ledger r c
-
-/-- The gate: every unit without a receipt ran and passed. -/
-def gate (h : Digest) (n : Nat) (ledger : List String) (cs : List Check) (r : Repo) : Bool :=
-  (todo h n ledger cs r).all (·.body r)
-
-/-- The nightly: every unit runs. It takes no ledger. -/
-def full (cs : List Check) (r : Repo) : Bool := cs.all (·.body r)
-
-/-- Every key in the ledger that names a unit was stored after that unit passed. -/
-def Honest (h : Digest) (ledger : List String) (cs : List Check) : Prop :=
-  ∀ k ∈ ledger, ∀ c ∈ cs, ∀ n r, key h n r c.node = some k →
-    ∃ n' r', key h n' r' c.node = some k ∧ c.body r' = true
-
-/-- A hit stands for a pass on the checkout at hand. -/
-theorem hit_sound (inj : Injective h) (ok : Honest h ledger cs) (hc : c ∈ cs)
-    (hh : hit h n ledger r c = true) : c.body r = true := by
-  unfold hit at hh
-  split at hh
-  · next k hk =>
-    obtain ⟨n', r', hk', pass⟩ := ok k (List.contains_iff_mem.mp hh) c hc n r hk
-    rw [c.sees r r' (key_sound inj hk hk'), pass]
-  · contradiction
-
-/-- **The main theorem.** The cached gate and the full run give the same verdict. -/
-theorem gate_eq_full (inj : Injective h) (ok : Honest h ledger cs) :
-    gate h n ledger cs r = full cs r := by
-  rw [Bool.eq_iff_iff]
-  simp only [gate, full, todo, List.all_eq_true, List.mem_filter, Bool.not_eq_true', and_imp]
-  refine ⟨fun g c hc => ?_, fun f c hc _ => f c hc⟩
-  cases hh : hit h n ledger r c with
-  | true => exact hit_sound inj ok hc hh
-  | false => exact g c hc hh
-
-/-- With no receipts every unit runs, so the nightly is the cached gate on an empty ledger. -/
-theorem todo_nil : todo h n [] cs r = cs := by
-  simp only [todo, List.filter_eq_self]
-  intro c _
-  unfold hit
-  split <;> simp
-
-/-- Two nodes never share a key, so a receipt cannot serve another unit. -/
-theorem key_name (inj : Injective h) (a : key h n r m = some k) (b : key h n' r' m' = some k) :
-    m = m' := by
-  cases n <;> cases n' <;> simp only [key, reduceCtorEq] at a b
-  split at a <;> try contradiction
-  split at b <;> try contradiction
-  obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp a
-  obtain ⟨_, -, e⟩ := Option.map_eq_some_iff.mp b
-  exact (inj _ _ _ _ _ _ _ _ e).1.symm
-
-/-- Storing the key of a pass keeps the ledger honest, when each node belongs to one unit. -/
-theorem honest_cons (inj : Injective h) (ok : Honest h ledger cs)
-    (uniq : ∀ a ∈ cs, ∀ b ∈ cs, a.node = b.node → a = b) (hc : c ∈ cs)
-    (hk : key h n r c.node = some k) (pass : c.body r = true) : Honest h (k :: ledger) cs := by
-  intro k' hk' d hd n' r' e
-  rcases List.mem_cons.mp hk' with rfl | hk'
-  · obtain rfl := uniq c hc d hd (key_name inj hk e)
-    exact ⟨n, r, hk, pass⟩
-  · exact ok k' hk' d hd n' r' e
-
-/-- What a red nightly after a green gate proves: a digest collided or a receipt is not honest. -/
-theorem red_nightly (g : gate h n ledger cs r = true) (f : full cs r = false) :
-    ¬(Injective h ∧ Honest h ledger cs) := by
-  rintro ⟨inj, ok⟩
-  rw [gate_eq_full inj ok, f] at g
-  contradiction
-
-/- `A` imports `B`; `C` imports nothing. A change to `B` changes the keys of `A` and `B` only. -/
-private def show' : Digest := fun m s d k => toString (repr (m, s, d, k))
-private def base : Repo
-  | "A" => some ("a", ["B"]) | "B" => some ("b", []) | "C" => some ("c", []) | _ => none
-private def edit : Repo
-  | "B" => some ("b2", []) | m => base m
-private def loop : Repo
-  | "A" => some ("a", ["A"]) | _ => none
-#guard ["A", "B", "C"].map (fun m => key show' 9 base m == key show' 9 edit m) == [false, false, true]
-#guard (key show' 9 base "A").isSome && (key show' 9 loop "A").isNone && (key show' 9 base "D").isNone
-
-#print axioms gate_eq_full
-#print axioms changed_misses
-#print axioms unrelated_keeps
-#print axioms honest_cons
-#print axioms red_nightly
-end MitosGate.Workflow.UnitCache
-```
