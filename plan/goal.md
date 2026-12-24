@@ -62,7 +62,7 @@ tracks implementation.
 | Capability | Baseline | Phase 4 |
 |---|---|---|
 | Pinned scan and offline queries | `scan`, `providers`, `consumers`, `explain` and `verify` on saved graphs | Retain the questions, graph view and Git verification over one evidence snapshot |
-| GoMod, GoImport, GoEnv and GhaUses | [Accepted plugins](../examples/acme/accepted) | Reprove affected contracts and check all four on the pinned regression corpus |
+| GoMod, GoImport, GoEnv and GhaUses | [Accepted plugins](../examples/acme/Plugins) | Reprove affected contracts and check all four on the pinned regression corpus |
 | Go import links | Exact matches to module declarations | Preserve exact matches and distinguish packages from modules. Broader prefix resolution follows later. |
 | File role and coverage | File selection and recorded skips | Classify roles, isolate tests and disclose gaps per question |
 | Call, contract, registration and definition | No end-to-end query | Direct Go gRPC trace, including candidate source locations |

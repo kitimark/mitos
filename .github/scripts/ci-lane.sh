@@ -217,6 +217,8 @@ cheat_run() {
 
 rules() {
   step "Neutral skill tree matches the roster" python3 .agents/scripts/agents-skills.py check
+  step "Every relative link in the docs, and every repository path the rule files name, is in the tree" python3 -I .github/scripts/doc-links.py
+  step "A dead link, a dead path and an empty listing fail that check" python3 -I .github/scripts/doc-links.test.py
   step "Vendor checks reject changed bytes, imports and unsafe metadata" .github/scripts/vendor-provenance.test.sh
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
   step "The pstack sync and check scripts copy upstream bytes and refuse a changed one" .claude/scripts/pstack.test.sh

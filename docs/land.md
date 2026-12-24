@@ -1,8 +1,8 @@
 # Land: merges on the owner's /land
 
 How `.github/workflows/land-command.yml` and `.github/scripts/land-command/land.py` behave.
-`.github/scripts/land-command/test_land.py` pins them. Which PRs the owner merges is in `CLAUDE.md`, What stays
-with the user.
+`.github/scripts/land-command/test_land.py` pins them. Which PRs the owner merges is in
+`.claude/skills/kitimark-mode/SKILL.md`, What stays with the user.
 
 ## Commands
 
