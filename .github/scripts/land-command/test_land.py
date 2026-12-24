@@ -92,6 +92,8 @@ class OwnerCommand(unittest.TestCase):
         self.stacks = []
         self.auto = None
         self.active = set()
+        self.twin = False
+        self.jobs = {"total_count": 2, "jobs": [{"name": "prove", "conclusion": "success"}, {"name": "gate", "conclusion": "success"}]}
         def answer():
             return self.reply(202, json.dumps({"status": "pending", "details": {
                 "message": "Merge request enqueued.", "uuid": UUID, "merge_method": "squash", "merge_action": "direct_merge",
@@ -205,8 +207,11 @@ class OwnerCommand(unittest.TestCase):
                 self.merged_sha = self.requests[-1][2]["sha"]
         elif path.startswith("actions/workflows/ci.yml/runs?event=pull_request&head_sha="):
             sha = path.split("head_sha=")[1].split("&")[0]
-            rows = [{"head_sha": sha, "status": "completed"}] + [{"head_sha": sha, "status": "in_progress"}] * (sha in self.active)
+            rows = [{"id": 200, "head_sha": sha, "status": "completed"}] + [{"id": 100, "head_sha": sha, "status": "completed"}] * self.twin \
+                + [{"id": 300, "head_sha": sha, "status": "in_progress"}] * (sha in self.active)
             response = {"total_count": len(rows), "workflow_runs": rows}
+        elif path == "actions/runs/200/jobs?per_page=100":
+            response = self.jobs
         elif path == "stacks?pull_request=29&per_page=100":
             response = self.stacks
         elif re.fullmatch(r"issues/[0-9]+", path):
@@ -1086,6 +1091,53 @@ class OwnerCommand(unittest.TestCase):
         self.invoke()
         self.assertEqual(len(self.requests), 1)
         self.wait.assert_called_once_with(20)
+
+    def red_gate(self, code=1):
+        """gh pr checks lists a red gate and exits as gh does for a failed check."""
+        self.buckets = ["fail"]
+        self.cli.write_text(self.cli.read_text() + f"exit {code}\n")
+
+    def test_a_red_gate_of_an_older_run_waits_for_the_newer_run(self):
+        self.red_gate()
+        self.active = {self.head}
+        def finish(_):
+            self.assertEqual(self.requests, [])
+            self.active.clear()
+            Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass","state":"SUCCESS"}]')
+            self.cli.write_text(self.cli.read_text().removesuffix("exit 1\n"))
+        self.wait.side_effect = finish
+        with patch.object(land, "auto_merge", side_effect=AssertionError("standalone")):
+            self.stacks = [{"number": 7, "pull_requests": [{"number": 29, "state": "open"}]}]
+            self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_a_late_red_gate_of_an_older_run_does_not_overrule_the_newest_run(self):
+        self.red_gate()
+        self.twin = True
+        self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
+    def test_a_red_gate_stops_unless_the_newest_of_two_runs_passed(self):
+        self.red_gate()
+        gate = lambda *ends: {"total_count": len(ends), "jobs": [{"name": "gate", "conclusion": end} for end in ends]}
+        for twin, jobs, reason in ((False, self.jobs, "did not pass"), (True, gate("failure"), "did not pass"),
+                                   (True, gate("cancelled"), "did not pass"), (True, gate("skipped"), "did not pass"),
+                                   (True, gate(), "did not pass"), (True, gate("success", "failure"), "did not pass"),
+                                   (True, dict(gate("success"), total_count=2), "unreadable ci jobs"),
+                                   (True, {"message": "x"}, "unreadable ci jobs")):
+            with self.subTest(twin=twin, jobs=jobs):
+                self.twin, self.jobs = twin, jobs
+                with self.assertRaisesRegex(land.Stop, reason):
+                    self.invoke()
+                self.assertEqual(self.requests, [])
+
+    def test_another_red_required_check_stops_beside_a_green_newest_run(self):
+        self.twin = True
+        def checks(*_, **__):
+            Path(os.environ["CHECKS"]).write_text('[{"name":"other","bucket":"fail","state":"FAILURE"}]')
+        with patch.object(land, "command", side_effect=checks), self.assertRaisesRegex(land.Stop, "did not pass"):
+            self.invoke()
+        self.assertEqual(self.requests, [])
 
     def test_unreadable_ci_runs_stop(self):
         for runs in ({"total_count": 2, "workflow_runs": [{"head_sha": "x", "status": "completed"}]},
