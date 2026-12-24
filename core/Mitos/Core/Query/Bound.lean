@@ -36,6 +36,9 @@ theorem Value.mem_numbers_members {n : Nat} : ∀ {ms : List (String × Value)},
 /-- In `d` levels the value fits every bound on its numbers that they meet. -/
 def Within (d : Nat) (v : Value) : Prop := ∀ m, (∀ n ∈ v.numbers, n ≤ m) → FitsAt m d v
 
+theorem Within.fitsAt {m d : Nat} {v : Value} (h : Within d v) (hm : ∀ n ∈ v.numbers, n ≤ m) :
+    FitsAt m d v := h m hm
+
 theorem Within.str {d s} : Within d (.str s) := fun _ _ => .str
 theorem Within.bool {d b} : Within d (.bool b) := fun _ _ => .bool
 theorem Within.num {d n} : Within d (.num n) := fun _ h => .num (h n (by simp [Value.numbers]))

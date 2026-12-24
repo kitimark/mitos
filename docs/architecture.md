@@ -68,17 +68,73 @@ to catch a mistake in that decoder.
 
 ### One durable snapshot
 
+`mitos scan` is to write one file, `snapshot.jsonl`, with the evidence of a scan and none of its
+answers (#1313). Its types, checks and format are in `core/Mitos/Core/Snapshot/`. Until the runner
+switches, it still writes `graph.json`.
+
 | Record | Contents |
 |---|---|
-| Manifest | Format, model and rule versions, plugin input digests, repository revisions, file policy and coverage by input and model, including skips, refusals and known unsupported forms |
-| Source | Snapshot-local ID, repository, commit, path, blob and role |
-| Observation | Unique occurrence ID, source ID, type, scope, origin and named UTF-8 byte offsets, lengths and checked text for offline use |
+| Manifest | Format and rule versions, the counts of the records below, each repository with its commit and its number of paths that are not UTF-8, and each extractor with the digest of its inputs and the types that its model declares |
+| Build context | The Lake context that Lean imports resolve in, its toolchain, and each Lake file that it was derived from, by blob |
+| File | One path as one extractor saw it: repository, path, role, blob, and how it ended. It was read, or its worker failed, or its marks were refused, or it was skipped or excluded, with the reason |
+| Observation | Inside the record of its file: occurrence ID, type, and named UTF-8 byte offsets, lengths and text for offline use |
 
-Assign IDs in deterministic admission order. Filtering and retraction preserve those IDs.
-A fresh scan can assign new ones. Keep indexes, witnesses, unresolved lists, status,
-repository pairs and rendered reports derived. The snapshot alone supplies offline queries.
+An observation's scope, site, key, origin and commit are not stored. They follow from its type, its
+file and the manifest (`Mitos.Snapshot.scan`), so no copy can disagree with them.
+
+Assign IDs in deterministic admission order, from zero and with no holes. Filtering and retraction
+preserve those IDs. A fresh scan can assign new ones. Keep indexes, witnesses, unresolved lists,
+status, repository pairs and rendered reports derived. The snapshot alone supplies offline queries.
 A query on a supplied snapshot must disclose that its contents have not been independently
 verified unless the reader has actually established that fact.
+
+A reader checks the form of the file, and refuses it whole when the form is wrong
+(`Mitos.Snapshot.Ok`). It cannot see that a text is not in the pinned file, that an occurrence is
+missing, or that a role, a blob or a digest is wrong. Only a new scan from the pins shows those.
+
+#### Snapshot fields, version 5
+
+Versions 1 to 4 are those of `graph.json`. The schema is `lines` in
+`core/Mitos/Core/Snapshot/Schema.lean`, and `Snapshot/Examples.lean` shows a whole file. The file is
+lines of JSON: the manifest, then the build contexts, then the files. An object holds these fields in
+this order.
+
+| Object | Fields |
+|---|---|
+| manifest | `version`, `rules`, `builds`, `files`, `entries`, `repos`, `extractors` |
+| repository | `name`, `url`, `commit`, `licence`, `unnamed` |
+| extractor | `name`, `inputs`, `types` |
+| type | `name`, `scope`, `site`, `unsupported`, `shapes` |
+| shape | `fields`, `key`? (`kind`, `parts`) |
+| part of a key | `kind`, then `text` (`text`) or `name` (`field`) |
+| build context | `kind` (`build`), `name`, `toolchain`, `inputs` (`repo`, `path`, `blob`), `complete`, `packages`, `files` (`repo`, `path`) |
+| package | `name`, `mapping`, `targets`, `requires` |
+| target | `package`, `name`, `dir` (`repo`, `path`), `shape` |
+| shape of a target | `kind`, then `roots`, `globs` (`lib`), or `root` (`exe`) |
+| glob | `kind`, `module` |
+| file | `kind` (`file`), `extractor`?, `repo`, `path`, then the fields of its `end` |
+| `end` of a file | `role`, `blob`, `end`, then `found` (`read`), `status` (`failed`) or `why` (`refused`). Or only `end`, `why` (`skipped`, `excluded`) |
+| `why` of refused marks | `kind`, then `count` (`too_many`), `type`, `fields` (`undeclared`), nothing (`repeated`, `out_of_order`), or `mark` (`unread`), the position of the mark |
+| observation, in `found` | `id`, `type`, `fields` |
+| field of an observation | `name`, `start`, `len`, `text` |
+
+- A field with `?` is left out when it has no value. Only a path that no model could be asked about has
+  no `extractor`. Nothing is ever `null`.
+- `builds`, `files` and `entries` in the manifest are counts, so a file that was cut is refused.
+- In the `files` of a build context and the `dir` of a target, a `path` is a list of names. Anywhere
+  else it is one string.
+- A `scope` is `runtime`, `dev`, `test` or `build`. A `role` is `source`, `test`, `example`,
+  `generated`, `vendored` or `fixture`. A `mapping` is `toml`, `code` or `unexamined`. The `kind` of a
+  glob is `one`, `submodules` or `and_submodules`.
+- The `why` of a skipped file is `unaskable`, `link`, `submodule`, `not_utf8` or `too_large`, and of an
+  excluded one `vendored`, `testdata` or `ignored`.
+- A scan lists the paths that no extractor was asked about, then the files by extractor, repository
+  and path.
+- Numbers are integers up to 2^53 − 1. Offsets and lengths count UTF-8 bytes.
+- **There is one spelling.** A reader takes only the bytes that Mitos writes for the value.
+- **A version is closed.** Any change to a field, a code, an order or a meaning raises `version`, and
+  any change to a rule raises `rules`. A reader refuses another version of either, since an old scan may
+  not have collected what a new rule needs.
 
 ### Typed relations in Lean
 
@@ -249,8 +305,8 @@ The planned interface uses `--json` on each offline query. For example, these tw
 requests differ only in presentation.
 
 ```sh
-mitos trace --snapshot scan.json --repo checkout --path client.go --byte 42 --env production
-mitos trace --snapshot scan.json --repo checkout --path client.go --byte 42 --env production --json
+mitos trace --snapshot snapshot.jsonl --repo checkout --path client.go --byte 42 --env production
+mitos trace --snapshot snapshot.jsonl --repo checkout --path client.go --byte 42 --env production --json
 ```
 
 | Operation | Subject |
@@ -334,7 +390,8 @@ Mitos owns the versioned response schema, the implementation that writes it and
 the Lean statements that specify it. Implement only the JSON forms needed by
 the query contract. Keep library-specific types out of the public result.
 Use the existing pins for string, UTF-8, number, collection and proof support.
-Leave snapshot admission, worker messages and model acceptance separate.
+Snapshots use the same codec of JSON texts and have a schema of their own. Leave snapshot admission,
+worker messages and model acceptance separate.
 
 ```text
 typed response → schema encoder → JSON value → UTF-8 writer → stdout
