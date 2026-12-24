@@ -112,9 +112,9 @@ decisions and cannot write back to the checkout.
 The [sample](Sample.md) runs five first-scan pairs, starting with base
 then alternating the order. Each first scan has no result cache. Each
 arm then runs once to populate a private cache and once more warm.
-`--profile full` runs one first-scan pair over 13 repositories with
-the pinned GoMod corpus and expected pairs, followed by the same cache
-exercise. Both profiles use all six plugins and four jobs.
+`--profile full` runs one first-scan pair over the 13 pinned
+repositories, followed by the same cache exercise. After each scan, outside
+its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all six plugins and four jobs.
 Budget up to ten minutes per sample scan, two hours per full scan,
 30 minutes per build invocation and ten minutes per repository fetch.
 
@@ -125,16 +125,16 @@ load, preparation time, subprocess statuses, resource usage and ordered
 scan rows. Wall time uses a monotonic clock. CPU combines child user
 and system time. Peak memory is the largest per-process RSS in KiB
 reported by Linux wait4, including descendants. Each row gives the
-runner's phases, report hashes and counts. File launches are inferred
+runner's phases, the counts, and the hashes of the snapshot and of the answers. File launches are inferred
 from file rows minus reported cache hits and within-plugin duplicate
 sharing. Phase timings can overlap and exclude sandbox startup.
 
 The Lean decision requires the exact order and number of successful
-scans. Both report hashes must be the same on every scan of both arms.
-This covers all ordered facts, identities, spans, unresolved rows,
-skips, failures and edges. The numbers of files, facts, edges,
+scans. Both hashes must be the same on every scan of both arms. The
+snapshot covers all ordered facts, spans, types, skips and failures, and
+the answers cover each edge with its evidence and each unresolved row. The numbers of files, facts, edges,
 unresolved rows, skips and failures must match the counts pinned in
-`Bench.Compare.reference`. No report hash is pinned, because a report
+`Bench.Compare.reference`. No hash is pinned, because a snapshot
 holds each plugin's inputs digest and any model edit changes it. A
 wrong result that both revisions give alike, with the reference
 counts, is therefore not detected here. The gate's own checks and the
@@ -143,14 +143,14 @@ paired and pinned corpora cover correctness.
 The full counts follow the [file role policy](../../run/README.md#file-roles-and-exclusions).
 A separate script, with its own copy of the policy, projected them from the reports of
 `d7f125b` and the pinned Git trees before the first scan with roles (#1315). A
-commit from before the policy has other full counts and another report version, so
-it cannot be an arm either. The same holds for a commit from before version 3 of
-graph.json (#1316), whose report has no `observations`.
+commit from before the policy has other full counts, so
+it cannot be an arm either. The same holds for a commit whose scans wrote
+graph.json, from before the switch to snapshots (#1313).
 
 Before fetching repositories or building workers, the observer checks
 both exported workspaces against the names in `Bench.Compare.plugins`.
 After a change to the plugins or to what they extract, check fresh
-sample and full reports independently, then update the names, the
+sample and full scans independently, then update the names, the
 counts and [sample provenance](Sample.md) together. Never derive the
 counts from a candidate's output. Both commits need a gate with
 `extract digest`, so a commit from before it cannot be an arm.

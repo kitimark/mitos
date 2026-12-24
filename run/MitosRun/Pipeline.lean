@@ -8,8 +8,8 @@ public import Std.Data.HashMap
 @[expose] public section
 
 /-!
-Graph construction from pinned repositories. Gather all plugins' inputs, run them,
-check the pins, then assemble the graph with the pure definitions in MitosRun.Graph.
+The snapshot of pinned repositories. Gather all plugins' inputs and run them. The pure definitions in
+MitosRun.Gathered make the snapshot of what they gave.
 -/
 
 namespace MitosRun
@@ -24,8 +24,6 @@ structure Args where
   mitosRoot : System.FilePath := "."
   gate : Option System.FilePath := none
   clones : Option System.FilePath := none
-  pinned : Option System.FilePath := none
-  expect : Option System.FilePath := none
   workerCache : Option System.FilePath := none
   resultCache : Option System.FilePath := none
   jobs : Nat := 4
@@ -128,8 +126,11 @@ theorem askOf_eq_iff {sel : Selection} {path : String} :
   generalize sel[path]?.map fileClass = o
   rcases o with _ | (_ | _ | _) <;> simp
 
+/-- The most bytes of a blob the runner reads. -/
+def maxBlobBytes : Nat := 1024 * 1024
+
 /-- Decode the selected bytes once even when several plugins need this path. -/
-def decodeBlob (bytes : ByteArray) : Except Skip String :=
+def decodeBlob (bytes : ByteArray) : Except Snapshot.Skip String :=
   if maxBlobBytes < bytes.size then .error .tooLarge
   else match String.fromUTF8? bytes with
     | none => .error .notUtf8
@@ -152,18 +153,40 @@ theorem decodeBlob_bytes (b : ByteArray) (t : String) (h : decodeBlob b = .ok t)
     rfl
   · contradiction
 
-/-- What one plugin's selection gave: the files for its worker, the gaps and the exclusions. -/
-structure Files where
-  sources : Array Source := #[]
-  skipped : Array SkipRow := #[]
-  excluded : Array ExcludedRow := #[]
+/-- A path that one plugin's selection gave: a file for its worker, or the record of a gap or of an
+exclusion. -/
+inductive Selected where
+  | ask (src : Source)
+  | left (file : Snapshot.File)
+
+/-- The files for the worker, in order. -/
+def asked (xs : List Selected) : List Source :=
+  xs.filterMap fun | .ask src => some src | .left _ => none
+
+/-- Put the worker's rows back between the paths that it was not given. Reject too few or too many. -/
+def weave (xs : List Selected) (rows : List Row) : Option (List Item) :=
+  ResultCache.fill (xs.map fun | .ask _ => none | .left f => some (.left f)) (rows.map .ran)
+
+/-- One row for each file asked about, in order, gives each path its own item in the selection's order. -/
+theorem weave_exact (f : Source → Row) (xs : List Selected) :
+    weave xs ((asked xs).map f) =
+      some (xs.map fun | .ask src => .ran (f src) | .left file => .left file) := by
+  have key : ∀ (xs : List Selected) (acc : List Item),
+      ResultCache.fill (xs.map fun | .ask _ => none | .left f => some (.left f))
+        (((asked xs).map f).map .ran) acc =
+          some (acc.reverse ++ xs.map fun | .ask src => .ran (f src) | .left file => .left file) := by
+    intro xs
+    induction xs with
+    | nil => intro acc; simp [asked, ResultCache.fill]
+    | cons x xs ih => intro acc; cases x <;> simp_all [asked, ResultCache.fill]
+  simpa [weave] using key xs []
 
 /-- One numbered path per selected regular input, shared by all plugins. `stageOnce`
 writes the files. A missing Git object aborts before extraction. -/
 def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
     (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs) :
-    RunM (List Files) := do
-  let mut acc : Array Files := sels.toArray.map fun _ => {}
+    RunM (List (List Selected)) := do
+  let mut acc : Array (Array Selected) := sels.toArray.map fun _ => #[]
   let dir := s.work / "blobs"
   IO.FS.createDirAll dir
   let mut next := 0
@@ -171,7 +194,7 @@ def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
     let want := wanted (sels.map (·.2)) t.listing.entries
     let blobs ← step t.repo.name (read t.dir (want.map (·.oid)))
     unless want.length == blobs.length do throw s!"{t.repo.name}: wrong number of Git blobs"
-    let mut byPath : Std.HashMap String (Except Skip (String × String)) := {}
+    let mut byPath : Std.HashMap String (Except Snapshot.Skip (String × String)) := {}
     for e in want, bytes in blobs do
       match decodeBlob bytes with
       | .error why => byPath := byPath.insert e.path (.error why)
@@ -181,30 +204,26 @@ def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
         byPath := byPath.insert e.path (.ok (text, file.toString))
     for h : k in [0:sels.length] do
       let (plugin, sel) := sels[k]
-      let mut got := acc[k]?.getD {}
+      let mut got := acc[k]?.getD #[]
       for e in t.listing.entries do
-        let role ← match askOf sel e.path with
-          | .read role => pure role
-          | .leave why => do
-            got := { got with
-              excluded := got.excluded.push { plugin := plugin.name, repo := t.repo.name, path := e.path, why } }
-            continue
-          | .no => continue
-        let row ← match e.mode with
-          | .link => pure (.error Skip.link)
-          | .submodule => pure (.error Skip.submodule)
-          | .file | .exec => do
-            let some row := byPath[e.path]? | throw s!"{t.repo.name}: {e.path} was not read"
-            pure row
-        match row with
-        | .ok (text, work) =>
-          let src : Source := { repo := t.repo, path := e.path, text, work, role }
-          got := { got with sources := got.sources.push src }
-        | .error why =>
-          got := { got with skipped :=
-            got.skipped.push { plugin := some plugin.name, repo := t.repo.name, path := e.path, why } }
+        let left (outcome : Snapshot.Outcome) : Selected :=
+          .left { extractor := some plugin.name, repo := t.repo.name, path := e.path, outcome }
+        match askOf sel e.path with
+        | .no => continue
+        | .leave why => got := got.push (left (.excluded why))
+        | .read role =>
+          let row ← match e.mode with
+            | .link => pure (.error Snapshot.Skip.link)
+            | .submodule => pure (.error Snapshot.Skip.submodule)
+            | .file | .exec => do
+              let some row := byPath[e.path]? | throw s!"{t.repo.name}: {e.path} was not read"
+              pure row
+          got := got.push <| match row with
+            | .ok (text, work) =>
+              .ask { repo := t.repo, path := e.path, text, work, role, blob := e.oid }
+            | .error why => left (.skipped why)
       acc := acc.set! k got
-  return acc.toList
+  return acc.toList.map (·.toList)
 
 /-- A work name belongs to one numbered blob. Plugin execution is sequential, so
 the next plugin can use the same immutable file. The gate runs only after staging. -/
@@ -229,50 +248,48 @@ def contentKeys (written : IO.Ref (Std.HashSet String)) (inputs : List Source)
 
 /-- Only successful marks from the same bytes may be shared. Reattach them to
 the current source. Keep a failed first row and send its duplicates to the gate. -/
-def duplicateSlot (plugin : Plugin) (src : Source) (rep : Source) (row : ResultCache.Row) :
-    Option ResultCache.Row := do
+def duplicateSlot (plugin : Plugin) (src : Source) (rep : Source) (row : Row) :
+    Option Row := do
   guard (src.text == rep.text)
   if src.work == rep.work then return row
-  let some (_, ms) := row.2 | none
+  let .read ms := row.ends | none
   guard (ResultCache.reusable plugin.types src ms)
   return judgeOne plugin src ⟨src.work, "ok", ms⟩
 
-theorem duplicateSlot_same_bytes {plugin : Plugin} {src rep : Source} {row got : ResultCache.Row}
+theorem duplicateSlot_same_bytes {plugin : Plugin} {src rep : Source} {row got : Row}
     (h : duplicateSlot plugin src rep row = some got) : src.text = rep.text := by
   by_contra ne
   simp [duplicateSlot, ne] at h
 
 /-- A different path receives only reusable marks, judged against its own source. -/
-theorem duplicateSlot_copy {plugin : Plugin} {src rep : Source} {row got : ResultCache.Row}
+theorem duplicateSlot_copy {plugin : Plugin} {src rep : Source} {row got : Row}
     (ne : src.work ≠ rep.work) (h : duplicateSlot plugin src rep row = some got) :
-    ∃ original ms, row.2 = some (original, ms) ∧ ResultCache.reusable plugin.types src ms ∧
+    ∃ ms, row.ends = .read ms ∧ ResultCache.reusable plugin.types src ms ∧
       got = judgeOne plugin src ⟨src.work, "ok", ms⟩ := by
   have eq := duplicateSlot_same_bytes h
-  cases hx : row.2 with
-  | none => simp [duplicateSlot, eq, ne, hx] at h
-  | some x =>
-    obtain ⟨orig, ms⟩ := x
+  cases hx : row.ends with
+  | failed | refused => simp [duplicateSlot, eq, ne, hx] at h
+  | read ms =>
     by_cases ok : ResultCache.reusable plugin.types src ms
     · simp [duplicateSlot, eq, ne, hx, ok] at h
-      exact ⟨orig, ms, rfl, ok, h.symm⟩
+      exact ⟨ms, rfl, ok, h.symm⟩
     · simp [duplicateSlot, eq, ne, hx, ok] at h
 
 /-- Marks shared between two paths keep each path's own source, so its repository, path and role. -/
-theorem duplicateSlot_own_source {plugin : Plugin} {src rep s : Source} {row got : ResultCache.Row}
-    {ms : List Run.Mark} (ne : src.work ≠ rep.work)
-    (h : duplicateSlot plugin src rep row = some got) (hs : got.2 = some (s, ms)) : s = src := by
-  obtain ⟨_, _, _, _, rfl⟩ := duplicateSlot_copy ne h
-  exact (judgeOne_snd_eq_some_iff.1 hs).1
+theorem duplicateSlot_own_source {plugin : Plugin} {src rep : Source} {row got : Row}
+    (ne : src.work ≠ rep.work) (h : duplicateSlot plugin src rep row = some got) : got.src = src := by
+  obtain ⟨_, _, _, rfl⟩ := duplicateSlot_copy ne h
+  rfl
 
 /-- One worker per distinct text within this plugin. Restore all file occurrences,
 including a fresh response for every duplicate whose representative failed. -/
 def runDistinct (plugin : Plugin) (inputs : List Source)
-    (extract : List Source → RunM (List ResultCache.Row)) : RunM (List ResultCache.Row) := do
+    (extract : List Source → RunM (List Row)) : RunM (List Row) := do
   let reps := firstBy (·.text) inputs
   let rows ← extract reps
   unless rows.length == reps.length do throw s!"{plugin.name}: inconsistent worker count"
   if reps.length == inputs.length then return rows
-  let index : Std.HashMap String (Source × ResultCache.Row) :=
+  let index : Std.HashMap String (Source × Row) :=
     .ofList ((reps.zip rows).map fun p => (p.1.text, p))
   let slots := inputs.map fun src => do
     let (rep, row) ← index[src.text]?
@@ -284,34 +301,25 @@ def runDistinct (plugin : Plugin) (inputs : List Source)
   IO.eprintln s!"mitos-run: {plugin.name}: {inputs.length - reps.length - retry.length} duplicate inputs shared"
   return all
 
-/-- Each pinned file: whether the blob at its path, at its repository's commit, is byte for byte
-the fetched fixture's `repos/<case>/<path>`. -/
-def checkPins (corpus : System.FilePath) (ts : List Tree) (pins : List Pinned) : RunM (List PinRow) :=
-  pins.mapM fun q => do
-    let some t := ts.find? (·.repo.name == q.repo.name) | throw s!"case {q.case}: no tree"
-    let case ← IO.FS.readBinFile (corpus / "repos" / q.case / q.path)
-    let same := (← readAt t.dir q.repo.commit q.path).any (·.data == case.data)
-    return { case := q.case, repo := q.repo.name, path := q.path, same }
-
 def readText (p : System.FilePath) : RunM String := do
   try IO.FS.readFile p catch e => throw s!"{p}: {e}"
 
 /-- The trusted inputs shared by scan and verification. Only the workspace's plugins
-select paths and only pinned Git trees supply bytes. -/
+select paths and only pinned Git trees supply bytes. `unasked` records the paths that nobody could be
+asked about, and `selected` holds what each plugin's model named. -/
 structure Prepared where
   setting : Setting
-  trees : List Tree
-  files : List Files
-  base : Gathered
+  repos : List Snapshot.Repo
+  plugins : List Plugin
+  unasked : List Snapshot.File
+  selected : List (List Selected)
+
+/-- The run before any worker's answer. -/
+def Prepared.base (p : Prepared) : Gathered := ⟨p.repos, p.plugins, p.unasked.map .left⟩
 
 def prepare (a : Args) : RunM Prepared := do
   let repos ← orAbort a.repos.toString (readRepos (← readText a.repos))
-  let pinned ← match a.pinned with
-    | none => pure []
-    | some c => do
-      let ps ← orAbort s!"{c}/pins.tsv" (readFetchedPins (← readText (c / "pins.tsv")))
-      orAbort s!"{c}/pins.tsv" (pinJoin repos ps)
-  let expected ← a.expect.mapM fun e => do orAbort e.toString (readPairs (← readText e))
+  if repos.isEmpty then throw s!"{a.repos}: no repository to scan"
   if ← a.out.pathExists then throw s!"{a.out} exists; --out takes a new directory"
   IO.FS.createDirAll a.out
   let s : Setting :=
@@ -319,45 +327,45 @@ def prepare (a : Args) : RunM Prepared := do
       ws := a.workspace, root := a.mitosRoot, work := a.out / "work",
       cache := a.workerCache.getD (a.out / "work" / "worker-cache") }
   let digests ← timed "digest" (step "Plugins/" (pluginDigests s.gate s.ws s.root))
+  if digests.isEmpty then throw s!"{a.workspace}: no plugin to scan with"
   let ts ← timed "fetch" (fetchAll (a.clones.getD (a.out / "clones")) repos)
   let all := ts.flatMap fun t => t.listing.entries.map fun e => (t.repo.name, e.path)
   let paths := askPaths (all.map (·.2))
-  let unaskable : List SkipRow := (all.filter fun x => !askable x.2).map fun (repo, path) =>
-    { plugin := none, repo, path, why := .unaskable }
+  let unaskable := (all.filter fun x => !askable x.2).map fun (repo, path) =>
+    { extractor := none, repo, path, outcome := .skipped .unaskable }
   -- The first `select` or `types` call for a plugin checks its inputs and builds its worker, so both
   -- calls belong to its one `select` phase.
   let asked ← digests.mapM fun (name, digest) => timed s!"select {name}" do
     let sel ← selectAll s name digest paths
     return (({ name, digest, types := ← declared s name digest } : Plugin), Std.HashMap.ofList sel)
-  let plugins := asked.map (·.1)
-  let files ← timed "read blobs" (gatherAll s asked ts)
-  let base : Gathered :=
-    { repos, plugins, judged := [], skipped := unaskable ++ files.flatMap (·.skipped.toList),
-      excluded := files.flatMap (·.excluded.toList),
-      notUtf8Paths := (ts.map (·.listing.notUtf8)).sum, pins := [], expected, pinned }
-  return ⟨s, ts, files, base⟩
+  let selected ← timed "read blobs" (gatherAll s asked ts)
+  let repos := ts.map fun t =>
+    { name := t.repo.name, url := t.repo.url, commit := t.repo.commit, licence := t.repo.licence,
+      unnamed := t.listing.notUtf8 }
+  return ⟨s, repos, asked.map (·.1), unaskable, selected⟩
 
-def Prepared.finish (p : Prepared) (a : Args) (judged : List ResultCache.Row) : RunM Gathered := do
-  let pins ← match a.pinned with
-    | none => pure []
-    | some c => checkPins c p.trees p.base.pinned
+/-- The run of `p`, whose plugins gave `rows`, each one list in the order of what it was asked. -/
+def Prepared.finish (p : Prepared) (rows : List (List Row)) : RunM Gathered := do
+  let mut items := p.base.items.toArray
+  for xs in p.selected, rs in rows do
+    let some is := weave xs rs | throw "inconsistent row count"
+    items := items ++ is.toArray
   if ← p.setting.work.pathExists then IO.FS.removeDirAll p.setting.work
-  return { p.base with judged, pins }
+  return { p.base with items := items.toList }
 
-/-- The IO phases of the run, up to what `assemble` takes. A thrown string aborts the run. -/
+/-- The IO phases of the run, up to what its snapshot takes. A thrown string aborts the run. -/
 def gather (a : Args) : RunM Gathered := do
   let p ← prepare a
   let s := p.setting
-  let files := p.files
-  let mut judged : Array ResultCache.Row := #[]
+  let mut judged : Array (List Row) := #[]
   let written ← IO.mkRef ({} : Std.HashSet String)
   let reuse ← a.resultCache.mapM fun dir => do
     let gate ← ResultCache.digest s.gate
     let runner ← ResultCache.digest (← IO.appPath)
-    let keys ← timed "hash blobs" (contentKeys written (files.flatMap (·.sources.toList)))
+    let keys ← timed "hash blobs" (contentKeys written (p.selected.flatMap asked))
     return (dir / "mitos-results-v2", gate ++ " " ++ runner, keys)
-  for (plugin, f) in p.base.plugins.zip files do
-    let srcs := f.sources.toList
+  for (plugin, xs) in p.base.plugins.zip p.selected do
+    let srcs := asked xs
     let fresh := fun (inputs : List Source) => do
       if !inputs.isEmpty then
         timed s!"stage {plugin.name}" (stageOnce written inputs)
@@ -371,13 +379,37 @@ def gather (a : Args) : RunM Gathered := do
           xs.mapM fun src => do
             let some key := keys[src.work]? | throw (IO.userError "missing input digest")
             return key
-    judged := judged ++ rows.toArray
+    judged := judged.push rows
   IO.eprintln s!"mitos-run: staged {(← written.get).size} blobs"
-  p.finish a judged.toList
+  p.finish judged.toList
 
-/-- The phases of the run, up to the report. -/
-def graphPhases (a : Args) : RunM Report := do
+/-- The phases of the run, up to its snapshot. -/
+def snapshotPhases (a : Args) : RunM Snapshot := do
   let g ← gather a
-  timed "assemble" (pure (assemble g))
+  timed "assemble" do
+    let some s := g.saved | throw "a row does not hold what the runner checked of it"
+    return s
+
+/-! ## The file -/
+
+/-- The bytes that a scan writes. A snapshot that its own reader would refuse gives none. -/
+def encode (s : Snapshot) : Option ByteArray :=
+  if Impl.Snapshot.ok s then Impl.Snapshot.write s else none
+
+/-- **The reader gives back exactly what a scan wrote.** -/
+theorem encode_read {s : Snapshot} {b : ByteArray} (h : encode s = some b) :
+    Impl.Snapshot.read b = .ok s := by
+  unfold encode at h
+  split at h
+  · rename_i ho
+    obtain ⟨hf, rfl⟩ := (Proofs.Snapshot.write_exact s b).1 h
+    exact (Proofs.Snapshot.read_exact _ s).2 ⟨(Proofs.Snapshot.ok_iff s).1 ho, hf, rfl⟩
+  · cases h
+
+/-- What a checked run gives is refused only for a number that is too large to write. -/
+theorem encode_run {g : Gathered} (h : g.Checked) (hf : g.snapshot.Fits) :
+    encode g.snapshot = some g.snapshot.encoding := by
+  rw [encode, ite_eq_left ((Proofs.Snapshot.ok_iff _).2 (run_ok h))]
+  exact (Proofs.Snapshot.write_exact _ _).2 ⟨hf, rfl⟩
 
 end MitosRun

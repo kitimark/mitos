@@ -70,6 +70,10 @@ def sh (cwd : System.FilePath) (cmd : String) (args : Array String) : IO String 
   if o.exitCode != 0 then throw (IO.userError s!"{cmd} {args}: {o.stderr}")
   return o.stdout
 
+/-- The bytes at `<commit>:<path>`, by one git call; `none` when the path is not there. -/
+def readAt (dir : System.FilePath) (commit path : String) : IO (Option ByteArray) := do
+  return (← gitBytes dir #["cat-file", "blob", commit ++ ":" ++ path]).toOption
+
 /-- A repository of one commit: two files with the same bytes, an empty file, bytes that are not
 UTF-8 and hold line feeds and NULs, an executable and a symbolic link. -/
 def fixture (dir : System.FilePath) : IO Unit := do
@@ -126,43 +130,44 @@ def ioChecks : IO (List (String × Bool)) := do
        ("run.sh", .vendored)])]
   let s : Setting := { gate := "", ws := tmp, root := tmp, work := tmp / "work", cache := tmp }
   let got ← (gatherAll s sels [t1, t2] counting).run
-  let asked ← calls.get
+  let calledFor ← calls.get
   let oidOf (p : String) : String := ((listing.entries.find? (·.path == p)).map (·.oid)).getD ""
+  let src (x : Source) := (x.repo.name, x.path, x.text, x.role)
+  let others (xs : List Selected) := xs.filterMap fun
+    | .left ⟨x, repo, path, o⟩ => some (x, repo, path, o)
+    | .ask _ => none
   let gathered := match got with
-    | .ok [p, q] =>
-      let src (x : Source) := (x.repo.name, x.path, x.text, x.role)
-      let skip (k : SkipRow) := (k.repo, k.path, k.why)
-      some (p.sources.toList.map src, p.skipped.toList.map skip, q.sources.toList.map src,
-        q.skipped.toList.map skip)
+    | .ok [p, q] => some ((asked p).map src, others p, (asked q).map src, others q)
     | _ => none
-  let left := match got with
-    | .ok [p, q] => p.excluded.isEmpty && q.excluded.toList ==
-        ["fixture", "again"].map fun repo => { plugin := "q", repo, path := "run.sh", why := .vendored }
+  -- The place of each path among those of its plugin and tree, and the blob of each source.
+  let ordered := match got with
+    | .ok [_, q] => (q.map fun
+        | .ask x => (x.repo.name, x.path, x.blob == oidOf x.path)
+        | .left f => (f.repo, f.path, true)) == ["fixture", "again"].flatMap fun repo =>
+          ["a.go", "b.go", "bin", "empty", "run.sh"].map (repo, ·, true)
     | _ => false
   let types := match got with
     | .ok [p, q] =>
       -- A row of each plugin over one tree, and a row that names no called plugin.
-      let row (plugin : String) (src : Source) : FileRow × Option (Source × List Mitos.Run.Mark) :=
-        (⟨plugin, src.repo.name, src.path, .read 1⟩, some (src, [⟨plugin, [("f", ⟨0, 1⟩)]⟩]))
-      let judged := (p.sources.toList.take 1).map (row "p") ++ (q.sources.toList.take 1).map (row "q") ++
-        (p.sources.toList.take 1).map (row "none")
+      let row (plugin : String) (src : Source) : Item := .ran ⟨plugin, src, .read [⟨plugin, [("f", ⟨0, 1⟩)]⟩]⟩
+      let items := ((asked p).take 1).map (row "p") ++ ((asked q).take 1).map (row "q") ++
+        ((asked p).take 1).map (row "none")
       let data : Gathered :=
-        { repos := [repo], plugins := [typed "q", typed "p"], judged, skipped := [], excluded := []
-          notUtf8Paths := 0, pins := [], expected := none, pinned := [] }
+        { repos := [⟨repo.name, repo.url, repo.commit, repo.licence, 0⟩], plugins := [typed "q", typed "p"], items }
       (readingsAll data).map (fun r => (r.origin, r.types)) ==
         [(.extractor "p", (typed "p").types), (.extractor "q", (typed "q").types), (.extractor "none", [])]
     | _ => false
   let written ← match got with
     | .ok [p, _] => do
-      stageOnce (← IO.mkRef {}) p.sources.toList
-      p.sources.toList.mapM fun x => do return (← IO.FS.readFile x.work) == x.text
+      stageOnce (← IO.mkRef {}) (asked p)
+      (asked p).mapM fun x => do return (← IO.FS.readFile x.work) == x.text
     | _ => pure [false]
   let delayed := { s with work := tmp / "delayed" }
   let lazyFiles ← (gatherAll delayed sels [t1]).run
   let (shared, unstaged, onDemand, fallback) ← match lazyFiles with
     | .ok [fp, fq] => do
-      let p :: _ := fp.sources.toList | pure (false, false, false, false)
-      let q :: b :: _ := fq.sources.toList | pure (false, false, false, false)
+      let p :: _ := asked fp | pure (false, false, false, false)
+      let q :: b :: _ := asked fq | pure (false, false, false, false)
       let staged ← IO.mkRef ({} : Std.HashSet String)
       let keys ← contentKeys staged [p,q,b]
       let untouched := (← staged.get).isEmpty && !(← System.FilePath.pathExists p.work)
@@ -197,20 +202,21 @@ def ioChecks : IO (List (String × Bool)) := do
     ("readBlobs refuses an object that is not a blob", errHas rTree s!"git printed: {treeOid} tree"),
     ("readBlobs: through step, the refusal names the repository",
       errHas named "fixture: asked for"),
-    ("gatherAll: one read for each tree, whatever the plugins select", asked.length == 2),
+    ("gatherAll: one read for each tree, whatever the plugins select", calledFor.length == 2),
     ("gatherAll: each read asks for the selected regular blobs once, in the tree's order",
-      asked == [[oidOf "a.go", oidOf "b.go", oidOf "bin", oidOf "empty", oidOf "go.mod"],
+      calledFor == [[oidOf "a.go", oidOf "b.go", oidOf "bin", oidOf "empty", oidOf "go.mod"],
                 [oidOf "a.go", oidOf "b.go", oidOf "bin", oidOf "empty", oidOf "go.mod"]]),
     ("gatherAll: each plugin's files, skips and order as one read per plugin gave them",
       gathered == some (
         [("fixture", "a.go", "package a\n", .source), ("fixture", "go.mod", "module x\n", .source),
          ("again", "a.go", "package a\n", .source), ("again", "go.mod", "module x\n", .source)],
-        [("fixture", "link", Skip.link), ("again", "link", Skip.link)],
+        ["fixture", "again"].map fun repo => (some "p", repo, "link", .skipped .link),
         [("fixture", "a.go", "package a\n", .test), ("fixture", "b.go", "package a\n", .example),
          ("fixture", "empty", "", .source), ("again", "a.go", "package a\n", .test),
          ("again", "b.go", "package a\n", .example), ("again", "empty", "", .source)],
-        [("fixture", "bin", Skip.notUtf8), ("again", "bin", Skip.notUtf8)])),
-    ("gatherAll: an excluded file is listed for its plugin and never read", left),
+        ["fixture", "again"].flatMap fun repo =>
+          [(some "q", repo, "bin", .skipped .notUtf8), (some "q", repo, "run.sh", .excluded .vendored)])),
+    ("gatherAll: a path that is not read keeps its place, and a source has its blob", ordered),
     ("readingsAll: each reading carries the types of its own plugin, and none for an unknown one", types),
     ("stageOnce: each source's file holds its text", written.all id && !written.isEmpty)]
 

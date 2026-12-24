@@ -17,7 +17,6 @@ private def manifest (p : Plan) : Json :=
     ("jobs", toJson 4), ("plugins", toJson plugins),
     ("compiler", toJson Lean.githash),
     ("repos", toJson repos), ("reference", toJson (reference p.full)),
-    ("pins", toJson "dc5c1d37e576734c8d1196bf1ad35f03f7f4f0be064bb083c936a1a86955eade"),
     ("sample", toJson "0bee1fdff5b9a60505c217bcefb923dd85cb8d8a51b281e12a9246f346846fd3"),
     ("workload", toJson (if p.full then repos else sample))]
 

@@ -15,9 +15,7 @@ lake --dir eval/score build goenv-bench
 bench=eval/score/.lake/build/bin/goenv-bench
 "$bench" check || exit 2
 work=$(mktemp -d)
-eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
-args=(--repos run/repos.tsv --clones "$work/clones" --worker-cache "$work/workers"
-      --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv --jobs 4)
+args=(--repos run/repos.tsv --clones "$work/clones" --worker-cache "$work/workers" --jobs 4)
 run/.lake/build/bin/mitos scan "${args[@]}" --out "$work/setup"
 "$bench" observe "${args[@]}" --out "$work/observe"
 "$bench" full-first "${args[@]}" --out "$work/first"
@@ -31,7 +29,7 @@ to one of those files, build the benchmark again.
 The preflight checks coverage only. The gate runs gates 0 and 1 on each scan.
 
 Observation runs every normal worker job and checks that no successful
-GoEnv reading occurs on a predicted absence. A comment can pass the search.
+GoEnv mark occurs on a predicted absence. A comment can pass the search.
 Every input containing either literal still needs extraction. Coverage is
 restricted to the sources and Lean version the benchmark was built from. Other
 sources or another version fall back to normal execution. A plugin the gate
@@ -40,14 +38,14 @@ refuses aborts the scan. The experiment rejects alternate gates and result cache
 In a pair, both arms read Git and select files independently. The projection
 omits only the predicted GoEnv launches and reconstructs their positions.
 Both arms use sibling temporary directories. Each interval covers preparation,
-extraction, assembly and writing both reports. Observation, comparison and
-copying the full reports to `--out` are outside those intervals. Only the full
-reports survive. Any abort or mismatch exits 2. Matching scans return the
+extraction, assembly and writing the snapshot. Observation, comparison and
+copying the full snapshot to `--out` are outside those intervals. Only the full
+snapshot survives. Any abort or mismatch exits 2. Matching scans return the
 full scan's exit code, including 1 for a failed file.
 
 ## What a pair can establish
 
-`assess` checks ordered readings, exit codes and both reports before it
+`assess` checks ordered readings, exit codes and both snapshots before it
 can label a pair evidence for review. For clean scans it also compares two
 ordered lists of texts. The projection records the inputs of the launches
 it omitted. The full scan independently collects the first occurrence of
@@ -57,7 +55,7 @@ file's text. These lists stay in memory and only their counts are logged.
 
 | Observation | Exit | Evidence for review |
 | --- | --- | --- |
-| Abort, different readings, codes or reports, or different lists on a clean pair | 2 | No |
+| Abort, different readings, codes or snapshots, or different lists on a clean pair | 2 | No |
 | Identical unclean results, including a timeout or refused marks | 1 | No |
 | Clean full execution in both arms, including missing proof coverage | 0 | No |
 | Clean exact match with at least one confirmed omission | 0 | Yes |
@@ -98,7 +96,8 @@ four jobs, all 13 [pinned repositories](../../run/repos.tsv) already
 cloned, five prebuilt workers and no result cache. Both arms ran under the same
 networkless outer sandbox. Worker hashes and timestamps stayed fixed.
 The intervals include both output writes. The last column measures the
-whole command, including the independent comparison.
+whole command, including the independent comparison. The scans of that revision wrote
+`graph.json` and `graph.md`, which the snapshot has replaced since (#1313).
 
 | First arm | Full (s) | Projection (s) | Time saved (s) | Reduction | Whole command (s) |
 |---|---:|---:|---:|---:|---:|
@@ -119,17 +118,15 @@ reports matched exactly within each pair. Both full scans matched the
 hashes pinned at that revision. Each had 57,959 file and plugin rows, 202,288 facts,
 2,715 edges, 199,449 unresolved entries, 32 skips, no failures and no refusals.
 
-Compare the two retained full reports with each other. The
+Compare the two retained full outputs with each other. The
 [reference for these measurements](https://github.com/kitimark/mitos/blob/a31e832671245b7c076a16d913e93e2075bcd2e8/tools/Bench/Compare.lean)
 is the one at their revision. An exit of
 zero alone also allows a run with no applicable projection. Check the
-confirmed omission count in each log.
+confirmed omission count in each log. With today's commands above, compare the snapshots.
 
 ```sh
-for file in graph.json graph.md; do
-  cmp "$work/first/$file" "$work/second/$file" || exit 1
-  sha256sum "$work/first/$file"
-done
+cmp "$work/first/snapshot.jsonl" "$work/second/snapshot.jsonl"
+sha256sum "$work/first/snapshot.jsonl"
 ```
 
 ### Repeat scans on a smaller workload
@@ -167,11 +164,11 @@ would have succeeded.
 
 For example, `package main` cannot yield a GoEnv mark. The same input
 can produce a successful empty response, a timeout or a gate refusal.
-These lead to different reports and exit codes. In the
+These lead to different snapshots and exit codes. In the
 [runner](../../run/MitosRun/WorkerResponse.lean), `settle_empty_iff`
 requires the correct files in order, exit zero and successful empty
 replies for an all-empty batch. `worker_failure_exit` shows that any
-failed worker or refused mark list retained in a finished report forces
+failed worker or refused mark list retained in a finished scan forces
 exit 1. A rejected call aborts the scan with exit 2.
 
 Successful duplicate sharing and the optional trusted result cache

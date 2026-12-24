@@ -1,12 +1,12 @@
 module
 
-public import MitosRun.Graph
+public import MitosRun.Gathered
 
 @[expose] public section
 
 /-!
 Pure interpretation of gate output. Each response must match the requested files in order.
-A malformed response aborts the scan. A failed worker or invalid marks stay visible in the report.
+A malformed response aborts the scan. A failed worker or invalid marks stay visible in the snapshot.
 -/
 
 namespace MitosRun
@@ -15,45 +15,29 @@ open Mitos
 
 /-! ### What one worker line becomes -/
 
-/-- How the runner takes one file's line of `extract run`: the file's row and, when the worker
-ended ok and its marks pass `marksProblem`, the file with its marks. -/
-def judgeOne (plugin : Plugin) (src : Source) (r : Ran) : FileRow × Option (Source × List Run.Mark) :=
-  let row (e : FileEnd) : FileRow := { plugin := plugin.name, repo := src.repo.name, path := src.path, ends := e }
-  if r.status != "ok" then (row (.ended r.status), none)
-  else match marksProblem plugin.types r.marks with
-    | some p => (row (.refused p), none)
-    | none => (row (.read r.marks.length), some (src, r.marks))
+/-- How the runner takes one file's line of `extract run`: the marks when the worker ended ok and
+`problem` finds nothing wrong with them. -/
+def judgeOne (plugin : Plugin) (src : Source) (r : Ran) : Row where
+  plugin := plugin.name
+  src
+  ends := if r.status ≠ "ok" then .failed r.status
+    else match problem plugin.types src.text r.marks with
+      | some why => .refused why
+      | none => .read r.marks
 
-theorem judgeOne_fst_ends (plugin : Plugin) (src : Source) (r : Ran) :
-    (judgeOne plugin src r).1.ends =
-      (if r.status ≠ "ok" then .ended r.status
-       else match marksProblem plugin.types r.marks with
-         | some p => .refused p
-         | none => .read r.marks.length) := by
-  unfold judgeOne
+theorem judgeOne_read_iff {plugin : Plugin} {src : Source} {r : Ran} {ms : List Run.Mark} :
+    (judgeOne plugin src r).ends = .read ms ↔
+      ms = r.marks ∧ r.status = "ok" ∧ problem plugin.types src.text r.marks = none := by
   by_cases hs : r.status = "ok"
-  · simp only [hs, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false]
-    split <;> rfl
-  · simp [hs]
+  · cases hp : problem plugin.types src.text r.marks <;> simp [judgeOne, hs, hp, eq_comm]
+  · simp [judgeOne, hs]
 
-theorem judgeOne_fst_file (plugin : Plugin) (src : Source) (r : Ran) :
-    ((judgeOne plugin src r).1.repo, (judgeOne plugin src r).1.path) = (src.repo.name, src.path) := by
-  unfold judgeOne
-  split <;> try split
-  all_goals rfl
-
-theorem judgeOne_snd_eq_some_iff {plugin : Plugin} {src src' : Source} {r : Ran}
-    {ms : List Run.Mark} :
-    (judgeOne plugin src r).2 = some (src', ms) ↔
-      src' = src ∧ ms = r.marks ∧ r.status = "ok" ∧ marksProblem plugin.types r.marks = none := by
-  unfold judgeOne
-  by_cases hs : r.status = "ok"
-  · simp only [hs, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, true_and]
-    split
-    · rename_i hp; simp [hp]
-    · rename_i hp; simp only [Option.some.injEq, Prod.mk.injEq, hp, and_true]
-      exact ⟨fun ⟨a, b⟩ => ⟨a.symm, b.symm⟩, fun ⟨a, b⟩ => ⟨a.symm, b.symm⟩⟩
-  · simp [hs]
+/-- A row that the runner keeps passed its checks, for a called plugin and a listed repository. -/
+theorem judgeOne_checked {g : Gathered} {p : Plugin} (hp : p ∈ g.plugins) {src : Source}
+    (hr : ∃ q ∈ g.repos, q.name = src.repo.name ∧ q.commit = src.repo.commit) (r : Ran) :
+    (judgeOne p src r).Checked g where
+  plugin := ⟨p, hp, rfl, fun _ h => by obtain ⟨rfl, -, h⟩ := judgeOne_read_iff.1 h; exact h⟩
+  repo := hr
 
 theorem mapError_eq_ok_iff {ε ε' α : Type} {x : Except ε α} {f : ε → ε'} {a : α} :
     x.mapError f = .ok a ↔ x = .ok a := by
@@ -106,7 +90,7 @@ the worker printed. A refusal, an unexpected exit code, lines that do not name t
 an exit code that disagrees with the lines (0 with a line not `ok`, 1 with every line `ok`) abort,
 and the plugin is in the message. -/
 def settle (plugin : Plugin) (srcs : List Source) (c : Called) :
-    Except String (List (FileRow × Option (Source × List Run.Mark))) :=
+    Except String (List Row) :=
   match c with
   | .refused why => .error s!"plugin {plugin.name}: extract run: {why}"
   | .unexpected code => .error s!"plugin {plugin.name}: extract run: exited {code}"
@@ -118,7 +102,7 @@ def settle (plugin : Plugin) (srcs : List Source) (c : Called) :
       else .error s!"plugin {plugin.name}: extract run: the exit code {code} disagrees with the lines"
 
 theorem settle_eq_ok_iff {plugin : Plugin} {srcs : List Source} {c : Called}
-    {rows : List (FileRow × Option (Source × List Run.Mark))} :
+    {rows : List Row} :
     settle plugin srcs c = .ok rows ↔ ∃ out code rans, c = .ok out code ∧
       parseRun (srcs.map (·.work)) out = .ok rans ∧ exitConsistent code rans = true ∧
       rows = List.zipWith (judgeOne plugin) srcs rans := by
@@ -158,27 +142,14 @@ theorem settle_unexpected (plugin : Plugin) (srcs : List Source) (code : UInt32)
     settle plugin srcs (.unexpected code) = .error s!"plugin {plugin.name}: extract run: exited {code}" :=
   rfl
 
-theorem zipWith_judgeOne_files (plugin : Plugin) :
-    ∀ (srcs : List Source) (rans : List Ran), srcs.length = rans.length →
-      (List.zipWith (judgeOne plugin) srcs rans).map (fun r => (r.1.repo, r.1.path)) =
-        srcs.map (fun s => (s.repo.name, s.path))
-  | [], [], _ => rfl
-  | s :: ss, r :: rs, h => by
-    simp only [List.zipWith_cons_cons, List.map_cons, List.cons.injEq]
-    exact ⟨judgeOne_fst_file plugin s r, zipWith_judgeOne_files plugin ss rs (by simpa using h)⟩
-  | [], _ :: _, h => by simp at h
-  | _ :: _, [], h => by simp at h
-
-theorem settle_files {plugin : Plugin} {srcs : List Source} {c : Called}
-    {rows : List (FileRow × Option (Source × List Run.Mark))}
-    (h : settle plugin srcs c = .ok rows) :
-    rows.map (fun r => (r.1.repo, r.1.path)) = srcs.map (fun s => (s.repo.name, s.path)) := by
+/-- Each file asked about has its row, in order. -/
+theorem settle_sources {plugin : Plugin} {srcs : List Source} {c : Called} {rows : List Row}
+    (h : settle plugin srcs c = .ok rows) : rows.map (·.src) = srcs := by
   obtain ⟨out, code, rans, -, hp, -, rfl⟩ := settle_eq_ok_iff.1 h
-  have hf := parseRun_files hp
-  have hlen : srcs.length = rans.length := by
-    have := congrArg List.length hf
-    simpa using this.symm
-  exact zipWith_judgeOne_files plugin srcs rans hlen
+  have hlen : srcs.length ≤ rans.length := by
+    simpa using Nat.le_of_eq (congrArg List.length (parseRun_files hp)).symm
+  rw [List.map_zipWith, ← List.map_uncurry_zip_eq_zipWith]
+  exact List.map_fst_zip hlen
 
 /-- Even when the extractor is known to return no marks, an empty success
 also claims that this worker finished successfully. -/
@@ -187,8 +158,7 @@ theorem judgeOne_empty_iff (plugin : Plugin) (src : Source) (r : Ran) :
       r.status = "ok" ∧ r.marks = [] := by
   constructor
   · intro h
-    have reply : (judgeOne plugin src r).2 = some (src, []) := by rw [← h]; rfl
-    obtain ⟨_, ms, ok, _⟩ := judgeOne_snd_eq_some_iff.mp reply
+    obtain ⟨ms, ok, _⟩ := judgeOne_read_iff.mp ((congrArg Row.ends h).symm.trans rfl)
     exact ⟨ok, ms.symm⟩
   · rintro ⟨ok, ms⟩
     simp [judgeOne, ok, ms]
@@ -225,22 +195,20 @@ theorem settle_empty_iff (plugin : Plugin) (srcs : List Source) (c : Called) :
       runExit_consistent.mpr ⟨fun _ r hr => (ok r hr).1, fun _ => rfl⟩,
       (rows rs (parseRun_files hp)).mpr ok⟩
 
-/-- The position of a failed or refused worker in a finished scan does not
-matter. Its row alone forces exit 1, even if no readings reach the graph. -/
+/-- The position of a failed or refused worker in a finished scan does not matter. Its row alone
+forces exit 1, even if no readings reach the snapshot. -/
 theorem worker_failure_exit {plugin : Plugin} {src : Source} {r : Ran} {g : Gathered}
-    (row : judgeOne plugin src r ∈ g.judged)
-    (bad : r.status ≠ "ok" ∨ marksProblem plugin.types r.marks ≠ none) :
-    (Outcome.finished (assemble g)).exitCode = 1 := by
-  have dirty : (assemble g).clean ≠ true := by
-    intro clean
-    obtain ⟨n, hn⟩ := (assemble_clean_iff.mp clean).2.1 _ (List.mem_map_of_mem row)
-    rw [judgeOne_fst_ends] at hn
-    split at hn
-    · contradiction
-    · rename_i ok
-      cases h : marksProblem plugin.types r.marks with
-      | none => exact (bad.resolve_left ok) h
-      | some p => simp [h] at hn
-  simp [Outcome.exitCode, dirty]
+    (row : .ran (judgeOne plugin src r) ∈ g.items)
+    (bad : r.status ≠ "ok" ∨ problem plugin.types src.text r.marks ≠ none) :
+    (Outcome.finished g.snapshot).exitCode = 1 := by
+  refine Outcome.exitCode_eq_one_iff.2 ⟨_, rfl, ?_⟩
+  obtain ⟨n, hn⟩ := file_mem (n := 0) row
+  refine ⟨_, hn, ?_⟩
+  have h : ∀ ms, (judgeOne plugin src r).ends ≠ .read ms := fun ms h => by
+    obtain ⟨-, h1, h2⟩ := judgeOne_read_iff.1 h
+    exact bad.elim (· h1) (· h2)
+  cases he : (judgeOne plugin src r).ends with
+  | read ms => exact absurd he (h ms)
+  | failed | refused => simp [Item.file, Row.file, he, Snapshot.File.isFailed]
 
 end MitosRun

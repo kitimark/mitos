@@ -4,8 +4,8 @@
 runs all the workers. In the experimental scan, GoImport can omit an
 extraction only for a selected, decoded input with no `import` substring,
 when the benchmark was built from the checkout's plugin sources and Lean version. Both scans stage
-the files, run all other plugins normally and write both reports. Only
-the full scan's reports reach the requested directory.
+the files, run all other plugins normally and write a snapshot. Only
+the full scan's snapshot reaches the requested directory.
 
 A GoImport observation requires a preceding `import` token. The shared lexer
 anchors that token in the source. The [model proof](Score/GoImport.lean)
@@ -30,15 +30,11 @@ lake --dir eval/score build goimport-bench
 bench=eval/score/.lake/build/bin/goimport-bench
 "$bench" check
 work=$(mktemp -d)
-eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
-args=(--repos run/repos.tsv --clones "$work/clones" --worker-cache "$work/workers"
-      --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv --jobs 4)
+args=(--repos run/repos.tsv --clones "$work/clones" --worker-cache "$work/workers" --jobs 4)
 run/.lake/build/bin/mitos scan "${args[@]}" --out "$work/setup"
 for mode in observe full-first project-first; do
   "$bench" "$mode" "${args[@]}" --out "$work/$mode"
-  for file in graph.json graph.md; do
-    cmp "$work/setup/$file" "$work/$mode/$file"
-  done
+  cmp "$work/setup/snapshot.jsonl" "$work/$mode/snapshot.jsonl"
 done
 ```
 
@@ -49,7 +45,7 @@ missing coverage, the ordinary gate and full execution still apply.
 a different Mitos root and result caches are refused in the experiment.
 
 The [shared comparison](Score/LiteralBench.lean) checks ordered readings,
-exit codes and exact report bytes. In each clean pair it also matches
+exit codes and exact snapshot bytes. In each clean pair it also matches
 every omitted text, in order, to an independently observed successful,
 empty control row. Inspect the confirmed count in both orders. An exit
 of zero with no qualifying projection gives no evidence about savings.
@@ -58,7 +54,7 @@ exit 1 and cannot qualify. The [GoEnv comparison](GoEnvBench.md#what-a-pair-can-
 uses the same rules with a different proof and pin.
 
 Compare the full and projected intervals within each pair. Each covers
-preparation through both writes, excluding observation and comparison.
+preparation through the write, excluding observation and comparison.
 Measure repeats separately with the normal runner and a result cache.
 The [earlier worker profile](GoImportProfile.md) reports startup costs.
 Those costs and the launch count alone do not establish an end-to-end gain.

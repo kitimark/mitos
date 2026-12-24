@@ -401,8 +401,4 @@ def readBlobs (dir : System.FilePath) (oids : List String) : IO (Except String (
       let some bytes := byId[oid]? | throw s!"no response for {oid}"
       return bytes
 
-/-- The bytes at `<commit>:<path>`, for the pinned check; `none` when the path is not there. -/
-def readAt (dir : System.FilePath) (commit path : String) : IO (Option ByteArray) := do
-  return (← gitBytes dir #["cat-file", "blob", commit ++ ":" ++ path]).toOption
-
 end MitosRun

@@ -69,6 +69,9 @@ import os, sys
 from pathlib import Path
 assert "OUTSIDE" not in os.environ
 assert not Path("/src/.git").exists()
+if sys.argv[1:] == ["providers", "/out/graph/snapshot.jsonl"]:
+    print("the answers")
+    sys.exit()
 assert sys.argv[1:] == ["graph", "--out", "/out/graph", "--clones", "/clones", "--repos", "/repos.tsv",
                         "--worker-cache", "workers", "--jobs", "4"]
 assert Path("/repos.tsv").read_text() == "input\\n"
@@ -80,26 +83,47 @@ else:
     raise RuntimeError("writable inputs")
 out = Path("/out/graph")
 out.mkdir()
-(out / "graph.json").write_text('{"files":[],"observations":[],"edges":[],"unresolved":[],"skipped":[],"refused":[]}')
-(out / "graph.md").write_text("not the reference")
+(out / "snapshot.jsonl").write_text('{"kind":"snapshot"}\\n')
 for phase in ["fetch", "read blobs", "assemble", "write"] + [
         f"{k} {p}" for k in ["select", "run"] for p in ["GhaUses", "GoEnv", "GoImport", "GoMod", "LeanImport", "ToyRequire"]]:
     print(f"mitos-run: phase {phase}: 1 ms")
+print("mitos-run: 0 files, 0 failed, 0 skipped, 0 excluded, 0 observations, 0 edges, 0 unresolved, exit 0")
 """)
     runner.chmod(0o755)
     mounts = [(root / "src", "/src", False)]
     job = dict(mode="first", pair=1, side="base")
     row = scan(Path("/usr"), mounts, root, job, False, plugins, record)
     assert len(row["phasesMs"]) == 16
+    assert row["evidence"]["answersSha256"] == hashlib.sha256(b"the answers\n").hexdigest()
+
+    def refuse(rows, log, why):
+        out = root / "out"
+        (out / "graph").mkdir(parents=True)
+        (out / "graph/snapshot.jsonl").write_text("".join(json.dumps(row) + "\n" for row in [{}, *rows]))
+        (out / "graph/answers.txt").write_text("")
+        try:
+            observe["report"](out, log)
+        except ValueError as error:
+            assert str(error) == why, error
+        else:
+            raise AssertionError("accepted a bad summary")
+        shutil.rmtree(out)
+
+    said = "mitos-run: {} files, 0 failed, 0 skipped, 0 excluded, {} observations, 0 edges, 0 unresolved, exit 0\n"
+    given = dict(kind="file", extractor="GoMod", end="read", blob="0", found=[{}])
+    refuse([given], "", "incomplete summary")
+    refuse([given], said.format(1, 1) * 2, "incomplete summary")
+    for files, facts in [(0, 1), (1, 0)]:
+        refuse([given], said.format(files, facts), "the summary is not that of the snapshot")
     box = sandbox(Path("/usr"), mounts)
     assert "--as=17179869184:17179869184" in box
     result, _ = measure(box + ["sh", "-c", "exit 17"], 10)
     assert result["status"] == 17
     (root / "graph").symlink_to("src")
     try:
-        observe["report"](root)
+        observe["report"](root, "")
     except NotADirectoryError:
         pass
     else:
-        raise AssertionError("followed a linked report directory")
+        raise AssertionError("followed a linked output directory")
     print(json.dumps(dict(**row, programSha256="fixture")))

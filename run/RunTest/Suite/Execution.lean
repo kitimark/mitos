@@ -5,7 +5,7 @@ import MitosRun.Cli
 /-!
 Scheduling across gate calls. The pure bounds and flattening theorems live in Execution.
 These checks exercise command-line limits and actual task overlap, order and failure cleanup.
-The snapshot tests use real files with a counting worker to distinguish hits from fresh calls.
+The result-cache tests use real files with a counting worker to distinguish hits from fresh calls.
 -/
 
 namespace RunTest.Suite.Execution
@@ -43,13 +43,13 @@ private def drained : IO Bool := do
 
 /-- A worker stand-in records exactly which inputs reached it. Change only the middle
 blob, then move and repeat a successful blob. Each hit must use its current source. -/
-private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
+private def cached (dir : System.FilePath) : IO (List (String × Bool)) := do
   let mark : Mitos.Run.Mark := ⟨"go.env-read", [("key", ⟨0, 1⟩)]⟩
   let types : List Mitos.ObsType := [⟨"go.env-read", .runtime, "key", [⟨["key"], none⟩], false⟩]
   let fileAs := fun (role : Mitos.Role) (path text : String) => do
     let work := dir / path
     IO.FS.writeFile work text
-    return ({ repo := ⟨"r", "url", "revision", "MIT"⟩, path, text, work := work.toString, role } : Source)
+    return ({ repo := ⟨"r", "url", "revision", "MIT"⟩, path, text, work := work.toString, role, blob := "" } : Source)
   let file := fileAs .source
   let a ← file "a.go" "abc"
   let b ← file "b.go" "xyz"
@@ -72,8 +72,9 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let moved := { c with repo := { c.repo with name := "other", commit := "next" } }
   let distinct ← (runDistinct test [a,b,moved] worker).run
   let runs ← seen.get
-  let freshSources := (distinct.toOption.getD []).filterMap fun row => row.2.map fun (src, ms) =>
-    (src.repo.name, src.repo.commit, src.path, src.role, ms)
+  let marksOf (row : Row) := match row.ends with | .read ms => some ms | _ => none
+  let freshSources := (distinct.toOption.getD []).filterMap fun row => (marksOf row).map fun ms =>
+    (row.src.repo.name, row.src.repo.commit, row.src.path, row.src.role, ms)
   let framed ← file "binary.go" "λ\n\x00🦊"
   let blank ← file "zero.go" ""
   let batch := [a, framed, blank, b, framed]
@@ -109,7 +110,7 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
   let copies := first.map later
   let retried ← (runDistinct test (first ++ copies) worker).run
   let reruns ← seen.get
-  let results := (retried.toOption.getD []).map (·.1.ends)
+  let results := (retried.toOption.getD []).map (·.ends)
   let inputs := [bad,fail,short,empty]
   let _ ← scan inputs "rec" "gate"
   let (retry, attempts) ← scan inputs "rec" "gate"
@@ -128,15 +129,16 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
          ("other","next","renamed.go",.test,[mark])]),
     ("retry every failed duplicate independently, sharing only the empty success",
       reruns == ["bad.go.copy","fail.go.copy","short.go.copy"] && results.length == 8 &&
-      results.take 4 == results.drop 4 && results[1]? == some (.ended "timeout")),
+      results.take 4 == results.drop 4 && results[0]? == some (.refused .repeated) &&
+      results[1]? == some (.failed "timeout") && results[2]? == some (.refused (.unread 0))),
     ("streaming digests match sha256sum for UTF-8, newlines, NUL, empty and duplicate bytes",
       streamed == fromDisk && streamed.length == 5),
     ("digest response rejects missing, short, extra and unterminated hashes",
       (ResultCache.readDigests 1 "").isNone && (ResultCache.readDigests 1 "abc\n").isNone &&
       (ResultCache.readDigests 1 (key ++ "\n" ++ key ++ "\n")).isNone &&
       (ResultCache.readDigests 1 key).isNone),
-    ("successful snapshots round-trip and never cross plugins", roundTrip && emptyIndex.isSome),
-    ("a snapshot never supplies a mark the model does not declare",
+    ("successful entries round-trip and never cross plugins", roundTrip && emptyIndex.isSome),
+    ("an entry never supplies a mark the model does not declare",
       let payload := ResultCache.encode test.types ctx [key] [judgeOne test a ⟨a.work,"ok",[mark]⟩]
       -- The same type, whose shape has another field.
       let others : List Mitos.ObsType := [⟨"go.env-read", .runtime, "name", [⟨["name"], none⟩], false⟩]
@@ -145,7 +147,7 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
         ResultCache.reusable test.types a [mark] && !ResultCache.reusable others a [mark] &&
         (duplicateSlot test moved a (judgeOne test a ⟨a.work,"ok",[mark]⟩)).isSome &&
         (duplicateSlot { test with types := others } moved a (judgeOne test a ⟨a.work,"ok",[mark]⟩)).isNone),
-    ("a snapshot of the old format misses", (ResultCache.header "Test" "rec" "gate").startsWith "mitos-results-v2 " &&
+    ("an entry of the old format misses", (ResultCache.header "Test" "rec" "gate").startsWith "mitos-results-v2 " &&
       (ResultCache.decode test.types ctx ("mitos-results-v1 Test rec gate\n" ++ key ++ "[]")).toOption.isNone),
     ("malformed payloads miss even with the expected header",
       ["", "bad[]", key ++ "{}", key ++ "[{}]", key ++ "["].all fun line =>
@@ -157,22 +159,23 @@ private def snapshots (dir : System.FilePath) : IO (List (String × Bool)) := do
     ("cache cold scan sends all inputs", cold == ["a.go","b.go"]),
     ("only a changed file runs, even between two hits", mixed == ["b.go"] && warm.isEmpty),
     ("reused marks have current paths, roles, text, order and multiplicity",
-      rows.map (·.1.path) == ["renamed.go","b.go","a.go"] &&
-      rows.filterMap (fun row => row.2.map fun (src, ms) => (src.path,src.role,src.text,ms)) ==
+      rows.map (·.src.path) == ["renamed.go","b.go","a.go"] &&
+      rows.filterMap (fun row => (marksOf row).map fun ms =>
+        (row.src.path,row.src.role,row.src.text,ms)) ==
         [("renamed.go",.test,"abc",[mark]), ("b.go",.source,"ABC",[mark]),
          ("a.go",.source,"abc",[mark])]),
     ("different input digests or binaries miss", inputsMiss == ["a.go"] && gateMiss == ["a.go"]),
     ("a modified payload or missing checksum cannot suppress results",
-      damaged == ["a.go"] && partialHit == ["a.go"] && restored.map (·.1.ends) == [.read 1]),
+      damaged == ["a.go"] && partialHit == ["a.go"] && restored.map (·.ends) == [.read [mark]]),
     ("retry failures and invalid spans, keep empty successes",
       retry == ["bad.go","fail.go","short.go"] &&
-      (attempts.map (·.1.ends)).drop 1 == [.ended "timeout", .read 1, .read 0]),
+      (attempts.map (·.ends)).drop 1 == [.failed "timeout", .refused (.unread 0), .read []]),
     ("a failed extraction next to a hit still aborts", aborted.toOption.isNone),
     ("a missing work file cannot hit", missing)]
 
 private def cacheChecks : IO (List (String × Bool)) := do
   let dir ← IO.FS.createTempDir
-  try snapshots dir finally IO.FS.removeDirAll dir
+  try cached dir finally IO.FS.removeDirAll dir
 
 public def checks : IO (List (String × Bool)) := do
   let sizes := fun jobs n => (jobGroups jobs (List.range n)).map List.length

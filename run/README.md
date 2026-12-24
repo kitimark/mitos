@@ -1,14 +1,15 @@
 # Who depends on this repository?
 
-`mitos scan` checks pinned Git repositories and writes `graph.json` and
-`graph.md`. `mitos providers` reads the saved JSON and shows the consumers,
+`mitos scan` checks pinned Git repositories and saves what it found as one
+file, `snapshot.jsonl`. `mitos providers` reads it and shows the consumers,
 source positions and unresolved requirements. Use `mitos consumers` to find
 a specific key or `mitos explain` to inspect one directed pair. Check the
-saved claims against trusted inputs with `mitos verify`.
+saved evidence against trusted inputs with `mitos verify`. The snapshot holds
+no answer: every command derives its answers from the evidence when it reads the file.
 
 ## What you need
 
-- **Read a report.** The built `mitos` executable and the report are enough.
+- **Read a snapshot.** The built `mitos` executable and the file are enough.
   `providers`, `consumers` and `explain` run offline, without a checkout,
   Lean, Git, GitHub credentials or a running service.
 - **Scan or verify.** Run from the Mitos root on Linux as a non-root user with Git,
@@ -25,9 +26,9 @@ saved claims against trusted inputs with `mitos verify`.
 
 Existing scripts can still build `lake --dir run build mitos-run` and call
 `mitos-run graph` or `mitos-run providers`. Switch to `mitos scan` or
-`mitos providers` with the same arguments. The reports, diagnostic prefix
-and exit codes stay compatible. Changing executables can cause a result-cache
-miss because snapshots include a digest of the executable.
+`mitos providers` with the same arguments. The snapshot, diagnostic prefix
+and exit codes are the same. Changing executables can cause a result-cache
+miss because its entries include a digest of the executable.
 
 ## Local example
 
@@ -46,20 +47,20 @@ run/RunTest/mkfixtures.sh "$d" |
 Scan and read the result with one command. Each scan needs a new output directory.
 
 ```sh
-mitos scan --repos "$d/repos.tsv" --out "$d/both" && mitos providers "$d/both/graph.json"
+mitos scan --repos "$d/repos.tsv" --out "$d/both" && mitos providers "$d/both/snapshot.jsonl"
 ```
 
 Read `web -> sdk` from consumer to provider. The requirement in web's
 `go.mod` and the module declaration in sdk's `go.mod` share the path
 `example.com/sdk`. The view gives both commits and zero-based UTF-8 byte
 offsets plus lengths. The assumptions name the extractors behind the edge.
-The CLI replaces characters outside printable ASCII with `?`. Use graph.json
-for exact text. Check the two lines and replay the report's field spans against Git.
+The CLI replaces characters outside printable ASCII with `?`. Use snapshot.jsonl
+for exact text. Check the two lines and replay the snapshot's field spans against Git.
 
 ```sh
 git -C "$d/web" grep -nF example.com/sdk HEAD -- go.mod
 git -C "$d/sdk" grep -nF example.com/sdk HEAD -- go.mod
-run/check-evidence.sh "$d/repos.tsv" "$d/both/clones" "$d/both/graph.json"
+run/check-evidence.sh "$d/repos.tsv" "$d/both/clones" "$d/both/snapshot.jsonl"
 ```
 
 Drop sdk from the input. The web requirement now appears as
@@ -68,67 +69,68 @@ paths and an unrelated toy requirement.
 
 ```sh
 head -n 2 "$d/repos.tsv" > "$d/web.tsv"
-mitos scan --repos "$d/web.tsv" --out "$d/one" && mitos providers "$d/one/graph.json"
+mitos scan --repos "$d/web.tsv" --out "$d/one" && mitos providers "$d/one/snapshot.jsonl"
 ```
 
-## Query a saved report
+## Query a saved snapshot
 
-Use the JSON from the two-repository scan. No query runs a new extraction.
+Use the snapshot of the two-repository scan. No query runs a new extraction.
 
 ```sh
-mitos consumers example.com/sdk --report "$d/both/graph.json"
-mitos explain web sdk --report "$d/both/graph.json"
+mitos consumers example.com/sdk --report "$d/both/snapshot.jsonl"
+mitos explain web sdk --report "$d/both/snapshot.jsonl"
 ```
 
 - **Consumers** matches the exact provider identity key. The output lists
   distinct consumer repositories in sorted order and keeps every matching
-  edge in report order. If several repositories provide the same kind and
+  edge in the order of the rules. If several repositories provide the same kind and
   key, it flags the ambiguity and shows all matches. A declaration with
   zero consumers is different from a missing provider.
 - **Explain** takes the consumer repository name first and the provider
-  name second. It shows every recorded edge for that pair. Each edge
+  name second. It shows every edge for that pair. Each edge
   distinguishes a direct match from one through a binding and lists
   the requirement, any intermediate facts, the provision and assumptions.
-- **Scope** follows `providers`. Both endpoints must be in the designated
-  files if the report lists pins. Otherwise the view spans all files.
-  The header gives counts and coverage warnings for the whole scan.
+- **Scope** is the whole scan, as in `providers`.
+  The header gives its counts and coverage warnings.
   `consumers` shows unresolved references with the requested key.
   `explain` shows up to five unresolved references from the consumer
-  and gives the total in scope. They have no assigned provider.
+  and gives the total. They have no assigned provider.
 - **Interpretation** depends on the extractor. A `go-module` identity can
   come from a declaration in a manifest or an import in Go source.
   A workflow reference (`gha-uses`) and an environment read (`env`)
   describe source text. None proves what was built, run or deployed.
-- **Exit status** is 0 for a displayed report, including missing or
+- **Exit status** is 0 for a displayed snapshot, including missing or
   ambiguous providers, no matches and incomplete coverage. An unreadable
-  file exits 1. Invalid arguments, malformed JSON and unsupported report
-  versions exit 2. These queries trust the supplied report. Keep the scan
+  file exits 1. Invalid arguments, a file that is not a snapshot exactly as a scan
+  writes it and unsupported versions exit 2. These queries trust the evidence in the file. Keep the scan
   status and check gaps before drawing conclusions from an empty answer.
 
-## Verify a saved report
+## Verify a saved snapshot
 
-Use the same trusted inputs and plugin workspace as the scan. The report
+Use the same trusted inputs and plugin workspace as the scan. The snapshot
 supplies no Git URL, commit to fetch, executable or cache location. Both modes
 need the scan prerequisites. They read pinned Git blobs and call the built-in
 gate to digest the current plugins and select files. Each runs in a temporary
-directory and leaves the saved report untouched.
+directory and leaves the saved file untouched.
 
 ```sh
-mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clones"
-mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clones" --rescan
+mitos verify "$d/both/snapshot.jsonl" --repos "$d/repos.tsv" --clones "$d/both/clones"
+mitos verify "$d/both/snapshot.jsonl" --repos "$d/repos.tsv" --clones "$d/both/clones" --rescan
 ```
 
-- **Supplied observations** checks the reported marks against selected files in
-  scan order. It rechecks mark limits, order and uniqueness, reads the text of
-  each field from its UTF-8 byte span, and regenerates observations, keys, ids,
-  edges, assumptions, unresolved requirements and designated pairs. Roles, scopes
-  and exclusions come from the workspace's models, never the report. The entire
-  report must match, including the plugin input digests, counts and skips.
-  A consistent subset can pass. An author could delete a requirement, its
-  edge and the corresponding counts or propose a different admissible mark.
+Both modes build the whole snapshot again and accept the file only when it is equal, so
+nothing in it goes unchecked: the repositories, plugin digests, types, blobs, roles, exclusions,
+skips, spans, texts and ids. On success they print the SHA-256 of the checked bytes, as
+`sha256sum` gives it. Nothing marks the file itself as verified.
+
+- **Supplied observations** takes only the marks from the file, for the files that the
+  workspace's models select. It checks each file's marks again, in scan order, and reads the
+  text of each field from its UTF-8 byte span in the pinned blob.
+  A consistent subset can pass. An author could delete a requirement and correct
+  the counts and ids, or propose a different admissible mark.
 - **Full rescan** independently extracts marks from every selected input
   with every plugin. Even duplicate contents go through separate
-  per-file sandboxes. A requirement omitted from the saved report now causes
+  per-file sandboxes. A requirement omitted from the snapshot now causes
   a mismatch. This verifies the scan under the current extraction policies.
   Both modes display the remaining coverage gaps for policy skips such as
   oversized blobs or unreadable paths.
@@ -136,30 +138,43 @@ mitos verify "$d/both/graph.json" --repos "$d/repos.tsv" --clones "$d/both/clone
   name, scope and fields of every observation the model can state, and how its key
   is made from the fields. Gate 6 proves that it covers them. A scan and a verification both
   read it from the plugin's worker with `mitos-gate extract types`, never from
-  the report. Both stop when the types contradict each other. A scan refuses a file
+  the file. Both stop when the types contradict each other. A scan refuses a file
   that has a mark of an undeclared type or shape, or two marks of one type at the same site,
-  and a verification rejects a report that has one. A declaration gives the scope
+  and no command reads a snapshot that has one. A declaration gives the scope
   before the file's role narrows it, so an observation in a test file has scope
   `test` although no model declares that scope. Use `--rescan` to establish which
   marks the plugins actually emitted.
 
-A plugin is its name and input digest in graph.json. A verifier accepts a report
-only for the plugin digests it computes, so a report made before a plugin's
+A plugin is its name and input digest. A verifier accepts a snapshot
+only for the plugin digests it computes, so a snapshot made before a plugin's
 inputs changed needs a new scan.
 
-Supply trusted `--pinned` and `--expect` inputs when verifying a designated
-set of files and its expected pairs. `--pinned` takes a fetched fixture, such as
-`eval/oracle/testdata/upstream/GoMod`, after `eval/oracle/trace/fetch-pins.sh`. The expected pairs are an external check and
-are absent from graph.json. A private `--worker-cache` can reuse compiled
+A private `--worker-cache` can reuse compiled
 workers. Both modes refuse `--result-cache`, `--gate` and `--out`.
-Use the [independent Git checker](check-evidence.sh) for a separate span
-and chain check.
+Use the [independent Git checker](check-evidence.sh) for a separate check of the blobs,
+ids and spans.
 
 | Exit | Meaning |
 |---|---|
 | 0 | The named mode succeeded. The summary identifies its scope and any policy skips. |
-| 1 | The report differs from the trusted inputs or reconstruction, or a file, reading, pin or expectation failed. Check the named mismatch, such as `edges, endpoints or evidence chains differ`. |
-| 2 | Verification could not run to completion. Check arguments, report format, available Git objects, workspace and gate diagnostics. |
+| 1 | The snapshot differs from what the trusted inputs give, or a file in it failed. Check the named mismatch, such as `the number of observations differs: GoMod, web, go.mod`. |
+| 2 | Verification could not run to completion. Check arguments, the file's format, available Git objects, workspace and gate diagnostics. |
+
+### Expected pairs
+
+A set of designated files and the pairs that they must give belong to the evaluation, not to a
+scan. `scan-report` derives them from a saved snapshot, with no clone, worker or network. It
+writes `report.json`, with every observation and edge for a reader without Lean, and the counts as
+`report.md`, and exits 1 when a designated file has another blob or the pairs differ.
+
+```sh
+lake --dir eval/score build scan-report
+eval/score/.lake/build/bin/scan-report results/snapshot.jsonl --out results/report \
+  --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv
+run/check-evidence.sh run/repos.tsv results/clones results/snapshot.jsonl results/report/report.json
+```
+
+With the report, the checker also derives each key, site and edge again.
 
 ## How a scan runs
 
@@ -170,7 +185,7 @@ affects throughput and peak resource use. Each fresh extraction gets its own san
 
 ```sh
 mitos scan --repos "$d/repos.tsv" --out "$d/serial" --jobs 1
-cmp "$d/both/graph.json" "$d/serial/graph.json"
+cmp "$d/both/snapshot.jsonl" "$d/serial/snapshot.jsonl"
 ```
 
 The runner requests each selected object ID once per repository through a buffered
@@ -185,14 +200,14 @@ visible and each other copy runs independently. A custom `--gate` receives every
 file. Separate plugins never share extraction results.
 
 For example, a Go file without `Getenv` or `LookupEnv` cannot produce a
-GoEnv reading. A fresh scan still asks the worker. A successful empty
-reply records `read` with zero readings. A timeout records `ended` and
+GoEnv mark. A fresh scan still asks the worker. A successful empty
+reply records `read` with nothing found. A timeout records `failed` and
 makes the scan exit 1. A missing reply or a gate refusal aborts the scan
 with exit 2. Inferring success from the bytes would hide these failures.
 The [GoEnv experiment](../eval/score/GoEnvBench.md) measures the cost of
 those launches separately.
 
-For a fixed set of inputs and worker outcomes, the order of files, marks and fact IDs
+For a fixed set of inputs and worker outcomes, the order of files, marks and observation ids
 is the same at every job count. The scheduler divides each path list into contiguous
 groups. It adds a gate call only when each group will contain at least 48 files.
 The first split is at 96 files. Small scans still make one call per nonempty list.
@@ -201,20 +216,22 @@ waits for all calls in the group before reporting a failure or cleaning up.
 
 | Module | Responsibility |
 |---|---|
-| [Cli](MitosRun/Cli.lean) | Parse commands and write reports. |
-| [Queries](MitosRun/Queries.lean) | Select consumers and explain evidence from a saved report. |
-| [Verify](MitosRun/Verify.lean) | Reconstruct supplied claims or replay from trusted inputs and require a clean, exact report. |
-| [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, gather results and check pins. |
+| [Cli](MitosRun/Cli.lean) | Parse commands and write the snapshot. |
+| [Queries](MitosRun/Queries.lean) | Select consumers and explain evidence from a saved snapshot. |
+| [Verify](MitosRun/Verify.lean) | Build the snapshot again from its marks or from fresh ones, and require a clean, equal one. |
+| [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, and gather results. |
 | [Execution](MitosRun/Execution.lean) | Partition work, bound concurrency and restore input order. |
 | [ResultCache](MitosRun/ResultCache.lean) | Reuse successful marks by file content and restore scan order. |
 | [Extract](MitosRun/Extract.lean) | Call the gate and decode its protocol. |
 | [WorkerResponse](MitosRun/WorkerResponse.lean) | Check the response against the requested files and classify failures. |
-| [Graph](MitosRun/Graph.lean) | Admit readings, resolve identities and build evidence. |
+| [Gathered](MitosRun/Gathered.lean) | Give each file its record and number the marks in one snapshot. |
+| [View](MitosRun/View.lean) | Derive the edges, unresolved requirements and gaps from a snapshot. |
+| [Report](MitosRun/Report.lean) | Say the same as JSON and Markdown for the evaluation, with the designated files. |
 
 ## Repeat a scan
 
 Use a private directory outside the repositories. The worker cache saves compiled
-executables. The result cache saves one snapshot of successful marks per plugin.
+executables. The result cache saves one entry of successful marks per plugin.
 Either flag works on its own. Omit the result cache to extract from scratch.
 
 ```sh
@@ -222,8 +239,7 @@ for pass in first second; do
   mitos scan --repos "$d/repos.tsv" --clones "$d/clones" --out "$d/$pass" \
     --worker-cache "$d/workers" --result-cache "$d/results" --jobs 4
 done
-cmp "$d/first/graph.json" "$d/second/graph.json"
-cmp "$d/first/graph.md" "$d/second/graph.md"
+cmp "$d/first/snapshot.jsonl" "$d/second/snapshot.jsonl"
 ```
 
 With `--result-cache`, the runner streams the selected bytes to Python 3.8+
@@ -231,20 +247,20 @@ With `--result-cache`, the runner streams the selected bytes to Python 3.8+
 scan needs no worker input files. If the helper is unavailable, the runner stages
 the inputs and uses `sha256sum`. Both paths check the current bytes.
 
-Stderr reports the number of inputs served from the snapshot, fresh inputs
+Stderr reports the number of inputs served from the cache, fresh inputs
 before sharing, duplicate calls avoided and the total number of staged files. Every scan
 selects paths through the gate, checks each plugin's inputs digest, reads pinned blobs and
-rebuilds the graph. A worker sees only file contents. Identical bytes can reuse marks
+builds the snapshot anew. A worker sees only file contents. Identical bytes can reuse marks
 even after a rename. The current repository, commit and path always come from Git, and the
 role from the model.
 The runner rechecks mark order, uniqueness and spans against the current input.
-Empty successes can hit. Failed workers and refused readings have to run again.
+Empty successes can hit. Failed workers and refused marks have to run again.
 
-The snapshot matches the SHA-256 digests of the input bytes, plugin inputs,
-runner and gate. A changed plugin, model or binary invalidates that plugin’s snapshot.
-A missing or damaged snapshot falls back to extraction. A refresh replaces the
-snapshot with successful results from the current scan. The cache stays bounded
-to one snapshot per plugin. Concurrent writers can cause misses.
+An entry matches the SHA-256 digests of the input bytes, plugin inputs,
+runner and gate. A changed plugin, model or binary invalidates that plugin’s entry.
+A missing or damaged entry falls back to extraction. A refresh replaces the
+entry with successful results from the current scan. The cache stays bounded
+to one entry per plugin. Concurrent writers can cause misses.
 
 **Trust the cache directory as you would the local build.** Checksums detect
 accidental corruption. Anyone who can replace both files can forge a result.
@@ -256,10 +272,10 @@ digests and mark metadata, including source positions.
 ## Read the real sample by provider
 
 If you followed the [quickstart](../README.md#scan-repositories), reuse
-the saved report. Only the optional source check needs the clones.
+the saved snapshot. Only the optional source check needs the clones.
 
 ```sh
-report=results/graph.json
+snapshot=results/snapshot.jsonl
 clones=results/clones
 ```
 
@@ -268,10 +284,8 @@ root after building the CLI and gate.
 
 ```sh
 d=$(mktemp -d)
-eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
-mitos scan --repos run/repos.tsv --out "$d/sample" \
-  --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv
-report="$d/sample/graph.json"
+mitos scan --repos run/repos.tsv --out "$d/sample"
+snapshot="$d/sample/snapshot.jsonl"
 clones="$d/sample/clones"
 ```
 
@@ -282,11 +296,11 @@ Suppose you know the repository as `grpc`. In the offline listing, find
 the long listing to those two lines.
 
 ```sh
-mitos providers "$report" | grep -A1 '^Provider grpc '
+mitos providers "$snapshot" | grep -A1 '^Provider grpc '
 ```
 
 ```text
-Provider grpc | consumers (6): argo-cd, etcd, gh-cli, kubernetes, prometheus, traefik
+Provider grpc | consumers (9): argo-cd, etcd, gh-cli, go-redis, grpc, kubernetes, prometheus, traefik, zap
   argo-cd -> grpc  google.golang.org/grpc
 ```
 
@@ -294,14 +308,15 @@ The **last field** on the arrow line is the key for `consumers`.
 The **two names** on that line are the arguments for `explain`, in order.
 
 ```sh
-mitos consumers google.golang.org/grpc --report "$report"
-mitos explain argo-cd grpc --report "$report"
+mitos consumers google.golang.org/grpc --report "$snapshot"
+mitos explain argo-cd grpc --report "$snapshot"
 ```
 
-Check for `13 designated files` in the query header. Both endpoints
-must be in those manifests. The six consumers above count once each,
-even with multiple declarations. The [20 expected pairs](pinned-pairs.tsv)
-concern this view. The full graph also includes other files.
+The answers cover every file of the scan. The nine consumers above count
+once each, even with many imports and declarations: `explain` lists 68 edges
+from argo-cd to grpc, and one of them is a `go.mod` line. The
+[20 expected pairs](pinned-pairs.tsv) concern the 13 root manifests alone, which
+[`scan-report`](#expected-pairs) picks out.
 
 | If you see this in the sample | What to check |
 |---|---|
@@ -311,12 +326,18 @@ concern this view. The full graph also includes other files.
 
 ### What the match establishes
 
-In `explain`, both `requires` and `provides` say `Go module declaration`.
-The GoMod extractor assigns the `runtime` scope to these facts. The
-`confirmed` status describes the match in the graph. Establishing use
+The edge between the two manifests is the one whose `requires` and `provides`
+both say `Go module declaration`.
+
+```sh
+mitos explain argo-cd grpc --report "$snapshot" | grep -A2 'requires Go module declaration'
+```
+
+The GoMod extractor assigns the `runtime` scope to these observations. The
+`confirmed` status describes the match in the scan. Establishing use
 in a deployed binary requires separate evidence, such as build metadata.
 
-The saved report gives the commits, paths and byte spans. To check
+The saved snapshot gives the commits, paths and byte spans. To check
 the surrounding text offline, use the local clones from the sample scan.
 
 ```sh
@@ -337,11 +358,11 @@ git ls-remote https://github.com/grpc/grpc-go refs/tags/v1.85.0
 
 A worker reads bytes and never sees a path. The model's `classify`
 gives each path a class, and the runner attaches it after extraction. Equal
-files at two paths therefore keep separate facts, each with its own role.
+files at two paths therefore keep separate observations, each with its own role.
 `classify` runs in the plugin's worker, so a class is as trustworthy as that
-worker is. A report never supplies one.
+worker is. A saved snapshot never supplies one.
 
-| Class | Go files (`GoImport`, `GoEnv`) | Effect on a fact |
+| Class | Go files (`GoImport`, `GoEnv`) | Effect on an observation |
 |---|---|---|
 | `source` | Any `.go` file not named below | Keeps the extractor's scope |
 | `test` | Name ends in `_test.go`, or under a folder named `test`, `tests`, `testing`, `testutil`, `testutils`, `mock`, `mocks`, `fake` or `fakes` | Scope `test` |
@@ -374,29 +395,35 @@ command finds a module by that file name alone (#332). `GhaUses` and
 Lean files, which `LeanImport` uses. It reads a copy under `vendor/` as
 `vendored-source` and a cheat case, a mutant or a file under `testdata/` as `fixture`.
 
-`excluded` in graph.json names the plugin, repository, path and reason.
+A record with the end `excluded` in snapshot.jsonl names the plugin, repository, path and reason.
 An exclusion follows the reviewed policy, so it does not make coverage
-incomplete. `skipped` still lists the gaps, such as links and oversized blobs.
+incomplete. The end `skipped` marks the gaps, such as links and oversized blobs.
 
-## The report format
+## The snapshot format
 
-graph.json is version 4. The tools refuse every other version. Scan again to
-replace an older report.
+snapshot.jsonl is version 5, and versions 1 to 4 were those of `graph.json`. The commands refuse
+every other version with `unsupported_snapshot_version` and ask for a new scan. The first line is the
+manifest, and each later line is one record. The schema is `lines` in
+[`Core/Snapshot/Schema.lean`](../core/Mitos/Core/Snapshot/Schema.lean), and one snapshot has exactly
+one file, byte for byte.
 
-| Part | What it holds |
+| Line | What it holds |
 |---|---|
-| `plugins` | Each plugin's inputs digest and the types its model declares |
-| `observations` | Each occurrence: its type, its named fields with byte span and text, its key, role, scope and origin |
-| `rules` | The rules that the edges come from, each with the types that its steps take |
-| `edges`, `unresolved` | The answers. An edge holds its rule and the ids of its observations, from the requirement to the provider |
+| Manifest | The versions, the repositories with URL, commit and licence, each plugin with its inputs digest and declared types, and the counts |
+| `file`, `read` | One plugin's reading of one file: role, blob and the observations found, each with an id and its fields with byte span and text |
+| `file`, `failed` or `refused` | A file whose worker failed, or whose marks were refused, with the reason |
+| `file`, `skipped` or `excluded` | A path that no worker was given, with the reason |
+
+Edges, keys, scopes and unresolved requirements are not in the file. A command derives
+them, so a snapshot cannot claim an answer that its evidence does not give.
 
 The rules are `Mitos.Rules.Go.table` in the core. An import joins only a module with exactly
-its path. An edge has no copy of its observations, so the tools read its chain from the ids,
-and refuse a report with an edge that its observations do not show.
+its path. A snapshot says which version of the rules it was made for, and the commands refuse
+one of another version.
 
 An observation that no rule takes and that is not unresolved counts as incomplete coverage:
-graph.md gives the number as `unused`, and the viewers and `verify` print it as
-`outside the rules`. A new model needs a rule in the table to join the graph.
+the viewers and `verify` print the number as `outside the rules`, and report.md as `unused`.
+A new model needs a rule in the table before its observations give edges.
 No rule takes `lean.import`: an import joins a file only through the Lake context that
 builds it (#1390). None takes `lean.header` either, so each Lean file read adds to the count.
 No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
@@ -405,18 +432,18 @@ a replaced module can name the wrong provider, and the count says that such line
 ## When a provider is missing
 
 Read the full-scan counts first. A skipped path never reached a worker.
-A worker failure, refused file or refused reading leaves a gap. Inspect
-`skipped`, `notUtf8Paths`, `files[].ends` and `refused` in graph.json.
-Inspect `observations` too. One with `gap: true` is a form that its model
-recognizes but does not resolve. One that no rule takes
+A failed worker or refused marks leave a gap. Look for records whose `end` is
+`skipped`, `failed` or `refused`, and for `unnamed` in the manifest, which counts
+the paths that are not UTF-8. A gap observation is a form that its model
+recognizes but does not resolve, listed as `Unsupported`. An observation that no rule takes
 and that is not unresolved is listed as `Outside the rules`.
-Unresolved requirements were admitted but lack a match in the graph.
+Unresolved requirements were admitted but lack a match in the scan.
 Only a view with no edges, unresolved requirements or reported gaps says
-`No matches`. Without pins the view covers all files.
+`No matches`.
 
 Keep the original scan exit status. Skips and unresolved requirements can
-occur even on exit 0. Exit 1 writes a report but signals a failure, including
-a possible `--expect` difference. Exit 2 aborts the scan. The viewer reads
-the report as supplied and cannot recheck expectations or authenticate it.
-The viewer exits 0 after displaying a valid report, 1 for a missing file
-and 2 for malformed JSON.
+occur even on exit 0. Exit 1 writes a snapshot in which a file failed or was refused, and
+`mitos verify` never accepts it. Exit 2 aborts the scan and leaves none. The viewer reads
+the evidence as supplied and cannot authenticate it.
+The viewer exits 0 after displaying a snapshot, 1 for a missing file
+and 2 for a file that is not one.

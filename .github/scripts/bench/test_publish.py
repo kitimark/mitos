@@ -20,7 +20,7 @@ RUN = subprocess.run
 
 def comparison():
     reference = dict(files=390, facts=1370, edges=2, unresolved=1366, failed=0, skipped=0,
-                     jsonSha256="1" * 64, markdownSha256="2" * 64)
+                     snapshotSha256="1" * 64, answersSha256="2" * 64)
     plan = dict(base=REQUEST["base"], head=REQUEST["head"], full=False, headFirst=False)
     rows = []
     for pair in range(1, 8):

@@ -7,8 +7,10 @@ public import MitosRun.Git
 public import MitosRun.Extract
 public import MitosRun.Admit
 public import MitosRun.Evidence
-public import MitosRun.Graph
-public import MitosRun.Output
+public import MitosRun.Gathered
+public import MitosRun.View
+public import MitosRun.Report
+public import MitosRun.Sha256
 public import MitosRun.WorkerResponse
 public import MitosRun.Execution
 public import MitosRun.Pipeline
@@ -17,21 +19,36 @@ public import MitosRun.Cli
 /-! ## The core modules the runner loads
 
 The runner imports only the parts of the core it uses, not the whole spec (#595): not
-`Mitos.Core.Spec` and none of the resolver examples. `Mitos.Core` is the vocabulary that
-`Mitos.Core.Spec.Run` states admission in. This check is glue, one membership test per loaded
+`Mitos.Core.Spec` and none of the resolver examples. The proofs of the snapshot codec bring its
+examples along. `Mitos.Core` is the vocabulary that `Mitos.Core.Spec.Run` states admission in. This check is glue, one membership test per loaded
 module: the build of `MitosRun` fails when its imports load a `Mitos.*` module outside
 `coreModules`. A change that needs another core module adds it here, in its own diff. -/
 
 /-- The `Mitos.*` modules that `MitosRun` may load. -/
 def MitosRun.coreModules : List String :=
-  ["Mitos.Core", "Mitos.Core.Fact", "Mitos.Core.Graph", "Mitos.Core.Lines", "Mitos.Core.ModelExamples",
-    "Mitos.Core.Obligations", "Mitos.Core.Observation", "Mitos.Core.Role",
+  ["Mitos.Core", "Mitos.Core.Fact", "Mitos.Core.Graph", "Mitos.Core.Lines",
+    "Mitos.Core.ModelExamples", "Mitos.Core.Obligations", "Mitos.Core.Observation",
+    "Mitos.Core.Query.Bound", "Mitos.Core.Query.Check", "Mitos.Core.Query.Codec",
+    "Mitos.Core.Query.Diagnostic", "Mitos.Core.Query.Injective", "Mitos.Core.Query.Obligation",
+    "Mitos.Core.Query.Request", "Mitos.Core.Query.Result", "Mitos.Core.Query.Schema",
+    "Mitos.Core.Role", "Mitos.Core.Snapshot.Bound", "Mitos.Core.Snapshot.Check",
+    "Mitos.Core.Snapshot.Examples", "Mitos.Core.Snapshot.Injective",
+    "Mitos.Core.Snapshot.Obligation", "Mitos.Core.Snapshot.ObligationExamples",
+    "Mitos.Core.Snapshot.Record", "Mitos.Core.Snapshot.Scan", "Mitos.Core.Snapshot.Schema",
+    "Mitos.Core.Snapshot.Version", "Mitos.Core.Spec.JsonText", "Mitos.Core.Spec.JsonText.Examples",
+    "Mitos.Core.Spec.JsonText.Obligation", "Mitos.Core.Spec.LeanProvider",
     "Mitos.Core.Spec.Observation", "Mitos.Core.Spec.Rules", "Mitos.Core.Spec.Rules.Evidence",
-    "Mitos.Core.Spec.Rules.Go", "Mitos.Core.Spec.Rules.Obligation", "Mitos.Core.Spec.Rules.Theorems",
-    "Mitos.Core.Spec.Run", "Mitos.Impl.Rules.Impact", "Mitos.Impl.Rules.Index",
-    "Mitos.Impl.Rules.Lookup", "Mitos.Impl.Rules.Resolve", "Mitos.Impl.Rules.Types", "Mitos.Proofs.Rules",
+    "Mitos.Core.Spec.Rules.Go", "Mitos.Core.Spec.Rules.LeanImport",
+    "Mitos.Core.Spec.Rules.Obligation", "Mitos.Core.Spec.Rules.Theorems",
+    "Mitos.Core.Spec.Rules.Version", "Mitos.Core.Spec.Run", "Mitos.Impl.JsonText",
+    "Mitos.Impl.Query", "Mitos.Impl.Rules.Impact", "Mitos.Impl.Rules.Index",
+    "Mitos.Impl.Rules.Lookup", "Mitos.Impl.Rules.Resolve", "Mitos.Impl.Rules.Types",
+    "Mitos.Impl.Snapshot", "Mitos.Proofs.JsonText", "Mitos.Proofs.JsonText.Read",
+    "Mitos.Proofs.JsonText.Write", "Mitos.Proofs.Query", "Mitos.Proofs.Rules",
     "Mitos.Proofs.Rules.Impact", "Mitos.Proofs.Rules.Indexed", "Mitos.Proofs.Rules.Plain",
-    "Mitos.Proofs.Rules.Resolve"]
+    "Mitos.Proofs.Rules.Resolve", "Mitos.Proofs.Snapshot", "Mitos.Proofs.Snapshot.Check",
+    "Mitos.Proofs.Snapshot.Lines", "Mitos.Proofs.Snapshot.Look", "Mitos.Proofs.Snapshot.Number",
+    "Mitos.Proofs.Snapshot.Refusal"]
 
 open Lean Elab Command in
 run_cmd do

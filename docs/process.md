@@ -185,8 +185,8 @@ lane that `build` selected verifies; `gate`, the only required check, reads `pro
 (`.github/workflows/nightly.yml`) adds the scorecard trend; the differential run, which refreshes
 each model corpus with its oracle (but `ProtoRpc` and `ToyRequire`, `eval/oracle/README.md`) and fails
 on any change, checks the go.mod pins online, runs
-`mitos scan` on the 13 pinned repositories with the 20 designated pairs and re-reads every span
-with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
+`mitos scan` on the 13 pinned repositories, checks the 20 designated pairs with `scan-report`, scans
+again with `mitos verify --rescan` and re-reads every span with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
 and runs every lane on main, and ends red when that run does. Its `full` job starts with no built tree.
 
 An executable root declares a public `main`, because a private one links another `main` from the
@@ -235,7 +235,7 @@ plugin's instance cannot change what an obligation means.
 
 `lake exe mitos-gate extract digest --workspace <dir>` prints each plugin's inputs digest: a
 SHA-256 of the plugin, every file under `Models/`, the core files a plugin reaches, core's manifest
-and the toolchain. A scan takes it at the start, writes it in the graph, uses it in the result cache
+and the toolchain. A scan takes it at the start, writes it in the snapshot, uses it in the result cache
 key, and stops when a file changes before the scan ends. The digest names inputs. It does not show
 that the plugin passed gates 2 to 7: only the `accept` lanes on the same commit do.
 

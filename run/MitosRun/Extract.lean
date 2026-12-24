@@ -4,6 +4,7 @@ public import MitosProtocol.Identifier
 public import MitosProtocol.PathClass
 public import MitosProtocol.PathList
 public import Lean.Data.Json
+public import Mitos.Core.Snapshot.Record
 public import Mitos.Core.Spec.Run
 public import MitosRun.Tables
 import all Lean.Data.Json.Basic
@@ -583,19 +584,7 @@ theorem parseRun_files {files : List String} {out : String} {rans : List Ran}
 
 /-! ## What the runner takes from a worker -/
 
-/-- Why the marks of one file are refused, the file with them. -/
-inductive MarksProblem where
-  /-- More marks than `maxMarks`: admitting costs O(marks × file size). -/
-  | tooMany (n : Nat)
-  /-- A mark whose type, or whose list of fields, the plugin's model does not declare. -/
-  | undeclared (type : String) (fields : List String)
-  /-- Two marks of one type at one site, which would give two observations of one occurrence. -/
-  | repeated
-  /-- A mark whose site starts before that of the mark printed before it. -/
-  | outOfOrder
-  deriving DecidableEq, Repr
-
-/-- The most marks one file may give. -/
+/-- The most marks one file may give: reading them costs O(marks × file size). -/
 def maxMarks : Nat := 10000
 
 def names (m : Run.Mark) : List String := m.fields.map (·.1)
@@ -638,7 +627,7 @@ def InOrder (a b : Option Nat × String) : Prop := ∀ x ∈ a.1, ∀ y ∈ b.1,
 
 instance (a b : Option Nat × String) : Decidable (InOrder a b) := by unfold InOrder; infer_instance
 
-def marksProblem (ts : List ObsType) (ms : List Run.Mark) : Option MarksProblem :=
+def marksProblem (ts : List ObsType) (ms : List Run.Mark) : Option Snapshot.Problem :=
   if maxMarks < ms.length then some (.tooMany ms.length)
   else if let some m := undeclared ts ms then some (.undeclared m.type (names m))
   else

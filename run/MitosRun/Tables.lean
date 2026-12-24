@@ -9,8 +9,8 @@ import all Init.Data.List.SplitOn.Basic
 @[expose] public section
 
 /-!
-`run/MitosRun/Tables.lean`: the two table files the runner reads, `run/repos.tsv` and a
-corpus's `pins.tsv`, and the pinned pairs file. Each reader checks that its rows render back to
+`run/MitosRun/Tables.lean`: `run/repos.tsv`, which the runner reads, and what the evaluation of a scan
+reads, a corpus's `pins.tsv` and the pinned pairs file. Each reader checks that its rows render back to
 its input, so its theorem says what it accepted, byte for byte.
 -/
 
@@ -24,7 +24,7 @@ def nameChar (c : Char) : Bool := (c.isAlphanum && c.toNat < 128) || c == '-' ||
 
 /-- A repository name, which is also a folder name under the clones directory and a corpus case
 name: `[A-Za-z0-9][A-Za-z0-9_-]*`, at most 64 characters, so `.`, `..`, `a/b` and `-x` are
-refused. Every untrusted string graph.md prints is one (`shown`). -/
+refused. Every untrusted string report.md prints is one (`shown`). -/
 def validName (s : String) : Bool :=
   !s.isEmpty && decide (s.length ≤ 64) && s.all nameChar && s.front.isAlphanum
 
@@ -313,28 +313,38 @@ theorem readPins_eq_ok_iff {text : String} {ps : List Pin} :
 such as `eval/oracle/testdata/upstream/GoMod/pins.tsv`. -/
 def fetchedPinsHeader : String := "# repository\turl\tcommit\tpath\tblob\tlicence (SPDX)"
 
-/-- A row of a fetched fixture as a pin. Its repository column is the case, which is also the folder
-of the fixture's `repos/` that holds the fetched file. The blob is left out: `checkPins` compares the
-fetched bytes with the tree's. -/
-def Pin.ofFetched : List String → Except String Pin
-  | [r, u, c, p, _, l] => Pin.ofCells [r, p, u, c, l]
+/-- A row of a fetched fixture as a pin, with its blob. Its repository column is the case, which is also
+the folder of the fixture's `repos/` that holds the fetched file. -/
+def Pin.ofFetched : List String → Except String (Pin × String)
+  | [r, u, c, p, b, l] => do
+    if !validOid b then throw s!"case {r}: `{b}` is not a 40-digit lowercase blob id"
+    return (← Pin.ofCells [r, p, u, c, l], b)
   | cs => .error s!"{cs.length} cells, not 6"
 
-theorem Pin.ofFetched_valid {cs : List String} {p : Pin} (h : Pin.ofFetched cs = .ok p) :
-    p.Valid := by
+theorem Pin.ofFetched_valid {cs : List String} {p : Pin × String} (h : Pin.ofFetched cs = .ok p) :
+    p.1.Valid ∧ validOid p.2 = true := by
   unfold Pin.ofFetched at h
   split at h
-  · exact (Pin.ofCells_eq_ok_iff.1 h).2
+  · rename_i r u c path b l
+    by_cases hb : validOid b = true
+    · cases hp : Pin.ofCells [r, path, u, c, l] with
+      | error e => simp [hb, hp, bind, Except.bind] at h
+      | ok q =>
+        simp only [hb, hp, bind, Except.bind, pure, Except.pure, Bool.not_true, Bool.false_eq_true,
+          ↓reduceIte, Except.ok.injEq] at h
+        subst h
+        exact ⟨(Pin.ofCells_eq_ok_iff.1 hp).2, hb⟩
+    · simp [hb, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   · cases h
 
-/-- A fetched fixture's `pins.tsv`, read as the pins of `--pinned`. -/
-def readFetchedPins (text : String) : Except String (List Pin) := do
+/-- A fetched fixture's `pins.tsv`: the pins of the designated files, each with its blob. -/
+def readFetchedPins (text : String) : Except String (List (Pin × String)) := do
   (← table fetchedPinsHeader 6 text).mapM Pin.ofFetched
 
-/-- Every pin of a fetched fixture that reads is valid: its case is a name and its path is not
-empty. -/
-theorem readFetchedPins_valid {text : String} {ps : List Pin} (h : readFetchedPins text = .ok ps) :
-    ∀ p ∈ ps, p.Valid := by
+/-- Every pin of a fetched fixture that reads is valid: its case is a name, its path is not empty and its
+blob is an object id. -/
+theorem readFetchedPins_valid {text : String} {ps : List (Pin × String)}
+    (h : readFetchedPins text = .ok ps) : ∀ p ∈ ps, p.1.Valid ∧ validOid p.2 = true := by
   unfold readFetchedPins at h
   simp only [bind, Except.bind] at h
   split at h
@@ -419,7 +429,7 @@ theorem splitStr_two {l p q : String} (h : splitStr '\t' l = [p, q]) :
 
 /-! ## Pinned files: a corpus's pins joined to the repositories by URL -/
 
-/-- A file of a corpus that sits in a repository of the run: its case, its repository row and its
+/-- A file of a corpus that sits in a repository of the scan: its case, its repository row and its
 path there. -/
 structure Pinned where
   case : String

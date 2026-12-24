@@ -18,7 +18,7 @@ def fixture (p : Plan) (ts : List Times) : List Row :=
   (schedule p).map fun job =>
     let t := ts[job.pair - 1]?.getD ⟨0, 0⟩
     let ms := if job.side == "base" then t.baseMs else t.headMs
-    let e : Evidence := { reference p.full with jsonSha256 := "json", markdownSha256 := "markdown" }
+    let e : Evidence := { reference p.full with snapshotSha256 := "snapshot", answersSha256 := "answers" }
     let warm := job.mode == "warm"
     ⟨job, 0, job.side, e, ms, if warm then e.files else 0,
       if warm then 0 else if p.full then 47028 else 390⟩
@@ -55,10 +55,10 @@ def cases : CheckM Unit := do
     ("result reuse", {r with cacheHits := 1} :: rest),
     ("missing file", {r with evidence.files := 389} :: rest),
     ("failure", {r with evidence.failed := 1} :: rest),
-    ("different graph", {r with evidence.jsonSha256 := "changed"} :: rest),
-    ("different Markdown", {r with evidence.markdownSha256 := "changed"} :: rest),
+    ("different snapshot", {r with evidence.snapshotSha256 := "changed"} :: rest),
+    ("different answers", {r with evidence.answersSha256 := "changed"} :: rest),
     ("one arm altered", rows.map fun row =>
-      if row.job.side == "head" then {row with evidence.jsonSha256 := "changed"} else row),
+      if row.job.side == "head" then {row with evidence.snapshotSha256 := "changed"} else row),
     ("both arms altered", rows.map fun row => {row with evidence.facts := 1369})] do
     expect name (!gain sample bad && summary sample bad == Json.mkObj [("outcome", toJson "rejected")]) ""
   -- #1240 measured first scans in seconds to three places. Preserve pair orientation
@@ -81,7 +81,7 @@ def cases : CheckM Unit := do
 def run (ctx : Context) : CheckM Unit := do
   cases
   TestSupport.tracked ctx.root #["tools/Bench/Compare.lean", "tools/Bench/Main.lean",
-    "tools/Bench/observe.py", "tools/Bench/sample.tsv", "run/repos.tsv", "run/pinned-pairs.tsv",
+    "tools/Bench/observe.py", "tools/Bench/sample.tsv", "run/repos.tsv",
     "tools/BenchTest/observer.py", "examples/acme/Plugins"]
   let lean := (← Lean.findSysroot) / "bin" / "lean"
   let invalid ← TestSupport.offline ctx.root lean.toString
@@ -92,7 +92,7 @@ def run (ctx : Context) : CheckM Unit := do
     #["-IB", "tools/BenchTest/observer.py", (toJson plugins).compress]
     #["OUTSIDE=test"]
   let observed := (Json.parse result.stdout >>= Lean.fromJson? (α := Row)).toOption
-  expect "a sandboxed executable emits an incomplete graph, exits and links are checked"
+  expect "a sandboxed executable emits an incomplete snapshot, exits and links are checked"
     (result.exitCode == 0 && observed.any fun r => r.status == 0 && r.evidence.files == 0 &&
       !complete sample (r :: (fixture sample (List.replicate 5 ⟨900, 1⟩)).drop 1))
     (result.stderr ++ result.stdout)

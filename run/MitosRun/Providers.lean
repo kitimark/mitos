@@ -1,13 +1,17 @@
 module
 
-public import MitosRun.Output
-public import Std.Data.HashSet
+public import Lean.Data.Json
+public import MitosRun.View
 
 public section
+
+/-! `run/MitosRun/Providers.lean`: a saved snapshot as each command shows it, and why a file is not one. -/
 
 namespace MitosRun
 
 open Mitos
+
+deriving instance Lean.ToJson, Lean.FromJson for Mitos.Assumption, Mitos.Status, Mitos.Scope
 
 def location (repo rev path : String) (sp : Span) : String :=
   s!"{repo}@{rev}:{path} bytes {sp.start}+{sp.len}"
@@ -24,50 +28,32 @@ private def evidenceLines (e : Rules.Evidence) : List String :=
   e.chain.tail.getLast?.toList.map (fun p => s!"    provides {siteOf p}") ++
   [s!"    assumptions {(Lean.toJson e.edge.assumes).compress}"]
 
-/-- All report views use the same endpoint scope. -/
-def GraphJson.selected (g : GraphJson) (f : Run.Placed) : Bool :=
-  g.pinned.isEmpty || g.pinned.any fun p => p.repo == f.repo && p.path == f.path
+def View.unresolvedObservations (v : View) : List Run.Placed :=
+  let ids := Std.HashSet.ofList v.unresolved
+  v.observations.filter fun p => ids.contains p.id
 
-theorem GraphJson.selected_iff (g : GraphJson) (f : Run.Placed) :
-    g.selected f = true ↔ g.pinned = [] ∨ ∃ p ∈ g.pinned, p.repo = f.repo ∧ p.path = f.path := by
-  simp [selected]
+theorem View.mem_unresolvedObservations {v : View} {p : Run.Placed} :
+    p ∈ v.unresolvedObservations ↔ p ∈ v.observations ∧ p.id ∈ v.unresolved := by
+  simp [unresolvedObservations]
 
-def GraphJson.viewEdges (g : GraphJson) : List Rules.Evidence :=
-  g.evidence.filter (bothEnds g.selected)
-
-theorem GraphJson.mem_viewEdges {g : GraphJson} {e : Rules.Evidence} :
-    e ∈ g.viewEdges ↔ e ∈ g.evidence ∧ bothEnds g.selected e = true := by
-  simp [viewEdges]
-
-def GraphJson.viewUnresolved (g : GraphJson) : List Run.Placed :=
-  let ids := Std.HashSet.ofList g.unresolved
-  g.observations.filter fun f => ids.contains f.id && g.selected f
-
-theorem GraphJson.mem_viewUnresolved {g : GraphJson} {f : Run.Placed} :
-    f ∈ g.viewUnresolved ↔ f ∈ g.observations ∧ f.id ∈ g.unresolved ∧ g.selected f = true := by
-  simp [viewUnresolved]
-
-/-- Counts cover the full scan even in a view restricted to designated files. -/
-def GraphJson.viewHeader (g : GraphJson) (caveat : String) : List String × Bool := Id.run do
-  let scope := if g.pinned.isEmpty then "all files" else s!"{g.pinned.length} designated files"
-  let failed := g.files.countP fun f => !f.ends.isRead
-  let different := g.pinned.countP fun p => !p.same
-  let incomplete := g.plugins.isEmpty || !g.skipped.isEmpty || g.notUtf8Paths != 0 ||
-    failed != 0 || !g.refused.isEmpty || !g.gaps.isEmpty || !g.unused.isEmpty || different != 0
+/-- The counts of the scan, and whether some of it was not read or not understood. -/
+def View.header (v : View) (caveat : String) : List String × Bool := Id.run do
+  let incomplete := !v.skipped.isEmpty || v.unnamed != 0 || !v.failed.isEmpty || !v.gaps.isEmpty ||
+    !v.unused.isEmpty
   let mut lines := [
-    s!"Full scan | edges {g.edges.length}, unresolved {g.unresolved.length}, skipped {g.skipped.length}, excluded by policy {g.excluded.length}, non-UTF8 paths {g.notUtf8Paths}",
-    s!"Plugins {g.plugins.length}, failed/refused files {failed}, refused readings {g.refused.length}, unsupported forms {g.gaps.length}, outside the rules {g.unused.length}, differing pins {different}",
-    s!"View | {scope}. {caveat}"]
-  if incomplete then lines := lines ++ ["Incomplete coverage. Check graph.json for details."]
+    s!"Full scan | edges {v.edges.length}, unresolved {v.unresolved.length}, skipped {v.skipped.length}, excluded by policy {v.excluded.length}, non-UTF8 paths {v.unnamed}",
+    s!"Plugins {v.snapshot.extractors.length}, failed/refused files {v.failed.length}, unsupported forms {v.gaps.length}, outside the rules {v.unused.length}",
+    s!"View | {caveat}"]
+  if incomplete then lines := lines ++ ["Incomplete coverage. Check the snapshot for details."]
   return (lines, incomplete)
 
 private def placedLines (label : String) (ps : List Run.Placed) : List String :=
   ps.map fun p => s!"{label} {p.obs.type} at {siteOf p}"
 
-def providerLines (g : GraphJson) : List String := Id.run do
-  let edges := g.viewEdges
+def providerLines (g : View) : List String := Id.run do
+  let edges := g.evidence
   let providers := (edges.map (·.edge.providingRepo)).dedup
-  let (header, incomplete) := g.viewHeader "Go module paths match declarations only. Deployed versions are unknown."
+  let (header, incomplete) := g.header "Go module paths match declarations only. Deployed versions are unknown."
   let mut lines := header
   if edges.isEmpty && !incomplete && g.unresolved.isEmpty then
     lines := lines ++ ["No matches in this view."]
@@ -76,62 +62,36 @@ def providerLines (g : GraphJson) : List String := Id.run do
     let consumers := (es.map (·.edge.requiringRepo)).dedup
     let names := String.intercalate ", " consumers
     s!"Provider {provider} | consumers ({consumers.length}): {names}" :: es.flatMap evidenceLines
-  return lines ++ groups ++ (g.viewUnresolved.map fun f =>
+  return lines ++ groups ++ (g.unresolvedObservations.map fun f =>
     s!"Unresolved {keyOf f} at {siteOf f}") ++
     placedLines "Unsupported" g.gaps ++ placedLines "Outside the rules" g.unused
 
-/-- What a verified report does not cover, if anything. -/
-def GraphJson.uncovered (g : GraphJson) : Option String :=
-  if g.skipped.isEmpty && g.notUtf8Paths == 0 && g.gaps.isEmpty && g.unused.isEmpty then none
-  else some <| s!"Incomplete coverage: {g.skipped.length} skipped, {g.notUtf8Paths} non-UTF8 paths, " ++
-    s!"{g.gaps.length} unsupported forms, {g.unused.length} observations outside the rules."
+/-- What a verified snapshot does not cover, if anything. -/
+def View.uncovered (v : View) : Option String :=
+  if v.skipped.isEmpty && v.unnamed == 0 && v.gaps.isEmpty && v.unused.isEmpty then none
+  else some <| s!"Incomplete coverage: {v.skipped.length} skipped, {v.unnamed} non-UTF8 paths, " ++
+    s!"{v.gaps.length} unsupported forms, {v.unused.length} observations outside the rules."
 
-theorem GraphJson.uncovered_eq_none_iff {g : GraphJson} :
-    g.uncovered = none ↔ g.skipped = [] ∧ g.notUtf8Paths = 0 ∧ g.gaps = [] ∧ g.unused = [] := by
+theorem View.uncovered_eq_none_iff {v : View} :
+    v.uncovered = none ↔ v.skipped = [] ∧ v.unnamed = 0 ∧ v.gaps = [] ∧ v.unused = [] := by
   simp [uncovered, and_assoc]
 
-/-- The version is read first, so an older report is refused by its version and not by the first
-field it lacks. -/
-def decodeGraphJson (j : Lean.Json) : Except String GraphJson := do
-  if let .ok v := j.getObjValAs? Nat "version" then
-    if v != 4 then throw s!"unsupported graph.json version {v}, scan again to write version 4"
-  let g : GraphJson ← Lean.fromJson? j
-  if g.version != 4 then throw "unsupported graph.json version"
-  return g
+/-! ## The file -/
 
-theorem decodeGraphJson_version {j : Lean.Json} {g : GraphJson} (h : decodeGraphJson j = .ok g) :
-    g.version = 4 := by
-  simp only [decodeGraphJson, bind, Except.bind, pure, Except.pure, throw, throwThe,
-    MonadExceptOf.throw] at h
-  grind
+/-- What a command says of a file that it refuses. -/
+def refusalText : Snapshot.Refusal → String
+  | .version n => s!"unsupported_snapshot_version: the file has version {n} and this mitos reads version " ++
+      s!"{Snapshot.version}, so scan again"
+  | .rules n => s!"unsupported_snapshot_version: the scan was made for version {n} of the rules and this " ++
+      s!"mitos has version {Rules.version}, so scan again"
+  | .malformed => "not a snapshot as mitos scan writes it"
 
-/-- The edge names a rule of the report, and each observation of its chain is of a type that the
-rule's step takes. -/
-def ruled (rows : List RuleRow) (x : Rules.Evidence) : Bool :=
-  rows.any fun r => r.name == x.edge.key.rule && r.param == x.edge.key.param &&
-    decide (List.Forall₂ (fun ts p => p.obs.type ∈ ts) r.steps x.chain)
+def readSnapshot (b : ByteArray) : Except String Snapshot := (Impl.Snapshot.read b).mapError refusalText
 
-theorem ruled_iff {rows : List RuleRow} {x : Rules.Evidence} :
-    ruled rows x = true ↔ ∃ r ∈ rows, r.name = x.edge.key.rule ∧ r.param = x.edge.key.param ∧
-      List.Forall₂ (fun ts p => p.obs.type ∈ ts) r.steps x.chain := by
-  simp [ruled, and_assoc]
-
-/-- A reader shows edges by their chains. So it refuses a report with an edge that its chain does not
-show or that its rule could not give, and no edge goes missing from an answer. -/
-def readGraphJson (text : String) : Except String GraphJson := do
-  let g ← decodeGraphJson (← Lean.Json.parse text)
-  if !coherent g.observations g.edges then throw "an edge of graph.json is not what its chain says"
-  if !g.evidence.all (ruled g.rules) then throw "an edge of graph.json does not follow its rule"
-  return g
-
-theorem readGraphJson_evidence {text : String} {g : GraphJson} (h : readGraphJson text = .ok g) :
-    g.evidence.map (·.edge) = g.edges := by
-  refine evidence_edges ?_
-  simp only [readGraphJson, bind, Except.bind, pure, Except.pure, throw, throwThe,
-    MonadExceptOf.throw] at h
-  grind
-
-def readProviders (text : String) : Except String (List String) :=
-  (readGraphJson text).map providerLines
+/-- A command shows a snapshot only for the exact bytes that a scan of it writes. -/
+theorem readSnapshot_eq_ok {b : ByteArray} {s : Snapshot} :
+    readSnapshot b = .ok s ↔ s.Ok ∧ s.Fits ∧ b = s.encoding := by
+  rw [← Proofs.Snapshot.read_exact b s, readSnapshot]
+  cases Impl.Snapshot.read b <;> simp [Except.mapError]
 
 end MitosRun

@@ -93,7 +93,7 @@ def report (q : Request) (raw : String) : Option String := do
   let rows ← unpack q raw
   let ts := pairs rows
   let verdict := if gain q.plan rows then "repeatable" else "inconclusive"
-  return "All 14 scans gave the same reports, with the reference counts. Each median and range covers five first scans.\n\n" ++
+  return "All 14 scans gave the same snapshot and answers, with the reference counts. Each median and range covers five first scans.\n\n" ++
     s!"- Base {timing (ts.map (·.baseMs))}\n- Head {timing (ts.map (·.headMs))}\n\n" ++
     s!"First scans were {trend ts}. Speedup is {verdict}."
 

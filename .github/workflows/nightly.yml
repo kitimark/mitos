@@ -161,14 +161,14 @@ jobs:
 
   # The differential run, on gate 7's corpora: each corpus refreshed with its oracle, where any
   # change fails; the go.mod pins against sum.golang.org and the reviewed licence sources; and the
-  # graph on the 13 pinned repositories, with exactly the 20 designated GoMod pairs, every span of
-  # which check-evidence.sh re-reads with git. Gate 7 compares each corpus with its plugin on every
+  # 13 pinned repositories, with exactly the 20 designated GoMod pairs, a snapshot that a second scan
+  # gives again, and every span of it re-read with git by check-evidence.sh. Gate 7 compares each corpus with its plugin on every
   # run of ci.yml's accept lane.
   diff:
     runs-on: ubuntu-24.04
     env:
       LAKE_NO_CACHE: '1'
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -231,31 +231,56 @@ jobs:
           lake build --wfail mitos-gate
           lake --dir run build --wfail mitos
 
-      - name: The graph on the 13 pinned repositories, with exactly the 20 designated GoMod pairs
+      - name: Example workspace builds in the sandbox for the evaluation package, which requires it
+        id: acme
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.runner.outcome == 'success' }}
+        run: lake exe mitos-gate sandbox build --workspace examples/acme
+
+      - name: Build scan-report
+        id: report
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.acme.outcome == 'success' }}
+        run: |
+          # The sandbox built every judged module, so this build elaborates none on the runner.
+          lake --dir eval/score build --no-build acme/Models acme/Plugins
+          lake --dir eval/score build --wfail scan-report
+
+      - name: The 13 pinned repositories give exactly the 20 designated GoMod pairs
         id: graph
-        if: ${{ !cancelled() && steps.runner.outcome == 'success' && steps.fetched.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.runner.outcome == 'success' && steps.report.outcome == 'success' }}
         shell: bash
         run: |
           status=0
           start=$(date +%s)
           run/.lake/build/bin/mitos scan --repos run/repos.tsv --out "$RUNNER_TEMP/graph" \
-            --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv || status=$?
+            --worker-cache "$RUNNER_TEMP/workers" || status=$?
+          scanned=$(( $(date +%s) - start ))
+          report=0
+          eval/score/.lake/build/bin/scan-report "$RUNNER_TEMP/graph/snapshot.jsonl" --out "$RUNNER_TEMP/graph/report" \
+            --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv || report=$?
           {
-            echo "### Graph on the pinned repositories: mitos scan exit $status, $(( $(date +%s) - start )) s"
-            if [ -f "$RUNNER_TEMP/graph/graph.md" ]; then cat "$RUNNER_TEMP/graph/graph.md"; else echo 'No graph.md: the run wrote no result.'; fi
+            echo "### The pinned repositories: mitos scan exit $status, $scanned s, scan-report exit $report"
+            if [ -f "$RUNNER_TEMP/graph/report/report.md" ]; then cat "$RUNNER_TEMP/graph/report/report.md"; else echo 'No report.md: the scan or its report wrote no result.'; fi
           } >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+          [ "$status" -eq 0 ] && [ "$report" -eq 0 ]
 
-      - name: Every span of the graph reads its text at its pinned commit (check-evidence.sh)
+      - name: A second scan of every file gives the same snapshot (mitos verify --rescan)
+        if: ${{ !cancelled() && steps.graph.outcome == 'success' }}
+        run: |
+          run/.lake/build/bin/mitos verify "$RUNNER_TEMP/graph/snapshot.jsonl" --rescan --repos run/repos.tsv \
+            --clones "$RUNNER_TEMP/graph/clones" --worker-cache "$RUNNER_TEMP/workers"
+
+      - name: Every span of the snapshot reads its text at its pinned commit (check-evidence.sh)
         if: ${{ !cancelled() && steps.graph.outcome != 'skipped' }}
         shell: bash
         run: |
-          if [ ! -f "$RUNNER_TEMP/graph/graph.json" ]; then
-            echo "::error::mitos scan wrote no graph.json, so no span was re-read"
-            exit 1
-          fi
-          run/check-evidence.sh run/repos.tsv "$RUNNER_TEMP/graph/clones" "$RUNNER_TEMP/graph/graph.json" \
-            | tee "$RUNNER_TEMP/evidence.txt"
+          for file in snapshot.jsonl report/report.json; do
+            if [ ! -f "$RUNNER_TEMP/graph/$file" ]; then
+              echo "::error::there is no $file, so no span was re-read"
+              exit 1
+            fi
+          done
+          run/check-evidence.sh run/repos.tsv "$RUNNER_TEMP/graph/clones" "$RUNNER_TEMP/graph/snapshot.jsonl" \
+            "$RUNNER_TEMP/graph/report/report.json" | tee "$RUNNER_TEMP/evidence.txt"
           { echo '### check-evidence.sh'; cat "$RUNNER_TEMP/evidence.txt"; } >> "$GITHUB_STEP_SUMMARY"
 
       - if: ${{ !cancelled() && steps.graph.outcome != 'skipped' }}
@@ -263,8 +288,9 @@ jobs:
         with:
           name: graph
           path: |
-            ${{ runner.temp }}/graph/graph.md
-            ${{ runner.temp }}/graph/graph.json
+            ${{ runner.temp }}/graph/snapshot.jsonl
+            ${{ runner.temp }}/graph/report/report.md
+            ${{ runner.temp }}/graph/report/report.json
           if-no-files-found: error
 
   resolve:
