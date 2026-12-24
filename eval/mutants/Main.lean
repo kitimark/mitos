@@ -334,6 +334,25 @@ def copySpecBuild (src dst : System.FilePath) : IO Unit := do
         { cmd := "cp", args := #["-R", "--reflink=auto", (src / rel).toString, (dst / rel).toString] }
       unless out.exitCode == 0 do throw <| IO.userError s!"copying the built spec: {out.stderr}"
 
+/-- Glue: copy into `dst` the outputs that core's own build in the checkout wrote for each file of
+`sources`, the files that no case may edit (`Lint.sharedSources`), so that `lake build` in `dst`
+replays those modules instead of elaborating them again. Lake compares each module's trace with
+the sources in `dst`, which are core's own files, before it replays one, and builds any module whose
+trace differs or that core has not built. Only these files' outputs are copied, so every file a case
+can edit is still elaborated in the case's own workspace. They are copies, as in `copySpecBuild`. -/
+def seedShared (core dst : System.FilePath) (sources : List String) : IO Unit := do
+  for rel in sources do
+    let stem : System.FilePath := Lint.stemOf rel
+    let some name := stem.fileName | continue
+    for top in [".lake/build/lib/lean", ".lake/build/ir"] do
+      let some src := (core / top / stem).parent | continue
+      let some dir := (dst / top / stem).parent | continue
+      unless ← src.isDir do continue
+      for e in ← src.readDir do
+        if e.fileName.startsWith (name ++ ".") && !(← e.path.isDir) then
+          IO.FS.createDirAll dir
+          IO.FS.writeBinFile (dir / e.fileName) (← IO.FS.readBinFile e.path)
+
 /-- Runs `lake comparator` in a fresh workspace of `files`. A kept workspace is recorded in `kept`
 instead of printed, so that runs in parallel print their lines in order, from one place. -/
 def judge (cfg : Config) (toolchain : String) (files : List (String × String))
@@ -609,6 +628,10 @@ def leanCheck (a : Approved) (casesDir : System.FilePath) (cases : List String) 
         throw s!"lake build of {what} failed: {err} ({log})"
     -- The modules that no case may edit are built here once, and `copySpecBuild` seeds every
     -- workspace with them, so a workspace builds only the case's files and what imports them.
+    -- Their outputs come from core's own build where it has them, so a run elaborates none of the
+    -- spec that the checkout already built.
+    writeFiles a.toolchain dir a.files packages
+    seedShared ("core" : System.FilePath) dir (Lint.sharedSources a.core)
     build "the Challenge module" a.files (a.chalModule :: Lint.sharedModules a.core)
     copySpecBuild dir seed
     initSearchPath (← findSysroot) (searchPath dir packages)
