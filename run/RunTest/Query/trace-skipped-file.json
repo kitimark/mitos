@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "trace", "repo": "shop", "path": "main.go", "byte": 92},
+      "scopes": ["runtime"]
+    },
+    "verification": "unverified",
+    "answer": {"kind": "trace", "trace": {"kind": "no_file", "gaps": [0]}},
+    "coverage": {
+      "read": 2,
+      "excluded": 0,
+      "gaps": [
+        {
+          "kind": "file",
+          "repo": "shop",
+          "path": "main.go",
+          "extractor": "GoCall",
+          "why": "too_large"
+        }
+      ]
+    },
+    "evidence": [],
+    "diagnostics": []
+  }
+}

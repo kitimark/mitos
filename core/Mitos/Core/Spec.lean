@@ -31,3 +31,6 @@ public import Mitos.Core.Query.Result
 public import Mitos.Core.Query.Check
 public import Mitos.Core.Query.Codec
 public import Mitos.Core.Query.Examples
+public import Mitos.Core.Query.Schema
+public import Mitos.Core.Query.Injective
+public import Mitos.Core.Query.SchemaExamples
