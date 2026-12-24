@@ -32,8 +32,7 @@ test modules from production code.
 ## What CI verifies
 
 The base selects lanes. A change to any tool or shared helper selects every
-lane, including all four Lean shards. This also applies to the usage parity
-input `.agents/scripts/pilot-usage.py`. The driver partitions one sorted list
+lane, including all four Lean shards. The driver partitions one sorted list
 of gate, benchmark and PR paths. `prove` reconstructs the three inventories
 from Git and checks the run, commit, tree, shard and every suite's path,
 source hash, status and log name. For each tool it checks that the log names

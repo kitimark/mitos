@@ -169,9 +169,5 @@ the required verification checks.
 Run the offline checks with
 
 ```sh
-lake test -- --suite BenchTest.Suite.Compare --suite BenchTest.Suite.Usage
+lake test -- --suite BenchTest.Suite.Compare
 ```
-
-The usage module processes normalized call rows independently. Journal
-discovery and provider-specific processing remain local. The existing
-Python helper continues to serve its callers.

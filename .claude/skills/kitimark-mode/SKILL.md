@@ -88,9 +88,7 @@ This section is in `references/stacks.md`.
   numbers and results, not "should work".
 - A cost number that decides a design states its run count, its spread and the flags it ran
   with, such as `--paranoid`. A number from one run says so. A token number that decides process
-  names its quantity and source. For any provider, sum output and cache-read tokens across
-  the author's calls. If either counter is missing, report the total as unavailable and say
-  why. See `docs/process.md`, Pilot attempts.
+  names its quantity and source.
 - A script that calls GitHub or another external API needs proof from a real run against that
   API, such as a `workflow_dispatch` run, or from a verifier told to break its API calls. A local
   stand-in such as a scratch git remote proves only the git steps.
