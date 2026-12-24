@@ -50,7 +50,7 @@ def projectBuild (ctx : Context) : CheckM Unit := do
       "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathClass.lean",
       "core/MitosProtocol/PathList.lean", "core/MitosProtocol/ByteSplit.lean",
       "tools/BenchTest/Suite/Compare.lean", "tools/PRTest/Suite/Land.lean",
-      "tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py"]
+      "tools/TestSupport/Offline.lean"]
     for path in keep ++ ["lean-toolchain", ".github/scripts/ci-lane.sh",
         "gate/MitosGate/Workflow/CiSelect.lean"] do
       Workspace.writeFile tree path (← IO.FS.readFile (ctx.root / path))
@@ -74,7 +74,7 @@ def run (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let paths (ps : List String) : String := String.join (ps.map (· ++ "\x00"))
     let shards := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]
-    for input in ["tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py"] do
+    for input in ["tools/TestSupport/Offline.lean"] do
       let (code, out, err, result) ← runVerb tmp "select" (paths [input]) shards
       expect s!"changing {input} reaches every test shard"
         (code == 0 && out.isEmpty && err.isEmpty &&

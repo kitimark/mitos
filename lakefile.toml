@@ -91,7 +91,7 @@ root = "PR.Main"
 [[lean_lib]]
 name = "Bench"
 srcDir = "tools"
-globs = ["Bench.Compare", "Bench.Usage"]
+globs = ["Bench.Compare"]
 
 [[lean_exe]]
 name = "mitos-bench"

@@ -96,8 +96,6 @@ def fixtureDirs : List String := ["workflow-fixtures"]
 /-- The table. A folder row needs a file below the folder; the last row makes every path that no
 other row names shared. -/
 def narrow : List String → Area
-  -- The benchmark usage parity fixture invokes the existing local helper.
-  | [".agents", "scripts", "pilot-usage.py"] => .shared
   | "docs" :: _ :: _ | "plan" :: _ :: _ | "tasks" :: _ :: _ | "reports" :: _ :: _
   | "research_notes" :: _ :: _ | ".agents" :: _ :: _ | ".cursor" :: _ :: _ | ".claude" :: _ :: _ => .noLane
   | ["README.md"] | ["CLAUDE.md"] | ["AGENTS.md"] => .noLane
@@ -268,12 +266,6 @@ theorem tools_wide (hs : segments path = "tools" :: rest) :
   apply wide_of_narrow
   rw [hs]
   cases rest <;> simp [narrow]
-
-theorem usage_shared (hs : segments path = [".agents", "scripts", "pilot-usage.py"]) :
-    areaOf path = .shared := by
-  apply shared_of_narrow
-  rw [hs]
-  rfl
 
 /-- Every path at or below a trust root selects every lane but possibly `kernel`. This covers the
 selection logic's workflow side (`.github/`) and every spec path. -/
@@ -463,8 +455,7 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
     "tools/PRTest/Suite/Land.lean", "tools/PR/Main.lean"].all fun p =>
   select ciLanes [p] == ciLanes.erase "kernel" && drop "build" [p] == [] &&
     (ciLanes.erase "kernel").all fun lane => drop lane [p] == []
-#guard [".github/scripts/vendor-provenance.test.sh", ".github/scripts/land-command/land.py",
-    ".agents/scripts/pilot-usage.py"].all fun p =>
+#guard [".github/scripts/vendor-provenance.test.sh", ".github/scripts/land-command/land.py"].all fun p =>
   select ciLanes [p] == ciLanes && drop "build" [p] == [] && ciLanes.all fun lane => drop lane [p] == []
 
 #guard drop "gate-tests-0" [".claude/hooks/pr-state.sh", ".claude/hooks/pr-state.test.sh",

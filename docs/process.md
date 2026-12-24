@@ -354,44 +354,6 @@ through `gate`, including queue delays. Inspect the result with
 
 ## 3. How to observe
 
-### Pilot attempts
-
-Any model provider can run a Phase 3 pilot. In the attempt's PR (or issue if there is no PR),
-give the convention, attempt number, provider and model when known, wall time, number of
-`accept` runs, each failed gate or stop without a verdict, and outcome. Link this evidence
-from [the pilot report](https://github.com/kitimark/mitos/issues/677). No separate run record
-is required. All authors follow the same independence, sandbox, budget and acceptance rules.
-
-Report **output tokens + cached input tokens read** for the author's calls during the attempt.
-Include retries once each. Exclude setup, coordination, uncached input and cache writes. Use
-the provider's final usage counters, a scoped usage export or a journal. Give the source and
-the two components when available. Count a cumulative total once, never alongside its deltas.
-Tokenizers and caching policies differ, so these counts do not establish relative cost.
-
-If either counter is missing for any call, report the available component and mark the combined
-count **unavailable** with a reason. A measured zero is valid. Never estimate a missing value
-or substitute all input tokens. Missing telemetry alone does not disqualify an attempt.
-Keep historical totals with their original sources. Publish aggregates only, never raw journals,
-request IDs or private links.
-
-For example, a provider reporting 40 output and 12 cached input tokens gives 52. A provider
-reporting only 40 output gives `output 40, cache-read unavailable, total unavailable`.
-For a local sum, pipe one JSON object per completed call to the optional helper. Map the
-provider's counters to these names, using `null` for an unknown value. A `null` result means
-unavailable. Supply each call once. An attempt-wide summary can be reported directly.
-
-```sh
-printf '%s\n' '{"output_tokens":40,"cache_read_tokens":12}' | python3 .agents/scripts/pilot-usage.py
-```
-
-For example, an API may label these fields `completion_tokens` and
-`prompt_tokens_details.cached_tokens` or `output_tokens` and
-`input_tokens_details.cached_tokens`. Use the corresponding fields for the API version
-that served the call. Do not add a reasoning subtotal already included in output.
-For compatible Claude journals, `.claude/scripts/usage-sum.sh --tokens <journal>` handles
-repeated content blocks and fallback iterations. Neither helper needs to run inside the
-author sandbox.
-
 ### Tripwires: stop and fix first
 
 | Signal | Meaning | Action |
