@@ -140,7 +140,8 @@ def tamperCases (ctx : Context) : CheckM Unit := do
         let (target, body) := match edit with
           | "before-next" => (file, "echo changed >> gate/03-test.sh")
           | "after-last" => (f.root / suiteName 3, "echo changed >> gate/02-test.sh")
-          | "identity" => (file, "git -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm moved")
+          | "identity" => (file,
+            " ".intercalate ("git" :: (Workspace.gitFlags f.root).toList) ++ " commit --allow-empty -qm moved")
           | _ => (file, "mv ../bundles/gate-tests-0 ../moved; ln -s ../moved ../bundles/gate-tests-0")
         IO.FS.writeFile target ("#!/bin/sh\n" ++ body ++ "\n")
         commit f.root "mutation"
