@@ -1,0 +1,5 @@
+why=Keeps one support of a value and drops the others.
+breaks=respond_answers
+file=Mitos/Impl/Respond.lean
+find=⟨g.1, g.2.map witness⟩
+replace=⟨g.1, (g.2.take 1).map witness⟩

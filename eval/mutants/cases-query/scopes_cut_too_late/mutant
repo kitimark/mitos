@@ -1,0 +1,5 @@
+why=Runs the rules on every scope, so a contract that only a test declares supports an answer about production.
+breaks=respond_ok respond_answers
+file=Mitos/Impl/Respond.lean
+find=let S' := cut scopes S
+replace=let S' := S

@@ -5,7 +5,7 @@ public import Mitos.Core.Respond.Theorems
 public import Mitos.Core.Respond.TraceExample
 public import Mitos.Core.Snapshot.Examples
 
-public section
+@[expose] public section
 
 /-!
 # Right results and wrong ones
