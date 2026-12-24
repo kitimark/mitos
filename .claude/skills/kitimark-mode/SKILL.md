@@ -15,7 +15,7 @@ Land workflow may enable GitHub auto-merge, for a standalone PR after the owner'
 ## Roles
 
 Choose help for a specific risk. Give helpers the scope, starting revision and checks, isolate
-concurrent edits and share a build budget. Keep the responsible implementer on failures.
+concurrent edits. Keep the responsible implementer on failures.
 Use Fable only by explicit owner request. Independent review of models remains required, by another
 agent in the same session (`docs/process.md`, Trusted changes). Never review your own PR as a verifier.
 
@@ -79,11 +79,6 @@ This section is in `references/stacks.md`.
   one longer command.
 - Each agent names its scratch folders so that no other agent can pick the same name, for example
   with a prefix unique to that agent. Two verifiers once overwrote each other's folders.
-- All agents share one machine with no swap. A brief that lets an agent build Lean states its
-  build budget: one heavy build at a time across all agents, a timeout on each build, and
-  proof-search caps. A test script that starts `lake build` counts as a build. A brief whose job
-  needs no build tells the agent not to build. A runaway mutant build came right before the
-  container went down for 73 minutes (#183).
 
 ## Done means verified
 
