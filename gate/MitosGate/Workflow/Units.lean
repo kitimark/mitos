@@ -206,7 +206,6 @@ def checks : List Entry :=
     ⟨"check/gate-tests", 22000, [.command "workflow", .text ".github/scripts/land-command/",
       .text ".github/workflows/", .text ".github/actions/", .text "gate/land_local_git.py",
       .text "gate/workflow_tree.py", .text "gate/workflow-tree-check.py",
-      .text "gate/workflow-differential.py", .text "gate/workflow-resource-benchmark.py",
       .text "gate/workflow-fixtures/"]⟩,
     ⟨"check/kernel", 161000, [.follow "core/"]⟩,
     ⟨"check/oracles", 140000, [.text "eval/oracle/", .follow "eval/diff/", .text "eval/score/",

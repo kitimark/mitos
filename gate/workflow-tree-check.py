@@ -98,15 +98,6 @@ with tempfile.TemporaryDirectory(prefix="workflow-tree-") as tmp:
         except workflow_tree.Refused:
             continue
         raise AssertionError((name, "stub reader output was accepted"))
-    rootless = tmp / "rootless"
-    rootless.write_text("#!/bin/sh\necho '{\"path\":[],\"value\":\"x\"}'\n")
-    rootless.chmod(0o755)
-    for script, extra in [("workflow-differential.py", []),
-                          ("workflow-resource-benchmark.py",
-                           ["--output", str(tmp / "benchmark"), "--family", "plain-scalar"])]:
-        out = subprocess.run([sys.executable, "-I", str(ROOT / "gate" / script), "--bin", str(rootless), *extra],
-                             capture_output=True, text=True, timeout=60)
-        assert out.returncode != 0 and "root is not a mapping" in out.stderr, (script, out)
     sandbox = tmp / "discovery"
     (sandbox / ".github/workflows").mkdir(parents=True)
     (sandbox / ".github/workflows/two.yaml").write_text("a: x\n")

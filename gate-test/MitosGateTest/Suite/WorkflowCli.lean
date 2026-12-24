@@ -18,8 +18,8 @@ standard error, and `parse` prints nothing. Both verbs read every live workflow 
 action, exit 2 on an unreadable file or a bad argument list, and print no `PANIC`. An accepted
 file's leaves rebuild into one tree: `buildTree` is the rebuild, as `gate/workflow_tree.py`'s
 `tree` does it, and a rebuilt tree flattens back to the leaves. `placement` refuses each mutation of
-two workflows at the line that holds it and accepts each control. What stays in Python is the test
-of `gate/workflow_tree.py` and of the two scripts that read it, `gate/workflow-tree-check.py`.
+two workflows at the line that holds it and accepts each control. What stays in Python is
+`gate/workflow-tree-check.py`, the test of `gate/workflow_tree.py`.
 -/
 
 namespace MitosGateTest.Suite.WorkflowCli
