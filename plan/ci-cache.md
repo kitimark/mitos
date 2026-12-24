@@ -1,209 +1,216 @@
-# CI verdict cache: skip a check that already passed on the same inputs
+# CI verdict cache, per Lean module
 
-**Status.** Design, 23 December 2026. Stage 1 is built, in the PR that adds this file, and no check
-is cached yet. The text below describes CI before stage 1. The owner accepted the four
-recommendations on 23 December 2026 (Decisions).
+**Status.** Design, 24 December 2026. It replaces the first design, which cached whole CI checks. Stage
+1 (the nightly and the L4YAML pin) is built in #1514. Nothing below is built. The owner asked for this
+version on 24 December 2026: small units linked by their dependencies, as golangci-lint does it.
 
-**Goal.** A pull request runs only the checks whose inputs have no earlier pass. A theorem says that
-the result equals a full run. A nightly run uses no cache and tests what the theorem assumes.
+**Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
+theorem says that the result equals a full run. The nightly uses no cache.
 
 ## Answer
 
-Yes, this works, and half of it exists. `gate/MitosGate/Workflow/CiSelect.lean` already skips a lane
-when the diff touches nothing the lane reads, and `skipped_lane_sees_base` proves that the lane
-would see the same files as on the base. Three things are missing:
+Yes, for most of the test time. The rule is the one golangci-lint uses:
 
-1. **The base must have passed.** The theorem says "same files as the base", not "passes". Today
-   nothing checks that the base passed. The last five `ci` runs on `main` failed (see
-   Do first).
-2. **The unit is too big.** Any Lean change under `gate/` selects every lane.
-3. **The nightly is not cache-free.** Its `full` job and the daily `ci` run both restore `main`'s
-   `.lake` tree.
+| | golangci-lint | Here |
+|---|---|---|
+| Unit | a Go package | a test suite, cheat case, plugin or mutant case |
+| Follows | Go imports | Lean imports |
+| Key | hash of own files and the keys of all imports, transitively (`HashModeNeedAllDeps`) | the same |
+| Salt: a change re-checks all | linter binary, settings, `go.mod`, Go environment | toolchain, pins, `ci.yml`, `ci-lane.sh`, setup |
+| Stored | the package's issues | only "this key passed" |
 
-The design replaces "the diff misses this lane" with "this check has a receipt for exactly these
-inputs", and gives each slow check its own inputs.
+Source: [`cache.go`](https://github.com/golangci/golangci-lint/blob/main/internal/cache/cache.go),
+[`runners_cache.go`](https://github.com/golangci/golangci-lint/blob/main/pkg/goanalysis/runners_cache.go) and
+[`run.go`](https://github.com/golangci/golangci-lint/blob/main/pkg/commands/run.go).
 
-## What CI costs today
+There is one real difference. A linter looks at one package and nothing else. Most checks here also run
+a program built from this repository, such as the gate, and read files. So a unit depends on three
+things: its module's imports, the gate commands it runs, and the files it reads.
 
-From the 55 successful full PR runs of 23 December, 14:25 to 19:29 UTC, medians:
-
-| | |
-|---|---|
-| Start of the run to `gate` | 714 s (459 to 1281) |
-| `build` | 63 s |
-| Last lane: wait for a runner, then run | 47 s, then 416 s |
-| Last lane to `gate` | 54 s |
-| Lane that finished last | `eval` in 33 runs, `eval-1` in 14 |
-
-Slow steps, median of six recent runs: mutant suites 346 s, `lean-tests-3` 167 s, runner suites
-164 s, cheat shards 164, 149 and 138 s, kernel replay of core 161 s, oracles 140 s, accept 94 s.
-Each lane also spends about 37 s on setup.
+Lake already works this way for compiling. This design does the same for checking.
 
 ## What it would save
 
-A replay of the last 200 merges to `main` (16 to 23 December), using the step times above. "Per
-check" assumes that every unchanged check has a receipt, so it is an upper bound.
+A replay of the last 200 merges to `main`, with each merge's real import graph. Test work is the sum of
+the units' own times; all 279 units take 78 minutes.
 
-| | Lane time per run, mean | Longest lane, median | Lanes, mean |
-|---|---|---|---|
-| Today | 37.1 min | 391 s | 12.0 |
-| Per check | 23.7 min | 212 s | 8.6 |
+| | Test work, median | Test work, mean | Runner time, mean | Longest lane, median |
+|---|---|---|---|---|
+| Today | 72 min | 63 min | 30.8 min | 323 s |
+| First design, whole checks | 54 min | 41 min | 18.8 min | 231 s |
+| Per module, gate binary as one input | 51 min | 36 min | 17.8 min | 231 s |
+| **Per module, following each gate command** | **16 min** | **29 min** | **15.0 min** | **231 s** |
 
-- Whole-lane skipping is not enough. With the same lanes and only the gate split below, runner time
-  falls 16% and the median longest lane does not move, because `eval-1` still runs in 72% of merges.
-- How often each check would run, against 85 to 90% today: kernel replay 26%, core comparator 28%,
-  oracles 29%, mutants 40%, accept 52%, cheats 54%, runner suites 54%, scorecard 57%.
-- `lean-tests` stays at 85% and becomes the longest lane. Most of its suites read the working tree,
-  so they need declared inputs first. If they could all be skipped, the mean would be 14.4 min.
-- 17% of merges change a pin or a file that defines how lanes run. Those run everything, as now.
+- **The gain is in work, more than in waiting.** Runner time halves, but the longest lane falls only
+  28%, because one slow unit still sets it. `Extract` alone takes 191 s. Splitting it, `Packages` and
+  `SandboxProbes` brings the median to 196 s, against 280 s for today's rule with the same split.
+- **Half of all merges rerun at most 10% of the units.** 9% rerun none, and 20% rerun almost all.
+- **Following each gate command matters most.** If the gate binary counts as one input, any gate change
+  reruns everything that uses it, and most of the gain is lost.
+- **A few files cost the most:** `ci-lane.sh`, `Accept.lean`, `gate/Main.lean` and the root
+  `lakefile.toml`. Splitting them later raises the hit rate with no change to this design.
 
-Time to `gate` should fall by up to about 3 minutes in the median run. It is an estimate: queueing,
-`build`, `rules` and `prove` stay.
+These are estimates. Unit times are medians of 10 green PR runs of 23 and 24 December for suites, and one
+run for cheat cases. Some are assumed: 85 s for a plugin (one run, five at once), 150 s for the runner
+suites together, and equal shares for mutant cases. I listed by hand which files each suite reads. The
+model leaves out queueing, `build` (63 s), `rules` and `prove`. It counts a unit as rerun when its key
+differs from the parent commit's.
 
 ## Design
 
-### Check, view, key, receipt
+### One graph
 
-- **Check.** One slow step with one verdict, such as `mutants`. A table in Lean, in the style of
-  `CiSelect`, names what each check reads.
-- **View.** The rows a check may read: path, file mode and SHA-256 of each tracked file. Every view
-  also holds the pins, `ci.yml`, `ci-lane.sh`, the setup action and the install scripts. So a
-  change to how a check runs is a change to its inputs.
-- **Projection.** The job deletes every tracked file outside the view before its first step, as
-  lanes do now. A check that reads an undeclared file then fails in the PR that adds the read.
-- **Receipt.** The check's name and its whole view, written only after a pass. A lookup compares the
-  whole view, as `CacheEntry.cacheHit` does. A failure is never stored.
-- **Selection.** The base commit's code computes the keys before any PR code runs. An unreadable
-  ledger, an unknown check or any error means that the check runs.
+Every node has a name, a text and a list of what it depends on:
 
-### Split the judging program from the CI program
+- **Lean module:** depends on the modules its header imports. Mathlib and other packages are in the salt.
+- **Data file:** depends on nothing.
+- **Gate command,** such as `extract`: depends on its root module and `gate/Main.lean`.
+- **Unit:** depends on its module or case folder, the test driver, the commands it runs, the files it
+  reads, and the salt.
 
-`docs/process.md` keeps all of `gate/` shared because every lane runs one linked binary. A second
-executable, `mitos-judge`, removes that reason. It holds `accept`, `accept-ci`, `cheats`, `core`,
-`lint`, `extract`, `built-scan` and `sandbox`. The workflow checks, YAML reader, suite verifier and
-vendor check stay in `mitos-gate`.
+`key(node) = SHA-256(name, text, dependency names, dependency keys)`. The text
+of a file includes its mode. A missing file or a cycle gives no
+key, and a unit with no key runs.
 
-I built it in a scratch copy with only a new root file and a `[[lean_exe]]` entry. It links, lists
-the 38 cases of cheat shard 0, and `accept --all --lint-only` passes. The judging code imports 48 of
-the 78 gate modules. The judging lanes can then delete the other 30, so projection enforces the
-split.
+### Units
 
-### Where receipts live
+| Units | Count | Depends on, besides the salt |
+|---|---|---|
+| `lake test` suites | 55 | the suite's imports, its commands, its files |
+| Cheat cases | 113 | the case, `ToyRequire` and its model, `Mitos.Core`, the judging commands |
+| Plugins (`accept`) | 5 | the plugin, its model and corpus, `Mitos.Core`, the judging commands |
+| Mutant cases | 93 | the case, the resolver's or the JSON codec's modules, the mutant runner |
+| Core contracts | 2 | the resolver's or the JSON codec's modules, `CoreContract` |
+| Scorecard fixtures | 3 | the fixture, the scorer, the resolver, the plugins, the judging commands |
 
-**In an artifact of a `main` run, not in the Actions cache.** A PR run looks in its own cache scope
-before `main`'s
-([GitHub: dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)),
-so an earlier run of the same PR could plant a receipt that hides the real one. The selector instead
-downloads the ledger by run ID, and accepts only a completed run of this repository, of this workflow
-file, on `main`. `.github/scripts/nightly-baseline.sh` already does this for the scorecard. The
-selecting job needs `actions: read`.
+The other 8 units are whole checks (What must stay whole).
 
-This is the lesson of [CVE-2025-36852](https://nvd.nist.gov/vuln/detail/cve-2025-36852): a build
-cache that PR runs can write lets a PR poison `main`.
+`accept` already follows imports: gate 0 keeps only the core files that a plugin reaches
+(`Surface.surfaceClosure`).
 
-**Who writes.** A Land merge starts no `ci` run on `main`, so a new `main` workflow writes receipts,
-started the way `main-cache.yml` is. For each check at `main`'s current tree it:
+### Why a command's modules are enough
 
-1. keeps the receipt if the ledger has one;
-2. else takes the pass from the merged PR's own green `ci` run, if the keys are equal;
-3. else runs the check.
+All commands are linked into one binary, so a change to any module changes its bytes. But a command can
+only call code that its module imports. Three things could break that, and each needs a check:
 
-Step 2 matters for cost. 23 December had 149 PR runs and 52 merges. Per-check skipping saves at most
-about 33 runner-hours on those. Running every miss again on `main` would cost up to 20 of them. Step
-2 trusts nothing new about the merge: that run is why the PR could merge.
+- **Code that runs at start-up.** The `Audits` suite already refuses an initializer in a gate module.
+- **Link-level replacement** by `@[export]`, which lets one module supply a symbol that another calls. No
+  gate module uses it today, and a new check must refuse it. The one `@[extern]`, in `WorkflowCli`, calls
+  Lean's own runtime. The check must keep a list of those.
+- **A suite that runs a command it did not declare.** The test helper that starts the gate must refuse it.
+
+So the separate `mitos-judge` program of the first design is no longer needed.
+
+### Keeping the graph honest
+
+- **Files.** A unit runs in a sandbox that holds only its declared files, with no Git objects. A read
+  that nobody declared fails in the PR that adds it.
+- **Imports.** The selector reads headers with Lean's own parser, not a pattern match.
+- **Order.** The base commit's code computes the keys, before any code of the PR runs.
+- **Proof of coverage.** `prove` requires, for every unit, a pass in this run or a receipt with the same
+  key.
+- **Any error** means that the unit runs.
+
+### Receipts
+
+As in the first design. The ledger is an artifact of a `main` run, never the Actions cache, because a PR
+could plant an entry there. A `main` run takes a pass from the merged PR's own green run when the keys
+are equal, and otherwise runs the unit. Failures are never stored. A receipt expires after 7 days.
 
 ### Nightly
 
-- Runs every check on `main` from a cold tree, with no ledger and no restored `.lake`.
-- Then compares. A check that fails and has a receipt for the same key is an alarm of its own: the
-  job names the receipt and empties the ledger, so every PR runs in full until it is fixed.
-- By `red_nightly` below, that alarm has few possible causes: a dishonest receipt, a hash collision,
-  or a verdict that depends on something outside the view, such as the runner image, the network or
-  chance.
-- A receipt expires after 7 days, so a change of runner image cannot hide behind one for longer.
+It runs every unit from a cold tree with no ledger. If a unit fails and has a receipt for the same key,
+the ledger is emptied and the job names the receipt.
+
+## What must stay whole
+
+About 15 of the 78 minutes. These still get one key each, so they are skipped when nothing they read
+changed.
+
+| Check | Time | Reruns in | Why it is not split |
+|---|---|---|---|
+| Kernel replay (`lake check`) | 161 s | 28% | It exports core with the library code it uses and replays that as one file. Replaying single modules works, but it would trust the libraries and skip the sandbox, which is a weaker check |
+| `Packages` mutant suite | 283 s | 38% | One scenario on a copy of all of core |
+| `run/` suites | 150 s | 52% | They run the whole program end to end |
+| Go and Lean oracles | 140 s | 29% | Mostly Go, and one script |
+| `Gen` and `Refute` mutant suites | 57 s | 38% | They work on the whole proof set |
+| `Audits` and `Reachability` suites | 50 s | 62% | They ask about every module, so every module is an input |
+| `run-boundary`, native gate tests | 52 s | 38% | Each checks a whole folder |
+
+Three kinds of check always run, and are cheap: `rules`, `build` and `prove`. So do checks about the set
+of units, such as "some mutant breaks every obligation". No single unit can show those.
 
 ## What is proved, and what is assumed
 
-`gate_eq_full` below: with honest receipts and a hash without collisions, the cached gate and the
-full run give the **same verdict** on every tree. `honest_cons` shows that storing a pass keeps the
-ledger honest. Lean 4.37.1 accepts the file, with only `propext` and `Quot.sound`.
+Lean 4.37.1 accepts the model below, with only `propext`, `Quot.sound` and `Classical.choice`.
+
+| Theorem | In words |
+|---|---|
+| `gate_eq_full` | The cached gate and the full run give the same verdict |
+| `key_sound` | Equal keys mean that everything the unit depends on is equal, at any depth |
+| `changed_misses` | A change re-checks every unit that depends on it |
+| `unrelated_keeps` | A change re-checks nothing else |
+| `honest_cons` | Storing a pass keeps the ledger honest |
+| `red_nightly` | If the nightly is red after a green gate, a receipt was dishonest or a digest collided |
 
 | Assumption | What supports it |
 |---|---|
-| A check depends only on its view | Projection covers tracked files in the working tree. The nightly covers Git objects, network, clock and runner image |
-| The same view gives the same verdict | The nightly. A flaky check breaks it |
+| A unit's verdict depends only on its dependencies (`Check.sees`) | The sandbox, the checks above, and the nightly for the network, clock and runner image |
+| The same inputs give the same verdict | The nightly. A flaky test breaks it |
 | Every receipt records a real pass | Only a `main` run writes the ledger |
 | SHA-256 has no collision among our files | Standard |
 
-The theorem is about this model. The shell and YAML around it are glue, and tests cover them.
+`Check.sees` is the weak point. The proof cannot show that a declared list is complete, only that the
+cache is right when it is. The shell and YAML around the model are glue, and tests cover them.
 
 ### Threat model
 
-In scope: a PR that plants or edits a receipt; a PR that changes the table to skip its own checks; a
-check that reads an undeclared tracked file; a red `main`; a missing or malformed ledger; a fork's
-branch named `main`.
+In scope: a PR that plants or edits a receipt; a PR that hides a dependency to skip a unit; a unit that
+reads an undeclared tracked file or runs an undeclared command; a red `main`; a missing or malformed
+ledger; a fork's branch named `main`.
 
 Out of scope: someone who can already push to `main` or change `.github/` with the owner's merge; a
-compromised GitHub or runner image; PR code that forges its own run's evidence, which today's
-`prove` does not stop either.
+compromised GitHub or runner image; PR code that forges its own run's evidence, which today's `prove`
+does not stop either.
 
 ## Options I rejected
 
-- **Key on the compiled judge instead of its source.** It would let comment and proof edits reuse
-  receipts. I built six merged PRs that touch judging code, each with its parent. The binary changed
-  in all six, including "Correct comments that the code contradicts" (#1471), which also changed one
-  call. It saves nothing here, and that key exists only after PR code has run.
-- **Keep the diff rule and only shrink the areas.** Cheaper, but a red base still counts as a pass.
-- **Receipts written by PR runs for their own later pushes.** Useful, since there are about three
-  runs per merge, but it opens the planting problem above. Revisit after stage 4.
-- **Lake's artifact cache in CI.** It speeds up builds, and `build` takes 63 s. The time is in
-  checks. `LAKE_NO_CACHE=1` stays.
-
-## Do first
-
-These do not depend on the design, and the nightly cannot be the backstop without them. Stage 1
-fixes the first two. The third is open.
-
-- **`main` is red.** `rules` fails in `vendor-provenance.sh`: `gate/vendor/l4yaml/PIN` names the
-  upstream branch `v4.36.0`, which upstream deleted. The pinned commit is on upstream's `main`.
-  PRs pass because the step runs there only when vendored files change.
-- **Nobody is told.** The nightly's `ci-on-main` job only starts the `ci` run and ends green
-  (#1038, item 1). It must wait for the result.
-- **The nightly is always red.** Its `canary` job, an early warning for the next Lean, failed in all
-  five latest runs, so a real alarm would be missed. The verdict of `main` needs a workflow of its own.
+- **One key per function or declaration.** golangci-lint does not do this either. Lean's tactics, simp
+  sets and instances reach across a file, so a declaration's real inputs are its whole module and imports.
+- **Ignore comment and proof edits by keying on compiled code.** In seven merges that touched judging
+  code, the compiled code changed every time, even for "Correct comments" and "Shorten the hand proofs".
+- **Keep the gate binary as one input.** Simpler, but it loses most of the gain (see the table).
 
 ## Stages
 
-Each is one PR or a few, and useful alone. All touch paths the owner merges.
+Each is one PR or a few. All touch paths the owner merges.
 
-1. **Fix the backstop.** The pin, a nightly that waits for `main`'s run, and a cold tree for its
-   `full` job. The canary's verdict is still open.
-2. **Split the slow checks.** Merge #1492 (kernel replay). Add `mitos-judge`. Give the mutants, the
-   oracles, the scorecard, the comparator and the judging lanes their own rows in `CiSelect`. This
-   needs no receipts and should bring most of the saving, still with the red-base gap.
-3. **Receipts in shadow mode.** Write the ledger on `main`. PRs print what they would skip and run
-   it anyway. Go on when 100 PR runs and 7 nightlies show no skipped check that failed, except where
-   today's rule would skip it too.
-4. **Skip on receipts.** `prove` requires, for each check, a pass in this run or a receipt that
-   matches. Add the cases below as tests.
-5. **Lean test suites.** Declare each suite's inputs, slowest first: `Extract` 164 s,
-   `SandboxProbes` 91 s, `NativeDriver` 74 s, `CoreContract` 60 s, `RunBoundary` 56 s.
+1. **Fix the backstop.** Built in #1514. The canary's verdict is still open.
+2. **Compute the graph and report.** The keys and their proof in Lean. PRs print what they would skip and
+   run everything. This tests the savings table on real PRs.
+3. **Isolate units.** Declared commands and files, the sandbox, and the `@[export]` check. Useful alone,
+   because it finds hidden dependencies.
+4. **Receipts in shadow mode.** Write the ledger on `main`. Go on when 100 PR runs and 7 nightlies show no
+   unit that would have been skipped and failed.
+5. **Skip on receipts,** suites first, then cheat cases, plugins and mutants. Then split `Extract`.
 
-Tests for stage 4, each of which must make the check run or `prove` fail: one changed byte in a view;
-a changed file mode; a receipt of another check; a receipt from a PR run or from a fork's `main`; a
-truncated ledger; a base whose check failed; a skipped check with no receipt,
-unless the PR changes only docs (Decisions, 2).
+Tests for stage 5, each of which must make the unit run or `prove` fail: one changed byte in an import
+two levels down; a changed file mode; a new import; a missing module; an import cycle; a receipt of
+another unit; a receipt from a PR run or from a fork's `main`; a truncated ledger; a base whose unit
+failed; a unit with no receipt.
 
 ## Decisions
 
-The owner accepted these on 23 December 2026.
+Accepted by the owner on 23 December 2026, and unchanged here:
 
-1. **`main` reuses the merged PR's green run as a receipt** when the keys are equal. Running those
-   checks again would cost up to 20 runner-hours on a day like 23 December.
-2. **A docs-only PR skips every lane, as today,** even when `main` has no receipt yet. This is the one
-   skip without a receipt, so `gate_eq_full` does not cover it.
-3. **`mitos-judge` becomes a second trusted executable.** It holds only code that `mitos-gate` has.
-4. **A receipt expires after 7 days.**
+1. `main` reuses the merged PR's green run as a receipt when the keys are equal.
+2. A docs-only PR skips every unit, as today, even with no receipt. `gate_eq_full` does not cover this.
+3. A receipt expires after 7 days.
+
+Accepted on 24 December 2026:
+
+4. There is no second trusted program. The first design split out `mitos-judge`. This one keeps one gate
+   binary, with the three checks in Design instead.
 
 ## The Lean model
 
@@ -214,114 +221,195 @@ module
 
 public section
 
-/-! Prototype: when may CI take a check's earlier pass instead of running it? Imports only `Init`. -/
-namespace MitosGate.Workflow.VerdictCache
+/-! Prototype: when may CI take a unit's earlier pass instead of running it? Imports only `Init`. -/
+namespace MitosGate.Workflow.UnitCache
 
-/-- What a job can see: `(name, content)` rows. A row is a tracked file, a built binary, or a fact
-of the environment such as `env:toolchain`. -/
-abbrev Tree := List (String × String)
+/-- What the checkout holds under a name: a text, and the names it depends on. A node is a Lean module
+(its imports), a data file (nothing), or a unit (its module, its commands, its data, the salt). -/
+abbrev Repo := String → Option (String × List String)
 
-/-- A check: its name, the rows it may read, and its verdict on exactly those rows. -/
+/-- `x` is `m`, or something that `m` depends on, directly or not. -/
+inductive Reach (r : Repo) : String → String → Prop where
+  | refl (m : String) : Reach r m m
+  | step : r m = some (src, deps) → d ∈ deps → Reach r d x → Reach r m x
+
+/-- A digest of a node: its name, its text, its dependencies, and their keys. -/
+abbrev Digest := String → String → List String → List String → String
+
+/-- The assumption about SHA-256: no two nodes share a digest. -/
+def Injective (h : Digest) : Prop :=
+  ∀ m s d k m' s' d' k', h m s d k = h m' s' d' k' → m = m' ∧ s = s' ∧ d = d' ∧ k = k'
+
+/-- Every element, or nothing when one is missing. -/
+def every : List (Option String) → Option (List String)
+  | [] => some []
+  | none :: _ => none
+  | some k :: ks => (every ks).map (k :: ·)
+
+/-- The key of a node. A missing file, or an import chain longer than the fuel, gives no key. -/
+def key (h : Digest) : Nat → Repo → String → Option String
+  | 0, _, _ => none
+  | n + 1, r, m =>
+    match r m with
+    | none => none
+    | some (src, deps) => (every (deps.map (key h n r))).map (h m src deps)
+
+/-- Lists of keys that agree come from keys that agree. -/
+theorem every_agree {f g : String → Option String} : ∀ {l : List String} {ks : List String},
+    every (l.map f) = some ks → every (l.map g) = some ks → ∀ x ∈ l, ∃ k, f x = some k ∧ g x = some k
+  | [], _, _, _, x, hx => nomatch hx
+  | a :: l, ks, hf, hg, x, hx => by
+    cases ha : f a <;> simp only [List.map_cons, ha, every, reduceCtorEq] at hf
+    cases hb : g a <;> simp only [List.map_cons, hb, every, reduceCtorEq] at hg
+    obtain ⟨as, h1, rfl⟩ := Option.map_eq_some_iff.mp hf
+    obtain ⟨bs, h2, e⟩ := Option.map_eq_some_iff.mp hg
+    obtain ⟨rfl, rfl⟩ := List.cons.inj e
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨_, ha, hb⟩
+    · exact every_agree h1 h2 x hx
+
+/-- **Equal keys, equal inputs.** Everything the node depends on is the same in both checkouts. -/
+theorem key_sound (inj : Injective h) : ∀ {n n' : Nat} {m k : String},
+    key h n r m = some k → key h n' r' m = some k → ∀ x, Reach r m x → r x = r' x
+  | 0, _, _, _, hk, _, _, _ => by simp [key] at hk
+  | _, 0, _, _, _, hk, _, _ => by simp [key] at hk
+  | n + 1, n' + 1, m, k, hk, hk', x, hx => by
+    cases e : r m with
+    | none => simp [key, e] at hk
+    | some p =>
+    cases e' : r' m with
+    | none => simp [key, e'] at hk'
+    | some p' =>
+    obtain ⟨s, d⟩ := p
+    obtain ⟨s', d'⟩ := p'
+    simp only [key, e] at hk
+    simp only [key, e'] at hk'
+    obtain ⟨ks, h1, rfl⟩ := Option.map_eq_some_iff.mp hk
+    obtain ⟨ks', h2, eq⟩ := Option.map_eq_some_iff.mp hk'
+    obtain ⟨-, rfl, rfl, rfl⟩ := inj _ _ _ _ _ _ _ _ eq
+    cases hx with
+    | refl => rw [e, e']
+    | step hm hd hr =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (e.symm.trans hm))
+      obtain ⟨c, a, b⟩ := every_agree h1 h2 _ hd
+      exact key_sound inj a b x hr
+
+/-- **A change re-checks what depends on it.** -/
+theorem changed_misses (inj : Injective h) (hk : key h n r m = some k) (hx : Reach r m x)
+    (ne : r x ≠ r' x) : key h n' r' m ≠ some k :=
+  fun hk' => ne (key_sound inj hk hk' x hx)
+
+/-- **And nothing else.** A node keeps its key when nothing it depends on changed. -/
+theorem unrelated_keeps : ∀ {n : Nat} {m : String}, (∀ x, Reach r m x → r x = r' x) →
+    key h n r m = key h n r' m
+  | 0, _, _ => rfl
+  | n + 1, m, same => by
+    simp only [key, ← same m (.refl m)]
+    cases e : r m with
+    | none => rfl
+    | some p =>
+      have : p.2.map (key h n r) = p.2.map (key h n r') :=
+        List.map_congr_left fun d hd => unrelated_keeps fun x hx => same x (.step e hd hx)
+      simp only [this]
+
+/-- A unit: its node, and its verdict on a checkout. `sees` is the assumption that CI enforces by
+removing every other file: the verdict depends only on what the node depends on. -/
 structure Check where
-  name : String
-  reads : String → Bool
-  body : Tree → Bool
+  node : String
+  body : Repo → Bool
+  sees : ∀ r r', (∀ x, Reach r node x → r x = r' x) → body r = body r'
 
-/-- The rows CI leaves in the job. It deletes the others before the first step. -/
-def Check.view (c : Check) (t : Tree) : Tree := t.filter fun row => c.reads row.1
+/-- A unit has a receipt when it has a key and the ledger holds that key. -/
+def hit (h : Digest) (n : Nat) (ledger : List String) (r : Repo) (c : Check) : Bool :=
+  match key h n r c.node with
+  | some k => ledger.contains k
+  | none => false
 
-/-- A run: the body on the projected tree. -/
-def Check.passes (c : Check) (t : Tree) : Bool := c.body (c.view t)
+/-- The units a run executes. -/
+def todo (h : Digest) (n : Nat) (ledger : List String) (cs : List Check) (r : Repo) : List Check :=
+  cs.filter fun c => !hit h n ledger r c
 
-/-- A receipt: this check passed on these rows, each content replaced by its digest. -/
-structure Receipt where
-  check : String
-  inputs : List (String × String)
-  deriving DecidableEq, Repr
+/-- The gate: every unit without a receipt ran and passed. -/
+def gate (h : Digest) (n : Nat) (ledger : List String) (cs : List Check) (r : Repo) : Bool :=
+  (todo h n ledger cs r).all (·.body r)
 
-def receipt (h : String → String) (c : Check) (t : Tree) : Receipt :=
-  ⟨c.name, (c.view t).map fun row => (row.1, h row.2)⟩
+/-- The nightly: every unit runs. It takes no ledger. -/
+def full (cs : List Check) (r : Repo) : Bool := cs.all (·.body r)
 
-/-- Compare the whole receipt. The name of a cache entry only finds it. -/
-def hit (h : String → String) (store : List Receipt) (c : Check) (t : Tree) : Bool :=
-  store.contains (receipt h c t)
+/-- Every key in the ledger that names a unit was stored after that unit passed. -/
+def Honest (h : Digest) (ledger : List String) (cs : List Check) : Prop :=
+  ∀ k ∈ ledger, ∀ c ∈ cs, ∀ n r, key h n r c.node = some k →
+    ∃ n' r', key h n' r' c.node = some k ∧ c.body r' = true
 
-/-- The checks a run must execute. -/
-def todo (h : String → String) (store : List Receipt) (cs : List Check) (t : Tree) : List Check :=
-  cs.filter fun c => !hit h store c t
+/-- A hit stands for a pass on the checkout at hand. -/
+theorem hit_sound (inj : Injective h) (ok : Honest h ledger cs) (hc : c ∈ cs)
+    (hh : hit h n ledger r c = true) : c.body r = true := by
+  unfold hit at hh
+  split at hh
+  · next k hk =>
+    obtain ⟨n', r', hk', pass⟩ := ok k (List.contains_iff_mem.mp hh) c hc n r hk
+    rw [c.sees r r' (key_sound inj hk hk'), pass]
+  · contradiction
 
-/-- The gate: every check without a receipt ran and passed. -/
-def gate (h : String → String) (store : List Receipt) (cs : List Check) (t : Tree) : Bool :=
-  (todo h store cs t).all (·.passes t)
-
-/-- The nightly: every check runs. No receipt is an argument. -/
-def full (cs : List Check) (t : Tree) : Bool := cs.all (·.passes t)
-
-/-- Every receipt came from a pass of a check of this name, by the same definition. -/
-def Honest (h : String → String) (store : List Receipt) (cs : List Check) : Prop :=
-  ∀ r ∈ store, ∀ c ∈ cs, r.check = c.name → ∃ t, c.passes t = true ∧ r = receipt h c t
-
-/-- A check cannot see a change outside what it reads: by projection, not by assumption. -/
-theorem passes_congr {c : Check} (hv : c.view t = c.view u) : c.passes t = c.passes u := by
-  simp only [Check.passes, hv]
-
-/-- Equal digests mean equal rows, when the digest has no collision. -/
-theorem view_of_receipt (hinj : ∀ a b, h a = h b → a = b) {c : Check}
-    (e : receipt h c t = receipt h c u) : c.view t = c.view u := by
-  have e := congrArg Receipt.inputs e
-  simp only [receipt] at e
-  refine (List.map_inj_right ?_).mp e
-  intro a b hab
-  exact Prod.ext (Prod.mk.inj hab).1 (hinj _ _ (Prod.mk.inj hab).2)
-
-/-- A hit stands for a pass on the tree at hand. -/
-theorem hit_sound (hinj : ∀ a b, h a = h b → a = b) (ok : Honest h store cs) (hc : c ∈ cs)
-    (hh : hit h store c t = true) : c.passes t = true := by
-  obtain ⟨u, pass, e⟩ := ok _ (List.contains_iff_mem.mp hh) c hc rfl
-  rw [passes_congr (view_of_receipt hinj e), pass]
-
-/-- The main theorem: the cached gate and the full run give the same verdict. -/
-theorem gate_eq_full (hinj : ∀ a b, h a = h b → a = b) (ok : Honest h store cs) :
-    gate h store cs t = full cs t := by
+/-- **The main theorem.** The cached gate and the full run give the same verdict. -/
+theorem gate_eq_full (inj : Injective h) (ok : Honest h ledger cs) :
+    gate h n ledger cs r = full cs r := by
   rw [Bool.eq_iff_iff]
   simp only [gate, full, todo, List.all_eq_true, List.mem_filter, Bool.not_eq_true', and_imp]
   refine ⟨fun g c hc => ?_, fun f c hc _ => f c hc⟩
-  cases hh : hit h store c t with
-  | true => exact hit_sound hinj ok hc hh
+  cases hh : hit h n ledger r c with
+  | true => exact hit_sound inj ok hc hh
   | false => exact g c hc hh
 
-/-- With no receipts, every check runs. The nightly is the cached gate on an empty store. -/
-theorem todo_nil : todo h [] cs t = cs := by simp [todo, hit]
+/-- With no receipts every unit runs, so the nightly is the cached gate on an empty ledger. -/
+theorem todo_nil : todo h n [] cs r = cs := by
+  simp only [todo, List.filter_eq_self]
+  intro c _
+  unfold hit
+  split <;> simp
 
-/-- Storing the receipt of a pass keeps the store honest, when check names are unique. -/
-theorem honest_cons (ok : Honest h store cs) (uniq : ∀ a ∈ cs, ∀ b ∈ cs, a.name = b.name → a = b)
-    (hc : c ∈ cs) (pass : c.passes t = true) : Honest h (receipt h c t :: store) cs := by
-  intro r hr d hd hn
-  rcases List.mem_cons.mp hr with rfl | hr
-  · obtain rfl := uniq c hc d hd hn
-    exact ⟨t, pass, rfl⟩
-  · exact ok r hr d hd hn
+/-- Two nodes never share a key, so a receipt cannot serve another unit. -/
+theorem key_name (inj : Injective h) (a : key h n r m = some k) (b : key h n' r' m' = some k) :
+    m = m' := by
+  cases n <;> cases n' <;> simp only [key, reduceCtorEq] at a b
+  split at a <;> try contradiction
+  split at b <;> try contradiction
+  obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp a
+  obtain ⟨_, -, e⟩ := Option.map_eq_some_iff.mp b
+  exact (inj _ _ _ _ _ _ _ _ e).1.symm
+
+/-- Storing the key of a pass keeps the ledger honest, when each node belongs to one unit. -/
+theorem honest_cons (inj : Injective h) (ok : Honest h ledger cs)
+    (uniq : ∀ a ∈ cs, ∀ b ∈ cs, a.node = b.node → a = b) (hc : c ∈ cs)
+    (hk : key h n r c.node = some k) (pass : c.body r = true) : Honest h (k :: ledger) cs := by
+  intro k' hk' d hd n' r' e
+  rcases List.mem_cons.mp hk' with rfl | hk'
+  · obtain rfl := uniq c hc d hd (key_name inj hk e)
+    exact ⟨n, r, hk, pass⟩
+  · exact ok k' hk' d hd n' r' e
 
 /-- What a red nightly after a green gate proves: a digest collided or a receipt is not honest. -/
-theorem red_nightly (g : gate h store cs t = true) (f : full cs t = false) :
-    ¬((∀ a b, h a = h b → a = b) ∧ Honest h store cs) := by
-  rintro ⟨hinj, ok⟩
-  rw [gate_eq_full hinj ok, f] at g
+theorem red_nightly (g : gate h n ledger cs r = true) (f : full cs r = false) :
+    ¬(Injective h ∧ Honest h ledger cs) := by
+  rintro ⟨inj, ok⟩
+  rw [gate_eq_full inj ok, f] at g
   contradiction
 
-/- The case that path selection alone gets wrong: the diff misses the check, but the base is red. -/
-private def judge : Check := ⟨"judge", (· == "p"), (· == [("p", "good")])⟩
-#guard gate id [] [judge] [("p", "bad"), ("doc", "new")] == false
-#guard gate id [receipt id judge [("p", "good")]] [judge] [("p", "good"), ("doc", "new")]
-#guard todo id [receipt id judge [("p", "good")]] [judge] [("p", "good"), ("doc", "new")] |>.isEmpty
-#guard gate id [receipt id judge [("p", "good")]] [judge] [("p", "bad")] == false
+/- `A` imports `B`; `C` imports nothing. A change to `B` changes the keys of `A` and `B` only. -/
+private def show' : Digest := fun m s d k => toString (repr (m, s, d, k))
+private def base : Repo
+  | "A" => some ("a", ["B"]) | "B" => some ("b", []) | "C" => some ("c", []) | _ => none
+private def edit : Repo
+  | "B" => some ("b2", []) | m => base m
+private def loop : Repo
+  | "A" => some ("a", ["A"]) | _ => none
+#guard ["A", "B", "C"].map (fun m => key show' 9 base m == key show' 9 edit m) == [false, false, true]
+#guard (key show' 9 base "A").isSome && (key show' 9 loop "A").isNone && (key show' 9 base "D").isNone
 
 #print axioms gate_eq_full
+#print axioms changed_misses
+#print axioms unrelated_keeps
 #print axioms honest_cons
 #print axioms red_nightly
-end MitosGate.Workflow.VerdictCache
+end MitosGate.Workflow.UnitCache
 ```
-
-In this model a check's `body` never changes. In CI the program is part of the check, so its sources
-must be rows of the view. That is why `mitos-judge` has to be a separate program with its own list of
-modules.
