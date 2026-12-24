@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "graph"},
+      "scopes": ["runtime", "dev", "test", "build"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "graph",
+      "providers": [4],
+      "findings": [
+        {
+          "question": "dependency",
+          "subject": 1,
+          "outcome": "one",
+          "answers": [
+            {
+              "value": {"kind": "occurrence", "id": 4},
+              "witnesses": [
+                {
+                  "key": {"rule": "chain.bound", "param": [], "support": [1, 2, 4]},
+                  "assumes": [{"kind": "extractor", "name": "GoMod"}],
+                  "status": "confirmed"
+                }
+              ]
+            }
+          ],
+          "reasons": [],
+          "gaps": []
+        }
+      ],
+      "unlisted": 0,
+      "edges": [
+        {
+          "consumer": "web",
+          "provider": "sdk",
+          "ident": {"kind": "go-module", "key": "x/sdk"},
+          "scope": "runtime",
+          "through": ["deploy"],
+          "key": {"rule": "chain.bound", "param": [], "support": [1, 2, 4]}
+        }
+      ]
+    },
+    "coverage": {"read": 3, "excluded": 0, "gaps": []},
+    "evidence": [
+      {
+        "id": 1,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "go.require",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/sdk"},
+        "site": {"start": 22, "len": 5},
+        "fields": [{"name": "path", "start": 22, "len": 5, "text": "x/sdk"}]
+      },
+      {
+        "id": 2,
+        "repo": "deploy",
+        "rev": "c0ffee",
+        "path": "w.yaml",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "chain.binding",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/sdk"},
+        "site": {"start": 3, "len": 5},
+        "fields": [{"name": "key", "start": 3, "len": 5, "text": "x/sdk"}]
+      },
+      {
+        "id": 4,
+        "repo": "sdk",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "go.module",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/sdk"},
+        "site": {"start": 7, "len": 5},
+        "fields": [{"name": "path", "start": 7, "len": 5, "text": "x/sdk"}]
+      }
+    ],
+    "diagnostics": []
+  }
+}

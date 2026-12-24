@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "trace", "repo": "shop", "path": "main.go", "byte": 92},
+      "scopes": ["runtime"]
+    },
+    "verification": "unverified",
+    "answer": {"kind": "trace", "trace": {"kind": "no_site", "gaps": [0]}},
+    "coverage": {"read": 3, "excluded": 0, "gaps": [{"kind": "form", "id": 1}]},
+    "evidence": [
+      {
+        "id": 1,
+        "repo": "shop",
+        "rev": "c0ffee",
+        "path": "main.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.call"},
+        "type": "go.call-unsupported",
+        "unsupported": true,
+        "site": {"start": 90, "len": 5},
+        "fields": [
+          {"name": "method", "start": 90, "len": 5, "text": "Check"},
+          {"name": "function", "start": 20, "len": 5, "text": "ready"}
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

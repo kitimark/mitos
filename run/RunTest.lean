@@ -8,6 +8,7 @@ import RunTest.Suite.Graph
 import RunTest.Suite.JsonText
 import RunTest.Suite.LeanHeader
 import RunTest.Suite.LeanLakefile
+import RunTest.Suite.QueryJson
 import RunTest.Suite.Readers
 import RunTest.Suite.Repos
 
@@ -31,6 +32,7 @@ def suites : List (String × IO (List (String × Bool))) :=
    ("run/RunTest/Suite/JsonText.lean", Suite.JsonText.checks),
    ("run/RunTest/Suite/LeanHeader.lean", Suite.LeanHeader.checks),
    ("run/RunTest/Suite/LeanLakefile.lean", Suite.LeanLakefile.checks),
+   ("run/RunTest/Suite/QueryJson.lean", Suite.QueryJson.checks),
    ("run/RunTest/Suite/Readers.lean", Suite.Readers.checks),
    ("run/RunTest/Suite/Repos.lean", Suite.Repos.checks)]
 

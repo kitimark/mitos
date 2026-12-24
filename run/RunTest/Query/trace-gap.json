@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {
+        "kind": "trace",
+        "repo": "shop",
+        "path": "main.go",
+        "byte": 92,
+        "env": "production"
+      },
+      "scopes": ["runtime"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "trace",
+      "trace": {
+        "kind": "site",
+        "id": 1,
+        "findings": [
+          {
+            "question": "operation",
+            "subject": 1,
+            "outcome": "one",
+            "answers": [
+              {
+                "value": {"kind": "operation", "name": "/s.S/Check"},
+                "witnesses": [
+                  {
+                    "key": {"rule": "trace.operation", "param": [], "support": [1, 3]},
+                    "assumes": [
+                      {"kind": "extractor", "name": "go.call"},
+                      {"kind": "extractor", "name": "go.wire"}
+                    ],
+                    "status": "confirmed"
+                  }
+                ]
+              }
+            ],
+            "reasons": [],
+            "gaps": []
+          },
+          {
+            "question": "contract",
+            "subject": 1,
+            "outcome": "one",
+            "answers": [
+              {
+                "value": {"kind": "operation", "name": "/s.S/Check"},
+                "witnesses": [
+                  {
+                    "key": {"rule": "trace.contract", "param": [], "support": [1, 3, 4]},
+                    "assumes": [
+                      {"kind": "extractor", "name": "go.call"},
+                      {"kind": "extractor", "name": "go.wire"},
+                      {"kind": "extractor", "name": "proto.rpc"}
+                    ],
+                    "status": "confirmed"
+                  }
+                ]
+              }
+            ],
+            "reasons": [],
+            "gaps": []
+          },
+          {
+            "question": "registrations",
+            "subject": 1,
+            "outcome": "one",
+            "answers": [
+              {
+                "value": {"kind": "registration", "id": 5, "program": "north"},
+                "witnesses": [
+                  {
+                    "key": {"rule": "trace.registration", "param": [], "support": [1, 3, 5]},
+                    "assumes": [
+                      {"kind": "extractor", "name": "go.call"},
+                      {"kind": "extractor", "name": "go.wire"},
+                      {"kind": "extractor", "name": "go.registration"}
+                    ],
+                    "status": "confirmed"
+                  }
+                ]
+              }
+            ],
+            "reasons": [],
+            "gaps": []
+          },
+          {
+            "question": "definitions",
+            "subject": 1,
+            "outcome": "one",
+            "answers": [
+              {
+                "value": {"kind": "definition", "name": "north.S.Check"},
+                "witnesses": [
+                  {
+                    "key": {"rule": "trace.definition", "param": [], "support": [1, 3, 5, 6]},
+                    "assumes": [
+                      {"kind": "extractor", "name": "go.call"},
+                      {"kind": "extractor", "name": "go.wire"},
+                      {"kind": "extractor", "name": "go.registration"},
+                      {"kind": "extractor", "name": "go.handler"}
+                    ],
+                    "status": "confirmed"
+                  }
+                ]
+              }
+            ],
+            "reasons": [],
+            "gaps": []
+          },
+          {
+            "question": "destination",
+            "subject": 1,
+            "env": "production",
+            "outcome": "one",
+            "answers": [
+              {
+                "value": {"kind": "destination", "env": "production", "service": "north"},
+                "witnesses": [
+                  {
+                    "key": {
+                      "rule": "trace.destination",
+                      "param": ["production"],
+                      "support": [1, 7]
+                    },
+                    "assumes": [
+                      {"kind": "extractor", "name": "go.call"},
+                      {"kind": "extractor", "name": "deploy.binding"}
+                    ],
+                    "status": "inferred"
+                  }
+                ]
+              }
+            ],
+            "reasons": [],
+            "gaps": [0]
+          },
+          {
+            "question": "source",
+            "subject": 1,
+            "env": "production",
+            "outcome": "one",
+            "answers": [
+              {
+                "value": {"kind": "source", "program": "north", "definition": "north.S.Check"},
+                "witnesses": [
+                  {
+                    "key": {
+                      "rule": "trace.source",
+                      "param": ["production"],
+                      "support": [1, 7, 5, 6]
+                    },
+                    "assumes": [
+                      {"kind": "extractor", "name": "go.call"},
+                      {"kind": "extractor", "name": "deploy.binding"},
+                      {"kind": "extractor", "name": "go.registration"},
+                      {"kind": "extractor", "name": "go.handler"}
+                    ],
+                    "status": "inferred"
+                  }
+                ]
+              }
+            ],
+            "reasons": [{"kind": "rests_on", "question": "destination", "outcome": "one"}],
+            "gaps": []
+          }
+        ]
+      }
+    },
+    "coverage": {
+      "read": 3,
+      "excluded": 0,
+      "gaps": [
+        {
+          "kind": "file",
+          "repo": "deploy",
+          "path": "prod/west.yaml",
+          "extractor": "Deploy",
+          "why": "too_large"
+        }
+      ]
+    },
+    "evidence": [
+      {
+        "id": 1,
+        "repo": "shop",
+        "rev": "c0ffee",
+        "path": "main.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.call"},
+        "type": "go.call",
+        "unsupported": false,
+        "site": {"start": 90, "len": 5},
+        "fields": [
+          {"name": "method", "start": 90, "len": 5, "text": "Check"},
+          {"name": "function", "start": 20, "len": 5, "text": "ready"}
+        ]
+      },
+      {
+        "id": 3,
+        "repo": "api",
+        "rev": "c0ffee",
+        "path": "s_grpc.pb.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.wire"},
+        "type": "go.wire",
+        "unsupported": false,
+        "site": {"start": 50, "len": 10},
+        "fields": [{"name": "operation", "start": 50, "len": 10, "text": "/s.S/Check"}]
+      },
+      {
+        "id": 4,
+        "repo": "api",
+        "rev": "c0ffee",
+        "path": "s.proto",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "proto.rpc"},
+        "type": "proto.rpc",
+        "unsupported": false,
+        "site": {"start": 60, "len": 5},
+        "fields": [{"name": "method", "start": 60, "len": 5, "text": "Check"}]
+      },
+      {
+        "id": 5,
+        "repo": "north",
+        "rev": "c0ffee",
+        "path": "main.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.registration"},
+        "type": "go.registration",
+        "unsupported": false,
+        "site": {"start": 70, "len": 17},
+        "fields": [{"name": "register", "start": 70, "len": 17, "text": "s.RegisterSServer"}]
+      },
+      {
+        "id": 6,
+        "repo": "north",
+        "rev": "c0ffee",
+        "path": "main.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.handler"},
+        "type": "go.handler",
+        "unsupported": false,
+        "site": {"start": 30, "len": 5},
+        "fields": [{"name": "method", "start": 30, "len": 5, "text": "Check"}]
+      },
+      {
+        "id": 7,
+        "repo": "deploy",
+        "rev": "c0ffee",
+        "path": "prod/a.yaml",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "deploy.binding"},
+        "type": "deploy.binding",
+        "unsupported": false,
+        "site": {"start": 40, "len": 5},
+        "fields": [{"name": "service", "start": 40, "len": 5, "text": "north"}]
+      }
+    ],
+    "diagnostics": []
+  }
+}

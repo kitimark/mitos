@@ -206,7 +206,8 @@ a library. A measured optimization must also preserve the reference semantics.
 In Phase 4, a maintainer at a terminal and a script reading JSON ask the same
 question of the same snapshot. The Lean core computes one typed result. Only
 the rendering changes. A local query needs no running service or Git checkout. The
-types, and the check that a result is well formed, are in `core/Mitos/Core/Query/`.
+types, the check that a result is well formed and the JSON schema are in
+`core/Mitos/Core/Query/`.
 
 ```text
 snapshot + typed request → Lean query → typed result ┬→ CLI text
@@ -277,6 +278,51 @@ query against an old graph would return the following response.
   }
 }
 ```
+
+#### Response fields, version 1
+
+The schema is `encode` in `core/Mitos/Core/Query/Schema.lean`, and
+[`run/RunTest/Query/`](../run/RunTest/Query/README.md) has examples. No answer has the value
+`file` yet, so none shows it. An object holds these fields in this order.
+
+| Object | Fields |
+|---|---|
+| response | `version`, then `result` or `error` |
+| error | `code`, `message` |
+| result | `request`, `verification`, `answer`, `coverage`, `evidence`, `diagnostics` |
+| request | `snapshot`, `query`, `scopes` |
+| query | `kind`, then `repo`, `path`, `byte`, `env`? (`trace`), `ident_kind`?, `key` (`consumers`), or `consumer`, `provider` (`explain`) |
+| answer | `kind`, then `trace`, or `providers`, `findings`, `unlisted`, and `edges` for a graph |
+| trace | `kind`, then `gaps` (`no_file`, `no_site`), `sites` (`choose`), or `id`, `findings` (`site`) |
+| finding | `question`, `subject`, `env`?, `outcome`, `answers`, `reasons`, `gaps` |
+| answer of a finding | `value`, `witnesses` |
+| value | `kind`, then `id` (`occurrence`), `name` (`operation`, `definition`), `id`, `program`? (`registration`), `env`, `service` (`destination`), `program`, `definition` (`source`), or `repo`, `path` (`file`) |
+| witness | `key`, `assumes`, `status` |
+| key | `rule`, `param`, `support` |
+| reason | `kind`, then nothing (`no_rule`), `known` (`no_environment`, `unknown_environment`), `rule`, `param`, `support`, `wants` (`stopped`), `support`, `wants` (`unlinked`), or `question`, `outcome` (`rests_on`) |
+| known environment | `name`, `support` |
+| edge | `consumer`, `provider`, `ident`, `scope`, `through`, `key` |
+| coverage | `read`, `excluded`, `gaps` |
+| coverage gap | `kind`, then `repo`, `path`, `extractor`?, `why` (`file`), `id` (`form`), `question`, `env`?, `why` (`question`), or `count` (`unnamed`) |
+| evidence | `id`, `repo`, `rev`, `path`, `role`, `scope`, `origin`, `type`, `unsupported`, `ident`?, `site`, `fields` |
+| origin, or an entry of `assumes` | `kind`, then `name` (`extractor`) or `id` (`human_declared`, `ai`) |
+| ident | `kind`, `key` |
+| field of an observation | `name`, `start`, `len`, `text` |
+| `site`, `span` | `start`, `len` |
+| diagnostic | `origin` (`tool`, `toolchain`, `inputs`), `relation`, `context`, `subject`, `start`?, `found`, `bound`? (`steps`, `more`), `answers`, `reasons`, `gaps`, `places` |
+| answer of a diagnostic | `name`, `place`?, `steps`?, `sure`, `supports` (`places`, `notes`) |
+| reason, gap or note of a diagnostic | `code`, `about` |
+| place | `repo`, `path`?, `span`?, `text`? |
+
+- A field with `?` is left out when it has no value. Nothing is ever `null`.
+- **An occurrence id is no position.** Look it up by the `id` of an entry of `evidence`. A finding's
+  `subject`, each `providers`, `sites` and `support`, and the `id` of a trace, a value and a `form`
+  gap hold occurrence ids.
+- A finding's `gaps` and a trace's `gaps` are positions in `coverage.gaps`. A diagnostic's `place`, `places`, `subject` and `start` are
+  positions in its own `places`, all counted from zero.
+- Numbers are integers up to 2^53 − 1. Offsets and lengths count UTF-8 bytes.
+- **A version is closed.** Any change to a field, a code, an order or a meaning raises it. Version 1
+  can still change until the Phase 4 release. The text of an error's `message` can change at any time.
 
 `scan` produces the snapshot and `verify` checks it. A query response describes
 one selection and has its own schema version. It cannot substitute for the snapshot
