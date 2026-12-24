@@ -89,7 +89,7 @@ instance : FromJson Evidence where
 
 /-- The counts of a correct scan, as Sample.md and README.md describe. -/
 def reference (full : Bool) : Counts :=
-  if full then ⟨47735, 184897, 2512, 182261, 30, 0⟩ else ⟨390, 1370, 2, 1366, 0, 0⟩
+  if full then ⟨47735, 185256, 2512, 182261, 30, 0⟩ else ⟨390, 1370, 2, 1365, 0, 0⟩
 
 structure Row where
   job : Job

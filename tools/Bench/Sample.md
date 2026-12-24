@@ -43,7 +43,11 @@ header from `run/repos.tsv`, then rows in the order below with fixture label
 
 On revision `a1f0e8d4` with four jobs and five plugins, the sample
 produced 390 file and plugin combinations, 1,370 facts, 2 edges, 1,366
-unresolved rows and zero skips or refusals. Comparisons require these
+unresolved rows and zero skips or refusals. Since the rule table (#1527) no
+rule asks about a toy requirement, so the one in `deps.toy` left the
+unresolved rows and 1,365 remain: all facts but the two module
+declarations, the two requirements that they answer, and that toy
+requirement. Comparisons require these
 counts, and the same snapshot and answers from both arms on every scan. Their
 hashes are not kept here, because a snapshot holds each plugin's inputs
 digest. `LeanImport` joined later and reads none of the inputs, neither here nor in the full
