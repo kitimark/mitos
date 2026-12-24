@@ -312,6 +312,7 @@ prove() {
   step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded
   step "The gate binary that the build job linked and checked" unpack_gate
   step "The evidence of every lane family that build selected" verify_selected
+  step "Every suite has a row in the table of CI units" gate-bin/mitos-gate units check .
 }
 
 # --- dispatch ---------------------------------------------------------------------------------

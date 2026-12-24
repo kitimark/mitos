@@ -36,6 +36,9 @@ structure Node where
   deps : List String
   deriving DecidableEq, Repr
 
+/-- The name of the node that is a file's text alone. No tracked path starts with a slash. -/
+def textOf (path : String) : String := "/text/" ++ path
+
 /-- What the checkout holds under each name. -/
 abbrev Repo := String → Option Node
 
@@ -190,6 +193,16 @@ theorem input_isSome_iff {univ : List String} (hu : ∀ a, (r a).isSome → a �
 theorem input_eq_iff {i : Input} (hi : input n r m = some i) :
     input n r' m = some i ↔ ∀ x, Reach r m x → r x = r' x :=
   ⟨input_sound hi, fun same => unrelated_keeps same ▸ hi⟩
+
+/-- **Equal keys, equal files**, when SHA-256 tells the two texts apart. -/
+theorem key_sound (a : key sha n r m = some k) (b : key sha n' r' m' = some k)
+    (inj : ∀ i i', input n r m = some i → input n' r' m' = some i' →
+      sha (encode i) = sha (encode i') → encode i = encode i') :
+    ∀ x, Reach r m x → r x = r' x := by
+  obtain ⟨i, hi, e⟩ := Option.map_eq_some_iff.mp a
+  obtain ⟨i', hi', e'⟩ := Option.map_eq_some_iff.mp b
+  obtain rfl := encode_injective (inj i i' hi hi' (e.trans e'.symm))
+  exact input_sound hi hi'
 
 /-- A unit. `sees` is what CI enforces by removing every other file. -/
 structure Check where

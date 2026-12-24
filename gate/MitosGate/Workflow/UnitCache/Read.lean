@@ -6,6 +6,7 @@ public import MitosGate.Imports
 public import MitosGate.Lint
 public import MitosGate.Util
 public import MitosGate.Workflow.UnitCache
+import Mathlib.Data.List.Basic
 
 @[expose] public section
 
@@ -18,9 +19,10 @@ not a plain identifier: Lean joins components into a path, so `Mathlib.«..».«
 this checkout.
 
 It follows imports only. A file that a module reads in another way, such as by `include_str`, is a
-dependency that the unit has to declare.
+dependency that the unit has to declare. Each file also has a node under `textOf` its path, with no
+dependencies, for a unit that reads the file and does not build it.
 
-`dep`, `node` and `parseEntry` decide and have theorems. `read` and `keyOf` are glue around Git,
+`dep`, `node`, `textNode` and `parseEntry` decide and have theorems. `read` and `keyOf` are glue around Git,
 Lean's header parser and `sha256sum`.
 -/
 
@@ -115,27 +117,80 @@ def importsOf (text : String) : IO (Option (List Name)) := do
   return if msgs.hasErrors then none
     else some ((Lean.Elab.HeaderSyntax.imports header).toList.map (·.module))
 
-/-- Every tracked file of the checkout at `root` that has a node. `dirs` are the source folders of
-its Lean packages, and must hold them all: a file that shadows a library in a folder left out would
-count as that library. -/
-def read (root : System.FilePath) (dirs : List System.FilePath) : IO (Std.HashMap String Node) := do
+/-- Each byte as the character with its number. -/
+def bytesText (b : ByteArray) : String :=
+  String.ofList (b.data.toList.map fun x => Char.ofNat x.toNat)
+
+theorem byteChar_injective : Function.Injective fun x : UInt8 => Char.ofNat x.toNat := by
+  have back : ∀ n < 256, (Char.ofNat n).toNat = n := by decide +kernel
+  intro a b h
+  have h := congrArg Char.toNat h
+  exact UInt8.toNat_inj.mp (by simpa only [back _ a.toNat_lt, back _ b.toNat_lt] using h)
+
+theorem bytesText_injective : Function.Injective bytesText := fun _ _ h =>
+  ByteArray.ext (Array.toList_inj.mp
+    (List.map_injective_iff.mpr byteChar_injective (String.ofList_injective h)))
+
+/-- The node of a regular file's bytes alone, for a unit that reads the file and does not build it.
+Bytes that are not UTF-8 are marked in the mode. -/
+def textNode (mode : String) (bytes : ByteArray) : Option Node :=
+  if mode = "100644" ∨ mode = "100755" then
+    match String.fromUTF8? bytes with
+    | some text => some ⟨mode, text, []⟩
+    | none => some ⟨mode ++ " bytes", bytesText bytes, []⟩
+  else none
+
+theorem fromUTF8?_some {b : ByteArray} (h : String.fromUTF8? b = some t) : t.toByteArray = b := by
+  unfold String.fromUTF8? at h
+  split at h
+  · cases h; rfl
+  · cases h
+
+/-- **A file has the same text node only with the same mode and bytes.** -/
+theorem textNode_injective (h : textNode mode bytes = some x) (h' : textNode mode' bytes' = some x) :
+    mode = mode' ∧ bytes = bytes' := by
+  unfold textNode at h h'
+  split at h <;> split at h' <;> try contradiction
+  rename_i m m'
+  split at h <;> split at h' <;> cases h <;> simp only [Option.some.injEq, Node.mk.injEq] at h'
+  · next e _ _ e' =>
+    exact ⟨h'.1.symm, (fromUTF8?_some e).symm.trans (h'.2.1 ▸ fromUTF8?_some e')⟩
+  · rcases m with rfl | rfl <;> rcases m' with rfl | rfl <;> simp at h'
+  · rcases m with rfl | rfl <;> rcases m' with rfl | rfl <;> simp at h'
+  · refine ⟨?_, bytesText_injective h'.2.1.symm⟩
+    rcases m with rfl | rfl <;> rcases m' with rfl | rfl <;> simp at h' ⊢
+
+/-- The tracked paths of a checkout, and the nodes of those that have one. -/
+structure Checkout where
+  paths : List String
+  nodes : Std.HashMap String Node
+
+/-- The mode and path of each tracked file of the checkout at `root`. -/
+def trackedFiles (root : System.FilePath) : IO (List (String × String)) := do
   let args := #["-C", root.toString, "ls-files", "-z", "--format=%(objectmode) %(stage) %(path)"]
   let out ← IO.Process.output { cmd := "git", args }
   if out.exitCode != 0 then throw <| IO.userError s!"git ls-files failed: {out.stderr}"
-  let mut files := #[]
-  for record in (out.stdout.splitOn "\x00").filter (!·.isEmpty) do
+  ((out.stdout.splitOn "\x00").filter (!·.isEmpty)).mapM fun record => do
     let some file := parseEntry record
       | throw <| IO.userError s!"git ls-files: {(repr record).pretty} is not a merged file"
-    files := files.push file
-  let tracked := Std.HashSet.ofArray (files.map (·.2))
+    return file
+
+/-- The tracked files of the checkout at `root`. `dirs` are the source folders of
+its Lean packages, and must hold them all: a file that shadows a library in a folder left out would
+count as that library. -/
+def read (root : System.FilePath) (dirs : List System.FilePath) : IO Checkout := do
+  let files ← trackedFiles root
+  let tracked := Std.HashSet.ofList (files.map (·.2))
   let find (n : Name) : List String :=
     (dirs.map fun d => (Lean.modToFilePath d n "lean").toString).filter tracked.contains
   let mut nodes := {}
   for (mode, path) in files do
-    let some text ← (some <$> IO.FS.readFile (root / path)) <|> pure none | continue
+    let some bytes ← (some <$> IO.FS.readBinFile (root / path)) <|> pure none | continue
+    if let some x := textNode mode bytes then nodes := nodes.insert (textOf path) x
+    let some text := String.fromUTF8? bytes | continue
     let imports ← if path.endsWith ".lean" then importsOf text else pure (some [])
     if let some x := node find mode text imports then nodes := nodes.insert path x
-  return nodes
+  return { paths := files.map (·.2), nodes }
 
 /-- The key of `name`, or nothing when something it reaches has no node. -/
 def keyOf (nodes : Std.HashMap String Node) (name : String) : IO (Option String) :=

@@ -62,6 +62,7 @@ accept_pr|/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard "$1/
 prove|jobs_succeeded
 prove|unpack_gate
 prove|verify_selected
+prove|gate-bin/mitos-gate units check .
 LIST
 )
 
@@ -299,7 +300,7 @@ check() {
   # A plain `lake build` exits 0 on a warning. `warningAsError` misses Lake's own, such as a missing
   # `module` header. The programs of `lake test` for the root and run/ come from builds pinned here.
   local file
-  for file in "$lane" "$root/.github/scripts/mutants-warn.sh" "$root"/.github/workflows/*.yml; do
+  for file in "$lane" "$root"/.github/scripts/{mutants-warn,units-report}.sh "$root"/.github/workflows/*.yml; do
     got=$(grep -vE '^[[:space:]]*#' "$file" \
       | grep -oE "(^|[^[:alnum:]_./-])lake(( (--dir|-d) [^ ]+)? build| (--dir|-d) eval/[a-z]+ test)( [^ ')]+)?" \
       | grep -vE ' (build|test) --wfail$| build --no-build$' || true)
@@ -476,6 +477,7 @@ mutate warnings-pass-in-bench-run "$bench" 'lake -d run build --wfail' 'lake -d 
 mutate warnings-pass-in-trial-measure "$trial" 'lake build --wfail' 'lake build'
 mutate warnings-pass-in-trial-verify "$trial" $'inventory reader\n        run: lake build --wfail' $'inventory reader\n        run: lake build'
 mutate warnings-pass-in-mutants-warn .github/scripts/mutants-warn.sh 'eval/mutants build --wfail' 'eval/mutants build'
+mutate warnings-pass-in-units-report .github/scripts/units-report.sh 'lake build --wfail' 'lake build'
 mutate warnings-pass-in-run .github/scripts/run-boundary.sh 'run build --wfail' 'run build'
 mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain at runtime" standalone_gate' \
   $'  step "Build core\'s implementation and proofs" bash -c \'cd core && lake build\'\n  step "The gate binary does not need the toolchain at runtime" standalone_gate'
@@ -546,6 +548,7 @@ mutate prove-ignored-failure "$sh" '    verified+=(run-tests)' '    true'
 mutate prove-not-run "$wf" '        run: .github/scripts/ci-lane.sh prove' '        run: .github/scripts/ci-lane.sh rules'
 mutate prove-folder-moved "$wf" '          path: gate-test-logs' '          path: gate-test-logs-x'
 mutate prove-evidence-dropped "$sh" $'  step "The evidence of every lane family that build selected" verify_selected\n' ''
+mutate prove-units-unchecked "$sh" $'  step "Every suite has a row in the table of CI units" gate-bin/mitos-gate units check .\n' ''
 mutate prove-results-unchecked "$sh" $'  step "Every job before prove succeeded, and the lanes ran exactly when build selected some" jobs_succeeded\n' ''
 mutate prove-gate-unpacked-late "$sh" $'  step "The gate binary that the build job linked and checked" unpack_gate\n  step "The evidence of every lane family that build selected" verify_selected\n' \
   $'  step "The evidence of every lane family that build selected" verify_selected\n  step "The gate binary that the build job linked and checked" unpack_gate\n'
