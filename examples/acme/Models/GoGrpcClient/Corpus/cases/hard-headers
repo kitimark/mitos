@@ -1,0 +1,25 @@
+package p
+
+import "example.test/shop/pb"
+
+func headers(ctx C, conn D) {
+	if a := pb.NewAClient(conn); a.Ready(ctx) {
+		a.Get(ctx)
+	} else if b := pb.NewBClient(conn); b.Ready(ctx) {
+		b.Get(ctx)
+	}
+	if err := pb.NewCClient(conn).Ping(ctx); err != nil {
+		c := pb.NewDClient(conn)
+		c.Get(ctx)
+	}
+	switch e := pb.NewEClient(conn); {
+	case e.Ready(ctx):
+	}
+	for f := pb.NewFClient(conn).List(ctx); f.Next(); {
+	}
+	for i, g := 0, pb.NewGClient(conn); i < 3; i++ {
+		g.Get(ctx)
+	}
+	for range pb.NewHClient(conn).Seq(ctx) {
+	}
+}

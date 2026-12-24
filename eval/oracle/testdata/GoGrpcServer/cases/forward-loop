@@ -1,0 +1,8 @@
+package p
+
+func (s *server) RegisterService(sd *D, impl any) {
+	for range 2 {
+		s.inner.RegisterService(sd, impl)
+		sd = nil
+	}
+}

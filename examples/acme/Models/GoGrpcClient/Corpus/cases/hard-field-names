@@ -1,0 +1,21 @@
+package p
+
+import "example.test/shop/pb"
+
+type options struct {
+	client pb.AClient
+	conn   D
+}
+
+func run(ctx C, conn D, s *server) {
+	client := pb.NewAClient(conn)
+	client.Get(ctx)
+	s.client = nil
+	s.client.Hidden(ctx)
+	use(&s.client, options{client: nil, conn: conn}, pb.Options{client: 1})
+	use(s.conn.client.Hidden(ctx))
+client:
+	for {
+		break client
+	}
+}

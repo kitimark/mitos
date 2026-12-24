@@ -1,0 +1,21 @@
+package p
+
+import "example.test/shop/pb"
+
+func get(ctx C, conn D) {
+	a := (pb.NewAClient(conn))
+	a.Get(ctx)
+	b := (pb.NewBClient)(conn)
+	b.Get(ctx)
+	c := (pb).NewCClient(conn)
+	c.Get(ctx)
+	d := pb.NewDClient((conn))
+	(d).Get(ctx)
+	e := pb.NewEClient(conn)
+	(e.Get)(ctx)
+	e.Put(ctx)
+	f := pb.NewFClient(conn)
+	f.Get(ctx)
+	*(&f) = nil
+	(pb.NewGClient(conn)).Get(ctx)
+}

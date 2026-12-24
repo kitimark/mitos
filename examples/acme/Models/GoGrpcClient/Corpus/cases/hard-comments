@@ -1,0 +1,15 @@
+package p
+
+import "example.test/shop/pb"
+
+// c := pb.NewOldClient(conn)
+func get(ctx C, conn D) {
+	c /* the orders */ := /* c = nil */ pb. /**/ NewAClient(conn /* , nil */)
+	/* c = nil
+	   &c */
+	c. // c.Old(ctx)
+		Get(ctx)
+	// c.Put(ctx)
+	c.Watch /* ( */ (ctx)
+	// c = pb.NewNextClient(conn)
+}

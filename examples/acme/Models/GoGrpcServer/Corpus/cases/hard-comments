@@ -1,0 +1,19 @@
+package main
+
+import "example.test/shop/pb"
+
+type server struct{}
+
+// pb.RegisterOldServer(s, &server{})
+func register(s S) {
+	impl := /* &fake{} */ &server /* T */ {}
+	// impl = nil
+	/* impl = other(
+	   &impl) */
+	pb. // the package
+		RegisterAServer /* ( */ (s, // s, x
+		impl /* , nil */)
+	pb.RegisterBServer(s /* , nil */, & /* new */ server{ /* } */ })
+}
+
+func (s * /* T */ server) Get( /* ctx */ ) ( /* reply */ error /* , nil */) { return nil }

@@ -1,0 +1,15 @@
+package p
+
+import (
+	"example.test/shop/pb"
+)
+
+func get(ctx C, conn D) error {
+	c := pb.NewAClient(conn)
+
+	_, err := c.
+		Get(ctx)
+	text := `c = nil
+	c.Hidden(ctx)`
+	return use(err, text)
+}

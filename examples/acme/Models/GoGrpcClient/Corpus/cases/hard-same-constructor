@@ -1,0 +1,22 @@
+package p
+
+import "example.test/shop/pb"
+
+func read(ctx C, conn D) {
+	client := pb.NewAClient(conn)
+	client.Get(ctx)
+}
+
+func write(ctx C, conn D) A {
+	client := pb.NewAClient(conn)
+	return client
+}
+
+func both(ctx C, conn D) {
+	client := pb.NewAClient(conn)
+	client.Get(ctx)
+	{
+		client := pb.NewAClient(conn)
+		client.Put(ctx)
+	}
+}

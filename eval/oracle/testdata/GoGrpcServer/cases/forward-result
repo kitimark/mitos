@@ -1,0 +1,5 @@
+package p
+
+func (s *server) RegisterService(sd *D, impl any) {
+	sd = s.inner.RegisterService(sd, impl)
+}

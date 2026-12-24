@@ -1,0 +1,20 @@
+package p
+
+import (
+	"context"
+
+	pb "example.test/a/apb"
+	"google.golang.org/grpc"
+)
+
+func Get(ctx context.Context, conn *grpc.ClientConn) error {
+	client := pb.NewAClient(conn)
+	if _, err := client.Get(ctx, &pb.GetRequest{}); err != nil {
+		return err
+	}
+	for range 3 {
+		go func() { client.Watch(ctx) }()
+	}
+	_, err := pb.NewBClient(conn).Put(ctx, nil)
+	return err
+}

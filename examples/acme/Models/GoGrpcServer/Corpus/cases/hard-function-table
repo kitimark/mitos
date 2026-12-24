@@ -1,0 +1,28 @@
+package main
+
+import (
+	"example.test/shop/pb"
+	"google.golang.org/grpc/codes"
+)
+
+type server struct{ next *server }
+
+var table = map[codes.Code]func(s S, first *server){
+	codes.OK: func(s S, first *server) {
+		impl := &server{next: first}
+		pb.RegisterAServer(s, impl)
+		impl = first
+		pb.RegisterBServer(s, impl)
+	},
+	codes.Aborted: func(pb S, first *server) {
+		pb.RegisterCServer(nil, &server{})
+		func(first server) { first = server{} }(server{})
+	},
+}
+
+func (s *server) Get(ctx C) error {
+	return choose(map[codes.Code]func(r S) error{
+		codes.OK: func(r S) error { pb.RegisterDServer(r, s); return nil },
+		codes.Aborted: func(s S) error { pb.RegisterEServer(s, s); return nil },
+	})
+}

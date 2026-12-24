@@ -84,6 +84,8 @@ func TestSummaryNamesTheTools(t *testing.T) {
 	for model, want := range map[string]*regexp.Regexp{
 		"GoImport":      regexp.MustCompile(`^GoImport: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
 		"GoGrpcStub":    regexp.MustCompile(`^GoGrpcStub: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GoGrpcClient":  regexp.MustCompile(`^GoGrpcClient: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
+		"GoGrpcServer":  regexp.MustCompile(`^GoGrpcServer: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
 		"GoEnv":         regexp.MustCompile(`^GoEnv: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
 		"GhaUses":       regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
 		"DeployBinding": regexp.MustCompile(`^DeployBinding: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
@@ -139,6 +141,8 @@ var refusals = []struct{ model, file, needle string }{
 	{"GoImport", "del-key", "a package with a control character"},
 	{"GoEnv", "syntax", "go/parser refuses it"},
 	{"GoGrpcStub", "syntax", "go/parser refuses it"},
+	{"GoGrpcClient", "syntax", "go/parser refuses it"},
+	{"GoGrpcServer", "syntax", "go/parser refuses it"},
 	{"GhaUses", "two-docs", "expected a single document, found 2"},
 	{"GhaUses", "jobs-list", "jobs is not a mapping"},
 	{"GhaUses", "no-jobs", "the workflow has no jobs"},

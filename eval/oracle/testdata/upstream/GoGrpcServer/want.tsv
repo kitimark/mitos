@@ -1,0 +1,138 @@
+# case	type	field=text...
+argo-cd/server/server.go	go.method	package=server	type=ArgoCDServer	method=Authenticate
+argo-cd/server/server.go	go.method	package=server	type=ArgoCDServer	method=Listen
+argo-cd/server/server.go	go.method	package=server	type=Listeners	method=Close
+argo-cd/server/server.go	go.method	package=server	type=healthServer	method=AuthFuncOverride
+argo-cd/server/server.go	grpc.handler	register=RegisterHealthServer	type=healthServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterAccountServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterApplicationServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterApplicationSetServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterCertificateServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterClusterServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterGPGKeyServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterNotificationServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterProjectServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterRepoCredsServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterRepositoryServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterSessionServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterSettingsServiceServer
+argo-cd/server/server.go	grpc.handler-gap	register=RegisterVersionServiceServer
+argo-cd/server/server.go	grpc.registration	package=accountpkg	register=RegisterAccountServiceServer
+argo-cd/server/server.go	grpc.registration	package=applicationpkg	register=RegisterApplicationServiceServer
+argo-cd/server/server.go	grpc.registration	package=applicationsetpkg	register=RegisterApplicationSetServiceServer
+argo-cd/server/server.go	grpc.registration	package=certificatepkg	register=RegisterCertificateServiceServer
+argo-cd/server/server.go	grpc.registration	package=clusterpkg	register=RegisterClusterServiceServer
+argo-cd/server/server.go	grpc.registration	package=gpgkeypkg	register=RegisterGPGKeyServiceServer
+argo-cd/server/server.go	grpc.registration	package=grpc_health_v1	register=RegisterHealthServer
+argo-cd/server/server.go	grpc.registration	package=notificationpkg	register=RegisterNotificationServiceServer
+argo-cd/server/server.go	grpc.registration	package=projectpkg	register=RegisterProjectServiceServer
+argo-cd/server/server.go	grpc.registration	package=repocredspkg	register=RegisterRepoCredsServiceServer
+argo-cd/server/server.go	grpc.registration	package=repositorypkg	register=RegisterRepositoryServiceServer
+argo-cd/server/server.go	grpc.registration	package=sessionpkg	register=RegisterSessionServiceServer
+argo-cd/server/server.go	grpc.registration	package=settingspkg	register=RegisterSettingsServiceServer
+argo-cd/server/server.go	grpc.registration	package=versionpkg	register=RegisterVersionServiceServer
+argo-cd/util/askpass/server.go	go.method	package=askpass	type=server	method=GetCredentials
+argo-cd/util/askpass/server.go	go.method	package=askpass	type=server	method=Run
+argo-cd/util/askpass/server.go	go.method	package=askpass	type=server	method=Start
+argo-cd/util/askpass/server.go	grpc.handler	register=RegisterAskPassServiceServer	type=server
+argo-cd/util/askpass/server.go	grpc.registration	register=RegisterAskPassServiceServer
+cli/internal/codespaces/rpc/invoker_test.go	grpc.handler-gap	register=RegisterCodespaceHostServer
+cli/internal/codespaces/rpc/invoker_test.go	grpc.handler-gap	register=RegisterJupyterServerHostServer
+cli/internal/codespaces/rpc/invoker_test.go	grpc.handler-gap	register=RegisterSshServerHostServer
+cli/internal/codespaces/rpc/invoker_test.go	grpc.registration	package=codespace	register=RegisterCodespaceHostServer
+cli/internal/codespaces/rpc/invoker_test.go	grpc.registration	package=jupyter	register=RegisterJupyterServerHostServer
+cli/internal/codespaces/rpc/invoker_test.go	grpc.registration	package=ssh	register=RegisterSshServerHostServer
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=MockServers	method=StartAt
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockKVServer	method=Compact
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockKVServer	method=DeleteRange
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockKVServer	method=Lease
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockKVServer	method=Put
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockKVServer	method=Range
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockKVServer	method=RangeStream
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockKVServer	method=Txn
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockLeaseServer	method=LeaseGrant
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockLeaseServer	method=LeaseKeepAlive
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockLeaseServer	method=LeaseLeases
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockLeaseServer	method=LeaseRevoke
+etcd/client/v3/mock/mockserver/mockserver.go	go.method	package=mockserver	type=mockLeaseServer	method=LeaseTimeToLive
+etcd/client/v3/mock/mockserver/mockserver.go	grpc.handler	register=RegisterKVServer	type=mockKVServer
+etcd/client/v3/mock/mockserver/mockserver.go	grpc.handler	register=RegisterLeaseServer	type=mockLeaseServer
+etcd/client/v3/mock/mockserver/mockserver.go	grpc.registration	package=pb	register=RegisterKVServer
+etcd/client/v3/mock/mockserver/mockserver.go	grpc.registration	package=pb	register=RegisterLeaseServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterAuthServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterClusterServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterElectionServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterKVServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterLeaseServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterLockServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterMaintenanceServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.handler-gap	register=RegisterWatchServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=pb	register=RegisterAuthServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=pb	register=RegisterClusterServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=pb	register=RegisterKVServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=pb	register=RegisterLeaseServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=pb	register=RegisterMaintenanceServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=pb	register=RegisterWatchServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=v3electionpb	register=RegisterElectionServer
+etcd/server/etcdmain/grpc_proxy.go	grpc.registration	package=v3lockpb	register=RegisterLockServer
+grpc-go/examples/route_guide/server/server.go	go.method	package=main	type=routeGuideServer	method=GetFeature
+grpc-go/examples/route_guide/server/server.go	go.method	package=main	type=routeGuideServer	method=ListFeatures
+grpc-go/examples/route_guide/server/server.go	go.method	package=main	type=routeGuideServer	method=RecordRoute
+grpc-go/examples/route_guide/server/server.go	go.method	package=main	type=routeGuideServer	method=RouteChat
+grpc-go/examples/route_guide/server/server.go	grpc.handler-gap	register=RegisterRouteGuideServer
+grpc-go/examples/route_guide/server/server.go	grpc.registration	package=pb	register=RegisterRouteGuideServer
+grpc-go/health/server.go	go.method	package=health	type=Server	method=Check
+grpc-go/health/server.go	go.method	package=health	type=Server	method=List
+grpc-go/health/server.go	go.method	package=health	type=Server	method=Watch
+grpc-go/interop/xds/server/server.go	go.method	package=main	type=testServiceImpl	method=EmptyCall
+grpc-go/interop/xds/server/server.go	go.method	package=main	type=testServiceImpl	method=UnaryCall
+grpc-go/interop/xds/server/server.go	go.method	package=main	type=xdsUpdateHealthServiceImpl	method=SetNotServing
+grpc-go/interop/xds/server/server.go	go.method	package=main	type=xdsUpdateHealthServiceImpl	method=SetServing
+grpc-go/interop/xds/server/server.go	grpc.handler	register=RegisterTestServiceServer	type=testServiceImpl
+grpc-go/interop/xds/server/server.go	grpc.handler	register=RegisterXdsUpdateHealthServiceServer	type=xdsUpdateHealthServiceImpl
+grpc-go/interop/xds/server/server.go	grpc.handler-gap	register=RegisterHealthServer
+grpc-go/interop/xds/server/server.go	grpc.registration	package=healthgrpc	register=RegisterHealthServer
+grpc-go/interop/xds/server/server.go	grpc.registration	package=testgrpc	register=RegisterTestServiceServer
+grpc-go/interop/xds/server/server.go	grpc.registration	package=testgrpc	register=RegisterXdsUpdateHealthServiceServer
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=combinedResolver	method=FindDescriptorByName
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=combinedResolver	method=FindFileByPath
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=server	method=Search
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=server	method=StreamingSearch
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=serverV3	method=Search
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=serverV3	method=StreamingSearch
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=v1AlphaClientAdapter	method=ServerReflectionInfo
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=v1AlphaClientStreamAdapter	method=Recv
+grpc-go/reflection/test/serverreflection_test.go	go.method	package=test_test	type=v1AlphaClientStreamAdapter	method=Send
+grpc-go/reflection/test/serverreflection_test.go	grpc.handler	register=RegisterSearchServiceServer	type=server
+grpc-go/reflection/test/serverreflection_test.go	grpc.handler	register=RegisterSearchServiceV3Server	type=serverV3
+grpc-go/reflection/test/serverreflection_test.go	grpc.registration	package=pb	register=RegisterSearchServiceServer
+grpc-go/reflection/test/serverreflection_test.go	grpc.registration	package=pbv3	register=RegisterSearchServiceV3Server
+grpc-go/reflection/test/serverreflection_test.go	grpc.registration-gap	register=RegisterService
+grpc-go/xds/server.go	go.method	package=xds	type=GRPCServer	method=Serve
+kubernetes/pkg/serviceaccount/externaljwt/plugin/testing/v1/externalsigner_mock.go	go.method	package=v1	type=MockSigner	method=FetchKeys
+kubernetes/pkg/serviceaccount/externaljwt/plugin/testing/v1/externalsigner_mock.go	go.method	package=v1	type=MockSigner	method=Metadata
+kubernetes/pkg/serviceaccount/externaljwt/plugin/testing/v1/externalsigner_mock.go	go.method	package=v1	type=MockSigner	method=Reset
+kubernetes/pkg/serviceaccount/externaljwt/plugin/testing/v1/externalsigner_mock.go	go.method	package=v1	type=MockSigner	method=Sign
+kubernetes/pkg/serviceaccount/externaljwt/plugin/testing/v1/externalsigner_mock.go	grpc.handler	register=RegisterExternalJWTSignerServer	type=MockSigner
+kubernetes/pkg/serviceaccount/externaljwt/plugin/testing/v1/externalsigner_mock.go	grpc.registration	package=v1	register=RegisterExternalJWTSignerServer
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	go.method	package=kubeletplugin	type=Helper	method=PublishResources
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	go.method	package=kubeletplugin	type=nodePluginImplementation	method=NodePrepareResources
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	go.method	package=kubeletplugin	type=nodePluginImplementation	method=NodeUnprepareResources
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	go.method	package=kubeletplugin	type=recoverableError	method=Unwrap
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.handler	register=RegisterDRAPluginServer	package=drapbv1beta1	type=V1ServerWrapper
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.handler	register=RegisterDRAPluginServer	type=nodePluginImplementation
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.handler	register=RegisterDRAResourceHealthServer	package=drahealthv1	type=V1ServerWrapper
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.handler	register=RegisterDRAResourceHealthServer	type=healthServerBridge
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.registration	package=drahealthv1	register=RegisterDRAResourceHealthServer
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.registration	package=drahealthv1alpha1	register=RegisterDRAResourceHealthServer
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.registration	package=drapbv1	register=RegisterDRAPluginServer
+kubernetes/staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	grpc.registration	package=drapbv1beta1	register=RegisterDRAPluginServer
+traefik/integration/grpc_test.go	go.method	package=integration	type=myserver	method=SayHello
+traefik/integration/grpc_test.go	go.method	package=integration	type=myserver	method=StreamExample
+traefik/integration/grpc_test.go	grpc.handler-gap	register=RegisterGreeterServer
+traefik/integration/grpc_test.go	grpc.registration	package=helloworld	register=RegisterGreeterServer
+traefik/pkg/healthcheck/mock_test.go	go.method	package=healthcheck	type=GRPCServer	method=Check
+traefik/pkg/healthcheck/mock_test.go	go.method	package=healthcheck	type=GRPCServer	method=List
+traefik/pkg/healthcheck/mock_test.go	go.method	package=healthcheck	type=GRPCServer	method=Watch
+traefik/pkg/healthcheck/mock_test.go	grpc.handler	register=RegisterHealthServer	type=GRPCServer
+traefik/pkg/healthcheck/mock_test.go	grpc.registration	package=healthpb	register=RegisterHealthServer

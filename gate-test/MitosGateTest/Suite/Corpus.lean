@@ -213,8 +213,9 @@ def acme (ctx : Context) : CheckM Unit := do
   let files ← Accept.modelFiles (ctx.root / "examples" / "acme")
   let data := (files.filter fun (p, _) => !Accept.isModule p).toList
   let want : List (String × Nat) :=
-    [("DeployBinding", 83), ("GhaUses", 15), ("GoEnv", 17), ("GoGrpcStub", 15), ("GoImport", 13),
-      ("GoMod", 8), ("LeanImport", 31), ("ProtoRpc", 17), ("ToyRequire", 8)]
+    [("DeployBinding", 83), ("GhaUses", 15), ("GoEnv", 17), ("GoGrpcClient", 34),
+      ("GoGrpcServer", 43), ("GoGrpcStub", 15), ("GoImport", 13), ("GoMod", 8),
+      ("LeanImport", 31), ("ProtoRpc", 17), ("ToyRequire", 8)]
   for (m, n) in want do
     let classes := readPaths (corpusDir s!"Models.{m}") data
     expect s!"the {m} corpus has a paths.tsv that reads" (ok classes) (why classes)

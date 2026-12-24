@@ -1,0 +1,6 @@
+package p
+
+func (w *copied) RegisterService(desc *D, impl any) {
+	copied := *desc
+	w.S.RegisterService(&copied, impl)
+}

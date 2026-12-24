@@ -1,0 +1,12 @@
+package p
+
+import "example.test/shop/pb"
+
+type сервер struct{}
+
+func (é *сервер) attach(s S) {
+	pb.RegisterЗаказServer(s, é)
+	ü := &сервер{}
+	pb.RegisterÅServer(s, ü)
+	pb.RegisterBServer(s, "ü = nil")
+}

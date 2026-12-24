@@ -1,0 +1,41 @@
+package orders
+
+import (
+	"context"
+	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	orderspb "example.test/shop/gen/orders/v1"
+)
+
+func TestPlace(t *testing.T) {
+	ctx := context.Background()
+	conn := dial(t)
+	client := orderspb.NewOrdersClient(conn)
+	for _, tc := range []struct {
+		name string
+		req  *orderspb.PlaceRequest
+		code codes.Code
+	}{
+		{name: "empty", req: &orderspb.PlaceRequest{}, code: codes.InvalidArgument},
+		{name: "plain", req: &orderspb.PlaceRequest{Id: "a"}, code: codes.OK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := client.Place(ctx, tc.req)
+			if got := status.Code(err); got != tc.code {
+				t.Fatalf("got %v, want %v", got, tc.code)
+			}
+		})
+	}
+}
+
+func TestWatch(t *testing.T) {
+	client := orderspb.NewOrdersClient(dial(t))
+	stream, err := client.Watch(context.Background(), &orderspb.WatchRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, stream, client)
+}

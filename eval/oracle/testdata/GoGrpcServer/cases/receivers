@@ -1,0 +1,28 @@
+package p
+
+import "example.test/a/pb"
+
+func (x *server) pointer(s S)  { pb.RegisterAServer(s, x) }
+func (x server) value(s S)     { pb.RegisterBServer(s, x) }
+func (x *box[T]) generic(s S)  { pb.RegisterCServer(s, x) }
+func (x *server) parameter(y S) { pb.RegisterDServer(x, y) }
+
+func (x *server) assigned(s S) {
+	x = nil
+	pb.RegisterEServer(s, x)
+}
+
+func (x *server) after(s S) {
+	pb.RegisterFServer(s, x)
+	x = nil
+}
+
+func (x *server) nested(s S) {
+	run(func() { pb.RegisterGServer(s, x) })
+	run(func(x S) { pb.RegisterHServer(s, x) })
+}
+
+func (x *server) copied(s S) {
+	pb.RegisterIServer(s, *x)
+	pb.RegisterJServer(s, &x)
+}

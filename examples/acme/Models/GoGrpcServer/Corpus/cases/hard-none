@@ -1,0 +1,16 @@
+// Package p has no server: pb.RegisterAServer(s, &server{}).
+package p
+
+import "example.test/shop/pb"
+
+const usage = "s.RegisterService(&desc, impl)"
+
+type server struct{ pb.UnimplementedAServer }
+
+func (s *server) Serve() { serve(s, usage) }
+
+func RegisterServer(s S) { pb.RegisterServer(s, &server{}) }
+
+func registerAServer(s S) {}
+
+func init() { registerAServer(nil) }

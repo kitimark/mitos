@@ -1,0 +1,29 @@
+package p
+
+import (
+	"example.test/a/pb"
+	RegisterImportServer "example.test/b"
+)
+
+type fields struct {
+	RegisterFieldServer func()
+}
+
+type api interface {
+	RegisterMethodServer(s S)
+}
+
+type RegisterTypeServer struct{}
+
+func (f fields) RegisterMethodServer(s S) {}
+
+func f(s S, RegisterParamServer func(S)) {
+	use(fields{RegisterFieldServer: nil}, pb.Options{RegisterKeyServer: nil})
+	use(map[string]any{"a": RegisterValueServer})
+RegisterLabelServer:
+	for {
+		continue RegisterLabelServer
+	}
+	RegisterTypeServer(s)
+	RegisterParamServer(s)
+}

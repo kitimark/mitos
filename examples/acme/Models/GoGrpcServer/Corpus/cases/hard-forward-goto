@@ -1,0 +1,9 @@
+package p
+
+func (w *retried) RegisterService(desc *D, impl any) {
+retry:
+	w.S.RegisterService(desc, impl)
+	if desc = w.next(); desc != nil {
+		goto retry
+	}
+}

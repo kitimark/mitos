@@ -1,0 +1,21 @@
+package main
+
+import "example.test/shop/pb"
+
+type server struct{}
+
+func register(s S) {
+	(pb.RegisterAServer)(s, &server{})
+	(pb).RegisterBServer(s, &server{})
+	pb.RegisterCServer(s, (&server{}))
+	pb.RegisterDServer((s), &server{})
+	impl := (&server{})
+	pb.RegisterEServer(s, impl)
+	other := &server{}
+	pb.RegisterFServer(s, (other))
+	third := &server{}
+	*(&third) = nil
+	pb.RegisterGServer(s, third)
+	(RegisterHServer)(s, &server{})
+	(pb.RegisterIServer(s, &server{}))
+}

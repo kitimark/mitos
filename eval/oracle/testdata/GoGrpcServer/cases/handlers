@@ -1,0 +1,35 @@
+package p
+
+import "example.test/a/pb"
+
+type server struct{}
+type list []int
+type box[T any] struct{}
+
+func f[P ~struct{}](s S) {
+	type local struct{}
+	pb.RegisterCallServer(s, newServer())
+	pb.RegisterNewServer(s, new(server))
+	pb.RegisterConvServer(s, (*server)(nil))
+	pb.RegisterParenServer(s, (&server{}))
+	pb.RegisterInnerServer(s, &(server{}))
+	pb.RegisterLocalServer(s, &local{})
+	pb.RegisterParamServer(s, P{})
+	pb.RegisterBoxServer(s, &box[int]{})
+	pb.RegisterAnonServer(s, struct{}{})
+	pb.RegisterSliceServer(s, []int{1})
+	pb.RegisterMapServer(s, map[string]int{})
+	pb.RegisterFieldServer(s, s.impl)
+	pb.RegisterDeepServer(s, &s.pb.T{})
+	pb.RegisterThreeServer(s, &server{}, 1)
+	pb.RegisterListServer(s, list{1})
+	pb.RegisterOtherServer(s, &elsewhere{})
+	{
+		type server struct{}
+		pb.RegisterHiddenServer(s, &server{})
+	}
+	{
+		pb := s.pb
+		RegisterVarServer(s, &pb.T{})
+	}
+}

@@ -1,0 +1,50 @@
+package p
+
+import "example.test/a/pb"
+
+func f(ctx C, conn D, others []A, ch chan A) {
+	a := pb.NewAClient(conn)
+	a.Get(ctx)
+	a = others[0]
+
+	b := pb.NewBClient(conn)
+	b.Get(ctx)
+	use(&b)
+
+	c := pb.NewCClient(conn)
+	c.Get(ctx)
+	c, err := redial()
+
+	d := pb.NewDClient(conn)
+	for _, d = range others {
+		d.Get(ctx)
+	}
+
+	e := pb.NewEClient(conn)
+	select {
+	case e = <-ch:
+	}
+	e.Get(ctx)
+
+	g := pb.NewGClient(conn)
+	g.Get(ctx)
+	defer func() { g = nil }()
+
+	h := pb.NewHClient(conn)
+	h.Get(ctx)
+	(h) = nil
+
+	i := pb.NewIClient(conn)
+	i.Get(ctx)
+	use(&(i))
+
+	j := pb.NewJClient(conn)
+	j.Get(ctx)
+	{
+		j := others[0]
+		j = others[1]
+		use(&j)
+	}
+	k := T{j: 1, a: a.b}
+	use(err, &k)
+}

@@ -1,0 +1,19 @@
+package p
+
+import "example.test/shop/orders/orderspb"
+
+func bind(ctx C, conn D) {
+	client := orderspb.NewOrdersClient(conn)
+	fill(&client)
+	client.Get(ctx, nil)
+
+	other := orderspb.NewStockClient(conn)
+	mask := flags & other.Bits(ctx)
+	other.Get(ctx, mask)
+
+	third := orderspb.NewThirdClient(conn)
+	third.Get(ctx, flags &^ third.Bits(ctx))
+	ptr := &
+		third
+	use(ptr)
+}

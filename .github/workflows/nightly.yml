@@ -198,7 +198,7 @@ jobs:
         if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.fetched.outcome == 'success' }}
         run: lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod --online
 
-      - name: Refresh each corpus with its oracle (eval/oracle for GoImport, GoEnv, GoGrpcStub, GhaUses, DeployBinding and LeanImport, Go for GoMod)
+      - name: Refresh each corpus with its oracle (eval/oracle for GoImport, GoEnv, GoGrpcStub, GoGrpcClient, GoGrpcServer, GhaUses, DeployBinding and LeanImport, Go for GoMod)
         id: refresh
         if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
         shell: bash

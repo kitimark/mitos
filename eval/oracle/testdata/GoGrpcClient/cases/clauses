@@ -1,0 +1,34 @@
+package p
+
+import "example.test/a/pb"
+
+func f(ctx C, conn D, n int, ch chan int) {
+	switch n {
+	case 1:
+		a := pb.NewAClient(conn)
+		a.InCase(ctx)
+	}
+	select {
+	case <-ch:
+		b := pb.NewBClient(conn)
+		b.InSelect(ctx)
+	}
+	if c := pb.NewCClient(conn); n > 1 {
+		c.InIf(ctx)
+	}
+	for d := pb.NewDClient(conn); n > 1; {
+		d.InFor(ctx)
+	}
+	switch e := pb.NewEClient(conn); n {
+	case 2:
+		e.InSwitch(ctx)
+	}
+	switch g := pb.NewGClient(conn).(type) {
+	case nil:
+		g.InTypeSwitch(ctx)
+	}
+again:
+	h := pb.NewHClient(conn)
+	h.Labelled(ctx)
+	goto again
+}

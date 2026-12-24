@@ -1,0 +1,8 @@
+package p
+
+func (w *looped) RegisterService(desc *D, impl any) {
+	for _, s := range w.all {
+		s.RegisterService(desc, impl)
+		desc = clone(desc)
+	}
+}

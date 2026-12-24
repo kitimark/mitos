@@ -1,0 +1,16 @@
+package p
+
+import "example.test/shop/pb"
+
+func wire(ctx C, conn D, d *deps) {
+	build := pb.NewAClient
+	a := build(conn)
+	a.Get(ctx)
+	d.NewBClient = pb.NewCClient
+	d.pb.NewDClient(conn).Get(ctx)
+	e := d.pb.NewEClient(conn)
+	e.Get(ctx)
+	use(NewFClient, pb.NewClient, pb.NewGClient)
+	get().NewHClient(conn).Get(ctx)
+	registry["i"] = func(conn D) any { return pb.NewIClient(conn) }
+}

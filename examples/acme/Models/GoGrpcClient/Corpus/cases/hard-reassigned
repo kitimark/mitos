@@ -1,0 +1,38 @@
+package p
+
+import "example.test/shop/pb"
+
+func run(ctx C, conn D, all []A, ch chan A) {
+	a := pb.NewAClient(conn)
+	a.Get(ctx)
+	for _, a = range all {
+	}
+	b := pb.NewBClient(conn)
+	b.Get(ctx)
+	select {
+	case b = <-ch:
+	default:
+	}
+	c := pb.NewCClient(conn)
+	c.Get(ctx)
+	func() { _, c = all[0], all[1] }()
+	d := pb.NewDClient(conn)
+	d.Get(ctx)
+	if d == nil {
+	}
+	e := pb.NewEClient(conn)
+	e.Get(ctx)
+	for e = nil; ; {
+	}
+	f := pb.NewFClient(conn)
+	f.Get(ctx)
+	switch f = nil; {
+	}
+	g := pb.NewGClient(conn)
+	g.Get(ctx)
+	all[g.Index(ctx)] = nil
+	h := pb.NewHClient(conn)
+	h.Get(ctx)
+	h, more := next()
+	use(more)
+}

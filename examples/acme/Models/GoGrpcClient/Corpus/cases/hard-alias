@@ -1,0 +1,16 @@
+package p
+
+import (
+	health "google.golang.org/grpc/health/grpc_health_v1"
+	_ "example.test/shop/blank"
+	. "example.test/shop/dotted"
+	"example.test/shop/go-payments/v3"
+)
+
+func check(ctx C, conn D) {
+	health.NewHealthClient(conn).Check(ctx, nil)
+	c := payments.NewPaymentsClient(conn)
+	c.Charge(ctx, nil)
+	d := NewDottedClient(conn)
+	d.Get(ctx, nil)
+}

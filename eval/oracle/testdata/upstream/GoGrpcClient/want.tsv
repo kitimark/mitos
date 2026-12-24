@@ -1,0 +1,54 @@
+# case	type	field=text...
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewAccountServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewApplicationServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewApplicationSetServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewCertificateServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewClusterServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewGPGKeyServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewNotificationServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewProjectServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewRepoCredsServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewRepositoryServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewSessionServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewSettingsServiceClient
+argo-cd/pkg/apiclient/apiclient.go	grpc.client-gap	constructor=NewVersionServiceClient
+argo-cd/util/grpc/self_health_check_test.go	grpc.client-call	package=healthpb	constructor=NewHealthClient	method=Check
+cli/internal/codespaces/rpc/invoker.go	grpc.client-gap	constructor=NewCodespaceHostClient
+cli/internal/codespaces/rpc/invoker.go	grpc.client-gap	constructor=NewJupyterServerHostClient
+cli/internal/codespaces/rpc/invoker.go	grpc.client-gap	constructor=NewSshServerHostClient
+etcd/client/v3/retry.go	grpc.client-gap	constructor=NewAuthClient
+etcd/client/v3/retry.go	grpc.client-gap	constructor=NewClusterClient
+etcd/client/v3/retry.go	grpc.client-gap	constructor=NewKVClient
+etcd/client/v3/retry.go	grpc.client-gap	constructor=NewLeaseClient
+etcd/client/v3/retry.go	grpc.client-gap	constructor=NewMaintenanceClient
+etcd/tools/benchmark/cmd/stm.go	grpc.client-call	client=lc	package=v3lockpb	constructor=NewLockClient	receiver=lc	method=Lock
+etcd/tools/benchmark/cmd/stm.go	grpc.client-call	client=lc	package=v3lockpb	constructor=NewLockClient	receiver=lc	method=Unlock
+grpc-go/balancer/grpclb/grpclb.go	grpc.raw-call	receiver=cc	call=NewStream
+grpc-go/examples/features/wait_for_ready/main.go	grpc.client-call	client=c	package=pb	constructor=NewEchoClient	receiver=c	method=UnaryEcho
+grpc-go/test/end2end_test.go	grpc.client-call	client=c	package=testgrpc	constructor=NewTestServiceClient	receiver=c	method=EmptyCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=c	package=testgrpc	constructor=NewTestServiceClient	receiver=c	method=FullDuplexCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=cl	package=testgrpc	constructor=NewTestServiceClient	receiver=cl	method=StreamingOutputCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=client	package=testgrpc	constructor=NewTestServiceClient	receiver=client	method=EmptyCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=client	package=testgrpc	constructor=NewTestServiceClient	receiver=client	method=FullDuplexCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=client	package=testgrpc	constructor=NewTestServiceClient	receiver=client	method=UnaryCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=tc	package=testgrpc	constructor=NewTestServiceClient	receiver=tc	method=EmptyCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=tc	package=testgrpc	constructor=NewTestServiceClient	receiver=tc	method=FullDuplexCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=tc	package=testgrpc	constructor=NewTestServiceClient	receiver=tc	method=StreamingInputCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=tc	package=testgrpc	constructor=NewTestServiceClient	receiver=tc	method=StreamingOutputCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=tc	package=testgrpc	constructor=NewTestServiceClient	receiver=tc	method=UnaryCall
+grpc-go/test/end2end_test.go	grpc.client-call	client=testServiceClient	package=testgrpc	constructor=NewTestServiceClient	receiver=testServiceClient	method=UnaryCall
+grpc-go/test/end2end_test.go	grpc.client-gap	constructor=NewTestServiceClient
+grpc-go/test/end2end_test.go	grpc.raw-call	call=Invoke
+grpc-go/test/end2end_test.go	grpc.raw-call	receiver=cc	call=NewStream
+grpc-go/testdata/grpc_testing_not_regenerated/testv3.go	grpc.raw-call	receiver=grpc	call=Invoke
+kubernetes/pkg/kubelet/cm/dra/plugin/dra_plugin.go	grpc.client-call	client=client	package=drahealthv1	constructor=NewDRAResourceHealthClient	receiver=client	method=NodeWatchResources
+kubernetes/pkg/kubelet/cm/dra/plugin/dra_plugin.go	grpc.client-call	client=client	package=drapbv1	constructor=NewDRAPluginClient	receiver=client	method=NodePrepareResources
+kubernetes/pkg/kubelet/cm/dra/plugin/dra_plugin.go	grpc.client-call	client=client	package=drapbv1	constructor=NewDRAPluginClient	receiver=client	method=NodeUnprepareResources
+kubernetes/pkg/kubelet/cm/dra/plugin/dra_plugin.go	grpc.client-gap	constructor=NewDRAPluginClient
+kubernetes/pkg/kubelet/cm/dra/plugin/dra_plugin.go	grpc.client-gap	constructor=NewDRAResourceHealthClient
+kubernetes/pkg/kubelet/pluginmanager/pluginwatcher/example_handler.go	grpc.client-call	client=v1beta1Client	package=v1beta1	constructor=NewExampleClient	receiver=v1beta1Client	method=GetExampleInfo
+kubernetes/pkg/kubelet/pluginmanager/pluginwatcher/example_handler.go	grpc.client-call	client=v1beta2Client	package=v1beta2	constructor=NewExampleClient	receiver=v1beta2Client	method=GetExampleInfo
+kubernetes/pkg/kubelet/pluginmanager/pluginwatcher/example_handler.go	grpc.client-gap	constructor=NewRegistrationClient
+prometheus/discovery/ionos/server.go	grpc.client-gap	constructor=NewAPIClient
+traefik/integration/grpc_test.go	grpc.client-gap	constructor=NewGreeterClient
+traefik/pkg/healthcheck/healthcheck.go	grpc.client-call	package=healthpb	constructor=NewHealthClient	method=Check

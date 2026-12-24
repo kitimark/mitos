@@ -10,11 +10,15 @@ import (
 )
 
 func parseGo(file string) (*ast.File, error) {
+	return parseGoIn(token.NewFileSet(), file)
+}
+
+func parseGoIn(files *token.FileSet, file string) (*ast.File, error) {
 	src, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-	f, err := parser.ParseFile(token.NewFileSet(), "case", src, 0)
+	f, err := parser.ParseFile(files, "case", src, 0)
 	if err != nil {
 		return nil, fmt.Errorf("go/parser refuses it: %w", err)
 	}

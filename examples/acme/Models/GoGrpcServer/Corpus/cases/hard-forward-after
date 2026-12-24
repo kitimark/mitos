@@ -1,0 +1,7 @@
+package p
+
+func (w *released) RegisterService(desc *D, impl any) {
+	func() { w.S.RegisterService(desc, impl) }()
+	desc.Name = ""
+	desc, impl = nil, nil
+}

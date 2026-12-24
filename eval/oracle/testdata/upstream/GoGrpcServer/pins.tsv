@@ -1,0 +1,15 @@
+# repository	url	commit	path	blob	licence (SPDX)
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	server/server.go	88b56ca7d7c38a3a86d903df740c44748968144f	Apache-2.0
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	util/askpass/server.go	651742db795222f6a3a5ad9b1bf767c8cc3b772b	Apache-2.0
+cli	https://github.com/cli/cli	3d5a9e355a837f2f5ee78d7484c118cc1342ad1a	internal/codespaces/rpc/invoker_test.go	54855b787d887aa5a08dd8710298bed57df2dade	MIT
+etcd	https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	client/v3/mock/mockserver/mockserver.go	960900f74ea725fa21d9dba660107235f1c2600b	Apache-2.0
+etcd	https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	server/etcdmain/grpc_proxy.go	94145305ad710e962e48914dc33af2e420acfe28	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	examples/route_guide/server/server.go	7680f5442a062912632e0fa9555a4796658ae060	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	health/server.go	0c0669dff2378744423b9ee446696b0ef685d40d	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	interop/xds/server/server.go	4b8fa2841b275a2022559feb489bffd8f7c7ffc1	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	reflection/test/serverreflection_test.go	65030ba6f87b68f9a756d042030af7842ecb8c95	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	xds/server.go	f7dca985d78b3d326879c2d48dd5d124f14a92bb	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/serviceaccount/externaljwt/plugin/testing/v1/externalsigner_mock.go	d0549f1a3dc8238f09a976adc625b517c5fa8d17	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	staging/src/k8s.io/dynamic-resource-allocation/kubeletplugin/draplugin.go	7ee4f4c680fa878c96e1edf7a5109f3958e85eb6	Apache-2.0
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	integration/grpc_test.go	a624310f2cb38809af0e7625d64f6c8af7c10f08	MIT
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	pkg/healthcheck/mock_test.go	cea0f670c527f91a6b24f995d90e582517e49f87	MIT

@@ -1,0 +1,35 @@
+package p
+
+import (
+	"example.test/shop/orders"
+	"example.test/shop/stock"
+)
+
+func param(ctx C, conn D, orders *factory) {
+	c := orders.NewAClient(conn)
+	c.Get(ctx)
+	stock.NewBClient(conn).Get(ctx)
+}
+
+func local(ctx C, conn D) {
+	c := stock.NewCClient(conn)
+	c.Get(ctx)
+	stock := load()
+	d := stock.NewDClient(conn)
+	d.Get(ctx)
+	orders := orders.NewEClient(conn)
+	orders.Get(ctx)
+}
+
+func (stock *shelf) result(ctx C) (orders maker) {
+	stock.NewFClient(nil).Get(ctx)
+	orders.NewGClient(nil).Get(ctx)
+	return
+}
+
+func loop(ctx C, conn D) {
+	for _, stock := range all {
+		stock.NewHClient(conn).Get(ctx)
+	}
+	stock.NewIClient(conn).Get(ctx)
+}

@@ -1,0 +1,5 @@
+﻿package p
+
+import "example.test/shop/pb"
+
+func get(ctx C, conn D) { c := pb.NewAClient(conn); c.Get(ctx) }
