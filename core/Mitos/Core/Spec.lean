@@ -34,3 +34,6 @@ public import Mitos.Core.Query.Examples
 public import Mitos.Core.Query.Schema
 public import Mitos.Core.Query.Injective
 public import Mitos.Core.Query.SchemaExamples
+public import Mitos.Core.Query.Obligation
+public import Mitos.Core.Query.Bound
+public import Mitos.Core.Query.ObligationExamples
