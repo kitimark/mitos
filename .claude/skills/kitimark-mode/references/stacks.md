@@ -8,12 +8,10 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   takes only PRs based on `main` or in a GitHub stack. When its base merges, the root
   gives it to a PR owner, except an outside agent's PR, which goes back to that agent (`references/pr-owner.md`,
   Outside branches). The owner retargets it to `main`. Then the owner
-  rebases and pushes it the way the next bullet does for a stack's bottom branch. So the push
-  starts `gate` against `main`, and the pinned lease refuses the push if anyone else pushed in
-  between. Its old base is
-  the parent of its own first commit, not the base branch's last tip, which Land may have
-  replayed since. These sessions block GraphQL. `gh stack submit` and `gh stack link` find and open
-  PRs over GraphQL, so they fail here. Open each PR with `.claude/scripts/open-pr.sh` instead
+  runs `.claude/scripts/restack.sh start --old-base <commit> <branch>` and `restack.sh push`, which
+  starts `gate` against `main`. The commit is the parent of the branch's own first commit, not the
+  base branch's last tip, which Land may have replayed since. These
+  sessions block GraphQL. `gh stack submit` and `gh stack link` find and open PRs over GraphQL, so they fail here. Open each PR with `.claude/scripts/open-pr.sh` instead
   (step 4 of PR owners carry their PR in `references/pr-owner.md`, plus `--base <branch>`). Open the bottom one on `main` and
   each next one on the branch below it. Then make the stack with
   `gh api -X POST repos/{owner}/{repo}/stacks -H "X-GitHub-Api-Version: 2026-03-10"
@@ -31,24 +29,11 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push
   below names every branch. A stack of only that agent's PRs goes back to that agent, and a
   mixed one waits on the user. Claude never stacks a PR with an outside agent's PR.
-  Fetch first. Then, for each branch, note its remote tip (`git rev-parse origin/<branch>`) and
-  its base. The base is the branch below it, or `origin/main` for the bottom one. Note the base's
-  `git rev-parse` before any rebase. Check that each local branch contains its noted tip
-  (`git merge-base --is-ancestor origin/<branch>
-  <branch>`). If one does not, reconcile it first, because the pinned lease would let the push
-  drop the commits it lacks. Then rebase bottom-up with
-  `git rebase --onto <new-base> <old-base> <branch>`. The new base is `origin/main` for the bottom
-  branch and the rebased branch below for the others. This way, each branch replays only its own
-  commits, even when a conflict changed its parent's patch. Then push every branch of the stack in
-  one `git push --atomic
-  --force-with-lease=<bottom>:<old-tip> --force-with-lease=<next>:<old-tip> ... origin <bottom>
-  <next> ...`. Name each branch, because a bare `git push` pushes only the current one. Pin each
-  lease to the noted tip, because a bare `--force-with-lease` checks against whatever a later
-  fetch, perhaps from another worktree, put in `origin/<branch>`. Do the rebase and the push with
-  plain git, not `gh stack rebase` and `gh stack push`. `gh stack push` fetches before it pushes,
-  so its leases are not the noted tips. Also, gh-stack v0.0.8 does not push atomically. The
-  **Rebase stack** button does this on the server, but only in the browser. The REST API has no
-  route that rebases a stack.
+  Rebase and push the stack with `.claude/scripts/restack.sh start <bottom> <next>...`. It replays
+  each branch's own commits onto the branch below and stops on a conflict. Resolve it, run
+  `git rebase --continue`, then `restack.sh continue`. Rerun the checks, then `restack.sh push`
+  pushes every branch in one atomic push, each leased to its tip at the start. Never use
+  `gh stack rebase` or `gh stack push`, whose leases and push do not have those properties.
 - Land merges a stack bottom-up in one request. Each PR it merges needs its own green `gate` at its
   head, as for any PR, and Land waits for all of them.
 - An agent merges a stacked PR with the asynchronous endpoint, because the legacy `/merge` route
