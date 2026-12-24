@@ -145,6 +145,14 @@ public def MitosGate.CodeAudit.plantedK8 (n : Nat) : Nat := k8Helper n
 def k9 : Planted := ⟨`PlantedK9, plantedHeader [`Init] ++
   "private theorem MitosGate.CheatsRun.plantedK9 : (9 : Nat) = 9 := sorry\n"⟩
 
+/-- `k2` under `MitosGate.Sandbox`, whose theorems the audit of `Sandbox` scans. -/
+def k10 : Planted := ⟨`PlantedK10, plantedHeader [`Init] ++
+  "private theorem MitosGate.Sandbox.plantedK10 : (10 : Nat) = 10 := sorry\n"⟩
+
+/-- `k2` under `MitosGate.Worker`, one of the roots whose theorems the audit of `Worker` scans. -/
+def k11 : Planted := ⟨`PlantedK11, plantedHeader [`Init] ++
+  "private theorem MitosGate.Worker.plantedK11 : (11 : Nat) = 11 := sorry\n"⟩
+
 /-- An audit that `table` does not list. -/
 def extra : Planted := ⟨`PlantedExtra, plantedHeader [`MitosGate.AuditView] ++
   "public def MitosGate.Planted.Extra.audit (_ : MitosGate.AuditView.PrivateView) : Lean.CoreM Unit :=
@@ -180,7 +188,7 @@ def throws : Planted := ⟨`PlantedThrows, plantedHeader [`MitosGate.AuditView] 
 "⟩
 
 def plantedModules : List Planted :=
-  [k1, k2, k3, k4, k5, k6, k7, k8, k9, extra, forms, initializer, throws]
+  [k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, extra, forms, initializer, throws]
 
 /-- A planted case of an audit: the case's name, the planted module, the audit and its module, and
 the one error line it must give (`errorMatches`, with its `$`). -/
@@ -212,6 +220,10 @@ def cases : List Case :=
     ⟨"privateSorryTheoremUnderCheatsRun", `PlantedK9, `MitosGate.CheatsRun.audit,
       `MitosGate.CheatsRun,
       ["_private.PlantedK9.0.MitosGate.CheatsRun.plantedK9 depends on the axiom sorryAx"]⟩,
+    ⟨"privateSorryTheoremUnderSandbox", `PlantedK10, `MitosGate.Sandbox.audit, `MitosGate.Sandbox,
+      ["_private.PlantedK10.0.MitosGate.Sandbox.plantedK10 depends on the axiom sorryAx"]⟩,
+    ⟨"privateSorryTheoremUnderWorker", `PlantedK11, `MitosGate.Worker.audit, `MitosGate.Worker,
+      ["_private.PlantedK11.0.MitosGate.Worker.plantedK11 depends on the axiom sorryAx"]⟩,
     ⟨"csimpTargetWithAPrivateCallee", `PlantedK6, suites, `MitosGate.SuitesAudit,
       mayRun "_private.PlantedK6.0.k6Inner" "implemented_by _private.PlantedK6.0.k6Impl"⟩,
     ⟨"privatePartialCallee", `PlantedK7, suites, `MitosGate.SuitesAudit,

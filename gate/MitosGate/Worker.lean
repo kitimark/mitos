@@ -1020,10 +1020,10 @@ open Lean in
 /-- Audit the worker, cache and shared path-list and path-class theorems and require the decisions' proofs. -/
 def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
+  let roots := [`MitosGate.Worker, `MitosGate.CacheEntry, `MitosProtocol.PathList,
+    `MitosProtocol.PathClass]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
-    if c.isTheorem && ((`MitosGate.Worker).isPrefixOf n || (`MitosGate.CacheEntry).isPrefixOf n ||
-        (`MitosProtocol.PathList).isPrefixOf n || (`MitosProtocol.PathClass).isPrefixOf n)
-    then acc.push n else acc) #[]
+    if c.isTheorem && roots.any (·.isPrefixOf (privateToUserName n)) then acc.push n else acc) #[]
   for required in [``Scope.ofTag?_tag, ``Mark.parseShape_toJson, ``Mark.parse_toJson,
       ``Mark.textOk_of_parse, ``TypeDecl.parse_toJson, ``TypeDecl.textOk_of_parse,
       ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
