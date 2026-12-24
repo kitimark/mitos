@@ -147,10 +147,12 @@ apply to the proofs they produce as to any other. The core permits only
 
 ### What runs where
 
-This is the check matrix. Before pushing, run every row that your change can affect, from the
-repository root. CI runs the rows whose lanes read what a PR changes, and every row on each push to
-main and once a day (Lane selection, below); `gate` fails unless all of them pass; only the
-scorecard's numbers and an explained diff mismatch never fail it.
+Before pushing, run the checks that are fast and directly about your change: build what you edited,
+then run its own suites and the cases you added or changed. Leave the slow and the wide ones to CI,
+which runs every check whose lane reads what a PR changes, and every check on each push to main and
+once a day (Lane selection, below). When CI is red, reproduce the check that failed with its row
+here. `gate` fails unless all of them pass; only the scorecard's numbers and an explained diff
+mismatch never fail it.
 
 A local or agent build may use Lake's cache for speed. CI and the nightly run every Lake job with
 `LAKE_NO_CACHE=1`, and `mitos-gate workflow no-cache` checks that, so a pass that depends on the
@@ -159,25 +161,24 @@ cache is never merge evidence. Confirm cache-sensitive results (trust, cheats, s
 A warning fails CI. Lake has no lakefile key for this, so pass the flag by hand in a local build, as
 in `lake build --wfail`.
 
-| Command | Checks | Run it on |
+| Command | Checks | A change to |
 |---|---|---|
-| `lake build` | the gate and the core spec compile | any Lean change |
-| `lake exe mitos-gate imports` | checks import roots under `core/`, `gate/`, `gate-test/` and `tools/`. See `--policy` for the table | any import change |
-| `lake exe mitos-gate manifests` | `Mitos.Core.Spec` reaches every spec module in this checkout's `core/`; the root, `examples/acme`, `eval/score` and `eval/mutants` `lake-manifest.json` list core's git packages at the same URL, revision and `subDir`, and take `mitos-core`, `mitos` and `acme` from this checkout's own folders; `eval/diff`'s lists no package. `run/` has its own check, `mitos-gate run-boundary` | any change under `core/`, to a pin or to a `lake-manifest.json` |
-| `lake test`, or one suite with `lake test -- --suite <Name>` | the Lean suites in `gate-test/MitosGateTest/Suite/` and `tools/BenchTest/Suite/`. Each file declares one `@[mitos_suite]` and receives its own log and record row. A new suite needs a row in `gate/MitosGate/Workflow/Units.lean` with the commands it runs and the files it reads | changes under `gate/`, `gate-test/` or `tools/` |
-| `lake --dir run test` | the Lean suites that `run/RunTest.lean` lists, one of which runs the compiled JSON codec on JSONTestSuite (`run/RunTest/Json/`), one of which compares the example query responses (`run/RunTest/Query/`) with their schema and runs the compiled response codec on them, and one of which runs the compiled snapshot codec on the spec's examples and on damaged ones | any change under `run/`, to the JSON codec, to the query contract or to the snapshot's |
-| `cd core && lake check` | the core has no `sorry` and uses only `propext`, `Quot.sound` and `Classical.choice` | any change under `core/` |
-| `lake exe mitos-gate core --paranoid` | the resolver, the JSON codec, the codec of query responses and that of snapshots each prove exactly what `gate/MitosGate/CoreContract.lean` states, on every kernel, and every `Obligation` of the spec has a contract or is on the pending list. It generates the Challenge, so a bare `lake comparator` in `core/` has nothing to compare | any change under `core/`, or to the contract |
-| `lake exe mitos-gate accept --all --lint-only`, then `--judge` | gates 0–7 with `--paranoid` on every plugin in `examples/acme/Plugins/` | a change to the gate, a plugin, a model or `core/` |
-| `lake exe mitos-gate cheats [<case>…]` | every cheat case ends as its `expect` says (The cheat corpus) | a change under `gate/` or `eval/cheats/` |
-| `lake --dir eval/score exe mitos-score <fixture-dir>`, for each directory in `eval/fixtures/` | precision and recall per edge type against the hand labels; the numbers never fail | a change to the resolver, a plugin, a fixture or the scorer |
-| `eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"`, `lake --dir eval/diff build`, `lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod`, `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH` | `eval/diff/pins.tsv` and `licences.tsv` against the fetched upstream `go.mod` files, `mitos-diff --refresh`, which writes the GoMod corpus's `expected.tsv` from `go mod edit -json`, and `mitos-diff --refresh-upstream`, which writes the fixture's `want.tsv` the same way; gate 7 compares the corpus with the plugin | a change to `eval/diff/`, to the GoMod corpus or to its fixture |
-| `lake --dir eval/mutants exe mitos-mutants --prepare <dir>` | every case in `eval/mutants/cases/` prepares as it says, and a case claims to break each constructor of `Mitos.Rules.Obligation`; with `--contract json --cases-dir eval/mutants/cases-json`, the same for the JSON codec and `Mitos.JsonText.Obligation`; with `--contract response --cases-dir eval/mutants/cases-response`, for the codec of query responses and `Mitos.Query.Obligation`; with `--contract snapshot --cases-dir eval/mutants/cases-snapshot`, for the codec of snapshots and `Mitos.Snapshot.Obligation`; with `--contract query --cases-dir eval/mutants/cases-query`, for the function that answers a request and `Mitos.Respond.Obligation` | a change to the contract, the proofs or `eval/mutants/` |
-| `lake --dir eval/mutants test`, or one suite with `lake --dir eval/mutants test -- --suite <Name>` | the Lean suites in `eval/mutants/MutantsTest/Suite/`, on the driver of `lake test` and with its options: all five runs of the `--prepare` row above; `mitos-mutants` reuses core's packages: with a scratch git package added to a copy of core, a run gives the checkout's verdict, changes no package file and fetches nothing, and with the package deleted it exits 2 before any run; the generator is deterministic, shards its candidates and refuses what it must. The copy of core starts with a copy of the checkout's built packages, so build core first | a change to `eval/mutants/` or to core's packages |
-| `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` on `PATH`, after `lake build L4YAML.Parser.Composition` | the Go and Lean oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, `refresh.sh` refuses another Go and an L4YAML that is not built from its sources, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
-| `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake | a change to one of those areas |
-| `python3 .agents/scripts/agents-skills.py check` | the skill copies under `.agents/` equal their sources under `.claude/`, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/` or `.agents/`, or to `AGENTS.md` |
-| `.github/scripts/agent-tests.sh` | the tests of the agent hooks and scripts under `.claude/` and `.agents/scripts/` | a change to one of them |
+| `lake build` | the gate and the core spec compile | any Lean file |
+| `lake test`, or one suite with `lake test -- --suite <Name>` | the suites in `gate-test/MitosGateTest/Suite/` and `tools/`; a new one needs a row in `gate/MitosGate/Workflow/Units.lean` | `gate/`, `gate-test/`, `tools/` |
+| `lake --dir run test` | the suites in `run/RunTest/` | `run/`, the JSON codec, the query or snapshot contract |
+| `lake exe mitos-gate imports` | each layer imports only what its row allows (`--policy` prints the table) | an import |
+| `lake exe mitos-gate manifests` | every workspace holds core's pins, and `Mitos.Core.Spec` reaches every spec module | `core/`, a pin, a `lake-manifest.json` |
+| `cd core && lake check` | no `sorry`, and only `propext`, `Quot.sound` and `Classical.choice` | `core/` |
+| `lake exe mitos-gate core --paranoid` | the core proves what `gate/MitosGate/CoreContract.lean` states, on every kernel. It generates the Challenge, so a bare `lake comparator` has nothing to compare | `core/`, the contract |
+| `lake exe mitos-gate accept --all --lint-only`, then `--judge` | gates 0–7 with `--paranoid` on every plugin; The acceptance gate has the command for one | the gate, a plugin, a model, `core/` |
+| `lake exe mitos-gate cheats [<case>…]` | each cheat case ends as its `expect` says | `gate/`, `eval/cheats/` |
+| `lake --dir eval/score exe mitos-score <fixture-dir>` | precision and recall on one of `eval/fixtures/`; the numbers never fail | the resolver, a plugin, a fixture, the scorer |
+| `lake --dir eval/mutants test`, or one suite with `-- --suite <Name>` | every mutant case prepares as it says, and the runner's own tests. Build core first | `eval/mutants/`, a contract, core's packages |
+| `lake --dir eval/diff test`, with the Go of `eval/diff/.go-version` on `PATH`, after `eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"` | the GoMod corpus and fixture against `go mod edit -json` | `eval/diff/`, the GoMod corpus or its fixture |
+| `eval/oracle/test.sh`, with the same Go, after `lake build L4YAML.Parser.Composition` | the oracles of `eval/oracle/` | `eval/oracle/` |
+| `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | Land's tests and workflow-tree | Land, the workflow reader |
+| `python3 .agents/scripts/agents-skills.py check` | the skill copies under `.agents/` equal their sources, and the root `AGENTS.md` stays a short pointer | `.claude/skills/`, `.agents/`, `AGENTS.md` |
+| `.github/scripts/agent-tests.sh` | the tests of the agent hooks and scripts | `.claude/`, `.agents/scripts/` |
 
 The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, the one script
 `.github/workflows/ci.yml` runs, holds every command, including the script tests under

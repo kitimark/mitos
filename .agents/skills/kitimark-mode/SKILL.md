@@ -84,8 +84,8 @@ This section is in `references/stacks.md`.
 
 - For Lean performance work, use [principle-optimize-lean](../principle-optimize-lean/SKILL.md)
   to profile the slow path and check that the same work still runs.
-- The checks pass locally and in CI, and a small concrete run shows the behaviour. Report
-  numbers and results, not "should work".
+- The directly related checks pass locally and every check passes in CI, and a small concrete
+  run shows the behaviour. Report numbers and results, not "should work".
 - A cost number that decides a design states its run count, its spread and the flags it ran
   with, such as `--paranoid`. A number from one run says so. A token number that decides process
   names its quantity and source.
