@@ -149,8 +149,8 @@ apply to the proofs they produce as to any other. The core permits only
 
 This is the check matrix. Before pushing, run every row that your change can affect, from the
 repository root. CI runs the rows whose lanes read what a PR changes, and every row on each push to
-main and once a day (Lane selection, below), except those marked local only; `gate` fails unless all
-of them pass; only the scorecard's numbers and an explained diff mismatch never fail it.
+main and once a day (Lane selection, below); `gate` fails unless all of them pass; only the
+scorecard's numbers and an explained diff mismatch never fail it.
 
 A local or agent build may use Lake's cache for speed. CI and the nightly run every Lake job with
 `LAKE_NO_CACHE=1`, and `mitos-gate workflow no-cache` checks that, so a pass that depends on the
@@ -177,8 +177,7 @@ in `lake build --wfail`.
 | `eval/oracle/test.sh`, with the Go of `eval/diff/.go-version` on `PATH`, after `lake build L4YAML.Parser.Composition` | the Go and Lean oracles of `eval/oracle/`: their `go vet` and `go test`, `refresh.sh` writes a corpus's `expected.tsv` and its `--check` reports drift without writing, `refresh.sh` refuses another Go and an L4YAML that is not built from its sources, and every mutant that `mutants.py` plants is caught. The eval lane runs it | a change to `eval/oracle/` |
 | `t=$(mktemp -d) && RUNNER_TEMP="$t" GITHUB_RUN_ID=1 lake test -- --native --record-dir "$t/gate-tests-0"` | The `gate-tests-0` lane runs Land and workflow-tree. Each program has its own process, log and record row. The `prove` job checks each child with `suites verify --native`. A new test of Lean code goes in `lake test` even when it runs Git or Lake (`plan/phase-3.md`, Tests) | a change to one of those areas |
 | `python3 .agents/scripts/agents-skills.py check` | the neutral tree under `.agents/` matches its roster, and the root `AGENTS.md` stays a short pointer | any change under `.claude/skills/` or `.agents/`, or to `AGENTS.md` |
-| `python3 .agents/scripts/pilot-usage.test.py` | totals, missing counters and invalid rows, local only | changes to the pilot usage helper |
-| `.claude/scripts/*.test.sh`, `.claude/hooks/*.test.sh` | the script or hook of the same name; one that `.github/scripts/ci-lane.sh` does not run is local only | a change to the script tested |
+| `.github/scripts/agent-tests.sh` | the tests of the agent hooks and scripts under `.claude/` and `.agents/scripts/` | a change to one of them |
 
 The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, the one script
 `.github/workflows/ci.yml` runs, holds every command, including the script tests under
