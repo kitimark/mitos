@@ -212,7 +212,8 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
 - **What the runner lane does not isolate.** `run-tests-0` has no checkout, only the files that
   `.github/scripts/runner-inputs.sh` packs. That separates local inputs. It does not prevent
   network access or replace the plugin sandbox.
-- **A change to the table** is a change under `gate/`: every lane runs, and the owner merges it.
+- **A change to the table** is a change under `gate/`: every lane but `kernel` runs, and the owner
+  merges it.
 - **The units report.** On a pull request the `units-report` job says in its summary which CI units
   depend on nothing that the pull request changed, and their test time (`plan/ci-cache.md`). It skips
   nothing. `prove` and `gate` do not wait for it, and an error in its script is a warning. Land waits
