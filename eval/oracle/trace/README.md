@@ -97,7 +97,9 @@ The call is `client.Check` in `pkg/probe/grpc/grpc.go`.
   same blob, and etcd's server, which also registers the health service.
 
 `fetch-pins.sh` makes a shallow fetch of each pinned commit and downloads only the files that
-`pins.tsv` lists. It fails, and writes nothing for that file, when the commit cannot be fetched after
+`pins.tsv` lists. Given several fixtures, it fetches each commit once for all of them, and the
+missing files of a commit in one round trip, so its cost grows with the pinned commits and not with
+the files. It fails, and writes nothing for that file, when the commit cannot be fetched after
 three attempts, when the path is missing, or when the commit holds another blob. The test hashes the
 bytes against the blob again. With a file missing the Kubernetes tests fail and name the script.
 They never skip.
