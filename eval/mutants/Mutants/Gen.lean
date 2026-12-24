@@ -610,6 +610,14 @@ def reproduces (src : String) (m : Mutant) : Option String :=
   | [e] => applyEdit src e.find e.replace
   | _ => none
 
+/-- A candidate holds the text that its edit makes, so `reportCases` does not apply the edit again. -/
+theorem reproduces_text {file src : String} {c : Cand} {o : Out} (h : toOut file src c = some o) :
+    reproduces src o.mutant = some o.text := by
+  simp only [toOut, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, -, _, -, text, ht, _, -, h⟩ := h
+  cases h
+  exact ht
+
 def generatedName (n : String) : Bool :=
   match n.splitOn "_" with
   | [op, h] => !op.isEmpty && op.all Char.isLower && h.length == 12 && h.all Char.isHexDigit
@@ -648,7 +656,7 @@ def reportCases (casesDir : System.FilePath) (file src : String) (outs : Array O
       continue
     mine := mine + 1
     let want := reproduces src m
-    match outs.find? (fun o => reproduces src o.mutant == want && want.isSome) with
+    match outs.find? (fun o => some o.text == want) with
     | some o =>
       hit := hit + 1
       byOp := match byOp.findIdx? (·.1 == o.op) with
