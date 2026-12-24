@@ -24,7 +24,8 @@ cp "$root/lean-toolchain" "$work/clean/"
 cp -a "$root/gate/vendor/l4yaml/L4YAML" "$root/gate/vendor/l4yaml/LICENSE" "$work/upstream/"
 # Upstream's lean-toolchain is the PIN's, which may be older than mitos's own (#1329).
 sed -n 's/^toolchain=//p' "$root/gate/vendor/l4yaml/PIN" > "$work/upstream/lean-toolchain"
-git -C "$work/upstream" init -q -b v4.36.0
+pinned_branch=$(sed -n 's/^branch=//p' "$root/gate/vendor/l4yaml/PIN")
+git -C "$work/upstream" init -q -b "$pinned_branch"
 git -C "$work/upstream" add .
 git -C "$work/upstream" -c user.name=vendor-test -c user.email=vendor-test@invalid commit -qm fixture
 rev=$(git -C "$work/upstream" rev-parse HEAD)
@@ -204,18 +205,18 @@ expect 1 LICENSE
 git -C "$work/upstream" checkout -q --orphan unrelated "$rev"
 git -C "$work/upstream" -c user.name=vendor-test -c user.email=vendor-test@invalid commit -qm unrelated
 orphan_rev=$(git -C "$work/upstream" rev-parse HEAD)
-git -C "$work/upstream" checkout -q v4.36.0
+git -C "$work/upstream" checkout -q "$pinned_branch"
 reset_case
 sed -i "s/^rev=.*/rev=$orphan_rev/" "$vendor/PIN"
 expect 1 'not on upstream branch'
 reset_case
 expect 0 'equal upstream'
-branch_tip=$(git -C "$work/upstream" rev-parse v4.36.0)
-git -C "$work/upstream" update-ref refs/heads/v4.36.0 "$orphan_rev"
+branch_tip=$(git -C "$work/upstream" rev-parse "$pinned_branch")
+git -C "$work/upstream" update-ref "refs/heads/$pinned_branch" "$orphan_rev"
 expect 1 'not on upstream branch'
-git -C "$work/upstream" update-ref -d refs/heads/v4.36.0
+git -C "$work/upstream" update-ref -d "refs/heads/$pinned_branch"
 expect 2 'cannot fetch'
-git -C "$work/upstream" update-ref refs/heads/v4.36.0 "$branch_tip"
+git -C "$work/upstream" update-ref "refs/heads/$pinned_branch" "$branch_tip"
 
 reset_case
 git -C "$work/case" init -q
