@@ -3,7 +3,7 @@
 From a checkout with the repository toolchain, run these offline correctness tests with
 
 ```sh
-lake test -- --suite BenchTest.Suite.Trial --suite PRTest.Suite.Land
+lake test -- --suite BenchTest.Suite.Compare --suite PRTest.Suite.Land
 ```
 
 The [benchmark trial](Bench/README.md#correctness-tests) uses the real comparison

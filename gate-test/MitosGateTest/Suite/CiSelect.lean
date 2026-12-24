@@ -49,9 +49,8 @@ def projectBuild (ctx : Context) : CheckM Unit := do
       "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod", "run/RunTest/mkfixtures.sh",
       "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathClass.lean",
       "core/MitosProtocol/PathList.lean", "core/MitosProtocol/ByteSplit.lean",
-      "tools/BenchTest/Suite/Trial.lean", "tools/PRTest/Suite/Land.lean",
-      "tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py",
-      ".github/scripts/serial-acceptance.patch"]
+      "tools/BenchTest/Suite/Compare.lean", "tools/PRTest/Suite/Land.lean",
+      "tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py"]
     for path in keep ++ ["lean-toolchain", ".github/scripts/ci-lane.sh",
         "gate/MitosGate/Workflow/CiSelect.lean"] do
       Workspace.writeFile tree path (← IO.FS.readFile (ctx.root / path))
@@ -75,8 +74,7 @@ def run (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let paths (ps : List String) : String := String.join (ps.map (· ++ "\x00"))
     let shards := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]
-    for input in ["tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py",
-        ".github/scripts/serial-acceptance.patch"] do
+    for input in ["tools/TestSupport/Offline.lean", ".agents/scripts/pilot-usage.py"] do
       let (code, out, err, result) ← runVerb tmp "select" (paths [input]) shards
       expect s!"changing {input} reaches every test shard"
         (code == 0 && out.isEmpty && err.isEmpty &&
@@ -120,8 +118,8 @@ def run (ctx : Context) : CheckM Unit := do
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "drop"
       (paths ["eval/score/Score.lean", "eval/cheats/x/case.lean", "docs/a.md",
-        ".github/scripts/serial-acceptance.patch"]) ["core"]
-    expect "drop: core retains cheat cases and the acceptance rehearsal patch"
+        ".github/scripts/ci-lane.sh"]) ["core"]
+    expect "drop: core retains cheat cases and the lane script"
       (code == 0 && out.isEmpty && err.isEmpty && result == some "eval/score/Score.lean\x00docs/a.md\x00")
       s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "drop"

@@ -2,9 +2,6 @@
 
 For the separate advisory `/bench` workflow, see [Requesting a sample benchmark](../../docs/bench.md).
 
-See the [one-runner experiment](AcceptanceOne.md) to time a single queue with the existing
-Lake commands or a prebuilt gate. It runs locally and produces no admission evidence.
-
 ## Required PR checks
 
 Set `accept_shards` and `accept_jobs` in
@@ -47,139 +44,19 @@ done
 "$gate" accept-ci verify --shards 2 success "$out"
 ```
 
-### Serial control and recovery
+### Serial control
 
 Pushes to main and manual [CI runs](../../.github/workflows/ci.yml) retain
 the serial lane. Use it to investigate discrepancies. A serial success
-cannot stand in for the required PR manifest. To return PRs to serial
-acceptance, use the [source patch](../../.github/scripts/serial-acceptance.patch)
-below with owner review.
+cannot stand in for the required PR manifest.
 
-Start on a clean branch from current main. Stop on any error. Review the
-staged change before committing it for a fresh PR and full CI run.
+The [evidence suite](../../gate-test/MitosGateTest/Suite/AcceptanceEvidence.lean)
+exercises a failed child, a changed record and stale or missing evidence.
+A manifest cannot authenticate a producer that controls both a log and its
+digest. CI still relies on the workflow, gate and hosted jobs. Changes to
+admission need owner review.
 
-```sh
-patch=.github/scripts/serial-acceptance.patch
-git apply --index --check "$patch"
-git apply --index "$patch"
-git diff --cached
-```
-
-Run these checks after applying the patch and again after restoring the
-parallel route.
-
-```sh
-.github/scripts/ci-select.test.sh
-python3 -I .github/scripts/ci-select-mutants.test.py
-.github/scripts/ci-lane.test.sh
-lake build mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites
-python3 -I .github/scripts/prove.test.py
-lake test -- --jobs 1 --suite CiSelect --suite WorkflowCiShape --suite WorkflowEvidence --suite AcceptanceEvidence
-```
-
-Inspect the build job's **select** output for a change that requires
-acceptance. During recovery expect only `accept` for that family. It lints
-and judges all plugins with the existing serial checks. Any failure blocks
-`prove` and therefore `gate`. The `--lanes` and `--pr-lanes` commands always
-list the serial and parallel inventories respectively. The selector chooses
-which inventory to use.
-
-To restore the parallel route, apply the reverse edit on a clean branch with
-the recovery commit, then repeat review and full CI.
-
-```sh
-git apply --index --reverse --check .github/scripts/serial-acceptance.patch
-git apply --index --reverse .github/scripts/serial-acceptance.patch
-```
-
-Expect all configured `accept-*` workers again. The [rehearsal](../../.github/scripts/prove.test.py) applies
-and reverses the patch in a disposable repository. It simulates failed
-checks and uses the compiled evidence planner and checker. The
-[evidence suite](../../gate-test/MitosGateTest/Suite/AcceptanceEvidence.lean)
-also exercises a failed child, a changed record and stale or missing evidence.
-
-## Manual timing trial
-
-Dispatch **Acceptance timing trial** for the paired controls in
-[#1248](https://github.com/kitimark/mitos/issues/1248). The measurements
-are advisory. CI never consumes the trial's artifacts.
-
-For each arm use a clean, private checkout of the same revision, Linux sandbox
-support and a separate writable build tree. The workflow runs two repetitions
-on fresh hosted runners. Each starts from the usual main cache when available.
-For one arm locally, set `arm` to `serial`, `left` or `right` and run
-
-```sh
-export LAKE_NO_CACHE=1
-lake build mitos-gate MitosGate.AcceptanceEvidence
-/usr/bin/time -v lake env lean -DwarningAsError=true --run tools/Bench/Acceptance.lean "$arm"
-```
-
-The program discovers all names from the gate and lints **all** of them before
-judging the selected ones. A common per-plugin command makes timings comparable.
-It repeats Lake startup for each plugin, so compare with
-the paired serial control. The first plugin can pay shared build costs on each
-runner. Seven earlier serial runs suggested trying GhaUses and ToyRequire
-together, with all remaining names on the other runner.
-
-For each repetition, use the job logs and GitHub start and finish times.
-
-1. Require exactly one successful job for each arm. Check the same run, attempt,
-   pair, commit, tree, cache source and full inventory. Reject an
-   incomplete or ambiguous log. Each selected plugin must have one successful
-   gate run with the same verdict as serial. No result is reusable by a different run.
-2. Report plugin and lint times. For the serial control, subtract lint and
-   plugin times from `accept-trial total` to estimate other command overhead.
-   On each parallel worker the plugin times overlap. Use its measured total.
-   Logs print in inventory order after the children finish, so their print
-   times cannot recover start times. Job duration also includes setup and build.
-   Parallel elapsed time spans the earlier start to the later finish. Total
-   runner time is the sum of both job durations. Report medians and ranges.
-3. Record maximum resident set size from GNU time per arm in KiB. This is a
-   process peak, not simultaneous memory across two machines. Discard failed
-   pairs and report the reason. Report queue skew and cache differences.
-
-In [six paired trials](https://github.com/kitimark/mitos/pull/1273), all
-five paranoid judgments and records agreed with serial execution. Median
-elapsed time was 18m26s serial (15m35s–23m18s) and 11m23s parallel
-(8m27s–13m50s). The median paired change in runner time was +6.6%
-(−11.1% to +44.7%). These measurements predate concurrency **within**
-each worker. A [later trial](https://github.com/kitimark/mitos/issues/1248#issuecomment-7886036771)
-found no reliable benefit from swapping GoImport and ToyRequire. Compare
-time through `gate` separately since another lane can finish last.
-
-## Checking trial evidence
-
-Each measurement job uploads its raw gate stdout for whole-inventory lint
-and for each selected plugin, plus a manifest. A seventh job reads the
-artifacts from this run in separate directories. It builds the gate on a
-clean checkout, obtains the plugin list again, and computes the expected
-manifest for each arm. This binds each output to the run, attempt, pair,
-arm, commit, Git tree, inventory and the SHA-256 of each log. The only variable field allowed when comparing validated gate
-output with its serial control is the built-check duration in milliseconds.
-The raw digest still covers that field.
-
-A failed job, a stale attempt, any missing or extra partition, an unexpected
-file or a changed verdict invalidates the comparison. Logs and manifests must
-be regular UTF-8 files no larger than 1 MiB each. If retrying, rerun **all**
-jobs together. To reproduce the checks locally run
-
-```sh
-lake test -- --jobs 1 --suite AcceptanceEvidence --suite WorkflowNoCache
-```
-
-The workflow passes its job result and revision through the Actions context.
-Both workflows check consistency within a run. A manifest cannot authenticate
-a producer that controls both a log and its digest. CI still relies on the
-workflow, gate and hosted jobs. Changes to admission need owner review.
-
-## Correctness tests
-
-Run `lake test -- --suite BenchTest.Suite.Trial` from the repository root. This
-uses the built gate and the real verification command on a temporary checkout.
-Two synthetic pairs vary elapsed time. One control gives a faster worker a
-different result and a matching manifest. The command must reject it. No GitHub
-access, credentials, live acceptance run or timing threshold is involved.
+## Benchmark suites
 
 Add a benchmark suite as a direct child of `tools/BenchTest/Suite/` with one
 `@[mitos_suite]` declaration. The Lean driver sorts gate, benchmark and PR suite paths

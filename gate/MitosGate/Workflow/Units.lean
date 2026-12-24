@@ -175,8 +175,6 @@ def suites : List Entry :=
     benchSuite "Dispatch" 16600 [.text ".github/scripts/bench/", .text "tools/Bench/",
       .text "tools/PR/Commands.lean", .text "tools/PRTest/grammar.json"],
     benchSuite "Hosted" 10500 [.follow "tools/Bench/Hosted.lean"],
-    benchSuite "Trial" 7800 [.follow "tools/Bench/Acceptance.lean", .command "accept",
-      .text "examples/acme/"],
     benchSuite "Usage" 1400 [.text ".agents/scripts/pilot-usage.py"],
     prSuite "Commands" 5100 [.follow "tools/PR/Main.lean"],
     prSuite "History" 1100 [.text ".github/scripts/land-command/", .text "gate/land_local_git.py",

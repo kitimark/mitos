@@ -174,7 +174,7 @@ theorem aSecondLineFails (fn : Name) :
   simp [judge]
 
 #guard !inRoots gateRoots `Lean.Elab.Command && !inRoots gateRoots `PlantedK1
-#guard inRoots gateRoots `BenchTest.Suite.Trial
+#guard inRoots gateRoots `BenchTest.Suite.Compare
 #guard inRoots gateRoots `PRTest.Suite.Land && inRoots gateRoots `TestSupport.Offline
 #guard inRoots gateRoots `MitosGateTest.Main && inRoots gateRoots `Main &&
   inRoots gateRoots `MitosGate.SuitesAudit
