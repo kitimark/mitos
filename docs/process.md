@@ -205,8 +205,8 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
 - **No finer rows for the gate.** Every lane but `kernel` runs one linked gate binary, and no
   projection can tell which of its modules a lane uses. So do not add a row for one module.
 - **What projection misses.** On a pull request a lane deletes the tracked files it does not read,
-  so a new read of one fails. A read through Git's objects still succeeds, so
-  `.github/scripts/ci-select.test.sh` lists the lane code that may do that.
+  so a new read of one fails. A read through Git's objects still succeeds, and no check on the pull
+  request looks for one.
 - **What the runner lane does not isolate.** `run-tests-0` has no checkout, only the files that
   `.github/scripts/runner-inputs.sh` packs. That separates local inputs. It does not prevent
   network access or replace the plugin sandbox.
