@@ -208,6 +208,13 @@ def measured(command):
     return sample, bytes.fromhex(stdout), bytes.fromhex(stderr)
 
 
+def cgroup_limit(name):
+    try:
+        return pathlib.Path("/sys/fs/cgroup", name).read_text().strip()
+    except FileNotFoundError:  # cgroup v1, or the root group of v2
+        return "unavailable"
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--bin", type=pathlib.Path, default=ROOT / ".lake/build/bin/mitos-gate")
 parser.add_argument("--output", required=True, type=pathlib.Path)
@@ -265,8 +272,8 @@ result = {"command": "mitos-gate workflow parse <input>", "runs_per_family": arg
           "reader_sha256": hashlib.sha256((ROOT / "gate/MitosGate/Yaml.lean").read_bytes()).hexdigest(),
           "runner_sha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
           "logical_cpus": os.cpu_count(),
-          "load_before": load_before, "cpu_max": pathlib.Path("/sys/fs/cgroup/cpu.max").read_text().strip(),
-          "memory_max": pathlib.Path("/sys/fs/cgroup/memory.max").read_text().strip(),
+          "load_before": load_before, "cpu_max": cgroup_limit("cpu.max"),
+          "memory_max": cgroup_limit("memory.max"),
           "scalar_frontier_limits": {"child_cpu_s": 2, "peak_rss_kib": 262144},
           "qualification_pass": False, "families": records}
 
