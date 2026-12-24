@@ -2,6 +2,7 @@ module
 
 public import MitosRun.ResultCache
 public import MitosRun.Git
+public import MitosRun.Builds
 public import Std.Data.HashSet
 public import Std.Data.HashMap
 
@@ -313,9 +314,21 @@ structure Prepared where
   plugins : List Plugin
   unasked : List Snapshot.File
   selected : List (List Selected)
+  builds : List Snapshot.Build
 
 /-- The run before any worker's answer. -/
-def Prepared.base (p : Prepared) : Gathered := ⟨p.repos, p.plugins, p.unasked.map .left⟩
+def Prepared.base (p : Prepared) : Gathered := ⟨p.repos, p.plugins, p.unasked.map .left, p.builds⟩
+
+/-- The Lean build contexts of the fetched trees. -/
+def buildsOf (ts : List Tree) : RunM (List Snapshot.Build) := do
+  let trees : List Builds.Tree := ts.map fun t =>
+    { name := t.repo.name, url := t.repo.url, commit := t.repo.commit, dir := t.dir,
+      entries := t.listing.entries, complete := t.listing.notUtf8 == 0 }
+  let blob (dir : System.FilePath) (oid : String) : IO (Except String ByteArray) := do
+    return (← readBlobs dir [oid]).bind fun
+      | [b] => .ok b
+      | _ => .error s!"git gave no single blob for {oid}"
+  step "Lake contexts" (Builds.derive trees blob)
 
 def prepare (a : Args) : RunM Prepared := do
   let repos ← orAbort a.repos.toString (readRepos (← readText a.repos))
@@ -339,10 +352,11 @@ def prepare (a : Args) : RunM Prepared := do
     let sel ← selectAll s name digest paths
     return (({ name, digest, types := ← declared s name digest } : Plugin), Std.HashMap.ofList sel)
   let selected ← timed "read blobs" (gatherAll s asked ts)
+  let builds ← timed "lake contexts" (buildsOf ts)
   let repos := ts.map fun t =>
     { name := t.repo.name, url := t.repo.url, commit := t.repo.commit, licence := t.repo.licence,
       unnamed := t.listing.notUtf8 }
-  return ⟨s, repos, asked.map (·.1), unaskable, selected⟩
+  return ⟨s, repos, asked.map (·.1), unaskable, selected, builds⟩
 
 /-- The run of `p`, whose plugins gave `rows`, each one list in the order of what it was asked. -/
 def Prepared.finish (p : Prepared) (rows : List (List Row)) : RunM Gathered := do

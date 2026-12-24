@@ -4,6 +4,7 @@ public import MitosRun.Bytes
 public import MitosRun.Tables
 public import MitosRun.CatFile
 public import MitosRun.Git
+public import MitosRun.Builds
 public import MitosRun.Extract
 public import MitosRun.Admit
 public import MitosRun.Evidence
@@ -14,6 +15,7 @@ public import MitosRun.Sha256
 public import MitosRun.WorkerResponse
 public import MitosRun.Execution
 public import MitosRun.Pipeline
+public import MitosRun.Imports
 public import MitosRun.Cli
 
 /-! ## The core modules the runner loads
@@ -39,6 +41,7 @@ def MitosRun.coreModules : List String :=
     "Mitos.Core.Spec.JsonText.Obligation", "Mitos.Core.Spec.LeanProvider",
     "Mitos.Core.Spec.Observation", "Mitos.Core.Spec.Rules", "Mitos.Core.Spec.Rules.Evidence",
     "Mitos.Core.Spec.Rules.Go", "Mitos.Core.Spec.Rules.LeanImport",
+    "Mitos.Core.Spec.Rules.LeanImport.Theorems",
     "Mitos.Core.Spec.Rules.Obligation", "Mitos.Core.Spec.Rules.Theorems",
     "Mitos.Core.Spec.Rules.Version", "Mitos.Core.Spec.Run", "Mitos.Impl.JsonText",
     "Mitos.Impl.Query", "Mitos.Impl.Rules.Impact", "Mitos.Impl.Rules.Index",

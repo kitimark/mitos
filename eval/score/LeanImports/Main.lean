@@ -5,6 +5,7 @@ import LeanImports
 open LeanImports Mitos.LeanProvider MitosRun.LeanPilot
 
 def usage : String := "usage: lean-imports compare <fixture-dir>...
+       lean-imports admitted <fixture-dir>...
        lean-imports show <fixture-dir> <repository>/<path>
 Run it from the repository root, on a fixture of eval/oracle/leanimport/testdata."
 
@@ -25,6 +26,29 @@ def compareFixture (dir : System.FilePath) : IO Bool := do
   let wrong := falseUnique (table labelled) (table derived)
   let unique := ((table derived).filterMap uniqueKey).length
   IO.println s!"\nUnique answers: {unique}. False unique answers: {wrong.length}.\n"
+  for l in lines ++ wrong.map (s!"false unique: {" ".intercalate ·}") do IO.println s!"- {l}"
+  return same && wrong.isEmpty
+
+/-- The admitted relation against the labels of `imports`, `answers` and `outcomes`. -/
+def admittedFixture (dir : System.FilePath) : IO Bool := do
+  let derived ← match ← admittedRows (← Fixture.load dir) with
+    | .ok rows => pure rows
+    | .error why => throw <| .userError why
+  let labelled := (← labelRows dir).filter fun (n, _) => ["imports", "answers", "outcomes"].contains n
+  IO.println s!"### {dir}, admitted\n\n| Table | Labelled | Matched | Missed | Extra |\n|---|---|---|---|---|"
+  let mut same := true
+  let mut lines := []
+  for (name, want) in labelled do
+    let got := (derived.lookup name).getD []
+    if want.isEmpty && got.isEmpty then continue
+    let d := diff want got
+    IO.println s!"| {name} | {want.length} | {d.matched.length} | {d.missed.length} | {d.extra.length} |"
+    unless d.missed.isEmpty && d.extra.isEmpty do same := false
+    lines := lines ++ d.missed.map (s!"missed {name}: {·}") ++ d.extra.map (s!"extra {name}: {·}")
+  let table (t : List (String × List String)) := (t.lookup "outcomes").getD []
+  let wrong := falseUnique (table labelled) (table derived)
+  let unique := ((table derived).filterMap uniqueKey).length
+  IO.println s!"\nConfirmed answers: {unique}. False unique answers: {wrong.length}.\n"
   for l in lines ++ wrong.map (s!"false unique: {" ".intercalate ·}") do IO.println s!"- {l}"
   return same && wrong.isEmpty
 
@@ -60,6 +84,11 @@ public def main : List String → IO UInt32
   | "compare" :: d :: ds => do
     try
       let same ← (d :: ds).mapM fun d => compareFixture d
+      return if same.all id then 0 else 1
+    catch e => IO.eprintln s!"lean-imports: {e}"; return 2
+  | "admitted" :: d :: ds => do
+    try
+      let same ← (d :: ds).mapM fun d => admittedFixture d
       return if same.all id then 0 else 1
     catch e => IO.eprintln s!"lean-imports: {e}"; return 2
   | ["show", dir, file] => do

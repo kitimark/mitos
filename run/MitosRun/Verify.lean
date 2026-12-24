@@ -141,7 +141,7 @@ theorem files_getElem? : ∀ {is : List Item} {n k : Nat} {i : Item}, is[k]? = s
 /-- **The quick mode accepts the snapshot of every clean run** over the same selection, whatever its
 workers answered: the replay gives that very run again. -/
 theorem replay_run {p : Prepared} {g : Gathered} (answer : Plugin → Source → Ran)
-    (hb : g.repos = p.base.repos ∧ g.plugins = p.base.plugins)
+    (hb : g.repos = p.base.repos ∧ g.plugins = p.base.plugins ∧ g.builds = p.base.builds)
     (hg : g.items = p.base.items ++ (selection p).map fun (plugin, x) =>
       match x with
       | .ask src => .ran (judgeOne plugin src (answer plugin src))
@@ -180,7 +180,7 @@ theorem replay_run {p : Prepared} {g : Gathered} (answer : Plugin → Source →
         | failed | refused =>
           have := clean_iff.1 hc _ (List.mem_of_getElem? hm)
           simp [Item.file, Row.file, Snapshot.File.isFailed, he] at this
-  obtain ⟨hr, hq⟩ := hb
+  obtain ⟨hr, hq, hbd⟩ := hb
   cases g
   simp only [replay] at hi ⊢
   simp_all

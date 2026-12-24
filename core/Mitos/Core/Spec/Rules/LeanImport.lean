@@ -17,7 +17,7 @@ Two things keep an answer from being confirmed. A context that is not `closed` i
 an open item (`unsettled`), because a chain that ends at the one known file does not show that
 another library maps the module to a file that is missing.
 
-The table is the reference. Nothing switches to it yet (#1390).
+`MitosRun.leanView` asks these questions of a snapshot's build contexts with the proved resolver (#1390).
 -/
 
 namespace Mitos.Rules.LeanImport

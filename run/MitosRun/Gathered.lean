@@ -81,6 +81,8 @@ structure Gathered where
   repos : List Snapshot.Repo
   plugins : List Plugin
   items : List Item
+  /-- The Lean build contexts of the pinned trees (`MitosRun.Builds`). -/
+  builds : List Snapshot.Build := []
 
 /-! ## The snapshot -/
 
@@ -127,12 +129,12 @@ theorem files_cons {n : Nat} {i : Item} {is : List Item} :
     files n [] (i :: is) = i.file n :: files (n + i.marks.length) [] is := by
   rw [files, files_eq]; rfl
 
-/-- The evidence of the run. No build context is derived yet (#1390). -/
+/-- The evidence of the run. -/
 def Gathered.snapshot (g : Gathered) : Snapshot where
   rules := Rules.version
   repos := g.repos
   extractors := g.plugins.map fun p => ⟨p.name, p.digest, p.types⟩
-  builds := []
+  builds := g.builds
   files := files 0 [] g.items
 
 /-! ## What the snapshot holds -/
@@ -204,6 +206,8 @@ structure Gathered.Checked (g : Gathered) : Prop where
   /-- A plugin is asked about a path once. -/
   once : (g.items.map (·.key)).Nodup
   items : ∀ i ∈ g.items, i.Checked g
+  /-- No two build contexts have one name. -/
+  contexts : (g.builds.map (·.context.name)).Nodup
 
 section
 variable {g : Gathered}
@@ -416,7 +420,7 @@ theorem run_ok (h : g.Checked) : g.snapshot.Ok where
   repos := h.repos
   extractors := by simpa [Gathered.snapshot, Function.comp_def] using h.plugins
   types := by simpa [Gathered.snapshot] using h.types
-  contexts := List.nodup_nil
+  contexts := h.contexts
   records := by rw [Gathered.snapshot, files_keys]; exact h.once
   files := by
     intro f hf
@@ -457,6 +461,7 @@ theorem Gathered.checked {g : Gathered} (h : g.snapshot.Ok)
   plugins := by simpa [snapshot, Function.comp_def] using h.extractors
   types := by simpa [snapshot] using h.types
   once := by simpa only [snapshot, files_keys] using h.records
+  contexts := by simpa [snapshot] using h.contexts
   items := by
     intro i hi
     match i, hi with

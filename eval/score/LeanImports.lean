@@ -3,6 +3,9 @@ module
 public import MitosRun.LeanPilot.Header
 public import MitosRun.LeanPilot.Lakefile
 public import MitosRun.LeanPilot.Role
+public import MitosRun.View
+public import Models.LeanFiles
+public import Plugins.LeanImport
 
 public section
 
@@ -14,6 +17,10 @@ public section
   extra rows and false unique answers. Exit 0 means that all agree, 1 that a row differs and 2 that
   a fixture does not read. A difference is reported as an issue, and the labels are not edited here
   (`eval/oracle/leanimport/README.md`, Authorship).
+* `admitted` sets the admitted relation against the same labels: the `LeanImport` plugin reads each
+  file, the model's policy gives its role, and the answers are those that `mitos` gives from a
+  snapshot (`MitosRun.leanView`), by the proved resolver over `Mitos.Rules.LeanImport.table`. The
+  contexts are the pilot's, as `compare` derives them, and not a scan's.
 * `show` prints what a maintainer can check about the imports of one file: the bytes, the build
   contexts, the candidate providers and the evidence that is missing.
 
@@ -334,5 +341,94 @@ theorem mem_falseUnique {labelled derived : List String} {k : List String} :
     k ∈ falseUnique labelled derived ↔
       k ∈ derived.filterMap uniqueKey ∧ k ∉ labelled.filterMap uniqueKey := by
   simp [falseUnique]
+
+/-! ## The admitted relation -/
+
+/-- A snapshot of the fixture: each Lean file as the `LeanImport` plugin reads it, in the role that the
+model's policy gives its path, and the fixture's build contexts as the pilot derives them from
+`contexts.tsv`, with its `complete` column and the reviewed declarations of `lean-imports-reviewed.tsv`.
+A scan derives its contexts with `MitosRun.Builds.derive` instead, which this does not run. -/
+def Fixture.snapshot (f : Fixture) (built : List Built) : IO Mitos.Snapshot := do
+  let mut files := #[]
+  let mut next := 0
+  for loc in f.files do
+    let path := "/".intercalate loc.path
+    match Models.LeanFiles.classify path with
+    | .read role =>
+      let bytes ← IO.FS.readBinFile (← f.onDisk loc)
+      let text := (String.fromUTF8? bytes).getD ""
+      let obs := LeanImport.extractor.run text
+      let found := obs.zipIdx.map fun (o, i) => ({ id := next + i, obs := o } : Mitos.Snapshot.Entry)
+      next := next + obs.length
+      let record : Mitos.Snapshot.File :=
+        { extractor := some "LeanImport", repo := loc.repo, path := path, outcome := .read role "" found }
+      files := files.push record
+    | .excluded why =>
+      let record : Mitos.Snapshot.File :=
+        { extractor := some "LeanImport", repo := loc.repo, path := path, outcome := .excluded why }
+      files := files.push record
+    | .other => pure ()
+  let repos := (f.files.map (·.repo)).dedup.map fun r =>
+    let c := f.checkouts.find? (·.name == r)
+    ({ name := r, url := ((c.bind (·.url)).getD ""), commit := ((c.bind (·.commit)).getD ""),
+       licence := "", unnamed := 0 } : Mitos.Snapshot.Repo)
+  return { rules := Mitos.Rules.version, repos
+           extractors := [⟨"LeanImport", "", Models.LeanImport.types⟩]
+           builds := built.map fun b => { toolchain := "", context := b.context, inputs := [] }
+           files := files.toList }
+
+def fieldCell (p : Mitos.Run.Placed) (name : String) : String :=
+  match p.obs.field? name with
+  | some x => s!"{x.span.start}:{x.text}"
+  | none => "-"
+
+/-- The place of an import among the imports of its file, from 1. -/
+def indexIn (ps : List Mitos.Run.Placed) (p : Mitos.Run.Placed) : Nat :=
+  (ps.filter fun q => Mitos.Rules.LeanImport.isImport q && q.repo == p.repo && q.path == p.path &&
+    q.site.start < p.site.start).length + 1
+
+def keyOfPlaced (ps : List Mitos.Run.Placed) (p : Mitos.Run.Placed) : String :=
+  importKey (Mitos.Rules.LeanImport.fileOf p) (indexIn ps p)
+
+/-- The rows that the admitted relation gives for the tables `imports`, `answers` and `outcomes`, for the
+questions that the fixture asks. Glue: it writes each answer of `MitosRun.view` in the labels' form, and
+`diff` compares the rows. -/
+def admittedRows (f : Fixture) : IO (Except String (List (String × List String))) := do
+  let r ← f.run
+  let s ← f.snapshot r.built
+  let v := MitosRun.view s
+  match v.lean with
+  | .error why => return .error why
+  | .ok lv =>
+    let line := "\t".intercalate
+    let ps := v.observations
+    let imports := (ps.filter Mitos.Rules.LeanImport.isImport).map fun p =>
+      line [keyOfPlaced ps p, fieldCell p "public", fieldCell p "meta", fieldCell p "import",
+        fieldCell p "all", fieldCell p "name",
+        (((Mitos.Rules.LeanImport.moduleOf p).map moduleCell).getD "-")]
+    let asked (c : Context) (p : Mitos.Run.Placed) : Bool :=
+      f.questions.any fun q => q.context == c.name && q.asks.contains (Mitos.Rules.LeanImport.fileOf p)
+    let found := lv.found.flatMap fun (c, fs) => fs.filterMap fun x =>
+      (ps.find? (·.id == x.subject)).bind fun p => if asked c p then some (c, x, p) else none
+    let answers := found.flatMap fun (c, x, p) => x.answers.map fun a =>
+      let target := match a.key.param with
+        | [_, package, name] => s!"{package}/lib:{name}"
+        | _ => "?"
+      let file := match a.value with
+        | .file repo path => s!"{repo}/{path}"
+        | _ => "?"
+      line [c.name, keyOfPlaced ps p, target, file]
+    let outcomes := found.map fun (c, x, p) =>
+      let files := (x.answers.map (·.value)).dedup.length
+      line [c.name, keyOfPlaced ps p,
+        if files == 0 then "unresolved" else if files == 1 then "one" else "conflict",
+        if x.answers.any (·.status == .confirmed) then "yes" else "no",
+        orDash (",".intercalate (sorted ((Mitos.Rules.LeanImport.reasons c p).map reasonCell)))]
+    let none' := if f.questions.isEmpty then [] else lv.noContext.map fun p =>
+      let rs := match Mitos.Rules.LeanImport.moduleOf p with
+        | some m => (noContextAnswer m).reasons
+        | none => [.noContext, .unsupportedPart]
+      line ["-", keyOfPlaced ps p, "unresolved", "no", orDash (",".intercalate (sorted (rs.map reasonCell)))]
+    return .ok [("imports", imports), ("answers", answers), ("outcomes", outcomes ++ none')]
 
 end LeanImports
