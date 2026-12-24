@@ -44,7 +44,8 @@ core|lake exe mitos-gate core --paranoid
 core|.github/scripts/run-boundary.sh
 kernel|bash -c 'cd core && lake check'
 eval_lane|lake exe mitos-gate accept --all --lint-only
-eval_lane|bash -c 'cd examples/acme && lake build --wfail'
+eval_lane|lake exe mitos-gate sandbox build --workspace examples/acme
+eval_lane|lake --dir eval/score build --no-build acme/Models acme/Plugins
 eval_lane|diff_runner
 eval_lane|oracle_test
 eval_lane|scorecard
@@ -455,14 +456,14 @@ mutate skip-runner-check "$sh" '.github/scripts/runner-inputs.sh check' 'true'
 mutate handover-fewer-targets "$sh" 'lake build --no-build "${targets[@]}";' 'lake build --no-build;'
 mutate warnings-pass-in-build "$sh" 'lake build --wfail "${targets[@]}"' 'lake build "${targets[@]}"'
 mutate warnings-pass-in-core "$sh" 'lake --dir core build --wfail' 'lake --dir core build'
-mutate warnings-pass-in-acme "$sh" 'examples/acme && lake build --wfail' 'examples/acme && lake build'
+mutate acme-on-the-runner "$sh" 'lake exe mitos-gate sandbox build --workspace examples/acme' "bash -c 'cd examples/acme && lake build --wfail'"
+mutate scorer-rebuilds-acme "$sh" 'eval/score build --no-build acme/Models acme/Plugins' 'eval/score build --wfail acme/Models acme/Plugins'
 mutate warnings-pass-in-diff "$sh" 'eval/diff build --wfail' 'eval/diff build'
 mutate warnings-pass-in-diff-test "$sh" 'eval/diff test --wfail' 'eval/diff test'
 mutate warnings-pass-in-score "$sh" 'eval/score build --wfail' 'eval/score build'
 mutate warnings-pass-in-mutants "$sh" 'eval/mutants test --wfail -- ' 'eval/mutants test -- --wfail '
 nightly=.github/workflows/nightly.yml bench=.github/workflows/bench.yml trial=.github/workflows/accept-trial.yml
 mutate warnings-pass-in-nightly-root "$nightly" ' - run: lake build --wfail' ' - run: lake build'
-mutate warnings-pass-in-nightly-acme "$nightly" 'examples/acme && lake build --wfail' 'examples/acme && lake build'
 mutate warnings-pass-in-nightly-mutants "$nightly" 'eval/mutants build --wfail' 'eval/mutants build'
 mutate warnings-pass-in-nightly-score "$nightly" 'eval/score build --wfail' 'eval/score build'
 mutate warnings-pass-in-nightly-diff "$nightly" 'eval/diff build --wfail' 'eval/diff build'
@@ -482,8 +483,8 @@ mutate warnings-pass-in-run .github/scripts/run-boundary.sh 'run build --wfail' 
 mutate impl-in-build "$sh" '  step "The gate binary does not need the toolchain at runtime" standalone_gate' \
   $'  step "Build core\'s implementation and proofs" bash -c \'cd core && lake build\'\n  step "The gate binary does not need the toolchain at runtime" standalone_gate'
 mutate lint-after-build "$sh" \
-  $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds" bash -c \'cd examples/acme && lake build --wfail\'' \
-  $'  step "Example workspace builds" bash -c \'cd examples/acme && lake build --wfail\'\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
+  $'  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only\n  step "Example workspace builds in the sandbox, with no network and only its .lake writable" lake exe mitos-gate sandbox build --workspace examples/acme' \
+  $'  step "Example workspace builds in the sandbox, with no network and only its .lake writable" lake exe mitos-gate sandbox build --workspace examples/acme\n  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only'
 mutate lane-missing-from-script "$sh" 'cheat-shard-{0..2} "$@";' 'cheat-shard-{0..2};'
 mutate missing-accept-worker "$sh" 'then pr_lanes;' 'then lanes;'
 mutate wrong-accept-shard "$sh" '--shard "$1/$accept_shards"' '--shard 0/1'

@@ -1,7 +1,9 @@
 module
 
+public import MitosGate.Accept
 public import MitosGate.Sandbox
 public import MitosGate.Util
+meta import MitosGate.Util
 
 @[expose] public section
 
@@ -27,14 +29,28 @@ error. The steps, in order:
    process's. Exit 124, the policy's time limit, adds a line that says so.
 
 Exit 2 with a `sandbox: ` line and the usage: a refusal before the command started, and nothing
-ran. -/
+ran.
+
+`lake exe mitos-gate sandbox build --workspace <dir>`
+
+Runs `lake build --wfail` in the workspace under `Sandbox.builder`, so code that a workspace file
+runs while it builds has no network, none of this process's environment, and only the workspace's
+`.lake` to write (#720). CI builds `examples/acme` this way. Steps 1 to 3 and 6 are as above, and
+the rest differs:
+
+- The gate makes the workspace's `.lake` when there is none, and `Sandbox.builderPolicy` checks the
+  paths. Core and its packages are read-only, so what the workspace imports must be built already.
+- What the build prints goes through `ciLine`, line by line, because it can hold any text.
+- After a build that passed, `.lake` may hold only regular files and directories. A link there would
+  send a later write of an unsandboxed Lake, such as the scorer's, to a path the build chose. -/
 
 namespace MitosGate.SandboxCli
 
 open System (FilePath)
 
 def usage : String :=
-  "usage: lake exe mitos-gate sandbox author [--scratch <dir>] accept --workspace <dir> [accept options...]"
+  "usage: lake exe mitos-gate sandbox author [--scratch <dir>] accept --workspace <dir> [accept options...]\n" ++
+  "       lake exe mitos-gate sandbox build --workspace <dir>"
 
 /-- An optional `--scratch <dir>` first, with a `<dir>` that is not empty. -/
 def scratchArg : List String → Except String (Option String × List String)
@@ -59,6 +75,23 @@ theorem acceptOptions_eq_ok {rest out : List String} :
   by_cases h : "--workspace" ∈ rest
   · simp [h]
   · simp [h, eq_comm]
+
+/-- `sandbox build` takes `--workspace <dir>`, with a `<dir>` that is not empty, and nothing else. -/
+def buildWorkspace : List String → Except String String
+  | ["--workspace", ws] => if ws.isEmpty then .error "expected build --workspace <dir>" else .ok ws
+  | _ => .error "expected build --workspace <dir>"
+
+theorem buildWorkspace_eq_ok {args : List String} {ws : String} :
+    buildWorkspace args = .ok ws ↔ args = ["--workspace", ws] ∧ ws ≠ "" := by
+  unfold buildWorkspace
+  split
+  · split <;> simp_all
+    rintro rfl
+    assumption
+  · simp_all
+
+/-- The arguments of Lake for a workspace build. A warning fails it, as in every build of CI. -/
+def buildArgs : Array String := #["build", "--wfail"]
 
 /-- `lean --print-prefix` prints the prefix and one newline. Only that newline goes: a prefix that
 ends in a space or a newline stays whole. -/
@@ -112,30 +145,76 @@ partial def forward (h : IO.FS.Handle) (out : IO.FS.Stream) : IO Unit := do
   out.flush
   forward h out
 
+/-- One line that a sandboxed command printed, as the CI log shows it. -/
+def shownLine (b : ByteArray) : String := ciLine ((String.fromUTF8? b).getD "(a line that is not UTF-8)")
+
+theorem shownLine_not_startsCommand (b : ByteArray) : ¬ startsCommand (shownLine b) :=
+  ciLine_not_startsCommand _
+
+/-- The lines of `b` that a newline ends, and the rest. -/
+def takeLines (b : ByteArray) : Array ByteArray × ByteArray := Id.run do
+  let mut out := #[]
+  let mut start := 0
+  for i in [0:b.size] do
+    if b[i]! == 10 then
+      out := out.push (b.extract start i)
+      start := i + 1
+  return (out, b.extract start b.size)
+
+#guard let (ls, rest) := takeLines "a\n\n::x\nb".toUTF8
+  ls.map shownLine == #["a", "", "\\u{003A}:x"] && shownLine rest == "b"
+#guard shownLine ⟨#[0xff]⟩ == "(a line that is not UTF-8)"
+
+/-- `forward`, with each line through `shownLine`. A line of more than 64 KiB is shown in parts. -/
+partial def forwardLines (h : IO.FS.Handle) (out : IO.FS.Stream) (pending : ByteArray := .empty) :
+    IO Unit := do
+  let chunk ← h.read 65536
+  if chunk.isEmpty then
+    unless pending.isEmpty do out.putStrLn (shownLine pending)
+    out.flush
+    return
+  let (lines, rest) := takeLines (pending ++ chunk)
+  for l in lines do out.putStrLn (shownLine l)
+  if rest.size > 65536 then
+    out.putStrLn (shownLine rest)
+    out.flush
+    forwardLines h out
+  else
+    out.flush
+    forwardLines h out rest
+
 /-- The real path of `p`, or a refusal that names `what`. -/
 def resolve (p : FilePath) (what : String) : IO String := do
   try return (← IO.FS.realPath p).toString
   catch _ => throw <| IO.userError s!"{what} does not exist"
 
-/-- Steps 1 to 5: the policy, the command and its arguments, or the refusal. -/
-def prepare (args : List String) : IO (Sandbox.Policy × String × Array String) := do
+/-- Steps 1 and 2: the repository, for a caller that is not root. -/
+def repository : IO FilePath := do
   match Sandbox.euidOf (← IO.FS.readFile "/proc/self/status") with
   | some 0 => throw <| IO.userError Sandbox.Refusal.root.message
   | some _ => pure ()
   | none => throw <| IO.userError Sandbox.Refusal.unknownUser.message
   let some repo := (← IO.appPath).parent >>= (·.parent) >>= (·.parent) >>= (·.parent)
     | throw <| IO.userError "cannot find the repository from the gate binary's path"
-  let repo : FilePath := ⟨← resolve repo "the repository"⟩
+  return ⟨← resolve repo "the repository"⟩
+
+/-- Step 3: the toolchain that `lean` in the repository belongs to. -/
+def toolchainOf (repo : FilePath) : IO String := do
+  let out ← try IO.Process.output { cmd := "lean", args := #["--print-prefix"], cwd := some repo }
+    catch e => throw <| IO.userError s!"could not read toolchain prefix: {e}"
+  unless out.exitCode == 0 do
+    throw <| IO.userError s!"could not read toolchain prefix: lean exited with {out.exitCode}: {trim out.stderr}"
+  resolve (← IO.ofExcept (prefixOf out.stdout)) "the toolchain prefix"
+
+/-- Steps 1 to 5: the policy, the command and its arguments, or the refusal. -/
+def prepare (args : List String) : IO (Sandbox.Policy × String × Array String) := do
+  let repo ← repository
   let (scratch, more) ← IO.ofExcept (scratchArg args)
   let scratch ← scratch.mapM fun s => resolve (fromRepo repo s) "scratch directory"
   let (ws, rest) ← IO.ofExcept (acceptArgs more)
   let workspace ← resolve (fromRepo repo ws) "workspace directory"
   let rest ← IO.ofExcept (acceptOptions rest)
-  let out ← try IO.Process.output { cmd := "lean", args := #["--print-prefix"], cwd := some repo }
-    catch e => throw <| IO.userError s!"could not read toolchain prefix: {e}"
-  unless out.exitCode == 0 do
-    throw <| IO.userError s!"could not read toolchain prefix: lean exited with {out.exitCode}: {trim out.stderr}"
-  let toolchain ← resolve (← IO.ofExcept (prefixOf out.stdout)) "the toolchain prefix"
+  let toolchain ← toolchainOf repo
   let scratch ← match scratch with
     | some s => pure s
     | none => pure (← IO.FS.realPath (← IO.FS.createTempDir)).toString
@@ -144,15 +223,38 @@ def prepare (args : List String) : IO (Sandbox.Policy × String × Array String)
   let gate := repo / ".lake" / "build" / "bin" / "mitos-gate"
   return (policy, gate.toString, #["accept", "--workspace", workspace] ++ rest.toArray)
 
-/-- Step 6, once `Sandbox.spawn` started the command: copy its output, and give its exit code. -/
-def launch (child : IO.Process.Child Sandbox.Stdio) : IO UInt32 := do
-  let err ← IO.asTask (forward child.stderr (← IO.getStderr)) .dedicated
-  forward child.stdout (← IO.getStdout)
+/-- The policy, the command and its arguments of `sandbox build`, and the workspace's `.lake`. -/
+def prepareBuild (args : List String) :
+    IO (Sandbox.Policy × String × Array String × FilePath) := do
+  let repo ← repository
+  let ws ← IO.ofExcept (buildWorkspace args)
+  let workspace : FilePath := ⟨← resolve (fromRepo repo ws) "workspace directory"⟩
+  let toolchain ← toolchainOf repo
+  let output := workspace / ".lake"
+  unless ← output.pathExists do IO.FS.createDir output
+  let policy ← Sandbox.builderPolicy repo.toString toolchain workspace.toString
+  return (policy, (FilePath.mk toolchain / "bin" / "lake").toString, buildArgs, output)
+
+/-- Step 6, once `Sandbox.spawn` started the command: copy its output with `copy`, and give its exit
+code. -/
+def launch (what : String) (copy : IO.FS.Handle → IO.FS.Stream → IO Unit)
+    (child : IO.Process.Child Sandbox.Stdio) : IO UInt32 := do
+  let err ← IO.asTask (copy child.stderr (← IO.getStderr)) .dedicated
+  copy child.stdout (← IO.getStdout)
   let copied ← IO.wait err
   let code ← child.wait
   IO.ofExcept copied
-  if code == 124 then IO.eprintln "sandbox author: stopped at the author policy's time limit"
+  if code == 124 then IO.eprintln s!"sandbox {what}: stopped at the policy's time limit"
   return code
+
+/-- Exit 1 unless `output`, which a sandboxed build wrote, holds only regular files and
+directories. -/
+def checkOutput (output : FilePath) : IO UInt32 := do
+  match ← (Accept.regularFiles output).run with
+  | .ok _ => return 0
+  | .error e =>
+    IO.eprintln (ciLine s!"sandbox build: {output}: {e}")
+    return 1
 
 /-- The `sandbox` case of `gate/Main.lean`. -/
 def run (args : List String) : IO UInt32 := do
@@ -160,13 +262,27 @@ def run (args : List String) : IO UInt32 := do
     IO.eprintln (ciLine s!"sandbox: {msg}")
     IO.eprintln usage
     return (2 : UInt32)
-  let "author" :: more := args | fail "expected sandbox author"
-  match ← (prepare more).toBaseIO with
-  | .error e => fail (toString e)
-  | .ok (policy, cmd, cmdArgs) =>
-    flushParentStdoutBeforeChild
-    match ← Sandbox.spawn policy cmd cmdArgs with
-    | .error rs => fail (Sandbox.Refusal.describe rs)
-    | .ok child => launch child
+  match args with
+  | "author" :: more =>
+    match ← (prepare more).toBaseIO with
+    | .error e => fail (toString e)
+    | .ok (policy, cmd, cmdArgs) =>
+      flushParentStdoutBeforeChild
+      match ← Sandbox.spawn policy cmd cmdArgs with
+      | .error rs => fail (Sandbox.Refusal.describe rs)
+      | .ok child => launch "author" forward child
+  | "build" :: more =>
+    match ← (prepareBuild more).toBaseIO with
+    | .error e => fail (toString e)
+    | .ok (policy, cmd, cmdArgs, output) =>
+      IO.eprintln (ciLine s!"sandbox build: no network, and only {output} is writable")
+      flushParentStdoutBeforeChild
+      match ← Sandbox.spawn policy cmd cmdArgs with
+      | .error rs => fail (Sandbox.Refusal.describe rs)
+      | .ok child =>
+        match ← launch "build" (forwardLines · ·) child with
+        | 0 => checkOutput output
+        | code => return code
+  | _ => fail "expected sandbox author or sandbox build"
 
 end MitosGate.SandboxCli

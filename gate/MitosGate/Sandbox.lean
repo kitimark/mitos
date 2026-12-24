@@ -160,6 +160,56 @@ def reader (program : AbsPath) (reads : List AbsPath) (env : List (String × Str
   ⟨systemBinds ++ (program :: reads).map (⟨·, .read⟩), [], env, none,
    ⟨120, 64, 16 * 1024^3, 0⟩, .refused⟩
 
+/-- The paths of a workspace build: core with its built packages, the toolchain and the workspace. -/
+structure BuilderPaths where
+  private mk ::
+  core : AbsPath
+  toolchain : AbsPath
+  workspace : AbsPath
+
+/-- What a workspace build reads besides the workspace. -/
+def BuilderPaths.reads (p : BuilderPaths) : List Bind :=
+  systemBinds ++ [⟨p.toolchain, .read⟩, ⟨p.core, .read⟩]
+
+/-- Lake's own folder in the workspace, the one place a workspace build writes. -/
+def BuilderPaths.output (p : BuilderPaths) : AbsPath := p.workspace.child ".lake"
+
+def BuilderPaths.make (repo toolchain workspace : AbsPath) : Except String BuilderPaths :=
+  let p : BuilderPaths := ⟨repo.child "core", toolchain, workspace⟩
+  if toolchain.path.contains ':' then
+    .error "the toolchain path contains a colon"
+  else if !workspace.within repo || workspace == repo then
+    .error "the workspace must be a directory strictly inside the repository"
+  else match p.reads.find? (fun b => b.path.overlaps workspace) with
+    | some b => .error s!"the workspace overlaps {b.path.path}"
+    | none => .ok p
+
+theorem BuilderPaths.make_workspace_apart {repo toolchain workspace : AbsPath} {p : BuilderPaths}
+    (h : make repo toolchain workspace = .ok p) :
+    p.workspace = workspace ∧ ∀ b ∈ p.reads, b.path.overlaps p.workspace = false := by
+  simp only [make] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  rename_i apart
+  cases h
+  exact ⟨rfl, fun b hb => Bool.eq_false_iff.mpr (List.find?_eq_none.mp apart b hb)⟩
+
+/-- The policy of `sandbox build`: `lake build` on a workspace whose files are not trusted (#720).
+It has no network and no variable of the caller, and it does not see the rest of the repository, so
+code that a file runs while it builds cannot reach the gate binary, the Git folder or the runner's
+credentials. The address-space limit leaves room for Lean's 1 GiB thread stacks
+(`Accept.leanArgs`). -/
+def builder (p : BuilderPaths) : Policy :=
+  ⟨p.reads ++ [⟨p.workspace, .read⟩, ⟨p.output, .write⟩], [⟨["home"]⟩, ⟨["tmp"]⟩],
+   [("PATH", p.toolchain.path ++ "/bin:/usr/bin:/bin"), ("HOME", "/home"), ("TMPDIR", "/tmp"),
+    ("LAKE_NO_CACHE", "1")], some p.workspace,
+   ⟨600, 512, 64 * 1024^3, 1024^3⟩, .refused⟩
+
+/-- The workspace's `.lake` is the only path of the host that a workspace build can write. -/
+theorem builder_writes (p : BuilderPaths) :
+    (builder p).binds.filter (·.access == .write) = [⟨p.output, .write⟩] := by rfl
+
 def Policy.tighten (p : Policy) (seconds : Nat) : Except String Policy :=
   if seconds == 0 || p.limits.seconds < seconds then
     .error s!"--seconds {seconds} is not between 1 and the policy's {p.limits.seconds}"
@@ -458,6 +508,15 @@ def authorPolicy (repo toolchain workspace scratch : String) : IO Policy := do
   for name in ["home", "tmp"] do checkScratchChild (p.scratch.child name)
   return author p
 
+/-- The policy of `sandbox build` over its three paths, each parsed and then checked on disk. The
+workspace's `.lake` must be a directory already. Public for the same reason as `workerPolicy`. -/
+def builderPolicy (repo toolchain workspace : String) : IO Policy := do
+  let parse := fun s => IO.ofExcept (AbsPath.parse s)
+  let repo ← parse repo
+  let p ← IO.ofExcept (BuilderPaths.make repo (← parse toolchain) (← parse workspace))
+  for d in [repo, p.toolchain, p.core, p.workspace, p.output] do requirePath d .dir
+  return builder p
+
 #guard (AbsPath.parse "/a/b").toOption.map AbsPath.path == some "/a/b"
 #guard ["/", "a", "/a/", "/a/./b", "/a/../b", "/a//b", "/proc/a", "/dev", "/a\nb"].all
   (fun s => (AbsPath.parse s).isOk == false)
@@ -502,7 +561,8 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
     if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf n then acc.push n else acc) #[]
-  for required in [``AuthorPaths.make_scratch_apart, ``workerWithLinks_spec,
+  for required in [``AuthorPaths.make_scratch_apart, ``BuilderPaths.make_workspace_apart,
+      ``builder_writes, ``workerWithLinks_spec,
       ``workerWithLinks_none, ``argv_eq, ``launchPrefix_head,
       ``launchPrefix_last, ``nested_limits_le, ``euidOf_kernel, ``preflight_eq_nil_iff,
       ``root_mem_preflight, ``spawnArgs_env, ``spawnArgs_stdio] do
