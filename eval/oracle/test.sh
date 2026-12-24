@@ -4,19 +4,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 export GOTOOLCHAIN=local GOWORK=off GOENV=off GOFLAGS='' GOPROXY=off CGO_ENABLED=0
 root=$(cd "$here/../.." && pwd)
 export MITOS_ROOT="$root"
-"$here/trace/fetch-pins.sh" "$here/leanimpact/testdata/mitos" > /dev/null &
-impact_pins=$!
-"$here/trace/fetch-pins.sh"
+# One run for every fixture, so each repository and commit is cloned once.
+upstream=()
+for fixture in "$here"/testdata/upstream/*/; do upstream+=("${fixture%/}"); done
+"$here/trace/fetch-pins.sh" "$here/trace/testdata/kubernetes" "$here/leanimport/testdata/mitos" \
+  "$here/leandecl/testdata/mitos" "$here/leanimpact/testdata/mitos" "${upstream[@]}" > /dev/null
 echo "ok: the pinned Kubernetes and grpc files of trace/ are here"
-"$here/trace/fetch-pins.sh" "$here/leanimport/testdata/mitos"
 echo "ok: the pinned Mitos, Mathlib and Batteries files of leanimport/ are here"
-"$here/trace/fetch-pins.sh" "$here/leandecl/testdata/mitos"
 echo "ok: the pinned Mitos and Batteries files of leandecl/ are here"
-for fixture in "$here"/testdata/upstream/*/; do
-  "$here/trace/fetch-pins.sh" "${fixture%/}" > /dev/null
-done
 echo "ok: the pinned upstream files of testdata/upstream/ are here"
-wait "$impact_pins"
 echo "ok: the pinned Mitos, Mathlib and Batteries files of leanimpact/ are here"
 (cd "$here" && go vet ./... && go test -count=1 ./...)
 if command -v lean > /dev/null; then
@@ -205,9 +201,16 @@ cmp "$pin/up/a.go" "$pin/fixture/repos/up/a.go" || fail "fetch-pins.sh wrote oth
 echo changed > "$pin/fixture/repos/up/a.go"
 fetch || fail "fetch-pins.sh failed on a changed file"
 cmp "$pin/up/a.go" "$pin/fixture/repos/up/a.go" || fail "fetch-pins.sh kept a changed file"
+mkdir -p "$pin/second" && cp "$pin/fixture/pins.tsv" "$pin/second/" && rm -rf "$pin/fixture/repos"
+GIT_TRACE2_EVENT="$tmp/trace2" FETCH_RETRY_DELAY=0 "$here/trace/fetch-pins.sh" "$pin/fixture" "$pin/second" > "$tmp/out" ||
+  fail "fetch-pins.sh failed on two fixtures"
+for f in fixture second; do
+  cmp "$pin/up/a.go" "$pin/$f/repos/up/a.go" || fail "fetch-pins.sh did not fetch the file of both fixtures"
+done
+[ "$(grep -c '"argv":\["[^"]*git","init",' "$tmp/trace2")" = 1 ] || fail "fetch-pins.sh cloned one commit more than once"
 rm -rf "$pin/up"
 fetch || fail "fetch-pins.sh needs the network when every file is here"
-echo "ok: fetch-pins.sh refuses another blob, a missing path and an unreachable repository, restores a changed file, and reuses a good one"
+echo "ok: fetch-pins.sh refuses another blob, a missing path and an unreachable repository, restores a changed file, reuses a good one, and clones a commit of two fixtures once"
 
 python3 "$here/mutants.py" "$here" "$tmp/mutants"
 echo "ok: every planted mutant is caught"
