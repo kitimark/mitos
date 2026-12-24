@@ -1,0 +1,5 @@
+why=Reads on whatever the version is, so a later format is called malformed and not named.
+breaks=read_version
+file=Mitos/Impl/Snapshot.lean
+find=    if n = version then
+replace=    if n = n then

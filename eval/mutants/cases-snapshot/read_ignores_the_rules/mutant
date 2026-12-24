@@ -1,0 +1,5 @@
+why=Reads a snapshot that was made for another version of the rules.
+breaks=read_rules
+file=Mitos/Impl/Snapshot.lean
+find=      | some (some r) => if r = Rules.version then none else some (.rules r)
+replace=      | some (some _) => none

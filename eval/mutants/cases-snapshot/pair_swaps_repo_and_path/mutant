@@ -1,0 +1,9 @@
+why=Writes the path of a file as its repository and reads it back the same way, so a round trip holds.
+breaks=write_exact
+file=Mitos/Impl/Snapshot.lean
+find=    (writeLines jBuild s.builds line).bind (writeLines jFile s.files)
+replace=    (writeLines jBuild s.builds line).bind (writeLines (fun f => jFile { f with repo := f.path, path := f.repo }) s.files)
+find=  return ⟨← J.opt j "extractor" asStr, ← J.get j "repo" asStr, ← J.get j "path" asStr,
+replace=  return ⟨← J.opt j "extractor" asStr, ← J.get j "path" asStr, ← J.get j "repo" asStr,
+find=    let files ← (rest.drop n).mapM (readLine lookFile jFile)
+replace=    let files ← (rest.drop n).mapM (readLine lookFile fun f => jFile { f with repo := f.path, path := f.repo })

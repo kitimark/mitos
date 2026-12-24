@@ -1,0 +1,43 @@
+import Mitos.Impl.Snapshot
+import Mitos.Core.Snapshot.ObligationExamples
+
+namespace Mitos.Refute
+open Mitos Mitos.Snapshot
+
+/-- A snapshot of no file, and the same snapshot whose manifest says that one follows. -/
+def s : Snapshot := ⟨1, [⟨"shop", "u", "c", "MIT", 0⟩], [⟨"GoMod", "77ab", []⟩], [], []⟩
+
+def cut : String :=
+  "{\"version\":5,\"rules\":1,\"builds\":0,\"files\":1,\"entries\":0,\"repos\":[{\"name\":\"shop\"," ++
+    "\"url\":\"u\",\"commit\":\"c\",\"licence\":\"MIT\",\"unnamed\":0}],\"extractors\":[" ++
+    "{\"name\":\"GoMod\",\"inputs\":\"77ab\",\"types\":[]}]}\n"
+
+def value : Query.J :=
+  .obj [("version", .num 5), ("rules", .num 1), ("builds", .num 0), ("files", .num 1),
+    ("entries", .num 0), ("repos", .arr [.obj [("name", .str "shop"), ("url", .str "u"),
+      ("commit", .str "c"), ("licence", .str "MIT"), ("unnamed", .num 0)]]),
+    ("extractors", .arr [.obj [("name", .str "GoMod"), ("inputs", .str "77ab"), ("types", .arr [])]])]
+
+theorem parsed : Impl.JsonText.read limits cut.toUTF8 = some value := by
+  have hf : Impl.JsonText.fits limits.nat limits.depth value = true := by
+    simp [value, limits, Impl.JsonText.fits, Impl.JsonText.fits.items, Impl.JsonText.fits.members,
+      Impl.JsonText.distinct, Query.maxNumber]
+  have hu : String.fromUTF8? cut.toUTF8 = some cut := by decide +kernel
+  have hp : Impl.JsonText.parse limits.nat limits.depth cut.toList = some value := by cbv
+  simp only [Impl.JsonText.read, hu, hp, hf, ite_true]
+
+theorem accepted : Impl.Snapshot.ok s = true := by
+  simp [Impl.Snapshot.ok, s, Impl.Snapshot.distinct, Rules.version, TypesOk, Impl.Snapshot.fileIds]
+
+theorem read_exact : ¬ ReadExact Impl.Snapshot.read := by
+  intro h
+  have hr : Impl.Snapshot.readLines [cut.toUTF8] = some s := by
+    simp only [Impl.Snapshot.readLines, parsed]
+    change (if Impl.Snapshot.ok s = true then some s else none) = some s
+    rw [accepted]; rfl
+  have hn : Impl.Snapshot.refusal? cut.toUTF8 = none := by decide +kernel
+  have hl : Impl.Snapshot.lines cut.toUTF8 0 = [cut.toUTF8] := by decide +kernel
+  have : Impl.Snapshot.read cut.toUTF8 = .ok s := by simp only [Impl.Snapshot.read, hn, hl, hr]
+  exact absurd ((h _ s).1 this).2.2 (by decide +kernel)
+
+end Mitos.Refute

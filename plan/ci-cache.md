@@ -96,7 +96,7 @@ The table is `gate/MitosGate/Workflow/Units.lean`. It says what each unit depend
 | `lake test` suites | 53 | the suite's imports, its commands, its files |
 | Cheat cases | 113 | the case, every model and plugin, `core/Mitos/`, the judging commands |
 | Plugins (`accept`) | 6 | the plugin, every model, `core/Mitos/`, the judging commands |
-| Mutant cases | 109 | the case, all of `core/`, the mutant runner |
+| Mutant cases | 116 | the case, all of `core/`, the mutant runner |
 | Mutant suites | 3 | all of `core/`, all of `eval/mutants/` |
 | Scorecard fixtures | 3 | the fixture, the scorer and what it imports |
 | Whole checks | 6 | their folders (What must stay whole) |
