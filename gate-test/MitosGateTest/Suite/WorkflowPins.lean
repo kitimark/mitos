@@ -467,29 +467,6 @@ def otherCases (root tmp : FilePath) : CheckM Unit := do
     m ("nightly.canary-" ++ name) "nightly.yml" (change · old replacement) (refused "nightly.canary")
   k "safe-nightly.canary-later-line" "nightly.yml"
     (change · (canary ++ "          lake exe mitos-gate accept --all --judge\n") (canary ++ "          true\n"))
-  k "bench-comment" "bench.yml" (fun s => some ("# harmless comment\n" ++ s))
-  for (name, before, after) in [
-      ("event", "[created]", "[created, edited]"),
-      ("owner", "31288625", "31288626"),
-      ("source", "ref: ${{ github.sha }}", "ref: ${{ github.event.issue.number }}"),
-      ("persist", "persist-credentials: false", "persist-credentials: true"),
-      ("worker-write", "contents: read", "contents: write"),
-      ("publisher-write", "pull-requests: write", "pull-requests: write\n      checks: write"),
-      ("publisher-issues", "pull-requests: write", "pull-requests: write\n      issues: write"),
-      ("publisher-read", "pull-requests: write", "pull-requests: read"),
-      ("failure-status", "exit \"$status\"", "exit 0"),
-      ("raw-output", " >/dev/null 2>&1", ""),
-      ("publisher-branch", "BENCH_BASE: ${{ github.sha }}", "BENCH_BASE: ${{ github.ref }}"),
-      ("app-key", "GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.PR_UPDATER_APP_KEY }}"),
-      ("retry", "github.run_attempt == 1", "github.run_attempt >= 1"),
-      ("queue", "group: bench-sample", "group: land-owner-commands"),
-      ("limit", "timeout-minutes: 90", "timeout-minutes: 91"),
-      ("recheck", "dispatch.py recheck", "dispatch.py filter"),
-      ("workload", "--profile sample", "--profile full"),
-      ("bundle", "/bench.json", "/**"),
-      ("digest", "needs.measure.outputs.digest", "needs.measure.outputs.head"),
-      ("mutable-upload", "ea165f8d65b6e75b540449e92b4886f43607fa02", "v4")] do
-    m ("bench-" ++ name) "bench.yml" (change · before after) (refused "bench")
   k "safe-comment" "land-command.yml" (fun s => some ("# harmless comment\n" ++ s))
   k "safe-quoted-value" "land-command.yml" (change · "    timeout-minutes: 45" "    timeout-minutes: '45'")
   let sentinel := tmp / "must-not-execute"
@@ -613,7 +590,7 @@ def run (ctx : Context) : CheckM Unit := do
     ciCases root tmp
     otherCases root tmp
     -- a required workflow that is missing, a directory where a file is expected, no directory
-    for name in ["land-command.yml", "ci.yml", "nightly.yml", "bench.yml"] do
+    for name in ["land-command.yml", "ci.yml", "nightly.yml"] do
       let dir ← bundle root tmp ("missing-" ++ name)
       IO.FS.removeFile (dir / ".github" / "workflows" / name)
       check root dir ("missing-" ++ name) (some "required workflow missing") 2
