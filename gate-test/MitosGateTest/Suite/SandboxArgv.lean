@@ -9,11 +9,11 @@ public import MitosGateTest.Workspace
 
 /-!
 `MitosGate.Sandbox`'s policies, their path refusals and their command (#932). Layer 1 owns what
-runs in this process: the golden argument vectors of `argv` for the worker and the author policy,
+runs in this process: the golden argument vectors of `argv` for the worker, author and builder policy,
 the `--seconds` limits (`Policy.tighten`), the refusal table, the scratch overlaps and the path
 syntax (`AuthorPaths.make`, `AbsPath.parse`), and the file-system refusals of `authorPolicy` and
 `workerPolicy` on fixture directories: a symlink component, an absent path, a symlink or the wrong
-kind at each of the 9 author paths, a dangling or regular `scratch/home` and `scratch/tmp`, and a
+kind at each of the 9 author paths and the 5 builder paths, a dangling or regular `scratch/home` and `scratch/tmp`, and a
 reused scratch. No case starts `bwrap`: the two refusals of `Sandbox.spawn` here start nothing,
 `Suite.SandboxProbes` runs the launch under the real tools, and `Suite.SandboxAuthor` runs
 `mitos-gate sandbox author`. Each case keeps the name it had in #988's shell script.
@@ -201,6 +201,20 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
        "--core=0:0"]
       (gate :: "accept" :: tail))
 
+  let output := ws / ".lake"
+  IO.FS.createDir output
+  let builder := builderPolicy repo.toString tool.toString ws.toString
+  let lake := (tool / "bin" / "lake").toString
+  expectEq "builder argv" (argv (← builder) lake tail.toArray)
+    (golden "600" ["--disable-userns"]
+      ([tool, repo / "core", ws].map (("--ro-bind", ·.toString)) ++ [("--bind", output.toString)])
+      ["/home", "/tmp"]
+      [("PATH", tool.toString ++ "/bin:/usr/bin:/bin"), ("HOME", "/home"), ("TMPDIR", "/tmp"),
+       ("LAKE_NO_CACHE", "1")] ws.toString
+      ["--nproc=512:512", "--as=68719476736:68719476736", "--fsize=1073741824:1073741824",
+       "--core=0:0"]
+      (lake :: tail))
+
   -- The `--seconds` limits in the vector.
   for (label, secs) in [("worker minimum", 1), ("worker maximum", 300), ("worker", 3)] do
     let some p := (workerP.tighten secs).toOption | expect (label ++ " limit") false "refused"
@@ -218,6 +232,13 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
   refused "workspace equal to repo" (fx.author (workspace := repo)) "inside"
   refused "workspace outside repo" (fx.author (workspace := tool)) "inside"
   refused "author colon" (fx.author (toolchain := colonTool)) "colon"
+  let build := fun (toolchain workspace : FilePath) =>
+    builderPolicy repo.toString toolchain.toString workspace.toString
+  refused "builder workspace equal to repo" (build tool repo) "inside"
+  refused "builder workspace outside repo" (build tool scratch) "inside"
+  refused "builder workspace in core" (build tool fx.core) "overlaps"
+  refused "builder workspace holds the toolchain" (build (ws / "x") ws) "overlaps"
+  refused "builder colon" (build colonTool ws) "colon"
 
   -- A scratch directory that overlaps the repository, the toolchain or a mounted path.
   for p in overlaps do
@@ -250,6 +271,18 @@ def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun temp => do
     if wasDir then touch f else IO.FS.createDir f
     refused (label ++ " kind") policy "kind"
     if wasDir then IO.FS.removeFile f else IO.FS.removeDir f
+    IO.FS.rename saved f
+  for f in [repo, repo / "core", ws, tool, output] do
+    let saved : FilePath := f.withFileName (f.fileName.getD "" ++ ".saved")
+    let label := "builder " ++ (f.toString.drop (base.toString.length + 1)).toString
+    IO.FS.rename f saved
+    refused (label ++ " absent") builder (f.fileName.getD "")
+    Workspace.runOk "ln" #["-s", saved.toString, f.toString]
+    refused (label ++ " symlink") builder "real path"
+    IO.FS.removeFile f
+    touch f
+    refused (label ++ " kind") builder "kind"
+    IO.FS.removeFile f
     IO.FS.rename saved f
   for n in ["home", "tmp"] do
     let p := scratch / n

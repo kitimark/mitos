@@ -149,6 +149,7 @@ def suites : List Entry :=
     gateSuite "SandboxArgv" 700 [],
     gateSuite "SandboxAuthor" 58800 [.command "sandbox", .text "examples/acme/",
       .text "core/Mitos/", .follow "core/Mitos/Core.lean", .text ".gitignore"],
+    gateSuite "SandboxBuild" 3200 [.command "sandbox"],
     gateSuite "SandboxProbes" 98400 [.follow "gate-test/fixtures/sandbox/",
       .follow "core/Mitos/Core.lean"],
     gateSuite "SuitesVerify" 29700 [.command "suites"],

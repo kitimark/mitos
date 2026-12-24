@@ -267,7 +267,8 @@ kernel() {
 # The scorecard comment reads this lane's artifact. Prove takes this lane's result from the matrix.
 eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
-  step "Example workspace builds" bash -c 'cd examples/acme && lake build --wfail'
+  step "Example workspace builds in the sandbox, with no network and only its .lake writable" lake exe mitos-gate sandbox build --workspace examples/acme
+  step "The scorer takes every judged module from that build and elaborates none on the runner" lake --dir eval/score build --no-build acme/Models acme/Plugins
   step "eval/diff builds, its go.mod pins match the fetched GoMod files, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard

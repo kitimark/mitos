@@ -59,9 +59,10 @@ jobs:
       - name: Judged files pass gate 1 before any build
         id: judged
         run: lake exe mitos-gate accept --all --lint-only
-      - name: Example workspace builds
+      - name: Example workspace builds in the sandbox, with no network and only its .lake writable
+        id: acme
         if: ${{ success() && steps.judged.outcome == 'success' }}
-        run: cd examples/acme && lake build --wfail
+        run: lake exe mitos-gate sandbox build --workspace examples/acme
       - name: Every plugin in examples/acme/Plugins is accepted
         id: accept
         if: ${{ success() && steps.judged.outcome == 'success' }}
@@ -98,9 +99,11 @@ jobs:
         run: .github/scripts/nightly-baseline.sh
 
       - name: Scorecard of every fixture, its diff against main's numbers, and the most derivations any repo-level edge has
-        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.acme.outcome == 'success' }}
         shell: bash
         run: |
+          # The sandbox built every judged module, so the scorer elaborates none on the runner.
+          lake --dir eval/score build --no-build acme/Models acme/Plugins
           lake --dir eval/score build --wfail
           base=()
           if [ -f "$RUNNER_TEMP/base/numbers.tsv" ]; then base=("$RUNNER_TEMP/base/numbers.tsv"); fi

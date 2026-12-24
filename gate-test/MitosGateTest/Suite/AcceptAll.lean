@@ -186,10 +186,20 @@ where
 def lstrip (s : String) : String := String.ofList (s.toList.dropWhile pySpace)
 def strip (s : String) : String := String.ofList ((s.toList.dropWhile pySpace).reverse.dropWhile pySpace).reverse
 
-/-- `build`: `cd examples/acme && lake build|lake --dir eval/(?:score|diff) (?:build|exe)`. -/
+/-- The build of the example workspace in the sandbox (#720). -/
+def sandboxBuild : String := "lake exe mitos-gate sandbox build --workspace examples/acme"
+
+/-- A step that builds or runs judged files: the sandboxed build, one that skips the sandbox, or
+`lake --dir eval/(?:score|diff) (?:build|exe)`. -/
 def judgedBuild (s : String) : Bool :=
-  ["cd examples/acme && lake build", "lake --dir eval/score build", "lake --dir eval/score exe",
+  [sandboxBuild, "cd examples/acme && lake", "lake --dir examples/acme", "lake -d examples/acme",
+    "lake --dir eval/score build", "lake --dir eval/score exe",
     "lake --dir eval/diff build", "lake --dir eval/diff exe"].any (has s)
+
+/-- A build of the example workspace on the runner, in the ways a step would spell it. A guard
+against putting the old step back, not against a hostile workflow, which the owner reviews. -/
+def bareBuild (s : String) : Bool :=
+  ["cd examples/acme && lake", "lake --dir examples/acme", "lake -d examples/acme"].any (has s)
 
 def nameChar (c : Char) : Bool := ('a' ≤ c && c ≤ 'z') || c == '_'
 
@@ -338,15 +348,18 @@ def lintStepLine (l : String) : Bool :=
   let r := cs.drop pre.length
   pre.isPrefixOf cs && r.dropWhile (· != '"') == ("\" lake exe " ++ lintCall).toList
 
-/-- The checks of one workflow, `needed` the jobs that must hold a gated judged build. -/
+/-- The checks of one workflow, `needed` the jobs that must hold a gated judged build. The scorer,
+which takes the judged modules from the sandboxed build, waits for that build too. -/
 def workflowProblem (path : String) (text : String) (needed : List String) : Option String := Id.run do
   let mut current : Option String := none
   let mut lintId : Option String := none
+  let mut buildId : Option String := none
   let mut gated : List (Option String) := []
   for (job, t) in stepsOf text do
     if current != job then
       current := job
       lintId := none
+      buildId := none
     let jobName := job.getD "None"
     if has t lintCall then
       if continueOnError t then return some s!"{path} {jobName}: the lint step sets continue-on-error"
@@ -359,6 +372,13 @@ def workflowProblem (path : String) (text : String) (needed : List String) : Opt
       | some i =>
         if !has t s!"steps.{i}.outcome == 'success'" then
           return some s!"{path} {jobName}: a judged build does not require {i} to succeed"
+      if bareBuild t then return some s!"{path} {jobName}: the example workspace builds outside the sandbox"
+      if has t sandboxBuild then buildId := idOf t
+      if has t "lake --dir eval/score" then
+        let some b := buildId
+          | return some s!"{path} {jobName}: the scorer has no sandboxed build with an id before it"
+        if !has t s!"steps.{b}.outcome == 'success'" then
+          return some s!"{path} {jobName}: the scorer does not require {b} to succeed"
       gated := gated ++ [job]
   let missing := needed.filter fun j => !gated.contains (some j)
   if missing.isEmpty then return none
@@ -375,7 +395,9 @@ def lintFirst (lanesText ciText nightlyText : String) : Option String := Id.run 
   let fs := funcs src
   let some lane := fs.lookup "eval_lane"
     | return some s!"{lanesPath}: eval_lane does not build the example workspace"
-  if !judgedBuild lane then
+  if bareBuild src then
+    return some s!"{lanesPath}: the example workspace builds outside the sandbox"
+  if !has lane sandboxBuild then
     return some s!"{lanesPath}: eval_lane does not build the example workspace"
   let kept := (splitlines lane).filter fun l => !(strip l).isEmpty && !(lstrip l).startsWith "#"
   let some first := kept.head? | return some s!"{lanesPath}: eval_lane has no line"
@@ -653,10 +675,12 @@ def lintMutations (live : Tree) : CheckM Unit := do
   let ci := (live.workflows.lookup "ci.yml").getD ""
   let nightly := (live.workflows.lookup "nightly.yml").getD ""
   let lintLine := "  step \"Judged files pass gate 1 before any build\" lake exe mitos-gate accept --all --lint-only\n"
-  let buildLine := "  step \"Example workspace builds\" bash -c 'cd examples/acme && lake build --wfail'\n"
+  let buildLine := "  step \"Example workspace builds in the sandbox, with no network and only its .lake writable\" " ++
+    sandboxBuild ++ "\n"
+  let bareLine := "  step \"Example workspace builds\" bash -c 'cd examples/acme && lake build --wfail'\n"
   let lanes := live.lanes
   let gatedBuild := "        if: ${{ success() && steps.judged.outcome == 'success' }}\n" ++
-    "        run: cd examples/acme && lake build --wfail\n"
+    s!"        run: {sandboxBuild}\n"
   let diffLint := "      - name: Judged files pass gate 1 before any build\n        id: judged\n" ++
     "        run: lake exe mitos-gate accept --all --lint-only\n\n      - name: Build eval/diff"
   let cases : List (String × String × String × String × Option String) :=
@@ -681,13 +705,18 @@ def lintMutations (live : Tree) : CheckM Unit := do
       ("M8 a judged build outside a function",
         replaceOnce lanes "# --- dispatch" "lake --dir eval/score build\n# --- dispatch", ci, nightly,
         some "a judged build runs outside a function"),
+      ("M9 the lane builds the workspace on the runner", replaceOnce lanes buildLine bareLine, ci, nightly,
+        some "ci-lane.sh: the example workspace builds outside the sandbox"),
+      ("M10 the lane builds the workspace on the runner too",
+        replaceOnce lanes buildLine (buildLine ++ bareLine), ci, nightly,
+        some "ci-lane.sh: the example workspace builds outside the sandbox"),
       ("W1 the lint step has no id", lanes, ci, replaceOnce nightly "        id: judged\n" "",
         some "nightly.yml full: the lint step has no id"),
       ("W2 the lint step may fail", lanes, ci,
         replaceOnce nightly "        id: judged\n" "        id: judged\n        continue-on-error: true\n",
         some "nightly.yml full: the lint step sets continue-on-error"),
       ("W3 a judged build does not wait for the lint", lanes, ci,
-        replaceOnce nightly gatedBuild "        run: cd examples/acme && lake build --wfail\n",
+        replaceOnce nightly gatedBuild s!"        run: {sandboxBuild}\n",
         some "nightly.yml full: a judged build does not require judged to succeed"),
       ("W4 a job's judged build waits on another job's lint", lanes, ci,
         replaceOnce nightly diffLint "      - name: Build eval/diff",
@@ -696,6 +725,15 @@ def lintMutations (live : Tree) : CheckM Unit := do
         replaceOnce ci "  scorecard-comment:\n"
           "  extra:\n    steps:\n      - run: cd examples/acme && lake build\n  scorecard-comment:\n",
         nightly, some "ci.yml extra: a judged build has no lint step before it"),
+      ("W7 nightly builds the workspace on the runner", lanes, ci,
+        replaceOnce nightly s!"        run: {sandboxBuild}\n"
+          "        run: cd examples/acme && lake build --wfail\n",
+        some "nightly.yml full: the example workspace builds outside the sandbox"),
+      ("W8 the sandboxed build has no id", lanes, ci, replaceOnce nightly "        id: acme\n" "",
+        some "nightly.yml full: the scorer has no sandboxed build with an id before it"),
+      ("W9 the scorer does not wait for the sandboxed build", lanes, ci,
+        replaceOnce nightly " && steps.acme.outcome == 'success'" "",
+        some "nightly.yml full: the scorer does not require acme to succeed"),
       ("W6 nightly's diff job is gone", lanes, ci, replaceOnce nightly "\n  diff:\n" "\n  difference:\n",
         some "nightly.yml: no gated judged build in diff") ]
   for (name, l, c, n, want) in cases do

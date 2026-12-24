@@ -67,6 +67,10 @@ def usage : String := s!"usage:
                                                  run accept under the sandbox's author policy, as
                                                  lake exe mitos-gate sandbox author ... from the
                                                  repository; a new scratch directory is kept
+  mitos-gate sandbox build --workspace <dir>     run lake build --wfail on a workspace with no network
+                                                 and only its .lake writable, as lake exe mitos-gate
+                                                 sandbox build ... from the repository. Core and what
+                                                 the workspace imports must be built already
   mitos-gate extract run --workspace <dir> --plugin <P> [--mitos-root <dir>] [--seconds N] [--keep] <file>...
                                                  run a plugin's worker on each file: one line of
                                                  JSON per file, in order, with its status and its marks
