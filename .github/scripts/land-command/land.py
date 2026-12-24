@@ -422,20 +422,42 @@ CI_RUNS = "actions/workflows/ci.yml/runs?event=pull_request&head_sha={}&per_page
 ACTIVE = ("queued", "in_progress", "waiting", "requested", "pending")
 
 
-def ci_settled(number):
-    """Every ci run on the PR's head has finished. A push that moves both a stacked PR and the
-    branch it targets sends the PR two synchronize events, so its head gets two ci runs. GitHub's
-    merge check reads the newer run, while the check rollup shows only the gate that exists, so a
-    newer run that has not reached its gate job is invisible there (stack 1296: "Required status
-    check gate is expected")."""
+def ci_runs(number):
+    """The ci runs on the PR's head, oldest first. A push that moves both a stacked PR and the
+    branch it targets sends the PR two synchronize events, so its head gets two ci runs, and the newer
+    one cancels the older (cancel-superseded in ci.yml)."""
     head = get(f"pulls/{number}")["head"]["sha"]
     require(valid_commit_id(head), "invalid PR head")
     runs = get(CI_RUNS.format(head))
     rows = runs.get("workflow_runs") if isinstance(runs, dict) else None
     require(isinstance(rows, list) and runs.get("total_count") == len(rows) <= 100
             and all(isinstance(run, dict) and run.get("head_sha") == head
-                    and run.get("status") in ACTIVE + ("completed",) for run in rows), "unreadable ci runs")
-    return not any(run["status"] in ACTIVE for run in rows)
+                    and run.get("status") in ACTIVE + ("completed",) and positive(run.get("id"))
+                    for run in rows), "unreadable ci runs")
+    return sorted(rows, key=lambda run: run["id"])
+
+
+def settled(runs):
+    return not any(run["status"] in ACTIVE for run in runs)
+
+
+def ci_settled(number):
+    """Every ci run on the PR's head has finished. GitHub's merge check reads the newer run, while the
+    check rollup shows only the gate that exists, so a newer run that has not reached its gate job is
+    invisible there (stack 1296: "Required status check gate is expected")."""
+    return settled(ci_runs(number))
+
+
+def newest_gate_passed(runs):
+    """The gate job of the newest of several ci runs on one head passed. A cancelled older run leaves
+    a red gate on the head, and GitHub judges the newer run."""
+    if len(runs) < 2:
+        return False
+    answer = get(f"actions/runs/{runs[-1]['id']}/jobs?per_page=100")
+    jobs = answer.get("jobs") if isinstance(answer, dict) else None
+    require(isinstance(jobs, list) and answer.get("total_count") == len(jobs) <= 100
+            and all(isinstance(job, dict) for job in jobs), "unreadable ci jobs")
+    return [job.get("conclusion") for job in jobs if job.get("name") == "gate"] == ["success"]
 
 
 def checks_passed(number, source):
@@ -449,14 +471,23 @@ def checks_passed(number, source):
     if result.returncode and (result.returncode != 1 or not result.stdout.strip()):
         result.check_returncode()
     checks = json.loads(result.stdout)
+    overruled = False
     for check in checks:
         if check["state"] == "ACTION_REQUIRED":
             continue
         if check["bucket"] not in ("pending", "pass", "skipping"):
+            if check["name"] == "gate":
+                runs = ci_runs(number)
+                if not settled(runs):
+                    return False
+                if newest_gate_passed(runs):
+                    overruled = True
+                    continue
             raise Stop(f"a required check of PR #{number} did not pass", "checks")
     if not (bool(checks) and all(check["state"] != "ACTION_REQUIRED" and check["bucket"] != "pending" for check in checks)):
         return False
-    result.check_returncode()
+    if not overruled:
+        result.check_returncode()
     return True
 
 

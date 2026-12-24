@@ -142,10 +142,12 @@ Even a stack with one open PR follows this path. Standalone PRs already ready to
 
 3. It waits up to 90 minutes for the required checks at the head of every PR in the scope, and for
    every `ci` run on each of those heads to finish, reading the commands and the PRs again each
-   time. A push that moves a stacked PR and the branch it targets starts two `ci` runs on its head,
-   and GitHub's merge check reads the newer one while the check rollup shows only the `gate` that
-   already exists (stack 1296). A failed check, a moved branch, a retargeted PR or a moved `main`
-   stops the job.
+   time. A push that moves a stacked PR and the branch it targets starts two `ci` runs on its head.
+   The newer one cancels the older (`cancel-superseded` in `ci.yml`), which can leave a red `gate`.
+   GitHub's merge check reads the newer run, while the check rollup shows only a `gate` that already
+   exists (stack 1296). So a red `gate` stops the job only once no `ci` run on the head is going and
+   the newest run has no green `gate`. Another failed check, a moved branch, a retargeted PR or a
+   moved `main` stops it at once.
 4. It requests a squash merge of the commanded PR with `PUT /pulls/{n}/merge-async`
    (`direct_merge`, `bypass_rules` false, `sha` set to the head). For a stacked PR GitHub merges it
    and every open PR below it, bottom-up, one squash commit each, and applies branch protection to
