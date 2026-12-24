@@ -560,7 +560,8 @@ open Lean in
 def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
-    if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf n then acc.push n else acc) #[]
+    if c.isTheorem && (`MitosGate.Sandbox).isPrefixOf (privateToUserName n) then acc.push n
+    else acc) #[]
   for required in [``AuthorPaths.make_scratch_apart, ``BuilderPaths.make_workspace_apart,
       ``builder_writes, ``workerWithLinks_spec,
       ``workerWithLinks_none, ``argv_eq, ``launchPrefix_head,
