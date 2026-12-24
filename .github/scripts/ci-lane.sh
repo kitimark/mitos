@@ -223,6 +223,8 @@ rules() {
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
   step "The pstack sync and check scripts copy upstream bytes and refuse a changed one" .claude/scripts/pstack.test.sh
   step "Changed vendored pstack bytes match their pinned upstream commit" .claude/scripts/check-pstack.sh --if-changed
+  step "The tests of the agent hooks and scripts" .github/scripts/agent-tests.sh
+  step "A failing agent test, a new one and a folder with none fail that step" .github/scripts/agent-tests.test.sh
   step "A never-started jobless run does not fail cancel-superseded" .github/scripts/cancel-superseded.test.sh
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "A command that setup starts in the background fails the step that waits for it, with its log" .github/scripts/background.test.sh
