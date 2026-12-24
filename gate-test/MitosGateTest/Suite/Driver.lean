@@ -70,6 +70,25 @@ def exitCase (name : String) (suites : List Suite) (args : List String) (code : 
   expect name (got == code && (out.splitOn part).length > 1)
     s!"exit {got}, want {code} and {repr part}; output: {out}"
 
+/-- A commit with the flags of `Workspace.git` starts no maintenance, which could outlive the commit
+and race the removal of the scratch repository (#1044). The control turns maintenance back on, in the
+foreground, to show that the trace names it. -/
+def maintenanceCase : CheckM Unit := do
+  let (config, control, trace) ← IO.FS.withTempDir fun repo => do
+    makeRepo repo [passing]
+    let commit (extra : Array String) : IO String := do
+      let out ← Workspace.runProc "git" (Workspace.gitFlags repo ++ extra ++
+        #["commit", "-q", "--allow-empty", "-m", "traced"]) none #[("GIT_TRACE", some "1")]
+      return out.stderr
+    let config (key : String) : IO String :=
+      Workspace.git repo #["config", "--default", "unset", "--get", key]
+    return ((← config "maintenance.auto", ← config "gc.auto"),
+      ← commit #["-c", "maintenance.auto=true", "-c", "maintenance.autoDetach=false"], ← commit #[])
+  expectEq "Workspace.git turns automatic maintenance and gc off" config ("false", "0")
+  expectContains "control: with maintenance on, the trace of a commit names it" control "maintenance run"
+  expect "a commit in a scratch repository starts no maintenance"
+    (trace.contains "commit" && !trace.contains "maintenance run") trace
+
 /-- `a` and `b` are in `out`, and the first `a` comes before every `b`. -/
 def comesBefore (out a b : String) : Bool :=
   match out.splitOn a with
@@ -147,6 +166,7 @@ def slotsCase : CheckM Unit := do
 def run (ctx : Context) : CheckM Unit := do
   casesCase
   slotsCase
+  maintenanceCase
   runSuiteCase "a suite whose checks pass passes" passing [("passes", .pass)]
   runSuiteCase "a failed check fails the suite" failing [("fails", .fail)]
   runSuiteCase "a suite that records no check fails" empty [("the suite records a check", .fail)]

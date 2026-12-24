@@ -184,7 +184,7 @@ def prepareCopy (root tmp : FilePath) : CheckM FilePath := do
   copyFile (root / "lean-toolchain") (toy / "lean-toolchain")
   discard <| git toy #["add", "ToyPkg.lean", "lakefile.toml", "lean-toolchain"]
   discard <| git toy #["-c", "user.email=packages-test@mitos.local", "-c", "user.name=packages-test",
-    "commit", "-q", "-m", "toy"]
+    "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "-m", "toy"]
   let rev := (← git toy #["rev-parse", "HEAD"]).trimAscii.toString
   let wt := tmp / "wt"
   copyTree (root / "core") (wt / "core")

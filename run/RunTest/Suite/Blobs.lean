@@ -84,8 +84,8 @@ def fixture (dir : System.FilePath) : IO Unit := do
   discard <| sh dir "chmod" #["+x", "run.sh"]
   discard <| sh dir "ln" #["-s", "go.mod", "link"]
   discard <| sh dir "git" #["add", "."]
-  discard <| sh dir "git" #["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet",
-    "-m", "fixture"]
+  discard <| sh dir "git" #["-c", "user.name=t", "-c", "user.email=t@t",
+    "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "--quiet", "-m", "fixture"]
 
 def ioChecks : IO (List (String × Bool)) := do
   let tmp ← IO.FS.createTempDir

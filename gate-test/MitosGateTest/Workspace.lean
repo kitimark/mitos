@@ -86,11 +86,17 @@ def runGate (root : FilePath) (args : Array String) (cwd : Option FilePath := no
     IO IO.Process.Output :=
   runProc (gateBin root).toString args cwd env timeoutMs
 
-/-- Run Git in `dir` with a fixed identity, no signing and no hooks, and fail on a non-zero exit. -/
+/-- The flags of every Git call in a scratch repository: a fixed identity, no signing, no hooks and no
+automatic maintenance. A commit starts maintenance, which newer Git runs in the background, and the
+files it adds and drops under `.git` make a `removeDirAll` at the same time throw (#1044). -/
+def gitFlags (dir : FilePath) : Array String :=
+  #["-C", dir.toString, "-c", "user.name=mitos-test", "-c", "user.email=mitos-test@example.invalid",
+    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "init.defaultBranch=main",
+    "-c", "maintenance.auto=false", "-c", "gc.auto=0"]
+
+/-- Run Git in `dir` with `gitFlags`, and fail on a non-zero exit. -/
 def git (dir : FilePath) (args : Array String) : IO String := do
-  let out ← runProc "git" (#["-C", dir.toString, "-c", "user.name=mitos-test",
-    "-c", "user.email=mitos-test@example.invalid", "-c", "commit.gpgsign=false",
-    "-c", "core.hooksPath=/dev/null", "-c", "init.defaultBranch=main"] ++ args)
+  let out ← runProc "git" (gitFlags dir ++ args)
   unless out.exitCode == 0 do
     throw <| IO.userError s!"git {args.toList.headD ""} failed (exit {out.exitCode}): {out.stderr}"
   return MitosGate.trim out.stdout

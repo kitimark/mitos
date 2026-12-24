@@ -114,11 +114,6 @@ structure Fx where
 
 namespace Fx
 
-/-- The flags of `Workspace.git`. -/
-def flags (repo : FilePath) : Array String :=
-  #["-C", repo.toString, "-c", "user.name=mitos-test", "-c", "user.email=mitos-test@example.invalid",
-    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "init.defaultBranch=main"]
-
 /-- The script's `g`, which fails on a non-zero exit. -/
 def g (fx : Fx) (args : Array String) : IO String := do
   Workspace.git (← fx.repo.get) args
@@ -126,7 +121,7 @@ def g (fx : Fx) (args : Array String) : IO String := do
 /-- Git in the repository with `env`, its standard output as bytes, whatever it exits with. -/
 def gBin (fx : Fx) (args : Array String) (env : Array (String × Option String) := #[]) :
     IO (UInt32 × ByteArray) := do
-  runBin "git" (flags (← fx.repo.get) ++ args) env
+  runBin "git" (Workspace.gitFlags (← fx.repo.get) ++ args) env
 
 /-- Write `text` to `rel` in the repository. -/
 def put (fx : Fx) (rel text : String) : IO Unit := do
@@ -178,7 +173,7 @@ def rest (fx : Fx) (base head : String) : IO String := do
 /-- The first field of each line of `git patch-id` over `diff`, as the script's `cut -d' ' -f1`. -/
 def patchId (fx : Fx) (diff : ByteArray) (verbatim : Bool)
     (env : Array (String × Option String) := #[]) : IO String := do
-  let (_, p) ← runBin "git" (flags (← fx.repo.get) ++
+  let (_, p) ← runBin "git" (Workspace.gitFlags (← fx.repo.get) ++
     (if verbatim then #["patch-id", "--verbatim"] else #["patch-id"])) env (some diff)
   let ls := ((latin1 p).splitOn "\n").filter (!·.isEmpty)
   return chomp ("\n".intercalate (ls.map fun l => (l.splitOn " ").headD ""))
