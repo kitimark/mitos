@@ -1,5 +1,5 @@
 why=Swaps the branches of the shared-origin test, so an edge between facts of different origins drops the provision's origin.
 breaks=resolve_assumptions_exact
-file=Mitos/Impl/Resolve.lean
-find=[r.origin, p.origin].dedup
-replace=if r.origin = p.origin then [r.origin, p.origin] else [r.origin]
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=(if d.origins.all (d.origins.head? == some ·) then d.origins else d.origins.take 1)

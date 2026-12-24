@@ -1,25 +1,24 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-def loc (id : Nat) (repo : String) (kind : FactKind) : Located :=
-  { id, repo, rev := "", path := "", origin := .extractor "x",
-    fact := { kind, ident := ⟨"npm", "lib"⟩, span := ⟨0, 0⟩ } }
+def fs : Scan := { placed := [needDb, { haveDb with repo := "web" }] }
 
-def fs : List Located := [loc 0 "a" .requires, loc 1 "a" .provides]
-
-theorem resolve_complete : ¬ Spec.Complete Impl.resolve := by
+theorem resolve_complete : ¬ Complete Impl.Rules.resolve := by
   intro h
-  have := h fs (by unfold WellFormed; decide)
+  have := h.at .dependency chainTable_ok (S := fs) (by decide)
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
-theorem resolve_unresolved_exact : ¬ Spec.UnresolvedExact Impl.resolve := by
+theorem resolve_unresolved_exact : ¬ UnresolvedExact Impl.Rules.resolve := by
   intro h
-  have := h fs (by unfold WellFormed; decide) 0
+  have := h chainTable fs .dependency chainTable_ok (by decide) 0
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
 end Mitos.Refute

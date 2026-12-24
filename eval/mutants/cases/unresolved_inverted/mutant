@@ -1,5 +1,5 @@
 why=Inverts the unresolved test, so requirements with a provider are listed as unresolved and those without one vanish.
-breaks=resolve_unresolved_exact
-file=Mitos/Impl/Resolve.lean
-find=allEnds.isEmpty
-replace=!allEnds.isEmpty
+breaks=resolve_subjects_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=((S.placed.filter a.asks).map (findingOf k a rests)).filterMap fun f => if f.answers.isEmpty then none else some { f with answers := [] }

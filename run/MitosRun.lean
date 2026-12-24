@@ -6,8 +6,7 @@ public import MitosRun.CatFile
 public import MitosRun.Git
 public import MitosRun.Extract
 public import MitosRun.Admit
-public import MitosRun.GraphFast
-public import MitosRun.ResolveIndexed
+public import MitosRun.Evidence
 public import MitosRun.Graph
 public import MitosRun.Output
 public import MitosRun.WorkerResponse
@@ -27,8 +26,12 @@ module: the build of `MitosRun` fails when its imports load a `Mitos.*` module o
 def MitosRun.coreModules : List String :=
   ["Mitos.Core", "Mitos.Core.Fact", "Mitos.Core.Graph", "Mitos.Core.Lines", "Mitos.Core.ModelExamples",
     "Mitos.Core.Obligations", "Mitos.Core.Observation", "Mitos.Core.Role",
-    "Mitos.Core.Spec.Derivations", "Mitos.Core.Spec.Observation", "Mitos.Core.Spec.Resolve", "Mitos.Core.Spec.Run", "Mitos.Impl.Resolve",
-    "Mitos.Proofs.Resolve.Basic", "Mitos.Proofs.Resolve.Edges", "Mitos.Proofs.Run"]
+    "Mitos.Core.Spec.Observation", "Mitos.Core.Spec.Rules", "Mitos.Core.Spec.Rules.Evidence",
+    "Mitos.Core.Spec.Rules.Go", "Mitos.Core.Spec.Rules.Obligation", "Mitos.Core.Spec.Rules.Theorems",
+    "Mitos.Core.Spec.Run", "Mitos.Impl.Rules.Impact", "Mitos.Impl.Rules.Index",
+    "Mitos.Impl.Rules.Lookup", "Mitos.Impl.Rules.Resolve", "Mitos.Impl.Rules.Types", "Mitos.Proofs.Rules",
+    "Mitos.Proofs.Rules.Impact", "Mitos.Proofs.Rules.Indexed", "Mitos.Proofs.Rules.Plain",
+    "Mitos.Proofs.Rules.Resolve"]
 
 open Lean Elab Command in
 run_cmd do

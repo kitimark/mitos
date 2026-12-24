@@ -1,15 +1,15 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
-open Mitos.Spec.Adequacy
-open Mitos.Spec.Chains
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-theorem resolve_sound : ¬ Spec.Sound Impl.resolve := by
+theorem edges_exact : ¬ EdgesExact Impl.Rules.resolve Impl.Rules.edges := by
   intro h
-  have := h [Spec.Adequacy.req, Spec.Adequacy.prov] (by unfold WellFormed; decide)
+  have := h Go.table small Go.table_ok (by decide) edge
   revert this
+  simp only [Impl.Rules.edges, edgesOf, Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
 end Mitos.Refute

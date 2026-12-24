@@ -1,5 +1,5 @@
-why=Looks up providers for every fact, not only requirements, so a provision gets an edge to itself.
+why=Takes an observation of any type for the step after the subject, so a requirement is its own provider.
 breaks=resolve_sound
-file=Mitos/Impl/Resolve.lean
-find=  fs.filter (matchesB r)
-replace=  fs.filter fun p => p.fact.kind == .provides && p.fact.ident == r.fact.ident
+file=Mitos/Impl/Rules/Index.lean
+find=(c : List Placed) : List Placed :=
+replace=(c : List Placed) : List Placed := let st := if c.length == 1 then { st with types := ix.byType.all.map (·.obs.type) } else st;

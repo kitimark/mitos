@@ -1,0 +1,5 @@
+why=Never looks for a gap, so an answer that a file nobody read could change is confirmed and says nothing of it.
+breaks=resolve_gaps_exact resolve_status_honest
+file=Mitos/Impl/Rules/Resolve.lean
+find=let gaps := a.gapsAt k s
+replace=let gaps : List Gap := []

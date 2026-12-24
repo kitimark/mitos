@@ -1,23 +1,15 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples
 
-def Mitos.Refute.bogus : Edge :=
-  { requiringRepo := "a", providingRepo := "b", ident := ⟨"npm", "lib"⟩, scope := .runtime,
-    key := .direct 0 1, assumes := [], status := .inferred }
+def Mitos.Refute.bad : Finding := { good with answers := [{ answer with assumes := [] }] }
 
-def Mitos.Impl.resolve : Resolver := fun _ => { edges := [Mitos.Refute.bogus], unresolved := [] }
+def Mitos.Impl.Rules.resolve : Rules.Resolver := always Mitos.Refute.bad
 
-def Mitos.Refute.loc (id : Nat) (repo : String) (kind : FactKind) : Located :=
-  { id, repo, rev := "", path := "", origin := .extractor "x",
-    fact := { kind, ident := ⟨"npm", "lib"⟩, span := ⟨0, 0⟩ } }
+/-- The other hole of that module. -/
+def Mitos.Impl.Rules.edges : Table → Scan → List Edge := fun _ _ => []
 
-theorem Mitos.Refute.resolve_assumptions_exact : ¬ Spec.AssumptionsExact Impl.resolve := by
-  intro h
-  have := h [Mitos.Refute.loc 0 "a" .requires, Mitos.Refute.loc 1 "b" .provides]
-    (by unfold WellFormed; decide) Mitos.Refute.bogus (List.mem_singleton_self _)
-    (Chain.direct (Mitos.Refute.loc 0 "a" .requires) (Mitos.Refute.loc 1 "b" .provides))
-    (by decide) rfl
-  revert this
-  decide
+theorem Mitos.Refute.resolve_assumptions_exact : ¬ AssumptionsExact Impl.Rules.resolve :=
+  forgetful_not_exact

@@ -2,6 +2,7 @@ module
 
 public import Lean.Data.Json
 public import MitosRun.Graph
+public import Std.Data.HashSet
 
 @[expose] public section
 
@@ -16,29 +17,29 @@ namespace MitosRun
 open Lean (Json ToJson FromJson toJson fromJson?)
 open Mitos
 
-deriving instance ToJson, FromJson for Mitos.Identity, Mitos.Scope, Mitos.Role, Mitos.Exclusion, Mitos.Span, Mitos.FactKind, Mitos.Fact, Mitos.Assumption, Mitos.Located,
-  Mitos.Derivation, Mitos.Status, Mitos.RepoKey, Mitos.Edge, Mitos.Chain, Mitos.Field, Mitos.Observation,
-  Mitos.Part, Mitos.KeyRule, Mitos.Shape, Mitos.ObsType, Mitos.Run.Mark, Mitos.Run.Placed,
-  Mitos.Run.ViewRow, Mitos.Run.Evidence
+deriving instance ToJson, FromJson for Mitos.Identity, Mitos.Scope, Mitos.Role, Mitos.Exclusion, Mitos.Span, Mitos.Assumption, Mitos.Status,
+  Mitos.Field, Mitos.Observation, Mitos.Part, Mitos.KeyRule, Mitos.Shape, Mitos.ObsType, Mitos.Run.Mark,
+  Mitos.Run.Placed, Mitos.Rules.Key, Mitos.Rules.Edge
 
 deriving instance ToJson, FromJson for Plugin, Repo, MarksProblem, FileEnd, Skip, FileRow,
-  SkipRow, ExcludedRow, PinRow, RefusedRow
+  SkipRow, ExcludedRow, PinRow, RefusedRow, RuleRow
 
 /-- graph.json. `observations` is `Run.admit rs`, each with its type, its fields and the bytes of each
-field, and `plugins` holds the types that each model declares. `edges` is `Run.graph Impl.resolve` of
-the facts that `view` makes of the observations (`GraphJson.facts`, `build_facts`, `build_evidence`),
-and each chain carries its facts. An id in `unresolved` is that of an observation. `skipped` and the
+field, and `plugins` holds the types that each model declares. `edges` is `Impl.Rules.edges` of the
+observations and of what the scan did not read (`build_edges`). An edge names its rule and the ids of
+its chain, and `GraphJson.evidence` reads the chain back from them. `rules` says which types the steps of
+each rule take. An id in `unresolved` is that of an observation. `skipped` and the
 observations with `gap` list what the scan could not read, and `excluded` the files that a model's
 policy leaves out. `run/check-evidence.sh` reads each field back with git. -/
 structure GraphJson where
-  version : Nat := 3
+  version : Nat := 4
   repos : List Repo
   plugins : List Plugin
-  view : List Run.ViewRow
+  rules : List RuleRow
   readings : Nat
   observations : List Run.Placed
   refused : List RefusedRow
-  edges : List Run.Evidence
+  edges : List Rules.Edge
   unresolved : List Nat
   files : List FileRow
   skipped : List SkipRow
@@ -48,44 +49,63 @@ structure GraphJson where
   pinnedPairs : List (String × String)
   deriving ToJson, FromJson
 
-/-- The facts that the resolver read, by the report's own `view`. -/
-def GraphJson.facts (g : GraphJson) : List Located := g.observations.filterMap (Run.view g.view)
+/-- Each edge with its chain, read back from the ids that the edge stores. -/
+def GraphJson.evidence (g : GraphJson) : List Rules.Evidence :=
+  MitosRun.evidence g.observations g.edges
 
 /-- The forms that a model recognises and does not support. -/
 def GraphJson.gaps (g : GraphJson) : List Run.Placed := g.observations.filter (·.gap)
 
-/-- The observations that are no gap and that the view makes no fact of, such as those of a type that
-`rows` has no row for. The resolver never saw them, so an answer does not cover them. -/
-def unviewed (rows : List Run.ViewRow) (ps : List Run.Placed) : List Run.Placed :=
-  ps.filter fun p => !p.gap && (Run.view rows p).isNone
+/-- Whether some step of a rule reads observations like `p`. A step finds them by type and key. -/
+def readBy (rows : List RuleRow) (p : Run.Placed) : Bool :=
+  p.ident.isSome && rows.any (·.steps.any (·.contains p.obs.type))
 
-theorem mem_unviewed {rows : List Run.ViewRow} {ps : List Run.Placed} {p : Run.Placed} :
-    p ∈ unviewed rows ps ↔ p ∈ ps ∧ p.gap = false ∧ Run.view rows p = none := by
-  simp [unviewed]
+/-- The observations that are no gap, that no rule reads and that are not listed as unresolved, so
+nothing in the answers speaks of them. -/
+def unused (rows : List RuleRow) (unresolved : List Nat) (ps : List Run.Placed) : List Run.Placed :=
+  let asked := Std.HashSet.ofList unresolved
+  ps.filter fun p => !p.gap && !readBy rows p && !asked.contains p.id
 
-def GraphJson.unviewed (g : GraphJson) : List Run.Placed := MitosRun.unviewed g.view g.observations
+theorem mem_unused {rows : List RuleRow} {unresolved : List Nat} {ps : List Run.Placed}
+    {p : Run.Placed} : p ∈ unused rows unresolved ps ↔
+      p ∈ ps ∧ p.gap = false ∧ readBy rows p = false ∧ p.id ∉ unresolved := by
+  simp [unused, and_assoc]
 
-/-- No observation leaves the answers in silence: each one is a gap, gives a fact, or is listed as
-unviewed. -/
+def GraphJson.unused (g : GraphJson) : List Run.Placed :=
+  MitosRun.unused g.rules g.unresolved g.observations
+
+/-- No observation leaves the answers in silence: each one is a gap, is read by a rule, is listed as
+unresolved, or is listed as unused. -/
 theorem GraphJson.observation_accounted (g : GraphJson) {p : Run.Placed} (h : p ∈ g.observations) :
-    p ∈ g.gaps ∨ (∃ f ∈ g.facts, Run.view g.view p = some f) ∨ p ∈ g.unviewed := by
-  cases hg : p.gap with
-  | true => exact .inl (by simp [gaps, h, hg])
-  | false =>
-    cases hv : Run.view g.view p with
-    | none => exact .inr (.inr (mem_unviewed.2 ⟨h, hg, hv⟩))
-    | some f => exact .inr (.inl ⟨f, List.mem_filterMap.2 ⟨p, h, hv⟩, rfl⟩)
+    p ∈ g.gaps ∨ readBy g.rules p = true ∨ p.id ∈ g.unresolved ∨ p ∈ g.unused := by
+  by_cases hg : p.gap = true
+  · exact .inl (by simp [gaps, h, hg])
+  by_cases hr : readBy g.rules p = true
+  · exact .inr (.inl hr)
+  by_cases hu : p.id ∈ g.unresolved
+  · exact .inr (.inr (.inl hu))
+  · exact .inr (.inr (.inr (mem_unused.2 ⟨h, by simpa using hg, by simpa using hr, hu⟩)))
+
+/-- With the rows of the table, every observation that a step takes is one that a rule reads, so none of
+a chain is listed as unused. -/
+theorem readBy_of_takes {r : Rules.Rule} (hr : r ∈ table.rules .dependency) {st : Rules.Step}
+    (hs : st ∈ r.steps) {c : List Run.Placed} {p : Run.Placed} (h : st.takes c p = true)
+    (hi : p.ident.isSome) : readBy ruleRows p = true := by
+  simp only [readBy, hi, Bool.true_and, List.any_eq_true]
+  refine ⟨_, List.mem_map_of_mem hr, _, List.mem_map_of_mem hs, ?_⟩
+  simp only [Rules.Step.takes, Bool.and_eq_true] at h
+  exact h.1.1.1.2
 
 def GraphJson.ofReport (r : Report) : GraphJson :=
-  { repos := r.repos, plugins := r.plugins, view := viewRows,
+  { repos := r.repos, plugins := r.plugins, rules := ruleRows,
     readings := r.readings, observations := r.graph.observations,
-    refused := r.graph.refused, edges := r.graph.evidence, unresolved := r.graph.unresolved, files := r.files,
+    refused := r.graph.refused, edges := r.graph.edges, unresolved := r.graph.unresolved, files := r.files,
     skipped := r.skipped, excluded := r.excluded, notUtf8Paths := r.notUtf8Paths, pinned := r.pins,
     pinnedPairs := r.pairs }
 
-/-- The facts are not stored, and a reader finds the resolver's own. -/
-theorem GraphJson.ofReport_facts (g : Gathered) :
-    (ofReport (assemble g)).facts = (assemble g).graph.facts := rfl
+/-- The chains are not stored, and a reader finds the resolver's own. -/
+theorem GraphJson.ofReport_evidence (g : Gathered) :
+    (ofReport (assemble g)).evidence = (assemble g).graph.evidence := rfl
 
 /-! ## graph.md -/
 
@@ -160,8 +180,8 @@ theorem plain_countLine {label : String} (h : Plain label) (n : Nat) : Plain (co
 
 /-- The pairs (requiring, providing) of the edges with the number of edges of each, in the order
 of their first edge. -/
-def pairCounts (ev : List Run.Evidence) : List ((String × String) × Nat) :=
-  let ps := ev.map fun x => (x.edge.requiringRepo, x.edge.providingRepo)
+def pairCounts (es : List Rules.Edge) : List ((String × String) × Nat) :=
+  let ps := es.map fun e => (e.requiringRepo, e.providingRepo)
   ps.dedup.map fun p => (p, ps.count p)
 
 def pairLine (p : (String × String) × Nat) : String :=
@@ -172,8 +192,8 @@ def mdHead (r : Report) : List String :=
     countLine "repositories" r.repos.length, countLine "plugins" r.plugins.length,
     countLine "readings" r.readings, countLine "observations" r.graph.observations.length,
     countLine "gaps" (r.graph.observations.countP (·.gap)),
-    countLine "unviewed" (unviewed viewRows r.graph.observations).length,
-    countLine "refused" r.graph.refused.length, countLine "edges" r.graph.evidence.length,
+    countLine "unused" (unused ruleRows r.graph.unresolved r.graph.observations).length,
+    countLine "refused" r.graph.refused.length, countLine "edges" r.graph.edges.length,
     countLine "unresolved" r.graph.unresolved.length, countLine "files" r.files.length,
     countLine "skipped" r.skipped.length, countLine "excluded" r.excluded.length,
     countLine "notUtf8" r.notUtf8Paths,
@@ -183,7 +203,7 @@ def mdPlugins (r : Report) : List String :=
   [ "", "## plugins" ] ++ r.plugins.map fun p => "- " ++ shown p.name ++ " " ++ shown p.digest
 
 def mdRepoPairs (r : Report) : List String :=
-  [ "", "## repository pairs" ] ++ (pairCounts r.graph.evidence).map pairLine
+  [ "", "## repository pairs" ] ++ (pairCounts r.graph.edges).map pairLine
 
 def pinLine (p : PinRow) : String :=
   "- " ++ shown p.case ++ " " ++ shown p.repo ++ ": " ++ (if p.same then "same" else "differs")
@@ -254,19 +274,21 @@ theorem renderMd_no_markup (r : Report) :
 
 /-- The count lines of graph.md hold the lengths of the arrays graph.json prints under the same
 names (`notUtf8` is graph.json's `notUtf8Paths`, and
-`gaps` counts the observations with `gap`, and `unviewed` those that `view` makes no fact of). `run/check-evidence.sh` reads them back. -/
+`gaps` counts the observations with `gap`, and `unused` those that no rule reads and
+that are not unresolved).
+`run/check-evidence.sh` reads them back. -/
 theorem mdLines_counts (r : Report) :
     countLine "observations" r.graph.observations.length ∈ mdLines r ∧
     countLine "gaps" (r.graph.observations.countP (·.gap)) ∈ mdLines r ∧
-    countLine "unviewed" (GraphJson.ofReport r).unviewed.length ∈ mdLines r ∧
+    countLine "unused" (GraphJson.ofReport r).unused.length ∈ mdLines r ∧
     countLine "readings" r.readings ∈ mdLines r ∧
     countLine "refused" r.graph.refused.length ∈ mdLines r ∧
-    countLine "edges" r.graph.evidence.length ∈ mdLines r ∧
+    countLine "edges" r.graph.edges.length ∈ mdLines r ∧
     countLine "unresolved" r.graph.unresolved.length ∈ mdLines r ∧
     countLine "files" r.files.length ∈ mdLines r ∧
     countLine "skipped" r.skipped.length ∈ mdLines r ∧
     countLine "excluded" r.excluded.length ∈ mdLines r ∧
     countLine "notUtf8" r.notUtf8Paths ∈ mdLines r := by
-  simp [mdLines, mdHead, GraphJson.unviewed, GraphJson.ofReport]
+  simp [mdLines, mdHead, GraphJson.unused, GraphJson.ofReport]
 
 end MitosRun

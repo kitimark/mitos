@@ -1,26 +1,17 @@
 module
 
-public import Mitos.Core.Spec.Rules
-public import Std.Data.HashMap
+public import Mitos.Impl.Rules.Types
 
 @[expose] public section
 
 /-! Lookups in place of the passes over all observations that the definitions of
-`Mitos.Core.Spec.Rules` make. A bucket keeps the order of the observations, and what comes out of it is
-still tested with the step, so a lookup hides no competitor. -/
+`Mitos.Core.Spec.Rules` make. A lookup keeps the order of the observations, and what comes out of it is
+still tested with the step, so it hides no competitor. -/
 
 namespace Mitos.Impl.Rules
 
 open Mitos.Rules
-open Run (Placed)
-
-/-- The observations by `key`, in their order. Those without a key are in no bucket. -/
-def bucket {κ : Type} [BEq κ] [Hashable κ] (key : Placed → Option κ) (ps : List Placed) :
-    Std.HashMap κ (List Placed) :=
-  ps.foldr (fun p m =>
-    match key p with
-    | some k => m.insert k (p :: m.getD k [])
-    | none => m) {}
+open Mitos.Run (Placed)
 
 /-- Gaps are left out: no step takes one. -/
 def typeKey (p : Placed) : Option String := if p.gap then none else some p.obs.type
@@ -28,23 +19,18 @@ def typeKey (p : Placed) : Option String := if p.gap then none else some p.obs.t
 def identKey (p : Placed) : Option (String × String × String) :=
   if p.gap then none else p.ident.map fun i => (p.obs.type, i.kind, i.key)
 
-structure Index where
-  all     : List Placed
-  byType  : Std.HashMap String (List Placed)
-  byIdent : Std.HashMap (String × String × String) (List Placed)
-
 def index (ps : List Placed) : Index :=
-  { all := ps, byType := bucket typeKey ps, byIdent := bucket identKey ps }
+  { byType := lookup typeKey ps, byIdent := lookup identKey ps }
 
 /-- The observations that `st` takes after `c`. A step of several types reads them all. -/
 def Index.next (ix : Index) (st : Rules.Step) (c : List Placed) : List Placed :=
   let near := match st.types, st.join with
     | [t], some f =>
       match f c with
-      | some i => ix.byIdent.getD (t, i.kind, i.key) []
+      | some i => ix.byIdent.get (t, i.kind, i.key)
       | none => []
-    | [t], none => ix.byType.getD t []
-    | _, _ => ix.all
+    | [t], none => ix.byType.get t
+    | _, _ => ix.byType.all
   near.filter (st.takes c)
 
 /-! ## Chains, by lookup -/
@@ -73,12 +59,9 @@ def Index.stuckAt (ix : Index) (steps : List Rules.Step) (s : Placed) :
 
 /-! ## Gaps -/
 
-/-- A gap, and the observations that it is about. -/
-abbrev Held := Gap × List Placed
-
 def held (S : Scan) : List Held :=
-  let byId := bucket (some ·.id) S.placed
-  S.gaps.map fun g => (g, match g with | .form i => byId.getD i [] | _ => [])
+  let byId := lookup (some ·.id) S.placed
+  S.gaps.map fun g => (g, match g with | .form i => byId.get i | _ => [])
 
 def stands (st : Rules.Step) (c : List Placed) (h : Held) : Bool :=
   match h.1 with

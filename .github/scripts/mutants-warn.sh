@@ -34,7 +34,7 @@ for f in "${files[@]}"; do
   # The contract that this file's proofs answer.
   case $f in
     core/Mitos/Impl/JsonText.lean | core/Mitos/Impl/JsonText/*) contract=json ;;
-    *) contract=resolver ;;
+    *) contract=rules ;;
   esac
   dir="$work/$(basename "$f" .lean)"
   total=$(lake --dir eval/mutants exe mitos-mutants --generate "$f" --out "$dir" | sed -n 's/^generate [^:]*: [0-9]* candidates, \([0-9]*\) usable.*/\1/p')

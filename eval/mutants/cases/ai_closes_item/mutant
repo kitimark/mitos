@@ -1,0 +1,5 @@
+why=Lets an AI's word close an open item, so a registration that only an AI ruled out is not reported and the answer is confirmed.
+breaks=resolve_unlinked_exact resolve_status_honest
+file=Mitos/Impl/Rules/Resolve.lean
+find=S.placed.filter (!·.origin.isAI)
+replace=S.placed

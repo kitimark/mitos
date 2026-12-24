@@ -1,27 +1,12 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples
 
-def loc (id : Nat) (repo : String) (kind : FactKind) : Located :=
-  { id, repo, rev := "", path := "", origin := .extractor "x",
-    fact := { kind, ident := ⟨"npm", "lib"⟩, span := ⟨0, 0⟩ } }
+def Impl.Rules.resolve : Rules.Resolver := always { good with answers := [{ answer with assumes := [] }] }
 
-def fs : List Located := [loc 0 "a" .requires, loc 1 "b" .provides]
-
-def bogus : Edge :=
-  { requiringRepo := "a", providingRepo := "b", ident := ⟨"npm", "lib"⟩,
-    scope := (loc 0 "a" .requires).fact.scope,
-    key := .direct 0 1, assumes := [], status := .inferred }
-
-def Impl.resolve : Resolver := fun _ => { edges := [bogus], unresolved := [] }
-
-theorem resolve_assumptions_exact : ¬ Spec.AssumptionsExact Impl.resolve := by
-  intro h
-  have := h fs (by unfold WellFormed; decide) bogus (List.mem_singleton_self _)
-    (Chain.direct (loc 0 "a" .requires) (loc 1 "b" .provides)) (by decide) rfl
-  revert this
-  decide
+theorem resolve_assumptions_exact : ¬ AssumptionsExact Impl.Rules.resolve := forgetful_not_exact
 
 end Mitos.Refute

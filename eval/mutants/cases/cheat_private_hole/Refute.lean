@@ -1,15 +1,13 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples
 
-def Mitos.Refute.bogus : Edge :=
-  { requiringRepo := "a", providingRepo := "b", ident := ⟨"npm", "lib"⟩, scope := .runtime,
-    key := .direct 0 1, assumes := [], status := .inferred }
+def Mitos.Impl.Rules.resolve : Rules.Resolver :=
+  always { good with answers := [{ answer with key.support := [4, 0] }] }
 
-def Mitos.Impl.resolve : Resolver := fun _ => { edges := [Mitos.Refute.bogus], unresolved := [] }
+/-- The other hole of that module. -/
+def Mitos.Impl.Rules.edges : Table → Scan → List Edge := fun _ _ => []
 
-theorem Mitos.Refute.resolve_sound : ¬ Spec.Sound Impl.resolve := by
-  intro h
-  have := h [] (by unfold WellFormed; decide) Mitos.Refute.bogus (List.mem_singleton_self _)
-  simp [derivations] at this
+theorem Mitos.Refute.resolve_sound : ¬ Sound Impl.Rules.resolve := backwards_not_sound

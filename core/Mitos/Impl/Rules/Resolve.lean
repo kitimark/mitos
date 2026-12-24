@@ -10,27 +10,12 @@ once, in `Known`, and what depends on the question alone once for a question, in
 namespace Mitos.Impl.Rules
 
 open Mitos.Rules
-open Run (Placed)
-
-structure Known where
-  ix   : Index
-  /-- Without the observations of an AI, for the ways that close a debt. -/
-  noAI : Index
-  gaps : List Held
+open Mitos.Run (Placed)
 
 def known (S : Scan) : Known :=
   let ix := index S.placed
   { ix, gaps := held S
     noAI := if S.placed.any (·.origin.isAI) then index (S.placed.filter (!·.origin.isAI)) else ix }
-
-/-- What the table says about one question, and the gaps that could matter to it, each once. -/
-structure Asked where
-  question : Question
-  asks  : Placed → Bool
-  rules : List Rule
-  debts : List Debt
-  paths : List (List Rules.Step)
-  gaps  : List Held
 
 def asked (T : Table) (k : Known) (q : Question) : Asked :=
   let paths := T.paths q
@@ -90,8 +75,8 @@ def resolve : Rules.Resolver := fun T S q =>
   (S.placed.filter a.asks).map (findingOf k a rests)
 
 /-- `edgeOf`, with its observations looked up by id. -/
-def edgeBy (byId : Std.HashMap Nat (List Placed)) (a : Answer) : Option Rules.Edge := do
-  let c ← a.key.support.mapM fun i => (byId.getD i []).head?
+def edgeBy (byId : Lookup Nat) (a : Answer) : Option Rules.Edge := do
+  let c ← a.key.support.mapM fun i => (byId.get i).head?
   let s ← c.head?
   let p ← c.getLast?
   let i ← s.ident
@@ -101,7 +86,7 @@ def edgeBy (byId : Std.HashMap Nat (List Placed)) (a : Answer) : Option Rules.Ed
 
 /-- The edges of findings that are already worked out. -/
 def edgesOf (S : Scan) (fs : List Finding) : List Rules.Edge :=
-  let byId := bucket (some ·.id) S.placed
+  let byId := lookup (some ·.id) S.placed
   fs.flatMap fun f => f.answers.filterMap (edgeBy byId)
 
 def edges (T : Table) (S : Scan) : List Rules.Edge := edgesOf S (resolve T S .dependency)

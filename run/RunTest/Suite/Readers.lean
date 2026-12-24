@@ -523,10 +523,11 @@ def admits : List (String × Bool) :=
    ("admitSplit: an undeclared type, shape or site is refused, as Run.admit does",
       (admitSplit odd).1.isEmpty && (Run.admit odd).isEmpty && (admitSplit odd).2.map (·.2) == [0, 1, 2, 3]),
    ("build: the refused rows are refusedIds' rows, on every span of a multi-byte text",
-      (build mbReadings).refused == (refusedIds mbReadings).filterMap (refusedRow mbReadings))]
+      (build (fun _ => []) mbReadings).refused == (refusedIds mbReadings).filterMap (refusedRow mbReadings))]
 
-/-- Three observations at one file: a gap, one that `viewRows` has no row for, and one that it has. -/
-def viewed : List (String × Bool) :=
+/-- Three observations at one file: a gap, one that the rules neither read nor ask about, and one that
+they ask about and have no provider for. -/
+def accounted : List (String × Bool) :=
   let types := [one "go.module" .runtime true, one "go.other" .runtime, one "gha.uses" .build]
   let src := srcOf webRepo "f" "abc" "0"
   let at' (type : String) (i : Nat) : Run.Mark := ⟨type, [("at", ⟨i, 1⟩)]⟩
@@ -534,21 +535,22 @@ def viewed : List (String × Bool) :=
   let r := assemble { cannedGathered with
     plugins := [{ plugP with types }], judged := [(fileRow src 3, some (src, ms))] }
   let g := GraphJson.ofReport r
-  [("view: a gap and a type without a row are reported and give no fact, and ids stay",
+  [("rules: a gap and a type that no rule reads are reported and are no subject, and ids stay",
       marksProblem types ms == none && r.graph.observations.map (·.id) == [0, 1, 2] &&
-        g.facts.map (fun f => (f.id, f.fact)) == [(2, ⟨.requires, ⟨"gha-uses", "c"⟩, ⟨2, 1⟩, .build⟩)] &&
-        r.graph.unresolved == [2]),
+        g.observations.map (fun p => (p.gap, p.ident, p.scope)) ==
+          [(true, none, .runtime), (false, some ⟨"k", "b"⟩, .runtime), (false, some ⟨"k", "c"⟩, .build)] &&
+        g.edges.isEmpty && r.graph.unresolved == [2]),
    ("a gap is counted and listed as incomplete coverage, and the run stays clean",
       let out := String.intercalate "\n" (providerLines g)
       r.clean && g.gaps.map (·.id) == [0] && (mdLines r).contains "gaps: 1" &&
         (mdLines r).contains "observations: 3" && out.contains "unsupported forms 1" &&
         out.contains s!"Unsupported go.module at web@{oid1}:f bytes 0+1" &&
         out.contains "Incomplete coverage"),
-   ("an observation without a view row is counted and listed as incomplete coverage",
+   ("an observation that no rule reads is counted and listed as incomplete coverage",
       let out := String.intercalate "\n" (providerLines g)
-      g.unviewed.map (·.id) == [1] && (mdLines r).contains "unviewed: 1" &&
-        out.contains "outside the view 1" && out.contains s!"Outside the view go.other at web@{oid1}:f bytes 1+1"),
-   ("two repositories of types without a view row give no edge, and each view says what is missing",
+      g.unused.map (·.id) == [1] && (mdLines r).contains "unused: 1" &&
+        out.contains "outside the rules 1" && out.contains s!"Outside the rules go.other at web@{oid1}:f bytes 1+1"),
+   ("two repositories of types that no rule reads give no edge, and each view says what is missing",
       let npm := [{ one "npm.package" .runtime with shapes := [keyed "npm" "at" ["at"]] },
         { one "npm.requirement" .runtime with shapes := [keyed "npm" "at" ["at"]] }]
       let file (repo : Repo) (type : String) : FileRow × Option (Source × List Run.Mark) :=
@@ -559,12 +561,12 @@ def viewed : List (String × Bool) :=
       let g := GraphJson.ofReport r
       let silent (ls : List String) := !(String.intercalate "\n" ls).contains "Incomplete coverage" ||
         (String.intercalate "\n" ls).contains "No matches"
-      decide (TypesOk npm) && r.clean && g.facts.isEmpty && g.edges.isEmpty && g.unresolved.isEmpty &&
-        g.gaps.isEmpty && g.unviewed.length == 2 && (mdLines r).contains "unviewed: 2" &&
+      decide (TypesOk npm) && r.clean && g.edges.isEmpty && g.unresolved.isEmpty &&
+        g.gaps.isEmpty && g.unused.length == 2 && (mdLines r).contains "unused: 2" &&
         !silent (providerLines g) && !silent (Query.lines (.consumers "left-pad") g) &&
         !silent (Query.lines (.explain "web" "sdk") g) &&
         g.uncovered == some ("Incomplete coverage: 0 skipped, 0 non-UTF8 paths, 0 unsupported forms, " ++
-          "2 observations outside the view.") &&
+          "2 observations outside the rules.") &&
         (GraphJson.ofReport (assemble cannedGathered)).uncovered == none),
    ("graph.json reads back with a gap, which has no key",
       match (Json.parse (Lean.toJson g).compress).bind Verify.decode with
@@ -572,23 +574,62 @@ def viewed : List (String × Bool) :=
       | .error _ => false)]
 
 def graphs : List (String × Bool) :=
-  let fs := Run.facts viewRows (readingsAll cannedGathered)
-  let res := Impl.resolve fs
-  -- the same facts twice: ids repeat, so a lookup must give the first, as `List.find?` does
-  let twice := fs ++ fs.map fun l => { l with repo := l.repo ++ "-copy" }
-  [("graphFast: the canned run's evidence is Run.graph's",
-      graphFast (fun _ => res) fs == Run.graph (fun _ => res) fs &&
-        !(Run.graph (fun _ => res) fs).isEmpty),
-   ("graphFast: with repeated ids, the first fact of each id, as Run.graph finds it",
-      graphFast (fun _ => res) twice == Run.graph (fun _ => res) twice),
-   ("graphFast: an edge that names a missing fact gives no evidence, as in Run.graph",
-      graphFast (fun _ => res) [] == Run.graph (fun _ => res) [] &&
-        (graphFast (fun _ => res) []).isEmpty)]
+  let report := GraphJson.ofReport (assemble cannedGathered)
+  let ps := report.observations
+  let es := report.edges
+  -- the same observations twice: ids repeat, so a lookup must give the first, as `List.find?` does
+  let twice := ps ++ ps.map fun p => { p with repo := p.repo ++ "-copy" }
+  let edit (f : Rules.Edge → Rules.Edge) := (Lean.toJson { report with edges := es.map f }).compress
+  let refused (f : Rules.Edge → Rules.Edge) :=
+    errIs (readGraphJson (edit f)) "an edge of graph.json is not what its chain says"
+  [("evidence: the canned run's chains are Rules.evidence's",
+      evidence ps es == Rules.evidence ps es && (evidence ps es).map (·.chain.map (·.id)) == [[1, 2]]),
+   ("evidence: with repeated ids, the first observation of each id, as Rules.evidence finds it",
+      evidence twice es == Rules.evidence twice es && evidence twice es == evidence ps es),
+   ("evidence: an edge that names a missing observation has none, as in Rules.evidence",
+      evidence [] es == Rules.evidence [] es && (evidence [] es).isEmpty),
+   ("the readers refuse an edge without its whole chain, or unlike it",
+      okEq (readGraphJson (edit id)) report &&
+        refused ({ · with key.support := [1, 9] }) && refused ({ · with key.support := [] }) &&
+        refused ({ · with requiringRepo := "sdk" }) && refused ({ · with providingRepo := "web" }) &&
+        refused ({ · with ident.key := "x" }) && refused ({ · with scope := .build }) &&
+        refused ({ · with through := ["web"] })),
+   ("the readers refuse an edge of an unknown rule, and one whose rule takes other observations",
+      let unruled (f : Rules.Edge → Rules.Edge) :=
+        errIs (readGraphJson (edit f)) "an edge of graph.json does not follow its rule"
+      unruled ({ · with key.rule := "made.up" }) && unruled ({ · with key.param := ["x"] }) &&
+        unruled ({ · with key.support := [1], providingRepo := (es.map (·.requiringRepo)).headD "",
+                          through := [] }))]
+
+/-- What the scan could not read can hide another provider, so no answer beside it is confirmed. -/
+def statuses : List (String × Bool) :=
+  let of (g : Gathered) := (assemble g).graph.edges.map (·.status)
+  let failed (plugin : String) (ends : FileEnd) := { cannedGathered with
+    judged := cannedGathered.judged ++ [({ fileRow sdkSrc 0 with plugin, path := "b/go.mod", ends }, none)] }
+  let env : Plugin := { plugP with name := "E", types := [one "go.env-read" .runtime] }
+  let skip (plugin : Option String) : Gathered := { cannedGathered with
+    plugins := [plugP, env], skipped := [{ plugin, repo := "sdk", path := "b/go.mod", why := .unaskable }] }
+  [("status: an edge of a scan that read everything is confirmed", of cannedGathered == [.confirmed]),
+   ("status: a file whose worker failed or whose marks were refused leaves it inferred",
+      of (failed "P" (.ended "timeout")) == [.inferred] && of (failed "P" (.refused .outOfOrder)) == [.inferred]),
+   ("status: so does a skipped file that the plugin of the providers was to read, or any plugin",
+      of (skip (some "P")) == [.inferred] && of (skip none) == [.inferred] &&
+        of (skip (some "unknown")) == [.inferred]),
+   ("status: a skipped file of a plugin that finds no provider changes nothing",
+      of (skip (some "E")) == [.confirmed]),
+   ("status: a refused mark and a path that is not UTF-8 leave it inferred",
+      of { cannedGathered with judged := cannedGathered.judged ++
+        [({ fileRow sdkSrc 1 with path := "b/go.mod" }, some ({ sdkSrc with path := "b/go.mod" }, [badMark]))] } ==
+          [.inferred] &&
+        of { cannedGathered with notUtf8Paths := 1 } == [.inferred]),
+   ("status: a file that the policy leaves out changes nothing",
+      of { cannedGathered with excluded := [{ plugin := "P", repo := "sdk", path := "vendor/go.mod", why := .vendored }] } ==
+        [.confirmed])]
 
 def assembles : List (String × Bool) :=
   [ ("assemble: the canned run is clean, with one edge web to sdk",
       (assemble cannedGathered).clean &&
-        (assemble cannedGathered).graph.evidence.map (fun x => (x.edge.requiringRepo, x.edge.providingRepo)) ==
+        (assemble cannedGathered).graph.edges.map (fun e => (e.requiringRepo, e.providingRepo)) ==
           [("web", "sdk")] && (assemble cannedGathered).readings == 3),
     ("assemble: the readings are in plugin, repository, path and mark order",
       (readingsAll cannedGathered).map (fun r => (r.repo, r.path, r.mark.fields.map (·.2.start))) ==
@@ -645,7 +686,7 @@ def mdChecks : List (String × Bool) :=
     ("mdLines holds each count of graph.json by name",
       let r := oddReport
       let all := mdLines r
-      all.contains "observations: 3" && all.contains "gaps: 0" && all.contains "unviewed: 0" && all.contains "readings: 3" && all.contains "refused: 0" &&
+      all.contains "observations: 3" && all.contains "gaps: 0" && all.contains "unused: 0" && all.contains "readings: 3" && all.contains "refused: 0" &&
         all.contains "edges: 1" && all.contains "unresolved: 0" && all.contains "files: 2" &&
         all.contains "skipped: 1" && all.contains "excluded: 2" && all.contains "notUtf8: 4" && all.contains "repositories: 2" &&
         all.contains "plugins: 2" && all.contains "pinned: 1" && all.contains "pairs: 0"),
@@ -654,7 +695,7 @@ def mdChecks : List (String × Bool) :=
       counts.length == 8),
     ("renderMd: the golden file of the canned report", 
       renderMd (assemble cannedGathered) ==
-        "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nobservations: 3\ngaps: 0\nunviewed: 0\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nexcluded: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
+        "# mitos-run graph\n\nrepositories: 2\nplugins: 1\nreadings: 3\nobservations: 3\ngaps: 0\nunused: 0\nrefused: 0\nedges: 1\nunresolved: 0\nfiles: 2\nskipped: 0\nexcluded: 0\nnotUtf8: 0\npinned: 0\npairs: 0\n\n## plugins\n- P 0123456789abcdef0123456789abcdef012345670123456789abcdef01234567\n\n## repository pairs\n- web -> sdk: 1\n\n## pinned files\n\n## pinned pairs\n") ]
 
 def providerChecks : List (String × Bool) :=
   let report := GraphJson.ofReport (assemble cannedGathered)
@@ -686,25 +727,25 @@ def providerChecks : List (String × Bool) :=
       let v := view { empty with excluded := oddReport.excluded }
       v.contains "excluded by policy 2" && v.contains "No matches" && !v.contains "Incomplete"),
     ("providers: an older or newer report is refused by its version, not by a field it lacks",
-      [1, 2, 4].all fun v => errIs (readProviders s!"\{\"version\":{v},\"facts\":[\{}]}")
-        s!"unsupported graph.json version {v}, scan again to write version 3"),
+      [1, 2, 3, 5].all fun v => errIs (readProviders s!"\{\"version\":{v},\"facts\":[\{}]}")
+        s!"unsupported graph.json version {v}, scan again to write version 4"),
     ("providers: reject malformed and unsupported reports",
       isErr (readProviders "{}") &&
-        [1, 2, 4].all fun v => isErr (readProviders (Lean.toJson { report with version := v }).compress)) ]
+        [1, 2, 3, 5].all fun v => isErr (readProviders (Lean.toJson { report with version := v }).compress)) ]
 
-/-- The fields of graph.json version 3, one observation, and the file end that refuses an undeclared
+/-- The fields of graph.json version 4, one observation, and the file end that refuses an undeclared
 mark. -/
 def reportShape : List (String × Bool) :=
   let report := Lean.toJson (GraphJson.ofReport (assemble cannedGathered))
   let fields := ["edges", "excluded", "files", "notUtf8Paths", "observations", "pinned", "pinnedPairs", "plugins",
-    "readings", "refused", "repos", "skipped", "unresolved", "version", "view"]
+    "readings", "refused", "repos", "rules", "skipped", "unresolved", "version"]
   let undeclared : FileEnd := .refused (.undeclared "x" ["a", "b"])
   let at' (key : String) (i : Nat) := (report.getObjVal? key >>= (·.getArrVal? i)).toOption
-  [ ("graph.json has the version 3 fields",
+  [ ("graph.json has the version 4 fields",
       (match report with
         | .obj o => (o.toList.map (·.1)) == fields
         | _ => false) &&
-      (report.getObjVal? "version").toOption == some (3 : Nat)),
+      (report.getObjVal? "version").toOption == some (4 : Nat)),
     ("graph.json writes a plugin with its digest and its declared types",
       (at' "plugins" 0).map (·.compress) == some ("{\"digest\":\"" ++ oid1 ++ tk 24 oid1 ++
         "\",\"name\":\"P\",\"types\":[{\"gap\":false,\"name\":\"go.module\",\"scope\":\"runtime\",\"shapes\":" ++
@@ -719,6 +760,13 @@ def reportShape : List (String × Bool) :=
         "\"start\":47},\"text\":\"v1\"}],\"type\":\"go.requirement\"},\"origin\":{\"extractor\":{\"name\":\"P\"}}," ++
         "\"path\":\"go.mod\",\"repo\":\"web\",\"rev\":\"" ++ oid1 ++
         "\",\"role\":\"source\",\"scope\":\"runtime\",\"site\":{\"len\":15,\"start\":31}}")),
+    ("graph.json writes an edge with its rule and the ids of its chain, and the types of each rule's steps",
+      (at' "edges" 0).map (·.compress) == some ("{\"assumes\":[{\"extractor\":{\"name\":\"P\"}}],\"ident\":{\"key\":\"example.com/sdk\",\"kind\":\"go-module\"}," ++
+        "\"key\":{\"param\":[],\"rule\":\"go.require\",\"support\":[1,2]},\"providingRepo\":\"sdk\"," ++
+        "\"requiringRepo\":\"web\",\"scope\":\"runtime\",\"status\":\"confirmed\",\"through\":[]}") &&
+      (report.getObjVal? "rules").toOption.map (·.compress) == some (
+        "[{\"name\":\"go.require\",\"param\":[],\"steps\":[[\"go.requirement\"],[\"go.module\"]]}," ++
+        "{\"name\":\"go.import-root\",\"param\":[],\"steps\":[[\"go.import\"],[\"go.module\"]]}]")),
     ("graph.json names the undeclared type and fields of a refused file, and reads them back",
       (Lean.toJson undeclared).compress ==
         "{\"refused\":{\"p\":{\"undeclared\":{\"fields\":[\"a\",\"b\"],\"type\":\"x\"}}}}" &&
@@ -731,17 +779,18 @@ def queryChecks : List (String × Bool) :=
   let byKey := Query.Request.consumers key
   let pair := Query.Request.explain "web" "sdk"
   let report := GraphJson.ofReport (assemble cannedGathered)
-  let seen (id : Nat) (repo plugin path type : String) : Run.Placed :=
+  let seen (id : Nat) (repo plugin path type kind : String) : Run.Placed :=
     { id, repo, path, rev := oid1, origin := .extractor plugin, role := .source, scope := .runtime,
-      gap := false, ident := some ⟨"any", key⟩, site := ⟨0, 15⟩, obs := ⟨type, [⟨"f", ⟨0, 15⟩, key⟩]⟩ }
-  let sdk := seen 1 "sdk" "GoMod" "go.mod" "go.module"
-  let observations := [sdk, { sdk with id := 2, repo := "also" }, seen 3 "web" "GoMod" "go.mod" "go.requirement",
-    seen 4 "web" "GoImport" "a.go" "go.import", seen 5 "web" "GoEnv" "env.go" "go.env-read",
-    seen 6 "web" "GhaUses" "test.yml" "gha.uses"]
-  let fs := GraphJson.facts { report with observations }
+      gap := false, ident := some ⟨kind, key⟩, site := ⟨0, 15⟩, obs := ⟨type, [⟨"f", ⟨0, 15⟩, key⟩]⟩ }
+  let sdk := seen 1 "sdk" "GoMod" "go.mod" "go.module" "go-module"
+  let observations := [sdk, { sdk with id := 2, repo := "also" }, seen 3 "web" "GoMod" "go.mod" "go.requirement" "go-module",
+    seen 4 "web" "GoImport" "a.go" "go.import" "go-package", seen 5 "web" "GoEnv" "env.go" "go.env-read" "env",
+    seen 6 "web" "GhaUses" "test.yml" "gha.uses" "gha-uses"]
+  let S : Rules.Scan := { placed := observations }
+  let found := Impl.Rules.resolve table S .dependency
   let g := { report with
-    observations, edges := Run.graph Impl.resolve fs,
-    unresolved := (Impl.resolve fs).unresolved }
+    observations, edges := Impl.Rules.edgesOf S found
+    unresolved := (found.filter (·.answers.isEmpty)).map (·.subject) }
   let view (q : Query.Request) (j : GraphJson) := String.intercalate "\n" (Query.lines q j)
   let all := view byKey g
   let why := view pair g
@@ -753,11 +802,11 @@ def queryChecks : List (String × Bool) :=
       all.contains "Ambiguous provider" && all.contains "web -> also" && all.contains "web -> sdk" &&
         all.contains "Consumers (1): web"),
     ("consumers: ambiguity requires distinct providers for one typed identity",
-      fs.length == 6 && (fs.take 1).all fun p => !Query.ambiguous [p, p, { p with
-        id := 7, repo := "elsewhere", fact := { p.fact with ident := ⟨"other", key⟩ } }]),
+      observations.length == 6 && (observations.take 1).all fun p => !Query.ambiguous [p, p, { p with
+        id := 7, repo := "elsewhere", ident := some ⟨"other", key⟩ }]),
     ("explain: only the requested direction and provider, distinguish declaration from source",
       why.contains "web -> sdk" && !why.contains "web -> also" &&
-        why.contains "Go module declaration [go-module]" && why.contains "Go source import [go-module]" &&
+        why.contains "Go module declaration [go-module]" && why.contains "Go source import [go-package]" &&
         !(view (.explain "sdk" "web") g).contains "web -> sdk"),
     ("explain: missing references have their own types and no claimed provider",
       why.contains "unassigned to any provider (2 of 2)" && why.contains "environment read [env]" &&
@@ -802,6 +851,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ declarations ++ reportShape ++ chunkChecks ++
-    calls ++ settles ++ goEnvOutcomes ++ admits ++ viewed ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ goEnvOutcomes ++ admits ++ accounted ++ statuses ++ graphs ++ assembles ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers

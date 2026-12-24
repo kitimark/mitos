@@ -46,19 +46,6 @@ theorem Span.after_eq_utf8Len (pre key : String) :
     Span.after pre key = ⟨String.utf8Len pre.toList, String.utf8Len key.toList⟩ := by
   simp only [Span.after, String.utf8Len_toList]
 
-inductive FactKind where
-  | provides
-  | requires
-  | binds (to : Identity)
-  deriving DecidableEq, Repr
-
-structure Fact where
-  kind  : FactKind
-  ident : Identity
-  span  : Span
-  scope : Scope := .runtime
-  deriving DecidableEq, Repr
-
 theorem splitBytes_eq_some {n : Nat} {cs pre post : List Char} :
     splitBytes n cs = some (pre, post) ↔ pre ++ post = cs ∧ String.utf8Len pre = n := by
   induction cs generalizing n pre with

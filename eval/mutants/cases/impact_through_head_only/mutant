@@ -1,5 +1,5 @@
-why=Reads only the first repo a chain passes through, so a change in a later repo of a longer chain does not reach the requirement.
+why=Reads only the first two pairs of a dependent, its provider and the first repo a chain passes through, so a change in a later repo of a longer chain does not reach the requirement.
 breaks=impact_correct
-file=Mitos/Impl/Impact.lean
-find=e.through.any fun b => b == x || seen.contains b
-replace=(e.through.take 1).any fun b => b == x || seen.contains b
+file=Mitos/Impl/Rules/Impact.lean
+find=impactGo x es []
+replace=impactGo x (es.foldl (fun acc e => if (acc.filter (·.2 == e.2)).length < 2 then acc ++ [e] else acc) []) []

@@ -51,8 +51,8 @@ counts describe one revision and sample. They are unsuitable as acceptance label
 | Stage | What a maintainer can check |
 |---|---|
 | 4A · Imports and Lake | Locate each explicit import by byte span and flags. Derive possible providers from the pinned package, target and source roots. Preserve ordinary and meta imports of the same name. Distinguish the gate and runner `Main` modules. Report missing or ambiguous providers. |
-| 4B · Module impact | Explain alternative paths from Mitos through Mathlib to Batteries and list downstream modules of `Mitos.Impl.Resolve`. Compare with an independent traversal. Check a cycle, an isolated root, missing pins and removal of one support followed by the last. Preserve the repository view. |
-| 4C · Declarations and proofs | Locate uses of `Mitos.Impl.resolve` and the Batteries lemma. Separate the challenge stub, implementation, proof references, compiler substitution, generated obligations and fixture text. Detect stale metadata and disclose any unexamined modules. |
+| 4B · Module impact | Explain alternative paths from Mitos through Mathlib to Batteries and list downstream modules of `Mitos.Impl.Rules.Resolve`. Compare with an independent traversal. Check a cycle, an isolated root, missing pins and removal of one support followed by the last. Preserve the repository view. |
+| 4C · Declarations and proofs | Locate uses of `Mitos.Impl.Rules.resolve` and the Batteries lemma. Separate the challenge stub, implementation, proof references, compiler substitution, generated obligations and fixture text. Detect stale metadata and disclose any unexamined modules. |
 
 Use the [same query contract](../docs/architecture.md#shared-query-contract) for CLI text
 and versioned JSON. Compare scope, witness IDs, evidence, verification state and gaps
@@ -142,8 +142,8 @@ revision and evidence gaps independently of the complete fixture.
 ### Formal guarantees
 
 Extend the [extractor](../core/Mitos/Core/Obligations.lean), [admission](../core/Mitos/Core/Spec/Run.lean)
-and [resolver](../core/Mitos/Core/Spec/Resolve.lean) contracts in Lean. Preserve every property of the
-[obligations](../core/Mitos/Core/Spec/Obligation.lean) under the new semantics.
+and [resolver](../core/Mitos/Core/Spec/Rules.lean) contracts in Lean. Preserve every property of the
+[obligations](../core/Mitos/Core/Spec/Rules/Obligation.lean) under the new semantics.
 
 - Prove anchoring of every field, grouping, file order, uniqueness, model soundness and
   completeness at occurrence granularity. Prove admission accounts for inputs, preserves

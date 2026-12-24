@@ -1,5 +1,5 @@
-why=Applies a binding to every requirement, not only to a requirement of the identity it binds, so an unrelated requirement is reached through someone else's binding.
+why=Takes any observation of the right type for the step after the subject, not only one of the subject's identity, so a requirement is reached through someone else's binding.
 breaks=resolve_sound
-file=Mitos/Impl/Resolve.lean
-find=| .binds _ => fs.filter (boundB r b)
-replace=| .binds i => fs.filter (fun p => r.fact.kind == .requires && p.fact.kind == .provides && p.fact.ident == i && p.fact.ident != r.fact.ident)
+file=Mitos/Impl/Rules/Index.lean
+find=(c : List Placed) : List Placed :=
+replace=(c : List Placed) : List Placed := let st := if c.length == 1 then { st with join := none } else st;

@@ -1,35 +1,31 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
-open Mitos.Spec.Adequacy
-open Mitos.Spec.Chains
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-example : Impl.impact [Spec.Adequacy.goodEdge] "sdk" = ["web"] := by decide +kernel
+example : Impl.Rules.impact String edge.pairs "sdk" = ["web"] := by decide +kernel
 
-theorem affects_chainEdge {x y : String} (h : Affects [chainEdge] x y) :
-    y = "web" ∧ (x = "orders" ∨ x = "deploy") := by
-  have step {a b : String} (hs : Step [chainEdge] a b) :
-      b = "web" ∧ (a = "orders" ∨ a = "deploy") := by
-    cases hs with
-    | provides he =>
-      obtain rfl := List.mem_singleton.mp he
-      simp [chainEdge]
-    | through he hb =>
-      obtain rfl := List.mem_singleton.mp he
-      simp [chainEdge] at hb ⊢
-      exact Or.inr hb
-  induction h with
-  | single hs => exact step hs
-  | tail _ hs ih =>
-    rcases (step hs).2 with h | h <;> simp [ih.1] at h
+/-- An edge whose requirement is bound in another repo. -/
+def es : List (String × String) :=
+  { edge with providingRepo := "orders", through := ["deploy"] }.pairs
 
-theorem impact_correct : ¬ Spec.ImpactCorrect Impl.impact := by
+theorem only_web {x y : String} (h : Relation.TransGen (fun a b => (a, b) ∈ es) x y) : y = "web" := by
+  have step : ∀ a b, (a, b) ∈ es → b = "web" := by
+    intro a b h
+    simp only [es, Edge.pairs, List.map_cons, List.map_nil, List.mem_cons, Prod.mk.injEq] at h
+    rcases h with h | h | h
+    · exact h.2
+    · exact h.2
+    · cases h
+  cases h with
+  | single h => exact step _ _ h
+  | tail _ h => exact step _ _ h
+
+theorem impact_correct : ¬ ImpactCorrect Impl.Rules.impact := by
   intro h
-  have hy := (h [chainEdge] "orders" "deploy").mp (by decide +kernel)
-  have := (affects_chainEdge hy).1
-  revert this
-  decide
+  have := only_web ((h String es "orders" "deploy").mp (by decide +kernel))
+  exact absurd this (by decide)
 
 end Mitos.Refute

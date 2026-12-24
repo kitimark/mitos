@@ -91,23 +91,23 @@ def CaseModule.check (env : Lean.Environment) (defs : List String) (src : String
   return (CaseModule.ofSource (defs.map (·.splitOn ".")) s src).mapError (Lint.render "Refute.lean")
 
 private def sampleSrc : String :=
-  "import Mitos.Impl.Resolve\nimport Mitos.Impl.Impact\n\nnamespace Mitos.Refute\nend Mitos.Refute\n"
+  "import Mitos.Impl.Rules.Resolve\nimport Mitos.Impl.Rules.Impact\n\nnamespace Mitos.Refute\nend Mitos.Refute\n"
 
 private def sample : Lint.Source :=
-  { header := "import Mitos.Impl.Resolve\nimport Mitos.Impl.Impact",
-    imports := [((1, 1), "Mitos.Impl.Resolve", some ["Mitos", "Impl", "Resolve"]),
-      ((2, 1), "Mitos.Impl.Impact", some ["Mitos", "Impl", "Impact"])],
+  { header := "import Mitos.Impl.Rules.Resolve\nimport Mitos.Impl.Rules.Impact",
+    imports := [((1, 1), "Mitos.Impl.Rules.Resolve", some ["Mitos", "Impl", "Rules", "Resolve"]),
+      ((2, 1), "Mitos.Impl.Rules.Impact", some ["Mitos", "Impl", "Rules", "Impact"])],
     commands := [((4, 1), "namespace", toString ``Lean.Parser.Command.namespace),
       ((5, 1), "end", toString ``Lean.Parser.Command.end)],
-    tokens := [((1, 8), "Mitos.Impl.Resolve"), ((2, 8), "Mitos.Impl.Impact"),
+    tokens := [((1, 8), "Mitos.Impl.Rules.Resolve"), ((2, 8), "Mitos.Impl.Rules.Impact"),
       ((4, 11), "Mitos.Refute"), ((5, 5), "Mitos.Refute")],
     scopes := [((4, 1), "namespace Mitos.Refute", .ns (some ["Mitos", "Refute"])),
       ((5, 1), "end Mitos.Refute", .close (some ["Mitos", "Refute"]))] }
 
 #guard (CaseModule.ofSource [] sample sampleSrc).toOption.map (fun c => (c.imports, c.body)) ==
-  some (["Mitos.Impl.Resolve", "Mitos.Impl.Impact"], "\n\nnamespace Mitos.Refute\nend Mitos.Refute\n")
+  some (["Mitos.Impl.Rules.Resolve", "Mitos.Impl.Rules.Impact"], "\n\nnamespace Mitos.Refute\nend Mitos.Refute\n")
 #guard (CaseModule.ofSource [] sample sampleSrc).toOption.map (·.text) ==
-  some ("module\n\npublic import Mitos.Impl.Resolve\npublic import Mitos.Impl.Impact\n\n@[expose] public section\n" ++
+  some ("module\n\npublic import Mitos.Impl.Rules.Resolve\npublic import Mitos.Impl.Rules.Impact\n\n@[expose] public section\n" ++
     "\n\nnamespace Mitos.Refute\nend Mitos.Refute\n")
 #guard (match CaseModule.ofSource [] { sample with keywords := [((1, 1), "module")] } sampleSrc with
   | .error ps => ps.map (·.1) == [(1, 1)] | .ok _ => false)

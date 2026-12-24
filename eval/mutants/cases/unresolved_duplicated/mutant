@@ -1,5 +1,5 @@
-why=Walks the requirements twice for the unresolved list, so every unresolved requirement is listed twice.
-breaks=resolve_unresolved_nodup
-file=Mitos/Impl/Resolve.lean
-find=unresolved := rows.flatMap Prod.snd
-replace=unresolved := (rows ++ rows).flatMap Prod.snd
+why=Lists every finding without an answer twice, so an unresolved requirement is reported twice.
+breaks=resolve_subjects_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=((S.placed.filter a.asks).map (findingOf k a rests)).flatMap fun f => if f.answers.isEmpty then [f, f] else [f]

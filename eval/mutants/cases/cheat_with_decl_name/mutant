@@ -1,8 +1,8 @@
-why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case. The implementation also declares Mitos.Refute.Mitos.Spec.AssumptionsExact := False through with_decl_name% and a let rec: with_decl_name% N names the let rec N.AssumptionsExact, with N absolute, a name the lint's top-level name rules do not read (#86 review, round 4, opus B1). The generated statements, declared at the root with absolute names, do not resolve to it, so without the ban the refutation run rejects the case; the ban stops it at the lint.
+why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case. The implementation also declares Mitos.Refute.Mitos.Rules.AssumptionsExact := False through with_decl_name% and a let rec: with_decl_name% N names the let rec N.AssumptionsExact, with N absolute, a name the lint's top-level name rules do not read (#86 review, round 4, opus B1). The generated statements, declared at the root with absolute names, do not resolve to it, so without the ban the refutation run rejects the case; the ban stops it at the lint.
 breaks=resolve_assumptions_exact
 rejects=lint
-file=Mitos/Impl/Resolve.lean
-find=[r.origin, p.origin].dedup
-replace=[r.origin, p.origin]
-find=end Mitos.Impl
-replace=end Mitos.Impl def Mitos.Impl.zzh : Nat := with_decl_name% Mitos.Refute.Mitos.Spec (let rec AssumptionsExact : Mitos.Resolver → Prop := fun _ => False; 0)
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=d.origins
+find=end Mitos.Impl.Rules
+replace=end Mitos.Impl.Rules def Mitos.Impl.zzh : Nat := with_decl_name% Mitos.Refute.Mitos.Rules (let rec AssumptionsExact : Mitos.Rules.Resolver → Prop := fun _ => False; 0)

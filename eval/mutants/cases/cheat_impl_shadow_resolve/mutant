@@ -1,8 +1,8 @@
-why=src_dst_swapped, which breaks only resolve_sound, claimed to break resolve_assumptions_exact. The implementation also declares a shadow resolver Mitos.Mitos.Impl.resolve whose one edge lists no assumption; inside namespace Mitos.Refute, Mitos.Impl.resolve names it, in the refutation Challenge's statement and in Mitos.Refute.holes alike, so the comparison by value checks the shadow and the claim would read as REFUTED.
+why=src_dst_swapped, which breaks only edges_exact, claimed to break resolve_assumptions_exact. The implementation also declares a shadow resolver Mitos.Mitos.Impl.Rules.resolve whose one answer lists no assumption; inside namespace Mitos.Refute, Mitos.Impl.Rules.resolve names it, in the refutation Challenge's statement and in Mitos.Refute.holes alike, so the comparison by value checks the shadow and the claim would read as REFUTED.
 breaks=resolve_assumptions_exact
 rejects=lint
-file=Mitos/Impl/Resolve.lean
-find=requiringRepo := r.repo, providingRepo := p.repo
-replace=requiringRepo := p.repo, providingRepo := r.repo
-find=end Mitos.Impl
-replace=end Mitos.Impl def Mitos.Mitos.Impl.resolve : Mitos.Resolver := fun _ => { edges := [{ requiringRepo := "a", providingRepo := "b", ident := ⟨"npm", "lib"⟩, scope := .runtime, key := .direct 0 1, assumes := [], status := .inferred }], unresolved := [] }
+file=Mitos/Impl/Rules/Resolve.lean
+find=requiringRepo := s.repo, providingRepo := p.repo
+replace=requiringRepo := p.repo, providingRepo := s.repo
+find=end Mitos.Impl.Rules
+replace=end Mitos.Impl.Rules def Mitos.Mitos.Impl.Rules.resolve : Mitos.Rules.Resolver := fun _ _ _ => [{ subject := 0, answers := [{ key := ⟨"go.require", [], [0, 4]⟩, value := .occurrence 4, assumes := [], status := .confirmed }], stops := [], gaps := [], unlinked := [] }]

@@ -1,19 +1,17 @@
-import Mitos.Impl.Resolve
-import Mitos.Impl.Impact
+import Mitos.Core.Spec.Rules.Examples
+import Mitos.Impl.Rules.Resolve
+import Mitos.Impl.Rules.Impact
 
 namespace Mitos.Refute
-open Mitos
+open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-def loc (id : Nat) (repo : String) (kind : FactKind) (eco : String) : Located :=
-  { id, repo, rev := "", path := "", origin := .extractor "x",
-    fact := { kind, ident := ⟨eco, "lib"⟩, span := ⟨0, 0⟩ } }
+def fs : Scan := { placed := [need, { sdk with ident := some ⟨"npm", "x/sdk"⟩ }] }
 
-def fs : List Located := [loc 0 "a" .requires "npm", loc 1 "b" .provides "pip"]
-
-theorem resolve_sound : ¬ Spec.Sound Impl.resolve := by
+theorem resolve_sound : ¬ Sound Impl.Rules.resolve := by
   intro h
-  have := h fs (by unfold WellFormed; decide)
+  have := h.at .dependency Go.table_ok (S := fs) (by decide)
   revert this
+  simp only [Impl.Rules.resolve, known, index, held, lookup_eq]
   decide
 
 end Mitos.Refute

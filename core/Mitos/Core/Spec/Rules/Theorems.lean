@@ -306,6 +306,12 @@ theorem gaps_sufficient {T : Table} {S : Scan} {q : Question} {s : Placed}
 
 /-! ## What follows from the obligations -/
 
+/-- What an obligation says of one scan, over its own observations, so that Lean can decide it. -/
+theorem Each.at {R : Resolver} {P : Table → Scan → Question → Placed → Finding → Prop} (h : Each R P)
+    {T : Table} {S : Scan} (q : Question) (hT : T.Ok) (wf : S.WellFormed) :
+    ∀ s ∈ S.placed, ∀ f ∈ R T S q, f.subject = s.id → P T S q s f :=
+  fun s hs f hf hid => h T S q hT wf f hf s ⟨hs, hid.symm⟩
+
 variable {p : Programs}
 
 private theorem finding_of (h : Correct p) {T : Table} {S : Scan} {q : Question} (hT : T.Ok)
@@ -443,5 +449,22 @@ theorem Correct.resolve_unique {p' : Programs} (h : Correct p) (h' : Correct p')
       (h' .resolve_stops_exact T S q hT wf f' hf' s hs' x).symm
   · exact (h .resolve_unlinked_exact T S q hT wf f hf s hs x).trans
       (h' .resolve_unlinked_exact T S q hT wf f' hf' s hs' x).symm
+
+/-- So do two correct programs' edges agree, up to the order of the assumptions. -/
+theorem Correct.edges_unique {p' : Programs} (h : Correct p) (h' : Correct p') {T : Table}
+    {S : Scan} (hT : T.Ok) (wf : S.WellFormed) :
+    ∀ e ∈ p.edges T S, ∃ e' ∈ p'.edges T S, (∀ x, x ∈ e.assumes ↔ x ∈ e'.assumes) ∧
+      { e with assumes := e'.assumes } = e' := by
+  intro e he
+  obtain ⟨f, hf, a, ha, hea⟩ := (h .edges_exact T S hT wf e).1 he
+  obtain ⟨hsub, hans⟩ := h.resolve_unique (q := .dependency) h' hT wf
+  obtain ⟨f', hf', hid⟩ := List.mem_map.1 (hsub ▸ List.mem_map_of_mem hf)
+  obtain ⟨a', ha', hk, -, hst, hm⟩ := (hans f hf f' hf' hid.symm).1 a ha
+  refine ⟨{ e with assumes := a'.assumes },
+    (h' .edges_exact T S hT wf _).2 ⟨f', hf', a', ha', ?_⟩, ?_, rfl⟩ <;>
+  · simp only [edgeOf, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq] at hea
+    obtain ⟨c, hc, s, hs, p, hp, i, hi, rfl⟩ := hea
+    simp_all [edgeOf]
 
 end Mitos.Rules

@@ -61,22 +61,22 @@ def testFile (tmp : FilePath) (file : String) : CheckM Unit := do
 def editsAfter (c : String) : IO (List (String × String × String)) := do
   let src := s!"/- {String.join (List.replicate 60 c)} -/\ndef f (x : Nat) : Nat := x + 1\n" ++
     "def g (x : Nat) : Nat := x + 1\n"
-  match ← Gen.parseIs src "Mitos/Impl/Resolve.lean" with
+  match ← Gen.parseIs src "Mitos/Impl/Rules/Resolve.lean" with
   | .error e => throw (IO.userError e)
   | .ok cmds =>
-    let g := Gen.generateText "Mitos/Impl/Resolve.lean" src cmds
+    let g := Gen.generateText "Mitos/Impl/Rules/Resolve.lean" src cmds
     pure (g.outs.toList.flatMap fun o => o.mutant.edits.map fun e => (o.id, e.find, e.replace))
 
 def run (_ : Context) : CheckM Unit := IO.FS.withTempDir fun tmp => do
-  testFile (tmp / "resolve") "core/Mitos/Impl/Resolve.lean"
-  testFile (tmp / "impact") "core/Mitos/Impl/Impact.lean"
+  testFile (tmp / "resolve") "core/Mitos/Impl/Rules/Resolve.lean"
+  testFile (tmp / "impact") "core/Mitos/Impl/Rules/Impact.lean"
   let ascii ← editsAfter "e"
   expect "six edits after an ASCII comment" (ascii.length == 6)
   for c in ["é", "→", "𝔸"] do
     expect s!"the same edits after a comment of {c}" ((← editsAfter c) == ascii)
-  expect "a Proofs file is refused" ((← generate (tmp / "x") "core/Mitos/Proofs/Resolve/Basic.lean") != 0)
+  expect "a Proofs file is refused" ((← generate (tmp / "x") "core/Mitos/Proofs/Rules/Plain.lean") != 0)
   expect "--out inside cases/ is refused"
-    ((← generate (cases / "x") "core/Mitos/Impl/Resolve.lean") != 0)
+    ((← generate (cases / "x") "core/Mitos/Impl/Rules/Resolve.lean") != 0)
   expect "and eval/mutants/cases/ is unchanged" (!(← (cases / "x").pathExists))
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }

@@ -61,7 +61,7 @@ def Refuted.text (r : Refuted) (proof : String) : String :=
   s!"\ntheorem _root_.{r.name} : {r.stmt} := {proof}\n"
 
 /-- The theorem of a case's `Refute.lean` for an obligation. It may state the negation in any form
-that Lean unfolds to the obligation's, such as `¬ Spec.Sound Impl.resolve`. -/
+that Lean unfolds to the obligation's, such as `¬ Rules.Sound Impl.Rules.resolve`. -/
 def caseTheorem (n : String) : String := "Mitos.Refute." ++ n
 
 /-- The theorem that the comparator compares for an obligation. -/
@@ -254,9 +254,9 @@ theorem holesSolution_def (paths : List String) : holesSolution paths = moduleHe
   rfl
 
 #guard holesSolution [".lake/challenge/Challenge/Core.lean", "Mitos/Core/Graph.lean",
-    "Mitos/Impl/Impact.lean", "Mitos/Impl/README.md", "Mitos/Impl/Resolve.lean",
-    "Mitos/Proofs/Resolver.lean", ".lake/challenge/Challenge.Core.json"] =
-  "module\n\npublic import Mitos.Impl.Impact\npublic import Mitos.Impl.Resolve\n\n@[expose] public section\n"
+    "Mitos/Impl/README.md", "Mitos/Impl/Rules/Impact.lean", "Mitos/Impl/Rules/Resolve.lean",
+    "Mitos/Proofs/Rules.lean", ".lake/challenge/Challenge.Core.json"] =
+  "module\n\npublic import Mitos.Impl.Rules.Impact\npublic import Mitos.Impl.Rules.Resolve\n\n@[expose] public section\n"
 #guard (refutation ["a", "b"] [⟨"x", "P"⟩, ⟨"y", "Q"⟩] ["y"]).toOption.map (refutationChallenge ["M"]) ==
   some ("module\n\npublic import M\n\n@[expose] public section\n" ++
     "\ntheorem _root_.Mitos.Refute.holes : (_root_.a, _root_.b) = (_root_.a, _root_.b) := sorry\n" ++

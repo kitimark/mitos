@@ -7,7 +7,7 @@ public import Lean.Data.Json
 `mitos scan` and the compatibility CLI end to end on fixture git repositories (`RunTest/mkfixtures.sh`): the real
 worker pipeline runs through the Lean driver and the built CLI, with private caches. The `tampered-` cases edit a copy of the
 first run's graph.json (a wrong commit, a changed key, a displaced byte span, an edge chain that
-names no fact) and expect `run/check-evidence.sh` to refuse it; an untampered copy is the control.
+names no observation) and expect `run/check-evidence.sh` to refuse it; an untampered copy is the control.
 The suite needs `bwrap`, unprivileged user namespaces, a non-root user and the built `mitos-gate`,
 as the worker does.
 -/
@@ -303,14 +303,20 @@ is refused too, unless its observation is the very one that the declared types g
 example or fixture file the role sets the scope, so another declared scope does not show. -/
 private def declarationChecks (base : Gathered) : List (String × Bool) :=
   let all := reviewed.flatMap (·.2)
+  -- Whether a rule reads an observation of the type, and whether the table asks about it.
+  let spoken (t : Mitos.ObsType) : Bool × Bool :=
+    let p : Mitos.Run.Placed :=
+      { id := 0, repo := "r", rev := "a", path := "f", origin := .extractor "P", role := .source
+        scope := .runtime, gap := false, ident := some ⟨"k", "x"⟩, site := ⟨0, 1⟩, obs := ⟨t.name, []⟩ }
+    (readBy ruleRows p, table.asks .dependency p)
   ("each model declares what was reviewed",
     base.plugins.map (fun p => (p.name, p.types)) == reviewed) ::
-  ("the view has one row for each declared type with a key, in the kinds that the edges had before the types",
-    viewRows == [⟨"go.module", .provides, "go-module"⟩, ⟨"go.requirement", .requires, "go-module"⟩,
-      ⟨"go.import", .requires, "go-module"⟩, ⟨"go.env-read", .requires, "env"⟩,
-      ⟨"gha.uses", .requires, "gha-uses"⟩, ⟨"toy.requirement", .requires, "toy"⟩] &&
-    (viewRows.map (·.type)).mergeSort ==
-      ((all.filter fun t => t.shapes.any (·.key.isSome)).map (·.name)).mergeSort) ::
+  ("the rules read these types, and each other declared type with a key but a toy requirement is asked about",
+    ruleRows == [⟨"go.require", [], [["go.requirement"], ["go.module"]]⟩,
+      ⟨"go.import-root", [], [["go.import"], ["go.module"]]⟩] &&
+    (all.filter fun t => t.shapes.any (·.key.isSome)).map (fun t => (t.name, spoken t)) ==
+      [("gha.uses", (false, true)), ("go.env-read", (false, true)), ("go.import", (true, true)),
+        ("go.module", (true, false)), ("go.requirement", (true, true)), ("toy.requirement", (false, false))]) ::
   base.plugins.flatMap fun plugin =>
   [Mitos.Role.source, .test, .example, .generated, .vendored, .fixture].flatMap fun role =>
     let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcd", "0", role⟩
@@ -356,8 +362,10 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
      (s!"{plugin.name}: each declared type and shape is admitted and verifies in role {repr role}",
         !own.isEmpty && own.all fun (t, fields) =>
           (judge t fields).1.ends == .read 1 && agrees (forge t fields) true &&
-          -- The view makes a fact only of a type that has a key.
-          (forge t fields).facts.length == if t.shapes.any (·.key.isSome) then 1 else 0),
+          -- One observation is asked about, provides, or is listed as unused.
+          (forge t fields).unresolved.length == (if t.shapes.any (·.key.isSome) && (spoken t).2 then 1 else 0) &&
+          (forge t fields).unused.length ==
+            (if t.shapes.any (·.key.isSome) && ((spoken t).1 || (spoken t).2) then 0 else 1)),
      (s!"{plugin.name}: every other type or field list is refused and does not verify in role {repr role}",
         foreign.length ≥ 5 && !reshaped.isEmpty && (foreign ++ reshaped).all fun (t, fields) =>
           (judge t fields).1.ends == .refused (.undeclared t.name fields) && (judge t fields).2.isNone &&
@@ -398,32 +406,37 @@ private def verification (root tmp clones : System.FilePath) (onReq : String →
   let mut tests := [("verify rebuilds the complete fixture from the supplied claims",
     Verify.accepts control reference && control.edges.length == 1)]
   for name in ["wrong-commit", "changed-key", "displaced-span", "bad-chain", "changed-version",
-      "other-type", "other-key", "other-fact", "moved-site", "missing-part"] do
+      "other-type", "other-key", "other-ident", "moved-site", "missing-part",
+      "other-rule", "short-chain", "other-end"] do
     let g ← parse (← IO.FS.readFile (tmp / s!"tampered-{name}" / "graph.json"))
     tests := (s!"both modes reject {name}", rejects g) :: tests
   for (name, program) in [
       ("missing edge", ".edges = []"),
-      ("relabeled endpoint", ".edges[0].edge.providingRepo = \"web\""),
+      ("relabeled endpoint", ".edges[0].providingRepo = \"web\""),
       ("incorrect pin", ".repos[0].commit = .repos[1].commit"),
       ("untrusted repository URL", ".repos[0].url = \"file:///missing\""),
       ("incorrect digest", ".plugins[0].digest = .plugins[1].digest"),
-      ("unknown kind", onReq ".ident.kind = \"env\"" ".fact.ident.kind = \"env\""),
-      ("wrong scope", onReq ".scope = \"build\"" ".fact.scope = \"build\""),
+      ("unknown kind", onReq ".ident.kind = \"env\"" ".ident.kind = \"env\""),
+      ("wrong scope", onReq ".scope = \"build\"" ".scope = \"build\""),
+      ("another rule", ".edges[0].key.rule = \"go.import-root\""),
+      ("another status", ".edges[0].status |= if . == \"inferred\" then \"confirmed\" else \"inferred\" end"),
+      ("a longer chain", ".edges[0].key.support += [.edges[0].key.support[1]]"),
+      ("a repository between", ".edges[0].through = [\"web\"]"),
       ("renamed field", onReq ".obs.fields[1].name = \"alias\"" "."),
       ("dropped field", onReq ".obs.fields |= .[:1]" "."),
       ("reordered fields", onReq ".obs.fields |= reverse" "."),
       ("moved site", onReq ".site = .obs.fields[1].span" "."),
       ("claimed gap", onReq ".gap = true" "."),
       ("dropped key", onReq ".ident = null" "."),
-      ("other view", ".view[0].identKind = \"env\""),
+      ("other rules", ".rules[0].steps[1] = [\"go.import\"]"),
       ("other declared types", ".plugins[0].types = .plugins[1].types"),
       ("hidden declared type", ".plugins |= map(if .name == \"GoMod\" then .types |= .[1:] else . end)"),
       -- Keep all relationships unchanged. Only the model's declaration can reject this edit.
       ("a relabeled toy requirement", ".observations |= map(if .obs.type == \"toy.requirement\" then .obs.type = \"go.env-read\" | .obs.fields[0].name = \"key\" | .ident.kind = \"env\" else . end)"),
-      ("altered assumption", ".edges[0].edge.assumes = []"),
+      ("altered assumption", ".edges[0].assumes = []"),
       ("forged designated pair", ".pinnedPairs = [[\"web\", \"sdk\"]]"),
       ("hidden gap", ".skipped = []"),
-      ("hidden unresolved requirement", ".unresolved = []"),
+      ("a resolved requirement listed as unresolved", ".unresolved = [.edges[0].key.support[0]]"),
       ("missing file", ".files |= .[1:]"),
       ("incomplete worker", ".files[0].ends = {\"ended\":{\"status\":\"timeout\"}}")] do
     tests := (s!"both modes reject {name}", rejects (← parse (← edit program))) :: tests
@@ -431,7 +444,7 @@ private def verification (root tmp clones : System.FilePath) (onReq : String →
   -- observations and unresolved ids. Nothing in the retained ones implies the omission.
   let removed := tmp / "subset.json"
   IO.FS.writeFile removed (← edit (
-    ".edges[0].chain.requirement.id as $id | .edges = [] | .readings -= 1 | " ++
+    ".edges[0].key.support[0] as $id | .edges = [] | .readings -= 1 | " ++
     ".observations |= map(select(.id != $id) | if .id > $id then .id -= 1 else . end) | " ++
     ".files |= map(if .plugin == \"GoMod\" and .repo == \"web\" then " ++
     ".ends.read.readings -= 1 else . end) | " ++
@@ -443,17 +456,24 @@ private def verification (root tmp clones : System.FilePath) (onReq : String →
   let (f, failed) ← verify report ["--rescan", "--pinned", (tmp / "missing-pins").toString]
   let unknown ← edit ".extra = 1"
   let noVersion ← edit "del(.version)"
-  let old := tmp / "old-report.json"
-  IO.FS.writeFile old (← edit ".version = 2")
-  let (o, oldVerify) ← verify old []
-  let (op, oldView) ← sh cli.toString #["providers", old.toString]
-  let oldMsg := "unsupported graph.json version 2, scan again to write version 3"
-  let duplicate := "{\"version\":3," ++ ((← IO.FS.readFile report).drop 1).toString
+  let mut oldRefused := true
+  for v in [2, 3] do
+    let old := tmp / s!"old-report-{v}.json"
+    IO.FS.writeFile old (← edit s!".version = {v}")
+    let (o, oldVerify) ← verify old []
+    let (op, oldView) ← sh cli.toString #["providers", old.toString]
+    let oldMsg := s!"unsupported graph.json version {v}, scan again to write version 4"
+    oldRefused := oldRefused && o == 2 && oldVerify.contains oldMsg && op == 2 && oldView.contains oldMsg
+  let forged := tmp / "forged-chain.json"
+  IO.FS.writeFile forged (← edit ".edges[0].key.support[1] = 999")
+  let (fc, forgedView) ← sh cli.toString #["providers", forged.toString]
+  let duplicate := "{\"version\":4," ++ ((← IO.FS.readFile report).drop 1).toString
   return tests.reverse ++ declarationChecks p.base ++ [
     ("verify requires exact JSON fields and unique keys",
       [unknown, noVersion, duplicate].all fun text => !((Json.parse text).bind Verify.decode).isOk),
-    ("verify and the queries refuse a report of version 2 and name the version",
-      o == 2 && oldVerify.contains oldMsg && op == 2 && oldView.contains oldMsg),
+    ("verify and the queries refuse a report of version 2 or 3 and name the version", oldRefused),
+    ("the queries refuse a report with an edge whose chain is not in it",
+      fc == 2 && forgedView.contains "an edge of graph.json is not what its chain says"),
     ("verify cannot substitute a gate, result cache or output directory",
       [["--gate", "other"], ["--result-cache", "old"], ["--out", "here"],
         ["--rescan", "--rescan"]].all fun extra => !(verifyArgs tmp (flags ++ extra)).isOk),
@@ -585,7 +605,7 @@ private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List
     ("roles: equal bytes at four read paths keep four roles and scopes", cold == 0 &&
       facts.trimAscii.toString == "examples/server.go example dev HOME\nhealth.pb.go generated runtime HOME\n" ++
         "server.go source runtime HOME\nserver_test.go test test HOME"),
-    ("roles: each of the two Go plugins gives a fact for each read path",
+    ("roles: each of the two Go plugins gives an observation for each read path",
       twice.trimAscii.toString == "GoEnv 4,GoImport 4"),
     ("roles: the policy's exclusions are listed with their reasons", left.trimAscii.toString ==
       "_draft/server.go ignored\npkg/testdata/server.go testdata\nvendor/server.go vendored"),
@@ -603,6 +623,7 @@ private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List
         onTest ".role = \"source\" | .scope = \"runtime\""),
       ("a test fact at the source path", onTest ".path = \"server.go\" | .role = \"source\" | .scope = \"runtime\""),
       ("a fact at an excluded path", onTest ".path = \"vendor/server.go\""),
+      ("hidden unresolved reads", ".unresolved = []"),
       ("hidden exclusions", ".excluded = []"),
       ("another reason for an exclusion", ".excluded[0].why = \"vendored\""),
       ("an exclusion moved to the gaps",
@@ -708,7 +729,7 @@ def checks : IO (List (String × Bool)) := do
     #[reposFile.toString, clones.toString, (out1 / "graph.json").toString]
   -- Tampered copies of the first run's graph.json, read back by check-evidence.sh. They reuse
   -- that run's worker output, so no case builds a worker. Each copy changes one thing, and a
-  -- change to an observation is made in every edge chain that carries its fact too, so only
+  -- change to an observation is made in every edge that starts at it too, so only
   -- the check under test can catch it.
   let tampered (name prog : String) (args : Array String) : IO (UInt32 × String) := do
     let dir := tmp / s!"tampered-{name}"
@@ -719,32 +740,29 @@ def checks : IO (List (String × Bool)) := do
     IO.FS.writeFile (dir / "graph.json") o.stdout
     sh (root / "run" / "check-evidence.sh").toString
       #[reposFile.toString, clones.toString, (dir / "graph.json").toString]
-  let onReq (obs fact : String) : String :=
-    "def onId($id; o; f): def fix: if type == \"object\" and .id == $id then f else . end; " ++
-    ".observations |= map(if .id == $id then o else . end) | " ++
-    ".edges |= map(.chain.requirement |= fix | .chain.provision |= fix | " ++
-    ".chain.via |= (if type == \"array\" then map(fix) else . end)); " ++
-    ".edges[0].chain.requirement.id as $id | onId($id; " ++ obs ++ "; " ++ fact ++ ")"
+  let onReq (obs edge : String) : String :=
+    ".edges[0].key.support[0] as $id | .observations |= map(if .id == $id then " ++ obs ++
+    " else . end) | .edges |= map(if .key.support[0] == $id then " ++ edge ++ " else . end)"
   let has (out s : String) : Bool := (out.splitOn s).length ≥ 2
   let spanMsg := "a field's text is not the bytes of its span"
-  let chainMsg := "an edge's chain names a fact that the file does not hold"
+  let chainMsg := "an edge names a rule or an observation that the file does not hold"
   let typesMsg := "a type, a shape, a site or a key that the types of its plugin do not give"
   let (tCopy, oCopy) ← tampered "copy" "." #[]
-  let (tRev, oRev) ← tampered "wrong-commit" (onReq ".rev = $rev" ".rev = $rev")
+  let (tRev, oRev) ← tampered "wrong-commit" (onReq ".rev = $rev" ".")
     #["--arg", "rev", commit "sdk"]
   let changed (path : String) := path ++ " |= .[0:-1] + (if .[-1:] == \"x\" then \"y\" else \"x\" end)"
   let (tKey, oKey) ← tampered "changed-key"
-    (onReq (changed ".ident.key" ++ " | " ++ changed ".obs.fields[0].text") (changed ".fact.ident.key")) #[]
+    (onReq (changed ".ident.key" ++ " | " ++ changed ".obs.fields[0].text") (changed ".ident.key")) #[]
   let (tSpan, oSpan) ← tampered "displaced-span"
-    (onReq ".site.start += 1 | .obs.fields[0].span.start += 1" ".fact.span.start += 1") #[]
-  -- The version is in no fact and no key, so only its own bytes can refuse the change.
+    (onReq ".site.start += 1 | .obs.fields[0].span.start += 1" ".") #[]
+  -- The version is in no edge and no key, so only its own bytes can refuse the change.
   let (tVersion, oVersion) ← tampered "changed-version" (onReq (changed ".obs.fields[1].text") ".") #[]
   let (tType, oType) ← tampered "other-type"
     ".observations |= map(if .obs.type == \"toy.requirement\" then .obs.type = \"go.module\" else . end)" #[]
   let (tJoin, oJoin) ← tampered "other-key"
     (".observations |= map(if .obs.type == \"toy.requirement\" then " ++ changed ".ident.key" ++ " else . end)") #[]
-  let (tFact, oFact) ← tampered "other-fact" ".edges[0].chain.requirement.fact.ident.kind = \"env\"" #[]
-  -- With no edge, no chain carries the fact, so only the type's own site can refuse the version's span.
+  let (tFact, oFact) ← tampered "other-ident" ".edges[0].ident.kind = \"env\"" #[]
+  -- A site is in no edge, and with none left only the type's own site can refuse the version's span.
   let (tSite, oSite) ← tampered "moved-site"
     (".edges = [] | .observations |= map(if .obs.type == \"go.requirement\" then " ++
       ".site = .obs.fields[1].span else . end)") #[]
@@ -752,9 +770,13 @@ def checks : IO (List (String × Bool)) := do
   let (tPart, oPart) ← tampered "missing-part"
     (".plugins |= map(if .name == \"ToyRequire\" then " ++
       ".types[0].shapes[0].key.parts += [{field: {name: \"gone\"}}] else . end)") #[]
-  let (tOld, oOld) ← tampered "version-2" ".version = 2" #[]
+  let (tOld, oOld) ← tampered "version-3" ".version = 3" #[]
   let (tChain, oChain) ← tampered "bad-chain"
-    ".edges[0].chain.provision.id = ([.observations[].id] | max + 1)" #[]
+    ".edges[0].key.support[1] = ([.observations[].id] | max + 1)" #[]
+  let (tRule, oRule) ← tampered "other-rule" ".edges[0].key.rule = \"go.import-root\"" #[]
+  let (tShort, oShort) ← tampered "short-chain" ".edges[0].key.support |= .[:1]" #[]
+  let (tTwice, oTwice) ← tampered "same-id" ".edges = [] | .observations += [.observations[0]]" #[]
+  let (tEnd, oEnd) ← tampered "other-end" ".edges[0].providingRepo = \"web\"" #[]
   let md2 ← IO.FS.readFile (out2 / "graph.md")
   let json2 ← try IO.FS.readFile (out2 / "graph.json") catch _ => pure ""
   let entries ← countEntries wc
@@ -844,7 +866,7 @@ def checks : IO (List (String × Bool)) := do
         tKey == 1 && has oKey spanMsg && has oKey " 1 mismatches" && !has oKey chainMsg),
       ("tampered-span: a span moved by a byte gives exit 1",
         tSpan == 1 && has oSpan spanMsg && has oSpan " 1 mismatches" && !has oSpan chainMsg),
-      ("tampered-chain: an edge's chain naming no fact of the file gives exit 1",
+      ("tampered-chain: an edge naming no observation of the file gives exit 1",
         tChain == 1 && has oChain chainMsg && has oChain " 1 mismatches"),
       ("tampered-version: a field that no key holds, changed by a byte, gives exit 1",
         tVersion == 1 && has oVersion spanMsg && has oVersion " 1 mismatches"),
@@ -852,13 +874,18 @@ def checks : IO (List (String × Bool)) := do
         tType == 1 && has oType typesMsg && has oType " 1 mismatches"),
       ("tampered-join: a key unlike its fields gives exit 1",
         tJoin == 1 && has oJoin typesMsg && has oJoin " 1 mismatches"),
-      ("tampered-fact: a chain fact unlike its observation gives exit 1",
+      ("tampered-fact: an edge whose key is not its first observation's gives exit 1",
         tFact == 1 && has oFact chainMsg && has oFact " 1 mismatches"),
+      ("tampered-rule: a rule whose steps do not take the chain, a chain cut short and another end give exit 1",
+        [(tRule, oRule), (tShort, oShort), (tEnd, oEnd)].all fun (t, o) =>
+          t == 1 && has o chainMsg && has o " 1 mismatches"),
+      ("tampered-id: a second observation with an id gives exit 1",
+        tTwice == 1 && has oTwice "two observations have the same id"),
       ("tampered-site: a site moved to a field that the type does not name gives exit 1",
         tSite == 1 && has oSite typesMsg && has oSite " 1 mismatches"),
       ("tampered-part: a key part that names a missing field gives exit 1",
         tPart == 1 && has oPart typesMsg && has oPart " 1 mismatches"),
-      ("tampered-old: a report of version 2 gives exit 1", tOld == 1 && has oOld "is not a graph.json of version 3"),
+      ("tampered-old: a report of version 3 gives exit 1", tOld == 1 && has oOld "is not a graph.json of version 4"),
       ("rerun-same-bytes: a second run writes the same graph.json", c2 == 0 && json1 != "" && json1 == json2),
       ("one and four jobs without result reuse preserve Markdown too", md1 != "" && md2 == md1 && md3 == md1),
       ("worker-cache: --worker-cache keeps one worker per plugin, and the default cache goes with work/",

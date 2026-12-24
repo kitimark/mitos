@@ -1,5 +1,5 @@
 why=Leaves the binding's origin out of a chain edge's assumptions, so an AI-proposed binding is not listed, and retracting a binding leaves its edge in place.
 breaks=resolve_assumptions_exact
-file=Mitos/Impl/Resolve.lean
-find=[b.origin, r.origin, p.origin].dedup
-replace=assumptionsOf r p
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=((d.chain.take 1 ++ d.chain.getLast?.toList).map (·.origin)).dedup

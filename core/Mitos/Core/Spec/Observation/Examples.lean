@@ -315,4 +315,56 @@ theorem alias_not_in_key :
       some ⟨"go-package", "google.golang.org/grpc/health/grpc_health_v1"⟩ := by
   decide
 
+/-! ## Anchoring -/
+
+/-- A file where character offsets and byte offsets differ. -/
+def accented : String := "é sdk"
+
+def citations : Model :=
+  { types := [{ name := "npm.requirement", scope := .runtime, site := "name"
+                shapes := [⟨["name"], some ⟨"npm", [.field "name"]⟩⟩] }]
+    Holds := fun _ _ => True }
+
+def cite (key : String) (sp : Span) : Observation := ⟨"npm.requirement", [⟨"name", sp, key⟩]⟩
+
+def citingAll (os : List Observation) : Extractor where
+  run s := if s = accented then os else []
+
+def citing (key : String) (sp : Span) : Extractor := citingAll [cite key sp]
+
+theorem citingAll_anchored {os : List Observation} : Anchored citations (citingAll os) ↔
+    (∀ o ∈ os, Conforms citations.types o ∧ FieldsRead accented o) ∧
+      os.Pairwise (Before citations.types) := by
+  refine ⟨fun h => by simpa [citingAll] using h accented, fun h s => ?_⟩
+  simp only [citingAll]
+  split
+  · subst s; exact h
+  · simp
+
+/-- The span of `sdk` in bytes is anchored. -/
+theorem byte_span_anchored : Anchored citations (citing "sdk" (.after "é " "sdk")) :=
+  citingAll_anchored.2 (by decide)
+
+/-- The span of `sdk` in characters, as Phase 0 counted it, is not anchored. -/
+theorem char_span_not_anchored :
+    ¬ Anchored citations (citing "sdk" ⟨"é ".toList.length, "sdk".toList.length⟩) :=
+  mt citingAll_anchored.1 (by decide)
+
+/-- A span that starts inside a character is not anchored, even for an empty key. -/
+theorem mid_char_span_not_anchored : ¬ Anchored citations (citing "" ⟨1, 0⟩) :=
+  mt citingAll_anchored.1 (by decide)
+
+def citeAccent : Observation := cite "é" (.after "" "é")
+
+def citeSdk : Observation := cite "sdk" (.after "é " "sdk")
+
+theorem in_order_anchored : Anchored citations (citingAll [citeAccent, citeSdk]) :=
+  citingAll_anchored.2 (by decide)
+
+theorem reversed_not_anchored : ¬ Anchored citations (citingAll [citeSdk, citeAccent]) :=
+  mt citingAll_anchored.1 (by decide)
+
+theorem twice_not_anchored : ¬ Anchored citations (citingAll [citeSdk, citeSdk]) :=
+  mt citingAll_anchored.1 (by decide)
+
 end Mitos.Observation.Examples

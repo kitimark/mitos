@@ -25,9 +25,9 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
   wiring) as a graph in which every edge carries its evidence and the assumptions it rests on"
   (`README.md`). Extractors, including ones AI agents write for a team's own conventions, are
   accepted only with machine-checked proofs.
-- **[Repo]** The [current resolver](../core/Mitos/Core/Spec/Derivations.lean) matches a requirement
-  to a provision directly or through one binding. The [binding example](../core/Mitos/Core/Spec/Chains.lean)
-  is hand-written. No accepted extractor states a binding today.
+- **[Repo]** The [current resolver](../core/Mitos/Core/Spec/Rules.lean) follows the rules of one table, and the
+  [Go rules](../core/Mitos/Core/Spec/Rules/Go.lean) match a requirement to a module directly. The
+  [binding example](../core/Mitos/Core/Spec/Rules/Examples.lean) is hand-written. No accepted extractor states a binding today.
 
 ## Questions a maintainer should be able to answer
 
@@ -36,7 +36,7 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
 3. **[Owner]** Where is that service's source code?
 4. **[Repo]** Who depends on this module, and why does the relationship appear? (#1246)
 5. **[Proposal]** What could break, through every hop, if I change this? The core defines this
-   as `Affects`, reverse reachability (`core/Mitos/Core/Graph.lean`).
+   as `ImpactCorrect`, reverse reachability (`core/Mitos/Core/Spec/Rules.lean`).
 6. **[Proposal]** Which other repositories may this pull request affect?
 7. **[Owner]** Which Lean modules and proofs should I inspect before changing a
    definition or upgrading a dependency? What evidence connects them?
@@ -67,7 +67,7 @@ tracks implementation.
 | File role and coverage | File selection and recorded skips | Classify roles, isolate tests and disclose gaps per question |
 | Call, contract, registration and definition | No end-to-end query | Direct Go gRPC trace, including candidate source locations |
 | Deployment | No extracted service bindings | One scoped, anchored YAML binding form |
-| Reverse impact | `Affects` in the [core](../core/Mitos/Core/Graph.lean) | Retain reachability guarantees. A dedicated command and PR checks remain future work. |
+| Reverse impact | `ImpactCorrect` in the [core](../core/Mitos/Core/Spec/Rules.lean) | Retain reachability guarantees. A dedicated command and PR checks remain future work. |
 | Lean source analysis | No accepted Lean source extractor | [Parallel pilot](phase-4.md#lean-source-pilot) on Mitos, with module impact and declaration diagnostics |
 
 ## Lean source investigations
@@ -117,7 +117,7 @@ Incremental runs must agree with a full scan before replacing it.
 ### What the proofs must preserve
 
 **[Repo]** [`Anchored`](../core/Mitos/Core/Obligations.lean) ties a key to a contiguous
-source span. `CompleteWrt` covers kind and identity. The [resolver specification](../core/Mitos/Core/Spec/Resolve.lean)
+source span. `CompleteWrt` covers kind and identity. The [resolver specification](../core/Mitos/Core/Spec/Rules.lean)
 also governs unresolved requirements, assumptions, status and retraction.
 
 **[Repo]** The [Phase 4 plan](phase-4.md#formal-guarantees) requires reviewed models, independently authored

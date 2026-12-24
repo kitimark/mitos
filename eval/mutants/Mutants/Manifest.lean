@@ -218,34 +218,34 @@ theorem inArea_head {area path : String} (h : inArea area path = true) :
     exact ⟨rest, by rw [hs, h.1]⟩
   · simp at h
 
-#guard (parse "why=w\nbreaks=resolve_sound\nfile=Mitos/Impl/Resolve.lean\nfind=a = b\nreplace=c\n").toOption ==
+#guard (parse "why=w\nbreaks=resolve_sound\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a = b\nreplace=c\n").toOption ==
   some { why := "w", expect := .breaks ["resolve_sound"],
-         edits := [⟨"Mitos/Impl/Resolve.lean", "a = b", "c"⟩] }
-#guard (parse "why=w\nsurvives=g\nfile=Mitos/Impl/A.lean\nfind=x\nreplace=y\nfile=Mitos/Proofs/Resolve/B.lean\nfind=p\nreplace=q").toOption ==
+         edits := [⟨"Mitos/Impl/Rules/Resolve.lean", "a = b", "c"⟩] }
+#guard (parse "why=w\nsurvives=g\nfile=Mitos/Impl/A.lean\nfind=x\nreplace=y\nfile=Mitos/Proofs/Rules/B.lean\nfind=p\nreplace=q").toOption ==
   some { why := "w", expect := .survives "g",
-         edits := [⟨"Mitos/Impl/A.lean", "x", "y"⟩, ⟨"Mitos/Proofs/Resolve/B.lean", "p", "q"⟩] }
-#guard (parse "why=w\nbreaks=t\nfile=Mitos/Core/Spec/Resolve.lean\nfind=a\nreplace=b").toOption == none
+         edits := [⟨"Mitos/Impl/A.lean", "x", "y"⟩, ⟨"Mitos/Proofs/Rules/B.lean", "p", "q"⟩] }
+#guard (parse "why=w\nbreaks=t\nfile=Mitos/Core/Spec/Rules.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nfile=Mitos/Impl/../Core.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nfile=Mitos/Proofs/Resolver.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nfile=Mitos/Proofs/Rules.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nfile=../Mitos/Core.lean\nfind=a\nreplace=b").toOption == none
 #guard (parse "why=w\nbreaks=t\nfile=.lake/challenge/Challenge/Core.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nsurvives=g\nfile=Mitos/Proofs/Resolver.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nrejects=refutation\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption ==
+#guard (parse "why=w\nsurvives=g\nfile=Mitos/Proofs/Rules.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nrejects=refutation\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption ==
   some { why := "w", expect := .breaks ["t"], rejects := some .refutation,
-         edits := [⟨"Mitos/Impl/Resolve.lean", "a", "b"⟩] }
-#guard (parse "why=w\nsurvives=g\nrejects=holes\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption.map (·.rejects) ==
+         edits := [⟨"Mitos/Impl/Rules/Resolve.lean", "a", "b"⟩] }
+#guard (parse "why=w\nsurvives=g\nrejects=holes\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption.map (·.rejects) ==
   some (some .holes)
-#guard (parse "why=w\nbreaks=t\nrejects=lint\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption.map (·.rejects) ==
+#guard (parse "why=w\nbreaks=t\nrejects=lint\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption.map (·.rejects) ==
   some (some .lint)
-#guard (parse "why=w\nsurvives=g\nrejects=refutation\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nrejects=gate\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nrejects=holes\nrejects=holes\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nsurvives=g\nrejects=refutation\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nrejects=gate\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nrejects=holes\nrejects=holes\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption == none
 #guard ((parse "why=w\nsurvives=g\nfile=Mitos/Impl/A.lean\nfind=x\nreplace=y\nfile=Mitos/Proofs/B.lean\nfind=p\nreplace=q").toOption.map
     (·.implEdits)) == some [⟨"Mitos/Impl/A.lean", "x", "y"⟩]
-#guard (parse "why=w\nbreaks=t t\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=a").toOption == none
-#guard (parse "why=w\nbreaks=t\nfile=Mitos/Impl/Resolve.lean\nfind=a").toOption == none
-#guard (parse "why=w\nbreaks=t\nexpect=x\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
-#guard (parse "why=w\nbreaks=t\nsurvives=g\nfile=Mitos/Impl/Resolve.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t t\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=a").toOption == none
+#guard (parse "why=w\nbreaks=t\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a").toOption == none
+#guard (parse "why=w\nbreaks=t\nexpect=x\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption == none
+#guard (parse "why=w\nbreaks=t\nsurvives=g\nfile=Mitos/Impl/Rules/Resolve.lean\nfind=a\nreplace=b").toOption == none
 
 end Mutants

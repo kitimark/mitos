@@ -1,5 +1,5 @@
-why=Forgets to keep only requirements, so a provision that nobody uses is reported as unresolved.
-breaks=resolve_unresolved_exact
-file=Mitos/Impl/Resolve.lean
-find=if isRequirement r && allEnds.isEmpty then [r.id] else []
-replace=if allEnds.isEmpty then [r.id] else []
+why=Forgets to keep only the subjects of the question, so a provision that nobody uses is reported as unresolved.
+breaks=resolve_subjects_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=S.placed.map (findingOf k a rests)

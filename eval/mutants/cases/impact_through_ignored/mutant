@@ -1,5 +1,5 @@
-why=Fires an edge only on its provider's repo, so a change in the repo that holds a binding does not reach the requirement that uses it.
+why=Reads only the first pair of a dependent, its provider, so a change in the repo that holds a binding does not reach the requirement that uses it.
 breaks=impact_correct
-file=Mitos/Impl/Impact.lean
-find=e.through.any fun b => b == x || seen.contains b
-replace=false
+file=Mitos/Impl/Rules/Impact.lean
+find=impactGo x es []
+replace=impactGo x (es.foldl (fun acc e => if (acc.filter (·.2 == e.2)).length < 1 then acc ++ [e] else acc) []) []

@@ -6,13 +6,11 @@ public import Mitos.Core.Spec.Rules
 
 namespace Mitos.Impl.Rules
 
-variable {α : Type} [DecidableEq α]
-
 /-- The pair leads from `x`, or from a node already seen, to one that is not. -/
-def fires (x : α) (seen : List α) (e : α × α) : Bool :=
+def fires {α : Type} [DecidableEq α] (x : α) (seen : List α) (e : α × α) : Bool :=
   (e.1 == x || seen.contains e.1) && !seen.contains e.2
 
-def impactGo (x : α) (rest : List (α × α)) (seen : List α) : List α :=
+def impactGo {α : Type} [DecidableEq α] (x : α) (rest : List (α × α)) (seen : List α) : List α :=
   match h : rest.find? (fires x seen) with
   | none => seen
   | some e =>

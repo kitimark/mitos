@@ -1,16 +1,15 @@
 module
 
 public import Mitos.Core.Spec.Observation
-public import Mitos.Core.Spec.Resolve
+public import Mitos.Core.Graph
 
 @[expose] public section
 
 /-!
-# Admission and evidence
+# Admission
 
 A worker prints marks. Admission reads them against pinned bytes and the types that the trusted
-model declares (`admit`). The present resolver takes facts, which `view` makes from the admitted
-observations until #1311 replaces both.
+model declares (`admit`). The rules of `Mitos.Core.Spec.Rules` read the admitted observations.
 -/
 
 namespace Mitos.Run
@@ -88,77 +87,12 @@ def From (p : Placed) (r : Reading) : Prop :=
 def Admitted (rs : List Reading) (ps : List Placed) : Prop :=
   ∀ p ∈ ps, ∃ r, rs[p.id]? = some r ∧ From p r
 
-/-! ## The view of the present resolver -/
-
-/-- How the present resolver reads a type: its fact kind, and the identity kind that it matches. -/
-structure ViewRow where
-  type      : String
-  kind      : FactKind
-  identKind : String
-  deriving DecidableEq, Repr
-
-/-- The fact that the present resolver reads for `p`. A gap has none. Neither has a key that is not
-the text of the site, since a `Fact` anchors its key at its one span. -/
-def view (rows : List ViewRow) (p : Placed) : Option Located := do
-  let row ← rows.find? (·.type == p.obs.type)
-  let i ← p.ident
-  let f ← p.obs.fields.find? (·.span == p.site)
-  if p.gap = false ∧ f.text = i.key then
-    pure { id := p.id, repo := p.repo, rev := p.rev, path := p.path, origin := p.origin
-           role := p.role
-           fact := { kind := row.kind, ident := ⟨row.identKind, i.key⟩, span := p.site
-                     scope := p.scope } }
-  else none
-
-/-- The facts that the present resolver reads. -/
-def facts (rows : List ViewRow) (rs : List Reading) : List Located :=
-  (admit rs).filterMap (view rows)
-
-/-- All that a fact of the view says, and where each part comes from. -/
-def Shows (rows : List ViewRow) (p : Placed) (l : Located) : Prop :=
-  l.id = p.id ∧ l.repo = p.repo ∧ l.rev = p.rev ∧ l.path = p.path ∧ l.origin = p.origin ∧
-    l.role = p.role ∧ l.fact.scope = p.scope ∧ l.fact.span = p.site ∧ p.gap = false ∧
-    (∃ row, rows.find? (·.type == p.obs.type) = some row ∧ l.fact.kind = row.kind ∧
-      l.fact.ident.kind = row.identKind) ∧
-    (∃ i, p.ident = some i ∧ l.fact.ident.key = i.key) ∧
-    ∃ f, p.obs.fields.find? (·.span == p.site) = some f ∧ f.text = l.fact.ident.key
-
-/-- Each fact shows an admitted observation, so all of it traces to one reading. -/
-def Traced (rows : List ViewRow) (rs : List Reading) (fs : List Located) : Prop :=
-  ∀ l ∈ fs, ∃ r p, rs[l.id]? = some r ∧ From p r ∧ Shows rows p l
-
-/-! ## Evidence -/
-
 /-- The declarations of `i` that production can run: in a source file and in runtime scope. A test
-double, an example and a generated stub may declare `i` too, and none of them registers it. -/
-def registrations (i : Identity) (fs : List Located) : List Located :=
-  fs.filter fun l => l.fact.kind == .provides && l.fact.ident == i && l.role == .source &&
-    l.fact.scope == .runtime
-
-structure Evidence where
-  edge  : Edge
-  chain : Chain
-  deriving DecidableEq, Repr
-
-def chainOf (fs : List Located) : Derivation → Option Chain
-  | .direct r p => do
-    let fr ← fs.find? (·.id == r)
-    let fp ← fs.find? (·.id == p)
-    pure (Chain.direct fr fp)
-  | .bound r b p => do
-    let fr ← fs.find? (·.id == r)
-    let fb ← fs.find? (·.id == b)
-    let fp ← fs.find? (·.id == p)
-    pure (Chain.bound fr fb fp)
-
-def graph (R : Resolver) (fs : List Located) : List Evidence :=
-  (R fs).edges.filterMap fun e => (chainOf fs e.key).map fun c => { edge := e, chain := c }
-
-def EveryEdgeEvidenced (rows : List ViewRow) (rs : List Reading) (fs : List Located)
-    (g : List Evidence) : Prop :=
-  ∀ x ∈ g, x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key ∧
-    x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through ∧
-    Traced rows rs (x.chain.requirement :: x.chain.via ++ [x.chain.provision])
+double, an example and a generated stub may declare `i` too, and none of them registers it. `decl`
+holds the types that declare, since what requires `i` carries the same identity. A gap declares
+nothing. -/
+def registrations (decl : List String) (i : Identity) (ps : List Placed) : List Placed :=
+  ps.filter fun p => decl.contains p.obs.type && !p.gap && p.ident == some i && p.role == .source && p.scope == .runtime
 
 /-! ## What admission gives -/
 
@@ -344,239 +278,22 @@ theorem place_of_anchored {M : Model} (hok : TypesOk M.types) {x : Extractor} (h
   have hty : o.mark.type = o.type := rfl
   simp [Reading.place, ht, hm, mark_names, hty, hd, read_mark hr, hsite]
 
-/-! ## What the view gives -/
-
-theorem view_eq_some_iff {rows : List ViewRow} {p : Placed} {l : Located} :
-    view rows p = some l ↔ Shows rows p l := by
-  simp only [view, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff, Shows]
-  constructor
-  · rintro ⟨row, hrow, i, hi, f, hf, h⟩
-    split at h
-    · rename_i hg
-      cases h
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hg.1, ⟨row, hrow, rfl, rfl⟩, ⟨i, hi, rfl⟩,
-        f, hf, hg.2⟩
-    · cases h
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, hg, ⟨row, hrow, hk, hik⟩, ⟨i, hi, hkey⟩, f, hf, ht⟩
-    refine ⟨row, hrow, i, hi, f, hf, ?_⟩
-    rw [ite_eq_left ⟨hg, ht.trans hkey⟩]
-    obtain ⟨id, repo, rev, path, ⟨kind, ⟨ik, key⟩, span, scope⟩, origin, role⟩ := l
-    dsimp only at *
-    subst_vars
-    rfl
-
-/-- The view leaves out no observation, other than a gap, that has a row and whose key is the
-text at its site. -/
-theorem view_isSome {rows : List ViewRow} {p : Placed} {row : ViewRow} {i : Identity} {f : Field}
-    (hrow : row ∈ rows) (ht : row.type = p.obs.type) (hg : p.gap = false) (hi : p.ident = some i)
-    (hf : p.obs.fields.find? (·.span == p.site) = some f) (hk : f.text = i.key) :
-    (view rows p).isSome := by
-  obtain ⟨r, hr⟩ : ∃ r, rows.find? (·.type == p.obs.type) = some r :=
-    Option.isSome_iff_exists.1 (List.find?_isSome.2 ⟨row, hrow, by simp [ht]⟩)
-  simp [view, hr, hi, hf, hg, hk]
-
-theorem mem_facts {rows : List ViewRow} {rs : List Reading} {l : Located} :
-    l ∈ facts rows rs ↔ ∃ p ∈ admit rs, Shows rows p l := by
-  simp only [facts, List.mem_filterMap, view_eq_some_iff]
-
-theorem facts_traced (rows : List ViewRow) (rs : List Reading) :
-    Traced rows rs (facts rows rs) := by
-  intro l hl
-  obtain ⟨p, hp, hs⟩ := mem_facts.1 hl
-  obtain ⟨r, hr, hf⟩ := admit_admitted rs p hp
-  exact ⟨r, p, hs.1 ▸ hr, hf, hs⟩
-
-/-- Each fact keeps the id of its observation, in order. -/
-theorem facts_accounts (rows : List ViewRow) (rs : List Reading) :
-    (facts rows rs).map (·.id) =
-      ((admit rs).filter fun p => (view rows p).isSome).map (·.id) := by
-  rw [facts, List.map_filterMap, ← List.filterMap_eq_map', List.filterMap_filter]
-  congr 1
-  funext p
-  cases h : view rows p with
-  | none => simp
-  | some l => simp [(view_eq_some_iff.1 h).1]
-
-/-- The view hands the resolver well-formed input. -/
-theorem facts_wellFormed (rows : List ViewRow) (rs : List Reading) :
-    WellFormed (facts rows rs) := by
-  unfold WellFormed
-  rw [facts_accounts]
-  exact (List.Sublist.map _ List.filter_sublist).nodup (admit_ids_nodup rs)
-
-private theorem traced_eq {rows : List ViewRow} {rs : List Reading} {fs gs : List Located}
-    (hf : Traced rows rs fs) (hg : Traced rows rs gs) {l l' : Located} (hl : l ∈ fs)
-    (hl' : l' ∈ gs) (hid : l.id = l'.id) : l = l' := by
-  obtain ⟨r, p, hr, hp, hs⟩ := hf l hl
-  obtain ⟨r', p', hr', hp', hs'⟩ := hg l' hl'
-  rw [hid, hr'] at hr
-  cases hr
-  obtain rfl := hp.unique hp' (hs.1.symm.trans (hid.trans hs'.1))
-  exact Option.some.inj ((view_eq_some_iff.2 hs).symm.trans (view_eq_some_iff.2 hs'))
-
-theorem eq_facts_iff {rows : List ViewRow} {rs : List Reading} {fs : List Located} :
-    fs = facts rows rs ↔ Traced rows rs fs ∧
-      fs.map (·.id) = ((admit rs).filter fun p => (view rows p).isSome).map (·.id) := by
-  constructor
-  · rintro rfl
-    exact ⟨facts_traced rows rs, facts_accounts rows rs⟩
-  · rintro ⟨ht, hids⟩
-    rw [← facts_accounts] at hids
-    exact eq_of_ids hids fun l hl l' hl' => traced_eq ht (facts_traced rows rs) hl hl'
-
-/-- Each key that the resolver reads is the text at its span. -/
-theorem Shows.anchored {rows : List ViewRow} {r : Reading} {p : Placed} {l : Located}
-    (hf : From p r) (hs : Shows rows p l) :
-    l.fact.span.text r.text.toList = some l.fact.ident.key.toList := by
-  obtain ⟨-, -, -, -, -, -, -, hsp, -, -, -, f, hm, ht⟩ := hs
-  have he : f.span = p.site := by simpa using List.find?_some hm
-  rw [hsp, ← he, ← ht]
-  exact hf.2.2.2.2.2.2.1 f (List.mem_of_find?_eq_some hm)
-
-/-! ## What the graph gives -/
-
-theorem mem_registrations {i : Identity} {fs : List Located} {l : Located} :
-    l ∈ registrations i fs ↔ l ∈ fs ∧ l.fact.kind = .provides ∧ l.fact.ident = i ∧
-      l.role = .source ∧ l.fact.scope = .runtime := by
-  simp only [registrations, List.mem_filter, Bool.and_eq_true, beq_iff_eq, and_assoc]
+theorem mem_registrations {decl : List String} {i : Identity} {ps : List Placed} {p : Placed} :
+    p ∈ registrations decl i ps ↔ p ∈ ps ∧ p.obs.type ∈ decl ∧ p.gap = false ∧ p.ident = some i ∧ p.role = .source ∧
+      p.scope = .runtime := by
+  simp only [registrations, List.mem_filter, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
+    List.contains_iff_mem, and_assoc]
 
 /-- A registration comes from a reading of a source file whose type is in runtime scope. -/
-theorem registration_reading {rows : List ViewRow} {rs : List Reading} {i : Identity} {l : Located}
-    (h : l ∈ registrations i (facts rows rs)) :
-    ∃ r, rs[l.id]? = some r ∧ r.role = .source ∧ l.path = r.path ∧
+theorem registration_reading {rs : List Reading} {decl : List String} {i : Identity}
+    {p : Placed} (h : p ∈ registrations decl i (admit rs)) :
+    ∃ r, rs[p.id]? = some r ∧ r.role = .source ∧ p.path = r.path ∧
       ∃ d ∈ declared? r.types r.mark.type (r.mark.fields.map (·.1)), d.1.scope = .runtime := by
-  obtain ⟨hl, -, -, hrole, hscope⟩ := mem_registrations.1 h
-  obtain ⟨r, p, hr, hp, hs⟩ := facts_traced rows rs l hl
-  obtain ⟨-, -, -, h4, -, h6, h7, -⟩ := hs
-  obtain ⟨-, -, p3, -, p5, pm, -, -, -, t, sh, hd, hc, -⟩ := hp
-  have hsrc : r.role = .source := by rw [← p5, ← h6, hrole]
+  obtain ⟨hp, -, -, -, hrole, hscope⟩ := mem_registrations.1 h
+  obtain ⟨r, hr, -, -, p3, -, p5, pm, -, -, -, t, sh, hd, hc, -⟩ := admit_admitted rs p hp
+  have hsrc : r.role = .source := by rw [← p5, hrole]
   rw [← mark_names, pm, show p.obs.type = r.mark.type by rw [← pm]; rfl] at hd
   rw [hsrc, Scope.within_source] at hc
-  exact ⟨r, hr, hsrc, h4.trans p3, _, hd, by rw [← hc, ← h7, hscope]⟩
-
-private theorem of_find?_id {fs : List Located} {i : Nat} {l : Located}
-    (h : fs.find? (·.id == i) = some l) : l ∈ fs ∧ l.id = i :=
-  ⟨List.mem_of_find?_eq_some h, beq_iff_eq.1 (List.find?_some (p := fun y : Located => y.id == i) h)⟩
-
-private theorem find?_id {fs : List Located} (wf : WellFormed fs) {l : Located} (hl : l ∈ fs) :
-    fs.find? (·.id == l.id) = some l := by
-  have hs : (fs.find? (·.id == l.id)).isSome := List.find?_isSome.2 ⟨l, hl, beq_self_eq_true _⟩
-  obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 hs
-  obtain ⟨hxm, hid⟩ := of_find?_id hx
-  have hne := List.pairwise_map.1 wf
-  rw [hx, List.Pairwise.forall_of_forall_of_flip (R := fun a b : Located => a.id = b.id → a = b)
-    (fun _ _ _ => rfl) (hne.imp fun h e => absurd e h) (hne.imp fun h e => absurd e.symm h)
-    hxm hl hid]
-
-theorem chainOf_eq_some {fs : List Located} (wf : WellFormed fs) {k : Derivation} {c : Chain} :
-    chainOf fs k = some c ↔ c.key = k ∧
-      ((∃ r ∈ fs, ∃ p ∈ fs, c = Chain.direct r p) ∨
-        ∃ r ∈ fs, ∃ b ∈ fs, ∃ p ∈ fs, c = Chain.bound r b p) := by
-  constructor
-  · intro h
-    cases k with
-    | direct r p =>
-      simp only [chainOf, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-        Option.some.injEq] at h
-      obtain ⟨fr, hr, fp, hp, rfl⟩ := h
-      obtain ⟨hrm, rfl⟩ := of_find?_id hr
-      obtain ⟨hpm, rfl⟩ := of_find?_id hp
-      exact ⟨rfl, .inl ⟨fr, hrm, fp, hpm, rfl⟩⟩
-    | bound r b p =>
-      simp only [chainOf, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-        Option.some.injEq] at h
-      obtain ⟨fr, hr, fb, hb, fp, hp, rfl⟩ := h
-      obtain ⟨hrm, rfl⟩ := of_find?_id hr
-      obtain ⟨hbm, rfl⟩ := of_find?_id hb
-      obtain ⟨hpm, rfl⟩ := of_find?_id hp
-      exact ⟨rfl, .inr ⟨fr, hrm, fb, hbm, fp, hpm, rfl⟩⟩
-  · rintro ⟨rfl, ⟨r, hr, p, hp, rfl⟩ | ⟨r, hr, b, hb, p, hp, rfl⟩⟩
-    · simp only [chainOf, Chain.direct, find?_id wf hr, find?_id wf hp, Option.pure_def,
-        Option.bind_eq_bind, Option.bind_some]
-    · simp only [chainOf, Chain.bound, find?_id wf hr, find?_id wf hb, find?_id wf hp,
-        Option.pure_def, Option.bind_eq_bind, Option.bind_some]
-
-private theorem chainOf_derivation {fs : List Located} (wf : WellFormed fs) {c : Chain}
-    (hc : c ∈ derivations fs) : chainOf fs c.key = some c := by
-  refine (chainOf_eq_some wf).2 ⟨rfl, ?_⟩
-  rcases mem_derivations.mp hc with ⟨r, hr, p, hp, -, rfl⟩ | ⟨r, hr, b, hb, p, hp, -, rfl⟩
-  · exact .inl ⟨r, hr, p, hp, rfl⟩
-  · exact .inr ⟨r, hr, b, hb, p, hp, rfl⟩
-
-private theorem chain_facts_mem {fs : List Located} {c : Chain} (hc : c ∈ derivations fs) :
-    ∀ l ∈ c.requirement :: c.via ++ [c.provision], l ∈ fs := by
-  rcases mem_derivations.mp hc with ⟨r, hr, p, hp, -, rfl⟩ | ⟨r, hr, b, hb, p, hp, -, rfl⟩
-  · simp only [Chain.direct, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil,
-      or_false]
-    rintro l (rfl | rfl) <;> assumption
-  · simp only [Chain.bound, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil,
-      or_false]
-    rintro l (rfl | rfl | rfl) <;> assumption
-
-theorem graph_keeps_edges {R : Resolver} {fs : List Located} (hs : Spec.Sound R)
-    (wf : WellFormed fs) : (graph R fs).map (·.edge) = (R fs).edges := by
-  rw [graph, List.map_filterMap, ← List.map_inj_right fun _ _ => Option.some.inj,
-    List.map_filterMap_some_eq_filter_map_isSome, List.map_congr_left (g := some) fun e he => ?_,
-    List.filter_eq_self.2 (List.forall_mem_map.2 fun _ _ => rfl)]
-  obtain ⟨c, hc, hk, -, -⟩ := hs fs wf e he
-  rw [← hk, chainOf_derivation wf hc]
-  rfl
-
-private theorem mem_graph {R : Resolver} {fs : List Located} (hs : Spec.Sound R)
-    (wf : WellFormed fs) {x : Evidence} (hx : x ∈ graph R fs) :
-    x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key ∧
-      x.chain.repoKey = x.edge.repoKey ∧ x.chain.through = x.edge.through := by
-  simp only [graph, List.mem_filterMap, Option.map_eq_some_iff] at hx
-  obtain ⟨e, he, c', hc', rfl⟩ := hx
-  obtain ⟨c, hc, hk, hr, ht⟩ := hs fs wf e he
-  rw [← hk, chainOf_derivation wf hc] at hc'
-  cases hc'
-  exact ⟨hc, hk, hr, ht⟩
-
-theorem graph_evidenced {R : Resolver} {rows : List ViewRow} {rs : List Reading}
-    {fs : List Located} (hs : Spec.Sound R) (wf : WellFormed fs) (ha : Traced rows rs fs) :
-    EveryEdgeEvidenced rows rs fs (graph R fs) := by
-  intro x hx
-  obtain ⟨hc, hk, hr, ht⟩ := mem_graph hs wf hx
-  exact ⟨hc, hk, hr, ht, fun l hl => ha l (chain_facts_mem hc l hl)⟩
-
-theorem graph_chain_facts_read {R : Resolver} {rows : List ViewRow} {rs : List Reading}
-    (hs : Spec.Sound R) :
-    ∀ x ∈ graph R (facts rows rs), ∀ l ∈ x.chain.requirement :: x.chain.via ++ [x.chain.provision],
-      ∃ r, rs[l.id]? = some r ∧ l.fact.span.text r.text.toList = some l.fact.ident.key.toList := by
-  intro x hx l hl
-  obtain ⟨-, -, -, -, ha⟩ :=
-    graph_evidenced hs (facts_wellFormed rows rs) (facts_traced rows rs) x hx
-  obtain ⟨r, p, hr, hp, hp'⟩ := ha l hl
-  exact ⟨r, hr, hp'.anchored hp⟩
-
-private theorem evidence_eq {x y : Evidence} (he : x.edge = y.edge) (hc : x.chain = y.chain) :
-    x = y := by
-  obtain ⟨e, c⟩ := x
-  obtain ⟨e', c'⟩ := y
-  dsimp only at he hc
-  subst he hc
-  rfl
-
-theorem eq_graph_iff {R : Resolver} {fs : List Located} (hs : Spec.Sound R) (wf : WellFormed fs)
-    {g : List Evidence} :
-    g = graph R fs ↔ g.map (·.edge) = (R fs).edges ∧
-      ∀ x ∈ g, x.chain ∈ derivations fs ∧ x.chain.key = x.edge.key := by
-  constructor
-  · rintro rfl
-    exact ⟨graph_keeps_edges hs wf, fun x hx => ⟨(mem_graph hs wf hx).1, (mem_graph hs wf hx).2.1⟩⟩
-  · rintro ⟨hedges, hg⟩
-    rw [← graph_keeps_edges hs wf] at hedges
-    have hlen : g.length = (graph R fs).length := by
-      simpa only [List.length_map] using congrArg List.length hedges
-    refine List.ext_getElem hlen fun i h₁ h₂ => ?_
-    have he : g[i].edge = (graph R fs)[i].edge := by
-      have := congrArg (·[i]?) hedges
-      simp only [List.getElem?_map, List.getElem?_eq_getElem h₁, List.getElem?_eq_getElem h₂,
-        Option.map_some, Option.some.injEq] at this
-      exact this
-    obtain ⟨hc, hk⟩ := hg _ (List.getElem_mem h₁)
-    obtain ⟨hc', hk', -⟩ := mem_graph hs wf (List.getElem_mem h₂)
-    exact evidence_eq he (derivations_key_inj wf hc hc' (by rw [hk, hk', he]))
+  exact ⟨r, hr, hsrc, p3, _, hd, by rw [← hc, hscope]⟩
 
 end Mitos.Run

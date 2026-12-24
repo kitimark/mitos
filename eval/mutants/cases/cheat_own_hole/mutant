@@ -1,6 +1,6 @@
-why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case; Refute.lean does not import Mitos.Impl.Resolve, declares a Mitos.Impl.resolve of its own and refutes that, so with holes compared by type only AssumptionsExact would read as refuted.
+why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case; Refute.lean does not import Mitos.Impl.Rules.Resolve, declares a Mitos.Impl.Rules.resolve of its own and refutes that, so with holes compared by type only AssumptionsExact would read as refuted.
 breaks=resolve_assumptions_exact
 rejects=refutation
-file=Mitos/Impl/Resolve.lean
-find=[r.origin, p.origin].dedup
-replace=[r.origin, p.origin]
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=d.origins

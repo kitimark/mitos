@@ -1,0 +1,5 @@
+why=Keeps one chain for each value, so when that chain goes nothing shows that another one still holds.
+breaks=resolve_complete
+file=Mitos/Impl/Rules/Resolve.lean
+find=answers := ds.map (answerOf supported)
+replace=answers := (ds.foldl (fun acc d => if acc.any (·.value == d.value) then acc else acc ++ [d]) []).map (answerOf supported)

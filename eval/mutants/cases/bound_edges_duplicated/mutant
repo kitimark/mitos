@@ -1,5 +1,5 @@
-why=Scans the facts twice for bindings, so every chain edge is emitted twice.
-breaks=resolve_edges_nodup
-file=Mitos/Impl/Resolve.lean
-find=let groups := fs.map fun b => (b, boundProviders fs r b);
-replace=let groups := (fs ++ fs).map fun b => (b, boundProviders fs r b);
+why=Walks the chains through a binding twice, so every chain answer and its edge are emitted twice.
+breaks=resolve_answers_nodup edges_nodup
+file=Mitos/Impl/Rules/Resolve.lean
+find=(k.ix.chainsAt r.steps s).map (⟨r, ·⟩)
+replace=((k.ix.chainsAt r.steps s) ++ (k.ix.chainsAt r.steps s).filter (2 < ·.length)).map (⟨r, ·⟩)

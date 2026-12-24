@@ -71,9 +71,9 @@ def isObligation (n : Name) : Bool :=
   | .str _ s => s == "Obligation"
   | _ => false
 
-#guard isObligation `Mitos.Spec.Obligation && isObligation (mkPrivateNameCore `M `Obligation)
-#guard isObligation (addMacroScope `M `Mitos.Spec.Obligation 1)
-#guard !isObligation `Mitos.Spec.Obligation.rec && !isObligation `Mitos.Spec.Obligations
+#guard isObligation `Mitos.Rules.Obligation && isObligation (mkPrivateNameCore `M `Obligation)
+#guard isObligation (addMacroScope `M `Mitos.Rules.Obligation 1)
+#guard !isObligation `Mitos.Rules.Obligation.rec && !isObligation `Mitos.Rules.Obligations
 
 /-- The constants of a built module, with the ones it does not export. -/
 def constants (olean : FilePath) : IO (Array Name) := do

@@ -1,7 +1,6 @@
 module
 
 public import Score
-public import Mitos.Impl.Resolve
 import Lean.Data.Json
 meta import Score
 
@@ -14,7 +13,7 @@ open Mitos
 def d1Threshold : Nat := 8
 
 def derivations (c : Scorecard) : List (RepoKey × Nat) :=
-  let es := (Mitos.Impl.resolve c.facts).edges
+  let es := Impl.Rules.edges table { placed := c.observations }
   (es.map (·.repoKey)).eraseDups.map fun k => (k, es.countP (·.repoKey == k))
 
 def most : List (RepoKey × Nat) → Nat
@@ -202,7 +201,7 @@ def report (rs : List Result) (base : Option (List String)) : String :=
   summary rs base ++ String.join (rs.map fun r => "\n" ++ cardOf r)
 
 theorem derivations_keys (c : Scorecard) :
-    (derivations c).map (·.1) = ((Mitos.Impl.resolve c.facts).edges.map (·.repoKey)).eraseDups := by
+    (derivations c).map (·.1) = ((Impl.Rules.edges table { placed := c.observations }).map (·.repoKey)).eraseDups := by
   simp [derivations, List.map_map, Function.comp_def]
 
 theorem le_most {ds : List (RepoKey × Nat)} {d : RepoKey × Nat} (h : d ∈ ds) :
@@ -367,7 +366,7 @@ private def stress (t u : String) (n : Nat) (labels : List RepoKey) : List Resul
   [pinAs t [{ repo := u, path := "deps.toy",
               text := String.join (List.replicate n s!"require {t}\n") ++ s!"require {t}{t}\n" },
             { repo := t, path := "PROVIDES", text := s!"provide {t}\n" }] labels,
-   { name := t ++ "k", card := .ok { facts := [], predicted := [(stressKey t u, .inferred)],
+   { name := t ++ "k", card := .ok { observations := [], predicted := [(stressKey t u, .inferred)],
                                      labels := [stressKey u t], unresolved := [] } },
    { name := u, card := .error u }]
 
