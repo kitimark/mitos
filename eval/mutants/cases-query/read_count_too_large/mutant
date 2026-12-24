@@ -1,0 +1,5 @@
+why=Counts the files that were read from 2^53 up, which a reader of the JSON may round.
+breaks=respond_coverage respond_fits
+file=Mitos/Impl/Respond.lean
+find=        read     := s.files.countP fun f => f.outcome matches .read ..
+replace=        read     := maxNumber + 1 + s.files.countP fun f => f.outcome matches .read ..

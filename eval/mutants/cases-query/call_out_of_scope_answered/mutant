@@ -1,0 +1,5 @@
+why=Asks the rules about a call that is itself outside the scopes. Such a call is found, and nothing is said of it.
+breaks=respond_ok respond_answers
+file=Mitos/Impl/Respond.lean
+find=if within then (asking T hs q).said k p else {}
+replace=(asking T hs q).said k p

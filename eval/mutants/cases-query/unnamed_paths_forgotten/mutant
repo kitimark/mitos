@@ -1,0 +1,5 @@
+why=Leaves out the paths that are not UTF-8.
+breaks=respond_coverage
+file=Mitos/Impl/Respond.lean
+find=    if unnamed s = 0 then [] else [.unnamed (unnamed s)]
+replace=    []

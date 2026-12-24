@@ -19,6 +19,7 @@ eval/mutants/cases/one/X.lean	fixture
 eval/mutants/cases-json/one/X.lean	fixture
 eval/mutants/cases-response/one/X.lean	fixture
 eval/mutants/cases-snapshot/one/X.lean	fixture
+eval/mutants/cases-query/one/X.lean	fixture
 Acme/testdata/X.lean	fixture
 testdata/vendor/X.lean	fixture
 gate/vendor/l4yaml/L4YAML/Parser.lean	vendored-source

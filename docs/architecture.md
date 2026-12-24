@@ -424,8 +424,9 @@ yet (#1366).
 [`Mitos.Respond.Obligation`](../core/Mitos/Core/Respond/Obligation.lean) states what
 the function from a snapshot and a request to a response owes: the answers, supports,
 gaps and reasons that `Mitos.Rules` derives, and no other. It works for any rule table
-that meets `Respond.View.Ok`. The table that ships answers dependencies alone. The
-function comes with #1379.
+that meets `Respond.View.Ok`. The table that ships answers dependencies alone.
+`Mitos.Impl.Respond.respond` meets them, and `mitos-gate core` judges it. No command calls it
+yet (#1366).
 
 A scan has to look for every type that the rules read. If no extractor of a snapshot
 declares one, each query fails with `incomplete_scan`. `mitos scan` runs every plugin of the
