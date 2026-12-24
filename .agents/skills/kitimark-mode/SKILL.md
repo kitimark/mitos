@@ -114,7 +114,8 @@ owner instead of merging it themselves. This is a rule for agents, not an extra 
   and so is every model file and corpus.
 - **Trust infrastructure.** `gate/`, `gate-test/`, `eval/cheats/`, `.github/`, the root
   `lean-toolchain` and `lakefile.toml`, `core/lakefile.toml`, the root `lake-manifest.json`, and
-  `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. They decide
+  `core/lake-manifest.json`, which pin what the root build and `lake check` resolve. Also
+  `core/MitosTable.lean` and `core/MitosProtocol/`, which are built into `mitos-gate`. They decide
   what CI checks and what the gate trusts.
 - **Agent rules and plans.** `docs/process.md`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.cursor/`
   and `plan/`.
