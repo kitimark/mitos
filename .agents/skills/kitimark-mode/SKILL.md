@@ -29,7 +29,7 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
   case, theorem or `expect` line that the diff removes or weakens also blocks. Examples are a
   deleted case, `reject@N` relaxed to `reject`, or a check that a conflict resolution drops. These
   block because weakening one is a spec change for the user. A
-  confidential key, token or ID in the diff or a post also blocks, and Catching the user up (`references/root.md`) rules
+  confidential key, token or ID in the diff or a post also blocks, and Handing over to the owner (`references/root.md`) rules
   those out. A problem that `main` already has blocks only if the PR copies it, newly reaches it
   or is meant to fix it. Everything else is minor. A PR that adds a check states its threat model
   in its body before its first review, with a closed list of what is in scope and what is out of
@@ -128,7 +128,7 @@ owner instead of merging it themselves. This is a rule for agents, not an extra 
   as a bot that rebases every open PR on each merge, costs money too. Each push starts CI, so a
   proposal for such automation lists what one push triggers.
 
-## Catching the user up
+## Handing over to the owner
 
 This section is in `references/root.md`.
 

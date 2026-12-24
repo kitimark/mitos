@@ -18,32 +18,17 @@ open Yaml PinNode
 structure Inputs where
   ci : Doc
   land : Doc
-  ownerPing : Doc
   nightly : Doc
   bench : Doc
   otherWorkflows : List Doc
 
 def Inputs.unprivilegedWorkflows (i : Inputs) : List Doc :=
-  [i.ci, i.ownerPing, i.nightly, i.bench] ++ i.otherWorkflows
-
-private def ownerPingOk (d : Doc) : Bool :=
-  match seqAt? d [.key "jobs", .key "issue", .key "steps"],
-      seqAt? d [.key "jobs", .key "pr", .key "steps"] with
-  | some [issue], some [pr] =>
-    same issue pr &&
-    keysAt d [.key "jobs", .key "issue", .key "steps", .idx 0] ["name", "env", "run"] &&
-    (match textAt? d [.key "jobs", .key "issue", .key "steps", .idx 0, .key "run"] with
-      | some command => !command.isEmpty
-      | none => false) &&
-    (match mapAt? d [.key "jobs", .key "issue", .key "steps", .idx 0, .key "env"] with
-      | some env => !env.isEmpty
-      | none => false)
-  | _, _ => false
+  [i.ci, i.nightly, i.bench] ++ i.otherWorkflows
 
 def holds (i : Inputs) : Prop :=
   LandCommandPins.holds i.land = true ∧
     AppTokenPins.holds i.land i.unprivilegedWorkflows ∧
-    CiPins.holds i.ci ∧ ownerPingOk i.ownerPing = true ∧ ComparatorPins.holds i.nightly ∧
+    CiPins.holds i.ci ∧ ComparatorPins.holds i.nightly ∧
     BenchPins.holds i.bench = true
 
 def check (i : Inputs) : Except String Unit :=
@@ -52,9 +37,7 @@ def check (i : Inputs) : Except String Unit :=
   match AppTokenPins.check i.land i.unprivilegedWorkflows, CiPins.check i.ci with
   | .error rule, _ => .error rule
   | _, .error rule => .error rule
-  | .ok (), .ok () =>
-    if ownerPingOk i.ownerPing then ComparatorPins.check i.nightly
-    else .error "owner-ping.steps"
+  | .ok (), .ok () => ComparatorPins.check i.nightly
 
 theorem check_sound (h : check i = .ok ()) : holds i := by
   unfold check at h
@@ -70,18 +53,14 @@ theorem check_sound (h : check i = .ok ()) : holds i := by
       simp_all
     rename_i um uc
     cases um; cases uc
-    split at h
-    · next ho =>
-      exact ⟨AppTokenPins.check_sound hm, CiPins.check_sound hc, ho,
-        ComparatorPins.check_sound h⟩
-    · simp at h
+    exact ⟨AppTokenPins.check_sound hm, CiPins.check_sound hc, ComparatorPins.check_sound h⟩
 
 theorem check_no_unprivileged_mint (h : check i = .ok ()) :
     AppTokenPins.mintCount i.unprivilegedWorkflows = 0 :=
   (check_sound h).2.1.2.2.2
 
 private def requiredNames : List String :=
-  ["land-command.yml", "ci.yml", "owner-ping.yml", "nightly.yml", "bench.yml"]
+  ["land-command.yml", "ci.yml", "nightly.yml", "bench.yml"]
 
 def run (root : System.FilePath) : IO UInt32 := do
   let directory := root / ".github" / "workflows"
@@ -111,10 +90,9 @@ def run (root : System.FilePath) : IO UInt32 := do
     return 2
   let some ci := files.lookup "ci.yml" | return 2
   let some land := files.lookup "land-command.yml" | return 2
-  let some ownerPing := files.lookup "owner-ping.yml" | return 2
   let some nightly := files.lookup "nightly.yml" | return 2
   let some bench := files.lookup "bench.yml" | return 2
-  let inputs : Inputs := ⟨ci, land, ownerPing, nightly, bench,
+  let inputs : Inputs := ⟨ci, land, nightly, bench,
     (files.filter fun entry => !requiredNames.contains entry.1).map Prod.snd⟩
   match check inputs with
   | .ok () => return 0

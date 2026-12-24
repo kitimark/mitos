@@ -12,7 +12,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import workflow_tree
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-WORKFLOWS = ["ci", "nightly", "owner-ping"]
+WORKFLOWS = ["ci", "nightly"]
 
 
 def mutations(seed):
