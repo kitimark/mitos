@@ -1,6 +1,5 @@
 module
 
-public import MitosGate.ContentId
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -73,7 +72,7 @@ def writeShards (f : Fix) (shards : Nat) : IO Unit := do
       unless i % shards == k do continue
       let log := s!"{pad 3 pos}.log"
       IO.FS.writeFile (dir / log) s!"ran {i}\n"
-      let digest ← ContentId.sha256Hex (← IO.FS.readBinFile (f.root / name))
+      let digest ← MitosGate.sha256Hex (← IO.FS.readBinFile (f.root / name))
       lines := lines.push s!"{name}\t{digest}\t0\t{log}"
       pos := pos + 1
     IO.FS.writeFile (dir / "record.tsv") (String.intercalate "\n" lines.toList ++ "\n")
@@ -133,9 +132,9 @@ def run (ctx : Context) : CheckM Unit := do
       match label with
       | "deleted" => IO.FS.removeFile (f.root / f.names.getLast!)
       | "dirty-forged-digest" =>
-        let old ← ContentId.sha256Hex (← IO.FS.readBinFile first)
+        let old ← MitosGate.sha256Hex (← IO.FS.readBinFile first)
         IO.FS.writeFile first ((← IO.FS.readFile first) ++ "echo tampered\n")
-        let new ← ContentId.sha256Hex (← IO.FS.readBinFile first)
+        let new ← MitosGate.sha256Hex (← IO.FS.readBinFile first)
         let record := f.shard 0 / "record.tsv"
         IO.FS.writeFile record ((← IO.FS.readFile record).replace old new)
       | "head-100644" =>

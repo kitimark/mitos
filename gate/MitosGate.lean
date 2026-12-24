@@ -11,7 +11,6 @@ public import MitosGate.BuiltScan
 public import MitosGate.CoreContract
 public import MitosGate.Corpus
 public import MitosGate.RunBoundary
-public import MitosGate.ContentId
 public import MitosGate.CheatsRun
 public import MitosGate.SandboxCli
 public import MitosGate.WorkflowCli

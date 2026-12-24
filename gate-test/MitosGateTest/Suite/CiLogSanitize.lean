@@ -53,8 +53,6 @@ def ciCases (root : String) : List CiCase :=
       files := [("::warning::forged/Plugins/x##[warning]forged.lean", plugin)] },
     { name := "accept, a CR in an unknown argument"
       args := ["accept", "x\r::warning::forged"] },
-    { name := "content-id, the legacy form in a revision that is not a commit"
-      args := ["content-id", "##[warning]forged", "HEAD"] },
     { name := "accept, gate 0's line"
       args := ["accept", "--workspace", ".", "--plugin", "P", "--model", "Models.X.model",
         "--mitos-root", root, "--plugin-file", "##[warning]forged.lean"] },

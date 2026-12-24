@@ -52,7 +52,7 @@ def roundTrip (ctx : Context) (f : Fix) (count : Nat) : IO (Option String) := do
   -- independently rediscovers every script from Git. The production and
   -- mutation cases below always use full discovery on both sides.
   let entries ← f.names.mapM fun (path : String) => do
-    let digest ← ContentId.sha256Hex (← IO.FS.readBinFile (f.root / path))
+    let digest ← MitosGate.sha256Hex (← IO.FS.readBinFile (f.root / path))
     if safe : isSafeField path then
       if valid : isLowerHex 64 digest then
         return (⟨path, ⟨digest, valid⟩, safe⟩ : SuiteEntry)

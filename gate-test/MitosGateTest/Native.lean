@@ -147,7 +147,7 @@ def execute (root : FilePath) (discover : IO (List SuiteEntry)) (obligations : L
     throw <| IO.userError "a shard would be empty or an obligation duplicated"
   let original ← snapshot root inventory
   for entry in inventory, bytes in original.2 do
-    unless (← ContentId.sha256Hex bytes) == entry.digest.val do
+    unless (← MitosGate.sha256Hex bytes) == entry.digest.val do
       throw <| IO.userError s!"changed native child: {entry.path}"
   let dir ← fresh temp out
   let recheck := do

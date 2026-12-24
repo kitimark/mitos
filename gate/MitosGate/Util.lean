@@ -40,6 +40,23 @@ def sha256 (s : String) : IO String := do
   if code != 0 then throw <| IO.userError s!"sha256sum failed: {out}"
   return (out.splitOn " ").head!
 
+/-- The SHA-256 of `b`, from `sha256sum`. -/
+def sha256Hex (b : ByteArray) : IO String := do
+  let child ← do
+    let (stdin, child) ← (← IO.Process.spawn {
+      cmd := "sha256sum", args := #["-"], stdin := .piped, stdout := .piped, stderr := .piped }).takeStdin
+    stdin.write b
+    stdin.flush
+    pure child
+  let out ← IO.asTask child.stdout.readToEnd .dedicated
+  let err ← child.stderr.readToEnd
+  let code ← child.wait
+  let out ← IO.ofExcept out.get
+  let hex := (out.splitOn " ").head!
+  unless code == 0 && hex.length == 64 do
+    throw <| IO.userError s!"sha256sum failed: {err}"
+  return hex
+
 /-! ### Many digests from one `sha256sum` -/
 
 /-- A SHA-256 digest as `sha256sum` prints it: 64 lowercase hexadecimal digits. -/

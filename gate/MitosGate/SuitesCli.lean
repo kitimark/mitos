@@ -1,7 +1,6 @@
 module
 
 public import MitosGate.CheatsRun
-public import MitosGate.ContentId
 public import MitosGate.DecideList
 public import MitosGate.IndexMod
 public import MitosGate.ShardAggregate
@@ -212,7 +211,7 @@ def discoverInventory (root : System.FilePath) (spec : InventorySpec)
     if onlyName.isSome && !spec.script && (← isExecutable filePath) then
       throw <| IO.userError s!"unexpected executable mode for {relPath}"
     let rawBytes ← IO.FS.readBinFile filePath
-    let digestStr ← ContentId.sha256Hex rawBytes
+    let digestStr ← sha256Hex rawBytes
     if hsafe : isSafeField relPath = true then
       if hdig : isLowerHex 64 digestStr = true then
         suites := suites ++ [⟨relPath, ⟨digestStr, hdig⟩, hsafe⟩]
@@ -248,7 +247,7 @@ def discoverInventory (root : System.FilePath) (spec : InventorySpec)
     throw <| IO.userError "suite inventory differs from Git HEAD"
   for suite in suites do
     let headBytes ← gitBytes root #["show", s!"HEAD:{suite.path}"]
-    let headDigest ← ContentId.sha256Hex headBytes
+    let headDigest ← sha256Hex headBytes
     unless headDigest == suite.digest.val do
       throw <| IO.userError s!"suite differs from the checkout: {suite.path}"
   return suites

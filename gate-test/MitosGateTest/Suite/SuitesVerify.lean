@@ -1,6 +1,5 @@
 module
 
-public import MitosGate.ContentId
 public import MitosGate.SuitesRecord
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
@@ -53,7 +52,7 @@ structure Row where
   digestOf : Option String := none
 
 def digest (repo : FilePath) (rel : String) : IO String := do
-  ContentId.sha256Hex (← IO.FS.readBinFile (repo / rel))
+  MitosGate.sha256Hex (← IO.FS.readBinFile (repo / rel))
 
 /-- Write `dir/record.tsv` for shard `0/1` of the checkout's `HEAD`, and one log per row. -/
 def writeRecord (repo dir : FilePath) (rows : List Row) : IO Unit := do
