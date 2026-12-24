@@ -50,7 +50,8 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   of generated candidates exits 1. A candidate the comparator still accepts prints as a known gap.
   --contract <name> judges the cases against that contract of MitosGate.CoreContract.named in place of
   rules. Give the folder of its cases with it: --contract json --cases-dir eval/mutants/cases-json
-  judges the JSON codec. Its logs and shard record go to .lake/mutants/<name>/.
+  judges the JSON codec, and response with eval/mutants/cases-response the codec of query responses.
+  Its logs and shard record go to .lake/mutants/<name>/.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
   nothing; it writes none for a case the lint refuses. No package is in these workspaces, nor in

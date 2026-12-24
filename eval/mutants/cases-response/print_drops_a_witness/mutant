@@ -1,0 +1,5 @@
+why=Leaves out every witness of an answer of a trace but the first. Each answer stays the same.
+breaks=print_exact
+file=Mitos/Impl/Query.lean
+find=def print (r : Response) : Option ByteArray := JsonText.write limits (encode r)
+replace=def print (r : Response) : Option ByteArray := if r.Fits then some (Mitos.JsonText.encoding (encode (match r with | .result ⟨q, v, .trace (.site i fs), c, e, d⟩ => .result ⟨q, v, .trace (.site i (fs.map fun f => { f with answers := f.answers.map fun a => { a with witnesses := a.witnesses.take 1 } })), c, e, d⟩ | r => r))) else none

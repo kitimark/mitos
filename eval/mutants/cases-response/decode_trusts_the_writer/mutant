@@ -1,0 +1,5 @@
+why=Keeps a response without checking that it is well formed, so a reference that names nothing gets through.
+breaks=schema_exact
+file=Mitos/Impl/Query.lean
+find=  (lookResponse j).filter fun r => same (encode r) j && decide r.Ok
+replace=  (lookResponse j).filter fun r => same (encode r) j

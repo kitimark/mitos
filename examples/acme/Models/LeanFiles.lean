@@ -13,7 +13,7 @@ folders and its file name alone (#1390). The first rule that applies decides.
 
 1. A name that is not a module's, `<name>.lean`, is `other`. So is `lakefile.lean`, which is a program
    that Lake runs and not a module of a library.
-2. Under `eval/cheats`, `eval/mutants/cases` or `eval/mutants/cases-json` at the root of the
+2. Under `eval/cheats`, or `cases`, `cases-json` or `cases-response` in `eval/mutants`, at the root of the
    repository, or under a folder `testdata` at any depth, the file is a `fixture`: an attack or a mutant
    that a check must refuse, or another input of a test.
 3. Under a folder `vendor`, it is a copy of another project's code: `vendored`. Unlike Go's, it is read,
@@ -41,7 +41,8 @@ def isModuleFile (name : List Char) : Bool :=
 
 /-- The folders, from the root, whose files a check must refuse. -/
 def attackFolders : List (List (List Char)) :=
-  [["eval", "cheats"], ["eval", "mutants", "cases"], ["eval", "mutants", "cases-json"]].map
+  [["eval", "cheats"], ["eval", "mutants", "cases"], ["eval", "mutants", "cases-json"],
+    ["eval", "mutants", "cases-response"]].map
     (·.map String.toList)
 
 def isFixture (dirs : List (List Char)) : Bool :=
@@ -150,11 +151,12 @@ theorem classify_cases :
 theorem classify_fixture_cases :
     ["eval/cheats/sorry/Plugins/ToyRequire.lean", "eval/mutants/cases/all_confirmed/Refute.lean",
       "eval/mutants/cases-json/pair_raw_control/Refute.lean",
+      "eval/mutants/cases-response/parse_guesses/Refute.lean",
       "eval/oracle/leandecl/testdata/cases/old/demo/Demo/Gone.lean", "eval/cheats/a/vendor/B.lean",
       "vendor/x/testdata/A.lean", "gate-test/testdata/A.lean", "eval/cheats.lean",
       "eval/mutants/Mutants/Lint.lean", "eval/cheatsheet/A.lean"].map classify =
     [.read .fixture, .read .fixture, .read .fixture, .read .fixture, .read .fixture,
-      .read .fixture, .read .fixture, .read .source,
+      .read .fixture, .read .fixture, .read .fixture, .read .source,
       .read .source, .read .source] := by
   decide
 

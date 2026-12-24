@@ -1,0 +1,5 @@
+why=Refuses every document.
+breaks=bytes_round_trip
+file=Mitos/Impl/Query.lean
+find=def parse (b : ByteArray) : Option Response := (JsonText.read limits b).bind decode
+replace=def parse (_ : ByteArray) : Option Response := none

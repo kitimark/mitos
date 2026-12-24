@@ -359,7 +359,8 @@ writer that share a mistake can agree with each other.
 [`Mitos.Query.Obligation`](../core/Mitos/Core/Query/Obligation.lean) states what
 the decoder, the printer and the parser owe. Twelve levels hold every response
 (`Response.fits_iff`), so the printer refuses one only for a number above 2^53 − 1.
-No program is judged against these statements yet (#1375).
+`Mitos.Impl.Query` meets them, and `mitos-gate core` judges it. No command calls it
+yet (#1366).
 
 Keep the [release criteria](../plan/phase-4.md#mitos-owned-json-codec) tied to
 the exact Mitos functions the CLI uses. Do not fall back to a different writer
