@@ -1,0 +1,5 @@
+import Acme.Store
+
+def text := "
+import Acme.InString
+"

@@ -1,0 +1,5 @@
+import Acme.Store
+
+def answer := 42
+
+import Acme.TooLate

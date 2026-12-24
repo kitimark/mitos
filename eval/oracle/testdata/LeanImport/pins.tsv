@@ -1,0 +1,20 @@
+# case	path	repository	revision	licence (SPDX)
+after	After.lean	-	-	-
+at-character	AtCharacter.lean	-	-	-
+at-comment	AtComment.lean	-	-	-
+at-crlf	AtCrlf.lean	-	-	-
+at-end	AtEnd.lean	-	-	-
+at-raw-string	AtRawString.lean	-	-	-
+at-word	AtWord.lean	-	-	-
+byte-order-mark	ByteOrderMark.lean	-	-	-
+comments	Comments.lean	-	-	-
+crlf	Crlf.lean	-	-	-
+escaped	Escaped.lean	-	-	-
+lake-all	LakeAll.lean	-	-	-
+lake-module	LakeModule.lean	-	-	-
+lake-prelude	LakePrelude.lean	-	-	-
+lake-trailing	LakeTrailing.lean	-	-	-
+modifiers	Modifiers.lean	-	-	-
+no-import	NoImport.lean	-	-	-
+plain	Plain.lean	-	-	-
+prelude	Prelude.lean	-	-	-

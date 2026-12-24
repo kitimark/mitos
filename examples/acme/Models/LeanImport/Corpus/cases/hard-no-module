@@ -1,0 +1,8 @@
+import Acme.Store
+import Acme.Store.Disk
+
+namespace Acme
+
+def size : Nat := 0
+
+end Acme

@@ -87,6 +87,7 @@ func TestSummaryNamesTheTools(t *testing.T) {
 		"GoEnv":         regexp.MustCompile(`^GoEnv: [0-9]+ cases, \d+ rows, written \(go1\.\d+\.\d+\)$`),
 		"GhaUses":       regexp.MustCompile(`^GhaUses: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
 		"DeployBinding": regexp.MustCompile(`^DeployBinding: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?, L4YAML [0-9a-f]{8}\)$`),
+		"LeanImport":    regexp.MustCompile(`^LeanImport: [0-9]+ cases, \d+ rows, written \(lean 4\.\d+\.\d+(-rc\d+)?\)$`),
 	} {
 		t.Run(model, func(t *testing.T) {
 			line, _, err := refresh(copyCorpus(t, model), false)
@@ -155,6 +156,10 @@ var refusals = []struct{ model, file, needle string }{
 	{"GhaUses", "complex-key", "a key is not a scalar"},
 	{"GhaUses", "own-alias", "the alias 'j' is not resolved"},
 	{"GhaUses", "no-document", "expected a single document, found 0"},
+	{"LeanImport", "not-utf8", "the file is not UTF-8"},
+	{"LeanImport", "quotation", "an import of another form"},
+	{"LeanImport", "tab", "a at with a control character"},
+	{"LeanImport", "newline-name", "a name with a control character"},
 	{"DeployBinding", "not-utf8", "the file is not UTF-8"},
 	{"DeployBinding", "colon-value", "L4YAML refuses it"},
 	{"DeployBinding", "percent-value", "L4YAML refuses it"},
@@ -164,7 +169,7 @@ var refusals = []struct{ model, file, needle string }{
 	{"DeployBinding", "between-indents", "L4YAML refuses it"},
 }
 
-// One corpus holds every refused case of a model, because each GhaUses or DeployBinding refresh starts Lean.
+// One corpus holds every refused case of a model, because each GhaUses, DeployBinding or LeanImport refresh starts Lean.
 func TestRefusedCaseWritesNothing(t *testing.T) {
 	for model := range oracles {
 		t.Run(model, func(t *testing.T) {

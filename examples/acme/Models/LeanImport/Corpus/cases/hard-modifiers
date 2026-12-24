@@ -1,0 +1,10 @@
+module
+
+import Acme.Plain
+public import Acme.Public
+meta import Acme.Meta
+public meta import Acme.PublicMeta
+import all Acme.All
+meta import all Acme.MetaAll
+
+public def answer := 42

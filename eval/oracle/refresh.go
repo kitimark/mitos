@@ -29,6 +29,7 @@ var oracles = map[string]oracle{
 	"GoGrpcStub":    {each(goGrpcStub), goTool},
 	"GhaUses":       {ghaUses, l4yamlTool},
 	"DeployBinding": {deployBinding, l4yamlTool},
+	"LeanImport":    {leanHeader, leanHeaderTool},
 }
 
 func each(read func(file string) ([]Observation, error)) func([]string) ([]reading, error) {

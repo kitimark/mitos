@@ -1,0 +1,6 @@
+module
+public import P
+meta import M
+public meta import N
+import all Q
+meta import all R

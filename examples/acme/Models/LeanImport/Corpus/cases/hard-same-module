@@ -1,0 +1,6 @@
+module
+
+import Acme.Store
+public import Acme.Store
+meta import Acme.Store
+import all Acme.Store

@@ -8,6 +8,7 @@ public import Score.Chain
 import Mitos.Impl.Resolve
 import Plugins.ToyRequire
 import Score.GoMod
+import Score.LeanImport
 import all Score.Chain
 import all Init.Data.Repr
 meta import Mitos.Core.Spec

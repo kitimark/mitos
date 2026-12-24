@@ -1,0 +1,2 @@
+/-- A module of its own. -/
+def answer := 42

@@ -1,0 +1,382 @@
+# case	type	field=text...
+LeanSearchClient/LeanSearchClient/Basic.lean	lean.header	end=	module=module
+LeanSearchClient/LeanSearchClient/Basic.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Data.Options
+ProofWidgets4/ProofWidgets/Data/Html.lean	lean.header	end=	module=module
+ProofWidgets4/ProofWidgets/Data/Html.lean	lean.import	public=public	import=import	name=ProofWidgets.Data.Html.Basic
+ProofWidgets4/ProofWidgets/Data/Html.lean	lean.import	public=public	import=import	name=ProofWidgets.Data.Html.Elab
+ProofWidgets4/ProofWidgets/Data/Html.lean	lean.import	public=public	import=import	name=ProofWidgets.Data.Html.Jsx
+aesop/Aesop/Constants.lean	lean.header	end=	module=module
+aesop/Aesop/Constants.lean	lean.import	public=public	import=import	name=Aesop.Percent
+aesop/Aesop/RuleSet/Name.lean	lean.header	end=	module=module
+aesop/AesopTest/126.lean	lean.header	end=
+aesop/AesopTest/126.lean	lean.import	import=import	name=Aesop
+batteries/Batteries.lean	lean.header	end=	module=module
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Classes.Cast
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Classes.Order
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Classes.RatCast
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Classes.SatisfiesM
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.CodeAction.Basic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.CodeAction.Deprecated
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.CodeAction.Match
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.CodeAction.Misc
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.AlternativeMonad
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.ForInStep
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.ForInStep.Basic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.ForInStep.Lemmas
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.LawfulMonadState
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.Lemmas
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.Nondet.Basic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Control.OptionT
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Array
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.AssocList
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.BinaryHeap
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.BinomialHeap
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.BitVec
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Bool
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.ByteArray
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.ByteSlice
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Char
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.DList
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Except
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Fin
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Float
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.FloatArray
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.HashMap
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Int
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.List
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.MLList
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.NameSet
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Nat
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.OrderedAssocList
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.PairingHeap
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.RBMap
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Random
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Range
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Rat
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.RunningStats
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Stream
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.String
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.UInt
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.UnionFind
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Data.Vector
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.EStateM
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.Float
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.HashMap
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.HashSet
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.IO.Process
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.Json
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.MonadBacktrack
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.PersistentHashMap
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.PersistentHashSet
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.System.IO
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Lean.Util.EnvSearch
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter.Basic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter.Frontend
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter.Misc
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter.Simp
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter.TypeClass
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter.UnnecessarySeqFocus
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Linter.UnreachableTactic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Logic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Logic.Equiv
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Recycling.MonadSatisfying
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Recycling.RBTree
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Alias
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Basic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Case
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Congr
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.DoCommand
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Exact
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.GeneralizeProofs
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.HelpCmd
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Init
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Instances
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Lemma
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Lint
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Lint.Basic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Lint.Frontend
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Lint.Misc
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Lint.Simp
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Lint.TypeClass
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.NoMatch
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.OpenPrivate
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.PermuteGoals
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.PrintDependents
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.PrintOpaques
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.PrintPrefix
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.SeqFocus
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.ShowUnused
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.SqueezeScope
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Trans
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Unreachable
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Util.Eval
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Util.ExtendedBinder
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Util.Incremental
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Util.LibraryNote
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Util.Panic
+batteries/Batteries.lean	lean.import	public=public	import=import	name=Batteries.Util.ProofWanted
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.CodeAction
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.CodeAction.Attr
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.AttributeExtra
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Except
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Expr
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.LawfulMonad
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.LawfulMonadLift
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.Basic
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.DiscrTree
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.Expr
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.Inaccessible
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.InstantiateMVars
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.SavedState
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.Simp
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Meta.UnusedNames
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.NameMapAttribute
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Position
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.SatisfiesM
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.Syntax
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Lean.TagAttribute
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Util.Cache
+batteries/Batteries.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Util.Pickle
+batteries/Batteries/Linter/Simp.lean	lean.header	end=	module=module
+batteries/Batteries/Linter/Simp.lean	lean.import	import=import	all=all	name=Lean.Meta.Tactic.Simp.SimpTheorems
+batteries/Batteries/Linter/Simp.lean	lean.import	import=import	name=Batteries.Tactic.Alias
+batteries/Batteries/Linter/Simp.lean	lean.import	import=import	name=Lean.Meta.Tactic.Simp.Types
+batteries/Batteries/Linter/Simp.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Linter.Basic
+batteries/Batteries/Linter/Simp.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.Util.LibraryNote
+batteries/Batteries/Linter/Simp.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Meta.DiscrTree.Util
+batteries/Batteries/Linter/Simp.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Meta.Tactic.Simp.Main
+batteries/Batteries/Tactic/Congr.lean	lean.header	end=	module=module
+batteries/Batteries/Tactic/Congr.lean	lean.import	import=import	name=Lean.Elab.ConfigEval.Commands
+batteries/Batteries/Tactic/Congr.lean	lean.import	import=import	name=Lean.Expr
+batteries/Batteries/Tactic/Congr.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Elab.ConfigEval
+batteries/Batteries/Tactic/Congr.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Elab.Tactic.Ext
+batteries/Batteries/Tactic/Congr.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Elab.Tactic.RCases
+batteries/Batteries/Tactic/Congr.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Meta.Tactic.Congr
+batteries/Batteries/Util/ProofWanted.lean	lean.header	end=	module=module
+batteries/Batteries/Util/ProofWanted.lean	lean.import	import=import	name=Batteries.Linter.Misc
+batteries/Batteries/Util/ProofWanted.lean	lean.import	meta=meta	import=import	name=Lean.Parser.Command
+batteries/Batteries/Util/ProofWanted.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Meta.Tactic.TryThis
+batteries/BatteriesTest/Internal/PrivateEqnLemmasChain.lean	lean.header	end=	module=module
+batteries/BatteriesTest/Internal/PrivateEqnLemmasChain.lean	lean.import	import=import	all=all	name=BatteriesTest.Internal.PrivateEqnLemmasDownstream
+batteries/BatteriesTest/except.lean	lean.header	end=
+batteries/BatteriesTest/lint_deprecated.lean	lean.header	end=
+batteries/BatteriesTest/lint_deprecated.lean	lean.import	import=import	name=Batteries.Tactic.Lint
+cslib/Cslib/Algorithms/Lean/Query/Sort/Merge/Defs.lean	lean.header	end=	module=module
+cslib/Cslib/Algorithms/Lean/Query/Sort/Merge/Defs.lean	lean.import	import=import	all=all	name=Cslib.Algorithms.Lean.Sort.Merge
+cslib/Cslib/Algorithms/Lean/Query/Sort/Merge/Defs.lean	lean.import	import=import	all=all	name=Init.Data.List.Sort.Basic
+cslib/Cslib/Algorithms/Lean/Query/Sort/Merge/Defs.lean	lean.import	public=public	import=import	name=Cslib.Algorithms.Lean.Query.Sort.LEQuery
+cslib/Cslib/Algorithms/Lean/Query/Sort/Merge/Defs.lean	lean.import	public=public	import=import	name=Cslib.Algorithms.Lean.Sort.Merge
+cslib/Cslib/Tactic/Membership.lean	lean.header	end=	module=module
+cslib/Cslib/Tactic/Membership.lean	lean.import	public=public	import=import	name=Mathlib.Data.Finset.Image
+cslib/Cslib/Tactic/Membership.lean	lean.import	public=public	import=import	name=Mathlib.Data.Finset.Insert
+cslib/Cslib/Tactic/Membership.lean	lean.import	public=public	import=import	name=Mathlib.Data.Finset.SDiff
+cslib/CslibTests.lean	lean.header	end=
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.BTL
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Bisimulation
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.BooleanCircuits
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.CCS
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.CCS.VendingMachine
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.CLL
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Choreography
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.CircuitComplexity
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.CircuitComposition
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.CircuitCounting
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Circuits
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Commitment
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Complexity.Combinators
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Congruence
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.DFA
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.DiffieHellman
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Encoding
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.FreeMonad
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.GrindLint
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.HML
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.HasFresh
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.HasSubstitution
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.HasWellFormed
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.ImportWithMathlib
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.InferenceSystem
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.IntegralCycles
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.LTS
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.LambdaCalculus
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.MLL
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Modal
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Modal.Ideal
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Modal.Stlc
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Modal.UnimodalCube
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.MultiTapeComplexity
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.MultiTapeConcatenate
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.PACLearning
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.PFunctor
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.PFunctorFree
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.PRG
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Query
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.QueryComplexity
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Reduction
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Shamir
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.StatefulProcesses
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.SyncTrace
+cslib/CslibTests.lean	lean.import	import=import	name=CslibTests.Synthesis
+import-graph/ImportGraph/WorkspaceModel/Model.lean	lean.header	end=	module=module
+import-graph/ImportGraph/WorkspaceModel/Model.lean	lean.import	public=public	import=import	name=ImportGraph.Lean.Json
+import-graph/ImportGraph/WorkspaceModel/Model.lean	lean.import	public=public	import=import	name=ImportGraph.Shake.Basic
+import-graph/ImportGraph/WorkspaceModel/Model.lean	lean.import	public=public	import=import	name=ImportGraph.WorkspaceModel.Base
+import-graph/ImportGraph/WorkspaceModel/Model.lean	lean.import	public=public	import=import	name=Lean.Message
+import-graph/ImportGraphTest/Html.lean	lean.header	end=
+import-graph/ImportGraphTest/Html.lean	lean.import	import=import	name=ImportGraph
+import-graph/ImportGraphTest/Html.lean	lean.import	import=import	name=ImportGraphTest.ToTarget
+import-graph/ImportGraphTest/ImportDiff/Test.lean	lean.header	end=	module=module
+import-graph/ImportGraphTest/ImportDiff/Test.lean	lean.import	import=import	name=ImportGraph.Tools.ImportDiff
+import-graph/ImportGraphTest/NormImports.lean	lean.header	end=	module=module
+import-graph/ImportGraphTest/NormImports.lean	lean.import	import=import	all=all	name=Lean.Syntax
+import-graph/ImportGraphTest/NormImports.lean	lean.import	import=import	name=ImportGraph.Lean.EnvExtension
+import-graph/ImportGraphTest/NormImports.lean	lean.import	import=import	name=Lean.Meta.Sym.Simp
+import-graph/ImportGraphTest/NormImports.lean	lean.import	import=import	name=Lean.Server.FileWorker.WidgetRequests
+import-graph/ImportGraphTest/NormImports.lean	lean.import	import=import	name=Lean.Widget
+import-graph/ImportGraphTest/NormImports.lean	lean.import	import=import	name=Std.Async
+import-graph/ImportGraphTest/NormImports.lean	lean.import	import=import	name=Std.WP.Monad
+import-graph/ImportGraphTest/NormImports.lean	lean.import	meta=meta	import=import	name=ImportGraph.Tools.NormImports
+import-graph/ImportGraphTest/NormImports.lean	lean.import	public=public	import=import	name=ImportGraph.Imports.Pretty
+import-graph/ImportGraphTest/NormImports.lean	lean.import	public=public	import=import	name=ImportGraph.Shake.EnvExtension
+import-graph/ImportGraphTest/NormImports.lean	lean.import	public=public	meta=meta	import=import	name=ImportGraph.Tools
+import-graph/ImportGraphTest/NormImports.lean	lean.import	public=public	meta=meta	import=import	name=ImportGraph.Tools.NormImports
+import-graph/ImportGraphTest/Widget/GoToModule/Msg.lean	lean.header	end=	module=module
+import-graph/ImportGraphTest/Widget/GoToModule/Msg.lean	lean.import	import=import	all=all	name=ImportGraphTest.Widget.GoToModule.Decls
+import-graph/ImportGraphTest/Widget/GoToModule/Msg.lean	lean.import	public=public	meta=meta	import=import	name=ImportGraph.Widget.GoToModule
+import-graph/ImportGraphTest/Widget/GoToModule/Msg.lean	lean.import	public=public	meta=meta	import=import	name=ImportGraphTest.Widget.GoToModule.Decls
+import-graph/ImportGraphTest/Widget/GoToModule/Msg.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Elab.Command
+lean4-cli/Cli/Extensions.lean	lean.header	end=	module=module
+lean4-cli/Cli/Extensions.lean	lean.import	public=public	import=import	name=Cli.Basic
+lean4-cli/Cli/Extensions.lean	lean.import	public=public	import=import	name=Std.Data.TreeMap.Basic
+lean4-cli/Cli/Extensions.lean	lean.import	public=public	import=import	name=Std.Data.TreeSet.Basic
+mathlib4/Mathlib/Algebra/Order/Archimedean/Real/Hom.lean	lean.header	end=	module=module
+mathlib4/Mathlib/Algebra/Order/Archimedean/Real/Hom.lean	lean.import	import=import	name=Mathlib.Algebra.Order.CompleteField
+mathlib4/Mathlib/Algebra/Order/Archimedean/Real/Hom.lean	lean.import	public=public	import=import	name=Mathlib.Algebra.Order.Archimedean.Hom
+mathlib4/Mathlib/Algebra/Order/Archimedean/Real/Hom.lean	lean.import	public=public	import=import	name=Mathlib.Analysis.Real.Sqrt
+mathlib4/Mathlib/Analysis/Real/Pi/Chudnovsky.lean	lean.header	end=	module=module
+mathlib4/Mathlib/Analysis/Real/Pi/Chudnovsky.lean	lean.import	import=import	name=Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
+mathlib4/Mathlib/Analysis/Real/Pi/Chudnovsky.lean	lean.import	meta=meta	import=import	name=Batteries.Data.Float.Rat
+mathlib4/Mathlib/Analysis/Real/Pi/Chudnovsky.lean	lean.import	public=public	import=import	name=Mathlib.MeasureTheory.Integral.Bochner.Basic
+mathlib4/Mathlib/Analysis/Real/Pi/Chudnovsky.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Positivity
+mathlib4/Mathlib/Data/Finset/Attr.lean	lean.header	end=	module=module
+mathlib4/Mathlib/Data/Finset/Attr.lean	lean.import	import=import	name=Mathlib.Init
+mathlib4/Mathlib/Data/Finset/Attr.lean	lean.import	meta=meta	import=import	name=Aesop.Frontend.Basic
+mathlib4/Mathlib/Data/Finset/Attr.lean	lean.import	public=public	meta=meta	import=import	name=Aesop.Frontend
+mathlib4/Mathlib/Tactic/ClickSuggestions/Apply.lean	lean.header	end=	module=module
+mathlib4/Mathlib/Tactic/ClickSuggestions/Apply.lean	lean.import	import=import	all=all	name=Lean.Meta.Tactic.Apply
+mathlib4/Mathlib/Tactic/ClickSuggestions/Apply.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ClickSuggestions.SectionState
+mathlib4/Mathlib/Tactic/ClickSuggestions/Apply.lean	lean.import	public=public	meta=meta	import=import	name=Mathlib.Tactic.ClickSuggestions.Util
+mathlib4/Mathlib/Tactic/Common.lean	lean.header	end=	module=module
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Basic
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Batteries.Tactic.Case
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Batteries.Tactic.GeneralizeProofs
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=LeanSearchClient
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ApplyAt
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ApplyCongr
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ApplyWith
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Basic
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ByCases
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ByContra
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.CasesM
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Check
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Choose
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ClearExcept
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ClearExclamation
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Clear_
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ClickSuggestions
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Coe
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.CongrExclamation
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.CongrM
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Constructor
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Contrapose
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Conv
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Convert
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.DSimpPercent
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.DefEqAbuse
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.DefEqTransformations
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.DepRewrite
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.DeprecateTo
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Eqns
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ErwQuestion
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ExistsI
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ExtractGoal
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.FailIfNoProgress
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Find
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.FunProp
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.GCongr
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.GRewrite
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.GrindAttrs
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.GuardGoalNums
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.GuardHypNums
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.HigherOrder
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Hint
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.InferParam
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Inhabit
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.IrreducibleDef
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Lift
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Linter
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Linter.Lint
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.MkIffOfInductiveProp
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.NthRewrite
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Observe
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.OfNat
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Push
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.RSuffices
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Recover
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Relation.Rfl
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Rename
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.RenameBVar
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Says
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ScopedNS
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Set
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Setm
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.SimpIntro
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.SimpRw
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Simproc.ExistsAndEq
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Simps
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.SplitIfs
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Spread
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Subsingleton
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Substs
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.SuccessIfFailWithMsg
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.SudoSetOption
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.SwapVar
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Tauto
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.TermCongr
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ToExpr
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ToFun
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.ToLevel
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Trace
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.UnsetOption
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Use
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Variable
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.WLOG
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Widget.Calc
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Widget.CongrM
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Widget.Conv
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Tactic.Widget.LibraryRewrite
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Util.CountHeartbeats
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Util.PrintSorries
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Util.TransImports
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	import=import	name=Mathlib.Util.WhatsNew
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	meta=meta	import=import	name=Aesop
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	meta=meta	import=import	name=Batteries.CodeAction
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Elab.Tactic.Try
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Meta.Tactic.Try.Collect
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	meta=meta	import=import	name=Plausible
+mathlib4/Mathlib/Tactic/Common.lean	lean.import	public=public	meta=meta	import=import	name=Qq
+mathlib4/Mathlib/Util/ParseCommand.lean	lean.header	end=	module=module
+mathlib4/Mathlib/Util/ParseCommand.lean	lean.import	meta=meta	import=import	name=Lean.Parser.Term
+mathlib4/Mathlib/Util/ParseCommand.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Elab.Command
+mathlib4/Mathlib/Util/ParseCommand.lean	lean.import	public=public	meta=meta	import=import	name=Mathlib.Tactic.Linter.Header
+mathlib4/MathlibTest/Linter/TextBased.lean	lean.header	end=	module=module
+mathlib4/MathlibTest/Linter/TextBased.lean	lean.import	import=import	all=all	name=Mathlib.Tactic.Linter.TextBased
+mathlib4/MathlibTest/Linter/TextBased.lean	lean.import	import=import	all=all	name=Mathlib.Tactic.Linter.TextBased.UnicodeLinter
+mathlib4/MathlibTest/Linter/TextBased.lean	lean.import	meta=meta	import=import	name=Batteries.Data.List.Basic
+mathlib4/MathlibTest/nomatch.lean	lean.header	end=	module=module
+plausible/Plausible/Attr.lean	lean.header	end=	module=module
+plausible/Plausible/Attr.lean	lean.import	meta=meta	import=import	name=Lean.Util.Trace
+quote4/Qq/Commands.lean	lean.header	end=	module=module
+quote4/Qq/Commands.lean	lean.import	public=public	import=import	name=Qq.Macro
+quote4/Qq/Commands.lean	lean.import	public=public	meta=meta	import=import	name=Lean.Meta.Eval

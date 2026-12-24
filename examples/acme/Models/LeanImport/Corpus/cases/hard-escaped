@@ -1,0 +1,5 @@
+import Acme.«Store»
+import «Acme».Clock
+import «my package».Main
+import «x.y».Z
+import Acme.«open»
