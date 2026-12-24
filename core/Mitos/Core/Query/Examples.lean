@@ -161,16 +161,26 @@ def partial' : Result :=
 
 /-- The file is there, and it was too large to read. -/
 def tooLarge (gs : List Nat) : Result :=
-  { traceOf none 92 (.noFile gs) [] with
+  { traceOf none 92 (.noFile gs []) [] with
     coverage := ⟨2, 0, [.file "shop" "main.go" (some "GoCall") .tooLarge]⟩ }
+
+/-- The file is there, and the policy kept each extractor from it. -/
+def excludedFile (xs : List Excluded) : Result :=
+  { base (.trace "shop" "vendor/testdata/_x/main.go" 9 none) (.trace (.noFile [] xs)) [] with
+    coverage := ⟨3, 3, []⟩ }
+def everyExclusion : List Excluded :=
+  [⟨"GoCall", .vendored⟩, ⟨"GoStub", .testdata⟩, ⟨"GoTool", .ignored⟩]
+theorem excludedFile_ok : (excludedFile everyExclusion).Ok ∧
+    ¬ (excludedFile everyExclusion.reverse).Ok ∧
+    ¬ (excludedFile [⟨"GoCall", .vendored⟩, ⟨"GoCall", .ignored⟩]).Ok := by decide +kernel
 
 /-- An unsupported form at the position. It is no call, and the answer points at it. -/
 def oddCall : Placed := { call with obs := ⟨"go.call-unsupported", call.obs.fields⟩, gap := true }
 def atForm (gs : List Nat) : Result :=
-  { traceOf none 92 (.noSite gs) [oddCall] with coverage := ⟨3, 0, [.form 1]⟩ }
+  { traceOf none 92 (.noSite gs []) [oddCall] with coverage := ⟨3, 0, [.form 1]⟩ }
 /-- The file is inside a submodule that was not read. -/
 def inSubmodule (gs : List Nat) : Result :=
-  { base (.trace "shop" "third/main.go" 9 none) (.trace (.noFile gs)) [] with
+  { base (.trace "shop" "third/main.go" 9 none) (.trace (.noFile gs [])) [] with
     coverage := ⟨3, 0, [.file "shop" "third" none .submodule]⟩ }
 /-- The position is on a call in a test, which production does not run. -/
 def inTest : Result :=
@@ -484,7 +494,7 @@ def twoSubjects : Result :=
   withTrace noEnv (·.map (onTopic .destination fun f => { f with subject := 3 }))
 def twoGaps (gs : List Nat) : Result :=
   { withFinding { ambiguous with gaps := gs } with coverage := ⟨3, 0, [g "a", g "b"]⟩ }
-def noFileAt : Result := traceOf none 9 (.noFile []) []
+def noFileAt : Result := traceOf none 9 (.noFile [] []) []
 def nothingFor (q : Query) : Result := base q (.dependencies ⟨[], [], 0⟩) []
 def swappedSites : Result := traceOf (some "production") 22 (.choose [2, 1]) [call, call']
 def swappedProviders : Result :=
@@ -545,7 +555,7 @@ def otherOperation : Result := withTrace noEnv (·.map (onTopic .contract fun f 
 def noRegistration : Result := withTrace noEnv (·.map (onTopic .registrations fun _ =>
   fnd .registrations none [] [.stopped "trace.registration" [] [1, 3] ["go.registration"]]))
 /-- The file was not read, and here is a form in it. -/
-def readAfterAll : Result := { atForm [0] with body := .trace (.noFile [0]) }
+def readAfterAll : Result := { atForm [0] with body := .trace (.noFile [0] []) }
 def ruleAndNone : Result := base .graph (.graph
   ⟨[], [{ alone 2 with reasons := [.noRule, .stopped "r" [] [2] []] }], 0⟩ []) [envRead]
 /-- A registration in a test opens an item of production. -/

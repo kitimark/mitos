@@ -322,8 +322,8 @@ In JSON mode write one versioned document to stdout and send operational message
 Keep ordering deterministic. Preserve exact source strings and byte offsets.
 The top level carries a query contract `version` and exactly one of `result` or
 `error`. An empty, ambiguous or incomplete answer is a successful `result` with exit
-status zero. Invalid input, unsupported versions and unreadable snapshots fail
-with nonzero status. Scripts can branch on a stable error code. For example, a
+status zero. Invalid input, unsupported versions, unreadable snapshots and scans that
+did not look for everything the rules read fail with nonzero status. Scripts can branch on a stable error code. For example, a
 query against an old graph would return the following response.
 
 ```json
@@ -350,13 +350,14 @@ The schema is `encode` in `core/Mitos/Core/Query/Schema.lean`, and
 | request | `snapshot`, `query`, `scopes` |
 | query | `kind`, then `repo`, `path`, `byte`, `env`? (`trace`), `ident_kind`?, `key` (`consumers`), or `consumer`, `provider` (`explain`) |
 | answer | `kind`, then `trace`, or `providers`, `findings`, `unlisted`, and `edges` for a graph |
-| trace | `kind`, then `gaps` (`no_file`, `no_site`), `sites` (`choose`), or `id`, `findings` (`site`) |
+| trace | `kind`, then `gaps`, `excluded` (`no_file`, `no_site`), `sites` (`choose`), or `id`, `findings` (`site`) |
 | finding | `question`, `subject`, `env`?, `outcome`, `answers`, `reasons`, `gaps` |
 | answer of a finding | `value`, `witnesses` |
 | value | `kind`, then `id` (`occurrence`), `name` (`operation`, `definition`), `id`, `program`? (`registration`), `env`, `service` (`destination`), `program`, `definition` (`source`), or `repo`, `path` (`file`) |
 | witness | `key`, `assumes`, `status` |
 | key | `rule`, `param`, `support` |
 | reason | `kind`, then nothing (`no_rule`), `known` (`no_environment`, `unknown_environment`), `rule`, `param`, `support`, `wants` (`stopped`), `support`, `wants` (`unlinked`), or `question`, `outcome` (`rests_on`) |
+| excluded extractor | `extractor`, `why` |
 | known environment | `name`, `support` |
 | edge | `consumer`, `provider`, `ident`, `scope`, `through`, `key` |
 | coverage | `read`, `excluded`, `gaps` |
@@ -419,6 +420,23 @@ the decoder, the printer and the parser owe. Twelve levels hold every response
 (`Response.fits_iff`), so the printer refuses one only for a number above 2^53 − 1.
 `Mitos.Impl.Query` meets them, and `mitos-gate core` judges it. No command calls it
 yet (#1366).
+
+[`Mitos.Respond.Obligation`](../core/Mitos/Core/Respond/Obligation.lean) states what
+the function from a snapshot and a request to a response owes: the answers, supports,
+gaps and reasons that `Mitos.Rules` derives, and no other. It works for any rule table
+that meets `Respond.View.Ok`. The table that ships answers dependencies alone. The
+function comes with #1379.
+
+A scan has to look for every type that the rules read. If no extractor of a snapshot
+declares one, each query fails with `incomplete_scan`. `mitos scan` runs every plugin of the
+workspace, so a rule ships after or together with the plugins that it needs. The check does
+not show that an extractor ran on every file. It also covers no question without a rule: the
+table that ships has none for a trace, so #1366 must not offer `trace` before the trace rules
+ship.
+
+An environment is what an observation has in its field `environment`. An unsupported form
+can name one too. A file that the policy left out is no gap. A trace into one names the
+extractors that were kept from it, and why.
 
 Keep the [release criteria](../plan/phase-4.md#mitos-owned-json-codec) tied to
 the exact Mitos functions the CLI uses. Do not fall back to a different writer

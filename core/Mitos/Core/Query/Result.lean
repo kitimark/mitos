@@ -126,13 +126,20 @@ structure Coverage where
 
 /-! ## The answers of each query -/
 
+/-- An extractor that the file policy kept from the file, and why. -/
+structure Excluded where
+  extractor : String
+  why       : Exclusion
+  deriving DecidableEq, Repr
+
 /-- What stands at the position of a trace. None of these is an error. -/
 inductive Trace where
-  /-- The snapshot read no such file. `gaps` tells a file that was passed over from one that is not
-  there. -/
-  | noFile (gaps : List Nat)
-  /-- No call is at the position, as far as the file was read. -/
-  | noSite (gaps : List Nat)
+  /-- The snapshot read no such file. `gaps` and `excluded` tell a file that was passed over from one
+  that is not there. -/
+  | noFile (gaps : List Nat) (excluded : List Excluded)
+  /-- No call is at the position, as far as the file was read. An excluded extractor could have found
+  one. -/
+  | noSite (gaps : List Nat) (excluded : List Excluded)
   /-- Two or more calls are at the position. -/
   | choose (sites : List Nat)
   | site (id : Nat) (findings : List Finding)
@@ -182,6 +189,8 @@ inductive ErrorCode where
   | unreadableSnapshot
   | malformedSnapshot
   | unsupportedSnapshotVersion
+  /-- Nothing in the scan looked for a type that the rules read. A scan with an extractor for it helps. -/
+  | incompleteScan
   deriving DecidableEq, Repr
 
 structure Failure where

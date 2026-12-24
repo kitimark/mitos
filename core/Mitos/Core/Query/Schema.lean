@@ -118,9 +118,19 @@ def jGap : Gap → J
 def jCoverage (c : Coverage) : J :=
   .obj [("read", .num c.read), ("excluded", .num c.excluded), ("gaps", .arr (c.gaps.map jGap))]
 
+def jExclusion : Exclusion → J
+  | .vendored => .str "vendored"
+  | .testdata => .str "testdata"
+  | .ignored  => .str "ignored"
+
+def jExcluded (x : Excluded) : J :=
+  .obj [("extractor", .str x.extractor), ("why", jExclusion x.why)]
+
 def jTrace : Trace → J
-  | .noFile gs => .obj [("kind", .str "no_file"), ("gaps", jNums gs)]
-  | .noSite gs => .obj [("kind", .str "no_site"), ("gaps", jNums gs)]
+  | .noFile gs xs =>
+    .obj [("kind", .str "no_file"), ("gaps", jNums gs), ("excluded", .arr (xs.map jExcluded))]
+  | .noSite gs xs =>
+    .obj [("kind", .str "no_site"), ("gaps", jNums gs), ("excluded", .arr (xs.map jExcluded))]
   | .choose ss => .obj [("kind", .str "choose"), ("sites", jNums ss)]
   | .site i fs => .obj [("kind", .str "site"), ("id", .num i), ("findings", .arr (fs.map jFinding))]
 
@@ -184,6 +194,7 @@ def ErrorCode.code : ErrorCode → String
   | .unreadableSnapshot => "unreadable_snapshot"
   | .malformedSnapshot => "malformed_snapshot"
   | .unsupportedSnapshotVersion => "unsupported_snapshot_version"
+  | .incompleteScan => "incomplete_scan"
 
 def encode : Response → J
   | .result r => .obj [("version", .num version), ("result", jResult r)]

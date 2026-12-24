@@ -87,8 +87,11 @@ theorem gap_eq (a : Gap) : lookGap (jGap a) = some a := by
     found [lookGap, jGap, fileGap_eq, topic_eq]
 theorem coverage_eq (a : Coverage) : lookCoverage (jCoverage a) = some a := by
   found [lookCoverage, jCoverage, list_map gap_eq]
+theorem exclusion_eq (a : Exclusion) : lookExclusion (jExclusion a) = some a := by cases a <;> rfl
+theorem excluded_eq (a : Excluded) : lookExcluded (jExcluded a) = some a := by
+  found [lookExcluded, jExcluded, exclusion_eq]
 theorem trace_eq (a : Trace) : lookTrace (jTrace a) = some a := by
-  cases a <;> found [lookTrace, jTrace, list_map finding_eq]
+  cases a <;> found [lookTrace, jTrace, list_map finding_eq, list_map excluded_eq]
 theorem edge_eq (a : RepoEdge) : lookEdge (jEdge a) = some a := by
   found [lookEdge, jEdge, identity_eq, scope_eq, key_eq]
 theorem body_eq (a : Body) : lookBody (jBody a) = some a := by
