@@ -2,6 +2,7 @@ module
 
 public import MitosRun.LeanPilot.Lakefile
 public import MitosRun.LeanPilot.Role
+public import MitosRun.Builds
 
 /-!
 `MitosRun.LeanPilot.Inputs.context` on Lake files held in memory. The decoders are Lake's, which no
@@ -133,8 +134,46 @@ def cases : List (String × List (String × String) × List String × Module × 
    ("a source folder outside the known repositories drops the Lake file",
       alone (lib "[[lean_lib]]\nname = \"A\"\nsrcDir = \"../../c\"\n"), ["a/A.lean"], ["A"], [], false)]
 
-def checks : IO (List (String × Bool)) :=
-  cases.mapM fun (name, texts, lean, m, files, unique) => do
+/-! ## The contexts of a scan
+
+`MitosRun.Builds.derive` over trees held in memory, each file's blob id being its path. -/
+
+def tree (extra : List MitosRun.TreeEntry) : MitosRun.Builds.Tree where
+  name := "r"
+  url := "https://x/r"
+  commit := "c"
+  dir := "."
+  entries := ["lakefile.toml", "lake-manifest.json", "A.lean", "src/A.lean", "Main.lean"].map
+    (fun p => ⟨.file, p, p⟩) ++ extra
+  complete := true
+
+def blobs : List (String × String) :=
+  [("lakefile.toml", "name = \"r\"\n[[lean_lib]]\nname = \"A\"\n"), ("lake-manifest.json", manifest "")]
+
+/-- The files that provide `A` in the one context of the tree, and whether the answer is unique. -/
+def scanned (extra : List MitosRun.TreeEntry) : IO (List String × Bool) := do
+  let read (_ : System.FilePath) (oid : String) : IO (Except String ByteArray) :=
+    return match blobs.lookup oid with
+      | some t => .ok t.toUTF8
+      | none => .error s!"no blob {oid}"
+  match ← MitosRun.Builds.derive [tree extra] read with
+  | .ok [b] =>
+    let a := b.context.answer ["A"]
+    return (a.witnesses.map fun w => "/".intercalate (w.2.repo :: w.2.path), a.unique)
+  | .ok _ => return (["not one context"], false)
+  | .error e => return ([e], false)
+
+def scans : List (String × List MitosRun.TreeEntry × List String × Bool) :=
+  [("a scan's context of regular files is complete", [], ["r/A.lean"], true),
+   ("a `lakefile.lean` that is a link leaves the scan's context incomplete",
+      [⟨.link, "lakefile.lean", "lakefile.lean"⟩], ["r/A.lean"], false),
+   ("a submodule leaves the scan's context incomplete", [⟨.submodule, "x", "vendor/x"⟩], ["r/A.lean"], false)]
+
+def checks : IO (List (String × Bool)) := do
+  let own ← cases.mapM fun (name, texts, lean, m, files, unique) => do
     return (name, (← ask texts lean m) == (files, unique))
+  let derived ← scans.mapM fun (name, extra, files, unique) => do
+    return (name, (← scanned extra) == (files, unique))
+  return own ++ derived
 
 end RunTest.Suite.LeanLakefile

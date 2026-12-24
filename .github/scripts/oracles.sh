@@ -21,6 +21,7 @@ case ${1:-} in
   lean-imports)
     eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/leanimport/testdata/mitos"
     lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
+    lake --dir eval/score exe lean-imports admitted eval/oracle/leanimport/testdata/{headers,workspace,mitos}
     ;;
   *) echo "usage: oracles.sh diff | oracle | lean-imports" >&2; exit 2 ;;
 esac

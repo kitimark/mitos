@@ -99,6 +99,14 @@ mitos explain web sdk --report "$d/both/snapshot.jsonl"
   come from a declaration in a manifest or an import in Go source.
   A workflow reference (`gha-uses`) and an environment read (`env`)
   describe source text. None proves what was built, run or deployed.
+- **Imports** (`mitos imports <snapshot.jsonl>`) lists each Lean import as the
+  build contexts of the scan answer it: for each context that builds the file, the
+  files that can provide the module, the library that maps each one and whether the
+  answer is confirmed, or why there is no file. An import in a file that no context
+  builds is listed apart. A context with a `lakefile.lean`, a package that the scan
+  does not hold, or a repository with a link or a submodule is incomplete, so none of
+  its answers is confirmed. No person's reading of a `lakefile.lean` is part of a scan,
+  so such a package has no known library.
 - **Exit status** is 0 for a displayed snapshot, including missing or
   ambiguous providers, no matches and incomplete coverage. An unreadable
   file exits 1. Invalid arguments, a file that is not a snapshot exactly as a scan
@@ -413,19 +421,23 @@ one file, byte for byte.
 | `file`, `read` | One plugin's reading of one file: role, blob and the observations found, each with an id and its fields with byte span and text |
 | `file`, `failed` or `refused` | A file whose worker failed, or whose marks were refused, with the reason |
 | `file`, `skipped` or `excluded` | A path that no worker was given, with the reason |
+| `build` | One Lean build context: a folder with a `lakefile.toml` or `lakefile.lean`, its toolchain, its packages with their targets, the known files, and each Lake file and `lean-toolchain` it was read from, by blob |
 
 Edges, keys, scopes and unresolved requirements are not in the file. A command derives
 them, so a snapshot cannot claim an answer that its evidence does not give.
 
 The rules are `Mitos.Rules.Go.table` in the core. An import joins only a module with exactly
-its path. A snapshot says which version of the rules it was made for, and the commands refuse
+its path. A Lean import is asked about in each build context of the snapshot, by the rules of
+`Mitos.Rules.LeanImport.table` over those contexts. The scan reads each context with the decoders
+of the pinned Lake and runs no Lake file; `verify` reads them again from the pins. A snapshot says which version of the rules it was made for, and the commands refuse
 one of another version.
 
 An observation that no rule takes and that is not unresolved counts as incomplete coverage:
 the viewers and `verify` print the number as `outside the rules`, and report.md as `unused`.
 A new model needs a rule in the table before its observations give edges.
-No rule takes `lean.import`: an import joins a file only through the Lake context that
-builds it (#1390). None takes `lean.header` either, so each Lean file read adds to the count.
+A `lean.import` counts as answered: each one is asked about in a build context or listed as in
+none. When the contexts repeat a name or a library, they give no answer, and the imports count here
+again. No rule takes `lean.header`, so each Lean file read adds to the count.
 No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
 a replaced module can name the wrong provider, and the count says that such lines exist.
 

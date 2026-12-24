@@ -4,6 +4,7 @@ public import MitosRun.Pipeline
 public import MitosRun.Queries
 public import MitosRun.Sha256
 public import MitosRun.Verify
+public import MitosRun.Imports
 
 @[expose] public section
 
@@ -183,7 +184,7 @@ def verifyMain (file : String) (args : List String) : IO UInt32 := do
 
 def productUsage : IO UInt32 := do
   IO.eprintln (usageFor "mitos" "scan" ++
-    " | mitos consumers <key> --report <snapshot.jsonl>" ++
+    " | mitos consumers <key> --report <snapshot.jsonl> | mitos imports <snapshot.jsonl>" ++
     " | mitos explain <consumer> <provider> --report <snapshot.jsonl> | " ++ verifyUsage)
   return 2
 
@@ -196,6 +197,7 @@ def productMain : List String → IO UInt32
   | "verify" :: file :: args => verifyMain file args
   | "scan" :: args => graphMain ("graph" :: args)
   | ["providers", file] => graphMain ["providers", file]
+  | ["imports", file] => showMain importLines file
   | ["consumers", key, "--report", file] =>
     if key.isEmpty || key.startsWith "--" then productUsage else queryMain (.consumers key) file
   | ["explain", c, p, "--report", file] =>

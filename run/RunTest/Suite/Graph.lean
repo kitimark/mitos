@@ -362,7 +362,7 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
     -- Each field of a mark takes one byte, so the text is as long as the longest field list tried.
     let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcde", "0", role, "blob"⟩
     let prepared (plugin : Plugin) : Prepared :=
-      ⟨⟨"", "", "", "", ""⟩, [⟨"r", "url", "rev", "MIT", 0⟩], [plugin], [], [[.ask src]]⟩
+      ⟨⟨"", "", "", "", ""⟩, [⟨"r", "url", "rev", "MIT", 0⟩], [plugin], [], [[.ask src]], []⟩
     let mark (t : Mitos.ObsType) (fields : List String) : Mitos.Run.Mark :=
       ⟨t.name, fields.zipIdx.map fun (n, i) => (n, ⟨i, 1⟩)⟩
     let judge (plugin : Plugin) (t : Mitos.ObsType) (fields : List String) :=
@@ -393,10 +393,15 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
           let v := view (scanned plugin.types t fields)
           (judge plugin t fields).ends == .read [mark t fields] && verifies v.snapshot &&
           v.observations.map (fun p => (p.scope, p.gap)) == [(t.scope.within role, t.gap)] &&
-          -- One observation is asked about, provides, or is listed as unused. A gap is none of them.
+          -- One observation is asked about, provides, or is listed as unused. A gap is none of them. A
+          -- Lean import is accounted for by the provider questions: with no build context, it is in none.
           v.unresolved.length == (if t.shapes.any (·.key.isSome) && (spoken t).2 then 1 else 0) &&
           v.unused.length ==
-            (if t.gap || t.shapes.any (·.key.isSome) && ((spoken t).1 || (spoken t).2) then 0 else 1)),
+            (if t.gap || t.name == "lean.import" ||
+              t.shapes.any (·.key.isSome) && ((spoken t).1 || (spoken t).2) then 0 else 1) &&
+          (match v.lean with
+            | .ok lv => lv.noContext.length == (if t.name == "lean.import" && !t.gap then 1 else 0)
+            | .error _ => false)),
      (s!"{plugin.name}: every other type or field list refuses its file, and its snapshot does not read, in role {repr role}",
         foreign.length ≥ 5 && !reshaped.isEmpty && (foreign ++ reshaped).all fun (t, fields) =>
           let forged := { scanned [t] t fields with extractors := [⟨plugin.name, plugin.digest, plugin.types⟩] }
