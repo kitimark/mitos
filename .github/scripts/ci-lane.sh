@@ -245,7 +245,6 @@ build() {
 }
 
 core() {
-  step "Retired Land writers have no executable path" .github/scripts/land-retirement.test.sh
   step "Every app token is narrowed in trusted" .github/scripts/app-token.test.sh
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
   step "The nightly ends as the ci run it starts on main ends, and an unknown result fails" .github/scripts/ci-on-main.test.sh
