@@ -455,10 +455,15 @@ theorem mem_targets {m : Mutant} {e : Edit} (he : e ∈ m.edits) :
   simp only [targets, List.mem_map]
   exact ⟨e.file, List.mem_eraseDups.mpr (List.mem_map_of_mem he), rfl⟩
 
+/-- The path of the Lean file at `rel` under `core/` without `.lean`: Lake writes the build outputs
+of `Mitos/Core/Graph.lean` as `Mitos/Core/Graph.olean`, `Mitos/Core/Graph.trace` and so on. -/
+def stemOf (rel : String) : String :=
+  String.ofList (rel.toList.take (rel.length - 5))
+
 /-- The module of the Lean file at `rel` under `core/`: `Mitos/Core/Graph.lean` is
 `Mitos.Core.Graph`. -/
 def moduleOf (rel : String) : String :=
-  (String.ofList (rel.toList.take (rel.length - 5))).replace "/" "."
+  (stemOf rel).replace "/" "."
 
 /-- The approved core files that no case may edit: each Lean file outside the Impl and Proofs
 import layers, where `Kind.ofPath?` is `none`. The runner builds their modules once per run, and
@@ -483,6 +488,7 @@ theorem sharedSources_not_target {files : List (String × String)} {m : Mutant} 
   rw [hp.2.2] at hk
   cases hk
 
+#guard stemOf "Mitos/Core/Graph.lean" == "Mitos/Core/Graph"
 #guard moduleOf "Mitos/Core/Graph.lean" == "Mitos.Core.Graph"
 #guard sharedModules [("Mitos/Core/Graph.lean", ""), ("Mitos/Impl/Resolve.lean", ""),
   ("Mitos/Proofs/Resolve/Basic.lean", ""), ("lakefile.toml", ""), ("Mitos/Core.lean", "")] ==
