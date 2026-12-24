@@ -16,7 +16,7 @@ each piece of work is an issue in its milestone.
 |---|---|---|
 | Phase 0 and Phase 1 | Complete. | [Milestone 1](https://github.com/kitimark/mitos/milestone/1?closed=1) |
 | Phase 2: chains and the first real extractor | Complete (milestone closed 30 Nov): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. | [Milestone 2](https://github.com/kitimark/mitos/milestone/2?closed=1) |
-| Phase 3: agent-written extractors on real repos | Complete. GhaUses, GoImport and GoEnv all merged. GoEnv found 891 environment reads. They remain unresolved because the graph has no environment provider. See the [pilot report](reports/phase-3-pilot.md) for the 13-repository results and rule DSL requirements. | `plan/phase-3.md` |
+| Phase 3: agent-written extractors on real repos | Complete. GhaUses, GoImport and GoEnv all merged. GoEnv found 891 environment reads. They remain unresolved because the graph has no environment provider. See the [pilot report](reports/phase-3-pilot.md) for the 13-repository results and rule DSL requirements. | [Milestone 11](https://github.com/kitimark/mitos/milestone/11?closed=1) · [Writing a plugin](docs/plugin-author.md) |
 | Phase 4 | Planned. Trace Go gRPC calls and inspect dependencies offline. CLI text and JSON share one query contract and the same Lean guarantees. MCP follows Phase 4. | [Plan](plan/phase-4.md) · [Architecture](docs/architecture.md) · [Interfaces](plan/goal.md#application-interfaces) · [Milestone](https://github.com/kitimark/mitos/milestone/20) |
 | Lean source analysis | Planned alongside Phase 4. Use Mitos's own sources to investigate imports, change impact and proof dependencies. The initial study is diagnostic. | [Cases](reports/lean-source-study.md) · [Plan](plan/phase-4.md#lean-source-pilot) |
 | Land | An owner `/land` squash-merges the PR once its required checks pass. [How Land works](docs/land.md) | [Milestone 5](https://github.com/kitimark/mitos/milestone/5) |
@@ -31,6 +31,7 @@ each piece of work is an issue in its milestone.
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |
 | `docs/process.md` | how work is done, verified and observed |
+| [`docs/plugin-author.md`](docs/plugin-author.md) | the corpus format and the brief of a plugin author |
 | [`plan/`](plan/goal.md) | The [client-to-server tracing roadmap](plan/goal.md#client-to-server-tracing), current capabilities and phase plans. Issues track the work. |
 | `reports/`, `research_notes/` | the research behind the design |
 

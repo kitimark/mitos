@@ -113,7 +113,7 @@ theorem Repo.ofCells_eq_ok_iff {cs : List String} {r : Repo} :
   | [] | [_] | [_, _] | [_, _, _] | _ :: _ :: _ :: _ :: _ :: _ =>
     simp [Repo.ofCells, Repo.cells]
 
-/-! ## Rows of a corpus's `pins.tsv` (the format `plan/phase-3.md` fixes) -/
+/-! ## Rows of a corpus's `pins.tsv` (`docs/plugin-author.md`, The corpus format) -/
 
 structure Pin where
   case : String
