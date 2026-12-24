@@ -141,6 +141,10 @@ def k8 : Planted := ⟨`PlantedK8, plantedHeader [`Init] ++ "private def k8Impl 
 public def MitosGate.CodeAudit.plantedK8 (n : Nat) : Nat := k8Helper n
 "⟩
 
+/-- `k2` under `MitosGate.CheatsRun`, a root whose theorems the audit of `CheatsRun` scans. -/
+def k9 : Planted := ⟨`PlantedK9, plantedHeader [`Init] ++
+  "private theorem MitosGate.CheatsRun.plantedK9 : (9 : Nat) = 9 := sorry\n"⟩
+
 /-- An audit that `table` does not list. -/
 def extra : Planted := ⟨`PlantedExtra, plantedHeader [`MitosGate.AuditView] ++
   "public def MitosGate.Planted.Extra.audit (_ : MitosGate.AuditView.PrivateView) : Lean.CoreM Unit :=
@@ -176,7 +180,7 @@ def throws : Planted := ⟨`PlantedThrows, plantedHeader [`MitosGate.AuditView] 
 "⟩
 
 def plantedModules : List Planted :=
-  [k1, k2, k3, k4, k5, k6, k7, k8, extra, forms, initializer, throws]
+  [k1, k2, k3, k4, k5, k6, k7, k8, k9, extra, forms, initializer, throws]
 
 /-- A planted case of an audit: the case's name, the planted module, the audit and its module, and
 the one error line it must give (`errorMatches`, with its `$`). -/
@@ -202,6 +206,12 @@ def cases : List Case :=
       mayRun "MitosGate.DecideList.plantedK4" "init"⟩,
     ⟨"anImportedSorryTheoremUnderAKindScan", `PlantedK5, `MitosGate.CheatsFixture.audit,
       `MitosGate.CheatsFixture, ["MitosGate.DecideList.plantedK5 depends on the axiom sorryAx"]⟩,
+    ⟨"privateSorryTheoremUnderCheatsFixture", `PlantedK2, `MitosGate.CheatsFixture.audit,
+      `MitosGate.CheatsFixture,
+      ["_private.PlantedK2.0.MitosGate.DecideList.plantedK2 depends on the axiom sorryAx"]⟩,
+    ⟨"privateSorryTheoremUnderCheatsRun", `PlantedK9, `MitosGate.CheatsRun.audit,
+      `MitosGate.CheatsRun,
+      ["_private.PlantedK9.0.MitosGate.CheatsRun.plantedK9 depends on the axiom sorryAx"]⟩,
     ⟨"csimpTargetWithAPrivateCallee", `PlantedK6, suites, `MitosGate.SuitesAudit,
       mayRun "_private.PlantedK6.0.k6Inner" "implemented_by _private.PlantedK6.0.k6Impl"⟩,
     ⟨"privatePartialCallee", `PlantedK7, suites, `MitosGate.SuitesAudit,

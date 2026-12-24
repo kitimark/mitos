@@ -629,10 +629,10 @@ open Lean in
 def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   -- This module imports the fixture, so it is outside that scan. Its own
-  -- theorems are still checked, and an empty list fails closed.
+  -- theorems, private ones too, are still checked, and an empty list fails closed.
   let roots := [`MitosGate.CheatsRun, `MitosGate.Cheats, `MitosGate.Accept]
   let theorems := (← getEnv).constants.fold (fun acc n c =>
-    if c.isTheorem && roots.any (·.isPrefixOf n) then acc.push n else acc) #[]
+    if c.isTheorem && roots.any (·.isPrefixOf (privateToUserName n)) then acc.push n else acc) #[]
   for r in roots do
     unless theorems.any (r.isPrefixOf ·) do throwError "no {r} theorem found"
   for n in theorems.toList do
