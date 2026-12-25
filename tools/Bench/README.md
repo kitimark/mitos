@@ -114,7 +114,7 @@ then alternating the order. Each first scan has no result cache. Each
 arm then runs once to populate a private cache and once more warm.
 `--profile full` runs one first-scan pair over the 13 pinned
 repositories, followed by the same cache exercise. After each scan, outside
-its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all eleven plugins and four jobs.
+its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all twelve plugins and four jobs.
 Budget up to ten minutes per sample scan, two hours per full scan,
 30 minutes per build invocation and ten minutes per repository fetch.
 
@@ -154,7 +154,9 @@ files that `GoImport` reads and that are not `.pb.go`, with 23,178 different con
 one method more, with type parameters of its own, which the model does not read. `DeployBinding`
 (#1365) reads 2,168 `.yaml` and `.yml` files with 2,099 different contents, and skips 14, four links
 and ten files above 1 MiB. They add 6 facts, one gap for each file that holds both `environment` and
-`workload` as words. A text search finds the same six files. A
+`workload` as words. A text search finds the same six files. `GoGrpcConn` (#1365) reads the files of
+`GoGrpcClient` and adds 1,560 facts: 795 `go.main` and 765 `grpc.connection-gap`. A checker on `go/ast`
+finds as many of each at the same places, and no call that dials the value of an environment variable. A
 commit from before the policy has other full counts, so
 it cannot be an arm either. The same holds for a commit whose scans wrote
 graph.json, from before the switch to snapshots (#1313).

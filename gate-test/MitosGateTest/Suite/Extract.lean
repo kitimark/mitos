@@ -664,6 +664,12 @@ def declaring (ctx : Context) : CheckM Unit := do
         lineOf true "grpc.client-gap" "runtime" "constructor" ["{\"fields\":[\"constructor\"]}"] ++
         line "grpc.raw-call" "runtime" "call"
           ["{\"fields\":[\"receiver\",\"call\"]}", "{\"fields\":[\"call\"]}"]),
+      ("GoGrpcConn", line "grpc.connection" "runtime" "use"
+          ["{\"fields\":[\"dial\",\"conn\",\"key\",\"constructor\",\"use\"]}",
+            "{\"fields\":[\"dial\",\"conn\",\"key\",\"use\"]}"] ++
+        lineOf true "grpc.connection-gap" "runtime" "use"
+          ["{\"fields\":[\"constructor\",\"use\"]}", "{\"fields\":[\"use\"]}"] ++
+        line "go.main" "runtime" "package" ["{\"fields\":[\"package\"]}"]),
       ("GoGrpcServer", line "grpc.registration" "runtime" "register"
           ["{\"fields\":[\"package\",\"register\"]}", "{\"fields\":[\"register\"]}"] ++
         lineOf true "grpc.registration-gap" "runtime" "register" ["{\"fields\":[\"register\"]}"] ++

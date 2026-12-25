@@ -335,6 +335,14 @@ private def reviewed : List (String × List Mitos.ObsType) :=
         shapes := [⟨["constructor"], none⟩], gap := true },
       { name := "grpc.raw-call", scope := .runtime, site := "call"
         shapes := [⟨["receiver", "call"], none⟩, ⟨["call"], none⟩] }]),
+   ("GoGrpcConn",
+     [{ name := "grpc.connection", scope := .runtime, site := "use"
+        shapes := [⟨["dial", "conn", "key", "constructor", "use"], none⟩,
+          ⟨["dial", "conn", "key", "use"], none⟩] },
+      { name := "grpc.connection-gap", scope := .runtime, site := "use"
+        shapes := [⟨["constructor", "use"], none⟩, ⟨["use"], none⟩], gap := true },
+      { name := "go.main", scope := .runtime, site := "package"
+        shapes := [⟨["package"], none⟩] }]),
    ("GoGrpcServer",
      [{ name := "grpc.registration", scope := .runtime, site := "register"
         shapes := [⟨["package", "register"], none⟩, ⟨["register"], none⟩] },
@@ -671,15 +679,16 @@ private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List
         (o.path, o.role, o.scope, o.ident.map (·.key))) ==
         [("examples/server.go", .example, .dev, some "HOME"), ("health.pb.go", .generated, .runtime, some "HOME"),
           ("server.go", .source, .runtime, some "HOME"), ("server_test.go", .test, .test, some "HOME")]),
-    ("roles: each of the two Go plugins gives an observation for each read path",
-      ["GoEnv", "GoImport"].all (fun x => v.observations.countP (·.origin == .extractor x) == 4) &&
-        v.observations.length == 8),
+    ("roles: three Go plugins give an observation for each path that they read",
+      -- `GoGrpcConn` does not read `health.pb.go`.
+      [("GoEnv", 4), ("GoImport", 4), ("GoGrpcConn", 3)].all (fun (x, n) =>
+        v.observations.countP (·.origin == .extractor x) == n) && v.observations.length == 11),
     ("roles: the policy's exclusions are listed with their reasons",
       (← raw "[.[] | select(.extractor == \"GoImport\" and .end == \"excluded\") | \"\\(.path) \\(.why)\"] | join(\",\")") ==
         "_draft/server.go ignored,pkg/testdata/server.go testdata,vendor/server.go vendored\n"),
     ("roles: an exclusion is neither a gap nor a file given to a worker",
-      -- `GoGrpcStub` reads `health.pb.go` too, and the client and server plugins the other three.
-      v.excluded.length == 12 && v.skipped.isEmpty && (summary v).startsWith "15 files, 0 failed, 0 skipped, 12 excluded"),
+      -- `GoGrpcStub` reads `health.pb.go` too, and the client, connection and server plugins the other three.
+      v.excluded.length == 15 && v.skipped.isEmpty && (summary v).startsWith "18 files, 0 failed, 0 skipped, 15 excluded"),
     ("roles: one worker call serves the four paths, and a warm cache changes nothing",
       log.contains "GoEnv: 3 duplicate inputs shared" && again.contains "GoEnv: 4 reused, 0 fresh" &&
         warm == 0 && (← IO.FS.readFile (tmp / "roles-warm" / "snapshot.jsonl")) == text),

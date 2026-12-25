@@ -21,7 +21,7 @@ def fixture (p : Plan) (ts : List Times) : List Row :=
     let e : Evidence := { reference p.full with snapshotSha256 := "snapshot", answersSha256 := "answers" }
     let warm := job.mode == "warm"
     ⟨job, 0, job.side, e, ms, if warm then e.files else 0,
-      if warm then 0 else if p.full then 95849 else 777⟩
+      if warm then 0 else if p.full then 119027 else 970⟩
 
 def replay (p : Plan) (ts : List Times) : Json := summary p (fixture p ts)
 
@@ -59,7 +59,7 @@ def cases : CheckM Unit := do
     ("different answers", {r with evidence.answersSha256 := "changed"} :: rest),
     ("one arm altered", rows.map fun row =>
       if row.job.side == "head" then {row with evidence.snapshotSha256 := "changed"} else row),
-    ("both arms altered", rows.map fun row => {row with evidence.facts := 1518})] do
+    ("both arms altered", rows.map fun row => {row with evidence.facts := 1523})] do
     expect name (!gain sample bad && summary sample bad == Json.mkObj [("outcome", toJson "rejected")]) ""
   -- #1240 measured first scans in seconds to three places. Preserve pair orientation
   -- even when the second and fourth candidates ran before their controls.
@@ -74,7 +74,7 @@ def cases : CheckM Unit := do
   let full := {sample with full := true}
   let f := replay full [⟨1518980, 1641655⟩]
   expect "#1240 full match, 25m19s to 27m22s is slower, speedup inconclusive"
-    ((reference true).facts == 204473 && (reference true).edges == 2512 &&
+    ((reference true).facts == 206033 && (reference true).edges == 2512 &&
      field f "firstScans" == some (toJson "slower") && field f "speedup" == some (toJson "inconclusive") &&
      field (replay full [⟨1641655, 1518980⟩]) "speedup" == some (toJson "inconclusive")) f.compress
 

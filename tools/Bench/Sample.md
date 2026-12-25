@@ -57,7 +57,8 @@ the sample's inputs either: the sample's names end in `.go`, not in `.pb.go` or 
 `GoGrpcClient` and `GoGrpcServer` read all 193 `.go` files, so the sample now has 776 combinations and
 1,519 facts: 138 `go.method`, 8 `grpc.client-call`, 2 `grpc.raw-call` and one `grpc.registration-gap`
 more. No rule reads these, so the edges and the unresolved rows stay the same. `DeployBinding` reads the
-workflow `test.yml`, the 777th combination, and gives no fact.
+workflow `test.yml`, the 777th combination, and gives no fact. `GoGrpcConn` reads the 193 `.go` files
+too, which makes 970 combinations, and adds 3 `go.main` and 2 `grpc.connection-gap`, so 1,524 facts.
 
 | File | SHA-256 |
 | --- | --- |
