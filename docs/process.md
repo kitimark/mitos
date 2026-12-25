@@ -45,8 +45,7 @@ When you stop, tell whoever asked what you tried, what a run showed, and what is
 switched off. "It does not work, because" is a good result.
 
 To keep a result, start a new branch from `main`, bring over what you need and follow the rules
-below. Whoever wrote a model in an experiment is still its writer, so another agent reviews the model
-and someone else writes the plugin that merges.
+below. Whoever wrote a model in an experiment is still its writer, so another agent reviews it.
 
 These hold on every branch: `CLAUDE.md`, Attribution; no key, token or ID; no push to another
 agent's branch; Fable only when the owner asks; and what stays with the user outside the repo
@@ -76,13 +75,24 @@ forces a handoff.
 ### Trusted changes
 
 Hand off changes to meaning or enforcement to the owner for merge; no separate approval step
-is required by CI. Preserve independent model review and the separation of model writer and
-plugin author.
+is required by CI. Preserve independent model review. The agent that wrote a model may also write its
+plugin.
 
 Independent model review means that another agent, one that did not write the model, reads it in
 the same working session and reports what it finds. That agent may come from any host or provider,
 such as Claude Code, Codex or Antigravity. A review from a separate session is not required. The
 agent that wrote a model never counts as its reviewer.
+
+Do not wait for the owner in between:
+
+- **A design needs no approval first.** Build a statement, a model or a gate check on your own picks. The
+  PR body lists each pick and what the other choice would change, and the owner decides at the merge.
+- **Stack what comes next.** A plugin or a proof may start before its model or statement has merged, in a
+  PR on top of it (kitimark-mode, Stacks). The owner lands both, or the plugin or proof merges once the
+  model or statement is on `main`. An agent never merges it while a PR that the owner keeps is open below.
+- **To loosen acceptance, open a PR that does nothing else.** It says what could be accepted
+  afterwards that is refused today, whether that has happened, and what the check costs. The owner
+  decides by landing it.
 
 For new statements:
 
@@ -106,11 +116,13 @@ For new statements:
   an entry in `named` there, or a line in `pending` with the open issue that will add it.
   `mitos-gate core` fails without one.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
-  namespace, so it changes no spec file. `lake exe mitos-gate core` checks that the proofs state
+  namespace, so it needs to change no spec file. `lake exe mitos-gate core` checks that the proofs state
   exactly what the contract states.
 
 Spec paths are the ones kitimark-mode lists (`.claude/skills/kitimark-mode/SKILL.md`, What stays with
-the user) and the pins (see Libraries). Keeping spec changes out of an impl PR is a review rule.
+the user) and the pins (see Libraries). A small spec change may share a PR with its proof when the body
+names each statement that changed. One that lets something more be accepted, or a large one, gets a PR
+of its own.
 
 ### Roles
 
@@ -138,9 +150,11 @@ same run. Label changes do not start CI.
   never reaches `main`.
 - **Escalation ladder.** Hint (a lemma or an approach) → automation (`grind`, `decide`, hammer)
   → stronger model → pair with a person → split the task → revisit the statement.
-- **Counterexample exit.** If the agent finds a counterexample to a statement (checked with
-  `decide` or Plausible), it stops and opens a spec issue with it. That is a success: it found a
-  bug in a statement or a model. Rewriting the statement itself is never allowed.
+- **Counterexample.** If the agent finds a counterexample to a statement or a model (checked with
+  `decide` or Plausible), that is a success. It fixes the statement or the model in that one's
+  open PR when the PR is its own, and otherwise in a new PR directly below its own, and goes on from
+  there. The fix holds the counterexample as an example or a golden file and changes only what it shows
+  wrong, never something else that a proof or a plugin would find easier. Another agent reads it.
 
 ### Libraries
 
@@ -421,7 +435,7 @@ through `gate`, including queue delays. Inspect the result with
 
 | Signal | Meaning | Action |
 |---|---|---|
-| Precision of `checked` edges below 1.0 | a model or a proven statement is wrong | stop other work; spec issue to the owner |
+| Precision of `checked` edges below 1.0 | a model or a proven statement is wrong | stop other work; fix it as in Counterexample and tell the owner |
 | A cheat passes the full gate | the gate is broken | stop accepting plugins until fixed |
 | A mutation of our code still passes a theorem | that theorem is too weak | spec issue: strengthen it |
 | The next-toolchain canary fails | an upgrade is coming | schedule the bump early |
