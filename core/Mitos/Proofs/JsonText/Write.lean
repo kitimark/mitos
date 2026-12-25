@@ -11,17 +11,18 @@ open Mitos.JsonText Mitos.Impl.JsonText
 
 /-! ## Fits -/
 
-theorem distinct_iff : ∀ (ks : List String) (seen : Std.HashSet String),
-    distinct seen ks = true ↔ ks.Nodup ∧ ∀ k ∈ ks, k ∉ seen
+theorem distinct_iff {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] :
+    ∀ (as : List α) (seen : Std.HashSet α),
+      distinct seen as = true ↔ as.Nodup ∧ ∀ a ∈ as, a ∉ seen
   | [], seen => by simp [distinct]
-  | k :: ks, seen => by
-    have hk : (!seen.contains k) = true ↔ k ∉ seen := by
+  | a :: as, seen => by
+    have ha : (!seen.contains a) = true ↔ a ∉ seen := by
       rw [← Std.HashSet.contains_iff_mem]; simp
-    rw [distinct, Bool.and_eq_true, hk, distinct_iff ks, List.nodup_cons, List.forall_mem_cons]
+    rw [distinct, Bool.and_eq_true, ha, distinct_iff as, List.nodup_cons, List.forall_mem_cons]
     simp only [Std.HashSet.mem_insert, beq_iff_eq, not_or]
     constructor
     · rintro ⟨h, hn, hs⟩
-      exact ⟨⟨fun hk => (hs k hk).1 rfl, hn⟩, h, fun x hx => (hs x hx).2⟩
+      exact ⟨⟨fun hk => (hs a hk).1 rfl, hn⟩, h, fun x hx => (hs x hx).2⟩
     · rintro ⟨⟨hk, hn⟩, h, hs⟩
       exact ⟨h, hn, fun x hx => ⟨fun e => hk (e ▸ hx), hs x hx⟩⟩
 

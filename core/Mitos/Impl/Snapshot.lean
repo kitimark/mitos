@@ -19,6 +19,7 @@ namespace Mitos.Impl.Snapshot
 open Mitos.Snapshot
 open Mitos.Query (J)
 open Mitos.Impl.Query
+open Mitos.Impl.JsonText (distinct)
 
 /-! ## Each object of the schema -/
 
@@ -119,12 +120,6 @@ def lookManifest (j : J) : Option (Nat × Nat × List Repo × List Mitos.Snapsho
     ← J.get j "extractors" (asList lookExtractor))
 
 /-! ## The check, with no pairwise comparison of records -/
-
-/-- Whether the values differ from each other and from those seen. Lean's string hash has no key, so
-values chosen to collide make this quadratic. -/
-def distinct {α : Type} [BEq α] [Hashable α] (seen : Std.HashSet α) : List α → Bool
-  | [] => true
-  | a :: as => !seen.contains a && distinct (seen.insert a) as
 
 /-- The observations fit their types, and their sites come in order. `types` holds those with a site at
 `start`, the last one seen. -/
