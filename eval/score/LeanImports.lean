@@ -2,6 +2,7 @@ module
 
 public import MitosRun.LeanPilot.Header
 public import MitosRun.LeanPilot.Lakefile
+public import MitosRun.LeanPilot.Reviewed
 public import MitosRun.LeanPilot.Role
 public import MitosRun.View
 public import Models.LeanFiles
@@ -121,22 +122,15 @@ def Fixture.load (dir : System.FilePath) : IO Fixture := do
 
 /-! ## Running the reader and the rule -/
 
-/-- The declarations that a person read in a `lakefile.lean`, by the file's Git blob. Each is shown
-to stand in that file: its name is at the given byte. -/
-def reviewedFile : System.FilePath := "eval/score/lean-imports-reviewed.tsv"
-
-def reviewed (package : String) (dir : Loc) (text : String) : IO (List Declared) := do
+/-- The declarations that a person read in a `lakefile.lean`, from the table that a scan uses. A fixture
+file has no Git tree, so Git gives its blob here. -/
+def reviewed (package : String) (dir _file : Loc) (text : String) : IO (List Declared) := do
   let git ← IO.Process.output { cmd := "git", args := #["hash-object", "--no-filters", "--stdin"] } (some text)
   unless git.exitCode == 0 do throw <| .userError s!"git hash-object: {git.stderr}"
-  let blob := git.stdout.trimAscii.toString
-  match table "# blob\tkind\tbyte\tname" 4 (← IO.FS.readFile reviewedFile) with
-  | .error e => throw <| .userError s!"{reviewedFile}: {e}"
-  | .ok rs => (rs.filter (·[0]! == blob)).mapM fun r => do
-    let some at_ := r[2]!.toNat? | throw <| .userError s!"{reviewedFile}: bad byte"
-    let name := r[3]!
-    unless (⟨at_, name.utf8ByteSize⟩ : Mitos.Span).text text.toList == some name.toList && r[1]! == "lib" do
-      throw <| .userError s!"{reviewedFile}: {name} is not at byte {at_}"
-    return { target := ⟨package, name, dir, .lib [[name]] [.one [name]]⟩, name := some ⟨at_, name⟩ }
+  let table ← IO.FS.readFile Reviewed.file
+  match Reviewed.read table >>= (Reviewed.targets · git.stdout.trimAscii.toString text package dir) with
+  | .ok ds => return ds
+  | .error e => throw <| .userError s!"{Reviewed.file}: {e}"
 
 /-- One Lean file: its role and its header. -/
 structure Read where
@@ -349,7 +343,7 @@ theorem mem_falseUnique {labelled derived : List String} {k : List String} :
 
 /-- A snapshot of the fixture: each Lean file as the `LeanImport` plugin reads it, in the role that the
 model's policy gives its path, and the fixture's build contexts as the pilot derives them from
-`contexts.tsv`, with its `complete` column and the reviewed declarations of `lean-imports-reviewed.tsv`.
+`contexts.tsv`, with its `complete` column and the reviewed declarations of `run/lakefile-reviewed.tsv`.
 A scan derives its contexts with `MitosRun.Builds.derive` instead, which this does not run. -/
 def Fixture.snapshot (f : Fixture) (built : List Built) : IO Mitos.Snapshot := do
   let mut files := #[]

@@ -105,8 +105,10 @@ mitos explain web sdk --report "$d/both/snapshot.jsonl"
   answer is confirmed, or why there is no file. An import in a file that no context
   builds is listed apart. A context with a `lakefile.lean`, a package that the scan
   does not hold, or a repository with a link or a submodule is incomplete, so none of
-  its answers is confirmed. No person's reading of a `lakefile.lean` is part of a scan,
-  so such a package has no known library.
+  its answers is confirmed. A `lakefile.lean` is a program, and no command runs it. Its
+  package has the libraries that [lakefile-reviewed.tsv](lakefile-reviewed.tsv) lists for
+  the file's Git blob, or none. When a new pin changes such a file, someone has to read it
+  again and update the row, or the imports of that package have no known library.
 - **Exit status** is 0 for a displayed snapshot, including missing or
   ambiguous providers, no matches and incomplete coverage. An unreadable
   file exits 1. Invalid arguments, a file that is not a snapshot exactly as a scan
@@ -431,7 +433,9 @@ them, so a snapshot cannot claim an answer that its evidence does not give.
 The rules are `Mitos.Rules.Go.table` in the core. An import joins only a module with exactly
 its path. A Lean import is asked about in each build context of the snapshot, by the rules of
 `Mitos.Rules.LeanImport.table` over those contexts. The scan reads each context with the decoders
-of the pinned Lake and runs no Lake file; `verify` reads them again from the pins. A snapshot says which version of the rules it was made for, and the commands refuse
+of the pinned Lake and runs no Lake file; `verify` reads them again from the pins. Both take what a
+person read in a `lakefile.lean` from [lakefile-reviewed.tsv](lakefile-reviewed.tsv), so after a change
+of a row there, `verify` finds that the build contexts of an older snapshot that holds that file differ. A snapshot says which version of the rules it was made for, and the commands refuse
 one of another version.
 
 An observation that no rule takes and that is not unresolved counts as incomplete coverage:

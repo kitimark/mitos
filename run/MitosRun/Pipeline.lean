@@ -319,8 +319,8 @@ structure Prepared where
 /-- The run before any worker's answer. -/
 def Prepared.base (p : Prepared) : Gathered := ⟨p.repos, p.plugins, p.unasked.map .left, p.builds⟩
 
-/-- The Lean build contexts of the fetched trees. -/
-def buildsOf (ts : List Tree) : RunM (List Snapshot.Build) := do
+/-- The Lean build contexts of the fetched trees. `rows` are the reviewed Lake files. -/
+def buildsOf (rows : List LeanPilot.Reviewed) (ts : List Tree) : RunM (List Snapshot.Build) := do
   let trees : List Builds.Tree := ts.map fun t =>
     { name := t.repo.name, url := t.repo.url, commit := t.repo.commit, dir := t.dir,
       entries := t.listing.entries, complete := t.listing.notUtf8 == 0 }
@@ -328,11 +328,13 @@ def buildsOf (ts : List Tree) : RunM (List Snapshot.Build) := do
     return (← readBlobs dir [oid]).bind fun
       | [b] => .ok b
       | _ => .error s!"git gave no single blob for {oid}"
-  step "Lake contexts" (Builds.derive trees blob)
+  step "Lake contexts" (Builds.derive rows trees blob)
 
 def prepare (a : Args) : RunM Prepared := do
   let repos ← orAbort a.repos.toString (readRepos (← readText a.repos))
   if repos.isEmpty then throw s!"{a.repos}: no repository to scan"
+  let reviewed := a.mitosRoot / LeanPilot.Reviewed.file
+  let reviewed ← orAbort reviewed.toString (LeanPilot.Reviewed.read (← readText reviewed))
   if ← a.out.pathExists then throw s!"{a.out} exists; --out takes a new directory"
   IO.FS.createDirAll a.out
   let s : Setting :=
@@ -352,7 +354,7 @@ def prepare (a : Args) : RunM Prepared := do
     let sel ← selectAll s name digest paths
     return (({ name, digest, types := ← declared s name digest } : Plugin), Std.HashMap.ofList sel)
   let selected ← timed "read blobs" (gatherAll s asked ts)
-  let builds ← timed "lake contexts" (buildsOf ts)
+  let builds ← timed "lake contexts" (buildsOf reviewed ts)
   let repos := ts.map fun t =>
     { name := t.repo.name, url := t.repo.url, commit := t.repo.commit, licence := t.repo.licence,
       unnamed := t.listing.notUtf8 }
