@@ -50,7 +50,8 @@ and replies, including on outside PRs. Never call your own work independently re
 
 - A conflict resolution is new content, not a rebase. A PR owner that resolved a conflict lists
   each resolved file in its report and confirms that every check either side added survives the
-  resolution. A check that a resolution drops is a blocking finding (see Rounds).
+  resolution. A check on the acceptance path that a resolution drops is a
+  blocking finding (see Rounds).
 - **Outside branches.** Claude never pushes onto an outside agent's branch. Only the outside
   agent and Land, on the owner's `/land`, push there. A round, a rebase or a fix on an outside
   PR goes to its outside agent, and starting that agent stays with the user (see Outside the

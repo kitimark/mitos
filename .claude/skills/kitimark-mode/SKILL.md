@@ -21,29 +21,44 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
 
 ## Rounds
 
-- **Blocking only.** A round fixes only blocking findings, everywhere, playbooks included. A
-  finding blocks when a run at the head or a line of the diff shows it: a cheat the gate accepts,
-  a wrong result, a red check, a security check added or restored without the cheat case that
-  pins it (`docs/process.md`, Security fixes), or a doc line the PR made wrong. A new or changed decision function with no theorem or property test, and no line saying it is
-  glue, also blocks (`docs/process.md`, Libraries). A check, cheat
-  case, theorem or `expect` line that the diff removes or weakens also blocks. Examples are a
-  deleted case, `reject@N` relaxed to `reject`, or a check that a conflict resolution drops. These
-  block because weakening one is a spec change for the user. A
-  confidential key, token or ID in the diff or a post also blocks, and Handing over to the owner (`references/root.md`) rules
-  those out. A problem that `main` already has blocks only if the PR copies it, newly reaches it
-  or is meant to fix it. Everything else is minor. A PR that adds a check states its threat model
-  in its body before its first review, with a closed list of what is in scope and what is out of
-  scope. A list written or widened after a bypass turns up does not count. Only another way past
-  the added check, in a class the list rules out, is minor, and its reply quotes the list. Every
-  other kind of blocking finding above still blocks, such as a cheat that `main` rejects and the
-  head accepts. #153 ran 30 commits because each bot round found one more bash spelling of the
-  same call, and each one was fixed as blocking.
+- **Blocking only.** A round fixes only blocking findings, everywhere, playbooks included. A finding
+  blocks when a run at the head or a line of the diff shows it: a cheat the gate accepts, a wrong
+  result, a red check, a security check added to or restored on the acceptance path without the
+  cheat case that pins it (`docs/process.md`, Security fixes), or a doc line the PR made wrong. A
+  new or changed decision function with no theorem or property test, and no line saying it is glue,
+  also blocks (`docs/process.md`, Libraries). A check on the acceptance path that the diff removes
+  or weakens also blocks. Examples are a deleted case, `reject@N` relaxed to `reject`, or such a
+  check that a conflict resolution drops. These block because weakening one is a spec change for the
+  user. A confidential key, token or ID in the diff or a post also blocks, and Handing over to the
+  owner (`references/root.md`) rules those out. A problem that `main` already has blocks only if the
+  PR copies it, newly reaches it or is meant to fix it. Everything else is minor. A PR that adds a
+  check to the acceptance path states its threat model in its body before its first review, with a
+  closed list of what is in scope and what is out of scope. A list written or widened after a bypass
+  turns up does not count. Only another way past the added check, in a class the list rules out, is
+  minor, and its reply quotes the list. Every other kind of blocking finding above still blocks,
+  such as a cheat that `main` rejects and the head accepts. #153 ran 30 commits because each bot
+  round found one more bash spelling of the same call, and each one was fixed as blocking.
+- **The acceptance path** is what decides whether a plugin, a model or a core proof is accepted. A
+  check that may be on it counts as on it. It holds:
+  - gates 0 to 7 and the tests of the gate, with the sandbox, the comparator and the kernels;
+  - `Mitos.Core`, the core contract and its mutant cases;
+  - the models, with their golden files, their corpora and the oracles that write those;
+  - every theorem, cheat case and `expect` line;
+  - the pins and the vendored code that the gate builds with;
+  - the part of CI that selects and runs these checks and turns `gate` red when one fails or is
+    missing, and what keeps a PR from merging without a green `gate` or, on a path the user
+    keeps, without the user.
+- **Off the acceptance path**, such as the benchmark, the scorecard, reports, `tools/` and the
+  scripts that nothing above uses, add a check only after the problem it catches has happened. The
+  PR body names where, such as a run or an issue. Drop a finding that asks for a check against a
+  problem that has not happened, and file no follow-up for it. Removing or weakening a check there
+  does not block; the PR body says what went. A test of behaviour that the PR adds or changes is not
+  such a check, and `docs/process.md` still asks for it.
 - A line of a design, such as one in an issue or a PR body, blocks when it would make the builder
   ship a red check, a wrong result, a hole inside the in-scope list of the design's own threat
-  model, or a check, cheat case, theorem or `expect` line removed or weakened. It also
-  blocks when it is a doc line the PR made wrong or holds a confidential key, token or ID. Every
-  other finding on a design is minor. A threat model written or changed after a finding turns up
-  does not count for that finding.
+  model, or a check on the acceptance path removed or weakened. It also blocks when it is a doc line
+  the PR made wrong or holds a confidential key, token or ID. Every other finding on a design is
+  minor. A threat model written or changed after a finding turns up does not count for that finding.
 - For ordinary and outside PRs follow the scope and follow-up rules in `docs/process.md`.
   Keep fixes tied to acceptance cases and blocking findings, for as many iterations as needed.
 

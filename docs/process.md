@@ -352,6 +352,9 @@ through `gate`, including queue delays. Inspect the result with
 
 ### Security fixes
 
+These rules cover the acceptance path, as `.claude/skills/kitimark-mode/SKILL.md`, Rounds, defines it.
+Elsewhere, add a check only after the problem it catches has happened.
+
 - **Input property first.** State what a fix protects as a property of the gate's inputs, such as
   "a model's meaning depends only on its locked bytes", before choosing how to enforce it.
   Enforce it by isolation, so that untrusted code cannot reach what the property rules out. A
