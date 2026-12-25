@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core
+public import Models.FieldGrouping
 public import Models.ProtoRpc
 public import Models.ProtoRpc.Examples
 
@@ -60,16 +61,6 @@ theorem declaresBare_meant (s m : Place) {key : String}
     rw [h]; simp [Place.field, String.toList_append])), rfl⟩
 
 theorem misses_meant (m : Place) : (misses m).Meant types := ⟨rfl, rfl⟩
-
-/-- Two occurrences in one golden file that take the field `n` from two places. -/
-theorem grouped_of_starts {t : Mitos.ObsType} {sh : Mitos.Shape} {n : String} {g : Mitos.GoldenFile}
-    {a b : Mitos.Observation} (hg : g ∈ model.examples.golden) (ha : a ∈ g.observations)
-    (hb : b ∈ g.observations) (hat : a.type = t.name) (hbt : b.type = t.name)
-    (han : a.names = sh.fields) (hbn : b.names = sh.fields)
-    (h : (a.field? n).map (·.span.start) ≠ (b.field? n).map (·.span.start)) :
-    Mitos.Grouped model model.examples t sh n :=
-  .inl ⟨g, hg, a, ha, b, hb, fun e => h (by rw [e]), hat, hbt, han, hbn, .inl fun e => h (by
-    simpa only [Option.map_map, Function.comp_def] using congrArg (Option.map (·.start)) e)⟩
 
 theorem model.adequate : model.Adequate model.examples where
   typesOk := by decide

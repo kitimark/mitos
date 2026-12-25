@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core
+public import Models.UniquePlaces
 public import Models.GoLex
 public import Models.LeanFiles
 
@@ -969,14 +970,8 @@ theorem entries_read {s : String} {e : Entry} (h : e ∈ entries s.toList) :
 
 /-- The start of a site belongs to one entry. -/
 theorem entries_unique {s : List Char} {a b : Entry} (ha : a ∈ entries s) (hb : b ∈ entries s)
-    (h : a.site.1 = b.site.1) : a = b := by
-  have hp := List.pairwise_iff_getElem.1 (entries_spec (s := s)).2
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
-  rcases Nat.lt_trichotomy i j with hij | rfl | hij
-  · have := hp i j hi hj hij; omega
-  · rfl
-  · have := hp j i hj hi hij; omega
+    (h : a.site.1 = b.site.1) : a = b :=
+  eq_of_place (f := (·.site.1)) (entries_spec (s := s)).2 ha hb h
 
 /-- A file has one entry that is no import. -/
 theorem entries_once {s : List Char} {a b : Entry} (ha : a ∈ entries s) (hb : b ∈ entries s)

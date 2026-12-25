@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core
+public import Models.UniquePlaces
 public import Batteries.Data.List.Basic
 
 @[expose] public section
@@ -466,13 +467,7 @@ theorem entries_pairwise (s : String) : (entries s).Pairwise fun a b => a.1 < b.
   entriesFrom_pairwise .empty (Mitos.lines_pairwise s.toList)
 
 theorem entries_unique {s : String} {a b : Entry} (ha : a ∈ entries s) (hb : b ∈ entries s)
-    (h : a.1 = b.1) : a = b := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
-  have hp := List.pairwise_iff_getElem.1 (entries_pairwise s)
-  rcases Nat.lt_trichotomy i j with hij | rfl | hij
-  · exact absurd h (Nat.ne_of_lt (hp i j hi hj hij))
-  · rfl
-  · exact absurd h.symm (Nat.ne_of_lt (hp j i hj hi hij))
+    (h : a.1 = b.1) : a = b :=
+  eq_of_place (f := (·.1)) (entries_pairwise s) ha hb h
 
 end Models.GhaUses

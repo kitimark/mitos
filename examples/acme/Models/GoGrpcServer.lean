@@ -47,9 +47,8 @@ open Models.GoLex Models.GoPattern Models.GoScope
 
 /-- A `.go` file that is not `.pb.go`, in the class the Go file policy gives its path. -/
 def classify (path : String) : Mitos.FileClass :=
-  if ".go".toList.isSuffixOf path.toList && !".pb.go".toList.isSuffixOf path.toList then
-    GoFiles.policy path
-  else .other
+  GoFiles.policyIf
+    (".go".toList.isSuffixOf path.toList && !".pb.go".toList.isSuffixOf path.toList) path
 
 theorem classify_cases :
     ["main.go", "server/embed/serve.go", "x_test.go", "examples/x.go", "test/x.go", "x.pb.gw.go",
@@ -63,11 +62,8 @@ theorem classify_cases :
 /-- Every other `.go` path is read or its exclusion is named. -/
 theorem classify_eq_other_iff {path : String} :
     classify path = .other ↔ (".go".toList.isSuffixOf path.toList &&
-      !".pb.go".toList.isSuffixOf path.toList) = false := by
-  unfold classify
-  cases ".go".toList.isSuffixOf path.toList && !".pb.go".toList.isSuffixOf path.toList
-  · simp only [Bool.false_eq_true, ite_false]
-  · simp only [ite_true, GoFiles.policy_ne_other, Bool.true_eq_false]
+      !".pb.go".toList.isSuffixOf path.toList) = false :=
+  GoFiles.policyIf_eq_other_iff
 
 /-- What a file states at one name. -/
 inductive Entry where
