@@ -31,7 +31,7 @@ structure Streams where
 def Streams.toList (out : Streams) : List Char := out.stdout.toList ++ out.stderr.toList
 
 /-- `decide` cannot evaluate `String.splitOn`, so the search stays on `List Char`. -/
-private def occursIn (pat : List Char) : List Char → Bool
+def occursIn (pat : List Char) : List Char → Bool
   | [] => pat.isEmpty
   | s@(_ :: rest) => pat.isPrefixOf s || occursIn pat rest
 
@@ -41,7 +41,7 @@ private theorem occursIn_eq_isInfixOf (pat s : List Char) :
   | nil => cases pat <;> rfl
   | cons _ rest ih => simp [occursIn, List.isInfixOf_internal, ih]
 
-private theorem occursIn_iff {pat s : List Char} : occursIn pat s = true ↔ pat <:+: s := by
+theorem occursIn_iff {pat s : List Char} : occursIn pat s = true ↔ pat <:+: s := by
   rw [occursIn_eq_isInfixOf, List.isInfixOf_internal_iff_isInfix]
 
 /-!
@@ -136,6 +136,14 @@ def Outcome.report (line : List Char) : Option Failure :=
   match "error: ".toList.isPrefixOf? line with
   | some rest => (rules.find? fun r => r.reports.any (·.matches rest)).map (·.failure)
   | none => none
+
+theorem Outcome.report_ne {line : List Char} {f : Failure} (h : report line = some f) :
+    f ≠ .importClash ∧ f ≠ .noJudgment := by
+  unfold report at h
+  split at h
+  · obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact (rules_cover.2 _).1 (List.mem_map_of_mem (List.mem_of_find?_eq_some hr))
+  · cases h
 
 /-- The last line of `out`, without its newline. -/
 def Outcome.lastLine (out : List Char) : List Char :=

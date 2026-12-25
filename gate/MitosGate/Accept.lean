@@ -656,30 +656,57 @@ def runComparator (dir : System.FilePath) (b : Builds) (config : String)
              streams := ⟨"", s!"error: could not run lake comparator: {e}"⟩,
              code := none }
 
-def occurs (pat : List Char) : List Char → Bool
-  | [] => pat.isEmpty
-  | s@(_ :: rest) => pat.isPrefixOf s || occurs pat rest
+/-- What Lake prints about a Lean process that ended abnormally or never started, and the start of
+bubblewrap's own errors. -/
+def crashMarks : List String := ["exited with code", "failed to execute", "bwrap:"]
 
 /-- A failed comparator run with exit code 1 and no diagnostic of an abnormal Lean exit,
 process spawn failure or bubblewrap failure. Both streams are checked conservatively: Lake can
 prefix its diagnostics, and a plugin's own matching text can only fail its case. -/
 def endedJudged (code : Option UInt32) (out : Streams) : Bool :=
-  code == some 1 && !occurs "exited with code".toList out.toList &&
-    !occurs "failed to execute".toList out.toList && !occurs "bwrap:".toList out.toList
+  code == some 1 && crashMarks.all fun m => !occursIn m.toList out.toList
 
 def buildRejected (code : Option UInt32) (out : Streams) : Bool :=
   endedJudged code out && Outcome.lastLine out.stderr.toList == Outcome.childExited "1" &&
-    occurs "error: build failed".toList out.stderr.toList
+    occursIn "error: build failed".toList out.stderr.toList
 
-theorem buildRejected_terminal {code : Option UInt32} {out : Streams}
-    (h : buildRejected code out = true) :
-    Outcome.lastLine out.stderr.toList = Outcome.childExited "1" := by
-  simp only [buildRejected, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.2
+theorem endedJudged_iff {code : Option UInt32} {out : Streams} :
+    endedJudged code out = true ↔
+      code = some 1 ∧ ∀ m ∈ crashMarks, ¬ m.toList <:+: out.toList := by
+  simp [endedJudged, ← occursIn_iff]
+
+theorem buildRejected_iff {code : Option UInt32} {out : Streams} :
+    buildRejected code out = true ↔ endedJudged code out = true ∧
+      Outcome.lastLine out.stderr.toList = Outcome.childExited "1" ∧
+      "error: build failed".toList <:+: out.stderr.toList := by
+  simp [buildRejected, ← occursIn_iff, and_assoc]
 
 def Judgment.cause (j : Judgment) : Failure → Cause
   | .noJudgment | .importClash => if buildRejected j.code j.streams then .judged else .noJudgment
   | _ => if endedJudged j.code j.streams then .judged else .noJudgment
+
+/-- The gate counts a failed comparator run as a refusal exactly when the comparator exited with 1,
+its output holds no crash mark, and the last line of stderr is one of three: a report of the
+comparator's, the exit of an exporter that did not find the constant, or the exit of a Lake build
+that says on stderr that it failed. -/
+theorem Judgment.cause_eq_judged_iff {code : UInt32} {out : Streams} {f : Failure}
+    (h : Outcome.parse code out = .failed f) :
+    (Judgment.mk (.failed f) out (some code)).cause f = .judged ↔
+      code = 1 ∧ (∀ m ∈ crashMarks, ¬ m.toList <:+: out.toList) ∧
+        (Outcome.report (Outcome.lastLine out.stderr.toList) = some f ∨
+          Outcome.lastLine out.stderr.toList = Outcome.childExited "134" ∧ f = .missingConst ∨
+          Outcome.lastLine out.stderr.toList = Outcome.childExited "1" ∧
+            "error: build failed".toList <:+: out.stderr.toList) := by
+  have hr := @Outcome.report_ne (Outcome.lastLine out.stderr.toList) f
+  have hj := Outcome.parse_judged h
+  cases f <;> simp_all [cause, buildRejected_iff, endedJudged_iff, and_assoc]
+  grind
+
+/-- Every other failed run counts as a crash: the gate gives no judgment. -/
+theorem Judgment.cause_eq_noJudgment_iff {j : Judgment} {f : Failure} :
+    j.cause f = .noJudgment ↔ j.cause f ≠ .judged := by
+  unfold cause
+  grind
 
 example : buildRejected (some 1) ⟨"", "error: Plugins/ToyRequire.lean:38:50: Type mismatch
   0
