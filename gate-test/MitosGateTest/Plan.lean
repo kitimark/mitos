@@ -20,13 +20,15 @@ open MitosGate.IndexMod
 structure Options where
   list : Bool := false
   suites : List String := []
+  /-- The paths of suites that do not run. -/
+  skipped : List String := []
   shard : Option Shard := none
   jobs : Option Nat := none
   recordDir : Option String := none
   deriving DecidableEq, Repr
 
 def usage : String :=
-  "usage: lake test -- [--list] [--suite NAME]... [--shard k/n] [--jobs N] [--record-dir DIR]"
+  "usage: lake test -- [--list] [--suite NAME]... [--skip PATH]... [--shard k/n] [--jobs N] [--record-dir DIR]"
 
 def parseGo : List String → Options → Except String Options
   | [], o => .ok o
@@ -34,6 +36,8 @@ def parseGo : List String → Options → Except String Options
     if o.list then .error "--list is given twice" else parseGo rest { o with list := true }
   | "--suite" :: v :: rest, o =>
     if v.isEmpty then .error "--suite needs a name" else parseGo rest { o with suites := o.suites ++ [v] }
+  | "--skip" :: v :: rest, o =>
+    if v.isEmpty then .error "--skip needs a path" else parseGo rest { o with skipped := o.skipped ++ [v] }
   | "--shard" :: v :: rest, o =>
     if o.shard.isSome then .error "--shard is given twice"
     else match Shard.parse v with
@@ -87,6 +91,8 @@ theorem suitesKeepOrder :
     parseArgs ["--suite", "B", "--list", "--suite", "A"] =
       .ok { list := true, suites := ["B", "A"] } := by
   decide
+
+theorem skipsKeepOrder : parseArgs ["--skip", "b", "--skip", "a"] = .ok { skipped := ["b", "a"] } := by decide
 
 theorem rejectsZeroJobs : parseArgs ["--jobs", "0"] = .error "--jobs must be a positive integer" := by
   decide

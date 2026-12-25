@@ -7,6 +7,7 @@
 # - Each lane that the script can run is listed, and runs something that no other lane runs.
 # - The checks that accept a plugin run (`must`), and a lane that lints the plugins does that first. Outside the
 #   sandbox, no Lake call builds a plugin.
+# - The lanes of `lake test` leave out the suites that units-report.sh chose.
 # - On a pull request, a job or lane first deletes the files that it does not read, so a new read of one fails.
 # - Nothing runs without LAKE_NO_CACHE=1, and only the gate is built before the tree is packed.
 # - Every Lake build passes --wfail.
@@ -25,6 +26,7 @@ must='core|mitos-gate core --paranoid
 core|mitos-gate imports
 kernel|lake check
 cheat-shard-0|mitos-gate cheats
+lean-tests-0|--shard 0/4 --skip gate-test/A.lean --skip tools/B.lean
 accept-0|mitos-gate accept-ci run
 accept|mitos-gate accept --all --judge'
 
@@ -62,7 +64,7 @@ dry() {
   local status=0
   rm -rf "$1.temp" "$1.calls" "$1.calls.cache" && mkdir "$1.temp" && : > "$1.calls"
   (cd "$1" && env ROOT="$1" CALLS="$1.calls" FAIL_AT="$4" LAKE_NO_CACHE=1 GITHUB_EVENT_NAME="$2" \
-    RUNNER_TEMP="$1.temp" GITHUB_STEP_SUMMARY=/dev/null PATH="$1/bin:$PATH" \
+    SKIP="gate-test/A.lean tools/B.lean" RUNNER_TEMP="$1.temp" GITHUB_STEP_SUMMARY=/dev/null PATH="$1/bin:$PATH" \
     bash .github/scripts/ci-lane.sh "$3") > "$1.log" 2>&1 || status=1
   [ ! -e "$1.calls.cache" ] || fail "$3 runs a command without LAKE_NO_CACHE=1: $(head -n 1 "$1.calls.cache")"
   return "$status"
@@ -277,6 +279,7 @@ mutate cache-on $pr.kernel "$sh" 'cd "$(dirname "$0")/../.."' $'export LAKE_NO_C
 mutate cheat-status-dropped $pr.cheat-shard-0 "$sh" '  return "$status"' '  return 0'
 mutate oracle-swallowed $pr.eval "$ora" 'eval/oracle/test.sh' 'eval/oracle/test.sh || true'
 mutate lane-does-nothing $pr.lean-tests-0 "$sh" 'lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' 'lean-tests-*) : ;;'
+mutate skips-dropped $pr.lean-tests-0 "$sh" ' "${skip[@]}" --record-dir' ' --record-dir'
 mutate lane-runs-another "$pr.eval $pr.eval-1" "$sh" 'eval-1) eval_mutants ;;' 'eval-1) eval_lane ;;'
 mutate shard-is-fixed "$pr.cheat-shard-0 $pr.cheat-shard-1" "$sh" '--shard "$1/$cheat_shards"' '--shard 0/3'
 mutate lane-not-listed $pr.core "$sh" 'core kernel eval eval-1' 'core eval eval-1'

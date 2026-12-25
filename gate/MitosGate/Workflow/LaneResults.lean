@@ -148,7 +148,7 @@ def report (us : List Entry) (keyless : List String) (new refuted : List Ledger.
   let absent := us.filter fun u => !new.any (·.unit == u.name)
   ["### Receipts of CI units", "",
     s!"{kept.length} of {us.length} units of main have a receipt, for {minutes kept} of {minutes us} \
-      minutes of tests. CI skips nothing on them yet (plan/ci-cache.md)."] ++
+      minutes of tests. A pull request skips the suites of lake test that have one (plan/ci-cache.md)."] ++
     (if absent.isEmpty then [] else
       ["", s!"No receipt: {", ".intercalate (absent.map fun u => s!"`{u.name}`")}"]) ++
     (if keyless.isEmpty then [] else

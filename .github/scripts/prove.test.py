@@ -128,7 +128,7 @@ class ProveTests(unittest.TestCase):
         shutil.copyfile(f.base / "stage/.lake/build/bin/mitos-gate", f.root / "gate-bin/mitos-gate")
         (f.root / "gate-bin/mitos-gate").chmod(0o755)
         (f.base / "funcs.sh").write_text(lane_functions(
-            LANES.read_text(), "selected_lanes", "jobs_succeeded", "shard_dirs", "verify_selected"))
+            LANES.read_text(), "skips", "selected_lanes", "jobs_succeeded", "shard_dirs", "verify_selected"))
         marker = f.base / "native-called"
         ok = {"RULES": "success", "BUILD": "success", "LANES": "success"}
 

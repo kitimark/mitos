@@ -13,7 +13,7 @@ When CI may take a unit's earlier pass instead of running it. A unit is a test s
 a plugin, a scorecard fixture or a whole check. Its key is the SHA-256 of what it is and of everything it depends on, to
 any depth, so a pass that `main` stored under that key was a pass on the same files.
 
-Nothing in CI reads this yet (`plan/ci-cache.md`, Stages). `UnitCache.Read` reads a checkout.
+`Workflow.UnitSkip` says which units CI skips by it. `UnitCache.Read` reads a checkout.
 
 `gate_eq_full` rests on these assumptions, which are its hypotheses or a field:
 * `Check.sees`: a unit's verdict depends only on what it declares.
@@ -246,6 +246,19 @@ theorem gate_eq_full (sub : cs ⊆ all) (inj : Set.InjOn sha (texts runs all))
     obtain rfl := uniq c (sub hc) c' hc' ((input_eq_some.mp hi).choose_spec.2.1.symm.trans
       (input_eq_some.mp hi').choose_spec.2.1)
     rw [c.sees r r' (input_sound hi hi'), pass]
+
+/-- **A gate that skips only some of the units with a receipt gives the verdict of the full run too.** CI skips
+fewer than it could (`UnitSkip.skips`). -/
+theorem skip_eq_full (sub : cs ⊆ all) (inj : Set.InjOn sha (texts runs all))
+    (ok : Honest sha runs ledger all) (uniq : ∀ a ∈ all, ∀ b ∈ all, a.node = b.node → a = b)
+    (hr : r ∈ runs) (skip : Check → Bool) (hs : ∀ c ∈ cs, skip c = true → hit sha n ledger r c = true) :
+    (cs.filter fun c => !skip c).all (·.body r) = full cs r := by
+  have h := gate_eq_full (n := n) sub inj ok uniq hr
+  rw [Bool.eq_iff_iff] at h ⊢
+  simp only [gate, full, List.all_eq_true, List.mem_filter, Bool.not_eq_true', and_imp] at h ⊢
+  refine ⟨fun g => h.mp fun c hc hh => g c hc ?_, fun f c hc _ => f c hc⟩
+  rw [← Bool.not_eq_true]
+  exact fun e => absurd (hs c hc e) (by simp [hh])
 
 /-- Storing the key of a pass keeps the ledger honest, with no assumption about the hash. -/
 theorem honest_cons (ok : Honest sha runs ledger cs) (hc : c ∈ cs) (hr : r ∈ runs)

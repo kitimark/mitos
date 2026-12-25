@@ -45,6 +45,7 @@ def hiddenMsg : String := "a job or a step can hide a failure"
 def freshMsg : String := "the evidence that prove reads must come from this run"
 def onlyReadsMsg : String := "a deciding job must only read, and a checkout must not keep its credentials"
 def needsMsg : String := "prove must need every job that is not a report"
+def skipsMsg : String := "the skipped suites must be the ones that the base commit's script chose in units-report"
 def triggersMsg : String := "CI must run on every pull request and on every push to main"
 
 def laneRun : String := "        run: .github/scripts/ci-lane.sh \"$LANE\"\n"
@@ -65,13 +66,13 @@ def cases : List (String × Edit × Option String) :=
     ("gate tests nothing", ed gateRun "        run: true\n", gateMsg),
     ("the step of gate is conditional", ed gateRun ("        if: success()\n" ++ gateRun), gateMsg),
     -- prove needs every job
-    ("prove does not need the lanes", ed "needs: [rules, build, lane]" "needs: [rules, build]", needsMsg),
-    ("prove does not need rules", ed "needs: [rules, build, lane]" "needs: [build, lane]", needsMsg),
+    ("prove does not need the lanes", ed "needs: [rules, build, lane, units-report]" "needs: [rules, build, units-report]", needsMsg),
+    ("prove does not need rules", ed "needs: [rules, build, lane, units-report]" "needs: [build, lane, units-report]", needsMsg),
     ("a new job that nothing waits for", extraJob "", needsMsg),
     ("prove needs a new job and does not read its result", fun s => do
-      ed "needs: [rules, build, lane]" "needs: [rules, build, lane, extra]" (← extraJob "" s), readsMsg),
+      ed "needs: [rules, build, lane, units-report]" "needs: [rules, build, lane, units-report, extra]" (← extraJob "" s), readsMsg),
     ("prove needs a new job and reads its result", fun s => do
-      let s ← ed "needs: [rules, build, lane]" "needs: [rules, build, lane, extra]" (← extraJob "" s)
+      let s ← ed "needs: [rules, build, lane, units-report]" "needs: [rules, build, lane, units-report, extra]" (← extraJob "" s)
       ed "          RULES:" "          EXTRA: ${{ needs.extra.result }}\n          RULES:" s, none),
     ("the lane result is a constant", ed "LANES: ${{ needs.lane.result }}" "LANES: success", readsMsg),
     ("the rules result is a constant", ed "RULES: ${{ needs.rules.result }}" "RULES: success", readsMsg),
@@ -109,6 +110,18 @@ def cases : List (String × Edit × Option String) :=
     ("a lane may write", after "\n  lane:\n" "contents: read" "contents: write", onlyReadsMsg),
     ("rules may write everything", after "\n  rules:\n" "    permissions:\n      contents: read\n" "    permissions: write-all\n", onlyReadsMsg),
     ("a checkout keeps its credentials", ed "          persist-credentials: false\n" "", onlyReadsMsg),
+    -- the skipped suites
+    ("the lanes skip a constant list", after "\n  lane:\n" "SKIP: ${{ needs.units-report.outputs.skip }}" "SKIP: gate-test/A.lean", skipsMsg),
+    ("prove takes another list", after "\n  prove:\n" "SKIP: ${{ needs.units-report.outputs.skip }}" "SKIP: gate-test/A.lean", readsMsg),
+    ("prove does not know the list", after "\n  prove:\n" "          SKIP: ${{ needs.units-report.outputs.skip }}\n" "", readsMsg),
+    ("the pull request's own script chooses", ed "          git checkout --quiet --detach HEAD^1\n" "", skipsMsg),
+    ("the pull request's code runs before the choice", ed "      - name: Put the pull request's files aside" "      - run: lake build\n      - name: Put the pull request's files aside", skipsMsg),
+    ("the pull request's own action runs before the choice", ed "      - name: Put the pull request's files aside" "      - uses: ./.github/actions/setup\n      - name: Put the pull request's files aside", skipsMsg),
+    ("another commit is checked out", after "\n  units-report:\n" "          fetch-depth: 2\n" "          fetch-depth: 2\n          ref: topic\n", skipsMsg),
+    ("a run on main skips too", after "\n  units-report:\n" "    if: github.event_name == 'pull_request'\n" "", skipsMsg),
+    ("the job may write", after "\n  units-report:\n" "actions: read" "actions: write", onlyReadsMsg),
+    ("no step names the ledger", ed "Ledger ${{ steps.skip.outputs.ledger || 'none' }}" "Done", skipsMsg),
+    ("no job names the commit", ed "    name: units-report (${{ github.sha }})\n" "", skipsMsg),
     -- the triggers
     ("a pull request's new head runs nothing", ed "types: [opened, synchronize, reopened]" "types: [opened, reopened]", triggersMsg),
     ("some pull requests run nothing", ed "  pull_request:\n" "  pull_request:\n    paths-ignore: [docs/**]\n", triggersMsg),
@@ -120,7 +133,7 @@ def cases : List (String × Edit × Option String) :=
     ("one more variable", after "\n  lane:\n" "      LAKE_NO_CACHE: '1'\n" "      LAKE_NO_CACHE: '1'\n      DATA: harmless\n", none),
     ("one more step in a lane", ed laneRun (laneRun ++ "      - run: df -h\n"), none),
     ("other downloads, whose missing files prove refuses", ed "pattern: lean-tests-*" "pattern: lean-*", none),
-    ("another condition of the lanes, whose skip prove refuses", ed "if: needs.build.outputs.lanes != '[]'" "if: needs.build.outputs.lanes != '[ ]'", none),
+    ("another condition of the lanes, whose skip prove refuses", after "\n  lane:\n" "needs.build.outputs.lanes != '[]'" "needs.build.outputs.lanes != '[ ]'", none),
     ("another order of keys", ed "    needs: [prove]\n    if: always()\n" "    if: always()\n    needs:\n      - prove\n", none),
     ("a file that the reader refuses", ed "  rules:\n" "  rules: &rules\n", ".github/workflows/ci.yml: refused at jobs.rules: anchor") ]
 

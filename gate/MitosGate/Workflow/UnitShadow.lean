@@ -6,10 +6,10 @@ meta import MitosGate.Workflow.LaneResults
 @[expose] public section
 
 /-!
-What a run would have skipped, against what failed in it (`plan/ci-cache.md`, Shadow mode). CI skips nothing.
-A unit would have been skipped when the ledger held its key. GitHub says which jobs failed, and a job runs many
-units and other steps. So a red job that runs such a unit is a suspect, and a person reads its log: either the
-unit failed, and a skip would have hidden that, or something else in the job did.
+What a cache of every unit would skip in a run, against what failed in it (`plan/ci-cache.md`, Shadow mode). GitHub
+says which jobs failed, and a job runs many units and other steps. So a red job is a suspect when it ran a unit whose
+key the ledger held. A person reads its log: either the unit failed, and a skip would have hidden that, or something
+else in the job did.
 -/
 
 namespace MitosGate.Workflow.UnitShadow
@@ -54,10 +54,10 @@ theorem suspects_eq_nil : suspects r held = [] ↔ ∀ u ∈ held, LaneResults.f
     obtain ⟨hj, hr, u, hu, hn⟩ := mem_suspects.mp hj
     exact absurd (failed_iff_red.mpr ⟨j, hj, hr, hn⟩) (by rw [h u hu]; decide)
 
-/-- One line for a run: its id, its conclusion, its units with a key, those that would have been skipped, and the
-suspects. Fields are parted by tabs. -/
-def line (r : Run) (us held : List (String × String)) : String :=
-  let bad := suspects r held
+/-- One line for a run: its id, its conclusion, its units with a key, those that a cache would skip, and the
+suspects, by those of them that `ran`. Fields are parted by tabs. -/
+def line (r : Run) (us held ran : List (String × String)) : String :=
+  let bad := suspects r (held.filter ran.contains)
   "\t".intercalate [toString r.id, r.conclusion, toString us.length, toString held.length,
     if bad.isEmpty then "-" else ", ".intercalate (bad.map (·.1))]
 
@@ -78,8 +78,10 @@ def run : Run := ⟨7, 100, "failure",
 
 #guard suspects run [kernel] == [("lane (kernel)", "failure")] && suspects run [contract, boundary] == []
 #guard suspects run [plugin] == [("lane (accept-0)", "timed_out")] && suspects run [] == []
-#guard line run table [kernel, contract] == "7\tfailure\t4\t2\tlane (kernel)"
-#guard line run table [contract] == "7\tfailure\t4\t1\t-"
+#guard line run table [kernel, contract] table == "7\tfailure\t4\t2\tlane (kernel)"
+-- A unit that the run itself skipped is no suspect.
+#guard line run table [kernel, contract] [contract] == "7\tfailure\t4\t2\t-"
+#guard line run table [contract] table == "7\tfailure\t4\t1\t-"
 #guard suspects { run with jobs := [(cold, "failure")] } [plugin] == [(cold, "failure")]
 
 end Fixture

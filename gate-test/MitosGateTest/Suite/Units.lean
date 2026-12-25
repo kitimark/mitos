@@ -77,12 +77,12 @@ def lanes (ctx : Context) (paths : List String) : CheckM Unit := do
 /-- `units ledger` on this checkout: a green run, the same run red, and an old ledger that was cut. -/
 def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   let unit := "gate-test/MitosGateTest/Suite/Imports.lean"
-  let update (old : String) (conclusion : String) : CheckM (String × List Ledger.Receipt) := do
+  let update (old : String) (conclusion : String) (used := "-") : CheckM (String × List Ledger.Receipt) := do
     let jobs := ["accept-0", "lean-tests-0"].map (s!"lane ({·})\t{conclusion}\n") ++ [s!"gate\t{conclusion}\n"]
     IO.FS.writeFile (dir / "run") (s!"7\t1000\t{conclusion}\n" ++ String.join jobs)
     let root := ctx.root.toString
     let out ← Workspace.runGate ctx.root #["units", "ledger", "2000", (dir / old).toString,
-      (dir / "new").toString, (dir / "missing").toString, (dir / "run").toString, root]
+      (dir / "new").toString, (dir / "missing").toString, (dir / "run").toString, root, used]
     expectEq s!"units ledger exits 0: {out.stderr}" out.exitCode 0
     let text ← IO.FS.readFile (dir / "new")
     expect "what it writes reads back" (Ledger.read text).isSome
@@ -94,11 +94,14 @@ def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   expect "and it is missing" (missing.contains "check/kernel")
   expect "a unit that passed is not missing" !(missing.contains unit)
   IO.FS.writeFile (dir / "old") (Ledger.render green)
+  let (_, again) ← update "none" "success" (used := (dir / "old").toString)
+  expect "a suite that the run can have skipped gets no receipt from it" !(again.any (·.unit == unit))
+  expect "a unit that is never skipped does" (again.any (·.unit == "examples/acme/Plugins/GoMod.lean"))
   let (said, red) ← update "old" "failure"
   expectEq "a red lane empties the ledger" red []
   expectContains "and names the receipt" said s!"`{unit}` failed with the key that run 7 passed it with"
   let out ← Workspace.runGate ctx.root #["units", "shadow", (dir / "old").toString, (dir / "shadow").toString,
-    (dir / "run").toString, ctx.root.toString]
+    (dir / "run").toString, ctx.root.toString, "-"]
   expectEq s!"units shadow exits 0: {out.stderr}" out.exitCode 0
   let line := (← IO.FS.readFile (dir / "shadow")).splitOn "\t"
   expectEq "a red lane that ran a unit with a receipt is a suspect" (line.drop 3)
@@ -148,6 +151,44 @@ def effects (c : Checkout) : CheckM Unit := do
     expect s!"{path} is tracked" (c.paths.contains path)
     expectEq s!"which units keep their key after a change of {path}" (← changed c path us) want
 
+/-- Which changes make a suite run that `main`'s ledger holds a pass of. `Yaml.lean` is four imports below it. -/
+def skipping (ctx : Context) (c : Checkout) : CheckM Unit := do
+  let unit := "gate-test/MitosGateTest/Suite/WorkflowPins.lean"
+  let deep := "gate/MitosGate/Yaml.lean"
+  let receipts := (← UnitsCli.named c).map fun (unit, key) => (⟨unit, key, 1000, 7⟩ : Ledger.Receipt)
+  let edit (path : String) (f : Node → Node) : Checkout :=
+    { c with nodes := [path, textOf path].foldl (fun m n => m.modify n f) c.nodes }
+  let cases : List (String × Checkout × List Ledger.Receipt × Nat × Bool) :=
+    [ ("nothing", c, receipts, 2000, true),
+      ("a file that it does not reach", edit "core/Mitos/Core/Lines.lean" fun x => { x with text := x.text ++ " " },
+        receipts, 2000, true),
+      ("one byte of a module far below it", edit deep fun x => { x with text := x.text ++ " " }, receipts, 2000, false),
+      ("a file mode", edit deep fun x => { x with mode := "100755" }, receipts, 2000, false),
+      ("a new import", edit deep fun x => { x with deps := x.deps ++ ["gate/MitosGate/Vendor.lean"] },
+        receipts, 2000, false),
+      ("a missing module", { c with nodes := (c.nodes.erase deep).erase (textOf deep) }, receipts, 2000, false),
+      ("an import cycle", edit deep fun x => { x with deps := x.deps ++ [unit] }, receipts, 2000, false),
+      ("the code that makes the views", edit "gate/MitosGate/UnitView.lean" fun x => { x with text := x.text ++ " " },
+        receipts, 2000, false),
+      ("no receipt", c, receipts.filter (·.unit != unit), 2000, false),
+      ("a receipt of another unit with its key", c, receipts.map fun r =>
+        if r.unit == unit then { r with unit := "gate-test/MitosGateTest/Suite/Judgment.lean" } else r, 2000, false),
+      ("a receipt that expired", c, receipts, 1000 + Ledger.life, false) ]
+  for (name, head, ledger, now, want) in cases do
+    expectEq s!"whether the suite is skipped after: {name}" ((← UnitsCli.skips now ledger c head).contains unit) want
+  let all ← UnitsCli.skips 2000 receipts c c
+  expect "only suites of lake test are skipped" (all.all fun n => (ctx.discovered.map SuiteId.path).contains n)
+  expect "the suites that always run are not" !(always.any all.contains)
+  IO.FS.withTempDir fun dir => do
+    let ask (text : String) := do
+      IO.FS.writeFile (dir / "ledger") text
+      Workspace.runGate ctx.root #["units", "skip", (dir / "ledger").toString, "2000", ctx.root.toString,
+        ctx.root.toString]
+    let out ← ask (Ledger.render receipts)
+    expectEq "units skip lists them" (out.exitCode, out.stdout) (0, String.join (all.map (· ++ "\n")))
+    let out ← ask ((Ledger.render receipts).dropEnd 1).toString
+    expectEq "units skip refuses a ledger that was cut" (out.exitCode != 0, out.stdout) (true, "")
+
 /-- The module names in `text`, and other words. `Models.«..».` leads out of the models' folder. -/
 def words (text : String) : List String :=
   ((text.replace "Models.«..»." "").split fun (c : Char) => !(c.isAlphanum || c == '_' || c == '.')).toList.map
@@ -194,6 +235,7 @@ def suite : Suite where
     expectContains "the runner lane may run the commands of its row" lanes
       s!"run-tests-0) {UnitView.commandsVar}={" ".intercalate run} run_tests ;;"
     effects c
+    skipping ctx c
     let out ← Workspace.runGate ctx.root #["units", "report", ctx.root.toString, ctx.root.toString]
     expectEq "the report exits 0" out.exitCode 0
     let count := (units c.paths).length

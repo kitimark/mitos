@@ -17,6 +17,8 @@ cd "$(dirname "$0")/../.."
 # step sees the packages read-only.
 targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites +Cli.Basic:c.o)
 gate_test_shards=1
+# Each shard needs a suite that always runs (`always` in gate/MitosGate/Workflow/Units.lean), or a run that skips
+# all others has an empty one, which fails.
 lean_test_shards=4
 cheat_shards=3
 accept_shards=1
@@ -34,6 +36,12 @@ event_lanes() {
 }
 # A command with only the files that the CI unit named first declares (gate/MitosGate/UnitView.lean).
 in_unit() { .lake/build/bin/mitos-gate units run "$@"; }
+# The suites of `lake test` that this run skips, as options. units-report.sh chose them.
+skips() {
+  local -a paths
+  read -ra paths <<< "${SKIP:-}"
+  for p in "${paths[@]}"; do printf '%s\n' --skip "$p"; done
+}
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
 # --- helpers that a step calls ---------------------------------------------------------------
@@ -139,7 +147,7 @@ shard_dirs() {
 
 # Only successful verifier calls produce receipts. The gate checks their exact order and set.
 verify_selected() {
-  local fams dirs
+  local fams dirs skip
   local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED" --accept-shards "$accept_shards") verified=()
   fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
   if grep -qxF gate-tests <<< "$fams"; then
@@ -149,7 +157,8 @@ verify_selected() {
   fi
   if grep -qxF lean-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs lean-test-logs lean-tests "$lean_test_shards")
-    gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${dirs[@]}"
+    mapfile -t skip < <(skips)
+    gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${skip[@]}" "${dirs[@]}"
     verified+=(lean-tests)
   fi
   if grep -qxF run-tests <<< "$fams"; then
@@ -295,7 +304,9 @@ gate_tests() {
 }
 
 lean_tests() {
-  step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" --record-dir "$out"
+  local -a skip
+  mapfile -t skip < <(skips)
+  step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" "${skip[@]}" --record-dir "$out"
 }
 
 run_tests() {

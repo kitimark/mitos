@@ -30,6 +30,8 @@ structure VerifyFlags where
   rootDir : Option String := none
   jobs : List JobStatus := []
   shards : Option Nat := none
+  /-- The suites that this run skipped, by their paths. -/
+  skipped : List String := []
   dirs : List String := []
   deriving DecidableEq, Repr
 
@@ -71,6 +73,9 @@ structure VerifyFlags where
         if n == 0 then .error "--shards must be a positive integer"
         else parseVerifyGo more { a with shards := some n }
       | none => .error s!"--shards {v} must be a positive integer"
+  | "--skip" :: v :: more =>
+    if v.isEmpty then .error "--skip must be non-empty"
+    else parseVerifyGo more { a with skipped := a.skipped ++ [v] }
   | flag :: more =>
     if isFlag flag then .error ("unknown or incomplete option " ++ flag)
     else
@@ -98,6 +103,11 @@ theorem parseVerifyAcceptsEmptyJobStatus :
 theorem parseVerifyNative :
     parseVerifyArgs ["--native", "--shards", "1", "gate-tests-0"] =
       .ok { native := true, shards := some 1, dirs := ["gate-tests-0"] } := by
+  decide
+
+theorem parseVerifySkip :
+    parseVerifyArgs ["--shards", "1", "--skip", "a", "--skip", "b", "lean-tests-0"] =
+      .ok { shards := some 1, skipped := ["a", "b"], dirs := ["lean-tests-0"] } := by
   decide
 
 theorem parseVerifyRejectsDuplicateNative :
@@ -343,10 +353,11 @@ theorem toolLog_passes {path : String} {header summary : String} {checks : List 
 
 /-- The retired native vendor child was mandatory. Deleting its replacement
 from Git and omitting the row must still fail even if discovery agrees.
+A skipped suite is in the inventory, so it was not deleted.
 Only open logs after `verdict` verified paths, digests, exits and coverage. -/
-private def checkLeanLogs (dirs : List String) (slots : List ShardSlot) : IO Unit := do
+private def checkLeanLogs (skipped dirs : List String) (slots : List ShardSlot) : IO Unit := do
   let vendor := "gate-test/MitosGateTest/Suite/Vendor.lean"
-  let mut seen := false
+  let mut seen := skipped.contains vendor
   for d in dirs, slot in slots do
     let .present _ record _ := slot | throw <| IO.userError "missing shard"
     for row in record.rows do
@@ -376,6 +387,9 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
     if flags.native && dirPrefix != "gate-tests" then
       IO.eprintln "--native requires the gate-tests prefix"
       return 2
+    if !flags.skipped.isEmpty && dirPrefix != "lean-tests" then
+      IO.eprintln "--skip requires the lean-tests prefix"
+      return 2
     let some specs := inventoryFor dirPrefix
       | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests, lean-tests and run-tests")
         return 2
@@ -393,14 +407,16 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
           pure [← nativeInventory root]
         else specs.mapM (discoverInventory root)
       if groups.any List.isEmpty then throw <| IO.userError "empty suite directory"
-      let inventory := groups.flatten
+      let some inventory := required groups.flatten flags.skipped
+        | throw <| IO.userError "a name that is skipped is no suite"
       let (parentEntries, shards) ← readParentAndSlots flags.dirs
       let input : VerifyInput := {
         dirPrefix, jobs := flags.jobs, expectedId, count, parentEntries, inventory, shards
       }
       match SuitesVerify.verdict input with
       | .accept n c =>
-        if dirPrefix == "lean-tests" then checkLeanLogs flags.dirs shards
+        if dirPrefix == "lean-tests" then checkLeanLogs flags.skipped flags.dirs shards
+        for s in flags.skipped do IO.println (ciLine s!"{dirPrefix}: skipped {s}, which main's ledger holds a pass of")
         IO.println (ciLine (VerifyVerdict.render dirPrefix (.accept n c)))
         return 0
       | why =>

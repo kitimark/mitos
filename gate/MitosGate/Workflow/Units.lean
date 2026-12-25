@@ -456,8 +456,8 @@ def report (us kept keyless : List Entry) : List String :=
     s!"| {name} | {all.length} | {some.length} | {minutes all} | {minutes some} |"
   let moved := us.filter fun u => !kept.any (·.name == u.name)
   ["### What a cache per CI unit would skip", "",
-    "Every unit still runs. A unit counts as unchanged when neither it nor anything it depends on " ++
-      "differs from the base commit (plan/ci-cache.md).", "",
+    "A unit counts as unchanged when neither it nor anything it depends on differs from the base commit. " ++
+      "Of these, CI skips only suites of lake test that main's ledger holds a pass of (plan/ci-cache.md).", "",
     "| Units | All | Unchanged | Test minutes | Unchanged |", "|---|---|---|---|---|"] ++
     ((us.map group).eraseDups.map fun g =>
       line s!"`{g}`" (us.filter (group · == g)) (kept.filter (group · == g))) ++

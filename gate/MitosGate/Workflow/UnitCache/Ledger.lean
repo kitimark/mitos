@@ -8,7 +8,7 @@ import Std.Data.String.ToNat
 
 /-!
 The ledger: which keys passed, and when. `main` writes it, and a pull request looks its units up in it
-(`plan/ci-cache.md`, Receipts). CI skips nothing on it yet.
+(`plan/ci-cache.md`, Receipts).
 
 `Workflow.LaneResults` says what one CI run adds. `read` gives back what `render` wrote (`read_render`), and takes no other text (`read_eq_some_iff`), so
 a ledger that was cut (`read_cut`) counts as no ledger. `settle` is one update. It keeps a ledger honest

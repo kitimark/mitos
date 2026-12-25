@@ -254,7 +254,7 @@ again with `mitos verify --rescan` and re-reads every span with `run/check-evide
 and runs every lane on main, and ends red when that run does. Its `full` job starts with no built tree.
 The toolchain canary (`.github/workflows/canary.yml`) tries the next Lean once a day, so its failure
 does not turn the nightly red. After each merge and each nightly, `.github/workflows/unit-ledger.yml` records
-which CI units passed on `main`, and starts `ci.yml` when a unit has no pass (`plan/ci-cache.md`, Receipts). Nothing is skipped on it yet.
+which CI units passed on `main`, and starts `ci.yml` when a unit has no pass (`plan/ci-cache.md`, Receipts). Pull requests skip suites on it (Skipped suites, below).
 
 An executable root declares a public `main`, because a private one links another `main` from the
 toolchain that exits 0.
@@ -289,11 +289,13 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   network access or replace the plugin sandbox.
 - **A change to the table** is a change under `gate/`: every lane but `kernel` runs, and the owner
   merges it.
-- **The units report.** On a pull request the `units-report` job says in its summary which CI units
-  depend on nothing that the pull request changed, and their test time (`plan/ci-cache.md`). It skips
-  nothing. `prove` and `gate` do not wait for it, and an error in its script is a warning. Land waits
-  for the whole `ci` run, so also for this job. `prove` fails when a suite has no
-  row in the table of units.
+- **Skipped suites.** On a pull request a suite of `lake test` does not run when `main` has a receipt for it: a
+  pass of the last 7 days with the same key, so nothing that it depends on changed (`plan/ci-cache.md`). The
+  job `units-report` chooses them with the base commit's script and gate, and lists them in its summary. The
+  lanes wait for it. When it fails, that is a warning and every suite runs. `prove` requires a pass or a skip
+  by name of every suite, and fails when a suite has no row in the table of units. Runs on `main` and the
+  nightly skip nothing. To run every suite on a pull request, change a file that all units depend on, such as
+  `ci-lane.sh`, or run `lake test` here. If a skip hid a failure, the nightly shows it.
 
 ### Review keeps meaning
 

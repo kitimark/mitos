@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What each run of CI would have skipped, had it used main's ledger (plan/ci-cache.md, Shadow mode). A report.
+# What a cache of every unit would skip in each run of CI, by main's ledger (plan/ci-cache.md, Shadow mode). A report.
 # Usage: unit-shadow.sh   on a full checkout of main, with the gate built and the ledger's artifact in
 #                         $RUNNER_TEMP/ledger: `old`, the ledger before the update, and `since`, when its run began.
 #                         It writes $RUNNER_TEMP/ledger/shadow, a line for each attempt of a run that ended since then.
@@ -13,7 +13,7 @@ self=$PWD/.github/scripts/unit-shadow.sh
 # one <kind> <run id> <attempt> [<commit>]: one attempt, in a process of its own. A pull request chooses its files
 # and the names of its jobs, so what it makes fail or grow has to stop only the reading of its own run.
 one() {
-  local kind=$1 id=$2 attempt=$3 commit=${4:-}
+  local kind=$1 id=$2 attempt=$3 commit=${4:-} used
   # A path of its own, because a killed `git worktree add` leaves its path locked.
   local tree=$work/tree-$id-$attempt
   # If memory runs out, the kernel stops this process first, and the job goes on.
@@ -27,7 +27,10 @@ one() {
   if [ -z "$commit" ]; then echo "it names no commit that it tested"; return 1; fi
   git cat-file -e "$commit^{commit}" 2> /dev/null || git fetch --quiet origin "$commit"
   git worktree add --quiet --detach "$tree" "$commit"
-  "$gate" units shadow "$work/old" "$work/line" "$work/one.run" "$tree"
+  # A run from before CI skipped anything names no ledger.
+  used=$(used_ledger)
+  used=$(skipped_by "${used:-none}")
+  "$gate" units shadow "$work/old" "$work/line" "$work/one.run" "$tree" "$used"
   printf '%s\t%s\t%s\n' "$kind" "$attempt" "$(cat "$work/line")" >> "$work/shadow"
 }
 if [ "${1:-}" = one ]; then shift; one "$@"; exit 0; fi
@@ -72,11 +75,11 @@ done <<< "$found"
 if [ "$full" = true ]; then echo "each older run of a pull request, because the list holds only 50" >> "$work/missed"; fi
 
 {
-  printf '### What a cache would have skipped\n\n'
+  printf '### What a cache of every unit would skip\n\n'
   printf '| Run | Attempt | Id | Result | Units | Would skip | Failed jobs to read |\n|---|---|---|---|---|---|---|\n'
   sed 's/\t/ | /g; s/^/| /; s/$/ |/' "$work/shadow"
   if [ -s "$work/missed" ]; then printf '\nNot compared:\n\n'; sed 's/^/- /' "$work/missed"; fi
 } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 suspects=$(awk -F '\t' '$7 != "-"' "$work/shadow" | wc -l)
-if [ "$suspects" -gt 0 ]; then echo "::warning::$suspects runs failed in a job that ran units which a cache would have skipped. Read their logs."; fi
+if [ "$suspects" -gt 0 ]; then echo "::warning::$suspects runs failed in a job that ran units which a cache of every unit would skip. Read their logs."; fi
 if [ -s "$work/missed" ]; then echo "::warning::$(grep -c . "$work/missed") runs are not compared"; fi
