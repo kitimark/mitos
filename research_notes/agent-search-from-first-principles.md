@@ -1,0 +1,292 @@
+# Agent search from first principles
+
+A design exploration, not a plan. Coding agents search the Mitos source with `rg` and `sed`. Can
+Mitos answer those searches better, and what would it look like if we designed it for them from
+nothing?
+
+Written on 25 Dec 2026 against `main` at `2206300` and #1620 at `2ed9e17`. All timings come from one
+cloud container, and all agent runs used one model (Opus 5.6). Section 7 lists the limits.
+
+**Short answer.** Do not build a better grep. Agents find names and places well already, and no tool
+we tried made that cheaper. Build one answer that text search cannot give: *what must I look at again
+if I change this declaration?* It helps only if it misses nothing and can say so. Our prototype cut
+an agent's output tokens by about 45% when it was complete and saved little when it was not, because
+every agent rechecked it. So completeness comes first, and a spike with a stop rule comes before the feature.
+
+## 1. What agents do today
+
+From 16 past Mitos Lean sessions (1,840 tool calls, 8.67 MB of tool output; three sessions are cut
+at 1,500 events):
+
+| Measure | Value |
+|---|---|
+| Calls that only search or read source | 200 (11% of calls), 2.54 MB (29% of output) |
+| Source searches | 642 |
+| … for a declaration, by name or pattern | 38% |
+| … for a module or file name | 9% |
+| … for an import | 3% |
+| … for text in docs, CI, scripts or Go | 21% |
+| … for other text | 29% |
+| Search calls combined with, or followed by, a read of a file they hit | 284 of 393 |
+| Pure read calls | 107, median 13.8 KB |
+| Pure search calls | 7, 72 KB in all |
+| Sessions where the agent walked Lean's environment itself | 3 of 16 (5 walks) |
+| Calls with a Lean error in a file the agent had not edited | 15 of the 65 with a Lean error |
+
+- The bytes are in the reading, not the searching.
+- Import questions, which `mitos impact` and `mitos path` answer, are 3% of searches.
+- The dependents of a declaration are the question behind the last two rows. It is rare in this
+  sample. The compiler answers part of it for free: a change that no longer type-checks shows up in
+  the next build. The part left over is a change of meaning that still compiles.
+
+## 2. What we tried
+
+Each row compares three runs per arm on the same questions. Every run was a fresh agent.
+
+| Comparison | Arm | Right | Calls | Time (s) | Tool output (KB) |
+|---|---|---|---|---|---|
+| 1. Six lookups: where is it, what does it say, what imports it | plain | all but one reading of Q6 | 4–6 | 28–56 over all arms | 36, 48, 49 |
+| | `mitos` from #1620 | all | 5–6 | | 55, 35, 44 |
+| | `locate`, a declaration finder | all | 5–10 | | 58, 35, 38 |
+| 2. Direct dependents of four names, told that some are not spelled | plain | all | 7–9 | 76–94 over both arms | |
+| | `depends`, 115 of 142 modules | all | 8–11 | | |
+| 3. Direct dependents of a definition and a field, no hint | plain | all | 8–15 | 118–158 | 65–100 |
+| | `depends`, 115 of 142 modules | all | 7–12 | 147–154 | 62–67 |
+| | `depends`, all 142 modules | all | 4–6 | 41–46 | 48–51 |
+| 4. The same for two names drawn at random | plain | all | 13–16 | 115–132 | 108–141 |
+| | `depends`, all 142 modules, but it misses two uses | all | 9–12 | 71–134 | 93–156 |
+
+- **Lookups save nothing.** An agent checks a location by reading it, and it needs the text anyway.
+- **Nobody was wrong in 2, 3 or 4.** Without a hint, plain agents wrote a small Lean program that
+  walks the compiled environment, compared it with `.ilean` data and with grep, and got every
+  dependent. We had expected them to stop at the spelled names. The gain on offer is work, not
+  correctness.
+- **Comparison 3 shows the size of the gain.** With full coverage no agent wrote its own scan, and
+  output tokens fell from 9,100–11,800 to 5,500–6,100. Part of the time gain is not the
+  tool's: plain agents also compiled the 15 modules that had no build output. Without the time spent
+  inside tools, it is 46–87 s against 39–44 s. The tool was also corrected on these two names.
+- **Comparison 4 is the fair test, and the gain mostly went away.** The names were new and both arms
+  got a full build. The tool missed two uses. All three agents that had it found both, because each
+  checked it against its own scan and the source. Output tokens were 7,900–10,200 against
+  10,700–12,000, and the times overlap.
+- **Agents are right not to trust it.** Three versions of the prototype each claimed more than they
+  knew: one blamed the wrong declaration for a shared matcher, one left out 27 modules, one lacked
+  the two uses above. An agent caught every one.
+
+The same pattern showed in comparison 1. `mitos impact` gave the right 28 files, and all three agents
+recounted them with a script.
+
+### Where text search goes wrong
+
+Over the 115 modules built at the time, counting each constant in a type or body:
+
+- For named definitions and theorems, 27% of direct dependencies (2,202 of 8,232) never spell the
+  name in the dependent's text, and 587 of 2,141 declarations have such a dependent. They come in
+  through unfolding, `simp`, instances, destructuring and `{ T with … }`.
+- 71% of the text hits on a name mean something else.
+
+### Where the compiled term goes wrong
+
+The term alone is not enough either. Comparison 4's two misses:
+
+- `Mitos.Proofs.Respond.form_of_reaches` unfolds `Step.gapped` in a `simp only`. The proof depends on
+  the body, but the compiled proof does not mention it. #1392's labels call this case `unkept`.
+- `Mitos.Impl.Rules.LeanImport.instHashableLoc.hash` reads `Loc.repo` by matching on the constructor,
+  so it never mentions the field.
+
+And when the *meaning* of a field changes, the declarations that set it matter as much as those that
+read it: `Grpc.table` sets `restsOn`, and `⟨repo, path⟩` sets `Loc.repo` with no name at all. Every agent
+in comparisons 3 and 4 listed these unasked.
+
+### What the current commands cost an agent
+
+- **First answer.** In a fresh container: 67 s for the cache, 192 s to build `mitos`, 139 s to build
+  `mitos-gate` and 134 s to scan, so about nine minutes (one run). The scan also needs `bwrap` and a user other
+  than root. A query then takes 0.35 s.
+- **Subject.** It answers about a pinned commit. An agent asks about the files it is editing.
+- **Output.** Paths start with the scan's repository name (`mitos/core/…`), so they do not open.
+  Imports are located by byte offset, not by line. Non-ASCII letters print as `?`, which breaks names
+  such as `forall₂`.
+- **Coverage.** The answer ends with "none confirmed" and a list of what was not seen, with nothing that
+  says whether the part asked about is complete.
+
+## 3. The claim
+
+Working backwards from what made agents stop checking, an answer is worth having only if it carries this:
+
+> **(C)** For the declaration `d` and the files in scope, **as they are on disk now**, this list holds
+> every declaration that uses `d` directly, says how each one uses it, and names every file for which
+> that is not known.
+
+It splits by what can go wrong:
+
+1. **Collection.** The records hold every kind of use. This part is trusted, and tested against labels.
+2. **Freshness.** Each record was made from the bytes now on disk.
+3. **Answer.** The rows are exactly the edges of the records, and nothing is dropped in silence. This
+   part is proved.
+4. **Reading.** An agent can open each row and see why it is there.
+
+(C) stays a diagnostic under the [trust boundary](../docs/architecture.md#trust-boundary). It cannot
+become a premise, close a gap or prove absence for an admitted relation. "Every" is a claim about the
+records, never a verified answer.
+
+## 4. Principles
+
+1. **Answer only what the asker cannot cheaply check.** A location checks itself. "Nothing else uses
+   this" does not.
+2. **Complete, or say exactly where not.** A blanket hedge costs as much as an omission: both send
+   the agent back to its own scan.
+3. **The subject is the tree being edited.** Pinned commits serve answers across repositories.
+4. **Two sources, joined.** The compiled term and the source references each miss uses that the other
+   has.
+5. **Speak in the reader's units.** `path:line` from the current folder, UTF-8 as written, one line per
+   row, and a count for everything left out.
+6. **Pay for the proofs in CI, not in the agent's first query.** The query program must not need
+   Mathlib, a scan, a sandbox or root.
+7. **Subtract first.** Leave out what agents already do well.
+
+## 5. The design
+
+```
+ lake build ──► .olean (types, bodies)  ┐
+            ──► .ilean (references)     ├─► collect ──► index, one record per module,
+ source files ─► bytes, hashes          ┘   (trusted     keyed by source and artifact hashes
+                                             inputs)              │
+ files on disk now ── hashes ───────────────────────────► answer (pure, proved)
+                                                                  │
+                                                         typed result ─► text, --json
+```
+
+### 5.1 One question
+
+`mitos impact <declaration>` lists what uses the declaration directly. The full name of a declaration
+is the main subject. A module or a file stays as a subject for imports, and is the fallback when there
+is no compiled data. Today's `impact <file>` changes its meaning, which is a breaking change.
+
+The rows are grouped by what the reader has to do, because agents built this grouping themselves in
+every run:
+
+| Group | Found by |
+|---|---|
+| Uses it, and its text says so | term and reference |
+| Uses it, but its text never says so | term only |
+| Names it, and the compiled proof kept no trace | reference only (`form_of_reaches`) |
+| Sets it: by name, by position, by default, or by copying with `with` | constructor and default (fields only) |
+| Takes the structure apart | `casesOn`, matchers and projections (fields only) |
+| Other declarations with the same last name | names, so that text hits can be ruled out |
+
+A dependency on a helper that Lean shares between declarations, such as `lookScope.match_1`, is not a
+use of its first owner. #1392's labels already call this case `shared`.
+
+### 5.2 Example
+
+```
+Mitos.Rules.Step.gapped  core/Mitos/Core/Spec/Rules.lean:211
+11 declarations use it directly.
+
+Its name is in their text (8)
+  core/Mitos/Core/Spec/Rules.lean:222  Mitos.Rules.Gap.stands
+  …
+Its name is not in their text (2)
+  core/Mitos/Proofs/Rules/Indexed.lean:81  Mitos.Proofs.Rules.stands_eq  proof
+  …
+Named, but the compiled proof kept no trace (1)
+  core/Mitos/Proofs/Respond/Said.lean:61  Mitos.Proofs.Respond.form_of_reaches  simp only, line 67
+
+Complete for core/Mitos and run/MitosRun: 142 of 142 modules match the files on disk.
+Not looked at: gate/, eval/, examples/. Unnamed examples: text only, no hit.
+```
+
+When a file has changed since the build, the line about completeness goes and that file is named, with
+its text hits:
+
+```
+Not complete: 1 of 142 modules changed since the build.
+  core/Mitos/Impl/Rules/Index.lean  "gapped" on line 68
+```
+
+### 5.3 What is proved
+
+The answer is a pure function of the records and the hashes of the files on disk. Its theorems:
+
+- **Exact.** A declaration is in a group if and only if the records hold that kind of edge.
+- **Fresh.** "Complete" is printed only when each module in scope has a record whose source hash is
+  the hash of the file on disk. Otherwise each such file is listed.
+- **Counted.** The rows shown and the count of rows left out add up to the total, in each group.
+- **Separate.** Removing the index leaves every admitted answer, witness, assumption and gap unchanged.
+
+Collection cannot be proved this way. It is tested against the hand labels in
+[`eval/oracle/leandecl`](../eval/oracle/leandecl/README.md) and against the two misses above.
+
+### 5.4 Two programs
+
+- **The local program** collects and answers. It needs core and Std only. Collecting reads the
+  output of the user's own `lake build`. That keeps the rule that an offline query never builds or runs project
+  code: collecting is a separate step on trusted inputs, and the query reads only the index.
+- **The scanner** keeps pins, the sandbox, plugins and replay. It answers questions across repositories,
+  where no compiler has the whole picture. Nothing here weakens it.
+
+This changes "Keep one `mitos` executable" in `docs/architecture.md`, so it is the owner's decision.
+The proofs about the shared answer stay in `core` and run in CI.
+
+For scale, one collection over 142 built modules took 5.6 s in the prototype, and its index is 74,000 lines
+of text. The prototype missed uses, so the real one will take longer.
+
+### 5.5 What we would not build
+
+- **A declaration finder or outline.** Our `locate` prototype answered in 0.1–0.3 s and found 97% of
+  the declarations in `core` and `run`. Agents still saved nothing with it.
+- **More on import impact.** Keep what #1620 has, and fix its paths, lines and letters. It answers 3% of
+  searches. A limit on files per build matters less when the default answer lists declarations.
+- **An MCP adapter for this.** The CLI already reaches every agent that we measured.
+
+## 6. The spikes that decide it
+
+Each spike can end the work.
+
+1. **Can it be complete?** Join `.olean` and `.ilean` data, add constructor and match uses, and run it
+   on the `leandecl` labels. Then draw 20 names at random and compare with two independent scans.
+   *Stop* if any use is missing that the answer did not disclose.
+2. **Does completeness pay?** Repeat comparison 4 with that tool: five new random names, five runs per arm, and a
+   full build for both. *Go on* only if no agent misses a use, at most one tool run in five writes its own
+   scan, and the median output tokens and time fall by 30% or more.
+3. **Does it matter in real work?** Replay ten past commits that changed what a definition means while
+   its type stayed the same. Count the places the agent failed to revisit, with and without the
+   answer. *Stop* if plain agents already revisit them all. Section 1 says that this question is rare, so this
+   spike can end the work even if the first two pass.
+
+If spike 1 passes and spike 2 fails, publish the collector as a short script in a skill. Agents write
+that scan themselves today, and a correct one to copy may be all they need. That would be the cheapest
+result, and it should be a third arm of spike 2.
+
+### Migration if all three pass
+
+1. Fix the paths, lines and letters in the text output of `impact` and `path`.
+2. A spec PR for the declaration subject, the kinds of use and the statements in 5.3.
+3. The collector with its label tests, then the answer with its proofs, as #1392.
+4. Change `impact` to take a declaration by default, and delete the old meaning in the same PR.
+
+## 7. Limits of this evidence
+
+- Three runs per arm, one model, one repository. The ranges are the spread, and small differences mean
+  nothing.
+- I wrote the questions, the prototypes and the prompts. The prompts named the tool, so nothing here
+  shows that an agent would reach for it unasked.
+- Runs of a comparison shared the container and ran at the same time, so the times are noisy.
+- Comparison 3 was the tool's own test bed. Comparison 4 is one definition and one field.
+- "Right" means that it agrees with the exact scan plus every use that any run found. A use that nobody
+  found would not show.
+- Agents were asked for a list. None had to make the change, which is what spike 3 is for.
+- The sessions are from work on Mitos, by agents that know Lean well. A Go or TypeScript codebase has
+  no `.olean`, and nothing here says how agents search one.
+- The prototypes are not in the repository. `depends` walked every constant's type and value with
+  `importModules` at the private level, folded generated names into the declaration with a source range,
+  and printed the groups of 5.1 without the third.
+
+## 8. Decisions for the owner
+
+1. Run spike 1, or stop here. The recommendation is to run it, and to build nothing larger until
+   spike 2 has a result.
+2. Whether #1392 should lead with this question. Its labels already cover most of the kinds of use.
+3. Whether a separate local program is acceptable (5.4).
+4. #1620 can land on its own merits. Nothing here depends on it.
