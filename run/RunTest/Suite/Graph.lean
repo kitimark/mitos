@@ -317,7 +317,15 @@ private def reviewed : List (String × List Mitos.ObsType) :=
   let type (name : String) (scope : Mitos.Scope) (site kind : String) (shapes : List (List String)) :
       Mitos.ObsType :=
     { name, scope, site, shapes := shapes.map fun fields => { fields, key := some ⟨kind, [.field site]⟩ } }
-  [("GhaUses", [type "gha.uses" .build "value" "gha-uses" [["value"]]]),
+  [("DeployBinding",
+     [{ name := "deploy.workload", scope := .runtime, site := "program"
+        shapes := [⟨["environment", "workload", "program"], none⟩] },
+      { name := "deploy.binding", scope := .runtime, site := "key"
+        shapes := [⟨["environment", "workload", "key", "service"], none⟩] },
+      { name := "deploy.binding-gap", scope := .runtime, site := "at"
+        shapes := [⟨["environment", "workload", "key", "at"], none⟩,
+          ⟨["environment", "workload", "at"], none⟩, ⟨["at"], none⟩], gap := true }]),
+   ("GhaUses", [type "gha.uses" .build "value" "gha-uses" [["value"]]]),
    ("GoEnv", [type "go.env-read" .runtime "key" "env" [["key"]]]),
    ("GoGrpcClient",
      [{ name := "grpc.client-call", scope := .runtime, site := "method"

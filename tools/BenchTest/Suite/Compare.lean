@@ -21,7 +21,7 @@ def fixture (p : Plan) (ts : List Times) : List Row :=
     let e : Evidence := { reference p.full with snapshotSha256 := "snapshot", answersSha256 := "answers" }
     let warm := job.mode == "warm"
     ⟨job, 0, job.side, e, ms, if warm then e.files else 0,
-      if warm then 0 else if p.full then 93750 else 776⟩
+      if warm then 0 else if p.full then 95849 else 777⟩
 
 def replay (p : Plan) (ts : List Times) : Json := summary p (fixture p ts)
 
@@ -74,7 +74,7 @@ def cases : CheckM Unit := do
   let full := {sample with full := true}
   let f := replay full [⟨1518980, 1641655⟩]
   expect "#1240 full match, 25m19s to 27m22s is slower, speedup inconclusive"
-    ((reference true).facts == 204467 && (reference true).edges == 2512 &&
+    ((reference true).facts == 204473 && (reference true).edges == 2512 &&
      field f "firstScans" == some (toJson "slower") && field f "speedup" == some (toJson "inconclusive") &&
      field (replay full [⟨1641655, 1518980⟩]) "speedup" == some (toJson "inconclusive")) f.compress
 

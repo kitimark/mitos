@@ -402,6 +402,8 @@ command finds a module by that file name alone (#332). `GhaUses` and
 `ToyRequire` also have only source files. `GoGrpcStub` reads the `.pb.go` files, `ProtoRpc`
 the `.proto` files, and `GoGrpcClient` and `GoGrpcServer` the other `.go` files, all under the policy of
 the Go files.
+`DeployBinding` reads every `.yaml` and `.yml` file as source, except under `vendor/` and `testdata/`.
+A folder named `test` is often the test environment, so it does not change the role.
 
 [`Models/LeanFiles.lean`](../examples/acme/Models/LeanFiles.lean) holds the same kind of policy for
 Lean files, which `LeanImport` uses. It reads a copy under `vendor/` as
@@ -447,6 +449,9 @@ again. No rule takes `lean.header`, so each Lean file read adds to the count.
 No rule takes the types of the four gRPC plugins until the trace has its rules (#1364). So the count
 grows with each gRPC method, service, call and registration, and with each `go.method`, a method that
 may serve a gRPC call.
+No rule takes the types of `DeployBinding` until the trace links a client to its service (#1365), so
+the count grows with each `deploy.workload`, `deploy.binding` and `deploy.binding-gap`. A YAML file that
+holds both `environment` and `workload` as words gives at least one fact, even when only its prose does.
 No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
 a replaced module can name the wrong provider, and the count says that such lines exist.
 

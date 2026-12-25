@@ -628,7 +628,14 @@ def declaring (ctx : Context) : CheckM Unit := do
       ",".intercalate shapes ++ s!"],\"site\":\"{site}\"}\n"
   let line := lineOf false
   let reviewed : List (String × String) :=
-    [ ("GhaUses", line "gha.uses" "build" "value" [shape "gha-uses" "value" ["value"]]),
+    [ ("DeployBinding", line "deploy.workload" "runtime" "program"
+          ["{\"fields\":[\"environment\",\"workload\",\"program\"]}"] ++
+        line "deploy.binding" "runtime" "key"
+          ["{\"fields\":[\"environment\",\"workload\",\"key\",\"service\"]}"] ++
+        lineOf true "deploy.binding-gap" "runtime" "at"
+          ["{\"fields\":[\"environment\",\"workload\",\"key\",\"at\"]}",
+            "{\"fields\":[\"environment\",\"workload\",\"at\"]}", "{\"fields\":[\"at\"]}"]),
+      ("GhaUses", line "gha.uses" "build" "value" [shape "gha-uses" "value" ["value"]]),
       ("GoEnv", line "go.env-read" "runtime" "key" [shape "env" "key" ["key"]]),
       ("GoGrpcClient", line "grpc.client-call" "runtime" "method"
           ["{\"fields\":[\"client\",\"package\",\"constructor\",\"receiver\",\"method\"]}",
