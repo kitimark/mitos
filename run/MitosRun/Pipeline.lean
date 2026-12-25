@@ -3,6 +3,7 @@ module
 public import MitosRun.ResultCache
 public import MitosRun.Git
 public import MitosRun.Builds
+public import MitosRun.TestFiles
 public import Std.Data.HashSet
 public import Std.Data.HashMap
 
@@ -127,6 +128,37 @@ theorem askOf_eq_iff {sel : Selection} {path : String} :
   generalize sel[path]?.map fileClass = o
   rcases o with _ | (_ | _ | _) <;> simp
 
+/-- The answer for a file that a person read as test code: a worker still gets it, as a test. -/
+def Ask.marked : Ask → Ask
+  | .read _ => .read .test
+  | a => a
+
+/-- What becomes of a tree entry, after the reviewed list of test files (`TestFile`). -/
+def askListed (rows : List TestFile) (url : String) (sel : Selection) (e : TreeEntry) : Ask :=
+  if TestFile.listed rows url e then (askOf sel e.path).marked else askOf sel e.path
+
+theorem askListed_of_unlisted {rows : List TestFile} {url : String} {sel : Selection} {e : TreeEntry}
+    (h : TestFile.listed rows url e = false) : askListed rows url sel e = askOf sel e.path := by
+  simp [askListed, h]
+
+/-- **The list only turns files into test code.** Whatever it holds, an entry has the answer of its
+path, or its plugin reads it all the same and its role is `test`. -/
+theorem askListed_cases (rows : List TestFile) (url : String) (sel : Selection) (e : TreeEntry) :
+    askListed rows url sel e = askOf sel e.path ∨
+      (∃ role, askOf sel e.path = .read role) ∧ askListed rows url sel e = .read .test := by
+  unfold askListed
+  split
+  · cases askOf sel e.path <;> simp [Ask.marked]
+  · exact .inl rfl
+
+/-- A listed file is read in no role but `test`, so none of its registrations is a server's
+(`Run.registration_reading`). -/
+theorem askListed_of_listed {rows : List TestFile} {url : String} {sel : Selection} {e : TreeEntry}
+    (h : TestFile.listed rows url e = true) {role : Role} (hr : askListed rows url sel e = .read role) :
+    role = .test := by
+  simp only [askListed, h, ↓reduceIte] at hr
+  cases ha : askOf sel e.path <;> simp_all [Ask.marked]
+
 /-- The most bytes of a blob the runner reads. -/
 def maxBlobBytes : Nat := 1024 * 1024
 
@@ -183,8 +215,8 @@ theorem weave_exact (f : Source → Row) (xs : List Selected) :
   simpa [weave] using key xs []
 
 /-- One numbered path per selected regular input, shared by all plugins. `stageOnce`
-writes the files. A missing Git object aborts before extraction. -/
-def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
+writes the files. A missing Git object aborts before extraction. `tests` lists the reviewed test files. -/
+def gatherAll (s : Setting) (tests : List TestFile) (sels : List (Plugin × Selection)) (ts : List Tree)
     (read : System.FilePath → List String → IO (Except String (List ByteArray)) := readBlobs) :
     RunM (List (List Selected)) := do
   let mut acc : Array (Array Selected) := sels.toArray.map fun _ => #[]
@@ -209,7 +241,7 @@ def gatherAll (s : Setting) (sels : List (Plugin × Selection)) (ts : List Tree)
       for e in t.listing.entries do
         let left (outcome : Snapshot.Outcome) : Selected :=
           .left { extractor := some plugin.name, repo := t.repo.name, path := e.path, outcome }
-        match askOf sel e.path with
+        match askListed tests t.repo.url sel e with
         | .no => continue
         | .leave why => got := got.push (left (.excluded why))
         | .read role =>
@@ -319,6 +351,15 @@ structure Prepared where
 /-- The run before any worker's answer. -/
 def Prepared.base (p : Prepared) : Gathered := ⟨p.repos, p.plugins, p.unasked.map .left, p.builds⟩
 
+/-- Compare the reviewed test files with a fetched tree. A row that is wrong about its own commit aborts
+the run. A file that changed since somebody read it is named on standard error. -/
+def checkTests (tests : List TestFile) (t : Tree) : RunM Unit := do
+  if let some r := TestFile.unfit tests t.repo t.listing.entries then
+    throw s!"{TestFile.file}: {r.path} is not the blob {r.blob} at the commit {r.commit}"
+  for e in TestFile.stale tests t.repo.url t.listing.entries do
+    IO.eprintln s!"mitos-run: {t.repo.name}: {e.path} is not the file that {TestFile.file} lists, \
+      so it keeps the role of its path"
+
 /-- The Lean build contexts of the fetched trees. `rows` are the reviewed Lake files. -/
 def buildsOf (rows : List LeanPilot.Reviewed) (ts : List Tree) : RunM (List Snapshot.Build) := do
   let trees : List Builds.Tree := ts.map fun t =>
@@ -335,6 +376,8 @@ def prepare (a : Args) : RunM Prepared := do
   if repos.isEmpty then throw s!"{a.repos}: no repository to scan"
   let reviewed := a.mitosRoot / LeanPilot.Reviewed.file
   let reviewed ← orAbort reviewed.toString (LeanPilot.Reviewed.read (← readText reviewed))
+  let tests := a.mitosRoot / TestFile.file
+  let tests ← orAbort tests.toString (TestFile.read (← readText tests))
   if ← a.out.pathExists then throw s!"{a.out} exists; --out takes a new directory"
   IO.FS.createDirAll a.out
   let s : Setting :=
@@ -344,6 +387,7 @@ def prepare (a : Args) : RunM Prepared := do
   let digests ← timed "digest" (step "Plugins/" (pluginDigests s.gate s.ws s.root))
   if digests.isEmpty then throw s!"{a.workspace}: no plugin to scan with"
   let ts ← timed "fetch" (fetchAll (a.clones.getD (a.out / "clones")) repos)
+  ts.forM (checkTests tests)
   let all := ts.flatMap fun t => t.listing.entries.map fun e => (t.repo.name, e.path)
   let paths := askPaths (all.map (·.2))
   let unaskable := (all.filter fun x => !askable x.2).map fun (repo, path) =>
@@ -353,7 +397,7 @@ def prepare (a : Args) : RunM Prepared := do
   let asked ← digests.mapM fun (name, digest) => timed s!"select {name}" do
     let sel ← selectAll s name digest paths
     return (({ name, digest, types := ← declared s name digest } : Plugin), Std.HashMap.ofList sel)
-  let selected ← timed "read blobs" (gatherAll s asked ts)
+  let selected ← timed "read blobs" (gatherAll s tests asked ts)
   let builds ← timed "lake contexts" (buildsOf reviewed ts)
   let repos := ts.map fun t =>
     { name := t.repo.name, url := t.repo.url, commit := t.repo.commit, licence := t.repo.licence,

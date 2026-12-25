@@ -28,7 +28,8 @@ structure Source where
   path : String
   text : String
   work : String
-  /-- The role that the plugin's model gives the path, so two plugins may differ on one file. -/
+  /-- The role that the plugin's model gives the path, so two plugins may differ on one file, or `test`
+  for a file that a person listed as test code (`TestFile`). -/
   role : Role
   blob : String
 

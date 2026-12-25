@@ -1,0 +1,6 @@
+# repository	commit	path	blob	reason
+https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	pkg/grpctesting/stub_server.go	fbd7e3f4ae81af4c74ac9669573a6c29b23dbcb2	a stub server for test cases, used only by etcd's integration tests
+https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	internal/stubserver/stubserver.go	8ae7e17720c5d852c3aba1dbb5af5cd265bed45c	a stub server for test cases, used only by _test.go files
+https://github.com/grpc/grpc-go	ebd8f06a09426fbece97157c95c3917abff28f4e	internal/stubserver/stubserver.go	9974d21465a00a910994943e790d4558640ff13b	the same stub server in v1.82.1, the release that Kubernetes requires
+https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/kubelet/cm/devicemanager/plugin/v1beta1/stub.go	28fa40ba155e9b69dbc621c467443044aec0152a	a stub device plugin, used only by _test.go files and a test image
+https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/kubelet/pluginmanager/pluginwatcher/example_plugin.go	0e43ceaf5e2ed16f71e5cb180607d0c5b39d2927	a sample plugin for the plugin watcher, used only by _test.go files
