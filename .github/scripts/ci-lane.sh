@@ -208,7 +208,7 @@ cheat_run() {
   return "$status"
 }
 
-# --- the jobs and lanes: flat lists of steps (ci-lane.test.sh pins them) ----------------------
+# --- the jobs and lanes: lists of steps (ci-lane.test.sh runs them on stubs) ------------------
 
 rules() {
   step "The skill copies under .agents/ equal their sources" python3 .agents/scripts/agents-skills.py check
@@ -224,7 +224,7 @@ rules() {
   step "The Lean bump script keeps Mathlib on the candidate toolchain" .github/scripts/bump-lean.test.sh
   step "A command that setup starts in the background fails the step that waits for it, with its log" .github/scripts/background.test.sh
   step "Lane selection and projection fail closed, prove checks what build selected, and CiSelect.lean holds no refused construct" .github/scripts/ci-select.test.sh
-  step "Every check is in a lane, in order, and no lane hides a failure" .github/scripts/ci-lane.test.sh
+  step "Every lane is listed, runs its checks and fails when one of them fails" .github/scripts/ci-lane.test.sh
   step "No tracked file lies under a .lake directory" .github/scripts/no-tracked-lake.sh
   step "A force-added file under .lake fails that check" .github/scripts/no-tracked-lake.test.sh
   step "shellcheck over the shell scripts under run/" .github/scripts/run-shellcheck.sh

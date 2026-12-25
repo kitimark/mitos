@@ -186,8 +186,9 @@ def suite : Suite where
     cases ctx c
     let run := ((units c.paths).find? (·.name == "check/run")).toList.flatMap (·.needs) |>.filterMap
       fun | .command n => some n | _ => none
-    expectContains "the runner lane may run the commands of its row"
-      (← IO.FS.readFile (ctx.root / ".github/scripts/ci-lane.sh"))
+    let lanes ← IO.FS.readFile (ctx.root / ".github/scripts/ci-lane.sh")
+    for u in building do expectContains s!"a lane runs {u} with only its files" lanes s!" in_unit {u} "
+    expectContains "the runner lane may run the commands of its row" lanes
       s!"run-tests-0) {UnitView.commandsVar}={" ".intercalate run} run_tests ;;"
     effects c
     let out ← Workspace.runGate ctx.root #["units", "report", ctx.root.toString, ctx.root.toString]
