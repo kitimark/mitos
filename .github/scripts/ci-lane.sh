@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #   ci-lane.sh rules     Lean-free rule and script tests. They need no build, so they report even when the build is red.
 #   ci-lane.sh select    The build job's first step: the lanes this run needs, as the job output `lanes`
-#                        (gate/MitosGate/Workflow/CiSelect.lean holds the table, as the base commit has it).
+#                        (gate/MitosGate/Workflow/CiSelect.lean holds the table, as the base commit has it),
+#                        and `impl_changed`, whether a pull request changes a core/Mitos/Impl Lean file.
 #   ci-lane.sh build     Compile the gate and core's spec once, check the gate binary, pack the tree for the
 #                        lanes and prove (and, in main-cache.yml, for main's cache).
 #   ci-lane.sh <lane>    One lane of the `lane` matrix, on the tree that the build job packed.
@@ -71,11 +72,12 @@ classify() {
 }
 
 select_lanes() {
-  local all chosen='' names
+  local all chosen='' names impl=true
   mapfile -t names < <(event_lanes)
   all=$(printf '%s\n' "${names[@]}" | jq -Rnc '[inputs]')
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&
     git diff-tree -r --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/changed" &&
+    { grep -qz '^core/Mitos/Impl/.*\.lean$' "$RUNNER_TEMP/changed" || impl=false; } &&
     classify HEAD^1 select "$RUNNER_TEMP/changed" "$RUNNER_TEMP/chosen" "${names[@]}" &&
     chosen=$(selected_lanes < "$RUNNER_TEMP/chosen") &&
     jq -e --argjson all "$all" 'all(.[]; . as $l | $all | index($l) != null)' <<< "$chosen" > /dev/null
@@ -86,7 +88,7 @@ select_lanes() {
     echo "Every lane runs: this is not a pull request, or the selection failed."
   fi
   printf '%s\n' "$chosen" > "$RUNNER_TEMP/selected-lanes.json"
-  printf 'lanes=%s\n' "$chosen" >> "$GITHUB_OUTPUT"
+  printf 'lanes=%s\nimpl_changed=%s\n' "$chosen" "$impl" >> "$GITHUB_OUTPUT"
 }
 
 project() {
