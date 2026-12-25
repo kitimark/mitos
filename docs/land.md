@@ -98,7 +98,8 @@ or the push comes before the label, Land rejects the command at its turn.
 1. It reads the command, the PR, its branch and `main`. The PR must be open, not a draft, and
    based on `main`, unless it is in a GitHub stack. Then its scope is the PR and every open PR
    below it in the stack, bottom-up, and the PRs above it are left unmerged. Each open PR of the
-   stack must come from this repository and target the open PR below it, the lowest one `main`.
+   stack, also one above, must not be a draft, must come from this repository and must target the
+   open PR below it, the lowest one `main`.
    Each PR in the scope must have its branch unchanged since the command, and each PR below the
    commanded one must have no session or project link in its body, because a stack merge may not
    use the message Land writes for it. A later owner `/hold` or `/land` on any PR in the scope
