@@ -1,5 +1,6 @@
 module
 
+import all Batteries.Data.Except
 public import MitosGate.IndexMod
 import all MitosGate.IndexMod
 import Mathlib.Data.List.Basic
@@ -72,17 +73,6 @@ theorem selectSuites_shard_partition {α : Type} (xs : List α) (pick : α → B
     List.flatMap_congr fun k hk => by simp [List.mem_range.mp hk, selectSuites]
   rw [h]
   exact byMod_join_perm (xs.filter pick) hn
-
-private def decExcept [DecidableEq ε] [DecidableEq α] : (a b : Except ε α) → Decidable (a = b)
-  | .ok a, .ok b =>
-    if h : a = b then isTrue (congrArg Except.ok h) else isFalse (fun he => h (Except.ok.inj he))
-  | .error a, .error b =>
-    if h : a = b then isTrue (congrArg Except.error h) else isFalse (fun he => h (Except.error.inj he))
-  | .ok _, .error _ => isFalse (by intro h; cases h)
-  | .error _, .ok _ => isFalse (by intro h; cases h)
-
-@[no_expose]
-local instance [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) := decExcept
 
 namespace Fixture
 

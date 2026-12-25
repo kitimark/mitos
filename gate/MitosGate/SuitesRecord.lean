@@ -1,5 +1,6 @@
 module
 
+import all Batteries.Data.Except
 public import MitosGate.Base.Text
 public import MitosGate.IndexMod
 import all MitosGate.IndexMod
@@ -363,17 +364,6 @@ theorem parseRecord_render (r : ShardRecord) (hv : r.version = recordVersion) :
 namespace Fixture
 
 set_option maxRecDepth 8192
-
-private def decExcept [DecidableEq ε] [DecidableEq α] : (a b : Except ε α) → Decidable (a = b)
-  | .ok a, .ok b =>
-    if h : a = b then isTrue (congrArg Except.ok h) else isFalse (fun he => h (Except.ok.inj he))
-  | .error a, .error b =>
-    if h : a = b then isTrue (congrArg Except.error h) else isFalse (fun he => h (Except.error.inj he))
-  | .ok _, .error _ => isFalse (by intro h; cases h)
-  | .error _, .ok _ => isFalse (by intro h; cases h)
-
-@[no_expose]
-local instance [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) := decExcept
 
 def hex40a : String := "0123456789abcdef0123456789abcdef01234567"
 def hex40b : String := "fedcba9876543210fedcba9876543210fedcba98"
