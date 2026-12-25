@@ -70,7 +70,7 @@ to catch a mistake in that decoder.
 
 `mitos scan` writes one file, `snapshot.jsonl`, with the evidence of a scan and none of its
 answers (#1313). Its types, checks and format are in `core/Mitos/Core/Snapshot/`. `Mitos.Impl.Snapshot` reads
-and writes it, and `mitos-gate core` judges both. The runner's `View` derives the answers for each command.
+and writes it, and `mitos-gate core` judges both. `MitosRun.Answer` derives the answer of each query from it.
 
 | Record | Contents |
 |---|---|
@@ -309,8 +309,8 @@ structured result data. Operational messages still go to stderr.
 
 ### CLI and JSON
 
-The planned interface uses `--json` on each offline query. For example, these two
-requests differ only in presentation.
+`providers`, `consumers`, `explain` and `graph` take `--json`. `trace` will once it ships. For example, these two
+requests will differ only in presentation.
 
 ```sh
 mitos trace --snapshot snapshot.jsonl --repo checkout --path client.go --byte 42 --env production
@@ -323,7 +323,7 @@ mitos trace --snapshot snapshot.jsonl --repo checkout --path client.go --byte 42
 | `providers` | Declarations in scope, including those with no consumers |
 | `consumers` | Exact provider key |
 | `explain` | Directed consumer and provider pair |
-| Graph export | Dependency view with support for each edge |
+| `graph` | Dependency view with support for each edge |
 
 In JSON mode write one versioned document to stdout and send operational messages to stderr.
 Keep ordering deterministic. Preserve exact source strings and byte offsets.
@@ -425,15 +425,18 @@ writer that share a mistake can agree with each other.
 [`Mitos.Query.Obligation`](../core/Mitos/Core/Query/Obligation.lean) states what
 the decoder, the printer and the parser owe. Twelve levels hold every response
 (`Response.fits_iff`), so the printer refuses one only for a number above 2^53 − 1.
-`Mitos.Impl.Query` meets them, and `mitos-gate core` judges it. No command calls it
-yet (#1366).
+`Mitos.Impl.Query` meets them, and `mitos-gate core` judges it.
 
 [`Mitos.Respond.Obligation`](../core/Mitos/Core/Respond/Obligation.lean) states what
 the function from a snapshot and a request to a response owes: the answers, supports,
 gaps and reasons that `Mitos.Rules` derives, and no other. It works for any rule table
 that meets `Respond.View.Ok`. The table that ships answers dependencies alone.
-`Mitos.Impl.Respond.respond` meets them, and `mitos-gate core` judges it. No command calls it
-yet (#1366).
+`Mitos.Impl.Respond.respond` meets them, and `mitos-gate core` judges it.
+
+`run/MitosRun/Answer.lean` joins the reader of snapshots, that function and the printer for `mitos providers`,
+`consumers`, `explain` and `graph` (#1366). Its theorems say that an answer is that of the snapshot in the file and that the
+document reads back as the response. `run/MitosRun/AnswerText.lean` words the same response, and
+`support_shown` says that the text has every support.
 
 [`Mitos.Modules.Obligation`](../core/Mitos/Core/Spec/Modules/Obligation.lean) states what the
 programs behind `mitos impact` and `mitos path` owe: the steps between Lean files, what a file or a
@@ -441,7 +444,7 @@ repository affects, the routes between two files, and what an answer could not s
 `Mitos.Impl.Modules` meets them, and `mitos-gate core` judges it. `MitosRun.Impact` calls it for both
 commands, and `MitosRun.Impact.replies_right` says that each reply is the answer of the spec. CI
 compares the replies with the hand labels of [`leanimpact/`](../eval/oracle/leanimpact/README.md).
-The commands print text alone. JSON waits for the shared contract (#1366).
+The commands print text alone. Their JSON is PR 6 of #1391.
 
 A scan has to look for every type that the rules read. If no extractor of a snapshot
 declares one, each query fails with `incomplete_scan`. `mitos scan` runs every plugin of the

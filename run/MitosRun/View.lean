@@ -11,8 +11,9 @@ public import Std.Data.HashSet
 @[expose] public section
 
 /-!
-`run/MitosRun/View.lean`: the answers that a snapshot gives. It holds none of them, so each command
-resolves them again, by the one call of `Impl.Rules.resolve` with the rules of `Rules.Go.table`, and
+`run/MitosRun/View.lean`: the edges that a snapshot gives, for the counts of a scan and a verification,
+the evaluation's report and the Lean commands. The queries answer through `MitosRun.Answer`. A snapshot holds
+no edge, so each command resolves them again, by the one call of `Impl.Rules.resolve` with the rules of `Rules.Go.table`, and
 one call for each Lean build context with those of `Rules.LeanImport.table`. The
 theorems about the resolver need no more than a well-formed snapshot, which is what the reader gives.
 -/

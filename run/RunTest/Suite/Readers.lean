@@ -556,16 +556,13 @@ def accounted : List (String × Bool) :=
           [(true, none, .runtime), (false, some ⟨"k", "b"⟩, .runtime), (false, some ⟨"k", "c"⟩, .build)] &&
         v.edges.isEmpty && v.unresolved == [2]),
    ("a gap is counted and listed as incomplete coverage, and the run stays clean",
-      let out := String.intercalate "\n" (providerLines v)
       clean g.snapshot && v.gaps.map (·.id) == [0] && (mdLines report).contains "gaps: 1" &&
-        (mdLines report).contains "observations: 3" && out.contains "unsupported forms 1" &&
-        out.contains s!"Unsupported go.module at web@{oid1}:f bytes 0+1" &&
-        out.contains "Incomplete coverage"),
+        (mdLines report).contains "observations: 3" &&
+        (v.uncovered.getD "").contains "1 unsupported forms"),
    ("an observation that no rule reads is counted and listed as incomplete coverage",
-      let out := String.intercalate "\n" (providerLines v)
       v.unused.map (·.id) == [1] && (mdLines report).contains "unused: 1" &&
-        out.contains "outside the rules 1" && out.contains s!"Outside the rules go.other at web@{oid1}:f bytes 1+1"),
-   ("two repositories of types that no rule reads give no edge, and each view says what is missing",
+        v.outside == some "Outside the rules: go.other 1"),
+   ("two repositories of types that no rule reads give no edge, and a verification says what is missing",
       let npm := [{ one "npm.package" .runtime with shapes := [keyed "npm" "at" ["at"]] },
         { one "npm.requirement" .runtime with shapes := [keyed "npm" "at" ["at"]] }]
       let file (repo : Repo) (type : String) : Item :=
@@ -573,12 +570,9 @@ def accounted : List (String × Bool) :=
       let g := { cannedGathered with
         plugins := [{ plugP with types := npm }], items := [file sdkRepo "npm.package", file webRepo "npm.requirement"] }
       let v := viewOf g
-      let silent (ls : List String) := !(String.intercalate "\n" ls).contains "Incomplete coverage" ||
-        (String.intercalate "\n" ls).contains "No matches"
       decide (TypesOk npm) && clean g.snapshot && v.edges.isEmpty && v.unresolved.isEmpty &&
         v.gaps.isEmpty && v.unused.length == 2 && (mdLines (Report.of v [])).contains "unused: 2" &&
-        !silent (providerLines v) && !silent (Query.lines (.consumers "left-pad") v) &&
-        !silent (Query.lines (.explain "web" "sdk") v) &&
+        v.outside == some "Outside the rules: npm.package 1, npm.requirement 1" &&
         v.uncovered == some ("Incomplete coverage: 0 skipped, 0 non-UTF8 paths, 0 unsupported forms, " ++
           "2 observations outside the rules.") &&
         (viewOf cannedGathered).uncovered == none)]
@@ -738,36 +732,10 @@ def reportShape : List (String × Bool) :=
       (Lean.toJson undeclared).compress ==
         "{\"refused\":{\"why\":{\"undeclared\":{\"fields\":[\"a\",\"b\"],\"type\":\"x\"}}}}") ]
 
-/-! ### The commands' views -/
+/-! ### Files that are no snapshot -/
 
-def providerChecks : List (String × Bool) :=
-  let text (v : View) := String.intercalate "\n" (providerLines v)
-  let of (g : Gathered) := text (viewOf g)
-  let v := viewOf cannedGathered
-  let empty : Gathered := { cannedGathered with items := cannedGathered.items.drop 1 }
-  let gap (g : Gathered) := (of g).contains "Incomplete" && !(of g).contains "No matches"
-  let more (i : Item) : Gathered := { empty with items := empty.items ++ [i] }
-  let other := { sdkSrc with path := "b/go.mod" }
-  [ ("providers: read the saved bytes with both spans and assumptions",
-      let out := match encode cannedGathered.snapshot with
-        | some b => ((readSnapshot b).toOption.map (text ∘ view)).getD ""
-        | none => ""
-      out.contains "web -> sdk  example.com/sdk" &&
-        out.contains s!"web@{oid1}:go.mod bytes 31+15" &&
-        out.contains s!"sdk@{oid2}:go.mod bytes 7+15" && out.contains "extractor"),
-    ("providers: count distinct consumers across edges",
-      (text { v with edges := v.edges ++ v.edges }).contains "Provider sdk | consumers (1): web"),
-    ("providers: removing sdk leaves an unresolved requirement",
-      let missing := of { cannedGathered with items := cannedGathered.items.take 1 }
-      missing.contains "Unresolved example.com/sdk" && !missing.contains "No matches"),
-    ("providers: only complete empty results say no matches",
-      (of empty).contains "No matches" && gap { empty with repos := empty.repos.map ({ · with unnamed := 1 }) } &&
-        gap (more (left none "a\tb" (.skipped .unaskable))) && gap (more (item other (.refused .outOfOrder))) &&
-        gap (more (item other (.refused (.unread 0)))) && gap (more (item other (.failed "timeout")))),
-    ("providers: policy exclusions are counted and are no gap",
-      let v := of (more (left (some "P") "vendor/go.mod" (.excluded .vendored)))
-      v.contains "excluded by policy 1" && v.contains "No matches" && !v.contains "Incomplete"),
-    ("the commands refuse a report of version 1 to 4 and a later snapshot by the version, and ask for a scan",
+def refusals : List (String × Bool) :=
+  [ ("the commands refuse a report of version 1 to 4 and a later snapshot by the version, and ask for a scan",
       let old (n : Nat) := s!"\{\"facts\":[],\"version\":{n}}\n".toUTF8
       let later (n : Nat) := s!"\{\"version\":{n},\"rules\":1}\n".toUTF8
       ([1, 2, 3, 4].all fun n => errIs (readSnapshot (old n)) s!"unsupported_snapshot_version: the file has version {n} and this mitos reads version 5, so scan again") &&
@@ -775,54 +743,6 @@ def providerChecks : List (String × Bool) :=
         errIs (readSnapshot "{\"version\":5,\"rules\":2,}".toUTF8) "unsupported_snapshot_version: the scan was made for version 2 of the rules and this mitos has version 1, so scan again"),
     ("the commands refuse what is no snapshot",
       ["", "{}", "null\n"].all fun t => errIs (readSnapshot t.toUTF8) "not a snapshot as mitos scan writes it") ]
-
-/-- Multiple origins, repeated consumers and ambiguous providers. Expected
-names and observations below are independent of the query implementation. -/
-def queryChecks : List (String × Bool) :=
-  let key := "example.com/sdk"
-  let byKey := MitosRun.Query.Request.consumers key
-  let pair := MitosRun.Query.Request.explain "web" "sdk"
-  let canned := viewOf cannedGathered
-  let seen (id : Nat) (repo plugin path type kind : String) : Run.Placed :=
-    { id, repo, path, rev := oid1, origin := .extractor plugin, role := .source, scope := .runtime,
-      gap := false, ident := some ⟨kind, key⟩, site := ⟨0, 15⟩, obs := ⟨type, [⟨"f", ⟨0, 15⟩, key⟩]⟩ }
-  let sdk := seen 1 "sdk" "GoMod" "go.mod" "go.module" "go-module"
-  let observations := [sdk, { sdk with id := 2, repo := "also" }, seen 3 "web" "GoMod" "go.mod" "go.requirement" "go-module",
-    seen 4 "web" "GoImport" "a.go" "go.import" "go-package", seen 5 "web" "GoEnv" "env.go" "go.env-read" "env",
-    seen 6 "web" "GhaUses" "test.yml" "gha.uses" "gha-uses"]
-  let S : Rules.Scan := { placed := observations }
-  let found := Impl.Rules.resolve table S .dependency
-  let g := { canned with
-    observations, edges := Impl.Rules.edgesOf S found
-    unresolved := (found.filter (·.answers.isEmpty)).map (·.subject) }
-  let view (q : MitosRun.Query.Request) (v : View) := String.intercalate "\n" (Query.lines q v)
-  let all := view byKey g
-  let why := view pair g
-  let gap (snapshot : Snapshot) :=
-    let s := view (.consumers "unknown") { g with snapshot }
-    s.contains "Incomplete coverage" && !s.contains "No matches"
-  [ ("consumers: show both providers and count a repeated consumer once",
-      all.contains "Ambiguous provider" && all.contains "web -> also" && all.contains "web -> sdk" &&
-        all.contains "Consumers (1): web"),
-    ("consumers: ambiguity requires distinct providers for one typed identity",
-      observations.length == 6 && (observations.take 1).all fun p => !Query.ambiguous [p, p, { p with
-        id := 7, repo := "elsewhere", ident := some ⟨"other", key⟩ }]),
-    ("explain: only the requested direction and provider, distinguish declaration from source",
-      why.contains "web -> sdk" && !why.contains "web -> also" &&
-        why.contains "Go module declaration [go-module]" && why.contains "Go source import [go-package]" &&
-        !(view (.explain "sdk" "web") g).contains "web -> sdk"),
-    ("explain: missing references have their own types and no claimed provider",
-      why.contains "unassigned to any provider (2 of 2)" && why.contains "environment read [env]" &&
-        why.contains "workflow reference [gha-uses]"),
-    ("consumers: literal keys, no prefix matching",
-      (view (.consumers "example.com/s") g).contains "No matches in this view."),
-    ("consumers: a declared provider without matches is present",
-      let s := view (.consumers "example.com/web") canned
-      s.contains "Provider " && s.contains "No matches" && !s.contains "No provider"),
-    ("consumers: gaps never become a clean negative",
-      gap (withItems [left none "a\tb" (.skipped .unaskable)]).snapshot &&
-        gap (Gathered.snapshot { cannedGathered with repos := cannedGathered.repos.map ({ · with unnamed := 1 }) }) &&
-        gap (withItems [item { sdkSrc with path := "x" } (.failed "failed")]).snapshot) ]
 
 /-! ### Arguments -/
 
@@ -850,6 +770,6 @@ def askChecks : List (String × Bool) :=
 
 def checks : IO (List (String × Bool)) :=
   return validators ++ tables ++ trees ++ selects ++ marks ++ runs ++ marksProblems ++ declarations ++ reportShape ++ chunkChecks ++
-    calls ++ settles ++ goEnvOutcomes ++ reads ++ accounted ++ statuses ++ graphs ++ assembles ++ reports ++ mdChecks ++ providerChecks ++ queryChecks ++ argChecks ++ askChecks
+    calls ++ settles ++ goEnvOutcomes ++ reads ++ accounted ++ statuses ++ graphs ++ assembles ++ reports ++ mdChecks ++ refusals ++ argChecks ++ askChecks
 
 end RunTest.Suite.Readers

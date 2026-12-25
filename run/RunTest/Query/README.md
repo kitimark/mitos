@@ -2,7 +2,7 @@
 
 Each file is one response of the query contract in JSON, version 1. The schema is `encode` in
 `core/Mitos/Core/Query/Schema.lean`, and [the architecture](../../../docs/architecture.md#shared-query-contract)
-has a table of the fields. The planned `--json` writes the same value on one line.
+has a table of the fields. `--json` writes the same value on one line.
 
 `files` in `core/Mitos/Core/Query/SchemaExamples.lean` holds the same responses as Lean values, which are
 proved well formed. `lake --dir run test` reads each file and compares it with them. The snapshots,

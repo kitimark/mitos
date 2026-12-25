@@ -100,17 +100,18 @@ private def contracts (root : System.FilePath) : IO (List (String × Bool)) := d
     ("shared replies in the wrong order fail", !(parseRun files.reverse replies).isOk),
     ("shared negative offset fails", !(parseMark mark).isOk) ]
 
-/-- Both viewers run outside the checkout with no home, credentials or tool search path. -/
+/-- `mitos graph`, and `mitos-run providers`, which prints the same for the benchmark, run outside the
+checkout with no home, credentials or tool search path. -/
 private def compareView (bin file : System.FilePath) (expected : UInt32) : IO Bool := do
   IO.FS.withTempDir fun empty => do
-    let view (name : String) := IO.Process.output {
+    let view (name : String) (args : Array String) := IO.Process.output {
       cmd := "env", cwd := some empty,
-      args := #["-i", "PATH=/nonexistent", (bin / name).toString, "providers", file.toString] }
-    let old ← view "mitos-run"
-    let new ← view "mitos"
+      args := #["-i", "PATH=/nonexistent", (bin / name).toString] ++ args ++ #[file.toString] }
+    let old ← view "mitos-run" #["providers"]
+    let new ← view "mitos" #["graph", "--snapshot"]
     return old.exitCode == expected && new.exitCode == expected &&
       new.stdout == old.stdout && new.stderr == old.stderr &&
-      (if expected == 0 then new.stdout.contains "Full scan" else !new.stderr.isEmpty)
+      (if expected == 0 then new.stdout.contains "Coverage | files read" else !new.stderr.isEmpty)
 
 /-- The product queries read a real snapshot with the checkout, Git, Lean and
 credentials absent from the working directory and environment. -/
@@ -121,7 +122,7 @@ private def offlineQueries (bin pin missing : System.FilePath) :
       cmd := "env", cwd := some empty,
       args := #["-i", "PATH=/nonexistent", (bin / "mitos").toString] ++ args }
     let view (args : Array String) (dir : System.FilePath) :=
-      run (args ++ #["--report", (dir / "snapshot.jsonl").toString])
+      run (args ++ #["--snapshot", (dir / "snapshot.jsonl").toString])
     let byKey := #["consumers", "example.com/sdk"]
     let pair := #["explain", "web", "sdk"]
     let first ← view byKey pin
@@ -129,31 +130,48 @@ private def offlineQueries (bin pin missing : System.FilePath) :
     let why ← view pair pin
     let alone ← view byKey missing
     let absent ← view pair empty
-    let unsafePath ← run (byKey ++ #["--report", "bad\n\x1b[31m.json"])
+    let unsafePath ← run (byKey ++ #["--snapshot", "bad\n\x1b[31m.json"])
     IO.FS.writeFile (empty / "snapshot.jsonl") "{"
     let malformed ← view byKey empty
-    let usage ← run (pair ++ #["--report", "x", "--report", "y"])
+    let usage ← run (pair ++ #["--snapshot", "x", "--snapshot", "y"])
+    -- Each document is read by jq, which shares no code with Mitos.
+    let holds (r : IO.Process.Output) (filter : String) : IO Bool := do
+      IO.FS.writeFile (empty / "out.json") r.stdout
+      return (← sh "jq" #["-es", "length == 1 and (.[0] | " ++ filter ++ ")", (empty / "out.json").toString]).1 == 0
+    let doc ← view (byKey ++ #["--json"]) pin
+    let docHolds ← holds doc (".version == 1 and .result.verification == \"unverified\" and (.result as $r | " ++
+      "[$r.answer.findings[] | .subject as $s | .answers[].witnesses[].key.support | map(. as $i | $r.evidence[] | " ++
+      "select(.id == $i) | [.repo, .path, .site.start, .site.len])]) == " ++
+      "[[[\"web\",\"go.mod\",41,15],[\"sdk\",\"go.mod\",7,15]]]")
+    let failed := [(1, "unreadable_snapshot", ← run (byKey ++ #["--json", "--snapshot", "none"])),
+      (2, "malformed_snapshot", ← view (byKey ++ #["--json"]) empty),
+      (2, "invalid_request", ← run (pair ++ #["--json", "--report", "x"]))]
+    let failedHold ← failed.allM fun (exit, code, r) => do
+      return r.exitCode == exit && r.stderr.startsWith s!"mitos: {code}: " && (← holds r s!".error.code == \"{code}\"")
     let evidence (r : IO.Process.Output) := r.exitCode == 0 && r.stderr.isEmpty &&
       r.stdout.contains "web -> sdk | direct" &&
       r.stdout.contains "Go module declaration [go-module] example.com/sdk" &&
       r.stdout.contains "web@40828f5b815dbe8e19e27c121c7ee1393e0d4d83:go.mod bytes 41+15" &&
       r.stdout.contains "sdk@5428f3ae9c5843c736d200a967f0666b451c3534:go.mod bytes 7+15" &&
-      r.stdout.contains "Deployment and deployed versions are unknown"
+      r.stdout.contains "does not show what was built or deployed"
     return [
       ("offline consumers lists the declaration once and repeats byte for byte",
         evidence first && evidence again && first.stdout.contains "Consumers (1): web" &&
           first.stdout == again.stdout),
       ("offline explain includes scope, both locations and gaps", evidence why &&
-        why.stdout.contains "Full scan | edges 1," && why.stdout.contains "Incomplete coverage"),
+        why.stdout.contains "scope runtime, rule go.require" && why.stdout.contains "Incomplete coverage"),
       ("missing provider leaves the actual unresolved reference", alone.exitCode == 0 &&
-        alone.stdout.contains "No provider recorded" && alone.stdout.contains "Unresolved for this key" &&
+        alone.stdout.contains "No declaration in this snapshot" && alone.stdout.contains "Unresolved " &&
         alone.stdout.contains "go.mod bytes 41+15" && !alone.stdout.contains "web -> sdk"),
       ("a missing snapshot exits 1", absent.exitCode == 1 && absent.stdout.isEmpty && !absent.stderr.isEmpty),
       ("unreadable paths cannot inject a new line or control sequence", unsafePath.exitCode == 1 &&
-        unsafePath.stdout.isEmpty && unsafePath.stderr.startsWith "cannot read snapshot bad??[31m.json" &&
+        unsafePath.stdout.isEmpty && unsafePath.stderr.startsWith "mitos: unreadable_snapshot: cannot read snapshot bad??[31m.json" &&
         !unsafePath.stderr.contains "\x1b" && (unsafePath.stderr.splitOn "\n").length == 2),
       ("a file that is no snapshot exits 2", malformed.exitCode == 2 && malformed.stdout.isEmpty && !malformed.stderr.isEmpty),
-      ("a repeated --report exits 2", usage.exitCode == 2 && usage.stderr.startsWith "usage: mitos scan") ]
+      ("a repeated --snapshot exits 2", usage.exitCode == 2 && usage.stderr.startsWith "mitos: invalid_request: "),
+      ("--json writes one document with the edge and its positions, and nothing on standard error",
+        doc.exitCode == 0 && doc.stderr.isEmpty && docHolds),
+      ("each error with --json is one document with its code, and its message on standard error", failedHold) ]
 
 /-- Keep every diagnostic and phase in order, ignoring only elapsed time. -/
 private def stableLines (err : String) : List String :=
@@ -198,7 +216,7 @@ private def replay (root tmp clones : System.FilePath) (webRow header saved : St
     sh cli (args repos out ++ #["--jobs", jobs, "--result-cache", (tmp / "results").toString])
   let same (d : System.FilePath) : IO Bool := do
     return (← IO.FS.readFile (d / "snapshot.jsonl")) == saved
-  let providers (d : System.FilePath) := sh cli #["providers", (d / "snapshot.jsonl").toString]
+  let providers (d : System.FilePath) := sh cli #["graph", "--snapshot", (d / "snapshot.jsonl").toString]
   let repos := tmp / "repos.tsv"
   let cold := tmp / "cold"
   let warm := tmp / "warm"
@@ -245,16 +263,16 @@ private def replay (root tmp clones : System.FilePath) (webRow header saved : St
     ("damaged private results force fresh extraction and the snapshot is still the same",
       cr == 0 && lr.contains "ignoring the cached GoMod entry" && lr.contains "GoMod: 0 reused, 2 fresh" &&
       (← same repaired)),
-    ("providers shows the two sides of the edge", view == 0 &&
-      lines.contains "web -> sdk  example.com/sdk" && lines.contains "bytes 41+15" && lines.contains "bytes 7+15"),
+    ("graph shows the two sides of the edge", view == 0 &&
+      lines.contains "web -> sdk | direct" && lines.contains "bytes 41+15" && lines.contains "bytes 7+15"),
     ("changed bytes replace the provider and replay against Git",
       cc == 0 && lc.contains "GoMod: 1 reused, 1 fresh" && fact && evidence == 0 &&
-        replaced.contains "Full scan | edges 0,"),
+        !replaced.contains "web -> sdk" && replaced.contains "declares Go module declaration [go-module] example.com/tools"),
     ("a fresh Go file without environment lookups has one successful empty GoEnv row",
       cc == 0 && lc.contains "GoEnv: 0 reused, 1 fresh" && empty),
     ("a missing provider leaves a successful scan and an unresolved requirement",
       cm == 0 && lm.contains "GoMod: 1 reused, 0 fresh" && vm == 0 &&
-      unresolved.contains "Unresolved example.com/sdk at web@" && !unresolved.contains "web -> sdk") ]
+      unresolved.contains "Unresolved Go module declaration [go-module] example.com/sdk at web@" && !unresolved.contains "web -> sdk") ]
 
 /-- Extraction through a gate that dies or relabels a mark, on the fixture's first two commits. -/
 private def faults (root tmp clones : System.FilePath) (webRow header : String) :
@@ -580,7 +598,7 @@ private def verification (root tmp clones : System.FilePath) : IO (List (String 
     let old := tmp / s!"old-report-{v}.json"
     IO.FS.writeFile old (s!"\{\"edges\":[],\"facts\":null,\"version\":{v}}\n")
     let (o, oldVerify) ← verify old []
-    let (op, oldView) ← sh cli.toString #["providers", old.toString]
+    let (op, oldView) ← sh cli.toString #["graph", "--snapshot", old.toString]
     let oldMsg := s!"unsupported_snapshot_version: the file has version {v}"
     oldRefused := oldRefused && o == 2 && oldVerify.contains oldMsg && op == 2 && oldView.contains oldMsg &&
       oldView.contains "scan again"
@@ -747,7 +765,7 @@ def checks : IO (List (String × Bool)) := do
   let (build, log) ← sh "lake" #["--dir", (root / "run").toString, "build", "mitos", "mitos-run"]
   unless build == 0 do throw (IO.userError log)
   let bin := root / "run" / ".lake" / "build" / "bin"
-  let help ← IO.Process.output { cmd := (bin / "mitos").toString, args := #["graph"] }
+  let help ← IO.Process.output { cmd := (bin / "mitos").toString, args := #[] }
   let tmp ← IO.FS.createTempDir
   let (code, listing) ← sh (root / "run" / "RunTest" / "mkfixtures.sh").toString #[tmp.toString]
   if code != 0 then throw (IO.userError s!"mkfixtures.sh: {listing}")
@@ -935,11 +953,8 @@ def checks : IO (List (String × Bool)) := do
   let groups ← together [edited, scans, faulty, verified, classed, aliasing]
   let queries ← offlineQueries bin out1 (tmp / "missing")
   let tests : List (String × Bool) :=
-    [ ("the product usage names scan, providers, verify and both queries", help.exitCode == 2 &&
-        help.stdout.isEmpty && help.stderr.startsWith "usage: mitos scan " &&
-        help.stderr.contains "| mitos providers <snapshot.jsonl>" && !help.stderr.contains "mitos-run" &&
-        help.stderr.contains "| mitos verify <snapshot.jsonl>" && help.stderr.contains "--rescan" &&
-        help.stderr.contains "| mitos consumers <key>" && help.stderr.contains "| mitos explain <consumer> <provider>"),
+    [ ("without a command, mitos says how to get its help", help.exitCode == 2 && help.stdout.isEmpty &&
+        help.stderr.contains "mitos --help"),
       ("the fixture pins have the reviewed bytes",
         commit "web" == "40828f5b815dbe8e19e27c121c7ee1393e0d4d83" &&
         commit "sdk" == "5428f3ae9c5843c736d200a967f0666b451c3534"),

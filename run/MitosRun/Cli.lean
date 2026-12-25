@@ -1,11 +1,9 @@
 module
 
 public import MitosRun.Pipeline
-public import MitosRun.Queries
+public import MitosRun.Arguments
 public import MitosRun.Sha256
 public import MitosRun.Verify
-public import MitosRun.Imports
-public import MitosRun.ImpactText
 
 @[expose] public section
 
@@ -35,8 +33,7 @@ def parseFlags : List String → List (String × String) → Except String (List
 
 def usageFor (program scan : String) : String :=
   s!"usage: {program} {scan} --repos <tsv> --out <dir> [--workspace <dir>] [--mitos-root <dir>] \
-    [--gate <exe>] [--clones <dir>] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>] \
-    | {program} providers <snapshot.jsonl>"
+    [--gate <exe>] [--clones <dir>] [--worker-cache <dir>] [--result-cache <dir>] [--jobs <1..4>]"
 
 def usage : String := usageFor "mitos-run" "graph"
 
@@ -117,20 +114,47 @@ def showSnapshot (lines : Snapshot → Except String (List String)) (file : Stri
         for line in ls do IO.println (printable line)
         return 0
 
-/-- `showSnapshot` for the answers of `view`, which refuses nothing. -/
-def showMain (lines : View → List String) : String → IO UInt32 := showSnapshot fun s => .ok (lines (view s))
+/-- Show a response: its document or its text on standard output, the message of an error on standard error,
+and the exit status of `Query.Response.exit`. -/
+def emit (json : Bool) (r : Query.Response) : IO UInt32 := do
+  if let .error e := r then IO.eprintln (printable s!"mitos: {e.code.code}: {e.message}")
+  let out ← IO.getStdout
+  if json then
+    let some b := Impl.Query.print r
+      | IO.eprintln "mitos: the answer has a number above 2^53 - 1, so it has no JSON"; return 2
+    out.write b
+  else if let .result r := r then
+    for line in Answer.lines r do out.putStrLn (printable line)
+  out.flush
+  return r.exit.toUInt32
+
+/-- The offline commands. Each reads just the named file. -/
+def offline (args : List String) : IO UInt32 := do
+  match Arguments.plan args with
+  | .help text => IO.println text; return 0
+  | .refuse json why => emit json (.error ⟨.invalidRequest, why⟩)
+  | .show file _ .imports => showSnapshot (fun s => .ok (importLines (view s))) file
+  | .show file _ (.impact q context all) => showSnapshot (Impact.lines q context all) file
+  | .show file json (.query q scopes) =>
+    match ← (IO.FS.readBinFile file).toBaseIO with
+    | .error why => emit json (.error ⟨.unreadableSnapshot, s!"cannot read snapshot {file}: {why}"⟩)
+    | .ok bytes => emit json (Answer.answer bytes q scopes)
 
 /-- `mitos-run graph`: the exit code is `Outcome.exitCode`, and the snapshot is written only when the run
-finished. -/
+finished. The benchmark still reads the answers through `mitos-run providers <file>`, which prints what
+`mitos graph` does. -/
 def graphMain (args : List String) : IO UInt32 := do
-  if let ["providers", file] := args then return ← showMain providerLines file
+  if let ["providers", file] := args then return ← offline ["graph", "--snapshot", file]
   match parseArgs args with
   | .error e => IO.eprintln (printable e); return 2
   | .ok a =>
     let o ← graphRun a
     match o with
     | .aborted why => IO.eprintln s!"mitos-run: {printable why}"
-    | .finished s => IO.println s!"mitos-run: {summary (view s)}, exit {o.exitCode}"
+    | .finished s =>
+      let v := view s
+      IO.println s!"mitos-run: {summary v}, exit {o.exitCode}"
+      if let some what := v.outside then IO.println (printable s!"mitos-run: {what}")
     return o.exitCode
 
 def verifyUsage : String :=
@@ -184,36 +208,18 @@ def verifyMain (file : String) (args : List String) : IO UInt32 := do
         let v := view s
         IO.println (summary v)
         if let some why := v.uncovered then IO.println why
+        if let some what := v.outside then IO.println (printable what)
         return 0
   catch e =>
     IO.eprintln s!"mitos verify: {printable e.toString}"
     return 2
 
-def productUsage : IO UInt32 := do
-  IO.eprintln (usageFor "mitos" "scan" ++
-    " | mitos consumers <key> --report <snapshot.jsonl> | mitos imports <snapshot.jsonl>" ++
-    " | mitos explain <consumer> <provider> --report <snapshot.jsonl> | " ++ Impact.usage ++ " | " ++
-    verifyUsage)
-  return 2
-
-def queryMain (q : Query.Request) (file : String) : IO UInt32 :=
-  if file.isEmpty || file.startsWith "--" then productUsage else showMain (Query.lines q) file
-
-/-- One parser owns all scan options, including cache restrictions. Offline
-queries read just the named file. Verification requires trusted inputs. -/
+/-- `scan` and `verify` check their own arguments, cache restrictions included. The other commands are offline. -/
 def productMain : List String → IO UInt32
   | "verify" :: file :: args => verifyMain file args
+  | ["verify"] => do IO.eprintln verifyUsage; return 2
   | "scan" :: args => graphMain ("graph" :: args)
-  | ["providers", file] => graphMain ["providers", file]
-  | ["imports", file] => showMain importLines file
-  | ["consumers", key, "--report", file] =>
-    if key.isEmpty || key.startsWith "--" then productUsage else queryMain (.consumers key) file
-  | ["explain", c, p, "--report", file] =>
-    if validName c && validName p then queryMain (.explain c p) file else productUsage
-  | args =>
-    match Impact.parse args with
-    | some (q, o, file) => showSnapshot (Impact.lines q o.context o.all) file
-    | none => productUsage
+  | args => offline args
 
 theorem productMain_verify (file : String) (args : List String) :
     productMain ("verify" :: file :: args) = verifyMain file args := rfl
@@ -221,17 +227,5 @@ theorem productMain_verify (file : String) (args : List String) :
 /-- All flag lists, including invalid ones, select exactly the existing IO action. -/
 theorem productMain_scan (args : List String) :
     productMain ("scan" :: args) = graphMain ("graph" :: args) := rfl
-
-theorem productMain_providers (file : String) :
-    productMain ["providers", file] = graphMain ["providers", file] := rfl
-
-theorem productMain_consumers (key file : String) (h : key.isEmpty = false)
-    (hf : key.startsWith "--" = false) :
-    productMain ["consumers", key, "--report", file] = queryMain (.consumers key) file := by
-  simp [productMain, h, hf]
-
-theorem productMain_explain (c p file : String) (hc : validName c = true) (hp : validName p = true) :
-    productMain ["explain", c, p, "--report", file] = queryMain (.explain c p) file := by
-  simp [productMain, hc, hp]
 
 end MitosRun
