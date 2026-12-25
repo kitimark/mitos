@@ -241,6 +241,7 @@ build() {
 core() {
   step "Every app token is narrowed in trusted" .github/scripts/app-token.test.sh
   step "Nightly baselines select only this repository's main nightly and fail on API errors" .github/scripts/nightly-baseline.test.sh
+  step "The ledger of CI units takes only main's own runs, and a pull request's run only for the files it tested" .github/scripts/unit-ledger.test.sh
   step "The nightly ends as the ci run it starts on main ends, and an unknown result fails" .github/scripts/ci-on-main.test.sh
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/prove.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports

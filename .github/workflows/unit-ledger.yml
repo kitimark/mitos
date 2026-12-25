@@ -1,0 +1,70 @@
+name: unit-ledger
+
+# Which CI units passed on main, and with what key (plan/ci-cache.md, Receipts). CI skips nothing on it yet.
+# The ledger is an artifact of a run of this workflow on main, never an entry of the Actions cache, where a
+# pull request could plant one. It follows main-cache, which each merge starts, the nightly, and the runs of
+# ci.yml on main. Whatever starts it, the script reads the runs from GitHub itself.
+on:
+  workflow_run:
+    workflows: [main-cache, nightly, ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ledger:
+    # A pull request can come from a branch named main, so its runs do not start this.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.conclusion != 'skipped' &&
+      github.event.workflow_run.event != 'pull_request'
+    # One at a time, because each update starts from the last one. A waiting run gives way to a newer one,
+    # which takes every run and merge since the last ledger.
+    concurrency:
+      group: unit-ledger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    env:
+      LAKE_NO_CACHE: '1'
+    outputs:
+      run: ${{ steps.update.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tree: cache
+      - run: lake build --wfail mitos-gate
+      - name: Add the newest runs to the ledger
+        id: update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/unit-ledger.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unit-ledger
+          path: ${{ runner.temp }}/ledger/new
+          if-no-files-found: error
+          retention-days: 7
+
+  # The units of main that have no receipt run now, and not only in the next nightly.
+  missing:
+    needs: ledger
+    if: needs.ledger.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml --ref main

@@ -2,6 +2,7 @@ module
 
 public import MitosGate.Workflow.UnitCache.Read
 public import MitosGate.Workflow.Units
+public import MitosGate.Workflow.LaneResults
 
 @[expose] public section
 
@@ -15,11 +16,15 @@ runs it on every pull request, because one that skips the lanes of `lake test` c
 
 `mitos-gate units plan` lists what each unit of the current checkout declares, for `MitosGate.UnitView`,
 and `mitos-gate units run <unit> <command>..` runs a command with only that unit's files.
+
+`mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout>)..` makes one update of `main`'s ledger.
+The current checkout is `main`, and each `<checkout>` holds the files that the CI run in the file `<run>`
+tested. The file `<missing>` gets the units with a key and no receipt, one on each line.
 -/
 
 namespace MitosGate.UnitsCli
 
-open Workflow.UnitCache Workflow.Units
+open Workflow Workflow.UnitCache Workflow.Units
 
 /-- A checkout with a node for every file, command and unit. -/
 def graph (root : System.FilePath) : IO Checkout := do
@@ -51,6 +56,43 @@ def keys (c : Checkout) (us : List Entry) : IO (Std.HashMap String String) := do
     if let some k ← IO.ofExcept (← IO.wait task) then found := found.insert name k
   return found
 
+/-- The names and keys of the units of `c`, for the ledger. -/
+def named (c : Checkout) : IO (List (String × String)) := do
+  let us := units c.paths
+  let ks ← keys c us
+  return us.filterMap fun u => (ks[u.name]?).map (u.name, ·)
+
+/-- The runs with the keys of the units of the files they tested. -/
+def tested : List String → IO (List (LaneResults.Run × List (String × String)))
+  | [] => return []
+  | run :: root :: rest => do
+    let some r := LaneResults.Run.read (← IO.FS.readFile run)
+      | throw <| IO.userError s!"{run} is not the text of a CI run"
+    return (r, ← named (← graph root)) :: (← tested rest)
+  | [run] => throw <| IO.userError s!"no checkout is given for {run}"
+
+/-- One update of the ledger. An old one that is missing or does not read counts as empty. -/
+def updateLedger (now : Nat) (old new missing : System.FilePath) (runs : List String) : IO Unit := do
+  let kept ← if ← old.pathExists then
+      -- A file that is no UTF-8 does not read either.
+      match (String.fromUTF8? (← IO.FS.readBinFile old)).bind Ledger.read with
+      | some l => pure l
+      | none => IO.println "The old ledger does not read, so this one starts empty.\n"; pure []
+    else pure []
+  let main ← graph "."
+  let us ← named main
+  let runs ← tested runs
+  let passes := runs.flatMap fun (r, us) => LaneResults.passes r us
+  let failed := runs.flatMap fun (r, us) => us.filter fun u => LaneResults.failed r u.1
+  let next := Ledger.settle now us failed kept passes
+  IO.FS.writeFile new (Ledger.render next)
+  -- A unit with no key can get no receipt, so no run is asked for it.
+  IO.FS.writeFile missing (String.join ((Ledger.missing us next).map (· ++ "\n")))
+  let entries := units main.paths
+  let keyless := (entries.map (·.name)).filter fun n => !us.any (·.1 == n)
+  for l in LaneResults.report entries keyless next (Ledger.refuted now failed (passes ++ kept)) do
+    IO.println (ciLine l)
+
 def cli (args : List String) (usage : String) : IO UInt32 := do
   match args with
   | ["check", root] =>
@@ -66,6 +108,10 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     let old ← keys (← graph base) us
     for l in report us (same (old[·]?) (new[·]?) us) (us.filter fun u => !new.contains u.name) do
       IO.println (ciLine l)
+    return 0
+  | "ledger" :: now :: old :: new :: missing :: runs =>
+    let some now := Base.Text.parseNatStr now | IO.eprintln usage; return 2
+    updateLedger now old new missing runs
     return 0
   | ["plan"] => writePlans "."; return 0
   | "run" :: unit :: cmd :: args =>

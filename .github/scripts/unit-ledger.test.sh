@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# unit-ledger.sh on a scratch repository, with a stub of gh and of the gate. It checks which runs count.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/api"
+
+cat > "$work/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+route=$2
+if [ "$route" = -X ]; then route=$4; fi
+route=${route#repos/owner/repo/} route=${route%%\?*}
+file=$STUB_API/${route//\//_}
+[ -f "$file" ] || { echo "no route $route" >&2; exit 1; }
+if [ "${3:-}" = --jq ]; then jq -r "$4" "$file"; else cat "$file"; fi
+STUB
+cat > "$work/bin/gate" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$1 $2" = "units ledger" ] || exit 9
+old=$4 new=$5 missing=$6
+shift 6
+if [ -f "$old" ]; then echo "old $(cat "$old")"; else echo "old none"; fi
+while [ $# -gt 0 ]; do echo "source $(head -n 1 "$1" | cut -f1,3 | tr '\t' ' ') $(git -C "$2" rev-parse HEAD)"; shift 2; done
+echo ledger > "$new"
+printf '%s' "$STUB_MISSING" > "$missing"
+STUB
+chmod +x "$work/bin/gh" "$work/bin/gate"
+
+# main is P, N, M. Pull request 5 has the head H and made M. CI tested the commit T, which has the files of M.
+# D is a commit with other files that main does not hold.
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+git init -q -b main "$work/origin"
+cd "$work/origin"
+mkdir -p .github/scripts && cp "$root/.github/scripts/unit-ledger.sh" .github/scripts/
+commit() { echo "$1" > f && git add . && git commit -qm "$1" && git rev-parse HEAD; }
+P=$(commit p) && git switch -qc d && D=$(commit d) && git switch -q main && N=$(commit n) && M=$(commit m)
+H=1111111111111111111111111111111111111111 T=2222222222222222222222222222222222222222
+G=3333333333333333333333333333333333333333 U=4444444444444444444444444444444444444444
+
+run_json() { # id workflow branch event head conclusion [ended] [repo]
+  jq -nc --argjson id "$1" --arg p ".github/workflows/$2" --arg b "$3" --arg e "$4" --arg h "$5" --arg c "$6" \
+    --arg u "${7:-2026-12-25T02:00:00Z}" --arg r "${8:-owner/repo}" \
+    '{id: $id, path: $p, head_branch: $b, event: $e, head_sha: $h, conclusion: $c, status: "completed",
+      created_at: "2026-12-25T01:00:00Z", updated_at: $u, head_repository: {full_name: $r}}'
+}
+runs() { # workflow run...
+  local f=$1 r; shift
+  printf '%s\n' "$@" | jq -sc '{workflow_runs: .}' > "$work/api/actions_workflows_${f}_runs"
+  for r in "$@"; do echo "$r" > "$work/api/actions_runs_$(jq .id <<< "$r")"; done
+}
+pull() { # number head commit-of-main [repo]
+  jq -nc --argjson n "$1" --arg h "$2" --arg m "$3" --arg r "${4:-owner/repo}" \
+    '[{number: $n, merge_commit_sha: $m, head: {sha: $h, repo: {full_name: $r}}}]' > "$work/api/commits_$3_pulls"
+}
+jobs() { # run tested-commit
+  jq -nc --arg n "units-report ($2)" '{total_count: 2, jobs: ([$n, "lane (core)"] | map({name: ., conclusion: "success"}))}' \
+    > "$work/api/actions_runs_$1_jobs"
+}
+tested() { # tested-commit commit-with-its-files
+  jq -nc --arg t "$(git -C "$work/origin" rev-parse "$2^{tree}")" '{tree: {sha: $t}}' > "$work/api/git_commits_$1"
+}
+main_is() { jq -nc --arg s "$1" '{object: {sha: $s}}' > "$work/api/git_ref_heads_main"; }
+missing=''
+reset() {
+  rm -rf "$work/api" && mkdir "$work/api"
+  missing=''
+  main_run=$(run_json 1 ci.yml main workflow_dispatch "$P" success)
+  pr_run=$(run_json 2 ci.yml h pull_request "$H" success)
+  night=$(run_json 3 nightly.yml main schedule "$P" failure)
+  ledger_run=$(run_json 4 unit-ledger.yml main workflow_run "$N" success)
+  runs ci.yml "$pr_run" "$main_run"
+  runs nightly.yml "$night"
+  runs unit-ledger.yml "$ledger_run"
+  local j
+  for j in 1 2 3 6 9; do jobs "$j" "$T"; done
+  tested "$T" "$M"
+  tested "$U" "$N"
+  pull 5 "$H" "$M"
+  echo '[]' > "$work/api/commits_${N}_pulls"
+  main_is "$M"
+  echo '{"artifacts": [{"id": 40, "name": "unit-ledger", "expired": false}]}' > "$work/api/actions_runs_4_artifacts"
+  rm -f "$work/new" && printf receipts > "$work/new" && (cd "$work" && python3 -m zipfile -c api/actions_artifacts_40_zip new)
+}
+check() { # name exit expected-lines [asked]
+  local status=0
+  rm -rf "$work/clone" "$work/temp" && mkdir "$work/temp"
+  : > "$work/output"
+  git clone -q "$work/origin" "$work/clone"
+  (cd "$work/clone" && PATH="$work/bin:$PATH" STUB_API="$work/api" STUB_MISSING="$missing" GITHUB_REPOSITORY=owner/repo \
+    RUNNER_TEMP="$work/temp" GITHUB_STEP_SUMMARY=/dev/null GITHUB_OUTPUT="$work/output" MITOS_GATE="$work/bin/gate" \
+    .github/scripts/unit-ledger.sh) > "$work/out" 2>&1 || status=1
+  if [ "$status" -ne "$2" ] || [ "$(grep -E '^(old|source) ' "$work/out" || true)" != "$3" ] ||
+    [ "$(cat "$work/output")" != "${4:-}" ]
+  then
+    echo "FAIL $1 (exit $status)"; cat "$work/out" "$work/output"; exit 1
+  fi
+  echo "ok   $1"
+}
+nl=$'\n'
+o="old receipts" a="source 1 success $P" n="source 3 failure $P" p="source 2 success $M"
+all="$o$nl$a$nl$n$nl$p" no_pr="$o$nl$a$nl$n" no_ci="$o$nl$n$nl$p" fresh="old none$nl$a$nl$n$nl$p"
+
+reset; check "main's runs, the merged pull request's run and the old ledger count" 0 "$all"
+
+# Which runs on main count.
+other_main() { runs ci.yml "$pr_run" "$1"; }
+reset; other_main "$(run_json 9 ci.yml main workflow_dispatch "$P" success "" fork/repo)"
+check "a fork's branch named main does not count" 0 "$no_ci"
+reset; other_main "$(run_json 9 ci.yml topic workflow_dispatch "$P" success)"
+check "another branch does not count" 0 "$no_ci"
+reset; other_main "$(run_json 9 ci.yml main pull_request "$P" success)"
+check "a pull request's run on a branch named main does not count as main's" 0 "$no_ci"
+reset; other_main "$(run_json 9 other.yml main workflow_dispatch "$P" success)"
+check "another workflow's run does not count" 0 "$no_ci"
+reset; other_main "$(run_json 9 ci.yml main workflow_dispatch "$D" success)"
+check "a run of a commit that main does not hold does not count" 0 "$no_ci"
+reset; other_main "$(run_json 9 ci.yml main workflow_dispatch "$P" cancelled)"
+check "a cancelled run is read, because one of its jobs may have failed" 0 "$o${nl}source 9 cancelled $P$nl$n$nl$p"
+reset; other_main "$(run_json 9 ci.yml main workflow_dispatch "$P" cancelled)"
+echo '{"total_count": 0, "jobs": []}' > "$work/api/actions_runs_9_jobs"
+check "a run that was cancelled before any job is read" 0 "$o${nl}source 9 cancelled $P$nl$n$nl$p"
+reset; other_main "$(jq -c '.id = 9 | .status = "in_progress"' <<< "$main_run")"
+check "a run that has not ended does not count" 0 "$no_ci"
+reset; other_main "$(run_json 9 ci.yml main workflow_dispatch "$P" failure 2026-12-25T00:59:59Z)"
+check "a run that ended before the old ledger's run began does not count again" 0 "$no_ci"
+reset; runs ci.yml "$pr_run" "$main_run" "$(run_json 9 ci.yml main workflow_dispatch "$N" failure)"
+check "each run that ended since then counts" 0 "$o$nl$a${nl}source 9 failure $N$nl$n$nl$p"
+
+# Which run of a pull request counts.
+reset; tested "$T" "$D"; check "a run that tested other files than main's commit does not count" 0 "$no_pr"
+reset; rm "$work/api/git_commits_$T"; check "a tested commit that GitHub does not know does not count" 0 "$no_pr"
+reset; jobs 2 main; check "a run that names no commit does not count" 0 "$no_pr"
+reset; runs ci.yml "$(run_json 9 ci.yml h pull_request "$H" success)" "$pr_run" "$main_run"; jobs 9 "$U"
+check "of two runs of one head, the one that tested main's files counts" 0 "$all"
+reset; runs ci.yml "$(run_json 9 ci.yml h pull_request "$H" cancelled)" "$pr_run" "$main_run"
+check "a cancelled run of the head is passed over" 0 "$all"
+reset; runs ci.yml "$(run_json 2 ci.yml h pull_request "$G" success)" "$main_run"
+check "a run of another head does not count" 0 "$no_pr"
+reset; runs ci.yml "$(run_json 2 ci.yml h workflow_dispatch "$H" success)" "$main_run"
+check "a run of the head that no pull request started does not count" 0 "$no_pr"
+reset; jq -c '.[0].merge_commit_sha = "x"' "$work/api/commits_${M}_pulls" > "$work/p" && mv "$work/p" "$work/api/commits_${M}_pulls"
+check "a pull request that another commit merged does not count" 0 "$no_pr"
+reset; pull 5 "$H" "$M" fork/repo; check "a fork's pull request does not count" 0 "$no_pr"
+reset; runs unit-ledger.yml "$(run_json 4 unit-ledger.yml main workflow_run "$P" success)"
+runs ci.yml "$(run_json 6 ci.yml g pull_request "$G" success)" "$pr_run" "$main_run"; pull 6 "$G" "$N"; jobs 6 "$U"
+check "each merge since the old ledger counts" 0 "$all${nl}source 6 success $N"
+
+# Which ledger counts.
+for bad in "topic workflow_dispatch $N success" "main workflow_run $N failure" "main pull_request $N success" "main push $D success"; do
+  read -r branch event at conclusion <<< "$bad"
+  reset; runs unit-ledger.yml "$(run_json 4 unit-ledger.yml "$branch" "$event" "$at" "$conclusion")"
+  check "a ledger of a $conclusion $event run on $branch at $(git -C "$work/origin" log -1 --format=%s "$at") does not count" 0 "$fresh"
+done
+for bad in '.name = "other"' '.expired = true'; do
+  reset; jq -c ".artifacts[0] |= ($bad)" "$work/api/actions_runs_4_artifacts" > "$work/p" && mv "$work/p" "$work/api/actions_runs_4_artifacts"
+  check "an artifact with $bad is no ledger" 0 "$fresh"
+done
+reset; echo broken > "$work/api/actions_artifacts_40_zip"
+check "a ledger that does not unpack counts as none" 0 "$fresh"
+reset; runs unit-ledger.yml; echo '{"workflow_runs": []}' > "$work/api/actions_workflows_unit-ledger.yml_runs"
+runs ci.yml "$pr_run" "$main_run" "$(run_json 9 ci.yml main workflow_dispatch "$N" success)"
+check "with no old ledger, only the newest run on main counts" 0 "$fresh"
+
+# When main runs the units with no receipt.
+reset; missing=u; check "a unit with no receipt starts a run" 0 "$all" run=true
+reset; missing=u; main_is "$N"; check "no run is started when main has moved" 0 "$all"
+reset; missing=u; runs ci.yml "$pr_run" "$main_run" "$(jq -c --arg m "$M" '.id = 9 | .status = "queued" | .head_sha = $m' <<< "$main_run")"
+check "no run is started when the commit already has one on main" 0 "$all"
+
+# Answers that are not whole, and errors.
+reset; echo '{"total_count": 2, "jobs": [{"name": "lane (core)", "conclusion": "success"}]}' > "$work/api/actions_runs_1_jobs"
+check "a list of jobs that is not whole fails" 1 ""
+reset; jq -nc '{total_count: 1, jobs: [{name: "x\nlane (core)", conclusion: "success"}]}' > "$work/api/actions_runs_1_jobs"
+check "a job name that holds a line break fails" 1 ""
+for f in actions_workflows_ci.yml_runs actions_runs_2 actions_runs_2_jobs "commits_${M}_pulls" actions_workflows_unit-ledger.yml_runs; do
+  reset; rm "$work/api/$f"; check "an API error on ${f/$M/main} fails" 1 ""
+  reset; echo '{}' > "$work/api/$f"; check "a wrong answer on ${f/$M/main} fails" 1 ""
+done

@@ -33,6 +33,7 @@ build|standalone_gate
 build|pack_tree
 core|.github/scripts/app-token.test.sh
 core|.github/scripts/nightly-baseline.test.sh
+core|.github/scripts/unit-ledger.test.sh
 core|.github/scripts/ci-on-main.test.sh
 core|python3 -I .github/scripts/prove.test.py
 core|lake exe mitos-gate imports

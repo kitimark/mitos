@@ -19,7 +19,7 @@ here. Git's index still lists every path, so the table is checked whole.
 
 namespace MitosGateTest.Suite.Units
 
-open MitosGate MitosGate.Workflow.UnitCache MitosGate.Workflow.Units
+open MitosGate MitosGate.Workflow MitosGate.Workflow.UnitCache MitosGate.Workflow.Units
 
 def names (k : Kind) (paths : List String) : List String :=
   ((found paths).filter (·.1 == k)).map (·.2) |>.mergeSort
@@ -60,6 +60,43 @@ def table (ctx : Context) (paths : List String) : CheckM Unit := do
     let left := if p.startsWith "tests/" then paths.filter (!·.startsWith "tests/contracts/")
       else paths.filter (· != p)
     expect s!"the table is wrong without {p}" !(problems left).isEmpty
+
+/-- Every unit runs in a lane of a run on `main`, and in one of a pull request's run. -/
+def lanes (ctx : Context) (paths : List String) : CheckM Unit := do
+  for flag in ["--lanes", "--pr-lanes"] do
+    let out ← IO.Process.run { cmd := (ctx.root / ".github/scripts/ci-lane.sh").toString, args := #[flag] }
+    let there := out.splitOn "\n"
+    let lost := (units paths).filter fun u => !(LaneResults.lanes u.name).any there.contains
+    expectEq s!"each unit has a lane of {flag}" (lost.map (·.name)) []
+    let used := (units paths).flatMap (LaneResults.lanes ·.name)
+    expectEq s!"each lane of {flag} runs a unit" ((there.filter (· != "")).filter (!used.contains ·)) []
+
+/-- `units ledger` on this checkout: a green run, the same run red, and an old ledger that was cut. -/
+def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
+  let unit := "gate-test/MitosGateTest/Suite/Imports.lean"
+  let update (old : String) (conclusion : String) : CheckM (String × List Ledger.Receipt) := do
+    let jobs := ["accept-0", "lean-tests-0"].map (s!"lane ({·})\t{conclusion}\n")
+    IO.FS.writeFile (dir / "run") (s!"7\t1000\t{conclusion}\n" ++ String.join jobs)
+    let root := ctx.root.toString
+    let out ← Workspace.runGate ctx.root #["units", "ledger", "2000", (dir / old).toString,
+      (dir / "new").toString, (dir / "missing").toString, (dir / "run").toString, root]
+    expectEq s!"units ledger exits 0: {out.stderr}" out.exitCode 0
+    let text ← IO.FS.readFile (dir / "new")
+    expect "what it writes reads back" (Ledger.read text).isSome
+    return (out.stdout, (Ledger.read text).getD [])
+  let (_, green) ← update "none" "success"
+  expect "a green lane gives its units a receipt" (green.any (·.unit == unit))
+  expect "a lane that did not run gives none" !(green.any (·.unit == "check/kernel"))
+  let missing := (← IO.FS.readFile (dir / "missing")).splitOn "\n"
+  expect "and it is missing" (missing.contains "check/kernel")
+  expect "a unit that passed is not missing" !(missing.contains unit)
+  IO.FS.writeFile (dir / "old") (Ledger.render green)
+  let (said, red) ← update "old" "failure"
+  expectEq "a red lane empties the ledger" red []
+  expectContains "and names the receipt" said s!"`{unit}` failed with the key that run 7 passed it with"
+  IO.FS.writeFile (dir / "cut") ((Ledger.render green).dropEnd 1).toString
+  let (said, _) ← update "cut" "failure"
+  expectContains "a ledger that was cut starts empty" said "The old ledger does not read"
 
 /-- The report on `c` and on `c` with the file `path` changed: whether each of `us` is unchanged. -/
 def changed (c : Checkout) (path : String) (us : List String) : CheckM (List Bool) := do
@@ -126,6 +163,8 @@ def suite : Suite where
   run ctx := do
     let c ← UnitsCli.graph ctx.root
     table ctx c.paths
+    lanes ctx c.paths
+    ledger ctx
     cases ctx c
     let run := ((units c.paths).find? (·.name == "check/run")).toList.flatMap (·.needs) |>.filterMap
       fun | .command n => some n | _ => none

@@ -117,6 +117,10 @@ def usage : String := s!"usage:
   mitos-gate units check <checkout>              fail when a suite has no row in the table of CI units
   mitos-gate units report <base> <head>          print which CI units of the checkout <head> depend on
                                                  nothing that differs from the checkout <base>
+  mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout>)...
+                                                 write the ledger <new> of the units that passed, from
+                                                 <old> and the job results of CI runs, and
+                                                 into <missing> the units it lacks
   mitos-gate units plan                          list what each CI unit of this checkout declares, in
                                                  .lake/units/plan/
   mitos-gate units run <unit> <command>...       run a command with only the files that the unit
