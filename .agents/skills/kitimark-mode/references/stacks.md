@@ -23,7 +23,8 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   one squash commit each (`docs/land.md`).
   If the stack is behind `main`, Land first replays the whole stack and pushes every branch in one atomic, leased push, so nobody rebases a stack only so
   that it can land. A handoff may ask the user to `/land` the highest PR of a stack whose PRs all
-  have a green `gate`, or a lower one to land only the PRs up to it. A conflict stops Land before
+  have a green `gate`, or a lower one to land only the PRs up to it. Either way no open PR of the stack may
+  be a draft (`references/pr-owner.md`, Draft until it can land). A conflict stops Land before
   it pushes. Then the stack's owner rebases the whole stack, or the root gives it to a PR owner,
   as it would a PR whose Land run stopped on a conflict.
   A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push

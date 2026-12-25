@@ -27,8 +27,9 @@ and replies, including on outside PRs. Never call your own work independently re
 3. Review the committed diff and draft PR body. Use **pre-pr-review** or specialist
    help where useful. Keep required independent model review, by another agent in the same
    session (`docs/process.md`, Trusted changes).
-4. Open the PR without asking, with `.claude/scripts/open-pr.sh --head <branch> --title <title>
-   --body-file <file>`. The session proxy adds a session link to the body of every PR create. The
+4. Open the PR as a draft without asking, with `.claude/scripts/open-pr.sh --draft --head <branch>
+   --title <title> --body-file <file>`, and keep it one until it can land (see Draft until it can
+   land). The session proxy adds a session link to the body of every PR create. The
    script reads the body back and cleans it. `check-no-session-link.sh` refuses any other command
    that creates a PR. The first revision in the body's edit history keeps the link, and only the user can delete it, in the
    browser. So the owner's report names the PR for that list (#91, call 3). Batch known fixes into one push.
@@ -45,6 +46,35 @@ and replies, including on outside PRs. Never call your own work independently re
 6. Check each review comment against the code. Answer every thread and leave security
    findings open for the owner. Keep `Closes #n` for finished work or `Part of #n` otherwise.
    Check every required result on the exact head.
+
+## Draft until it can land
+
+The owner reads "ready for review" as "I can `/land` this now", so a PR is a draft at all other
+times. This wins over the pstack files that say to open a PR ready (`playbooks/opening-a-pr.md` and
+`worker.md` of poteto-mode). CI runs on a draft as on any PR, and neither switch starts a run.
+
+- **Mark it ready** when all of this holds: `gate` and every other required check are green at the
+  exact head, the independent review of a trusted change is done, every thread is answered, the PR
+  has no conflict with its base (`mergeable` in `gh api repos/{owner}/{repo}/pulls/<n>`; read a
+  `null` again), and nothing else has to happen first, such as an answer from the owner or the
+  landing of a PR outside its stack. Being behind `main` is fine, because Land replays the PR.
+- **Turn it back to a draft** before you push to it, and as soon as you see a red check (step 5 says
+  what is not red), a conflict or an open blocking finding.
+- **A stack switches together.** Land refuses a stack while any open PR in it is a draft, even one
+  above the PR that the owner commands. So mark its PRs ready once all of them can land and the top
+  branch merges into `main` (`git merge-tree --write-tree origin/main <top>`), and turn all of them
+  back when one goes back. If the owner wants only the lower ones landed first, mark the whole
+  stack ready and name in the report the PRs that can land.
+- **A running `/land` comes first.** While any PR of the stack has `landing:queue` or `landing:now`,
+  turn none of its PRs back to a draft and add no draft to it, because Land stops on a draft. That
+  holds while CI runs again after Land's own push. If you have to push, step 1 applies. Once the
+  label is gone, the rules above apply again.
+- `/bench` refuses a draft too, and drops its result if the PR switches while it runs, so wait for
+  the run to end.
+
+`gh pr ready <n>` marks a PR ready and `gh pr ready <n> --undo` turns it back. A session that blocks
+GraphQL uses `gh api -X POST repos/{owner}/{repo}/pulls/<n>/ccr/ready_for_review` and
+`.../ccr/convert_to_draft` instead. Read `draft` back from the PR after a switch.
 
 ## Conflicts and outside branches
 

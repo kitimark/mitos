@@ -50,7 +50,9 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
 ## Ready to merge
 
 - A PR is ready when CI is green at its head: `gate` and every other required check, with every
-  review thread answered. Ordinary work never asks for a verdict, a PASS, a reviewer of a given model
+  review thread answered. Until the owner can land it, it stays a draft on GitHub
+  (`references/pr-owner.md`, Draft until it can land).
+  Ordinary work never asks for a verdict, a PASS, a reviewer of a given model
   or effort, or a claim of which model wrote the code. The machine checks stay in CI: the kernel,
   no `sorry`, the standard axioms, the comparator, the lint and the sandbox, the imports table,
   the package manifests and the cheat corpus (`docs/process.md`, What runs where). Who
