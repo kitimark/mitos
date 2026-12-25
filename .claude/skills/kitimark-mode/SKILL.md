@@ -12,8 +12,7 @@ that will merge, follow
 and `docs/process.md` take precedence over playbooks. One implementer may do the work directly.
 For PRs read `references/pr-owner.md`, for stacks also read `references/stacks.md`, and for
 coordinating multiple PRs or owner decisions see `references/root.md`. Review from the rules
-on `origin/main`. Agents must never enable auto-merge and never post a merge command. Only the trusted
-Land workflow may enable GitHub auto-merge, for a standalone PR after the owner's `/land`.
+on `origin/main`.
 
 ## Roles
 
@@ -24,31 +23,26 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
 
 ## Rounds
 
-- **Blocking only.** A round fixes only blocking findings, everywhere, playbooks included. A
-  finding blocks when a run at the head or a line of the diff shows it: a cheat the gate accepts,
-  a wrong result, a red check, a security check added or restored without the cheat case that
-  pins it (`docs/process.md`, Security fixes), or a doc line the PR made wrong. A new or changed decision function with no theorem or property test, and no line saying it is
-  glue, also blocks (`docs/process.md`, Libraries). A check, cheat
-  case, theorem or `expect` line that the diff removes or weakens also blocks. Examples are a
-  deleted case, `reject@N` relaxed to `reject`, or a check that a conflict resolution drops. These
-  block because weakening one is a spec change for the user. A
-  confidential key, token or ID in the diff or a post also blocks, and Handing over to the owner (`references/root.md`) rules
-  those out. A problem that `main` already has blocks only if the PR copies it, newly reaches it
-  or is meant to fix it. Everything else is minor. A PR that adds a check states its threat model
-  in its body before its first review, with a closed list of what is in scope and what is out of
-  scope. A list written or widened after a bypass turns up does not count. Only another way past
-  the added check, in a class the list rules out, is minor, and its reply quotes the list. Every
-  other kind of blocking finding above still blocks, such as a cheat that `main` rejects and the
-  head accepts. #153 ran 30 commits because each bot round found one more bash spelling of the
-  same call, and each one was fixed as blocking.
-- A line of a design, such as one in an issue or a PR body, blocks when it would make the builder
-  ship a red check, a wrong result, a hole inside the in-scope list of the design's own threat
-  model, or a check, cheat case, theorem or `expect` line removed or weakened. It also
-  blocks when it is a doc line the PR made wrong or holds a confidential key, token or ID. Every
-  other finding on a design is minor. A threat model written or changed after a finding turns up
-  does not count for that finding.
-- For ordinary and outside PRs follow the scope and follow-up rules in `docs/process.md`.
-  Keep fixes tied to acceptance cases and blocking findings, for as many iterations as needed.
+- **What blocks.** A round fixes only blocking findings, playbooks included, for as many iterations
+  as that takes. A finding blocks when a run at the head or a line of the diff shows one of these:
+  - something wrong gets accepted: the gate accepts a plugin, model or proof that it refuses on
+    `main`, or `gate` can be green while an acceptance check is skipped or fails;
+  - the diff removes or weakens a gate, a cheat, mutant or corpus case, an `expect` line, an oracle, a
+    pin of Lean, a library or vendored code, a statement in core, the contract or a model, or a
+    theorem about what a scan or a query answers, also by a conflict resolution. That is a spec
+    change, so it is the user's to ask for;
+  - a new check in the gate has no cheat case that pins it (`docs/process.md`, Security fixes);
+  - a wrong result, a red check, or a doc line that the PR made wrong;
+  - a new or changed decision lacks the theorem or test it needs (Lean first);
+  - a confidential key, token or ID in the diff or a post.
+- **Everything else is minor.** So is a problem that `main` already has, unless the PR copies it,
+  newly reaches it or is meant to fix it.
+- **Any other check** may go or be weakened, and the PR body says what went. Never remove one because
+  it went red, or one that a decision changed in the PR still needs. Add one only after the problem it
+  catches has happened, and name where. Drop a finding that asks for a check against a problem that
+  has not happened, and file no follow-up for it.
+- **A finding on a design** is advice, unless the design would make the gate accept something wrong
+  or holds a key, token or ID.
 
 ## Ready to merge
 
@@ -60,17 +54,12 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
   no `sorry`, the standard axioms, the comparator, the lint and the sandbox, the imports table,
   the package manifests and the cheat corpus (`docs/process.md`, What runs where). Who
   merges is in What stays with the user.
-- The implementer or coordinator may ask a verifier for a second look, such as on a
-  subtle proof or a security fix. The verifier reads the diff and CI evidence at the head
-  and reports findings to the implementer as blocking or minor (see Rounds). Instead of rerunning
-  the whole cheat corpus, read the `cheat-logs` artifact of the latest `ci` run at the head
-  whose cheat shards ran. Run only the cases the change adds or edits
-  (`lake exe mitos-gate cheats <case>...`). Return blocking findings to the implementer.
-- The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
-  with a plain `/land` comment. Leave auto-merge to Land and merge commands to the owner. Follow
-  `docs/process.md` for the merge method and checked head. Otherwise the root stops at merge-ready.
-  Stacked PRs also follow **Stacks**
-  (`references/stacks.md`).
+- Ask for a second look where it helps, such as on a subtle proof or a security fix. The verifier
+  reads the diff and the CI evidence at the head and reports findings as blocking or minor. Read the
+  `cheat-logs` artifact of the latest `ci` run at the head whose cheat shards ran, and run only the
+  cases that the change adds or edits (`lake exe mitos-gate cheats <case>...`).
+- Agents squash-merge ordinary PRs. The owner merges the ones that What stays with the user keeps.
+  An agent never posts a merge command and never enables auto-merge (`docs/land.md`).
 
 ## Stacks
 
@@ -100,13 +89,12 @@ This section is in `references/stacks.md`.
 
 ## Lean first
 
-- New logic goes in Lean with proved statements. Use fixtures or tests only for what cannot be
-  stated as a theorem.
-- A decision (a verdict, a plan, a schedule, a partition, a merge, a parse) in `gate/`, `eval/`,
-  `run/` or a model is a pure function with a theorem about it, proved against a library's model
-  where one fits (`docs/process.md`, Libraries). The IO driver around it stays thin.
-- When you are stuck on a proof, follow the escalation order in `docs/process.md`. If the statement looks
-  false, write the counterexample and open a spec PR. Do not bend the implementation.
+- A new decision (a verdict, a plan, a schedule, a partition, a merge, a parse) in `core/`, `gate/`,
+  `run/`, `eval/mutants/` or a model is a pure Lean function with a theorem or a property test, proved
+  against a library's model where one fits (`docs/process.md`, Libraries). The IO driver around it
+  stays thin. Elsewhere, such as `tools/`, `eval/score/` and scripts, an ordinary test is enough.
+- When you are stuck on a proof, follow the escalation order in `docs/process.md`. If the statement
+  looks false, write the counterexample and open a spec PR. Do not bend the implementation.
 - A file under `eval/cheats/` may contain `sorry` or `admit` when that is the attack its `expect`
   file says the gate rejects.
 

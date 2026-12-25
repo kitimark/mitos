@@ -3,23 +3,13 @@
 Follow `docs/process.md` from issue through verification. One implementer owns failures
 and replies, including on outside PRs. Never call your own work independently reviewed.
 
-1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled
-   ones. A fix the task does not need goes in its own PR. So does a security fix found while
-   reviewing a feature, when it does not depend on the feature's code. Keep the branch current by
-   rebasing onto `main`, not by merging `main` in. A move of `main` rebases no PR (#596), and no
-   agent rebases a PR only so that it can land. When the owner types `/land` on a PR that is
-   behind `main`, Land (`.github/workflows/land-command.yml`) replays it: it rebases the PR onto
-   `main` and pushes the replay with a lease pinned to the head the owner commanded.
-   On a standalone PR with pending checks, Land enables GitHub squash auto-merge. A later push
-   to a PR that a `/land` covers ends that command, waiting or running. Before pushing, check for
-   the `landing:queue` and `landing:now` labels, and tell the owner that the new head needs a new
-   `/land`. A conflict stops Land
-   before it pushes: the run fails with `local Git rebase failed`, and the branch stays as it was.
-   The PR then gets a PR owner (see `references/root.md`, Handing over to the owner), who rebases by
-   hand, resolves, reruns the checks and force-pushes with a lease. An outside agent's PR goes
-   back to that agent instead (see Outside branches). Land replays no fork's PR. For a PR in a GitHub stack, Land
-   replays the whole stack and merges the PR with every open PR below it (see
-   `references/stacks.md`, **Stacks**).
+1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled ones.
+   A fix that the task does not need goes in its own PR. To pick up `main`, rebase instead of merging
+   it in, and only when you need what is there: Land replays a PR that is behind (`docs/land.md`).
+   Before you push, check for the labels `landing:queue` and `landing:now`. A push ends that `/land`,
+   so tell the owner that the new head needs a new one. When a conflict stops Land, the PR's owner
+   rebases by hand, resolves it, reruns the checks and force-pushes with a lease. An outside agent's
+   PR goes back to that agent (see Outside branches).
 2. Before pushing, run locally the fast checks that are directly about the change
    (`docs/process.md`, What runs where). CI runs the full set.
    Prefer existing lemmas. Check coverage of changed decisions as described in
@@ -33,8 +23,8 @@ and replies, including on outside PRs. Never call your own work independently re
    script reads the body back and cleans it. `check-no-session-link.sh` refuses any other command
    that creates a PR. The first revision in the body's edit history keeps the link, and only the user can delete it, in the
    browser. So the owner's report names the PR for that list (#91, call 3). Batch known fixes into one push.
-5. When CI is red, reproduce the failure locally, fix it and push. Never weaken a theorem, gate or
-   cheat expectation to get green. That is a spec change, and it goes to the user. A `gate` that
+5. When CI is red, reproduce the failure locally, fix it and push. Never remove or weaken a
+   check, a theorem or a cheat expectation to get green. That is a spec change, and it goes to the user. A `gate` that
    was cancelled, or whose log says `prove` was still pending at the bound or concluded
    `cancelled`, is not red, unless a job of its run timed out. A job that hits `timeout-minutes`
    concludes `cancelled` too, and its annotation says it exceeded the maximum execution time.
@@ -80,7 +70,7 @@ GraphQL uses `gh api -X POST repos/{owner}/{repo}/pulls/<n>/ccr/ready_for_review
 
 - A conflict resolution is new content, not a rebase. A PR owner that resolved a conflict lists
   each resolved file in its report and confirms that every check either side added survives the
-  resolution. A check that a resolution drops is a blocking finding (see Rounds).
+  resolution, or says which one went (see Rounds).
 - **Outside branches.** Claude never pushes onto an outside agent's branch. Only the outside
   agent and Land, on the owner's `/land`, push there. A round, a rebase or a fix on an outside
   PR goes to its outside agent, and starting that agent stays with the user (see Outside the
