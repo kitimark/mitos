@@ -92,6 +92,8 @@ jobs:
             --cases-dir eval/mutants/cases-snapshot | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
           lake --dir eval/mutants exe mitos-mutants --paranoid --contract query \
             --cases-dir eval/mutants/cases-query | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
+          lake --dir eval/mutants exe mitos-mutants --paranoid --contract modules \
+            --cases-dir eval/mutants/cases-modules | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
           { echo '### Mutation testing'; echo '```'; cat "$RUNNER_TEMP/mutants.txt"; echo '```'; } \
             >> "$GITHUB_STEP_SUMMARY"
           exit "$status"

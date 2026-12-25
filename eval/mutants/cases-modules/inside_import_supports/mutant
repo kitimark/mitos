@@ -1,0 +1,5 @@
+why=Counts an import inside a repository as a support, though it leads to no other repository.
+breaks=repositories_exact
+file=Mitos/Impl/Modules/Impact.lean
+find=  impactBy (fun s => s.file != s.user) (ofRepos ss) x
+replace=  impactBy (fun _ => true) (ofRepos ss) x

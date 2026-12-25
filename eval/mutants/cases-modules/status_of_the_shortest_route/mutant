@@ -1,0 +1,5 @@
+why=Takes the status of a direct importer from its own import, so one whose longer route is confirmed is called inferred.
+breaks=impact_status
+file=Mitos/Impl/Modules/Impact.lean
+find=      status := if ok.get e.1 then .confirmed else .inferred }
+replace=      status := if ok.get e.1 && (e.2 != 1 || (own.get e.1).all fun s => s.file != x || s.status == .confirmed) then .confirmed else .inferred }

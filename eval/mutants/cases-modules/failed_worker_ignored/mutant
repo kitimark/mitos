@@ -1,0 +1,5 @@
+why=Takes a header for read although the worker that looks for imports failed on the file.
+breaks=coverage_exact
+file=Mitos/Impl/Modules/Coverage.lean
+find=  { get := fun f => read.get f && !kept.get f }
+replace=  { get := fun f => read.get f && (true || kept.get f) }

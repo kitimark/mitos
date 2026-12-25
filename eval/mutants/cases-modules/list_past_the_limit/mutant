@@ -1,0 +1,5 @@
+why=Gives the routes that it has when it stops at the limit, as if there were no more.
+breaks=routes_exact
+file=Mitos/Impl/Modules/Routes.lean
+find=      if limit < f.count then none else some ⟨f.routes.reverse, f.longer⟩
+replace=      some ⟨f.routes.reverse, f.longer⟩

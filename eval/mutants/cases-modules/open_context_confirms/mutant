@@ -1,0 +1,5 @@
+why=Confirms an import in a context whose files or packages are not all known.
+breaks=steps_exact
+file=Mitos/Impl/Modules/Steps.lean
+find=        if whole && !p.origin.isAI && files.length == 1 && (k.reasons p).isEmpty then .confirmed
+replace=        if !p.origin.isAI && files.length == 1 && (k.reasons p).isEmpty then .confirmed

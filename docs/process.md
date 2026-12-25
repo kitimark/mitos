@@ -54,10 +54,12 @@ For new statements:
   names constructors. The JSON codec has a set of its own: `Mitos.JsonText.Obligation`, the entry
   `json` and the cases of `eval/mutants/cases-json/`. So has the codec of query responses:
   `Mitos.Query.Obligation`, `response` and `eval/mutants/cases-response/`, the reader and writer
-  of snapshots: `Mitos.Snapshot.Obligation`, `snapshot` and `eval/mutants/cases-snapshot/`, and the function
-  that answers a request: `Mitos.Respond.Obligation`, `query` and `eval/mutants/cases-query/`. A spec that declares
-  another `Obligation` under `Mitos.Core` needs an entry in `named` there, or a line in `pending` with
-  the open issue that will add it. `mitos-gate core` fails without one.
+  of snapshots: `Mitos.Snapshot.Obligation`, `snapshot` and `eval/mutants/cases-snapshot/`, the function
+  that answers a request: `Mitos.Respond.Obligation`, `query` and `eval/mutants/cases-query/`, and the
+  programs behind `mitos impact` and `mitos path`: `Mitos.Modules.Obligation`, `modules` and
+  `eval/mutants/cases-modules/`. A spec that declares another `Obligation` under `Mitos.Core` needs
+  an entry in `named` there, or a line in `pending` with the open issue that will add it.
+  `mitos-gate core` fails without one.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
   namespace, so it changes no spec file. `lake exe mitos-gate core` checks that the proofs state
   exactly what the contract states.
