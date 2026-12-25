@@ -209,7 +209,7 @@ cheat_run() {
 # --- the jobs and lanes: flat lists of steps (ci-lane.test.sh pins them) ----------------------
 
 rules() {
-  step "Neutral skill tree matches the roster" python3 .agents/scripts/agents-skills.py check
+  step "The skill copies under .agents/ equal their sources" python3 .agents/scripts/agents-skills.py check
   step "Every relative link in the docs, and every repository path the rule files name, is in the tree" python3 -I .github/scripts/doc-links.py
   step "A dead link, a dead path and an empty listing fail that check" python3 -I .github/scripts/doc-links.test.py
   step "Vendor checks reject changed bytes, imports and unsafe metadata" .github/scripts/vendor-provenance.test.sh

@@ -41,14 +41,11 @@ git -C "$up" commit -qm three
 three=$(git -C "$up" rev-parse HEAD)
 
 clean=$work/clean
-mkdir -p "$clean/.claude/scripts" "$clean/.agents/scripts" "$clean/.agents/skills/kitimark-mode"
+mkdir -p "$clean/.claude/scripts" "$clean/.agents/scripts" "$clean"/{.claude,.agents}/skills/kitimark-mode
 cp "$here/.claude/scripts/sync-pstack.sh" "$here/.claude/scripts/check-pstack.sh" "$clean/.claude/scripts/"
 cp "$here/.agents/scripts/agents-skills.py" "$clean/.agents/scripts/"
-printf 'name\tclass\tsource\tinvocation\tcursor\tagents_sha256\tclaude_sha256\nkitimark-mode\trewrite\tnone\tnamed\tkept\t-\t-\n' \
-  > "$clean/.agents/scripts/agents-roster.tsv"
-kitimark='Follow docs/process.md and AGENTS.md. Spec paths go to the owner. The owner merges, and agents never post a merge command.'
-printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\n%s\n' "$kitimark" \
-  > "$clean/.agents/skills/kitimark-mode/SKILL.md"
+printf -- '---\nname: kitimark-mode\ndescription: The fixture rules.\n---\n\nFollow docs/process.md.\n' \
+  | tee "$clean"/{.claude,.agents}/skills/kitimark-mode/SKILL.md > /dev/null
 git -C "$clean" init -q
 git -C "$clean" add -A
 git -C "$clean" commit -qm base
@@ -177,7 +174,7 @@ run 0 "5 files in .claude/skills/pstack equal harness/pstack/claude-code at $two
 reset
 run 0 "$three" "$sync"
 reset
-printf 'beta\tmirror\tclaude\texplicit\tvendored\t-\t-\n' >> .agents/scripts/agents-roster.tsv
+mkdir .claude/skills/beta
 run 1 'upstream adds skill beta, which a mitos skill already names' "$sync" "$two"
 git diff --quiet -- "$v" || fail 'a refused sync changed the vendored folder'
 reset

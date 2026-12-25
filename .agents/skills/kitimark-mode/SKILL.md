@@ -62,9 +62,10 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
   whose cheat shards ran. Run only the cases the change adds or edits
   (`lake exe mitos-gate cheats <case>...`). Return blocking findings to the implementer.
 - The owner merges the PRs that What stays with the user keeps for them, on GitHub, by hand or
-  with a plain `/land` comment. Leave auto-merge to Land and merge commands to the owner. The merge
-  procedure for any other PR is in `docs/process.md`. Otherwise the root stops at merge-ready.
-  Stacked PRs also follow **Stacks** (`references/stacks.md`).
+  with a plain `/land` comment. Leave auto-merge to Land and merge commands to the owner. Follow
+  `docs/process.md` for the merge method and checked head. Otherwise the root stops at merge-ready.
+  Stacked PRs also follow **Stacks**
+  (`references/stacks.md`).
 
 ## Stacks
 

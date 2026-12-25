@@ -41,7 +41,7 @@ names "$dest/skills" -type d > "$work/old-skills"
 names "$dest/agents" -type f -name '*.md' > "$work/old-agents"
 names "$work/new/skills" -type d > "$work/new-skills"
 names "$work/new/agents" -type f -name '*.md' > "$work/new-agents"
-tail -n +2 .agents/scripts/agents-roster.tsv | cut -f1 | sort > "$work/mitos-skills"
+names .claude/skills -type d ! -name pstack > "$work/mitos-skills"
 clash=$(comm -12 "$work/new-skills" "$work/mitos-skills" | head -n 1)
 [ -z "$clash" ] || die "upstream adds skill $clash, which a mitos skill already names; rename the mitos skill first"
 for agent in $(comm -13 "$work/old-agents" "$work/new-agents"); do
