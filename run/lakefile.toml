@@ -1,5 +1,5 @@
 name = "mitos-run"
-defaultTargets = ["mitos", "mitos-run", "MitosRun", "RunTest", "mitos-run-test"]
+defaultTargets = ["mitos", "MitosRun", "RunTest", "mitos-run-test"]
 testDriver = "«mitos-run-test»"
 packagesDir = "../core/.lake/packages"
 requiresModuleSystem = true
@@ -17,10 +17,6 @@ name = "MitosRun"
 [[lean_exe]]
 name = "mitos"
 root = "Product"
-
-[[lean_exe]]
-name = "mitos-run"
-root = "Main"
 
 [[lean_lib]]
 name = "RunTest"

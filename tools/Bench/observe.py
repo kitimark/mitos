@@ -153,7 +153,7 @@ def sources(folder, rev, harness):
         raise ValueError("revision changes pinned inputs")
     snapshot(src, harness, [*pins, "lakefile.toml", "run/lakefile.toml"])
     configure_build(src)
-    program = snapshot(src, rev, ["gate", "run/Main.lean", "run/MitosRun", "run/MitosRun.lean",
+    program = snapshot(src, rev, ["gate", "run/Product.lean", "run/MitosRun", "run/MitosRun.lean",
                                    # What a scan reads below the root. An older revision has fewer.
                                    "run/lakefile-reviewed.tsv", "run/test-files-reviewed.tsv"])
     mounts = [(src, "/src", False)]
@@ -189,7 +189,7 @@ def check_plugins(root, expected):
 def build(toolchain, mounts, plugins, record):
     box = sandbox(toolchain, mounts)
     record("gate", box + ["lake", "build", "mitos-gate"], 1800)
-    record("runner", box + ["lake", "-d", "run", "build", "mitos-run"], 1800)
+    record("runner", box + ["lake", "-d", "run", "build", "mitos"], 1800)
     for plugin in plugins:
         record("worker-" + plugin, box + [".lake/build/bin/mitos-gate", "extract", "select",
                "--plugin", plugin, "--mitos-root", ".", "--workspace", "examples/acme",
@@ -251,7 +251,7 @@ def prepare(folder, harness, full, mirror, record):
     return dict(repos=sha(repos), sample=sha(table), workload=sha(workload))
 
 
-SUMMARY = re.compile(r"^mitos-run: (\d+) files, (\d+) failed, (\d+) skipped, (\d+) excluded, "
+SUMMARY = re.compile(r"^mitos: (\d+) files, (\d+) failed, (\d+) skipped, (\d+) excluded, "
                      r"(\d+) observations, (\d+) edges, (\d+) unresolved, exit \d+$", re.M)
 
 
@@ -292,7 +292,7 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
     mode = job["mode"]
     box = [(src, target, False) for src, target, _ in mounts]
     box += [(folder / "clones", "/clones", False), (folder / "repos.tsv", "/repos.tsv", False)]
-    cmd = ["run/.lake/build/bin/mitos-run", "graph", "--out", "/out/graph",
+    cmd = ["run/.lake/build/bin/mitos", "scan", "--out", "/out/graph",
            "--clones", "/clones", "--repos", "/repos.tsv", "--worker-cache", "workers", "--jobs", "4"]
     if mode != "first":
         cache = folder / ("results-" + job["side"])
@@ -307,16 +307,16 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
         # What the arm derives from its snapshot, outside the measured scan: every edge with its evidence
         # and every unresolved observation.
         record(label + "-answers", sandbox(toolchain, box) + ["sh", "-c",
-               "exec run/.lake/build/bin/mitos-run providers /out/graph/snapshot.jsonl "
+               "exec run/.lake/build/bin/mitos graph --snapshot /out/graph/snapshot.jsonl "
                "> /out/graph/answers.txt"], 600)
         text = raw.decode()
         selected, evidence = report(Path(tmp), text)
-    phases = [(name, int(ms)) for name, ms in re.findall(r"^mitos-run: phase (.+): (\d+) ms$", text, re.M)]
+    phases = [(name, int(ms)) for name, ms in re.findall(r"^mitos: phase (.+): (\d+) ms$", text, re.M)]
     required = ["fetch", "read blobs", "assemble", "write"] + [
         phase + " " + plugin for phase in ["select", "run"] for plugin in plugins]
     if any(sum(key == name for key, _ in phases) != 1 for name in required):
         raise ValueError("incomplete phase log")
-    cache = re.findall(r"^mitos-run: (\w+): (\d+) reused, (\d+) fresh$", text, re.M)
+    cache = re.findall(r"^mitos: (\w+): (\d+) reused, (\d+) fresh$", text, re.M)
     # ResultCache.run returns immediately on an empty selection. Full has no
     # ToyRequire inputs, but must still contain its select and run phases.
     expected = [] if mode == "first" else [name for name in plugins if name in selected]
@@ -325,7 +325,7 @@ def scan(toolchain, mounts, folder, job, full, plugins, record):
     if cache and sum(int(h) + int(m) for _, h, m in cache) != evidence["files"]:
         raise ValueError("cache size mismatch")
     hits = sum(int(h) for _, h, _ in cache)
-    shared = sum(map(int, re.findall(r"^mitos-run: \w+: (\d+) duplicate inputs shared$", text, re.M)))
+    shared = sum(map(int, re.findall(r"^mitos: \w+: (\d+) duplicate inputs shared$", text, re.M)))
     return dict(**metrics, job=job, evidence=evidence, phasesMs=phases, cacheHits=hits,
                 cacheByPlugin={k: dict(reused=int(h), fresh=int(m)) for k, h, m in cache},
                 duplicateInputs=shared, launches=evidence["files"] - hits - shared)

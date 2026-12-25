@@ -201,7 +201,7 @@ printf 'ok   every lane is listed, runs its checks and fails when one of them fa
     if "$inputs" check 2>/dev/null; then fail "runner accepted $1"; fi
   }
   GITHUB_SHA=wrong reject 'another commit'
-  for file in tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod} run/Product.lean run/Main.lean run/RunTest/Suite/Graph.lean; do
+  for file in tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod} run/Product.lean run/RunTest/Suite/Graph.lean; do
     mv "$file" "$scratch/omitted"
     reject "an omitted $file"
     mv "$scratch/omitted" "$file"

@@ -312,7 +312,7 @@ def bench (mode : String) (args : List String) : RunM UInt32 := do
       throw s!"{t.plugin} benchmark coverage is stale. Build it again from this checkout and toolchain."
     IO.println s!"{t.plugin} sources and Lean version match the benchmark."
     return 0
-  let a ← orAbort "arguments" (parseArgs ("graph" :: args))
+  let a ← orAbort "arguments" (parseArgs args)
   unless admissible a do
     throw "use the repository root and its default gate without --result-cache"
   if mode == "observe" then return (← measure t a false).code

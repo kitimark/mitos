@@ -13,7 +13,7 @@ namespace RunTest.Suite.Execution
 open MitosRun
 
 private def jobsFor (extra : List String) : Option Nat :=
-  (MitosRun.parseArgs (["graph", "--repos", "r", "--out", "o"] ++ extra)).toOption.map (·.jobs)
+  (MitosRun.parseArgs (["--repos", "r", "--out", "o"] ++ extra)).toOption.map (·.jobs)
 
 /-- Require the second group to run while the first is waiting. Bound the wait so an
 accidentally sequential implementation fails the test instead of hanging the suite. -/
@@ -180,7 +180,7 @@ private def cacheChecks : IO (List (String × Bool)) := do
 public def checks : IO (List (String × Bool)) := do
   let sizes := fun jobs n => (jobGroups jobs (List.range n)).map List.length
   let caching := fun (args : List String) =>
-    (MitosRun.parseArgs (["graph", "--repos", "r", "--out", "o"] ++ args)).toOption.map (·.resultCache)
+    (MitosRun.parseArgs (["--repos", "r", "--out", "o"] ++ args)).toOption.map (·.resultCache)
   return (← cacheChecks) ++ [
     ("result reuse requires a directory and the standard gate",
       caching [] == some none && caching ["--result-cache", "local"] == some (some (System.FilePath.mk "local")) &&

@@ -220,7 +220,7 @@ def load (dir work : FilePath) (accepted : Plugin) (context : String) : IO Index
     let some text := String.fromUTF8? bytes | throw (IO.userError "bad encoding")
     return (decode accepted.types context text).toOption.getD {}
   catch e =>
-    if ← file.pathExists then IO.eprintln s!"mitos-run: ignoring the cached {plugin} entry: {e}"
+    if ← file.pathExists then IO.eprintln s!"mitos: ignoring the cached {plugin} entry: {e}"
     return {}
 
 def save (dir : FilePath) (plugin text : String) : IO Unit := do
@@ -292,12 +292,12 @@ def run (dir work : FilePath) (called : Plugin) (gate : String) (srcs : List Sou
   let slots := List.zipWith (lookup called index) srcs keys
   let missing := (srcs.zip slots).filterMap fun (src, slot) =>
     if slot.isNone then some src else none
-  IO.eprintln s!"mitos-run: {plugin}: {srcs.length - missing.length} reused, {missing.length} fresh"
+  IO.eprintln s!"mitos: {plugin}: {srcs.length - missing.length} reused, {missing.length} fresh"
   let fresh ← extract missing
   let some rows := fill slots fresh | throw s!"{plugin}: inconsistent result count"
   unless missing.isEmpty do
     try save dir plugin (encode called.types context keys rows)
-    catch e => IO.eprintln s!"mitos-run: could not save {plugin} results: {e}"
+    catch e => IO.eprintln s!"mitos: could not save {plugin} results: {e}"
   return rows
 
 end MitosRun.ResultCache

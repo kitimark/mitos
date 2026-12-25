@@ -23,15 +23,13 @@ no answer: every command derives its answers from the evidence when it reads the
   unless the local clones already contain them.
 - **Build or contribute.** Follow [local setup](../docs/process.md#4-local-setup)
   to install the toolchain and enable the sandbox. The commands below build
-  both executables. The [acceptance process](../docs/process.md) and proof
+  the gate and `mitos`. The [acceptance process](../docs/process.md) and proof
   checks are for authors. The optional independent evidence replay uses
   Git, jq and the standard Unix tools listed in [check-evidence.sh](check-evidence.sh).
 
-Existing scripts can still build `lake --dir run build mitos-run` and call
-`mitos-run graph`, which is `mitos scan` with the same arguments, snapshot, diagnostic prefix
-and exit codes. The benchmark calls `mitos-run providers <file>`, which prints what
-`mitos graph --snapshot <file>` does. Both go once the benchmark uses `mitos` (#1366). Changing executables can cause a result-cache
-miss because its entries include a digest of the executable.
+The `mitos-run` program is gone (#1366). `mitos scan` takes the arguments of `mitos-run graph` and gives the
+same snapshot and exit codes, and its messages start with `mitos:`. A new build of `mitos` can cause a
+result-cache miss because its entries include a digest of the executable.
 
 ## Local example
 

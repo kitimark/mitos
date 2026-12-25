@@ -68,17 +68,17 @@ with tempfile.TemporaryDirectory() as temp:
 
     (root / "clones").mkdir()
     (root / "repos.tsv").write_text("input\n")
-    runner = root / "src/run/.lake/build/bin/mitos-run"
+    runner = root / "src/run/.lake/build/bin/mitos"
     runner.parent.mkdir(parents=True)
     runner.write_text("""#!/usr/bin/python3 -I
 import os, sys
 from pathlib import Path
 assert "OUTSIDE" not in os.environ
 assert not Path("/src/.git").exists()
-if sys.argv[1:] == ["providers", "/out/graph/snapshot.jsonl"]:
+if sys.argv[1:] == ["graph", "--snapshot", "/out/graph/snapshot.jsonl"]:
     print("the answers")
     sys.exit()
-assert sys.argv[1:] == ["graph", "--out", "/out/graph", "--clones", "/clones", "--repos", "/repos.tsv",
+assert sys.argv[1:] == ["scan", "--out", "/out/graph", "--clones", "/clones", "--repos", "/repos.tsv",
                         "--worker-cache", "workers", "--jobs", "4"]
 assert Path("/repos.tsv").read_text() == "input\\n"
 try:
@@ -94,8 +94,8 @@ for phase in ["fetch", "read blobs", "assemble", "write"] + [
         f"{k} {p}" for k in ["select", "run"] for p in [
             "DeployBinding", "GhaUses", "GoEnv", "GoGrpcClient", "GoGrpcConn", "GoGrpcServer", "GoGrpcStub",
             "GoImport", "GoMod", "LeanImport", "ProtoRpc", "ToyRequire"]]:
-    print(f"mitos-run: phase {phase}: 1 ms")
-print("mitos-run: 0 files, 0 failed, 0 skipped, 0 excluded, 0 observations, 0 edges, 0 unresolved, exit 0")
+    print(f"mitos: phase {phase}: 1 ms")
+print("mitos: 0 files, 0 failed, 0 skipped, 0 excluded, 0 observations, 0 edges, 0 unresolved, exit 0")
 """)
     runner.chmod(0o755)
     mounts = [(root / "src", "/src", False)]
@@ -117,7 +117,7 @@ print("mitos-run: 0 files, 0 failed, 0 skipped, 0 excluded, 0 observations, 0 ed
             raise AssertionError("accepted a bad summary")
         shutil.rmtree(out)
 
-    said = "mitos-run: {} files, 0 failed, 0 skipped, 0 excluded, {} observations, 0 edges, 0 unresolved, exit 0\n"
+    said = "mitos: {} files, 0 failed, 0 skipped, 0 excluded, {} observations, 0 edges, 0 unresolved, exit 0\n"
     given = dict(kind="file", extractor="GoMod", end="read", blob="0", found=[{}])
     refuse([given], "", "incomplete summary")
     refuse([given], said.format(1, 1) * 2, "incomplete summary")
