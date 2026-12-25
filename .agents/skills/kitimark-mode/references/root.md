@@ -26,12 +26,10 @@ to the branch owner. Never post a merge command for the owner.
 - While CI or the implementer can proceed independently, keep the blocker and next action
   on the issue or PR. Give requested summaries directly. Do not duplicate status in milestones.
   Only a concrete outstanding risk needs a follow-up.
-- **Milestones and issues.** Set one topic milestone when filing each issue. Follow-ups
-  inherit the topic. Open a new topic only on the user's word. The issues of a phase are its work
-  list; `plan/phase-N.md` lists no tasks. Only the coordinator maintains a phase milestone's
-  description: the goal, a link to the plan on `main` and the next step. The exit criteria stay in
-  the plan and are not copied. Check that a
-  replacement actually settles any outstanding owner decision before closing an old proposal.
+- **Milestones and issues.** Give an issue the topic milestone that fits, or none. The issues of a
+  phase are its work list; `plan/phase-N.md` lists no tasks. Only the coordinator maintains a phase
+  milestone's description: the goal, a link to the plan on `main` and the next step. The exit criteria
+  stay in the plan and are not copied. Check that a replacement actually settles any outstanding owner decision before closing an old proposal.
 - **Plan-time designs.** When useful, capture design decisions and dependencies in the issue.
   Hand changes to trusted meaning or enforcement to the owner for merge.
 

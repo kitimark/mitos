@@ -19,6 +19,9 @@ blocking or minor (kitimark-mode's Rounds and Ready to merge).
 
 ## When you build
 
+Try a change, get it merged, then fix or harden it when a problem really happens
+([Try first, harden later](docs/process.md#try-first-harden-later)).
+
 To try an idea, follow [Experiments](docs/process.md#experiments). For a change that will merge,
 follow [Ordinary changes](docs/process.md#ordinary-changes) on every host. One implementer owns the
 issue and PR. For a trusted change, also follow the owner rules there and in kitimark-mode, What
