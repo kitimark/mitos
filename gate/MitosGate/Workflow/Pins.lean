@@ -3,7 +3,6 @@ module
 public import MitosGate.Yaml
 public import MitosGate.Workflow.AppTokenPins
 public import MitosGate.Workflow.LandCommandPins
-public import MitosGate.Workflow.CiPins
 public import MitosGate.Workflow.ComparatorPins
 public import MitosGate.Util
 import all MitosGate.Workflow.AppTokenPins
@@ -27,14 +26,13 @@ def Inputs.unprivilegedWorkflows (i : Inputs) : List Doc :=
 def holds (i : Inputs) : Prop :=
   LandCommandPins.holds i.land = true ∧
     AppTokenPins.holds i.land i.unprivilegedWorkflows ∧
-    CiPins.holds i.ci ∧ ComparatorPins.holds i.nightly i.canary
+    ComparatorPins.holds i.nightly i.canary
 
 def check (i : Inputs) : Except String Unit :=
   if !LandCommandPins.holds i.land then .error "mint.land" else
-  match AppTokenPins.check i.land i.unprivilegedWorkflows, CiPins.check i.ci with
-  | .error rule, _ => .error rule
-  | _, .error rule => .error rule
-  | .ok (), .ok () => ComparatorPins.check i.nightly i.canary
+  match AppTokenPins.check i.land i.unprivilegedWorkflows with
+  | .error rule => .error rule
+  | .ok () => ComparatorPins.check i.nightly i.canary
 
 theorem check_sound (h : check i = .ok ()) : holds i := by
   unfold check at h
@@ -42,12 +40,8 @@ theorem check_sound (h : check i = .ok ()) : holds i := by
   · contradiction
   next good =>
     refine ⟨by simpa using good, ?_⟩
-    cases hm : AppTokenPins.check i.land i.unprivilegedWorkflows <;>
-      cases hc : CiPins.check i.ci <;>
-      simp_all
-    rename_i um uc
-    cases um; cases uc
-    exact ⟨AppTokenPins.check_sound hm, CiPins.check_sound hc, ComparatorPins.check_sound h⟩
+    cases hm : AppTokenPins.check i.land i.unprivilegedWorkflows <;> simp_all
+    exact ⟨AppTokenPins.check_sound hm, ComparatorPins.check_sound h⟩
 
 theorem check_no_unprivileged_mint (h : check i = .ok ()) :
     AppTokenPins.mintCount i.unprivilegedWorkflows = 0 :=

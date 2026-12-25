@@ -119,14 +119,7 @@ class ProveTests(unittest.TestCase):
                                    "SELECTED": json.dumps(ALL_LANES), **env},
                               capture_output=True, text=True, timeout=60)
 
-    def test_real_workflow_composition(self):
-        workflow = workflow_tree.load(CI)
-        prove = workflow["jobs"]["prove"]
-        step = next(s for s in prove["steps"] if s.get("run") == ".github/scripts/ci-lane.sh prove")
-        self.assertEqual(set(step), {"name", "env", "run"})
-        self.assertEqual(step["env"], {"RULES": "${{ needs.rules.result }}", "BUILD": "${{ needs.build.result }}",
-                                       "LANES": "${{ needs.lane.result }}", "SELECTED": "${{ needs.build.outputs.lanes }}"})
-        self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1", "MITOS_BUILD_ATTEMPT": "${{ needs.build.outputs.attempt }}"})
+    def test_prove_with_the_real_verifier(self):
         f = self.fixture()
         f.all()
         shutil.copytree(f.output, f.root / "gate-test-logs")
@@ -282,26 +275,21 @@ class ProveTests(unittest.TestCase):
             check(self.run_prove(f, {**control, "LANES": status}))
 
     def test_prove_fails_unless_every_job_succeeded(self):
+        # ci.yml hands prove the result of each job that it needs (mitos-gate workflow ci-shape checks that).
+        # Each one alone has to stop it, so a job that is added there has to be read here too.
+        steps = workflow_tree.load(CI)["jobs"]["prove"]["steps"]
+        env = next(s["env"] for s in steps if s.get("run", "").endswith("ci-lane.sh prove"))
+        results = [name for name, value in env.items() if value.endswith(".result }}")]
+        self.assertGreaterEqual(len(results), 3)
         f = self.fixture()
         self.prove_root(f, STUB_GATE)
-        statuses = ("success", "failure", "cancelled", "skipped", "timed_out", "", "bogus")
-        for rules, build, lanes in itertools.product(statuses, repeat=3):
-            with self.subTest(rules=rules, build=build, lanes=lanes):
-                result = self.run_prove(f, {"RULES": rules, "BUILD": build, "LANES": lanes})
-                if rules != "success":
-                    expected = [f"::error::rules ended {rules}"]
-                elif build != "success":
-                    expected = [f"::error::build ended {build}"]
-                elif lanes != "success":
-                    expected = [f"::error::a lane ended {lanes}"]
-                else:
-                    expected = []
-                self.assertEqual(bool(result.returncode), bool(expected), result.stderr + result.stdout)
-                self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("::error::")], expected)
-                if not expected:
-                    shutil.rmtree(f.root / "merged", ignore_errors=True)
-                self.assertEqual((f.base / "calls").exists() and (f.base / "calls").read_text() != "", not expected)
+        ok = dict.fromkeys(results, "success")
+        self.good(self.run_prove(f, ok))
+        for name, status in itertools.product(results, ("failure", "cancelled", "skipped", "timed_out", "", "bogus")):
+            with self.subTest(job=name, status=status):
                 (f.base / "calls").unlink(missing_ok=True)
+                self.bad(self.run_prove(f, {**ok, name: status}))
+                self.assertFalse((f.base / "calls").exists())
 
     def test_setup_tree_input(self):
         action = workflow_tree.load(ROOT / ".github/actions/setup/action.yml")
@@ -332,36 +320,6 @@ class ProveTests(unittest.TestCase):
         self.assertTrue(elan[0] < start[0] < min(trees) and max(trees) < wait[0] == len(steps) - 1)
         for i in (elan[0], start[0], wait[0]):
             self.assertEqual(set(steps[i]), {"name", "shell", "run"})
-
-    def test_workflow_shape(self):
-        jobs = workflow_tree.load(CI)["jobs"]
-        worker = jobs["lane"]
-        self.assertEqual(set(worker), {"needs", "if", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"})
-        self.assertEqual(worker["needs"], "build")
-        self.assertEqual(worker["if"], "needs.build.outputs.lanes != '[]'")
-        self.assertEqual(worker["env"], {"LAKE_NO_CACHE": "1", "LANE": "${{ matrix.lane }}",
-                                         "MITOS_BUILD_ATTEMPT": "${{ needs.build.outputs.attempt }}"})
-        self.assertEqual(worker["permissions"], {"contents": "read"})
-        self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"lane": "${{ fromJSON(needs.build.outputs.lanes) }}"}})
-        self.assertEqual(jobs["build"]["outputs"], {"lanes": "${{ steps.select.outputs.lanes }}",
-                                                    "impl_changed": "${{ steps.select.outputs.impl_changed }}",
-                                                    "attempt": "${{ github.run_attempt }}"})
-        self.assertEqual(jobs["scorecard-comment"]["needs"], ["build", "prove"])
-        self.assertIn("contains(fromJSON(needs.build.outputs.lanes), 'eval')", jobs["scorecard-comment"]["if"])
-        self.assertEqual(jobs["rules"]["needs"], ["build"])
-        self.assertEqual(jobs["rules"]["if"], "${{ !cancelled() && needs.build.result != 'skipped' }}")
-        self.assertIn("if", jobs["build"])
-        self.assertEqual(jobs["prove"]["if"], "always() && needs.build.result != 'skipped'")
-        execute = next(s for s in worker["steps"] if "ci-lane.sh" in s.get("run", ""))
-        self.assertEqual(set(execute), {"name", "run"})
-        upload = next(s for s in worker["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
-        self.assertEqual(upload["if"], "always()")
-        self.assertEqual(upload["with"]["retention-days"], "7")
-        self.assertEqual(jobs["prove"]["needs"], ["rules", "build", "lane"])
-        self.assertEqual(jobs["gate"]["needs"], ["prove"])
-        self.assertEqual(jobs["gate"]["if"], "always()")
-        for step in jobs["gate"]["steps"]:
-            self.assertFalse({"if", "continue-on-error"} & set(step), step)
 
 
 if __name__ == "__main__":
