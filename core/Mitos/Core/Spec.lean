@@ -26,6 +26,9 @@ public import Mitos.Core.Spec.Rules.Grpc.Examples
 public import Mitos.Core.Spec.Rules.Binding
 public import Mitos.Core.Spec.Rules.Binding.Theorems
 public import Mitos.Core.Spec.Rules.Binding.Examples
+public import Mitos.Core.Spec.Rules.Source
+public import Mitos.Core.Spec.Rules.Source.Theorems
+public import Mitos.Core.Spec.Rules.Source.Examples
 public import Mitos.Core.Spec.Rules.Version
 public import Mitos.Core.Spec.Modules
 public import Mitos.Core.Spec.Modules.Obligation

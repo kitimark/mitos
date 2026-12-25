@@ -185,12 +185,10 @@ theorem mem_toModule {I : Inputs} {ps c : List Placed} {s : Placed} :
     · exact ⟨h.gap.2.2, h.types.2.2, h.governs, by simp, trivial⟩
 
 /-- A chain with one step more. -/
-private theorem mem_snoc {ps c : List Placed} {steps : List Step} {st : Step} {s : Placed}
+theorem mem_snoc {ps c : List Placed} {steps : List Step} {st : Step} {s : Placed}
     (hs : steps ≠ []) : c ∈ chainsAt ps (steps ++ [st]) s ↔
       ∃ d ∈ chainsAt ps steps s, ∃ p ∈ ps, st.takes d p = true ∧ c = d ++ [p] := by
-  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hs
-  simp only [List.cons_append, mem_chainsAt, mem_extend_append, mem_extend_cons, mem_extend_nil]
-  grind
+  simp only [mem_chainsAt_append hs, mem_extend_cons, mem_extend_nil]
 
 theorem mem_toWorkload {I : Inputs} {ps c : List Placed} {env : String} {s : Placed} :
     c ∈ chainsAt ps (toWorkload I env) s ↔ ∃ n a m w, c = [s, n, a, m, w] ∧ Client I ps s n a m ∧
@@ -210,31 +208,32 @@ theorem Client.asks {I : Inputs} {ps : List Placed} {s n a m : Placed} (h : Clie
     (env : String) : (table I).asks (.destination env) s = true := by
   simp [table, Grpc.table, h.call]
 
+theorem mem_destinationSteps {I : Inputs} {ps c : List Placed} {env : String} {s : Placed} :
+    c ∈ chainsAt ps (destinationRule I env).steps s ↔ ∃ n a m w b, c = [s, n, a, m, w, b] ∧
+      Client I ps s n a m ∧ Runs I ps env s m w ∧ Binds ps env n w b := by
+  rw [show (destinationRule I env).steps = toWorkload I env ++ [bindingStep env] from rfl,
+    mem_snoc (by simp [toWorkload])]
+  constructor
+  · rintro ⟨_, hd, b, hb, ht, rfl⟩
+    obtain ⟨n, a, m, w, rfl, h1, h2⟩ := mem_toWorkload.1 hd
+    exact ⟨n, a, m, w, b, rfl, h1, h2, (bindingStep_iff (c := [s, n, a, m, w]) rfl rfl).1 ⟨hb, ht⟩⟩
+  · rintro ⟨n, a, m, w, b, rfl, h1, h2, h3⟩
+    obtain ⟨hb, ht⟩ := (bindingStep_iff (c := [s, n, a, m, w]) rfl rfl).2 h3
+    exact ⟨_, mem_toWorkload.2 ⟨n, a, m, w, rfl, h1, h2⟩, b, hb, ht, rfl⟩
+
 theorem mem_destination {I : Inputs} {ps : List Placed} {env : String} {s : Placed} {d : Derivation} :
     d ∈ derivations (table I) ps (.destination env) s ↔ d.rule = destinationRule I env ∧
       ∃ n a m w b, d.chain = [s, n, a, m, w, b] ∧ Client I ps s n a m ∧ Runs I ps env s m w ∧
         Binds ps env n w b := by
-  have key (c : List Placed) : c ∈ chainsAt ps (destinationRule I env).steps s ↔
-      ∃ n a m w b, c = [s, n, a, m, w, b] ∧ Client I ps s n a m ∧ Runs I ps env s m w ∧
-        Binds ps env n w b := by
-    rw [show (destinationRule I env).steps = toWorkload I env ++ [bindingStep env] from rfl,
-      mem_snoc (by simp [toWorkload])]
-    constructor
-    · rintro ⟨_, hd, b, hb, ht, rfl⟩
-      obtain ⟨n, a, m, w, rfl, h1, h2⟩ := mem_toWorkload.1 hd
-      exact ⟨n, a, m, w, b, rfl, h1, h2, (bindingStep_iff (c := [s, n, a, m, w]) rfl rfl).1 ⟨hb, ht⟩⟩
-    · rintro ⟨n, a, m, w, b, rfl, h1, h2, h3⟩
-      obtain ⟨hb, ht⟩ := (bindingStep_iff (c := [s, n, a, m, w]) rfl rfl).2 h3
-      exact ⟨_, mem_toWorkload.2 ⟨n, a, m, w, rfl, h1, h2⟩, b, hb, ht, rfl⟩
   simp only [mem_derivations, table, List.mem_singleton]
   constructor
   · rintro ⟨-, hr, hc⟩
     rw [hr] at hc
-    exact ⟨hr, (key _).1 hc⟩
+    exact ⟨hr, mem_destinationSteps.1 hc⟩
   · rintro ⟨hr, n, a, m, w, b, hc, h⟩
     refine ⟨h.1.asks env, hr, ?_⟩
     rw [hr]
-    exact (key _).2 ⟨n, a, m, w, b, hc, h⟩
+    exact mem_destinationSteps.2 ⟨n, a, m, w, b, hc, h⟩
 
 /-- **A target is the service of a binding**: the call is made on a connection whose variable the binding
 names, in the program that the binding's workload runs in that environment. Every such binding answers, so
@@ -294,7 +293,7 @@ theorem destination_anchored {I : Inputs} {rs : List Run.Reading} {env : String}
 
 /-! ## Nothing vanishes -/
 
-private theorem open_of {T : Table} {ps : List Placed} {q : Question} {s : Placed} {D : Debt}
+theorem open_of {T : Table} {ps : List Placed} {q : Question} {s : Placed} {D : Debt}
     {c : List Placed} (hq : T.asks q s = true) (hD : D ∈ T.debts q) (hc : c ∈ chainsAt ps D.upto s)
     (hw : ∀ w ∈ D.ways, extend (ps.filter (!·.origin.isAI)) w c = []) :
     ∃ x ∈ unlinkedAt T ps q s, x.support = ids c := by
@@ -447,14 +446,17 @@ def ownTypes : List String :=
   ["grpc.connection", "grpc.connection-gap", "go.main", "deploy.workload", "deploy.binding",
     "deploy.binding-gap"]
 
-/-- No step of the other questions reads one of them. -/
-theorem grpc_reads {I : Inputs} : ∀ q, ∀ st ∈ ((Grpc.table I).paths q).flatten ++
-    ((Grpc.table I).debts q).flatMap (·.ways.flatten), ∀ type ∈ st.types ++ st.gaps, type ∉ ownTypes := by
-  refine Grpc.forall_steps (P := fun st => ∀ type ∈ st.types ++ st.gaps, type ∉ ownTypes)
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
+/-- No step of the other questions reads one of them, wherever it stands. -/
+theorem unread_part {I : Inputs} {st : Step} (part : Grpc.Part I st) :
+    ∀ type ∈ st.types ++ st.gaps, type ∉ ownTypes := by
+  cases part <;>
     simp [Grpc.callStep, Grpc.importStep, Inputs.lineStep, Inputs.moduleStep, Inputs.arrive,
       Grpc.stubMethod, Grpc.regStep, Grpc.stubService, Grpc.sameOperation, Grpc.handlerStep, Grpc.method,
       Grpc.rpcStep, step, ownTypes]
+
+theorem grpc_reads {I : Inputs} : ∀ q, ∀ st ∈ ((Grpc.table I).paths q).flatten ++
+    ((Grpc.table I).debts q).flatMap (·.ways.flatten), ∀ type ∈ st.types ++ st.gaps, type ∉ ownTypes :=
+  fun q st h => unread_part (Grpc.table_parts q st h)
 
 /-- **A missing binding hides no server.** Without the deployment files and the connections, the
 operation, the contract, the registrations and the definitions are the same. -/
@@ -480,14 +482,21 @@ theorem registrations_unbound {I : Inputs} {S : Scan} {q : Question} {s : Placed
 
 /-! ## The table is well formed -/
 
-/-- What holds of each of its own steps holds of every step behind the question of a target. -/
-theorem forall_steps {I : Inputs} {env : String} {P : Step → Prop} (call : P callStep)
-    (connection : P connectionStep) (main : P mainStep) (module_ : P (moduleStep I))
-    (workload : P (workloadStep I env)) (binding : P (bindingStep env)) (any : P (anyBindingStep env))
-    (other : P (otherStep I env)) :
-    ∀ steps ∈ (table I).paths (.destination env), ∀ st ∈ steps, P st := by
-  simp [Table.paths, table, destinationRule, bindDebt, programDebt, otherDebt, toWorkload, toModule, call,
-    connection, main, module_, workload, binding, any, other]
+/-- The kinds of steps behind the question of a target. -/
+inductive Part (I : Inputs) (env : String) : Step → Prop
+  | call : Part I env callStep
+  | connection : Part I env connectionStep
+  | main (i : Nat) : Part I env (mainStep i)
+  | module_ (i : Nat) : Part I env (moduleStep I i)
+  | workload : Part I env (workloadStep I env)
+  | binding : Part I env (bindingStep env)
+  | any : Part I env (anyBindingStep env)
+  | other : Part I env (otherStep I env)
+
+theorem table_parts {I : Inputs} {env : String} :
+    ∀ steps ∈ (table I).paths (.destination env), ∀ st ∈ steps, Part I env st := by
+  simp [Table.paths, table, destinationRule, bindDebt, programDebt, otherDebt, toWorkload, toModule,
+    Part.call, Part.connection, Part.main, Part.module_, Part.workload, Part.binding, Part.any, Part.other]
 
 theorem rules_grpc {I : Inputs} {q : Question} (hq : ∀ env, q ≠ .destination env) :
     (table I).rules q = (Grpc.table I).rules q := by
@@ -531,8 +540,7 @@ theorem table_ok (I : Inputs) : (table I).Ok where
           t ∈ (step ts near ok gs gapOk join).gaps ∨ t ∈ (step ts near ok gs gapOk join).waived := by
         intro t ht
         by_cases hg : t ∈ gs <;> simp [step, ht, hg]
-      exact forall_steps (P := fun st => ∀ t ∈ Grpc.gapTypes, t ∈ st.gaps ∨ t ∈ st.waived)
-        h h h h h h h h steps hs st (List.mem_of_mem_tail hst)
+      cases table_parts steps hs st (List.mem_of_mem_tail hst) <;> exact h
     · refine (Grpc.table_ok I).gaps_named q steps ?_ st hst
       cases q <;> first | exact absurd ⟨_, rfl⟩ h | exact hs
   dependency_ident s h := by simp [table, Grpc.table] at h
@@ -551,94 +559,108 @@ def Hides (g h : Placed) : Prop :=
       (h.obs.type = "deploy.binding" ∨ h.obs.type = "deploy.workload" ∧ text g "key" = none) ∧
       ∀ n ∈ ["environment", "workload", "key"], ∀ x, text g n = some x → text h n = some x))
 
-private theorem allows_of {g h : Placed} {n : String} {t : Option String}
+theorem allows_of {g h : Placed} {n : String} {t : Option String}
     (hh : ∀ x, text g n = some x → text h n = some x) (ht : text h n = t) : allows g n t = true := by
   unfold allows
   cases hg : text g n with
   | none => rfl
   | some x => simp [← ht, hh x hg]
 
-/-- **No gap that can hide a step is passed over**, for a target and for the other four questions. So
-`gaps_sufficient` holds of the whole table. -/
+/-- No gap hides what a step of other types takes. -/
+theorem free_covers {ts near ok gs gapOk join} (hts : ∀ t ∈ ts, t ∉ ["grpc.stub-method",
+    "grpc.registration", "grpc.handler", "proto.rpc", "grpc.connection", "deploy.binding",
+    "deploy.workload"]) : ∀ c g h, g.gap = true → Grpc.Hides g h ∨ Hides g h →
+      (step ts near ok gs gapOk join).takes c h = true →
+        (step ts near ok gs gapOk join).gapped c g = true := by
+  intro c g h _ hh ht
+  have := hts _ (step_takes.1 ht).2.1
+  rcases hh with ⟨-, -, h | h | h | h⟩ | ⟨-, -, h | ⟨-, h | h, -⟩⟩ <;> simp_all
+
+/-- **No gap that can hide a step is passed over**, wherever the step stands. -/
+theorem Part.covers {I : Inputs} {env : String} {st : Step} (part : Part I env st) :
+    ∀ c g h, g.gap = true → Grpc.Hides g h ∨ Hides g h → st.takes c h = true →
+      st.gapped c g = true := by
+  have grpc {g h : Placed} (hh : Grpc.Hides g h) : h.obs.type ∉
+      ["grpc.connection", "deploy.binding", "deploy.workload"] := by
+    rcases hh with ⟨-, -, h | h | h | h⟩ <;> simp [h.2.1]
+  cases part
+  case call | main | module_ => exact free_covers (by simp [Grpc.callTypes])
+  case connection =>
+    intro c g h hg hh ht
+    obtain ⟨-, h1, h2, -, h3⟩ := step_takes.1 ht
+    rw [List.mem_singleton] at h1
+    rcases hh with hh | ⟨h5, h6, ⟨h4, -, h7, h8⟩ | ⟨-, h4 | h4, -⟩⟩
+    · exact absurd h1 fun e => grpc hh (by simp [e])
+    · simp only [Step.gapped, connectionStep, step, hg, h4, h5, h6, h2, List.contains_cons,
+        beq_self_eq_true, Bool.true_or, Bool.true_and]
+      simpa [onCall, h7, h8] using h3
+    · simp [h1] at h4
+    · simp [h1] at h4
+  case workload =>
+    intro c g h hg hh ht
+    obtain ⟨-, h1, -, -, h3⟩ := step_takes.1 ht
+    rw [List.mem_singleton] at h1
+    simp only [inEnv, Bool.and_eq_true, beq_iff_eq] at h3
+    rcases hh with hh | ⟨-, -, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨-, h5⟩, h6⟩⟩
+    · exact absurd h1 fun e => grpc hh (by simp [e])
+    · simp [h1] at h4
+    · simp [h1] at h5
+    · simp [Step.gapped, workloadStep, step, hg, h4, hides, show allows g "key" _ = true by simp [allows, h5],
+        allows_of (h6 "environment" (by simp)) h3.1]
+  case binding =>
+    intro c g h hg hh ht
+    obtain ⟨-, h1, -, -, h3⟩ := step_takes.1 ht
+    rw [List.mem_singleton] at h1
+    simp only [inEnv, agrees, Bool.and_eq_true, beq_iff_eq] at h3
+    rcases hh with hh | ⟨-, -, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨h5, -⟩, h6⟩⟩
+    · exact absurd h1 fun e => grpc hh (by simp [e])
+    · simp [h1] at h4
+    · simp [Step.gapped, bindingStep, step, hg, h4, hides,
+        allows_of (h6 "environment" (by simp)) h3.1.1.1, allows_of (h6 "key" (by simp)) h3.1.2.2]
+    · simp [h1] at h5
+  case any =>
+    intro c g h hg hh ht
+    obtain ⟨-, h1, -, -, h3⟩ := step_takes.1 ht
+    rw [List.mem_singleton] at h1
+    simp only [inEnv, agrees, Bool.and_eq_true, beq_iff_eq] at h3
+    rcases hh with hh | ⟨-, -, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨h5, -⟩, h6⟩⟩
+    · exact absurd h1 fun e => grpc hh (by simp [e])
+    · simp [h1] at h4
+    · simp [Step.gapped, anyBindingStep, step, hg, h4, hides,
+        allows_of (h6 "environment" (by simp)) h3.1, allows_of (h6 "key" (by simp)) h3.2.2]
+    · simp [h1] at h5
+  case other =>
+    intro c g h hg hh ht
+    obtain ⟨-, h1, h2, -, h3⟩ := step_takes.1 ht
+    rw [List.mem_singleton] at h1
+    simp only [inEnv, agrees, Bool.and_eq_true, beq_iff_eq] at h3
+    rcases hh with hh | ⟨hr, hp, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨-, h5⟩, h6⟩⟩
+    · exact absurd h1 fun e => grpc hh (by simp [e])
+    · simp [h1] at h4
+    · simp [h1] at h5
+    · simp [Step.gapped, otherStep, step, hg, h4, hr, hp, h2, hides, show allows g "key" _ = true by simp [allows, h5],
+        allows_of (h6 "environment" (by simp)) h3.1.1]
+
+/-- The same of a step of the other questions. What these gaps hide, no such step takes. -/
+theorem grpc_covers {I : Inputs} {st : Step} (part : Grpc.Part I st) :
+    ∀ c g h, g.gap = true → Grpc.Hides g h ∨ Hides g h → st.takes c h = true →
+      st.gapped c g = true := by
+  intro c g x hg hh ht
+  refine hh.elim (fun hh => part.covers c g x hg hh ht) fun hh => ?_
+  have hx : x.obs.type ∈ ownTypes := by
+    rcases hh with ⟨-, -, hh | ⟨-, hh | hh, -⟩⟩ <;> simp [ownTypes, hh]
+  simp only [Step.takes, Bool.and_eq_true, List.contains_iff_mem] at ht
+  exact absurd hx (unread_part part _ (List.mem_append_left _ ht.1.1.1.2))
+
+/-- So `gaps_sufficient` holds of the whole table, for a target and for the other four questions. -/
 theorem table_covers (I : Inputs) : (table I).Covers fun g h => Grpc.Hides g h ∨ Hides g h := by
   intro q steps hs st hst
   by_cases h : ∃ env, q = .destination env
   · obtain ⟨env, rfl⟩ := h
-    have free {ts near ok gs gapOk join} (hts : ∀ t ∈ ts, t ∉ ["grpc.stub-method", "grpc.registration",
-        "grpc.handler", "proto.rpc", "grpc.connection", "deploy.binding", "deploy.workload"]) :
-        ∀ c g h, g.gap = true → Grpc.Hides g h ∨ Hides g h →
-          (step ts near ok gs gapOk join).takes c h = true →
-            (step ts near ok gs gapOk join).gapped c g = true := by
-      intro c g h _ hh ht
-      have := hts _ (step_takes.1 ht).2.1
-      rcases hh with ⟨-, -, h | h | h | h⟩ | ⟨-, -, h | ⟨-, h | h, -⟩⟩ <;> simp_all
-    have grpc {g h : Placed} (hh : Grpc.Hides g h) : h.obs.type ∉
-        ["grpc.connection", "deploy.binding", "deploy.workload"] := by
-      rcases hh with ⟨-, -, h | h | h | h⟩ <;> simp [h.2.1]
-    refine forall_steps
-      (P := fun st => ∀ c g h, g.gap = true → Grpc.Hides g h ∨ Hides g h → st.takes c h = true →
-        st.gapped c g = true)
-      (free (by simp [Grpc.callTypes])) ?_ (free (by simp)) (free (by simp)) ?_ ?_ ?_ ?_ steps hs st
-      (List.mem_of_mem_tail hst)
-    · intro c g h hg hh ht
-      obtain ⟨-, h1, h2, -, h3⟩ := step_takes.1 ht
-      rw [List.mem_singleton] at h1
-      rcases hh with hh | ⟨h5, h6, ⟨h4, -, h7, h8⟩ | ⟨-, h4 | h4, -⟩⟩
-      · exact absurd h1 fun e => grpc hh (by simp [e])
-      · simp only [Step.gapped, connectionStep, step, hg, h4, h5, h6, h2, List.contains_cons,
-          beq_self_eq_true, Bool.true_or, Bool.true_and]
-        simpa [onCall, h7, h8] using h3
-      · simp [h1] at h4
-      · simp [h1] at h4
-    · intro c g h hg hh ht
-      obtain ⟨-, h1, -, -, h3⟩ := step_takes.1 ht
-      rw [List.mem_singleton] at h1
-      simp only [inEnv, Bool.and_eq_true, beq_iff_eq] at h3
-      rcases hh with hh | ⟨-, -, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨-, h5⟩, h6⟩⟩
-      · exact absurd h1 fun e => grpc hh (by simp [e])
-      · simp [h1] at h4
-      · simp [h1] at h5
-      · simp [Step.gapped, workloadStep, step, hg, h4, hides, show allows g "key" _ = true by simp [allows, h5],
-          allows_of (h6 "environment" (by simp)) h3.1]
-    · intro c g h hg hh ht
-      obtain ⟨-, h1, -, -, h3⟩ := step_takes.1 ht
-      rw [List.mem_singleton] at h1
-      simp only [inEnv, agrees, Bool.and_eq_true, beq_iff_eq] at h3
-      rcases hh with hh | ⟨-, -, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨h5, -⟩, h6⟩⟩
-      · exact absurd h1 fun e => grpc hh (by simp [e])
-      · simp [h1] at h4
-      · simp [Step.gapped, bindingStep, step, hg, h4, hides,
-          allows_of (h6 "environment" (by simp)) h3.1.1.1, allows_of (h6 "key" (by simp)) h3.1.2.2]
-      · simp [h1] at h5
-    · intro c g h hg hh ht
-      obtain ⟨-, h1, -, -, h3⟩ := step_takes.1 ht
-      rw [List.mem_singleton] at h1
-      simp only [inEnv, agrees, Bool.and_eq_true, beq_iff_eq] at h3
-      rcases hh with hh | ⟨-, -, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨h5, -⟩, h6⟩⟩
-      · exact absurd h1 fun e => grpc hh (by simp [e])
-      · simp [h1] at h4
-      · simp [Step.gapped, anyBindingStep, step, hg, h4, hides,
-          allows_of (h6 "environment" (by simp)) h3.1, allows_of (h6 "key" (by simp)) h3.2.2]
-      · simp [h1] at h5
-    · intro c g h hg hh ht
-      obtain ⟨-, h1, h2, -, h3⟩ := step_takes.1 ht
-      rw [List.mem_singleton] at h1
-      simp only [inEnv, agrees, Bool.and_eq_true, beq_iff_eq] at h3
-      rcases hh with hh | ⟨hr, hp, ⟨-, h4, -⟩ | ⟨h4, h5 | ⟨-, h5⟩, h6⟩⟩
-      · exact absurd h1 fun e => grpc hh (by simp [e])
-      · simp [h1] at h4
-      · simp [h1] at h5
-      · simp [Step.gapped, otherStep, step, hg, h4, hr, hp, h2, hides, show allows g "key" _ = true by simp [allows, h5],
-          allows_of (h6 "environment" (by simp)) h3.1.1]
+    exact (table_parts steps hs st (List.mem_of_mem_tail hst)).covers
   · have hs' : steps ∈ (Grpc.table I).paths q := by
       cases q <;> first | exact absurd ⟨_, rfl⟩ h | exact hs
-    intro c g x hg hh ht
-    refine hh.elim (fun hh => Grpc.table_covers I q steps hs' st hst c g x hg hh ht) fun hh => ?_
-    have hx : x.obs.type ∈ ownTypes := by
-      rcases hh with ⟨-, -, hh | ⟨-, hh | hh, -⟩⟩ <;> simp [ownTypes, hh]
-    simp only [Step.takes, Bool.and_eq_true, List.contains_iff_mem] at ht
-    exact absurd hx (grpc_reads (I := I) q st
-      (List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs', List.mem_of_mem_tail hst⟩)) _
-      (List.mem_append_left _ ht.1.1.1.2))
+    exact grpc_covers (Grpc.table_parts q st
+      (List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs', List.mem_of_mem_tail hst⟩)))
 
 end Mitos.Rules.Binding

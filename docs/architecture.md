@@ -146,8 +146,10 @@ winner because some other candidate is absent.
 [The rules of a gRPC trace](../core/Mitos/Core/Spec/Rules/Grpc.lean) answer four of the questions
 below, from the call to the operation, its contract, the registrations and the handler's methods.
 [Those of a target](../core/Mitos/Core/Spec/Rules/Binding.lean) follow the call to the service that the
-deployment files of one environment name for the variable that its connection reads. The table that ships
-has none of them yet (#1364, #1365).
+deployment files of one environment name for the variable that its connection reads.
+[Those of a source](../core/Mitos/Core/Spec/Rules/Source.lean) join both branches: the program that this
+service runs, its registration of the operation, and the method of the handler. The table that ships has
+none of them yet (#1364, #1365).
 
 | Question | Required evidence | Distinct answers |
 |---|---|---|
