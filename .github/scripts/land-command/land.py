@@ -294,7 +294,7 @@ def current(req, heads, previous=False):
         require(pr["head"]["repo"]["full_name"] == req.repository and pr["head"]["ref"] == source, "PR source changed")
         if number == req.pr:
             if not req.stack and pr["auto_merge"] is not None:
-                raise Stop("auto-merge is already enabled on this PR", "auto")
+                raise Stop("auto-merge is already enabled on this PR", "auto" if lands_own(pr["auto_merge"]) else "foreign")
             expect_ref("main", req.base)
         head = heads[number]
         if read_ref(source, req.repository) != head:
@@ -755,6 +755,7 @@ def prepare(req, local):
     first PR that does not, Land replays each PR's own changes, its diff from where it left the PR
     below, as one commit on the replayed PR below, as GitHub's Rebase stack would."""
     command(req)
+    clear_leftover(req)
     current(req, {n: head for n, _, head in members(req)})
     fetch(local, [n for n, _, _ in members(req)])
     require(local.tip("main") == req.base and all(local.tip(f"source-{n}") == head for n, _, head in members(req)),
@@ -809,15 +810,45 @@ def change_auto_merge(node, candidate=None):
             f"unconfirmed {action}")
 
 
+def lands_own(auto):
+    """Whether GitHub says that this auto-merge request came from a workflow's own token, with Land's
+    merge method. Land is the only workflow here that enables auto-merge."""
+    actor = auto["enabled_by"] or {}
+    return (auto.get("merge_method"), actor.get("id"), actor.get("login")) == ("squash", 41898282, "github-actions[bot]")
+
+
 def land_auto_request(pull, node):
     require(pull["node_id"] == node, "auto-merge PR identity changed")
     auto = pull["auto_merge"]
     if auto is None:
         return False
-    actor = auto["enabled_by"]
-    require(auto["merge_method"] == "squash" and actor["id"] == 41898282
-            and actor["login"] == "github-actions[bot]", "auto-merge was replaced")
+    require(lands_own(auto), "auto-merge was replaced")
     return True
+
+
+def clear_leftover(req):
+    """Turn off the auto-merge that an earlier landing left on, for every open PR of the stack, and read
+    back that it is off. A landing that was cancelled or lost its runner leaves its request on, and that
+    request holds no approval for the heads of this command. Land jobs run one at a time, so no other
+    landing still needs it. Anyone else's request stays, and current() then refuses a standalone PR."""
+    for number, _, _ in members(req):
+        pull = read_pr(number, None)
+        if pull["auto_merge"] is None or not lands_own(pull["auto_merge"]):
+            continue
+        try:
+            change_auto_merge(pull["node_id"])
+        except Exception:
+            print("No confirmation of auto-merge cancellation, checking the PR", flush=True)
+        try:
+            pull = get(f"pulls/{number}")
+            still_on = pull["auto_merge"] is not None and lands_own(pull["auto_merge"])
+        except Exception:
+            raise Stop(f"could not confirm that the auto-merge an earlier landing left on PR #{number} is off", "auto") from None
+        if pull["merged"]:
+            raise Stop(f"PR #{number} merged through the auto-merge an earlier landing left on", "leftover")
+        if still_on:
+            raise Stop(f"the auto-merge an earlier landing left on PR #{number} is still on", "auto")
+        print(f"Turned off the auto-merge an earlier landing left on PR #{number}", flush=True)
 
 
 def auto_merged(req, pull):

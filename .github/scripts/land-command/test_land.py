@@ -352,15 +352,125 @@ class OwnerCommand(unittest.TestCase):
         self.fake_auto()
         manual = {"merge_method": "squash", "enabled_by": self.user}
         self.auto = manual
-        with self.assertRaisesRegex(land.Stop, "already enabled"):
-            self.invoke()
-        self.assertEqual(self.changes, [])
+        body, _ = self.stopped()
+        self.assertIn("Auto-merge is already on for this PR", body)
+        self.assertEqual((self.changes, self.auto), ([], manual))
+        (self.root / "land-command-notice-attempted").unlink(missing_ok=True)
         self.auto = None
         self.wait.side_effect = lambda _: setattr(self, "auto", manual)
         body, _ = self.stopped()
         self.assertIn("Auto-merge may still be enabled", body)
         self.assertEqual(len(self.changes), 1)
         self.assertEqual(self.auto, manual)
+
+    BOT = {"login": "github-actions[bot]", "id": 41898282}
+    LEFTOVER = {"merge_method": "squash", "enabled_by": BOT}
+
+    def test_leftover_auto_merge_is_off_before_the_push_and_enabled_again_for_the_new_head(self):
+        self.advance_main()
+        self.fake_auto()
+        self.auto = self.LEFTOVER
+        self.before_push = lambda *_: self.assertEqual((self.changes, self.auto), ([None], None))
+        self.wait.side_effect = lambda _: setattr(self, "merged_sha", self.tip(SOURCE))
+        self.invoke()
+        self.assertEqual(len(self.pushes), 1)
+        self.assertEqual([pr and pr["head"]["sha"] for pr in self.changes], [None, self.tip(SOURCE)])
+
+    def test_only_lands_own_request_is_a_leftover(self):
+        self.fake_auto()
+        for auto in ({"merge_method": "squash", "enabled_by": self.user}, dict(self.LEFTOVER, merge_method="merge"),
+                     {"merge_method": "squash", "enabled_by": None},
+                     {"merge_method": "squash", "enabled_by": dict(self.BOT, id=353694240)},
+                     {"merge_method": "squash", "enabled_by": dict(self.BOT, login="claude[bot]")}):
+            with self.subTest(auto=auto):
+                self.auto = auto
+                with self.assertRaisesRegex(land.Stop, "already enabled") as stop:
+                    self.invoke()
+                self.assertEqual(stop.exception.notice, "foreign")
+                self.assertEqual((self.changes, self.auto, self.pushes, self.requests), ([], auto, [], []))
+
+    def test_leftover_that_stays_on_stops_before_any_push(self):
+        self.advance_main()
+        self.fake_auto()
+        def unreadable(path, data):
+            if path == "pulls/29" and land.change_auto_merge.called:
+                raise land.Stop("GitHub state could not be read")
+            return data
+        for effect, transform, said in ((land.Stop("refused"), None, "left on PR #29 is still on"),
+                                        (None, None, "left on PR #29 is still on"),
+                                        (TypeError(), None, "left on PR #29 is still on"),
+                                        (land.Stop("refused"), unreadable, "left on PR #29 is off")):
+            with self.subTest(effect=effect, said=said):
+                (self.root / "land-command-notice-attempted").unlink(missing_ok=True)
+                self.auto = self.LEFTOVER
+                self.transform = transform or (lambda path, data: data)
+                land.change_auto_merge.reset_mock()
+                land.change_auto_merge.side_effect = effect
+                body, log = self.stopped()
+                self.assertIn(said, log)
+                self.assertIn("Auto-merge may still be enabled", body)
+                self.assertEqual((self.pushes, self.requests), ([], []))
+
+    def test_leftover_whose_lost_response_reads_back_off_lands(self):
+        change = self.fake_auto()
+        self.buckets = ["pass"]
+        self.auto = self.LEFTOVER
+        def lost(node, candidate=None):
+            change(node, candidate)
+            raise subprocess.TimeoutExpired("gh", 30)
+        land.change_auto_merge.side_effect = lost
+        self.invoke()
+        self.assertEqual((self.changes, len(self.requests)), ([None], 1))
+
+    def test_leftover_that_merges_or_is_replaced_while_land_clears_it_stops(self):
+        self.fake_auto()
+        manual = {"merge_method": "squash", "enabled_by": self.user}
+        for change, said in (({"merged_sha": self.head}, "GitHub merged a PR through the auto-merge"),
+                             ({"auto": manual}, "Auto-merge is already on for this PR")):
+            with self.subTest(said=said):
+                (self.root / "land-command-notice-attempted").unlink(missing_ok=True)
+                self.auto = self.LEFTOVER
+                land.change_auto_merge.side_effect = lambda *_: [setattr(self, *item) for item in change.items()]
+                body, _ = self.stopped()
+                self.assertIn(said, body)
+                self.assertEqual((self.pushes, self.requests), ([], []))
+        self.assertEqual(self.auto, manual)
+
+    def test_leftover_that_merges_beside_a_hold_is_still_reported(self):
+        self.fake_auto()
+        self.auto = self.LEFTOVER
+        def merge(*_):
+            self.merged_sha = self.head
+            self.rows.append(dict(self.comment, id=17, body="/hold"))
+        land.change_auto_merge.side_effect = merge
+        body, _ = self.stopped()
+        self.assertIn("GitHub merged a PR through the auto-merge", body)
+
+    def test_a_late_view_of_lands_new_request_is_not_called_foreign(self):
+        self.fake_auto()
+        def lost(node, candidate=None):
+            if candidate is None:
+                self.auto = None
+                return
+            Path(os.environ["CHECKS"]).write_text('[{"name":"gate","bucket":"pass","state":"SUCCESS"}]')
+            raise subprocess.TimeoutExpired("gh", 30)
+        land.change_auto_merge.side_effect = lost
+        real = land.green
+        def then_visible(req):
+            self.auto = self.LEFTOVER
+            return real(req)
+        with patch.object(land, "green", then_visible):
+            body, _ = self.stopped()
+        self.assertIn("Auto-merge may still be enabled", body)
+        self.assertEqual((self.auto, self.requests), (None, []))
+
+    def test_withdrawn_command_leaves_the_leftover_alone(self):
+        self.fake_auto()
+        self.auto = self.LEFTOVER
+        self.rows.append(dict(self.comment, id=17, body="/hold"))
+        with self.assertRaisesRegex(land.Stop, "withdrew"):
+            self.invoke()
+        self.assertEqual((self.changes, self.auto), ([], self.LEFTOVER))
 
     def test_auto_lost_enable_response_reads_back_without_resubmitting(self):
         change = self.fake_auto()
@@ -1480,6 +1590,7 @@ class StackCommand(OwnerCommand):
         self.other_rows = {}
         self.merged = {}
         self.merge_only = None
+        self.autos = {}
 
     def heads(self):
         return {n: self.tip(branch) for n, branch in self.BRANCHES.items()}
@@ -1508,7 +1619,7 @@ class StackCommand(OwnerCommand):
                     "draft": False, "title": "Implement feature" if number == 29 else f"PR {number}", "body": self.bodies[number],
                     "base": {"ref": "main" if at == 0 else self.BRANCHES[self.order[at - 1]], "repo": self.event["repository"], "sha": self.base},
                     "head": {"ref": self.BRANCHES[number], "repo": self.event["repository"], "sha": self.tip(self.BRANCHES[number])},
-                    "labels": [], "stack": {"number": 969}}
+                    "labels": [], "stack": {"number": 969}, "auto_merge": self.autos.get(number), "node_id": f"PR_{number}"}
             if number in self.merged:
                 data.update(state="closed", merged=True, merged_at=self.comment["created_at"], merge_commit_sha=self.merged[number])
             return self.transform(path, data)
@@ -1599,6 +1710,23 @@ class StackCommand(OwnerCommand):
         self.assertEqual(self.tip(new[30] + "^"), new[29])
         self.assertEqual(self.git("show", f"{new[30]}:low.txt"), "PR 27, fixed")
         self.assertNotIn(f"--force-with-lease=refs/heads/spec/low:{old[27]}", self.pushes[0])
+
+    def test_leftover_auto_merge_goes_off_on_every_open_pr_of_the_stack_and_a_persons_stays(self):
+        manual = {"merge_method": "squash", "enabled_by": self.user}
+        self.autos = {27: manual, 29: self.LEFTOVER, 30: self.LEFTOVER}
+        self.advance_main()
+        self.before_push = lambda *_: self.assertEqual(self.autos, {27: manual})
+        with patch.object(land, "change_auto_merge", side_effect=lambda node: self.autos.pop(int(node[3:]))) as change:
+            self.invoke()
+        self.assertEqual([call.args for call in change.call_args_list], [("PR_29",), ("PR_30",)])
+        self.assertEqual((len(self.pushes), list(self.merged)), (1, [27, 29]))
+
+    def test_leftover_that_stays_on_above_the_scope_stops(self):
+        self.autos = {30: self.LEFTOVER}
+        with patch.object(land, "change_auto_merge", side_effect=land.Stop("refused")):
+            with self.assertRaisesRegex(land.Stop, "PR #30 is still on"):
+                self.invoke()
+        self.assertEqual((self.pushes, self.requests), ([], []))
 
     def test_conflict_in_the_middle_pushes_nothing(self):
         old = self.heads()

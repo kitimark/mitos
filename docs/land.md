@@ -120,12 +120,12 @@ Land rejects the command at its turn.
 ### Standalone PRs
 
 A standalone PR belongs to no GitHub stack. Only the trusted workflow acting on the owner's
-`/land` may enable auto-merge. Agents may neither post the command nor enable auto-merge.
-Land leaves an existing auto-merge request alone. If checks are pending or have not appeared,
-Land rechecks authorization, branch tips and stack membership, then requests GitHub squash
-auto-merge with the candidate head and stack inclusion off. It uses the same filtered squash
-message as a direct merge. A PR already green takes the direct path below. If the request
-fails because checks finished in the meantime, Land first checks for an existing request or
+`/land` may enable auto-merge. Agents may neither post the command nor enable auto-merge. If
+auto-merge is on already and Land did not turn it on, Land leaves it alone and stops. If checks are
+pending or have not appeared, Land rechecks authorization, branch tips and stack membership, then
+requests GitHub squash auto-merge with the candidate head and stack inclusion off. It uses the same
+filtered squash message as a direct merge. A PR already green takes the direct path below. If the
+request fails because checks finished in the meantime, Land first checks for an existing request or
 merge and repeats the checks before submitting directly.
 
 **The owner authorizes the head at the command, not later pushes.** Land holds the queue and polls
@@ -137,8 +137,15 @@ on `main` before closing linked issues.
 
 Land tries to disable its own request on withdrawal, a push, failed required checks, a changed target,
 stack membership or `main`, timeout or monitoring failure. If GitHub disables the request,
-Land stops. A stopped runner or an API outage can leave auto-merge active after the job exits.
-Check the PR on GitHub and disable it there if necessary before retrying.
+Land stops. A cancelled job, a stopped runner or an API outage can leave auto-merge on after the job
+exits, and GitHub can then still merge the PR. Disable it on the PR if it should not merge.
+
+**The next `/land` turns off what an earlier one left on.** Before it fetches or pushes anything, Land
+looks at every open PR of the stack, also at one above the scope. It turns off a squash request that
+GitHub says `github-actions[bot]` enabled, because Land is the only workflow here that enables
+auto-merge, and reads the PR again to see that it is off. The old request is never reused. If Land
+cannot confirm that it is off, or GitHub merged the PR first, Land stops. Land does not touch a request
+from anyone else: on a standalone PR it stops the job, and in a stack Land goes on beside it.
 
 ### Stacked PRs and direct merges
 
