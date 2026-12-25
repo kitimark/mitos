@@ -1,8 +1,8 @@
 # Writing a plugin
 
-A plugin's model and its corpus merge first, after the owner's review. An author who did not write
-the model then writes the plugin and its proofs. [How Mitos is built](process.md#the-acceptance-gate)
-describes the gate that accepts it.
+A plugin's model and its corpus land before it or in the same stack, after the owner's review. The
+agent that wrote the model may write the plugin and its proofs too.
+[How Mitos is built](process.md#the-acceptance-gate) describes the gate that accepts it.
 
 ## The corpus format
 
@@ -32,10 +32,11 @@ Fill it from the issue.
 
 ```text
 Task: issue #<n>: <the issue's text>. Role: responsible implementer.
-Start: worktree at main <sha>, after <M> merged and the issues it waits for closed.
+Start: worktree at main <sha>, or at the head of <M>'s PR when that has not merged
+  (never an outside agent's PR).
 Owns: <the paths the issue names> and their tests. The branch that will merge changes nothing else.
-You did not write <M>. Do not read eval/cheats/. Read the other plugins, and reuse what helps: their
-  lemmas, their readers, their way of proving.
+An agent that did not write <M> reads it before it lands. Read the other plugins and eval/cheats/, and
+  reuse what helps: their lemmas, their readers, their way of proving.
 Libraries: any pinned library, in any file, with all its tactics and notation (docs/process.md,
   Libraries). Prefer a library's lemma to your own proof.
 Each iteration, as a normal user, is one
@@ -47,9 +48,11 @@ Done when: <observable result>; generated files regenerated at the head; PR says
   gate green at the head; every review thread answered.
 When something outside Owns is in the way, such as a limit of the gate, try the change on an
   experiment branch (docs/process.md, Experiments) and report what it showed.
-Stop and report when: a statement or a model looks false; a theorem, gate, cheat case or expect
-  line would weaken on the branch that will merge. A mismatch at gate 7 is a model gap: open a model
-  issue with the case, the observation and a golden file, and stop (counterexample).
+When a statement or a model is wrong, fix it in a PR below yours and go on (docs/process.md,
+  Counterexample). A case at gate 7 where the plugin does what the model says and `expected.tsv` differs
+  is such a gap. The fix has a golden file, and never edits expected.tsv or adds a triage line to pass.
+Stop and report when: anything but such a fix would weaken a theorem, gate, cheat case or expect line on a
+  branch that will merge.
 Budget: <iterations> accept runs, <hours> h wall. When it runs out, a stuck report.
 PR: linked issue, runnable command, result and failure case. No session link or ID.
 ```
@@ -59,7 +62,7 @@ PR: linked issue, runnable command, result and failure case. No session link or 
 `mitos-gate sandbox author`, `Sandbox.spawn` and `Worker.launch` refuse root, so `accept`, `cheats`
 and `lake test` need a normal user. Where a session runs as root, as in an agent container, it keeps
 its own user and credentials and runs Lean as a second user with an empty environment. That confines
-the Lean code, not the agent: the rule not to read `eval/cheats/` stays an instruction.
+the Lean code, not the agent.
 
 A session that is not root (`id -u` is not 0) runs every command itself and skips the rest of this
 section.

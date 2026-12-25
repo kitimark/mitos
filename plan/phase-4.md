@@ -27,7 +27,7 @@ Do not use its code, indexes, hints or fixtures.
 **One breaking release.** Replace the worker marks, fact types, resolver, saved format
 and CLI together from the user's perspective. Rescan the original pins. Keep no v1
 reader, conversion path or second resolver. Follow the [trusted change process](../docs/process.md#trusted-changes)
-for separate reviewed statements and implementation proofs. Breaking the interface
+for reviewed statements and implementation proofs. Breaking the interface
 does not waive an obligation, weaken a test or make an old record valid.
 
 **File policy.** Classify files at selection and admission. For Go, distinguish runtime,
@@ -158,8 +158,7 @@ and [resolver](../core/Mitos/Core/Spec/Rules.lean) contracts in Lean. Preserve e
 - Require adequacy counterexamples, updated mutants and acceptance of every plugin.
   Pass the [check matrix](../docs/process.md#what-runs-where), including paranoid
   acceptance and comparison, standard axioms only, and the cheat corpus. Retain
-  independent model review, as [Trusted changes](../docs/process.md#trusted-changes) defines it,
-  and separation between model and plugin authors.
+  independent model review, as [Trusted changes](../docs/process.md#trusted-changes) defines it.
 
 ### Evidence for completion
 

@@ -35,7 +35,8 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
   - the diff removes or weakens a gate, a cheat, mutant or corpus case, an `expect` line, an oracle, a
     pin of Lean, a library or vendored code, a statement in core, the contract or a model, or a
     theorem about what a scan or a query answers, also by a conflict resolution. That is a spec
-    change, so it is the user's to ask for;
+    change, so it is the user's to ask for, or to land from a PR that does nothing else
+    (`docs/process.md`, Trusted changes);
   - a new check in the gate has no cheat case that pins it (`docs/process.md`, Security fixes);
   - a wrong result, a red check, or a doc line that the PR made wrong;
   - a new or changed decision lacks the theorem or test it needs (Lean first);
