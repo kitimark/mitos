@@ -20,9 +20,8 @@ and replies, including on outside PRs. Never call your own work independently re
    back to that agent instead (see Outside branches). Land replays no fork's PR. For a PR in a GitHub stack, Land
    replays the whole stack and merges the PR with every open PR below it (see
    `references/stacks.md`, **Stacks**).
-2. Before pushing, run locally every check in the `docs/process.md` check matrix that the change
-   can affect. For Lean work, that includes `cd core && lake check` and
-   `lake exe mitos-gate core --paranoid`.
+2. Before pushing, run locally the fast checks that are directly about the change
+   (`docs/process.md`, What runs where). CI runs the full set.
    Prefer existing lemmas. Check coverage of changed decisions as described in
    `docs/process.md`, Libraries. No proof-search report is needed.
 3. Review the committed diff and draft PR body. Use **pre-pr-review** or specialist

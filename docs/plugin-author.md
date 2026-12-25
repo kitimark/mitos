@@ -41,7 +41,8 @@ Libraries: any pinned library, in any file, with all its tactics and notation (d
 Each iteration, as a normal user, is one
   lake exe mitos-gate sandbox author accept --workspace examples/acme --plugin <P> --model <M> --keep
   with --paranoid at the end.
-Gate before each push: the lines the change can affect (docs/process.md, "What runs where").
+Gate before each push: the accept run above and the fast checks directly about the change
+  (docs/process.md, "What runs where"). CI runs the rest.
 Done when: <observable result>; generated files regenerated at the head; PR says Closes #<n>;
   gate green at the head; every review thread answered.
 Stop and report when: an edit falls outside Owns; a statement or a model looks false; a theorem,
