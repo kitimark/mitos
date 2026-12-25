@@ -139,7 +139,13 @@ def setupLine : String := "      - uses: ./.github/actions/setup\n"
 def beforeSetup (step : String) : Step := ed nightly setupLine (step ++ setupLine)
 
 def rewrites : List (String × Step × Want) :=
-  [ ("a comment line in main-cache.yml is accepted", ed mc "permissions: {}\n" "# only a comment\npermissions: {}\n", .ok),
+  [ ("main does not publish an unsandboxed workspace",
+      ed mc "mitos-gate sandbox build --workspace examples/acme" "mitos-gate accept --all --lint-only",
+      .problem "main-cache.yml is not exactly the main-only writer"),
+    ("main publishes only the workspace build",
+      ed mc "path: examples/acme/.lake/build" "path: examples/acme",
+      .problem "main-cache.yml is not exactly the main-only writer"),
+    ("a comment line in main-cache.yml is accepted", ed mc "permissions: {}\n" "# only a comment\npermissions: {}\n", .ok),
     ("a changed trailing comment in main-cache.yml is accepted", ed mc "# v4.3.0" "# v9", .ok),
     ("main-cache.yml with two keys swapped is accepted",
       ed mc "    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n" "    timeout-minutes: 5\n    runs-on: ubuntu-24.04\n", .ok),

@@ -215,6 +215,7 @@ cheat_run() {
 rules() {
   step "The skill copies under .agents/ equal their sources" python3 .agents/scripts/agents-skills.py check
   step "Every relative link in the docs, and every repository path the rule files name, is in the tree" python3 -I .github/scripts/doc-links.py
+  step "Only a matching main sandbox build can warm eval" python3 -I .github/scripts/acme-build.test.py
   step "A dead link, a dead path and an empty listing fail that check" python3 -I .github/scripts/doc-links.test.py
   step "Vendor checks reject changed bytes, imports and unsafe metadata" .github/scripts/vendor-provenance.test.sh
   step "Changed vendor bytes match their pinned upstream revision" .github/scripts/vendor-provenance.sh --if-changed
@@ -268,6 +269,12 @@ eval_lane() {
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "Example workspace builds in the sandbox, with no network and only its .lake writable" lake exe mitos-gate sandbox build --workspace examples/acme
   step "The scorer takes every judged module from that build and elaborates none on the runner" lake --dir eval/score build --no-build acme/Models acme/Plugins
+  # Exercise the handoff even before main has published its first build. Keep the
+  # original workspace for scoring. Other PRs pay only for the diff.
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && git rev-parse --verify -q HEAD^1 >/dev/null &&
+    ! git diff --quiet HEAD^1 HEAD -- .github/scripts/acme-build{,.test}.py .github/workflows/main-cache.yml; then
+    step "Replay the example build from a fresh copy of its outputs" python3 -I .github/scripts/acme-build.test.py --replay
+  fi
   step "eval/diff builds, its go.mod pins match the fetched GoMod files, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard

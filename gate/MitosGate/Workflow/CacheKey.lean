@@ -87,6 +87,22 @@ jobs:
           key: ${{ steps.setup.outputs.key }}
           lookup-only: true
           fail-on-cache-miss: true
+
+      - name: Lint the plugins before building the example workspace
+        run: lake exe mitos-gate accept --all --lint-only
+      - name: Build the example workspace in the sandbox
+        run: lake exe mitos-gate sandbox build --workspace examples/acme
+      - name: Check the scorer can take the sandbox outputs as built
+        run: lake --dir eval/score build --no-build acme/Models acme/Plugins
+      - name: Publish only the example build for matching eval jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: acme-build
+          path: examples/acme/.lake/build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 "#
 
 def ciPath : String := ".github/workflows/ci.yml"
