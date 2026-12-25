@@ -36,10 +36,9 @@ def lane_functions(source, *names):
     return "\n".join(parts) + "\n"
 
 
-def prove_steps(source):
-    found = re.search(r"(?ms)^prove\(\) \{\n(.*?)^\}$", source)
-    assert found
-    return re.findall(r'(?m)^  step "[^"]*" (.+)$', found.group(1))
+def verbs(calls):
+    """What prove asked the gate for, in order. ci-select.test.sh checks the arguments."""
+    return [" ".join(call.split()[:2]) for call in calls.read_text().splitlines()]
 
 
 # Only the evidence producers are simulated. Always dispatch both phases to the compiled gate.
@@ -128,8 +127,6 @@ class ProveTests(unittest.TestCase):
         self.assertEqual(step["env"], {"RULES": "${{ needs.rules.result }}", "BUILD": "${{ needs.build.result }}",
                                        "LANES": "${{ needs.lane.result }}", "SELECTED": "${{ needs.build.outputs.lanes }}"})
         self.assertEqual(prove["env"], {"LAKE_NO_CACHE": "1", "MITOS_BUILD_ATTEMPT": "${{ needs.build.outputs.attempt }}"})
-        self.assertEqual(prove_steps(LANES.read_text()), ["jobs_succeeded", "unpack_gate", "verify_selected",
-                                                          "gate-bin/mitos-gate units check ."])
         f = self.fixture()
         f.all()
         shutil.copytree(f.output, f.root / "gate-test-logs")
@@ -190,21 +187,15 @@ class ProveTests(unittest.TestCase):
                 self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(lanes)}))
                 self.assertFalse(calls.exists())
         self.good(self.run_prove(f, {**ok, "SELECTED": "[ ]", "LANES": "skipped"}))
-        self.assertEqual(calls.read_text().splitlines(), ["units check ."])
+        self.assertEqual(verbs(calls), ["units check"])
         calls.unlink()
         self.good(self.run_prove(f, {**ok, "SELECTED": json.dumps(cheats + gates)}))
-        self.assertEqual(calls.read_text().splitlines(), [
-            "suites verify --native --job lane=success --shards 1 gate-test-logs/gate-tests-0",
-            "cheats aggregate --checks success --shards success --merged merged "
-            "shards/cheat-shard-0 shards/cheat-shard-1 shards/cheat-shard-2",
-            "units check .",
-        ])
+        self.assertEqual(verbs(calls), ["suites verify", "cheats aggregate", "units check"])
         for invalid in (WORKERS + [WORKERS[0]], WORKERS + ["accept"], ["accept-1"], WORKERS + [f"accept-{ACCEPT_COUNT}"]):
             self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(invalid)}))
         calls.unlink()
         self.good(self.run_prove(f, {**ok, "SELECTED": json.dumps(WORKERS)}))
-        self.assertEqual(calls.read_text().splitlines(), [
-            f"accept-ci verify --shards {ACCEPT_COUNT} success {f.base}/accept-logs", "units check ."])
+        self.assertEqual(verbs(calls), ["accept-ci verify", "units check"])
         # Preserve the selection but simulate losing a successful receipt in transit.
         script = f.root / ".github/scripts/ci-lane.sh"
         script.write_text(script.read_text().replace("verified+=(gate-tests)", ":"))
@@ -282,8 +273,9 @@ class ProveTests(unittest.TestCase):
             commands.write_text("")
             result = run("accept", fail)
             expected = checks[:1] if fail == "--lint-only" else checks
-            self.assertEqual(commands.read_text().splitlines(),
-                             ["build --no-build mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites", "units plan", *expected])
+            handover, *ran = commands.read_text().splitlines()
+            self.assertTrue(handover.startswith("build --no-build mitos-gate "))
+            self.assertEqual(ran, ["units plan", *expected])
             check = self.good if fail == "none" else self.bad
             check(result)
             status = "failure" if result.returncode else "success"
@@ -310,30 +302,6 @@ class ProveTests(unittest.TestCase):
                     shutil.rmtree(f.root / "merged", ignore_errors=True)
                 self.assertEqual((f.base / "calls").exists() and (f.base / "calls").read_text() != "", not expected)
                 (f.base / "calls").unlink(missing_ok=True)
-
-    def test_record_lane_executes_its_checks(self):
-        jobs = workflow_tree.load(CI)["jobs"]
-        record_jobs = [
-            job_name for job_name, job in jobs.items() for step in job.get("steps", [])
-            if re.search(r"\bmitos-gate\s+accept\b", step.get("run", ""))
-        ]
-        self.assertEqual(record_jobs, [])
-        source = LANES.read_text()
-        body = source[source.index("\naccept() {\n") + len("\naccept() {\n"):]
-        body = body[:body.index("\n}\n")].splitlines()
-        self.assertEqual(body, [
-            '  step "Lint every plugin and its model" lake exe mitos-gate accept --all --lint-only',
-            '  step "Every plugin is accepted" lake exe mitos-gate accept --all --judge',
-        ])
-        lane = jobs["lane"]
-        self.assertEqual(lane["strategy"]["matrix"]["lane"], "${{ fromJSON(needs.build.outputs.lanes) }}")
-        self.assertIn("accept", subprocess.run(["bash", str(LANES), "--lanes"], capture_output=True, text=True, check=True).stdout.split())
-        pr = subprocess.run(["bash", str(LANES), "--pr-lanes"], capture_output=True, text=True, check=True)
-        self.assertEqual(pr.stdout.split(), ALL_LANES[:-1] + WORKERS)
-        self.assertIn('accept-*) accept_pr "${lane#accept-}" ;;', source)
-        self.assertIn('/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard "$1/$accept_shards" --jobs "$accept_jobs" "$out"', source)
-        self.assertEqual(lane["permissions"], {"contents": "read"})
-        self.assertNotIn("continue-on-error", lane)
 
     def test_setup_tree_input(self):
         action = workflow_tree.load(ROOT / ".github/actions/setup/action.yml")

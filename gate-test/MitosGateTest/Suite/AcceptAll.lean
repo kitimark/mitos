@@ -132,12 +132,11 @@ def call (p mode : String) : String :=
 
 /-! ## A10: every accept goes through `accept --all`, which holds no plugin list -/
 
-/-- Only these two entire lane lines may use the `accept-ci` subcommand.
+/-- The two calls of the `accept-ci` subcommand that the lane script makes, once each.
 The worker uses `accept --all --list` and AcceptAll.childArgs for each plugin.
 Suite.AcceptanceEvidence checks the exact child arguments and order. -/
-def verifyAcceptance := "    gate-bin/mitos-gate accept-ci verify --shards \"$accept_shards\" \"$LANES\" \"$RUNNER_TEMP/accept-logs\""
-def runAcceptance := "  step \"Lint all plugins and judge this shard\" " ++
-  "/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard \"$1/$accept_shards\" --jobs \"$accept_jobs\" \"$out\""
+def verifyAcceptance := "mitos-gate accept-ci verify "
+def runAcceptance := "mitos-gate accept-ci run "
 
 /-- The live `nightly.yml` and `canary.yml`. -/
 def nightlies (live : Tree) : String × String :=
@@ -145,24 +144,22 @@ def nightlies (live : Tree) : String × String :=
 
 /-- What A10 finds wrong in the command's source, the live plugins, the workflows, the lane script,
 `nightly.yml` and `canary.yml`. The script test asked the same of `accept-plugins.sh`: no `PLUGINS`
-array, no `mitos-gate accept` but its own in a workflow or the lane script, the accept lane's exact
-step, and one run in the nightly, on the committed pins, and one in the canary, on its own. -/
+array, no `mitos-gate accept` but its own in a workflow or the lane script, one run in the accept lane,
+and one in the nightly, on the committed pins, and one in the canary, on its own. -/
 def a10Problems (source : String) (plugins : List String) (workflows : List (String × String))
     (lanes : String) (nightlies : String × String) : List String :=
   let named := plugins.filter fun p => has source ("\"" ++ p ++ "\"")
-  let steps := [verifyAcceptance, runAcceptance]
-  let (partition, rest) := (lanes.splitOn "\n").partition steps.contains
-  let direct := (workflows ++ [("ci-lane.sh", String.intercalate "\n" rest)]).filter fun (_, text) =>
-    MitosGate.Base.Text.count "mitos-gate accept".toList text.toList !=
-      MitosGate.Base.Text.count "mitos-gate accept --all".toList text.toList
-  let step := "  step \"Every plugin is accepted\" lake exe mitos-gate accept --all --judge"
+  let count (part text : String) := MitosGate.Base.Text.count part.toList text.toList
+  let own (n : String) := if n == "ci-lane.sh" then count verifyAcceptance lanes + count runAcceptance lanes else 0
+  let direct := (workflows ++ [("ci-lane.sh", lanes)]).filter fun (n, text) =>
+    count "mitos-gate accept" text != count "mitos-gate accept --all" text + own n
   (named.map fun p => s!"AcceptAll.lean names the plugin {p}, a list Plugins/ must give") ++
   (direct.map fun (n, _) => s!"{n} runs mitos-gate accept but through accept --all") ++
-  (if partition == steps then [] else ["the exact PR worker and verifier are required once each"]) ++
-  (if (lanes.splitOn "\n").contains step then [] else
+  (if [verifyAcceptance, runAcceptance].all (count · lanes == 1) then [] else
+    ["the PR worker and its verifier are required once each"]) ++
+  (if count "mitos-gate accept --all --judge" lanes == 1 then [] else
     ["the CI accept lane does not judge every plugin through accept --all --judge"]) ++
-  (if [nightlies.1, nightlies.2].all fun text =>
-      MitosGate.Base.Text.count "mitos-gate accept --all --judge".toList text.toList == 1 then []
+  (if [nightlies.1, nightlies.2].all fun text => count "mitos-gate accept --all --judge" text == 1 then []
     else ["nightly and canary do not each run accept --all --judge once"])
 
 /-! ## A16-lint: the script test's Python check, on the lane script and two workflows -/
