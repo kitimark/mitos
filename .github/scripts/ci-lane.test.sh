@@ -514,7 +514,7 @@ mutate warnings-pass-in-diff .github/scripts/oracles.sh 'eval/diff build --wfail
 mutate warnings-pass-in-diff-test .github/scripts/oracles.sh 'eval/diff test --wfail' 'eval/diff test'
 mutate warnings-pass-in-score "$sh" 'eval/score build --wfail' 'eval/score build'
 mutate warnings-pass-in-mutants "$sh" 'eval/mutants test --wfail -- ' 'eval/mutants test -- --wfail '
-nightly=.github/workflows/nightly.yml bench=.github/workflows/bench.yml
+nightly=.github/workflows/nightly.yml canary=.github/workflows/canary.yml bench=.github/workflows/bench.yml
 mutate warnings-pass-in-nightly-root "$nightly" ' - run: lake build --wfail' ' - run: lake build'
 mutate warnings-pass-in-nightly-mutants "$nightly" 'eval/mutants build --wfail' 'eval/mutants build'
 mutate warnings-pass-in-nightly-score "$nightly" 'eval/score build --wfail' 'eval/score build'
@@ -522,9 +522,9 @@ mutate warnings-pass-in-nightly-diff "$nightly" 'eval/diff build --wfail' 'eval/
 mutate warnings-pass-in-nightly-diff-test "$nightly" 'eval/diff test --wfail' 'eval/diff test'
 mutate warnings-pass-in-nightly-gate "$nightly" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
 mutate warnings-pass-in-nightly-run "$nightly" 'run build --wfail mitos' 'run build mitos'
-mutate warnings-pass-in-canary "$nightly" $'lake build --wfail\n          (cd core' $'lake build\n          (cd core'
-mutate warnings-pass-in-canary-lint "$nightly" 'lake build --wfail LintLibraries' 'lake build LintLibraries'
-mutate warnings-pass-in-canary-mutants "$nightly" $'eval/mutants build --wfail\n          lake' $'eval/mutants build\n          lake'
+mutate warnings-pass-in-canary "$canary" $'lake build --wfail\n          (cd core' $'lake build\n          (cd core'
+mutate warnings-pass-in-canary-lint "$canary" 'lake build --wfail LintLibraries' 'lake build LintLibraries'
+mutate warnings-pass-in-canary-mutants "$canary" $'eval/mutants build --wfail\n          lake' $'eval/mutants build\n          lake'
 mutate warnings-pass-in-bench-gate "$bench" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
 mutate warnings-pass-in-bench-run "$bench" 'lake -d run build --wfail' 'lake -d run build'
 mutate warnings-pass-in-mutants-warn .github/scripts/mutants-warn.sh 'eval/mutants build --wfail' 'eval/mutants build'
