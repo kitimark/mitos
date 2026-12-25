@@ -769,8 +769,25 @@ the toolchain's library, so `Init/` there replaces the toolchain's `Init` for ev
 def foreignOutputs (files : Array (String × String)) : List String :=
   (files.toList.map (·.1)).filter (!judgedOutput ·)
 
+theorem foreignOutputs_eq_nil {files : Array (String × String)} :
+    foreignOutputs files = [] ↔ ∀ e ∈ files, judgedOutput e.1 := by
+  simp [foreignOutputs]
+
 def changedOutputs (before after : Array (String × String)) : Array String :=
   before.filterMap fun (f, h) => if after.contains (f, h) then none else some f
+
+/-- Gates 6 and 7 find no changed output exactly when each path that `before` lists is in `after`
+with the same hash. A path that only `after` lists is not a change. -/
+theorem changedOutputs_eq_empty {before after : Array (String × String)} :
+    changedOutputs before after = #[] ↔ ∀ e ∈ before, e ∈ after := by
+  simp [changedOutputs]
+
+/-- `after` holds no other hash for a path of `before`, because `buildOutputs` lists a path once. -/
+theorem changedOutputs_hash {before after : Array (String × String)} {f h h' : String}
+    (same : changedOutputs before after = #[]) (once : (after.toList.map (·.1)).Nodup)
+    (hb : (f, h) ∈ before) (ha : (f, h') ∈ after) : h = h' :=
+  congrArg Prod.snd <| List.inj_on_of_nodup_map once
+    (changedOutputs_eq_empty.1 same _ hb).val ha.val rfl
 
 def examplesFailure (model : String) (cause : Cause) : Failure → String
   | .missingConst => s!"{examplesModule model} must declare `{model}.examples`"
@@ -913,23 +930,17 @@ def compareBuildOutputs (modelAccepted : Bool) (olean : String)
       | files => .foreign (files.take 5)
   | .error e, _ | _, .error e => .unreadable e
 
-/-- Gate 6 passes only when every build output, before and after the plugin's run, belongs to a
-module under a judged root, so none can stand in for a toolchain module. -/
+/-- What gate 6 requires of the build outputs before and after the plugin's run. It passes exactly
+when both could be read, an accepted model had its `.olean`, the run kept every output with its
+hash, and no output, old or new, could stand in for a toolchain module. The run may add outputs
+under the judged roots, as the plugin's own build does. -/
 theorem compareBuildOutputs_same {accepted : Bool} {olean : String}
-    {b a : Array (String × String)} (h : compareBuildOutputs accepted olean (.ok b) (.ok a) = .same) :
-    ∀ f ∈ b ++ a, judgedOutput f.1 = true := by
-  have hf : foreignOutputs (b ++ a) = [] := by
-    simp only [compareBuildOutputs] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · split at h
-        · assumption
-        · cases h
-  intro f hm
-  have := List.filter_eq_nil_iff.mp hf f.1 (List.mem_map.mpr ⟨f, by simpa using hm, rfl⟩)
-  simpa using this
+    {before after : Except String (Array (String × String))} :
+    compareBuildOutputs accepted olean before after = .same ↔
+      ∃ b a, before = .ok b ∧ after = .ok a ∧ (accepted → ∃ h, (olean, h) ∈ b) ∧
+        (∀ e ∈ b, e ∈ a) ∧ ∀ e ∈ b ++ a, judgedOutput e.1 := by
+  simp only [compareBuildOutputs, ← changedOutputs_eq_empty, ← foreignOutputs_eq_nil]
+  grind [Array.any_eq_true']
 
 def BuildCompare.detail : BuildCompare → Option String
   | .same => none
@@ -939,6 +950,10 @@ def BuildCompare.detail : BuildCompare → Option String
   | .foreign files =>
     some s!".lake/build/lib/lean/ holds outputs of no judged module: {", ".intercalate files}"
   | .unreadable why => some why
+
+/-- `adequacyGate` refuses whatever `detail` names, so `compareBuildOutputs_same` is its pass. -/
+theorem BuildCompare.detail_eq_none {c : BuildCompare} : c.detail = none ↔ c = .same := by
+  cases c <;> simp [detail]
 
 def asPaths (fs : Array (String × String)) : List (System.FilePath × String) :=
   fs.toList.map fun (r, t) => (⟨r⟩, t)
