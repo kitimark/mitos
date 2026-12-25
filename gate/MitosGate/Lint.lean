@@ -22,7 +22,7 @@ inductive Rule where
   | importModule | importPrelude | importModifier | importComponent | importRoot | importSyntax
   | hash | setOption | includeStr | banned (token : String) | bannedKind (kind : String) | attr
   | command | modelModifier | modelComputedFields
-  deriving BEq, Repr
+  deriving BEq, DecidableEq, Repr
 
 def Rule.id : Rule → String
   | .parse => "parse"
@@ -1702,6 +1702,13 @@ private theorem attribute_reported {fm : FileMap} {header : Syntax} {cmds : Arra
   · obtain ⟨v, hv, hr⟩ := syntaxRulesAt_attribute fm "models" _ h
     exact ⟨v, mem_modelRules_of_node hcmd hs hv, hr⟩
 
+/-- `allCommands` returns the commands that Lean elaborates in `cmds`, and nothing else. -/
+private theorem mem_allCommands_iff {cmds : Array Syntax} {c : Syntax} :
+    c ∈ allCommands cmds ↔
+      ∃ cmd ∈ cmds, Elaborates cmd c ∧ ¬ c.isOfKind ``Parser.Command.in := by
+  rw [allCommands, mem_foldl_array_iff (P := fun cmd c => c ∈ commandsOf cmd) (by simp)]
+  simp [mem_commandsOf_iff]
+
 /-- The rules judge every command of a plugin that Lean elaborates, however it is nested, and
 report nothing else as a command. -/
 private theorem mem_pluginCommandRules {fm : FileMap} {cmds : Array Syntax} {v : Violation} :
@@ -1709,8 +1716,7 @@ private theorem mem_pluginCommandRules {fm : FileMap} {cmds : Array Syntax} {v :
       ∃ cmd ∈ cmds, ∃ c, Elaborates cmd c ∧ ¬ c.isOfKind ``Parser.Command.in ∧
         v ∈ pluginTopRules fm c := by
   rw [pluginCommandRules, mem_foldl_array_iff (P := fun c v => v ∈ pluginTopRules fm c) (by simp)]
-  simp only [allCommands, mem_foldl_array_iff (P := fun cmd c => c ∈ commandsOf cmd)
-    (f := fun a cmd => a ++ commandsOf cmd) (by simp), mem_commandsOf_iff]
+  simp only [mem_allCommands_iff]
   grind
 
 /-- A command off the closed list is reported wherever Lean elaborates one in a plugin. -/
@@ -1754,6 +1760,340 @@ private theorem modelRules_nil {fm : FileMap} {header : Syntax} {cmds : Array Sy
     refine hv (at_ fm (.node i ``Parser.Command.computedFields args) .modelComputedFields
       "computed fields (`with`) are not allowed in models") (.inr ⟨cmd, hcmd, _, hs, ?_⟩)
     simp [nestedRulesAt]
+
+/-! ### No banned word goes unreported
+
+For every file: a banned word in the file's code is reported at its token's position, in a plugin and
+in a model, except at the position of an option's name. Code is every atom and identifier outside the
+literals and doc comments (`isText`). -/
+
+/-- `InCode stx s`: `s` is `stx` or a node below it, and no literal or doc comment holds it. -/
+private inductive InCode : Syntax → Syntax → Prop
+  | refl (stx : Syntax) : InCode stx stx
+  | child {i : SourceInfo} {k : SyntaxNodeKind} {args : Array Syntax} {a s : Syntax} :
+    ¬ isText k → a ∈ args → InCode a s → InCode (.node i k args) s
+
+/-- What an atom or an identifier says, without the `«»` escapes of the identifier. -/
+private def leafText? : Syntax → Option String
+  | .atom _ v => some v
+  | .ident _ _ n _ => some (deEscapeIdent n)
+  | _ => none
+
+/-- `t` is an atom or an identifier in the code of `stx`. -/
+private def TokenOf (fm : FileMap) (stx : Syntax) (t : Token) : Prop :=
+  ∃ s, InCode stx s ∧ ∃ text, leafText? s = some text ∧ t = tokenAt fm s text
+
+private theorem tokenOf_node {fm : FileMap} {i : SourceInfo} {k : SyntaxNodeKind}
+    {args : Array Syntax} {t : Token} :
+    TokenOf fm (.node i k args) t ↔ ¬ isText k ∧ ∃ a ∈ args, TokenOf fm a t := by
+  constructor
+  · rintro ⟨s, hs, ht⟩
+    cases hs with
+    | refl => simp [leafText?] at ht
+    | child hk ha hs => exact ⟨hk, _, ha, s, hs, ht⟩
+  · rintro ⟨hk, a, ha, s, hs, ht⟩
+    exact ⟨s, .child hk ha hs, ht⟩
+
+private theorem inCode_leaf {stx s : Syntax} (h : ∀ i k args, stx ≠ .node i k args) :
+    InCode stx s ↔ s = stx := by
+  constructor
+  · intro hs
+    cases hs with
+    | refl => rfl
+    | child => exact absurd rfl (h _ _ _)
+  · rintro rfl
+    exact .refl _
+
+/-- `tokensOf` lists every token in the code of `stx`, and nothing else. -/
+private theorem mem_tokensOf_iff {fm : FileMap} {stx : Syntax} {acc : Array Token} {t : Token} :
+    t ∈ tokensOf fm stx acc ↔ t ∈ acc ∨ TokenOf fm stx t := by
+  cases stx with
+  | node i k args =>
+    rw [tokensOf, tokenOf_node]
+    split
+    · simp [*]
+    · rw [← Array.foldl_attach, mem_foldl_array_iff (P := fun s t => TokenOf fm s.1 t)
+        fun acc s t => by have := s.2; exact mem_tokensOf_iff]
+      simp [*]
+  | _ => rw [tokensOf] <;> simp [TokenOf, inCode_leaf, leafText?]
+termination_by stx
+decreasing_by exact sizeOf_lt_of_mem_getArgs (stx := .node i k args) ‹_›
+
+/-- `t` starts where a token of the option name of a `set_option` in `cmds` starts. The name is the
+node's second child, whatever that child holds. -/
+private def AtOptionName (fm : FileMap) (cmds : Array Syntax) (t : Token) : Prop :=
+  ∃ cmd ∈ cmds, ∃ i k args, .node i k args ∈ subterms cmd ∧ k ∈ setOptionKinds ∧
+    ∃ u, TokenOf fm (Syntax.node i k args)[1] u ∧ u.line = t.line ∧ u.col = t.col
+
+/-- `t` starts where a command that Lean elaborates starts. -/
+private def AtCommandHead (fm : FileMap) (cmds : Array Syntax) (t : Token) : Prop :=
+  ∃ cmd ∈ cmds, ∃ c, Elaborates cmd c ∧ ¬ c.isOfKind ``Parser.Command.in ∧
+    ∃ u, firstToken fm c = some u ∧ u.line = t.line ∧ u.col = t.col
+
+private theorem atOptionName_of_mem {fm : FileMap} {cmds : Array Syntax} {t : Token}
+    (h : (t.line, t.col) ∈ cmds.foldl (fun a cmd => optionNames fm cmd a) #[]) :
+    AtOptionName fm cmds t := by
+  have step (acc s p) : p ∈ optionNamesAt fm acc s ↔ p ∈ acc ∨ p ∈ optionNamesAt fm #[] s := by
+    unfold optionNamesAt
+    split
+    · split
+      · simp only [mem_foldl_array_iff (P := fun (t : Token) p => p = (t.line, t.col))
+          (f := fun a t => a.push (t.line, t.col)) (by simp)]
+        simp
+      · simp
+    · simp
+  rw [mem_foldl_array_iff
+    (P := fun cmd p => ∃ s ∈ subterms cmd, p ∈ optionNamesAt fm #[] s) fun acc cmd p => by
+      rw [optionNames, walk_eq_foldl]
+      exact mem_foldl_iff step _ _ _] at h
+  obtain h | ⟨cmd, hcmd, s, hs, h⟩ := h
+  · simp at h
+  · unfold optionNamesAt at h
+    split at h
+    · split at h
+      · rename_i hk
+        obtain h | ⟨u, hu, h⟩ := (mem_foldl_array_iff (P := fun (t : Token) p => p = (t.line, t.col))
+          (f := fun a t => a.push (t.line, t.col)) (by simp) _ _ _).mp h
+        · simp at h
+        · simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hk
+          simp only [Prod.mk.injEq] at h
+          exact ⟨cmd, hcmd, _, _, _, hs, hk.1, u, (mem_tokensOf_iff.mp hu).resolve_left (by simp),
+            h.1.symm, h.2.symm⟩
+      · simp at h
+    · simp at h
+
+private theorem atCommandHead_of_mem {fm : FileMap} {cmds : Array Syntax} {t : Token}
+    (h : (t.line, t.col) ∈ commandHeads fm cmds) : AtCommandHead fm cmds t := by
+  simp only [commandHeads, Array.mem_filterMap, mem_allCommands_iff, Option.map_eq_some_iff,
+    Prod.mk.injEq] at h
+  obtain ⟨c, ⟨cmd, hcmd, hc, hin⟩, u, hu, h⟩ := h
+  exact ⟨cmd, hcmd, c, hc, hin, u, hu, h⟩
+
+/-- The rules that a token breaks: it names an option of `parserOptions`, or it starts with `#` away
+from an option's name and the start of a command, or it holds a banned word away from an option's
+name. -/
+private inductive Fault (words : WordLookup) (optionTokens commandHeads : Array (Nat × Nat))
+    (t : Token) : Rule → Prop
+  | option {o : List String} : o ∈ parserOptions → o <+: components t.text →
+    Fault words optionTokens commandHeads t .setOption
+  | hash : (∀ o ∈ parserOptions, ¬ o <+: components t.text) → t.text.startsWith "#" →
+    (t.line, t.col) ∉ optionTokens → (t.line, t.col) ∉ commandHeads →
+    Fault words optionTokens commandHeads t .hash
+  | word {c : String} {r : Rule} : (∀ o ∈ parserOptions, ¬ o <+: components t.text) →
+    ¬ t.text.startsWith "#" → (t.line, t.col) ∉ optionTokens → c ∈ components t.text →
+    words.find? c = some r → Fault words optionTokens commandHeads t r
+
+/-- The loop of `inspectToken` over the components of a token. -/
+private theorem mem_wordLoop {what : String} {words : WordLookup} {opts : Array (Nat × Nat)}
+    {t : Token} {v : Violation} (cs : List String) (vs : Array Violation) :
+    v ∈ Id.run (forIn cs vs fun c s =>
+      match words.find? c with
+      | some rule =>
+        match (Thunk.mk fun _ => if opts.contains (t.line, t.col) then none else some t).get with
+        | some t => pure (.yield (s.push
+            { line := t.line, col := t.col, rule, msg := s!"`{c}` is not allowed in {what}" }))
+        | _ => pure (.yield s)
+      | _ => pure (.yield s)) ↔
+    v ∈ vs ∨ (t.line, t.col) ∉ opts ∧ ∃ c ∈ cs, ∃ r, words.find? c = some r ∧
+      v = { line := t.line, col := t.col, rule := r, msg := s!"`{c}` is not allowed in {what}" } := by
+  induction cs generalizing vs with
+  | nil => simp
+  | cons c cs ih =>
+    by_cases ho : (t.line, t.col) ∈ opts <;> cases hc : words.find? c <;>
+      simp_all [Thunk.get, or_assoc]
+
+private theorem mem_inspectToken {what : String} {words : WordLookup}
+    {opts heads : Array (Nat × Nat)} (vs : Array Violation) (t : Token) (v : Violation) :
+    v ∈ inspectToken what words opts heads vs t.text (fun _ => t) ↔
+      v ∈ vs ∨ v ∈ inspectToken what words opts heads #[] t.text (fun _ => t) := by
+  unfold inspectToken
+  simp only [bind_pure]
+  split
+  · simp
+  · split
+    · split <;> simp
+    · refine (mem_wordLoop _ _).trans (or_congr_right ((mem_wordLoop _ _).trans ?_).symm)
+      simp
+
+/-- `inspectToken` reports the rules that the token breaks, at the token, and nothing else. -/
+private theorem inspectToken_iff {what : String} {words : WordLookup}
+    {opts heads : Array (Nat × Nat)} {t : Token} {line col : Nat} {r : Rule} :
+    (∃ v ∈ inspectToken what words opts heads #[] t.text (fun _ => t),
+        v.line = line ∧ v.col = col ∧ v.rule = r) ↔
+      t.line = line ∧ t.col = col ∧ Fault words opts heads t r := by
+  unfold inspectToken
+  simp only [bind_pure]
+  split
+  · rename_i ho
+    obtain ⟨o, ho, hp⟩ : ∃ o ∈ parserOptions, o <+: components t.text := by simpa using ho
+    have : Fault words opts heads t r ↔ r = .setOption :=
+      ⟨fun h => by cases h with
+        | option => rfl
+        | hash hn | word hn => exact absurd hp (hn o ho), fun h => h ▸ .option ho hp⟩
+    simp [this, eq_comm]
+  · rename_i ho
+    replace ho : ∀ o ∈ parserOptions, ¬ o <+: components t.text := by simpa using ho
+    split
+    · rename_i hh
+      have : Fault words opts heads t r ↔
+          ((t.line, t.col) ∉ opts ∧ (t.line, t.col) ∉ heads) ∧ r = .hash :=
+        ⟨fun h => by cases h with
+          | option h hp => exact absurd hp (ho _ h)
+          | hash _ _ h1 h2 => exact ⟨⟨h1, h2⟩, rfl⟩
+          | word _ hn => exact absurd hh hn, fun h => h.2 ▸ .hash ho hh h.1.1 h.1.2⟩
+      rw [this]
+      by_cases h : (t.line, t.col) ∈ opts ∨ (t.line, t.col) ∈ heads
+      · rw [ite_eq_left (by simpa using h)]
+        simp
+        grind
+      · rw [ite_eq_right (by simpa using h)]
+        simp
+        grind
+    · rename_i hh
+      have : Fault words opts heads t r ↔
+          (t.line, t.col) ∉ opts ∧ ∃ c ∈ components t.text, words.find? c = some r :=
+        ⟨fun h => by cases h with
+          | option h hp => exact absurd hp (ho _ h)
+          | hash _ hn => exact absurd hn hh
+          | word _ _ hx hc hr => exact ⟨hx, _, hc, hr⟩, fun ⟨hx, _, hc, hr⟩ => .word ho hh hx hc hr⟩
+      rw [this]
+      refine (exists_congr fun v => and_congr_left' (mem_wordLoop _ _)).trans ?_
+      simp
+      grind
+
+/-- `t` is a token in the code of the file: in its header or in one of its commands. -/
+private def InFile (fm : FileMap) (header : Syntax) (cmds : Array Syntax) (t : Token) : Prop :=
+  TokenOf fm header t ∨ ∃ cmd ∈ cmds, TokenOf fm cmd t
+
+/-- The token check of a file reports the rules that its tokens break, and nothing else. -/
+private theorem checkTokens_iff {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {what : String} {allowed : List String} {opts heads : Array (Nat × Nat)} {line col : Nat}
+    {r : Rule} :
+    (∃ v ∈ checkTokens fm header cmds what allowed opts heads,
+        v.line = line ∧ v.col = col ∧ v.rule = r) ↔
+      ∃ t, InFile fm header cmds t ∧ t.line = line ∧ t.col = col ∧
+        Fault (wordLookup (componentRulesFor allowed)) opts heads t r := by
+  have hall (t : Token) : t ∈ allTokens fm header cmds ↔ InFile fm header cmds t := by
+    rw [allTokens, mem_foldl_array_iff (P := fun cmd t => TokenOf fm cmd t)
+      fun _ _ _ => mem_tokensOf_iff, mem_tokensOf_iff]
+    simp [InFile]
+  simp only [checkTokens, tokenRules, mem_foldl_array_iff (P := fun t v => v ∈ inspectToken what
+    (wordLookup (componentRulesFor allowed)) opts heads #[] t.text (fun _ => t)) mem_inspectToken,
+    hall, ← inspectToken_iff (what := what)]
+  simp
+  grind
+
+set_option maxRecDepth 4000 in
+/-- Each word is reported by its own rule, with a `%` after it or without. -/
+private theorem wordRule?_own {allowed : List String}
+    (h : allowed = [] ∨ allowed = modelAllowed) :
+    ∀ r ∈ componentRulesFor allowed, ∀ w ∈ r.tokenComponent.toList,
+      wordRule? (componentRulesFor allowed) w = some r ∧
+        wordRule? (componentRulesFor allowed) (w ++ "%") = some r := by
+  rcases h with rfl | rfl <;> decide
+
+/-- The rules on words are `include_str` and every word of `banned`. -/
+private theorem mem_tokenComponentRules_iff {r : Rule} :
+    r ∈ tokenComponentRules ↔ r = .includeStr ∨ ∃ w ∈ banned, r = .banned w := by
+  simp only [tokenComponentRules, Rule.fixed, List.mem_filter, List.mem_append, List.mem_map]
+  cases r <;> simp [Rule.tokenComponent]
+
+/-- A rule that a token breaks is reported at the token. -/
+private theorem fault_reported {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {what : String} {allowed : List String} {t : Token} {r : Rule} (ht : InFile fm header cmds t)
+    (h : ∀ opts heads, ((t.line, t.col) ∈ opts → AtOptionName fm cmds t) →
+      ((t.line, t.col) ∈ heads → AtCommandHead fm cmds t) →
+      Fault (wordLookup (componentRulesFor allowed)) opts heads t r) :
+    ∃ v ∈ sharedRules fm header cmds what allowed, v.line = t.line ∧ v.col = t.col ∧ v.rule = r := by
+  obtain ⟨v, hv, h⟩ := checkTokens_iff (what := what).mpr
+    ⟨t, ht, rfl, rfl, h _ _ atOptionName_of_mem atCommandHead_of_mem⟩
+  exact ⟨v, Array.mem_append_left _ hv, h⟩
+
+/-- A banned word is reported at its token, by its own rule unless the token already breaks the rule
+on `parserOptions` or the one on `#`. -/
+private theorem word_reported {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {what : String} {allowed : List String} (ha : allowed = [] ∨ allowed = modelAllowed)
+    {t : Token} {r : Rule} {w : String} (ht : InFile fm header cmds t)
+    (hr : r ∈ componentRulesFor allowed) (hrw : r.tokenComponent = some w)
+    (hw : w ∈ components t.text ∨ w ++ "%" ∈ components t.text) (hopt : ¬ AtOptionName fm cmds t)
+    (hhead : t.text.startsWith "#" → ¬ AtCommandHead fm cmds t) :
+    ∃ v ∈ sharedRules fm header cmds what allowed,
+      v.line = t.line ∧ v.col = t.col ∧ v.rule ∈ [r, .setOption, .hash] := by
+  suffices ∃ r' ∈ [r, .setOption, .hash], ∀ opts heads,
+      ((t.line, t.col) ∈ opts → AtOptionName fm cmds t) →
+      ((t.line, t.col) ∈ heads → AtCommandHead fm cmds t) →
+      Fault (wordLookup (componentRulesFor allowed)) opts heads t r' by
+    obtain ⟨r', hr', h⟩ := this
+    obtain ⟨v, hv, hl, hc, rfl⟩ := fault_reported (what := what) ht h
+    exact ⟨v, hv, hl, hc, hr'⟩
+  by_cases ho : ∃ o ∈ parserOptions, o <+: components t.text
+  · obtain ⟨o, ho, hp⟩ := ho
+    exact ⟨.setOption, by simp, fun _ _ _ _ => .option ho hp⟩
+  · replace ho : ∀ o ∈ parserOptions, ¬ o <+: components t.text := by simpa using ho
+    by_cases hh : t.text.startsWith "#"
+    · exact ⟨.hash, by simp, fun _ _ h1 h2 => .hash ho hh (hopt ∘ h1) (hhead hh ∘ h2)⟩
+    · have own := wordRule?_own ha r hr w (by simp [hrw])
+      refine ⟨r, by simp, fun _ _ h1 _ => ?_⟩
+      exact hw.elim (.word ho hh (hopt ∘ h1) · own.1) (.word ho hh (hopt ∘ h1) · own.2)
+
+/-- **Every banned word is reported**, in a plugin and in a model, at the line and column of its
+token, wherever the token stands in the file's code. `r` is the rule of the word `w`: `include_str`
+or a word of `banned` (`mem_tokenComponentRules_iff`), and a model may write those of `modelAllowed`.
+The two exceptions are a token where an option's name stands (`AtOptionName`), and a token that
+starts with `#` where a command starts, which the closed list of commands judges. -/
+private theorem bannedWord_reported {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} {t : Token} {r : Rule} {w : String} (ht : InFile fm header cmds t)
+    (hr : r ∈ tokenComponentRules) (hrw : r.tokenComponent = some w)
+    (hw : w ∈ components t.text ∨ w ++ "%" ∈ components t.text) (hopt : ¬ AtOptionName fm cmds t)
+    (hhead : t.text.startsWith "#" → ¬ AtCommandHead fm cmds t) :
+    (∃ v ∈ pluginRules imports fm header cmds,
+        v.line = t.line ∧ v.col = t.col ∧ v.rule ∈ [r, .setOption, .hash]) ∧
+      (w ∉ modelAllowed → ∃ v ∈ modelRules imports fm header cmds,
+        v.line = t.line ∧ v.col = t.col ∧ v.rule ∈ [r, .setOption, .hash]) := by
+  have hr' (allowed : List String) (hw : w ∉ allowed) : r ∈ componentRulesFor allowed := by
+    simp [componentRulesFor, hr, hrw, hw]
+  constructor
+  · obtain ⟨v, hv, h⟩ := word_reported (what := "plugins") (.inl rfl) ht (hr' [] (by simp)) hrw hw
+      hopt hhead
+    exact ⟨v, Array.mem_append_left _ (Array.mem_append_right _ hv), h⟩
+  · intro hm
+    obtain ⟨v, hv, h⟩ := word_reported (what := "models") (.inr rfl) ht (hr' _ hm) hrw hw hopt hhead
+    exact ⟨v, Array.mem_append_left _ (Array.mem_append_right _ hv), h⟩
+
+/-- **What the tokens of a passing file can be.** None names an option of `parserOptions`. One that
+starts with `#` stands where a command or an option's name starts. One that holds `include_str` or a
+word of `banned` that the file may not write stands where an option's name starts, or starts with `#`
+where a command starts. -/
+private theorem passing_token {fm : FileMap} {header : Syntax} {cmds : Array Syntax}
+    {imports : List String} {allowed : List String}
+    (h : allowed = [] ∧ pluginRules imports fm header cmds = #[] ∨
+      allowed = modelAllowed ∧ modelRules imports fm header cmds = #[])
+    {t : Token} (ht : InFile fm header cmds t) :
+    (∀ o ∈ parserOptions, ¬ o <+: components t.text) ∧
+      (t.text.startsWith "#" → AtOptionName fm cmds t ∨ AtCommandHead fm cmds t) ∧
+      ∀ w ∈ "include_str" :: banned, w ∉ allowed →
+        w ∈ components t.text ∨ w ++ "%" ∈ components t.text →
+        AtOptionName fm cmds t ∨ t.text.startsWith "#" ∧ AtCommandHead fm cmds t := by
+  obtain ⟨ha, what, hs⟩ : (allowed = [] ∨ allowed = modelAllowed) ∧
+      ∃ what, sharedRules fm header cmds what allowed = #[] := by
+    rcases h with ⟨rfl, h⟩ | ⟨rfl, h⟩
+    · exact ⟨.inl rfl, _, (Array.append_eq_empty_iff.mp (Array.append_eq_empty_iff.mp h).1).2⟩
+    · exact ⟨.inr rfl, _, (Array.append_eq_empty_iff.mp (Array.append_eq_empty_iff.mp h).1).2⟩
+  have clean {P : Violation → Prop} : ¬ ∃ v ∈ sharedRules fm header cmds what allowed, P v := by
+    simp [hs]
+  have hopt : ∀ o ∈ parserOptions, ¬ o <+: components t.text := fun o ho hp =>
+    clean (fault_reported ht fun _ _ _ _ => .option ho hp)
+  refine ⟨hopt, fun hh => ?_, fun w hw hwa hwt => ?_⟩
+  · refine Classical.byContradiction fun hn => ?_
+    rw [not_or] at hn
+    exact clean (fault_reported ht fun _ _ h1 h2 => .hash hopt hh (hn.1 ∘ h1) (hn.2 ∘ h2))
+  · refine Classical.byContradiction fun hn => ?_
+    rw [not_or, not_and] at hn
+    obtain ⟨r, hr, hrw⟩ : ∃ r ∈ tokenComponentRules, r.tokenComponent = some w := by
+      rcases List.mem_cons.mp hw with rfl | hw
+      · exact ⟨.includeStr, mem_tokenComponentRules_iff.mpr (.inl rfl), rfl⟩
+      · exact ⟨.banned w, mem_tokenComponentRules_iff.mpr (.inr ⟨w, hw, rfl⟩), rfl⟩
+    exact clean (word_reported ha ht (by simp [componentRulesFor, hr, hrw, hwa]) hrw hwt hn.1 hn.2)
 
 @[no_expose]
 def check (c : Context) (allowedImports : List String) (src : String) : IO (Array Violation) :=
