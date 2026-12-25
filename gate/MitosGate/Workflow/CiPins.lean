@@ -70,6 +70,7 @@ def laneEnv : Node := .map [("LAKE_NO_CACHE", .text "1"), ("LANE", .text "${{ ma
   ("MITOS_BUILD_ATTEMPT", .text "${{ needs.build.outputs.attempt }}")]
 
 def buildOutputs : Node := .map [("lanes", .text "${{ steps.select.outputs.lanes }}"),
+  ("impl_changed", .text "${{ steps.select.outputs.impl_changed }}"),
   ("attempt", .text "${{ github.run_attempt }}")]
 
 def laneCondition : String := "needs.build.outputs.lanes != '[]'"

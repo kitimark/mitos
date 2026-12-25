@@ -69,6 +69,10 @@ for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-
   '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","lean-tests-4","run-tests-0"]'; do
   expect "an incomplete or repeated test set selects every lane" "$(select_with pull_request "$bad" '' 0)" "$pr"
 done
+impl_with() { select_with "$@" > /dev/null; sed -n 's/^impl_changed=//p' "$work/out"; }
+expect "no mutant job without a core/Mitos/Impl change" "$(impl_with pull_request '[]' '' 0)" false
+expect "nor when the selector fails after the paths were read" "$(impl_with pull_request '[]' '' 1)" false
+expect "a push asks for no paths, so the output stays true" "$(impl_with push '[]' '' 0)" true
 expect "a push runs every lane" "$(select_with push '[]' '' 0)" "$all"
 expect "manual dispatch runs the serial control" "$(select_with workflow_dispatch '[]' '' 0)" "$all"
 expect "all PR workers" "$(select_with pull_request "$ACCEPT_FIXTURE" '' 0)" "$ACCEPT_FIXTURE"
@@ -92,6 +96,11 @@ expect "a message that is a workflow command runs every lane" "$(select_with pul
 expect "and none of its lines starts with :: in the log" "$(grep -c '^::error' "$work/log" || true)" 0
 repo no-selector
 expect "a base without the selector (the bootstrap) runs every lane" "$(select_with pull_request '[]' '' 0)" "$pr"
+mkdir -p core/Mitos/Impl/Sub && echo x > core/Mitos/Impl/Sub/A.lean && echo x > core/Mitos/Impl/note.md
+git add -A && git commit -qm impl
+expect "a change to a core/Mitos/Impl file starts the mutant job" "$(impl_with pull_request '[]' '' 0)" true
+git rm -q core/Mitos/Impl/Sub/A.lean && git commit -qm rm && git commit -q --allow-empty -m none && echo y > core/Mitos/Impl/note.md && git commit -qam note
+expect "but not a file there that is not Lean" "$(impl_with pull_request '[]' '' 0)" false
 printf 'ok   ci-lane.sh select fails closed\n'
 
 # banned exits 0 when the file holds a source of compiled code that differs from its kernel definition,

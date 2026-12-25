@@ -167,6 +167,7 @@ jobs:
       LAKE_NO_CACHE: '1'
     outputs:
       lanes: ${{ steps.select.outputs.lanes }}
+      impl_changed: ${{ steps.select.outputs.impl_changed }}
       attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -245,11 +246,14 @@ jobs:
           overwrite: true
 
   # A warning, not a check: nothing needs it, so neither prove nor gate waits for it, and the
-  # script exits 0 and warns in annotations and the job summary. It generates mutant candidates for each core/Mitos/Impl file the
-  # pull request changes and says in the job summary which ones the approved proofs let through.
+  # script exits 0 and warns in annotations and the job summary. It starts only when the pull request
+  # changes a core/Mitos/Impl file, generates mutant candidates for each one and says in the job
+  # summary which ones the approved proofs let through.
   mutants-warn:
     needs: build
-    if: github.event_name == 'pull_request' && needs.build.result == 'success'
+    if: >-
+      github.event_name == 'pull_request' && needs.build.result == 'success' &&
+      needs.build.outputs.impl_changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

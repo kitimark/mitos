@@ -263,7 +263,9 @@ class ProveTests(unittest.TestCase):
             output = f.base / "output"
             output.write_text("")
             self.good(run("select"))
-            selected = output.read_text().strip().removeprefix("lanes=")
+            outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+            self.assertEqual(set(outputs), {"lanes", "impl_changed"})
+            selected = outputs["lanes"]
             self.assertEqual(json.loads(selected), expected)
             return {**ok, "SELECTED": selected}
 
@@ -374,6 +376,7 @@ class ProveTests(unittest.TestCase):
         self.assertEqual(worker["permissions"], {"contents": "read"})
         self.assertEqual(worker["strategy"], {"fail-fast": "false", "matrix": {"lane": "${{ fromJSON(needs.build.outputs.lanes) }}"}})
         self.assertEqual(jobs["build"]["outputs"], {"lanes": "${{ steps.select.outputs.lanes }}",
+                                                    "impl_changed": "${{ steps.select.outputs.impl_changed }}",
                                                     "attempt": "${{ github.run_attempt }}"})
         self.assertEqual(jobs["scorecard-comment"]["needs"], ["build", "prove"])
         self.assertIn("contains(fromJSON(needs.build.outputs.lanes), 'eval')", jobs["scorecard-comment"]["if"])

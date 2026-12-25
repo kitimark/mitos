@@ -388,7 +388,8 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
         ("other-output", laneIf.replace "outputs.lanes" "outputs.other"),
         ("map", "    if:\n      nested: false\n") ] do
     m ("ci-lane-if-" ++ name) "ci.yml" (change · laneIf replacement) sched
-  let outputsText := "    outputs:\n      lanes: ${{ steps.select.outputs.lanes }}\n      attempt: ${{ github.run_attempt }}\n"
+  let outputsText := "    outputs:\n      lanes: ${{ steps.select.outputs.lanes }}\n" ++
+    "      impl_changed: ${{ steps.select.outputs.impl_changed }}\n      attempt: ${{ github.run_attempt }}\n"
   m "ci-lane-wrong-attempt" "ci.yml"
     (change · laneEnv (laneEnv.replace "needs.build.outputs.attempt" "github.run_attempt")) sched
   for (name, replacement) in
@@ -396,6 +397,7 @@ def ciCases (root tmp : FilePath) : CheckM Unit := do
         ("stale-attempt", outputsText.replace "${{ github.run_attempt }}" "1"),
         ("other-name", outputsText.replace "outputs.lanes" "outputs.other"),
         ("constant", outputsText.replace "${{ steps.select.outputs.lanes }}" "[]"),
+        ("constant-impl", outputsText.replace "${{ steps.select.outputs.impl_changed }}" "false"),
         ("extra", outputsText ++ "      more: ${{ steps.select.outputs.lanes }}\n") ] do
     m ("ci-build-outputs-" ++ name) "ci.yml" (change · outputsText replacement) sched
   for (name, needs) in [("other", "    needs: [build, rules]\n"), ("absent", ""), ("list", "    needs: [rules]\n")] do
