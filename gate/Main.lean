@@ -121,6 +121,9 @@ def usage : String := s!"usage:
                                                  write the ledger <new> of the units that passed, from
                                                  <old> and the job results of CI runs, and
                                                  into <missing> the units it lacks
+  mitos-gate units shadow <ledger> <out> <run> <checkout>
+                                                 write into <out> what a CI run would have skipped by
+                                                 the ledger, and the failed jobs that ran such a unit
   mitos-gate units plan                          list what each CI unit of this checkout declares, in
                                                  .lake/units/plan/
   mitos-gate units run <unit> <command>...       run a command with only the files that the unit

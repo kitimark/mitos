@@ -2,7 +2,7 @@ module
 
 public import MitosGate.Workflow.UnitCache.Read
 public import MitosGate.Workflow.Units
-public import MitosGate.Workflow.LaneResults
+public import MitosGate.Workflow.UnitShadow
 
 @[expose] public section
 
@@ -20,6 +20,9 @@ and `mitos-gate units run <unit> <command>..` runs a command with only that unit
 `mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout>)..` makes one update of `main`'s ledger.
 The current checkout is `main`, and each `<checkout>` holds the files that the CI run in the file `<run>`
 tested. The file `<missing>` gets the units with a key and no receipt, one on each line.
+
+`mitos-gate units shadow <ledger> <out> <run> <checkout>` writes to `<out>` what the run would have skipped by the
+ledger, and which failed jobs ran such a unit (`MitosGate.Workflow.UnitShadow`).
 -/
 
 namespace MitosGate.UnitsCli
@@ -71,11 +74,20 @@ def tested : List String → IO (List (LaneResults.Run × List (String × String
     return (r, ← named (← graph root)) :: (← tested rest)
   | [run] => throw <| IO.userError s!"no checkout is given for {run}"
 
+/-- The ledger in a file, or nothing when it does not read. A file that is no UTF-8 does not read either. -/
+def readLedger (file : System.FilePath) : IO (Option (List Ledger.Receipt)) := do
+  return (String.fromUTF8? (← IO.FS.readBinFile file)).bind Ledger.read
+
+/-- What the run would have skipped by the ledger `old`, and which jobs that ran such a unit failed. -/
+def shadow (old out : System.FilePath) (run checkout : String) : IO Unit := do
+  let some ledger ← readLedger old | throw <| IO.userError s!"{old} does not read as a ledger"
+  let lines := (← tested [run, checkout]).map fun (r, us) => UnitShadow.line r us (Ledger.held r.time ledger us)
+  IO.FS.writeFile out (String.join (lines.map (· ++ "\n")))
+
 /-- One update of the ledger. An old one that is missing or does not read counts as empty. -/
 def updateLedger (now : Nat) (old new missing : System.FilePath) (runs : List String) : IO Unit := do
   let kept ← if ← old.pathExists then
-      -- A file that is no UTF-8 does not read either.
-      match (String.fromUTF8? (← IO.FS.readBinFile old)).bind Ledger.read with
+      match ← readLedger old with
       | some l => pure l
       | none => IO.println "The old ledger does not read, so this one starts empty.\n"; pure []
     else pure []
@@ -113,6 +125,7 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     let some now := Base.Text.parseNatStr now | IO.eprintln usage; return 2
     updateLedger now old new missing runs
     return 0
+  | ["shadow", ledger, out, run, checkout] => shadow ledger out run checkout; return 0
   | ["plan"] => writePlans "."; return 0
   | "run" :: unit :: cmd :: args =>
     UnitView.within "." unit fun _ view => do

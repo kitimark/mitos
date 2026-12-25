@@ -94,9 +94,26 @@ def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   let (said, red) ← update "old" "failure"
   expectEq "a red lane empties the ledger" red []
   expectContains "and names the receipt" said s!"`{unit}` failed with the key that run 7 passed it with"
+  let out ← Workspace.runGate ctx.root #["units", "shadow", (dir / "old").toString, (dir / "shadow").toString,
+    (dir / "run").toString, ctx.root.toString]
+  expectEq s!"units shadow exits 0: {out.stderr}" out.exitCode 0
+  let line := (← IO.FS.readFile (dir / "shadow")).splitOn "\t"
+  expectEq "a red lane that ran a unit with a receipt is a suspect" (line.drop 3)
+    [toString green.length, "lane (accept-0), lane (lean-tests-0)\n"]
   IO.FS.writeFile (dir / "cut") ((Ledger.render green).dropEnd 1).toString
   let (said, _) ← update "cut" "failure"
   expectContains "a ledger that was cut starts empty" said "The old ledger does not read"
+
+/-- A tracked link is not followed: this one never ends. -/
+def endlessLink (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
+  for args in [#["init", "-q"], #["add", "-A"]] do
+    if args[0]! == "add" then
+      let out ← IO.Process.output { cmd := "ln", args := #["-s", "/dev/zero", (dir / "docs").toString] }
+      expectEq "the link is there" out.exitCode 0
+    let out ← IO.Process.output { cmd := "git", args := #["-C", dir.toString] ++ args }
+    expectEq "git runs" out.exitCode 0
+  let out ← Workspace.runGate ctx.root #["units", "report", dir.toString, dir.toString]
+  expectEq "a checkout that tracks a link without an end is read" out.exitCode 0
 
 /-- The report on `c` and on `c` with the file `path` changed: whether each of `us` is unchanged. -/
 def changed (c : Checkout) (path : String) (us : List String) : CheckM (List Bool) := do
@@ -165,6 +182,7 @@ def suite : Suite where
     table ctx c.paths
     lanes ctx c.paths
     ledger ctx
+    endlessLink ctx
     cases ctx c
     let run := ((units c.paths).find? (·.name == "check/run")).toList.flatMap (·.needs) |>.filterMap
       fun | .command n => some n | _ => none

@@ -185,6 +185,8 @@ def read (root : System.FilePath) (dirs : List System.FilePath) : IO Checkout :=
     (dirs.map fun d => (Lean.modToFilePath d n "lean").toString).filter tracked.contains
   let mut nodes := {}
   for (mode, path) in files do
+    -- Neither kind of node takes another mode, and a link would be followed out of the checkout.
+    unless mode == "100644" || mode == "100755" do continue
     let some bytes ← (some <$> IO.FS.readBinFile (root / path)) <|> pure none | continue
     if let some x := textNode mode bytes then nodes := nodes.insert (textOf path) x
     let some text := String.fromUTF8? bytes | continue
