@@ -224,7 +224,7 @@ def checks : List Entry :=
       .text "gate/workflow-fixtures/"]⟩,
     ⟨"check/kernel", 161000, [.follow "core/"]⟩,
     ⟨"check/oracles", 140000, [.text "eval/oracle/", .follow "eval/diff/", .text "eval/score/",
-      .follow "eval/score/LeanImports/", .text "gate/vendor/l4yaml/",
+      .follow "eval/score/LeanImports/", .follow "eval/score/TraceLabels/", .text "gate/vendor/l4yaml/",
       .follow "gate/vendor/l4yaml/", .text "examples/acme/", .text "run/repos.tsv",
       .text "run/pinned-pairs.tsv", .text "run/lakefile-reviewed.tsv",
       .text ".github/scripts/install-go.sh",
