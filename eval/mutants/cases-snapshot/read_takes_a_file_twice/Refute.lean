@@ -54,7 +54,7 @@ theorem second_line : Impl.JsonText.read limits second.toUTF8 = some file ∧
 
 theorem accepted : Impl.Snapshot.ok s = true := by
   have one {α : Type} [BEq α] [Hashable α] [EquivBEq α] [LawfulHashable α] (a : α) :
-      Impl.Snapshot.distinct ∅ [a] = true := by simp [Impl.Snapshot.distinct]
+      Impl.JsonText.distinct ∅ [a] = true := by simp [Impl.JsonText.distinct]
   simp only [Impl.Snapshot.ok, Bool.and_eq_true]
   exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨by decide +kernel, rfl⟩, rfl⟩, one _⟩, one _⟩, by decide +kernel⟩, rfl⟩, trivial⟩,
     by decide +kernel⟩, by decide +kernel⟩

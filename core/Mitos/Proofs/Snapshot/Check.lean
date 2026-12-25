@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core.Spec.Observation
 public import Mitos.Impl.Snapshot
+public import Mitos.Proofs.JsonText.Write
 
 public section
 
@@ -9,22 +10,8 @@ public section
 
 namespace Mitos.Proofs.Snapshot
 
-open Mitos.Snapshot Mitos.Impl.Snapshot
-
-theorem distinct_iff {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] :
-    ∀ (as : List α) (seen : Std.HashSet α),
-      distinct seen as = true ↔ as.Nodup ∧ ∀ a ∈ as, a ∉ seen
-  | [], seen => by simp [distinct]
-  | a :: as, seen => by
-    have ha : (!seen.contains a) = true ↔ a ∉ seen := by
-      rw [← Std.HashSet.contains_iff_mem]; simp
-    rw [distinct, Bool.and_eq_true, ha, distinct_iff as, List.nodup_cons, List.forall_mem_cons]
-    simp only [Std.HashSet.mem_insert, beq_iff_eq, not_or]
-    constructor
-    · rintro ⟨h, hn, hs⟩
-      exact ⟨⟨fun hk => (hs a hk).1 rfl, hn⟩, h, fun x hx => (hs x hx).2⟩
-    · rintro ⟨⟨hk, hn⟩, h, hs⟩
-      exact ⟨h, hn, fun x hx => ⟨fun e => hk (e ▸ hx), hs x hx⟩⟩
+open Mitos.Snapshot Mitos.Impl.Snapshot Mitos.Impl.JsonText
+open Mitos.Proofs.JsonText (distinct_iff)
 
 theorem distinct_empty {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α]
     {as : List α} : distinct ∅ as = true ↔ as.Nodup := by simp [distinct_iff]

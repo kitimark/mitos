@@ -27,7 +27,7 @@ theorem parsed : Impl.JsonText.read limits cut.toUTF8 = some value := by
   simp only [Impl.JsonText.read, hu, hp, hf, ite_true]
 
 theorem accepted : Impl.Snapshot.ok s = true := by
-  simp [Impl.Snapshot.ok, s, Impl.Snapshot.distinct, Rules.version, TypesOk, Impl.Snapshot.fileIds]
+  simp [Impl.Snapshot.ok, s, Impl.JsonText.distinct, Rules.version, TypesOk, Impl.Snapshot.fileIds]
 
 /-- The digits of a number do not compute in a proof, so they are put in first. -/
 theorem differs : cut.toUTF8 ≠ s.encoding := by

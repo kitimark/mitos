@@ -15,9 +15,10 @@ namespace Mitos.Impl.JsonText
 
 open Mitos.JsonText
 
-/-- Whether the names differ from each other and from those seen. Lean's string hash has no key, so names
-chosen to collide make this quadratic. Names come from the schema, never from scanned text. -/
-def distinct (seen : Std.HashSet String) : List String → Bool
+/-- Whether the values differ from each other and from those seen. Lean's string hash has no key, so
+values chosen to collide make this quadratic. Names of a JSON object come from the schema, never from
+scanned text. -/
+def distinct {α : Type} [BEq α] [Hashable α] (seen : Std.HashSet α) : List α → Bool
   | [] => true
   | k :: ks => !seen.contains k && distinct (seen.insert k) ks
 

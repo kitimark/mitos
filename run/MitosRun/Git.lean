@@ -3,6 +3,7 @@ module
 public import MitosRun.Tables
 public import MitosRun.CatFile
 public import MitosProtocol.ByteSplit
+public import Mitos.Proofs.JsonText.Write
 public import Std.Data.HashSet
 public import Std.Data.HashMap
 
@@ -149,38 +150,12 @@ theorem TreeEntry.ofLine_eq_ok_iff {s : String} {e : TreeEntry} :
   subst hs
   exact TreeEntry.ofLine_line hv
 
-/-- Whether no path of `ps` is in `seen` and no path of `ps` repeats, read once through a hash set
-(#1160): `decide ps.Nodup` compares every pair, 7 s on kubernetes's 31,268 paths. -/
-def nodupFrom (seen : Std.HashSet String) : List String → Bool
-  | [] => true
-  | p :: ps => if seen.contains p then false else nodupFrom (seen.insert p) ps
-
-theorem nodupFrom_eq_true_iff {seen : Std.HashSet String} {ps : List String} :
-    nodupFrom seen ps = true ↔ ps.Nodup ∧ ∀ p ∈ ps, p ∉ seen := by
-  induction ps generalizing seen with
-  | nil => simp [nodupFrom]
-  | cons p ps ih =>
-    unfold nodupFrom
-    split
-    · rename_i h
-      simp only [Bool.false_eq_true, false_iff, not_and, not_forall]
-      exact fun _ => ⟨p, List.mem_cons_self, by simpa using h⟩
-    · rename_i h
-      rw [ih]
-      simp only [Std.HashSet.mem_insert, beq_iff_eq, not_or, List.nodup_cons, List.mem_cons,
-        forall_eq_or_imp]
-      have hp : p ∉ seen := by simpa using h
-      constructor
-      · rintro ⟨hnd, hall⟩
-        exact ⟨⟨fun hm => (hall p hm).1 rfl, hnd⟩, hp, fun q hq => (hall q hq).2⟩
-      · rintro ⟨⟨hnm, hnd⟩, -, hall⟩
-        exact ⟨hnd, fun q hq => ⟨fun h => hnm (h ▸ hq), hall q hq⟩⟩
-
-/-- `decide ps.Nodup`, in linear expected time. -/
-def pathsNodup (ps : List String) : Bool := nodupFrom {} ps
+/-- `decide ps.Nodup`, in linear expected time (#1160): `decide` compares every pair, 7 s on
+kubernetes's 31,268 paths. -/
+def pathsNodup (ps : List String) : Bool := Mitos.Impl.JsonText.distinct ∅ ps
 
 theorem pathsNodup_eq_decide (ps : List String) : pathsNodup ps = decide ps.Nodup := by
-  rw [Bool.eq_iff_iff, pathsNodup, nodupFrom_eq_true_iff, decide_eq_true_iff]
+  rw [Bool.eq_iff_iff, pathsNodup, Mitos.Proofs.JsonText.distinct_iff, decide_eq_true_iff]
   simp [Std.HashSet.not_mem_empty]
 
 /-- The entries of `git ls-tree -r -z --full-tree <commit>`, each followed by a NUL. A path listed
