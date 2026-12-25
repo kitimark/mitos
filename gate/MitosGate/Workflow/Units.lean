@@ -146,7 +146,7 @@ def suites : List Entry :=
     gateSuite "Imports" 18400 [.command "imports", .text "core/", .text "gate/",
       .text "gate-test/", .text "tools/"],
     gateSuite "Judgment" 7100 [],
-    gateSuite "LintAllowlist" 15800 [.text "examples/acme/", .text "core/Mitos/"],
+    gateSuite "LintAllowlist" 15800 [.command "lint", .text "examples/acme/", .text "core/Mitos/"],
     gateSuite "LintRatchet" 0 [.text "eval/cheats/"],
     gateSuite "Manifests" 21200 [.command "manifests", .follow "core/Mitos/Core/Spec.lean"],
     gateSuite "ManifestsCache" 3500 [.command "manifests", .follow "core/Mitos/Core/Spec.lean"],

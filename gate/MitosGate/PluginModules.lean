@@ -27,6 +27,34 @@ open Lean (Name)
 /-- Files of `Plugins/` by their paths in the workspace, each with the modules that it imports. -/
 abbrev Files := List (String × Array Name)
 
+/-- Where a file of a plugin is: the workspace that holds its `Plugins/`, and its path from there. -/
+structure Place where
+  workspace : String
+  rel : String
+  deriving BEq, Repr
+
+/-- Each way to read `path` as a file of a plugin, one for each folder `Plugins` in it, the innermost
+first. A plugin may have a folder `Plugins` too, so the caller picks the one in a workspace. -/
+def places (path : String) : List Place :=
+  let parts := path.splitOn "/"
+  (List.range (parts.length - 1)).reverse.filterMap fun i =>
+    if parts[i]? == some "Plugins" then
+      some { workspace := "/".intercalate (parts.take i), rel := "/".intercalate (parts.drop i) }
+    else none
+
+/-- The plugin that the file `rel` belongs to, by the name of its file or folder in `Plugins/`. -/
+def Place.plugin (p : Place) : String :=
+  match p.rel.splitOn "/" with
+  | [_, file] => (file.dropSuffix ".lean").toString
+  | _ :: folder :: _ => folder
+  | _ => ""
+
+#guard (places "/w/Plugins/P/Plugins/X.lean").map (fun p => (p.workspace, p.rel, p.plugin)) ==
+  [("/w/Plugins/P", "Plugins/X.lean", "X"), ("/w", "Plugins/P/Plugins/X.lean", "P")]
+#guard ["/w/Plugins/P.lean", "/w/Plugins/Shared/Go/A.lean", "/w/PluginsX/P.lean", "/w/Plugins"].map
+    (fun f => (places f).map fun p => (p.workspace, p.plugin)) ==
+  [[("/w", "P")], [("/w", "Shared")], [], []]
+
 /-- The plugin's own file. -/
 def rootPath (plugin : String) : String := s!"Plugins/{plugin}.lean"
 
