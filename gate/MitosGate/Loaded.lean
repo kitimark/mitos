@@ -19,7 +19,7 @@ edge is followed. Judged files are modules, so gate 1 reads only this closure.
 
 `loaded` is the closure, by the search that the audits of compiled code share (`CodeAudit.closure`).
 `loaded_iff` says it is exactly Lean's, and `loaded_isSome` that its fuel lasts. Gate 1 reads it
-two ways: over the imports of the core and model sources, for the library modules a file loads
+two ways: over the imports of the core, model and plugin sources, for the library modules a file loads
 (`Sources.libraries`), and over the environment of every library module, for the entries of the
 loaded ones (`positions`).
 -/
@@ -87,7 +87,7 @@ theorem loaded_isSome {edges : Name → List Edge} {univ : List Name}
   exact CodeAudit.closure_isSome
     (fun m hm => huniv m fun he => hm (by simp [publicTargets, he])) _ hfuel
 
-/-- The imports of the core and model sources gate 1 reads, by module, and the sources whose header
+/-- The imports of the core, model and plugin sources gate 1 reads, by module, and the sources whose header
 does not parse. -/
 structure Sources where
   edges : HashMap Name (List Edge)
@@ -95,9 +95,10 @@ structure Sources where
 
 /-- The library modules a file with these imports loads, with `Init`: the library modules (`isLib`)
 among those Lean loads for a `module` with these imports, followed through the sources. An import
-that is neither a library module nor a source adds nothing: no row of
-`lake exe mitos-gate imports --policy` for a judged module lists such a root, so gate 1's import rule
-rejects the file before it is built. -/
+that is neither a library module nor a source adds nothing: gate 1's import rule rejects a root that
+the file may not import (`Imports.Layer.plugin`, `Imports.pluginAllowed`), gate 0 refuses a plugin
+that imports a missing module of `Plugins/` (`PluginModules.closureOf`), and a file that imports any
+other missing module does not build. -/
 def Sources.libraries (s : Sources) (isLib : Name → Bool) (imports : List Name) :
     Except String (Array Name) :=
   match loaded (s.edges.getD · []) s.edges.size imports with

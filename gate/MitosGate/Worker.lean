@@ -767,7 +767,7 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool) (cache : Op
     [("Plugins" / s!"{c.plugin}.lean", i.pluginSrc),
      ("WorkerMain.lean", source c.plugin i.models.model),
      ("lakefile.toml", lakefile base), ("lake-manifest.json", i.lake.manifest)]
-  let files := Accept.asPaths i.models.files ++ own
+  let files := Accept.asPaths (i.models.files ++ i.pluginModules) ++ own
   if let some r := Accept.pathClash (files.map (·.1.toString)) then
     return .error s!"two files of the judging directory would share the path {r}"
   let inputs := cacheInputs Lean.githash i files

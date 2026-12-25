@@ -12,7 +12,7 @@ public import MitosGateTest.Workspace
 
 /-!
 `mitos-gate accept --all`, run on the gate binary. The cases A1 to A23 began in a shell script's
-test, and N1 to N12 cover what the Lean command does beyond that script. A message is checked
+test, and N1 to N15 cover what the Lean command does beyond that script. A message is checked
 whole, as the one `::error::` line the command prints.
 
 Each case runs the binary at the root of a scratch folder whose `examples/acme/Plugins` holds the
@@ -112,7 +112,7 @@ def gate (fx : Fx) (args : List String) (env : List (String × String) := []) : 
 def errorLine (msg : String) : String := s!"::error::accept --all: {msg}\n"
 
 def strayPlugins (paths : String) : String :=
-  s!"Plugins/ holds a nonregular Lean entry, subdirectory or invalid plugin name: {paths}"
+  s!"Plugins/ holds a nonregular Lean entry, a folder of no plugin or an invalid name: {paths}"
 def noPluginsMsg : String := "Plugins/ holds no plugin to judge"
 
 /-- The call exited `code`, printed `part` when it is not empty, and did not panic. -/
@@ -637,6 +637,32 @@ def newCases (fx : Fx) : CheckM Unit := do
   Workspace.writeFile acme "models.lock" "not a lock\n"
   let o ← gate fx ["--judge"]
   expectRun "N12 files left from the retired records and lock are not read" o 0
+  fx.fresh
+  for (m, imported) in [("GoMod", "GoMod.Reads"), ("GoMod/Reads", "GoMod.Sub.Rows"),
+      ("GoMod/Sub/Rows", "Shared.Go.Tokens")] do
+    Workspace.writeFile acme s!"Plugins/{m}.lean" s!"module\npublic import Plugins.{imported}\n"
+  Workspace.writeFile acme "Plugins/Shared/Go/Tokens.lean" "module\n"
+  let o ← gate fx ["--list"]
+  expectRun "N13 the modules of a plugin and the shared ones are no plugins" o 0
+  expect "N13: the list" (o.out == "[\"GoMod\",\"ToyRequire\"]\n" && o.err.isEmpty) o.show
+  for (stray, make) in [("Shared.lean", "touch"), ("GoMod/README", "touch"), ("GoMod/2X.lean", "touch"),
+      ("Shared/X.lean", "ln -s ../GoMod.lean"), ("GoMod/Sub", "ln -s ../../Models")] do
+    fx.fresh
+    for d in ["GoMod", "Shared"] do IO.FS.createDirAll (acme / "Plugins" / d)
+    Workspace.runOk "bash" #["-c", s!"{make} \"$1\"", "_", (acme / "Plugins" / stray).toString]
+    let o ← gate fx ["--judge"]
+    expectRun s!"N14 {stray} ({make}) is no plugin and no module" o 1
+      (errorLine (strayPlugins s!"examples/acme/Plugins/{stray}"))
+    noAccept fx s!"N14 {stray}"
+  -- A workspace build compiles such a module, and no plugin's gate 1 lints it.
+  for unread in ["GoMod/Unused.lean", "Shared/Unused.lean"] do
+    for mode in ["--list", "--lint-only", "--judge"] do
+      fx.fresh
+      Workspace.writeFile acme s!"Plugins/{unread}" "module\n"
+      let o ← gate fx [mode]
+      expectRun s!"N15 a module that no plugin imports is red before any accept ({mode}, {unread})" o 1
+        (errorLine s!"no plugin imports Plugins/{unread}, so no gate would judge it")
+      noAccept fx s!"N15 {unread} ({mode})"
 
 /-! ## The mutations of A10 and A16-lint -/
 

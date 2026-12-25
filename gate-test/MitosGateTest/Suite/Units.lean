@@ -54,6 +54,9 @@ def table (ctx : Context) (paths : List String) : CheckM Unit := do
     let paths := p :: "examples/acme/Models/New/Examples.lean" :: paths
     expect s!"{u} is a unit once its files are there"
       (problems paths == [] && (units paths).any (·.name == u))
+  let modules := ["GoMod/Reads.lean", "Shared/Go/Rows.lean"].map ("examples/acme/Plugins/" ++ ·)
+  expect "the modules of a plugin are no units of their own"
+    (problems (modules ++ paths) == [] && names .plugin (modules ++ paths) == names .plugin paths)
   for p in ["gate-test/MitosGateTest/Suite/Extract.lean", "tests/contracts/extract.json",
       "gate/MitosGate/Worker.lean", "lean-toolchain",
       "eval/mutants/MutantsTest/Suite/Prepare.lean"] do

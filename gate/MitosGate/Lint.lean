@@ -402,7 +402,7 @@ def moduleOfPath (rel : String) : Option Name := do
   if comps.any (·.isEmpty) then none
   return comps.foldl Name.mkStr .anonymous
 
-/-- The imports of each core and model source, read from its header as Lean reads them. -/
+/-- The imports of each core, model and plugin source, read from its header as Lean reads them. -/
 @[no_expose]
 def sourceEdges (sources : Array (Name × String)) : IO Loaded.Sources := do
   let mut edges : Std.HashMap Name (List Loaded.Edge) := {}
@@ -469,8 +469,8 @@ def namespacesExt? : IO (Option (PersistentEnvExtension EnvExtensionEntry EnvExt
   return (← persistentEnvExtensionsRef.get).find? fun e =>
     e.name.componentsRev.head? == some `namespacesExt
 
-/-- What gate 1 needs to parse judged files: the sources of the core and model modules a file may
-import, and one environment that holds every library module the judged files load.
+/-- What gate 1 needs to parse judged files: the sources of the core, model and plugin modules a file
+may import, and one environment that holds every library module the judged files load.
 
 Importing modules a second time in one process maps their `.olean` files again, about 2 GB for a
 Mathlib tactic's closure, and the memory is not returned. So the libraries are loaded once, and
@@ -493,8 +493,8 @@ private def headerOf (src : String) : IO (Array Name) := do
   return header.raw[2].getArgs.filterMap fun imp => if imp[4].isIdent then some imp[4].getId else none
 
 /-- `root` is the Mitos checkout whose root manifest pins the libraries. `files` are the core
-files by their paths relative to `core/` and the model files by their paths relative to the
-workspace. `judged` are the sources the context will check: the library modules they load, whose
+files by their paths relative to `core/` and the model and plugin files by their paths relative to
+the workspace. `judged` are the sources the context will check: the library modules they load, whose
 `.olean` file exists, are loaded once, here. -/
 @[no_expose]
 def Context.new (root : System.FilePath) (files : Array (String × String)) (judged : Array String) :
