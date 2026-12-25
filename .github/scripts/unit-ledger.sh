@@ -6,42 +6,18 @@
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/../.."
-repo=${GITHUB_REPOSITORY:?}
-[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 2
-work=${RUNNER_TEMP:?}/ledger
-gate=${MITOS_GATE:-.lake/build/bin/mitos-gate}
+# shellcheck source=.github/scripts/unit-runs.sh
+. .github/scripts/unit-runs.sh
 rm -rf "$work" && mkdir -p "$work"
 main=$(git rev-parse HEAD)
-
-# runs <workflow> <jq filter> [<api field>...]: "<id> <head> <created>" of each run of this repository that the
-# filter takes, newest first. A tag's run also carries the tag's name as its branch, so the caller checks
-# that main holds the head.
-runs() {
-  local file=$1 filter=$2
-  shift 2
-  gh api -X GET "repos/$repo/actions/workflows/$file/runs" -f per_page=50 "$@" > "$work/runs.json"
-  jq -e '.workflow_runs | type == "array"' "$work/runs.json" > /dev/null
-  jq -r --arg repo "$repo" --arg path ".github/workflows/$file" ".workflow_runs[]
-    | select(.path == \$path and .head_repository.full_name == \$repo)
-    | select($filter) | \"\\(.id) \\(.head_sha) \\(.created_at)\"" "$work/runs.json"
-}
-completed='.status == "completed"'
-on_main='.head_branch == "main" and (.event | IN("schedule", "workflow_dispatch", "push", "workflow_run"))'
 
 sources=()
 # add <run id> <commit>: the run with its jobs. Main's commit <commit> has the files that the run tested.
 add() {
   local id=$1 commit=$2
-  gh api "repos/$repo/actions/runs/$id" > "$work/run.json"
-  { jq -er '[.id, (.updated_at | fromdate), .conclusion] | map(tostring) | join("\t")' "$work/run.json"
-    jq -r '.jobs[] | [.name, .conclusion] | map(tostring) | join("\t")' "$work/jobs.json"; } > "$work/$id.run"
+  record "actions/runs/$id" "$work/$id.run"
   if [ ! -d "$work/$commit" ]; then git worktree add --quiet --detach "$work/$commit" "$commit"; fi
   sources+=("$work/$id.run" "$work/$commit")
-}
-# jobs <run id>: the whole list of the run's jobs, with no name that would read as two fields or two lines.
-jobs() {
-  gh api "repos/$repo/actions/runs/$1/jobs?per_page=100" > "$work/jobs.json"
-  jq -e '.total_count == (.jobs | length) and all(.jobs[]; .name | test("[\\t\\n\\r]") | not)' "$work/jobs.json" > /dev/null
 }
 
 # The newest ledger that a run of this workflow on main wrote, and the commits of main since then.
@@ -56,6 +32,7 @@ if [ -n "$id" ] && git merge-base --is-ancestor "$commit" "$main"; then
     if unzip -p "$work/old.zip" new > "$work/old"; then
       echo "Old ledger: run $id"
       since=$created
+      echo "$since" > "$work/since"
       mapfile -t commits < <(git rev-list --first-parent -n 20 "$commit..$main")
     else
       rm -f "$work/old"
@@ -72,7 +49,7 @@ for file in ci.yml nightly.yml; do
   while read -r id commit _; do
     if [ -n "$id" ] && git merge-base --is-ancestor "$commit" "$main"; then
       echo "$file on main: run $id at $commit"
-      jobs "$id"
+      jobs "actions/runs/$id"
       add "$id" "$commit"
       if [ -z "$since" ]; then break; fi
     fi
@@ -93,9 +70,9 @@ for commit in "${commits[@]}"; do
   found=$(runs ci.yml ".event == \"pull_request\" and .head_sha == \"$head\"" -f event=pull_request -f head_sha="$head")
   while read -r id _; do
     [ -n "$id" ] || continue
-    jobs "$id"
+    jobs "actions/runs/$id"
     jq -e 'any(.jobs[]; .name == "gate" and .conclusion == "success")' "$work/jobs.json" > /dev/null || continue
-    tested=$(jq -r '[.jobs[].name | capture("^units-report \\((?<sha>[0-9a-f]{40})\\)$").sha][0] // empty' "$work/jobs.json")
+    tested=$(tested_commit)
     if [ -n "$tested" ] && tree=$(gh api "repos/$repo/git/commits/$tested" --jq .tree.sha) &&
       [ "$tree" = "$(git rev-parse "$commit^{tree}")" ]
     then

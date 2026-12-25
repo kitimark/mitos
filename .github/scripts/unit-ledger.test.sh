@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# unit-ledger.sh on a scratch repository, with a stub of gh and of the gate. It checks which runs count.
+# unit-ledger.sh and unit-shadow.sh on a scratch repository, with a stub of gh and of the gate. It checks which runs
+# count.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
@@ -19,6 +20,14 @@ STUB
 cat > "$work/bin/gate" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "$1 $2" = "units shadow" ]; then
+  id=$(head -n 1 "$5" | cut -f1,3 | tr '\t' ' ')
+  if [ "${id%% *}" = "${STUB_SLOW:-}" ]; then sleep 30; fi
+  [ "$(cat "$3")" = receipts ] && [ "${id%% *}" != "${STUB_BAD:-}" ] || exit 1
+  echo "compared $id $(git -C "$6" rev-parse HEAD)"
+  printf '%s\tx\t2\t1\t%s\n' "${id%% *}" "${STUB_SUSPECT:--}" > "$4"
+  exit 0
+fi
 [ "$1 $2" = "units ledger" ] || exit 9
 old=$4 new=$5 missing=$6
 shift 6
@@ -34,7 +43,7 @@ chmod +x "$work/bin/gh" "$work/bin/gate"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 git init -q -b main "$work/origin"
 cd "$work/origin"
-mkdir -p .github/scripts && cp "$root/.github/scripts/unit-ledger.sh" .github/scripts/
+mkdir -p .github/scripts && cp "$root"/.github/scripts/unit-{ledger,runs,shadow}.sh .github/scripts/
 commit() { echo "$1" > f && git add . && git commit -qm "$1" && git rev-parse HEAD; }
 P=$(commit p) && git switch -qc d && D=$(commit d) && git switch -q main && N=$(commit n) && M=$(commit m)
 H=1111111111111111111111111111111111111111 T=2222222222222222222222222222222222222222
@@ -43,7 +52,7 @@ G=3333333333333333333333333333333333333333 U=44444444444444444444444444444444444
 run_json() { # id workflow branch event head conclusion [ended] [repo]
   jq -nc --argjson id "$1" --arg p ".github/workflows/$2" --arg b "$3" --arg e "$4" --arg h "$5" --arg c "$6" \
     --arg u "${7:-2026-12-25T02:00:00Z}" --arg r "${8:-owner/repo}" \
-    '{id: $id, path: $p, head_branch: $b, event: $e, head_sha: $h, conclusion: $c, status: "completed",
+    '{id: $id, path: $p, head_branch: $b, event: $e, head_sha: $h, conclusion: $c, status: "completed", run_attempt: 1,
       created_at: "2026-12-25T01:00:00Z", updated_at: $u, head_repository: {full_name: $r}}'
 }
 runs() { # workflow run...
@@ -172,6 +181,79 @@ reset; missing=u; check "a unit with no receipt starts a run" 0 "$all" run=true
 reset; missing=u; main_is "$N"; check "no run is started when main has moved" 0 "$all"
 reset; missing=u; runs ci.yml "$pr_run" "$main_run" "$(jq -c --arg m "$M" '.id = 9 | .status = "queued" | .head_sha = $m' <<< "$main_run")"
 check "no run is started when the commit already has one on main" 0 "$all"
+
+# The report of what a cache would have skipped. The commits are real here, because the script takes their files.
+git config uploadpack.allowAnySHA1InWant true
+attempt() { # run number conclusion tested-commit [more jq on the jobs]
+  jq -c --arg c "$3" --argjson n "$2" '.conclusion = $c | .run_attempt = $n' "$work/api/actions_runs_$1" \
+    > "$work/api/actions_runs_$1_attempts_$2"
+  jobs "$1" "$4"
+  jq -c "${5:-.}" "$work/api/actions_runs_$1_jobs" > "$work/api/actions_runs_$1_attempts_$2_jobs"
+}
+shadow_reset() {
+  reset
+  attempt 1 1 success x
+  attempt 2 1 success "$D"
+  attempt 3 1 failure x '.jobs[1].name = "full"'
+}
+shadow() { # name exit expected-lines
+  local status=0
+  rm -rf "$work/clone" "$work/temp" && mkdir -p "$work/temp/ledger"
+  if [ -z "${NO_OLD:-}" ]; then printf receipts > "$work/temp/ledger/old"; echo 2026-12-25T01:00:00Z > "$work/temp/ledger/since"; fi
+  git clone -q "$work/origin" "$work/clone"
+  (cd "$work/clone" && PATH="$work/bin:$PATH" STUB_API="$work/api" GITHUB_REPOSITORY=owner/repo RUNNER_TEMP="$work/temp" \
+    GITHUB_STEP_SUMMARY=/dev/null MITOS_GATE="$work/bin/gate" .github/scripts/unit-shadow.sh) > "$work/out" 2>&1 || status=1
+  if [ "$status" -ne "$2" ] || [ "$(grep -E '^(compared|- |::warning)' "$work/out" || true)" != "$3" ]; then
+    echo "FAIL $1 (exit $status)"; cat "$work/out"; exit 1
+  fi
+  echo "ok   $1"
+}
+c1="compared 1 success $P" c2="compared 2 success $D" c3="compared 3 failure $P"
+missed_2="$c1$nl$c3$nl- run 2, attempt 1$nl::warning::1 runs are not compared"
+shadow_reset; shadow "each run since the old ledger is compared, with the files that it tested" 0 "$c1$nl$c3$nl$c2"
+[ "$(cut -f1-3 "$work/temp/ledger/shadow")" = $'ci.yml on main\t1\t1\nnightly.yml on main\t1\t3\npull request\t1\t2' ] ||
+  { echo 'FAIL the lines of the report'; cat "$work/temp/ledger/shadow"; exit 1; }
+shadow_reset; STUB_SUSPECT="lane (core)" shadow "a failed job that ran a unit with a receipt warns" 0 \
+  "$c1$nl$c3$nl$c2$nl::warning::3 runs failed in a job that ran units which a cache would have skipped. Read their logs."
+shadow_reset; jq -c '.run_attempt = 2' "$work/api/actions_runs_2" > "$work/p" && mv "$work/p" "$work/api/actions_runs_2"
+attempt 2 1 failure "$D"; attempt 2 2 success "$D"
+shadow "each attempt of a run is compared, so a second one hides no failure" 0 "$c1$nl$c3${nl}compared 2 failure $D$nl$c2"
+
+# One pull request cannot stop the other runs from being read.
+runs_last() { runs ci.yml "$pr_run" "$(run_json 6 ci.yml g pull_request "$G" success)" "$main_run"; attempt 6 1 success "$N"; }
+c6="compared 6 success $N"
+others="$c1$nl$c3$nl$c6$nl- run 2, attempt 1$nl::warning::1 runs are not compared"
+shadow_reset; runs_last; STUB_BAD=2 shadow "a run whose files the gate does not read is named, and the next one is compared" 0 "$others"
+shadow_reset; runs_last; attempt 2 1 success "$D" '.total_count = 101'
+shadow "a run with more jobs than one list holds is named" 0 "$others"
+shadow_reset; runs_last; attempt 2 1 success "$D" '.jobs[0].name = "a\tb"'
+shadow "a run with a tab in a job's name is named" 0 "$others"
+shadow_reset; runs_last; attempt 2 1 success "$T"
+shadow "a run whose commit is gone is named" 0 "$others"
+shadow_reset; attempt 2 1 success main; shadow "a run that names no commit is named" 0 "$missed_2"
+grep -q '^it names no commit' "$work/out" || { echo 'FAIL the reason'; exit 1; }
+shadow_reset; runs_last; STUB_SLOW=2 SHADOW_LIMIT=5 shadow "a run that takes too long is named, and the next one is compared" 0 "$others"
+shadow_reset; SHADOW_BUDGET=0 shadow "when the time is used up, each run is named" 0 \
+  "- run 1, attempt 1$nl- run 3, attempt 1$nl- run 2, attempt 1$nl::warning::3 runs are not compared"
+shadow_reset; for k in 1 2 3 4 5 6; do attempt 2 "$k" success "$D"; done
+jq -c '.run_attempt = 6' "$work/api/actions_runs_2" > "$work/p" && mv "$work/p" "$work/api/actions_runs_2"
+shadow "the attempts after the fifth are named" 0 "$c1$nl$c3$nl$c2$nl$c2$nl$c2$nl$c2$nl$c2$nl- run 2, after attempt 5$nl::warning::1 runs are not compared"
+shadow_reset; echo '{}' > "$work/api/actions_runs_2"
+shadow "a run whose record is wrong is named" 0 "$c1$nl$c3$nl- run 2$nl::warning::1 runs are not compared"
+# GitHub's list is full of runs that began after the old ledger, and only the first of them counts here.
+shadow_reset; jq -c '.workflow_runs += [range(48) as $n | .workflow_runs[0] | .head_repository.full_name = "fork/repo"]' \
+  "$work/api/actions_workflows_ci.yml_runs" > "$work/p" && mv "$work/p" "$work/api/actions_workflows_ci.yml_runs"
+shadow "a full list of runs is named" 0 "$c1$nl$c3$nl$c2$nl- each older run of a pull request, because the list holds only 50$nl::warning::1 runs are not compared"
+shadow_reset; runs ci.yml "$pr_run" "$(run_json 9 ci.yml main workflow_dispatch "$D" success)"
+shadow "a run of a commit that main does not hold is not compared" 0 "$c3$nl$c2"
+
+shadow_reset; runs ci.yml "$(run_json 2 ci.yml h pull_request "$H" success "" fork/repo)" "$main_run"
+shadow "a fork's run is not compared" 0 "$c1$nl$c3"
+shadow_reset; attempt 2 1 cancelled "$D" '.jobs[1].conclusion = "skipped"'
+shadow "a run in which no lane started is not compared" 0 "$c1$nl$c3"
+shadow_reset; runs ci.yml "$(run_json 2 ci.yml h pull_request "$H" success 2026-12-25T00:59:59Z)" "$main_run"
+shadow "a run that ended before the old ledger's run began is not compared" 0 "$c1$nl$c3"
+shadow_reset; NO_OLD=1 shadow "with no old ledger nothing is compared" 0 ""
 
 # Answers that are not whole, and errors.
 reset; echo '{"total_count": 2, "jobs": [{"name": "lane (core)", "conclusion": "success"}]}' > "$work/api/actions_runs_1_jobs"

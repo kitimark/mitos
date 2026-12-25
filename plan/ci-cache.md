@@ -181,6 +181,17 @@ tree in its job `full`. If a unit fails and has a receipt for the same key, the 
 empties it and names the receipt. A red lane counts as a failure of each of its units, and a red `full` as a
 failure of every unit, so this empties the ledger more often than it has to.
 
+### Shadow mode
+
+Before anything is skipped, a job of `unit-ledger.yml` compares runs with the ledger from before the update. It
+reads the runs of `ci.yml` and the nightly that ended since that ledger, with each attempt of a run (5 at most). A unit whose
+key the ledger held would have been skipped. When a job that ran such a unit failed, the report names it, and a
+person reads the log: a job runs many units and other steps, and GitHub does not say which one failed.
+
+It reads PRs of this repository only, and the newest 50 runs. It leaves out a run in which no lane started, and
+it names each other run that it did not compare, also one that it had no time for. It is a warning on `main`'s job, so PR runs are not longer. It
+is a job of its own, because it reads the files of PRs, and its failure does not touch the ledger.
+
 ## What must stay whole
 
 About 15 of the 78 minutes. These still get one key each, so they are skipped when nothing they read
@@ -217,6 +228,7 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `held_next` | An update loses no receipt that still counts |
 | `settle_failed` | A unit that fails under a key that a receipt says passed empties the ledger |
 | `receipt_of_not_missing`, `missing_eq_nil` | The list of units with no receipt is empty when each unit with a key has one, and a unit that it leaves out has one |
+| `suspects_eq_nil`, `mem_suspects` | The report names no failed job exactly when no unit that would have been skipped failed |
 | `mem_passes`, `passed_iff` | A receipt comes only from a green run in which the unit's lanes ran and passed |
 | `export_refused`, `unlisted_refused` | A program with an exported symbol, or with an `@[extern]`, an initializer, unsafe code or an axiom that the list lacks, fails |
 | `listed` | Every file that belongs to a unit by its place has that unit, but for the four suites that always run |
@@ -263,7 +275,7 @@ Each is one PR or a few. All touch paths the owner merges.
    savings table on real PRs.
 3. **Isolate units.** Declared commands and files, the sandbox, and the `@[export]` check. Built. Useful alone,
    because it finds hidden dependencies.
-4. **Receipts in shadow mode.** Write the ledger on `main` (built), and look it up on each PR. Go on when 100 PR runs and 7 nightlies show no
+4. **Receipts in shadow mode.** Write the ledger on `main`, and compare runs with it (built). Go on when 100 PR runs and 7 nightlies show no
    unit that would have been skipped and failed.
 5. **Skip on receipts,** suites first, then cheat cases, plugins and mutants. Then split `Extract`.
 

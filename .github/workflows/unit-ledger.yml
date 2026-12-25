@@ -52,9 +52,50 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unit-ledger
-          path: ${{ runner.temp }}/ledger/new
+          # The ledger is `new`. The job `shadow` reads the other two.
+          path: |
+            ${{ runner.temp }}/ledger/new
+            ${{ runner.temp }}/ledger/old
+            ${{ runner.temp }}/ledger/since
           if-no-files-found: error
           retention-days: 7
+
+  # A report: what each run since the last ledger would have skipped, and which failures to read. It reads the files
+  # of pull requests, so it is a job of its own, and its failure does not count.
+  shadow:
+    needs: ledger
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tree: cache
+      - run: lake build --wfail mitos-gate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unit-ledger
+          path: ${{ runner.temp }}/ledger
+      - name: Compare the runs since the last ledger with it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 1200 .github/scripts/unit-shadow.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: unit-shadow
+          path: ${{ runner.temp }}/ledger/shadow
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The units of main that have no receipt run now, and not only in the next nightly.
   missing:
