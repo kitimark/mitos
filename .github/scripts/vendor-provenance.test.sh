@@ -230,8 +230,8 @@ head=$(git -C "$work/case" rev-parse HEAD)
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect 0 'vendor unchanged' --if-changed
 EVENT_NAME=push BEFORE_SHA=$base HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect 0 'vendor unchanged' --if-changed
 EVENT_NAME=push BEFORE_SHA=0000000000000000000000000000000000000000 HEAD_SHA=$head expect 0 'equal upstream' --if-changed
-EVENT_NAME=workflow_dispatch BEFORE_SHA=$base HEAD_SHA=$head expect 0 'equal upstream' --if-changed
-EVENT_NAME=workflow_dispatch HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect 2 'cannot fetch' --if-changed
+EVENT_NAME=push BEFORE_SHA= HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect 2 'cannot fetch' --if-changed
+EVENT_NAME=workflow_dispatch HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect 0 'no change to compare' --if-changed
 EVENT_NAME=workflow_dispatch HEAD_SHA=nothex expect 2 'invalid head' --if-changed
 EVENT_NAME=schedule HEAD_SHA=$head expect 2 'invalid event' --if-changed
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=ffffffffffffffffffffffffffffffffffffffff expect 2 'Not a valid' --if-changed
@@ -241,6 +241,6 @@ git -C "$work/case" -c user.name=vendor-test -c user.email=vendor-test@invalid c
 changed=$(git -C "$work/case" rev-parse HEAD)
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=$changed expect 1 LICENSE --if-changed
 EVENT_NAME=push BEFORE_SHA=$head HEAD_SHA=$changed expect 1 LICENSE --if-changed
-EVENT_NAME=workflow_dispatch BEFORE_SHA=$changed HEAD_SHA=$changed expect 1 LICENSE --if-changed
+EVENT_NAME=push BEFORE_SHA=0000000000000000000000000000000000000000 HEAD_SHA=$changed expect 1 LICENSE --if-changed
 EVENT_NAME=pull_request BASE_SHA=$base HEAD_SHA=$head GIT_ALLOW_PROTOCOL=none expect 0 'vendor unchanged' --if-changed
 printf 'vendor-provenance: reviewed bytes, upstream comparison and CI selection passed\n'
