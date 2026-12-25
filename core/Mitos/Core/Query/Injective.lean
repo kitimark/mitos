@@ -33,6 +33,9 @@ theorem jStatus_inj (a b : Status) : jStatus a = jStatus b ↔ a = b := by
   cases a <;> cases b <;> simp [jStatus]
 theorem jAssumption_inj (a b : Assumption) : jAssumption a = jAssumption b ↔ a = b := by
   cases a <;> cases b <;> simp [jAssumption]
+theorem jFile_inj (a b : FileRef) : jFile a = jFile b ↔ a = b := by cases a; cases b; simp [jFile]
+theorem jSubject_inj (a b : Subject) : jSubject a = jSubject b ↔ a = b := by
+  cases a <;> cases b <;> simp [jSubject, jFile_inj]
 theorem jQuery_inj (a b : Query) : jQuery a = jQuery b ↔ a = b := by
   cases a with
   | trace _ _ _ e => cases b with
@@ -40,6 +43,13 @@ theorem jQuery_inj (a b : Query) : jQuery a = jQuery b ↔ a = b := by
     | _ => simp [jQuery]
   | consumers k _ => cases b with
     | consumers k' _ => cases k <;> cases k' <;> simp [jQuery, opt]
+    | _ => simp [jQuery]
+  | impact _ c => cases b with
+    | impact _ c' => cases c <;> cases c' <;> simp [jQuery, opt, jSubject_inj]
+    | _ => simp [jQuery]
+  | path _ _ n c => cases b with
+    | path _ _ n' c' =>
+      cases n <;> cases n' <;> cases c <;> cases c' <;> simp [jQuery, opt, jFile_inj]
     | _ => simp [jQuery]
   | _ => cases b <;> simp [jQuery]
 theorem jRequest_inj (a b : Request) : jRequest a = jRequest b ↔ a = b := by
@@ -96,6 +106,27 @@ theorem dependencyFields_inj (a b : Dependencies) :
 theorem jEdge_inj (a b : RepoEdge) : jEdge a = jEdge b ↔ a = b := by
   obtain ⟨⟨_, _, _, _⟩, _, _⟩ := a; obtain ⟨⟨_, _, _, _⟩, _, _⟩ := b
   simp [jEdge, jIdentity_inj, jScope_inj, jStrs_inj, jKey_inj, and_assoc]
+theorem jStep_inj (a b : ImportStep) : jStep a = jStep b ↔ a = b := by
+  cases a; cases b; simp [jStep, jFile_inj, arr_map jWitness_inj]
+theorem jImportReason_inj (a b : ImportReason) : jImportReason a = jImportReason b ↔ a = b := by
+  cases a <;> cases b <;> simp [jImportReason, jFile_inj]
+theorem jImportGap_inj (a b : ImportGap) : jImportGap a = jImportGap b ↔ a = b := by
+  cases a <;> cases b <;> simp [jImportGap, jFile_inj, jImportReason_inj]
+theorem jAffected_inj {α : Type} {name : String} {f : α → J} (h : ∀ a b, f a = f b ↔ a = b)
+    (a b : Modules.Affected α) : jAffected name f a = jAffected name f b ↔ a = b := by
+  cases a; cases b; simp [jAffected, h, jNums_inj, jStatus_inj]
+theorem jRouteList_inj (a b : RouteList) : jRouteList a = jRouteList b ↔ a = b := by
+  cases a; cases b; simp [jRouteList, arr_map jNums_inj]
+theorem jReached_inj (a b : Reached) : jReached a = jReached b ↔ a = b := by
+  cases a with
+  | routes _ l _ => cases b with
+    | routes _ l' _ => cases l <;> cases l' <;> simp [jReached, opt, jNums_inj, jRouteList_inj]
+    | _ => simp [jReached]
+  | _ =>
+    cases b <;> simp [jReached, jStrs_inj, arr_map (jAffected_inj jFile_inj), arr_map (jAffected_inj str_inj)]
+theorem jImportAnswer_inj (a b : ImportAnswer) : jImportAnswer a = jImportAnswer b ↔ a = b := by
+  cases a; cases b
+  simp [jImportAnswer, jReached_inj, arr_map jStep_inj, arr_map jImportGap_inj, jNums_inj]
 theorem jBody_inj (a b : Body) : jBody a = jBody b ↔ a = b := by
   cases a with
   | trace t => cases b <;> simp [jBody, jTrace_inj]
@@ -104,9 +135,14 @@ theorem jBody_inj (a b : Body) : jBody a = jBody b ↔ a = b := by
     cases b with
     | trace t => simp [jBody]
     | dependencies d' => simp [jBody]
+    | imports x => simp [jBody]
     | graph d' es' =>
       obtain ⟨_, _, _⟩ := d; obtain ⟨_, _, _⟩ := d'
       simp [jBody, dependencyFields, jNums_inj, arr_map jFinding_inj, arr_map jEdge_inj, and_assoc]
+  | imports x =>
+    cases b with
+    | imports y => cases x; cases y; simp [jBody, jStrs_inj, arr_map jImportAnswer_inj]
+    | _ => simp [jBody]
 theorem jField_inj (a b : Field) : jField a = jField b ↔ a = b := by
   obtain ⟨_, ⟨_, _⟩, _⟩ := a; obtain ⟨_, ⟨_, _⟩, _⟩ := b; simp [jField, and_assoc]
 theorem jPlaced_inj (a b : Run.Placed) : jPlaced a = jPlaced b ↔ a = b := by

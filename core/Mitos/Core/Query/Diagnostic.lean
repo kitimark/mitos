@@ -7,7 +7,7 @@ public import Mitos.Core.Fact
 /-!
 # Findings outside the verified answers
 
-The Lean queries (#1391, #1392) report what no accepted model stands behind. A `Diagnostic` carries
+A query about Lean declarations (#1392) reports what no accepted model stands behind. A `Diagnostic` carries
 its own places, coverage and origin, so it can neither support an admitted answer nor name one.
 -/
 

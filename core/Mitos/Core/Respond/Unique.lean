@@ -423,10 +423,10 @@ theorem body_eq {v : View} {s : Snapshot} {req : Request} {gs : List Gap} {b b' 
   cases q with
   | trace repo path byte env =>
     cases b with
-    | dependencies | graph => exact x.elim
+    | dependencies | graph | imports => exact x.elim
     | trace t =>
     cases b' with
-    | dependencies | graph => exact x'.elim
+    | dependencies | graph | imports => exact x'.elim
     | trace t' =>
     refine congrArg _ ?_
     simp only [Body.Ok] at k k'
@@ -463,10 +463,10 @@ theorem body_eq {v : View} {s : Snapshot} {req : Request} {gs : List Gap} {b b' 
     case choose.site => obtain ⟨i, j, l, rfl⟩ := two k.1; simp [x'.1] at x
   | graph =>
     cases b with
-    | trace | dependencies => exact x.elim
+    | trace | dependencies | imports => exact x.elim
     | graph d es =>
     cases b' with
-    | trace | dependencies => exact x'.elim
+    | trace | dependencies | imports => exact x'.elim
     | graph d' es' =>
     have hd : d.refs ⊆ (Body.graph d es).refs := List.subset_append_left _ _
     have hd' : d'.refs ⊆ (Body.graph d' es').refs := List.subset_append_left _ _
@@ -476,11 +476,12 @@ theorem body_eq {v : View} {s : Snapshot} {req : Request} {gs : List Gap} {b b' 
       k.2.2.2.2.2 k'.2.2.2.2.2 (a.mono hd) (a'.mono hd'))
   | providers | consumers | explain =>
     cases b with
-    | trace | graph => exact x.elim
+    | trace | graph | imports => exact x.elim
     | dependencies d =>
     cases b' with
-    | trace | graph => exact x'.elim
+    | trace | graph | imports => exact x'.elim
     | dependencies d' => exact congrArg _ (dependencies_eq k.1 k'.1 x x' a a')
+  | impact | path => cases b <;> exact x.elim
 
 /-- All that the statements say of one result, but that its numbers fit. -/
 @[expose] def Right (v : View) (s : Snapshot) (req : Request) (r : Result) : Prop :=
@@ -528,7 +529,7 @@ theorem Correct.unique {p p' : Programs} (h : Correct p) (h' : Correct p') {v : 
       ∃ c m m', p.respond v s req = .error ⟨c, m⟩ ∧ p'.respond v s req = .error ⟨c, m'⟩ := by
   obtain ⟨a, b, c⟩ := h .respond_refuses v s req hs hv
   obtain ⟨a', b', c'⟩ := h' .respond_refuses v s req hs hv
-  by_cases hq : req.Ok
+  by_cases hq : Takes req
   · by_cases hc : Covered v s
     · obtain ⟨r, hr⟩ := c.1 ⟨hq, hc⟩
       obtain ⟨r', hr'⟩ := c'.1 ⟨hq, hc⟩

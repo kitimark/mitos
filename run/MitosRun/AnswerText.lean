@@ -2,13 +2,15 @@ module
 
 public import Mathlib.Data.List.Dedup
 public import MitosRun.Answer
+public import MitosRun.ImpactText
 public import Std.Data.HashMap
 
 @[expose] public section
 
 /-!
 The words of a result, for a person. They read the result and nothing else, so they decide no answer and no
-status. A short text could hide a support, so `support_shown` says that each one has its lines.
+status. A short text could hide a support, so `support_shown` says that each one of a dependency answer has its
+lines. The text about Lean imports counts them, and `--all` shows them.
 -/
 
 namespace MitosRun.Answer
@@ -132,6 +134,8 @@ def title : Query → String
   | .consumers (some kind) k => s!"Consumers of {k} [{kind}]"
   | .explain c p => s!"Explain {c} -> {p}"
   | .graph => "Graph"
+  | .impact .. => "Impact"
+  | .path .. => "Path"
 
 /-- What qualifies even an empty answer. -/
 def headLines (r : Result) : List String :=
@@ -147,20 +151,21 @@ def headLines (r : Result) : List String :=
       not applied, so a match can name the wrong provider."] ++
   if c.gaps.isEmpty then [] else ["Incomplete coverage. --json lists each gap."]
 
-/-- The whole text. No command asks for a trace before its rules ship (#1365), so a trace has no words yet. -/
-def lines (r : Result) : List String :=
-  headLines r ++
-    match r.body with
-    | .trace _ => []
-    | .dependencies d | .graph d _ =>
-      let e : ById := .ofList (r.evidence.map fun p => (p.id, p))
-      bodyLines e r.request.query d ++ unlistedLines r.request.query d.unlisted
+/-- The whole text. `all` shows what the short text of an answer about imports counts. No command asks for a trace before its rules ship (#1365), so a trace has no words yet. -/
+def lines (r : Result) (all : Bool := false) : List String :=
+  let e : ById := .ofList (r.evidence.map fun p => (p.id, p))
+  match r.body with
+  | .trace _ => headLines r
+  | .dependencies d | .graph d _ =>
+    headLines r ++ bodyLines e r.request.query d ++ unlistedLines r.request.query d.unlisted
+  -- Each context says what it could not see, so these answers have no lines above them.
+  | .imports x => Impact.lines e all r.request.query x
 
 /-! ## No support is left out -/
 
 /-- The dependency findings of a body. -/
 def _root_.Mitos.Query.Body.dependencies? : Body → Option Dependencies
-  | .trace _ => none
+  | .trace _ | .imports _ => none
   | .dependencies d | .graph d _ => some d
 
 theorem infix_flatMap {α β : Type} {a : α} {as : List α} (h : a ∈ as) (f : α → List β) : f a <:+: as.flatMap f :=
@@ -173,16 +178,16 @@ theorem answerLines_infix {e : ById} {keep : Rules.Value → Bool} {f : Finding}
   refine .trans ?_ (infix_flatMap ha _)
   simpa [hk] using infix_flatMap hw (supportLines e f a.value)
 
-/-- **Each support of each answer has its lines in the text**, together and in order. So the text of a result
+/-- **Each support of each answer about dependencies has its lines in the text**, together and in order. So the text of a result
 never drops a provider that competes with another, or a second reason for the same one. -/
-theorem support_shown {r : Result} {d : Dependencies} (hd : r.body.dependencies? = some d) {f : Finding}
+theorem support_shown {r : Result} {all : Bool} {d : Dependencies} (hd : r.body.dependencies? = some d) {f : Finding}
     (hf : f ∈ d.findings) {a : Answer} (ha : a ∈ f.answers) {w : Witness} (hw : w ∈ a.witnesses) :
-    supportLines (.ofList (r.evidence.map fun p => (p.id, p))) f a.value w <:+: lines r := by
+    supportLines (.ofList (r.evidence.map fun p => (p.id, p))) f a.value w <:+: lines r all := by
   suffices h : ∀ (e : ById) q, supportLines e f a.value w <:+: bodyLines e q d by
     unfold lines
     revert hd
     cases r.body <;> intro hd <;> cases hd <;>
-      exact ((h _ _).trans (List.infix_append' [] _ _)).trans (List.suffix_append _ _).isInfix
+      exact ((h _ _).trans (List.infix_append (headLines r) _ _))
   intro e q
   have any : supportLines e f a.value w <:+: d.findings.flatMap (findingLines e) :=
     ((answerLines_infix ha rfl hw).trans (List.suffix_append _ _).isInfix).trans

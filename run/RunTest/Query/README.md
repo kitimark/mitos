@@ -28,4 +28,9 @@ repositories and offsets are made up.
 | `trace-no-call`, `trace-skipped-file` | No call and no file at the position, with the gap that could hide one |
 | `trace-excluded-file` | A file that the policy kept from each extractor, for each reason |
 | `diagnostics` | Findings that no accepted model stands behind |
+| `impact` | The files that a change can reach, a build where it reaches none, and each kind of gap and reason |
+| `impact-repository` | The repositories that a change can reach |
+| `impact-unknown`, `impact-in-no-build` | A build that does not hold the file, and a file that no build holds |
+| `path` | Two routes, by the positions of their steps, and the import that both need |
+| `path-too-many` | More routes than a list may hold, so there is none |
 | `error-*` | Each error code |

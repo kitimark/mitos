@@ -103,7 +103,7 @@ its file as `--snapshot <file>`.
 - **JSON.** `--json` prints the same answer as one document on one line, with the
   [fields of version 1](../docs/architecture.md#response-fields-version-1). The text is made from it and nothing
   else. It lists every gap of the scan with its evidence, so on the 13 pinned repositories no document is below
-  300 KB. `imports`, `impact` and `path` have no JSON yet.
+  300 KB. `imports` has no JSON yet.
 - **Interpretation** depends on the extractor. A `go-module` identity can
   come from a declaration in a manifest or an import in Go source.
   A workflow reference (`gha-uses`) and an environment read (`env`)
@@ -157,9 +157,12 @@ mitos path mitos/run/MitosRun/Tables.lean batteries/Batteries/Data/List/Lemmas.l
   imports that are not settled and packages that are not known.
 - **`--all`** shows each import, file and gap that the short text counts, with its scope,
   extractor and library. A byte is that of the word `import`, as in `mitos imports`.
+- **`--json`** prints the answer as one document, with [each part named](../docs/architecture.md#answers-about-lean-imports).
+  It always holds what `--all` shows, and the text is made from it. On a scan of
+  Mitos alone, half of 121 questions gave less than 156 KB, and a whole repository in every context gave 2.3 MB.
 
-The exit status is that of the other queries. A name that is no context of the snapshot, and a scan
-whose plugins do not look for Lean imports, exit 2.
+The exit status is that of the other queries. A name that is no context of the snapshot (`invalid_request`),
+and a scan whose plugins do not look for Lean imports (`incomplete_scan`), exit 2.
 
 ## Verify a saved snapshot
 
@@ -275,6 +278,7 @@ waits for all calls in the group before reporting a failure or cleaning up.
 | [Cli](MitosRun/Cli.lean) | Parse commands and write the snapshot. |
 | [Arguments](MitosRun/Arguments.lean) | Say what the offline commands take, and turn it into a question. |
 | [Answer](MitosRun/Answer.lean) | Answer a query from the bytes of a snapshot, with the proved programs of the core. |
+| [Impact](MitosRun/Impact.lean), [ImpactAnswer](MitosRun/ImpactAnswer.lean) | Answer what a Lean import can affect, in the form of a query response. |
 | [AnswerText](MitosRun/AnswerText.lean) | Say an answer in words. |
 | [Verify](MitosRun/Verify.lean) | Build the snapshot again from its marks or from fresh ones, and require a clean, equal one. |
 | [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, and gather results. |

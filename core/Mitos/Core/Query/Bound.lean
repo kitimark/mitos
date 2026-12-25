@@ -83,10 +83,15 @@ theorem jScope_within {d} (s) : Within d (jScope s) := by cases s <;> exact .str
 theorem jRole_within {d} (s) : Within d (jRole s) := by cases s <;> exact .str
 theorem jStatus_within {d} (s) : Within d (jStatus s) := by cases s <;> exact .str
 theorem jAssumption_within {d} (a) : Within (d + 1) (jAssumption a) := by cases a <;> fields []
-theorem jQuery_within {d} : ∀ q, Within (d + 1) (jQuery q)
+theorem jFile_within {d} (f) : Within (d + 1) (jFile f) := by fields []
+theorem jSubject_within {d} (x) : Within (d + 2) (jSubject x) := by cases x <;> fields [jFile_within]
+theorem jQuery_within {d} : ∀ q, Within (d + 3) (jQuery q)
   | .trace _ _ _ none | .trace _ _ _ (some _) | .providers | .consumers none _
   | .consumers (some _) _ | .explain .. | .graph => by fields []
-theorem jRequest_within {d} (r) : Within (d + 2) (jRequest r) := by
+  | .impact _ none | .impact _ (some _) => by fields [jSubject_within]
+  | .path _ _ none none | .path _ _ none (some _) | .path _ _ (some _) none
+  | .path _ _ (some _) (some _) => by fields [jFile_within]
+theorem jRequest_within {d} (r) : Within (d + 4) (jRequest r) := by
   fields [jQuery_within, within_map jScope_within]
 theorem jKey_within {d} (k) : Within (d + 2) (jKey k) := by fields [jStrs_within, jNums_within]
 theorem jValue_within {d} : ∀ v, Within (d + 1) (jValue v)
@@ -113,9 +118,32 @@ theorem jTrace_within {d} (t) : Within (d + 9) (jTrace t) := by
   cases t <;> fields [jNums_within, within_map jFinding_within, within_map jExcluded_within]
 theorem jEdge_within {d} (e) : Within (d + 3) (jEdge e) := by
   fields [jIdentity_within, jScope_within, jStrs_within, jKey_within]
+theorem jStep_within {d} (s) : Within (d + 5) (jStep s) := by
+  fields [jFile_within, within_map jWitness_within]
+theorem jImportReason_within {d} (r) : Within (d + 2) (jImportReason r) := by
+  cases r <;> fields [jFile_within]
+theorem jImportGap_within {d} (g) : Within (d + 3) (jImportGap g) := by
+  cases g <;> fields [jFile_within, jImportReason_within]
+theorem jReached_within {d} : ∀ r, Within (d + 5) (jReached r)
+  | .unknown _ => by fields [jStrs_within]
+  | .files l => by
+    have h : ∀ a, Within (d + 3) (jAffected "file" jFile a) := fun a => by
+      fields [jFile_within, jNums_within, jStatus_within]
+    fields [within_map h]
+  | .repositories l => by
+    have h : ∀ a, Within (d + 3) (jAffected "repo" .str a) := fun a => by
+      fields [jNums_within, jStatus_within]
+    fields [within_map h]
+  | .routes _ none _ => by fields [jNums_within]
+  | .routes _ (some l) _ => by
+    have h : Within (d + 4) (jRouteList l) := by fields [within_map jNums_within]
+    fields [h, jNums_within]
+theorem jImportAnswer_within {d} (a) : Within (d + 7) (jImportAnswer a) := by
+  fields [jReached_within, within_map jStep_within, within_map jImportGap_within, jNums_within]
 theorem jBody_within {d} (b) : Within (d + 10) (jBody b) := by
   cases b <;> simp only [jBody, dependencyFields] <;>
-    fields [jTrace_within, jNums_within, within_map jFinding_within, within_map jEdge_within]
+    fields [jTrace_within, jNums_within, within_map jFinding_within, within_map jEdge_within, jStrs_within,
+      within_map jImportAnswer_within]
 theorem jField_within {d} (f) : Within (d + 1) (jField f) := by fields []
 theorem jPlaced_within {d} : ∀ p, Within (d + 3) (jPlaced p)
   | ⟨_, _, _, _, _, _, _, _, none, _, _⟩ | ⟨_, _, _, _, _, _, _, _, some _, _, _⟩ => by

@@ -93,23 +93,20 @@ def summary (v : View) : String :=
     s!"{v.observations.length} observations, {v.edges.length} edges, {v.unresolved.length} unresolved"
 
 /-- Read a saved snapshot once and show what `lines` says of it. No repository or worker is needed. An
-unreadable file exits 1. One that is no snapshot of this version exits 2, and so does a refusal. -/
-def showSnapshot (lines : Snapshot → Except String (List String)) (file : String) : IO UInt32 := do
+unreadable file exits 1, and one that is no snapshot of this version exits 2. -/
+def showSnapshot (lines : Snapshot → List String) (file : String) : IO UInt32 := do
   match ← (IO.FS.readBinFile file).toBaseIO with
   | .error why => IO.eprintln (printable s!"cannot read snapshot {file}: {why}"); return 1
   | .ok bytes =>
     match readSnapshot bytes with
     | .error why => IO.eprintln (printable why); return 2
     | .ok s =>
-      match lines s with
-      | .error why => IO.eprintln (printable why); return 2
-      | .ok ls =>
-        for line in ls do IO.println (printable line)
-        return 0
+      for line in lines s do IO.println (printable line)
+      return 0
 
 /-- Show a response: its document or its text on standard output, the message of an error on standard error,
 and the exit status of `Query.Response.exit`. -/
-def emit (json : Bool) (r : Query.Response) : IO UInt32 := do
+def emit (json : Bool) (r : Query.Response) (all : Bool := false) : IO UInt32 := do
   if let .error e := r then IO.eprintln (printable s!"mitos: {e.code.code}: {e.message}")
   let out ← IO.getStdout
   if json then
@@ -117,7 +114,7 @@ def emit (json : Bool) (r : Query.Response) : IO UInt32 := do
       | IO.eprintln "mitos: the answer has a number above 2^53 - 1, so it has no JSON"; return 2
     out.write b
   else if let .result r := r then
-    for line in Answer.lines r do out.putStrLn (printable line)
+    for line in Answer.lines r all do out.putStrLn (printable line)
   out.flush
   return r.exit.toUInt32
 
@@ -126,12 +123,11 @@ def offline (args : List String) : IO UInt32 := do
   match Arguments.plan args with
   | .help text => IO.println text; return 0
   | .refuse json why => emit json (.error ⟨.invalidRequest, why⟩)
-  | .show file _ .imports => showSnapshot (fun s => .ok (importLines (view s))) file
-  | .show file _ (.impact q context all) => showSnapshot (Impact.lines q context all) file
-  | .show file json (.query q scopes) =>
+  | .show file _ .imports => showSnapshot (fun s => importLines (view s)) file
+  | .show file json (.query q scopes all) =>
     match ← (IO.FS.readBinFile file).toBaseIO with
     | .error why => emit json (.error ⟨.unreadableSnapshot, s!"cannot read snapshot {file}: {why}"⟩)
-    | .ok bytes => emit json (Answer.answer bytes q scopes)
+    | .ok bytes => emit json (Answer.answer bytes q scopes) all
 
 /-- `mitos scan`: the exit code is `Outcome.exitCode`, and the snapshot is written only when the run
 finished. -/

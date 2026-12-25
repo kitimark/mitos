@@ -8,7 +8,7 @@ def req : Request := ⟨"sha256:00", .providers, allScopes⟩
 
 theorem answers : ∃ r, Impl.Respond.respond Go.view small req = .result r := by
   have hm : Impl.Respond.missing Go.view small = [] := by decide +kernel
-  have hq : req.Ok := by decide
+  have hq : Takes req := by decide
   exact ⟨_, by simp only [Impl.Respond.respond, hq, not_true_eq_false, ite_false, hm]; rfl⟩
 
 theorem respond_refuses : ¬ RespondRefuses Impl.Respond.respond := fun h =>

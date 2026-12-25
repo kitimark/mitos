@@ -72,6 +72,13 @@ def lookAssumption (j : J) : Option Assumption := do
   | "ai" => return .ai (← J.get j "id" asStr)
   | _ => none
 
+def lookFile (j : J) : Option FileRef := return ⟨← J.get j "repo" asStr, ← J.get j "path" asStr⟩
+def lookSubject (j : J) : Option Subject := do
+  match ← J.get j "kind" asStr with
+  | "file" => return .file (← J.get j "file" lookFile)
+  | "repository" => return .repository (← J.get j "repo" asStr)
+  | _ => none
+
 def lookQuery (j : J) : Option Query := do
   match ← J.get j "kind" asStr with
   | "trace" =>
@@ -81,6 +88,10 @@ def lookQuery (j : J) : Option Query := do
   | "consumers" => return .consumers (← J.opt j "ident_kind" asStr) (← J.get j "key" asStr)
   | "explain" => return .explain (← J.get j "consumer" asStr) (← J.get j "provider" asStr)
   | "graph" => return .graph
+  | "impact" => return .impact (← J.get j "subject" lookSubject) (← J.opt j "context" asStr)
+  | "path" =>
+    return .path (← J.get j "start" lookFile) (← J.get j "finish" lookFile)
+      (← J.opt j "steps" asNum) (← J.opt j "context" asStr)
   | _ => none
 def lookRequest (j : J) : Option Request :=
   return ⟨← J.get j "snapshot" asStr, ← J.get j "query" lookQuery, ← J.get j "scopes" (asList lookScope)⟩
@@ -168,11 +179,51 @@ def lookDependencies (j : J) : Option Dependencies :=
 def lookEdge (j : J) : Option RepoEdge :=
   return ⟨⟨← J.get j "consumer" asStr, ← J.get j "provider" asStr, ← J.get j "ident" lookIdentity,
     ← J.get j "scope" lookScope⟩, ← J.get j "through" (asList asStr), ← J.get j "key" lookKey⟩
+def lookStep (j : J) : Option ImportStep :=
+  return ⟨← J.get j "import" asNum, ← J.get j "file" lookFile, ← J.get j "witnesses" (asList lookWitness)⟩
+def lookImportReason (j : J) : Option ImportReason := do
+  match ← J.get j "kind" asStr with
+  | "not_pinned" => return .notPinned (← J.get j "file" lookFile)
+  | "no_file" => return .noFile (← J.get j "file" lookFile)
+  | "no_target" => return .noTarget
+  | "executable_root" => return .executableRoot (← J.get j "package" asStr) (← J.get j "target" asStr)
+  | "toolchain" => return .toolchain
+  | "unsupported_part" => return .unsupportedPart
+  | "no_context" => return .noContext
+  | _ => none
+def lookImportGap (j : J) : Option ImportGap := do
+  match ← J.get j "kind" asStr with
+  | "context" => return .context (← J.get j "why" asStr)
+  | "unread" => return .unread (← J.get j "file" lookFile)
+  | "unresolved" => return .unresolved (← J.get j "import" asNum) (← J.get j "why" lookImportReason)
+  | "outside" => return .outside (← J.get j "file" lookFile)
+  | "unlisted" => return .unlisted (← J.get j "repo" asStr)
+  | _ => none
+def lookAffected {α : Type} (name : String) (f : J → Option α) (j : J) : Option (Modules.Affected α) :=
+  return ⟨← J.get j name f, ← J.get j "distance" asNum, ← J.get j "supports" (asList asNum),
+    ← J.get j "status" lookStatus⟩
+def lookRouteList (j : J) : Option RouteList :=
+  return ⟨← J.get j "routes" (asList (asList asNum)), ← J.get j "longer" asBool⟩
+def lookReached (j : J) : Option Reached := do
+  match ← J.get j "kind" asStr with
+  | "unknown" => return .unknown (← J.get j "what" (asList asStr))
+  | "files" => return .files (← J.get j "files" (asList (lookAffected "file" lookFile)))
+  | "repositories" => return .repositories (← J.get j "repositories" (asList (lookAffected "repo" asStr)))
+  | "routes" =>
+    return .routes (← J.get j "bound" asNum) (← J.opt j "listed" lookRouteList)
+      (← J.get j "sole" (asList asNum))
+  | _ => none
+def lookImportAnswer (j : J) : Option ImportAnswer :=
+  return ⟨← J.get j "context" asStr, ← J.get j "found" lookReached, ← J.get j "steps" (asList lookStep),
+    ← J.get j "gaps" (asList lookImportGap), ← J.get j "likely" (asList asNum)⟩
 def lookBody (j : J) : Option Body := do
   match ← J.get j "kind" asStr with
   | "trace" => return .trace (← J.get j "trace" lookTrace)
   | "dependencies" => return .dependencies (← lookDependencies j)
   | "graph" => return .graph (← lookDependencies j) (← J.get j "edges" (asList lookEdge))
+  | "imports" =>
+    return .imports ⟨← J.get j "contexts" (asList asStr),
+      ← J.get j "answers" (asList lookImportAnswer)⟩
   | _ => none
 
 def lookField (j : J) : Option Field :=

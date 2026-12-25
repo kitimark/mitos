@@ -19,7 +19,7 @@ on the scan alone is worked out once, and nothing goes through all observations 
 namespace Mitos.Impl.Respond
 
 open Mitos.Query
-open Mitos.Respond (View cut declares envOf? excludedAt fileGap meaning question sorted unnamed
+open Mitos.Respond (View Takes cut declares envOf? excludedAt fileGap meaning question sorted unnamed
   wasRead)
 open Mitos.Impl.Rules (Asked Held Index Known Lookup could index lookup)
 open Mitos.Rules (Scan Table ids)
@@ -165,12 +165,14 @@ def body (T : Table) (s : Snapshot) (S : Scan) (gaps : List Gap) (req : Request)
   | .graph =>
     let d := depends T S (held s S gaps) req.scopes (fun _ => true) (fun _ _ => true) fun _ _ => false
     .graph d (d.supports.filterMap (edge byId))
+  -- `respond` takes no query about imports.
+  | .impact .. | .path .. => .imports ⟨[], []⟩
 
-def answer (T : Table) (s : Snapshot) (req : Request) : Result :=
-  let S := s.scan
-  let gaps := sortBy Gap.order (gapsBy s S.placed)
+/-- The result with the body `b`: the coverage of the snapshot, and each observation that is named. `gaps`
+are those of the snapshot, in order, and `S` is its scan. -/
+def assemble (s : Snapshot) (S : Scan) (gaps : List Gap) (req : Request) (b : Body) : Result :=
   let r : Result :=
-    { request := req, verification := .unverified, body := body T s S gaps req
+    { request := req, verification := .unverified, body := b
       coverage := {
         read     := s.files.countP fun f => f.outcome matches .read ..
         excluded := s.files.countP fun f => f.outcome matches .excluded _
@@ -179,12 +181,17 @@ def answer (T : Table) (s : Snapshot) (req : Request) : Result :=
   let named := Std.TreeSet.ofList r.refs
   { r with evidence := S.placed.filter fun p => named.contains p.id }
 
+def answer (T : Table) (s : Snapshot) (req : Request) : Result :=
+  let S := s.scan
+  let gaps := sortBy Gap.order (gapsBy s S.placed)
+  assemble s S gaps req (body T s S gaps req)
+
 /-- The types that the view needs and no extractor looks for. -/
 def missing (v : View) (s : Snapshot) : List String :=
   v.needs.filter fun t => !s.extractors.any fun x => x.types.any (·.name == t)
 
 def respond : Mitos.Respond.Responder := fun v s req =>
-  if ¬ req.Ok then .error ⟨.invalidRequest, "The request is not well formed."⟩
+  if ¬ Takes req then .error ⟨.invalidRequest, "The request is not well formed."⟩
   else match missing v s with
     | [] => .result (answer (v.table s) s req)
     | ts => .error ⟨.incompleteScan, s!"No extractor of the scan looks for {", ".intercalate ts}."⟩

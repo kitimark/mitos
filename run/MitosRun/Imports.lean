@@ -1,5 +1,6 @@
 module
 
+public import Mitos.Core.Query.Imports
 public import MitosRun.Saved
 public import Std.Data.HashMap
 
@@ -16,13 +17,35 @@ An import without a file says why. The words are glue: what a line says comes fr
 namespace MitosRun
 
 open Mitos
+open Mitos.Query (FileRef ImportReason)
+open Mitos.Rules.LeanImport (joined)
 open Mitos.LeanProvider (Loc Reason)
 
 def Loc.show (l : Loc) : String := "/".intercalate (l.repo :: l.path)
 
-def reasonText : Reason → String
-  | .notPinned f => s!"no pinned file {Loc.show f}"
-  | .noFile f => s!"no file {Loc.show f}"
+def FileRef.show (f : FileRef) : String := s!"{f.repo}/{f.path}"
+
+/-! The names of a file and of a reason in an answer (`Mitos.Query.Imports`), whose words are here. -/
+
+namespace Impact
+
+/-- `Impact.loc` reads it back (`loc_ref`). -/
+@[expose] def ref (f : Loc) : FileRef := ⟨f.repo, String.ofList (joined f.path)⟩
+
+@[expose] def importReason : Reason → ImportReason
+  | .notPinned f => .notPinned (ref f)
+  | .noFile f => .noFile (ref f)
+  | .noTarget => .noTarget
+  | .executableRoot p t => .executableRoot p t
+  | .toolchain => .toolchain
+  | .unsupportedPart => .unsupportedPart
+  | .noContext => .noContext
+
+end Impact
+
+def reasonText : ImportReason → String
+  | .notPinned f => s!"no pinned file {FileRef.show f}"
+  | .noFile f => s!"no file {FileRef.show f}"
   | .noTarget => "no known library maps the module"
   | .executableRoot p t => s!"only the executable {p}/{t} has it as its root"
   | .toolchain => "it comes with Lean, whose sources are not scanned"
@@ -51,7 +74,7 @@ def findingLines (k : Impl.Rules.LeanImport.Known) (byId : Std.HashMap Nat Run.P
     let head := s!"{k.context.name}: {importAt p}"
     let reasons := k.reasons p
     let why := if reasons.isEmpty then [] else
-      [s!"  open: {", ".intercalate (reasons.map reasonText)}"]
+      [s!"  open: {", ".intercalate (reasons.map fun r => reasonText (Impact.importReason r))}"]
     if f.answers.isEmpty then [s!"{head} -> no file"] ++ why
     else head :: (f.answers.map fun a =>
       let via := "/".intercalate (a.key.param.drop 1)

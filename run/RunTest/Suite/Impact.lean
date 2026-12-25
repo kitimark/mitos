@@ -3,7 +3,7 @@ module
 public import MitosRun.Cli
 
 /-!
-`mitos impact` and `mitos path` on a small snapshot: the whole text of each kind of answer, the
+`mitos impact` and `mitos path` on a small snapshot: the whole text of each kind of answer, its JSON, the
 arguments, and what is refused. The labels of `eval/oracle/leanimpact/` check the answers on real files.
 -/
 
@@ -58,10 +58,15 @@ def snapshot : Snapshot :=
       ⟨"t", ⟨"lib", [packageOf "lib" []], false, known.filter (·.repo == "lib")⟩, []⟩]
     files }
 
-def said (args : List String) (s : Snapshot := snapshot) : Except String (List String) :=
+def respond (args : List String) (s : Snapshot := snapshot) : Query.Response × Bool :=
   match Arguments.plan (args ++ ["--snapshot", "f"]) with
-  | .show _ _ (.impact q context all) => Impact.lines q context all s
-  | _ => .error "usage"
+  | .show _ _ (.query q scopes all) => (MitosRun.Answer.answer ((encode s).getD .empty) q scopes, all)
+  | _ => (.error ⟨.invalidRequest, "usage"⟩, false)
+
+def said (args : List String) (s : Snapshot := snapshot) : Except String (List String) :=
+  match respond args s with
+  | (.result r, all) => .ok (MitosRun.Answer.lines r all)
+  | (.error e, _) => .error s!"{e.code.code}: {e.message}"
 
 def prints (args lines : List String) : Bool :=
   match said args with
@@ -73,10 +78,13 @@ def refuses (args : List String) (why : String) (s : Snapshot := snapshot) : Boo
   | .ok _ => false
   | .error e => e == why
 
+def twice : String := "The build contexts repeat a name or a library, or name a path with a slash in a part."
+
 def seen : String := "  Not seen: 1 file whose header was not read, 1 Lean file in no build."
 
+/-- A scan without files whose extractor does not look for the type. -/
 def without (type : String) : Snapshot :=
-  { snapshot with extractors := [⟨"LeanImport", "d", types.filter (·.name != type)⟩] }
+  { snapshot with extractors := [⟨"LeanImport", "d", types.filter (·.name != type)⟩], files := [], builds := [] }
 
 def checks : IO (List (String × Bool)) := do
   let base := "lib/Lib/Base.lean"
@@ -143,16 +151,32 @@ def checks : IO (List (String × Bool)) := do
         "    in no build: app/notes/Try.lean", "    the header of app/App/Broken.lean"]),
     ("path: no route", prints ["path", base, top] [s!"app: no route from {base} to {top}.", seen]),
     ("impact: an import that is not settled for two reasons counts once",
-      Impact.gapSummary [.unresolved 3 (.noFile ⟨"a", ["X.lean"]⟩), .unresolved 3 (.noFile ⟨"b", ["X.lean"]⟩)] ==
+      Impact.gapSummary [.unresolved 3 (.noFile ⟨"a", "X.lean"⟩), .unresolved 3 (.noFile ⟨"b", "X.lean"⟩)] ==
         ["1 import that is not settled"]),
     ("impact: a context that the snapshot does not have is refused, with the names that it has",
-      refuses ["impact", base, "--context", "nope"] "no such context. The snapshot has app, lib"),
+      refuses ["impact", base, "--context", "nope"] "invalid_request: No such context. The snapshot has app, lib."),
     ("impact: a scan that did not look for a type that these questions need is refused",
       Modules.needs.all fun t =>
-        refuses ["impact", base] s!"incomplete_scan: no extractor of the scan looks for {t}" (without t)),
+        refuses ["impact", base] s!"incomplete_scan: No extractor of the scan looks for {t}." (without t)),
+    -- The reader takes no file with two contexts of one name, so this asks what stands behind it.
     ("impact: contexts of one name are refused",
-      refuses ["impact", base] "the build contexts repeat a name or a library, or name a path with a slash in a part"
-        { snapshot with builds := snapshot.builds ++ snapshot.builds }),
+      match Impact.replies { snapshot with builds := snapshot.builds ++ snapshot.builds } (.repo "lib") none with
+      | .error e => e == ⟨.malformedSnapshot, twice⟩
+      | .ok _ => false),
+    ("impact: a context with one library twice is refused",
+      let p := packageOf "app" ["lib"]
+      refuses ["impact", base] s!"malformed_snapshot: {twice}"
+        { snapshot with builds := snapshot.builds.map fun b => { b with context.packages := [{ p with targets := p.targets ++ p.targets }] } }),
+    ("impact: what a context does not know stands in one order, in the text and in the JSON",
+      let s := { snapshot with builds := snapshot.builds.map fun b => { b with context.complete := false
+                                                                               context.packages := [packageOf "app" ["other"]] } }
+      match respond ["impact", "app/App/Alone.lean"] s with
+      | (.result r, _) => (match r.body with
+          | .imports ⟨_, a :: _⟩ => a.gaps.filter (· matches .context _) ==
+            [.context "the packages are not those that Lake loads", .context "not every file is known"]
+          | _ => false) &&
+        (MitosRun.Answer.lines r).any (·.startsWith "  Not seen: the packages are not those that Lake loads, not every file is known, ")
+      | _ => false),
     ("impact and path: arguments that are not understood",
       [[], ["impact"], ["impact", ""], ["impact", "--all"], ["impact", "a//b"], ["impact", "a/b", "--steps", "2"],
         ["impact", "a/b", "--all", "--all"], ["impact", "a/b", "c"], ["impact", "a/b", "--context"],
@@ -163,7 +187,26 @@ def checks : IO (List (String × Bool)) := do
       Arguments.plan ["impact", "a/b"] matches .refuse .. &&
         Arguments.plan ["impact", "a/b", "--snapshot", "f", "--snapshot", "g"] matches .refuse .. &&
         match Arguments.plan ["path", "a/b", "a/c", "--all", "--steps", "3", "--snapshot", "f", "--context", "x"] with
-        | .show "f" false q => q == .impact (.path ⟨"a", ["b"]⟩ ⟨"a", ["c"]⟩ (some 3)) (some "x") true
-        | _ => false)]
+        | .show "f" false q => q == .query (.path ⟨"a", "b"⟩ ⟨"a", "c"⟩ (some 3) (some "x")) Query.allScopes true
+        | _ => false),
+    ("impact and path: --json is one document that reads back as the same response, answer or error",
+      ([["impact", base], ["impact", use, "--context", "lib"], ["impact", "lib"], ["impact", "app/notes/Try.lean"],
+          ["path", top, base], ["path", top, base, "--steps", "1"], ["path", base, top], ["impact", base, "--context", "nope"],
+          ["path", top, base, "--steps", "9007199254740992"]]).all fun a =>
+        let (r, _) := respond (a ++ ["--json"])
+        match Impl.Query.print r with
+        | some b => Impl.Query.parse b == some r && b.toList.count 10 == 1 && b.toList.getLast? == some 10
+        | none => false),
+    ("impact: the JSON holds every support, gap and likely importer that --all shows",
+      match (respond ["impact", use, "--json"]).1 with
+      | .result r => r.body == .imports ⟨["app", "lib"],
+          [{ context := "app", found := .files [⟨⟨"app", "App/Top.lean"⟩, 1, [4], .confirmed⟩]
+             steps := [⟨4, ⟨"app", "App/Use.lean"⟩,
+              [⟨⟨"lean.import", ["app", "app", "App"], [4]⟩, [.extractor "LeanImport"], .confirmed⟩]⟩]
+             gaps := [.outside ⟨"app", "notes/Try.lean"⟩, .unread ⟨"app", "App/Broken.lean"⟩], likely := [11] }]⟩ &&
+          r.evidence.map (·.id) == [4, 10, 11]
+      | .error _ => false),
+    ("path: a step count above 2^53 - 1 is refused",
+      refuses ["path", top, base, "--steps", "9007199254740992"] "invalid_request: The request is not well formed.")]
 
 end RunTest.Suite.Impact

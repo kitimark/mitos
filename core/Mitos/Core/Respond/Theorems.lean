@@ -317,7 +317,7 @@ theorem Right.trace_status {v : View} {s : Snapshot} {req : Request} {r : Result
   rw [hb] at x k
   obtain ⟨sn, qu, ss⟩ := req
   cases qu with
-  | providers | consumers | explain | graph => exact x.elim
+  | providers | consumers | explain | graph | impact | path => exact x.elim
   | trace repo path byte env =>
   rw [e] at k
   obtain ⟨-, x⟩ := x
@@ -461,7 +461,7 @@ theorem Right.edges {v : View} {s : Snapshot} {req : Request} {r : Result} (hs :
   rw [hb] at x kb
   obtain ⟨sn, qu, ss⟩ := req
   cases qu with
-  | providers | consumers | explain | trace => exact x.elim
+  | providers | consumers | explain | trace | impact | path => exact x.elim
   | graph =>
   rw [e] at kb
   obtain ⟨kd, -, -, -, hl, hz⟩ := kb

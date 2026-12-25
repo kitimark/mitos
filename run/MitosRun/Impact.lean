@@ -3,6 +3,7 @@ module
 public import MitosRun.Imports
 public import Mitos.Impl.Modules
 public import Mitos.Proofs.Modules
+public import Mitos.Core.Query.Result
 
 @[expose] public section
 
@@ -95,14 +96,15 @@ theorem valid_iff {cs : List Context} : valid cs = true ↔ Rules.LeanImport.Val
   exact ⟨fun ⟨⟨a, b⟩, c⟩ => ⟨a, b, c⟩, fun ⟨a, b, c⟩ => ⟨⟨a, b⟩, c⟩⟩
 
 /-- One reply for each context that answers, or why the snapshot allows none. -/
-def replies (s : Snapshot) (q : Request) (only : Option String) : Except String (List Reply) :=
+def replies (s : Snapshot) (q : Request) (only : Option String) : Except Query.Failure (List Reply) :=
   let cs := contexts s
   if missing s ≠ [] then
-    .error s!"incomplete_scan: no extractor of the scan looks for {", ".intercalate (missing s)}"
+    .error ⟨.incompleteScan, s!"No extractor of the scan looks for {", ".intercalate (missing s)}."⟩
   else if !valid cs then
-    .error "the build contexts repeat a name or a library, or name a path with a slash in a part"
+    .error ⟨.malformedSnapshot,
+      "The build contexts repeat a name or a library, or name a path with a slash in a part."⟩
   else if only.any fun name => cs.all (·.name != name) then
-    .error s!"no such context. The snapshot has {", ".intercalate (cs.map (·.name))}"
+    .error ⟨.invalidRequest, s!"No such context. The snapshot has {", ".intercalate (cs.map (·.name))}."⟩
   else
     let S := s.scan
     let files := Modules.leanFiles s
@@ -152,10 +154,12 @@ theorem shortest_least (ss : List (Step Loc)) (a b : Loc) :
     obtain ⟨⟨w, hw, hl⟩, hm⟩ := h
     exact ⟨fun v hv => hm v (Proofs.Modules.way_nil.2 hv), fun _ => ⟨w, Proofs.Modules.way_nil.1 hw, hl⟩⟩
 
-/-- **Each reply is right**, and the contexts that reply are the chosen ones. -/
+/-- **Each reply is right**, and the contexts that reply are the chosen ones. A context that is asked for is
+one of the snapshot. -/
 theorem replies_right {s : Snapshot} (hs : s.Ok) {q : Request} {only : Option String} {rs : List Reply}
     (h : replies s q only = .ok rs) :
-    Covered s ∧ rs.map (·.context) = chosen (contexts s) q only ∧ ∀ r ∈ rs, r.Right s q := by
+    Covered s ∧ Rules.LeanImport.Valid (contexts s) ∧ (∀ n ∈ only, n ∈ (contexts s).map (·.name)) ∧
+      rs.map (·.context) = chosen (contexts s) q only ∧ ∀ r ∈ rs, r.Right s q := by
   simp only [replies] at h
   split at h
   · cases h
@@ -165,13 +169,19 @@ theorem replies_right {s : Snapshot} (hs : s.Ok) {q : Request} {only : Option St
   next hv =>
   split at h
   · cases h
+  next ho =>
   cases h
   have hv := valid_iff.1 (by simpa using hv)
   have hr : ∀ c, (reply (contexts s) s.scan (Modules.leanFiles s) q c).context = c := fun c => by
     unfold reply; dsimp only; split
     · rfl
     · cases q <;> rfl
-  refine ⟨missing_eq_nil_iff.1 (not_not.1 hc), by simp [Function.comp_def, hr], fun r hm => ?_⟩
+  have ho : ∀ n ∈ only, n ∈ (contexts s).map (·.name) := by
+    rintro n rfl
+    simp only [Option.any_some, Bool.not_eq_true, List.all_eq_false, bne_iff_ne, ne_eq, not_not] at ho
+    obtain ⟨c, hc, rfl⟩ := ho
+    exact List.mem_map_of_mem hc
+  refine ⟨missing_eq_nil_iff.1 (not_not.1 hc), hv, ho, by simp [Function.comp_def, hr], fun r hm => ?_⟩
   obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hm
   have hc : c ∈ contexts s := by
     unfold chosen at hc

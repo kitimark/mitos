@@ -295,7 +295,7 @@ theorem blind_program {R : Responder} {req : Request} {r : Result}
 theorem refusing_program {R : Responder} {m : String}
     (h : R Go.view whole providers.request = .error ⟨.invalidRequest, m⟩) : ¬ Correct ⟨R⟩ :=
   fun c => (c .respond_refuses Go.view whole _ whole_ok.1 (Go.view_ok _)).1.2 ⟨m, h⟩
-    providers_right.1.1.1
+    ⟨providers_right.1.1.1, rfl⟩
 
 /-- A program that answers a bad one. -/
 theorem answering_program {R : Responder} {r : Result}

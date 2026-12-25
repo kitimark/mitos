@@ -1,0 +1,5 @@
+why=Reads only the first route of a path. The comparison then refuses every response with a second one.
+breaks=schema_exact
+file=Mitos/Impl/Query.lean
+find=  return ⟨← J.get j "routes" (asList (asList asNum)), ← J.get j "longer" asBool⟩
+replace=  return ⟨(← J.get j "routes" (asList (asList asNum))).take 1, ← J.get j "longer" asBool⟩
