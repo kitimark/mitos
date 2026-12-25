@@ -512,8 +512,10 @@ one file, byte for byte.
 Edges, keys, scopes and unresolved requirements are not in the file. A command derives
 them, so a snapshot cannot claim an answer that its evidence does not give.
 
-The rules are `Mitos.Rules.Go.table` in the core. An import joins only a module with exactly
-its path. A Lean import is asked about in each build context of the snapshot, by the rules of
+The rules of dependencies are `Mitos.Rules.Go.table` in the core. An import joins only a module with
+exactly its path. The rules of a gRPC trace are `Mitos.Rules.Source.table`, over the `go.mod` files of
+the snapshot and its rows of [releases-reviewed.tsv](releases-reviewed.tsv). A Lean import is asked
+about in each build context of the snapshot, by the rules of
 `Mitos.Rules.LeanImport.table` over those contexts. The scan reads each context with the decoders
 of the pinned Lake and runs no Lake file; `verify` reads them again from the pins. Both take what a
 person read in a `lakefile.lean` from [lakefile-reviewed.tsv](lakefile-reviewed.tsv), so after a change
@@ -521,21 +523,18 @@ of a row there, `verify` finds that the build contexts of an older snapshot that
 one of another version.
 
 An observation that no rule takes and that is not unresolved has no place in an answer. A scan and
-`verify` count them by type as `Outside the rules`, and report.md counts them as `unused`.
+`verify` count them by type as `Outside the rules`.
 A new model needs a rule in the table before its observations give edges.
 A `lean.import` counts as answered: each one is asked about in a build context or listed as in
 none. When the contexts repeat a name or a library, they give no answer, and the imports count here
 again. No rule takes `lean.header`, so each Lean file read adds to the count.
-No rule takes the types of `GoGrpcClient`, `GoGrpcServer`, `GoGrpcStub` and `ProtoRpc` until the trace
-has its rules (#1364). So the count grows with each gRPC method, service, call and registration, and
-with each `go.method`, a method that may serve a gRPC call.
-No rule takes the types of `DeployBinding` and `GoGrpcConn` until the trace links a client to its
-service (#1365), so the count grows with each `deploy.workload`, `deploy.binding` and `grpc.connection`,
-and with each `go.main`, one for each file of a `package main` that `GoGrpcConn` reads. Their gap types
-count as gaps instead. A YAML file that holds both `environment` and `workload` as words gives at least
-one fact, even when only its prose does. It may be a `deploy.binding-gap`.
-No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
-a replaced module can name the wrong provider, which each answer says and the count shows.
+The rules of a trace read the types of `GoGrpcClient`, `GoGrpcConn`, `GoGrpcServer`, `GoGrpcStub`, `ProtoRpc`
+and `DeployBinding`, and `go.replace`, so the count leaves them out. No command asks a trace yet (#1366).
+A YAML file that holds both `environment` and `workload` as words gives at least one fact, even when only
+its prose does. It may be a `deploy.binding-gap`.
+The rules of dependencies do not apply a `replace`, so an edge through a replaced module can name the wrong
+provider. Each answer says so. report.md is about dependencies, and its `unused` counts every type that no
+rule of dependencies takes.
 
 ## When a provider is missing
 

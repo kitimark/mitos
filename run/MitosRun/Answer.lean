@@ -1,10 +1,13 @@
 module
 
 public import Mitos.Core.Respond.Go
+public import Mitos.Core.Respond.Trace
 public import Mitos.Impl.Query
 public import Mitos.Impl.Respond
+public import Mitos.Impl.Respond.Trace
 public import Mitos.Proofs.Query
 public import Mitos.Proofs.Respond
+public import Mitos.Proofs.Rules.Grpc
 public import MitosRun.ImpactAnswer
 public import MitosRun.Saved
 public import MitosRun.Sha256
@@ -31,22 +34,41 @@ def failure (r : Snapshot.Refusal) : Failure :=
 def request (b : ByteArray) (q : Query) (scopes : List Scope) : Request :=
   ⟨"sha256:" ++ Sha256.hex b, q, scopes⟩
 
+/-- The rules behind a query. A trace has a view of its own, so a scan that lacks one of its types still
+answers about dependencies. A query about imports takes neither. -/
+def rules : Query → Respond.View
+  | .trace .. => Respond.Trace.view
+  | _ => Respond.Go.view
+
+theorem rules_ok (q : Query) (s : Snapshot) : (rules q).Ok s := by
+  cases q <;> first | exact Respond.Trace.view_ok s | exact Respond.Go.view_ok s
+
+/-- `rules`, with the `go.mod` lines looked up. -/
+def quick : Query → Respond.View
+  | .trace .. => Impl.Respond.Trace.view
+  | _ => Respond.Go.view
+
+theorem quick_eq (q : Query) : quick q = rules q := by
+  cases q <;> first
+    | rfl
+    | exact congrArg Respond.Trace.over (funext fun _ => Impl.Rules.Grpc.withLines_eq ..)
+
 /-- The response to a query of the bytes of a file. -/
 def answer (b : ByteArray) (q : Query) (scopes : List Scope) : Response :=
   match Impl.Snapshot.read b with
   | .error r => .error (failure r)
   | .ok s =>
     if q.aboutImports then Impact.respond s (request b q scopes)
-    else Impl.Respond.respond Respond.Go.view s (request b q scopes)
+    else Impl.Respond.respond (quick q) s (request b q scopes)
 
 /-- The body and the evidence are those of the rules, and for imports those of `Mitos.Modules`. -/
 def Exact (s : Snapshot) (req : Request) (r : Result) : Prop :=
   if req.query.aboutImports then Impact.Holds s req r.body
-  else Respond.AnswersExact Respond.Go.view s req r
+  else Respond.AnswersExact (rules req.query) s req r
 
 /-- The scan looked for each type that the query needs. -/
 def Covered (s : Snapshot) (q : Query) : Prop :=
-  if q.aboutImports then Modules.Covered s else Respond.Covered Respond.Go.view s
+  if q.aboutImports then Modules.Covered s else Respond.Covered (rules q) s
 
 /-- **An answer is that of the snapshot.** It is well formed, repeats the request, holds no diagnostic, and
 gives the gaps, answers, supports and reasons of the rules in that snapshot, and no other. -/
@@ -67,7 +89,8 @@ theorem answer_right {b : ByteArray} {q : Query} {scopes : List Scope} {r : Resu
       exact Impact.respond_right ok h
     next hq =>
       rw [show (request b q scopes).query.aboutImports = false by simpa [request] using hq]
-      have hv := Respond.Go.view_ok s
+      rw [quick_eq] at h
+      have hv := rules_ok q s
       obtain ⟨h1, h2, h3⟩ := Proofs.respond_correct .respond_ok _ _ _ ok hv r h
       exact ⟨h1, h2, h3, Proofs.respond_correct .respond_coverage _ _ _ ok hv r h,
         Proofs.respond_correct .respond_answers _ _ _ ok hv r h⟩
@@ -104,8 +127,9 @@ theorem answer_error {b : ByteArray} {q : Query} {scopes : List Scope} {e : Fail
       rw [ite_eq_right ha]
       have takes : Respond.Takes (request b q scopes) ↔ (request b q scopes).Ok :=
         ⟨fun h => h.1, fun h => ⟨h, by simpa [request] using ha⟩⟩
+      rw [quick_eq] at h
       obtain ⟨h1, h2, h3⟩ := Proofs.respond_correct .respond_refuses _ _ (request b q scopes) ok
-        (Respond.Go.view_ok s)
+        (rules_ok q s)
       simp only [h, takes, Response.error.injEq, reduceCtorEq, exists_false, iff_false, not_and] at h1 h2 h3
       by_cases hq : (request b q scopes).Ok
       · obtain ⟨m, rfl⟩ := h2.1 ⟨hq, h3 hq⟩
@@ -131,8 +155,8 @@ theorem document_exists {b : ByteArray} {q : Query} {scopes : List Scope} {r : R
     (hu : Respond.unnamed s ≤ maxNumber) (hg : (Respond.gapsOf s).length ≤ maxNumber) :
     ∃ d, Impl.Query.print (.result r) = some d := by
   obtain ⟨ok, fits, -⟩ := (Proofs.Snapshot.read_exact b s).1 hs
-  simp only [answer, hs, hq, Bool.false_eq_true, ite_false] at h
+  simp only [answer, hs, hq, Bool.false_eq_true, ite_false, quick_eq] at h
   exact ⟨_, (Proofs.response_correct .print_exact _ _).2
-    ⟨Proofs.respond_correct .respond_fits _ _ _ ok (Respond.Go.view_ok s) r h fits hu hg, rfl⟩⟩
+    ⟨Proofs.respond_correct .respond_fits _ _ _ ok (rules_ok q s) r h fits hu hg, rfl⟩⟩
 
 end MitosRun.Answer

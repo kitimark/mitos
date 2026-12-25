@@ -36,7 +36,7 @@ def edits : List (String × String × String × String) :=
     ("an earlier version", "\"version\":6,", "\"version\":5,", "version 5"),
     ("a version too large to name", "\"version\":6,",
       "\"version\":99999999999999999999,", "malformed"),
-    ("other rules", "\"rules\":1,", "\"rules\":2,", "rules 2"),
+    ("other rules", "\"rules\":2,", "\"rules\":1,", "rules 1"),
     ("a space in the manifest", "\"builds\":0", "\"builds\": 0", "malformed"),
     ("a wrong number of files", "\"files\":2", "\"files\":3", "malformed"),
     ("a wrong number of observations", "\"entries\":3", "\"entries\":2", "malformed"),

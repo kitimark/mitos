@@ -6,10 +6,10 @@ open Mitos Mitos.Snapshot
 
 /-- A snapshot with two records of one file. -/
 def f : File := ⟨some "GoMod", "shop", "go.mod", .skipped .tooLarge (some .source)⟩
-def s : Snapshot := ⟨1, [⟨"shop", "u", "c", "MIT", 0, [], []⟩], [⟨"GoMod", "77ab", []⟩], [], [f, f]⟩
+def s : Snapshot := ⟨2, [⟨"shop", "u", "c", "MIT", 0, [], []⟩], [⟨"GoMod", "77ab", []⟩], [], [f, f]⟩
 
 def first : String :=
-  "{\"version\":6,\"rules\":1,\"builds\":0,\"files\":2,\"entries\":0,\"repos\":[{\"name\":\"shop\"," ++
+  "{\"version\":6,\"rules\":2,\"builds\":0,\"files\":2,\"entries\":0,\"repos\":[{\"name\":\"shop\"," ++
     "\"url\":\"u\",\"commit\":\"c\",\"licence\":\"MIT\",\"unnamed\":0," ++
     "\"releases\":[],\"outside\":[]}],\"extractors\":[" ++
     "{\"name\":\"GoMod\",\"inputs\":\"77ab\",\"types\":[]}]}\n"
@@ -18,7 +18,7 @@ def second : String :=
     "\"role\":\"source\",\"end\":\"skipped\",\"why\":\"too_large\"}\n"
 
 def manifest : Query.J :=
-  .obj [("version", .num 6), ("rules", .num 1), ("builds", .num 0), ("files", .num 2),
+  .obj [("version", .num 6), ("rules", .num 2), ("builds", .num 0), ("files", .num 2),
     ("entries", .num 0), ("repos", .arr [.obj [("name", .str "shop"), ("url", .str "u"),
       ("commit", .str "c"), ("licence", .str "MIT"), ("unnamed", .num 0),
       ("releases", .arr []), ("outside", .arr [])]]),
@@ -70,8 +70,8 @@ theorem three_lines {l l' : ByteArray}
   have hj : jFile f = file := rfl
   have hr : Impl.Snapshot.readLine Impl.Snapshot.lookFile jFile l' = some f := by
     simp [Impl.Snapshot.readLine, h'.1, hf, hj, h'.2]
-  have hm : Impl.Snapshot.lookManifest manifest = some (1, 0, s.repos, s.extractors) := rfl
-  have hs : (⟨1, s.repos, s.extractors, [], [f, f]⟩ : Snapshot) = s := rfl
+  have hm : Impl.Snapshot.lookManifest manifest = some (2, 0, s.repos, s.extractors) := rfl
+  have hs : (⟨2, s.repos, s.extractors, [], [f, f]⟩ : Snapshot) = s := rfl
   have hj : jManifest s = manifest := rfl
   simp [Impl.Snapshot.readLines, h.1, hm, hr, hs, hj, h.2, accepted]
 

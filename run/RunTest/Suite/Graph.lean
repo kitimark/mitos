@@ -445,11 +445,11 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
           let v := view (scanned plugin.types t fields)
           (judge plugin t fields).ends == .read [mark t fields] && verifies v.snapshot &&
           v.observations.map (fun p => (p.scope, p.gap)) == [(t.scope.within role, t.gap)] &&
-          -- One observation is asked about, provides, or is listed as unused. A gap is none of them. A
+          -- One observation is asked about, provides, is read by a trace, or is listed as unused. A gap is none. A
           -- Lean import is accounted for by the provider questions: with no build context, it is in none.
           v.unresolved.length == (if t.shapes.any (·.key.isSome) && (spoken t).2 then 1 else 0) &&
           v.unused.length ==
-            (if t.gap || t.name == "lean.import" ||
+            (if t.gap || t.name == "lean.import" || Mitos.Respond.Trace.view.needs.contains t.name ||
               t.shapes.any (·.key.isSome) && ((spoken t).1 || (spoken t).2) then 0 else 1) &&
           (match v.lean with
             | .ok lv => lv.noContext.length == (if t.name == "lean.import" && !t.gap then 1 else 0)
@@ -487,7 +487,7 @@ private def edits : List (String × String × By) :=
   let req := on "GoMod" "web"
   let sel (cond : String) := s!"map(select({cond} | not)) | fix"
   [ ("a later version", ".[0].version = 7", .reader),
-    ("another version of the rules", ".[0].rules = 2", .reader),
+    ("another version of the rules", ".[0].rules = 1", .reader),
     ("an id twice", "fix | map(if .extractor == \"GoMod\" and .repo == \"web\" then .found[1].id = 0 else . end)", .reader),
     ("ids that do not start at 0", "map(if .found then .found |= map(.id += 1) else . end)", .reader),
     ("a last line cut off", ".[:-1]", .reader),

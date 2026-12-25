@@ -25,6 +25,7 @@ def simple (name kind : String) (scope : Scope := .runtime) : ObsType :=
 def types : List ObsType :=
   goModule ++ [simple "go.import" "go-package", simple "go.env-read" "env", simple "gha.uses" "gha-uses" .build,
     { name := "go.replace", scope := .runtime, site := "key", shapes := [{ fields := ["key"] }] },
+    { name := "go.other", scope := .runtime, site := "key", shapes := [{ fields := ["key"] }] },
     { name := "bad", scope := .runtime, site := "key", shapes := [{ fields := ["key"] }], gap := true }]
 
 def scan (is : List Item) : Gathered := { cannedGathered with plugins := [{ plugP with types }], items := is }
@@ -112,7 +113,8 @@ def answers : List (String × Bool) :=
       let s := spoken (scan [web, sdk, left (some "P") "vendor/go.mod" (.excluded .vendored)]) .graph
       s.contains "excluded by policy 1" && !s.contains "Incomplete"),
     ("what no rule reads is counted by type for a scan and a verification",
-      (view (scan [web, sdk, named sdkRepo "x" "x" ["go.replace"]]).snapshot).outside == some "Outside the rules: go.replace 1" &&
+      (view (scan [web, sdk, named sdkRepo "x" "x" ["go.other"]]).snapshot).outside == some "Outside the rules: go.other 1" &&
+        (view (scan [web, sdk, named sdkRepo "x" "x" ["go.replace"]]).snapshot).outside.isNone &&
         (view base.snapshot).outside.isNone)]
 
 /-! ## The JSON -/
@@ -149,13 +151,67 @@ def errors : List (String × Bool) :=
         (code · == some ("invalid_request", 2))),
     ("a file that is no snapshot is malformed, and one of another version says so",
       ["", "{}", "null\n"].all (of · == some ("malformed_snapshot", 2)) &&
-        ["{\"facts\":[],\"version\":4}\n", "{\"version\":7,\"rules\":1}\n", "{\"version\":6,\"rules\":2,}"].all
+        ["{\"facts\":[],\"version\":4}\n", "{\"version\":7,\"rules\":2}\n", "{\"version\":6,\"rules\":1,}"].all
           (of · == some ("unsupported_snapshot_version", 2))),
     ("a scan that did not look for a type that the rules read is refused, with the type",
       Respond.Go.view.needs.all fun t =>
         let g := { base with plugins := [{ plugP with types := types.filter (·.name != t) }], items := [] }
         text (respond g .graph) == s!"error incomplete_scan: No extractor of the scan looks for {t}." &&
           code (respond g .graph) == some ("incomplete_scan", 2))]
+
+/-! ## A trace -/
+
+/-- A file whose text is the fields of its marks, one after the other. -/
+def marked (repo : Repo) (path : String) (role : Role) (ms : List (String × List (String × String))) : Item :=
+  let (text, marks) := ms.foldl (init := ("", ([] : List Run.Mark))) fun (text, marks) (type, fields) =>
+    let (text, spans) := fields.foldl (init := (text, [])) fun (text, spans) (n, v) =>
+      (text ++ v ++ "\n", spans ++ [(n, ⟨text.utf8ByteSize, v.utf8ByteSize⟩)])
+    (text, marks ++ [⟨type, spans⟩])
+  item { srcOf repo path text (repo.name ++ path) with role } (.read marks)
+
+/-- The marks of a call in `web` to a method that the generated code of `sdk` holds. -/
+def client := [("go.import", [("package", "example.com/sdk/pb")]),
+  ("grpc.client-call", [("package", "pb"), ("constructor", "NewStatusClient"), ("method", "Check")])]
+def required := [("go.module", [("module", "example.com/web")]),
+  ("go.requirement", [("module", "example.com/sdk"), ("version", "v1.2.0")])]
+def provided := [("go.module", [("module", "example.com/sdk")])]
+def generated := [("grpc.stub-method", [("package", "pb"), ("constructor", "NewStatusClient"),
+  ("client", "statusClient"), ("method", "Check"), ("operation", "/s.v1.Status/Check")])]
+
+/-- A scan that looks for `lacking` types less than a trace needs, with what was read of `sdk`. -/
+def traced (releases : List Snapshot.Release) (lacking : List String := []) : Gathered :=
+  let shapes := client ++ required ++ generated
+  let types := (Respond.Trace.view.needs.filter (!lacking.contains ·)).map fun name =>
+    let fields := ((shapes.lookup name).getD [("x", "")]).map (·.1)
+    ({ name, scope := .runtime, site := fields.headD "", shapes := [{ fields }] } : ObsType)
+  { repos := [⟨webRepo.name, webRepo.url, webRepo.commit, webRepo.licence, 0, [], []⟩,
+      ⟨sdkRepo.name, sdkRepo.url, sdkRepo.commit, sdkRepo.licence, 0, releases, []⟩]
+    plugins := [{ plugP with types }]
+    items := if lacking.isEmpty then
+        [marked webRepo "go.mod" .source required, marked webRepo "main.go" .source client,
+          marked sdkRepo "go.mod" .source provided, marked sdkRepo "pb/s.pb.go" .generated generated]
+      else [] }
+
+/-- The operation of the call and its outcome. The call starts behind the import. -/
+def operation (g : Gathered) : Option (List Rules.Value × Query.Outcome) :=
+  match respond g (.trace webRepo.name "main.go" "example.com/sdk/pb\n".utf8ByteSize none) [.runtime] with
+  | .result { body := .trace (.site _ fs), .. } =>
+    (fs.find? (·.topic == .operation)).map fun f => (f.answers.map (·.value), f.outcome)
+  | _ => none
+
+def traces : List (String × Bool) :=
+  [("a trace goes from a call to the generated code of the release that its module requires",
+      operation (traced [⟨"go.mod", "v1.2.0"⟩]) == some ([.operation "/s.v1.Status/Check"], .one)),
+    ("a trace stops at the border of the repository with no release, another one, or one of another go.mod",
+      [[], [⟨"go.mod", "v1.3.0"⟩], [⟨"v2/go.mod", "v1.2.0"⟩]].all fun rs =>
+        operation (traced rs) == some ([], .unresolved)),
+    ("a scan that lacks a type of the trace is refused for a trace, with the type",
+      Respond.Trace.view.needs.all fun t =>
+        text (respond (traced [] [t]) (.trace "web" "main.go" 0 none) [.runtime]) ==
+          s!"error incomplete_scan: No extractor of the scan looks for {t}."),
+    ("a scan that lacks the types of a trace still answers about dependencies",
+      code (respond base (.trace "web" "main.go" 0 none) [.runtime]) == some ("incomplete_scan", 2) &&
+        code (respond base .graph) == none)]
 
 /-! ## Arguments -/
 
@@ -201,6 +257,6 @@ def arguments : List (String × Bool) :=
       | .help a, .help b => a.contains "--kind" && b.contains "scan" && b.contains "verify"
       | _, _ => false)]
 
-def checks : IO (List (String × Bool)) := return answers ++ documents ++ errors ++ arguments
+def checks : IO (List (String × Bool)) := return answers ++ documents ++ errors ++ traces ++ arguments
 
 end RunTest.Suite.Answer
