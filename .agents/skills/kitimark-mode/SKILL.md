@@ -5,6 +5,9 @@ description: "How to work in Mitos. Use for kitimark-mode and repository work."
 
 # kitimark mode
 
+Mitos is experimental: try a change, get it merged, then fix or harden it when a problem really happens
+([Try first, harden later](../../../docs/process.md#try-first-harden-later)).
+
 To try an idea, follow [Experiments](../../../docs/process.md#experiments). It names the few rules
 that hold there, and the rest of this skill starts when you bring a result to `main`. For a change
 that will merge, follow
@@ -23,8 +26,10 @@ agent in the same session (`docs/process.md`, Trusted changes). Never review you
 
 ## Rounds
 
-- **What blocks.** A round fixes only blocking findings, playbooks included, for as many iterations
-  as that takes. A finding blocks when a run at the head or a line of the diff shows one of these:
+- **What blocks.** A round fixes only blocking findings, playbooks included. A change to what decides
+  acceptance (the first three points below) gets as many rounds as that takes, and any other change
+  needs no review and gets at most one. A finding blocks when a run at the head or a line of the diff
+  shows one of these:
   - something wrong gets accepted: the gate accepts a plugin, model or proof that it refuses on
     `main`, or `gate` can be green while an acceptance check is skipped or fails;
   - the diff removes or weakens a gate, a cheat, mutant or corpus case, an `expect` line, an oracle, a
@@ -80,12 +85,10 @@ This section is in `references/stacks.md`.
   to profile the slow path and check that the same work still runs.
 - The directly related checks pass locally and every check passes in CI, and a small concrete
   run shows the behaviour. Report numbers and results, not "should work".
-- A cost number that decides a design states its run count, its spread and the flags it ran
-  with, such as `--paranoid`. A number from one run says so. A token number that decides process
-  names its quantity and source.
-- A script that calls GitHub or another external API needs proof from a real run against that
-  API, such as a `workflow_dispatch` run, or from a verifier told to break its API calls. A local
-  stand-in such as a scratch git remote proves only the git steps.
+- A cost number says how many runs it comes from. One run is enough for a change that is easy to undo.
+- A script that calls GitHub or another external API gets one real run where that changes nothing for
+  others. Otherwise the PR says that it was not tried, and its first run on `main` is the test. A script
+  that decides what merges or which checks run still needs a real run, or a verifier who breaks its calls.
 
 ## Lean first
 

@@ -1,5 +1,8 @@
 # Mitos
 
+Mitos is experimental: try a change, get it merged, then fix or harden it when a problem really happens
+([Try first, harden later](docs/process.md#try-first-harden-later)).
+
 To try an idea, follow [Experiments](docs/process.md#experiments). For a change that will merge,
 follow [Ordinary changes](docs/process.md#ordinary-changes) and kitimark-mode. One implementer
 owns the issue and PR. Keep the owner decisions for trusted changes.

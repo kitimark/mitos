@@ -8,6 +8,28 @@ file.
 
 ## 1. How to work
 
+### Try first, harden later
+
+Mitos is an experimental project. Make the change, get it merged once `gate` is green, and fix what
+breaks. Add a guard only after the problem it catches has happened (the owner, 24 and 25 December 2026).
+The theorem or test that a new decision needs is no such guard (kitimark-mode, Lean first).
+
+- **No trial period.** Nothing waits for a number of runs, nightlies or days before it is used. The PR
+  says how to turn the change off, and what would show that it is wrong.
+- **One review at most.** Ordinary work needs none. Where a second look helps, one agent reads the
+  change once, and the implementer fixes what blocks and tests the fix, with no second read.
+- **Short evidence.** The PR body gives a command, its result, a failure case and what was not tried. It
+  needs no threat model, no sweep of planted faults and no replay of old runs.
+- **The first real run may come after the merge.** What runs only on `main`, such as a new workflow, lands
+  untried and the PR says so. The implementer checks its first run, then opens a fix or a revert.
+- **Settle small choices yourself.** Take the option that is easier to undo, name it in the PR and go on.
+  A design needs no approval before you build it. Ask the owner only about what kitimark-mode, What
+  stays with the user, keeps, what can't be undone, or a change to what they asked for.
+
+This section does not cover what decides whether a plugin, a model or a proof is accepted: anything that
+the first three points under What blocks name (kitimark-mode, Rounds), what CI may skip of it, and what Land
+merges. Trusted changes, Security fixes and Rounds cover that. Who merges stays as it is.
+
 ### Experiments
 
 An experiment is a branch that tries an idea and never merges. Put `try-` in its name, as in
@@ -32,9 +54,10 @@ agent's branch; Fable only when the owner asks; and what stays with the user out
 
 ### Ordinary changes
 
-One implementer owns the issue through verification, on any host. Put the user outcome and
-acceptance cases in the issue. In one linked PR give a runnable command, its observed result
-and a failure case. Read revisions and elapsed time from the CI run's head SHA and job start
+One implementer owns the change through verification, on any host. Work that one PR finishes needs no
+issue: its PR body says what the user gets, and stands in where a rule names the issue. Otherwise put
+the user outcome and acceptance cases in the issue. In one PR give a runnable command, its observed
+result and a failure case. Read revisions and elapsed time from the CI run's head SHA and job start
 and finish times. No separate design PR, task file, manual run record or routine status post is
 needed. A design goes in the issue or the PR body, and a contract that outlives the work goes next
 to the code that implements it. This supersedes older plan and issue boilerplate about routine
@@ -91,8 +114,9 @@ the user) and the pins (see Libraries). Keeping spec changes out of an impl PR i
 
 ### Roles
 
-The implementer works within the issue's scope and may edit their branch and PR. Leave labels,
-owner assignments and milestones to the authorized roles. Never push to another agent's branch.
+The implementer works within the issue's scope and may edit their branch and PR. Set the labels
+and the milestone that fit, but not `landing:queue`, `landing:now` or `conflict`, which Land keeps.
+Never push to another agent's branch.
 A verifier checks a head they did not write. Answer every review thread.
 
 Use GitHub's native squash merge by default for a current PR with `gate` and every other required

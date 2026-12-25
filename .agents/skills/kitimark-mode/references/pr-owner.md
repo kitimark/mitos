@@ -4,8 +4,10 @@ Follow `docs/process.md` from issue through verification. One implementer owns f
 and replies, including on outside PRs. Never call your own work independently reviewed.
 
 1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled ones.
-   A fix that the task does not need goes in its own PR. To pick up `main`, rebase instead of merging
-   it in, and only when you need what is there: Land replays a PR that is behind (`docs/land.md`).
+   A small fix that you meet on the way may come along when it touches no path that the user keeps, and
+   the body names it. A plugin PR keeps to its brief. Any other fix that the task does not need goes in
+   its own PR. To pick up `main`, rebase instead of merging it in, and only when you need what is there:
+   Land replays a PR that is behind (`docs/land.md`).
    Before you push, check for the labels `landing:queue` and `landing:now`. A push ends that `/land`,
    so tell the owner that the new head needs a new one. When a conflict stops Land, the PR's owner
    rebases by hand, resolves it, reruns the checks and force-pushes with a lease. An outside agent's
