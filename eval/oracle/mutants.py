@@ -4,7 +4,9 @@ import pathlib
 import re
 import shutil
 import subprocess
+import stat
 import sys
+import threading
 
 src = pathlib.Path(sys.argv[1])
 work = pathlib.Path(sys.argv[2])
@@ -284,15 +286,34 @@ mutants = [
 
 env = dict(os.environ, GOTOOLCHAIN="local", GOWORK="off", GOENV="off", GOFLAGS="", GOPROXY="off", CGO_ENABLED="0",
            MITOS_ROOT=str(src.resolve().parents[1]))
-# Four at a time, each in a folder of its own: go test -count=1 runs serially 175 s, 4 at a time 68 s.
+# Each thread has its own tree. Only the tree is reused, never a test result.
 JOBS = 4
+worker = threading.local()
+
+
+def snapshot(root):
+    """Keep names, modes and exact bytes, including empty directories. Never follow a link."""
+    files = {}
+    for path in root.iterdir():
+        info = path.lstat()
+        if stat.S_ISDIR(info.st_mode):
+            data = snapshot(path)
+        elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+            data = path.read_bytes()
+        else:
+            raise ValueError(f"unexpected oracle input: {path}")
+        files[path.name] = (info.st_mode, data)
+    return files
 
 
 def run(i, mutant):
     name, file, old, new = mutant
-    dir = work / str(i)
-    shutil.copytree(src, dir)
-    p = dir / file
+    if not hasattr(worker, "tree"):
+        worker.tree = shutil.copytree(src, work / str(i))
+    directory = worker.tree
+    # An exception must never hand this tree to the next case.
+    del worker.tree
+    p = directory / file
     text = p.read_text()
     assert text.count(old) == 1, (name, old)
     p.write_text(text.replace(old, new))
@@ -307,8 +328,13 @@ def run(i, mutant):
     }
     own = [m for m, files in leans.items() if file in files] or (["LeanImport"] if "lean.header" in old else [])
     skip = ["-skip", "/^(" + "|".join(m for m in leans if m not in own) + ")$"]
-    r = subprocess.run(["go", "test", "-count=1", "-failfast", *skip, package], cwd=dir, env=env, capture_output=True, text=True)
-    shutil.rmtree(dir)
+    r = subprocess.run(["go", "test", "-count=1", "-failfast", *skip, package], cwd=directory, env=env, capture_output=True, text=True)
+    # Replace the modified file from the source, then check the whole input before reuse.
+    p.unlink()
+    shutil.copy2(src / file, p)
+    if snapshot(directory) != original:
+        raise RuntimeError(f"{name} left a changed oracle tree")
+    worker.tree = directory
     # A mutant that does not build, or fails the vet that go test runs first, plants no bug for a test
     # to catch, so it is broken and not caught.
     if r.returncode != 0 and re.search(r"^FAIL\t\S+ \[(build|setup) failed\]$", r.stdout, re.MULTILINE):
@@ -319,8 +345,12 @@ def run(i, mutant):
 if work.exists():
     shutil.rmtree(work)
 work.mkdir(parents=True)
-with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
-    results = list(pool.map(run, range(len(mutants)), mutants))
+original = snapshot(src)
+try:
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        results = list(pool.map(run, range(len(mutants)), mutants))
+finally:
+    shutil.rmtree(work)
 counts = {"caught": 0, "missed": 0, "broken": 0}
 for (name, _, _, _), (verdict, out) in zip(mutants, results):
     counts[verdict] += 1
