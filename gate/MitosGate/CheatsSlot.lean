@@ -46,7 +46,7 @@ def witnessProblem (k : Nat) (files : List String) (timing table : String) :
     | some r => some r
     | none => witnessProblem k files timing table names
 
-def slotFault (directory : List String) (count : Nat) (f : ShardFiles) (k : Nat) :
+def slotFault (expected : List String) (f : ShardFiles) (k : Nat) :
     Option CorpusReject :=
   match f.exitText with
   | none => some (.noExit k)
@@ -57,7 +57,7 @@ def slotFault (directory : List String) (count : Nat) (f : ShardFiles) (k : Nat)
       match f.casesText with
       | none => some (.noCaseList k)
       | some ct =>
-        if parseCaseList ct == byMod directory count k then
+        if parseCaseList ct == expected then
           match f.timingText with
           | none => some (.noTiming k)
           | some timing =>
@@ -71,111 +71,21 @@ def slotFault (directory : List String) (count : Nat) (f : ShardFiles) (k : Nat)
         else
           some (.caseList k)
 
-def slotProblem (directory : List String) (count : Nat) (slot : ShardSlot) (k : Nat) :
-    Option CorpusReject :=
+def slotProblem (expected : List String) (slot : ShardSlot) (k : Nat) : Option CorpusReject :=
   match slot with
   | .absent => some (.missingShard k)
-  | .present f => slotFault directory count f k
+  | .present f => slotFault expected f k
 
-theorem slotFault_noExit {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
-    (he : f.exitText = none) :
-    slotFault directory count f k = some (.noExit k) := by
-  simp [slotFault, he]
-
-theorem slotFault_badExit {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat} {t : String}
-    (he : f.exitText = some t) (hok : exitOk t = false) :
-    slotFault directory count f k = some (.badExit k (normalizeExit t)) := by
-  simp [slotFault, he, hok]
-
-theorem slotFault_noCaseList {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
-    {t : String} (he : f.exitText = some t) (hok : exitOk t = true) (hc : f.casesText = none) :
-    slotFault directory count f k = some (.noCaseList k) := by
-  simp [slotFault, he, hok, hc]
-
-theorem slotFault_wrongCases {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
-    {t ct : String} (he : f.exitText = some t) (hok : exitOk t = true)
-    (hc : f.casesText = some ct) (hlist : (parseCaseList ct == byMod directory count k) = false) :
-    slotFault directory count f k = some (.caseList k) := by
-  simp [slotFault, he, hok, hc, hlist]
-
-theorem slotFault_noTiming {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
-    {t ct : String} (he : f.exitText = some t) (hok : exitOk t = true)
-    (hc : f.casesText = some ct) (hlist : parseCaseList ct = byMod directory count k)
-    (hti : f.timingText = none) :
-    slotFault directory count f k = some (.noTiming k) := by
-  simp [slotFault, he, hok, hc, hti, hlist]
-
-theorem slotFault_timingHeader {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
-    {t ct timing : String} (he : f.exitText = some t) (hok : exitOk t = true)
-    (hc : f.casesText = some ct) (hlist : parseCaseList ct = byMod directory count k)
-    (hti : f.timingText = some timing) (hhd : timingHeaded timing = false) :
-    slotFault directory count f k = some (.timingHeader k) := by
-  simp [slotFault, he, hok, hc, hti, hhd, hlist]
-
-theorem slotFault_noTable {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
-    {t ct timing : String} (he : f.exitText = some t) (hok : exitOk t = true)
-    (hc : f.casesText = some ct) (hlist : parseCaseList ct = byMod directory count k)
-    (hti : f.timingText = some timing) (hhd : timingHeaded timing = true)
-    (hta : f.tableText = none) :
-    slotFault directory count f k = some (.noTable k) := by
-  simp [slotFault, he, hok, hc, hti, hhd, hta, hlist]
-
-theorem slotFault_witness {directory : List String} {count : Nat} {f : ShardFiles} {k : Nat}
-    {t ct timing table : String} (he : f.exitText = some t) (hok : exitOk t = true)
-    (hc : f.casesText = some ct) (hlist : parseCaseList ct = byMod directory count k)
-    (hti : f.timingText = some timing) (hhd : timingHeaded timing = true)
-    (hta : f.tableText = some table) :
-    slotFault directory count f k =
-      witnessProblem k f.regularFiles timing table (parseCaseList ct) := by
-  simp [slotFault, he, hok, hc, hti, hhd, hta, hlist]
-
-theorem some_ne_none {α : Type} {a : α} {o : Option α} (hs : o = some a) (hn : o = none) :
-    False := by
-  simp [hs] at hn
-
-theorem slotFault_none_iff (directory : List String) (count : Nat) (f : ShardFiles) (k : Nat) :
-    slotFault directory count f k = none ↔
+theorem slotFault_none_iff (expected : List String) (f : ShardFiles) (k : Nat) :
+    slotFault expected f k = none ↔
       ∃ t ct timing table,
         f.exitText = some t ∧ exitOk t = true ∧
-          f.casesText = some ct ∧ parseCaseList ct = byMod directory count k ∧
+          f.casesText = some ct ∧ parseCaseList ct = expected ∧
           f.timingText = some timing ∧ timingHeaded timing = true ∧ f.tableText = some table ∧
           witnessProblem k f.regularFiles timing table (parseCaseList ct) = none := by
-  constructor
-  · intro h
-    cases he : f.exitText with
-    | none => exact absurd h (fun hnone => some_ne_none (slotFault_noExit he) hnone)
-    | some t =>
-      cases hok : exitOk t with
-      | false => exact absurd h (fun hnone => some_ne_none (slotFault_badExit he hok) hnone)
-      | true =>
-        cases hc : f.casesText with
-        | none => exact absurd h (fun hnone => some_ne_none (slotFault_noCaseList he hok hc) hnone)
-        | some ct =>
-          cases hbeq : (parseCaseList ct == byMod directory count k) with
-          | false =>
-            exact absurd h (fun hnone => some_ne_none (slotFault_wrongCases he hok hc hbeq) hnone)
-          | true =>
-            have hlist : parseCaseList ct = byMod directory count k := (beq_iff_eq).mp hbeq
-            cases hti : f.timingText with
-            | none =>
-              exact absurd h (fun hnone =>
-                some_ne_none (slotFault_noTiming he hok hc hlist hti) hnone)
-            | some timing =>
-              cases hhd : timingHeaded timing with
-              | false =>
-                exact absurd h (fun hnone =>
-                  some_ne_none (slotFault_timingHeader he hok hc hlist hti hhd) hnone)
-              | true =>
-                cases hta : f.tableText with
-                | none =>
-                  exact absurd h (fun hnone =>
-                    some_ne_none (slotFault_noTable he hok hc hlist hti hhd hta) hnone)
-                | some table =>
-                  refine ⟨t, ct, timing, table, rfl, hok, rfl, hlist, rfl, hhd, rfl, ?_⟩
-                  simpa [slotFault_witness he hok hc hlist hti hhd hta] using h
-  · intro hex
-    rcases hex with ⟨t, ct, timing, table, he, hok, hc, hlist, hti, hhd, hta, hw⟩
-    simpa [slotFault_witness he hok hc hlist hti hhd hta] using hw
+  unfold slotFault
+  repeat' split
+  all_goals simp_all
 
 theorem witnessFault_none_iff (k : Nat) (files : List String) (timing table name : String) :
     witnessFault k files timing table name = none ↔
@@ -230,102 +140,27 @@ theorem witness_none_iff (k : Nat) (files : List String) (timing table : String)
       · intro hall
         exact ih.mpr fun n hmem => hall n (List.mem_cons_of_mem name hmem)
 
-theorem slotProblem_none_iff (directory : List String) (count : Nat) (slot : ShardSlot) (k : Nat) :
-    slotProblem directory count slot k = none ↔
+theorem slotProblem_none_iff (expected : List String) (slot : ShardSlot) (k : Nat) :
+    slotProblem expected slot k = none ↔
       ∃ f t ct timing table,
         slot = .present f ∧
           f.exitText = some t ∧ exitOk t = true ∧
-          f.casesText = some ct ∧ parseCaseList ct = byMod directory count k ∧
+          f.casesText = some ct ∧ parseCaseList ct = expected ∧
           f.timingText = some timing ∧ timingHeaded timing = true ∧ f.tableText = some table ∧
           witnessProblem k f.regularFiles timing table (parseCaseList ct) = none := by
-  cases slot with
-  | absent =>
-    simp [slotProblem]
-  | present f =>
-    simp [slotProblem, slotFault_none_iff]
+  cases slot <;> simp [slotProblem, slotFault_none_iff]
 
+/-- The case ids of a slot in which `slotProblem` finds nothing, or what it finds. -/
 def checkSlot (expected : List String) (k _count : Nat) (slot : ShardSlot) :
     Except CorpusReject (List String) :=
-  match slot with
-  | .absent => .error (.missingShard k)
-  | .present f =>
-    match f.exitText with
-    | none => .error (.noExit k)
-    | some t =>
-      if !exitOk t then
-        .error (.badExit k (normalizeExit t))
-      else
-        match f.casesText with
-        | none => .error (.noCaseList k)
-        | some ct =>
-          if parseCaseList ct == expected then
-            match f.timingText with
-            | none => .error (.noTiming k)
-            | some timing =>
-              if !timingHeaded timing then
-                .error (.timingHeader k)
-              else
-                match f.tableText with
-                | none => .error (.noTable k)
-                | some table =>
-                  match witnessProblem k f.regularFiles timing table (parseCaseList ct) with
-                  | some r => .error r
-                  | none => .ok (parseCaseList ct)
-          else
-            .error (.caseList k)
+  match slotProblem expected slot k with
+  | some r => .error r
+  | none => .ok expected
 
-theorem checkSlot_ok_iff (directory : List String) (count : Nat) (k : Nat) (slot : ShardSlot)
+theorem checkSlot_ok_iff (expected : List String) (k count : Nat) (slot : ShardSlot)
     (ids : List String) :
-    checkSlot (byMod directory count k) k count slot = .ok ids ↔
-      slotProblem directory count slot k = none ∧ ids = byMod directory count k := by
-  cases slot with
-  | absent => simp [checkSlot, slotProblem]
-  | present f =>
-    constructor
-    · intro h
-      unfold checkSlot at h
-      cases he : f.exitText with
-      | none => simp [he] at h
-      | some t =>
-        simp only [he] at h
-        cases hok : exitOk t with
-        | false => simp [hok] at h
-        | true =>
-          simp only [hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-          cases hc : f.casesText with
-          | none => simp [hc] at h
-          | some ct =>
-            simp only [hc] at h
-            cases hbeq : (parseCaseList ct == byMod directory count k) with
-            | false => simp [hbeq] at h
-            | true =>
-              simp only [hbeq, ↓reduceIte] at h
-              have hlist : parseCaseList ct = byMod directory count k := beq_iff_eq.1 hbeq
-              cases hti : f.timingText with
-              | none => simp [hti] at h
-              | some timing =>
-                simp only [hti] at h
-                cases hhd : timingHeaded timing with
-                | false => simp [hhd] at h
-                | true =>
-                  simp only [hhd, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-                  cases hta : f.tableText with
-                  | none => simp [hta] at h
-                  | some table =>
-                    simp only [hta] at h
-                    cases hw : witnessProblem k f.regularFiles timing table (parseCaseList ct) with
-                    | some r => simp [hw] at h
-                    | none =>
-                      simp only [hw] at h
-                      injection h with hids
-                      refine ⟨(slotProblem_none_iff directory count (.present f) k).2 ?_, hids.symm.trans hlist⟩
-                      exact ⟨f, t, ct, timing, table, rfl, he, hok, hc, hlist, hti, hhd, hta, hw⟩
-    · rintro ⟨hprob, rfl⟩
-      rcases (slotFault_none_iff directory count f k).1 hprob with
-        ⟨t, ct, timing, table, he, hok, hc, hlist, hti, hhd, hta, hw⟩
-      have hbeq : (parseCaseList ct == byMod directory count k) = true := beq_iff_eq.2 hlist
-      simp only [checkSlot, he, hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hc, hbeq, hti,
-        hhd, hta, hw]
-      rw [hlist]
+    checkSlot expected k count slot = .ok ids ↔
+      slotProblem expected slot k = none ∧ ids = expected := by
+  cases h : slotProblem expected slot k <;> simp [checkSlot, h, eq_comm]
 
 end MitosGate.CheatsAggregate
