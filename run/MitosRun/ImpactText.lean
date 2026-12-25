@@ -69,11 +69,6 @@ def gapText (byId : ById) : Gap → String
 /-- The first two folders of a file, with its repository. -/
 def folder (f : Loc) : String := "/".intercalate (f.repo :: f.path.dropLast.take 2)
 
-/-- Each member once with how often it stands in the list, the most frequent first. -/
-def tally (l : List String) : List (String × Nat) :=
-  (l.foldl (fun m k => m.alter k fun n => some (n.getD 0 + 1)) ({} : Std.TreeMap String Nat)).toList.mergeSort
-    fun a b => a.2 ≥ b.2
-
 def coverageLines (byId : ById) (all : Bool) (c : Coverage) : List String :=
   let files := (((c.likely.filterMap (byId[·]?)).map Rules.LeanImport.fileOf).dedup).mergeSort
     (Loc.show · ≤ Loc.show ·)
@@ -210,42 +205,5 @@ def fileArg (s : String) : Option Loc :=
   match subject s with
   | some (.file x) => some x
   | _ => none
-
-structure Options where
-  report  : Option String := none
-  context : Option String := none
-  steps   : Option Nat := none
-  all     : Bool := false
-
-/-- The flags, each at most once, in any order. -/
-def options : List String → Options → Option Options
-  | [], o => some o
-  | "--all" :: rest, o => if o.all then none else options rest { o with all := true }
-  | "--report" :: v :: rest, o =>
-    if o.report.isSome || v.isEmpty || v.startsWith "--" then none else options rest { o with report := some v }
-  | "--context" :: v :: rest, o =>
-    if o.context.isSome || v.isEmpty || v.startsWith "--" then none
-    else options rest { o with context := some v }
-  | "--steps" :: v :: rest, o =>
-    match v.toNat? with
-    | some n => if o.steps.isSome then none else options rest { o with steps := some n }
-    | none => none
-  | _, _ => none
-
-/-- The request, its options and the file, or `none` for arguments that are not understood. -/
-def parse : List String → Option (Request × Options × String)
-  | "impact" :: x :: rest => do
-    let o ← options rest {}
-    if o.steps.isSome then none
-    return (← subject x, o, ← o.report)
-  | "path" :: a :: b :: rest => do
-    let o ← options rest {}
-    return (.path (← fileArg a) (← fileArg b) o.steps, o, ← o.report)
-  | _ => none
-
-def usage : String :=
-  "mitos impact <repository>[/<path>] --report <snapshot.jsonl> [--context <name>] [--all] | " ++
-  "mitos path <repository>/<path> <repository>/<path> --report <snapshot.jsonl> [--context <name>] " ++
-  "[--steps <n>] [--all]"
 
 end MitosRun.Impact

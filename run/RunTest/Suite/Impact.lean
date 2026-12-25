@@ -59,9 +59,9 @@ def snapshot : Snapshot :=
     files }
 
 def said (args : List String) (s : Snapshot := snapshot) : Except String (List String) :=
-  match Impact.parse (args ++ ["--report", "f"]) with
-  | some (q, o, _) => Impact.lines q o.context o.all s
-  | none => .error "usage"
+  match Arguments.plan (args ++ ["--snapshot", "f"]) with
+  | .show _ _ (.impact q context all) => Impact.lines q context all s
+  | _ => .error "usage"
 
 def prints (args lines : List String) : Bool :=
   match said args with
@@ -158,12 +158,12 @@ def checks : IO (List (String × Bool)) := do
         ["impact", "a/b", "--all", "--all"], ["impact", "a/b", "c"], ["impact", "a/b", "--context"],
         ["path", "a/b"], ["path", "a", "b/c"], ["path", "a/b", "b/c", "--steps", "x"],
         ["path", "a/b", "b/c", "--steps", "1", "--steps", "2"]].all fun a =>
-          (Impact.parse (a ++ ["--report", "f"])).isNone),
-    ("impact and path: --report is required, once, and options come in any order",
-      (Impact.parse ["impact", "a/b"]).isNone &&
-        (Impact.parse ["impact", "a/b", "--report", "f", "--report", "g"]).isNone &&
-        match Impact.parse ["path", "a/b", "a/c", "--all", "--steps", "3", "--report", "f", "--context", "x"] with
-        | some (q, o, f) => q == .path ⟨"a", ["b"]⟩ ⟨"a", ["c"]⟩ (some 3) && o.all && o.context == some "x" && f == "f"
-        | none => false)]
+          Arguments.plan (a ++ ["--snapshot", "f"]) matches .refuse ..),
+    ("impact and path: --snapshot is required, once, and options come in any order",
+      Arguments.plan ["impact", "a/b"] matches .refuse .. &&
+        Arguments.plan ["impact", "a/b", "--snapshot", "f", "--snapshot", "g"] matches .refuse .. &&
+        match Arguments.plan ["path", "a/b", "a/c", "--all", "--steps", "3", "--snapshot", "f", "--context", "x"] with
+        | .show "f" false q => q == .impact (.path ⟨"a", ["b"]⟩ ⟨"a", ["c"]⟩ (some 3)) (some "x") true
+        | _ => false)]
 
 end RunTest.Suite.Impact

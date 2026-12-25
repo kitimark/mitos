@@ -1,6 +1,7 @@
 module
 
 import RunTest.Record
+import RunTest.Suite.Answer
 import RunTest.Suite.Blobs
 import RunTest.Suite.Digest
 import RunTest.Suite.Execution
@@ -27,7 +28,8 @@ namespace RunTest
 /-- Each suite: its file, relative to the repository root, and its checks, each a name and
 whether it passed. -/
 def suites : List (String × IO (List (String × Bool))) :=
-  [("run/RunTest/Suite/Blobs.lean", Suite.Blobs.checks),
+  [("run/RunTest/Suite/Answer.lean", Suite.Answer.checks),
+   ("run/RunTest/Suite/Blobs.lean", Suite.Blobs.checks),
    ("run/RunTest/Suite/Digest.lean", Suite.Digest.checks),
    ("run/RunTest/Suite/Execution.lean", Suite.Execution.checks),
    ("run/RunTest/Suite/Graph.lean", Suite.Graph.checks),

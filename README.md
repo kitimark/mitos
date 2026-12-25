@@ -57,8 +57,8 @@ repository name, [find the module path](run/README.md#read-the-real-sample-by-pr
 with `mitos providers`.
 
 ```sh
-mitos consumers google.golang.org/grpc --report results/snapshot.jsonl
-mitos explain argo-cd grpc --report results/snapshot.jsonl
+mitos consumers google.golang.org/grpc --snapshot results/snapshot.jsonl
+mitos explain argo-cd grpc --snapshot results/snapshot.jsonl
 ```
 
 Both answers cover every file of the scan, so they list Go imports beside

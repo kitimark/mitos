@@ -1,9 +1,10 @@
 # Who depends on this repository?
 
 `mitos scan` checks pinned Git repositories and saves what it found as one
-file, `snapshot.jsonl`. `mitos providers` reads it and shows the consumers,
-source positions and unresolved requirements. Use `mitos consumers` to find
-a specific key or `mitos explain` to inspect one directed pair. For Lean code,
+file, `snapshot.jsonl`. `mitos providers` reads it and shows each declaration with its
+consumers and source positions. Use `mitos consumers` to find
+a specific key, `mitos explain` to inspect one directed pair and `mitos graph` for
+everything, unresolved requirements included. Each prints text, or JSON with `--json`. For Lean code,
 `mitos impact` lists the files that a change can reach and `mitos path` the imports
 that lead from one file to another. Check the
 saved evidence against trusted inputs with `mitos verify`. The snapshot holds
@@ -12,7 +13,7 @@ no answer: every command derives its answers from the evidence when it reads the
 ## What you need
 
 - **Read a snapshot.** The built `mitos` executable and the file are enough.
-  `providers`, `consumers`, `explain`, `imports`, `impact` and `path` run offline, without a checkout,
+  `providers`, `consumers`, `explain`, `graph`, `imports`, `impact` and `path` run offline, without a checkout,
   Lean, Git, GitHub credentials or a running service.
 - **Scan or verify.** Run from the Mitos root on Linux as a non-root user with Git,
   Bash, GNU coreutils and bubblewrap with unprivileged user namespaces.
@@ -27,9 +28,9 @@ no answer: every command derives its answers from the evidence when it reads the
   Git, jq and the standard Unix tools listed in [check-evidence.sh](check-evidence.sh).
 
 Existing scripts can still build `lake --dir run build mitos-run` and call
-`mitos-run graph` or `mitos-run providers`. Switch to `mitos scan` or
-`mitos providers` with the same arguments. The snapshot, diagnostic prefix
-and exit codes are the same. Changing executables can cause a result-cache
+`mitos-run graph`, which is `mitos scan` with the same arguments, snapshot, diagnostic prefix
+and exit codes. The benchmark calls `mitos-run providers <file>`, which prints what
+`mitos graph --snapshot <file>` does. Both go once the benchmark uses `mitos` (#1366). Changing executables can cause a result-cache
 miss because its entries include a digest of the executable.
 
 ## Local example
@@ -49,14 +50,14 @@ run/RunTest/mkfixtures.sh "$d" |
 Scan and read the result with one command. Each scan needs a new output directory.
 
 ```sh
-mitos scan --repos "$d/repos.tsv" --out "$d/both" && mitos providers "$d/both/snapshot.jsonl"
+mitos scan --repos "$d/repos.tsv" --out "$d/both" && mitos graph --snapshot "$d/both/snapshot.jsonl"
 ```
 
 Read `web -> sdk` from consumer to provider. The requirement in web's
 `go.mod` and the module declaration in sdk's `go.mod` share the path
 `example.com/sdk`. The view gives both commits and zero-based UTF-8 byte
 offsets plus lengths. The assumptions name the extractors behind the edge.
-The CLI replaces characters outside printable ASCII with `?`. Use snapshot.jsonl
+The text replaces characters outside printable ASCII with `?`. Use `--json` or snapshot.jsonl
 for exact text. Check the two lines and replay the snapshot's field spans against Git.
 
 ```sh
@@ -66,12 +67,12 @@ run/check-evidence.sh "$d/repos.tsv" "$d/both/clones" "$d/both/snapshot.jsonl"
 ```
 
 Drop sdk from the input. The web requirement now appears as
-`Unresolved example.com/sdk`. The fixture also contains deliberately unreadable
+`Unresolved Go module declaration [go-module] example.com/sdk`. The fixture also contains deliberately unreadable
 paths and an unrelated toy requirement.
 
 ```sh
 head -n 2 "$d/repos.tsv" > "$d/web.tsv"
-mitos scan --repos "$d/web.tsv" --out "$d/one" && mitos providers "$d/one/snapshot.jsonl"
+mitos scan --repos "$d/web.tsv" --out "$d/one" && mitos graph --snapshot "$d/one/snapshot.jsonl"
 ```
 
 ## Query a saved snapshot
@@ -79,29 +80,37 @@ mitos scan --repos "$d/web.tsv" --out "$d/one" && mitos providers "$d/one/snapsh
 Use the snapshot of the two-repository scan. No query runs a new extraction.
 
 ```sh
-mitos consumers example.com/sdk --report "$d/both/snapshot.jsonl"
-mitos explain web sdk --report "$d/both/snapshot.jsonl"
+mitos consumers example.com/sdk --snapshot "$d/both/snapshot.jsonl"
+mitos explain web sdk --snapshot "$d/both/snapshot.jsonl" --json
 ```
 
+`mitos --help` lists the commands and `mitos <command> --help` their arguments. Every query takes
+its file as `--snapshot <file>`.
+
 - **Consumers** matches the exact provider identity key. The output lists
-  distinct consumer repositories in sorted order and keeps every matching
-  edge in the order of the rules. If several repositories provide the same kind and
-  key, it flags the ambiguity and shows all matches. A declaration with
+  distinct consumer repositories in sorted order, then every match and every reference to the
+  key that has no provider. `--kind go-module` takes that kind of key alone. If several declarations fit one
+  reference, it says `Conflict` and shows all matches, and none is confirmed. A declaration with
   zero consumers is different from a missing provider.
 - **Explain** takes the consumer repository name first and the provider
   name second. It shows every edge for that pair. Each edge
   distinguishes a direct match from one through a binding and lists
   the requirement, any intermediate facts, the provision and assumptions.
-- **Scope** is the whole scan, as in `providers`.
-  The header gives its counts and coverage warnings.
-  `consumers` shows unresolved references with the requested key.
-  `explain` shows up to five unresolved references from the consumer
-  and gives the total. They have no assigned provider.
+- **Providers** lists each repository with a declaration, used or not, with its consumers.
+  It and `explain` give the number of references without a provider, and `mitos graph` lists them.
+- **Scope.** A query reads the whole scan and counts references of every scope. `--scope runtime,build` counts
+  those alone. Declarations are listed in any scope.
+- **The first lines** name the snapshot by the SHA-256 of its bytes and give what the scan read and could not read.
+  `Incomplete coverage` means that a gap of the scan, anywhere, could hide an answer.
+- **JSON.** `--json` prints the same answer as one document on one line, with the
+  [fields of version 1](../docs/architecture.md#response-fields-version-1). The text is made from it and nothing
+  else. It lists every gap of the scan with its evidence, so on the 13 pinned repositories no document is below
+  300 KB. `imports`, `impact` and `path` have no JSON yet.
 - **Interpretation** depends on the extractor. A `go-module` identity can
   come from a declaration in a manifest or an import in Go source.
   A workflow reference (`gha-uses`) and an environment read (`env`)
   describe source text. None proves what was built, run or deployed.
-- **Imports** (`mitos imports <snapshot.jsonl>`) lists each Lean import as the
+- **Imports** (`mitos imports --snapshot <file>`) lists each Lean import as the
   build contexts of the scan answer it: for each context that builds the file, the
   files that can provide the module, the library that maps each one and whether the
   answer is confirmed, or why there is no file. An import in a file that no context
@@ -111,10 +120,12 @@ mitos explain web sdk --report "$d/both/snapshot.jsonl"
   package has the libraries that [lakefile-reviewed.tsv](lakefile-reviewed.tsv) lists for
   the file's Git blob, or none. When a new pin changes such a file, someone has to read it
   again and update the row, or the imports of that package have no known library.
-- **Exit status** is 0 for a displayed snapshot, including missing or
-  ambiguous providers, no matches and incomplete coverage. An unreadable
-  file exits 1. Invalid arguments, a file that is not a snapshot exactly as a scan
-  writes it and unsupported versions exit 2. These queries trust the evidence in the file. Keep the scan
+- **Exit status** is 0 for an answer, including missing or
+  conflicting providers, no matches and incomplete coverage. An unreadable
+  file exits 1 (`unreadable_snapshot`). Invalid arguments (`invalid_request`), a file that is not a snapshot
+  exactly as a scan writes it (`malformed_snapshot`), unsupported versions (`unsupported_snapshot_version`) and a
+  scan that did not look for a type that the rules read (`incomplete_scan`) exit 2. The message goes to standard
+  error, and with `--json` standard output has one document with the code. These queries trust the evidence in the file. Keep the scan
   status and check gaps before drawing conclusions from an empty answer.
 
 ## What can a change to a Lean file reach?
@@ -122,8 +133,8 @@ mitos explain web sdk --report "$d/both/snapshot.jsonl"
 A scan of a repository with a Lake file holds its Lean imports. These two commands follow them.
 
 ```sh
-mitos impact mitos/core/Mitos/Core/Fact.lean --report snapshot.jsonl --context mitos/run
-mitos path mitos/run/MitosRun/Tables.lean batteries/Batteries/Data/List/Lemmas.lean --report snapshot.jsonl --steps 4
+mitos impact mitos/core/Mitos/Core/Fact.lean --snapshot snapshot.jsonl --context mitos/run
+mitos path mitos/run/MitosRun/Tables.lean batteries/Batteries/Data/List/Lemmas.lean --snapshot snapshot.jsonl --steps 4
 ```
 
 - **Impact** lists each file that has a route of imports to the one you name, once, the nearest
@@ -264,7 +275,9 @@ waits for all calls in the group before reporting a failure or cleaning up.
 | Module | Responsibility |
 |---|---|
 | [Cli](MitosRun/Cli.lean) | Parse commands and write the snapshot. |
-| [Queries](MitosRun/Queries.lean) | Select consumers and explain evidence from a saved snapshot. |
+| [Arguments](MitosRun/Arguments.lean) | Say what the offline commands take, and turn it into a question. |
+| [Answer](MitosRun/Answer.lean) | Answer a query from the bytes of a snapshot, with the proved programs of the core. |
+| [AnswerText](MitosRun/AnswerText.lean) | Say an answer in words. |
 | [Verify](MitosRun/Verify.lean) | Build the snapshot again from its marks or from fresh ones, and require a clean, equal one. |
 | [Pipeline](MitosRun/Pipeline.lean) | Plan the scan, read pinned Git objects, and gather results. |
 | [Execution](MitosRun/Execution.lean) | Partition work, bound concurrency and restore input order. |
@@ -339,24 +352,24 @@ clones="$d/sample/clones"
 ### From a repository name to a module path
 
 Suppose you know the repository as `grpc`. In the offline listing, find
-`Provider grpc` and read the first edge beneath it. Here `grep` narrows
-the long listing to those two lines.
+`Provider grpc` and read the declarations beneath it. Here `grep` narrows
+the long listing to that line and the root `go.mod`.
 
 ```sh
-mitos providers "$snapshot" | grep -A1 '^Provider grpc '
+mitos providers --snapshot "$snapshot" | grep -E '^Provider grpc |declares .* at grpc@[^:]*:go.mod'
 ```
 
 ```text
 Provider grpc | consumers (9): argo-cd, etcd, gh-cli, go-redis, grpc, kubernetes, prometheus, traefik, zap
-  argo-cd -> grpc  google.golang.org/grpc
+  declares Go module declaration [go-module] google.golang.org/grpc at grpc@c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7:go.mod bytes 7+22
 ```
 
-The **last field** on the arrow line is the key for `consumers`.
-The **two names** on that line are the arguments for `explain`, in order.
+The text after `[go-module]` is a key for `consumers`.
+A consumer and the provider are the arguments for `explain`, in that order.
 
 ```sh
-mitos consumers google.golang.org/grpc --report "$snapshot"
-mitos explain argo-cd grpc --report "$snapshot"
+mitos consumers google.golang.org/grpc --snapshot "$snapshot"
+mitos explain argo-cd grpc --snapshot "$snapshot"
 ```
 
 The answers cover every file of the scan. The nine consumers above count
@@ -367,8 +380,8 @@ from argo-cd to grpc, and one of them is a `go.mod` line. The
 
 | If you see this in the sample | What to check |
 |---|---|
-| `No provider recorded in this view.` for `consumers grpc` | Use the full module path. A repository name can differ from its key. |
-| `No matching edge recorded in this view.` for `explain grpc argo-cd` | This asks the reverse question. Put the consumer first. |
+| `No declaration in this snapshot.` for `consumers grpc` | Use the full module path. A repository name can differ from its key. |
+| `No consumer in this snapshot.` for `explain grpc argo-cd` | This asks the reverse question. Put the consumer first. |
 | `Incomplete coverage.` | Check the scan exit status and the skipped paths. Both empty answers above can exit 0. |
 
 ### What the match establishes
@@ -377,7 +390,7 @@ The edge between the two manifests is the one whose `requires` and `provides`
 both say `Go module declaration`.
 
 ```sh
-mitos explain argo-cd grpc --report "$snapshot" | grep -A2 'requires Go module declaration'
+mitos explain argo-cd grpc --snapshot "$snapshot" | grep -A2 'requires Go module declaration'
 ```
 
 The GoMod extractor assigns the `runtime` scope to these observations. The
@@ -490,8 +503,8 @@ person read in a `lakefile.lean` from [lakefile-reviewed.tsv](lakefile-reviewed.
 of a row there, `verify` finds that the build contexts of an older snapshot that holds that file differ. A snapshot says which version of the rules it was made for, and the commands refuse
 one of another version.
 
-An observation that no rule takes and that is not unresolved counts as incomplete coverage:
-the viewers and `verify` print the number as `outside the rules`, and report.md as `unused`.
+An observation that no rule takes and that is not unresolved has no place in an answer. A scan and
+`verify` count them by type as `Outside the rules`, and report.md counts them as `unused`.
 A new model needs a rule in the table before its observations give edges.
 A `lean.import` counts as answered: each one is asked about in a build context or listed as in
 none. When the contexts repeat a name or a library, they give no answer, and the imports count here
@@ -505,7 +518,7 @@ and with each `go.main`, one for each file of a `package main` that `GoGrpcConn`
 count as gaps instead. A YAML file that holds both `environment` and `workload` as words gives at least
 one fact, even when only its prose does. It may be a `deploy.binding-gap`.
 No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
-a replaced module can name the wrong provider, and the count says that such lines exist.
+a replaced module can name the wrong provider, which each answer says and the count shows.
 
 ## When a provider is missing
 
@@ -513,15 +526,12 @@ Read the full-scan counts first. A skipped path never reached a worker.
 A failed worker or refused marks leave a gap. Look for records whose `end` is
 `skipped`, `failed` or `refused`, and for `unnamed` in the manifest, which counts
 the paths that are not UTF-8. A gap observation is a form that its model
-recognizes but does not resolve, listed as `Unsupported`. An observation that no rule takes
-and that is not unresolved is listed as `Outside the rules`.
+recognizes but does not resolve, counted as an unsupported form. `--json` lists each gap.
 Unresolved requirements were admitted but lack a match in the scan.
-Only a view with no edges, unresolved requirements or reported gaps says
-`No matches`.
 
 Keep the original scan exit status. Skips and unresolved requirements can
 occur even on exit 0. Exit 1 writes a snapshot in which a file failed or was refused, and
-`mitos verify` never accepts it. Exit 2 aborts the scan and leaves none. The viewer reads
+`mitos verify` never accepts it. Exit 2 aborts the scan and leaves none. A query reads
 the evidence as supplied and cannot authenticate it.
-The viewer exits 0 after displaying a snapshot, 1 for a missing file
+A query exits 0 after an answer, 1 for a missing file
 and 2 for a file that is not one.

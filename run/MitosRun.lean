@@ -19,6 +19,9 @@ public import MitosRun.Pipeline
 public import MitosRun.Imports
 public import MitosRun.Impact
 public import MitosRun.ImpactText
+public import MitosRun.Answer
+public import MitosRun.AnswerText
+public import MitosRun.Arguments
 public import MitosRun.Cli
 
 /-! ## The core modules the runner loads
@@ -36,31 +39,36 @@ def MitosRun.coreModules : List String :=
     "Mitos.Core.Query.Bound", "Mitos.Core.Query.Check", "Mitos.Core.Query.Codec",
     "Mitos.Core.Query.Diagnostic", "Mitos.Core.Query.Injective", "Mitos.Core.Query.Obligation",
     "Mitos.Core.Query.Request", "Mitos.Core.Query.Result", "Mitos.Core.Query.Schema",
-    "Mitos.Core.Role", "Mitos.Core.Snapshot.Bound", "Mitos.Core.Snapshot.Check",
-    "Mitos.Core.Snapshot.Examples", "Mitos.Core.Snapshot.Injective",
-    "Mitos.Core.Snapshot.Obligation", "Mitos.Core.Snapshot.ObligationExamples",
-    "Mitos.Core.Snapshot.Record", "Mitos.Core.Snapshot.Scan", "Mitos.Core.Snapshot.Schema",
-    "Mitos.Core.Snapshot.Version", "Mitos.Core.Spec.JsonText",
-    "Mitos.Core.Spec.JsonText.Examples", "Mitos.Core.Spec.JsonText.Obligation",
-    "Mitos.Core.Spec.LeanProvider", "Mitos.Core.Spec.Modules",
-    "Mitos.Core.Spec.Modules.Obligation", "Mitos.Core.Spec.Modules.Theorems",
-    "Mitos.Core.Spec.Observation", "Mitos.Core.Spec.Rules", "Mitos.Core.Spec.Rules.Evidence",
-    "Mitos.Core.Spec.Rules.Go", "Mitos.Core.Spec.Rules.LeanImport",
-    "Mitos.Core.Spec.Rules.LeanImport.Theorems", "Mitos.Core.Spec.Rules.Obligation",
-    "Mitos.Core.Spec.Rules.Theorems", "Mitos.Core.Spec.Rules.Version", "Mitos.Core.Spec.Run",
-    "Mitos.Impl.JsonText", "Mitos.Impl.Modules", "Mitos.Impl.Modules.Coverage",
-    "Mitos.Impl.Modules.Impact", "Mitos.Impl.Modules.Reach", "Mitos.Impl.Modules.Routes",
-    "Mitos.Impl.Modules.Steps", "Mitos.Impl.Modules.Types", "Mitos.Impl.Query",
-    "Mitos.Impl.Rules.Impact", "Mitos.Impl.Rules.Index", "Mitos.Impl.Rules.LeanImport",
-    "Mitos.Impl.Rules.Lookup", "Mitos.Impl.Rules.Resolve", "Mitos.Impl.Rules.Types",
-    "Mitos.Impl.Snapshot", "Mitos.Proofs.JsonText", "Mitos.Proofs.JsonText.Read",
-    "Mitos.Proofs.JsonText.Write", "Mitos.Proofs.Modules", "Mitos.Proofs.Modules.Reach",
-    "Mitos.Proofs.Modules.Routes", "Mitos.Proofs.Modules.Steps", "Mitos.Proofs.Modules.Ways",
-    "Mitos.Proofs.Query", "Mitos.Proofs.Rules", "Mitos.Proofs.Rules.Impact",
-    "Mitos.Proofs.Rules.Indexed", "Mitos.Proofs.Rules.LeanImport", "Mitos.Proofs.Rules.Plain",
-    "Mitos.Proofs.Rules.Resolve", "Mitos.Proofs.Snapshot", "Mitos.Proofs.Snapshot.Check",
-    "Mitos.Proofs.Snapshot.Lines", "Mitos.Proofs.Snapshot.Look", "Mitos.Proofs.Snapshot.Number",
-    "Mitos.Proofs.Snapshot.Refusal"]
+    "Mitos.Core.Respond.Go", "Mitos.Core.Respond.Obligation", "Mitos.Core.Respond.Theorems",
+    "Mitos.Core.Respond.Unique", "Mitos.Core.Respond.View", "Mitos.Core.Role",
+    "Mitos.Core.Snapshot.Bound", "Mitos.Core.Snapshot.Check", "Mitos.Core.Snapshot.Examples",
+    "Mitos.Core.Snapshot.Injective", "Mitos.Core.Snapshot.Obligation",
+    "Mitos.Core.Snapshot.ObligationExamples", "Mitos.Core.Snapshot.Record",
+    "Mitos.Core.Snapshot.Scan", "Mitos.Core.Snapshot.Schema", "Mitos.Core.Snapshot.Version",
+    "Mitos.Core.Spec.JsonText", "Mitos.Core.Spec.JsonText.Examples",
+    "Mitos.Core.Spec.JsonText.Obligation", "Mitos.Core.Spec.LeanProvider",
+    "Mitos.Core.Spec.Modules", "Mitos.Core.Spec.Modules.Obligation",
+    "Mitos.Core.Spec.Modules.Theorems", "Mitos.Core.Spec.Observation", "Mitos.Core.Spec.Rules",
+    "Mitos.Core.Spec.Rules.Evidence", "Mitos.Core.Spec.Rules.Go",
+    "Mitos.Core.Spec.Rules.LeanImport", "Mitos.Core.Spec.Rules.LeanImport.Theorems",
+    "Mitos.Core.Spec.Rules.Obligation", "Mitos.Core.Spec.Rules.Theorems",
+    "Mitos.Core.Spec.Rules.Version", "Mitos.Core.Spec.Run", "Mitos.Impl.JsonText",
+    "Mitos.Impl.Modules", "Mitos.Impl.Modules.Coverage", "Mitos.Impl.Modules.Impact",
+    "Mitos.Impl.Modules.Reach", "Mitos.Impl.Modules.Routes", "Mitos.Impl.Modules.Steps",
+    "Mitos.Impl.Modules.Types", "Mitos.Impl.Query", "Mitos.Impl.Respond",
+    "Mitos.Impl.Respond.Sort", "Mitos.Impl.Respond.Types", "Mitos.Impl.Rules.Impact",
+    "Mitos.Impl.Rules.Index", "Mitos.Impl.Rules.LeanImport", "Mitos.Impl.Rules.Lookup",
+    "Mitos.Impl.Rules.Resolve", "Mitos.Impl.Rules.Types", "Mitos.Impl.Snapshot",
+    "Mitos.Proofs.JsonText", "Mitos.Proofs.JsonText.Read", "Mitos.Proofs.JsonText.Write",
+    "Mitos.Proofs.Modules", "Mitos.Proofs.Modules.Reach", "Mitos.Proofs.Modules.Routes",
+    "Mitos.Proofs.Modules.Steps", "Mitos.Proofs.Modules.Ways", "Mitos.Proofs.Query",
+    "Mitos.Proofs.Respond", "Mitos.Proofs.Respond.Body", "Mitos.Proofs.Respond.Depends",
+    "Mitos.Proofs.Respond.Finding", "Mitos.Proofs.Respond.Fits", "Mitos.Proofs.Respond.Said",
+    "Mitos.Proofs.Respond.Sort", "Mitos.Proofs.Respond.Trace", "Mitos.Proofs.Rules",
+    "Mitos.Proofs.Rules.Impact", "Mitos.Proofs.Rules.Indexed", "Mitos.Proofs.Rules.LeanImport",
+    "Mitos.Proofs.Rules.Plain", "Mitos.Proofs.Rules.Resolve", "Mitos.Proofs.Snapshot",
+    "Mitos.Proofs.Snapshot.Check", "Mitos.Proofs.Snapshot.Lines", "Mitos.Proofs.Snapshot.Look",
+    "Mitos.Proofs.Snapshot.Number", "Mitos.Proofs.Snapshot.Refusal"]
 
 open Lean Elab Command in
 run_cmd do

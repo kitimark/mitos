@@ -13,7 +13,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
+# The last one is the one module of the pinned packages that run/ needs and nothing else here builds. The run-boundary
+# step sees the packages read-only.
+targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites +Cli.Basic:c.o)
 gate_test_shards=1
 lean_test_shards=4
 cheat_shards=3
