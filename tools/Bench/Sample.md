@@ -52,7 +52,8 @@ counts, and the same snapshot and answers from both arms on every scan. Their
 hashes are not kept here, because a snapshot holds each plugin's inputs
 digest. `LeanImport` joined later and reads none of the inputs, neither here nor in the full
 profile: the sample has no `.lean` file, and neither do the 13 pinned trees of
-[run/repos.tsv](../../run/repos.tsv).
+[run/repos.tsv](../../run/repos.tsv). `GoGrpcStub` and `ProtoRpc` joined after it and read none of
+the sample's inputs either: the sample's names end in `.go`, not in `.pb.go` or `.proto`.
 
 | File | SHA-256 |
 | --- | --- |
