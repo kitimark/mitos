@@ -129,15 +129,15 @@ packages of the root `lake-manifest.json`, and every layer of the import table t
 definition or lemma to a new one.
 
 Libraries are for correctness of shipped code first and proof length second (the owner, 11 Dec 2026).
-Where a module in `gate/`, `eval/`, `run/` or `examples/*/Models` decides something (a verdict, a
-plan, a schedule, a partition, a merge, a parse), the decision is a pure Lean function with a
+Where a module in `core/`, `gate/`, `run/`, `eval/mutants/` or `examples/*/Models` decides something
+(a verdict, a plan, a schedule, a partition, a merge, a parse), the decision is a pure Lean function with a
 theorem that states its behaviour, proved against a library's model where one fits: `List` and
 `Multiset` lemmas for order and partition, `List.Pairwise` and `Relation` for chains and
 uniqueness, CSLib `LTS` and simulation for traces and refinement, `Std.WP` (`vcgen`, under
 `set_option experimental.vcgen true`) for monadic code, Plausible for a property not yet proved,
 Aesop for routine closure. The IO driver around it
 stays thin: argv, files, processes and exit codes, covered by tests. A new or changed decision
-function without a theorem or property test blocks its PR unless identified as IO glue.
+function there without a theorem or property test blocks its PR unless identified as IO glue.
 Keep the decision and its coverage clear. Prefer existing lemmas from Lean,
 Mathlib, CSLib and Batteries. Search where useful and flag obvious reinventions in review.
 Explain a non-obvious proof or tradeoff when it helps the reader. No search diary is required.
@@ -400,9 +400,6 @@ through `gate`, including queue delays. Inspect the result with
 | Precision of `checked` edges below 1.0 | a model or a proven statement is wrong | stop other work; spec issue to the owner |
 | A cheat passes the full gate | the gate is broken | stop accepting plugins until fixed |
 | A mutation of our code still passes a theorem | that theorem is too weak | spec issue: strengthen it |
-| Trusted code grows with no spec PR | scope creep in what must be trusted | block until justified |
-| Agent lint hits spike | a task is too hard or a statement is wrong | review the task, not just the agent |
-| Proof checking time grows week over week | proofs are getting slow | refactoring task |
 | The next-toolchain canary fails | an upgrade is coming | schedule the bump early |
 | The nightly scorecard shows a repo-level edge with more than 8 derivations | one edge record per derivation (D1, option C, the owner on [#156](https://github.com/kitimark/mitos/issues/156#issuecomment-6795388085)) may not scale | the owner reopens D1: option A (one chosen derivation per pair) if the counts explode, option B (ATMS labels) if users need minimal environments |
 
