@@ -144,7 +144,7 @@ def contracts : List Contract := components.map (·.contract)
 
 /-- The obligations of the spec that no component answers yet. Each names the open issue whose work
 adds its component, and leaves the list with it. -/
-def pending : List SpecObligations.Pending := []
+def pending : List SpecObligations.Pending := [⟨"Mitos.Modules.Obligation", 1391⟩]
 
 #guard rules.source == "module
 
