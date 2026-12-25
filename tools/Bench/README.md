@@ -114,7 +114,7 @@ then alternating the order. Each first scan has no result cache. Each
 arm then runs once to populate a private cache and once more warm.
 `--profile full` runs one first-scan pair over the 13 pinned
 repositories, followed by the same cache exercise. After each scan, outside
-its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all six plugins and four jobs.
+its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all eight plugins and four jobs.
 Budget up to ten minutes per sample scan, two hours per full scan,
 30 minutes per build invocation and ten minutes per repository fetch.
 
@@ -144,7 +144,11 @@ The full counts follow the [file role policy](../../run/README.md#file-roles-and
 A separate script, with its own copy of the policy, projected them from the reports of
 `d7f125b` and the pinned Git trees before the first scan with roles (#1315).
 The 359 `replace` lines in the `go.mod` files of those trees joined the facts
-with `go.replace` (#1461), and `go mod edit -json` counts as many. A
+with `go.replace` (#1461), and `go mod edit -json` counts as many. `GoGrpcStub` and `ProtoRpc`
+(#1364) added 366 files, 213 `.pb.go` and 153 `.proto`, two skips of `.pb.go` files above 1 MiB and
+695 facts. A second projection from the same trees gives the files and the skips. A reader on
+`go/parser` counts 331 client methods and 74 services, a text search 288 `rpc`s, and the two methods
+of traefik's 2017 stub are gaps. A
 commit from before the policy has other full counts, so
 it cannot be an arm either. The same holds for a commit whose scans wrote
 graph.json, from before the switch to snapshots (#1313).

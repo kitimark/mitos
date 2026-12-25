@@ -630,6 +630,14 @@ def declaring (ctx : Context) : CheckM Unit := do
   let reviewed : List (String × String) :=
     [ ("GhaUses", line "gha.uses" "build" "value" [shape "gha-uses" "value" ["value"]]),
       ("GoEnv", line "go.env-read" "runtime" "key" [shape "env" "key" ["key"]]),
+      ("GoGrpcStub", line "grpc.stub-method" "runtime" "method"
+          [shape "grpc-method" "operation" ["package", "constructor", "client", "method", "operation"],
+            shape "grpc-method" "operation"
+              ["package", "constructor", "client", "method", "constant", "operation"]] ++
+        lineOf true "grpc.stub-gap" "runtime" "method"
+          ["{\"fields\":[\"package\",\"constructor\",\"client\",\"method\"]}"] ++
+        line "grpc.stub-service" "runtime" "register"
+          ["{\"fields\":[\"package\",\"register\",\"descriptor\",\"service\"]}"]),
       ("GoImport", line "go.import" "runtime" "package"
         [shape "go-package" "package" ["package"], shape "go-package" "package" ["alias", "package"]]),
       ("GoMod", line "go.module" "runtime" "module" [shape "go-module" "module" ["module"]] ++
@@ -643,6 +651,13 @@ def declaring (ctx : Context) : CheckM Unit := do
           "{\"fields\":[\"end\",\"prelude\"]}", "{\"fields\":[\"end\",\"module\",\"prelude\"]}"] ++
         lineOf true "lean.header-invalid" "build" "at" ["{\"fields\":[\"at\"]}"] ++
         lineOf true "lean.header-unsupported" "build" "at" ["{\"fields\":[\"at\"]}"]),
+      ("ProtoRpc", line "proto.rpc" "runtime" "method"
+          ["{\"fields\":[\"package\",\"service\",\"method\"],\"key\":{\"kind\":\"grpc-method\",\"parts\":[" ++
+              "{\"lit\":\"/\"},{\"field\":\"package\"},{\"lit\":\".\"},{\"field\":\"service\"}," ++
+              "{\"lit\":\"/\"},{\"field\":\"method\"}]}}",
+            "{\"fields\":[\"service\",\"method\"],\"key\":{\"kind\":\"grpc-method\",\"parts\":[" ++
+              "{\"lit\":\"/\"},{\"field\":\"service\"},{\"lit\":\"/\"},{\"field\":\"method\"}]}}"] ++
+        lineOf true "proto.rpc-gap" "runtime" "method" ["{\"fields\":[\"method\"]}"]),
       ("ToyRequire", line "toy.requirement" "runtime" "name" [shape "toy" "name" ["name"]]) ]
   expectEq "every plugin has a reviewed declaration"
     (← workspacePlugins (acme ctx)).toOption (some (reviewed.map (·.1)))

@@ -319,6 +319,15 @@ private def reviewed : List (String × List Mitos.ObsType) :=
     { name, scope, site, shapes := shapes.map fun fields => { fields, key := some ⟨kind, [.field site]⟩ } }
   [("GhaUses", [type "gha.uses" .build "value" "gha-uses" [["value"]]]),
    ("GoEnv", [type "go.env-read" .runtime "key" "env" [["key"]]]),
+   ("GoGrpcStub",
+     [{ name := "grpc.stub-method", scope := .runtime, site := "method"
+        shapes := [["package", "constructor", "client", "method", "operation"],
+          ["package", "constructor", "client", "method", "constant", "operation"]].map
+          (⟨·, some ⟨"grpc-method", [.field "operation"]⟩⟩) },
+      { name := "grpc.stub-gap", scope := .runtime, site := "method"
+        shapes := [⟨["package", "constructor", "client", "method"], none⟩], gap := true },
+      { name := "grpc.stub-service", scope := .runtime, site := "register"
+        shapes := [⟨["package", "register", "descriptor", "service"], none⟩] }]),
    ("GoImport", [type "go.import" .runtime "package" "go-package" [["package"], ["alias", "package"]]]),
    ("GoMod", [type "go.module" .runtime "module" "go-module" [["module"]],
      type "go.requirement" .runtime "module" "go-module" [["module", "version"]],
@@ -333,6 +342,15 @@ private def reviewed : List (String × List Mitos.ObsType) :=
           (⟨·, none⟩) },
       { name := "lean.header-invalid", scope := .build, site := "at", shapes := [⟨["at"], none⟩], gap := true },
       { name := "lean.header-unsupported", scope := .build, site := "at", shapes := [⟨["at"], none⟩]
+        gap := true }]),
+   ("ProtoRpc",
+     [{ name := "proto.rpc", scope := .runtime, site := "method"
+        shapes := [
+          ⟨["package", "service", "method"], some ⟨"grpc-method",
+            [.lit "/", .field "package", .lit ".", .field "service", .lit "/", .field "method"]⟩⟩,
+          ⟨["service", "method"], some ⟨"grpc-method",
+            [.lit "/", .field "service", .lit "/", .field "method"]⟩⟩] },
+      { name := "proto.rpc-gap", scope := .runtime, site := "method", shapes := [⟨["method"], none⟩]
         gap := true }]),
    ("ToyRequire", [type "toy.requirement" .runtime "name" "toy" [["name"]]])]
 
@@ -350,17 +368,19 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
     (readBy ruleRows p, table.asks .dependency p)
   ("each model declares what was reviewed",
     base.plugins.map (fun p => (p.name, p.types)) == reviewed) ::
-  ("the rules read these types, and each other declared type with a key but a toy requirement and a Lean import is asked about",
+  ("the rules read these types, and each other declared type with a key is asked about, but for a toy requirement, a Lean import and the gRPC methods of a stub and a proto file",
     ruleRows == [⟨"go.require", [], [["go.requirement"], ["go.module"]]⟩,
       ⟨"go.import-root", [], [["go.import"], ["go.module"]]⟩] &&
     (all.filter fun t => t.shapes.any (·.key.isSome)).map (fun t => (t.name, spoken t)) ==
-      [("gha.uses", (false, true)), ("go.env-read", (false, true)), ("go.import", (true, true)),
+      [("gha.uses", (false, true)), ("go.env-read", (false, true)),
+        ("grpc.stub-method", (false, false)), ("go.import", (true, true)),
         ("go.module", (true, false)), ("go.requirement", (true, true)), ("lean.import", (false, false)),
+        ("proto.rpc", (false, false)),
         ("toy.requirement", (false, false))]) ::
   base.plugins.flatMap fun plugin =>
   [Mitos.Role.source, .test, .example, .generated, .vendored, .fixture].flatMap fun role =>
     -- Each field of a mark takes one byte, so the text is as long as the longest field list tried.
-    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcde", "0", role, "blob"⟩
+    let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcdefg", "0", role, "blob"⟩
     let prepared (plugin : Plugin) : Prepared :=
       ⟨⟨"", "", "", "", ""⟩, [⟨"r", "url", "rev", "MIT", 0⟩], [plugin], [], [[.ask src]], []⟩
     let mark (t : Mitos.ObsType) (fields : List String) : Mitos.Run.Mark :=
@@ -631,7 +651,8 @@ private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List
       (← raw "[.[] | select(.extractor == \"GoImport\" and .end == \"excluded\") | \"\\(.path) \\(.why)\"] | join(\",\")") ==
         "_draft/server.go ignored,pkg/testdata/server.go testdata,vendor/server.go vendored\n"),
     ("roles: an exclusion is neither a gap nor a file given to a worker",
-      v.excluded.length == 6 && v.skipped.isEmpty && (summary v).startsWith "8 files, 0 failed, 0 skipped, 6 excluded"),
+      -- `GoGrpcStub` reads `health.pb.go` too.
+      v.excluded.length == 6 && v.skipped.isEmpty && (summary v).startsWith "9 files, 0 failed, 0 skipped, 6 excluded"),
     ("roles: one worker call serves the four paths, and a warm cache changes nothing",
       log.contains "GoEnv: 3 duplicate inputs shared" && again.contains "GoEnv: 4 reused, 0 fresh" &&
         warm == 0 && (← IO.FS.readFile (tmp / "roles-warm" / "snapshot.jsonl")) == text),
