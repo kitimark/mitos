@@ -24,7 +24,6 @@ banned:debug
 banned:Lean
 banned:run_tac
 banned:builtin_run_tac
-banned:by_elab
 banned:builtin_by_elab
 banned:try?
 banned:suggestions

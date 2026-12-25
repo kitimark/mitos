@@ -1009,15 +1009,17 @@ def setOptionKinds : List SyntaxNodeKind :=
     Array (Nat × Nat) :=
   match stx with
   | .node _ k _ =>
-    if setOptionKinds.contains k && stx[1].getPos?.isSome then
+    if setOptionKinds.contains k && stx[1].isIdent && stx[1].getPos?.isSome then
       (tokensOf fm stx[1] #[]).foldl (fun a t => a.push (t.line, t.col)) acc
     else acc
   | _ => acc
 
-/-- Where each token of an option name that a `set_option` sets starts, as line and column. A
-plugin or a model may set any option but those `parserOptions` names (the owner, 8 Dec 2026), so
-no word ban reads an option's name: an option that turns a check off, such as
-`debug.skipKernelTC` or `debug.byAsSorry`, leaves a proof that gate 5 or gate 4 refuses. -/
+/-- Where each option name that a `set_option` sets starts, as line and column. A plugin or a model
+may set any option but those `parserOptions` names (the owner, 8 Dec 2026), so no word ban reads an
+option's name: an option that turns a check off, such as `debug.skipKernelTC` or `debug.byAsSorry`,
+leaves a proof that gate 5 or gate 4 refuses. Only an identifier is a name. In a syntax quotation
+the name can be an antiquotation, `` `(set_option $(e) true in 1) ``, whose `e` is a term that Lean
+elaborates, so the bans read it. -/
 @[no_expose]
 def optionNames (fm : FileMap) (stx : Syntax) (acc : Array (Nat × Nat)) : Array (Nat × Nat) :=
   walk (optionNamesAt fm) stx acc
@@ -1819,11 +1821,12 @@ private theorem mem_tokensOf_iff {fm : FileMap} {stx : Syntax} {acc : Array Toke
 termination_by stx
 decreasing_by exact sizeOf_lt_of_mem_getArgs (stx := .node i k args) ‹_›
 
-/-- `t` starts where a token of the option name of a `set_option` in `cmds` starts. The name is the
-node's second child, whatever that child holds. -/
+/-- `t` starts where the option name of a `set_option` in `cmds` starts. The name is the node's second
+child, and only an identifier is one. -/
 private def AtOptionName (fm : FileMap) (cmds : Array Syntax) (t : Token) : Prop :=
   ∃ cmd ∈ cmds, ∃ i k args, .node i k args ∈ subterms cmd ∧ k ∈ setOptionKinds ∧
-    ∃ u, TokenOf fm (Syntax.node i k args)[1] u ∧ u.line = t.line ∧ u.col = t.col
+    (Syntax.node i k args)[1].isIdent ∧
+      ∃ u, TokenOf fm (Syntax.node i k args)[1] u ∧ u.line = t.line ∧ u.col = t.col
 
 /-- `t` starts where a command that Lean elaborates starts. -/
 private def AtCommandHead (fm : FileMap) (cmds : Array Syntax) (t : Token) : Prop :=
@@ -1857,8 +1860,8 @@ private theorem atOptionName_of_mem {fm : FileMap} {cmds : Array Syntax} {t : To
         · simp at h
         · simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hk
           simp only [Prod.mk.injEq] at h
-          exact ⟨cmd, hcmd, _, _, _, hs, hk.1, u, (mem_tokensOf_iff.mp hu).resolve_left (by simp),
-            h.1.symm, h.2.symm⟩
+          exact ⟨cmd, hcmd, _, _, _, hs, hk.1.1, hk.1.2, u,
+            (mem_tokensOf_iff.mp hu).resolve_left (by simp), h.1.symm, h.2.symm⟩
       · simp at h
     · simp at h
 
