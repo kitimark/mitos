@@ -275,6 +275,8 @@ jobs:
   # A report, not a check: neither prove nor gate waits for it, and its script exits 0 and warns. It says which CI units
   # the pull request leaves unchanged. The base commit's gate computes it.
   units-report:
+    # unit-ledger.sh reads from this name which commit the run tested, because GitHub's record of a run does not hold it.
+    name: units-report (${{ github.sha }})
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

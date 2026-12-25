@@ -3,7 +3,8 @@
 **Status.** Design, 24 December 2026. It replaces the first design, which cached whole CI checks. Stage
 1 (the nightly and the L4YAML pin) is built in #1514, the keys with their proofs in #1517, and the table of
 units with a report on each PR in #1518, views, which give each unit only its declared files, in #1520, and the
-closed list of symbols, initializers, unsafe code and axioms in #1519. CI skips nothing yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
+closed list of symbols, initializers, unsafe code and axioms in #1519. `main` writes the ledger of the units
+that passed (#1521). Nothing reads it yet, so CI skips nothing, and nothing else below is built. The owner asked for this version on 24 December 2026:
 small units linked by their dependencies, as golangci-lint does it.
 
 **Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
@@ -153,14 +154,31 @@ So the separate `mitos-judge` program of the first design is no longer needed.
 
 ### Receipts
 
-As in the first design. The ledger is an artifact of a `main` run, never the Actions cache, because a PR
-could plant an entry there. A `main` run takes a pass from the merged PR's own green run when the keys
-are equal, and otherwise runs the unit. Failures are never stored. A receipt expires after 7 days.
+The ledger is an artifact of a run of `unit-ledger.yml` on `main`, never the Actions cache, because a PR
+could plant an entry there. The run follows each merge, each nightly and each run of `ci.yml` on `main`. For
+each unit of `main` it keeps the receipt that has the unit's key, or takes a pass from one of these:
+
+- **The merged PR's own green run.** GitHub's record of a run does not say which base it tested, so the name
+  of one of its jobs holds the commit that it checked out. The run counts only when that commit has exactly
+  the files of the merge.
+- **A run of `ci.yml` on `main`** that ended since the last ledger.
+
+When a unit of `main` has a key and no receipt, `main` starts a full run of `ci.yml` at once. It starts none
+when the commit already has a run on `main`, so a red run is not repeated, or when `main` has moved. While
+`main` is red, each merge can start one. A unit that is still without a receipt runs in the
+nightly. In a replay of the 40 merges up to 25 December 2026,
+none needed one (one replay). Failures are never stored. A receipt expires after 7 days.
+
+`main` computes every key itself, and what passed comes from GitHub's own list of the run's jobs. Nothing
+that a PR's run wrote is read. A unit passed when the run was green, one of its lanes ran, and each
+of them that ran succeeded (`LaneResults.passed_iff`).
 
 ### Nightly
 
-It runs every unit from a cold tree with no ledger. If a unit fails and has a receipt for the same key,
-the ledger is emptied and the job names the receipt.
+It runs every unit with no ledger, in the run of `ci.yml` that it starts, and most of them again from a cold
+tree in its job `full`. If a unit fails and has a receipt for the same key, the next update of the ledger
+empties it and names the receipt. A red lane counts as a failure of each of its units, and a red `full` as a
+failure of every unit, so this empties the ledger more often than it has to.
 
 ## What must stay whole
 
@@ -193,7 +211,12 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `input_isSome_iff` | A key is missing only when a file is |
 | `encode_injective` | Different inputs give different texts to hash |
 | `node_spec` | A file's dependencies are exactly the tracked files it imports, and any other import is a plain name under a pinned library's root |
-| `honest_cons` | Storing a pass keeps the ledger honest |
+| `honest_cons`, `settle_honest` | Storing a pass keeps the ledger honest, and so does a whole update |
+| `read_render`, `read_cut` | A ledger is read back as it was written, and one that was cut anywhere is not read |
+| `held_next` | An update loses no receipt that still counts |
+| `settle_failed` | A unit that fails under a key that a receipt says passed empties the ledger |
+| `receipt_of_not_missing`, `missing_eq_nil` | The list of units with no receipt is empty when each unit with a key has one, and a unit that it leaves out has one |
+| `mem_passes`, `passed_iff` | A receipt comes only from a green run in which the unit's lanes ran and passed |
 | `export_refused`, `unlisted_refused` | A program with an exported symbol, or with an `@[extern]`, an initializer, unsafe code or an axiom that the list lacks, fails |
 | `listed` | Every file that belongs to a unit by its place has that unit, but for the four suites that always run |
 | `problems_eq_nil` | An accepted table has one row for every other suite and command, and no two of its units share a name |
@@ -239,7 +262,7 @@ Each is one PR or a few. All touch paths the owner merges.
    savings table on real PRs.
 3. **Isolate units.** Declared commands and files, the sandbox, and the `@[export]` check. Built. Useful alone,
    because it finds hidden dependencies.
-4. **Receipts in shadow mode.** Write the ledger on `main`. Go on when 100 PR runs and 7 nightlies show no
+4. **Receipts in shadow mode.** Write the ledger on `main` (built), and look it up on each PR. Go on when 100 PR runs and 7 nightlies show no
    unit that would have been skipped and failed.
 5. **Skip on receipts,** suites first, then cheat cases, plugins and mutants. Then split `Extract`.
 
