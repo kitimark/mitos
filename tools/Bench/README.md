@@ -114,7 +114,7 @@ then alternating the order. Each first scan has no result cache. Each
 arm then runs once to populate a private cache and once more warm.
 `--profile full` runs one first-scan pair over the 13 pinned
 repositories, followed by the same cache exercise. After each scan, outside
-its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all eight plugins and four jobs.
+its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all ten plugins and four jobs.
 Budget up to ten minutes per sample scan, two hours per full scan,
 30 minutes per build invocation and ten minutes per repository fetch.
 
@@ -148,7 +148,10 @@ with `go.replace` (#1461), and `go mod edit -json` counts as many. `GoGrpcStub` 
 (#1364) added 366 files, 213 `.pb.go` and 153 `.proto`, two skips of `.pb.go` files above 1 MiB and
 695 facts. A second projection from the same trees gives the files and the skips. A reader on
 `go/parser` counts 331 client methods and 74 services, a text search 288 `rpc`s, and the two methods
-of traefik's 2017 stub are gaps. A
+of traefik's 2017 stub are gaps. `GoGrpcClient` and `GoGrpcServer` (#1364) each read the 23,531 `.go`
+files that `GoImport` reads and that are not `.pb.go`, with 23,178 different contents, and skip 13. They add
+18,516 facts. A checker on `go/ast` finds the same 15,769 methods, 230 registration calls and 82 raw calls, and it finds
+one method more, with type parameters of its own, which the model does not read. A
 commit from before the policy has other full counts, so
 it cannot be an arm either. The same holds for a commit whose scans wrote
 graph.json, from before the switch to snapshots (#1313).

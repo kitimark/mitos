@@ -319,6 +319,25 @@ private def reviewed : List (String × List Mitos.ObsType) :=
     { name, scope, site, shapes := shapes.map fun fields => { fields, key := some ⟨kind, [.field site]⟩ } }
   [("GhaUses", [type "gha.uses" .build "value" "gha-uses" [["value"]]]),
    ("GoEnv", [type "go.env-read" .runtime "key" "env" [["key"]]]),
+   ("GoGrpcClient",
+     [{ name := "grpc.client-call", scope := .runtime, site := "method"
+        shapes := [⟨["client", "package", "constructor", "receiver", "method"], none⟩,
+          ⟨["package", "constructor", "method"], none⟩] },
+      { name := "grpc.client-gap", scope := .runtime, site := "constructor"
+        shapes := [⟨["constructor"], none⟩], gap := true },
+      { name := "grpc.raw-call", scope := .runtime, site := "call"
+        shapes := [⟨["receiver", "call"], none⟩, ⟨["call"], none⟩] }]),
+   ("GoGrpcServer",
+     [{ name := "grpc.registration", scope := .runtime, site := "register"
+        shapes := [⟨["package", "register"], none⟩, ⟨["register"], none⟩] },
+      { name := "grpc.registration-gap", scope := .runtime, site := "register"
+        shapes := [⟨["register"], none⟩], gap := true },
+      { name := "grpc.handler", scope := .runtime, site := "register"
+        shapes := [⟨["register", "type"], none⟩, ⟨["register", "package", "type"], none⟩] },
+      { name := "grpc.handler-gap", scope := .runtime, site := "register"
+        shapes := [⟨["register"], none⟩], gap := true },
+      { name := "go.method", scope := .runtime, site := "method"
+        shapes := [⟨["package", "type", "method"], none⟩] }]),
    ("GoGrpcStub",
      [{ name := "grpc.stub-method", scope := .runtime, site := "method"
         shapes := [["package", "constructor", "client", "method", "operation"],
@@ -651,8 +670,8 @@ private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List
       (← raw "[.[] | select(.extractor == \"GoImport\" and .end == \"excluded\") | \"\\(.path) \\(.why)\"] | join(\",\")") ==
         "_draft/server.go ignored,pkg/testdata/server.go testdata,vendor/server.go vendored\n"),
     ("roles: an exclusion is neither a gap nor a file given to a worker",
-      -- `GoGrpcStub` reads `health.pb.go` too.
-      v.excluded.length == 6 && v.skipped.isEmpty && (summary v).startsWith "9 files, 0 failed, 0 skipped, 6 excluded"),
+      -- `GoGrpcStub` reads `health.pb.go` too, and the client and server plugins the other three.
+      v.excluded.length == 12 && v.skipped.isEmpty && (summary v).startsWith "15 files, 0 failed, 0 skipped, 12 excluded"),
     ("roles: one worker call serves the four paths, and a warm cache changes nothing",
       log.contains "GoEnv: 3 duplicate inputs shared" && again.contains "GoEnv: 4 reused, 0 fresh" &&
         warm == 0 && (← IO.FS.readFile (tmp / "roles-warm" / "snapshot.jsonl")) == text),

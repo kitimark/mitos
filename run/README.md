@@ -397,8 +397,9 @@ test. A package that Go builds only when it is named directly, such as one
 under `testdata`, is still left out. The policy makes no exception for standard library imports.
 `GoMod` treats every `go.mod` as source, even under `testdata`, since the Go
 command finds a module by that file name alone (#332). `GhaUses` and
-`ToyRequire` also have only source files. `GoGrpcStub` reads the `.pb.go` files and `ProtoRpc` the
-`.proto` files under the policy of the Go files.
+`ToyRequire` also have only source files. `GoGrpcStub` reads the `.pb.go` files, `ProtoRpc`
+the `.proto` files, and `GoGrpcClient` and `GoGrpcServer` the other `.go` files, all under the policy of
+the Go files.
 
 [`Models/LeanFiles.lean`](../examples/acme/Models/LeanFiles.lean) holds the same kind of policy for
 Lean files, which `LeanImport` uses. It reads a copy under `vendor/` as
@@ -439,8 +440,9 @@ A new model needs a rule in the table before its observations give edges.
 A `lean.import` counts as answered: each one is asked about in a build context or listed as in
 none. When the contexts repeat a name or a library, they give no answer, and the imports count here
 again. No rule takes `lean.header`, so each Lean file read adds to the count.
-No rule takes `grpc.stub-method`, `grpc.stub-service` or `proto.rpc` until the trace has its
-rules (#1364), so the count grows with each gRPC method and service in a `.pb.go` or `.proto` file.
+No rule takes the types of the four gRPC plugins until the trace has its rules (#1364). So the count
+grows with each gRPC method, service, call and registration, and with each `go.method`, a method that
+may serve a gRPC call.
 No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
 a replaced module can name the wrong provider, and the count says that such lines exist.
 

@@ -39,8 +39,8 @@ theorem parsed_revisions {args : List String} {p : Plan} {dest : String}
 
 /-- The plugins that both arms run. The observer checks each arm's `Plugins/` against them. -/
 def plugins : List String :=
-  ["GhaUses", "GoEnv", "GoGrpcStub", "GoImport", "GoMod", "LeanImport", "ProtoRpc",
-    "ToyRequire"]
+  ["GhaUses", "GoEnv", "GoGrpcClient", "GoGrpcServer", "GoGrpcStub", "GoImport", "GoMod",
+    "LeanImport", "ProtoRpc", "ToyRequire"]
 
 structure Job where
   pair : Nat
@@ -91,7 +91,7 @@ instance : FromJson Evidence where
 
 /-- The counts of a correct scan, as Sample.md and README.md describe. -/
 def reference (full : Bool) : Counts :=
-  if full then ⟨48101, 185951, 2512, 182261, 32, 0⟩ else ⟨390, 1370, 2, 1365, 0, 0⟩
+  if full then ⟨95163, 204467, 2512, 182261, 58, 0⟩ else ⟨776, 1519, 2, 1365, 0, 0⟩
 
 structure Row where
   job : Job
@@ -106,7 +106,7 @@ structure Row where
 def valid (full : Bool) (r : Row) : Bool :=
   r.status == 0 && r.evidence.toCounts == reference full && r.wallMs > 0 &&
     (if r.job.mode == "warm" then r.cacheHits == r.evidence.files && r.launches == 0
-     else r.cacheHits == 0 && r.launches == (if full then 47394 else 390))
+     else r.cacheHits == 0 && r.launches == (if full then 93750 else 776))
 
 /-- Every scan, of either arm and in any cache mode, gave the same snapshot and the same answers byte for byte. -/
 def agree (rows : List Row) : Bool :=
