@@ -218,8 +218,22 @@ def line (extra : String := "") (start : String := "0") (name : String := "\"mod
   "{\"type\":\"go.module\",\"fields\":[{\"name\":" ++ name ++ ",\"start\":" ++ start ++
     ",\"len\":1" ++ extra ++ "}]" ++ extra ++ "}"
 
+/-- Whether marks named `name` with spans of `n` pass `ResultCache.JsonExact`. -/
+def jsonExact (name : String) (n : Nat) : Bool :=
+  let ms : List Run.Mark := [⟨name, [(name, ⟨n, n⟩), (name, ⟨0, n⟩)]⟩, ⟨"", []⟩]
+  !(ResultCache.marksText ms).contains '\n' && okEq (ResultCache.readMarks (ResultCache.marksText ms)) ms
+
+/-- Every character, 256 to a name. -/
+def allChars : List String :=
+  (List.range 0x1100).map fun b => String.ofList ((List.range 256).filterMap fun i =>
+    if h : (b * 256 + i).isValidChar then some (Char.ofNatAux _ h) else none)
+
 def marks : List (String × Bool) :=
-  [ ("parseMark reads back each mark that markJson prints, its fields in order",
+  [ ("the marks of a saved result are one line that reads back, for every character and large numbers",
+      (allChars.map String.length).sum == 1112064 && allChars.all (jsonExact · 7) &&
+        ["", "\\u0041", "\\\"", "a\\nb"].all (jsonExact · 7) &&
+        (List.range 400).all fun k => jsonExact "t" (2 ^ k) && jsonExact "t" (10 ^ k)),
+    ("parseMark reads back each mark that markJson prints, its fields in order",
       allMarks.all fun m => okEq (parseMark (markJson m)) m),
     ("markJson prints the lines of the worker (gate/MitosGate/Wire.lean, Mark.toJson)",
       (allMarks.map fun m => (markJson m).compress) ==
