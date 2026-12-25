@@ -706,7 +706,8 @@ theorem Route.other_repo {I : Inputs} {ps : List Placed} {user i l m p : Placed}
 
 /-! ## Nothing vanishes -/
 
-private theorem known_mem {ps : List Placed} {steps : List Step} {c d : List Placed}
+/-- A chain without an AI's word is a chain. -/
+theorem known_mem {ps : List Placed} {steps : List Step} {c d : List Placed}
     (h : d ∈ extend (ps.filter (!·.origin.isAI)) steps c) : d ∈ extend ps steps c := by
   induction steps generalizing c with
   | nil => exact h
@@ -792,26 +793,48 @@ theorem not_supported_of_unlinked {T : Table} {S : Scan} {q : Question} {s : Pla
 
 /-! ## The table is well formed -/
 
-/-- What holds of each kind of step holds of every step of the table, in its rules and in its open
-items. -/
-theorem forall_steps {I : Inputs} {P : Step → Prop} (call : P callStep) (import_ : ∀ u, P (importStep u))
-    (line : ∀ n, P (I.lineStep n)) (module_ : ∀ n, P (I.moduleStep n))
-    (stub : ∀ w u n, P (I.arrive w u n stubMethod)) (reg : P regStep)
-    (service : ∀ w u n s r b, P (I.arrive w u n (stubService s r b)))
-    (same : ∀ s g, P (sameOperation s g)) (handler : ∀ r, P (handlerStep r))
-    (method_ : ∀ w u n h, P (I.arrive w u n (method h))) (rpc : ∀ s, P (rpcStep s)) :
-    ∀ q, ∀ st ∈ ((table I).paths q).flatten ++ ((table I).debts q).flatMap (·.ways.flatten), P st := by
-  have link {w u n t} (h : P (I.arrive w u n t)) : ∀ st ∈ I.link w u n t, P st := by
-    cases w <;> simp [Inputs.link, Inputs.between, h, import_, line, module_]
-  have op : ∀ st ∈ I.toOperation, P st := List.forall_mem_cons.2 ⟨call, link (stub ..)⟩
-  have svc (s w b) : ∀ st ∈ I.serviceOf s w b, P st := link (service ..)
-  have rg (v) : ∀ st ∈ I.toRegistration v, P st := by
-    simp only [Inputs.toRegistration, Inputs.registration, List.mem_append, List.mem_cons,
-      List.not_mem_nil, or_false]
-    rintro st (h | (rfl | h) | rfl)
-    exacts [op _ h, reg, svc _ _ _ _ h, same ..]
-  have df (r e w) : ∀ st ∈ I.definition r e w, P st :=
-    List.forall_mem_cons.2 ⟨handler r, link (method_ ..)⟩
+/-- The kinds of steps in a trace, at any position. -/
+inductive Part (I : Inputs) : Step → Prop
+  | call : Part I callStep
+  | import_ (u : Nat) : Part I (importStep u)
+  | line (n : Nat) : Part I (I.lineStep n)
+  | module_ (n : Nat) : Part I (I.moduleStep n)
+  | stub (w : Way) (u n : Nat) : Part I (I.arrive w u n stubMethod)
+  | reg : Part I regStep
+  | service (w : Way) (u n s r : Nat) (b : Bool) : Part I (I.arrive w u n (stubService s r b))
+  | same (s g : Nat) : Part I (sameOperation s g)
+  | handler (r : Nat) : Part I (handlerStep r)
+  | method_ (w : Way) (u n h : Nat) : Part I (I.arrive w u n (method h))
+  | rpc (s : Nat) : Part I (rpcStep s)
+
+theorem Part.link {I : Inputs} {w : Way} {u n : Nat} {t : Target} (h : Part I (I.arrive w u n t)) :
+    ∀ st ∈ I.link w u n t, Part I st := by
+  cases w <;> simp [Inputs.link, Inputs.between, h, Part.import_, Part.line, Part.module_]
+
+theorem operation_parts {I : Inputs} {n : Nat} : ∀ st ∈ I.operation n, Part I st := .link (.stub ..)
+
+theorem registration_parts {I : Inputs} {s : Nat} {v : Way} : ∀ st ∈ I.registration s v, Part I st := by
+  simp only [Inputs.registration, Inputs.serviceOf, List.mem_append, List.mem_cons, List.not_mem_nil,
+    or_false]
+  rintro st ((rfl | h) | rfl)
+  exacts [.reg, .link (.service ..) _ h, .same ..]
+
+theorem definition_parts {I : Inputs} {r e : Nat} {w : Way} : ∀ st ∈ I.definition r e w, Part I st :=
+  List.forall_mem_cons.2 ⟨.handler r, .link (.method_ ..)⟩
+
+/-- Every step of the table, in its rules and in its open items, is one of them. -/
+theorem table_parts {I : Inputs} :
+    ∀ q, ∀ st ∈ ((table I).paths q).flatten ++ ((table I).debts q).flatMap (·.ways.flatten), Part I st := by
+  have rg (v) : ∀ st ∈ I.toRegistration v, Part I st := by
+    simp only [Inputs.toRegistration, Inputs.toOperation, List.mem_append, List.mem_cons]
+    rintro st ((rfl | h) | h)
+    exacts [.call, operation_parts _ h, registration_parts _ h]
+  have svc (s w b) : ∀ st ∈ I.serviceOf s w b, Part I st := .link (.service ..)
+  have df (r e w) : ∀ st ∈ I.definition r e w, Part I st := definition_parts
+  have op : ∀ st ∈ I.toOperation, Part I st := List.forall_mem_cons.2 ⟨.call, operation_parts⟩
+  have rp := @Part.rpc I
+  have rs := @Part.reg I
+  have sm := @Part.same I
   intro q st hst
   simp only [table, Table.paths] at hst
   cases q <;> simp [ways, Inputs.operationRule, Inputs.contractRule, Inputs.registrationRule,
@@ -830,10 +853,9 @@ theorem table_ok (I : Inputs) : (table I).Ok where
         t ∈ (step ts near ok gs gapOk join).gaps ∨ t ∈ (step ts near ok gs gapOk join).waived := by
       intro t ht
       by_cases hg : t ∈ gs <;> simp [step, ht, hg]
-    refine forall_steps (I := I) (P := fun st => ∀ t ∈ gapTypes, t ∈ st.gaps ∨ t ∈ st.waived) h
-      (fun _ => h) (fun _ => h) (fun _ => h) (fun _ _ _ => h) h (fun _ _ _ _ _ _ => h) (fun _ _ => h)
-      (fun _ => h) (fun _ _ _ _ => h) (fun _ => h) q st ?_
-    exact List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs, List.mem_of_mem_tail hst⟩)
+    have := table_parts (I := I) q st
+      (List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs, List.mem_of_mem_tail hst⟩))
+    cases this <;> exact h
   dependency_ident s h := by simp [table] at h
   dependency_value r hr := by simp [table] at hr
 
@@ -877,9 +899,9 @@ def Hides (g h : Placed) : Prop :=
       (g.obs.type = "proto.rpc-gap" ∧ h.obs.type = "proto.rpc" ∧ text g "method" = text h "method" ∧
         ∃ m i, text h "method" = some m ∧ h.ident = some i ∧ ('/' :: m.toList) <:+ i.key.toList))
 
-/-- **No gap that can hide a step of a trace is passed over**, so `gaps_sufficient` holds of it: where no
-gap is reported, nothing that a gap hides could change an answer or open an item. -/
-theorem table_covers (I : Inputs) : (table I).Covers Hides := by
+/-- **No gap that can hide a step of a trace is passed over**, wherever the step stands. -/
+theorem Part.covers {I : Inputs} {st : Step} (part : Part I st) : ∀ c g h, g.gap = true → Hides g h →
+    st.takes c h = true → st.gapped c g = true := by
   have free {ts near ok gs gapOk join} (hts : ∀ t ∈ ts, t ∉
       ["grpc.stub-method", "grpc.registration", "grpc.handler", "proto.rpc"]) :
       ∀ c g h, g.gap = true → Hides g h → (step ts near ok gs gapOk join).takes c h = true →
@@ -887,14 +909,10 @@ theorem table_covers (I : Inputs) : (table I).Covers Hides := by
     intro c g h _ hh ht
     have := hts _ (step_takes.1 ht).2.1
     rcases hh with ⟨-, -, h | h | h | h⟩ <;> simp [h.2.1] at this
-  intro q steps hs st hst
-  refine forall_steps (I := I)
-    (P := fun st => ∀ c g h, g.gap = true → Hides g h → st.takes c h = true → st.gapped c g = true)
-    (free (by simp)) (fun _ => free (by simp)) (fun _ => free (by simp)) (fun _ => free (by simp))
-    ?_ ?_ (fun _ _ _ _ _ _ => free (by simp [stubService])) ?_ ?_
-    (fun _ _ _ _ => free (by simp [method])) ?_ q st
-    (List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs, List.mem_of_mem_tail hst⟩))
-  · intro w u n c g h hg hh ht
+  cases part
+  case call | import_ | line | module_ | service | method_ => exact free (by simp [stubService, method])
+  case stub w u n =>
+    intro c g h hg hh ht
     obtain ⟨-, h1, h2, -, h3⟩ := step_takes.1 ht
     simp only [stubMethod, List.mem_singleton, Bool.and_eq_true] at h1 h3
     obtain ⟨hr, hp, ⟨h4, -, h5⟩ | h4 | h4 | h4⟩ := hh
@@ -906,7 +924,8 @@ theorem table_covers (I : Inputs) : (table I).Covers Hides := by
       simp [Step.gapped, Inputs.arrive, step, stubMethod, hg, h4, hr, hp, h2, cl, h3.1, agrees, k, m]
       simpa [agrees] using h3.2.1
     all_goals simp [h4.2.1] at h1
-  · intro c g h hg hh ht
+  case reg =>
+    intro c g h hg hh ht
     obtain ⟨-, h1, -, -, h3⟩ := step_takes.1 ht
     simp only [List.mem_singleton, Bool.and_eq_true] at h1 h3
     obtain ⟨-, -, h4 | ⟨h4, -, h5, h6⟩ | h4 | h4⟩ := hh
@@ -919,13 +938,15 @@ theorem table_covers (I : Inputs) : (table I).Covers Hides := by
         simp [hf, hf']
       · simp [h6]
     all_goals simp [h4.2.1] at h1
-  · intro s n c g h hg hh ht
+  case same s n =>
+    intro c g h hg hh ht
     obtain ⟨-, h1, h2, -, -⟩ := step_takes.1 ht
     simp only [List.mem_singleton] at h1
     obtain ⟨hr, hp, ⟨h4, -⟩ | h4 | h4 | h4⟩ := hh
     case inl => simp [Step.gapped, sameOperation, step, hg, h4, hr, hp, h2]
     all_goals simp [h4.2.1] at h1
-  · intro r c g h hg hh ht
+  case handler r =>
+    intro c g h hg hh ht
     obtain ⟨-, h1, h2, -, h3⟩ := step_takes.1 ht
     simp only [List.mem_singleton] at h1
     obtain ⟨hr, hp, h4 | h4 | ⟨h4, -, h5⟩ | h4⟩ := hh
@@ -933,7 +954,8 @@ theorem table_covers (I : Inputs) : (table I).Covers Hides := by
       simp only [Step.gapped, handlerStep, step, hg, h4, hr, hp, h2, h5, h3, List.contains_cons,
         beq_self_eq_true, Bool.true_or, Bool.true_and]
     all_goals simp [h4.2.1] at h1
-  · intro s c g h hg hh ht
+  case rpc s =>
+    intro c g h hg hh ht
     obtain ⟨-, h1, h2, h3, -⟩ := step_takes.1 ht
     simp only [List.mem_singleton] at h1
     obtain ⟨hr, hp, h4 | h4 | h4 | ⟨h4, -, h5, m, i, h6, h7, h8⟩⟩ := hh
@@ -944,5 +966,11 @@ theorem table_covers (I : Inputs) : (table I).Covers Hides := by
         beq_self_eq_true, Bool.true_or, Bool.true_and, Option.any_some]
       exact List.isSuffixOf_iff_suffix.2 h8
     all_goals simp [h4.2.1] at h1
+
+/-- So `gaps_sufficient` holds of the table: where no gap is reported, nothing that a gap hides could
+change an answer or open an item. -/
+theorem table_covers (I : Inputs) : (table I).Covers Hides := fun q steps hs st hst =>
+  (table_parts (I := I) q st
+    (List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs, List.mem_of_mem_tail hst⟩))).covers
 
 end Mitos.Rules.Grpc

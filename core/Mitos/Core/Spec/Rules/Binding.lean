@@ -69,11 +69,12 @@ def connectionStep : Step :=
   let ok (c : List Placed) (p : Placed) : Bool := c[0]?.any (onCall · p)
   step ["grpc.connection"] (sameFile 0) ok ["grpc.connection-gap"] ok
 
-def mainStep : Step := step ["go.main"] (sameFile 0) fun _ _ => true
+/-- The file of the observation `i` is in `package main`. -/
+def mainStep (i : Nat := 0) : Step := step ["go.main"] (sameFile i) fun _ _ => true
 
-/-- The module of the file, by the nearest `go.mod` above it. -/
-def moduleStep (I : Inputs) : Step :=
-  step ["go.module"] (fun c repo path => c[0]?.any fun s => I.governs ⟨repo, path⟩ s.repo s.path)
+/-- The module of that file, by the nearest `go.mod` above it. -/
+def moduleStep (I : Inputs) (i : Nat := 0) : Step :=
+  step ["go.module"] (fun c repo path => c[i]?.any fun s => I.governs ⟨repo, path⟩ s.repo s.path)
     fun _ _ => true
 
 /-- `p` names `env` as its environment. -/

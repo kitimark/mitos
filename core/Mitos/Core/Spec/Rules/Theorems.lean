@@ -30,6 +30,13 @@ theorem mem_chainsAt {ps : List Placed} {st : Step} {rest : List Step} {p : Plac
     d ∈ chainsAt ps (st :: rest) p ↔ st.takes [] p = true ∧ d ∈ extend ps rest [p] := by
   simp only [chainsAt]; split <;> simp_all
 
+/-- A chain of a longer rule goes on from one of its first part. -/
+theorem mem_chainsAt_append {ps : List Placed} {xs ys : List Step} {p : Placed} {d : List Placed}
+    (hx : xs ≠ []) : d ∈ chainsAt ps (xs ++ ys) p ↔ ∃ m ∈ chainsAt ps xs p, d ∈ extend ps ys m := by
+  obtain ⟨x, xs, rfl⟩ := List.exists_cons_of_ne_nil hx
+  simp only [List.cons_append, mem_chainsAt, mem_extend_append]
+  grind
+
 theorem extend_length {ps : List Placed} {steps : List Step} {c d : List Placed}
     (h : d ∈ extend ps steps c) : d.length = c.length + steps.length := by
   induction steps generalizing c with
