@@ -90,8 +90,11 @@ branch of a PR it covers ends it, and the owner checks the new head and posts `/
   queue. The workflow never cancels a running Land job, because that could leave auto-merge enabled.
 
 Land's own push does not end the command it runs. It does end a waiting `/land` on a PR above in the
-same stack, whose branch Land replayed. The workflow runs only on a PR with a landing label. If it fails,
-or the push comes before the label, Land rejects the command at its turn.
+same stack, whose branch Land replayed. That command stops at its turn, because the workflow ignores
+pushes by the Mitos updater App. GitHub can report a Land job as waiting for minutes after it started,
+and the workflow once cancelled running landings after their own push (#1607, #1612, #1618 and #1620).
+The workflow runs only on a PR with a landing label. If it fails, or the push comes before the label,
+Land rejects the command at its turn.
 
 ## What a job does
 

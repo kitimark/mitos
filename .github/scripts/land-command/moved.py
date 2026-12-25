@@ -4,7 +4,11 @@ Land would reject that command at its turn, because every branch it covers must 
 the comment (`unchanged_since` in land.py). This job applies the same rule at the push, so the owner
 can post /land again at once. It never cancels a Land job that has started: killing one could leave
 auto-merge enabled, and a running Land sees the push itself. If this job fails, Land rejects the
-command at its turn."""
+command at its turn.
+
+It ignores the pushes of Land itself. Such a push always comes from a running Land, and GitHub can
+report that job as waiting for minutes after it started, so this job cancelled the landing that had
+just pushed (#1607, #1612, #1618 and #1620)."""
 import json
 import os
 import sys
@@ -15,6 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import label
 import land
 import report
+
+
+# mitos-pr-updater[bot], the App that only land-command.yml holds the key of. GitHub sets the sender of
+# an event from the credentials of the push, so no commit, branch or PR text can imitate it.
+LAND_PUSHER = 353694240
 
 
 def stale(order, moved, pushed_at, commands):
@@ -94,6 +103,9 @@ def main():
     land.require(event["repository"]["id"] == land.REPO_ID and event["action"] == "synchronize"
                  and land.positive(event["number"]) and land.valid_commit_id(event["after"]),
                  "unexpected workflow invocation")
+    if event["sender"]["id"] == LAND_PUSHER:
+        print(f"Land itself pushed PR {event['number']}, so nothing to cancel", flush=True)
+        return
     moved(event["number"], event["after"])
 
 

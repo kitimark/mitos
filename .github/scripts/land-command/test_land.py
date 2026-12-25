@@ -2186,11 +2186,12 @@ class MovedLand(LandingLabel):
             return
         super().write(method, path, body)
 
-    def change(self, pr, seconds=5):
+    def change(self, pr, seconds=5, sender=land.OWNER_ID):
         """A push `seconds` after the latest command, and the workflow it starts."""
         self.pushed_at = (self.start + timedelta(seconds=10 * len(self.runs) + seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
         path = self.root / "event.json"
-        path.write_text(json.dumps({"action": "synchronize", "number": pr, "after": "b" * 40, "repository": {"id": land.REPO_ID}}))
+        path.write_text(json.dumps({"action": "synchronize", "number": pr, "after": "b" * 40, "repository": {"id": land.REPO_ID},
+                                    "sender": {"id": sender}}))
         with patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)), redirect_stdout(io.StringIO()) as log:
             moved.main()
         self.log = log.getvalue()
@@ -2229,13 +2230,32 @@ class MovedLand(LandingLabel):
             for number, marked in (low, high):
                 self.end(number, marked)
 
-    def test_lands_own_replay_cancels_a_waiting_land_above_and_not_itself(self):
+    def test_lands_own_push_cancels_nothing_while_github_still_reports_its_job_as_waiting(self):
+        """Run 51774203393: Land had rebased and pushed #1617 and #1618 when this job cancelled it."""
+        self.command(29)
+        for pr in self.order:
+            self.change(pr, sender=moved.LAND_PUSHER)
+            self.assertIn(f"Land itself pushed PR {pr}", self.log)
+        self.assertEqual((self.cancelled, self.posts, self.queue), ([], [], {27, 29}))
+
+    def test_lands_own_push_leaves_a_waiting_land_above_to_its_turn(self):
         low = self.command(27)
         self.turn(low[0])
-        high = self.command(29)
+        self.command(29)
         for pr in self.order:
-            self.change(pr)
-        self.assertEqual((self.cancelled, self.queue, self.now), ([high[0]], set(), {27}))
+            self.change(pr, sender=moved.LAND_PUSHER)
+        self.assertEqual((self.cancelled, self.posts), ([], []))
+
+    def test_any_other_push_still_cancels_beside_a_running_land_below(self):
+        for sender in (land.OWNER_ID, 41898282, 1):  # The owner, github-actions[bot] and anyone else.
+            with self.subTest(sender=sender):
+                self.cancelled.clear()
+                low = self.command(27)
+                self.turn(low[0])
+                high = self.command(29)
+                self.change(29, sender=sender)
+                self.assertEqual(self.cancelled, [high[0]])
+                self.end(*low)
 
     def test_held_and_ended_lands_are_left_alone(self):
         self.command(40)
@@ -2285,7 +2305,8 @@ class MovedLand(LandingLabel):
 
     def test_another_event_changes_nothing(self):
         self.command(40)
-        good = {"action": "synchronize", "number": 40, "after": "b" * 40, "repository": {"id": land.REPO_ID}}
+        good = {"action": "synchronize", "number": 40, "after": "b" * 40, "repository": {"id": land.REPO_ID},
+                "sender": {"id": land.OWNER_ID}}
         for change in ({"action": "opened"}, {"repository": {"id": 1}}, {"number": "40"}, {"after": "main"}):
             path = self.root / "event.json"
             path.write_text(json.dumps({**good, **change}))
