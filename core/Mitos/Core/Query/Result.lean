@@ -98,7 +98,7 @@ inductive FileGap where
   deriving DecidableEq, Repr
 
 inductive Gap where
-  /-- The role is the one that the file has by its path, and is absent when no model was asked. -/
+  /-- The role is the one in which a worker reads the file, and is absent when no model was asked. -/
   | file (repo path : String) (plugin : Option String) (role : Option Role) (why : FileGap)
   /-- An admitted occurrence of a form that its model recognises and does not support. -/
   | form (id : Nat)

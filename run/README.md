@@ -479,7 +479,8 @@ commit, which no file of the commit says. `scan` writes the rows for its pins in
 reads the same list. A row counts for its repository at its commit alone.
 
 - **A `release` row** gives the version that the module of a `go.mod` has at that commit. Read it off the
-  tag that names the commit. With it a trace can follow a requirement of that version into the repository.
+  tag that names the commit. The rules of a trace need it to follow a requirement of that version into the
+  repository.
 - **A `folder` row** gives the repository and the `go.mod` that a `replace` with a folder outside its own
   repository means, such as `../api`. It counts when the scan holds that repository once.
 - **A row without its `go.mod`** at the commit stops the scan.
@@ -489,8 +490,8 @@ reads the same list. A row counts for its repository at its commit alone.
 
 A record with the end `excluded` in snapshot.jsonl names the plugin, repository, path and reason.
 An exclusion follows the reviewed policy, so it does not make coverage
-incomplete. The end `skipped` marks the gaps, such as links and oversized blobs, with the role that the
-path gives the file.
+incomplete. The end `skipped` marks the gaps, such as links and oversized blobs, with the role in
+which a worker would have read the file.
 
 ## The snapshot format
 
@@ -502,7 +503,7 @@ one file, byte for byte.
 
 | Line | What it holds |
 |---|---|
-| Manifest | The versions, the repositories with URL, commit, licence and the rows of [releases-reviewed.tsv](releases-reviewed.tsv) for that commit, each plugin with its inputs digest and declared types, and the counts |
+| Manifest | The versions, the repositories with URL, commit, licence and what [releases-reviewed.tsv](releases-reviewed.tsv) says of that commit, each plugin with its inputs digest and declared types, and the counts |
 | `file`, `read` | One plugin's reading of one file: role, blob and the observations found, each with an id and its fields with byte span and text |
 | `file`, `failed` or `refused` | A file whose worker failed, or whose marks were refused, with the reason |
 | `file`, `skipped` or `excluded` | A path that no worker was given, with the reason, and the role of a skipped one |

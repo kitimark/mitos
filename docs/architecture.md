@@ -121,10 +121,11 @@ this order.
 | field of an observation | `name`, `start`, `len`, `text` |
 
 - A field with `?` is left out when it has no value. Only a path that no model could be asked about has
-  no `extractor` and no `role`. Nothing is ever `null`.
-- `releases` and `outside` hold the rows of `run/releases-reviewed.tsv` for the commit. The `go.mod` at `path`
-  is the release `version`, and the folder `target` that it names outside its repository is the one of the
-  `go.mod` at `mod` in the repository `repo`.
+  no `extractor`, and it is the only skipped one with no `role`. Nothing is ever `null`.
+- `releases` and `outside` hold what `run/releases-reviewed.tsv` says of the commit. A folder of a repository
+  that the scan does not hold once is left out. The `go.mod` at `path` is the release `version`, and the
+  folder `target` that it names outside its repository is the one of the `go.mod` at `mod` in the
+  repository `repo`.
 - `builds`, `files` and `entries` in the manifest are counts, so a file that was cut is refused.
 - In the `files` of a build context and the `dir` of a target, a `path` is a list of names. Anywhere
   else it is one string.

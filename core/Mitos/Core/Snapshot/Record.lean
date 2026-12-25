@@ -87,7 +87,7 @@ inductive Outcome where
   | failed (role : Role) (blob status : String)
   /-- The worker ended well and its marks were refused. -/
   | refused (role : Role) (blob : String) (why : Problem)
-  /-- The role is the one that the file has by its path. An `unaskable` one has none. -/
+  /-- The role is the one in which a worker would have read the file. An `unaskable` one has none. -/
   | skipped (why : Skip) (role : Option Role)
   /-- The reviewed file policy leaves the file out, so it is no gap. -/
   | excluded (why : Exclusion)
@@ -140,7 +140,7 @@ def File.found (f : File) : List Entry :=
   | .read _ _ es => es
   | _ => []
 
-/-- The role that the file has by its path. No model reads an excluded file, and none was asked about an
+/-- The role in which a worker reads the file, read or not. No model reads an excluded file, and none was asked about an
 `unaskable` one. -/
 def File.role? (f : File) : Option Role :=
   match f.outcome with

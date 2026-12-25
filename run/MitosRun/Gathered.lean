@@ -322,7 +322,7 @@ theorem Item.file_unread (i : Item) (n : Nat) :
   match i with
   | .ran ⟨_, _, .read _⟩ | .ran ⟨_, _, .failed _⟩ | .ran ⟨_, _, .refused _⟩ | .left _ => rfl
 
-/-- The role by the path, which a file has whether or not it was read. -/
+/-- The role in which a worker reads the file, whether or not it was read. -/
 def Item.role? : Item → Option Role
   | .ran r => some r.src.role
   | .left f => f.role?
