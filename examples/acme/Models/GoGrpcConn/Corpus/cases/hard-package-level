@@ -1,0 +1,42 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+var (
+	conn, connErr = grpc.NewClient(os.Getenv("TOP_ADDR"))
+	top           = pb.NewTopClient(conn)
+	later         *grpc.ClientConn
+	table         = map[string]any{
+		"conn": pb.NewTableClient(conn),
+		"dial": func() any {
+			conn, err := grpc.NewClient(os.Getenv("DIAL_ADDR"))
+			check(err)
+			return pb.NewDialClient(conn)
+		},
+	}
+)
+
+func init() {
+	var err error
+	later, err = grpc.NewClient(os.Getenv("LATER_ADDR"))
+	check(err)
+}
+
+func read(ctx C) {
+	pb.NewReadClient(conn).Get(ctx)
+	pb.NewLaterClient(later).Get(ctx)
+	conn, err := grpc.NewClient(os.Getenv("LOCAL_ADDR"))
+	check(err)
+	pb.NewLocalClient(conn).Get(ctx)
+	conn.Invoke(ctx, "/shop.Top/Get", nil, nil)
+}
+
+func write() {
+	conn = nil
+	conn, connErr = grpc.Dial(os.Getenv("WRITE_ADDR"))
+}

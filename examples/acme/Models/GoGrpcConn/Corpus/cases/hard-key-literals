@@ -1,0 +1,34 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func literals() []any {
+	raw, err := grpc.NewClient(os.Getenv(`RAW_ADDR`))
+	check(err)
+	escape, err := grpc.NewClient(os.Getenv("ESC\x41PE_ADDR"))
+	check(err)
+	quote, err := grpc.NewClient(os.Getenv("A\"B"))
+	check(err)
+	slash, err := grpc.NewClient(os.Getenv(`A\x41`))
+	check(err)
+	empty, err := grpc.NewClient(os.Getenv(""))
+	check(err)
+	emptyRaw, err := grpc.NewClient(os.Getenv(``))
+	check(err)
+	space, err := grpc.NewClient(os.Getenv(" SPACE_ADDR "))
+	check(err)
+	odd, err := grpc.NewClient(os.Getenv("a.b-c=d, e)"))
+	check(err)
+	comment, err := grpc.NewClient(os.Getenv("//ADDR /* x */"))
+	check(err)
+	return []any{
+		pb.NewRawClient(raw), pb.NewEscapeClient(escape), pb.NewQuoteClient(quote),
+		pb.NewSlashClient(slash), pb.NewEmptyClient(empty), pb.NewEmptyRawClient(emptyRaw),
+		pb.NewSpaceClient(space), pb.NewOddClient(odd), pb.NewCommentClient(comment),
+	}
+}

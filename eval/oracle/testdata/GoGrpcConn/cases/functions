@@ -1,0 +1,34 @@
+package p
+
+import (
+	"context"
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func f(ctx context.Context) {
+	a, err := grpc.Dial(os.Getenv("A_ADDR"))
+	pb.NewAClient(a)
+	b, err := grpc.DialContext(ctx, os.Getenv("B_ADDR"), grpc.WithTransportCredentials(creds))
+	pb.NewBClient(b)
+	c, err := grpc.DialContext(os.Getenv("C_ADDR"))
+	pb.NewCClient(c)
+	d, err := grpc.NewServer(os.Getenv("D_ADDR"))
+	pb.NewDClient(d)
+	e, err := grpc.NewClient()
+	pb.NewEClient(e)
+	g, err := (grpc.NewClient(os.Getenv("G_ADDR")))
+	pb.NewGClient(g)
+	h, err := (grpc.NewClient)(os.Getenv("H_ADDR"))
+	pb.NewHClient(h)
+	i, err := pool.NewClient(os.Getenv("I_ADDR"))
+	pb.NewIClient(i)
+	j, err := NewClient(os.Getenv("J_ADDR"))
+	pb.NewJClient(j)
+	k, err := grpc.DialContext(os.Getenv("NOT_K"), os.Getenv("K_ADDR"))
+	pb.NewKClient(k)
+	l, err := grpc.NewClient(ctx, os.Getenv("L_ADDR"))
+	pb.NewLClient(l)
+	use(err)
+}

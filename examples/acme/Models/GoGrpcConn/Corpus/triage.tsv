@@ -1,0 +1,89 @@
+# case	missing|extra	issue	type	field=text...
+hard-bracketed	extra	1365	grpc.connection	dial=NewClient	conn=conn	key=RESULT_ADDR	constructor=NewResultClient	use=conn
+hard-bracketed	missing	1365	grpc.connection-gap	constructor=NewResultClient	use=conn
+hard-closures	extra	1365	grpc.connection-gap	constructor=NewDeepClient	use=conn
+hard-closures	extra	1365	grpc.connection-gap	constructor=NewGoClient	use=conn
+hard-closures	extra	1365	grpc.connection-gap	constructor=NewHeldClient	use=held
+hard-closures	extra	1365	grpc.connection-gap	constructor=NewInnerClient	use=conn
+hard-closures	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=CONN_ADDR	constructor=NewDeepClient	use=conn
+hard-closures	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=CONN_ADDR	constructor=NewGoClient	use=conn
+hard-closures	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=INNER_ADDR	constructor=NewInnerClient	use=conn
+hard-closures	missing	1365	grpc.connection	dial=NewClient	conn=held	key=HELD_ADDR	constructor=NewHeldClient	use=held
+hard-comments	extra	1365	grpc.connection-gap	constructor=NewLastClient	use=conn
+hard-comments	extra	1365	grpc.connection-gap	constructor=NewShopClient	use=conn
+hard-comments	extra	1365	grpc.connection-gap	use=conn
+hard-comments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLastClient	use=conn
+hard-comments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewShopClient	use=conn
+hard-comments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	use=conn
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewBareClient	use=conn
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewCommentClient	use=conn
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewConvertedClient	use=conn
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewDeepClient	use=conn
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewLinesClient	use=conn
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewPickedClient	use=conn
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewReceiveClient	use=<
+hard-constructor-arguments	extra	1365	grpc.connection-gap	constructor=NewWholeClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewBareClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewCommentClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewDeepClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLinesClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLocalClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewPickedClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewWholeClient	use=conn
+hard-constructor-arguments	missing	1365	grpc.connection-gap	constructor=NewReceiveClient	use=<-
+hard-generic	extra	1365	grpc.connection-gap	constructor=NewOpenClient	use=conn
+hard-generic	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=OPEN_ADDR	constructor=NewOpenClient	use=conn
+hard-goto	extra	1365	grpc.connection-gap	constructor=NewRetryClient	use=conn
+hard-goto	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=RETRY_ADDR	constructor=NewRetryClient	use=conn
+hard-headers	extra	1365	grpc.connection-gap	constructor=NewPlainClient	use=conn
+hard-headers	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=PLAIN_ADDR	constructor=NewPlainClient	use=conn
+hard-key-literals	extra	1365	grpc.connection-gap	constructor=NewEscapeClient	use=escape
+hard-key-literals	extra	1365	grpc.connection-gap	constructor=NewQuoteClient	use=quote
+hard-key-literals	missing	1365	grpc.connection	dial=NewClient	conn=escape	key=ESCAPE_ADDR	constructor=NewEscapeClient	use=escape
+hard-key-literals	missing	1365	grpc.connection	dial=NewClient	conn=quote	key=A"B	constructor=NewQuoteClient	use=quote
+hard-loops	extra	1365	grpc.connection-gap	constructor=NewKeptClient	use=kept
+hard-loops	extra	1365	grpc.connection-gap	constructor=NewOnceClient	use=conn
+hard-loops	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=ONCE_ADDR	constructor=NewOnceClient	use=conn
+hard-loops	missing	1365	grpc.connection	dial=NewClient	conn=kept	key=KEPT_ADDR	constructor=NewKeptClient	use=kept
+hard-newlines	extra	1365	grpc.connection-gap	constructor=NewAClient	use=conn
+hard-newlines	extra	1365	grpc.connection-gap	constructor=NewBClient	use=conn
+hard-newlines	extra	1365	grpc.connection-gap	constructor=NewLastClient	use=conn
+hard-newlines	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewAClient	use=conn
+hard-newlines	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewLastClient	use=conn
+hard-newlines	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=B_ADDR	constructor=NewBClient	use=conn
+hard-newlines	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=B_ADDR	use=conn
+hard-newlines	missing	1365	grpc.connection-gap	constructor=NewCClient	use=conn
+hard-package-level	extra	1365	grpc.connection-gap	constructor=NewDialClient	use=conn
+hard-package-level	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=DIAL_ADDR	constructor=NewDialClient	use=conn
+hard-parameters	extra	1365	grpc.connection-gap	constructor=NewCapturedClient	use=conn
+hard-parameters	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=LITERAL_ADDR	constructor=NewCapturedClient	use=conn
+hard-passed-on	extra	1365	grpc.connection-gap	constructor=NewDeferClient	use=conn
+hard-passed-on	extra	1365	grpc.connection-gap	constructor=NewFirstClient	use=conn
+hard-passed-on	extra	1365	grpc.connection-gap	constructor=NewLastClient	use=conn
+hard-passed-on	extra	1365	grpc.connection-gap	constructor=NewShopClient	use=conn
+hard-passed-on	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewDeferClient	use=conn
+hard-passed-on	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewFirstClient	use=conn
+hard-passed-on	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLastClient	use=conn
+hard-passed-on	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewShopClient	use=conn
+hard-pointers	extra	1365	grpc.connection-gap	constructor=NewFClient	use=f
+hard-pointers	missing	1365	grpc.connection	dial=NewClient	conn=f	key=F_ADDR	constructor=NewFClient	use=f
+hard-reassigned-after	extra	1365	grpc.connection-gap	constructor=NewIClient	use=i
+hard-reassigned-after	missing	1365	grpc.connection	dial=NewClient	conn=i	key=I_ADDR	constructor=NewIClient	use=i
+hard-reassigned-before	extra	1365	grpc.connection-gap	constructor=NewDClient	use=d
+hard-reassigned-before	extra	1365	grpc.connection-gap	constructor=NewEClient	use=e
+hard-reassigned-before	missing	1365	grpc.connection	dial=NewClient	conn=d	key=D_ADDR	constructor=NewDClient	use=d
+hard-reassigned-before	missing	1365	grpc.connection	dial=NewClient	conn=e	key=E_ADDR	constructor=NewEClient	use=e
+hard-run-late	extra	1365	grpc.connection-gap	constructor=NewDirectClient	use=conn
+hard-run-late	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=RESULT_ADDR	constructor=NewDirectClient	use=conn
+hard-shadowed-conn	extra	1365	grpc.connection-gap	constructor=NewMainClient	use=conn
+hard-shadowed-conn	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=MAIN_ADDR	constructor=NewMainClient	use=conn
+hard-shadowed-package	extra	1365	grpc.connection-gap	constructor=NewCClient	use=conn
+hard-shadowed-package	extra	1365	grpc.connection-gap	constructor=NewDClient	use=conn
+hard-shadowed-package	extra	1365	grpc.connection-gap	constructor=NewGClient	use=conn
+hard-shadowed-package	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=C_ADDR	constructor=NewCClient	use=conn
+hard-shadowed-package	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=D_ADDR	constructor=NewDClient	use=conn
+hard-shadowed-package	missing	1365	grpc.connection	dial=NewClient	conn=conn	key=G_ADDR	constructor=NewGClient	use=conn
+hard-unicode	extra	1365	grpc.connection-gap	constructor=NewStraßeClient	use=connß
+hard-unicode	missing	1365	grpc.connection	dial=NewClient	conn=connß	key=STRASSE_ADDR	constructor=NewStraßeClient	use=connß
+hard-var-forms	extra	1365	grpc.connection-gap	constructor=NewHClient	use=h
+hard-var-forms	missing	1365	grpc.connection	dial=NewClient	conn=h	key=H_ADDR	constructor=NewHClient	use=h

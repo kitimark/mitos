@@ -1,0 +1,40 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func retry(ctx C, tries int) error {
+	var last *grpc.ClientConn
+again:
+	conn, err := grpc.NewClient(os.Getenv("RETRY_ADDR"))
+	if err != nil {
+		if tries--; tries > 0 {
+			goto again
+		}
+		return err
+	}
+	pb.NewLastClient(last).Get(ctx)
+outer:
+	for {
+	dial:
+		conn, err := grpc.NewClient(os.Getenv("OUTER_ADDR"))
+		switch {
+		case err != nil:
+			break outer
+		case conn.Idle():
+			continue outer
+		case tries < 0:
+			goto dial
+		}
+		pb.NewOuterClient(conn).Get(ctx)
+	}
+	if err := pb.NewRetryClient(conn).Get(ctx); err != nil {
+		last = conn
+		goto again
+	}
+	return nil
+}

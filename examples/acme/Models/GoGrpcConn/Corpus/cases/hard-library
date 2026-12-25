@@ -1,0 +1,43 @@
+// Package status reads the status of an order.
+package status
+
+import (
+	"context"
+	"os"
+
+	"google.golang.org/grpc"
+
+	statuspb "example.test/shop/gen/status/v1"
+)
+
+// Client is a connection to the status service.
+type Client struct {
+	conn   *grpc.ClientConn
+	status statuspb.StatusClient
+}
+
+// New connects to the service that STATUS_ADDR names.
+func New(opts ...grpc.DialOption) (*Client, error) {
+	conn, err := grpc.NewClient(os.Getenv("STATUS_ADDR"), opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{conn: conn, status: statuspb.NewStatusClient(conn)}, nil
+}
+
+// NewPlain connects with no transport security of its own.
+func NewPlain() (*Client, error) {
+	conn, err := grpc.NewClient(os.Getenv("STATUS_PLAIN_ADDR"))
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{conn: conn}
+	c.status = statuspb.NewStatusClient(c.conn)
+	return c, nil
+}
+
+func (c *Client) Raw(ctx context.Context, method string, in, out any) error {
+	return c.conn.Invoke(ctx, method, in, out)
+}
+
+func (c *Client) Close() error { return c.conn.Close() }

@@ -1,0 +1,34 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+// The deferred function sees what the return sets.
+func result(other *grpc.ClientConn) (conn *grpc.ClientConn, err error) {
+	conn, dialErr := grpc.NewClient(os.Getenv("RESULT_ADDR"))
+	defer func() { pb.NewDeferredClient(conn).Stop() }()
+	pb.NewDirectClient(conn).Get()
+	return other, dialErr
+}
+
+// The function of the first turn runs after the second has set conn to other.
+func turns(other *grpc.ClientConn, run func([]func())) {
+	var conn *grpc.ClientConn
+	var later []func()
+again:
+	conn = other
+	run(later)
+	conn, err := grpc.NewClient(os.Getenv("TURN_ADDR"))
+	later = append(later, func() { conn.Invoke(nil, "/shop.Shop/Get", err, nil) })
+	goto again
+}
+
+// A dial that declares the variable has no such code before it.
+func declared() func() {
+	conn, err := grpc.NewClient(os.Getenv("NEW_ADDR"))
+	return func() { pb.NewNewClient(conn).Get(err) }
+}

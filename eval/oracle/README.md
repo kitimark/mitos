@@ -65,6 +65,9 @@ eval/oracle/refresh.sh --check
   | GoGrpcClient | `grpc.client-call` | `client` for a variable, `package`, `constructor`, `receiver` for a variable, `method` |
   | | `grpc.client-gap` | `constructor` |
   | | `grpc.raw-call` | `receiver` when a name stands before the last dot, `call` |
+  | GoGrpcConn | `grpc.connection` | `dial`, `conn`, `key`, `constructor` for a constructor call, `use` |
+  | | `grpc.connection-gap` | `constructor` for a constructor call, `use` |
+  | | `go.main` | `package` |
   | GoGrpcServer | `grpc.registration` | `package` when the call names one, `register` |
   | | `grpc.registration-gap`, `grpc.handler-gap` | `register` |
   | | `grpc.handler` | `register`, `package` when the type has one, `type` |
@@ -149,6 +152,27 @@ them.
     gap too, and a `NewAClient` alone is not.
   - A `grpc.raw-call` is any call `….Invoke(…)` with at least four arguments or `….NewStream(…)` with
     at least three. Nothing says that the receiver is a gRPC connection.
+- **GoGrpcConn** (`gogrpcconn.go`): the same reading of names and forms.
+  - A file whose package clause is `main` gives one `go.main`.
+  - A file that imports `google.golang.org/grpc`, under any name, also `_` and `.`, gives one row for each
+    use of a connection. A use is a constructor call, as for GoGrpcClient, or a raw call `r.Invoke(…)` or
+    `a.r.Invoke(…)`, whose receiver has a name. `use` is the first token of the constructor's argument, as
+    the source spells it, or the name `r`. A file without that import gives neither row.
+  - A use is a `grpc.connection` when its whole argument or receiver is a variable `x` that a dial before it
+    sets. A dial is `x, err := grpc.NewClient(os.Getenv("KEY"), …)`, a statement of its own in a block or a
+    clause body, also after a label. `Dial` counts too, and `DialContext`, whose target is its second
+    argument. `x` may be new or, as `:=` allows, a variable of the same scope: a parameter or a named
+    result counts. `grpc` and `os` are the names that the file's imports give the two packages, where nothing
+    shadows them. A dot import gives none. The key is one string literal that is not empty, and `key` is its
+    value. Each argument after the target is exactly `grpc.WithTransportCredentials(…)`, and none is
+    spread as `opts...`.
+  - Every other use is a `grpc.connection-gap`. So is one whose `x` other code may set. A change of `x` is an
+    assignment to `x` or `*x`, in a `range` or a `select` too, or `&x`, and `&*x` is none. Any change after
+    the dial counts, also one after the use. Before the dial, only `&x` counts, and a change in a function
+    literal that does not hold the dial: the dial overwrites the others.
+  - When the dial sets a variable that was there before, a use in a function literal that does not hold the
+    dial is a gap too. The literal can run after a `return` has set a named result, or after a `goto` has led
+    back to an assignment before the dial.
 - **GoGrpcServer** (`gogrpcserver.go`): the same reading of names and forms.
   - A call `Register…Server(…)` or `q.Register…Server(…)` is a `grpc.registration`, and one through
     another selector, or of a name `Register…Server` that the file declares as a variable, a
@@ -304,20 +328,21 @@ imports and their Lake providers. `refresh.sh` does not write them either.
 of three Lean declarations, with their proof dependencies. `refresh.sh` does not write them either.
 
 **The upstream files.** [`testdata/upstream/`](testdata/upstream/) checks the oracles of
-DeployBinding, GhaUses, GoEnv, GoGrpcClient, GoGrpcServer, GoGrpcStub, GoImport, GoMod, LeanImport
-and ProtoRpc on files of the
+DeployBinding, GhaUses, GoEnv, GoGrpcClient, GoGrpcConn, GoGrpcServer, GoGrpcStub, GoImport, GoMod,
+LeanImport and ProtoRpc on files of the
 pinned repositories, such as Kubernetes, grpc-go, argo-cd, etcd, Prometheus, the GitHub CLI, Traefik,
 Mathlib and Batteries.
 The model corpora hold only cases written here, so no upstream file is committed. Each model has a
 folder `<M>/`: its `pins.tsv` names each file by its commit, path, blob and licence,
 `trace/fetch-pins.sh` puts the files in `<M>/repos/`, which Git ignores, and `want.tsv` lists the
 rows that the oracle reads, with the file's `repository/path` as the case. `TestUpstream`, which
-`test.sh` runs, compares them for the eight oracles of this module, and `protorpc/`'s `TestUpstream`,
+`test.sh` runs, compares them for the nine oracles of this module, and `protorpc/`'s `TestUpstream`,
 run by hand as above, compares ProtoRpc. For GoMod the repository column is the case of
 `eval/diff/pins.tsv`: `mitos-diff pins` checks each fetched `go.mod` against its pinned hash,
 `mitos-diff --refresh-upstream` writes its `want.tsv`, and `scan-report --pinned` takes the designated
 files from its `pins.tsv`. No file of DeployBinding has the form that it reads, so four give no row, and
-one, whose prose holds both words, gives a gap. Gate 7 does not run a plugin on these files.
+one, whose prose holds both words, gives a gap. No file of GoGrpcConn dials the value of an environment
+variable, so they give gaps and no connection. Gate 7 does not run a plugin on these files.
 
 **The Lean impact labels.** [`leanimpact/`](leanimpact/README.md) holds the hand labels of Lean import
 paths and module impact. `refresh.sh` does not write them either.

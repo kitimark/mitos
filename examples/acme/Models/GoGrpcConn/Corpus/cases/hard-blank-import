@@ -1,0 +1,15 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/grpc"
+	"example.test/shop/pb"
+	_ "google.golang.org/grpc"
+)
+
+func blank() any {
+	conn, err := grpc.NewClient(os.Getenv("BLANK_ADDR"))
+	check(err)
+	return pb.NewBlankClient(conn)
+}

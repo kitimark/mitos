@@ -1,0 +1,281 @@
+# case	type	field=text...
+hard-alias	grpc.connection	dial=Dial	conn=e	key=E_ADDR	constructor=NewEClient	use=e
+hard-alias	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+hard-alias	grpc.connection-gap	constructor=NewBClient	use=b
+hard-alias	grpc.connection-gap	constructor=NewCClient	use=c
+hard-alias	grpc.connection-gap	constructor=NewDClient	use=d
+hard-blank-import	grpc.connection-gap	constructor=NewBlankClient	use=conn
+hard-bom	go.main	package=main
+hard-bom	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewShopClient	use=conn
+hard-bracketed	grpc.connection	dial=NewClient	conn=other	key=VALUE_ADDR	constructor=NewValueClient	use=other
+hard-bracketed	grpc.connection-gap	constructor=NewAddressClient	use=conn
+hard-bracketed	grpc.connection-gap	constructor=NewDeeperClient	use=conn
+hard-bracketed	grpc.connection-gap	constructor=NewResultClient	use=conn
+hard-clauses	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewAClient	use=conn
+hard-clauses	grpc.connection	dial=NewClient	conn=conn	key=C_ADDR	constructor=NewCClient	use=conn
+hard-clauses	grpc.connection	dial=NewClient	conn=conn	key=D_ADDR	constructor=NewDClient	use=conn
+hard-clauses	grpc.connection	dial=NewClient	conn=conn	key=G_ADDR	constructor=NewGClient	use=conn
+hard-clauses	grpc.connection-gap	constructor=NewBClient	use=conn
+hard-clauses	grpc.connection-gap	constructor=NewEClient	use=conn
+hard-clauses	grpc.connection-gap	constructor=NewFClient	use=conn
+hard-clauses	grpc.connection-gap	constructor=NewHClient	use=conn
+hard-clauses	grpc.connection-gap	constructor=NewIClient	use=conn
+hard-closures	grpc.connection	dial=NewClient	conn=conn	key=CONN_ADDR	constructor=NewDeepClient	use=conn
+hard-closures	grpc.connection	dial=NewClient	conn=conn	key=CONN_ADDR	constructor=NewGoClient	use=conn
+hard-closures	grpc.connection	dial=NewClient	conn=conn	key=INNER_ADDR	constructor=NewInnerClient	use=conn
+hard-closures	grpc.connection	dial=NewClient	conn=conn	key=SHARED_ADDR	constructor=NewSharedClient	use=conn
+hard-closures	grpc.connection	dial=NewClient	conn=held	key=HELD_ADDR	constructor=NewHeldClient	use=held
+hard-closures	grpc.connection-gap	constructor=NewLostClient	use=lost
+hard-closures	grpc.connection-gap	constructor=NewNextClient	use=conn
+hard-comments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLastClient	use=conn
+hard-comments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewShopClient	use=conn
+hard-comments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	use=conn
+hard-comments	grpc.connection-gap	constructor=NewBlockClient	use=conn
+hard-comments	grpc.connection-gap	constructor=NewOtherClient	use=other
+hard-constructor-arguments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewBareClient	use=conn
+hard-constructor-arguments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewCommentClient	use=conn
+hard-constructor-arguments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewDeepClient	use=conn
+hard-constructor-arguments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLinesClient	use=conn
+hard-constructor-arguments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLocalClient	use=conn
+hard-constructor-arguments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewPickedClient	use=conn
+hard-constructor-arguments	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewWholeClient	use=conn
+hard-constructor-arguments	grpc.connection-gap	constructor=NewAddressClient	use=&
+hard-constructor-arguments	grpc.connection-gap	constructor=NewAssertClient	use=conn
+hard-constructor-arguments	grpc.connection-gap	constructor=NewCallClient	use=dial
+hard-constructor-arguments	grpc.connection-gap	constructor=NewConvertClient	use=grpc
+hard-constructor-arguments	grpc.connection-gap	constructor=NewDereferenceClient	use=*
+hard-constructor-arguments	grpc.connection-gap	constructor=NewFieldClient	use=s
+hard-constructor-arguments	grpc.connection-gap	constructor=NewFuncClient	use=func
+hard-constructor-arguments	grpc.connection-gap	constructor=NewIndexClient	use=conns
+hard-constructor-arguments	grpc.connection-gap	constructor=NewLiteralClient	use=wrapped
+hard-constructor-arguments	grpc.connection-gap	constructor=NewLocalClient	use=conn
+hard-constructor-arguments	grpc.connection-gap	constructor=NewMapClient	use=map
+hard-constructor-arguments	grpc.connection-gap	constructor=NewMethodClient	use=conn
+hard-constructor-arguments	grpc.connection-gap	constructor=NewMinusClient	use=-
+hard-constructor-arguments	grpc.connection-gap	constructor=NewNilClient	use=nil
+hard-constructor-arguments	grpc.connection-gap	constructor=NewNumberClient	use=7001
+hard-constructor-arguments	grpc.connection-gap	constructor=NewOwnFieldClient	use=conn
+hard-constructor-arguments	grpc.connection-gap	constructor=NewParenClient	use=(
+hard-constructor-arguments	grpc.connection-gap	constructor=NewRawTextClient	use=`orders:80`
+hard-constructor-arguments	grpc.connection-gap	constructor=NewReceiveClient	use=<-
+hard-constructor-arguments	grpc.connection-gap	constructor=NewReferenceClient	use=&
+hard-constructor-arguments	grpc.connection-gap	constructor=NewRuneClient	use='c'
+hard-constructor-arguments	grpc.connection-gap	constructor=NewSliceClient	use=[
+hard-constructor-arguments	grpc.connection-gap	constructor=NewTextClient	use="dns:///orders:80"
+hard-crlf	go.main	package=main
+hard-crlf	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewShopClient	use=conn
+hard-crlf	grpc.connection	dial=NewClient	conn=raw	key=RAW_ADDR	use=raw
+hard-dial-functions	grpc.connection	dial=Dial	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+hard-dial-functions	grpc.connection	dial=DialContext	conn=b	key=B_ADDR	constructor=NewBClient	use=b
+hard-dial-functions	grpc.connection	dial=DialContext	conn=c	key=C_ADDR	constructor=NewCClient	use=c
+hard-dial-functions	grpc.connection	dial=NewClient	conn=h	key=H_ADDR	constructor=NewHClient	use=h
+hard-dial-functions	grpc.connection-gap	constructor=NewDClient	use=d
+hard-dial-functions	grpc.connection-gap	constructor=NewEClient	use=e
+hard-dial-functions	grpc.connection-gap	constructor=NewFClient	use=f
+hard-dial-functions	grpc.connection-gap	constructor=NewGClient	use=g
+hard-dial-functions	grpc.connection-gap	constructor=NewIClient	use=i
+hard-dot-import	grpc.connection	dial=NewClient	conn=d	key=D_ADDR	constructor=NewDClient	use=d
+hard-dot-import	grpc.connection-gap	constructor=NewAClient	use=a
+hard-dot-import	grpc.connection-gap	constructor=NewBClient	use=b
+hard-dot-import	grpc.connection-gap	constructor=NewCClient	use=c
+hard-functions	grpc.connection	dial=NewClient	conn=conn	key=ORDERS_ADDR	constructor=NewOrdersClient	use=conn
+hard-functions	grpc.connection	dial=NewClient	conn=conn	key=STOCK_ADDR	constructor=NewStockClient	use=conn
+hard-functions	grpc.connection-gap	constructor=NewEarlyClient	use=conn
+hard-functions	grpc.connection-gap	constructor=NewRatesClient	use=conn
+hard-functions	grpc.connection-gap	constructor=NewSelfClient	use=conn
+hard-functions	grpc.connection-gap	constructor=NewWrappedClient	use=conn
+hard-generic	grpc.connection	dial=NewClient	conn=conn	key=OPEN_ADDR	constructor=NewOpenClient	use=conn
+hard-generic	grpc.connection-gap	constructor=NewLinkClient	use=l
+hard-generic	grpc.connection-gap	constructor=NewOneClient	use=one
+hard-generic	grpc.connection-gap	constructor=NewPoolClient	use=made
+hard-goto	grpc.connection	dial=NewClient	conn=conn	key=OUTER_ADDR	constructor=NewOuterClient	use=conn
+hard-goto	grpc.connection	dial=NewClient	conn=conn	key=RETRY_ADDR	constructor=NewRetryClient	use=conn
+hard-goto	grpc.connection-gap	constructor=NewLastClient	use=last
+hard-headers	grpc.connection	dial=NewClient	conn=conn	key=BODY_ADDR	constructor=NewBodyClient	use=conn
+hard-headers	grpc.connection	dial=NewClient	conn=conn	key=PLAIN_ADDR	constructor=NewPlainClient	use=conn
+hard-headers	grpc.connection-gap	constructor=NewElseClient	use=conn
+hard-headers	grpc.connection-gap	constructor=NewForClient	use=conn
+hard-headers	grpc.connection-gap	constructor=NewIfClient	use=conn
+hard-headers	grpc.connection-gap	constructor=NewSwitchClient	use=conn
+hard-headers	grpc.connection-gap	constructor=NewWrapClient	use=conn
+hard-key-literals	grpc.connection	dial=NewClient	conn=comment	key=//ADDR /* x */	constructor=NewCommentClient	use=comment
+hard-key-literals	grpc.connection	dial=NewClient	conn=escape	key=ESCAPE_ADDR	constructor=NewEscapeClient	use=escape
+hard-key-literals	grpc.connection	dial=NewClient	conn=odd	key=a.b-c=d, e)	constructor=NewOddClient	use=odd
+hard-key-literals	grpc.connection	dial=NewClient	conn=quote	key=A"B	constructor=NewQuoteClient	use=quote
+hard-key-literals	grpc.connection	dial=NewClient	conn=raw	key=RAW_ADDR	constructor=NewRawClient	use=raw
+hard-key-literals	grpc.connection	dial=NewClient	conn=slash	key=A\x41	constructor=NewSlashClient	use=slash
+hard-key-literals	grpc.connection	dial=NewClient	conn=space	key= SPACE_ADDR 	constructor=NewSpaceClient	use=space
+hard-key-literals	grpc.connection-gap	constructor=NewEmptyClient	use=empty
+hard-key-literals	grpc.connection-gap	constructor=NewEmptyRawClient	use=emptyRaw
+hard-library	grpc.connection-gap	constructor=NewStatusClient	use=c
+hard-library	grpc.connection-gap	constructor=NewStatusClient	use=conn
+hard-library	grpc.connection-gap	use=conn
+hard-loops	grpc.connection	dial=NewClient	conn=conn	key=EACH_ADDR	constructor=NewEachClient	use=conn
+hard-loops	grpc.connection	dial=NewClient	conn=conn	key=ONCE_ADDR	constructor=NewOnceClient	use=conn
+hard-loops	grpc.connection	dial=NewClient	conn=kept	key=KEPT_ADDR	constructor=NewKeptClient	use=kept
+hard-loops	grpc.connection-gap	constructor=NewKeyClient	use=key
+hard-loops	grpc.connection-gap	constructor=NewLastClient	use=last
+hard-loops	grpc.connection-gap	constructor=NewRangeClient	use=conn
+hard-loops	grpc.connection-gap	constructor=NewTurnClient	use=turn
+hard-main-clause	go.main	package=main
+hard-main-clause	grpc.connection-gap	constructor=NewShopClient	use=grpc
+hard-named-results	grpc.connection	dial=NewClient	conn=conn	key=NESTED_ADDR	constructor=NewNestedClient	use=conn
+hard-named-results	grpc.connection	dial=NewClient	conn=conn	key=OPEN_ADDR	constructor=NewOpenClient	use=conn
+hard-named-results	grpc.connection-gap	constructor=NewAssignedClient	use=conn
+hard-named-results	grpc.connection-gap	constructor=NewNilClient	use=conn
+hard-newlines	go.main	package=main
+hard-newlines	grpc.connection	dial=Dial	conn=conn	key=D_ADDR	constructor=NewDClient	use=conn
+hard-newlines	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewAClient	use=conn
+hard-newlines	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewLastClient	use=conn
+hard-newlines	grpc.connection	dial=NewClient	conn=conn	key=B_ADDR	constructor=NewBClient	use=conn
+hard-newlines	grpc.connection	dial=NewClient	conn=conn	key=B_ADDR	use=conn
+hard-newlines	grpc.connection-gap	constructor=NewCClient	use=conn
+hard-no-import	go.main	package=main
+hard-none	go.main	package=main
+hard-options	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+hard-options	grpc.connection-gap	constructor=NewBClient	use=b
+hard-options	grpc.connection-gap	constructor=NewCClient	use=c
+hard-options	grpc.connection-gap	constructor=NewDClient	use=d
+hard-options	grpc.connection-gap	constructor=NewEClient	use=e
+hard-options	grpc.connection-gap	constructor=NewFClient	use=f
+hard-options	grpc.connection-gap	constructor=NewGClient	use=g
+hard-options	grpc.connection-gap	constructor=NewHClient	use=h
+hard-options	grpc.connection-gap	constructor=NewIClient	use=i
+hard-options	grpc.connection-gap	constructor=NewJClient	use=j
+hard-options	grpc.connection-gap	constructor=NewKClient	use=k
+hard-options	grpc.connection-gap	constructor=NewLClient	use=l
+hard-options-nested	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+hard-options-nested	grpc.connection	dial=NewClient	conn=b	key=B_ADDR	constructor=NewBClient	use=b
+hard-options-nested	grpc.connection	dial=NewClient	conn=conn	key=CERT_ADDR	constructor=NewCertClient	use=conn
+hard-options-nested	grpc.connection-gap	constructor=NewCClient	use=c
+hard-options-nested	grpc.connection-gap	use=conn
+hard-other-package	grpc.connection	dial=NewClient	conn=conn	key=MAINTENANCE_ADDR	constructor=NewMaintenanceClient	use=conn
+hard-package-level	grpc.connection	dial=NewClient	conn=conn	key=DIAL_ADDR	constructor=NewDialClient	use=conn
+hard-package-level	grpc.connection	dial=NewClient	conn=conn	key=LOCAL_ADDR	constructor=NewLocalClient	use=conn
+hard-package-level	grpc.connection	dial=NewClient	conn=conn	key=LOCAL_ADDR	use=conn
+hard-package-level	grpc.connection-gap	constructor=NewLaterClient	use=later
+hard-package-level	grpc.connection-gap	constructor=NewReadClient	use=conn
+hard-package-level	grpc.connection-gap	constructor=NewTableClient	use=conn
+hard-package-level	grpc.connection-gap	constructor=NewTopClient	use=conn
+hard-parameters	grpc.connection	dial=NewClient	conn=conn	key=AGAIN_ADDR	constructor=NewAgainClient	use=conn
+hard-parameters	grpc.connection	dial=NewClient	conn=conn	key=INNER_ADDR	constructor=NewInnerClient	use=conn
+hard-parameters	grpc.connection	dial=NewClient	conn=conn	key=LITERAL_ADDR	constructor=NewCapturedClient	use=conn
+hard-parameters	grpc.connection-gap	constructor=NewFilledClient	use=conn
+hard-parameters	grpc.connection-gap	constructor=NewGivenClient	use=conn
+hard-parameters	grpc.connection-gap	constructor=NewGroupedClient	use=conn
+hard-parameters	grpc.connection-gap	constructor=NewLiteralClient	use=conn
+hard-parameters	grpc.connection-gap	constructor=NewOtherClient	use=other
+hard-parameters	grpc.connection-gap	constructor=NewOuterClient	use=conn
+hard-parameters	grpc.connection-gap	constructor=NewPlainClient	use=conn
+hard-parameters	grpc.connection-gap	constructor=NewVariadicClient	use=conn
+hard-passed-on	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewDeferClient	use=conn
+hard-passed-on	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewFirstClient	use=conn
+hard-passed-on	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewLastClient	use=conn
+hard-passed-on	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewShopClient	use=conn
+hard-passed-on	grpc.connection-gap	constructor=NewCopyClient	use=other
+hard-passed-on	grpc.connection-gap	constructor=NewDirectClient	use=must
+hard-passed-on	grpc.connection-gap	constructor=NewFieldClient	use=s
+hard-passed-on	grpc.connection-gap	constructor=NewOpenedClient	use=conn
+hard-pointers	grpc.connection	dial=NewClient	conn=f	key=F_ADDR	constructor=NewFClient	use=f
+hard-pointers	grpc.connection-gap	constructor=NewAClient	use=a
+hard-pointers	grpc.connection-gap	constructor=NewBClient	use=b
+hard-pointers	grpc.connection-gap	constructor=NewCClient	use=c
+hard-pointers	grpc.connection-gap	constructor=NewDClient	use=d
+hard-pointers	grpc.connection-gap	constructor=NewEClient	use=e
+hard-pointers	grpc.connection-gap	constructor=NewHClient	use=h
+hard-raw-calls	grpc.connection	dial=DialContext	conn=lines	key=LINES_ADDR	use=lines
+hard-raw-calls	grpc.connection	dial=NewClient	conn=conn	key=PROXY_ADDR	use=conn
+hard-raw-calls	grpc.connection-gap	use=first
+hard-raw-calls	grpc.connection-gap	use=grpc
+hard-raw-calls	grpc.connection-gap	use=lost
+hard-raw-calls	grpc.connection-gap	use=next
+hard-raw-calls	grpc.connection-gap	use=own
+hard-raw-calls	grpc.connection-gap	use=stream
+hard-reassigned-after	grpc.connection	dial=NewClient	conn=g	key=G2_ADDR	constructor=NewG2Client	use=g
+hard-reassigned-after	grpc.connection	dial=NewClient	conn=i	key=I_ADDR	constructor=NewIClient	use=i
+hard-reassigned-after	grpc.connection-gap	constructor=NewAClient	use=a
+hard-reassigned-after	grpc.connection-gap	constructor=NewBClient	use=b
+hard-reassigned-after	grpc.connection-gap	constructor=NewCClient	use=c
+hard-reassigned-after	grpc.connection-gap	constructor=NewDClient	use=d
+hard-reassigned-after	grpc.connection-gap	constructor=NewEClient	use=e
+hard-reassigned-after	grpc.connection-gap	constructor=NewELateClient	use=e
+hard-reassigned-after	grpc.connection-gap	constructor=NewFClient	use=f
+hard-reassigned-after	grpc.connection-gap	constructor=NewG1Client	use=g
+hard-reassigned-after	grpc.connection-gap	constructor=NewHClient	use=h
+hard-reassigned-before	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+hard-reassigned-before	grpc.connection	dial=NewClient	conn=b	key=B_ADDR	constructor=NewBClient	use=b
+hard-reassigned-before	grpc.connection	dial=NewClient	conn=d	key=D_ADDR	constructor=NewDClient	use=d
+hard-reassigned-before	grpc.connection	dial=NewClient	conn=e	key=E_ADDR	constructor=NewEClient	use=e
+hard-reassigned-before	grpc.connection-gap	constructor=NewCClient	use=c
+hard-reassigned-before	grpc.connection-gap	constructor=NewEachClient	use=b
+hard-reassigned-before	grpc.connection-gap	constructor=NewFClient	use=f
+hard-reassigned-before	grpc.connection-gap	constructor=NewOldClient	use=a
+hard-run-late	grpc.connection	dial=NewClient	conn=conn	key=NEW_ADDR	constructor=NewNewClient	use=conn
+hard-run-late	grpc.connection	dial=NewClient	conn=conn	key=RESULT_ADDR	constructor=NewDirectClient	use=conn
+hard-run-late	grpc.connection-gap	constructor=NewDeferredClient	use=conn
+hard-run-late	grpc.connection-gap	use=conn
+hard-service	go.main	package=main
+hard-service	grpc.connection	dial=NewClient	conn=ordersConn	key=ORDERS_ADDR	constructor=NewOrdersClient	use=ordersConn
+hard-service	grpc.connection	dial=NewClient	conn=stockConn	key=STOCK_ADDR	constructor=NewStockClient	use=stockConn
+hard-shadowed-conn	grpc.connection	dial=NewClient	conn=conn	key=MAIN_ADDR	constructor=NewMainClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewBackupClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewEachClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewHeaderClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewParameterClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewResultClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewSecondClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewTypeClient	use=conn
+hard-shadowed-conn	grpc.connection-gap	constructor=NewVarClient	use=conn
+hard-shadowed-package	grpc.connection	dial=NewClient	conn=conn	key=C_ADDR	constructor=NewCClient	use=conn
+hard-shadowed-package	grpc.connection	dial=NewClient	conn=conn	key=D_ADDR	constructor=NewDClient	use=conn
+hard-shadowed-package	grpc.connection	dial=NewClient	conn=conn	key=G_ADDR	constructor=NewGClient	use=conn
+hard-shadowed-package	grpc.connection-gap	constructor=NewAClient	use=conn
+hard-shadowed-package	grpc.connection-gap	constructor=NewBClient	use=conn
+hard-shadowed-package	grpc.connection-gap	constructor=NewEClient	use=other
+hard-shadowed-package	grpc.connection-gap	constructor=NewFClient	use=conn
+hard-shadowed-package	grpc.connection-gap	constructor=NewHClient	use=conn
+hard-sibling-blocks	grpc.connection	dial=Dial	conn=conn	key=FAST_ADDR	constructor=NewRatesClient	use=conn
+hard-sibling-blocks	grpc.connection	dial=NewClient	conn=conn	key=INNER_ADDR	constructor=NewInnerClient	use=conn
+hard-sibling-blocks	grpc.connection	dial=NewClient	conn=conn	key=ORDERS_ADDR	constructor=NewOrdersClient	use=conn
+hard-sibling-blocks	grpc.connection	dial=NewClient	conn=conn	key=STOCK_ADDR	constructor=NewStockClient	use=conn
+hard-sibling-blocks	grpc.connection-gap	constructor=NewLastClient	use=conn
+hard-sibling-blocks	grpc.connection-gap	constructor=NewOtherClient	use=conn
+hard-sibling-blocks	grpc.connection-gap	constructor=NewSlowRatesClient	use=conn
+hard-strings	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	constructor=NewShopClient	use=conn
+hard-strings	grpc.connection	dial=NewClient	conn=conn	key=SHOP_ADDR	use=conn
+hard-targets	grpc.connection	dial=NewClient	conn=q	key=Q_ADDR	constructor=NewQClient	use=q
+hard-targets	grpc.connection-gap	constructor=NewAClient	use=a
+hard-targets	grpc.connection-gap	constructor=NewBClient	use=b
+hard-targets	grpc.connection-gap	constructor=NewCClient	use=c
+hard-targets	grpc.connection-gap	constructor=NewDClient	use=d
+hard-targets	grpc.connection-gap	constructor=NewEClient	use=e
+hard-targets	grpc.connection-gap	constructor=NewFClient	use=f
+hard-targets	grpc.connection-gap	constructor=NewGClient	use=g
+hard-targets	grpc.connection-gap	constructor=NewHClient	use=h
+hard-targets	grpc.connection-gap	constructor=NewIClient	use=i
+hard-targets	grpc.connection-gap	constructor=NewJClient	use=j
+hard-targets	grpc.connection-gap	constructor=NewKClient	use=k
+hard-targets	grpc.connection-gap	constructor=NewLClient	use=l
+hard-targets	grpc.connection-gap	constructor=NewMClient	use=m
+hard-targets	grpc.connection-gap	constructor=NewNClient	use=n
+hard-targets	grpc.connection-gap	constructor=NewOClient	use=o
+hard-test-file	grpc.connection	dial=NewClient	conn=conn	key=LIVE_ORDERS_ADDR	constructor=NewOrdersClient	use=conn
+hard-test-file	grpc.connection-gap	constructor=NewOrdersClient	use=dial
+hard-unicode	grpc.connection	dial=NewClient	conn=_conn	key=主机	constructor=NewHostClient	use=_conn
+hard-unicode	grpc.connection	dial=NewClient	conn=conn	key=LÄDEN_ADDR	constructor=NewLadenClient	use=conn
+hard-unicode	grpc.connection	dial=NewClient	conn=connß	key=STRASSE_ADDR	constructor=NewStraßeClient	use=connß
+hard-unicode	grpc.connection	dial=NewClient	conn=соnn	key=ZWEITE_ADDR	constructor=NewZweiteClient	use=соnn
+hard-unicode	grpc.connection-gap	constructor=NewFremdClient	use=conn2
+hard-var-forms	grpc.connection	dial=NewClient	conn=d	key=D_ADDR	constructor=NewDClient	use=d
+hard-var-forms	grpc.connection	dial=NewClient	conn=h	key=H_ADDR	constructor=NewHClient	use=h
+hard-var-forms	grpc.connection-gap	constructor=NewAClient	use=a
+hard-var-forms	grpc.connection-gap	constructor=NewBClient	use=b
+hard-var-forms	grpc.connection-gap	constructor=NewCClient	use=c
+hard-var-forms	grpc.connection-gap	constructor=NewEClient	use=e
+hard-var-forms	grpc.connection-gap	constructor=NewFClient	use=f
+hard-var-forms	grpc.connection-gap	constructor=NewGClient	use=g
+hard-var-forms	grpc.connection-gap	constructor=NewIClient	use=all
+hard-var-forms	grpc.connection-gap	constructor=NewMClient	use=m
+hard-worker	go.main	package=main
+hard-worker	grpc.connection	dial=NewClient	conn=health	key=HEALTH_ADDR	constructor=NewHealthClient	use=health
+hard-worker	grpc.connection-gap	use=jobs

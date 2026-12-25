@@ -1,0 +1,15 @@
+package p
+
+import (
+	"os"
+
+	. "google.golang.org/grpc"
+)
+
+func f() {
+	conn, err := NewClient(os.Getenv("A_ADDR"))
+	pb.NewAClient(conn)
+	other, err := grpc.NewClient(os.Getenv("B_ADDR"))
+	pb.NewBClient(other)
+	use(err)
+}

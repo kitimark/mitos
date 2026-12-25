@@ -1,0 +1,40 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+type link[T any] struct {
+	conn *grpc.ClientConn
+	make func(grpc.ClientConnInterface) T
+}
+
+func open[T any, L ~[]T](build func(grpc.ClientConnInterface) T, _ L) (*link[T], error) {
+	conn, err := grpc.NewClient(os.Getenv("OPEN_ADDR"))
+	if err != nil {
+		return nil, err
+	}
+	pb.NewOpenClient(conn)
+	pb.NewTypedClient[T](conn)
+	conn.Invoke[T](nil, "/shop.Open/Get", nil, nil)
+	return &link[T]{conn: conn, make: build}, nil
+}
+
+func (l *link[T]) client() pb.LinkClient {
+	return pb.NewLinkClient(l.conn)
+}
+
+func generic[conn any](v conn) conn {
+	made, err := pool[conn]().dial(os.Getenv("POOL_ADDR"))
+	check(err)
+	pb.NewPoolClient(made)
+	one, err := grpc.NewClient[conn](os.Getenv("ONE_ADDR"))
+	check(err)
+	pb.NewOneClient(one)
+	return v
+}
+
+var orders, ordersErr = open[pb.OrdersClient, []pb.OrdersClient](pb.NewOrdersClient, nil)

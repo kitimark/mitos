@@ -1,0 +1,44 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func f() {
+	conn := early()
+	pb.NewAClient(conn)
+	{
+		conn, err := grpc.NewClient(os.Getenv("B_ADDR"))
+		pb.NewBClient(conn)
+		use(func() { pb.NewCClient(conn) }, err)
+	}
+	pb.NewDClient(conn)
+	{
+		conn, err := grpc.NewClient(os.Getenv("E_ADDR"))
+		if err == nil {
+			conn := other()
+			pb.NewEClient(conn)
+			conn = nil
+		}
+		pb.NewFClient(conn)
+	}
+	use(func(conn *grpc.ClientConn) { pb.NewGClient(conn) })
+	pb.NewHClient(late)
+	late, err := grpc.NewClient(os.Getenv("H_ADDR"))
+	pb.NewIClient(late)
+}
+
+func g() {
+	conn, err := grpc.NewClient(os.Getenv("J_ADDR"))
+	pb.NewJClient(conn)
+	use(err)
+}
+
+func h(late *grpc.ClientConn) {
+	pb.NewKClient(late)
+	late, err := grpc.NewClient(os.Getenv("K_ADDR"), grpc.WithTransportCredentials(pb.NewLClient(late)))
+	pb.NewMClient(late)
+	use(err)
+}

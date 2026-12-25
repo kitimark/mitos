@@ -1,0 +1,27 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func f(opts []grpc.DialOption) {
+	a, err := grpc.NewClient(os.Getenv("A_ADDR"), grpc.WithTransportCredentials(x), grpc.WithTransportCredentials(y(1, 2)))
+	pb.NewAClient(a)
+	b, err := grpc.NewClient(os.Getenv("B_ADDR"), opts...)
+	pb.NewBClient(b)
+	c, err := grpc.NewClient(os.Getenv("C_ADDR"), grpc.WithTransportCredentials(x), grpc.WithContextDialer(d))
+	pb.NewCClient(c)
+	d, err := grpc.NewClient(os.Getenv("D_ADDR"), grpc.WithBlock(), grpc.WithTransportCredentials(x))
+	pb.NewDClient(d)
+	e, err := grpc.NewClient(os.Getenv("E_ADDR"), own.WithTransportCredentials(x))
+	pb.NewEClient(e)
+	g, err := grpc.NewClient(os.Getenv("G_ADDR"), (grpc.WithTransportCredentials(x)))
+	pb.NewGClient(g)
+	h, err := grpc.NewClient(os.Getenv("H_ADDR"), grpc.WithTransportCredentials(x)...)
+	pb.NewHClient(h)
+	i, err := grpc.NewClient(os.Getenv("I_ADDR"), opts[0])
+	pb.NewIClient(i)
+	use(err)
+}

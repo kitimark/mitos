@@ -1,0 +1,58 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func pointers(ctx C, other *grpc.ClientConn) {
+	a, err := grpc.NewClient(os.Getenv("A_ADDR"))
+	check(err)
+	pb.NewAClient(a).Get(ctx)
+	swap(&a)
+
+	b, err := grpc.NewClient(os.Getenv("B_ADDR"))
+	check(err)
+	*b = *other
+	pb.NewBClient(b).Get(ctx)
+
+	c, err := grpc.NewClient(os.Getenv("C_ADDR"))
+	check(err)
+	pb.NewCClient(c).Get(ctx)
+	(*c) = grpc.ClientConn{}
+
+	d, err := grpc.NewClient(os.Getenv("D_ADDR"))
+	check(err)
+	pb.NewDClient(d).Get(ctx)
+	for p := &(d); p != nil; p = nil {
+	}
+
+	var e *grpc.ClientConn
+	keep(&e)
+	e, eErr := grpc.NewClient(os.Getenv("E_ADDR"))
+	check(eErr)
+	pb.NewEClient(e).Get(ctx)
+
+	f, err := grpc.NewClient(os.Getenv("F_ADDR"))
+	check(err)
+	pb.NewFClient(f).Get(ctx)
+	g, mask := *f, 6&bits(f)
+	use(g, mask, 7*size(f), &g, bits(f)&^1)
+	*f.count = 1
+	use(&f.count)
+	if ok := true && f != nil; ok {
+		{
+			f := other
+			use(&f)
+			*f = g
+		}
+	}
+
+	h, err := grpc.NewClient(os.Getenv("H_ADDR"))
+	check(err)
+	pb.NewHClient(h).Get(ctx)
+	use(mask & *h.count)
+	*(h) = *other
+}

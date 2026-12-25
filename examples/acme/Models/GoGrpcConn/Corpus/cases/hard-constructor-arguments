@@ -1,0 +1,60 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func arguments(ctx C, s *shop, conns []*grpc.ClientConn, ch chan *grpc.ClientConn) {
+	conn, err := grpc.NewClient(os.Getenv("SHOP_ADDR"))
+	check(err)
+	pb.NewWholeClient(conn)
+	pb.NewLinesClient(
+		conn,
+	)
+	pb.NewCommentClient( /* s.conn */ conn /* , nil */)
+	pb.NewFieldClient(s.conn)
+	pb.NewOwnFieldClient(conn.Inner)
+	pb.NewIndexClient(conns[0])
+	pb.NewCallClient(dial(conn))
+	pb.NewMethodClient(conn.Clone())
+	pb.NewAddressClient(&wrapped{conn})
+	pb.NewReferenceClient(&s.link)
+	pb.NewParenClient((conn))
+	pb.NewReceiveClient(<-ch)
+	pb.NewDereferenceClient(*s.ref)
+	pb.NewAssertClient(conn.(grpc.ClientConnInterface))
+	pb.NewConvertClient(grpc.ClientConnInterface(conn))
+	pb.NewLiteralClient(wrapped{conn: conn})
+	pb.NewSliceClient([]*grpc.ClientConn{conn}[0])
+	pb.NewMapClient(map[string]*grpc.ClientConn{"a": conn}["a"])
+	pb.NewFuncClient(func() *grpc.ClientConn { return conn }())
+	pb.NewTextClient("dns:///orders:80")
+	pb.NewRawTextClient(`orders:80`)
+	pb.NewNumberClient(7001)
+	pb.NewRuneClient('c')
+	pb.NewNilClient(nil)
+	pb.NewMinusClient(-1)
+	pb.NewNoneClient()
+	pb.NewTwoClient(conn, nil)
+	pb.NewClient(conn)
+	pb.NewClientSet(conn)
+	pb.NewOptionClient[*grpc.ClientConn](conn)
+	pb.newPrivateClient(conn)
+	NewBareClient(conn)
+	s.gen.NewDeepClient(conn)
+	s.pick(ctx).NewPickedClient(conn)
+	(pb.NewWrappedClient)(conn)
+	build := pb.NewValueClient
+	build(conn)
+	NewLocalClient(conn)
+	NewConvertedClient(conn)
+}
+
+func NewLocalClient(conn grpc.ClientConnInterface) pb.LocalClient {
+	return pb.NewLocalClient(conn)
+}
+
+type NewConvertedClient *grpc.ClientConn
