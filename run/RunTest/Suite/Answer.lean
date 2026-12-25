@@ -182,6 +182,7 @@ def generated := [("grpc.stub-method", [("package", "pb"), ("constructor", "NewS
 def traced (releases : List Snapshot.Release) (lacking : List String := []) : Gathered :=
   let shapes := client ++ required ++ generated
   let types := (Respond.Trace.view.needs.filter (!lacking.contains ·)).map fun name =>
+    (goModule.find? (·.name == name)).getD <|
     let fields := ((shapes.lookup name).getD [("x", "")]).map (·.1)
     ({ name, scope := .runtime, site := fields.headD "", shapes := [{ fields }] } : ObsType)
   { repos := [⟨webRepo.name, webRepo.url, webRepo.commit, webRepo.licence, 0, [], []⟩,
