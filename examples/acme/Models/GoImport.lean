@@ -1,8 +1,7 @@
 module
 
 public import Mitos.Core
-public import Models.GoFiles
-public import Models.GoLex
+public import Models.GoImportSection
 
 @[expose] public section
 
@@ -36,28 +35,10 @@ does (`eval/oracle/goimport.go`); that no module holds `C` is the resolver's bus
 
 namespace Models.GoImport
 
-open Models.GoLex
+open Models.GoLex Models.GoImportSection
 
-/-- A `.go` file, in the class the Go file policy gives its path. -/
-def classify (path : String) : Mitos.FileClass :=
-  if ".go".toList.isSuffixOf path.toList then GoFiles.policy path else .other
-
-theorem classify_cases :
-    ["main.go", "pkg/server_test.go", "internal/gen/x.go", "examples/x.go", "api/x.pb.go",
-      "vendor/a/x.go", "testdata/x.go", "_x/x.go", "go.mod", "vendor/modules.txt", "main.go.orig",
-      "go", "x.gox", "README"].map classify =
-    [.read .source, .read .test, .read .source, .read .example, .read .generated,
-      .excluded .vendored, .excluded .testdata, .excluded .ignored, .other, .other, .other,
-      .other, .other, .other] := by
-  decide
-
-/-- Every `.go` path is read or its exclusion is named. -/
-theorem classify_eq_other_iff {path : String} :
-    classify path = .other ↔ ".go".toList.isSuffixOf path.toList = false := by
-  unfold classify
-  cases ".go".toList.isSuffixOf path.toList
-  · simp only [Bool.false_eq_true, ite_false]
-  · simp only [ite_true, GoFiles.policy_ne_other, Bool.true_eq_false]
+/-- The class that the Go file policy gives the path. -/
+def classify (path : String) : Mitos.FileClass := GoImportSection.classify path
 
 /-- An import: its alias, when it has one, and its path. -/
 structure Entry where
@@ -65,27 +46,9 @@ structure Entry where
   path : Stretch
   deriving DecidableEq
 
-def Token.isAlias (t : Token) : Bool := t.kind == .ident || t.isPunct '.'
-
-/-- The token at position `j` is an import path: a string literal that follows `import`, or
-`import` and an alias, or that sits in the parentheses after an `import` and before their
-closing parenthesis. -/
-abbrev ImportPath (ts : List Token) (j : Nat) : Prop :=
-  ts[j]?.any Token.isString = true ∧
-  ∃ i < j, ts[i]?.any (Token.isWord "import") = true ∧
-    (j = i + 1 ∨
-     (j = i + 2 ∧ ts[i + 1]?.any Token.isAlias = true) ∨
-     (ts[i + 1]?.any (Token.isPunct '(') = true ∧
-       ∀ k < j, i + 1 < k → ts[k]?.any (Token.isPunct ')') = false))
-
-/-- The path of a literal that the model reads. -/
-def Token.path? (t : Token) : Option Stretch :=
-  t.plain?.filter fun p => !p.2.isEmpty
-
-/-- The alias that a token is, when it stands before a path. The keyword `import` is an identifier
-token, and no alias. -/
+/-- The alias that a token is, when it stands before a path. -/
 def Token.alias? (t : Token) : Option Stretch :=
-  if Token.isAlias t && !t.isWord "import" then some (t.start, t.text) else none
+  if t.isAlias then some (t.start, t.text) else none
 
 /-- The alias of a path at position `j`. -/
 def aliasAt (ts : List Token) : Nat → Option Stretch
@@ -122,10 +85,6 @@ theorem conforms (e : Entry) : Mitos.Conforms types (observation e) := by
 theorem site_observation (e : Entry) :
     Mitos.site? types (observation e) = some ⟨e.path.1, String.utf8Len e.path.2⟩ := by
   obtain ⟨_ | _, _⟩ := e <;> rfl
-
-theorem path?_start {t : Token} {p : Stretch} (h : Token.path? t = some p) :
-    p.1 = t.start + 1 :=
-  plain?_start (Option.filter_eq_some_iff.1 h).1
 
 theorem entryAt_token {ts : List Token} {j : Nat} {e : Entry} (h : entryAt ts j = some e) :
     ∃ t, ts[j]? = some t ∧ Token.path? t = some e.path ∧ aliasAt ts j = e.alias := by
