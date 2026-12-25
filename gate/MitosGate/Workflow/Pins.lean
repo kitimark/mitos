@@ -18,22 +18,23 @@ structure Inputs where
   ci : Doc
   land : Doc
   nightly : Doc
+  canary : Doc
   otherWorkflows : List Doc
 
 def Inputs.unprivilegedWorkflows (i : Inputs) : List Doc :=
-  [i.ci, i.nightly] ++ i.otherWorkflows
+  [i.ci, i.nightly, i.canary] ++ i.otherWorkflows
 
 def holds (i : Inputs) : Prop :=
   LandCommandPins.holds i.land = true ∧
     AppTokenPins.holds i.land i.unprivilegedWorkflows ∧
-    CiPins.holds i.ci ∧ ComparatorPins.holds i.nightly
+    CiPins.holds i.ci ∧ ComparatorPins.holds i.nightly i.canary
 
 def check (i : Inputs) : Except String Unit :=
   if !LandCommandPins.holds i.land then .error "mint.land" else
   match AppTokenPins.check i.land i.unprivilegedWorkflows, CiPins.check i.ci with
   | .error rule, _ => .error rule
   | _, .error rule => .error rule
-  | .ok (), .ok () => ComparatorPins.check i.nightly
+  | .ok (), .ok () => ComparatorPins.check i.nightly i.canary
 
 theorem check_sound (h : check i = .ok ()) : holds i := by
   unfold check at h
@@ -53,7 +54,7 @@ theorem check_no_unprivileged_mint (h : check i = .ok ()) :
   (check_sound h).2.1.2.2.2
 
 private def requiredNames : List String :=
-  ["land-command.yml", "ci.yml", "nightly.yml"]
+  ["land-command.yml", "ci.yml", "nightly.yml", "canary.yml"]
 
 def run (root : System.FilePath) : IO UInt32 := do
   let directory := root / ".github" / "workflows"
@@ -78,7 +79,8 @@ def run (root : System.FilePath) : IO UInt32 := do
   let some ci := files.lookup "ci.yml" | return 2
   let some land := files.lookup "land-command.yml" | return 2
   let some nightly := files.lookup "nightly.yml" | return 2
-  let inputs : Inputs := ⟨ci, land, nightly,
+  let some canary := files.lookup "canary.yml" | return 2
+  let inputs : Inputs := ⟨ci, land, nightly, canary,
     (files.filter fun entry => !requiredNames.contains entry.1).map Prod.snd⟩
   match check inputs with
   | .ok () => return 0

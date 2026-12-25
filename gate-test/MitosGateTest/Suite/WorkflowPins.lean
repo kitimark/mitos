@@ -283,7 +283,7 @@ def envChanges (indent : String) : List (String × String × String) :=
     ("empty", "env", "{}"),
     ("case", "EnV", "\n" ++ indent ++ "DATA: harmless") ]
 
-/-! ## The nightly workflow -/
+/-! ## The nightly and canary workflows -/
 
 def guard : String := "if [ -f core/Mitos/Proofs/Resolver.lean ]; then"
 def judged : String := "        run: lake exe mitos-gate core --paranoid\n"
@@ -464,8 +464,8 @@ def otherCases (root tmp : FilePath) : CheckM Unit := do
   k ("safe-" ++ judgeRule ++ "-name") "nightly.yml" (change · judge ("      - name: Judge\n" ++ judged))
   k ("safe-" ++ judgeRule ++ "-shell") "nightly.yml" (change · judge (judge ++ "        shell: bash\n"))
   for (name, old, replacement) in canaryMutations do
-    m ("nightly.canary-" ++ name) "nightly.yml" (change · old replacement) (refused "nightly.canary")
-  k "safe-nightly.canary-later-line" "nightly.yml"
+    m ("canary.comparator-" ++ name) "canary.yml" (change · old replacement) (refused "canary.comparator")
+  k "safe-canary.comparator-later-line" "canary.yml"
     (change · (canary ++ "          lake exe mitos-gate accept --all --judge\n") (canary ++ "          true\n"))
   k "safe-comment" "land-command.yml" (fun s => some ("# harmless comment\n" ++ s))
   k "safe-quoted-value" "land-command.yml" (change · "    timeout-minutes: 120" "    timeout-minutes: '120'")
@@ -576,7 +576,7 @@ def run (ctx : Context) : CheckM Unit := do
       added root tmp name "extra.yaml" text (refused rule)
     for (name, text) in closedMints do
       added root tmp ("mint-closed-" ++ name) "extra.yml" text (refused "mint.inventory")
-    for file in ["ci.yml", "nightly.yml"] do
+    for file in ["ci.yml", "nightly.yml", "canary.yml"] do
       mutated root tmp ("mint-in-" ++ file) file (fun s => some (s ++ removePrefix mint "jobs:"))
         (refused "mint.inventory")
     added root tmp "mint-retired-updater" "update-prs.yml" mint (refused "mint.inventory")
@@ -584,7 +584,7 @@ def run (ctx : Context) : CheckM Unit := do
     ciCases root tmp
     otherCases root tmp
     -- a required workflow that is missing, a directory where a file is expected, no directory
-    for name in ["land-command.yml", "ci.yml", "nightly.yml"] do
+    for name in ["land-command.yml", "ci.yml", "nightly.yml", "canary.yml"] do
       let dir ← bundle root tmp ("missing-" ++ name)
       IO.FS.removeFile (dir / ".github" / "workflows" / name)
       check root dir ("missing-" ++ name) (some "required workflow missing") 2

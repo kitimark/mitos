@@ -700,10 +700,9 @@ case_lock_failure() {
 }
 
 check_workflow() {
-  local nightly=$root/.github/workflows/nightly.yml
   local lanes=$root/.github/scripts/ci-lane.sh
   local canary phase1 setup lockstep
-  canary=$(awk 'BEGIN { p = 0 } /^  canary:/ { p = 1 } p' "$nightly")
+  canary=$(awk 'BEGIN { p = 0 } /^  canary:/ { p = 1 } p' "$root/.github/workflows/canary.yml")
   # grep -q and awk can exit on the first match. A piped writer can then fail under pipefail.
   grep -q 'for f in lean-toolchain examples/acme/lean-toolchain eval/mutants/lean-toolchain' <<<"$canary" \
     && { printf 'canary still rewrites three toolchain files\n' >&2; return 1; }

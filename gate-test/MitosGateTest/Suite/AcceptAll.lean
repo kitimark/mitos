@@ -139,12 +139,16 @@ def verifyAcceptance := "    gate-bin/mitos-gate accept-ci verify --shards \"$ac
 def runAcceptance := "  step \"Lint all plugins and judge this shard\" " ++
   "/usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard \"$1/$accept_shards\" --jobs \"$accept_jobs\" \"$out\""
 
-/-- What A10 finds wrong in the command's source, the live plugins, the workflows, the lane script
-and `nightly.yml`. The script test asked the same of `accept-plugins.sh`: no `PLUGINS` array, no
-`mitos-gate accept` but its own in a workflow or the lane script, the accept lane's exact step, and
-the nightly's two runs, one on the committed pins and one on the canary's. -/
+/-- The live `nightly.yml` and `canary.yml`. -/
+def nightlies (live : Tree) : String × String :=
+  ((live.workflows.lookup "nightly.yml").getD "", (live.workflows.lookup "canary.yml").getD "")
+
+/-- What A10 finds wrong in the command's source, the live plugins, the workflows, the lane script,
+`nightly.yml` and `canary.yml`. The script test asked the same of `accept-plugins.sh`: no `PLUGINS`
+array, no `mitos-gate accept` but its own in a workflow or the lane script, the accept lane's exact
+step, and one run in the nightly, on the committed pins, and one in the canary, on its own. -/
 def a10Problems (source : String) (plugins : List String) (workflows : List (String × String))
-    (lanes nightly : String) : List String :=
+    (lanes : String) (nightlies : String × String) : List String :=
   let named := plugins.filter fun p => has source ("\"" ++ p ++ "\"")
   let steps := [verifyAcceptance, runAcceptance]
   let (partition, rest) := (lanes.splitOn "\n").partition steps.contains
@@ -157,8 +161,9 @@ def a10Problems (source : String) (plugins : List String) (workflows : List (Str
   (if partition == steps then [] else ["the exact PR worker and verifier are required once each"]) ++
   (if (lanes.splitOn "\n").contains step then [] else
     ["the CI accept lane does not judge every plugin through accept --all --judge"]) ++
-  (if MitosGate.Base.Text.count "mitos-gate accept --all --judge".toList nightly.toList == 2 then []
-    else ["nightly and its canary do not each run accept --all --judge"])
+  (if [nightlies.1, nightlies.2].all fun text =>
+      MitosGate.Base.Text.count "mitos-gate accept --all --judge".toList text.toList == 1 then []
+    else ["nightly and canary do not each run accept --all --judge once"])
 
 /-! ## A16-lint: the script test's Python check, on the lane script and two workflows -/
 
@@ -455,8 +460,7 @@ def scriptCases (fx : Fx) (live : Tree) (source : String) (plugins : List String
     expectRun s!"A9 {mode} is a usage error" o 2 "usage:"
     noAccept fx s!"A9 ({mode})"
   -- A10
-  let ps := a10Problems source plugins live.workflows live.lanes
-    ((live.workflows.lookup "nightly.yml").getD "")
+  let ps := a10Problems source plugins live.workflows live.lanes (nightlies live)
   expect "A10 every workflow accepts through accept --all, which holds no plugin list"
     (ps.isEmpty && !plugins.isEmpty) s!"{ps}, live plugins {plugins}"
   -- A11 to A13: entries that are not plugins, in every mode
@@ -494,6 +498,8 @@ def scriptCases (fx : Fx) (live : Tree) (source : String) (plugins : List String
   let nightly := (live.workflows.lookup "nightly.yml").getD ""
   let lint := lintFirst live.lanes ((live.workflows.lookup "ci.yml").getD "") nightly
   expect "A16-lint judged builds require the lint step to succeed" lint.isNone s!"{lint}"
+  let canary := workflowProblem ".github/workflows/canary.yml" (nightlies live).2 []
+  expect "A16-lint the canary has no judged build without a lint step" canary.isNone s!"{canary}"
   -- A14, A15: --list and a third plugin
   fx.fresh
   let o ← gate fx ["--list"]
@@ -638,38 +644,38 @@ def newCases (fx : Fx) : CheckM Unit := do
 /-! ## The mutations of A10 and A16-lint -/
 
 def a10Mutations (live : Tree) (source : String) (plugins : List String) : CheckM Unit := do
-  let nightly := (live.workflows.lookup "nightly.yml").getD ""
+  let (nightly, canary) := nightlies live
   let direct := "lake exe mitos-gate accept --workspace examples/acme --plugin GoMod " ++
     "--model Models.GoMod.model --paranoid"
-  let cases : List (String × String × List (String × String) × String × String) :=
+  let cases : List (String × String × List (String × String) × String × String × String) :=
     [ ("X1 a plugin list in the command", source ++ "\ndef plugins : List String := [\"GoMod\"]\n",
-        live.workflows, live.lanes, nightly),
+        live.workflows, live.lanes, nightly, canary),
       ("X2 a workflow judges one plugin itself", source,
         live.workflows.map (fun (n, t) => if n == "nightly.yml" then
           (n, replaceOnce t "        run: lake exe mitos-gate accept --all --judge\n"
             s!"        run: lake exe mitos-gate accept --all --judge && {direct}\n") else (n, t)),
-        live.lanes, nightly),
+        live.lanes, nightly, canary),
       ("X3 the lane script judges one plugin itself", source, live.workflows,
-        replaceOnce live.lanes "accept() {\n" s!"accept() \{\n  {direct}\n", nightly),
+        replaceOnce live.lanes "accept() {\n" s!"accept() \{\n  {direct}\n", nightly, canary),
       ("X4 the accept lane judges no plugin", source, live.workflows,
         replaceOnce live.lanes "lake exe mitos-gate accept --all --judge\n"
-          "lake exe mitos-gate accept --all --lint-only\n", nightly),
+          "lake exe mitos-gate accept --all --lint-only\n", nightly, canary),
       ("X5 nightly judges no plugin", source, live.workflows, live.lanes,
         replaceOnce nightly "        run: lake exe mitos-gate accept --all --judge\n"
-          "        run: lake exe mitos-gate accept --all --list\n"),
-      ("X6 the canary judges no plugin", source, live.workflows, live.lanes,
-        replaceOnce nightly "          lake exe mitos-gate accept --all --judge\n"
+          "        run: lake exe mitos-gate accept --all --list\n", canary),
+      ("X6 the canary judges no plugin", source, live.workflows, live.lanes, nightly,
+        replaceOnce canary "          lake exe mitos-gate accept --all --judge\n"
           "          lake exe mitos-gate accept --all --list\n"),
       ("X7 the PR worker is absent", source, live.workflows,
-        replaceOnce live.lanes runAcceptance "  :", nightly),
+        replaceOnce live.lanes runAcceptance "  :", nightly, canary),
       ("X8 a second PR verifier", source, live.workflows,
-        live.lanes ++ "\n" ++ verifyAcceptance ++ "\n", nightly),
+        live.lanes ++ "\n" ++ verifyAcceptance ++ "\n", nightly, canary),
       ("X9 a direct judgment alongside the PR worker", source, live.workflows,
-        replaceOnce live.lanes runAcceptance (runAcceptance ++ "\n  " ++ direct), nightly) ]
-  for (name, src, wfs, lanes, n) in cases do
+        replaceOnce live.lanes runAcceptance (runAcceptance ++ "\n  " ++ direct), nightly, canary) ]
+  for (name, src, wfs, lanes, n, c) in cases do
     let changed := src != source || wfs.map (·.2) != live.workflows.map (·.2) || lanes != live.lanes ||
-      n != nightly
-    let ps := a10Problems src plugins wfs lanes n
+      n != nightly || c != canary
+    let ps := a10Problems src plugins wfs lanes (n, c)
     expect s!"A10 mutation {name} is rejected" (changed && ps.length == 1) s!"changed {changed}, {ps}"
 
 def lintMutations (live : Tree) : CheckM Unit := do

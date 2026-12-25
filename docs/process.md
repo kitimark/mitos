@@ -188,8 +188,10 @@ lane that `build` selected verifies; `gate`, the only required check, reads `pro
 each model corpus with its oracle (but `ProtoRpc` and `ToyRequire`, `eval/oracle/README.md`) and fails
 on any change, checks the go.mod pins online, runs
 `mitos scan` on the 13 pinned repositories, checks the 20 designated pairs with `scan-report`, scans
-again with `mitos verify --rescan` and re-reads every span with `run/check-evidence.sh`; mutation testing on the external kernels and the toolchain canary;
+again with `mitos verify --rescan` and re-reads every span with `run/check-evidence.sh`; mutation testing on the external kernels;
 and runs every lane on main, and ends red when that run does. Its `full` job starts with no built tree.
+The toolchain canary (`.github/workflows/canary.yml`) tries the next Lean once a day, so its failure
+does not turn the nightly red.
 
 An executable root declares a public `main`, because a private one links another `main` from the
 toolchain that exits 0.

@@ -52,16 +52,16 @@ private def jobRuns (d : Doc) (job : String) (accepts : String → Bool) : Bool 
   | none => false
 
 @[no_expose]
-def check (nightly : Doc) : Except String Unit :=
+def check (nightly canary : Doc) : Except String Unit :=
   if !jobRuns nightly "full" isCommand then .error "nightly.comparator"
-  else if !jobRuns nightly "canary" startsCanary then .error "nightly.canary"
+  else if !jobRuns canary "canary" startsCanary then .error "canary.comparator"
   else .ok ()
 
 def JobRuns (d : Doc) (job : String) (accepts : String → Bool) : Prop :=
   ∃ steps step, seqAt? d (stepsPath job) = some steps ∧ step ∈ steps ∧ runs accepts step = true
 
-def holds (nightly : Doc) : Prop :=
-  JobRuns nightly "full" isCommand ∧ JobRuns nightly "canary" startsCanary
+def holds (nightly canary : Doc) : Prop :=
+  JobRuns nightly "full" isCommand ∧ JobRuns canary "canary" startsCanary
 
 private theorem jobRuns_sound (h : jobRuns d job accepts = true) : JobRuns d job accepts := by
   unfold jobRuns at h
@@ -71,7 +71,7 @@ private theorem jobRuns_sound (h : jobRuns d job accepts = true) : JobRuns d job
     exact ⟨steps, step, hs, hm, hr⟩
   · simp at h
 
-theorem check_sound (h : check nightly = .ok ()) : holds nightly := by
+theorem check_sound (h : check nightly canary = .ok ()) : holds nightly canary := by
   unfold check at h
   repeat' split at h
   all_goals simp_all
