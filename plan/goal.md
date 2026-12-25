@@ -67,8 +67,8 @@ tracks implementation.
 | File role and coverage | File selection and recorded skips | Classify roles, isolate tests and disclose gaps per question |
 | Call, contract, registration and definition | No end-to-end query | Direct Go gRPC trace, including candidate source locations |
 | Deployment | No extracted service bindings | One scoped, anchored YAML binding form |
-| Reverse impact | `ImpactCorrect` in the [core](../core/Mitos/Core/Spec/Rules.lean) | Retain reachability guarantees. A dedicated command and PR checks remain future work. |
-| Lean source analysis | [LeanImport](../examples/acme/Plugins/LeanImport.lean) reads the imports of a file, and `mitos imports` says which files can provide each one in each Lake build context | [Parallel pilot](phase-4.md#lean-source-pilot) on Mitos, with module impact and declaration diagnostics |
+| Reverse impact | `ImpactCorrect` in the [core](../core/Mitos/Core/Spec/Rules.lean) | Retain reachability guarantees. `mitos impact` asks it of Lean imports alone. A command for the other relations and PR checks remain future work. |
+| Lean source analysis | [LeanImport](../examples/acme/Plugins/LeanImport.lean) reads the imports of a file, and `mitos imports` says which files can provide each one in each Lake build context. `mitos impact` and `mitos path` follow them | [Parallel pilot](phase-4.md#lean-source-pilot) on Mitos, with module impact and declaration diagnostics |
 
 ## Lean source investigations
 

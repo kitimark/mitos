@@ -269,7 +269,7 @@ eval_lane() {
   step "eval/diff builds, its go.mod pins match the fetched GoMod files, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
-  step "The Lean import reader, its Lake provider rule and the admitted relation match the hand labels of eval/oracle/leanimport" lean_imports
+  step "The Lean import reader, its Lake provider rule and the admitted relation match the hand labels of eval/oracle/leanimport, and mitos impact and mitos path those of eval/oracle/leanimpact" lean_imports
 }
 
 # The mutant suites have a runner of their own: beside the oracle on one runner they slowed it from

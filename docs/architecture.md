@@ -434,7 +434,10 @@ yet (#1366).
 [`Mitos.Modules.Obligation`](../core/Mitos/Core/Spec/Modules/Obligation.lean) states what the
 programs behind `mitos impact` and `mitos path` owe: the steps between Lean files, what a file or a
 repository affects, the routes between two files, and what an answer could not see.
-`Mitos.Impl.Modules` meets them, and `mitos-gate core` judges it. No command calls it yet (#1391).
+`Mitos.Impl.Modules` meets them, and `mitos-gate core` judges it. `MitosRun.Impact` calls it for both
+commands, and `MitosRun.Impact.replies_right` says that each reply is the answer of the spec. CI
+compares the replies with the hand labels of [`leanimpact/`](../eval/oracle/leanimpact/README.md).
+The commands print text alone. JSON waits for the shared contract (#1366).
 
 A scan has to look for every type that the rules read. If no extractor of a snapshot
 declares one, each query fails with `incomplete_scan`. `mitos scan` runs every plugin of the

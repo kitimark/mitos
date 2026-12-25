@@ -5,6 +5,7 @@ public import MitosRun.Queries
 public import MitosRun.Sha256
 public import MitosRun.Verify
 public import MitosRun.Imports
+public import MitosRun.ImpactText
 
 @[expose] public section
 
@@ -101,17 +102,23 @@ def summary (v : View) : String :=
   s!"{files} files, {v.failed.length} failed, {v.skipped.length} skipped, {v.excluded.length} excluded, " ++
     s!"{v.observations.length} observations, {v.edges.length} edges, {v.unresolved.length} unresolved"
 
-/-- Read a saved snapshot once and show what `lines` says of its answers. No repository or worker is
-needed. An unreadable file exits 1, and one that is no snapshot of this version exits 2. -/
-def showMain (lines : View → List String) (file : String) : IO UInt32 := do
+/-- Read a saved snapshot once and show what `lines` says of it. No repository or worker is needed. An
+unreadable file exits 1. One that is no snapshot of this version exits 2, and so does a refusal. -/
+def showSnapshot (lines : Snapshot → Except String (List String)) (file : String) : IO UInt32 := do
   match ← (IO.FS.readBinFile file).toBaseIO with
   | .error why => IO.eprintln (printable s!"cannot read snapshot {file}: {why}"); return 1
   | .ok bytes =>
     match readSnapshot bytes with
     | .error why => IO.eprintln (printable why); return 2
     | .ok s =>
-      for line in lines (view s) do IO.println (printable line)
-      return 0
+      match lines s with
+      | .error why => IO.eprintln (printable why); return 2
+      | .ok ls =>
+        for line in ls do IO.println (printable line)
+        return 0
+
+/-- `showSnapshot` for the answers of `view`, which refuses nothing. -/
+def showMain (lines : View → List String) : String → IO UInt32 := showSnapshot fun s => .ok (lines (view s))
 
 /-- `mitos-run graph`: the exit code is `Outcome.exitCode`, and the snapshot is written only when the run
 finished. -/
@@ -185,7 +192,8 @@ def verifyMain (file : String) (args : List String) : IO UInt32 := do
 def productUsage : IO UInt32 := do
   IO.eprintln (usageFor "mitos" "scan" ++
     " | mitos consumers <key> --report <snapshot.jsonl> | mitos imports <snapshot.jsonl>" ++
-    " | mitos explain <consumer> <provider> --report <snapshot.jsonl> | " ++ verifyUsage)
+    " | mitos explain <consumer> <provider> --report <snapshot.jsonl> | " ++ Impact.usage ++ " | " ++
+    verifyUsage)
   return 2
 
 def queryMain (q : Query.Request) (file : String) : IO UInt32 :=
@@ -202,7 +210,10 @@ def productMain : List String → IO UInt32
     if key.isEmpty || key.startsWith "--" then productUsage else queryMain (.consumers key) file
   | ["explain", c, p, "--report", file] =>
     if validName c && validName p then queryMain (.explain c p) file else productUsage
-  | _ => productUsage
+  | args =>
+    match Impact.parse args with
+    | some (q, o, file) => showSnapshot (Impact.lines q o.context o.all) file
+    | none => productUsage
 
 theorem productMain_verify (file : String) (args : List String) :
     productMain ("verify" :: file :: args) = verifyMain file args := rfl

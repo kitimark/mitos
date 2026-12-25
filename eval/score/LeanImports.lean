@@ -24,6 +24,8 @@ public section
   contexts are the pilot's, as `compare` derives them, and not a scan's.
 * `show` prints what a maintainer can check about the imports of one file: the bytes, the build
   contexts, the candidate providers and the evidence that is missing.
+* `impact` sets `mitos impact` and `mitos path` against the labels of `eval/oracle/leanimpact/`
+  (`LeanImports.Impact`).
 * `differential` needs no fixture. It compares the scan's `LeanImport` plugin with the pilot's reader
   and with the parsers of Lean and Lake on the generated headers of the runner's `LeanHeader` suite
   (`LeanImports.Differential`).

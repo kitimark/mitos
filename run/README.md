@@ -3,14 +3,16 @@
 `mitos scan` checks pinned Git repositories and saves what it found as one
 file, `snapshot.jsonl`. `mitos providers` reads it and shows the consumers,
 source positions and unresolved requirements. Use `mitos consumers` to find
-a specific key or `mitos explain` to inspect one directed pair. Check the
+a specific key or `mitos explain` to inspect one directed pair. For Lean code,
+`mitos impact` lists the files that a change can reach and `mitos path` the imports
+that lead from one file to another. Check the
 saved evidence against trusted inputs with `mitos verify`. The snapshot holds
 no answer: every command derives its answers from the evidence when it reads the file.
 
 ## What you need
 
 - **Read a snapshot.** The built `mitos` executable and the file are enough.
-  `providers`, `consumers` and `explain` run offline, without a checkout,
+  `providers`, `consumers`, `explain`, `imports`, `impact` and `path` run offline, without a checkout,
   Lean, Git, GitHub credentials or a running service.
 - **Scan or verify.** Run from the Mitos root on Linux as a non-root user with Git,
   Bash, GNU coreutils and bubblewrap with unprivileged user namespaces.
@@ -114,6 +116,41 @@ mitos explain web sdk --report "$d/both/snapshot.jsonl"
   file exits 1. Invalid arguments, a file that is not a snapshot exactly as a scan
   writes it and unsupported versions exit 2. These queries trust the evidence in the file. Keep the scan
   status and check gaps before drawing conclusions from an empty answer.
+
+## What can a change to a Lean file reach?
+
+A scan of a repository with a Lake file holds its Lean imports. These two commands follow them.
+
+```sh
+mitos impact mitos/core/Mitos/Core/Fact.lean --report snapshot.jsonl --context mitos/run
+mitos path mitos/run/MitosRun/Tables.lean batteries/Batteries/Data/List/Lemmas.lean --report snapshot.jsonl --steps 4
+```
+
+- **Impact** lists each file that has a route of imports to the one you name, once, the nearest
+  first. The number is the length of its shortest route. The list says what to inspect. It does not
+  say that one of the files breaks.
+- **Path** lists the routes from the first file to the second: the shortest ones, or all of at most
+  `--steps <n>` imports. It says whether there are longer ones, and it lists none when there are more
+  than 1,000. An import that stands on every known route is named apart. One route alone does not
+  show that an import is needed.
+- **A file** is `<repository>/<path>`, with the names of `repos.tsv`. A module name is not enough, since
+  two files can share one. `mitos impact <repository>` asks about a whole repository. Each hop
+  between repositories stands alone there, so no single route of files has to join them.
+- **A build context** is a folder with a Lake file, and each has its own answer. Without `--context`,
+  every context that holds the file answers. A context that does not hold it says `unknown`, which is not
+  the same as an empty list.
+- **Confirmed** means that some route has only imports with one possible file, in a context where
+  every package is known. A context that needs a package outside the scan, or one with a
+  `lakefile.lean` such as Mathlib, confirms nothing.
+- **By name only** counts the files that no build holds and that name one of the listed modules, such
+  as test inputs. Nothing says what such a file can see, so they are no answers.
+- **Not seen** counts what could hide an importer: files in no build, headers that were not read,
+  imports that are not settled and packages that are not known.
+- **`--all`** shows each import, file and gap that the short text counts, with its scope,
+  extractor and library. A byte is that of the word `import`, as in `mitos imports`.
+
+The exit status is that of the other queries. A name that is no context of the snapshot, and a scan
+whose plugins do not look for Lean imports, exit 2.
 
 ## Verify a saved snapshot
 
