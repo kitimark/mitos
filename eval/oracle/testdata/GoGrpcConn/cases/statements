@@ -1,0 +1,54 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+var top, topErr = grpc.NewClient(os.Getenv("TOP_ADDR"))
+
+func f(param *grpc.ClientConn) (named *grpc.ClientConn, err error) {
+	pb.NewTopClient(top)
+	a, err := grpc.NewClient(os.Getenv("A_ADDR"))
+	pb.NewAClient(a)
+	var b, bErr = grpc.NewClient(os.Getenv("B_ADDR"))
+	pb.NewBClient(b)
+	var c *grpc.ClientConn
+	c, err = grpc.NewClient(os.Getenv("C_ADDR"))
+	pb.NewCClient(c)
+	if d, err := grpc.NewClient(os.Getenv("D_ADDR")); err == nil {
+		pb.NewDClient(d)
+	}
+	var e *grpc.ClientConn
+	e, eErr := grpc.NewClient(os.Getenv("E_ADDR"))
+	pb.NewEClient(e)
+again:
+	g, gErr := grpc.NewClient(os.Getenv("G_ADDR"))
+	pb.NewGClient(g)
+	switch {
+	case ok:
+		h, _ := grpc.NewClient(os.Getenv("H_ADDR"))
+		pb.NewHClient(h)
+	}
+	select {
+	case <-ctx.Done():
+		i, _ := grpc.NewClient(os.Getenv("I_ADDR"))
+		pb.NewIClient(i)
+	}
+	param, pErr := grpc.NewClient(os.Getenv("PARAM_ADDR"))
+	pb.NewJClient(param)
+	named, nErr := grpc.NewClient(os.Getenv("NAMED_ADDR"))
+	pb.NewKClient(named)
+	l := grpc.NewClient(os.Getenv("L_ADDR"))
+	pb.NewLClient(l)
+	_, m := grpc.NewClient(os.Getenv("M_ADDR"))
+	pb.NewMClient(m)
+	n, o := grpc.NewClient(os.Getenv("N_ADDR")), 1
+	pb.NewNClient(n)
+	if ok {
+		goto again
+	}
+	use(bErr, eErr, gErr, pErr, nErr, o, a)
+	return
+}

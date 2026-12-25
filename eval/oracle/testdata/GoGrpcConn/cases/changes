@@ -1,0 +1,58 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func f(all []*grpc.ClientConn, ch chan *grpc.ClientConn) {
+	a, err := grpc.NewClient(os.Getenv("A_ADDR"))
+	a = nil
+	pb.NewAClient(a)
+	b, err := grpc.NewClient(os.Getenv("B_ADDR"))
+	pb.NewBClient(b)
+	if err != nil {
+		(b) = nil
+	}
+	c, err := grpc.NewClient(os.Getenv("C_ADDR"))
+	pb.NewCClient(c)
+	use(func() { c, err = redial() })
+	d, err := grpc.NewClient(os.Getenv("D_ADDR"))
+	pb.NewDClient(d)
+	for _, d = range all {
+	}
+	e, err := grpc.NewClient(os.Getenv("E_ADDR"))
+	pb.NewEClient(e)
+	select {
+	case e = <-ch:
+	}
+	g, err := grpc.NewClient(os.Getenv("G_ADDR"))
+	pb.NewGClient(g)
+	use(&g)
+	h, err := grpc.NewClient(os.Getenv("H_ADDR"))
+	pb.NewHClient(h)
+	*h = grpc.ClientConn{}
+	i, err := grpc.NewClient(os.Getenv("I_ADDR"))
+	pb.NewIClient(i)
+	(*(i)) = grpc.ClientConn{}
+	j, err := grpc.NewClient(os.Getenv("J_ADDR"))
+	pb.NewJClient(j)
+	j, again := redial()
+	k, err := grpc.NewClient(os.Getenv("K_ADDR"))
+	pb.NewKClient(k)
+	k++
+	l, err := grpc.NewClient(os.Getenv("L_ADDR"))
+	pb.NewLClient(l)
+	l.Target = "x"
+	use(*l, l, &l.Target, &*l, &(*l).Target)
+	*l.p = 1
+	m, err := grpc.NewClient(os.Getenv("M_ADDR"))
+	pb.NewMClient(m)
+	use(&(m))
+	n, err := grpc.NewClient(os.Getenv("N1_ADDR"))
+	pb.NewNClient(n)
+	n, more := grpc.NewClient(os.Getenv("N2_ADDR"))
+	pb.NewOClient(n)
+	use(again, more)
+}

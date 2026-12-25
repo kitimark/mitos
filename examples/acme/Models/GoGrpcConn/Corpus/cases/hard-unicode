@@ -1,0 +1,30 @@
+package p
+
+import (
+	"os"
+
+	grpс "example.test/shop/other"
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+// The second import's name ends with a Cyrillic letter.
+func läden(ctx C) {
+	соnn, err := grpc.NewClient(os.Getenv("ZWEITE_ADDR"))
+	check(err)
+	conn, err := grpc.NewClient(os.Getenv("LÄDEN_ADDR"))
+	check(err)
+	conn2, err := grpс.NewClient(os.Getenv("FREMD_ADDR"))
+	check(err)
+	connß, err := grpc.NewClient(os.Getenv("STRASSE_ADDR"))
+	check(err)
+	_conn, err := grpc.NewClient(os.Getenv("主机"))
+	check(err)
+	pb.NewLadenClient(conn).Get(ctx)
+	pb.NewZweiteClient(соnn).Get(ctx)
+	pb.NewFremdClient(conn2).Get(ctx)
+	pb.NewStraßeClient(connß).Get(ctx)
+	pb.NewHostClient(_conn).Get(ctx)
+	conn3 := connß
+	conn3, conn2 = nil, conn3
+}

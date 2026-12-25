@@ -1,0 +1,60 @@
+package p
+
+import (
+	"os"
+	"sync"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func start(ctx C, g *group) func() {
+	conn, err := grpc.NewClient(os.Getenv("CONN_ADDR"))
+	check(err)
+	g.Go(func() error {
+		return pb.NewGoClient(conn).Run(ctx)
+	})
+	g.Go(func() error {
+		conn, err := grpc.NewClient(os.Getenv("INNER_ADDR"))
+		if err != nil {
+			return err
+		}
+		return pb.NewInnerClient(conn).Run(ctx)
+	})
+	g.Go(func() error {
+		conn := g.next()
+		return pb.NewNextClient(conn).Run(ctx)
+	})
+	g.Go(func() error {
+		held := g.next()
+		held.Close()
+		held = g.next()
+		held, err := grpc.NewClient(os.Getenv("HELD_ADDR"))
+		if err != nil {
+			return err
+		}
+		return pb.NewHeldClient(held).Run(ctx)
+	})
+	lost, err := grpc.NewClient(os.Getenv("LOST_ADDR"))
+	check(err)
+	pb.NewLostClient(lost).Get(ctx)
+	defer func() {
+		lost.Close()
+		lost = nil
+	}()
+	return func() {
+		func() {
+			for {
+				defer pb.NewDeepClient(conn).Stop(ctx)
+			}
+		}()
+	}
+}
+
+var shared = sync.OnceValue(func() pb.SharedClient {
+	conn, err := grpc.NewClient(os.Getenv("SHARED_ADDR"))
+	if err != nil {
+		panic(err)
+	}
+	return pb.NewSharedClient(conn)
+})

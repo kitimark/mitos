@@ -9,9 +9,10 @@ public import Models.GoLex
 /-!
 # The import section of a Go file
 
-What GoImport and GoEnv share. For their models: the class of a `.go` path, and which string
-literals of a file are import paths (`ImportPath`). For their plugins: the test that finds those
-literals in one pass over the tokens (`path_iff`). No model statement uses that test.
+What the models of Go imports share: the class of a `.go` path, for GoImport and GoEnv, and which
+string literals of a file are import paths (`ImportPath`), for GoGrpcConn too. For their plugins:
+the test that finds those literals in one pass over the tokens (`path_iff`). No model statement uses
+that test.
 -/
 
 namespace Models.GoLex

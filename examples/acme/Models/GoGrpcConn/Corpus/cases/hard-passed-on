@@ -1,0 +1,47 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func (s *shop) connect(ctx C) (*grpc.ClientConn, error) {
+	conn, err := grpc.NewClient(os.Getenv("SHOP_ADDR"))
+	if err != nil {
+		return nil, err
+	}
+	s.conn = conn
+	s.all = append(s.all, conn)
+	s.byName["shop"] = conn
+	watch(conn)
+	watch(conn, s)
+	watch(ctx, s, conn)
+	watch(
+		ctx,
+		conn,
+	)
+	other := conn
+	pb.NewCopyClient(other).Get(ctx)
+	pb.NewFieldClient(s.conn).Get(ctx)
+	pb.NewShopClient(conn).Get(ctx)
+	register(s, pb.NewFirstClient(conn), "first")
+	register(s, "last", pb.NewLastClient(conn))
+	defer pb.NewDeferClient(conn).Close()
+	s.changed <- conn
+	conn.Target = "shop"
+	conn.Tags["conn"]++
+	return conn, nil
+}
+
+func (s *shop) opened() (*grpc.ClientConn, error) {
+	return grpc.NewClient(os.Getenv("OPENED_ADDR"))
+}
+
+func (s *shop) use(ctx C) {
+	conn, err := s.opened()
+	check(err)
+	pb.NewOpenedClient(conn).Get(ctx)
+	pb.NewDirectClient(must(grpc.NewClient(os.Getenv("DIRECT_ADDR")))).Get(ctx)
+}

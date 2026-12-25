@@ -1,0 +1,43 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func orders() pb.OrdersClient {
+	conn, err := grpc.NewClient(os.Getenv("ORDERS_ADDR"))
+	if err != nil {
+		panic(err)
+	}
+	return pb.NewOrdersClient(conn)
+}
+
+func wrapped(conn grpc.ClientConnInterface) pb.WrappedClient {
+	return pb.NewWrappedClient(conn)
+}
+
+func stock() (pb.StockClient, error) {
+	conn, err := grpc.NewClient(os.Getenv("STOCK_ADDR"))
+	return pb.NewStockClient(conn), err
+}
+
+func (p *pool) rates() pb.RatesClient {
+	conn := p.next()
+	return pb.NewRatesClient(conn)
+}
+
+func (conn *link) self() pb.SelfClient {
+	return pb.NewSelfClient(conn)
+}
+
+func early(conn grpc.ClientConnInterface) pb.EarlyClient {
+	early := pb.NewEarlyClient(conn)
+	{
+		conn, err := grpc.NewClient(os.Getenv("LATE_ADDR"))
+		_, _ = conn, err
+	}
+	return early
+}

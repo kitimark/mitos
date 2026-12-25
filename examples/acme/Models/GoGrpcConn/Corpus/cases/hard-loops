@@ -1,0 +1,50 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func loops(ctx C, all []*grpc.ClientConn, names []string) {
+	conn, err := grpc.NewClient(os.Getenv("ONCE_ADDR"))
+	check(err)
+	for range names {
+		pb.NewOnceClient(conn).Get(ctx)
+	}
+	for i := 0; i < 3; i++ {
+		conn, err := grpc.NewClient(os.Getenv("EACH_ADDR"))
+		if err != nil {
+			continue
+		}
+		pb.NewEachClient(conn).Get(ctx)
+	}
+	for _, conn := range all {
+		pb.NewRangeClient(conn).Get(ctx)
+	}
+	var last *grpc.ClientConn
+	for _, last = range all {
+	}
+	pb.NewLastClient(last).Get(ctx)
+	turn, err := grpc.NewClient(os.Getenv("TURN_ADDR"))
+	check(err)
+	for len(names) > 0 {
+		pb.NewTurnClient(turn).Get(ctx)
+		if turn.Err() != nil {
+			turn = all[0]
+		}
+		names = names[1:]
+	}
+	kept, err := grpc.NewClient(os.Getenv("KEPT_ADDR"))
+	check(err)
+	for kept := range all {
+		kept++
+	}
+	pb.NewKeptClient(kept).Get(ctx)
+	key, err := grpc.NewClient(os.Getenv("KEY_ADDR"))
+	check(err)
+	for next := all; len(next) > 0; key, next = next[0], next[1:] {
+	}
+	pb.NewKeyClient(key).Get(ctx)
+}

@@ -1,0 +1,37 @@
+package p
+
+// import "google.golang.org/grpc"
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc" // grpc "example.test/shop/grpc"
+)
+
+// conn, err := grpc.NewClient(os.Getenv("DOC_ADDR"))
+// pb.NewDocClient(conn)
+func comments(ctx C, other *grpc.ClientConn) {
+	conn /* the shop */, err /* := */ := /* other */ grpc. /**/ NewClient( // the target
+		/* "x" */ os. /* env. */ Getenv( /* "NOT_ADDR" */ "SHOP_ADDR" /* + ":80" */), // , opts...
+		// grpc.WithBlock(),
+	)
+	check(err)
+	/*
+		conn = other
+		use(&conn)
+	*/
+	pb.NewShopClient( // other)
+		conn) // conn = other
+	// conn, err := grpc.NewClient(os.Getenv("LINE_ADDR"))
+	pb.NewOtherClient(other)
+	/* conn.Invoke(ctx, "/shop.Old/Get", in, out) */
+	conn. /* other. */ Invoke(ctx, "/shop.Shop/Get" /* , nil */, nil, nil)
+	conn.Invoke(ctx, "/shop.Shop/Get" /* , nil, nil */)
+	/* { */
+	{ // }
+		conn := other // conn, err := grpc.NewClient(os.Getenv("BLOCK_ADDR"))
+		pb.NewBlockClient(conn)
+	}
+	pb.NewLastClient(conn)
+}

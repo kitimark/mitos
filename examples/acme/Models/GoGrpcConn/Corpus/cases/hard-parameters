@@ -1,0 +1,53 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func plain(conn *grpc.ClientConn) any { return pb.NewPlainClient(conn) }
+
+func grouped(ctx C, conn, other *grpc.ClientConn) any {
+	pb.NewGroupedClient(conn).Get(ctx)
+	return pb.NewOtherClient(other)
+}
+
+func again(conn *grpc.ClientConn) any {
+	pb.NewGivenClient(conn)
+	conn, err := grpc.NewClient(os.Getenv("AGAIN_ADDR"))
+	check(err)
+	return pb.NewAgainClient(conn)
+}
+
+func inner(conn *grpc.ClientConn) any {
+	if conn == nil {
+		conn, err := grpc.NewClient(os.Getenv("INNER_ADDR"))
+		check(err)
+		use(pb.NewInnerClient(conn))
+	}
+	return pb.NewOuterClient(conn)
+}
+
+func filled(conn *grpc.ClientConn) any {
+	if conn == nil {
+		var err error
+		conn, err = grpc.NewClient(os.Getenv("FILLED_ADDR"))
+		check(err)
+	}
+	return pb.NewFilledClient(conn)
+}
+
+func variadic(conn ...*grpc.ClientConn) any {
+	return pb.NewVariadicClient(conn[0])
+}
+
+func literal() any {
+	conn, err := grpc.NewClient(os.Getenv("LITERAL_ADDR"))
+	check(err)
+	return []any{
+		func(conn *grpc.ClientConn) any { return pb.NewLiteralClient(conn) },
+		func(other *grpc.ClientConn) any { return pb.NewCapturedClient(conn) },
+	}
+}

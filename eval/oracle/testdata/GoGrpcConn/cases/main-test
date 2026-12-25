@@ -1,0 +1,8 @@
+package main_test
+
+import _ "google.golang.org/grpc"
+
+func f(conn C) {
+	pb.NewAClient(conn)
+	pb.NewBClient(nil)
+}

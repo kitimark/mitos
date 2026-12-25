@@ -1,0 +1,23 @@
+package main
+import("os";"example.test/shop/pb";"google.golang.org/grpc")
+func a(){conn,err:=grpc.NewClient(os.Getenv("A_ADDR"),);check(err);pb.NewAClient(conn,);{conn:=1;use(conn)};pb.NewLastClient(conn)}
+func b() {
+	conn,
+		err := grpc.
+		NewClient(os.
+			Getenv(
+				"B_ADDR",
+			), grpc.
+			WithTransportCredentials(
+				nil,
+			),
+		)
+	check(err)
+	pb.
+		NewBClient(
+			conn,
+		)
+	conn  .  Invoke  (nil, "/shop.B/Get", nil, nil)
+}
+func c() { conn, err := grpc . NewClient ( os . Getenv ( "C_ADDR" ) ) ; check(err); pb . NewCClient ( conn ) ; ( conn ) = nil }
+func main() { if x := 1; x > 0 { conn, err := grpc.Dial(os.Getenv("D_ADDR")); check(err); defer func() { pb.NewDClient(conn) }() }; a(); b(); c() }

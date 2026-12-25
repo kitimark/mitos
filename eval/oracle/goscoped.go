@@ -206,10 +206,13 @@ type change struct {
 	at   token.Pos
 }
 
-func (s *scopedFile) changes(x types.Object) []change {
+func (s *scopedFile) changes(x types.Object) []change { return changesOf(s, s.uses[x]) }
+
+// changesOf gives the changes of what stands at the places, such as the uses of a variable.
+func changesOf[E ast.Expr](s *scopedFile, places []E) []change {
 	var changes []change
-	for _, id := range s.uses[x] {
-		var e ast.Expr = id
+	for _, place := range places {
+		var e ast.Expr = place
 		for {
 			p, ok := s.around[e].(*ast.ParenExpr)
 			if !ok {

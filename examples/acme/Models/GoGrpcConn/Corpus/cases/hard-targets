@@ -1,0 +1,54 @@
+package p
+
+import (
+	"os"
+	"strings"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+const key = "KEY_ADDR"
+
+func targets(addr string, flags struct{ addr string }) []any {
+	a, err := grpc.NewClient(addr)
+	check(err)
+	b, err := grpc.NewClient("passthrough:///b:80")
+	check(err)
+	c, err := grpc.NewClient("dns:///" + os.Getenv("C_ADDR"))
+	check(err)
+	d, err := grpc.NewClient(os.Getenv("D_HOST") + ":" + os.Getenv("D_PORT"))
+	check(err)
+	e, err := grpc.NewClient(env("E_ADDR", "e:80"))
+	check(err)
+	f, err := grpc.NewClient(strings.TrimSpace(os.Getenv("F_ADDR")))
+	check(err)
+	g, err := grpc.NewClient(os.Getenv(key))
+	check(err)
+	h, err := grpc.NewClient(os.Getenv("H_" + "ADDR"))
+	check(err)
+	i, err := grpc.NewClient(os.ExpandEnv("$I_ADDR"))
+	check(err)
+	j, err := grpc.NewClient(flags.addr)
+	check(err)
+	k, err := grpc.NewClient((os.Getenv("K_ADDR")))
+	check(err)
+	l, err := grpc.NewClient(os.Getenv(("L_ADDR")))
+	check(err)
+	m, err := grpc.NewClient(os.Getenv("M_ADDR")[1:])
+	check(err)
+	n, err := grpc.NewClient(string(os.Getenv("N_ADDR")))
+	check(err)
+	if addr, ok := os.LookupEnv("O_ADDR"); ok {
+		o, err := grpc.NewClient(addr)
+		check(err)
+		return []any{pb.NewOClient(o)}
+	}
+	q, err := grpc.NewClient(os.Getenv("Q_ADDR"))
+	check(err)
+	return []any{
+		pb.NewAClient(a), pb.NewBClient(b), pb.NewCClient(c), pb.NewDClient(d), pb.NewEClient(e),
+		pb.NewFClient(f), pb.NewGClient(g), pb.NewHClient(h), pb.NewIClient(i), pb.NewJClient(j),
+		pb.NewKClient(k), pb.NewLClient(l), pb.NewMClient(m), pb.NewNClient(n), pb.NewQClient(q),
+	}
+}

@@ -1,0 +1,39 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func forms() []any {
+	var a, aErr = grpc.NewClient(os.Getenv("A_ADDR"))
+	check(aErr)
+	var b *grpc.ClientConn
+	var err error
+	b, err = grpc.NewClient(os.Getenv("B_ADDR"))
+	check(err)
+	c := must(grpc.NewClient(os.Getenv("C_ADDR")))
+	d, _ := grpc.NewClient(os.Getenv("D_ADDR"))
+	_, e := grpc.NewClient(os.Getenv("E_ADDR"))
+	addr := os.Getenv("F_ADDR")
+	f, err := grpc.NewClient(addr)
+	check(err)
+	g, err := func() (*grpc.ClientConn, error) { return grpc.NewClient(os.Getenv("G_ADDR")) }()
+	check(err)
+	var h *grpc.ClientConn
+	h, hErr := grpc.NewClient(os.Getenv("H_ADDR"))
+	check(hErr)
+	var all [1]*grpc.ClientConn
+	all[0], err = grpc.NewClient(os.Getenv("I_ADDR"))
+	check(err)
+	const j = "J_ADDR"
+	k, l := grpc.NewClient, os.Getenv
+	m, err := k(l(j))
+	check(err)
+	return []any{
+		pb.NewAClient(a), pb.NewBClient(b), pb.NewCClient(c), pb.NewDClient(d), pb.NewEClient(e),
+		pb.NewFClient(f), pb.NewGClient(g), pb.NewHClient(h), pb.NewIClient(all[0]), pb.NewMClient(m),
+	}
+}
