@@ -1056,13 +1056,14 @@ def Fx.pins (fx : Fx) : CheckM Unit := do
      | .error e => Workspace.has e "missing regular tool /nonexistent/tool"
      | .ok _ => false) "the host check accepted a tool that does not exist"
 
-def run (ctx : Context) : CheckM Unit := do
+/-- The launch checks, policy probes and timed probes run in separate scratch trees.
+Each invocation owns its process markers and reaps its own children. -/
+def withFixture (checks : Fx → CheckM Unit) (ctx : Context) : CheckM Unit := do
   let host ← match ← Host.check with
     | .ok h => pure h
     | .error e =>
       expect "the host can run the probes" false e
       return
-  expect s!"note yama ptrace_scope: {host.yama}" true
   let root ← IO.FS.realPath ctx.root
   IO.FS.withTempDir fun tmp => do
     let base ← IO.FS.realPath tmp
@@ -1089,44 +1090,65 @@ def run (ctx : Context) : CheckM Unit := do
       leanPath := (← IO.getEnv "LEAN_PATH").getD "",
       applied := ← IO.mkRef [] }
     try
-      let r ← spawnRun fx.lean #["--run", fx.launcher, "check"] #[("LEAN_PATH", some fx.leanPath)]
-        120000
-      expect "the launch fixture runs" (r.holds (r.code == 0 && r.rawOut == "launch ready\n"))
-        (detail r)
-      fx.rootLaunchCase .mappedRoot
-      fx.launch
       for who in [Who.author, .worker] do
         let r ← fx.run (.policy who [fx.trueBin])
         if r.timedOut || r.code != 0 then
           expect s!"the command of {fx.trueBin} runs under the {who.name} policy" false
             s!"exit {r.code}: {(splitLines (trim r.err)).getLast?.getD "(no line)"}"
           return
-      fx.reads
-      fx.descriptors
-      fx.writes
-      fx.environment
-      fx.network
-      fx.processes
-      fx.terminal
-      fx.capabilities
-      fx.nesting
-      fx.limits
-      fx.pins
-      fx.timeSection
-      fx.withListener fun port _ => fx.leanBuilds port
-      let names := (← get).map (·.name)
-      let missing := ([Who.author, .worker].flatMap fun who =>
-        ["regular fd 0", "regular fd 1", "regular fd 2", "closed fd 0", "closed fd 2",
-          "terminal stdin"].map (s!"{who.name} " ++ ·)).filter (!names.contains ·)
-      expect "every launch check ran"
-        (missing.isEmpty && names.contains "root launch refused") (toString missing)
-      let applied ← fx.applied.get
-      let unused := Mutant.all.filter (!applied.contains ·)
-      expect "all 24 mutants applied" unused.isEmpty (toString (unused.map (·.name)))
+      checks fx
     finally
       reap fx.unique
 
-@[expose, mitos_suite] def suite : Suite := { module := this_module%, run }
+def launches (fx : Fx) : CheckM Unit := do
+  expect s!"note yama ptrace_scope: {fx.yama}" true
+  let r ← spawnRun fx.lean #["--run", fx.launcher, "check"] #[("LEAN_PATH", some fx.leanPath)]
+    120000
+  expect "the launch fixture runs" (r.holds (r.code == 0 && r.rawOut == "launch ready\n"))
+    (detail r)
+  fx.rootLaunchCase .mappedRoot
+  fx.launch
+  fx.pins
+  let names := (← get).map (·.name)
+  let missing := ([Who.author, .worker].flatMap fun who =>
+    ["regular fd 0", "regular fd 1", "regular fd 2", "closed fd 0", "closed fd 2",
+      "terminal stdin"].map (s!"{who.name} " ++ ·)).filter (!names.contains ·)
+  expect "every launch check ran"
+    (missing.isEmpty && names.contains "root launch refused") (toString missing)
+
+/-- The three mutants exercised only by the time probes. The policy suite requires
+the entire complement, even for mutants that both suites happen to apply. -/
+def timedOnly (m : Mutant) : Bool := [.noDie, .noOuter, .noTimeout].contains m
+
+def checkApplied (fx : Fx) (timed : Bool) : CheckM Unit := do
+  let applied ← fx.applied.get
+  let required := Mutant.all.filter fun m => timedOnly m == timed
+  let unused := required.filter (!applied.contains ·)
+  expect (if timed then "all timed mutants applied" else "all policy mutants applied")
+    unused.isEmpty (toString (unused.map (·.name)))
+
+#guard (Mutant.all.filter timedOnly).length == 3
+#guard (Mutant.all.filter (!timedOnly ·)).length == 21
+
+def policies (fx : Fx) : CheckM Unit := do
+  fx.reads
+  fx.descriptors
+  fx.writes
+  fx.environment
+  fx.network
+  fx.processes
+  fx.terminal
+  fx.capabilities
+  fx.nesting
+  fx.limits
+  checkApplied fx false
+
+def timedProbes (fx : Fx) : CheckM Unit := do
+  fx.timeSection
+  fx.withListener fun port _ => fx.leanBuilds port
+  checkApplied fx true
+
+@[expose, mitos_suite] def suite : Suite := { module := this_module%, run := withFixture launches }
 
 -- Every mutant but `std_fds` applies to the author's or the worker's command and changes it: #988's
 -- "all 24 mutants applied", checked when the suite builds. `std_fds` edits the start, not the
