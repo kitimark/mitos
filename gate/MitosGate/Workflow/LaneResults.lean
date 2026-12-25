@@ -25,7 +25,7 @@ open Units UnitCache CiSelect Base.Text
 /-- A job's name and its conclusion. -/
 abbrev Job := String × String
 
-/-- One completed run. `conclusion` is GitHub's, of the whole run. -/
+/-- One run. `conclusion` is GitHub's, of the whole run, and `null` while a job is still open. -/
 structure Run where
   id : Nat
   time : Nat
@@ -52,12 +52,14 @@ def lanes (name : String) : List String :=
 failure of every unit, and its pass as a pass of none. -/
 def cold : String := "full"
 
-def Run.green (r : Run) : Bool := r.conclusion == "success"
+/-- The job `gate` succeeded, which needs `prove` and so every lane. The run itself can still be open, because
+a job that only warns can outlast the merge. -/
+def Run.green (r : Run) : Bool := r.jobs.contains ("gate", "success")
 
 def ran (r : Run) (name : String) : List Job :=
   r.jobs.filter fun j => (lanes name).any fun l => j.1 == s!"lane ({l})"
 
-/-- The unit's lanes ran and succeeded, in a run that GitHub calls a success. -/
+/-- The unit's lanes ran and succeeded, in a run whose `gate` did. -/
 def passed (r : Run) (name : String) : Bool :=
   r.green && !(ran r name).isEmpty && (ran r name).all (·.2 == "success")
 
@@ -73,7 +75,7 @@ theorem mem_ran {j : Job} : j ∈ ran r n ↔ j ∈ r.jobs ∧ ∃ l ∈ lanes n
   rw [ran, List.mem_filter, List.any_eq_true]
   exact and_congr_right fun _ => exists_congr fun _ => and_congr_right fun _ => beq_iff_eq
 
-/-- **A unit passed when the whole run did, one of its lanes ran, and each of them that ran succeeded.** -/
+/-- **A unit passed when `gate` did, one of its lanes ran, and each of them that ran succeeded.** -/
 theorem passed_iff : passed r n = true ↔ r.green = true ∧
     (∃ j ∈ r.jobs, ∃ l ∈ lanes n, j.1 = s!"lane ({l})") ∧
       ∀ j ∈ r.jobs, (∃ l ∈ lanes n, j.1 = s!"lane ({l})") → j.2 = "success" := by
@@ -167,10 +169,13 @@ def suite : String := "gate-test/MitosGateTest/Suite/Imports.lean"
 
 #guard passed pr "check/core-contract" && passed pr suite && passed pr "eval/fixtures/toy"
 #guard !passed pr "check/kernel" && !failed pr "check/kernel" && !passed pr "eval/cheats/admit"
-#guard !passed { pr with conclusion := "failure" } suite
+#guard !passed { pr with jobs := pr.jobs.erase ("gate", "success") } suite
+#guard !passed { pr with jobs := ("gate", "failure") :: pr.jobs.erase ("gate", "success") } suite
+-- A warning that is still open, or that failed, takes no pass away.
+#guard passed { pr with conclusion := "null", jobs := ("mutants-warn", "null") :: pr.jobs } suite
 -- A run that was cancelled after a job failed still shows the failure, and no pass.
 #guard failed { pr with conclusion := "cancelled", jobs := [("lane (kernel)", "failure")] } "check/kernel"
-#guard !passed { pr with conclusion := "cancelled" } suite
+#guard !passed { pr with conclusion := "cancelled", jobs := pr.jobs.erase ("gate", "success") } suite
 #guard !passed { pr with jobs := ("lane (lean-tests-2)", "cancelled") :: pr.jobs } suite
 #guard failed { pr with jobs := ("lane (lean-tests-2)", "failure") :: pr.jobs } suite
 #guard !failed { pr with jobs := ("lane (eval-1)", "failure") :: pr.jobs } "check/oracles"

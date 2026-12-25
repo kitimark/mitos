@@ -89,11 +89,12 @@ for commit in "${commits[@]}"; do
     and .head.repo.full_name == $repo)][0] // empty | "\(.number) \(.head.sha)"' "$work/pulls.json")
   [ -n "$found" ] || continue
   read -r pr head <<< "$found"
-  found=$(runs ci.yml "$completed and .conclusion == \"success\" and .event == \"pull_request\" and .head_sha == \"$head\"" \
-    -f status=completed -f event=pull_request -f head_sha="$head")
+  # The run can still be open, because GitHub merges when `gate` passes and a job that only warns can take longer.
+  found=$(runs ci.yml ".event == \"pull_request\" and .head_sha == \"$head\"" -f event=pull_request -f head_sha="$head")
   while read -r id _; do
     [ -n "$id" ] || continue
     jobs "$id"
+    jq -e 'any(.jobs[]; .name == "gate" and .conclusion == "success")' "$work/jobs.json" > /dev/null || continue
     tested=$(jq -r '[.jobs[].name | capture("^units-report \\((?<sha>[0-9a-f]{40})\\)$").sha][0] // empty' "$work/jobs.json")
     if [ -n "$tested" ] && tree=$(gh api "repos/$repo/git/commits/$tested" --jq .tree.sha) &&
       [ "$tree" = "$(git rev-parse "$commit^{tree}")" ]
