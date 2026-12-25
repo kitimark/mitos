@@ -155,12 +155,13 @@ So the separate `mitos-judge` program of the first design is no longer needed.
 ### Receipts
 
 The ledger is an artifact of a run of `unit-ledger.yml` on `main`, never the Actions cache, because a PR
-could plant an entry there. The run follows each merge, each nightly and each run of `ci.yml` on `main`. For
+could plant an entry there. The run follows each merge and each nightly. The end of a run that a bot started
+does not start it, so a run of `ci.yml` that `main` starts is read at the next merge or nightly. For
 each unit of `main` it keeps the receipt that has the unit's key, or takes a pass from one of these:
 
 - **The merged PR's own green run.** GitHub's record of a run does not say which base it tested, so the name
   of one of its jobs holds the commit that it checked out. The run counts only when that commit has exactly
-  the files of the merge.
+  the files of the merge. It counts once `gate` passed, because a job that only warns can end minutes later.
 - **A run of `ci.yml` on `main`** that ended since the last ledger.
 
 When a unit of `main` has a key and no receipt, `main` starts a full run of `ci.yml` at once. It starts none
@@ -170,7 +171,7 @@ nightly. In a replay of the 40 merges up to 25 December 2026,
 none needed one (one replay). Failures are never stored. A receipt expires after 7 days.
 
 `main` computes every key itself, and what passed comes from GitHub's own list of the run's jobs. Nothing
-that a PR's run wrote is read. A unit passed when the run was green, one of its lanes ran, and each
+that a PR's run wrote is read. A unit passed when the run's job `gate` did, one of its lanes ran, and each
 of them that ran succeeded (`LaneResults.passed_iff`).
 
 ### Nightly

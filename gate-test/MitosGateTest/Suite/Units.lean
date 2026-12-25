@@ -75,7 +75,7 @@ def lanes (ctx : Context) (paths : List String) : CheckM Unit := do
 def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   let unit := "gate-test/MitosGateTest/Suite/Imports.lean"
   let update (old : String) (conclusion : String) : CheckM (String × List Ledger.Receipt) := do
-    let jobs := ["accept-0", "lean-tests-0"].map (s!"lane ({·})\t{conclusion}\n")
+    let jobs := ["accept-0", "lean-tests-0"].map (s!"lane ({·})\t{conclusion}\n") ++ [s!"gate\t{conclusion}\n"]
     IO.FS.writeFile (dir / "run") (s!"7\t1000\t{conclusion}\n" ++ String.join jobs)
     let root := ctx.root.toString
     let out ← Workspace.runGate ctx.root #["units", "ledger", "2000", (dir / old).toString,

@@ -56,7 +56,7 @@ pull() { # number head commit-of-main [repo]
     '[{number: $n, merge_commit_sha: $m, head: {sha: $h, repo: {full_name: $r}}}]' > "$work/api/commits_$3_pulls"
 }
 jobs() { # run tested-commit
-  jq -nc --arg n "units-report ($2)" '{total_count: 2, jobs: ([$n, "lane (core)"] | map({name: ., conclusion: "success"}))}' \
+  jq -nc --arg n "units-report ($2)" '{total_count: 3, jobs: ([$n, "lane (core)", "gate"] | map({name: ., conclusion: "success"}))}' \
     > "$work/api/actions_runs_$1_jobs"
 }
 tested() { # tested-commit commit-with-its-files
@@ -136,7 +136,10 @@ reset; jobs 2 main; check "a run that names no commit does not count" 0 "$no_pr"
 reset; runs ci.yml "$(run_json 9 ci.yml h pull_request "$H" success)" "$pr_run" "$main_run"; jobs 9 "$U"
 check "of two runs of one head, the one that tested main's files counts" 0 "$all"
 reset; runs ci.yml "$(run_json 9 ci.yml h pull_request "$H" cancelled)" "$pr_run" "$main_run"
-check "a cancelled run of the head is passed over" 0 "$all"
+jq -c '.jobs[2].conclusion = "failure"' "$work/api/actions_runs_9_jobs" > "$work/p" && mv "$work/p" "$work/api/actions_runs_9_jobs"
+check "a run of the head whose gate did not pass is passed over" 0 "$all"
+reset; runs ci.yml "$(jq -c '.status = "in_progress" | .conclusion = null' <<< "$pr_run")" "$main_run"
+check "a run whose gate passed counts while a job that only warns is still open" 0 "${all/source 2 success/source 2 null}"
 reset; runs ci.yml "$(run_json 2 ci.yml h pull_request "$G" success)" "$main_run"
 check "a run of another head does not count" 0 "$no_pr"
 reset; runs ci.yml "$(run_json 2 ci.yml h workflow_dispatch "$H" success)" "$main_run"

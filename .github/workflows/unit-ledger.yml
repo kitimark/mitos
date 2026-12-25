@@ -3,7 +3,8 @@ name: unit-ledger
 # Which CI units passed on main, and with what key (plan/ci-cache.md, Receipts). CI skips nothing on it yet.
 # The ledger is an artifact of a run of this workflow on main, never an entry of the Actions cache, where a
 # pull request could plant one. It follows main-cache, which each merge starts, the nightly, and the runs of
-# ci.yml on main. Whatever starts it, the script reads the runs from GitHub itself.
+# ci.yml on main that a person started. The end of a run that a bot started does not start it, so the next
+# merge or nightly reads that run. Whatever starts it, the script reads the runs from GitHub itself.
 on:
   workflow_run:
     workflows: [main-cache, nightly, ci]
