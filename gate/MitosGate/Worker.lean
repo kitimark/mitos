@@ -794,7 +794,7 @@ def withWorker (c : Accept.Config) (i : Accept.Inputs) (keep : Bool) (cache : Op
       if let some cache := cache then storeWorker cache program inputs
       return .ok (← act program)
   finally
-    if keep then IO.println (ciLine s!"  (judging directory kept: {dir})")
+    if keep then IO.eprintln (ciLine s!"  (judging directory kept: {dir})")
     else IO.FS.removeDirAll dir
     removeTemp
 
@@ -848,6 +848,29 @@ def parseArgs : List String → Args → Except String Args
     if f.startsWith "--" then .error s!"unknown or incomplete option {f}"
     else parseArgs rest { a with rest := a.rest ++ [f] }
   | [], a => .ok a
+
+/-- The arguments of the `extract select` that asks `plugin` alone, with every other option of `a`. The
+paths are the list file `list`, or without one the arguments themselves. -/
+def childArgs (a : Args) (plugin : String) (list : Option String) : List String :=
+  ["--mitos-root", a.mitosRoot, "--seconds", toString a.seconds, "--plugin", plugin] ++
+    a.workspace.toList.flatMap (["--workspace", ·]) ++ a.cache.toList.flatMap (["--cache", ·]) ++
+    a.expect.toList.flatMap (["--expect", ·]) ++ (if a.keep then ["--keep"] else []) ++
+    match list with
+    | some f => ["--paths-from", f]
+    | none => "--" :: a.rest
+
+/-- The child reads the options of the call that starts it, only `plugin`, and either the list file or
+the same paths, whatever they are. -/
+theorem parseArgs_childArgs (a : Args) (plugin : String) (list : Option String) :
+    parseArgs (childArgs a plugin list) {} =
+      .ok { a with plugins := [plugin], pathsFrom := list, rest := if list.isSome then [] else a.rest } := by
+  obtain ⟨ws, root, ps, secs, keep, from_, cache, expect, rest⟩ := a
+  cases ws <;> cases cache <;> cases expect <;> cases keep <;> cases list <;> simp [childArgs, parseArgs]
+
+/-- The list file that a child gets holds the paths that the call read from its own list. -/
+theorem readList_encode {text : String} {ps : List String} (h : readList text = .ok ps) :
+    readList (MitosProtocol.PathList.encode ps) = .ok ps :=
+  MitosProtocol.PathList.parse_eq_ok_iff.mpr ⟨(MitosProtocol.PathList.parse_eq_ok_iff.mp h).1, rfl⟩
 
 def policyFor (program : FilePath) (seconds : Nat) : IO Sandbox.Policy := do
   let p ← Sandbox.workerPolicy program.toString (← Sandbox.systemLinks "/")
@@ -942,8 +965,43 @@ def digestCommand (a : Args) (usage : String) : IO UInt32 := do
   for l in lines do IO.println l
   return 0
 
+/-- `extract select` for one plugin. -/
+def selectOne (a : Args) (ws : FilePath) (plugin usage : String) : IO UInt32 := do
+  let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
+  match ← checkInputs c a.expect with
+  | .error e => refuse usage e
+  | .ok i =>
+    let ask := fun (program : FilePath) => do
+      runClassify (← policyFor program a.seconds) program.toString a.rest.toArray
+    match ← withWorker c i a.keep (a.cache.map FilePath.mk) ask with
+    | .error e | .ok (.error e) => refuse usage s!"{plugin}: {e}"
+    | .ok (.ok answers) =>
+      for (path, c) in a.rest.zip answers do
+        if c != .other then IO.println s!"{path}\t{plugin}\t{c.tag}"
+      return 0
+
+/-- What this program prints as `extract select` for `plugin` alone, or `none` when it did not exit 0.
+The child reports why on this process's standard error. -/
+def selectChild (a : Args) (plugin : String) (list : Option String) : IO (Option String) := do
+  let child ← IO.Process.spawn
+    { cmd := (← IO.appPath).toString, args := (["extract", "select"] ++ childArgs a plugin list).toArray,
+      stdin := .null, stdout := .piped }
+  let out ← child.stdout.readToEnd
+  let code ← child.wait
+  if code == 0 then return some out
+  -- 2 is a refusal, which the child explained.
+  if code != 2 then IO.eprintln (ciLine s!"extract: {plugin}: its own process exited {code}")
+  return none
+
 /-- `extract select`: `<path><TAB><plugin><TAB><class>` for each path whose name a plugin's model
-reads, the ones its policy leaves out included, so a caller can account for every one. -/
+reads, the ones its policy leaves out included, so a caller can account for every one.
+
+Each of several plugins is asked in a process of its own, as a call with that one `--plugin` asks it.
+Gate 1 loads the libraries that a plugin imports, over 1 GB, and a process never gives that memory back
+(`Lint.Context`), so one process for all of them would grow with each plugin. Apart from its files and
+cache, a check also shares nothing with the check of another plugin. The paths go to each process as this
+one got them, as arguments or in a list file, which it copies once so that every plugin is asked about
+the same paths. Nothing is printed on standard output unless every plugin answered. -/
 def selectCommand (a : Args) (usage : String) : IO UInt32 := do
   let some ws := a.workspace | refuse usage "select needs --workspace"
   if let some e := secondsError a.seconds then return ← refuse usage e
@@ -951,22 +1009,16 @@ def selectCommand (a : Args) (usage : String) : IO UInt32 := do
   let plugins ← match ← if a.plugins.isEmpty then workspacePlugins ws else pure (.ok a.plugins) with
     | .ok ps => pure ps
     | .error e => return ← refuse usage e
-  let mut hits : Array (String × String × PathClass) := #[]
-  for plugin in plugins do
-    let c : Accept.Config := { workspace := ws, mitosRoot := a.mitosRoot, plugin, model := "" }
-    match ← checkInputs c a.expect with
-    | .error e => return ← refuse usage e
-    | .ok i =>
-      let ask := fun (program : FilePath) => do
-        runClassify (← policyFor program a.seconds) program.toString a.rest.toArray
-      match ← withWorker c i a.keep (a.cache.map FilePath.mk) ask with
-      | .error e => return ← refuse usage s!"{plugin}: {e}"
-      | .ok (.error e) => return ← refuse usage s!"{plugin}: {e}"
-      | .ok (.ok answers) =>
-        for (path, c) in a.rest.zip answers do
-          if c != .other then hits := hits.push (path, plugin, c)
-  for (path, plugin, c) in hits do IO.println s!"{path}\t{plugin}\t{c.tag}"
-  return 0
+  if let [plugin] := plugins then return ← selectOne a ws plugin usage
+  IO.FS.withTempDir fun tmp => do
+    let list := a.pathsFrom.map fun _ => (tmp / "paths").toString
+    if let some f := list then IO.FS.writeFile f (MitosProtocol.PathList.encode a.rest)
+    let mut answers := #[]
+    for plugin in plugins do
+      let some out ← selectChild a plugin list | return 2
+      answers := answers.push out
+    for out in answers do IO.print out
+    return 0
 
 /-- `extract types`: one line of JSON per type that a plugin's model declares (`TypeDecl`). The
 runner admits no mark of another type or shape. -/
@@ -1027,7 +1079,7 @@ def audit (_ : AuditView.PrivateView) : CoreM Unit := do
   for required in [``Scope.ofTag?_tag, ``Mark.parseShape_toJson, ``Mark.parse_toJson,
       ``Mark.textOk_of_parse, ``TypeDecl.parse_toJson, ``TypeDecl.textOk_of_parse,
       ``readSlice_eq_some_iff, ``statusOfExit_ok_iff, ``statusOfExit_killed,
-      ``digestError_eq_none_iff, ``cacheHit_eq_true_iff, ``readList_eq_ok,
+      ``digestError_eq_none_iff, ``cacheHit_eq_true_iff, ``readList_eq_ok, ``parseArgs_childArgs, ``readList_encode,
       ``MitosProtocol.PathList.parse_eq_ok_iff, ``MitosProtocol.PathList.decode_eq_some_ok_iff,
       ``MitosProtocol.PathClass.ofTag?_eq_some_iff, ``parseClasses_eq_ok] do
     unless theorems.contains required do throwError "missing worker theorem {required}"

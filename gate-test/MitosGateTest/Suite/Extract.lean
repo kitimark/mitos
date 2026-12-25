@@ -513,6 +513,15 @@ def oneByte (ctx : Context) : CheckM Unit := do
       let r ← runExtract ctx cmd
       expectEq s!"a plugin gate 1 refuses is refused by {cmd[0]!}, even with its digest" r.exitCode 2
       expectContains s!"the refusal names gate 1 ({cmd[0]!})" r.stderr "gate 1"
+    -- Each plugin of a call is checked on its own, so neither its neighbours nor their order matter.
+    for plugins in [["GoMod", "ToyRequire"], ["ToyRequire", "GoMod"]] do
+      let what := ", ".intercalate plugins
+      let r ← runExtract ctx (#["select", "--workspace", ws.toString] ++
+        plugins.toArray.flatMap (#["--plugin", ·]) ++ #["--", "go.mod", "deps.toy"])
+      expectEq s!"extract select of {what} exits 2 when gate 1 refuses GoMod" r.exitCode 2
+      expectContains s!"the refusal names the plugin and gate 1 ({what})" r.stderr
+        "GoMod: gate 1 refused it"
+      expect s!"it prints nothing of the plugin that passed ({what})" r.stdout.isEmpty r.stdout
     expect "its build-time code did not run" (!(← marker.pathExists)) "the marker file exists"
     IO.FS.writeFile plugin source
     for secs in ["0", "301", "x"] do
@@ -549,6 +558,18 @@ def oneByte (ctx : Context) : CheckM Unit := do
     let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod", "deps.toy"]
     expectEq "extract select with no --plugin exits 0" r.exitCode 0
     expectEq "it asks every plugin of Plugins/" r.stdout "go.mod\tGoMod\tsource\ndeps.toy\tToyRequire\tsource\n"
+    -- An empty path and one with a line break reach each plugin as they reach one.
+    let several := #["select", "--workspace", ws.toString, "--plugin", "ToyRequire", "--plugin", "GoMod"]
+    let answer := "deps.toy\tToyRequire\tsource\ngo.mod\tGoMod\tsource\na\nb/go.mod\tGoMod\tsource\n"
+    let r ← runExtract ctx (several ++ #["--keep", "--", "go.mod", "", "deps.toy", "a\nb/go.mod"])
+    expectEq "several --plugin are answered in the order of the call" r.stdout answer
+    let kept := ((r.stderr.splitOn "(judging directory kept: ").drop 1).map fun l => (l.splitOn ")").headD ""
+    expectEq "--keep names the directory of each plugin on standard error" kept.length 2
+    for d in kept do if ← (FilePath.mk d / "WorkerMain.lean").pathExists then IO.FS.removeDirAll d
+    let paths := tmp / "several"
+    IO.FS.writeFile paths "go.mod\x00deps.toy\x00a\nb/go.mod\x00"
+    let r ← runExtract ctx (several ++ #["--paths-from", paths.toString])
+    expectEq "they answer the same for the same paths in a list" r.stdout answer
     IO.FS.writeFile (ws / "Plugins" / "not a plugin.lean") ""
     let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod"]
     expectEq "extract select with no --plugin exits 2 beside an invalid plugin name" r.exitCode 2
