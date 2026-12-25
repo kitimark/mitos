@@ -659,7 +659,7 @@ theorem skipped_unqualified :
 never the subject of a question. -/
 theorem gap_types :
     (table inputs).gapTypes = ["grpc.client-gap", "grpc.stub-gap", "grpc.registration-gap",
-        "grpc.handler-gap", "proto.rpc-gap"] ∧
+        "grpc.handler-gap", "proto.rpc-gap", "grpc.connection-gap", "deploy.binding-gap"] ∧
       (table inputs).asks .operation { s with gap := true } = false := by
   decide +kernel
 
