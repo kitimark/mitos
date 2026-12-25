@@ -72,7 +72,7 @@ structure Counts where
   deriving DecidableEq, FromJson, ToJson
 
 /-- One scan's snapshot and the answers derived from it. The SHA-256 of the snapshot covers every file,
-span, text, type, skip and failure. That of the answers, as `mitos-run providers` prints them, covers
+span, text, type, skip and failure. That of the answers, as `mitos graph` prints them, covers
 each edge with its evidence and each unresolved observation. No hash is pinned: a snapshot holds each
 plugin's inputs digest, which any model edit changes. `agree` compares the hashes across scans. -/
 structure Evidence extends Counts where

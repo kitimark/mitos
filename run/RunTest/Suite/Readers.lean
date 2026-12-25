@@ -748,21 +748,20 @@ def refusals : List (String × Bool) :=
 
 def argChecks : List (String × Bool) :=
   [ ("parseArgs: the defaults",
-      (parseArgs ["graph", "--repos", "r.tsv", "--out", "o"]).toOption.map (fun a =>
+      (parseArgs ["--repos", "r.tsv", "--out", "o"]).toOption.map (fun a =>
         (a.workspace.toString, a.mitosRoot.toString, a.workerCache)) == some ("examples/acme", ".", none)),
     ("parseArgs reads --worker-cache",
-      (parseArgs ["graph", "--repos", "r", "--out", "o", "--worker-cache", "c"]).toOption.map
+      (parseArgs ["--repos", "r", "--out", "o", "--worker-cache", "c"]).toOption.map
         (·.workerCache.map (·.toString)) == some (some "c")),
-    ("parseArgs refuses a flag twice", isErr (parseArgs ["graph", "--repos", "r", "--repos", "s", "--out", "o"])),
-    ("parseArgs refuses a flag with no value", isErr (parseArgs ["graph", "--repos", "r", "--out"])),
-    ("parseArgs refuses a flag whose value is a flag", isErr (parseArgs ["graph", "--repos", "r", "--out", "--clones", "c"])),
-    ("parseArgs refuses an unknown flag", isErr (parseArgs ["graph", "--repos", "r", "--out", "o", "--keep", "x"])),
-    ("parseArgs refuses no --repos", isErr (parseArgs ["graph", "--out", "o"])),
-    ("parseArgs refuses no --out", isErr (parseArgs ["graph", "--repos", "r"])),
-    ("parseArgs refuses no graph", isErr (parseArgs ["--repos", "r", "--out", "o"])),
+    ("parseArgs refuses a flag twice", isErr (parseArgs ["--repos", "r", "--repos", "s", "--out", "o"])),
+    ("parseArgs refuses a flag with no value", isErr (parseArgs ["--repos", "r", "--out"])),
+    ("parseArgs refuses a flag whose value is a flag", isErr (parseArgs ["--repos", "r", "--out", "--clones", "c"])),
+    ("parseArgs refuses an unknown flag", isErr (parseArgs ["--repos", "r", "--out", "o", "--keep", "x"])),
+    ("parseArgs refuses no --repos", isErr (parseArgs ["--out", "o"])),
+    ("parseArgs refuses no --out", isErr (parseArgs ["--repos", "r"])),
     ("parseArgs refuses the designated files and pairs, which only the evaluation takes",
       [["--pinned", "p"], ["--expect", "e"]].all fun flag =>
-        isErr (parseArgs (["graph", "--repos", "r", "--out", "o"] ++ flag))) ]
+        isErr (parseArgs (["--repos", "r", "--out", "o"] ++ flag))) ]
 
 def askChecks : List (String × Bool) :=
   [ ("askPaths: sorted, once each, askable only",

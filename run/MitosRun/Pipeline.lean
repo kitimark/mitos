@@ -39,7 +39,7 @@ def timed {α : Type} (name : String) (x : RunM α) : RunM α := do
   let t0 ← IO.monoMsNow
   let r ← x
   let t1 ← IO.monoMsNow
-  IO.eprintln s!"mitos-run: phase {name}: {t1 - t0} ms"
+  IO.eprintln s!"mitos: phase {name}: {t1 - t0} ms"
   return r
 
 /-! ### Chosen paths -/
@@ -274,7 +274,7 @@ def contentKeys (written : IO.Ref (Std.HashSet String)) (inputs : List Source)
     IO (Std.HashMap String String) := do
   let srcs := firstBy (·.work) inputs
   let ds ← try stream srcs catch _ =>
-    IO.eprintln "mitos-run: streaming SHA-256 unavailable, hashing staged files"
+    IO.eprintln "mitos: streaming SHA-256 unavailable, hashing staged files"
     stageOnce written srcs
     ResultCache.hashes (srcs.map (·.work))
   return .ofList ((srcs.map (·.work)).zip ds)
@@ -331,7 +331,7 @@ def runDistinct (plugin : Plugin) (inputs : List Source)
     if slot.isNone then some src else none
   let extra ← if retry.isEmpty then pure [] else extract retry
   let some all := ResultCache.fill slots extra | throw s!"{plugin.name}: inconsistent retry count"
-  IO.eprintln s!"mitos-run: {plugin.name}: {inputs.length - reps.length - retry.length} duplicate inputs shared"
+  IO.eprintln s!"mitos: {plugin.name}: {inputs.length - reps.length - retry.length} duplicate inputs shared"
   return all
 
 def readText (p : System.FilePath) : RunM String := do
@@ -357,7 +357,7 @@ def checkTests (tests : List TestFile) (t : Tree) : RunM Unit := do
   if let some r := TestFile.unfit tests t.repo t.listing.entries then
     throw s!"{TestFile.file}: {r.path} is not the blob {r.blob} at the commit {r.commit}"
   for e in TestFile.stale tests t.repo.url t.listing.entries do
-    IO.eprintln s!"mitos-run: {t.repo.name}: {e.path} is not the file that {TestFile.file} lists, \
+    IO.eprintln s!"mitos: {t.repo.name}: {e.path} is not the file that {TestFile.file} lists, \
       so it keeps the role of its path"
 
 /-- The Lean build contexts of the fetched trees. `rows` are the reviewed Lake files. -/
@@ -440,7 +440,7 @@ def gather (a : Args) : RunM Gathered := do
             let some key := keys[src.work]? | throw (IO.userError "missing input digest")
             return key
     judged := judged.push rows
-  IO.eprintln s!"mitos-run: staged {(← written.get).size} blobs"
+  IO.eprintln s!"mitos: staged {(← written.get).size} blobs"
   p.finish judged.toList
 
 /-- The phases of the run, up to its snapshot. -/

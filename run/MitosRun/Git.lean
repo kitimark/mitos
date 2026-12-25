@@ -297,9 +297,9 @@ def fetch (clones : System.FilePath) (r : Repo) : IO (Except String System.FileP
   let dir := clones / (r.name ++ ".git")
   IO.FS.createDirAll clones
   if (← dir.pathExists) && (← holds dir r.commit) then
-    IO.eprintln s!"mitos-run: {r.name}: clone reused"
+    IO.eprintln s!"mitos: {r.name}: clone reused"
     return .ok dir
-  IO.eprintln s!"mitos-run: {r.name}: fetching {r.commit}"
+  IO.eprintln s!"mitos: {r.name}: fetching {r.commit}"
   if !(← dir.pathExists) then
     if let .error e ← gitBytes none #["init", "--bare", "--quiet", dir.toString] then return .error e
   if let .error e ← gitBytes (some dir)

@@ -100,18 +100,14 @@ private def contracts (root : System.FilePath) : IO (List (String × Bool)) := d
     ("shared replies in the wrong order fail", !(parseRun files.reverse replies).isOk),
     ("shared negative offset fails", !(parseMark mark).isOk) ]
 
-/-- `mitos graph`, and `mitos-run providers`, which prints the same for the benchmark, run outside the
-checkout with no home, credentials or tool search path. -/
-private def compareView (bin file : System.FilePath) (expected : UInt32) : IO Bool := do
+/-- `mitos graph`, run outside the checkout with no home, credentials or tool search path. -/
+private def viewEnds (bin file : System.FilePath) (expected : UInt32) : IO Bool := do
   IO.FS.withTempDir fun empty => do
-    let view (name : String) (args : Array String) := IO.Process.output {
+    let r ← IO.Process.output {
       cmd := "env", cwd := some empty,
-      args := #["-i", "PATH=/nonexistent", (bin / name).toString] ++ args ++ #[file.toString] }
-    let old ← view "mitos-run" #["providers"]
-    let new ← view "mitos" #["graph", "--snapshot"]
-    return old.exitCode == expected && new.exitCode == expected &&
-      new.stdout == old.stdout && new.stderr == old.stderr &&
-      (if expected == 0 then new.stdout.contains "Coverage | files read" else !new.stderr.isEmpty)
+      args := #["-i", "PATH=/nonexistent", (bin / "mitos").toString, "graph", "--snapshot", file.toString] }
+    return r.exitCode == expected &&
+      (if expected == 0 then r.stdout.contains "Coverage | files read" else !r.stderr.isEmpty)
 
 /-- The product queries read a real snapshot with the checkout, Git, Lean and
 credentials absent from the working directory and environment. -/
@@ -173,33 +169,15 @@ private def offlineQueries (bin pin missing : System.FilePath) :
         doc.exitCode == 0 && doc.stderr.isEmpty && docHolds),
       ("each error with --json is one document with its code, and its message on standard error", failedHold) ]
 
-/-- Keep every diagnostic and phase in order, ignoring only elapsed time. -/
-private def stableLines (err : String) : List String :=
-  (err.splitOn "\n").map fun line =>
-    if line.startsWith "mitos-run: phase " && line.endsWith " ms" then
-      String.intercalate ": " (line.splitOn ": ").dropLast
-    else line
-
-/-- Compare both executables on the same inputs. Exit 1 publishes the snapshot.
-Exit 2 must leave neither a snapshot nor an unfinished one. -/
-private def compareScan (bin out : System.FilePath) (flags : List String) (expected : UInt32)
-    (diagnostic : String := "") : IO (UInt32 × Bool) := do
-  let other := System.FilePath.mk (out.toString ++ "-legacy")
-  let scan (exe verb : String) (dest : System.FilePath) := IO.Process.output {
-    cmd := (bin / exe).toString, args := #[verb, "--out", dest.toString] ++ flags.toArray }
-  let old ← scan "mitos-run" "graph" other
-  let new ← scan "mitos" "scan" out
-  let mut same := old.exitCode == expected && new.exitCode == expected &&
-    new.stdout == old.stdout && stableLines new.stderr == stableLines old.stderr &&
-    (diagnostic.isEmpty || new.stderr.contains diagnostic)
-  for name in ["snapshot.jsonl", "snapshot.jsonl.tmp"] do
-    if expected == 2 || name == "snapshot.jsonl.tmp" then
-      if (← (out / name).pathExists) || (← (other / name).pathExists) then same := false
-    else
-      unless (← IO.FS.readBinFile (out / name)) == (← IO.FS.readBinFile (other / name)) do same := false
+/-- Run a scan that must fail. It exits 2, says `why` and leaves neither a snapshot nor an unfinished one. -/
+private def scanFails (bin out : System.FilePath) (flags : List String) (why : String) :
+    IO (UInt32 × Bool) := do
+  let r ← IO.Process.output {
+    cmd := (bin / "mitos").toString, args := #["scan", "--out", out.toString] ++ flags.toArray }
+  let left ← ["snapshot.jsonl", "snapshot.jsonl.tmp"].anyM fun name => (out / name).pathExists
   -- An absent snapshot exits 1 in the viewer.
-  let view ← compareView bin (out / "snapshot.jsonl") (if expected == 2 then 1 else 0)
-  return (new.exitCode, same && view)
+  return (r.exitCode, r.exitCode == 2 && r.stderr.contains why && !left &&
+    (← viewEnds bin (out / "snapshot.jsonl") 1))
 
 /-- Exercise the installed entry point with its built-in gate, including reuse across
 two commits at the same URL. All caches, clones and fault injection stay in tmp. -/
@@ -223,7 +201,7 @@ private def replay (root tmp clones : System.FilePath) (webRow header saved : St
   let (c1, l1) ← cached repos cold "1"
   let (c4, l4) ← cached repos warm "4"
   let (view, lines) ← providers warm
-  let viewed ← compareView bin (warm / "snapshot.jsonl") 0
+  let viewed ← viewEnds bin (warm / "snapshot.jsonl") 0
   IO.FS.writeFile (tmp / "results" / "mitos-results-v2" / "GoMod.marks") "damaged"
   let repaired := tmp / "repaired"
   let (cr, lr) ← cached repos repaired "1"
@@ -253,13 +231,13 @@ private def replay (root tmp clones : System.FilePath) (webRow header saved : St
   IO.FS.writeFile alone (header ++ webRow)
   let (cm, lm) ← cached alone missing "1"
   let (vm, unresolved) ← providers missing
-  let gap ← compareView bin (missing / "snapshot.jsonl") 0
+  let gap ← viewEnds bin (missing / "snapshot.jsonl") 0
   return [
     ("cold private results at one job give the same snapshot",
       c1 == 0 && l1.contains "GoMod: 0 reused, 2 fresh" && (← same cold)),
     ("warm private results at four jobs give the same snapshot",
       c4 == 0 && l4.contains "GoMod: 2 reused, 0 fresh" && l4.contains "staged 0 blobs" && (← same warm)),
-    ("both offline viewers preserve gaps and evidence", viewed && gap && lines.contains "Incomplete coverage"),
+    ("the offline viewer preserves gaps and evidence", viewed && gap && lines.contains "Incomplete coverage"),
     ("damaged private results force fresh extraction and the snapshot is still the same",
       cr == 0 && lr.contains "ignoring the cached GoMod entry" && lr.contains "GoMod: 0 reused, 2 fresh" &&
       (← same repaired)),
@@ -647,8 +625,8 @@ private def editedPlugins (root tmp bin : System.FilePath) (ws gate : String) (p
     s!"[ \"$2\" = digest ] || printf ' ' >> '{goMod}'\nexec '{gate}' \"$@\"\n")
   discard <| sh "chmod" #["+x", editor.toString]
   let outEdit := tmp / "outEdit"
-  let (cEdit, editParity) ← compareScan bin outEdit
-    (flags ws2.toString editor.toString ++ ["--worker-cache", (tmp / "worker-cache").toString]) 2 "its inputs have the digest"
+  let (cEdit, editFails) ← scanFails bin outEdit
+    (flags ws2.toString editor.toString ++ ["--worker-cache", (tmp / "worker-cache").toString]) "its inputs have the digest"
   IO.FS.writeFile goMod goModText
   let pins := ws2 / "Models" / "GoMod" / "Corpus" / "pins.tsv"
   IO.FS.writeFile pins ((← IO.FS.readFile pins) ++ " ")
@@ -656,7 +634,7 @@ private def editedPlugins (root tmp bin : System.FilePath) (ws gate : String) (p
   -- The gate lists the plugins. A name that is no identifier stops the run.
   let stray := ws2 / "Plugins" / "9b.lean"
   IO.FS.writeFile stray ""
-  let (_, strayParity) ← compareScan bin (tmp / "outStray") (flags ws2.toString gate) 2
+  let (_, strayFails) ← scanFails bin (tmp / "outStray") (flags ws2.toString gate)
     "Plugins/9b.lean"
   return [
     ("extract digest lists every plugin, in order", names.length == plugins && 2 ≤ plugins),
@@ -666,8 +644,8 @@ private def editedPlugins (root tmp bin : System.FilePath) (ws gate : String) (p
       d2.length == plugins && changed d0 d2 == names),
     ("plugin-byte-changed: a plugin changed during the run aborts with no snapshot",
       cEdit == 2 && !(← exists' (outEdit / "snapshot.jsonl"))),
-    ("a plugin changed during the run aborts both scans even with a warm worker cache", editParity),
-    ("a stray plugin name aborts both scans", strayParity) ]
+    ("a plugin changed during the run aborts the scan even with a warm worker cache", editFails),
+    ("a stray plugin name aborts the scan", strayFails) ]
 
 /-- One Go file's bytes at seven paths of one repository. Each path keeps its own facts, in its own
 role and scope, through the shared duplicate marks and the result cache alike, and the three
@@ -762,7 +740,7 @@ private def aliased (root tmp clones : System.FilePath) (repo : String) : IO (Li
 def checks : IO (List (String × Bool)) := do
   let root ← findRoot (← IO.currentDir)
   let shared ← contracts root
-  let (build, log) ← sh "lake" #["--dir", (root / "run").toString, "build", "mitos", "mitos-run"]
+  let (build, log) ← sh "lake" #["--dir", (root / "run").toString, "build", "mitos"]
   unless build == 0 do throw (IO.userError log)
   let bin := root / "run" / ".lake" / "build" / "bin"
   let help ← IO.Process.output { cmd := (bin / "mitos").toString, args := #[] }
@@ -797,8 +775,8 @@ def checks : IO (List (String × Bool)) := do
   -- Two runs that each build every worker, side by side with clones of their own. The second keeps
   -- its workers in a cache that outlives it, and must write the same bytes.
   let first := do
-    return (← sh (bin / "mitos-run").toString
-      (#["graph", "--out", out1.toString] ++ (flags ws gate reposFile).toArray)).1
+    return (← sh (bin / "mitos").toString
+      (#["scan", "--out", out1.toString] ++ (flags ws gate reposFile).toArray)).1
   let second := productMain (["scan", "--out", out2.toString] ++ scanFlags ws gate reposFile ++
     ["--clones", (tmp / "clones-second").toString, "--worker-cache", wc.toString, "--jobs", "1"])
   let [c1, c2] ← together [first, second] | throw (IO.userError "two runs gave no two results")
@@ -914,12 +892,12 @@ def checks : IO (List (String × Bool)) := do
   let badRepos := tmp / "bad.tsv"
   IO.FS.writeFile badRepos (head ++ "web\tnot a url\t" ++ commit "web" ++ "\tMIT\n")
   let outBad := tmp / "outBad"
-  let (cBad, badParity) ← compareScan bin outBad (flags ws gate badRepos) 2 "not an https:// or file:// URL"
-  let (_, cacheParity) ← compareScan bin (tmp / "custom") (flags ws gate reposFile ++
-    ["--result-cache", (tmp / "cache").toString]) 2 "--result-cache requires the built-in gate path"
+  let (cBad, badFails) ← scanFails bin outBad (flags ws gate badRepos) "not an https:// or file:// URL"
+  let (_, cacheFails) ← scanFails bin (tmp / "custom") (flags ws gate reposFile ++
+    ["--result-cache", (tmp / "cache").toString]) "--result-cache requires the built-in gate path"
   let invalid := tmp / "malformed.json"
   IO.FS.writeFile invalid "{"
-  let badView ← compareView bin invalid 2
+  let badView ← viewEnds bin invalid 2
   -- a path listed twice in a tree
   let dupRepos := tmp / "dup.tsv"
   IO.FS.writeFile dupRepos (head ++ repoLine "dup")
@@ -991,8 +969,8 @@ def checks : IO (List (String × Bool)) := do
       ("bad-repos-row: a row with no URL aborts with no snapshot", cBad == 2 && !(← exists' (outBad / "snapshot.jsonl"))),
       ("dup-path-tree: a tree with a path twice aborts with no snapshot", cDup == 2 && !(← exists' (outDup / "snapshot.jsonl"))),
       ("worker-killed: a worker that dies aborts with no snapshot", cKill == 2 && !(← exists' (outKill / "snapshot.jsonl"))),
-      ("the two CLIs agree on bad repositories and malformed snapshots", badParity && badView),
-      ("neither CLI allows a result cache with a custom gate", cacheParity) ]
+      ("bad repositories fail the scan and a malformed snapshot the viewer", badFails && badView),
+      ("a result cache is refused with a custom gate", cacheFails) ]
   try IO.FS.removeDirAll tmp catch _ => pure ()
   return shared ++ tests ++ evidenceTests ++ groups.flatten ++ queries
 

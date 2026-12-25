@@ -76,7 +76,7 @@ Build the executable and dependencies in this trusted checkout.
 
 ```sh
 lake build mitos-gate mitos-bench
-(cd run && lake build mitos-run)
+(cd run && lake build mitos)
 .lake/build/bin/mitos-bench compare --base "$BASE_SHA" --head "$HEAD_SHA" --profile sample --out comparison
 ```
 
@@ -114,7 +114,7 @@ then alternating the order. Each first scan has no result cache. Each
 arm then runs once to populate a private cache and once more warm.
 `--profile full` runs one first-scan pair over the 13 pinned
 repositories, followed by the same cache exercise. After each scan, outside
-its measured time, the arm prints its answers with `mitos-run providers`. Both profiles use all twelve plugins and four jobs.
+its measured time, the arm prints its answers with `mitos graph`. Both profiles use all twelve plugins and four jobs.
 Budget up to ten minutes per sample scan, two hours per full scan,
 30 minutes per build invocation and ten minutes per repository fetch.
 

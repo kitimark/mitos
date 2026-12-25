@@ -145,11 +145,11 @@ sample. To reproduce, set `sample` to the prepared fixture directory with
 `repos.tsv` and `clones`, then use a new result directory.
 
 ```bash
-lake --dir run build mitos-run
+lake --dir run build mitos
 repeat=$(mktemp -d)
 mkdir "$repeat/cache"
 for pass in prime one two three; do
-  time run/.lake/build/bin/mitos-run graph --repos "$sample/repos.tsv" \
+  time run/.lake/build/bin/mitos scan --repos "$sample/repos.tsv" \
     --clones "$sample/clones" --worker-cache "$work/workers" --jobs 4 \
     --result-cache "$repeat/cache" --out "$repeat/$pass" || exit 1
 done
