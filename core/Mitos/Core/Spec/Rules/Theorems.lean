@@ -339,6 +339,174 @@ theorem gaps_sufficient {T : Table} {S : Scan} {q : Question} {s : Placed}
           (by rw [List.filter_append]; exact extend_mono hx)
   · simp [derivations, unlinkedAt, hq]
 
+/-! ## What a question does not read -/
+
+/-- A rule or an open item of `q` reads the type, as an observation or as a gap. -/
+def Table.Reads (T : Table) (q : Question) (type : String) : Prop :=
+  ∃ st ∈ (T.paths q).flatten ++ (T.debts q).flatMap (·.ways.flatten), type ∈ st.types ++ st.gaps
+
+/-- `k` keeps every observation that a step of `steps` could take or be hidden by. -/
+private def Keeps (k : Placed → Bool) (ps : List Placed) (steps : List Step) : Prop :=
+  ∀ st ∈ steps, ∀ p ∈ ps, p.obs.type ∈ st.types ++ st.gaps → k p = true
+
+private theorem Keeps.filter {k : Placed → Bool} {ps : List Placed} {st : Step} {rest : List Step}
+    (h : Keeps k ps (st :: rest)) (c : List Placed) :
+    (ps.filter k).filter (st.takes c) = ps.filter (st.takes c) := by
+  rw [List.filter_filter]
+  refine List.filter_congr fun p hp => ?_
+  by_cases ht : st.takes c p = true
+  · simp [ht, h st (by simp) p hp (by simp [(takes_type ht).1])]
+  · simp [ht]
+
+private theorem Keeps.tail {k : Placed → Bool} {ps : List Placed} {st : Step} {rest : List Step}
+    (h : Keeps k ps (st :: rest)) : Keeps k ps rest := fun st' hs => h st' (by simp [hs])
+
+private theorem Keeps.known {k : Placed → Bool} {ps : List Placed} {steps : List Step}
+    (h : Keeps k ps steps) (f : Placed → Bool) : Keeps k (ps.filter f) steps :=
+  fun st hs p hp => h st hs p (List.mem_filter.1 hp).1
+
+private theorem extend_unread {k : Placed → Bool} {ps : List Placed} {steps : List Step}
+    (h : Keeps k ps steps) (c : List Placed) : extend (ps.filter k) steps c = extend ps steps c := by
+  induction steps generalizing c with
+  | nil => rfl
+  | cons st rest ih => simp only [extend, h.filter, ih h.tail]
+
+private theorem stuck_unread {k : Placed → Bool} {ps : List Placed} {steps : List Step}
+    (h : Keeps k ps steps) (c : List Placed) : stuck (ps.filter k) steps c = stuck ps steps c := by
+  induction steps generalizing c with
+  | nil => rfl
+  | cons st rest ih =>
+    simp only [stuck, h.filter]
+    split <;> simp [ih h.tail]
+
+private theorem reaches_unread {k : Placed → Bool} {ps : List Placed} {steps : List Step} {g : Gap}
+    (h : Keeps k ps steps) (c : List Placed) :
+    reaches (ps.filter k) g steps c = reaches ps g steps c := by
+  induction steps generalizing c with
+  | nil => rfl
+  | cons st rest ih =>
+    simp only [reaches, h.filter, ih h.tail]
+    congr 1
+    cases g with
+    | form i =>
+      simp only [Gap.stands, List.any_filter]
+      rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+      refine exists_congr fun p => and_congr_right fun hp => ?_
+      simp only [Bool.and_eq_true, and_iff_right_iff_imp]
+      intro hg
+      have := hg.2
+      simp only [Step.gapped, Bool.and_eq_true, List.contains_iff_mem] at this
+      exact h st (by simp) p hp (by simp [this.1.1.2])
+    | file | question => rfl
+
+/-- The gap stands for a step, so its observation is one of those that the step names. -/
+private theorem reaches_form {k : Placed → Bool} {ps : List Placed} {steps : List Step} {i : Nat}
+    (h : Keeps k ps steps) {c : List Placed} (hr : reaches ps (.form i) steps c = true) :
+    ∃ p ∈ ps, k p = true ∧ p.gap = true ∧ p.id = i := by
+  induction steps generalizing c with
+  | nil => simp [reaches] at hr
+  | cons st rest ih =>
+    simp only [reaches, Gap.stands, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+      beq_iff_eq, Step.gapped, List.contains_iff_mem] at hr
+    rcases hr with ⟨p, hp, hi, hg⟩ | ⟨p, -, hr⟩
+    · exact ⟨p, hp, h st (by simp) p hp (by simp [hg.1.1.2]), hg.1.1.1, hi⟩
+    · exact ih h.tail hr
+
+/-- **What a question does not read does not matter to it.** Take away observations of any other type:
+its answers, stops, open items and gaps stay the same. -/
+theorem unread {T : Table} {S : Scan} {q : Question} {s : Placed} {k : Placed → Bool}
+    (h : ∀ p ∈ S.placed, T.Reads q p.obs.type → k p = true) :
+    derivations T (S.placed.filter k) q s = derivations T S.placed q s ∧
+      stopsAt T (S.placed.filter k) q s = stopsAt T S.placed q s ∧
+      unlinkedAt T (S.placed.filter k) q s = unlinkedAt T S.placed q s ∧
+      ∀ g, g ∈ gapsAt T { S with placed := S.placed.filter k } q s ↔ g ∈ gapsAt T S q s := by
+  have path : ∀ steps ∈ T.paths q, Keeps k S.placed steps := fun steps hs st hst p hp ht =>
+    h p hp ⟨st, List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs, hst⟩), ht⟩
+  have way : ∀ d ∈ T.debts q, ∀ w ∈ d.ways, Keeps k S.placed w := fun d hd w hw st hst p hp ht =>
+    h p hp ⟨st, List.mem_append_right _ (List.mem_flatMap.2 ⟨d, hd, List.mem_flatten.2 ⟨w, hw, hst⟩⟩), ht⟩
+  have rule : ∀ r ∈ T.rules q, Keeps k S.placed r.steps := fun r hr =>
+    path _ (List.mem_append_left _ (List.mem_map_of_mem hr))
+  have upto : ∀ d ∈ T.debts q, Keeps k S.placed d.upto := fun d hd =>
+    path _ (List.mem_append_right _ (List.mem_map_of_mem hd))
+  have chains {steps : List Step} (h : Keeps k S.placed steps) :
+      chainsAt (S.placed.filter k) steps s = chainsAt S.placed steps s := by
+    cases steps with
+    | nil => rfl
+    | cons st rest => simp only [chainsAt, extend_unread h.tail]
+  refine ⟨?_, ?_, ?_, fun g => ?_⟩
+  · simp only [derivations]
+    split
+    · exact List.flatMap_congr fun r hr => by rw [chains (rule r hr)]
+    · rfl
+  · simp only [stopsAt]
+    split
+    · refine List.flatMap_congr fun r hr => ?_
+      have := rule r hr
+      cases hs : r.steps with
+      | nil => rfl
+      | cons st rest => rw [hs] at this; simp only [stuckAt, stuck_unread this.tail]
+    · rfl
+  · simp only [unlinkedAt]
+    split
+    · refine List.flatMap_congr fun d hd => ?_
+      have comm : (S.placed.filter k).filter (!·.origin.isAI) =
+          (S.placed.filter (!·.origin.isAI)).filter k := by
+        simp only [List.filter_filter, Bool.and_comm]
+      simp only [Debt.unlinked, chains (upto d hd), comm]
+      have e {w} (hw : w ∈ d.ways) (c : List Placed) := extend_unread ((way d hd w hw).known (!·.origin.isAI)) c
+      have t {w} (hw : w ∈ d.ways) (c : List Placed) := stuck_unread ((way d hd w hw).known (!·.origin.isAI)) c
+      rw [List.filter_congr (q := fun c => d.ways.all fun w =>
+        (extend (S.placed.filter (!·.origin.isAI)) w c).isEmpty)
+        fun c _ => by rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+                      exact forall₂_congr fun w hw => by rw [e hw]]
+      refine List.map_congr_left fun c _ => ?_
+      rw [List.flatMap_congr fun w hw => by rw [t hw c]]
+    · rfl
+  · simp only [gapsAt]
+    split
+    · have reach {steps} (h : Keeps k S.placed steps) :
+          reachesAt (S.placed.filter k) g steps s = reachesAt S.placed g steps s := by
+        cases steps with
+        | nil => rfl
+        | cons st rest => simp only [reachesAt, reaches_unread h.tail]
+      have any : ((T.paths q).any fun steps => reachesAt (S.placed.filter k) g steps s) =
+          (T.paths q).any fun steps => reachesAt S.placed g steps s := by
+        rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+        exact exists_congr fun steps => and_congr_right fun hs => by rw [reach (path _ hs)]
+      simp only [List.mem_filter, any]
+      refine and_congr_left fun hg => ?_
+      cases g with
+      | form i =>
+        simp only [Bool.false_or, List.any_eq_true] at hg
+        obtain ⟨steps, hs, hr⟩ := hg
+        have : ∃ p ∈ S.placed, k p = true ∧ p.gap = true ∧ p.id = i := by
+          have hk := path _ hs
+          cases steps with
+          | nil => simp [reachesAt] at hr
+          | cons st rest =>
+            simp only [reachesAt, Bool.and_eq_true] at hr
+            exact reaches_form hk.tail hr.2
+        obtain ⟨p, hp, h1, h2, h3⟩ := this
+        have hm {ps : List Placed} (hp : p ∈ ps) : Gap.form i ∈ (ps.filter (·.gap)).map (.form ·.id) :=
+          List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, h2⟩, by rw [h3]⟩
+        simp only [Scan.gaps, List.mem_append]
+        exact ⟨fun _ => .inl (.inl (hm hp)),
+          fun _ => .inl (.inl (hm (List.mem_filter.2 ⟨hp, h1⟩)))⟩
+      | file | question => simp [Scan.gaps]
+    · rfl
+
+/-- So its answers are confirmed as before, when the same holds of each question that it rests on. -/
+theorem unread_supported {T : Table} {S : Scan} {q : Question} {s : Placed} {k : Placed → Bool}
+    (h : ∀ q' ∈ q :: T.restsOn q, ∀ p ∈ S.placed, T.Reads q' p.obs.type → k p = true) :
+    Supported T { S with placed := S.placed.filter k } q s ↔ Supported T S q s := by
+  have clear {q'} (hq : q' ∈ q :: T.restsOn q) :
+      Clear T { S with placed := S.placed.filter k } q' s ↔ Clear T S q' s := by
+    obtain ⟨h1, -, h3, h4⟩ := unread (s := s) (h q' hq)
+    simp only [Clear, h1, h3, List.eq_nil_iff_forall_not_mem, h4]
+  simp only [Supported, Settled, clear (List.mem_cons_self ..)]
+  refine and_congr_right fun _ => forall₂_congr fun q' hq => ?_
+  rw [clear (List.mem_cons_of_mem _ hq), (unread (s := s) (h q' (List.mem_cons_of_mem _ hq))).1]
+
 /-! ## What follows from the obligations -/
 
 /-- What an obligation says of one scan, over its own observations, so that Lean can decide it. -/

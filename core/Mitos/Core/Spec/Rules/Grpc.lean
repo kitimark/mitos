@@ -155,8 +155,11 @@ def Inputs.withLines (I : Inputs) (ps : List Placed) : Inputs :=
 
 /-! ## Gaps -/
 
+/-- Those of every model behind a trace. The last two are about where a client points
+(`Mitos.Core.Spec.Rules.Binding`), and hide nothing that the steps here take. -/
 def gapTypes : List String :=
-  ["grpc.client-gap", "grpc.stub-gap", "grpc.registration-gap", "grpc.handler-gap", "proto.rpc-gap"]
+  ["grpc.client-gap", "grpc.stub-gap", "grpc.registration-gap", "grpc.handler-gap", "proto.rpc-gap",
+    "grpc.connection-gap", "deploy.binding-gap"]
 
 /-- A step that the gap types `gaps` can stand for, where the step looks. No other gap type of the trace
 hides what the step takes. That holds for a client that is used in a way not followed, too: it hides no
