@@ -114,15 +114,17 @@ theorem aggregateAccepts : AggregateAccepts := by
       apply flatten_eq_flatMap_of_get rec i.count hlen (recorded i)
       intro k hk
       rcases hslots k hk with ⟨slot, hs, hchk⟩
-      rcases (checkSlot_ok_iff i.directory i.count k slot _).1 hchk with ⟨hprob, heq⟩
-      rcases (slotProblem_none_iff i.directory i.count slot k).1 hprob with
+      rcases (checkSlot_ok_iff (byMod i.directory i.count k) k i.count slot _).1 hchk with
+        ⟨hprob, heq⟩
+      rcases (slotProblem_none_iff (byMod i.directory i.count k) slot k).1 hprob with
         ⟨f, _, ct, _, _, rfl, _, _, hct, hlist, _, _, _, _⟩
       simp [recorded, hs, hct, heq, hlist]
     refine ⟨hchecks, hshards, hpos, hslen, hdir, hemp, ?_, ?_, ?_⟩
     · intro k hk
       rcases hslots k hk with ⟨slot, hs, hchk⟩
-      rcases (checkSlot_ok_iff i.directory i.count k slot _).1 hchk with ⟨hprob, _⟩
-      rcases (slotProblem_none_iff i.directory i.count slot k).1 hprob with
+      rcases (checkSlot_ok_iff (byMod i.directory i.count k) k i.count slot _).1 hchk with
+        ⟨hprob, _⟩
+      rcases (slotProblem_none_iff (byMod i.directory i.count k) slot k).1 hprob with
         ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, hhead, htable, hw⟩
       refine ⟨f, t, ct, timing, table, hs, ht, hok, hct, hlist, htiming, hhead, htable, ?_⟩
       exact (witness_none_iff k f.regularFiles timing table (parseCaseList ct)).1 hw
@@ -152,8 +154,8 @@ theorem aggregateAccepts : AggregateAccepts := by
       have hget : recordedByShard[k]'(hlen ▸ hk) = byMod i.directory i.count k := by
         simp [recordedByShard, recorded, hs, hct, hlist]
       rw [hget]
-      apply (checkSlot_ok_iff i.directory i.count k (.present f) _).2
-      refine ⟨(slotProblem_none_iff i.directory i.count (.present f) k).2 ?_, rfl⟩
+      apply (checkSlot_ok_iff (byMod i.directory i.count k) k i.count (.present f) _).2
+      refine ⟨(slotProblem_none_iff (byMod i.directory i.count k) (.present f) k).2 ?_, rfl⟩
       exact ⟨f, t, ct, timing, table, rfl, ht, hok, hct, hlist, htiming, hhead, htable,
         (witness_none_iff k f.regularFiles timing table (parseCaseList ct)).2 hw⟩
     · simpa [hflat] using hdup
