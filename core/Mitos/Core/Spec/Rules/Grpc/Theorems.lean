@@ -17,8 +17,8 @@ open Run (Placed)
 
 /-! ## Steps and positions -/
 
-theorem step_takes {ts : List String} {near ok gs gapOk join} {c : List Placed} {p : Placed} :
-    (step ts near ok gs gapOk join).takes c p = true ↔
+theorem step_takes {ts : List String} {near ok gs gapOk join rs} {c : List Placed} {p : Placed} :
+    (step ts near ok gs gapOk join rs).takes c p = true ↔
       p.gap = false ∧ p.obs.type ∈ ts ∧ near c p.repo p.path = true ∧
         (∀ f ∈ join, ∃ i, f c = some i ∧ p.ident = some i) ∧ ok c p = true := by
   cases join <;> simp [Step.takes, Step.joins, step, Option.any_eq_true, and_assoc]
@@ -726,6 +726,31 @@ private theorem debt_or {ps : List Placed} {D : Debt} {s : Placed} {c : List Pla
     obtain ⟨d, hd⟩ := List.exists_mem_of_ne_nil _ h
     exact .inl ⟨w, hw, d, known_mem hd⟩
 
+/-- **No operation goes past the contract**: a generated method that the call leads to has a declaration, or
+it is an open item of `contract`. -/
+theorem contract_accounted {I : Inputs} {ps via : List Placed} {s g : Placed} (h : Calls I ps s via g) :
+    (∃ p, Declares ps g p) ∨ ∃ x ∈ unlinkedAt (table I) ps .contract s, x.support = ids (s :: via ++ [g]) := by
+  rcases debt_or (D := I.contractDebt) (mem_toOperation.2 ⟨via, g, rfl, h⟩) with ⟨w, hw, d, hd⟩ | ⟨x, hx, hsup⟩
+  · obtain rfl : w = [rpcStep stubAt] := by simpa [Inputs.contractDebt] using hw
+    obtain ⟨p, hp, ht, -⟩ := mem_extend_cons.1 hd
+    simp only [rpcStep, step_takes, stubAt, h.at_stub, List.mem_singleton, Option.any_some,
+      beq_iff_eq, Option.mem_def, Option.some.injEq, forall_eq', Option.bind_some] at ht
+    exact .inl ⟨p, ⟨hp, ht.1, ht.2.1⟩, ht.2.2.1.symm, ht.2.2.2.1⟩
+  · refine .inr ⟨x, ?_, hsup⟩
+    simp only [unlinkedAt, h.asks .contract (by simp), ite_true, List.mem_flatMap]
+    exact ⟨I.contractDebt, by simp [table], hx⟩
+
+/-- **A clear contract leaves one operation.** -/
+theorem contract_settles {I : Inputs} {S : Scan} {s : Placed} (h : Clear (table I) S .contract s) :
+    ∃ v, ∀ d ∈ derivations (table I) S.placed .operation s, d.value = v := by
+  obtain ⟨⟨v, hv⟩, -, hn⟩ := h
+  refine ⟨v, fun d hd => ?_⟩
+  obtain ⟨via, g, o, hc, ho, hx⟩ := operation_iff.1 ⟨d, hd, rfl⟩
+  rcases contract_accounted hc with ⟨p, hp⟩ | ⟨x, hx, -⟩
+  · obtain ⟨d', hd', he⟩ := contract_iff.2 ⟨via, g, o, p, hc, ho, hp, rfl⟩
+    rw [hx, ← he, hv d' hd']
+  · rw [hn] at hx; cases hx
+
 /-- **No registration vanishes.** Each one that can be for the called service gives an answer, leads to
 generated code of another service, or is an open item of `registrations` and of `definitions`. -/
 theorem registration_accounted {I : Inputs} {ps via : List Placed} {s g r : Placed}
@@ -838,7 +863,16 @@ theorem table_parts {I : Inputs} :
   intro q st hst
   simp only [table, Table.paths] at hst
   cases q <;> simp [ways, Inputs.operationRule, Inputs.contractRule, Inputs.registrationRule,
-    Inputs.definitionRule, Inputs.regDebt, Inputs.defDebt, Inputs.toDefinition] at hst <;> grind
+    Inputs.definitionRule, Inputs.contractDebt, Inputs.regDebt, Inputs.defDebt, Inputs.toDefinition] at hst <;> grind
+
+/-- A registration is taken from source, and a method from source or generated code. The other steps take
+any role. -/
+theorem Part.roles_right {I : Inputs} {st : Step} (part : Part I st) : ∀ rs ∈ st.roles, ∀ c p,
+    st.takes c p = true ∨ st.gapped c p = true → p.role ∈ rs := by
+  cases part <;> intro rs hrs c p h <;>
+    simp [callStep, importStep, Inputs.lineStep, Inputs.moduleStep, Inputs.arrive, stubMethod, regStep,
+      stubService, sameOperation, handlerStep, method, rpcStep, step] at hrs <;> subst hrs <;>
+    simp [Step.takes, Step.gapped, Inputs.arrive, regStep, method, step] at h ⊢ <;> grind
 
 theorem table_ok (I : Inputs) : (table I).Ok where
   rule_unique q := by
@@ -849,13 +883,15 @@ theorem table_ok (I : Inputs) : (table I).Ok where
   rests_trans q := by cases q <;> simp [table]
   rests_irrefl q := by cases q <;> simp [table]
   gaps_named q steps hs st hst := by
-    have h {ts near ok gs gapOk join} : ∀ t ∈ gapTypes,
-        t ∈ (step ts near ok gs gapOk join).gaps ∨ t ∈ (step ts near ok gs gapOk join).waived := by
+    have h {ts near ok gs gapOk join rs} : ∀ t ∈ gapTypes,
+        t ∈ (step ts near ok gs gapOk join rs).gaps ∨ t ∈ (step ts near ok gs gapOk join rs).waived := by
       intro t ht
       by_cases hg : t ∈ gs <;> simp [step, ht, hg]
     have := table_parts (I := I) q st
       (List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs, List.mem_of_mem_tail hst⟩))
     cases this <;> exact h
+  roles_right q steps hs st hst := (table_parts (I := I) q st
+    (List.mem_append_left _ (List.mem_flatten.2 ⟨steps, hs, List.mem_of_mem_tail hst⟩))).roles_right
   dependency_ident s h := by simp [table] at h
   dependency_value r hr := by simp [table] at hr
 
@@ -902,10 +938,10 @@ def Hides (g h : Placed) : Prop :=
 /-- **No gap that can hide a step of a trace is passed over**, wherever the step stands. -/
 theorem Part.covers {I : Inputs} {st : Step} (part : Part I st) : ∀ c g h, g.gap = true → Hides g h →
     st.takes c h = true → st.gapped c g = true := by
-  have free {ts near ok gs gapOk join} (hts : ∀ t ∈ ts, t ∉
+  have free {ts near ok gs gapOk join rs} (hts : ∀ t ∈ ts, t ∉
       ["grpc.stub-method", "grpc.registration", "grpc.handler", "proto.rpc"]) :
-      ∀ c g h, g.gap = true → Hides g h → (step ts near ok gs gapOk join).takes c h = true →
-        (step ts near ok gs gapOk join).gapped c g = true := by
+      ∀ c g h, g.gap = true → Hides g h → (step ts near ok gs gapOk join rs).takes c h = true →
+        (step ts near ok gs gapOk join rs).gapped c g = true := by
     intro c g h _ hh ht
     have := hts _ (step_takes.1 ht).2.1
     rcases hh with ⟨-, -, h | h | h | h⟩ <;> simp [h.2.1] at this

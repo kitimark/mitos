@@ -207,7 +207,7 @@ theorem edgeOf_derivation {T : Table} {S : Scan} (hT : T.Ok) (wf : S.WellFormed)
 
 /-- What a skipped file can hide. -/
 def Skip.Hides (k : Skip) (h : Placed) : Prop :=
-  h.repo = k.repo ∧ (∀ p ∈ k.path, h.path = p) ∧ ∀ ts ∈ k.types, h.obs.type ∈ ts
+  h.repo = k.repo ∧ (∀ p ∈ k.path, h.path = p) ∧ (∀ ts ∈ k.types, h.obs.type ∈ ts) ∧ ∀ r ∈ k.role, h.role = r
 
 /-- `Hides g h` says that the gap observation `g` can stand for the unseen observation `h`. Each
 model says what its own gaps can hide. A table covers that when no step that `h` could take lets `g`
@@ -231,9 +231,10 @@ private theorem takes_type {st : Step} {c : List Placed} {p : Placed} (h : st.ta
 private theorem stands_of_hidden {S : Scan} {Hides : Placed → Placed → Prop} {hs : List Placed}
     (hh : S.Hidden Hides hs) {st : Step} {c : List Placed}
     (hcov : ∀ g h, g.gap = true → Hides g h → st.takes c h = true → st.gapped c g = true)
+    (hrol : ∀ rs ∈ st.roles, ∀ c p, st.takes c p = true ∨ st.gapped c p = true → p.role ∈ rs)
     {h : Placed} (hm : h ∈ hs) (ht : st.takes c h = true) :
     ∃ g ∈ S.gaps, (∀ b, g ≠ .question b) ∧ g.stands S.placed st c = true := by
-  rcases hh h hm with ⟨g, hg, hgap, hhid⟩ | ⟨k, hk, hr, hp, hty⟩ | ⟨k, hk, g, hkg, hgap, hhid⟩
+  rcases hh h hm with ⟨g, hg, hgap, hhid⟩ | ⟨k, hk, hr, hp, hty, hro⟩ | ⟨k, hk, g, hkg, hgap, hhid⟩
   · refine ⟨.form g.id, ?_, by simp, ?_⟩
     · simp only [Scan.gaps, List.mem_append, List.mem_map, List.mem_filter]
       exact .inl (.inl ⟨g, ⟨hg, hgap⟩, rfl⟩)
@@ -243,8 +244,15 @@ private theorem stands_of_hidden {S : Scan} {Hides : Placed → Placed → Prop}
     refine ⟨.file k, ?_, by simp, ?_⟩
     · simp only [Scan.gaps, List.mem_append, List.mem_map]
       exact .inl (.inr ⟨k, hk, rfl⟩)
-    · obtain ⟨kr, kp, kt⟩ := k
+    · obtain ⟨kr, kp, kt, ko⟩ := k
       simp only [Gap.stands, Step.skipped, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
+      refine ⟨?_, ?_⟩
+      · cases ko with
+        | none => rfl
+        | some r =>
+          cases hs : st.roles with
+          | none => rfl
+          | some rs => simpa [← hro r rfl] using hrol rs hs c _ (.inl ht)
       refine .inr ⟨⟨_, h1, ?_⟩, ?_⟩
       · cases kt with
         | none => rfl
@@ -259,9 +267,16 @@ private theorem stands_of_hidden {S : Scan} {Hides : Placed → Placed → Prop}
       exact .inl (.inr ⟨k, hk, rfl⟩)
     · have h3 := hcov g h hgap hhid ht
       simp only [Step.gapped, Bool.and_eq_true] at h3
-      obtain ⟨kr, kp, kt⟩ := k
-      obtain ⟨hr, hp, hty⟩ := hkg
+      obtain ⟨kr, kp, kt, ko⟩ := k
+      obtain ⟨hr, hp, hty, hro⟩ := hkg
       simp only [Gap.stands, Step.skipped, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
+      refine ⟨?_, ?_⟩
+      · cases ko with
+        | none => rfl
+        | some r =>
+          cases hs : st.roles with
+          | none => rfl
+          | some rs => simpa [← hro r rfl] using hrol rs hs c _ (.inr (hcov g h hgap hhid ht))
       refine .inl ⟨⟨g.obs.type, by simpa using h3.1.1.2, ?_⟩, ?_⟩
       · cases kt with
         | none => rfl
@@ -276,6 +291,7 @@ private theorem extend_hidden {S : Scan} {Hides : Placed → Placed → Prop} {h
     (hh : S.Hidden Hides hs) {steps : List Step} {c : List Placed}
     (hcov : ∀ st ∈ steps, ∀ c g h, g.gap = true → Hides g h → st.takes c h = true →
       st.gapped c g = true)
+    (hrol : ∀ st ∈ steps, ∀ rs ∈ st.roles, ∀ c p, st.takes c p = true ∨ st.gapped c p = true → p.role ∈ rs)
     (hn : ∀ g ∈ S.gaps, (∀ b, g ≠ .question b) → reaches S.placed g steps c = false) :
     extend (S.placed ++ hs) steps c = extend S.placed steps c := by
   induction steps generalizing c with
@@ -283,10 +299,10 @@ private theorem extend_hidden {S : Scan} {Hides : Placed → Placed → Prop} {h
   | cons st rest ih =>
     have hnil : hs.filter (st.takes c) = [] := by
       refine List.filter_eq_nil_iff.2 fun h hm ht => ?_
-      obtain ⟨g, hg, hb, hs⟩ := stands_of_hidden hh (hcov st (by simp) c) hm ht
+      obtain ⟨g, hg, hb, hs⟩ := stands_of_hidden hh (hcov st (by simp) c) (hrol st (by simp)) hm ht
       simpa [reaches, hs] using hn g hg hb
     simp only [extend, List.filter_append, hnil, List.append_nil]
-    refine List.flatMap_congr fun p hp => ih (fun st' h => hcov st' (by simp [h])) fun g hg hb => ?_
+    refine List.flatMap_congr fun p hp => ih (fun st' h => hcov st' (by simp [h])) (fun st' h => hrol st' (by simp [h])) fun g hg hb => ?_
     have := hn g hg hb
     simp only [reaches, Bool.or_eq_false_iff, List.any_eq_false] at this
     simpa using this.2 p hp
@@ -302,7 +318,7 @@ private theorem extend_mono {ps hs : List Placed} {steps : List Step} {c d : Lis
 
 private theorem chainsAt_hidden {T : Table} {S : Scan} {q : Question} {s : Placed}
     {Hides : Placed → Placed → Prop} {hs : List Placed} (hcov : T.Covers Hides)
-    (hh : S.Hidden Hides hs) (hq : T.asks q s = true) (hg : gapsAt T S q s = []) {steps : List Step}
+    (hT : T.Ok) (hh : S.Hidden Hides hs) (hq : T.asks q s = true) (hg : gapsAt T S q s = []) {steps : List Step}
     (hsteps : steps ∈ T.paths q) :
     chainsAt (S.placed ++ hs) steps s = chainsAt S.placed steps s := by
   cases hst : steps with
@@ -312,6 +328,7 @@ private theorem chainsAt_hidden {T : Table} {S : Scan} {q : Question} {s : Place
     split
     · rename_i ht
       refine extend_hidden hh (fun st' h => hcov q steps hsteps st' (by simp [hst, h]))
+        (fun st' h => hT.roles_right q steps hsteps st' (by simp [hst, h]))
         fun g hgm hb => ?_
       simp only [gapsAt, hq, ite_true] at hg
       have := List.filter_eq_nil_iff.1 hg g hgm
@@ -325,19 +342,19 @@ its answers or open an item. An `Incomplete` question is outside this: it hides 
 builds the table shows that a complete one leaves none out. -/
 theorem gaps_sufficient {T : Table} {S : Scan} {q : Question} {s : Placed}
     {Hides : Placed → Placed → Prop} {hs : List Placed} (hcov : T.Covers Hides)
-    (hh : S.Hidden Hides hs) (hg : gapsAt T S q s = []) :
+    (hT : T.Ok) (hh : S.Hidden Hides hs) (hg : gapsAt T S q s = []) :
     derivations T (S.placed ++ hs) q s = derivations T S.placed q s ∧
       (unlinkedAt T S.placed q s = [] → unlinkedAt T (S.placed ++ hs) q s = []) := by
   by_cases hq : T.asks q s = true
   · constructor
     · simp only [derivations, hq, ite_true]
       refine List.flatMap_congr fun r hr => ?_
-      rw [chainsAt_hidden hcov hh hq hg]
+      rw [chainsAt_hidden hcov hT hh hq hg]
       exact List.mem_append_left _ (List.mem_map_of_mem hr)
     · simp only [unlinkedAt, hq, ite_true, List.flatMap_eq_nil_iff, Debt.unlinked,
         List.map_eq_nil_iff, List.filter_eq_nil_iff]
       intro h d hd c hc hw
-      rw [chainsAt_hidden hcov hh hq hg (List.mem_append_right _ (List.mem_map_of_mem hd))] at hc
+      rw [chainsAt_hidden hcov hT hh hq hg (List.mem_append_right _ (List.mem_map_of_mem hd))] at hc
       refine h d hd c hc (List.all_eq_true.2 fun w hwm => ?_)
       have := List.all_eq_true.1 hw w hwm
       rw [List.isEmpty_iff] at this ⊢

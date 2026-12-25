@@ -62,15 +62,15 @@ theorem go_answers :
 theorem go_status :
     Supported Go.table web .dependency need ∧
       ¬ Supported Go.table { placed := [need, sdk, fork] } .dependency need ∧
-      ¬ Supported Go.table { web with skipped := [⟨"x", some "go.mod", some ["go.module"]⟩] }
+      ¬ Supported Go.table { web with skipped := [⟨"x", some "go.mod", some ["go.module"], none⟩] }
         .dependency need ∧
-      Supported Go.table { web with skipped := [⟨"x", some "a.go", some ["go.import"]⟩] }
+      Supported Go.table { web with skipped := [⟨"x", some "a.go", some ["go.import"], none⟩] }
         .dependency need := by
   decide
 
 /-- A skipped file that no model could be tied to may hold any type, at any path. -/
 theorem unknown_skip_reaches :
-    ¬ Supported Go.table { web with skipped := [⟨"x", none, none⟩] } .dependency need := by
+    ¬ Supported Go.table { web with skipped := [⟨"x", none, none, none⟩] } .dependency need := by
   decide
 
 /-- A module of another name, one with no name, and one that was read as a gap answer nothing. -/
@@ -81,7 +81,7 @@ theorem not_a_provider :
 
 /-- No rule takes an environment read, so no gap reaches it. -/
 theorem no_rule_no_gap :
-    gapsAt Go.table { web with skipped := [⟨"x", none, none⟩] } .dependency envRead = [] := by
+    gapsAt Go.table { web with skipped := [⟨"x", none, none, none⟩] } .dependency envRead = [] := by
   decide
 
 def answer : Answer :=
@@ -169,7 +169,7 @@ theorem confirmed_fork_not_honest : ¬ StatusHonest (always good) := fun h =>
     (about_need (by decide) rfl)) (by decide)
 
 theorem confirmed_gap_not_honest : ¬ StatusHonest (always good) := fun h =>
-  absurd (always_each h (S := { small with skipped := [⟨"x", some "go.mod", none⟩] }) (s := need)
+  absurd (always_each h (S := { small with skipped := [⟨"x", some "go.mod", none, none⟩] }) (s := need)
     (by decide) (about_need (by decide) rfl)) (by decide)
 
 /-- Nor is doubt without a reason. -/
@@ -184,8 +184,8 @@ theorem trusting_ai_not_honest :
 
 theorem silent_gap_not_exact : ¬ GapsExact (always good) := by
   intro h
-  have := always_each h (S := { small with skipped := [⟨"x", none, none⟩] }) (s := need) (by decide)
-    (about_need (by decide) rfl) (.file ⟨"x", none, none⟩)
+  have := always_each h (S := { small with skipped := [⟨"x", none, none, none⟩] }) (s := need) (by decide)
+    (about_need (by decide) rfl) (.file ⟨"x", none, none, none⟩)
   exact absurd (this.2 (by decide)) (by decide)
 
 theorem invented_gap_not_exact : ¬ GapsExact (always { good with gaps := [.form 4] }) := by
@@ -319,6 +319,7 @@ theorem chainTable_ok : chainTable.Ok where
   rests_trans := by simp [chainTable]
   rests_irrefl := by simp [chainTable]
   gaps_named := by simp [chainTable]
+  roles_right q := by cases q <;> simp [Table.paths, chainTable, direct, bound]
   dependency_ident s h := by simp only [chainTable, Bool.and_eq_true] at h; exact h.2
   dependency_value r hr := by
     simp only [chainTable, List.mem_cons, List.not_mem_nil, or_false] at hr
@@ -466,6 +467,7 @@ theorem aliasTable_ok : aliasTable.Ok where
   rests_trans := by simp [aliasTable, aliasWith, chainTable]
   rests_irrefl := by simp [aliasTable, aliasWith, chainTable]
   gaps_named := by simp [aliasTable, aliasWith, chainTable]
+  roles_right q := by cases q <;> simp [Table.paths, aliasTable, aliasWith, chainTable, direct, bound]
   dependency_ident := chainTable_ok.dependency_ident
   dependency_value r hr := by
     simp only [aliasTable, aliasWith, List.mem_singleton] at hr
@@ -620,6 +622,10 @@ theorem trace_ok : trace.Ok where
     cases q <;> simp [trace, Table.paths, regDebt, defDebt, regSteps, opSteps, destSteps, sourceSteps,
       callStep, clientStep, importStep, wireStep, rpcStep, regStep, handlerStep, workloadStep,
       bindingStep, connectionStep, plain, traceGaps]
+  roles_right q := by
+    cases q <;> simp [trace, Table.paths, regDebt, defDebt, regSteps, opSteps, destSteps, sourceSteps,
+      callStep, clientStep, importStep, wireStep, rpcStep, regStep, handlerStep, workloadStep,
+      bindingStep, connectionStep, plain]
   dependency_ident s h := by simp [trace] at h
   dependency_value r hr := by simp [trace] at hr
 
@@ -828,7 +834,7 @@ theorem silent_debt_not_exact : ¬ UnlinkedExact (always good) := by
 server's file leaves the operation and the target alone. -/
 theorem skipped_server :
     let S : Scan := { without [8, 9] with
-      skipped := [⟨"srv", some "south.go", some ["registration", "import"]⟩] }
+      skipped := [⟨"srv", some "south.go", some ["registration", "import"], none⟩] }
     (∀ q ∈ [.registrations, .definitions], ¬ Supported trace S q (call 0)) ∧
       Supported trace S .operation (call 0) ∧ Supported trace S (.destination "prod") (call 0) := by
   decide
@@ -888,7 +894,7 @@ theorem skipped_as_unsure_as_read :
     let b := obs 20 "shop" "shop.go" "b" []
     let bad := obs 21 "x" "y" "b.unsupported" [] none true
     let skip (path : String) (ts : Option (List String)) : Scan :=
-      ⟨[call 0, b], [⟨"shop", some path, ts⟩], []⟩
+      ⟨[call 0, b], [⟨"shop", some path, ts, none⟩], []⟩
     Supported nearTable ⟨[call 0, b], [], []⟩ .operation (call 0) ∧
       ¬ Supported nearTable ⟨[call 0, b, bad], [], []⟩ .operation (call 0) ∧
       ¬ Supported nearTable (skip "y" (some ["b.unsupported"])) .operation (call 0) ∧
@@ -903,12 +909,12 @@ theorem gap_near :
       { r with steps := r.steps.map fun st => { st with gapNear := fileOf 0 } } }
     let b := obs 20 "shop" "shop.go" "b" []
     let bad (path : String) := obs 21 "shop" path "b.unsupported" [] none true
-    let skip (path : String) : Scan := ⟨[call 0, b], [⟨"shop", some path, some ["b.unsupported"]⟩], []⟩
+    let skip (path : String) : Scan := ⟨[call 0, b], [⟨"shop", some path, some ["b.unsupported"], none⟩], []⟩
     Supported near ⟨[call 0, b, bad "y"], [], []⟩ .operation (call 0) ∧
       ¬ Supported near ⟨[call 0, b, bad "shop.go"], [], []⟩ .operation (call 0) ∧
       Supported near (skip "y") .operation (call 0) ∧
       ¬ Supported near (skip "shop.go") .operation (call 0) ∧
-      ¬ Supported near ⟨[call 0, b], [⟨"shop", none, none⟩], []⟩ .operation (call 0) := by
+      ¬ Supported near ⟨[call 0, b], [⟨"shop", none, none, none⟩], []⟩ .operation (call 0) := by
   decide
 
 /-- What the gaps of the trace can hide. -/

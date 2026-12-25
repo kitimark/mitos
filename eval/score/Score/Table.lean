@@ -38,6 +38,9 @@ theorem table_ok : table.Ok where
   rests_trans := by simp [table]
   rests_irrefl := by simp [table]
   gaps_named := by simp [table]
+  roles_right q := by
+    cases q <;> simp [Table.paths, table, Go.table, Go.require, Go.importRoot, toyRequire, Examples.direct,
+      Examples.bound]
   dependency_ident s h := by
     simp only [table, Go.table, Bool.or_eq_true, Bool.and_eq_true] at h
     exact h.elim (·.1.1) (·.1.1)

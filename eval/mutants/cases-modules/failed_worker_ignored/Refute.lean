@@ -7,7 +7,7 @@ open Mitos Mitos.Modules Mitos.Modules.Examples
 
 /-- `scan`, after the worker for imports failed on `Base`. -/
 def failed : Rules.Scan :=
-  { scan with skipped := [⟨"m", some "app/App/Base.lean", some ["lean.import"]⟩] }
+  { scan with skipped := [⟨"m", some "app/App/Base.lean", some ["lean.import"], none⟩] }
 
 theorem coverage_exact : ¬ CoverageExact Impl.Modules.coverage := by
   intro h

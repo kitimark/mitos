@@ -223,12 +223,12 @@ theorem every_placed : (every.scan.placed.filter (·.path == "h.md")).map
 excluded file is not here. -/
 theorem every_unread : every.scan.skipped =
     (let mod := some ["go.module", "go.requirement"]
-     [⟨"shop", some "a\tb.md", none⟩, ⟨"shop", some "big/go.mod", mod⟩,
-        ⟨"shop", some "latin/go.mod", mod⟩, ⟨"shop", some "link/go.mod", mod⟩,
-        ⟨"shop", some "sub/go.mod", mod⟩]) ++
+     [⟨"shop", some "a\tb.md", none, none⟩, ⟨"shop", some "big/go.mod", mod, none⟩,
+        ⟨"shop", some "latin/go.mod", mod, none⟩, ⟨"shop", some "link/go.mod", mod, none⟩,
+        ⟨"shop", some "sub/go.mod", mod, none⟩]) ++
     ["b.md", "c.md", "d.md", "e.md", "f.md", "g.md"].map (fun p =>
-      ⟨"shop", some p, some ["note.link", "note.odd", "note.build"]⟩) ++
-    [⟨"shop", none, none⟩, ⟨"lib", none, none⟩] := by decide +kernel
+      ⟨"shop", some p, some ["note.link", "note.odd", "note.build"], none⟩) ++
+    [⟨"shop", none, none, none⟩, ⟨"lib", none, none, none⟩] := by decide +kernel
 
 theorem every_incomplete : every.scan.incomplete.map (·.question) =
     List.replicate every.scan.incomplete.length (.provider "shop") ∧

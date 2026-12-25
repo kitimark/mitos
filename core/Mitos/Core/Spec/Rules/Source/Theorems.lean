@@ -510,8 +510,8 @@ theorem table_ok (I : Inputs) : (table I).Ok where
   gaps_named q steps hs st hst := by
     by_cases h : ∃ env, q = .source env
     · obtain ⟨env, rfl⟩ := h
-      have h {ts near ok gs gapOk join} : ∀ t ∈ Grpc.gapTypes,
-          t ∈ (step ts near ok gs gapOk join).gaps ∨ t ∈ (step ts near ok gs gapOk join).waived := by
+      have h {ts near ok gs gapOk join rs} : ∀ t ∈ Grpc.gapTypes,
+          t ∈ (step ts near ok gs gapOk join rs).gaps ∨ t ∈ (step ts near ok gs gapOk join rs).waived := by
         intro t ht
         by_cases hg : t ∈ gs <;> simp [step, ht, hg]
       cases table_parts steps hs st (List.mem_of_mem_tail hst) with
@@ -519,6 +519,15 @@ theorem table_ok (I : Inputs) : (table I).Ok where
       | binding h' => cases h' <;> exact h
       | call | target | program => exact h
     · refine (Binding.table_ok I).gaps_named q steps ?_ st hst
+      cases q <;> first | exact absurd ⟨_, rfl⟩ h | exact hs
+  roles_right q steps hs st hst := by
+    by_cases h : ∃ env, q = .source env
+    · obtain ⟨env, rfl⟩ := h
+      cases table_parts steps hs st (List.mem_of_mem_tail hst) with
+      | grpc h' => exact h'.roles_right
+      | binding h' => intro rs hrs; cases h' <;> cases hrs
+      | call | target | program => intro rs hrs; cases hrs
+    · refine (Binding.table_ok I).roles_right q steps ?_ st hst
       cases q <;> first | exact absurd ⟨_, rfl⟩ h | exact hs
   dependency_ident s h := by simp [table, Binding.table, Grpc.table] at h
   dependency_value r hr := by simp [table, Binding.table, Grpc.table] at hr

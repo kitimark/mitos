@@ -68,6 +68,9 @@ structure Step where
   gapNear : List Placed → (repo path : String) → Bool := fun _ _ _ => true
   /-- The gap types that a review found cannot hide this step. -/
   waived : List String := []
+  /-- The roles of the files that the step looks in, or `none` for any. A file that was not read and has
+  another role hides nothing from it (`Table.Ok.roles_right`). -/
+  roles  : Option (List Role) := none
 
 /-- The first step takes the subject of the question. -/
 structure Rule where
@@ -101,6 +104,8 @@ structure Skip where
   repo  : String
   path  : Option String
   types : Option (List String)
+  /-- The role that the path gives the file. `none` stands for any role. -/
+  role  : Option Role := none
   deriving DecidableEq, Repr
 
 /-- A question that the scan could not state in full, such as one about a build context with a Lake
@@ -214,10 +219,12 @@ def Step.gapped (st : Step) (c : List Placed) (p : Placed) : Bool :=
   p.gap && st.gaps.contains p.obs.type && st.gapNear c p.repo p.path && st.gapOk c p
 
 /-- The skipped file could hold this step where the step looks, or a gap for it where that can be. So a
-file that was not read never gives more confidence than the same file read. -/
+file that was not read never gives more confidence than the same file read. One with a role that the step
+does not look for hides nothing from it. -/
 def Step.skipped (st : Step) (c : List Placed) (k : Skip) : Bool :=
   let may (ts : List String) : Bool := ts.any fun t => k.types.all (·.contains t)
-  (may st.gaps && k.path.all (st.gapNear c k.repo)) || (may st.types && k.path.all (st.near c k.repo))
+  (k.role.all fun r => st.roles.all (·.contains r)) &&
+    ((may st.gaps && k.path.all (st.gapNear c k.repo)) || (may st.types && k.path.all (st.near c k.repo)))
 
 def Gap.stands (ps : List Placed) (st : Step) (c : List Placed) : Gap → Bool
   | .form i => ps.any fun p => p.id == i && st.gapped c p
@@ -265,6 +272,9 @@ structure Table.Ok (T : Table) : Prop where
   /-- Each step after the subject names or waives every gap type, so none is left out in silence. -/
   gaps_named : ∀ q, ∀ steps ∈ T.paths q, ∀ st ∈ steps.tail, ∀ t ∈ T.gapTypes,
     t ∈ st.gaps ∨ t ∈ st.waived
+  /-- A step takes nothing from a file of a role that it does not name, and no gap there stands for it. -/
+  roles_right : ∀ q, ∀ steps ∈ T.paths q, ∀ st ∈ steps.tail, ∀ rs ∈ st.roles, ∀ c p,
+    st.takes c p = true ∨ st.gapped c p = true → p.role ∈ rs
   /-- A dependency has an identity and a provider, so each of its answers is an edge. -/
   dependency_ident : ∀ s, T.asks .dependency s = true → s.ident.isSome
   dependency_value : ∀ r ∈ T.rules .dependency, r.value = lastOccurrence ∧ 2 ≤ r.steps.length

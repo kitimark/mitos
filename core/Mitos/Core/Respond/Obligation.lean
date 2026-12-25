@@ -108,10 +108,10 @@ def gapsOf (s : Snapshot) : List Gap :=
 
 /-- The gaps of the rules that a gap of the result stands for. -/
 def meaning (s : Snapshot) : Gap → List Rules.Gap
-  | .file r p x _ => [.file ⟨r, some p, (x.bind s.types?).map (·.map (·.name))⟩]
+  | .file r p x _ => [.file ⟨r, some p, (x.bind s.types?).map (·.map (·.name)), none⟩]
   | .form i => [.form i]
   | .question t e w => (question t e).toList.map fun q => .question ⟨q, w⟩
-  | .unnamed _ => s.repos.map fun r => .file ⟨r.name, none, none⟩
+  | .unnamed _ => s.repos.map fun r => .file ⟨r.name, none, none, none⟩
 
 /-! ## One finding -/
 

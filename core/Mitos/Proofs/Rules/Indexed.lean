@@ -164,7 +164,7 @@ theorem could_of_stands {st : Rules.Step} {c : List Placed} {h : Held}
   | file k =>
     simp only [stands, could, Rules.Step.skipped, List.any_append, Bool.or_eq_true,
       Bool.and_eq_true] at hs ⊢
-    exact hs.imp (·.1) (·.1)
+    exact hs.2.imp (·.1) (·.1)
   | question b => exact hs
 
 theorem reaches_eq (ps : List Placed) {ts : List (List String)} (g : Gap) (steps : List Rules.Step) (c : List Placed) :

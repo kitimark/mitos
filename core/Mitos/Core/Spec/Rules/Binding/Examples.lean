@@ -328,7 +328,7 @@ theorem file_gap_first :
 /-- A deployment file that was not read counts from anywhere. A Go file counts when it is the call's own,
 and a `go.mod` when it could be the one above it. -/
 theorem skipped_files :
-    let skip (repo path : String) (types : List String) : Bool := gaps base [⟨repo, some path, some types⟩] ≠ []
+    let skip (repo path : String) (types : List String) : Bool := gaps base [⟨repo, some path, some types, none⟩] ≠ []
     let deploy := ["deploy.workload", "deploy.binding", "deploy.binding-gap"]
     let conn := ["grpc.connection", "grpc.connection-gap", "go.main"]
     skip "far" "x.yaml" deploy ∧ skip "shop" main' conn ∧ skip "shop" main' ["go.main"] ∧

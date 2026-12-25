@@ -5,7 +5,7 @@ import Mitos.Impl.Rules.Impact
 namespace Mitos.Refute
 open Mitos Mitos.Rules Mitos.Rules.Examples Mitos.Impl.Rules
 
-def fs : Scan := { small with skipped := [⟨"x", some "go.mod", none⟩] }
+def fs : Scan := { small with skipped := [⟨"x", some "go.mod", none, none⟩] }
 
 theorem resolve_gaps_exact : ¬ GapsExact Impl.Rules.resolve := by
   intro h

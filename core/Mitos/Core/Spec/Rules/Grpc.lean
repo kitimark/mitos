@@ -17,8 +17,9 @@ A name with a qualifier is followed through an import and a line of the `go.mod`
 and from there to the folder of the package (`Inputs.link`). An import without an alias is tried whatever
 its path, because the name it gives is the package clause of its target.
 
-Nothing in a chain can say that something is missing. So a registration that no way links, and a
-handler whose method is not found, are open items (`regDebt`, `defDebt`).
+Nothing in a chain can say that something is missing. So a generated method without a declaration, a
+registration that no way links, and a handler whose method is not found are open items (`contractDebt`,
+`regDebt`, `defDebt`).
 
 What no observation can say is given beside them, once for a scan (`Inputs`).
 
@@ -167,8 +168,8 @@ step of the calls that are read. -/
 def step (types : List String) (near : List Placed → String → String → Bool)
     (ok : List Placed → Placed → Bool) (gaps : List String := [])
     (gapOk : List Placed → Placed → Bool := fun _ _ => false)
-    (join : Option (List Placed → Option Identity) := none) : Step :=
-  { types, near, ok, gaps, gapOk, gapNear := near, join, waived := gapTypes.filter (!gaps.contains ·) }
+    (join : Option (List Placed → Option Identity) := none) (roles : Option (List Role) := none) : Step :=
+  { types, near, ok, gaps, gapOk, gapNear := near, join, roles, waived := gapTypes.filter (!gaps.contains ·) }
 
 /-! ## Links -/
 
@@ -243,11 +244,12 @@ structure Target where
   ok    : List Placed → Placed → Bool
   gaps  : List String := []
   gapOk : List Placed → Placed → Bool := fun _ _ => false
+  roles : Option (List Role) := none
 
 /-- The step of a link that takes its target. -/
 def Inputs.arrive (I : Inputs) (w : Way) (u n : Nat) (t : Target) : Step :=
   step [t.type] (I.reaches u n w) (fun c p => clause u n w c p && t.ok c p) t.gaps
-    fun c p => clause u n w c p && t.gapOk c p
+    (fun c p => clause u n w c p && t.gapOk c p) (roles := t.roles)
 
 /-- From the name in observation `u` to its declaration. The next observation stands at `n`. -/
 def Inputs.link (I : Inputs) (w : Way) (u n : Nat) (t : Target) : List Step :=
@@ -290,7 +292,8 @@ def regStep : Step :=
   step ["grpc.registration"] (fun _ _ _ => true)
     (fun c p => p.role == .source && (text p "register").any (pairs c))
     ["grpc.registration-gap"]
-    fun c p => p.role == .source && (text p "register").any fun r => pairs c r || r == "RegisterService"
+    (fun c p => p.role == .source && (text p "register").any fun r => pairs c r || r == "RegisterService")
+    (roles := some [.source])
 
 /-- The wire name `operation` is of a method of `service`. -/
 def serves (service operation : String) : Bool :=
@@ -327,6 +330,7 @@ def handlerStep (r : Nat) : Step :=
 /-- The method of the handler `h` with the name of the call, outside tests. -/
 def method (h : Nat) : Target where
   type := "go.method"
+  roles := some [.source, .generated]
   ok c p := (p.role == .source || p.role == .generated) && agrees c h "type" p "type" &&
     agrees c 0 "method" p "method"
 
@@ -379,6 +383,11 @@ def Inputs.definitionRule (I : Inputs) (v x : Way) : Rule :=
 
 /-! ## Open items -/
 
+/-- Each generated method that the call can be leads to a declaration of its operation. A repository can hold two
+copies of a module, and then `contract` names the operation of one alone. This keeps it open while another one
+stands (`contract_settles`). -/
+def Inputs.contractDebt (I : Inputs) : Debt := ⟨I.toOperation, [[rpcStep stubAt]]⟩
+
 /-- A registration that can be for the called service leads to generated code: to that service with
 the operation, or to another service. -/
 def Inputs.regDebt (I : Inputs) : Debt where
@@ -415,6 +424,7 @@ def table (I : Inputs) : Table where
     | .registrations | .definitions => [.operation, .contract]
     | _ => []
   debts
+    | .contract => [I.contractDebt]
     | .registrations => [I.regDebt]
     | .definitions => I.regDebt :: ways.map I.defDebt
     | _ => []

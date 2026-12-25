@@ -46,6 +46,7 @@ theorem table_ok : table.Ok where
   rests_trans := by simp [table]
   rests_irrefl := by simp [table]
   gaps_named := by simp [table]
+  roles_right q := by cases q <;> simp [Table.paths, table, require, importRoot]
   dependency_ident s h := by simp only [table, Bool.and_eq_true] at h; exact h.1.1
   dependency_value r hr := by
     simp only [table, List.mem_cons, List.not_mem_nil, or_false] at hr
