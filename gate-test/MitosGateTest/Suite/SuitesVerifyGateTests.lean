@@ -15,7 +15,7 @@ shard written here by hand, which `suites verify` accepts, and changes one thing
 
 These cases were the receiver tests of `.github/scripts/gate-tests.test.py`, which made the first
 record with `gate-tests.py run`. Suite.NativeDriver exercises the executor and the receiver together.
-The workflow composition checks live in .github/scripts/prove.test.py.
+`mitos-gate workflow ci-shape` checks the job graph, and .github/scripts/prove.test.py runs prove.
 -/
 
 namespace MitosGateTest.Suite.SuitesVerifyGateTests

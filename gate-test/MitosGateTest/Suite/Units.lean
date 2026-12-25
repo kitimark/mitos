@@ -133,7 +133,7 @@ def effects (c : Checkout) : CheckM Unit := do
   for (path, want) in
     [ ("gate/MitosGate/Vendor.lean", [true, true, true, true, true]),
       ("gate/MitosGate/UnitsCli.lean", [true, true, true, true, true]),
-      ("gate/MitosGate/Workflow/CiPins.lean", [false, true, true, true, true]),
+      ("gate/MitosGate/Workflow/CiShape.lean", [false, true, true, true, true]),
       ("gate/MitosGate/Sandbox.lean", [true, true, true, false, false]),
       ("gate/Main.lean", [false, true, true, false, false]),
       ("eval/cheats/admit/expect", [true, true, true, true, false]),

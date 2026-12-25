@@ -58,32 +58,6 @@ def dropEnd (s : String) (n : Nat) : String := String.ofList (s.toList.take (s.l
 
 def removePrefix (s p : String) : String := if s.startsWith p then dropS s p.length else s
 
-/-- The line is a job header of a workflow: two spaces, a name, a colon and spaces. -/
-def isJobHeader (l : String) : Bool :=
-  let r := (dropS l 2).toList
-  let name := r.takeWhile fun c => c.isAlphanum || c == '_' || c == '-'
-  let rest := r.drop name.length
-  l.startsWith "  " && !name.isEmpty && rest.head? == some ':' &&
-    (rest.drop 1).all fun c => c == ' ' || c == '\t'
-
-/-- `s` without the `steps:` of the job `job`, up to the next job header or comment at job level;
-none when the job, its steps or the next header is missing, or a job header goes. -/
-def removeSteps (s job : String) : Option String :=
-  let lines := s.splitOn "\n"
-  match lines.findIdx? (·.endsWith s!"  {job}:") with
-  | none => none
-  | some i =>
-    match (lines.drop i).findIdx? (·.endsWith "    steps:") with
-    | none => none
-    | some d =>
-      let j := i + d
-      match (lines.drop j).findIdx? fun l => isJobHeader l || l.startsWith "  # " with
-      | none => none
-      | some k =>
-        let kept := lines.take j ++ lines.drop (j + k)
-        if kept.filter isJobHeader == lines.filter isJobHeader then some ("\n".intercalate kept)
-        else none
-
 /-- The workflows of the repository, copied into `tmp / name` as a repository root. -/
 def bundle (root tmp : FilePath) (name : String) : IO FilePath := do
   let dir := tmp / name
@@ -225,81 +199,6 @@ def landFree : List (String × String × String) :=
     ("label-step", "      - name: Remove the label from the held landing\n",
       "      - run: echo held\n      - name: Remove the label from the held landing\n") ]
 
-/-! ## The CI workflow -/
-
-def ciTypes : String := "[opened, synchronize, reopened]"
-def ciPush : String := "  push:\n    branches: [main]\n"
-def ciPr : String := "  pull_request:\n    types: " ++ ciTypes ++ "\n"
-def ciDispatch : String := "  workflow_dispatch:\n"
-def ciOn : String := "on:\n" ++ ciPush ++ ciPr ++ ciDispatch
-
-def activities : List String := ["opened", "synchronize", "reopened"]
-
-/-- Each change of the `on:` block that `ci.trigger` refuses. -/
-def triggerMutations : List (String × String) :=
-  [ ("label-only", ciOn.replace ciTypes "[labeled, unlabeled]"),
-    ("labels-restored", ciOn.replace ciTypes "[opened, synchronize, reopened, labeled, unlabeled]"),
-    ("on-absent", ""), ("on-empty", "on: {}\n"),
-    ("on-scalar", "on: push\n"), ("on-sequence", "on: [push, pull_request]\n"),
-    ("on-sequence-dispatch", "on: [push, pull_request, workflow_dispatch]\n"),
-    ("push-absent", "on:\n" ++ ciPr ++ ciDispatch), ("pr-absent", "on:\n" ++ ciPush ++ ciDispatch),
-    ("dispatch-absent", "on:\n" ++ ciPush ++ ciPr),
-    ("dispatch-empty-map", ciOn.replace "  workflow_dispatch:\n" "  workflow_dispatch: {}\n"),
-    ("dispatch-scalar", ciOn.replace "  workflow_dispatch:\n" "  workflow_dispatch: main\n"),
-    ("dispatch-inputs", ciOn ++ "    inputs:\n      ref:\n        type: string\n"),
-    ("dispatch-branches", ciOn ++ "    branches: [main]\n"),
-    ("wrong-main", ciOn.replace "[main]" "[other]"),
-    ("main-absent", ciOn.replace "[main]" "[]"),
-    ("extra-branch", ciOn.replace "[main]" "[main, other]"),
-    ("branch-scalar", ciOn.replace "[main]" "main"),
-    ("push-default", ciOn.replace ciPush "  push:\n"),
-    ("pr-default", ciOn.replace ciPr "  pull_request:\n"),
-    ("pr-empty", ciOn.replace ciPr "  pull_request: {}\n"),
-    ("pr-scalar", ciOn.replace ciPr "  pull_request: opened\n"),
-    ("pr-sequence", ciOn.replace ciPr "  pull_request: [opened]\n"),
-    ("extra-event", ciOn ++ "  merge_group:\n"),
-    ("extra-schedule", ciOn ++ "  schedule:\n    - cron: '0 0 * * *'\n") ] ++
-  activities.map (fun a =>
-    ("missing-" ++ a, ciOn.replace ciTypes ("[" ++ ", ".intercalate (activities.filter (· != a)) ++ "]"))) ++
-  [ ("types-empty", ciOn.replace ciTypes "[]"),
-    ("types-scalar", ciOn.replace ciTypes "opened"),
-    ("types-map", ciOn.replace ciTypes "{}"),
-    ("types-nontext", ciOn.replace ciTypes
-      "\n      - opened\n      - synchronize\n      - reopened\n      - other: value"),
-    ("types-duplicate", ciOn.replace ciTypes "[opened, opened, reopened]"),
-    ("types-extra", ciOn.replace ciTypes "[opened, synchronize, reopened, edited]") ]
-
-/-- The filter keys that the `push` and `pull_request` triggers must not carry. -/
-def triggerFilters : List (String × List String) :=
-  [ ("push", ["paths", "paths-ignore", "branches-ignore", "tags", "tags-ignore"]),
-    ("pull_request", ["paths", "paths-ignore", "branches", "branches-ignore"]) ]
-
-def laneStep : String :=
-  "      - name: Lane ${{ matrix.lane }}\n        run: .github/scripts/ci-lane.sh \"$LANE\"\n"
-def buildStep : String :=
-  "      - name: Build the gate once, and pack the tree\n        run: .github/scripts/ci-lane.sh build\n"
-def selectStep : String :=
-  "      - name: Choose the lanes by main's table, before any code of the pull request runs\n" ++
-  "        id: select\n        run: .github/scripts/ci-lane.sh select\n"
-
-def mainDispatch : String := "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"
-def ciIf : String :=
-  "    if: >-\n      github.event_name == 'push' ||\n      " ++ mainDispatch ++ " ||\n" ++
-  "      github.event_name == 'pull_request'\n"
-
-def buildEnv : String := "    env:\n      LAKE_NO_CACHE: '1'\n    outputs:\n"
-def laneEnv : String :=
-  "    env:\n      LAKE_NO_CACHE: '1'\n      LANE: ${{ matrix.lane }}\n      MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}\n"
-
-/-- The name, the key and the value of each change to an environment or a step's control. -/
-def envChanges (indent : String) : List (String × String × String) :=
-  [ ("bash-hook", "env",
-      "\n" ++ indent ++ "BASH_ENV: $(printf 'exit 0\\n' > /tmp/workflow-pin-hook)/tmp/workflow-pin-hook"),
-    ("node-options", "env", "\n" ++ indent ++ "NODE_OPTIONS: --require=/tmp/hook"),
-    ("harmless", "env", "\n" ++ indent ++ "DATA: harmless"),
-    ("empty", "env", "{}"),
-    ("case", "EnV", "\n" ++ indent ++ "DATA: harmless") ]
-
 /-! ## The nightly and canary workflows -/
 
 def guard : String := "if [ -f core/Mitos/Proofs/Resolver.lean ]; then"
@@ -338,139 +237,6 @@ def canaryMutations : List (String × String × String) :=
     ("if", canaryHead,
       "        if: hashFiles('core/Mitos/Proofs/Resolver.lean') != ''\n" ++ canaryHead),
     ("continue", canaryHead, "        continue-on-error: true\n" ++ canaryHead) ]
-
-/-! ## The ci.yml cases -/
-
-def ciCases (root tmp : FilePath) : CheckM Unit := do
-  let m := mutated root tmp
-  let k := kept root tmp
-  for (name, trigger) in triggerMutations do
-    m ("ci-trigger-" ++ name) "ci.yml" (change · ciOn trigger) (refused "ci.trigger")
-  for (event, keys) in triggerFilters do
-    for key in keys do
-      let head := "  " ++ event ++ ":\n"
-      m ("ci-trigger-" ++ event ++ "-" ++ key) "ci.yml"
-        (change · ciOn (change ciOn head (head ++ "    " ++ key ++ ": [never-match]\n")).get!)
-        (refused "ci.trigger")
-  k "safe-ci-trigger-activity-order" "ci.yml"
-    (change · ciTypes "[reopened, synchronize, opened]")
-  k "safe-ci-trigger-map-order" "ci.yml" (change · ciOn ("on:\n" ++ ciDispatch ++ ciPr ++ ciPush))
-
-  for (stepName, step) in [("build", buildStep), ("lane", laneStep), ("select", selectStep)] do
-    let sched := refused "ci.schedule"
-    m s!"ci-{stepName}-duplicate" "ci.yml" (change · step (step ++ step))
-      (if stepName == "select" then refused "mint.shape" else sched)
-    m s!"ci-{stepName}-missing" "ci.yml" (change · step "") sched
-    m s!"ci-{stepName}-skipped" "ci.yml"
-      (change · step (step.replace "        run:" "        if: false\n        run:")) sched
-    m s!"ci-{stepName}-masked" "ci.yml" (change · step (dropEnd step 1 ++ " || true\n")) sched
-    m s!"ci-{stepName}-continue" "ci.yml" (change · step (step ++ "        continue-on-error: true\n")) sched
-  let sched := refused "ci.schedule"
-  m "native-shadow-download" "ci.yml"
-    (change · "path: lean-test-logs" "path: gate-test-logs") sched
-  m "native-merged" "ci.yml" (change · "merge-multiple: false" "merge-multiple: true") sched
-  m "native-artifact-skipped" "ci.yml" (change · "pattern: gate-tests-*" "pattern: gate-tests-0") sched
-  m "native-wrong-destination" "ci.yml" (change · "path: gate-test-logs" "path: other-logs") sched
-  m "ci-lane-other-lane" "ci.yml" (change · laneStep (laneStep.replace "\"$LANE\"" "core")) sched
-  m "ci-select-after-build" "ci.yml" (change · (selectStep ++ buildStep) (buildStep ++ selectStep)) sched
-  m "ci-select-other-id" "ci.yml" (change · selectStep (selectStep.replace "id: select" "id: choose")) sched
-  m "ci-select-without-id" "ci.yml" (change · selectStep (selectStep.replace "        id: select\n" "")) sched
-  m "ci-select-other-verb" "ci.yml"
-    (change · selectStep (selectStep.replace "ci-lane.sh select" "ci-lane.sh rules")) sched
-  k "safe-ci-select-name" "ci.yml"
-    (change · selectStep (selectStep.replace "Choose the lanes by main's table, before any code of the pull request runs"
-      "A harmless name"))
-  k "safe-ci-select-key-order" "ci.yml"
-    (change · selectStep "      - run: .github/scripts/ci-lane.sh select\n        id: select\n        name: A harmless name\n")
-  for (name, replacement) in
-      [ ("false", "    if: false\n"), ("absent", ""), ("map", "    if:\n      nested: false\n"),
-        ("or", ciIf.replace "github.event_name == 'pull_request'" "github.event_name == 'pull_request' || true"),
-        ("dispatch-any-ref", ciIf.replace mainDispatch "github.event_name == 'workflow_dispatch'"),
-        ("dispatch-other-ref", ciIf.replace "'refs/heads/main'" "'refs/heads/other'"),
-        ("dispatch-ref-or", ciIf.replace "'workflow_dispatch' &&" "'workflow_dispatch' ||"),
-        ("dispatch-dropped", ciIf.replace ("      " ++ mainDispatch ++ " ||\n") "") ] do
-    m ("ci-job-if-" ++ name) "ci.yml" (change · ciIf replacement) sched
-  for job in ["build", "lane"] do
-    for (key, value) in [("continue-on-error", "true"),
-        ("defaults", "\n      run:\n        shell: true {0}"), ("container", "alpine"), ("DEFAULTS", "{}")] do
-      m s!"ci-{job}-{key}" "ci.yml"
-        (change · s!"  {job}:\n" s!"  {job}:\n    {key}: {value}\n") sched
-  m "ci-build-strategy" "ci.yml"
-    (change · "  build:\n" "  build:\n    strategy:\n      matrix:\n        skip: [true]\n") sched
-  let laneIf := "    if: needs.build.outputs.lanes != '[]'\n"
-  for (name, replacement) in
-      [ ("absent", ""), ("false", "    if: false\n"), ("always", "    if: always()\n"),
-        ("wider", "    if: needs.build.outputs.lanes != '[]' || true\n"),
-        ("other-text", "    if: needs.build.outputs.lanes != '[ ]'\n"),
-        ("other-output", laneIf.replace "outputs.lanes" "outputs.other"),
-        ("map", "    if:\n      nested: false\n") ] do
-    m ("ci-lane-if-" ++ name) "ci.yml" (change · laneIf replacement) sched
-  let outputsText := "    outputs:\n      lanes: ${{ steps.select.outputs.lanes }}\n" ++
-    "      impl_changed: ${{ steps.select.outputs.impl_changed }}\n      attempt: ${{ github.run_attempt }}\n"
-  m "ci-lane-wrong-attempt" "ci.yml"
-    (change · laneEnv (laneEnv.replace "needs.build.outputs.attempt" "github.run_attempt")) sched
-  for (name, replacement) in
-      [ ("absent", ""), ("other-step", outputsText.replace "steps.select" "steps.build"),
-        ("stale-attempt", outputsText.replace "${{ github.run_attempt }}" "1"),
-        ("other-name", outputsText.replace "outputs.lanes" "outputs.other"),
-        ("constant", outputsText.replace "${{ steps.select.outputs.lanes }}" "[]"),
-        ("constant-impl", outputsText.replace "${{ steps.select.outputs.impl_changed }}" "false"),
-        ("extra", outputsText ++ "      more: ${{ steps.select.outputs.lanes }}\n") ] do
-    m ("ci-build-outputs-" ++ name) "ci.yml" (change · outputsText replacement) sched
-  for (name, needs) in [("other", "    needs: [build, rules]\n"), ("absent", ""), ("list", "    needs: [rules]\n")] do
-    m ("ci-lane-needs-" ++ name) "ci.yml" (change · "    needs: build\n" needs) sched
-  let matrixLine := "        lane: ${{ fromJSON(needs.build.outputs.lanes) }}\n"
-  for (name, replacement) in
-      [ ("list", "        lane: [core, eval]\n"),
-        ("core-only", "        lane: ${{ fromJSON('[\"core\"]') }}\n"),
-        ("other-output", matrixLine.replace "outputs.lanes" "outputs.other"),
-        ("other-job", matrixLine.replace "needs.build" "needs.rules"),
-        ("plain-text", "        lane: needs.build.outputs.lanes\n"),
-        ("absent", "") ] do
-    m ("ci-lane-matrix-" ++ name) "ci.yml" (change · matrixLine replacement) sched
-  m "ci-lane-matrix-exclude" "ci.yml"
-    (change · "      matrix:\n        lane:" "      matrix:\n        exclude:\n          - lane: core\n        lane:") sched
-  m "ci-lane-matrix-include" "ci.yml"
-    (change · "      matrix:\n        lane:" "      matrix:\n        include:\n          - lane: core\n        lane:") sched
-  for key in ["defaults", "DeFaUlTs"] do
-    m ("ci-global-" ++ key) "ci.yml"
-      (change · "permissions: {}" (key ++ ":\n  run:\n    shell: true {0}\npermissions: {}")) sched
-
-  -- an environment inherited by every job, or set on a job or a step
-  for (name, key, value) in envChanges "  " do
-    m ("ci-inherited-env-" ++ name) "ci.yml"
-      (change · "permissions: {}" (key ++ ": " ++ value ++ "\npermissions: {}")) sched
-    for (job, env) in [("build", buildEnv), ("lane", laneEnv)] do
-      let mut_ : String → Option String :=
-        if name == "empty" then
-          (change · env (if env == buildEnv then "    env: {}\n" ++ "    outputs:\n" else "    env: {}\n"))
-        else if name == "case" then (change · env (env.replace "    env:\n" "    EnV:\n"))
-        else (change · env (env.replace "      LAKE_NO_CACHE: '1'\n"
-          ("      LAKE_NO_CACHE: '1'" ++ value.replace "\n  " "\n      " ++ "\n")))
-      m s!"ci-{job}-env-{name}" "ci.yml" mut_ sched
-  for (job, env) in [("build", buildEnv), ("lane", laneEnv)] do
-    m s!"ci-{job}-env-missing" "ci.yml"
-      (change · env (env.replace "    env:\n      LAKE_NO_CACHE: '1'\n"
-        (if env == buildEnv then "" else "    env:\n"))) sched
-    m s!"ci-{job}-env-zero" "ci.yml"
-      (change · env (env.replace "LAKE_NO_CACHE: '1'" "LAKE_NO_CACHE: '0'")) sched
-  for (stepName, step) in [("build", buildStep), ("lane", laneStep)] do
-    for (name, key, value) in envChanges "          " do
-      m s!"ci-{stepName}-step-env-{name}" "ci.yml"
-        (change · step (step.replace "        run:" ("        " ++ key ++ ": " ++ value ++ "\n        run:"))) sched
-  m "ci-step-unknown-control" "ci.yml"
-    (change · buildStep (buildStep.replace "        run:" "        unknown-control: true\n        run:")) sched
-  m "ci-step-name-shape" "ci.yml"
-    (change · buildStep (buildStep.replace "name: Build the gate once, and pack the tree"
-      "name:\n          nested: Build the gate once, and pack the tree")) sched
-  k "safe-ci-step-name" "ci.yml"
-    (change · laneStep (laneStep.replace "Lane ${{ matrix.lane }}" "A harmless lane name"))
-  k "safe-ci-step-order" "ci.yml"
-    (change · buildStep "      - run: .github/scripts/ci-lane.sh build\n        name: Build the gate once, and pack the tree\n")
-  for job in ["build", "lane"] do
-    m s!"ci-{job}-steps-absent" "ci.yml" (removeSteps · job) (refused "ci.steps")
-    m s!"ci-{job}-steps-and-trigger-absent" "ci.yml"
-      (fun s => (removeSteps s job).bind (change · ciOn "")) (refused "ci.steps")
 
 /-! ## The remaining workflows -/
 
@@ -602,7 +368,6 @@ def run (ctx : Context) : CheckM Unit := do
         (refused "mint.inventory")
     added root tmp "mint-retired-updater" "update-prs.yml" mint (refused "mint.inventory")
     added root tmp "safe-nonmint-workflow" "extra.yaml" "jobs:\n  check:\n    steps:\n      - run: true\n" none
-    ciCases root tmp
     otherCases root tmp
     -- a required workflow that is missing, a directory where a file is expected, no directory
     for name in ["land-command.yml", "ci.yml", "nightly.yml", "canary.yml"] do
