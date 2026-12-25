@@ -1,6 +1,7 @@
 module
 
 public import MitosRun.Providers
+public import Std.Data.HashMap
 
 public section
 
@@ -41,13 +42,14 @@ def valueText : Rules.Value → String
   | .file repo path => s!"{repo}/{path}"
   | _ => "?"
 
-/-- What a context found for one import. -/
-def findingLines (c : LeanProvider.Context) (ps : List Run.Placed) (f : Rules.Finding) : List String :=
-  match ps.find? (·.id == f.subject) with
+/-- What a context found for one import. `byId` holds the observations of the snapshot. -/
+def findingLines (k : Impl.Rules.LeanImport.Known) (byId : Std.HashMap Nat Run.Placed)
+    (f : Rules.Finding) : List String :=
+  match byId[f.subject]? with
   | none => []
   | some p =>
-    let head := s!"{c.name}: {importAt p}"
-    let reasons := Rules.LeanImport.reasons c p
+    let head := s!"{k.context.name}: {importAt p}"
+    let reasons := k.reasons p
     let why := if reasons.isEmpty then [] else
       [s!"  open: {", ".intercalate (reasons.map reasonText)}"]
     if f.answers.isEmpty then [s!"{head} -> no file"] ++ why
@@ -59,14 +61,14 @@ def importLines (v : View) : List String :=
   match v.lean with
   | .error why => [s!"Lean imports | no answer: {why}"]
   | .ok lv =>
-    let ps := v.observations
+    let byId := Std.HashMap.ofList (v.observations.map fun p => (p.id, p))
     let asked := lv.found.map (·.2.length)
     let opened := Rules.LeanImport.incomplete (lv.found.map (·.1))
     [s!"Lean imports | contexts {lv.found.length}, questions {asked.sum}, in no context {lv.noContext.length}"] ++
       (opened.map fun i => match i.question with
         | .provider n => s!"Context {n} is incomplete: {i.why}"
         | _ => s!"Incomplete: {i.why}") ++
-      lv.found.flatMap (fun (c, fs) => fs.flatMap (findingLines c ps)) ++
+      lv.found.flatMap (fun (c, fs) => fs.flatMap (findingLines (Impl.Rules.LeanImport.known c) byId)) ++
       lv.noContext.map fun p => s!"No context: {importAt p}"
 
 end MitosRun
