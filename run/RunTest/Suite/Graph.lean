@@ -298,7 +298,8 @@ exit $code
   let unread ← ends "{kind: \"unread\", mark: 0}" "outside"
   let verify ← IO.Process.output { cmd := cli, args := #["verify", (tmp / "mismatch" / "snapshot.jsonl").toString,
     "--repos", repos.toString, "--mitos-root", root.toString,
-    "--workspace", (root / "examples" / "acme").toString, "--clones", clones.toString] }
+    "--workspace", (root / "examples" / "acme").toString, "--clones", clones.toString,
+    "--worker-cache", (tmp / "worker-cache").toString] }
   return [
     ("verify refuses the snapshot of a scan with refused marks and prints no identity",
       verify.exitCode == 1 && !verify.stdout.contains "sha256:" &&
