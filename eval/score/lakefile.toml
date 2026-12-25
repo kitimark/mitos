@@ -1,5 +1,5 @@
 name = "mitos-score"
-defaultTargets = ["mitos-score", "Policy", "LeanImports", "lean-imports", "GoEnvBench", "GoImportBench", "scan-report", "ScanReportTest"]
+defaultTargets = ["mitos-score", "Policy", "LeanImports", "lean-imports", "TraceLabels", "trace-labels", "GoEnvBench", "GoImportBench", "scan-report", "ScanReportTest"]
 packagesDir = "../../core/.lake/packages"
 requiresModuleSystem = true
 
@@ -29,6 +29,14 @@ name = "LeanImports"
 [[lean_exe]]
 name = "lean-imports"
 root = "LeanImports.Main"
+
+# The rules of a gRPC trace against the hand labels of eval/oracle/trace (#1365).
+[[lean_lib]]
+name = "TraceLabels"
+
+[[lean_exe]]
+name = "trace-labels"
+root = "TraceLabels.Main"
 
 # Only the evaluation package sees both the runner and acme.
 [[lean_lib]]

@@ -25,5 +25,9 @@ case ${1:-} in
     lake --dir eval/score exe lean-imports impact eval/oracle/leanimpact/testdata/{workspace,mitos}
     lake --dir eval/score exe lean-imports differential
     ;;
-  *) echo "usage: oracles.sh diff | oracle | lean-imports" >&2; exit 2 ;;
+  trace-labels)
+    eval/oracle/trace/fetch-pins.sh
+    lake --dir eval/score exe trace-labels
+    ;;
+  *) echo "usage: oracles.sh diff | oracle | lean-imports | trace-labels" >&2; exit 2 ;;
 esac

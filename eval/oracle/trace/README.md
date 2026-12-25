@@ -8,6 +8,10 @@ with them. They come from reading the source and use no CodeGraph code, index, h
 cd eval/oracle && trace/fetch-pins.sh && go test ./trace
 ```
 
+`lake --dir eval/score exe trace-labels` asks the rules of #1364 and #1365 every question of the cases, on
+what the plugins read, and compares the answers. `eval/score/TraceLabels/Main.lean` lists the rows that
+differ, with the cause.
+
 The fetch needs the network once, and `go test` needs none. `eval/oracle/test.sh` runs both, with the
 planted mutants. The Mitos-owned example needs no fetch: `go test ./trace -skip 'Kubernetes|/kubernetes'`.
 
