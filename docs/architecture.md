@@ -466,7 +466,7 @@ the decoder, the printer and the parser owe. Twelve levels hold every response
 [`Mitos.Respond.Obligation`](../core/Mitos/Core/Respond/Obligation.lean) states what
 the function from a snapshot and a request to a response owes: the answers, supports,
 gaps and reasons that `Mitos.Rules` derives, and no other. It works for any rule table
-that meets `Respond.View.Ok`. The table that ships answers dependencies alone. It takes no query about Lean imports.
+that meets `Respond.View.Ok`. A trace and the dependencies have a view each. It takes no query about Lean imports.
 `Mitos.Impl.Respond.respond` meets them, and `mitos-gate core` judges it.
 
 `run/MitosRun/Answer.lean` joins the reader of snapshots, that function and the printer for each query command

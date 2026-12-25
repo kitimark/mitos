@@ -523,18 +523,17 @@ of a row there, `verify` finds that the build contexts of an older snapshot that
 one of another version.
 
 An observation that no rule takes and that is not unresolved has no place in an answer. A scan and
-`verify` count them by type as `Outside the rules`.
+`verify` count them by type as `Outside the rules`, and report.md counts them as `unused`.
 A new model needs a rule in the table before its observations give edges.
 A `lean.import` counts as answered: each one is asked about in a build context or listed as in
 none. When the contexts repeat a name or a library, they give no answer, and the imports count here
 again. No rule takes `lean.header`, so each Lean file read adds to the count.
-The rules of a trace read the types of `GoGrpcClient`, `GoGrpcConn`, `GoGrpcServer`, `GoGrpcStub`, `ProtoRpc`
-and `DeployBinding`, and `go.replace`, so the count leaves them out. No command asks a trace yet (#1366).
-A YAML file that holds both `environment` and `workload` as words gives at least one fact, even when only
-its prose does. It may be a `deploy.binding-gap`.
-The rules of dependencies do not apply a `replace`, so an edge through a replaced module can name the wrong
-provider. Each answer says so. report.md is about dependencies, and its `unused` counts every type that no
-rule of dependencies takes.
+No command asks a trace yet (#1366), so a type that only the rules of a trace take counts here too: each gRPC
+method, service, call, connection and registration, each `go.method`, `go.main`, `deploy.workload` and
+`deploy.binding`. Their gap types count as gaps instead. A YAML file that holds both `environment` and
+`workload` as words gives at least one fact, even when only its prose does. It may be a `deploy.binding-gap`.
+`go.replace` counts here as well: the rules of dependencies do not apply a `replace`, so an edge through
+a replaced module can name the wrong provider, which each answer says and the count shows.
 
 ## When a provider is missing
 

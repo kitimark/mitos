@@ -15,8 +15,9 @@ scan would say so. So a snapshot names the version it was made for, and a reader
 **Raise `version` with every change to a rule.** The lists below are a reminder, and no proof that a
 change was seen. They hold the rows of each table for the questions of `questions` and the contexts of
 `contexts`, so a change to one of those rows fails here, next to the number. Review has to see the rest:
-a change inside a condition (`near`, `ok`, `gapNear`, `gapOk`, `join`, `asks` or `value`), and a row that only
-another environment or another context gives.
+a change inside a condition (`near`, `ok`, `gapNear`, `gapOk`, `join`, `asks` or `value`), what the rules
+of a trace are given beside the observations (`Respond.Trace.reviewed` and `Grpc.Inputs.withLines`), and
+a row that only another environment or another context gives.
 -/
 
 namespace Mitos.Rules

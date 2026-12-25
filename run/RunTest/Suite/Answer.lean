@@ -25,7 +25,6 @@ def simple (name kind : String) (scope : Scope := .runtime) : ObsType :=
 def types : List ObsType :=
   goModule ++ [simple "go.import" "go-package", simple "go.env-read" "env", simple "gha.uses" "gha-uses" .build,
     { name := "go.replace", scope := .runtime, site := "key", shapes := [{ fields := ["key"] }] },
-    { name := "go.other", scope := .runtime, site := "key", shapes := [{ fields := ["key"] }] },
     { name := "bad", scope := .runtime, site := "key", shapes := [{ fields := ["key"] }], gap := true }]
 
 def scan (is : List Item) : Gathered := { cannedGathered with plugins := [{ plugP with types }], items := is }
@@ -113,8 +112,7 @@ def answers : List (String × Bool) :=
       let s := spoken (scan [web, sdk, left (some "P") "vendor/go.mod" (.excluded .vendored)]) .graph
       s.contains "excluded by policy 1" && !s.contains "Incomplete"),
     ("what no rule reads is counted by type for a scan and a verification",
-      (view (scan [web, sdk, named sdkRepo "x" "x" ["go.other"]]).snapshot).outside == some "Outside the rules: go.other 1" &&
-        (view (scan [web, sdk, named sdkRepo "x" "x" ["go.replace"]]).snapshot).outside.isNone &&
+      (view (scan [web, sdk, named sdkRepo "x" "x" ["go.replace"]]).snapshot).outside == some "Outside the rules: go.replace 1" &&
         (view base.snapshot).outside.isNone)]
 
 /-! ## The JSON -/

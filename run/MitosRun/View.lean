@@ -1,6 +1,5 @@
 module
 
-public import Mitos.Core.Respond.Trace
 public import Mitos.Core.Spec.Rules.Go
 public import Mitos.Core.Spec.Rules.LeanImport.Theorems
 public import Mitos.Proofs.Rules
@@ -23,8 +22,8 @@ namespace MitosRun
 
 open Mitos
 
-/-- The rules of the product. They are trusted and written in the spec: no plugin and no snapshot
-supplies one. -/
+/-- The rules of dependencies, behind each command that ships. They are trusted and written
+in the spec: no plugin and no snapshot supplies one. -/
 abbrev table : Rules.Table := Rules.Go.table
 
 /-- What the commands say of a rule: its name, and the types that each of its steps takes. -/
@@ -192,20 +191,16 @@ theorem View.leanOk_iff (v : View) : v.leanOk = true ↔ ∃ l, v.lean = .ok l :
 as in no context (`leanView_accounted`). -/
 def View.leanAsked (v : View) (p : Run.Placed) : Bool := v.leanOk && Rules.LeanImport.isImport p
 
-/-- The rules of a trace read the type of the observation (`Respond.Trace.view`). -/
-def traceReads (p : Run.Placed) : Bool := Respond.Trace.view.needs.contains p.obs.type
-
 def View.unused (v : View) : List Run.Placed :=
   let ok := v.leanOk
   (MitosRun.unused ruleRows v.unresolved v.observations).filter
-    fun p => !(ok && Rules.LeanImport.isImport p) && !traceReads p
+    fun p => !(ok && Rules.LeanImport.isImport p)
 
-/-- No observation leaves the answers in silence: each one is a gap, is read by a rule of dependencies or
-of a trace, is listed as unresolved, is a Lean import that the provider questions account for, or is
-listed as unused. -/
+/-- No observation leaves the answers in silence: each one is a gap, is read by a rule, is listed as
+unresolved, is a Lean import that the provider questions account for, or is listed as unused. -/
 theorem View.observation_accounted (v : View) {p : Run.Placed} (h : p ∈ v.observations) :
     p ∈ v.gaps ∨ readBy ruleRows p = true ∨ p.id ∈ v.unresolved ∨ v.leanAsked p = true ∨
-      traceReads p = true ∨ p ∈ v.unused := by
+      p ∈ v.unused := by
   by_cases hg : p.gap = true
   · exact .inl (by simp [gaps, h, hg])
   by_cases hr : readBy ruleRows p = true
@@ -214,11 +209,9 @@ theorem View.observation_accounted (v : View) {p : Run.Placed} (h : p ∈ v.obse
   · exact .inr (.inr (.inl hu))
   by_cases hl : v.leanAsked p = true
   · exact .inr (.inr (.inr (.inl hl)))
-  by_cases ht : traceReads p = true
-  · exact .inr (.inr (.inr (.inr (.inl ht))))
-  · refine .inr (.inr (.inr (.inr (.inr ?_))))
+  · refine .inr (.inr (.inr (.inr ?_)))
     simp only [leanAsked] at hl
-    simp only [unused, List.mem_filter, hl, ht, Bool.not_false, Bool.and_true, and_true]
+    simp only [unused, List.mem_filter, hl, Bool.not_false, and_true]
     exact mem_unused.2 ⟨h, by simpa using hg, by simpa using hr, hu⟩
 
 /-- Every observation that a step of the table takes is one that a rule reads, so none of a chain is
