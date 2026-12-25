@@ -29,15 +29,29 @@ theorem parsed : Impl.JsonText.read limits cut.toUTF8 = some value := by
 theorem accepted : Impl.Snapshot.ok s = true := by
   simp [Impl.Snapshot.ok, s, Impl.Snapshot.distinct, Rules.version, TypesOk, Impl.Snapshot.fileIds]
 
+/-- The digits of a number do not compute in a proof, so they are put in first. -/
+theorem differs : cut.toUTF8 ≠ s.encoding := by
+  have d := Examples.digits
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at d
+  have e : s.entries.length = 0 := by decide
+  rw [encoding, joined_eq]
+  simp only [Snapshot.lines, jManifest, e]
+  simp only [version, s, List.map, List.length, jRepo, jExtractor, List.flatMap_cons,
+    List.flatMap_nil, List.cons_append, List.nil_append, JsonText.canonical,
+    JsonText.canonicalItems, JsonText.canonicalMembers, d]
+  decide +kernel
+
 theorem read_exact : ¬ ReadExact Impl.Snapshot.read := by
   intro h
   have hr : Impl.Snapshot.readLines [cut.toUTF8] = some s := by
     simp only [Impl.Snapshot.readLines, parsed]
     change (if Impl.Snapshot.ok s = true then some s else none) = some s
     rw [accepted]; rfl
-  have hn : Impl.Snapshot.refusal? cut.toUTF8 = none := by decide +kernel
+  have hn : Impl.Snapshot.refusal? cut.toUTF8 = none := by
+    simp only [Impl.Snapshot.refusal?, Examples.names.1]
+    decide +kernel
   have hl : Impl.Snapshot.lines cut.toUTF8 0 = [cut.toUTF8] := by decide +kernel
   have : Impl.Snapshot.read cut.toUTF8 = .ok s := by simp only [Impl.Snapshot.read, hn, hl, hr]
-  exact absurd ((h _ s).1 this).2.2 (by decide +kernel)
+  exact absurd ((h _ s).1 this).2.2 differs
 
 end Mitos.Refute

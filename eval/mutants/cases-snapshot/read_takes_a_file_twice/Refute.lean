@@ -38,7 +38,9 @@ theorem first_line : Impl.JsonText.read limits first.toUTF8 = some manifest ∧
   refine both ?_ (by decide +kernel) (by cbv) ?_
   · simp [manifest, limits, Impl.JsonText.fits, Impl.JsonText.fits.items, Impl.JsonText.fits.members,
       Impl.JsonText.distinct, Query.maxNumber]
-  · simp only [manifest, Impl.JsonText.put, Impl.JsonText.put.members, Impl.JsonText.put.items,
+  · have d := Examples.digits
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at d
+    simp only [manifest, Nat.repr_eq_ofList_toDigits, d, Impl.JsonText.put, Impl.JsonText.put.members, Impl.JsonText.put.items,
       Impl.JsonText.putString, String.foldl_eq_foldl_toList]
     decide +kernel
 
@@ -76,10 +78,15 @@ theorem reads {b : ByteArray} (hn : Impl.Snapshot.refusal? b = none)
     Impl.Snapshot.read b = .ok s := by
   rw [Impl.Snapshot.read, hn, hl, three_lines first_line second_line]
 
+/-- The digits of a number do not compute in a proof, so they are put in first. -/
+theorem taken : Impl.Snapshot.refusal? (first ++ second ++ second).toUTF8 = none := by
+  simp only [Impl.Snapshot.refusal?, Examples.names.1]
+  decide +kernel
+
 theorem not_ok : ¬ s.Ok := by decide +kernel
 
 theorem read_exact : ¬ ReadExact Impl.Snapshot.read := fun h =>
   not_ok ((h (first ++ second ++ second).toUTF8 s).1
-    (reads (by decide +kernel) (by decide +kernel))).1
+    (reads taken (by decide +kernel))).1
 
 end Mitos.Refute

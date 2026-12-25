@@ -25,6 +25,12 @@ theorem swapped : (Impl.JsonText.put "" (jFile { f with repo := f.path, path := 
     String.foldl_eq_foldl_toList]
   decide +kernel
 
+/-- The file's line is the last one, and it holds no number. The digits of the manifest's numbers do
+not compute in a proof. -/
+theorem ends : s.encoding = JsonText.encoding (jManifest s) ++ JsonText.encoding (jFile f) := by
+  change _ ++ (_ ++ ByteArray.empty) = _
+  rw [ByteArray.append_empty]
+
 theorem write_exact : ¬ WriteExact Impl.Snapshot.write := by
   intro h
   have hw := (h s _).2 ⟨by decide +kernel, rfl⟩
@@ -35,6 +41,8 @@ theorem write_exact : ¬ WriteExact Impl.Snapshot.write := by
   rw [line hl, swapped] at hw
   have : _ <:+ s.encoding.data.toList :=
     ⟨m.data.toList, by rw [← hw, ByteArray.data_append, Array.toList_append]⟩
-  exact absurd this (by decide +kernel)
+  rw [ends, ByteArray.data_append, Array.toList_append] at this
+  exact absurd (List.suffix_of_suffix_length_le this (List.suffix_append ..) (by decide +kernel))
+    (by decide +kernel)
 
 end Mitos.Refute
