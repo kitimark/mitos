@@ -1,0 +1,5 @@
+why=Calls each import on a route the only way, though other routes do without it.
+breaks=routes_sole
+file=Mitos/Impl/Modules/Routes.lean
+find=  (distinct is).filter fun i => ((reach (cut [i] ss) b).lookup a).isNone
+replace=  distinct is

@@ -51,8 +51,9 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   --contract <name> judges the cases against that contract of MitosGate.CoreContract.named in place of
   rules. Give the folder of its cases with it: --contract json --cases-dir eval/mutants/cases-json
   judges the JSON codec, response with eval/mutants/cases-response the codec of query responses,
-  snapshot with eval/mutants/cases-snapshot the reader and writer of snapshots, and query with
-  eval/mutants/cases-query the function that answers a request.
+  snapshot with eval/mutants/cases-snapshot the reader and writer of snapshots, query with
+  eval/mutants/cases-query the function that answers a request, and modules with
+  eval/mutants/cases-modules the programs behind mitos impact and mitos path.
   Its logs and shard record go to .lake/mutants/<name>/.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges

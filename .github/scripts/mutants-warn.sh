@@ -37,6 +37,7 @@ for f in "${files[@]}"; do
     core/Mitos/Impl/Query.lean) contract=response ;;
     core/Mitos/Impl/Snapshot.lean) contract=snapshot ;;
     core/Mitos/Impl/Respond.lean | core/Mitos/Impl/Respond/*) contract=query ;;
+    core/Mitos/Impl/Modules.lean | core/Mitos/Impl/Modules/*) contract=modules ;;
     *) contract=rules ;;
   esac
   dir="$work/$(basename "$f" .lean)"

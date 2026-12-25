@@ -1,0 +1,5 @@
+why=Is silent on an import in a file that no context builds, though it names the file asked about.
+breaks=coverage_exact
+file=Mitos/Impl/Modules/Coverage.lean
+find=  { gaps := distinct (gaps ks S files c), likely := distinct (likely ks S c about) }
+replace=  { gaps := distinct (gaps ks S files c), likely := distinct ((likely ks S c about).take 0) }
