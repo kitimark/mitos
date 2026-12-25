@@ -5,7 +5,10 @@ description: "How to work in Mitos. Use for kitimark-mode and repository work."
 
 # kitimark mode
 
-Follow [Ordinary changes](../../../docs/process.md#ordinary-changes) across hosts. This skill
+To try an idea, follow [Experiments](../../../docs/process.md#experiments). It names the few rules
+that hold there, and the rest of this skill starts when you bring a result to `main`. For a change
+that will merge, follow
+[Ordinary changes](../../../docs/process.md#ordinary-changes) across hosts. This skill
 and `docs/process.md` take precedence over playbooks. One implementer may do the work directly.
 For PRs read `references/pr-owner.md`, for stacks also read `references/stacks.md`, and for
 coordinating multiple PRs or owner decisions see `references/root.md`. Review from the rules

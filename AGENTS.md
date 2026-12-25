@@ -19,9 +19,10 @@ blocking or minor (kitimark-mode's Rounds and Ready to merge).
 
 ## When you build
 
-Follow [Ordinary changes](docs/process.md#ordinary-changes) on every host. One implementer
-owns the issue and PR. For pilot work or a trusted change, also follow the evidence and
-owner rules there and in kitimark-mode, including What stays with the user.
+To try an idea, follow [Experiments](docs/process.md#experiments). For a change that will merge,
+follow [Ordinary changes](docs/process.md#ordinary-changes) on every host. One implementer owns the
+issue and PR. For a trusted change, also follow the owner rules there and in kitimark-mode, What
+stays with the user.
 
 ## Commits and posts
 
