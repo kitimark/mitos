@@ -22,7 +22,9 @@ ADVICE = {
     "stack": "Land merges this PR together with the open PRs below it in its GitHub stack, and it stopped because the stack is not in a shape it can merge: each open PR must target the open PR below it (main for the lowest), come from this repository, and keep the same PRs below it until the merge. Check the stack, then post /land again.",
     "message": "A PR below this one in its stack has a session or project link in its body, and a stack merge could copy it into main. Remove the line from that PR's body, then post /land again.",
     "partial": "GitHub merged only the lower PRs of the stack. The Actions run names which. Check them on main, then post /land again on the same PR to merge the rest.",
-    "auto": "Auto-merge may still be enabled. Check the PR and disable auto-merge manually if it should stop.",
+    "auto": "Auto-merge may still be enabled. Check the PR, and the other open PRs of its stack if it has one, and disable auto-merge manually if it should stop.",
+    "foreign": "Auto-merge is already on for this PR, and Land leaves a request alone that it did not make. Disable auto-merge on the PR, then post /land again.",
+    "leftover": "GitHub merged a PR through the auto-merge that an earlier landing left on, before Land could turn it off. The Actions run names the PR. Check it on main and close its linked issues by hand. If this PR is still open, post /land again.",
     "unknown": "The merge outcome could not be confirmed. Check the PR and main before taking further action.",
 }
 
@@ -72,7 +74,7 @@ def report():
         try:
             land.visible(pr, comment["id"], comment["created_at"], rows)
         except land.Stop as error:
-            if error.notice != "withdrawn" or (not attempted and reason != "auto"):
+            if error.notice != "withdrawn" or (not attempted and reason not in ("auto", "leftover")):
                 return
         if posted(rows, run):
             return
