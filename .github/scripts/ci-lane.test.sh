@@ -37,6 +37,7 @@ core|.github/scripts/ci-on-main.test.sh
 core|python3 -I .github/scripts/prove.test.py
 core|lake exe mitos-gate imports
 core|lake exe mitos-gate manifests
+core|.github/scripts/bump-lean.test.sh --planner --if-changed
 core|lake --dir core build --wfail
 core|in_unit check/core-contract .lake/build/bin/mitos-gate core --paranoid
 core|in_unit check/run-boundary .github/scripts/run-boundary.sh

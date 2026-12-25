@@ -243,6 +243,7 @@ core() {
   step "Gate suite execution records require complete current-tree coverage" python3 -I .github/scripts/prove.test.py
   step "Import rule (every layer imports the pinned libraries and its own roots; the spec never imports implementations)" lake exe mitos-gate imports
   step "Every workspace manifest holds core's pins, and Mitos.Core.Spec reaches every spec module" lake exe mitos-gate manifests
+  step "The Lean bump replays every fixture on the gate's planner, when an upgrade file changed" .github/scripts/bump-lean.test.sh --planner --if-changed
   step "Core builds with no warning" lake --dir core build --wfail
   step "Core implementation proves the approved Challenge" in_unit check/core-contract .lake/build/bin/mitos-gate core --paranoid
   step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" in_unit check/run-boundary .github/scripts/run-boundary.sh
