@@ -484,6 +484,30 @@ def oneByte (ctx : Context) : CheckM Unit := do
         s!"its inputs have the digest {changed}, not {digest}"
       expect s!"it ran nothing ({what})" r.stdout.isEmpty r.stdout
       IO.FS.writeFile file text
+    -- It covers the modules that the plugin reaches in Plugins/, and no others.
+    let rows := ws / "Plugins" / "Shared" / "Go" / "Rows.lean"
+    let unused := ws / "Plugins" / "GoMod" / "Unused.lean"
+    for f in [rows, unused] do
+      if let some dir := f.parent then IO.FS.createDirAll dir
+      IO.FS.writeFile f "module\n"
+    IO.FS.writeFile (ws / "Plugins" / "GoMod" / "Reads.lean")
+      "module\n\npublic import Plugins.Shared.Go.Rows\n"
+    expectEq "a module that the plugin does not import leaves its digest" (← digestOf ctx ws "GoMod") digest
+    IO.FS.writeFile plugin (source.replace "module\n" "module\n\npublic import Plugins.GoMod.Reads\n")
+    let whole ← digestOf ctx ws "GoMod"
+    IO.FS.writeFile unused "module \n"
+    expectEq "an edit of that module leaves the digest" (← digestOf ctx ws "GoMod") whole
+    IO.FS.writeFile rows "module \n"
+    let changed ← digestOf ctx ws "GoMod"
+    expect "a one-byte edit of a module that the plugin reaches through another gives another digest"
+      (isDigest whole.toList && isDigest changed.toList && changed != whole) s!"{whole}, {changed}"
+    IO.FS.removeFile rows
+    let missing ← digestOf ctx ws "GoMod"
+    expectContains "gate 0 refuses a plugin with a missing module" missing
+      "the plugin imports the module of Plugins/Shared/Go/Rows.lean"
+    expectContains "gate 0 refuses a plugin with the name of the shared folder" (← digestOf ctx ws "Shared")
+      "no plugin may be named Shared"
+    IO.FS.writeFile plugin source
     let r ← runExtract ctx #["select", "--workspace", ws.toString, "--plugin", "GoMod",
       "--expect", String.ofList (List.replicate 64 '0'), "--", "go.mod"]
     expectEq "extract select --expect exits 2 for another digest" r.exitCode 2

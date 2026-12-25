@@ -44,7 +44,8 @@ def usage : String := s!"usage:
                                                  run a PR shard or verify all acceptance shards
   mitos-gate accept --all --list | --lint-only | --judge [<Name>]
                                                  from the repository root: examples/acme/Plugins/ holds
-                                                 only files <P>.lean; then lake exe mitos-gate accept
+                                                 only files <P>.lean, and folders <P>/ and
+                                                 Shared/ of their modules; then lake exe mitos-gate accept
                                                  --paranoid on each against Models.<P>.model, or on
                                                  <Name>, with --lint-only or with every gate; --list
                                                  prints the names

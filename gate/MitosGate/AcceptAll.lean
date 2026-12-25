@@ -2,7 +2,10 @@ module
 
 public import MitosProtocol.Identifier
 public import Lean.Data.Json
+public import MitosGate.Accept
 public import MitosGate.Base.Text
+public import MitosGate.Imports
+public import MitosGate.PluginModules
 public import MitosGate.UnitView
 public import MitosGate.Util
 
@@ -13,9 +16,13 @@ public import MitosGate.Util
 `examples/acme` the gate judges, and the loop that judges them. A scan finds its plugins with the
 same `discover` (`MitosGate.Worker`).
 
-1. `discover`: `examples/acme/Plugins/` is a directory, not a link, that holds only plugins, regular
-   files `<P>.lean` directly in it with `P` an identifier (`isIdent`), and at least one. The names
-   come in byte order (`discover_eq_ok`, `names_sorted`).
+1. `discover`: `examples/acme/Plugins/` is a directory, not a link, that holds at least one plugin, a
+   regular file `<P>.lean` directly in it with `P` an identifier (`isIdent`) other than `Shared`.
+   Besides plugins it holds only their modules: the folders `<P>/` of its plugins and `Shared/`, and
+   under them folders `<X>` and regular files `<X>.lean` with `X` an identifier. The names come in
+   byte order (`discover_eq_ok`, `names_sorted`). A module that no plugin reaches stops the command in
+   every mode (`unjudged`, `PluginModules.reached_of_unreached_nil`): no plugin's gate 1 would lint
+   it, but a build of the workspace compiles every module of `Plugins/`.
 2. `select`: the plugin named on the command line, or all, each with its model `Models.<P>.model`,
    the naming rule (`select_eq_ok`, `select_model`).
 3. `run`: for each picked plugin in order, `lake exe mitos-gate accept --workspace examples/acme
@@ -88,6 +95,8 @@ structure Entry where
   depth : Nat
   /-- A regular file: `-type f`, which does not follow a link. -/
   regular : Bool
+  /-- A directory: `-type d`, which does not follow a link. -/
+  directory : Bool
   deriving Repr, DecidableEq
 
 /-- What is at a folder's path. -/
@@ -100,17 +109,30 @@ inductive Folder where
   | dir (entries : List Entry)
   deriving Repr, DecidableEq
 
-/-- An entry of `Plugins/` that is a plugin: a regular file `<P>.lean` directly in it. -/
-def pluginFile (e : Entry) : Bool := e.regular && e.depth == 1 && (stem ".lean" e.name).isSome
+/-- The `P` of an entry that is a plugin: a regular file `<P>.lean` directly in `Plugins/`, but for the
+name of the shared folder. -/
+def pluginOf (e : Entry) : Option String :=
+  if e.regular && e.depth == 1 then (stem ".lean" e.name).filter (· != Imports.sharedPlugins) else none
 
-/-- The paths of the entries that are not plugins, in walk order. -/
+/-- The name of the entry directly in `Plugins/` that is `e` or holds it. -/
+def top (e : Entry) : String := ((e.path.splitOn "/").reverse[e.depth - 1]?).getD ""
+
+/-- The `P` of each plugin in the folder, in byte order, as `sort` orders them under `LC_ALL=C`. -/
+def names (es : List Entry) : List String := (es.filterMap pluginOf).mergeSort
+
+/-- An entry that belongs to a plugin's modules: in the folder of one of the plugins `ps` or in the
+shared one, a directory `<X>`, also that folder itself, or below it a regular file `<X>.lean`. -/
+def moduleEntry (ps : List String) (e : Entry) : Bool :=
+  (top e == Imports.sharedPlugins || ps.contains (top e)) &&
+    (e.directory && isIdent e.name ||
+      e.regular && decide (1 < e.depth) && (stem ".lean" e.name).isSome)
+
+/-- What `Plugins/` may hold: plugins and their modules. -/
+def permitted (es : List Entry) (e : Entry) : Bool := (pluginOf e).isSome || moduleEntry (names es) e
+
+/-- The paths of the entries that are not permitted, in walk order. -/
 def strays (es : List Entry) : String :=
-  ", ".intercalate ((es.filter fun e => !pluginFile e).map (·.path))
-
-/-- The `P` of each entry `<P>.lean` directly in the folder, in byte order, as `sort` orders them
-under `LC_ALL=C`. -/
-def names (es : List Entry) : List String :=
-  (es.filterMap fun e => if e.depth == 1 then stem ".lean" e.name else none).mergeSort
+  ", ".intercalate ((es.filter fun e => !permitted es e).map (·.path))
 
 /-- The plugins that `Plugins/` holds, in byte order, or why there are none. -/
 def discover (plugins : Folder) : Except String (List String) :=
@@ -118,22 +140,32 @@ def discover (plugins : Folder) : Except String (List String) :=
   | .none => .error "Plugins/ holds no plugin to judge"
   | .link => .error "Plugins/ must be a directory in the workspace, not a symbolic link"
   | .dir es =>
-    if ¬∀ e ∈ es, pluginFile e then
-      .error s!"Plugins/ holds a nonregular Lean entry, subdirectory or invalid plugin name: {strays es}"
+    if ¬∀ e ∈ es, permitted es e then
+      .error s!"Plugins/ holds a nonregular Lean entry, a folder of no plugin or an invalid name: {strays es}"
     else if names es = [] then .error "Plugins/ holds no plugin to judge"
     else .ok (names es)
 
 theorem mem_names {q : String} {es : List Entry} :
-    q ∈ names es ↔ ∃ e ∈ es, e.depth = 1 ∧ e.name = q ++ ".lean" ∧ isIdent q = true := by
+    q ∈ names es ↔ ∃ e ∈ es, e.regular = true ∧ e.depth = 1 ∧ e.name = q ++ ".lean" ∧
+      isIdent q = true ∧ q ≠ Imports.sharedPlugins := by
   simp only [names, List.mem_mergeSort, List.mem_filterMap]
-  constructor
-  · rintro ⟨e, he, h⟩
-    split at h
-    · rename_i hd
-      exact ⟨e, he, by simpa using hd, stem_eq_some.mp h⟩
-    · cases h
-  · rintro ⟨e, he, hd, hn⟩
-    exact ⟨e, he, by simp [hd, stem_eq_some.mpr hn]⟩
+  refine exists_congr fun e => and_congr_right fun _ => ?_
+  unfold pluginOf
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    simp [Option.filter_eq_some_iff, stem_eq_some, h, and_assoc]
+  · rename_i h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    simp only [reduceCtorEq, false_iff]
+    exact fun ⟨hr, hd, _⟩ => h ⟨hr, hd⟩
+
+/-- **A module's folder has a plugin beside it, or is the shared one.** -/
+theorem moduleEntry_top {es : List Entry} {e : Entry} (h : moduleEntry (names es) e = true) :
+    top e = Imports.sharedPlugins ∨ ∃ p ∈ es, p.regular = true ∧ p.depth = 1 ∧
+      p.name = top e ++ ".lean" := by
+  simp only [moduleEntry, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at h
+  exact h.1.imp id fun h => let ⟨p, hp, hr, hd, hn, _⟩ := mem_names.1 h; ⟨p, hp, hr, hd, hn⟩
 
 /-- `names` lists the plugins in byte order, whatever order the walk gave. -/
 theorem names_sorted (es : List Entry) : (names es).Pairwise (· ≤ ·) := by
@@ -144,20 +176,21 @@ theorem names_sorted (es : List Entry) : (names es).Pairwise (· ≤ ·) := by
       cases (Std.le_total : a ≤ b ∨ b ≤ a) with
       | inl h => simp [h]
       | inr h => simp [h])
-    (es.filterMap fun e => if e.depth == 1 then stem ".lean" e.name else none)
+    (es.filterMap pluginOf)
   simpa [names] using h
 
-/-- What `discover` accepts: a directory in which each entry is a plugin, at least one, and the
-result is exactly their names, in byte order. -/
+/-- What `discover` accepts: a directory in which each entry is a plugin or belongs to the modules of
+one or to the shared ones, with at least one plugin, and the result is exactly the plugins' names, in
+byte order. -/
 theorem discover_eq_ok {plugins : Folder} {ps : List String} :
-    discover plugins = .ok ps ↔ ∃ es, plugins = .dir es ∧ (∀ e ∈ es, pluginFile e = true) ∧
+    discover plugins = .ok ps ↔ ∃ es, plugins = .dir es ∧ (∀ e ∈ es, permitted es e = true) ∧
       ps = names es ∧ ps ≠ [] := by
   cases plugins with
   | none => simp [discover]
   | link => simp [discover]
   | dir es =>
     simp only [discover, Folder.dir.injEq, exists_eq_left']
-    by_cases h1 : ∀ e ∈ es, pluginFile e = true
+    by_cases h1 : ∀ e ∈ es, permitted es e = true
     · rw [ite_eq_right (not_not_intro h1)]
       by_cases h2 : names es = []
       · simp only [h2, ite_true, reduceCtorEq, false_iff]
@@ -260,7 +293,8 @@ partial def walk (dir : System.FilePath) (shown : String) (depth : Nat) : IO (Li
   for e in (← dir.readDir).qsort (·.fileName < ·.fileName) do
     let path := shown ++ "/" ++ e.fileName
     let kind := (← e.path.symlinkMetadata).type
-    out := out.push { path, name := e.fileName, depth, regular := kind == .file }
+    out := out.push { path, name := e.fileName, depth, regular := kind == .file,
+                          directory := kind == .dir }
     if kind == .dir then
       out := out ++ (← walk e.path path (depth + 1)).toArray
   return out.toList
@@ -270,6 +304,17 @@ def folder (path : String) : IO Folder := do
   if !(← p.isDir) then return .none
   if (← p.symlinkMetadata).type == .symlink then return .link
   return .dir (← walk p path 1)
+
+/-- The files of `Plugins/` that no plugin of `found` reaches, by their paths in the workspace. `es` are
+the entries that `discover` accepted. -/
+def unjudged (es : List Entry) (found : List String) : IO (Except String (List String)) := do
+  let mut files : PluginModules.Files := []
+  for e in es do
+    unless e.regular do continue
+    let rel := (e.path.dropPrefix (workspace ++ "/")).toString
+    let some src := String.fromUTF8? (← IO.FS.readBinFile e.path) | return .error s!"{rel} is not UTF-8"
+    files := files ++ [(rel, (← Accept.headerImports src).toOption.getD #[])]
+  return PluginModules.unreached files found
 
 /-- Print `msg` as one `::error::` workflow command and give exit code 1. -/
 def fail (msg : String) : IO UInt32 := do
@@ -293,9 +338,14 @@ def judgeChild (p m : String) : IO UInt32 := do
     runChild words[0]! (words.toList.drop 1)
 
 def run (a : Args) : IO UInt32 := do
-  match discover (← folder s!"{workspace}/Plugins") with
+  let plugins ← folder s!"{workspace}/Plugins"
+  match discover plugins with
   | .error e => fail e
   | .ok found =>
+    match ← unjudged (match plugins with | .dir es => es | _ => []) found with
+    | .error e => return ← fail e
+    | .ok [] => pure ()
+    | .ok ps => return ← fail s!"no plugin imports {", ".intercalate ps}, so no gate would judge it"
     match select found a.only with
     | .error e => fail e
     | .ok plan =>

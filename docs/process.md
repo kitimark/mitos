@@ -311,7 +311,7 @@ to the owner for merge like any other model edit. A plugin may declare instances
 plugin's instance cannot change what an obligation means.
 
 `lake exe mitos-gate extract digest --workspace <dir>` prints each plugin's inputs digest: a
-SHA-256 of the plugin, every file under `Models/`, the core files a plugin reaches, core's manifest
+SHA-256 of the plugin, each module that it reaches in `Plugins/`, every file under `Models/`, the core files a plugin reaches, core's manifest
 and the toolchain. A scan takes it at the start, writes it in the snapshot, uses it in the result cache
 key, and stops when a file changes before the scan ends. The digest names inputs. It does not show
 that the plugin passed gates 2 to 7: only the `accept` lanes on the same commit do.
@@ -326,14 +326,21 @@ valid exports with `unknown constant 'Char.ofNat'` (#1343).
 
 | Gate | Rejects | Implemented by |
 |---|---|---|
-| 0 provenance | a toolchain pin that does not match; a malformed plugin or model name; a symlink, a model file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
-| 1 lint | in a plugin or a model: what could run code the file wrote, close a goal with `sorry`, declare syntax or change how Lean parses the file, in the toolchain's or a library's spelling; a command or an attribute off its closed list; an import outside its row of the import table; a file that is not a `module`, or whose scopes and syntax lint cannot follow as Lean does | `gate/MitosGate/Lint.lean` |
+| 0 provenance | a toolchain pin that does not match; a malformed plugin or model name; a plugin that imports a module of its folder or of `Plugins/Shared/` which is not a regular UTF-8 file; in `Models/`, a symlink, a file that is not UTF-8, or a `.lean` file under a `Corpus/` directory | `gate/MitosGate/Accept.lean` |
+| 1 lint | in a file of the plugin or a model: what could run code the file wrote, close a goal with `sorry`, declare syntax or change how Lean parses the file, in the toolchain's or a library's spelling; a command or an attribute off its closed list; an import outside its row of the import table; a file that is not a `module`, or whose scopes and syntax lint cannot follow as Lean does | `gate/MitosGate/Lint.lean` |
 | 2 sandbox build | a plugin that does not build in the sandbox, with no network and core's packages read-only; a judging workspace that does not resolve with core's pins; then, once the comparator passed, a built judged module whose compiled code can differ from its kernel-checked definitions | `lake comparator`, `gate/MitosGate/Accept.lean`, `gate/MitosGate/Built.lean`, `gate/MitosGate/BuiltScan.lean` |
 | 3 statements | theorems or an extractor definition that differ from the generated Challenge as kernel terms | `lake comparator` |
 | 4 axioms | any axiom but `propext`, `Quot.sound` and `Classical.choice` | `lake comparator` |
 | 5 kernels | with `--paranoid`, a proof that an independent kernel or the paranoid Lean kernel refuses | `lake comparator` with the kernels of `paranoidKernels` (`gate/MitosGate/Accept.lean`) |
 | 6 model adequacy | a model whose adequacy module does not prove `Mitos.Model.Adequate`, or a model layout outside the rules below; judged before the plugin is built | `gate/MitosGate/Accept.lean`, `lake comparator` |
 | 7 corpus | in the model's corpus (`Models/<M>/Corpus/`): a malformed table, a file outside its layout, or a pinned case it does not hold; a plugin whose worker does not build from the judged build; a case whose path the model's `classify` does not read; a path of `paths.tsv` whose class differs from the model's; a case on which the plugin's compiled code does not end well within its time; a mark with a field whose span does not read in the case's bytes; a case whose set of observations, each a type with its named fields and their texts, differs from `expected.tsv` after the triage lines, or a triage line that is not used. A worker that the sandbox refuses to start, or a case it refuses to run, is no judgment | `mitos-gate accept`, which runs the plugin as `mitos-gate extract` does |
+
+A plugin is `Plugins/<P>.lean` and every module that it reaches in its folder `Plugins/<P>/` and in
+`Plugins/Shared/` (`gate/MitosGate/PluginModules.lean`). Gate 1 lints each of these files, and gate
+2's built check and the inputs digest cover them all. A plugin's files may import `Plugins.<P>` and
+`Plugins.Shared` modules, never another plugin's, and a shared module may import only shared ones.
+So no plugin is named `Shared`. `accept --all` refuses a module that no plugin imports, because a
+build of the workspace would compile it with no lint.
 
 Gate 2's built check catches compiled code that differs from the kernel-checked definitions by
 any route, but not code that ran during the build, so gate 1's closed lists and bans stay the only

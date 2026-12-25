@@ -57,6 +57,12 @@ with tempfile.TemporaryDirectory() as temp:
     changed.unlink()
     refuse_drift(root)
     shutil.copy(source / "GoMod.lean", changed)
+    for folder in ["GoMod", "Shared"]:
+        (root / source / folder).mkdir(exist_ok=True)
+    observe["check_plugins"](root, plugins)
+    (root / source / "Extra").mkdir()
+    refuse_drift(root)
+    (root / source / "Extra").rmdir()
     shutil.copy(changed, root / source / "Extra.lean")
     refuse_drift(root)
 

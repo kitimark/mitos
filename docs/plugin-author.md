@@ -26,6 +26,25 @@ every span reads in the case's bytes, when the observations equal `expected.tsv`
 lines, when every triage line is used, and when the model gives each path of `paths.tsv` its class.
 `gate/MitosGate/Corpus.lean` is the check.
 
+## The files of a plugin
+
+A small plugin is one file, `Plugins/<P>.lean`. A larger one keeps its extractor and its obligations
+there and puts the rest in modules:
+
+| A file in | may import, besides `Mitos.Core`, `Models` and the libraries |
+|---|---|
+| `Plugins/<P>.lean`, `Plugins/<P>/` | `Plugins.<P>.*` and `Plugins.Shared.*` |
+| `Plugins/Shared/` | `Plugins.Shared.*` |
+
+- Give each module one topic, and keep each theorem beside its definition.
+- A definition that another module's proof unfolds needs `@[expose] public section`, as in a model.
+- Move code to `Plugins/Shared/` when a second plugin uses it and its theorem speaks only of a shared
+  model, such as `GoLex`. An edit there changes the inputs digest of each plugin that reaches it.
+- Every file name is an identifier with `.lean`. `accept --all` refuses anything else in `Plugins/`, a
+  folder with no plugin beside it, a link, and a module that no plugin imports.
+
+The gate judges every module that the plugin reaches as strictly as its own file.
+
 ## The author brief
 
 Fill it from the issue.

@@ -179,8 +179,10 @@ def sources(folder, rev, harness):
 
 def check_plugins(root, expected):
     """List the exported harness plugins, before fetching inputs or running either arm."""
-    if sorted(file.name for file in (root / "examples/acme/Plugins").iterdir()) != [
-            name + ".lean" for name in expected]:
+    entries = list((root / "examples/acme/Plugins").iterdir())
+    folders = {entry.name for entry in entries if entry.is_dir()}
+    files = sorted(entry.name for entry in entries if not entry.is_dir())
+    if files != [name + ".lean" for name in expected] or not folders <= {*expected, "Shared"}:
         raise ValueError("the workspace's plugins changed: refresh the benchmark's list and counts")
 
 

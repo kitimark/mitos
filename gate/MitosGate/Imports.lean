@@ -70,6 +70,21 @@ def Layer.all : List Layer :=
   [.spec, .impl, .proofs, .table, .protocol, .base, .seam, .vendor, .gate, .tool, .gateTest, .plugin,
     .examples, .outside]
 
+/-- The folder of `Plugins/` whose modules every plugin may import. No plugin has this name. -/
+def sharedPlugins : String := "Shared"
+
+/-- The roots in `Plugins/` that the file `rel` of the workspace may import when it is judged as a part
+of `plugin`: the plugin's own modules and the shared ones, and in `Plugins/Shared/` only the shared
+ones. -/
+def pluginRoots (plugin rel : String) : List String :=
+  let shared := "Plugins." ++ sharedPlugins
+  if ["Plugins", sharedPlugins].isPrefixOf (rel.splitOn "/") then [shared]
+  else ["Plugins." ++ plugin, shared]
+
+/-- What the file `rel` of `plugin` may import. A model keeps the row `Layer.plugin` alone. -/
+def pluginAllowed (plugin rel : String) : List String :=
+  Layer.plugin.allowed ++ pluginRoots plugin rel
+
 theorem Layer.mem_all (l : Layer) : l ∈ Layer.all := by
   cases l <;> decide
 
@@ -176,7 +191,7 @@ def Layer.place : Layer → String
   | .gate => "other gate/"
   | .tool => "tools/Bench/ and tools/PR/"
   | .gateTest => "gate-test/, tools/BenchTest/, tools/PRTest/ and tools/TestSupport/ (lake test)"
-  | .plugin => "a judged plugin or model module"
+  | .plugin => "a judged plugin or model module (a plugin's files also Plugins.<P> and Plugins.Shared, a shared module only Plugins.Shared)"
   | .examples => "a model's examples module"
   | .outside => "any other path"
 
@@ -193,6 +208,11 @@ def sayRoots : List String → String
 
 #guard sayRoots Layer.plugin.allowed ==
   "Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core and Models"
+
+#guard ["Plugins/P.lean", "Plugins/P/Run.lean", "Plugins/P/Shared/Run.lean", "Plugins/SharedX/Run.lean",
+    "Plugins/Shared/Go/Rows.lean"].map (pluginRoots "P") ==
+  [["Plugins.P", "Plugins.Shared"], ["Plugins.P", "Plugins.Shared"], ["Plugins.P", "Plugins.Shared"],
+    ["Plugins.P", "Plugins.Shared"], ["Plugins.Shared"]]
 
 #guard allowedFor "core/Mitos/Impl/Resolve.lean" ==
   libraryRoots ++ ["Mitos.Core", "Mitos.Impl"]

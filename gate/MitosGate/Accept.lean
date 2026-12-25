@@ -16,6 +16,7 @@ public import MitosGate.GateId
 public import MitosGate.Imports
 public import MitosGate.Lint
 public import MitosGate.Outcome
+public import MitosGate.PluginModules
 public import MitosGate.Surface
 public import MitosGate.Util
 import all Init.Data.List.SplitOn.Basic
@@ -73,6 +74,9 @@ structure Inputs where
   lake      : JudgeLake
   models    : ModelInputs
   pluginSrc : String
+  /-- The other files of the plugin, by their paths in the workspace: every module of `Plugins/<P>/`
+  and `Plugins/Shared/` that it reaches (`PluginModules.closureOf`). -/
+  pluginModules : Array (String × String)
 
 /-- The core's files by their paths relative to `core/`. -/
 def coreFiles (mitosRoot : System.FilePath) : IO (Array (String × String)) := do
@@ -407,6 +411,38 @@ def corpusLeanError (path : String) : Option String :=
         "Models/A/Examples.lean", "Models/Corpus/Examples.lean"].map
         (fun path => (corpusLeanError path).isSome) == [true, true, true, false, false]
 
+/-- The `.lean` files under `dir`, by their paths below it after `rel`. Only regular UTF-8 files count,
+and no link is followed, so an import of any other file is an import of a missing one. -/
+partial def moduleFiles (dir : System.FilePath) (rel : String) : IO (Array (String × String)) := do
+  match ← dir.symlinkMetadata.toBaseIO with
+  | .error (.noFileOrDirectory ..) => return #[]
+  | .error e => throw e
+  | .ok md =>
+    unless md.type == .dir do return #[]
+    let mut out := #[]
+    for e in ← dir.readDir do
+      let r := rel ++ "/" ++ e.fileName
+      match (← e.path.symlinkMetadata).type with
+      | .dir => out := out ++ (← moduleFiles e.path r)
+      | .file =>
+        if isModule r then
+          if let some txt := String.fromUTF8? (← IO.FS.readBinFile e.path) then out := out.push (r, txt)
+      | _ => pure ()
+    return out
+
+/-- The modules of `plugin` besides its own file `src`. A file whose header does not parse has no
+imports here, and gate 1 refuses it with the position of the error. -/
+def pluginModules (workspace : System.FilePath) (plugin src : String) :
+    IO (Except String (Array (String × String))) := do
+  let mut found := #[(PluginModules.rootPath plugin, src)]
+  for d in [plugin, Imports.sharedPlugins] do
+    found := found ++ (← moduleFiles (workspace / "Plugins" / d) s!"Plugins/{d}")
+  let mut parsed : PluginModules.Files := []
+  for (rel, txt) in found do
+    parsed := parsed ++ [(rel, (← headerImports txt).toOption.getD #[])]
+  return (PluginModules.closureOf parsed plugin).map fun paths =>
+    (paths.erase (PluginModules.rootPath plugin)).filterMap fun p => found.find? (·.1 == p)
+
 def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   let mut errs := #[]
   unless validIdent c.plugin do errs := errs.push s!"plugin name `{c.plugin}` is not a plain identifier"
@@ -430,26 +466,38 @@ def provenance (c : Config) (pluginFile : System.FilePath) : GateM Inputs := do
   let mut pluginSrc := ""
   if ← pluginFile.pathExists then pluginSrc ← IO.FS.readFile pluginFile
   else errs := errs.push s!"plugin file {pluginFile} not found"
+  let mut modules := #[]
+  if c.plugin == Imports.sharedPlugins then
+    errs := errs.push s!"no plugin may be named {c.plugin}: Plugins/{c.plugin}/ holds the modules that plugins share"
+  else if validIdent c.plugin then
+    match ← pluginModules c.workspace c.plugin pluginSrc with
+    | .error e => errs := errs.push e
+    | .ok ms => modules := ms
   let files ← modelFiles c.workspace
-  let (modules, data) := files.partition (isModule ·.1)
+  let (modelModules, data) := files.partition (isModule ·.1)
   let modelFile := ((System.mkFilePath parts.dropLast).addExtension "lean").toString
-  unless modules.any (·.1 == modelFile) do
+  unless modelModules.any (·.1 == modelFile) do
     errs := errs.push s!"model module file {c.workspace / modelFile} not found"
   errs := errs ++ files.filterMap (corpusLeanError ·.1)
   report .provenance errs.isEmpty (String.intercalate "; " errs.toList)
   unless errs.isEmpty do throw (.provenance, .judged)
   let digests := (files.toList.map (·.1)).zip (← sha256Many (files.toList.map (·.2)))
   return { toolchain := tc, core, lake, pluginSrc,
-           models := { model := c.model, files := modules, data, digests } }
+           pluginModules := modules,
+           models := { model := c.model, files := modelModules, data, digests } }
 
 def lintSkipped : GateM Unit :=
   IO.println s!"{GateId.lint.label}: SKIPPED (--skip-lint: measuring the later gates only)"
 
 def lint (c : Config) (pluginFile : System.FilePath) (i : Inputs) : GateM Unit := do
+  let own := #[(PluginModules.rootPath c.plugin, i.pluginSrc)] ++ i.pluginModules
   let ctx ← atGate .lint <|
-    Lint.Context.new c.mitosRoot (i.core ++ i.models.files) (#[i.pluginSrc] ++ i.models.files.map (·.2))
+    Lint.Context.new c.mitosRoot (i.core ++ i.models.files ++ own) ((own ++ i.models.files).map (·.2))
   let mut shown := #[]
-  for v in ← Lint.check ctx Imports.Layer.plugin.allowed i.pluginSrc do shown := shown.push (v.render pluginFile.toString)
+  for (rel, txt) in own do
+    let file := if rel == PluginModules.rootPath c.plugin then pluginFile else c.workspace / rel
+    for v in ← Lint.check ctx (Imports.pluginAllowed c.plugin rel) txt do
+      shown := shown.push (v.render file.toString)
   for (rel, txt) in i.models.files do
     for v in ← Lint.checkModel ctx Imports.Layer.plugin.allowed txt do
       shown := shown.push (v.render (c.workspace / rel).toString)
@@ -855,16 +903,18 @@ def fileModule (rel : String) : Option Lean.Name :=
     some ((f.withExtension "").components.foldl Lean.Name.mkStr .anonymous)
   else none
 
-/-- The modules the built check reads: the plugin, and every model file the workspace judges
-(`ModelInputs.files`) for which the judged build wrote an `.olean`. A model file with none was
-never built, so no code of it was compiled: gate 6 judges a model that fails to build. Core's
-files and the challenge the gate writes are not judged input. -/
-def judgedModules (dir : System.FilePath) (plugin : String) (modelFiles : Array (String × String)) :
-    IO (Array Lean.Name) := do
+/-- The modules the built check reads: the plugin and its other modules (`Inputs.pluginModules`), and
+every model file the workspace judges (`ModelInputs.files`) for which the judged build wrote an
+`.olean`. A model file with none was never built, so no code of it was compiled: gate 6 judges a
+model that fails to build. The plugin loads each of its modules, so the check reads them all, and one
+with no `.olean` is no judgment. Core's files and the challenge the gate writes are not judged
+input. -/
+def judgedModules (dir : System.FilePath) (plugin : String)
+    (pluginModules modelFiles : Array (String × String)) : IO (Array Lean.Name) := do
   let lib := dir / ".lake" / "build" / "lib" / "lean"
   let models ← (modelFiles.filterMap fun (rel, _) => (fileModule rel).map (rel, ·)).filterM
     fun (rel, _) => ((lib / rel).withExtension "olean").pathExists
-  return #[s!"Plugins.{plugin}".toName] ++ models.map (·.2)
+  return #[s!"Plugins.{plugin}".toName] ++ pluginModules.filterMap (fileModule ·.1) ++ models.map (·.2)
 
 /-- Gate 2's built check, after the comparator passed gates 2 to 5 and before any of them is
 reported as passed. Returns what gate 2's pass line says about it. -/
@@ -1361,7 +1411,7 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
       ("examples.json", examplesComparatorJson m kernels),
       ("adequacy.json", adequacyComparatorJson m kernels),
       ("lakefile.toml", i.lake.lakefile), ("lake-manifest.json", i.lake.manifest) ]
-  let files := asPaths m.files ++ generated
+  let files := asPaths (m.files ++ i.pluginModules) ++ generated
   let rels := files.map (·.1.toString)
   atGate .sandbox do
     if let some r := pathClash rels then
@@ -1420,7 +1470,7 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     let before ← atGate .adequacy (buildOutputs dir).run
     let comparator ← runComparator dir b "comparator.json" (verifiedChallenge := matched)
     pluginGates c comparator do
-      builtGate built dir b (← atGate .sandbox (judgedModules dir c.plugin m.files))
+      builtGate built dir b (← atGate .sandbox (judgedModules dir c.plugin i.pluginModules m.files))
     let after ← atGate .adequacy (buildOutputs dir).run
     let modelOlean := "/".intercalate ((modelModule m.model).splitOn ".") ++ ".olean"
     let modelAccepted := match model with | .ok _ => true | .error _ => false
@@ -1435,31 +1485,33 @@ def judge (c : Config) (built : BuiltCheck) (corpus : CorpusCheck) (i : Inputs)
     else tryCatchThe IO.Error close fun e => report .sandbox false s!"I/O error: {e}"
 
 /-- The version of `digestInputs`. A change to its fields or their order changes it. -/
-def digestFormat : String := "mitos-inputs 1"
+def digestFormat : String := "mitos-inputs 2"
 
 /-- What a scan with a plugin depends on, in a fixed order, from the inputs gate 0 read: the
 plugin and its model by name, the toolchain pin, core's Lake manifest, the plugin's source and the
-two generated challenges, then each file of `core/Mitos` that the plugin can reach and each file
-under `Models/`, corpora too, by its path. A file stands for itself by its SHA-256. -/
+two generated challenges, then each file of `core/Mitos` that the plugin can reach, each other file of
+the plugin (`Inputs.pluginModules`) and each file under `Models/`, corpora too, by its path. A file stands for itself by its SHA-256. -/
 def digestInputs (plugin model toolchain manifest source challenge adequacy : String)
-    (core models : List (String × String)) : List (String × String) :=
+    (core modules models : List (String × String)) : List (String × String) :=
   [("format", digestFormat), ("plugin", plugin), ("model", model), ("toolchain", toolchain),
     ("core-lake-manifest", manifest), ("source", source), ("challenge", challenge),
-    ("adequacy-challenge", adequacy), ("core-files", toString core.length)] ++ core ++ models
+    ("adequacy-challenge", adequacy), ("core-files", toString core.length),
+    ("plugin-modules", toString modules.length)] ++ core ++ modules ++ models
 
-/-- Equal lists have equal inputs, so no change to a field, a path or a file is dropped. The count
-of core's files keeps a file of core apart from one of the models. -/
+/-- Equal lists have equal inputs, so no change to a field, a path or a file is dropped. The two
+counts keep the files of core, of the plugin and of the models apart. -/
 theorem digestInputs_inj {p m t l s c a p' m' t' l' s' c' a' : String}
-    {core models core' models' : List (String × String)}
-    (h : digestInputs p m t l s c a core models = digestInputs p' m' t' l' s' c' a' core' models') :
+    {core modules models core' modules' models' : List (String × String)}
+    (h : digestInputs p m t l s c a core modules models =
+      digestInputs p' m' t' l' s' c' a' core' modules' models') :
     p = p' ∧ m = m' ∧ t = t' ∧ l = l' ∧ s = s' ∧ c = c' ∧ a = a' ∧ core = core' ∧
-      models = models' := by
+      modules = modules' ∧ models = models' := by
   simp only [digestInputs, List.cons_append, List.nil_append, List.cons.injEq, Prod.mk.injEq,
-    true_and] at h
-  obtain ⟨hp, hm, ht, hl, hs, hc, ha, hn, hr⟩ := h
-  have hn : core.length = core'.length := Nat.repr_injective hn
-  obtain ⟨h1, h2⟩ := List.append_inj hr hn
-  exact ⟨hp, hm, ht, hl, hs, hc, ha, h1, h2⟩
+    true_and, List.append_assoc] at h
+  obtain ⟨hp, hm, ht, hl, hs, hc, ha, hn, hk, hr⟩ := h
+  obtain ⟨h1, hr⟩ := List.append_inj hr (Nat.repr_injective hn)
+  obtain ⟨h2, h3⟩ := List.append_inj hr (Nat.repr_injective hk)
+  exact ⟨hp, hm, ht, hl, hs, hc, ha, h1, h2, h3⟩
 
 /-- The inputs digest of a plugin: the SHA-256 of `digestInputs`, as one JSON text. It names what a
 scan ran and keys the runner's result cache. It is computed from public files, so it says nothing
@@ -1468,12 +1520,13 @@ def inputsDigest (plugin : String) (i : Inputs) : IO String := do
   let hashed := fun (files : List (String × String)) => do
     return (files.map (·.1)).zip (← sha256Many (files.map (·.2)))
   let core ← hashed i.core.toList
+  let modules ← hashed i.pluginModules.toList
   let texts ← sha256Many [i.lake.core, i.pluginSrc, challenge plugin i.models.model,
     adequacyChallenge i.models]
   let [manifest, source, chal, adequacy] := texts
     | throw <| IO.userError "sha256sum gave another number of digests"
   sha256 (CacheEntry.entryText (digestInputs plugin i.models.model (trim i.toolchain) manifest
-    source chal adequacy core i.models.digests))
+    source chal adequacy core modules i.models.digests))
 
 /-- The order of the gates, and what `--skip-lint` and `--lint-only` leave out. `runAccept` runs it
 in `GateM`, and `CheatsRun.full_gateSteps` is about it in `Except`, without IO. -/

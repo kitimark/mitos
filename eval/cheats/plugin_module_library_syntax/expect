@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Mathlib's `trace` with a term, as in `lib_trace_term`, but its syntax reaches the plugin through a shared module, `Plugins/Shared/Syntax.lean`. Gate 1 can name the tactic only when it follows the imports of the plugin's modules and parses with the libraries that they load. The term only prints a number, so every later gate accepts the plugin.
+guards=kind:Lean.Parser.Tactic.trace
