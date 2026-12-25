@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core
+public import Models.UniquePlaces
 public import Models.GoMod.Tokens
 
 @[expose] public section
@@ -341,13 +342,7 @@ theorem entries_pairwise (s : String) :
   (readingsFrom_pairwise .top (Mitos.lines_pairwise s.toList)).filterMap _ fun _ _ h => h
 
 theorem entries_unique {s : String} {a b : Entry} (ha : a ∈ entries s) (hb : b ∈ entries s)
-    (h : a.path.1 = b.path.1) : a = b := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
-  have hp := List.pairwise_iff_getElem.1 (entries_pairwise s)
-  rcases Nat.lt_trichotomy i j with hij | rfl | hij
-  · exact absurd h (Nat.ne_of_lt (hp i j hi hj hij))
-  · rfl
-  · exact absurd h.symm (Nat.ne_of_lt (hp j i hj hi hij))
+    (h : a.path.1 = b.path.1) : a = b :=
+  eq_of_place (f := (·.path.1)) (entries_pairwise s) ha hb h
 
 end Models.GoMod

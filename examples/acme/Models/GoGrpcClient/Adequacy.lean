@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core
+public import Models.FieldGrouping
 public import Models.GoGrpcClient
 public import Models.GoGrpcClient.Examples
 
@@ -172,16 +173,6 @@ theorem raw_meant (a : Place) : (raw a).Meant model.types := ⟨rfl, rfl⟩
 
 theorem missed_meant (a : Place) : (missed a).Meant model.types := ⟨rfl, rfl⟩
 
-/-- Two occurrences in one golden file that take the field `n` from two places. -/
-theorem grouped_of_starts {t : Mitos.ObsType} {sh : Mitos.Shape} {n : String} {g : Mitos.GoldenFile}
-    {a b : Mitos.Observation} (hg : g ∈ model.examples.golden) (ha : a ∈ g.observations)
-    (hb : b ∈ g.observations) (hat : a.type = t.name) (hbt : b.type = t.name)
-    (han : a.names = sh.fields) (hbn : b.names = sh.fields)
-    (h : (a.field? n).map (·.span.start) ≠ (b.field? n).map (·.span.start)) :
-    Mitos.Grouped model model.examples t sh n :=
-  .inl ⟨g, hg, a, ha, b, hb, fun e => h (by rw [e]), hat, hbt, han, hbn, .inl fun e => h (by
-    simpa only [Option.map_map, Function.comp_def] using congrArg (Option.map (·.start)) e)⟩
-
 set_option maxRecDepth 4000 in
 theorem model.adequate : model.Adequate model.examples where
   typesOk := by decide
@@ -235,7 +226,8 @@ theorem model.adequate : model.Adequate model.examples where
     rcases ht with rfl | rfl | rfl <;>
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hsh
     · rcases hsh with rfl | rfl
-      · have at' {n : String} := grouped_of_starts (t := types[0]) (sh := types[0].shapes[0])
+      · have at' {n : String} := grouped_of_starts (M := model) (ex := model.examples)
+          (t := types[0]) (sh := types[0].shapes[0])
           (n := n) (g := twoClients) (.head _) (.head _) (.tail _ (.tail _ (.head _))) rfl rfl rfl rfl
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
         rcases hn with rfl | rfl | rfl | rfl | rfl
@@ -244,7 +236,8 @@ theorem model.adequate : model.Adequate model.examples where
         · exact at' (by decide : some 30 ≠ some 79)
         · exact at' (by decide : some 48 ≠ some 97)
         · exact absurd rfl hne
-      · have at' {n : String} := grouped_of_starts (t := types[0]) (sh := types[0].shapes[1])
+      · have at' {n : String} := grouped_of_starts (M := model) (ex := model.examples)
+          (t := types[0]) (sh := types[0].shapes[1])
           (n := n) (g := chained) (.tail _ (.head _)) (.head _) (.tail _ (.head _)) rfl rfl rfl rfl
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
         rcases hn with rfl | rfl | rfl
@@ -254,7 +247,8 @@ theorem model.adequate : model.Adequate model.examples where
     · cases hsh
       exact absurd (List.mem_singleton.1 hn) hne
     · rcases hsh with rfl | rfl
-      · have at' {n : String} := grouped_of_starts (t := types[2]) (sh := types[2].shapes[0])
+      · have at' {n : String} := grouped_of_starts (M := model) (ex := model.examples)
+          (t := types[2]) (sh := types[2].shapes[0])
           (n := n) (g := rawCalls) (by simp only [model.examples, List.mem_cons, true_or, or_true])
           (.head _) (.tail _ (.head _)) rfl rfl rfl rfl
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hn

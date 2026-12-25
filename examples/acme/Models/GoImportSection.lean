@@ -37,7 +37,7 @@ open Models.GoLex
 
 /-- A `.go` file, in the class the Go file policy gives its path. -/
 def classify (path : String) : Mitos.FileClass :=
-  if ".go".toList.isSuffixOf path.toList then GoFiles.policy path else .other
+  GoFiles.policyIf (".go".toList.isSuffixOf path.toList) path
 
 theorem classify_cases :
     ["main.go", "pkg/server_test.go", "internal/gen/x.go", "examples/x.go", "api/x.pb.go",
@@ -50,11 +50,8 @@ theorem classify_cases :
 
 /-- Every `.go` path is read or its exclusion is named. -/
 theorem classify_eq_other_iff {path : String} :
-    classify path = .other ↔ ".go".toList.isSuffixOf path.toList = false := by
-  unfold classify
-  cases ".go".toList.isSuffixOf path.toList
-  · simp only [Bool.false_eq_true, ite_false]
-  · simp only [ite_true, GoFiles.policy_ne_other, Bool.true_eq_false]
+    classify path = .other ↔ ".go".toList.isSuffixOf path.toList = false :=
+  GoFiles.policyIf_eq_other_iff
 
 /-- The token at position `j` is an import path: a string literal that follows `import`, or
 `import` and an alias, or that sits in the parentheses after an `import` and before their

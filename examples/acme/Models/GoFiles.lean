@@ -122,6 +122,15 @@ theorem policy_ne_other (path : String) : policy path ≠ .other := by
   unfold policy
   cases h : exclusion (parts path).1 (parts path).2 <;> simp [h]
 
+/-- The class of a path in a model that reads it only when `reads` holds. -/
+def policyIf (reads : Bool) (path : String) : Mitos.FileClass :=
+  if reads then policy path else .other
+
+/-- A path that such a model reads is read or its exclusion is named. -/
+theorem policyIf_eq_other_iff {reads : Bool} {path : String} :
+    policyIf reads path = .other ↔ reads = false := by
+  cases reads <;> simp [policyIf, policy_ne_other]
+
 theorem role_eq_test_iff {dirs : List (List Char)} {name : List Char} :
     role dirs name = .test ↔
       isTest name = true ∨ isExample dirs = false ∧ inTestFolder dirs = true := by

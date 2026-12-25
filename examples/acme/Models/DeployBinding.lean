@@ -1,6 +1,7 @@
 module
 
 public import Mitos.Core
+public import Models.UniquePlaces
 public import Batteries.Data.List.Lemmas
 public import Mathlib.Data.List.TakeWhile
 public import Models.GoFiles
@@ -659,14 +660,8 @@ theorem read_pairwise (s : List Char) : (read s).Pairwise fun a b => a.site.1 < 
 
 /-- A site starts one entry. -/
 theorem read_unique {s : List Char} {a b : Entry} (ha : a ∈ read s) (hb : b ∈ read s)
-    (h : a.site.1 = b.site.1) : a = b := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hb
-  have hp := List.pairwise_iff_getElem.1 (read_pairwise s)
-  rcases Nat.lt_trichotomy i j with hij | rfl | hij
-  · exact absurd h (Nat.ne_of_lt (hp i j hi hj hij))
-  · rfl
-  · exact absurd h.symm (Nat.ne_of_lt (hp j i hj hi hij))
+    (h : a.site.1 = b.site.1) : a = b :=
+  eq_of_place (f := (·.site.1)) (read_pairwise s) ha hb h
 
 /-! ## What an entry says about the file -/
 
