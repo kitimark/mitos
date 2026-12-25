@@ -536,12 +536,19 @@ theorem table_ok (I : Inputs) : (table I).Ok where
   gaps_named q steps hs st hst := by
     by_cases h : ∃ env, q = .destination env
     · obtain ⟨env, rfl⟩ := h
-      have h {ts near ok gs gapOk join} : ∀ t ∈ Grpc.gapTypes,
-          t ∈ (step ts near ok gs gapOk join).gaps ∨ t ∈ (step ts near ok gs gapOk join).waived := by
+      have h {ts near ok gs gapOk join rs} : ∀ t ∈ Grpc.gapTypes,
+          t ∈ (step ts near ok gs gapOk join rs).gaps ∨ t ∈ (step ts near ok gs gapOk join rs).waived := by
         intro t ht
         by_cases hg : t ∈ gs <;> simp [step, ht, hg]
       cases table_parts steps hs st (List.mem_of_mem_tail hst) <;> exact h
     · refine (Grpc.table_ok I).gaps_named q steps ?_ st hst
+      cases q <;> first | exact absurd ⟨_, rfl⟩ h | exact hs
+  roles_right q steps hs st hst := by
+    by_cases h : ∃ env, q = .destination env
+    · obtain ⟨env, rfl⟩ := h
+      intro rs hrs
+      cases table_parts steps hs st (List.mem_of_mem_tail hst) <;> cases hrs
+    · refine (Grpc.table_ok I).roles_right q steps ?_ st hst
       cases q <;> first | exact absurd ⟨_, rfl⟩ h | exact hs
   dependency_ident s h := by simp [table, Grpc.table] at h
   dependency_value r hr := by simp [table, Grpc.table] at hr
@@ -567,11 +574,11 @@ theorem allows_of {g h : Placed} {n : String} {t : Option String}
   | some x => simp [← ht, hh x hg]
 
 /-- No gap hides what a step of other types takes. -/
-theorem free_covers {ts near ok gs gapOk join} (hts : ∀ t ∈ ts, t ∉ ["grpc.stub-method",
+theorem free_covers {ts near ok gs gapOk join rs} (hts : ∀ t ∈ ts, t ∉ ["grpc.stub-method",
     "grpc.registration", "grpc.handler", "proto.rpc", "grpc.connection", "deploy.binding",
     "deploy.workload"]) : ∀ c g h, g.gap = true → Grpc.Hides g h ∨ Hides g h →
-      (step ts near ok gs gapOk join).takes c h = true →
-        (step ts near ok gs gapOk join).gapped c g = true := by
+      (step ts near ok gs gapOk join rs).takes c h = true →
+        (step ts near ok gs gapOk join rs).gapped c g = true := by
   intro c g h _ hh ht
   have := hts _ (step_takes.1 ht).2.1
   rcases hh with ⟨-, -, h | h | h | h⟩ | ⟨-, -, h | ⟨-, h | h, -⟩⟩ <;> simp_all

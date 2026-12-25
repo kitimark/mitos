@@ -45,7 +45,7 @@ structure Universe where
   scopes : Nat
   skips  : List (List Skip)
 
-def skipList : List (List Skip) := [[], [⟨"x", none, none⟩]]
+def skipList : List (List Skip) := [[], [⟨"x", none, none, none⟩]]
 
 def u1 : Universe := ⟨small, 1, skipList⟩
 

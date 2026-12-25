@@ -212,12 +212,12 @@ theorem wrong_coverage_refused :
 
 /-- A path that is not UTF-8 has no record, so each repository of the scan has a gap for it. -/
 theorem unlisted_gap :
-    Gap.unlisted "m" ∈ gapsOf [app] { scan with skipped := [⟨"m", none, none⟩] } [] app := by decide
+    Gap.unlisted "m" ∈ gapsOf [app] { scan with skipped := [⟨"m", none, none, none⟩] } [] app := by decide
 
 /-- A header does not count while the worker that looks for the imports failed on the file. -/
 theorem failed_worker :
     let S : Scan := { placed := [header 6 "app/App/Base.lean"] }
-    let skip (types : List String) : Rules.Skip := ⟨"m", some "app/App/Base.lean", some types⟩
+    let skip (types : List String) : Rules.Skip := ⟨"m", some "app/App/Base.lean", some types, none⟩
     headerRead { S with skipped := [skip ["lean.import"]] } (at_ "Base") = false ∧
       headerRead { S with skipped := [skip ["go.module"]] } (at_ "Base") = true := by
   decide

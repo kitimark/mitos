@@ -41,7 +41,7 @@ def placed (s : Snapshot) : List Placed := s.files.flatMap (·.placed s)
 /-- The file as the rules see one that was not read. Its extractor could have found any of its types,
 and any type at all where no extractor is named. -/
 def File.gap (s : Snapshot) (f : File) : Rules.Skip :=
-  ⟨f.repo, some f.path, (f.extractor.bind s.types?).map (·.map (·.name))⟩
+  ⟨f.repo, some f.path, (f.extractor.bind s.types?).map (·.map (·.name)), none⟩
 
 def File.isSkipped (f : File) : Bool := f.outcome matches .skipped _
 
@@ -52,7 +52,7 @@ def File.isFailed (f : File) : Bool := f.outcome matches .failed .. | .refused .
 unread too, since the counts do not say which file it is. An excluded file is no gap. -/
 def unread (s : Snapshot) : List Rules.Skip :=
   (s.files.filter (·.isSkipped)).map (·.gap s) ++ (s.files.filter (·.isFailed)).map (·.gap s) ++
-    if (s.repos.map (·.unnamed)).sum = 0 then [] else s.repos.map fun r => ⟨r.name, none, none⟩
+    if (s.repos.map (·.unnamed)).sum = 0 then [] else s.repos.map fun r => ⟨r.name, none, none, none⟩
 
 /-- What the resolver takes, for the table of the shipped rules and of the contexts in `builds`. -/
 def scan (s : Snapshot) : Rules.Scan where

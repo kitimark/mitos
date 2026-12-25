@@ -380,7 +380,7 @@ theorem replaced_ai_line :
       mods := ⟨"far", "go.mod"⟩ :: inputs.mods
       release := fun m => if m = ⟨"far", "go.mod"⟩ then some "v9" else inputs.release m }
     let gaps (ps : List Placed) := gapsAt (table (I.withLines ps))
-      (scan ps [⟨"far", some "go.mod", some ["go.module"]⟩]) .operation s
+      (scan ps [⟨"far", some "go.mod", some ["go.module"], none⟩]) .operation s
     let more := one ++ [require 43 "shop" "go.mod" "x.test" "v9"]
     (ask replacing two).length = 2 ∧
       ask replacing (two ++ [line "x.test" "./other" " v1.0.0"]) = ask replacing two ∧
@@ -409,6 +409,20 @@ theorem other_contract :
       ident := some ⟨"grpc-method", "/s.v1.Status/Watch"⟩ }
     answers inputs (base ++ [watch]) .contract = answers inputs base .contract ∧
       answers inputs (without [6] ++ [watch]) .contract = [] := by
+  decide +kernel
+
+/-- Two copies of the module can disagree about the operation. The declaration of one does not make the
+contract sure while the other has none. -/
+theorem contract_of_a_copy :
+    let v2 := "/s.v2.Status/Check"
+    let copy : Placed := { stub 40 "api" "status/old.pb.go" with
+      ident := some ⟨"grpc-method", v2⟩
+      obs.fields := (stub 40 "api" "status/old.pb.go").obs.fields.map fun f =>
+        if f.name = "operation" then { f with text := v2 } else f }
+    let ps := one ++ [copy]
+    values inputs ps .operation = [.operation op, .operation v2] ∧
+      values inputs ps .contract = [.operation op] ∧ openItems inputs ps .contract = [[0, 1, 2, 3, 40]] ∧
+      ¬ Sure inputs (scan ps) .contract := by
   decide +kernel
 
 /-! ## Registrations -/
@@ -621,7 +635,7 @@ leads to, a `go.mod` of the shop, which could be above the file or declare the m
 registration. It counts with each type that its model has, unsupported forms too. -/
 theorem skipped_files :
     let skip (repo path : String) (types : List String) : List Question :=
-      reached one [⟨repo, some path, some types⟩]
+      reached one [⟨repo, some path, some types, none⟩]
     let stubs := ["grpc.stub-method", "grpc.stub-gap", "grpc.stub-service"]
     let mods := ["go.module", "go.requirement", "go.replace"]
     let servers := ["grpc.registration", "grpc.registration-gap", "grpc.handler", "grpc.handler-gap",
@@ -637,12 +651,23 @@ theorem skipped_files :
       skip "x" "x.proto" ["proto.rpc", "proto.rpc-gap"] = [] := by
   decide +kernel
 
+/-- A Go file that was not read matters by the role that its path gives it. A test registers nothing and serves
+nothing, and generated code can hold the method of a handler. A file of any role is as one of source. -/
+theorem skipped_roles :
+    let skip (role : Option Role) : List Question := reached one [⟨"srv", some "handler/a.go",
+      some ["grpc.registration", "grpc.registration-gap", "grpc.handler", "grpc.handler-gap", "go.method"],
+      role⟩]
+    skip (some .test) = [] ∧ skip (some .example) = [] ∧ skip (some .generated) = [.definitions] ∧
+      skip (some .source) = [.registrations, .definitions] ∧
+      skip none = [.registrations, .definitions] := by
+  decide +kernel
+
 /-- A skipped `go.mod` of a module that the import is not of does not matter. -/
 theorem skipped_other_module :
     let I := { inputs with
       mods := ⟨"far", "go.mod"⟩ :: inputs.mods
       release := fun m => if m = ⟨"far", "go.mod"⟩ then some "v9" else inputs.release m }
-    let skip (ps : List Placed) := gapsAt (table I) (scan ps [⟨"far", some "go.mod", some ["go.module"]⟩])
+    let skip (ps : List Placed) := gapsAt (table I) (scan ps [⟨"far", some "go.mod", some ["go.module"], none⟩])
       .operation s
     skip (one ++ [require 40 "shop" "go.mod" "x.test/far" "v9"]) = [] ∧
       skip (one ++ [require 40 "shop" "go.mod" "x.test/api/status" "v9"]) ≠ [] := by
@@ -652,7 +677,7 @@ theorem skipped_other_module :
 theorem skipped_unqualified :
     let ps := one ++ [register 40 "api" "status/server.go" none,
       import_ 41 "api" "status/server.go" "x.test/a"]
-    reached ps [⟨"api", some "go.mod", some ["go.requirement"]⟩] = [] := by
+    reached ps [⟨"api", some "go.mod", some ["go.requirement"], none⟩] = [] := by
   decide +kernel
 
 /-- Every gap type of the trace's models is one that each step names or waives (`table_ok`). A gap is

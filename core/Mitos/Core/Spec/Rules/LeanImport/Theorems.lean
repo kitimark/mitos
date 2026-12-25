@@ -243,6 +243,9 @@ theorem table_ok {cs : List Context} (h : Valid cs) : (table cs).Ok where
   gaps_named q steps hs st hst := by
     obtain ⟨st', rfl⟩ := paths_single hs
     simp at hst
+  roles_right q steps hs st hst := by
+    obtain ⟨st', rfl⟩ := paths_single hs
+    simp at hst
   dependency_ident s h := by simp [table] at h
   dependency_value r hr := by simp [table] at hr
 

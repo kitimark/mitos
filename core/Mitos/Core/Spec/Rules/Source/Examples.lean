@@ -272,7 +272,7 @@ theorem gaps_reach :
 could be above it, the package of the target's handler, and any deployment file. -/
 theorem skipped_files :
     let skip (repo path : String) (types : List String) : Bool :=
-      gaps base [⟨repo, some path, some types⟩] ≠ []
+      gaps base [⟨repo, some path, some types, none⟩] ≠ []
     skip "far" "x.yaml" ["deploy.workload"] ∧ skip "srv" "north/main.go" ["go.main"] ∧
       skip "srv" "south/main.go" ["go.main"] ∧ ¬ skip "srv" "north/other.go" ["go.main"] ∧
       skip "srv" "north/go.mod" ["go.module"] ∧ ¬ skip "far" "go.mod" ["go.module"] ∧
@@ -282,12 +282,12 @@ theorem skipped_files :
 
 /-! ## What the rows need -/
 
-/-- Without the relation to the target or to the operation, or without any one of the open items, an answer
-that can be wrong looks sure. -/
+/-- Without the relation to the target, or to the operation and its contract, or without any one of the open
+items, an answer that can be wrong looks sure. -/
 theorem weakened :
     let T := table inputs
-    let unrest (q : Question) : Table :=
-      { T with restsOn := fun q' => (T.restsOn q').filter (q' ≠ .source "prod" || · ≠ q) }
+    let unrest (qs : List Question) : Table :=
+      { T with restsOn := fun q' => (T.restsOn q').filter (q' ≠ .source "prod" || · ∉ qs) }
     let undebt (k : Nat) : Table := { T with
       debts := fun q => if q = .source "prod" then (T.debts q).eraseIdx k else T.debts q }
     let sure (T : Table) (ps : List Placed) : Bool := decide (Sure ps (.source "prod") inputs T)
@@ -303,8 +303,8 @@ theorem weakened :
       without [42] ++ [workload 60 "prod" "north" northProgram "other"],
       base ++ [workload 60 "prod" "north" "x.test/srv/proxy"],
       inApi ++ [method 62 "api" "status/z.go" "statuspb" "Z"], without [34]]
-    sure (unrest (.destination "prod")) canary ∧ ¬ sure T canary ∧ sure (unrest .operation) wires ∧
-      ¬ sure T wires ∧ (T.debts (.source "prod")).length = open_.length ∧
+    sure (unrest [.destination "prod"]) canary ∧ ¬ sure T canary ∧
+      sure (unrest [.operation, .contract]) wires ∧ ¬ sure T wires ∧ (T.debts (.source "prod")).length = open_.length ∧
       ∀ x ∈ open_.zipIdx, sure (undebt x.2) x.1 ∧ ¬ sure T x.1 := by
   decide +kernel
 

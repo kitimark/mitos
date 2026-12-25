@@ -325,13 +325,13 @@ theorem Item.file_unread (i : Item) (n : Nat) :
 some path is not UTF-8, all of each repository. -/
 theorem mem_snapshot_unread {k : Rules.Skip} : k ∈ g.snapshot.scan.skipped ↔
     (∃ i ∈ g.items, i.unread = true ∧ k = ⟨i.key.2.1, some i.key.2.2,
-      (i.key.1.bind g.snapshot.types?).map (·.map (·.name))⟩) ∨
-    (g.repos.map (·.unnamed)).sum ≠ 0 ∧ ∃ r ∈ g.repos, k = ⟨r.name, none, none⟩ := by
+      (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), none⟩) ∨
+    (g.repos.map (·.unnamed)).sum ≠ 0 ∧ ∃ r ∈ g.repos, k = ⟨r.name, none, none, none⟩ := by
   have gap (i : Item) (n : Nat) : (i.file n).gap g.snapshot = ⟨i.key.2.1, some i.key.2.2,
-      (i.key.1.bind g.snapshot.types?).map (·.map (·.name))⟩ := by rw [← i.file_key n]; rfl
+      (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), none⟩ := by rw [← i.file_key n]; rfl
   have left : (∃ f ∈ g.snapshot.files, (f.isSkipped || f.isFailed) = true ∧ f.gap g.snapshot = k) ↔
       ∃ i ∈ g.items, i.unread = true ∧ k = ⟨i.key.2.1, some i.key.2.2,
-        (i.key.1.bind g.snapshot.types?).map (·.map (·.name))⟩ := by
+        (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), none⟩ := by
     constructor
     · rintro ⟨f, hf, hu, rfl⟩
       obtain ⟨i, hi, n, rfl⟩ := mem_files hf
