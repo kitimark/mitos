@@ -431,7 +431,7 @@ test folders and the generated names. So `examples/test/x.go` is an example and
 `test/x.pb.go` is a test. The rules are in
 [`Models/GoFiles.lean`](../examples/acme/Models/GoFiles.lean) and look at names
 only. A test helper outside `_test.go` and the test folders, or generated code under
-another name, counts as source. A production package under a test folder counts as
+another name, counts as source unless somebody listed it (below). A production package under a test folder counts as
 test. A package that Go builds only when it is named directly, such as one
 under `testdata`, is still left out. The policy makes no exception for standard library imports.
 `GoMod` treats every `go.mod` as source, even under `testdata`, since the Go
@@ -445,6 +445,19 @@ A folder named `test` is often the test environment, so it does not change the r
 [`Models/LeanFiles.lean`](../examples/acme/Models/LeanFiles.lean) holds the same kind of policy for
 Lean files, which `LeanImport` uses. It reads a copy under `vendor/` as
 `vendored-source` and a cheat case, a mutant or a file under `testdata/` as `fixture`.
+
+[test-files-reviewed.tsv](test-files-reviewed.tsv) lists files that a person read and that are test code
+although their path does not say so, such as a stub server in a folder `stubserver`. A row gives the
+repository's URL, the commit at which the file was read, its path, its Git blob and the reason.
+`scan` and `verify` then give the file the role `test` for every plugin that reads it, whatever the
+commit, as long as the URL, the path and the blob are those of a row. A row can do nothing else.
+
+- **A row that is wrong about its own commit** stops the scan.
+- **A listed file that has changed** keeps the role of its path until somebody reads it again and adds a
+  row. The scan names it on standard error.
+- **A repository without a row** keeps the roles of its paths. A server that looks like the only one there
+  is the only one outside the test folders.
+- **After a change of a row**, `verify` says that the role differs for an older snapshot that holds the file.
 
 A record with the end `excluded` in snapshot.jsonl names the plugin, repository, path and reason.
 An exclusion follows the reviewed policy, so it does not make coverage

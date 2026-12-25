@@ -153,7 +153,9 @@ def sources(folder, rev, harness):
         raise ValueError("revision changes pinned inputs")
     snapshot(src, harness, [*pins, "lakefile.toml", "run/lakefile.toml"])
     configure_build(src)
-    program = snapshot(src, rev, ["gate", "run/Main.lean", "run/MitosRun", "run/MitosRun.lean"])
+    program = snapshot(src, rev, ["gate", "run/Main.lean", "run/MitosRun", "run/MitosRun.lean",
+                                   # What a scan reads below the root. An older revision has fewer.
+                                   "run/lakefile-reviewed.tsv", "run/test-files-reviewed.tsv"])
     mounts = [(src, "/src", False)]
     for subdir in [".lake", "core/.lake/build", "core/.lake/config", "run/.lake", "workers"]:
         path = folder / subdir

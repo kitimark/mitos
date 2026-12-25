@@ -129,7 +129,7 @@ def ioChecks : IO (List (String × Bool)) := do
      (typed "q", .ofList [("a.go", .test), ("b.go", .example), ("empty", .source), ("bin", .source),
        ("run.sh", .vendored)])]
   let s : Setting := { gate := "", ws := tmp, root := tmp, work := tmp / "work", cache := tmp }
-  let got ← (gatherAll s sels [t1, t2] counting).run
+  let got ← (gatherAll s [] sels [t1, t2] counting).run
   let calledFor ← calls.get
   let oidOf (p : String) : String := ((listing.entries.find? (·.path == p)).map (·.oid)).getD ""
   let src (x : Source) := (x.repo.name, x.path, x.text, x.role)
@@ -163,7 +163,7 @@ def ioChecks : IO (List (String × Bool)) := do
       (asked p).mapM fun x => do return (← IO.FS.readFile x.work) == x.text
     | _ => pure [false]
   let delayed := { s with work := tmp / "delayed" }
-  let lazyFiles ← (gatherAll delayed sels [t1]).run
+  let lazyFiles ← (gatherAll delayed [] sels [t1]).run
   let (shared, unstaged, onDemand, fallback) ← match lazyFiles with
     | .ok [fp, fq] => do
       let p :: _ := asked fp | pure (false, false, false, false)
@@ -180,9 +180,39 @@ def ioChecks : IO (List (String × Bool)) := do
         (← staged.get).size == 2 && fallbackKeys[p.work]? == keys[p.work]? &&
         fallbackKeys[b.work]? == keys[b.work]?)
     | _ => pure (false, false, false, false)
-  let incomplete ← (gatherAll delayed sels [t1] (fun _ _ => pure (.ok []))).run
+  let incomplete ← (gatherAll delayed [] sels [t1] (fun _ _ => pure (.ok []))).run
+  -- The reviewed list of test files: one row for each file, at another commit but for `b.go`.
+  let row (url path : String) (blob := oidOf path) (at' := missing) : TestFile := ⟨url, at', path, blob, "a stub"⟩
+  let others (xs : List Selected) : List Mitos.Snapshot.File := xs.filterMap fun
+    | .left f => some f
+    | .ask _ => none
+  let rolesWith (rows : List TestFile) :
+      IO (Option (List (List (String × Mitos.Role) × List Mitos.Snapshot.File))) := do
+    return match ← (gatherAll { s with work := tmp / "listed" } rows sels [t1]).run with
+      | .ok xs => some (xs.map fun x => ((asked x).map fun f => (f.path, f.role), others x))
+      | .error _ => none
+  let unlisted ← rolesWith []
+  let some [(ps, pLeft), (qs, qLeft)] := unlisted | throw (IO.userError "gatherAll gave no two plugins")
+  let onlyTest (paths : List String) (xs : List (String × Mitos.Role)) :=
+    xs.map fun (p, r) => (p, if paths.contains p then .test else r)
+  let listed ← rolesWith (["a.go", "b.go", "bin", "run.sh", "run"].map (row repo.url ·))
+  let foreign ← rolesWith [row "file:///other" "a.go", row repo.url "a.go" (blob := missing),
+    row repo.url "go.sum" (blob := oidOf "go.mod")]
+  let tried (rows : List TestFile) := (checkTests rows t1).run
+  let fits ← tried [row repo.url "b.go" (at' := commit), row repo.url "a.go" (blob := missing)]
+  let unfit ← tried [row repo.url "b.go" (blob := missing) (at' := commit)]
+  let changed := (TestFile.stale [row repo.url "a.go" (blob := missing), row repo.url "b.go",
+    row "file:///other" "go.mod" (blob := missing)] repo.url listing.entries).map (·.path)
   IO.FS.removeDirAll tmp
   return [
+    ("a listed file is read as a test by every plugin that reads it, and nothing else changes",
+      ps.contains ("a.go", .source) && qs.contains ("b.go", .example) &&
+        listed == some [(onlyTest ["a.go"] ps, pLeft), (onlyTest ["a.go", "b.go"] qs, qLeft)]),
+    ("a row for another repository, other bytes or another path changes no role", foreign == unlisted),
+    ("a row that is right about its commit passes, and so does one for another commit", fits.isOk),
+    ("a row whose blob is not in the tree of its own commit stops the scan",
+      errHas unfit "run/test-files-reviewed.tsv: b.go is not the blob"),
+    ("a listed file that has changed is named, and one that has not is not", changed == ["a.go"]),
     ("firstBy: keep the first occurrence in order, including a repeated empty string",
       firstBy id ["b","a","b","","a","c",""] == ["b","a","","c"] &&
       (firstBy id oids).length == 5),
