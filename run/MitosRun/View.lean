@@ -3,6 +3,7 @@ module
 public import Mitos.Core.Spec.Rules.Go
 public import Mitos.Core.Spec.Rules.LeanImport.Theorems
 public import Mitos.Proofs.Rules
+public import Mitos.Proofs.Rules.LeanImport
 public import MitosRun.Evidence
 public import MitosRun.Gathered
 public import Std.Data.HashSet
@@ -37,8 +38,9 @@ def ruleRows : List RuleRow :=
 /-! ## Lean imports (#1390)
 
 Each build context of the snapshot asks of each `lean.import` in a file that it builds which files can
-provide it. The rules are those of `Rules.LeanImport.table` over the snapshot's contexts, and the
-answers are again one call of `Impl.Rules.resolve` for each context. -/
+provide it. The rules are those of `Rules.LeanImport.table` over the snapshot's contexts, which
+`Impl.Rules.LeanImport.table` looks up, and the answers are again one call of `Impl.Rules.resolve` for
+each context. -/
 
 /-- The build contexts of the snapshot. -/
 def contexts (s : Snapshot) : List LeanProvider.Context := s.builds.map (·.context)
@@ -53,10 +55,12 @@ structure LeanView where
 /-- The provider answers of a snapshot, or why the contexts allow none: the table is well formed only
 for contexts that `Rules.LeanImport.Valid` accepts. -/
 def leanView (s : Snapshot) : Except String LeanView :=
-  if Rules.LeanImport.Valid (contexts s) then
-    .ok { found := (contexts s).map fun c =>
-            (c, Impl.Rules.resolve (Rules.LeanImport.table (contexts s)) s.scan (.provider c.name))
-          noContext := Rules.LeanImport.noContext (contexts s) s.scan.placed }
+  let cs := contexts s
+  if Rules.LeanImport.Valid cs then
+    let table := Impl.Rules.LeanImport.table cs
+    let S := s.scan
+    .ok { found := cs.map fun c => (c, Impl.Rules.resolve table S (.provider c.name))
+          noContext := Impl.Rules.LeanImport.noContext cs S.placed }
   else .error "the build contexts repeat a name or a library, or name a path with a slash in a part"
 
 theorem leanView_eq_ok {s : Snapshot} {v : LeanView} (h : leanView s = .ok v) :
@@ -64,7 +68,7 @@ theorem leanView_eq_ok {s : Snapshot} {v : LeanView} (h : leanView s = .ok v) :
       v.found = (contexts s).map (fun c =>
         (c, Impl.Rules.resolve (Rules.LeanImport.table (contexts s)) s.scan (.provider c.name))) ∧
       v.noContext = Rules.LeanImport.noContext (contexts s) s.scan.placed := by
-  unfold leanView at h
+  simp only [leanView, Impl.Rules.LeanImport.table_eq, Impl.Rules.LeanImport.noContext_eq] at h
   split at h
   · cases h; exact ⟨by assumption, rfl, rfl⟩
   · cases h
@@ -99,15 +103,17 @@ structure View where
   edges : List Rules.Edge
   /-- The observations that a rule could answer for and none does. -/
   unresolved : List Nat
-  /-- The provider answers of the Lean imports, or why there are none. -/
-  lean : Except String LeanView
+
+/-- The provider answers of the Lean imports, or why there are none. They are worked out when a command
+asks for them, since they can take longer than all the rest. -/
+def View.lean (v : View) : Except String LeanView := leanView v.snapshot
 
 /-- One call of `Impl.Rules.resolve` gives both the edges and the unresolved observations. -/
 def view (s : Snapshot) : View :=
   let S := s.scan
   let found := Impl.Rules.resolve table S .dependency
   { snapshot := s, observations := S.placed, edges := Impl.Rules.edgesOf S found
-    unresolved := (found.filter (·.answers.isEmpty)).map (·.subject), lean := leanView s }
+    unresolved := (found.filter (·.answers.isEmpty)).map (·.subject) }
 
 /-- Each edge with its chain, read back from the ids that the edge stores. -/
 def View.evidence (v : View) : List Rules.Evidence := MitosRun.evidence v.observations v.edges
@@ -173,13 +179,21 @@ theorem mem_unused {rows : List RuleRow} {unresolved : List Nat} {ps : List Run.
       p ∈ ps ∧ p.gap = false ∧ readBy rows p = false ∧ p.id ∉ unresolved := by
   simp [unused, and_assoc]
 
+/-- Whether the contexts allow provider answers. It works out none of them. -/
+def View.leanOk (v : View) : Bool := Rules.LeanImport.Valid (contexts v.snapshot)
+
+theorem View.leanOk_iff (v : View) : v.leanOk = true ↔ ∃ l, v.lean = .ok l := by
+  simp only [leanOk, lean, leanView, decide_eq_true_eq]
+  split <;> simp [*]
+
 /-- A Lean import that the provider questions account for: some context asks about it, or it is listed
 as in no context (`leanView_accounted`). -/
-def View.leanAsked (v : View) (p : Run.Placed) : Bool :=
-  Rules.LeanImport.isImport p && v.lean matches .ok _
+def View.leanAsked (v : View) (p : Run.Placed) : Bool := v.leanOk && Rules.LeanImport.isImport p
 
 def View.unused (v : View) : List Run.Placed :=
-  (MitosRun.unused ruleRows v.unresolved v.observations).filter (!v.leanAsked ·)
+  let ok := v.leanOk
+  (MitosRun.unused ruleRows v.unresolved v.observations).filter
+    fun p => !(ok && Rules.LeanImport.isImport p)
 
 /-- No observation leaves the answers in silence: each one is a gap, is read by a rule, is listed as
 unresolved, is a Lean import that the provider questions account for, or is listed as unused. -/
@@ -195,6 +209,7 @@ theorem View.observation_accounted (v : View) {p : Run.Placed} (h : p ∈ v.obse
   by_cases hl : v.leanAsked p = true
   · exact .inr (.inr (.inr (.inl hl)))
   · refine .inr (.inr (.inr (.inr ?_)))
+    simp only [leanAsked] at hl
     simp only [unused, List.mem_filter, hl, Bool.not_false, and_true]
     exact mem_unused.2 ⟨h, by simpa using hg, by simpa using hr, hu⟩
 

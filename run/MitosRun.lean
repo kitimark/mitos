@@ -45,13 +45,13 @@ def MitosRun.coreModules : List String :=
     "Mitos.Core.Spec.Rules.Obligation", "Mitos.Core.Spec.Rules.Theorems",
     "Mitos.Core.Spec.Rules.Version", "Mitos.Core.Spec.Run", "Mitos.Impl.JsonText",
     "Mitos.Impl.Query", "Mitos.Impl.Rules.Impact", "Mitos.Impl.Rules.Index",
-    "Mitos.Impl.Rules.Lookup", "Mitos.Impl.Rules.Resolve", "Mitos.Impl.Rules.Types",
-    "Mitos.Impl.Snapshot", "Mitos.Proofs.JsonText", "Mitos.Proofs.JsonText.Read",
-    "Mitos.Proofs.JsonText.Write", "Mitos.Proofs.Query", "Mitos.Proofs.Rules",
-    "Mitos.Proofs.Rules.Impact", "Mitos.Proofs.Rules.Indexed", "Mitos.Proofs.Rules.Plain",
-    "Mitos.Proofs.Rules.Resolve", "Mitos.Proofs.Snapshot", "Mitos.Proofs.Snapshot.Check",
-    "Mitos.Proofs.Snapshot.Lines", "Mitos.Proofs.Snapshot.Look", "Mitos.Proofs.Snapshot.Number",
-    "Mitos.Proofs.Snapshot.Refusal"]
+    "Mitos.Impl.Rules.LeanImport", "Mitos.Impl.Rules.Lookup", "Mitos.Impl.Rules.Resolve",
+    "Mitos.Impl.Rules.Types", "Mitos.Impl.Snapshot", "Mitos.Proofs.JsonText",
+    "Mitos.Proofs.JsonText.Read", "Mitos.Proofs.JsonText.Write", "Mitos.Proofs.Query",
+    "Mitos.Proofs.Rules", "Mitos.Proofs.Rules.Impact", "Mitos.Proofs.Rules.Indexed",
+    "Mitos.Proofs.Rules.LeanImport", "Mitos.Proofs.Rules.Plain", "Mitos.Proofs.Rules.Resolve",
+    "Mitos.Proofs.Snapshot", "Mitos.Proofs.Snapshot.Check", "Mitos.Proofs.Snapshot.Lines",
+    "Mitos.Proofs.Snapshot.Look", "Mitos.Proofs.Snapshot.Number", "Mitos.Proofs.Snapshot.Refusal"]
 
 open Lean Elab Command in
 run_cmd do
