@@ -3,6 +3,7 @@ module
 public import MitosGate.Workflow.UnitCache.Read
 public import MitosGate.Workflow.Units
 public import MitosGate.Workflow.UnitShadow
+public import MitosGate.Workflow.UnitSkip
 
 @[expose] public section
 
@@ -11,18 +12,21 @@ public import MitosGate.Workflow.UnitShadow
 which of them have the same key in both. CI builds the binary from the base commit. It reads files of
 the head and runs none.
 
+`mitos-gate units skip <ledger> <now> <base> <head>` lists the suites of `lake test` that a run on `<head>` may skip
+by the ledger (`MitosGate.Workflow.UnitSkip`), with the same binary.
+
 `mitos-gate units check <checkout>` fails when a suite has no row in the table, or a row is stale. `prove`
 runs it on every pull request, because one that skips the lanes of `lake test` can add a mutant suite.
 
 `mitos-gate units plan` lists what each unit of the current checkout declares, for `MitosGate.UnitView`,
 and `mitos-gate units run <unit> <command>..` runs a command with only that unit's files.
 
-`mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout>)..` makes one update of `main`'s ledger.
-The current checkout is `main`, and each `<checkout>` holds the files that the CI run in the file `<run>`
-tested. The file `<missing>` gets the units with a key and no receipt, one on each line.
+`mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout> <used>)..` makes one update of `main`'s
+ledger. The current checkout is `main`, and each `<checkout>` holds the files that the CI run in the file `<run>`
+tested. `<used>` is the ledger that the run skipped suites by, or `-` when it skipped none. The file `<missing>` gets the units with a key and no receipt, one on each line.
 
-`mitos-gate units shadow <ledger> <out> <run> <checkout>` writes to `<out>` what the run would have skipped by the
-ledger, and which failed jobs ran such a unit (`MitosGate.Workflow.UnitShadow`).
+`mitos-gate units shadow <ledger> <out> <run> <checkout> <used>` writes to `<out>` what a cache of every unit would
+skip in the run by the ledger, and which failed jobs ran such a unit (`MitosGate.Workflow.UnitShadow`).
 -/
 
 namespace MitosGate.UnitsCli
@@ -65,23 +69,42 @@ def named (c : Checkout) : IO (List (String × String)) := do
   let ks ← keys c us
   return us.filterMap fun u => (ks[u.name]?).map (u.name, ·)
 
-/-- The runs with the keys of the units of the files they tested. -/
-def tested : List String → IO (List (LaneResults.Run × List (String × String)))
-  | [] => return []
-  | run :: root :: rest => do
-    let some r := LaneResults.Run.read (← IO.FS.readFile run)
-      | throw <| IO.userError s!"{run} is not the text of a CI run"
-    return (r, ← named (← graph root)) :: (← tested rest)
-  | [run] => throw <| IO.userError s!"no checkout is given for {run}"
-
 /-- The ledger in a file, or nothing when it does not read. A file that is no UTF-8 does not read either. -/
 def readLedger (file : System.FilePath) : IO (Option (List Ledger.Receipt)) := do
   return (String.fromUTF8? (← IO.FS.readBinFile file)).bind Ledger.read
 
-/-- What the run would have skipped by the ledger `old`, and which jobs that ran such a unit failed. -/
-def shadow (old out : System.FilePath) (run checkout : String) : IO Unit := do
-  let some ledger ← readLedger old | throw <| IO.userError s!"{old} does not read as a ledger"
-  let lines := (← tested [run, checkout]).map fun (r, us) => UnitShadow.line r us (Ledger.held r.time ledger us)
+def ledgerOf (file : System.FilePath) : IO (List Ledger.Receipt) := do
+  let some ledger ← readLedger file | throw <| IO.userError s!"{file} does not read as a ledger"
+  return ledger
+
+/-- A CI run with the units of the files it tested, by name and key, and those of them that ran. -/
+structure Tested where
+  run : LaneResults.Run
+  units : List (String × String)
+  ran : List (String × String)
+
+def tested : List String → IO (List Tested)
+  | [] => return []
+  | run :: root :: used :: rest => do
+    let some r := LaneResults.Run.read (← IO.FS.readFile run)
+      | throw <| IO.userError s!"{run} is not the text of a CI run"
+    let us ← named (← graph root)
+    let ran ← if used == "-" then pure us else pure (UnitSkip.ran (← ledgerOf used) us)
+    return ⟨r, us, ran⟩ :: (← tested rest)
+  | run :: _ => throw <| IO.userError s!"no checkout and ledger are given for {run}"
+
+/-- The suites that a run on `head` may skip. When the command `units` differs between the two checkouts, or has no
+key, it skips none. -/
+def skips (now : Nat) (ledger : List Ledger.Receipt) (base head : Checkout) : IO (List String) := do
+  let name := commandName "units"
+  let old ← keyOf base.nodes name
+  let new ← keyOf head.nodes name
+  return UnitSkip.skips now (old.isSome && old == new) ledger (← named head)
+
+/-- What a cache of every unit would skip in the run by the ledger `old`, and which jobs that ran such a unit failed. -/
+def shadow (old out : System.FilePath) (run : List String) : IO Unit := do
+  let ledger ← ledgerOf old
+  let lines := (← tested run).map fun t => UnitShadow.line t.run t.units (Ledger.held t.run.time ledger t.units) t.ran
   IO.FS.writeFile out (String.join (lines.map (· ++ "\n")))
 
 /-- One update of the ledger. An old one that is missing or does not read counts as empty. -/
@@ -94,8 +117,8 @@ def updateLedger (now : Nat) (old new missing : System.FilePath) (runs : List St
   let main ← graph "."
   let us ← named main
   let runs ← tested runs
-  let passes := runs.flatMap fun (r, us) => LaneResults.passes r us
-  let failed := runs.flatMap fun (r, us) => us.filter fun u => LaneResults.failed r u.1
+  let passes := runs.flatMap fun t => LaneResults.passes t.run t.ran
+  let failed := runs.flatMap fun t => t.ran.filter fun u => LaneResults.failed t.run u.1
   let next := Ledger.settle now us failed kept passes
   IO.FS.writeFile new (Ledger.render next)
   -- A unit with no key can get no receipt, so no run is asked for it.
@@ -121,11 +144,15 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     for l in report us (same (old[·]?) (new[·]?) us) (us.filter fun u => !new.contains u.name) do
       IO.println (ciLine l)
     return 0
+  | ["skip", ledger, now, base, head] =>
+    let some now := Base.Text.parseNatStr now | IO.eprintln usage; return 2
+    for n in ← skips now (← ledgerOf ledger) (← graph base) (← graph head) do IO.println (ciLine n)
+    return 0
   | "ledger" :: now :: old :: new :: missing :: runs =>
     let some now := Base.Text.parseNatStr now | IO.eprintln usage; return 2
     updateLedger now old new missing runs
     return 0
-  | ["shadow", ledger, out, run, checkout] => shadow ledger out run checkout; return 0
+  | ["shadow", ledger, out, run, checkout, used] => shadow ledger out [run, checkout, used]; return 0
   | ["plan"] => writePlans "."; return 0
   | "run" :: unit :: cmd :: args =>
     UnitView.within "." unit fun _ view => do

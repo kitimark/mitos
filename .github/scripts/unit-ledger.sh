@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update main's ledger of the CI units that passed (plan/ci-cache.md, Receipts). CI skips nothing on it yet.
+# Update main's ledger of the CI units that passed (plan/ci-cache.md, Receipts).
 # What a run did comes from GitHub's own list of its jobs, never from a file that the run wrote.
 # Usage: unit-ledger.sh   on a full checkout of main, with the gate built. It writes $RUNNER_TEMP/ledger/new,
 # and the job output `run` when ci.yml has to run on main, because a unit has no receipt.
@@ -12,12 +12,13 @@ rm -rf "$work" && mkdir -p "$work"
 main=$(git rev-parse HEAD)
 
 sources=()
-# add <run id> <commit>: the run with its jobs. Main's commit <commit> has the files that the run tested.
+# add <run id> <commit> <used>: the run with its jobs. Main's commit <commit> has the files that the run tested, and
+# <used> is the ledger that it skipped suites by, or `-`.
 add() {
-  local id=$1 commit=$2
+  local id=$1 commit=$2 used=$3
   record "actions/runs/$id" "$work/$id.run"
   if [ ! -d "$work/$commit" ]; then git worktree add --quiet --detach "$work/$commit" "$commit"; fi
-  sources+=("$work/$id.run" "$work/$commit")
+  sources+=("$work/$id.run" "$work/$commit" "$used")
 }
 
 # The newest ledger that a run of this workflow on main wrote, and the commits of main since then.
@@ -25,19 +26,13 @@ since='' commits=("$main")
 found=$(runs unit-ledger.yml "$completed and $on_main and .conclusion == \"success\"" -f status=completed -f branch=main)
 read -r id commit created <<< "${found%%$'\n'*}"
 if [ -n "$id" ] && git merge-base --is-ancestor "$commit" "$main"; then
-  gh api "repos/$repo/actions/runs/$id/artifacts?per_page=100" > "$work/artifacts.json"
-  artifact=$(jq -r '[.artifacts[] | select(.name == "unit-ledger" and .expired == false)][0].id // empty' "$work/artifacts.json")
-  if [[ $artifact =~ ^[0-9]+$ ]]; then
-    gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$work/old.zip"
-    if unzip -p "$work/old.zip" new > "$work/old"; then
-      echo "Old ledger: run $id"
-      since=$created
-      echo "$since" > "$work/since"
-      mapfile -t commits < <(git rev-list --first-parent -n 20 "$commit..$main")
-    else
-      rm -f "$work/old"
-      echo "::warning::the ledger of run $id does not unpack, so this one starts empty"
-    fi
+  if fetch_ledger "$id" "$work/old"; then
+    echo "Old ledger: run $id"
+    since=$created
+    echo "$since" > "$work/since"
+    mapfile -t commits < <(git rev-list --first-parent -n 20 "$commit..$main")
+  else
+    echo "::warning::the ledger of run $id is gone or does not unpack, so this one starts empty"
   fi
 fi
 
@@ -50,7 +45,7 @@ for file in ci.yml nightly.yml; do
     if [ -n "$id" ] && git merge-base --is-ancestor "$commit" "$main"; then
       echo "$file on main: run $id at $commit"
       jobs "actions/runs/$id"
-      add "$id" "$commit"
+      add "$id" "$commit" -
       if [ -z "$since" ]; then break; fi
     fi
   done <<< "$found"
@@ -76,8 +71,12 @@ for commit in "${commits[@]}"; do
     if [ -n "$tested" ] && tree=$(gh api "repos/$repo/git/commits/$tested" --jq .tree.sha) &&
       [ "$tree" = "$(git rev-parse "$commit^{tree}")" ]
     then
+      if ! used=$(skipped_by "$(used_ledger)"); then
+        echo "::warning::pull request #$pr: run $id does not count, because the ledger that it skipped suites by is not known"
+        continue
+      fi
       echo "Pull request #$pr: run $id tested the files of $commit"
-      add "$id" "$commit"
+      add "$id" "$commit" "$used"
       break
     fi
     echo "Pull request #$pr: run $id does not count, because it does not name a commit with the files of $commit"

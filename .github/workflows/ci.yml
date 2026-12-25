@@ -201,9 +201,10 @@ jobs:
           retention-days: 1
           overwrite: true
 
+  # It waits for the list of suites to skip, and runs every suite when there is none.
   lane:
-    needs: build
-    if: needs.build.outputs.lanes != '[]'
+    needs: [build, units-report]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.lanes != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -216,6 +217,7 @@ jobs:
     env:
       LAKE_NO_CACHE: '1'
       LANE: ${{ matrix.lane }}
+      SKIP: ${{ needs.units-report.outputs.skip }}
       MITOS_BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -278,32 +280,46 @@ jobs:
       - name: Generated mutants that the approved proofs let through (warning only)
         run: .github/scripts/mutants-warn.sh "$BASE_REF"
 
-  # A report, not a check: neither prove nor gate waits for it, and its script exits 0 and warns. It says which CI units
-  # the pull request leaves unchanged. The base commit's gate computes it.
+  # It lists the suites that this pull request's run skips, because main's ledger holds a pass with the same key
+  # (plan/ci-cache.md, Skipping). The base commit's script and gate choose them, and only read the pull request's
+  # files. The built tree comes from the Actions cache, as in build. When this job fails, nothing is skipped. A run on main has no such job, so it runs everything.
   units-report:
     # unit-ledger.sh reads from this name which commit the run tested, because GitHub's record of a run does not hold it.
     name: units-report (${{ github.sha }})
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 7
     permissions:
+      actions: read
       contents: read
     env:
       LAKE_NO_CACHE: '1'
+    outputs:
+      skip: ${{ steps.skip.outputs.skip }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Put the pull request's files aside, and go to the base commit
+        run: |
+          git worktree add --quiet --detach "$RUNNER_TEMP/head" HEAD
+          git checkout --quiet --detach HEAD^1
       - uses: ./.github/actions/setup
         with:
           tree: cache
-      - name: What a cache per CI unit would skip (report only)
-        run: .github/scripts/units-report.sh
+      - name: Choose the suites to skip, and report what is unchanged, with the base commit's script and gate
+        id: skip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/units-report.sh "$RUNNER_TEMP/head"
+      # unit-ledger.sh reads from this name which ledger the run skipped by. A skipped suite is no new pass.
+      - name: Ledger ${{ steps.skip.outputs.ledger || 'none' }}
+        run: 'true'
 
   # Runs when a job before it failed, so a failed or cancelled job becomes a failed prove.
   prove:
-    needs: [rules, build, lane]
+    needs: [rules, build, lane, units-report]
     if: always() && needs.build.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -354,6 +370,7 @@ jobs:
           BUILD: ${{ needs.build.result }}
           LANES: ${{ needs.lane.result }}
           SELECTED: ${{ needs.build.outputs.lanes }}
+          SKIP: ${{ needs.units-report.outputs.skip }}
         run: .github/scripts/ci-lane.sh prove
 
       - name: Upload the merged cheat logs (none when build selected no cheat shard)

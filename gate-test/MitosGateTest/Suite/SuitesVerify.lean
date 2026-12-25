@@ -72,10 +72,11 @@ def writeRecord (repo dir : FilePath) (rows : List Row) : IO Unit := do
   IO.FS.writeFile (dir / "record.tsv") (String.intercalate "\n" lines.toList ++ "\n")
 
 /-- Run `suites verify` from the checkout on one shard directory. -/
-def verify (ctx : Context) (repo shard : FilePath) (dirPrefix : String) (lane := "success") :
+def verify (ctx : Context) (repo shard : FilePath) (dirPrefix : String) (lane := "success")
+    (skipped : List String := []) :
     IO IO.Process.Output :=
-  Workspace.runGate ctx.root #["suites", "verify", "--root", repo.toString, "--prefix", dirPrefix,
-    "--job", s!"lane={lane}", "--shards", "1", shard.toString] (some repo)
+  Workspace.runGate ctx.root (#["suites", "verify", "--root", repo.toString, "--prefix", dirPrefix,
+    "--job", s!"lane={lane}", "--shards", "1"] ++ (skipped.flatMap (["--skip", ·])).toArray ++ #[shard.toString]) (some repo)
     #[("GITHUB_RUN_ID", some runId)]
 
 def good : List Row := [{ path := s!"{suiteDir}/A.lean" }, { path := s!"{suiteDir}/Vendor.lean" }]
@@ -83,7 +84,8 @@ def good : List Row := [{ path := s!"{suiteDir}/A.lean" }, { path := s!"{suiteDi
 /-- One case: a fresh checkout and record, an `edit` to either, and the expected exit code and
 message. -/
 def case (ctx : Context) (name : String) (rows : List Row) (code : UInt32) (part : String)
-    (edit : FilePath → IO Unit := fun _ => pure ()) (dirPrefix := "lean-tests") (lane := "success") (addBench := true) (addPR := true) :
+    (edit : FilePath → IO Unit := fun _ => pure ()) (dirPrefix := "lean-tests") (lane := "success") (addBench := true) (addPR := true)
+    (skipped : List String := []) :
     CheckM Unit := do
   let out ← IO.FS.withTempDir fun tmp => do
     let repo := tmp / "repo"
@@ -92,7 +94,7 @@ def case (ctx : Context) (name : String) (rows : List Row) (code : UInt32) (part
     let rows := if dirPrefix == "lean-tests" && addBench then rows ++ [{ path := bench }] else rows
     writeRecord repo shard (if dirPrefix == "lean-tests" && addPR then rows ++ [{ path := pr }] else rows)
     edit repo
-    verify ctx repo shard dirPrefix lane
+    verify ctx repo shard dirPrefix lane skipped
   let text := out.stdout ++ out.stderr
   expect name (out.exitCode == code && (text.splitOn part).length > 1)
     s!"exit {out.exitCode}, want {code} and {repr part}; output: {text}"
@@ -102,6 +104,17 @@ def run (ctx : Context) : CheckM Unit := do
     (← (Workspace.gateBin ctx.root).pathExists) (Workspace.gateBin ctx.root).toString
   case ctx "a complete lean-tests record of the Lean suites in HEAD is accepted" good 0
     "lean-tests: verified 4 suites across 1 shards"
+  let vendor := s!"{suiteDir}/Vendor.lean"
+  let first : List Row := [{ path := s!"{suiteDir}/A.lean" }]
+  case ctx "a suite that is skipped by name needs no row" first 0 s!"lean-tests: skipped {vendor}" (skipped := [vendor])
+  case ctx "a skip hides no other suite" [] 1 "expected 3 suite rows, got 2" (skipped := [vendor])
+  case ctx "a suite that is skipped and has a row is refused" good 1 "expected 3 suite rows, got 4" (skipped := [vendor])
+  case ctx "a name that is no suite cannot be skipped" first 1 "a name that is skipped is no suite"
+    (skipped := [vendor, s!"{suiteDir}/Gone.lean"])
+  case ctx "a suite of another inventory cannot be skipped" first 1 "a name that is skipped is no suite"
+    (skipped := [vendor, s!"{runSuiteDir}/R.lean"])
+  case ctx "only the suites of lake test can be skipped" [{ path := s!"{runSuiteDir}/R.lean" }] 2
+    "--skip requires the lean-tests prefix" (dirPrefix := "run-tests") (skipped := [s!"{runSuiteDir}/R.lean"])
   case ctx "a record that omits the vendor suite is refused" [{ path := s!"{suiteDir}/A.lean" }] 1
     "expected 4 suite rows, got 3"
   case ctx "a failed vendor log cannot pass under a successful row" good 1

@@ -19,6 +19,8 @@ check ran and passed. This is the one check of that file's job graph:
 - `gate` passes only when `prove` succeeded.
 - `prove` needs every job but the reports, and reads the result of each.
 - The lanes are the ones that the build job selected, before any code of the pull request ran.
+- The suites that a run skips are the ones that `units-report` chose with the base commit's script. The lanes and
+  `prove` get the same list, and that job runs nothing else.
 - Each of these jobs runs `ci-lane.sh`, and no job hides a failure.
 - The evidence that `prove` reads was written by this run.
 - These jobs hold no write permission, and no checkout keeps its credentials.
@@ -28,7 +30,8 @@ Names, timeouts, conditions that only skip a job, artifact settings and the numb
 `prove` fails when a job was skipped or its evidence is missing.
 -/
 
-/-- The jobs that check nothing: `gate` may pass when one of them failed. Any other new job goes into the
+/-- The jobs that check nothing: `gate` may pass when one of them failed. After a failed `units-report` every suite
+runs. Any other new job goes into the
 `needs` of `prove`. -/
 def reports : List String := ["cancel-superseded", "mutants-warn", "units-report", "scorecard-comment"]
 
@@ -51,7 +54,8 @@ def checked (ci : Doc) : List String :=
   ((jobs ci).map (·.1)).filter fun j => !(["prove", "gate"] ++ reports).contains j
 
 /-- The jobs that decide whether a pull request can merge. -/
-def deciding (ci : Doc) : List (String × Node) := (jobs ci).filter fun (j, _) => !reports.contains j
+def deciding (ci : Doc) : List (String × Node) :=
+  (jobs ci).filter fun (j, _) => j == "units-report" || !reports.contains j
 
 def needs (j : Node) : List String :=
   match field? j ["needs"] with
@@ -101,11 +105,15 @@ def gateReadsProve (ci : Doc) : Bool :=
 /-- `prove` needs every job but the reports. -/
 def proveNeedsAll (ci : Doc) : Bool := (checked ci).all (needs (job ci "prove")).contains
 
-/-- The environment of the one command of `prove`: the result of each job that it needs, and the selection.
+def skipped : String := "${{ needs.units-report.outputs.skip }}"
+
+/-- The environment of the one command of `prove`: the result of each job that it needs and that is no report, the
+selection, and the suites that were skipped.
 A constant in place of a result is refused. `prove.test.py` fails each of these results in turn. -/
 def proveReads (ci : Doc) : Bool :=
   let prove := job ci "prove"
-  let wanted := "${{ needs.build.outputs.lanes }}" :: (needs prove).map result
+  let wanted := "${{ needs.build.outputs.lanes }}" :: skipped ::
+    ((needs prove).filter fun j => !reports.contains j).map result
   match commands prove with
   | [step] =>
     let env := ((field? step ["env"]).map entries).getD []
@@ -122,6 +130,37 @@ def lanesAreSelected (ci : Doc) : Bool :=
     ((field? lane ["strategy", "matrix"]).any fun m =>
       same m (.map [("lane", .text "${{ fromJSON(needs.build.outputs.lanes) }}")])) &&
     is lane ["env", "LANE"] "${{ matrix.lane }}"
+
+/-- `units-report` leaves the pull request's files for the base commit's before it runs any file of the checkout. -/
+def baseStep : Node :=
+  .map [("run", .text "git worktree add --quiet --detach \"$RUNNER_TEMP/head\" HEAD\ngit checkout --quiet --detach \
+    HEAD^1\n")]
+
+def chooseStep : Node :=
+  .map [("id", .text "skip"), ("env", .map [("GH_TOKEN", .text "${{ github.token }}")]),
+    ("run", .text ".github/scripts/units-report.sh \"$RUNNER_TEMP/head\"")]
+
+/-- The steps of `units-report`, and no other. -/
+def choosesOnBase (report : Node) : Bool :=
+  match steps report with
+  | [checkout, base, setup, choose, ledger] =>
+    (textAt checkout ["uses"]).any (·.startsWith "actions/checkout@") && is setup ["uses"] "./.github/actions/setup" &&
+      (entries checkout ++ entries setup).all (fun (k, _) => k == "uses" || k == "with") &&
+      ((field? checkout ["with"]).any (same · (.map [("fetch-depth", .text "2"), ("persist-credentials", .text "false")]))) &&
+      ((field? setup ["with"]).any (same · (.map [("tree", .text "cache")]))) &&
+      same (bare base) baseStep && same (bare choose) chooseStep && same (bare ledger) (.map [("run", .text "true")]) &&
+      is ledger ["name"] "Ledger ${{ steps.skip.outputs.ledger || 'none' }}"
+  | _ => false
+
+/-- The base commit's script chooses the suites that the lanes skip, and the names that `unit-ledger.sh` reads say
+which files the run tested and which ledger it used. -/
+def skipsAreChosen (ci : Doc) : Bool :=
+  let report := job ci "units-report"
+  choosesOnBase report &&
+    is report ["name"] "units-report (${{ github.sha }})" &&
+    is report ["if"] "github.event_name == 'pull_request'" &&
+    is report ["outputs", "skip"] "${{ steps.skip.outputs.skip }}" &&
+    is (job ci "lane") ["env", "SKIP"] skipped
 
 def scriptsRun (ci : Doc) : Bool :=
   runs (job ci "rules") [.map [script "rules"]] &&
@@ -172,7 +211,8 @@ def rules (ci : Doc) : List (Bool × String) :=
     (scriptsRun ci, "rules and each lane must run ci-lane.sh, unconditionally and once"),
     (nothingHidden ci, "a job or a step can hide a failure"),
     (evidenceIsFresh ci, "the evidence that prove reads must come from this run"),
-    (readsOnly ci, "a deciding job must only read, and a checkout must not keep its credentials") ]
+    (readsOnly ci, "a deciding job must only read, and a checkout must not keep its credentials"),
+    (skipsAreChosen ci, "the skipped suites must be the ones that the base commit's script chose in units-report") ]
 
 /-- `none` when every rule holds, and otherwise the first problem. -/
 def check (ci : Doc) : Option String := ((rules ci).find? (!·.1)).map (·.2)
@@ -182,7 +222,7 @@ theorem check_eq_none_iff : check ci = none ↔ ∀ r ∈ rules ci, r.1 = true :
 
 /-- **In an accepted `ci.yml` a green `gate` needs every check.** Its one step tests that `prove` succeeded,
 `prove` needs each job that is not `prove`, `gate` or a report, and the script that `prove` runs gets the
-result of each. -/
+result of each. A report cannot fail it. -/
 theorem check_graph (h : check ci = none) :
     needs (job ci "gate") = ["prove"] ∧ runs (job ci "gate") [gateStep] = true ∧
     ∀ j ∈ (jobs ci).map (·.1), j ≠ "prove" → j ≠ "gate" → j ∉ reports →
@@ -204,7 +244,8 @@ theorem check_graph (h : check ci = none) :
   split at hp
   · next step hs =>
     simp only [Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq] at hp
-    exact ⟨step, _, hs, hp.1.1, hp.2 _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hm))⟩
+    exact ⟨step, _, hs, hp.1.1, hp.2 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_map_of_mem (List.mem_filter.mpr ⟨hm, by simpa using h3⟩))))⟩
   · contradiction
 
 def run (root : System.FilePath) : IO UInt32 := do

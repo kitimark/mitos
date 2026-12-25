@@ -118,11 +118,14 @@ def usage : String := s!"usage:
   mitos-gate units check <checkout>              fail when a suite has no row in the table of CI units
   mitos-gate units report <base> <head>          print which CI units of the checkout <head> depend on
                                                  nothing that differs from the checkout <base>
-  mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout>)...
+  mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout> <used>)...
                                                  write the ledger <new> of the units that passed, from
                                                  <old> and the job results of CI runs, and
                                                  into <missing> the units it lacks
-  mitos-gate units shadow <ledger> <out> <run> <checkout>
+  mitos-gate units skip <ledger> <now> <base> <head>
+                                                 list the suites of lake test that a run on <head>
+                                                 skips by the ledger
+  mitos-gate units shadow <ledger> <out> <run> <checkout> <used>
                                                  write into <out> what a CI run would have skipped by
                                                  the ledger, and the failed jobs that ran such a unit
   mitos-gate units plan                          list what each CI unit of this checkout declares, in

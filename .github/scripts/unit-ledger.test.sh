@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# unit-ledger.sh and unit-shadow.sh on a scratch repository, with a stub of gh and of the gate. It checks which runs
-# count.
+# unit-ledger.sh, unit-shadow.sh and units-report.sh on a scratch repository, with a stub of gh, lake and the gate. It
+# checks which runs count, and which ledger a pull request's run skips by.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
@@ -24,26 +24,40 @@ if [ "$1 $2" = "units shadow" ]; then
   id=$(head -n 1 "$5" | cut -f1,3 | tr '\t' ' ')
   if [ "${id%% *}" = "${STUB_SLOW:-}" ]; then sleep 30; fi
   [ "$(cat "$3")" = receipts ] && [ "${id%% *}" != "${STUB_BAD:-}" ] || exit 1
-  echo "compared $id $(git -C "$6" rev-parse HEAD)"
+  echo "compared $id $(git -C "$6" rev-parse HEAD)$([ "$7" = - ] || echo " by $(cat "$7")")"
   printf '%s\tx\t2\t1\t%s\n' "${id%% *}" "${STUB_SUSPECT:--}" > "$4"
+  exit 0
+fi
+if [ "$1 $2" = "units report" ]; then echo "report $3 $4"; exit 0; fi
+if [ "$1 $2" = "units skip" ]; then
+  [ -z "${STUB_SKIP_FAILS:-}" ] || exit 1
+  echo "asked $(cat "$3") $(git -C "$5" rev-parse HEAD) $(git -C "$6" rev-parse HEAD)" >> "$STUB_ASKED"
+  printf '%s' "$STUB_SKIP"
   exit 0
 fi
 [ "$1 $2" = "units ledger" ] || exit 9
 old=$4 new=$5 missing=$6
 shift 6
 if [ -f "$old" ]; then echo "old $(cat "$old")"; else echo "old none"; fi
-while [ $# -gt 0 ]; do echo "source $(head -n 1 "$1" | cut -f1,3 | tr '\t' ' ') $(git -C "$2" rev-parse HEAD)"; shift 2; done
+while [ $# -gt 0 ]; do
+  echo "source $(head -n 1 "$1" | cut -f1,3 | tr '\t' ' ') $(git -C "$2" rev-parse HEAD)$([ "$3" = - ] || echo " by $(cat "$3")")"
+  shift 3
+done
 echo ledger > "$new"
 printf '%s' "$STUB_MISSING" > "$missing"
 STUB
-chmod +x "$work/bin/gh" "$work/bin/gate"
+cat > "$work/bin/lake" <<'STUB'
+#!/bin/sh
+exit "${STUB_LAKE:-0}"
+STUB
+chmod +x "$work/bin/gh" "$work/bin/gate" "$work/bin/lake"
 
 # main is P, N, M. Pull request 5 has the head H and made M. CI tested the commit T, which has the files of M.
 # D is a commit with other files that main does not hold.
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 git init -q -b main "$work/origin"
 cd "$work/origin"
-mkdir -p .github/scripts && cp "$root"/.github/scripts/unit-{ledger,runs,shadow}.sh .github/scripts/
+mkdir -p .github/scripts && cp "$root"/.github/scripts/unit{-ledger,-runs,-shadow,s-report}.sh .github/scripts/
 commit() { echo "$1" > f && git add . && git commit -qm "$1" && git rev-parse HEAD; }
 P=$(commit p) && git switch -qc d && D=$(commit d) && git switch -q main && N=$(commit n) && M=$(commit m)
 H=1111111111111111111111111111111111111111 T=2222222222222222222222222222222222222222
@@ -64,8 +78,10 @@ pull() { # number head commit-of-main [repo]
   jq -nc --argjson n "$1" --arg h "$2" --arg m "$3" --arg r "${4:-owner/repo}" \
     '[{number: $n, merge_commit_sha: $m, head: {sha: $h, repo: {full_name: $r}}}]' > "$work/api/commits_$3_pulls"
 }
-jobs() { # run tested-commit
-  jq -nc --arg n "units-report ($2)" '{total_count: 3, jobs: ([$n, "lane (core)", "gate"] | map({name: ., conclusion: "success"}))}' \
+jobs() { # run tested-commit [ledger]
+  jq -nc --arg n "units-report ($2)" --arg l "Ledger ${3:-none}" '{total_count: 3,
+    jobs: ([$n, "lane (core)", "gate"] | map({name: ., conclusion: "success", steps: [{name: "Set up job"}]}))}
+    | .jobs[0].steps += [{name: $l}]' \
     > "$work/api/actions_runs_$1_jobs"
 }
 tested() { # tested-commit commit-with-its-files
@@ -160,6 +176,82 @@ reset; runs unit-ledger.yml "$(run_json 4 unit-ledger.yml main workflow_run "$P"
 runs ci.yml "$(run_json 6 ci.yml g pull_request "$G" success)" "$pr_run" "$main_run"; pull 6 "$G" "$N"; jobs 6 "$U"
 check "each merge since the old ledger counts" 0 "$all${nl}source 6 success $N"
 
+# The ledger that a pull request's run skipped suites by. Without it, its green lanes say too much.
+used() { # name expected [jq on the run that wrote the ledger]
+  jobs 2 "$T" 7
+  run_json 7 unit-ledger.yml main workflow_run "$P" success | jq -c "${3:-.}" > "$work/api/actions_runs_7"
+  echo '{"artifacts": [{"id": 70, "name": "unit-ledger", "expired": false}]}' > "$work/api/actions_runs_7_artifacts"
+  printf used > "$work/new" && (cd "$work" && python3 -m zipfile -c api/actions_artifacts_70_zip new)
+  [ -z "${GONE:-}" ] || rm "$work/api/$GONE"
+  check "$1" 0 "$2"
+}
+reset; used "the ledger that a pull request's run skipped by goes with its run" "$all by used"
+reset; used "a run that skipped by the file of another workflow does not count" "$no_pr" '.path = ".github/workflows/ci.yml"'
+reset; used "a run that skipped by a ledger of another branch does not count" "$no_pr" '.head_branch = "topic"'
+reset; used "a run that skipped by a ledger of a fork's main does not count" "$no_pr" '.head_repository.full_name = "fork/repo"'
+reset; used "a run that skipped by a pull request's ledger does not count" "$no_pr" '.event = "pull_request"'
+reset; GONE=actions_artifacts_70_zip used "a run that skipped by a ledger that is gone does not count" "$no_pr"
+reset; jq -c '.jobs[0].steps = []' "$work/api/actions_runs_2_jobs" > "$work/p" && mv "$work/p" "$work/api/actions_runs_2_jobs"
+check "a run that does not say which ledger it skipped by does not count" 0 "$no_pr"
+reset; jq -c '.jobs[0].steps = [] | .jobs[1].steps = [{name: "Ledger none"}]' "$work/api/actions_runs_2_jobs" > "$work/p" && mv "$work/p" "$work/api/actions_runs_2_jobs"
+check "another job cannot say it" 0 "$no_pr"
+
+# Which suites a pull request's run skips.
+suites=$'gate-test/A.lean\ntools/B.lean\n'
+skip() { # name expected-outputs expected-question
+  rm -rf "$work/clone" "$work/temp" "$work/asked" && mkdir "$work/temp"
+  : > "$work/output"; : > "$work/asked"
+  git clone -q "$work/origin" "$work/clone" && git -C "$work/clone" checkout -q --detach "$M"
+  git -C "$work/clone" worktree add -q --detach "$work/temp/head" "$D"
+  (cd "$work/clone" && PATH="$work/bin:$PATH" STUB_API="$work/api" STUB_SKIP="$suites" STUB_ASKED="$work/asked" \
+    GITHUB_REPOSITORY=owner/repo RUNNER_TEMP="$work/temp" GITHUB_STEP_SUMMARY=/dev/null GITHUB_OUTPUT="$work/output" \
+    MITOS_GATE="$work/bin/gate" .github/scripts/units-report.sh "$work/temp/head") > "$work/out" 2>&1 ||
+    { echo "FAIL $1: it exits with an error"; cat "$work/out"; exit 1; }
+  if [ "$(cat "$work/output")" != "$2" ] || [ "$(cat "$work/asked")" != "$3" ]; then
+    echo "FAIL $1"; cat "$work/out" "$work/output" "$work/asked"; exit 1
+  fi
+  echo "ok   $1"
+}
+known() { jq -nc --arg s "$2" '{status: $s}' > "$work/api/compare_$1...main"; }
+older() { runs unit-ledger.yml "$1" "$ledger_run"; known "$M" identical; known "$N" ahead; } # with a newer ledger run on M
+newer() { # "<conclusion> [status]"
+  local end status
+  read -r end status <<< "$1"
+  run_json 8 unit-ledger.yml main workflow_run "$M" "$end" | jq -c --arg s "${status:-completed}" '.status = $s | if $s == "completed" then . else .conclusion = null end'
+}
+holds() { echo "{\"artifacts\": [$1]}" > "$work/api/actions_runs_8_artifacts"; } # the artifacts of that run
+eight='{"id": 80, "name": "unit-ledger", "expired": false}'
+writes() { holds "$eight"; printf newer > "$work/new" && (cd "$work" && python3 -m zipfile -c api/actions_artifacts_80_zip new); }
+chosen="skip=gate-test/A.lean tools/B.lean${nl}ledger=4" asked="asked receipts $M $D"
+reset; known "$N" ahead; skip "main's newest ledger says which suites are skipped" "$chosen" "$asked"
+reset; known "$N" ahead; suites='' skip "no suite has a receipt" "" "$asked"
+reset; known "$N" diverged; skip "a ledger of a commit that is not on main is not used" "" ""
+reset; older "$(newer skipped)"; skip "a ledger run that was skipped is passed over" "$chosen" "$asked"
+for end in "cancelled completed" "open in_progress" "open queued"; do
+  reset; older "$(newer "$end")"; holds ''; skip "a run that wrote no ledger is passed over ($end)" "$chosen" "$asked"
+done
+# The older ledger can hold a receipt of a suite that has failed since.
+for end in success failure cancelled "open in_progress"; do
+  reset; older "$(newer "$end")"; writes
+  skip "the newest ledger counts, also when its run is not green ($end)" "${chosen/ledger=4/ledger=8}" "asked newer $M $D"
+  reset; older "$(newer "$end")"; holds "${eight/false/true}"; skip "when it expired, no older one is used ($end)" "" ""
+  reset; older "$(newer "$end")"; holds "$eight"; echo broken > "$work/api/actions_artifacts_80_zip"
+  skip "when it does not unpack, no older one is used ($end)" "" ""
+done
+for end in success failure; do
+  reset; older "$(newer "$end")"; holds ''; skip "when the newest run ended without one, no older one is used ($end)" "" ""
+done
+reset; older "$(newer success)"; skip "when its artifacts cannot be read, no older one is used" "" ""
+reset; known "$N" ahead; STUB_SKIP_FAILS=1 skip "when the gate refuses the ledger, nothing is skipped" "" ""
+reset; known "$N" ahead; STUB_LAKE=1 skip "when main's gate does not build, nothing is skipped" "" ""
+reset; known "$N" ahead; echo broken > "$work/api/actions_artifacts_40_zip"; skip "when the ledger does not unpack, nothing is skipped" "" ""
+reset; rm "$work/api/actions_workflows_unit-ledger.yml_runs"; skip "when GitHub does not answer, nothing is skipped" "" ""
+for bad in "topic workflow_dispatch owner/repo" "main pull_request owner/repo" "main workflow_run fork/repo"; do
+  read -r branch event from <<< "$bad"
+  reset; known "$N" ahead; runs unit-ledger.yml "$(run_json 4 unit-ledger.yml "$branch" "$event" "$N" success "" "$from")"
+  skip "nothing is skipped by a ledger of a $event run on $branch of $from" "" ""
+done
+
 # Which ledger counts.
 for bad in "topic workflow_dispatch $N success" "main workflow_run $N failure" "main pull_request $N success" "main push $D success"; do
   read -r branch event at conclusion <<< "$bad"
@@ -214,7 +306,7 @@ shadow_reset; shadow "each run since the old ledger is compared, with the files 
 [ "$(cut -f1-3 "$work/temp/ledger/shadow")" = $'ci.yml on main\t1\t1\nnightly.yml on main\t1\t3\npull request\t1\t2' ] ||
   { echo 'FAIL the lines of the report'; cat "$work/temp/ledger/shadow"; exit 1; }
 shadow_reset; STUB_SUSPECT="lane (core)" shadow "a failed job that ran a unit with a receipt warns" 0 \
-  "$c1$nl$c3$nl$c2$nl::warning::3 runs failed in a job that ran units which a cache would have skipped. Read their logs."
+  "$c1$nl$c3$nl$c2$nl::warning::3 runs failed in a job that ran units which a cache of every unit would skip. Read their logs."
 shadow_reset; jq -c '.run_attempt = 2' "$work/api/actions_runs_2" > "$work/p" && mv "$work/p" "$work/api/actions_runs_2"
 attempt 2 1 failure "$D"; attempt 2 2 success "$D"
 shadow "each attempt of a run is compared, so a second one hides no failure" 0 "$c1$nl$c3${nl}compared 2 failure $D$nl$c2"
@@ -238,6 +330,10 @@ shadow_reset; SHADOW_BUDGET=0 shadow "when the time is used up, each run is name
 shadow_reset; for k in 1 2 3 4 5 6; do attempt 2 "$k" success "$D"; done
 jq -c '.run_attempt = 6' "$work/api/actions_runs_2" > "$work/p" && mv "$work/p" "$work/api/actions_runs_2"
 shadow "the attempts after the fifth are named" 0 "$c1$nl$c3$nl$c2$nl$c2$nl$c2$nl$c2$nl$c2$nl- run 2, after attempt 5$nl::warning::1 runs are not compared"
+shadow_reset; attempt 2 1 success "$D" '.jobs[0].steps = []'
+shadow "a run from before CI skipped anything is compared" 0 "$c1$nl$c3$nl$c2"
+shadow_reset; attempt 2 1 success "$D" '.jobs[0].steps = [{name: "Ledger 4"}]'
+shadow "the ledger that a run skipped by goes with it" 0 "$c1$nl$c3$nl$c2 by receipts"
 shadow_reset; echo '{}' > "$work/api/actions_runs_2"
 shadow "a run whose record is wrong is named" 0 "$c1$nl$c3$nl- run 2$nl::warning::1 runs are not compared"
 # GitHub's list is full of runs that began after the old ledger, and only the first of them counts here.

@@ -4,8 +4,8 @@
 1 (the nightly and the L4YAML pin) is built in #1514, the keys with their proofs in #1517, and the table of
 units with a report on each PR in #1518, views, which give each unit only its declared files, in #1520, and the
 closed list of symbols, initializers, unsafe code and axioms in #1519. `main` writes the ledger of the units
-that passed (#1521). Nothing reads it yet, so CI skips nothing, and nothing else below is built. The owner asked for this version on 24 December 2026:
-small units linked by their dependencies, as golangci-lint does it.
+that passed (#1521), and a pull request skips the `lake test` suites that have a receipt (#1522). The other kinds
+of unit always run, and nothing else below is built. The owner asked for this version on 24 December 2026: small units linked by their dependencies, as golangci-lint does it.
 
 **Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
 theorem says that the result equals a full run. The nightly uses no cache.
@@ -136,6 +136,7 @@ only call code that its module imports. Three things could break that, and each 
 One gap stays. Without any of these, a constant that is computed at start-up can still write to standard
 error (a panic, `dbgTrace`), take time or memory, or fail to end. One that does not end stops every
 command, so CI sees it. The others change every command a little, and a cached pass does not see them.
+Skipping started with this gap known (Decisions, 5). The nightly runs every suite, so it finds what the gap hides.
 
 So the separate `mitos-judge` program of the first design is no longer needed.
 
@@ -148,8 +149,8 @@ So the separate `mitos-judge` program of the first design is no longer needed.
   no checkout, only the files that `runner-inputs.sh` packs and the build of this run.
 - **Imports.** The selector reads headers with Lean's own parser, not a pattern match.
 - **Order.** The base commit's code computes the keys, before any code of the PR runs.
-- **Proof of coverage.** `prove` requires, for every unit, a pass in this run or a receipt with the same
-  key.
+- **Proof of coverage.** `prove` requires, for every suite of `lake test`, a pass in this run or its name in the
+  list that `units-report` chose by the receipts. The other units always run.
 - **Any error** means that the unit runs.
 
 ### Receipts
@@ -174,6 +175,26 @@ none needed one (one replay). Failures are never stored. A receipt expires after
 that a PR's run wrote is read. A unit passed when the run's job `gate` did, one of its lanes ran, and each
 of them that ran succeeded (`LaneResults.passed_iff`).
 
+### Skipping
+
+The job `units-report` of a pull request leaves the pull request's files for the base commit's, and builds the base
+commit's gate. That gate reads the pull request's files as data, computes the keys, and lists each suite of
+`lake test` whose name and key has a receipt in `main`'s newest ledger. The lanes and `prove` get this list. Any
+problem there gives an empty list, so every suite runs. An older ledger is never used instead, because it can hold a
+receipt of a suite that failed since. A failure on `main` counts once an update of the ledger has read it
+(Receipts says when that is).
+
+- **When the command `units` changes,** nothing is skipped, because the table and the code that makes the views
+  are then not the ones that made the receipts.
+- **A skipped suite is no new pass.** Its lane is green, but it did not run. So the job names the ledger that it
+  used, and the next ledger takes no receipt from that run for a suite whose key that ledger held. Else a
+  receipt could renew itself for ever. A run whose ledger is not known gives no receipts at all.
+- **Runs on `main` and the nightly** skip nothing.
+- **The built tree** of that job comes from the Actions cache, as in `build`. A pull request can plant an entry
+  there that its own later runs restore, and Lake does not notice a changed binary. So code of a pull request
+  that attacks its own run can choose the list. It can already forge the same run through `build` (Threat model).
+- **The four suites with no unit** always run, one in each lane of `lake test`, so no lane is empty.
+
 ### Nightly
 
 It runs every unit with no ledger, in the run of `ci.yml` that it starts, and most of them again from a cold
@@ -183,9 +204,9 @@ failure of every unit, so this empties the ledger more often than it has to.
 
 ### Shadow mode
 
-Before anything is skipped, a job of `unit-ledger.yml` compares runs with the ledger from before the update. It
-reads the runs of `ci.yml` and the nightly that ended since that ledger, with each attempt of a run (5 at most). A unit whose
-key the ledger held would have been skipped. When a job that ran such a unit failed, the report names it, and a
+A job of `unit-ledger.yml` compares runs with the ledger from before the update. It
+reads the runs of `ci.yml` and the nightly that ended since that ledger, with each attempt of a run (5 at most). A cache of
+every unit would skip a unit whose key the ledger held. When a job that ran such a unit failed, the report names it, and a
 person reads the log: a job runs many units and other steps, and GitHub does not say which one failed.
 
 It reads PRs of this repository only, and the newest 50 runs. It leaves out a run in which no lane started, and
@@ -219,6 +240,10 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | Theorem | In words |
 |---|---|
 | `gate_eq_full` | The cached gate and the full run give the same verdict, also when the ledger holds receipts of units that no longer exist |
+| `skip_eq_full` | So does a gate that skips only some of the units with a receipt, as CI does |
+| `mem_skips` | A skipped unit is a suite of `lake test` with a receipt that counts, for its own name and its key now |
+| `skipped_or_passed` | When `prove` accepts, every suite of `lake test` passed in this run or is skipped by name |
+| `not_mem_ran`, `new_of_mem_passes` | A suite that a run can have skipped gets no receipt from it |
 | `input_eq_iff` | What a key hashes is the same exactly when nothing the unit reaches changed, at any depth |
 | `input_isSome_iff` | A key is missing only when a file is |
 | `encode_injective` | Different inputs give different texts to hash |
@@ -228,7 +253,7 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `held_next` | An update loses no receipt that still counts |
 | `settle_failed` | A unit that fails under a key that a receipt says passed empties the ledger |
 | `receipt_of_not_missing`, `missing_eq_nil` | The list of units with no receipt is empty when each unit with a key has one, and a unit that it leaves out has one |
-| `suspects_eq_nil`, `mem_suspects` | The report names no failed job exactly when no unit that would have been skipped failed |
+| `suspects_eq_nil`, `mem_suspects` | The report names no failed job exactly when no unit that a cache would skip failed |
 | `mem_passes`, `passed_iff` | A receipt comes only from a green run in which the unit's lanes ran and passed |
 | `export_refused`, `unlisted_refused` | A program with an exported symbol, or with an `@[extern]`, an initializer, unsafe code or an axiom that the list lacks, fails |
 | `listed` | Every file that belongs to a unit by its place has that unit, but for the four suites that always run |
@@ -255,7 +280,7 @@ ledger; a fork's branch named `main`.
 
 Out of scope: someone who can already push to `main` or change `.github/` with the owner's merge; a
 compromised GitHub or runner image; PR code that forges its own run's evidence, which today's `prove`
-does not stop either.
+does not stop either, also by a planted entry of the Actions cache, which `build` and `units-report` restore.
 
 ## Options I rejected
 
@@ -272,12 +297,12 @@ Each is one PR or a few. All touch paths the owner merges.
 1. **Fix the backstop.** Built in #1514. The canary's verdict is still open.
 2. **Compute the graph and report.** The keys and their proof in Lean. The `units-report` job of a PR says
    what a cache would skip, with the base commit's code, and every check still runs. This tests the
-   savings table on real PRs.
+   savings table on real PRs. Built.
 3. **Isolate units.** Declared commands and files, the sandbox, and the `@[export]` check. Built. Useful alone,
    because it finds hidden dependencies.
-4. **Receipts in shadow mode.** Write the ledger on `main`, and compare runs with it (built). Go on when 100 PR runs and 7 nightlies show no
-   unit that would have been skipped and failed.
-5. **Skip on receipts,** suites first, then cheat cases, plugins and mutants. Then split `Extract`.
+4. **Receipts in shadow mode.** Write the ledger on `main`, and compare runs with it. Built. The comparison goes on, and is
+   counted at 100 PR runs and 7 nightlies, but stage 5 does not wait for it (Decisions, 5).
+5. **Skip on receipts,** suites first (built), then cheat cases, plugins and mutants. Then split `Extract`.
 
 Tests for stage 5, each of which must make the unit run or `prove` fail: one changed byte in an import
 two levels down; a changed file mode; a new import; a missing module; an import cycle; a receipt of
@@ -296,3 +321,9 @@ Accepted on 24 December 2026:
 
 4. There is no second trusted program. The first design split out `mitos-judge`. This one keeps one gate
    binary, with the three checks in Design instead.
+
+Accepted on 25 December 2026:
+
+5. Skipping starts before the comparison of stage 4 has its 100 PR runs and 7 nightlies, and with the gap of
+   start-up code open. This is an experimental project, so a wrong skip is fixed when the nightly or the
+   comparison finds it.

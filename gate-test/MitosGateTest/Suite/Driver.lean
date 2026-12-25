@@ -199,6 +199,9 @@ def run (ctx : Context) : CheckM Unit := do
     "--suite Nope names no suite"
   exitCase "a --suite picks its suite by its last component" [passing, failing]
     ["--suite", "APass"] 0 "mitos-test: 1 suites, 0 failed"
+  exitCase "a --skip leaves its suite out" [passing, failing] ["--skip", failing.path] 0 "mitos-test: 1 suites, 0 failed"
+  exitCase "a --skip that is no suite's path: exit 2" [passing] ["--skip", "Nope"] 2 "--skip Nope is the path of no suite"
+  exitCase "a --skip of every suite: exit 1" [passing] ["--skip", passing.path] 1 "the selection holds no suite"
   exitCase "an empty selection: exit 1" [passing] ["--shard", "1/2"] 1 "the selection holds no suite"
   exitCase "--list prints the selection in path order" [failing, passing] ["--list"] 0
     s!"{passing.path}\n{failing.path}\n"

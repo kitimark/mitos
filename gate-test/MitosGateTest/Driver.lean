@@ -248,7 +248,7 @@ def execute (ctx : Context) (runId : Option String) (o : Plan.Options) (selected
   for (s, _) in failed do IO.println (ciLine s!"mitos-test: failed: {s.path}")
   return if failed.isEmpty then 0 else 1
 
-/-- Parse `args` and run the selection: exit 2 on a usage error or an unknown `--suite`, 1 on an
+/-- Parse `args` and run the selection: exit 2 on a usage error or an unknown `--suite` or `--skip`, 1 on an
 empty selection or a failed suite, and 0 when every selected suite passed. -/
 def run (cfg : Config) (args : List String) : IO UInt32 := do
   match Plan.parseArgs args with
@@ -261,7 +261,10 @@ def run (cfg : Config) (args : List String) : IO UInt32 := do
     if let some bad := o.suites.find? fun n => !all.any (named n) then
       IO.eprintln (ciLine s!"--suite {bad} names no suite")
       return 2
-    let pick (s : Suite) := o.suites.isEmpty || o.suites.any (named · s)
+    if let some bad := o.skipped.find? fun p => !all.any (·.path == p) then
+      IO.eprintln (ciLine s!"--skip {bad} is the path of no suite")
+      return 2
+    let pick (s : Suite) := (o.suites.isEmpty || o.suites.any (named · s)) && !o.skipped.contains s.path
     let selected := Plan.selectSuites all pick (o.shard.getD Plan.allShard)
     if o.list then
       for s in selected do IO.println s.path

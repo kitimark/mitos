@@ -210,6 +210,13 @@ def VerifyVerdict.render (dirPrefix : String) : VerifyVerdict → String
   | .rejectParentLayout => "missing or extra shard directory in parent"
   | .reject why => s!"{dirPrefix}: {AggregateReject.render why}"
 
+/-- The suites that have to show a pass in this run: all but the `skipped` ones, which pass by a receipt of `main`'s
+ledger. Each name that is skipped has to be a suite's, or there is no answer. -/
+def required (inventory : List SuiteEntry) (skipped : List String) : Option (List SuiteEntry) :=
+  if skipped.all (inventory.map (·.path)).contains then
+    some (inventory.filter fun e => !skipped.contains e.path)
+  else none
+
 theorem rowsMatch_none_iff (rows : List RecordedRow) (expected : List SuiteEntry) (pos : Nat) :
     rowsMatch rows expected pos = none ↔
       ∃ hlen : rows.length = expected.length,
@@ -473,6 +480,24 @@ theorem verifyAccepts_covers_all_zero_exit {i : VerifyInput} {n c : Nat}
   · simpa [hposEq] using hmatch.1
   · simpa [hposEq] using hmatch.2.1
 
+/-- **Every suite is skipped by name or shows a pass in this run.** -/
+theorem skipped_or_passed {inventory : List SuiteEntry} {i : VerifyInput} {n c : Nat}
+    (hr : required inventory skipped = some i.inventory) (h : verdict i = .accept n c)
+    (spec : SuiteEntry) (hmem : spec ∈ inventory) :
+    spec.path ∈ skipped ∨ ∃ (k : Nat) (rec : ShardRecord) (files : List String) (row : RecordedRow),
+      i.shards[k]? = some (.present (expectedDirName i.dirPrefix k) rec files) ∧ row ∈ rec.rows ∧
+      row.path = spec.path ∧ row.digest = spec.digest ∧ row.exitCode = 0 ∧ row.logFile ∈ files := by
+  by_cases hs : spec.path ∈ skipped
+  · exact .inl hs
+  unfold required at hr
+  split at hr
+  · have hi : spec ∈ i.inventory := by
+      rw [← Option.some.inj hr]
+      exact List.mem_filter.mpr ⟨hmem, by simpa using hs⟩
+    obtain ⟨k, rec, files, pos, row, -, h1, h2, h3⟩ := verifyAccepts_covers_all_zero_exit h spec hi
+    exact .inr ⟨k, rec, files, row, h1, List.mem_of_getElem? h2, h3⟩
+  · cases hr
+
 namespace Fixture
 
 set_option maxRecDepth 8192
@@ -494,6 +519,9 @@ def s0 : SuiteEntry := ⟨"gate/00-test.sh", ⟨hex64a, by decide⟩, by decide�
 def s1 : SuiteEntry := ⟨"gate/01 space-test.sh", ⟨hex64b, by decide⟩, by decide⟩
 def s2 : SuiteEntry := ⟨"gate/02-test.sh", ⟨hex64c, by decide⟩, by decide⟩
 def s3 : SuiteEntry := ⟨"gate/03-test.sh", ⟨hex64a, by decide⟩, by decide⟩
+
+theorem requiredSkips : required [s0, s1, s2] [s1.path] = some [s0, s2] ∧ required [s0, s1] [] = some [s0, s1] ∧
+    required [s0, s1] [s2.path] = none := by decide
 
 def rowOf (s : SuiteEntry) (pos : Nat) (hlog : isSafeField (logFileName pos) = true := by decide)
     (code : Nat := 0) : RecordedRow :=

@@ -225,7 +225,7 @@ verifies() {
   for f in ${*:-gate-tests lean-tests run-tests cheat-shard}; do
     case $f in
       gate-tests) echo "suites verify --native --job lane=$lane --shards 1 gate-test-logs/gate-tests-0" ;;
-      lean-tests) echo "suites verify --prefix lean-tests --job lane=$lane --shards 4$(printf ' lean-test-logs/lean-tests-%s' 0 1 2 3)" ;;
+      lean-tests) echo "suites verify --prefix lean-tests --job lane=$lane --shards 4$([ -z "${SKIP:-}" ] || printf " --skip %s" $SKIP)$(printf ' lean-test-logs/lean-tests-%s' 0 1 2 3)" ;;
       run-tests) echo "suites verify --prefix run-tests --job lane=$lane --shards 1 run-test-logs/run-tests-0" ;;
       cheat-shard) echo "cheats aggregate --checks $build --shards $lane --merged merged$(printf ' shards/cheat-shard-%s' 0 1 2)" ;;
     esac
@@ -234,7 +234,7 @@ verifies() {
 
 mkdir -p "$work/p/gate-bin" && cd "$work/p"
 stub_gate gate-bin/mitos-gate
-sed -n '/^gate_test_shards=/p; /^lean_test_shards=/p; /^cheat_shards=/p; /^accept_shards=/p; /^selected_lanes() {/,/^}/p; /^jobs_succeeded() {/,/^}/p;
+sed -n '/^gate_test_shards=/p; /^lean_test_shards=/p; /^cheat_shards=/p; /^accept_shards=/p; /^skips() {/,/^}/p; /^selected_lanes() {/,/^}/p; /^jobs_succeeded() {/,/^}/p;
   /^shard_dirs() {/,/^}/p; /^verify_selected() {/,/^}/p' "$here/.github/scripts/ci-lane.sh" > funcs.sh
 prove_with() {
   : > calls && rm -rf merged
@@ -257,6 +257,9 @@ expect "no lane selected but the lane job ran" "$(prove_with success '[]')" "fai
 expect "a selected lane was skipped" "$(prove_with skipped '["core"]')" "fail"
 expect "every lane: gate-tests, lean-tests, run-tests and cheats are verified" "$(prove_with success "$all")" "pass 4"
 expect "the suite records are verified over every shard before cheat aggregation" "$(cat calls)" "$(verifies success success)"
+expect "the suites that the run skipped are handed over" \
+  "$(SKIP='gate-test/A.lean tools/B.lean' prove_with success '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]' && cat calls)" \
+  "pass 2"$'\n'"$(SKIP='gate-test/A.lean tools/B.lean' verifies success success lean-tests run-tests)"
 pair='["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]'
 expect "complete PR verifies every family including acceptance" "$(RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" "pass 5"
 expect "acceptance checks the real job result and reads the downloaded manifest" "$(tail -1 calls)" "accept-ci verify --shards $ACCEPT_COUNT success /tmp/ci/accept-logs"
