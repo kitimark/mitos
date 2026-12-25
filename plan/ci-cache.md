@@ -2,7 +2,8 @@
 
 **Status.** Design, 24 December 2026. It replaces the first design, which cached whole CI checks. Stage
 1 (the nightly and the L4YAML pin) is built in #1514, the keys with their proofs in #1517, and the table of
-units with a report on each PR in #1518, and views, which give each unit only its declared files, in #1520. CI skips nothing yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
+units with a report on each PR in #1518, views, which give each unit only its declared files, in #1520, and the
+closed list of symbols, initializers, unsafe code and axioms in #1519. CI skips nothing yet, and nothing else below is built. The owner asked for this version on 24 December 2026:
 small units linked by their dependencies, as golangci-lint does it.
 
 **Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
@@ -117,11 +118,23 @@ file. The checks with no unit also always run: the
 All commands are linked into one binary, so a change to any module changes its bytes. But a command can
 only call code that its module imports. Three things could break that, and each needs a check:
 
-- **Code that runs at start-up.** The `Audits` suite already refuses an initializer in a gate module.
-- **Link-level replacement** by `@[export]`, which lets one module supply a symbol that another calls. No
-  gate module uses it today, and a new check must refuse it. The one `@[extern]`, in `WorkflowCli`, calls
-  Lean's own runtime. The check must keep a list of those.
-- **A suite that runs a command it did not declare.** The test helper that starts the gate must refuse it.
+- **Code that runs at start-up.** The `Audits` suite holds a closed list of the initializers in all modules
+  of this repository that the binary holds. Three are there, in the vendored L4YAML. They run in every
+  command, so a vendored revision that edits one of them has to be reviewed as a change to all commands.
+  Lean also computes every constant that takes no argument at start-up. It can act on the program through
+  unsafe code or a false axiom, so the list names every axiom that is not standard, and all unsafe code but
+  what Lean generates.
+- **Link-level replacement** by `@[export]`, which lets one module supply a symbol that another calls. The
+  same list refuses any (`export_refused`), and names each `@[extern]`. There is one, in `WorkflowCli`, and
+  it calls Lean's own runtime.
+- **A suite that runs a command it did not declare.** In a view the gate itself refuses it (`UnitView.permits`).
+  That finds a forgotten row. It does not see a command started with a cleared environment. The one helper
+  of the suites that clears it (`TestSupport.offline`) starts no gate command. The gate clears it when
+  `accept` starts `built-scan`, which the table therefore lists as a need of `accept`.
+
+One gap stays. Without any of these, a constant that is computed at start-up can still write to standard
+error (a panic, `dbgTrace`), take time or memory, or fail to end. One that does not end stops every
+command, so CI sees it. The others change every command a little, and a cached pass does not see them.
 
 So the separate `mitos-judge` program of the first design is no longer needed.
 
@@ -181,6 +194,7 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `encode_injective` | Different inputs give different texts to hash |
 | `node_spec` | A file's dependencies are exactly the tracked files it imports, and any other import is a plain name under a pinned library's root |
 | `honest_cons` | Storing a pass keeps the ledger honest |
+| `export_refused`, `unlisted_refused` | A program with an exported symbol, or with an `@[extern]`, an initializer, unsafe code or an axiom that the list lacks, fails |
 | `listed` | Every file that belongs to a unit by its place has that unit, but for the four suites that always run |
 | `problems_eq_nil` | An accepted table has one row for every other suite and command, and no two of its units share a name |
 | `shared_mem` | Every unit depends on every input of the salt |
@@ -223,7 +237,7 @@ Each is one PR or a few. All touch paths the owner merges.
 2. **Compute the graph and report.** The keys and their proof in Lean. The `units-report` job of a PR says
    what a cache would skip, with the base commit's code, and every check still runs. This tests the
    savings table on real PRs.
-3. **Isolate units.** Declared commands and files, the sandbox, and the `@[export]` check. Useful alone,
+3. **Isolate units.** Declared commands and files, the sandbox, and the `@[export]` check. Built. Useful alone,
    because it finds hidden dependencies.
 4. **Receipts in shadow mode.** Write the ledger on `main`. Go on when 100 PR runs and 7 nightlies show no
    unit that would have been skipped and failed.

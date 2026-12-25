@@ -3,6 +3,8 @@ module
 public import MitosGate.AuditRun
 public import MitosGate.AuditView
 public import MitosGate.Manifests
+public import MitosGate.Workflow.UnitCache.Read
+public import MitosGate.Workflow.Units
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -27,6 +29,9 @@ namespace that its audit scans. Each shows a part of an import that a module doe
 declaration, a hidden body, a proof, an `init` entry), or a seam of the machinery: a module or an
 environment without extensions refused, an audit missing from `table` or in another form, an
 initializer, an audit that throws.
+
+The same two environments give the exported symbols, the `@[extern]` declarations, the initializers,
+the unsafe code and the axioms of every module of this repository, vendored ones too, which must be exactly `MitosGate.AuditRun.links`.
 -/
 
 namespace MitosGateTest.Suite.Audits
@@ -181,6 +186,53 @@ public initialize plantedRef : IO.Ref Nat ← IO.mkRef 0
 end MitosGate.Planted
 "⟩
 
+/-- Modules of each kind of `MitosGate.AuditRun.Link`, with the link each must give. The second calls
+the compiled code of a module that it does not import. The attributes are written in other ways than
+`@[..]` before a public definition. `PlantedConstant` has none: Lean runs it when the program starts. -/
+def linked : List (Planted × MitosGate.AuditRun.Link) :=
+  [ (⟨`PlantedExport, plantedHeader [`Init] ++ "private def swapped (n : Nat) : Nat := n
+attribute [export lean_nat_gcd] swapped
+"⟩, ⟨.export, `PlantedExport, `swapped, ["lean_nat_gcd"]⟩),
+    (⟨`PlantedExtern, plantedHeader [`Init] ++ "@[inline,
+  extern \"lp_mitos_MitosGate_Accept_f\"] private opaque reached (n : Nat) : Nat
+"⟩, ⟨.extern, `PlantedExtern, `reached, ["all lp_mitos_MitosGate_Accept_f"]⟩),
+    (⟨`PlantedStart, plantedHeader [`Init] ++ "initialize IO.println \"planted\"\n"⟩,
+      ⟨.init, `PlantedStart, .anonymous, []⟩),
+    (⟨`PlantedBuiltin, plantedHeader [`Init] ++ "builtin_initialize IO.println \"planted\"\n"⟩,
+      ⟨.init, `PlantedBuiltin, .anonymous, []⟩),
+    (⟨`PlantedConstant, plantedHeader [`Init] ++ "public def planted : Unit :=
+  unsafe (unsafeBaseIO (discard (IO.println \"planted\").toBaseIO))
+"⟩, ⟨.unsafe, `PlantedConstant, `planted, ["unsafeBaseIO"]⟩),
+    (⟨`PlantedBorrowed, plantedHeader [`Init] ++
+        "@[implemented_by ptrAddrUnsafe] private opaque act {α : Type u} (a : @& α) : USize\n"⟩,
+      ⟨.unsafe, `PlantedBorrowed, `act, ["ptrAddrUnsafe"]⟩),
+    (⟨`PlantedUnsafe, plantedHeader [`Init] ++ "unsafe def own (n : Nat) : Nat := n\n"⟩,
+      ⟨.unsafe, `PlantedUnsafe, `own, []⟩),
+    (⟨`PlantedGenerated, plantedHeader [`Init] ++ "unsafe def f._unsafe_rec : Unit :=
+  unsafeBaseIO (discard (IO.println \"planted\").toBaseIO)
+"⟩, ⟨.unsafe, `PlantedGenerated, `f._unsafe_rec, ["unsafeBaseIO"]⟩),
+    (⟨`PlantedAxiom, plantedHeader [`Init] ++ "private axiom bad._unsafe_rec : Unit = ST.Internal.Void IO.RealWorld
+def act (s : ST.Internal.Void IO.RealWorld) : Nat :=
+  match (do IO.println \"planted\"; return 0 : IO Nat) s with | .ok n _ => n | .error .. => 1
+public def planted : Nat := act (cast bad._unsafe_rec ())
+"⟩, ⟨.unsafe, `PlantedAxiom, `bad._unsafe_rec, []⟩),
+    (⟨`PlantedSorry, plantedHeader [`Init] ++ "set_option warn.sorry false
+theorem bad : Unit = ST.Internal.Void IO.RealWorld := sorry
+"⟩, ⟨.unsafe, `PlantedSorry, `bad, ["sorryAx"]⟩) ]
+
+/-- The text of a child that prints the links of a planted module. -/
+def linkProbe (planted : Name) : String :=
+  "import MitosGate.AuditRun\nimport MitosGate.Manifests\n\n#eval show IO Unit from do\n" ++
+    s!"  let env := (← MitosGate.Manifests.importRoot `{planted}).env\n" ++
+    s!"  for l in ← MitosGate.AuditRun.linksOf (fun m => pure (m == `{planted})) env do\n" ++
+    "    IO.println ((repr l).pretty 1000)\n"
+
+/-- `m` is a module of this repository: none of the toolchain or a pinned package has its name, or a
+source folder holds its file. A folder here may be called `Mathlib`. -/
+def ours (root : FilePath) (m : Name) : IO Bool := do
+  if !MitosGate.Workflow.UnitCache.pinned m then return true
+  MitosGate.Workflow.Units.sources.anyM fun d => (Lean.modToFilePath (root / d) m "lean").pathExists
+
 /-- An audit that throws. -/
 def throws : Planted := ⟨`PlantedThrows, plantedHeader [`MitosGate.AuditView] ++
   "public def MitosGate.Planted.Throws.audit (_ : MitosGate.AuditView.PrivateView) : Lean.CoreM Unit :=
@@ -188,7 +240,7 @@ def throws : Planted := ⟨`PlantedThrows, plantedHeader [`MitosGate.AuditView] 
 "⟩
 
 def plantedModules : List Planted :=
-  [k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, extra, forms, initializer, throws]
+  [k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, extra, forms, initializer, throws] ++ linked.map (·.1)
 
 /-- A planted case of an audit: the case's name, the planted module, the audit and its module, and
 the one error line it must give (`errorMatches`, with its `$`). -/
@@ -291,10 +343,19 @@ def run (ctx : Context) : CheckM Unit := do
   let expected : List (Name × List (Name × Name)) :=
     [(`Main, []), (`MitosGateTest.Main, [(`MitosGateTest.Suite, ``MitosGateTest.suiteTag)])]
   expect "noGateInitializer" (inits == expected) s!"got {inits}; expected {expected}"
+  for (r, env, _) in envs do
+    let want := if r == `Main then links else testLinks
+    let got ← linksOf (ours root) env
+    let show_ (ls : List Link) := ls.map fun l => (repr l).pretty 1000
+    expect s!"{r} has only the listed links" (linksOk want got)
+      s!"not in the list: {show_ (got.diff want)}; in the list, not found: {show_ (want.diff got)}"
   expect "aMissingAuditFails"
     ((table ++ [`MitosGate.Planted.Gone.audit]).removeAll names == [`MitosGate.Planted.Gone.audit])
     s!"{(table ++ [`MitosGate.Planted.Gone.audit]).removeAll names}"
   IO.FS.withTempDir fun tmp => do
+    Workspace.writeFile tmp "gate/Mathlib/Planted.lean" ""
+    expectEq "a file here named as one of a pinned package is of this repository"
+      (← [`Mathlib.Planted, `Mathlib.Other, `MitosTable].mapM fun m => ours tmp m) [true, false, true]
     let file := tmp / "Probe.lean"
     for fn in table do
       match found.lookup fn with
@@ -347,6 +408,11 @@ def run (ctx : Context) : CheckM Unit := do
     expect "aGateInitializerFails"
       (out.exitCode == 0 && (tagged "init" out.stdout).contains "MitosGate.Planted.plantedRef")
       (outText out)
+    for (p, l) in linked do
+      let out ← withPlanted (linkProbe p.module)
+      expect s!"the link of {p.module} is found"
+        (out.exitCode == 0 && out.stdout == (repr l).pretty 1000 ++ "\n") (outText out)
+      expect s!"the link of {p.module} is in no list" (!testLinks.contains l)
     let fn := `MitosGate.Planted.Throws.audit
     let out ← withPlanted ("\n".intercalate (probeLines [`PlantedThrows] fn) ++ "\n")
     expect "anAuditThatThrowsFails" (!judge fn out.exitCode out.stdout && failsWithOne out ["planted"] true)
