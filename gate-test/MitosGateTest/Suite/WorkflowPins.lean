@@ -197,16 +197,33 @@ def landPublish : List (String × String × String) :=
     ("label-permission", "      contents: read\n      pull-requests: write",
       "      contents: write\n      pull-requests: write"),
     ("label-blocks-land", "  land:\n", "  land:\n    needs: mark\n"),
-    ("unmark-early", "needs: [mark, land]", "needs: [mark]"),
-    ("unmark-only-on-success", "always() && github.repository", "github.repository"),
     ("hold-trigger", "github.event.comment.body, '/hold')", "github.event.comment.body, 'hold')"),
-    ("label-phase", "label.py hold", "label.py unmark"),
+    ("label-anyone", "github.actor_id == '31288625' && github.event.issue.pull_request &&\n      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/hold')",
+      "github.event.issue.pull_request && contains(github.event.comment.body, '/hold')"),
+    ("label-or", "contains(github.event.comment.body, '/hold')", "contains(github.event.comment.body, '/hold') || true"),
+    ("label-secret", "          MARKED:", "          KEY: ${{ secrets.PR_UPDATER_APP_KEY }}\n          MARKED:"),
+    ("label-any-secret", "          MARKED:", "          KEY: ${{ toJSON(Secrets) }}\n          MARKED:"),
+    ("label-action", "      - name: Remove the label from the held landing\n",
+      "      - uses: actions/github-script@v7\n      - name: Remove the label from the held landing\n"),
+    ("label-action-case", "      - name: Remove the label from the held landing\n",
+      "      - Uses: actions/github-script@v7\n      - name: Remove the label from the held landing\n"),
+    ("label-reusable", "  hold:\n", "  hold:\n    uses: ./.github/workflows/x.yml\n"),
+    ("workflow-name", "name: Land\n", "name: Landing\n"),
     ("turn-label-stops-land", "        continue-on-error: true\n        timeout-minutes: 1\n", "        timeout-minutes: 1\n"),
     ("turn-label-unbounded", "        timeout-minutes: 1\n", ""),
     ("turn-label-token", "GH_TOKEN: ${{ github.token }}\n        run: python3 -IB .github/scripts/land-command/label.py now",
       "GH_TOKEN: ${{ secrets.PR_UPDATER_APP_KEY }}\n        run: python3 -IB .github/scripts/land-command/label.py now"),
-    ("conflict-output", "steps.prepare.outputs.conflict", "steps.prepare.outputs.push"),
-    ("conflict-source", "needs.land.outputs.conflict", "github.event.comment.body") ]
+    ("conflict-output", "steps.prepare.outputs.conflict", "steps.prepare.outputs.push") ]
+
+/-- Changes that `mint.land` leaves to the PR: the names of steps, and what a label job runs. -/
+def landFree : List (String × String × String) :=
+  [ ("step-name", "name: Publish the leased source", "name: Push the leased source"),
+    ("run-name", "run-name: Land PR", "run-name: Landing PR"),
+    ("label-command", "label.py hold", "label.py hold --quiet"),
+    ("label-needs", "needs: [mark, land]", "needs: [land]"),
+    ("label-minutes", "    timeout-minutes: 10\n", "    timeout-minutes: 15\n"),
+    ("label-step", "      - name: Remove the label from the held landing\n",
+      "      - run: echo held\n      - name: Remove the label from the held landing\n") ]
 
 /-! ## The CI workflow -/
 
@@ -478,6 +495,8 @@ def otherCases (root tmp : FilePath) : CheckM Unit := do
     s!"{sentinel} was created"
   for (name, before, after) in landPublish do
     m ("land-publish-" ++ name) "land-command.yml" (change · before after) (refused "mint.land")
+  for (name, before, after) in landFree do
+    k ("land-free-" ++ name) "land-command.yml" (change · before after)
 
 /-! ## The cleanup step of the setup action -/
 
