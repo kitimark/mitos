@@ -20,10 +20,11 @@ open Mitos.Rules (Table Scan Question)
 open Run (Placed)
 
 variable (T : Table) (S : Scan) (hs : List (Nat × List Held)) (q : Question) (p : Placed)
+  (ts : List (List String))
 
-theorem known_ix : (known S).ix = index S.placed := rfl
+theorem known_ix : (known S ts).ix = index S.placed ts := rfl
 
-theorem known_noAI : (known S).noAI = index (S.placed.filter (!·.origin.isAI)) := by
+theorem known_noAI : (known S ts).noAI = index (S.placed.filter (!·.origin.isAI)) ts := by
   simp only [known]
   split
   · rfl
@@ -31,21 +32,36 @@ theorem known_noAI : (known S).noAI = index (S.placed.filter (!·.origin.isAI)) 
     rw [List.filter_eq_self.2]
     simpa using h
 
-theorem asked_derivations : (asking T hs q).asked.derivations (known S) p =
+theorem asked_derivations : (asking T hs q).asked.derivations (known S ts) p =
     Rules.derivations T S.placed q p := by
   simp only [Impl.Rules.Asked.derivations, asking, known_ix, Rules.chainsAt_eq, Rules.derivations]
 
-theorem said_derivations : ((asking T hs q).said (known S) p).derivations =
-    Rules.derivations T S.placed q p := asked_derivations ..
+theorem said_derivations : ((asking T hs q).said (known S ts) p).derivations =
+    Rules.derivations T S.placed q p := by
+  by_cases ha : T.asks q p = true
+  · simp only [Asking.said, asking, Rules.derivations, ha, ite_true,
+      List.flatMap_map, Rules.walkAt_chains, known_ix, Rules.chainsAt_eq]
+  · simp [Asking.said, asking, Rules.derivations, ha]
 
-theorem said_stops : ((asking T hs q).said (known S) p).stops = Rules.stopsAt T S.placed q p := by
-  simp only [Asking.said, Impl.Rules.Asked.stops, asking, known_ix, Rules.stuckAt_eq, Rules.stopsAt]
+theorem said_stops : ((asking T hs q).said (known S ts) p).stops =
+    Rules.stopsAt T S.placed q p := by
+  by_cases ha : T.asks q p = true
+  · simp only [Asking.said, asking, Rules.stopsAt, ha, ite_true,
+      List.flatMap_map, Rules.walkAt_stuck, known_ix, Rules.stuckAt_eq]
+  · simp [Asking.said, asking, Rules.stopsAt, ha]
 
-theorem said_unlinked : ((asking T hs q).said (known S) p).unlinked =
+theorem said_unlinked : ((asking T hs q).said (known S ts) p).unlinked =
     Rules.unlinkedAt T S.placed q p := by
-  simp only [Asking.said, Impl.Rules.Asked.unlinked, asking, known_ix, known_noAI,
-    Impl.Rules.unlinkedBy, Rules.chainsAt_eq, Rules.extend_eq, Rules.stuck_eq, Rules.unlinkedAt,
-    Rules.Debt.unlinked]
+  by_cases ha : T.asks q p = true
+  · simp only [Asking.said, asking, Rules.unlinkedAt, ha, ite_true, List.flatMap_map,
+      Rules.walkAt_chains, known_ix, known_noAI, Impl.Rules.unlinkedOf, Rules.chainsAt_eq,
+      Rules.extend_eq, Rules.stuck_eq, Rules.Debt.unlinked]
+  · simp [Asking.said, asking, Rules.unlinkedAt, ha]
+
+/-- What the index keeps by file changes nothing that the rules say. -/
+theorem said_wanted : (asking T hs q).said (known S ts) p = (asking T hs q).said (known S []) p := by
+  simp only [Asking.said, known_ix, known_noAI, Rules.walkAt_wanted (ts := ts),
+    Impl.Rules.unlinkedOf, Rules.extend_eq, Rules.stuck_eq]
 
 /-! ## Gaps -/
 
@@ -56,7 +72,7 @@ theorem held_eq (s : Snapshot) (G : List Gap) : held s S G =
   refine List.map_congr_left fun m _ => ?_
   cases m <;> simp [hold, lookup_eq]
 
-variable {T S q p}
+variable {T S q p ts}
 
 theorem form_of_reaches {i : Nat} {steps : List Rules.Step} {c : List Placed}
     (h : Rules.reaches S.placed (.form i) steps c = true) :
@@ -125,12 +141,19 @@ theorem mem_gapsAt {s : Snapshot} {scopes : Option (List Scope)} {g : Gap} (hg :
 /-- The gaps of a finding, as `FindingExact` states them. -/
 theorem said_gaps {s : Snapshot} {scopes : Option (List Scope)} {G : List Gap}
     (hG : ∀ g ∈ G, g ∈ gapsOf s) :
-    ((asking T (held s (seen s scopes) G) q).said (known (seen s scopes)) p).gaps =
+    ((asking T (held s (seen s scopes) G) q).said (known (seen s scopes) ts) p).gaps =
       (G.zipIdx.filter fun g => (meaning s g.1).any
         (Rules.gapsAt T (seen s scopes) q p).contains).map (·.2) := by
+  have hw (g : Held) : ((((T.rules q).map fun r => (r, (index (seen s scopes).placed ts).walkAt
+      r.steps p)).map (·.2) ++ ((T.debts q).map fun d => (d, (index (seen s scopes).placed ts).walkAt
+      d.upto p)).map (·.2)).any (·.any (·.stands g))) =
+      (T.paths q).any ((index (seen s scopes).placed ts).reachesAt g · p) := by
+    simp only [Rules.Table.paths, List.any_append, List.any_map, Function.comp_def,
+      Rules.walkAt_stands]
   simp only [Asking.said, asking, held_eq, known_ix]
   split
   · next ha =>
+    simp only [hw]
     rw [List.filter_filter, List.filter_map, List.map_map]
     refine congrArg _ (List.filter_congr fun g hg => ?_)
     have hg := hG g.1 (List.fst_mem_of_mem_zipIdx hg)
@@ -146,7 +169,7 @@ theorem said_gaps {s : Snapshot} {scopes : Option (List Scope)} {G : List Gap}
       have h := ((mem_gapsAt hg hm).1 h).2
       refine ⟨⟨m, hm, by simpa only [Rules.reachesAt_eq] using h⟩, m, hm, ?_⟩
       obtain ⟨steps, hs, h⟩ := List.any_eq_true.1 h
-      exact List.any_eq_true.2 ⟨steps, hs, Rules.could_of_reachesAt (Rules.reachesAt_eq .. ▸ h)⟩
+      exact List.any_eq_true.2 ⟨steps, hs, Rules.could_of_reachesAt (ts := []) (Rules.reachesAt_eq .. ▸ h)⟩
   · next ha =>
     refine (List.map_eq_nil_iff.2 (List.filter_eq_nil_iff.2 fun g hg h => ?_)).symm
     obtain ⟨m, hm, h⟩ := List.any_eq_true.1 h

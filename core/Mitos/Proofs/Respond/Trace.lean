@@ -35,8 +35,9 @@ abbrev one (v : View) (s : Snapshot) (G : List Gap) (scopes : List Scope) (env :
   made s (drafts v s G scopes env p) t env p (said v s G scopes env p t)
 
 theorem findings_eq : findings (v.table s) (cut scopes s.scan) (held s (cut scopes s.scan) G)
-    (environments s.placed) env p = Topic.ofTrace.map (one v s G scopes env p) :=
-  List.map_map ..
+    (environments s.placed) env p = Topic.ofTrace.map (one v s G scopes env p) := by
+  simp only [findings, said_wanted _ _ _ _ _ (wanted _ _)]
+  exact List.map_map ..
 
 theorem ordered : Ordered (drafts v s G scopes env p) := by
   refine List.pairwise_map.2 ?_

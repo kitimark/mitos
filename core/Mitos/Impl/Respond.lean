@@ -21,17 +21,23 @@ namespace Mitos.Impl.Respond
 open Mitos.Query
 open Mitos.Respond (View Takes cut declares envOf? excludedAt fileGap meaning question sorted unnamed
   wasRead)
-open Mitos.Impl.Rules (Asked Held Index Known Lookup could index lookup)
+open Mitos.Impl.Rules (Asked Held Index Known Lookup could index lookup unlinkedOf)
 open Mitos.Rules (Scan Table ids)
 open Mitos.Run (Placed)
 
 /-! ## What the rules say -/
 
+/-- The types that the steps of the questions look for, but where an identity says what to take. -/
+def wanted (T : Table) (qs : List Rules.Question) : List (List String) :=
+  (qs.flatMap fun q => (T.paths q).flatMap (·.tail) ++ (T.debts q).flatMap (·.ways.flatten)).filterMap
+    fun st => if st.join.isNone then some st.types else none
+
 /-- The scan's observations by what the rules look for. `Asking` keeps the gaps. -/
-def known (S : Scan) : Known :=
-  let ix := index S.placed
+def known (S : Scan) (wanted : List (List String)) : Known :=
+  let ix := index S.placed wanted
   { ix, gaps := []
-    noAI := if S.placed.any (·.origin.isAI) then index (S.placed.filter (!·.origin.isAI)) else ix }
+    noAI := if S.placed.any (·.origin.isAI) then index (S.placed.filter (!·.origin.isAI)) wanted
+      else ix }
 
 /-- The gaps of the result by position, each as the rules see it, with the observations that it is
 about. -/
@@ -45,13 +51,18 @@ def asking (T : Table) (hs : List (Nat × List Held)) (q : Rules.Question) : Ask
   { asked := { question := q, asks := T.asks q, rules := T.rules q, debts := T.debts q, paths, gaps := [] }
     gaps := hs.filter fun h => h.2.any fun g => paths.any fun steps => steps.tail.any (could · g) }
 
-def Asking.said (a : Asking) (k : Known) (p : Placed) : Said where
-  derivations := a.asked.derivations k p
-  stops       := a.asked.stops k p
-  unlinked    := a.asked.unlinked k p
-  gaps        := if a.asked.asks p then
-      (a.gaps.filter fun h => h.2.any fun g => a.asked.paths.any (k.ix.reachesAt g · p)).map (·.1)
-    else []
+/-- One walk for each rule and each debt. A walk for each gap would be thousands. -/
+def Asking.said (a : Asking) (k : Known) (p : Placed) : Said :=
+  if a.asked.asks p then
+    let rs := a.asked.rules.map fun r => (r, k.ix.walkAt r.steps p)
+    let ds := a.asked.debts.map fun d => (d, k.ix.walkAt d.upto p)
+    let walks := rs.map (·.2) ++ ds.map (·.2)
+    { derivations := rs.flatMap fun x => (x.2.filterMap (·.chain?)).map (⟨x.1, ·⟩)
+      stops       := rs.flatMap fun x => (x.2.filterMap (·.stuck?)).map fun y =>
+        ⟨x.1.name, x.1.param, ids y.1, y.2⟩
+      unlinked    := ds.flatMap fun x => unlinkedOf k x.1 (x.2.filterMap (·.chain?))
+      gaps        := (a.gaps.filter fun h => h.2.any fun g => walks.any (·.any (·.stands g))).map (·.1) }
+  else {}
 
 /-! ## One finding -/
 
@@ -90,7 +101,7 @@ def finish (fs : List Finding) (f : Finding) : Finding :=
 /-- `lists` and `counts` are given the providers that the rules find for the reference. -/
 def depends (T : Table) (S : Scan) (hs : List (Nat × List Held)) (scopes : List Scope)
     (about : Placed → Bool) (lists counts : Placed → List Nat → Bool) : Dependencies :=
-  let k := known S
+  let k := known S (wanted T [.dependency])
   let a := asking T hs .dependency
   let refs := S.placed.filter fun p => T.asks .dependency p && scopes.contains p.scope
   let providers (p : Placed) : List Nat := (a.asked.derivations k p).flatMap (·.value.refs)
@@ -119,7 +130,7 @@ def edge (byId : Lookup Nat) (x : Finding × Rules.Value × Witness) : Option Re
 of it. -/
 def findings (T : Table) (S : Scan) (hs : List (Nat × List Held)) (ks : List EnvName)
     (env : Option String) (p : Placed) : List Finding :=
-  let k := known S
+  let k := known S (wanted T (Topic.ofTrace.filterMap (question · env)))
   let within := S.placed.any (·.id == p.id)
   let fs := Topic.ofTrace.map fun t => draft ks env p.id t <|
     match question t env with

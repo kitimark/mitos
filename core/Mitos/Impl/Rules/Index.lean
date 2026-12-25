@@ -19,19 +19,37 @@ def typeKey (p : Placed) : Option String := if p.gap then none else some p.obs.t
 def identKey (p : Placed) : Option (String × String × String) :=
   if p.gap then none else p.ident.map fun i => (p.obs.type, i.kind, i.key)
 
-def index (ps : List Placed) : Index :=
-  { byType := lookup typeKey ps, byIdent := lookup identKey ps }
+def putFirst (p : Placed) : List FileRun → List FileRun
+  | r :: rest =>
+    if r.path == p.path && r.repo == p.repo then { r with ps := p :: r.ps } :: rest
+    else ⟨p.repo, p.path, [p]⟩ :: r :: rest
+  | [] => [⟨p.repo, p.path, [p]⟩]
 
-/-- The observations that `st` takes after `c`. A step of several types reads them all. -/
+/-- The observations stay in their order. -/
+def fileRuns (ps : List Placed) : List FileRun := ps.foldr putFirst []
+
+/-- `wanted` holds lists of types that steps will look for. It changes only how fast they are found. -/
+def index (ps : List Placed) (wanted : List (List String) := []) : Index :=
+  let byType := lookup typeKey ps
+  { byType, byIdent := lookup identKey ps
+    byFile := wanted.eraseDups.map fun ts => (ts, fileRuns <| match ts with
+      | [t] => byType.get t
+      | _ => ps.filter fun p => !p.gap && ts.contains p.obs.type) }
+
+/-- The observations that `st` takes after `c`. A step asks `near` once for a file when the index has its
+types by file, and otherwise a step of several types reads all observations. -/
 def Index.next (ix : Index) (st : Rules.Step) (c : List Placed) : List Placed :=
-  let near := match st.types, st.join with
-    | [t], some f =>
-      match f c with
-      | some i => ix.byIdent.get (t, i.kind, i.key)
-      | none => []
-    | [t], none => ix.byType.get t
-    | _, _ => ix.byType.all
-  near.filter (st.takes c)
+  match st.join, ix.byFile.lookup st.types with
+  | none, some rs => rs.flatMap fun r => if st.near c r.repo r.path then r.ps.filter (st.ok c) else []
+  | _, _ =>
+    let near := match st.types, st.join with
+      | [t], some f =>
+        match f c with
+        | some i => ix.byIdent.get (t, i.kind, i.key)
+        | none => []
+      | [t], none => ix.byType.get t
+      | _, _ => ix.byType.all
+    near.filter (st.takes c)
 
 /-! ## Chains, by lookup -/
 
@@ -56,6 +74,30 @@ def Index.stuckAt (ix : Index) (steps : List Rules.Step) (s : Placed) :
   match steps with
   | [] => []
   | st :: rest => if st.takes [] s then ix.stuck rest [s] else []
+
+/-! ## Walks
+
+One walk gives the chains, the places where they stop and the steps that a gap could stand for. -/
+
+def Index.walk (ix : Index) : List Rules.Step → List Placed → List Visit
+  | [], c => [.done c]
+  | st :: rest, c =>
+    match ix.next st c with
+    | [] => [.step st c true]
+    | qs => .step st c false :: qs.flatMap fun p => ix.walk rest (c ++ [p])
+
+def Index.walkAt (ix : Index) (steps : List Rules.Step) (s : Placed) : List Visit :=
+  match steps with
+  | [] => []
+  | st :: rest => if st.takes [] s then ix.walk rest [s] else []
+
+def Visit.chain? : Visit → Option (List Placed)
+  | .done c => some c
+  | .step .. => none
+
+def Visit.stuck? : Visit → Option (List Placed × List String)
+  | .step st c true => some (c, st.types)
+  | _ => none
 
 /-! ## Gaps -/
 
@@ -86,6 +128,11 @@ def Index.reachesAt (ix : Index) (h : Held) (steps : List Rules.Step) (s : Place
   match steps with
   | [] => false
   | st :: rest => st.takes [] s && ix.reaches h rest [s]
+
+/-- The gap stands for the step that the walk got to. -/
+def Visit.stands (h : Held) : Visit → Bool
+  | .step st c _ => Rules.stands st c h
+  | .done _ => false
 
 def names (q : Question) : Gap → Bool
   | .question b => b.question == q

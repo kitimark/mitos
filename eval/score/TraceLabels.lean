@@ -3,6 +3,7 @@ module
 public import MitosTable
 public import Mitos.Core.Spec.Rules.Source
 public import Mitos.Impl.Respond
+public import Mitos.Impl.Rules.Grpc
 public import Plugins.DeployBinding
 public import Plugins.GoGrpcClient
 public import Plugins.GoGrpcConn
@@ -194,7 +195,7 @@ def releases : List (String × String) := [("grpc", "v1.82.1")]
 def inputs (s : Snapshot) : Rules.Grpc.Inputs :=
   let mods : List Rules.Grpc.ModFile :=
     (s.files.filter (·.extractor == some "GoMod")).map fun f => ⟨f.repo, f.path⟩
-  Rules.Grpc.Inputs.withLines
+  Impl.Rules.Grpc.withLines
     { mods
       release := fun m => if m.path == "go.mod" then releases.lookup m.repo else none
       outside := fun m target => mods.find? fun x =>

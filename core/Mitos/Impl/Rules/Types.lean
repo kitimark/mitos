@@ -13,9 +13,23 @@ namespace Mitos.Impl.Rules
 open Mitos.Rules
 open Mitos.Run (Placed)
 
+/-- Observations of one file that follow one another. -/
+structure FileRun where
+  repo : String
+  path : String
+  ps   : List Placed
+
 structure Index where
   byType  : Lookup String
   byIdent : Lookup (String × String × String)
+  /-- For some lists of types, their observations by file. -/
+  byFile  : List (List String × List FileRun)
+
+/-- A place that a walk along some steps got to. -/
+inductive Visit where
+  /-- The step after the chain, and whether the walk stopped there. -/
+  | step (next : Rules.Step) (chain : List Placed) (stuck : Bool)
+  | done (chain : List Placed)
 
 /-- A gap, and the observations that it is about. -/
 abbrev Held := Gap × List Placed

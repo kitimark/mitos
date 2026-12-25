@@ -26,7 +26,7 @@ variable {v : View} {s : Snapshot} {S : Scan} {G : List Gap} {t : Topic} {env : 
 def ask (T : Table) (S : Scan) (hs : List (Nat × List Held)) (t : Topic) (env : Option String)
     (p : Placed) : Said :=
   match question t env with
-  | some q => if S.placed.any (·.id == p.id) then (asking T hs q).said (known S) p else {}
+  | some q => if S.placed.any (·.id == p.id) then (asking T hs q).said (known S []) p else {}
   | none => {}
 
 theorem Seen.within (h : Seen v s S G) (hp : p ∈ s.placed) :
@@ -152,8 +152,9 @@ theorem provider_of (h : Seen v s s.scan G) (hp : p ∈ s.placed) {d : Derivatio
 abbrev dep (v : View) (s : Snapshot) (G : List Gap) (p : Placed) : Finding :=
   made s [] .dependency none p (ask (v.table s) s.scan (held s s.scan G) .dependency none p)
 
-theorem dep_eq (hp : p ∈ s.placed) : finish [] (draft [] none p.id .dependency
-    ((asking (v.table s) (held s s.scan G) .dependency).said (known s.scan) p)) = dep v s G p := by
+theorem dep_eq (ts : List (List String)) (hp : p ∈ s.placed) : finish [] (draft [] none p.id .dependency
+    ((asking (v.table s) (held s s.scan G) .dependency).said (known s.scan ts) p)) = dep v s G p := by
+  rw [said_wanted]
   have : s.scan.placed.any (·.id == p.id) = true := List.any_eq_true.2 ⟨p, hp, by simp⟩
   simp only [dep, made, ask, question, this, ite_true]
   rfl
@@ -168,12 +169,12 @@ theorem depends_eq (req : Query.Request) (about : Placed → Bool)
             (dep v s G)
         unlisted := (s.placed.filter fun p => (v.table s).asks .dependency p &&
           req.scopes.contains p.scope).countP fun p => counts p (providersOf (v.table s) s p) } := by
-  have hpr (p : Placed) : ((asking (v.table s) (held s s.scan G) .dependency).asked.derivations
-      (known s.scan) p).flatMap (·.value.refs) = providersOf (v.table s) s p := by
+  have hpr (ts) (p : Placed) : ((asking (v.table s) (held s s.scan G) .dependency).asked.derivations
+      (known s.scan ts) p).flatMap (·.value.refs) = providersOf (v.table s) s p := by
     rw [asked_derivations]; rfl
   simp only [depends, hpr, Dependencies.mk.injEq]
   refine ⟨rfl, List.map_congr_left fun p hp => ?_, rfl⟩
-  exact dep_eq (List.mem_filter.1 (List.mem_filter.1 hp).1).1
+  exact dep_eq _ (List.mem_filter.1 (List.mem_filter.1 hp).1).1
 
 variable {req : Query.Request} {about lists counts : Placed → Bool} {d : Dependencies}
 

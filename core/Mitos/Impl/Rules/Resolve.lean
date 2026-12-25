@@ -37,9 +37,13 @@ def Asked.gapsAt (a : Asked) (k : Known) (s : Placed) : List Gap :=
     (a.gaps.filter fun h => names a.question h.1 || a.paths.any (k.ix.reachesAt h · s)).map (·.1)
   else []
 
-def unlinkedBy (k : Known) (d : Debt) (s : Placed) : List Unlinked :=
-  ((k.ix.chainsAt d.upto s).filter fun c => d.ways.all fun w => (k.noAI.extend w c).isEmpty).map
+/-- The chains `cs` that no way of the debt carries on. -/
+def unlinkedOf (k : Known) (d : Debt) (cs : List (List Placed)) : List Unlinked :=
+  (cs.filter fun c => d.ways.all fun w => (k.noAI.extend w c).isEmpty).map
     fun c => ⟨ids c, (d.ways.flatMap fun w => (k.noAI.stuck w c).flatMap (·.2)).dedup⟩
+
+def unlinkedBy (k : Known) (d : Debt) (s : Placed) : List Unlinked :=
+  unlinkedOf k d (k.ix.chainsAt d.upto s)
 
 def Asked.unlinked (a : Asked) (k : Known) (s : Placed) : List Unlinked :=
   if a.asks s then a.debts.flatMap (unlinkedBy k · s) else []
