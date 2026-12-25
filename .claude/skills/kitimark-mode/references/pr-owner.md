@@ -31,8 +31,7 @@ and replies, including on outside PRs. Never call your own work independently re
 4. Open the PR without asking, with `.claude/scripts/open-pr.sh --head <branch> --title <title>
    --body-file <file>`. The session proxy adds a session link to the body of every PR create. The
    script reads the body back and cleans it. `check-no-session-link.sh` refuses any other command
-   whose text names a create, even one that only mentions it, so run the script alone. The first
-   revision in the body's edit history keeps the link, and only the user can delete it, in the
+   that creates a PR. The first revision in the body's edit history keeps the link, and only the user can delete it, in the
    browser. So the owner's report names the PR for that list (#91, call 3). Batch known fixes into one push.
 5. When CI is red, reproduce the failure locally, fix it and push. Never weaken a theorem, gate or
    cheat expectation to get green. That is a spec change, and it goes to the user. A `gate` that
