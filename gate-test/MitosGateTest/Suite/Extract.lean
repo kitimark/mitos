@@ -630,6 +630,19 @@ def declaring (ctx : Context) : CheckM Unit := do
   let reviewed : List (String × String) :=
     [ ("GhaUses", line "gha.uses" "build" "value" [shape "gha-uses" "value" ["value"]]),
       ("GoEnv", line "go.env-read" "runtime" "key" [shape "env" "key" ["key"]]),
+      ("GoGrpcClient", line "grpc.client-call" "runtime" "method"
+          ["{\"fields\":[\"client\",\"package\",\"constructor\",\"receiver\",\"method\"]}",
+            "{\"fields\":[\"package\",\"constructor\",\"method\"]}"] ++
+        lineOf true "grpc.client-gap" "runtime" "constructor" ["{\"fields\":[\"constructor\"]}"] ++
+        line "grpc.raw-call" "runtime" "call"
+          ["{\"fields\":[\"receiver\",\"call\"]}", "{\"fields\":[\"call\"]}"]),
+      ("GoGrpcServer", line "grpc.registration" "runtime" "register"
+          ["{\"fields\":[\"package\",\"register\"]}", "{\"fields\":[\"register\"]}"] ++
+        lineOf true "grpc.registration-gap" "runtime" "register" ["{\"fields\":[\"register\"]}"] ++
+        line "grpc.handler" "runtime" "register"
+          ["{\"fields\":[\"register\",\"type\"]}", "{\"fields\":[\"register\",\"package\",\"type\"]}"] ++
+        lineOf true "grpc.handler-gap" "runtime" "register" ["{\"fields\":[\"register\"]}"] ++
+        line "go.method" "runtime" "method" ["{\"fields\":[\"package\",\"type\",\"method\"]}"]),
       ("GoGrpcStub", line "grpc.stub-method" "runtime" "method"
           [shape "grpc-method" "operation" ["package", "constructor", "client", "method", "operation"],
             shape "grpc-method" "operation"

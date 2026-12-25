@@ -86,7 +86,8 @@ out.mkdir()
 (out / "snapshot.jsonl").write_text('{"kind":"snapshot"}\\n')
 for phase in ["fetch", "read blobs", "assemble", "write"] + [
         f"{k} {p}" for k in ["select", "run"] for p in [
-            "GhaUses", "GoEnv", "GoGrpcStub", "GoImport", "GoMod", "LeanImport", "ProtoRpc", "ToyRequire"]]:
+            "GhaUses", "GoEnv", "GoGrpcClient", "GoGrpcServer", "GoGrpcStub", "GoImport", "GoMod",
+            "LeanImport", "ProtoRpc", "ToyRequire"]]:
     print(f"mitos-run: phase {phase}: 1 ms")
 print("mitos-run: 0 files, 0 failed, 0 skipped, 0 excluded, 0 observations, 0 edges, 0 unresolved, exit 0")
 """)
@@ -94,7 +95,7 @@ print("mitos-run: 0 files, 0 failed, 0 skipped, 0 excluded, 0 observations, 0 ed
     mounts = [(root / "src", "/src", False)]
     job = dict(mode="first", pair=1, side="base")
     row = scan(Path("/usr"), mounts, root, job, False, plugins, record)
-    assert len(row["phasesMs"]) == 20
+    assert len(row["phasesMs"]) == 24
     assert row["evidence"]["answersSha256"] == hashlib.sha256(b"the answers\n").hexdigest()
 
     def refuse(rows, log, why):

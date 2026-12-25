@@ -54,6 +54,9 @@ digest. `LeanImport` joined later and reads none of the inputs, neither here nor
 profile: the sample has no `.lean` file, and neither do the 13 pinned trees of
 [run/repos.tsv](../../run/repos.tsv). `GoGrpcStub` and `ProtoRpc` joined after it and read none of
 the sample's inputs either: the sample's names end in `.go`, not in `.pb.go` or `.proto`.
+`GoGrpcClient` and `GoGrpcServer` read all 193 `.go` files, so the sample now has 776 combinations and
+1,519 facts: 138 `go.method`, 8 `grpc.client-call`, 2 `grpc.raw-call` and one `grpc.registration-gap`
+more. No rule reads these, so the edges and the unresolved rows stay the same.
 
 | File | SHA-256 |
 | --- | --- |
