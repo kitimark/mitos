@@ -1,5 +1,6 @@
 module
 
+import all Batteries.Data.Except
 public import MitosGate.CheatsRun
 public import MitosGate.DecideList
 public import MitosGate.IndexMod
@@ -79,16 +80,6 @@ structure VerifyFlags where
 
 @[expose] def parseVerifyArgs (args : List String) : Except String VerifyFlags :=
   parseVerifyGo args {}
-
-def decExcept [DecidableEq ε] [DecidableEq α] : (a b : Except ε α) → Decidable (a = b)
-  | .ok a, .ok b =>
-    if h : a = b then isTrue (congrArg Except.ok h) else isFalse (fun he => h (Except.ok.inj he))
-  | .error a, .error b =>
-    if h : a = b then isTrue (congrArg Except.error h) else isFalse (fun he => h (Except.error.inj he))
-  | .ok _, .error _ => isFalse (by intro h; cases h)
-  | .error _, .ok _ => isFalse (by intro h; cases h)
-
-local instance [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α) := decExcept
 
 theorem parseVerifyRejectsOptionAfterDir :
     parseVerifyArgs ["--job", "gate-tests=success", "--shards", "3", "d0", "--prefix", "x"] =

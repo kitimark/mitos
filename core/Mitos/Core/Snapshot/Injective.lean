@@ -141,18 +141,7 @@ theorem joined_eq (vs : List J) :
 
 theorem append_break_inj {a b r t : List Char} (ha : '\n' ∉ a) (hb : '\n' ∉ b)
     (h : a ++ '\n' :: r = b ++ '\n' :: t) : a = b ∧ r = t := by
-  induction a generalizing b with
-  | nil =>
-    cases b with
-    | nil => exact ⟨rfl, (List.cons.inj h).2⟩
-    | cons y b => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) hb
-  | cons x a ih =>
-    cases b with
-    | nil => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) ha
-    | cons y b =>
-      simp only [List.cons_append, List.cons.injEq, List.mem_cons, not_or] at h ha hb
-      obtain ⟨h1, h2⟩ := ih ha.2 hb.2 h.2
-      exact ⟨by rw [h.1, h1], h2⟩
+  rcases List.append_eq_append_iff.1 h with ⟨c, rfl, hc⟩ | ⟨c, rfl, hc⟩ <;> cases c <;> simp_all
 
 /-- The bytes say where each line ends, given that a text has one value
 (`Mitos.Proofs.JsonText.denotes_unique`). -/

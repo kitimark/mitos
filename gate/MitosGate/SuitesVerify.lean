@@ -351,36 +351,30 @@ theorem checkSlot_ok_iff (dirPrefix : String) (expectedId : CheckoutIdentity)
       rw [hlen] at hev
       simp [checkSlot, hver, hid, hmod, hres, hlen, hrm, hev, rowsMatch_map_path hrm]
 
+/-- The aggregate of the shards accepts, and `covered` is what it covers. -/
+private abbrev covers (i : VerifyInput) (covered : List String) : Prop :=
+  ShardAggregate.verify { itemId := (·.path), checkSlot := checkSlot i.dirPrefix i.expectedId }
+    { jobs := i.jobs, count := i.count, inventory := i.inventory, shards := i.shards } =
+      .accept covered
+
+private theorem verdict_eq_accept_iff {i : VerifyInput} {n c : Nat} :
+    verdict i = .accept n c ↔ i.count ≠ 0 ∧ i.shards.length = i.count ∧
+      i.parentEntries.length = i.count ∧
+      sameNames i.parentEntries ((List.range i.count).map (expectedDirName i.dirPrefix)) = true ∧
+      ∃ covered, covers i covered ∧ covered.length = n ∧ i.count = c := by
+  unfold verdict covers
+  repeat' split
+  all_goals grind
+
 private theorem verdict_eq_accept_length {i : VerifyInput} {n c : Nat}
     (h : verdict i = .accept n c) :
     n = i.inventory.length ∧ c = i.count := by
-  unfold verdict at h
-  cases hcnt : (i.count == 0 || i.shards.length != i.count) with
-  | true => simp [hcnt] at h
-  | false =>
-    simp only [hcnt, Bool.false_eq_true, ↓reduceIte] at h
-    cases hplen : (i.parentEntries.length != i.count) with
-    | true => simp [hplen] at h
-    | false =>
-      simp only [hplen, Bool.false_eq_true, ↓reduceIte] at h
-      cases hpar : sameNames i.parentEntries ((List.range i.count).map (expectedDirName i.dirPrefix)) with
-      | false => simp [hpar] at h
-      | true =>
-        simp only [hpar, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-        cases hv : ShardAggregate.verify
-            { itemId := (·.path), checkSlot := checkSlot i.dirPrefix i.expectedId }
-            { jobs := i.jobs, count := i.count, inventory := i.inventory, shards := i.shards } with
-        | reject why => simp [hv] at h
-        | accept covered =>
-          simp only [hv] at h
-          injection h with hn hc
-          rcases (ShardAggregate.verify_eq_accept_iff _ _ covered).1 hv with
-            ⟨_, _, _, _, _, _, rec, _, _, _, hsame, hcov⟩
-          have hsame' := (sameNames_iff rec.flatten (i.inventory.map (·.path))).1 hsame
-          have hperm := (List.perm_ext_iff_of_nodup hsame'.1 hsame'.2.1).2 hsame'.2.2
-          have hlen : covered.length = i.inventory.length := by
-            rw [hcov, hperm.length_eq, List.length_map]
-          exact ⟨hn.symm.trans hlen, hc.symm⟩
+  obtain ⟨-, -, -, -, covered, hv, rfl, rfl⟩ := verdict_eq_accept_iff.1 h
+  obtain ⟨_, _, _, _, _, _, rec, _, _, _, hsame, hcov⟩ :=
+    (ShardAggregate.verify_eq_accept_iff _ _ covered).1 hv
+  have hsame' := (sameNames_iff rec.flatten (i.inventory.map (·.path))).1 hsame
+  have hperm := (List.perm_ext_iff_of_nodup hsame'.1 hsame'.2.1).2 hsame'.2.2
+  exact ⟨by rw [hcov, hperm.length_eq, List.length_map], rfl⟩
 
 theorem verifyAccepts (i : VerifyInput) :
     verdict i = .accept i.inventory.length i.count ↔
@@ -403,29 +397,14 @@ theorem verifyAccepts (i : VerifyInput) :
     { jobs := i.jobs, count := i.count, inventory := i.inventory, shards := i.shards }
   constructor
   · intro h
-    unfold verdict at h
-    cases hcnt : (i.count == 0 || i.shards.length != i.count) with
-    | true => simp [hcnt] at h
-    | false =>
-      simp only [hcnt, Bool.false_eq_true, ↓reduceIte] at h
-      cases hplen : (i.parentEntries.length != i.count) with
-      | true => simp [hplen] at h
-      | false =>
-        simp only [hplen, Bool.false_eq_true, ↓reduceIte] at h
-        cases hpar : sameNames i.parentEntries ((List.range i.count).map (expectedDirName i.dirPrefix)) with
-        | false => simp [hpar] at h
-        | true =>
-          simp only [hpar, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-          cases hv : ShardAggregate.verify policy aggIn with
-          | reject why => simp [policy, aggIn, hv] at h
-          | accept covered =>
-            rcases (ShardAggregate.verify_eq_accept_iff policy aggIn covered).1 hv with
-              ⟨hjobs, hpos, hslen, hinv, hnd, hemp, recByShard, hlen, hslots, _, _, _⟩
-            refine ⟨rfl, hjobs, hpos, hslen, hinv, hnd, hemp, fun k hk => ?_⟩
-            rcases hslots k hk with ⟨slot, hs, hchk⟩
-            rcases (checkSlot_ok_iff _ _ _ _ _ _ _).1 hchk with
-              ⟨rec, files, rfl, hver, hid, hmod, hres, hrm, hev, _⟩
-            exact ⟨rec, files, hs, hver, hid, hmod, hres, hrm, hev⟩
+    obtain ⟨-, -, -, hpar, covered, hv, -, -⟩ := verdict_eq_accept_iff.1 h
+    obtain ⟨hjobs, hpos, hslen, hinv, hnd, hemp, recByShard, hlen, hslots, _, _, _⟩ :=
+      (ShardAggregate.verify_eq_accept_iff policy aggIn covered).1 hv
+    refine ⟨hpar, hjobs, hpos, hslen, hinv, hnd, hemp, fun k hk => ?_⟩
+    obtain ⟨slot, hs, hchk⟩ := hslots k hk
+    obtain ⟨rec, files, rfl, hver, hid, hmod, hres, hrm, hev, _⟩ :=
+      (checkSlot_ok_iff _ _ _ _ _ _ _).1 hchk
+    exact ⟨rec, files, hs, hver, hid, hmod, hres, hrm, hev⟩
   · rintro ⟨hpar, hjobs, hpos, hslen, hinv, hnd, hemp, hslots⟩
     let recByShard : List (List String) :=
       (List.range i.count).map fun k => (byMod i.inventory i.count k).map (·.path)
@@ -458,17 +437,8 @@ theorem verifyAccepts (i : VerifyInput) :
     have hparPerm := (List.perm_ext_iff_of_nodup hpar'.1 hpar'.2.1).2 hpar'.2.2
     have hparLen : i.parentEntries.length = i.count := by
       simpa [List.length_map, List.length_range] using hparPerm.length_eq
-    have hcntNe : i.count ≠ 0 := Nat.ne_of_gt hpos
-    show (if i.count == 0 || i.shards.length != i.count then
-      VerifyVerdict.reject .badCount
-      else if i.parentEntries.length != i.count then
-      VerifyVerdict.rejectParentLayout
-      else if !sameNames i.parentEntries ((List.range i.count).map (expectedDirName i.dirPrefix)) then
-      VerifyVerdict.rejectParentLayout
-      else match ShardAggregate.verify policy aggIn with
-      | .accept covered => .accept covered.length i.count
-      | .reject why => .reject why) = .accept i.inventory.length i.count
-    simp [hcntNe, hslen, hparLen, hpar, hv, hflatLen]
+    exact verdict_eq_accept_iff.2
+      ⟨Nat.ne_of_gt hpos, hslen, hparLen, hpar, _, hv, hflatLen, rfl⟩
 
 theorem verifyAccepts_covers_all_zero_exit {i : VerifyInput} {n c : Nat}
     (h : verdict i = .accept n c) (spec : SuiteEntry) (hmem : spec ∈ i.inventory) :

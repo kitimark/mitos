@@ -36,18 +36,7 @@ def list (f : α → String) (l : List α) : String := nat l.length ++ items f l
 
 private theorem colon_split {a b s t : List Char} (ha : ':' ∉ a) (hb : ':' ∉ b)
     (h : a ++ ':' :: s = b ++ ':' :: t) : a = b ∧ s = t := by
-  induction a generalizing b with
-  | nil =>
-    cases b with
-    | nil => exact ⟨rfl, (List.cons.inj h).2⟩
-    | cons y b => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) hb
-  | cons x a ih =>
-    cases b with
-    | nil => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) ha
-    | cons y b =>
-      simp only [List.cons_append, List.cons.injEq, List.mem_cons, not_or] at h ha hb ⊢
-      have := ih ha.2 hb.2 h.2
-      exact ⟨⟨h.1, this.1⟩, this.2⟩
+  rcases List.append_eq_append_iff.1 h with ⟨c, rfl, hc⟩ | ⟨c, rfl, hc⟩ <;> cases c <;> simp_all
 
 private theorem colon_not_mem (n : Nat) : ':' ∉ (toString n).toList := by
   intro h
