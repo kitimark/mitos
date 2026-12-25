@@ -1,8 +1,7 @@
 module
 
 public import Mitos.Core
-public import Models.GoFiles
-public import Models.GoLex
+public import Models.GoImportSection
 
 @[expose] public section
 
@@ -38,45 +37,14 @@ An argument that is not one literal (`"A" + "B"`, a variable, two arguments) is 
 
 namespace Models.GoEnv
 
-open Models.GoLex
+open Models.GoLex Models.GoImportSection
 
-/-- A `.go` file, in the class the Go file policy gives its path. -/
-def classify (path : String) : Mitos.FileClass :=
-  if ".go".toList.isSuffixOf path.toList then GoFiles.policy path else .other
-
-theorem classify_cases :
-    ["main.go", "pkg/server_test.go", "internal/gen/x.go", "examples/x.go", "api/x.pb.go",
-      "vendor/a/x.go", "testdata/x.go", "_x/x.go", "go.mod", "vendor/modules.txt", "main.go.orig",
-      "go", "x.gox", "README"].map classify =
-    [.read .source, .read .test, .read .source, .read .example, .read .generated,
-      .excluded .vendored, .excluded .testdata, .excluded .ignored, .other, .other, .other,
-      .other, .other, .other] := by
-  decide
-
-/-- Every `.go` path is read or its exclusion is named. -/
-theorem classify_eq_other_iff {path : String} :
-    classify path = .other ↔ ".go".toList.isSuffixOf path.toList = false := by
-  unfold classify
-  cases ".go".toList.isSuffixOf path.toList
-  · simp only [Bool.false_eq_true, ite_false]
-  · simp only [ite_true, GoFiles.policy_ne_other, Bool.true_eq_false]
+/-- The class that the Go file policy gives the path. -/
+def classify (path : String) : Mitos.FileClass := GoImportSection.classify path
 
 def readers : List (List Char) := ["Getenv".toList, "LookupEnv".toList]
 
 def Token.isReader (t : Token) : Bool := t.kind == .ident && decide (t.text ∈ readers)
-
-def Token.isAlias (t : Token) : Bool := (t.kind == .ident && !t.isWord "import") || t.isPunct '.'
-
-/-- The token at position `j` is an import path: a string literal that follows `import`, or
-`import` and an alias, or that sits in the parentheses after an `import` and before their
-closing parenthesis. -/
-abbrev ImportPath (ts : List Token) (j : Nat) : Prop :=
-  ts[j]?.any Token.isString = true ∧
-  ∃ i < j, ts[i]?.any (Token.isWord "import") = true ∧
-    (j = i + 1 ∨
-     (j = i + 2 ∧ ts[i + 1]?.any Token.isAlias = true) ∨
-     (ts[i + 1]?.any (Token.isPunct '(') = true ∧
-       ∀ k < j, i + 1 < k → ts[k]?.any (Token.isPunct ')') = false))
 
 /-- The file gives the package `os` the name `n`: `os` when it imports it with no alias, the
 alias when it has one, and `.` for a dot import. The blank alias `_` is a name here, and
@@ -105,10 +73,6 @@ abbrev EnvCall (ts : List Token) (m : Nat) : Prop :=
     ts[m - 2]?.any (fun t => t.kind == .ident && decide (t.text ≠ ['_'])) = true ∧
     OsName ts (ts[m - 2]?.map Token.text)))
 
-/-- The key of a literal that the model reads. -/
-def Token.path? (t : Token) : Option Stretch :=
-  t.plain?.filter fun p => !p.2.isEmpty
-
 /-- `key` is the key of an environment read of the file `s`. -/
 def Reads (s : List Char) (key : Stretch) : Prop :=
   ∃ m < (tokens s).length, EnvCall (tokens s) m ∧ (tokens s)[m + 2]?.bind Token.path? = some key
@@ -128,11 +92,6 @@ theorem conforms (key : Stretch) : Mitos.Conforms types (observation key) := rfl
 
 theorem site_observation (key : Stretch) :
     Mitos.site? types (observation key) = some ⟨key.1, String.utf8Len key.2⟩ := rfl
-
-/-- A key starts one byte after its opening quote or backquote. -/
-theorem path?_start {t : Token} {key : Stretch} (h : Token.path? t = some key) :
-    key.1 = t.start + 1 :=
-  plain?_start (Option.filter_eq_some_iff.1 h).1
 
 theorem reads_read {s : String} {key : Stretch} (h : Reads s.toList key) :
     Mitos.FieldsRead s (observation key) := by

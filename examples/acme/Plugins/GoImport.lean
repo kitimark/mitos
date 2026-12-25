@@ -14,29 +14,15 @@ before `j` (`Open`). A string literal at `j` is an import path when the token be
 `import`, when the two before it are `import` and an alias, or when a group is open
 (`path_iff`), which is the model's `ImportPath`. The flag for `j + 1` comes from the flag for `j`
 and the tokens at `j - 1` and `j` (`open_succ`), so the pass is linear in the tokens.
+`Open`, `path_iff` and `open_succ` are in `Models.GoImportSection`, which the GoEnv plugin shares.
 -/
 
 namespace GoImport
 
 open Models.GoLex (Token tokens)
+open Models.GoImportSection
 
 abbrev Entry : Type := Models.GoImport.Entry
-
-/-- `import` just before `j`. -/
-def direct (a : Array Token) : Nat → Bool
-  | 0 => false
-  | i + 1 => a[i]?.any (Token.isWord "import")
-
-/-- `import` and an alias just before `j`. -/
-def aliased (a : Array Token) : Nat → Bool
-  | 0 => false
-  | 1 => false
-  | i + 2 => a[i]?.any (Token.isWord "import") && a[i + 1]?.any Models.GoImport.Token.isAlias
-
-/-- `import` at `j - 1` and `(` at `j`: a group opens after `j`. -/
-def opens (a : Array Token) : Nat → Bool
-  | 0 => false
-  | i + 1 => a[i]?.any (Token.isWord "import") && a[i + 1]?.any (Token.isPunct '(')
 
 /-- The alias just before `j`. -/
 def aliasAt (a : Array Token) : Nat → Option Models.GoLex.Stretch
@@ -45,7 +31,7 @@ def aliasAt (a : Array Token) : Nat → Option Models.GoLex.Stretch
 
 /-- What the token `t` at `j` states, when it is an import path. -/
 def entry? (a : Array Token) (j : Nat) (t : Token) : Option Entry :=
-  (Models.GoImport.Token.path? t).map (⟨aliasAt a j, ·⟩)
+  (t.path?).map (⟨aliasAt a j, ·⟩)
 
 /-- The imports at positions `j` and later, with `op` the flag of an open group at `j`. -/
 def scan (a : Array Token) (j : Nat) (op : Bool) : List Entry :=
@@ -60,123 +46,11 @@ termination_by a.size - j
 def extractor : Mitos.Extractor where
   run s := (scan (tokens s.toList).toArray 0 false).map Models.GoImport.observation
 
-/-- An import group is open at `j`: an `import (` before `j` with no `)` between its `(` and `j`. -/
-def Open (ts : List Token) (j : Nat) : Prop :=
-  ∃ i, i + 1 < j ∧ ts[i]?.any (Token.isWord "import") = true ∧
-    ts[i + 1]?.any (Token.isPunct '(') = true ∧
-    ∀ k, i + 1 < k → k < j → ts[k]?.any (Token.isPunct ')') = false
-
-theorem open_zero (ts : List Token) : ¬ Open ts 0 := by
-  rintro ⟨i, h, -⟩
-  omega
-
-theorem opens_open {ts : List Token} {j : Nat} (h : opens ts.toArray j = true) :
-    Open ts (j + 1) := by
-  cases j with
-  | zero => simp [opens] at h
-  | succ i =>
-    simp only [opens, List.getElem?_toArray, Bool.and_eq_true] at h
-    exact ⟨i, by omega, h.1, h.2, fun k h1 h2 => by omega⟩
-
-theorem open_succ (ts : List Token) (j : Nat) (hj : j < ts.length) (op : Bool)
-    (hop : op = true ↔ Open ts j) :
-    (opens ts.toArray j || (op && !(ts.toArray[j]'(by simpa using hj)).isPunct ')')) = true ↔
-      Open ts (j + 1) := by
-  simp only [List.getElem_toArray]
-  have hget : ts[j]? = some ts[j] := List.getElem?_eq_getElem hj
-  cases hc : ts[j].isPunct ')' with
-  | true =>
-    simp only [Bool.not_true, Bool.and_false, Bool.or_false]
-    constructor
-    · exact opens_open
-    · rintro ⟨i, hi, himp, hpar, hno⟩
-      rcases Nat.lt_or_ge (i + 1) j with h | h
-      · have := hno j h (by omega)
-        rw [hget] at this
-        simp [hc] at this
-      · have : j = i + 1 := by omega
-        subst this
-        simp only [opens, List.getElem?_toArray, himp, hpar, Bool.and_self]
-  | false =>
-    simp only [Bool.not_false, Bool.and_true, Bool.or_eq_true, hop]
-    constructor
-    · rintro (ho | ⟨i, hi, himp, hpar, hno⟩)
-      · exact opens_open ho
-      · refine ⟨i, by omega, himp, hpar, fun k h1 h2 => ?_⟩
-        rcases Nat.lt_or_ge k j with h | h
-        · exact hno k h1 h
-        · have : k = j := by omega
-          subst this
-          rw [hget]
-          exact hc
-    · rintro ⟨i, hi, himp, hpar, hno⟩
-      rcases Nat.lt_or_ge (i + 1) j with h | h
-      · exact Or.inr ⟨i, h, himp, hpar, fun k h1 h2 => hno k h1 (by omega)⟩
-      · left
-        have : j = i + 1 := by omega
-        subst this
-        simp only [opens, List.getElem?_toArray, himp, hpar, Bool.and_self]
-
-theorem not_punct_of_string {t : Token} {c : Char} (h : t.isString = true) :
-    t.isPunct c = false := by
-  unfold Token.isString at h
-  unfold Token.isPunct
-  cases hk : t.kind <;> simp_all
-
-/-- The scan's test at `j` is the model's `ImportPath`. -/
-theorem path_iff (ts : List Token) (j : Nat) (hj : j < ts.length) (op : Bool)
-    (hop : op = true ↔ Open ts j) :
-    Models.GoImport.ImportPath ts j ↔
-      (ts[j].isString && (direct ts.toArray j || aliased ts.toArray j || op)) = true := by
-  have hget : ts[j]? = some ts[j] := List.getElem?_eq_getElem hj
-  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, hop]
-  constructor
-  · rintro ⟨hstr, i, hi, himp, hcase⟩
-    rw [hget] at hstr
-    have hstr' : ts[j].isString = true := hstr
-    refine ⟨hstr', ?_⟩
-    rcases hcase with rfl | ⟨rfl, hal⟩ | ⟨hpar, hno⟩
-    · left; left
-      simp only [direct, List.getElem?_toArray]
-      exact himp
-    · left; right
-      simp only [aliased, List.getElem?_toArray, himp, hal, Bool.and_self]
-    · right
-      refine ⟨i, ?_, himp, hpar, fun k h1 h2 => hno k h2 h1⟩
-      rcases Nat.lt_or_ge (i + 1) j with h | h
-      · exact h
-      · exfalso
-        have : j = i + 1 := by omega
-        subst this
-        rw [hget] at hpar
-        have hp : ts[i + 1].isPunct '(' = true := hpar
-        rw [not_punct_of_string hstr'] at hp
-        exact Bool.false_ne_true hp
-  · rintro ⟨hstr, (hd | ha) | ho⟩
-    · refine ⟨by rw [hget]; exact hstr, ?_⟩
-      cases j with
-      | zero => simp [direct] at hd
-      | succ i =>
-        simp only [direct, List.getElem?_toArray] at hd
-        exact ⟨i, by omega, hd, Or.inl rfl⟩
-    · refine ⟨by rw [hget]; exact hstr, ?_⟩
-      cases j with
-      | zero => simp [aliased] at ha
-      | succ j =>
-        cases j with
-        | zero => simp [aliased] at ha
-        | succ i =>
-          simp only [aliased, List.getElem?_toArray, Bool.and_eq_true] at ha
-          exact ⟨i, by omega, ha.1, Or.inr (Or.inl ⟨rfl, ha.2⟩)⟩
-    · refine ⟨by rw [hget]; exact hstr, ?_⟩
-      obtain ⟨i, hi, himp, hpar, hno⟩ := ho
-      exact ⟨i, by omega, himp, Or.inr (Or.inr ⟨hpar, fun k h2 h1 => hno k h1 h2⟩)⟩
-
 /-- The imports the scan gives from `j` on are those of the import paths at `j` and later. -/
 theorem mem_scan (ts : List Token) (j : Nat) (op : Bool) (hop : op = true ↔ Open ts j)
     (e : Entry) :
     e ∈ scan ts.toArray j op ↔
-      ∃ i, j ≤ i ∧ i < ts.length ∧ Models.GoImport.ImportPath ts i ∧
+      ∃ i, j ≤ i ∧ i < ts.length ∧ ImportPath ts i ∧
         Models.GoImport.entryAt ts i = some e := by
   rw [scan]
   split
@@ -189,7 +63,7 @@ theorem mem_scan (ts : List Token) (j : Nat) (op : Bool) (hop : op = true ↔ Op
         List.getElem?_eq_getElem hj']
     have hhere : e ∈ (if (ts[j].isString && (direct ts.toArray j || aliased ts.toArray j || op))
           then (entry? ts.toArray j ts[j]).toList else []) ↔
-        Models.GoImport.ImportPath ts j ∧ Models.GoImport.entryAt ts j = some e := by
+        ImportPath ts j ∧ Models.GoImport.entryAt ts j = some e := by
       rw [path_iff ts j hj' op hop, hb]
       by_cases hc : (ts[j].isString && (direct ts.toArray j || aliased ts.toArray j || op)) = true
       · rw [ite_eq_left hc]
@@ -215,7 +89,7 @@ termination_by ts.length - j
 theorem entry?_start {a : Array Token} {j : Nat} {t : Token} {e : Entry}
     (h : entry? a j t = some e) : e.path.1 = t.start + 1 := by
   obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
-  exact Models.GoImport.path?_start hp
+  exact Models.GoLex.path?_start hp
 
 theorem mem_scan_index (a : Array Token) (j : Nat) (op : Bool) (e : Entry)
     (h : e ∈ scan a j op) :
