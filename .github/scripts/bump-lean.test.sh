@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# bump-lean.test.sh               the cases that need no build, in the rules job on every run
+# bump-lean.test.sh --planner     every other case, on the built gate's planner, about 40 s
+# With --if-changed, a pull request that changes no file these cases read skips them. Every other run
+# takes them, so the daily run on main does.
 set -euo pipefail
 export LC_ALL=C
 
@@ -727,6 +731,8 @@ check_workflow() {
     || { printf 'canary must build the lint libraries before judging cheats\n' >&2; return 1; }
   grep -qE '^  step "[^"]*" \.github/scripts/bump-lean\.test\.sh$' "$lanes" \
     || { printf 'CI does not run the bump test (ci-lane.sh rules)\n' >&2; return 1; }
+  grep -qE '^  step "[^"]*" \.github/scripts/bump-lean\.test\.sh --planner --if-changed$' "$lanes" \
+    || { printf 'CI does not run the planner cases (ci-lane.sh core)\n' >&2; return 1; }
 }
 
 run_case() {
@@ -765,7 +771,13 @@ if [[ $# == 0 ]]; then
   run_case "failed discovery never installs or rewrites a partial list" case_failed_find
   exit "$fail"
 fi
-[[ $# == 1 && $1 == --planner ]]
+[[ $1 == --planner && ( $# == 1 || ( $# == 2 && $2 == --if-changed ) ) ]]
+if [[ ${2:-} == --if-changed && ${GITHUB_EVENT_NAME:-} == pull_request ]] &&
+  git -C "$root" diff --quiet HEAD^1 HEAD -- .github/scripts/{bump-lean,bump-lean.test,install-elan,install-toolchains}.sh \
+    gate/MitosGate/Upgrade.lean '*lean-toolchain' '*lake-manifest.json' '*lakefile.toml'; then
+  echo 'No upgrade file changed, so the planner cases are left to the daily run on main.'
+  exit 0
+fi
 unset VERSION MITOS_UPGRADE_SEAL
 prefix=$(lean --print-prefix)
 lib=$root/.lake/build/lib/lean
