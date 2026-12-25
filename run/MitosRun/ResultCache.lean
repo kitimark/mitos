@@ -126,18 +126,24 @@ covers the worker harness. Change the version when the meaning of an entry chang
 def header (plugin inputs gate : String) : String :=
   s!"mitos-results-v2 {plugin} {inputs} {gate}"
 
+/-- The marks of one saved result, as text. -/
+def marksText (ms : List Run.Mark) : String := (Json.arr (ms.toArray.map markJson)).compress
+
+def readMarks (text : String) : Except String (List Run.Mark) := do
+  (← (← Json.parse text).getArr?).toList.mapM parseMark
+
+/-- One line of an entry: the digest of the file's bytes, then its marks. -/
+def readLine (types : List ObsType) (line : String) : Except String (String × List Run.Mark) := do
+  let key := (line.take 64).toString
+  unless validDigest key do throw "bad content digest"
+  let ms ← readMarks (line.drop 64).toString
+  if (marksProblem types ms).isSome then throw "invalid marks"
+  return (key, ms)
+
 def decode (types : List ObsType) (expected text : String) : Except String Index := do
-  let first :: lines := text.splitOn "\n" | throw "empty entry"
+  let first :: lines := (text.split '\n').toList.map (·.copy) | throw "empty entry"
   unless first == expected do throw "different inputs"
-  let mut index : Index := {}
-  for line in lines do
-    let key := (line.take 64).toString
-    unless validDigest key do throw "bad content digest"
-    let json ← Json.parse (line.drop 64).toString
-    let ms ← (← json.getArr?).toList.mapM parseMark
-    if (marksProblem types ms).isSome then throw "invalid marks"
-    index := index.insert key ms
-  return index
+  return .ofList (← lines.mapM (readLine types))
 
 /-- Only store successful responses with readable spans, including empty successes. -/
 def reusable (types : List ObsType) (src : Source) (ms : List Run.Mark) : Bool :=
@@ -147,14 +153,58 @@ theorem reusable_iff (types : List ObsType) (src : Source) (ms : List Run.Mark) 
     reusable types src ms ↔ marksProblem types ms = none ∧ ∀ m ∈ ms, reads src.text m := by
   simp [reusable, problem_eq_none_iff]
 
+/-- What an entry holds: the content key and the marks of each reusable row. -/
+def saved (types : List ObsType) (keys : List String) (rows : List Row) :
+    List (String × List Run.Mark) :=
+  (keys.zip rows).filterMap fun (key, row) =>
+    match row.ends with
+    | .read ms => if reusable types row.src ms then some (key, ms) else none
+    | _ => none
+
 def encode (types : List ObsType) (context : String) (keys : List String) (rows : List Row) :
-    String := Id.run do
-  let mut parts := #[context]
-  for key in keys, row in rows do
-    if let .read ms := row.ends then
-      if reusable types row.src ms then
-        parts := parts.push ("\n" ++ key ++ (Json.arr (ms.toArray.map markJson)).compress)
-  return String.join parts.toList
+    String :=
+  "\n".intercalate (context :: (saved types keys rows).map fun (key, ms) => key ++ marksText ms)
+
+theorem mem_saved {types : List ObsType} {keys : List String} {rows : List Row} {key : String}
+    {ms : List Run.Mark} : (key, ms) ∈ saved types keys rows ↔
+      ∃ row, (key, row) ∈ keys.zip rows ∧ row.ends = .read ms ∧ reusable types row.src ms := by
+  simp only [saved, List.mem_filterMap, Prod.exists]
+  grind
+
+/-- What the round trip needs of Lean's JSON printer and parser, which are `partial`, so no theorem can
+unfold them: the text of the marks is one line and reads back as the same marks. `RunTest` checks it
+for every character and for large numbers. -/
+def JsonExact (ms : List Run.Mark) : Prop :=
+  '\n' ∉ (marksText ms).toList ∧ readMarks (marksText ms) = .ok ms
+
+theorem readLine_saved {types : List ObsType} {key : String} {ms : List Run.Mark}
+    (hk : validDigest key) (hp : marksProblem types ms = none) (json : JsonExact ms) :
+    readLine types (key ++ marksText ms) = .ok (key, ms) := by
+  have hl : key.toList.length = 64 := by simp_all [validDigest, String.length_toList]
+  have ht : ((key ++ marksText ms).take 64).copy = key := by simp [← String.toList_inj, ← hl]
+  have hd : ((key ++ marksText ms).drop 64).copy = marksText ms := by
+    simp [← String.toList_inj, ← hl]
+  simp [readLine, ht, hd, hk, hp, json.2, bind_ok, pure, Except.pure]
+
+/-- **An entry reads back as exactly what was saved.** When two rows share a key, the later one wins.
+`run` passes a context of names and digests, and keys that `validDigest` checked. -/
+theorem decode_encode {types : List ObsType} {context : String} {keys : List String}
+    {rows : List Row} (hc : '\n' ∉ context.toList) (hk : ∀ k ∈ keys, validDigest k)
+    (json : ∀ x ∈ saved types keys rows, JsonExact x.2) :
+    decode types context (encode types context keys rows) = .ok (.ofList (saved types keys rows)) := by
+  have ok : ∀ x ∈ saved types keys rows, validDigest x.1 ∧ marksProblem types x.2 = none := fun x h => by
+    obtain ⟨row, hm, -, hr⟩ := mem_saved.1 h
+    exact ⟨hk _ (List.of_mem_zip hm).1, ((reusable_iff ..).1 hr).1⟩
+  have split : ((encode types context keys rows).split '\n').toList.map (·.copy) =
+      context :: (saved types keys rows).map fun (key, ms) => key ++ marksText ms := by
+    refine (String.toList_split_intercalate ?_).trans (ite_eq_right (by simp))
+    simp only [List.forall_mem_cons, List.forall_mem_map, String.toList_append, List.mem_append, not_or]
+    refine ⟨hc, fun x hx => ⟨fun h => ?_, (json x hx).1⟩⟩
+    have := (ok x hx).1
+    simp only [validDigest, String.all_bool_eq, Bool.and_eq_true, List.all_eq_true] at this
+    exact absurd (this.2 _ h) (by decide)
+  have lines := mapM_cells fun x hx => readLine_saved (ok x hx).1 (ok x hx).2 (json x hx)
+  simp [decode, split, lines, bind_ok, pure, Except.pure]
 
 /-- Check a private copy so a concurrent publication cannot change bytes between hashing
 and parsing. The checksum detects damage. The directory must be trusted by the caller. -/
@@ -189,6 +239,43 @@ def lookup (plugin : Plugin) (index : Index) (src : Source) (key : String) : Opt
   let ms ← index[key]?
   guard (reusable plugin.types src ms)
   return judgeOne plugin src ⟨src.work, "ok", ms⟩
+
+theorem mem_of_getElem?_ofList {α : Type} {l : List (String × α)} {key : String} {a : α}
+    (h : (Std.HashMap.ofList l)[key]? = some a) : (key, a) ∈ l := by
+  rw [Std.HashMap.ofList_eq_insertMany_empty, Std.HashMap.getElem?_insertMany_list] at h
+  obtain ⟨x, hx, h⟩ := List.exists_of_findSome?_eq_some (by simpa using h)
+  grind
+
+/-- **A later scan of the same bytes gets the row that the worker's own answer would give it.** `same`
+says that rows with one key hold one list of marks. -/
+theorem lookup_saved {plugin : Plugin} {keys : List String} {rows : List Row} {key : String}
+    {src now : Source} {r : Ran} {ms : List Run.Mark}
+    (hm : (key, judgeOne plugin src r) ∈ keys.zip rows) (he : (judgeOne plugin src r).ends = .read ms)
+    (same : ∀ ms', (key, ms') ∈ saved plugin.types keys rows → ms' = ms) (ht : now.text = src.text) :
+    lookup plugin (.ofList (saved plugin.types keys rows)) now key = some (judgeOne plugin now r) := by
+  obtain ⟨rfl, hs, hp⟩ := judgeOne_read_iff.1 he
+  have mem := mem_saved.2 ⟨_, hm, he, Option.isNone_iff_eq_none.2 hp⟩
+  obtain ⟨ms, hi⟩ := Std.HashMap.mem_iff_isSome_getElem?.1 (Std.HashMap.mem_ofList.2
+    (List.contains_iff_mem.2 (List.mem_map_of_mem mem))) |> Option.isSome_iff_exists.1
+  obtain rfl := same ms (mem_of_getElem?_ofList hi)
+  simp [lookup, hi, reusable, judgeOne, ht, hs, hp]
+
+/-- Every hit is a row that was saved under that key, moved to this source. -/
+theorem saved_of_lookup {plugin : Plugin} {keys : List String} {rows : List Row} {key : String}
+    {now : Source} {row : Row}
+    (h : lookup plugin (.ofList (saved plugin.types keys rows)) now key = some row) :
+    ∃ old, (key, old) ∈ keys.zip rows ∧ row = ⟨plugin.name, now, old.ends⟩ := by
+  cases hi : (Std.HashMap.ofList (saved plugin.types keys rows))[key]? with
+  | none => simp [lookup, hi] at h
+  | some ms =>
+    obtain ⟨old, hm, he, -⟩ := mem_saved.1 (mem_of_getElem?_ofList hi)
+    by_cases hr : reusable plugin.types now ms
+    · obtain rfl : judgeOne plugin now ⟨now.work, "ok", ms⟩ = row := by simpa [lookup, hi, hr] using h
+      have : (judgeOne plugin now ⟨now.work, "ok", ms⟩).ends = .read ms :=
+        judgeOne_read_iff.2 ⟨rfl, rfl, Option.isNone_iff_eq_none.1 hr⟩
+      exact ⟨old, hm, by rw [he, ← this]; rfl⟩
+    · simp [lookup, hi, hr] at h
+      cases h
 
 /-- IO glue. Keep selection and admission on both paths. Cache failures never catch an
 extraction error. Publish only when there were misses. -/
