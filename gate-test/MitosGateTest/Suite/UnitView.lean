@@ -38,7 +38,8 @@ def small (root : FilePath) : IO Unit := do
   discard <| Workspace.git root #["add", "-A"]
   discard <| Workspace.git root #["commit", "-qm", "all"]
 
-def views (gate : FilePath) : CheckM Unit := IO.FS.withTempDir fun dir => do
+def views (checkout : FilePath) : CheckM Unit := IO.FS.withTempDir fun dir => do
+  let gate := Workspace.gateBin checkout
   let root ← IO.FS.realPath dir
   small root
   plan root "u" [.source "gate/A.lean", .text "gate/gone.lean", .command "lint"]
@@ -54,6 +55,10 @@ def views (gate : FilePath) : CheckM Unit := IO.FS.withTempDir fun dir => do
   let run (c : String) := inView root s!"{gate} {c} 2> /dev/null"
   expectEq "a declared command of the gate runs" (← run "lint gate/A.lean").1 1
   expectEq "another does not" (← run "units check .") (2, "")
+  let undeclared ← Workspace.runGate checkout #["units", "check", "."] (some root)
+    #[(commandsVar, some "lint workflow")]
+  expectEq "the helper that starts the gate gets a refusal" undeclared.exitCode 2
+  expectContains "which names the command" undeclared.stderr "does not declare the command units"
   plan root "u" [.source "gate/A.lean", .text "gate/B.lean", .builds]
   expectEq "a file that is only text comes without what Lake built from it"
     (← inView root "cat gate/B.lean; test -e .lake/build/lib/lean/B.olean") (1, "b")
@@ -108,7 +113,7 @@ def planted (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
 def suite : Suite where
   module := this_module%
   run ctx := do
-    views (Workspace.gateBin (← IO.FS.realPath ctx.root))
+    views (← IO.FS.realPath ctx.root)
     planted ctx
 
 end MitosGateTest.Suite.UnitView
