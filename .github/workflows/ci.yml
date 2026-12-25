@@ -208,6 +208,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -233,6 +234,11 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           tree: artifact
+      - name: Restore matching example build outputs from main
+        if: matrix.lane == 'eval' && github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/scripts/acme-build.py
       - name: Lane ${{ matrix.lane }}
         run: .github/scripts/ci-lane.sh "$LANE"
       - name: Hand the lane's evidence to prove
