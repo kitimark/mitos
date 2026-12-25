@@ -66,7 +66,7 @@ theorem form_of_reaches {i : Nat} {steps : List Rules.Step} {c : List Placed}
   | cons st rest ih =>
     simp only [Rules.reaches, Rules.Gap.stands, Rules.Step.gapped, Bool.or_eq_true,
       List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ⟨x, hx, hi, ⟨hg, -⟩, -⟩ | ⟨x, -, h⟩
+    rcases h with ⟨x, hx, hi, ⟨⟨hg, -⟩, -⟩, -⟩ | ⟨x, -, h⟩
     · exact ⟨x, hx, hi, hg⟩
     · exact ih h
 

@@ -24,24 +24,6 @@ def traceView : View where
   needs := ["call", "client", "import", "wire", "rpc", "registration", "handler", "workload",
     "binding", "connection", "binding.unsupported", "registration.unsupported"]
 
-/-- A chain of `steps`, one observation at a time. -/
-theorem mem_extend_cons {ps : List Placed} {st : Step} {rest : List Step} {c d : List Placed} :
-    d ∈ extend ps (st :: rest) c ↔ ∃ p ∈ ps, st.takes c p = true ∧ d ∈ extend ps rest (c ++ [p]) := by
-  simp [extend, and_assoc]
-
-theorem mem_extend_nil {ps c d : List Placed} : d ∈ extend ps [] c ↔ d = c := by simp [extend]
-
-theorem mem_extend_append {ps : List Placed} {xs ys : List Step} {c d : List Placed} :
-    d ∈ extend ps (xs ++ ys) c ↔ ∃ m ∈ extend ps xs c, d ∈ extend ps ys m := by
-  induction xs generalizing c with
-  | nil => simp [extend]
-  | cons x xs ih => simp only [List.cons_append, mem_extend_cons, ih]; grind
-
-theorem mem_chainsAt {ps : List Placed} {st : Step} {rest : List Step} {p : Placed}
-    {d : List Placed} :
-    d ∈ chainsAt ps (st :: rest) p ↔ st.takes [] p = true ∧ d ∈ extend ps rest [p] := by
-  simp only [chainsAt]; split <;> simp_all
-
 theorem gives_iff {s : Snapshot} {S : Scan} {t : Topic} {env : Option String} {p : Placed}
     {d : Derivation} : Gives (traceView.table s) S t env p d ↔ ∃ q ∈ question t env,
       (trace.asks q p && !p.gap) = true ∧ d.rule ∈ trace.rules q ∧

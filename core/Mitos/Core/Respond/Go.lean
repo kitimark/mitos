@@ -15,17 +15,6 @@ namespace Mitos.Rules
 
 open Run (Placed)
 
-theorem extend_length {ps : List Placed} {steps : List Step} {c d : List Placed}
-    (h : d ∈ extend ps steps c) : d.length = c.length + steps.length := by
-  induction steps generalizing c with
-  | nil => simp_all [extend]
-  | cons st rest ih =>
-    simp only [extend, List.mem_flatMap] at h
-    obtain ⟨p, -, hp⟩ := h
-    have := ih hp
-    simp only [List.length_append, List.length_cons, List.length_nil] at this ⊢
-    omega
-
 /-- A provider ends the support of its answer, and is not the reference itself. -/
 theorem dependency_ends {T : Table} (hT : T.Ok) {ps : List Placed} {s : Placed} {d : Derivation}
     (h : d ∈ derivations T ps .dependency s) :

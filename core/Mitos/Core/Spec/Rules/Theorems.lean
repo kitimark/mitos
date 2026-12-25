@@ -12,6 +12,34 @@ open Run (Placed)
 
 /-! ## Chains -/
 
+/-- A chain of `steps`, one observation at a time. -/
+theorem mem_extend_cons {ps : List Placed} {st : Step} {rest : List Step} {c d : List Placed} :
+    d ∈ extend ps (st :: rest) c ↔ ∃ p ∈ ps, st.takes c p = true ∧ d ∈ extend ps rest (c ++ [p]) := by
+  simp [extend, and_assoc]
+
+theorem mem_extend_nil {ps c d : List Placed} : d ∈ extend ps [] c ↔ d = c := by simp [extend]
+
+theorem mem_extend_append {ps : List Placed} {xs ys : List Step} {c d : List Placed} :
+    d ∈ extend ps (xs ++ ys) c ↔ ∃ m ∈ extend ps xs c, d ∈ extend ps ys m := by
+  induction xs generalizing c with
+  | nil => simp [extend]
+  | cons x xs ih => simp only [List.cons_append, mem_extend_cons, ih]; grind
+
+theorem mem_chainsAt {ps : List Placed} {st : Step} {rest : List Step} {p : Placed}
+    {d : List Placed} :
+    d ∈ chainsAt ps (st :: rest) p ↔ st.takes [] p = true ∧ d ∈ extend ps rest [p] := by
+  simp only [chainsAt]; split <;> simp_all
+
+theorem extend_length {ps : List Placed} {steps : List Step} {c d : List Placed}
+    (h : d ∈ extend ps steps c) : d.length = c.length + steps.length := by
+  induction steps generalizing c with
+  | nil => simp_all [extend]
+  | cons st rest ih =>
+    obtain ⟨p, -, -, hp⟩ := mem_extend_cons.1 h
+    have := ih hp
+    simp only [List.length_append, List.length_cons, List.length_nil] at this ⊢
+    omega
+
 theorem extend_prefix {ps : List Placed} {steps : List Step} {c d : List Placed}
     (h : d ∈ extend ps steps c) : ∃ e, d = c ++ e ∧ ∀ p ∈ e, p ∈ ps := by
   induction steps generalizing c with
@@ -176,7 +204,8 @@ def Skip.Hides (k : Skip) (h : Placed) : Prop :=
 
 /-- `Hides g h` says that the gap observation `g` can stand for the unseen observation `h`. Each
 model says what its own gaps can hide. A table covers that when no step that `h` could take lets `g`
-pass. So a gap type that a step waives, and a gap that `gapOk` turns down, hide nothing there. -/
+pass. So a gap type that a step waives, and a gap that `gapNear` or `gapOk` turns down, hide nothing
+there. -/
 def Table.Covers (T : Table) (Hides : Placed → Placed → Prop) : Prop :=
   ∀ q, ∀ steps ∈ T.paths q, ∀ st ∈ steps.tail, ∀ c g h, g.gap = true → Hides g h →
     st.takes c h = true → st.gapped c g = true
@@ -223,12 +252,18 @@ private theorem stands_of_hidden {S : Scan} {Hides : Placed → Placed → Prop}
       exact .inl (.inr ⟨k, hk, rfl⟩)
     · have h3 := hcov g h hgap hhid ht
       simp only [Step.gapped, Bool.and_eq_true] at h3
-      simp only [Gap.stands, Step.skipped, Bool.or_eq_true, List.any_eq_true]
-      refine .inl ⟨g.obs.type, by simpa using h3.1.2, ?_⟩
       obtain ⟨kr, kp, kt⟩ := k
-      cases kt with
-      | none => rfl
-      | some ts => simpa using hkg.2.2 ts rfl
+      obtain ⟨hr, hp, hty⟩ := hkg
+      simp only [Gap.stands, Step.skipped, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true]
+      refine .inl ⟨⟨g.obs.type, by simpa using h3.1.1.2, ?_⟩, ?_⟩
+      · cases kt with
+        | none => rfl
+        | some ts => simpa using hty ts rfl
+      · cases kp with
+        | none => rfl
+        | some p =>
+          dsimp only at hr
+          simpa [← hr, ← hp p rfl] using h3.1.2
 
 private theorem extend_hidden {S : Scan} {Hides : Placed → Placed → Prop} {hs : List Placed}
     (hh : S.Hidden Hides hs) {steps : List Step} {c : List Placed}

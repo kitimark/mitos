@@ -143,6 +143,9 @@ this order.
 (#1311). Its rules are small positive relations over observations, each a pure function with a
 specification. It adds a result when its own premises hold. Avoid rules that choose a
 winner because some other candidate is absent.
+[The rules of a gRPC trace](../core/Mitos/Core/Spec/Rules/Grpc.lean) answer four of the questions
+below, from the call to the operation, its contract, the registrations and the handler's methods. The
+table that ships does not have them yet (#1364).
 
 | Question | Required evidence | Distinct answers |
 |---|---|---|

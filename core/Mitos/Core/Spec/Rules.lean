@@ -63,6 +63,9 @@ structure Step where
   /-- The gap types that can stand for this step, and which gaps of them do. -/
   gaps   : List String := []
   gapOk  : List Placed → Placed → Bool := fun _ _ => true
+  /-- Where such a gap can be. By default anywhere, since the form that unsettles a step can be in
+  another file than the step. -/
+  gapNear : List Placed → (repo path : String) → Bool := fun _ _ _ => true
   /-- The gap types that a review found cannot hide this step. -/
   waived : List String := []
 
@@ -205,16 +208,16 @@ def unlinkedAt (T : Table) (ps : List Placed) (q : Question) (s : Placed) : List
 
 /-! ## Gaps -/
 
-/-- The gap observation `p` could stand for the step after `c`. The step's `near` does not count: the
-form that unsettles a step can be in another file. -/
+/-- The gap observation `p` could stand for the step after `c`. The step's `near` does not count, and its
+`gapNear` does. -/
 def Step.gapped (st : Step) (c : List Placed) (p : Placed) : Bool :=
-  p.gap && st.gaps.contains p.obs.type && st.gapOk c p
+  p.gap && st.gaps.contains p.obs.type && st.gapNear c p.repo p.path && st.gapOk c p
 
-/-- The skipped file could hold this step where the step looks, or anywhere a gap for it. So a file
-that was not read never gives more confidence than the same file read. -/
+/-- The skipped file could hold this step where the step looks, or a gap for it where that can be. So a
+file that was not read never gives more confidence than the same file read. -/
 def Step.skipped (st : Step) (c : List Placed) (k : Skip) : Bool :=
   let may (ts : List String) : Bool := ts.any fun t => k.types.all (·.contains t)
-  may st.gaps || (may st.types && k.path.all (st.near c k.repo))
+  (may st.gaps && k.path.all (st.gapNear c k.repo)) || (may st.types && k.path.all (st.near c k.repo))
 
 def Gap.stands (ps : List Placed) (st : Step) (c : List Placed) : Gap → Bool
   | .form i => ps.any fun p => p.id == i && st.gapped c p
