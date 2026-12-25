@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core
 public import Models.GoGrpcStub
+public import Plugins.Shared.Go.Rows
 public import Std.Data.HashMap.Lemmas
 
 public section
@@ -13,281 +14,22 @@ The model looks each position up from the start of a list, and it scans the whol
 function.
 `run` reads the same tokens into an array and goes over them a fixed number of times:
 
-1. `lexFast` reads the tokens. Its recursion is a loop, so a long literal needs no stack.
+1. `Shared.Go.readTokens` reads the tokens. Its recursion is a loop, so a long literal needs no
+   stack.
 2. `seens` notes for each position the function before it, whether that is a `New…Client`, and
    whether the last declaration keyword is `const`.
 3. `index` keeps, for each name or function, the only position of a kind, which is what the model's
    `one` asks for: the `return &r{`, the calls, the `N =` and the `RegisterService(&d,`.
 4. `entryFast` reads each function's entry with one lookup in place of each scan.
 
-`tokensFast_eq` and `entryFast_eq` state that both steps give what the model's functions give.
+`Shared.Go.readTokens_eq` and `entryFast_eq` state that both steps give what the model's functions
+give.
 -/
 
 open Models.GoLex Models.GoPattern Models.GoGrpcStub
+open Shared.Go (readTokens readTokens_eq row row_eq text text_eq)
 
 namespace GoGrpcStub
-
-/-! ## The lexer -/
-
-def blockFast : List Char → List Char → List Char × List Char
-  | [], acc => (acc.reverse, [])
-  | '*' :: '/' :: rest, acc => (('/' :: '*' :: acc).reverse, rest)
-  | c :: rest, acc => blockFast rest (c :: acc)
-
-theorem blockFast_eq (cs acc : List Char) :
-    blockFast cs acc = (acc.reverse ++ (blockComment cs).1, (blockComment cs).2) := by
-  induction cs generalizing acc with
-  | nil => simp [blockFast, blockComment]
-  | cons c rest ih =>
-    unfold blockFast blockComment
-    split <;> simp_all
-
-def quotedFast (q : Char) : List Char → List Char → Option (List Char × List Char)
-  | [], _ => none
-  | '\\' :: c :: rest, acc => quotedFast q rest (c :: '\\' :: acc)
-  | c :: rest, acc =>
-    if c = q then some ((c :: acc).reverse, rest)
-    else if c = '\n' then none
-    else quotedFast q rest (c :: acc)
-
-theorem quotedFast_eq (q : Char) (cs acc : List Char) :
-    quotedFast q cs acc = (quoted q cs).map fun r => (acc.reverse ++ r.1, r.2) := by
-  suffices ∀ n (cs : List Char), cs.length < n → ∀ acc,
-      quotedFast q cs acc = (quoted q cs).map fun r => (acc.reverse ++ r.1, r.2) from
-    this _ cs (Nat.lt_succ_self _) acc
-  intro n
-  induction n with
-  | zero => intro cs h; omega
-  | succ n ih =>
-    intro cs hl acc
-    unfold quotedFast
-    split
-    · simp [quoted]
-    · rename_i c rest
-      simp only [List.length_cons] at hl
-      simp [quoted, ih rest (by omega), Function.comp_def]
-    · simp only [List.length_cons] at hl
-      split
-      · simp_all [quoted]
-      · split
-        · simp_all [quoted]
-        · simp_all [quoted, ih _ (Nat.lt_of_succ_lt_succ hl), Function.comp_def]
-
-/-- How many characters `quoted q` reads before it gives up, plus `n`. -/
-def reach (q : Char) : List Char → Nat → Nat
-  | [], n => n
-  | '\\' :: _ :: rest, n => reach q rest (n + 2)
-  | c :: rest, n => if c = '\n' then n else reach q rest (n + 1)
-
-/-- Within the next `d` characters no quote `q` opens a literal. -/
-def Dead (q : Char) (cs : List Char) (d : Nat) : Prop :=
-  ∀ pre rest, cs = pre ++ q :: rest → pre.length < d → quoted q rest = none
-
-theorem Dead.zero (q : Char) (cs : List Char) : Dead q cs 0 := fun _ _ _ h => absurd h (by omega)
-
-theorem Dead.rest {q : Char} {text rest : List Char} {d : Nat} (h : Dead q (text ++ rest) d) :
-    Dead q rest (d - text.length) := by
-  rintro pre rest' rfl hp
-  exact h (text ++ pre) rest' (by simp) (by simp; omega)
-
-/-- After a quote that opens no literal, the quotes that the search for its end went past open none
-either: each of them follows a backslash, so a search from there reads what this one read. So a line
-of `\'` is not searched to its end again for each of its quotes. -/
-theorem dead_reach {q : Char} (hq : q ≠ '\\') (cs : List Char) (h : quoted q cs = none) :
-    Dead q cs (reach q cs 0) := by
-  suffices ∀ m (cs : List Char), cs.length < m → quoted q cs = none → ∀ n pre rest,
-      cs = pre ++ q :: rest → pre.length + n < reach q cs n → quoted q rest = none from
-    fun pre rest e hp => this _ cs (Nat.lt_succ_self _) h 0 pre rest e hp
-  intro m
-  induction m with
-  | zero => intro cs h; omega
-  | succ m ih =>
-    intro cs hl h n pre rest' e hp
-    unfold reach at hp
-    split at hp
-    · simp at e
-    · rename_i c rest
-      simp only [List.length_cons] at hl
-      simp only [quoted, Option.map_eq_none_iff] at h
-      match pre, e, hp with
-      | [], e, _ => simp at e; exact absurd e.1.symm hq
-      | [_], e, _ =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at e
-        obtain ⟨-, -, rfl⟩ := e
-        exact h
-      | _ :: _ :: pre, e, hp =>
-        simp only [List.cons_append, List.cons.injEq] at e
-        simp only [List.length_cons] at hp
-        exact ih rest (by omega) h (n + 2) pre rest' e.2.2 (by omega)
-    · rename_i c rest hs
-      simp only [List.length_cons] at hl
-      split at hp
-      · omega
-      · rename_i hn
-        have h : c ≠ q ∧ quoted q rest = none := by
-          rw [quoted.eq_3 q c rest hs] at h
-          by_cases hc : c = q <;> simp_all
-        match pre, e, hp with
-        | [], e, _ => simp at e; exact absurd e.1 h.1
-        | _ :: pre, e, hp =>
-          simp only [List.cons_append, List.cons.injEq] at e
-          simp only [List.length_cons] at hp
-          exact ih rest (by omega) h.2 (n + 1) pre rest' e.2 (by omega)
-
-def rawFast : List Char → List Char → Option (List Char × List Char)
-  | [], _ => none
-  | c :: rest, acc => if c = '`' then some ((c :: acc).reverse, rest) else rawFast rest (c :: acc)
-
-theorem rawFast_eq (cs acc : List Char) :
-    rawFast cs acc = (rawString cs).map fun r => (acc.reverse ++ r.1, r.2) := by
-  induction cs generalizing acc with
-  | nil => rfl
-  | cons c rest ih =>
-    by_cases h : c = '`' <;> simp [rawFast, rawString, h, ih, Function.comp_def]
-
-def digitsFast (exps : List Char) : Char → List Char → List Char → List Char × List Char
-  | _, [], acc => (acc.reverse, [])
-  | prev, c :: rest, acc =>
-    if isIdentChar c || c == '.' || ((c == '+' || c == '-') && exps.contains prev) then
-      digitsFast exps c rest (c :: acc)
-    else (acc.reverse, c :: rest)
-
-theorem digitsFast_eq (exps : List Char) (prev : Char) (cs acc : List Char) :
-    digitsFast exps prev cs acc =
-      (acc.reverse ++ (digitsTail exps prev cs).1, (digitsTail exps prev cs).2) := by
-  induction cs generalizing prev acc with
-  | nil => simp [digitsFast, digitsTail]
-  | cons c rest ih =>
-    rw [digitsFast, digitsTail]
-    split <;> simp [ih]
-
-/-- `step`, for an input where the next `dq` characters open no interpreted string and the next `dr`
-no rune. -/
-def stepFast (dq dr : Nat) : List Char → Option Kind × List Char × List Char
-  | [] => (none, [], [])
-  | '/' :: '/' :: rest =>
-    (some .comment, '/' :: '/' :: rest.takeWhile (· != '\n'), rest.dropWhile (· != '\n'))
-  | '/' :: '*' :: rest => (some .comment, blockFast rest ['*', '/'])
-  | '"' :: rest =>
-    if 0 < dq then (some .bad, ['"'], rest) else
-    match quotedFast '"' rest ['"'] with
-    | some r => (some .interpreted, r)
-    | none => (some .bad, ['"'], rest)
-  | '\'' :: rest =>
-    if 0 < dr then (some .bad, ['\''], rest) else
-    match quotedFast '\'' rest ['\''] with
-    | some r => (some .rune, r)
-    | none => (some .bad, ['\''], rest)
-  | '`' :: rest =>
-    match rawFast rest ['`'] with
-    | some r => (some .raw, r)
-    | none => (some .bad, ['`'], rest)
-  | c :: rest =>
-    if isSpace c then (none, [c], rest)
-    else if isLetter c then
-      (some .ident, c :: rest.takeWhile isIdentChar, rest.dropWhile isIdentChar)
-    else if c.isDigit || (c == '.' && rest.head?.any Char.isDigit) then
-      let exps := if c == '0' && (rest.head? == some 'x' || rest.head? == some 'X')
-        then ['p', 'P'] else ['e', 'E']
-      (some .number, digitsFast exps c rest [c])
-    else (some .punct, [c], rest)
-
-theorem stepFast_eq {dq dr : Nat} (cs : List Char) (hq : Dead '"' cs dq) (hr : Dead '\'' cs dr) :
-    stepFast dq dr cs = step cs := by
-  unfold step
-  split
-  · rfl
-  · rfl
-  · simp [stepFast, blockFast_eq]
-  · rename_i rest
-    split
-    · rename_i r h
-      have : ¬ 0 < dq := fun hd => by simpa [h] using hq [] rest rfl hd
-      simp [stepFast, this, quotedFast_eq, h]
-    · simp_all [stepFast, quotedFast_eq]
-  · rename_i rest
-    split
-    · rename_i r h
-      have : ¬ 0 < dr := fun hd => by simpa [h] using hr [] rest rfl hd
-      simp [stepFast, this, quotedFast_eq, h]
-    · simp_all [stepFast, quotedFast_eq]
-  · split <;> simp_all [stepFast, rawFast_eq]
-  · simp_all only [stepFast, digitsFast_eq]
-    rfl
-
-/-- The byte offset after `text`, which starts at `start`. -/
-def past (start : Nat) (text : List Char) : Nat := text.foldl (fun n c => n + c.utf8Size) start
-
-theorem past_eq (start : Nat) (text : List Char) :
-    past start text = start + String.utf8Len text := by
-  induction text generalizing start with
-  | nil => rfl
-  | cons c cs ih => simp only [past, List.foldl_cons, String.utf8Len_cons] at ih ⊢; rw [ih]; omega
-
-/-- How far no `q` opens a literal after the token `text` of kind `k`, when it was `d` before. -/
-def deadAfter (q : Char) (d : Nat) (k : Option Kind) (text rest : List Char) : Nat :=
-  if 0 < d then d - text.length
-  else if k == some .bad && text == [q] then reach q rest 0
-  else 0
-
-theorem step_bad {q : Char} (hq : q = '"' ∨ q = '\'') {cs rest : List Char}
-    (h : step cs = (some .bad, [q], rest)) : quoted q rest = none := by
-  unfold step at h
-  split at h
-  case h_4 | h_5 => split at h <;> rcases hq with rfl | rfl <;> simp_all
-  case h_7 => (repeat' split at h) <;> rcases hq with rfl | rfl <;> simp_all
-  all_goals (try split at h) <;> rcases hq with rfl | rfl <;> simp_all
-
-theorem dead_after {q : Char} (hq : q = '"' ∨ q = '\'') {cs text rest : List Char} {d : Nat}
-    {k : Option Kind} (hne : cs ≠ []) (hs : step cs = (k, text, rest)) (h : Dead q cs d) :
-    Dead q rest (deadAfter q d k text rest) := by
-  unfold deadAfter
-  split
-  · have := (step_spec cs hne).1
-    rw [hs] at this
-    exact Dead.rest (by rwa [this])
-  · split
-    · rename_i hk
-      simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      obtain ⟨rfl, rfl⟩ := hk
-      exact dead_reach (by rcases hq with rfl | rfl <;> decide) _ (step_bad hq hs)
-    · exact Dead.zero q rest
-
-def lexFast : Nat → List Char → Nat → Nat → Nat → Array Token → Array Token
-  | 0, _, _, _, _, acc => acc
-  | _ + 1, [], _, _, _, acc => acc
-  | n + 1, c :: cs, start, dq, dr, acc =>
-    match stepFast dq dr (c :: cs) with
-    | (k, text, rest) =>
-      let dq' := deadAfter '"' dq k text rest
-      let dr' := deadAfter '\'' dr k text rest
-      match k with
-      | none | some .comment => lexFast n rest (past start text) dq' dr' acc
-      | some kind => lexFast n rest (past start text) dq' dr' (acc.push ⟨kind, start, text⟩)
-
-theorem lexFast_eq (n : Nat) (cs : List Char) (start dq dr : Nat) (acc : Array Token)
-    (hq : Dead '"' cs dq) (hr : Dead '\'' cs dr) :
-    (lexFast n cs start dq dr acc).toList =
-      acc.toList ++ (lex.go n cs start).filter fun t => t.kind != .comment := by
-  induction n generalizing cs start dq dr acc with
-  | zero => simp [lexFast, lex.go]
-  | succ n ih =>
-    cases cs with
-    | nil => simp [lexFast, lex.go]
-    | cons c cs =>
-      rw [lexFast, lex.go, stepFast_eq _ hq hr]
-      rcases hs : step (c :: cs) with ⟨k, text, rest⟩
-      have hq' := dead_after (.inl rfl) (by simp) hs hq
-      have hr' := dead_after (.inr rfl) (by simp) hs hr
-      rcases k with _ | k
-      · simp [ih _ _ _ _ _ hq' hr', past_eq]
-      · cases k <;> simp [ih _ _ _ _ _ hq' hr', past_eq]
-
-def tokensFast (cs : List Char) : Array Token := lexFast (cs.length + 1) cs 0 0 0 Array.empty
-
-theorem tokensFast_eq (cs : List Char) : (tokensFast cs).toList = tokens cs := by
-  rw [tokensFast, lexFast_eq _ _ _ _ _ _ (Dead.zero _ _) (Dead.zero _ _)]
-  rfl
 
 /-! ## Token patterns on an array -/
 
@@ -301,26 +43,6 @@ theorem at_cons (ts : List Token) (i : Nat) (p : Pat) (ps : List Pat) :
     rfl
   · rw [List.drop_eq_nil_of_le h, List.getElem?_eq_none h]
     rfl
-
-def rowFast (a : Array Token) : Nat → List Pat → Bool
-  | _, [] => true
-  | i, p :: ps =>
-    match a[i]? with
-    | some t => p.fits t && rowFast a (i + 1) ps
-    | none => false
-
-theorem rowFast_eq (a : Array Token) (i : Nat) (ps : List Pat) :
-    rowFast a i ps = At a.toList i ps := by
-  induction ps generalizing i with
-  | nil => rfl
-  | cons p ps ih =>
-    rw [rowFast, at_cons, Array.getElem?_toList, ih]
-    cases a[i]? <;> rfl
-
-def textFast (a : Array Token) (i : Nat) : Option Stretch := a[i]?.map fun t => (t.start, t.text)
-
-theorem textFast_eq (a : Array Token) (i : Nat) : textFast a i = textAt a.toList i := by
-  simp [textFast, textAt]
 
 def sameFast (a : Array Token) (i j : Nat) : Bool :=
   a[i]?.any fun t => t.kind == .ident && a[j]?.any fun u => t.text == u.text
@@ -349,21 +71,21 @@ theorem endsFast_eq (a : Array Token) (i : Nat) : endsFast a i = ends a.toList i
   simp [endsFast, ends]
 
 def wireFast (a : Array Token) (k : Nat) : Option Nat :=
-  if rowFast a k [.ident, .punct '.', .word "cc", .punct '.', .word "Invoke", .punct '(', .ident,
+  if row a k [.ident, .punct '.', .word "cc", .punct '.', .word "Invoke", .punct '(', .ident,
       .punct ',', .arg, .punct ','] then some (k + 8)
-  else if rowFast a k [.ident, .punct '.', .word "cc", .punct '.', .word "NewStream", .punct '(',
+  else if row a k [.ident, .punct '.', .word "cc", .punct '.', .word "NewStream", .punct '(',
       .ident, .punct ',', .punct '&', .ident, .punct '.', .word "Streams", .punct '[', .number,
       .punct ']', .punct ',', .arg, .punct ','] then some (k + 16)
   else none
 
 theorem wireFast_eq (a : Array Token) (k : Nat) : wireFast a k = wireAt a.toList k := by
-  simp only [wireFast, wireAt, rowFast_eq]
+  simp only [wireFast, wireAt, row_eq]
 
 def packageFast (a : Array Token) : Option Stretch :=
-  if rowFast a 0 [.word "package", .ident] then textFast a 1 else none
+  if row a 0 [.word "package", .ident] then text a 1 else none
 
 theorem packageFast_eq (a : Array Token) : packageFast a = packageName a.toList := by
-  simp only [packageFast, packageName, rowFast_eq, textFast_eq]
+  simp only [packageFast, packageName, row_eq, text_eq]
 
 /-! ## What stands before a position -/
 
@@ -384,13 +106,13 @@ def seenAt (ts : List Token) (i : Nat) : Seen where
 
 /-- What the tokens before `i + 1` say, from what those before `i` say. -/
 def next (a : Array Token) (s : Seen) (i : Nat) : Seen :=
-  if rowFast a i [.word "func"] then
+  if row a i [.word "func"] then
     { header := some i
-      constructor := rowFast a i [.word "func", .ident, .punct '('] &&
+      constructor := row a i [.word "func", .ident, .punct '('] &&
         namedFast a (i + 1) "New" "Client"
       const := false }
-  else if rowFast a i [.word "const"] then { s with const := true }
-  else if rowFast a i [.word "var"] || rowFast a i [.word "type"] then { s with const := false }
+  else if row a i [.word "const"] then { s with const := true }
+  else if row a i [.word "var"] || row a i [.word "type"] then { s with const := false }
   else s
 
 theorem next_eq (a : Array Token) (i : Nat) :
@@ -404,7 +126,7 @@ theorem next_eq (a : Array Token) (i : Nat) :
         Bool.and_eq_false_iff, beq_eq_false_iff_ne]
       rintro ⟨-, h⟩
       exact .inr (by rw [h]; decide)
-  simp only [next, seenAt, header, inConst, rowFast_eq, namedFast_eq]
+  simp only [next, seenAt, header, inConst, row_eq, namedFast_eq]
   by_cases hf : At a.toList i [.word "func"] = true
   · simp [hf, apart hf, isConstructor]
   · by_cases hc : At a.toList i [.word "const"] = true
@@ -516,7 +238,7 @@ theorem index_one {ts : List Token} {p : Nat → Bool} {key : Nat → Option Key
 /-! ## The tables of a file -/
 
 def constructorKey (a : Array Token) (seen : Array Seen) (q : Nat) : Option Key :=
-  if rowFast a q [.word "return", .punct '&', .ident, .punct '{'] &&
+  if row a q [.word "return", .punct '&', .ident, .punct '{'] &&
       seen[q]?.any (·.constructor) then
     a[q + 2]?.map (.name ·.text)
   else none
@@ -527,10 +249,10 @@ def callKey (a : Array Token) (seen : Array Seen) (k : Nat) : Option Key :=
   else none
 
 def valueKey (a : Array Token) (v : Nat) : Option Key :=
-  if rowFast a v [.ident, .punct '='] then a[v]?.map (.name ·.text) else none
+  if row a v [.ident, .punct '='] then a[v]?.map (.name ·.text) else none
 
 def registerKey (a : Array Token) (seen : Array Seen) (q : Nat) : Option Key :=
-  if rowFast a q [.word "RegisterService", .punct '(', .punct '&', .ident, .punct ','] then
+  if row a q [.word "RegisterService", .punct '(', .punct '&', .ident, .punct ','] then
     (seen[q]?.bind (·.header)).map .func
   else none
 
@@ -577,7 +299,7 @@ theorem constructors_eq (a : Array Token) (r : Nat) :
   | some t =>
     refine index_one (ts := a.toList) fun q hq => ?_
     rw [Array.length_toList] at hq
-    simp only [constructorKey, seens_get hq, rowFast_eq, constructs_eq, same, Array.getElem?_toList,
+    simp only [constructorKey, seens_get hq, row_eq, constructs_eq, same, Array.getElem?_toList,
       hr, seenAt, Option.any_some]
     by_cases h : At a.toList q [.word "return", .punct '&', .ident, .punct '{'] = true
     · have h2 := h
@@ -615,7 +337,7 @@ theorem values_eq (a : Array Token) (n : Nat) :
     simp [assigns, same, hr]
   | some t =>
     refine index_one (ts := a.toList) fun v hv => ?_
-    simp only [valueKey, rowFast_eq, assigns, same, Array.getElem?_toList, hr, Option.any_some]
+    simp only [valueKey, row_eq, assigns, same, Array.getElem?_toList, hr, Option.any_some]
     by_cases h : At a.toList v [.ident, .punct '='] = true
     · have h2 := h
       simp only [at_cons, Bool.and_eq_true, Array.getElem?_toList] at h2
@@ -631,7 +353,7 @@ theorem registers_eq (a : Array Token) (f : Nat) :
     (tables a).registers[Key.func f]?.join = one a.toList (registers a.toList f) := by
   refine index_one (ts := a.toList) fun q hq => ?_
   rw [Array.length_toList] at hq
-  simp only [registerKey, seens_get hq, rowFast_eq, registers, seenAt, Option.bind_some]
+  simp only [registerKey, seens_get hq, row_eq, registers, seenAt, Option.bind_some]
   cases At a.toList q [.word "RegisterService", .punct '(', .punct '&', .ident, .punct ','] <;>
     cases header a.toList q <;> simp [func_beq]
 
@@ -640,18 +362,18 @@ theorem registers_eq (a : Array Token) (f : Nat) :
 def operationFast (a : Array Token) (t : Tables) (f : Nat) : Option (Option Stretch × Stretch) := do
   let k ← t.calls[Key.func f]?.join
   let w ← wireFast a k
-  if rowFast a w [.string] then (literalFast a w).map (none, ·)
+  if row a w [.string] then (literalFast a w).map (none, ·)
   else
     let v ← byText a t.values w
-    let c ← textFast a w
+    let c ← text a w
     if t.seen[v]?.any (·.const) && endsFast a (v + 3) then
       (literalFast a (v + 2)).map (some c, ·)
     else none
 
 theorem operationFast_eq (a : Array Token) (f : Nat) :
     operationFast a (tables a) f = operation a.toList f := by
-  simp only [operationFast, operation, calls_eq, values_eq, wireFast_eq, rowFast_eq, literalFast_eq,
-    textFast_eq, endsFast_eq]
+  simp only [operationFast, operation, calls_eq, values_eq, wireFast_eq, row_eq, literalFast_eq,
+    text_eq, endsFast_eq]
   congr 1; funext k
   congr 1; funext w
   split
@@ -668,16 +390,16 @@ def methodFast (a : Array Token) (t : Tables) (f : Nat) : Option Entry := do
   let p ← packageFast a
   let q ← byText a t.constructors (f + 4)
   let n ← t.seen[q]?.bind (·.header)
-  let c ← textFast a (n + 1)
-  let r ← textFast a (f + 4)
-  let m ← textFast a (f + 6)
+  let c ← text a (n + 1)
+  let r ← text a (f + 4)
+  let m ← text a (f + 6)
   match operationFast a t f with
   | some (k, o) => some (.method p c r m k o)
   | none => some (.gap p c r m)
 
 theorem methodFast_eq (a : Array Token) (f : Nat) :
     methodFast a (tables a) f = methodAt a.toList f := by
-  simp only [methodFast, methodAt, packageFast_eq, constructors_eq, textFast_eq, operationFast_eq]
+  simp only [methodFast, methodAt, packageFast_eq, constructors_eq, text_eq, operationFast_eq]
   congr 1; funext p
   cases hq : one a.toList (constructs a.toList (f + 4)) with
   | none => rfl
@@ -689,27 +411,27 @@ theorem methodFast_eq (a : Array Token) (f : Nat) :
 
 def serviceFast (a : Array Token) (t : Tables) (f : Nat) : Option Entry := do
   let p ← packageFast a
-  let r ← textFast a (f + 1)
+  let r ← text a (f + 1)
   let q ← t.registers[Key.func f]?.join
-  let d ← textFast a (q + 3)
+  let d ← text a (q + 3)
   let v ← byText a t.values (q + 3)
-  if rowFast a v descriptor then (literalFast a (v + 8)).map (.service p r d) else none
+  if row a v descriptor then (literalFast a (v + 8)).map (.service p r d) else none
 
 theorem serviceFast_eq (a : Array Token) (f : Nat) :
     serviceFast a (tables a) f = serviceAt a.toList f := by
-  simp only [serviceFast, serviceAt, packageFast_eq, textFast_eq, registers_eq, values_eq,
-    rowFast_eq, literalFast_eq]
+  simp only [serviceFast, serviceAt, packageFast_eq, text_eq, registers_eq, values_eq,
+    row_eq, literalFast_eq]
 
 def entryFast (a : Array Token) (t : Tables) (f : Nat) : Option Entry :=
-  if rowFast a f method then methodFast a t f
-  else if rowFast a f [.word "func", .ident, .punct '('] &&
+  if row a f method then methodFast a t f
+  else if row a f [.word "func", .ident, .punct '('] &&
       namedFast a (f + 1) "Register" "Server" then
     serviceFast a t f
   else none
 
 theorem entryFast_eq (a : Array Token) (f : Nat) :
     entryFast a (tables a) f = entryAt a.toList f := by
-  simp only [entryFast, entryAt, rowFast_eq, namedFast_eq, methodFast_eq, serviceFast_eq]
+  simp only [entryFast, entryAt, row_eq, namedFast_eq, methodFast_eq, serviceFast_eq]
 
 /-! ## The extractor -/
 
@@ -746,7 +468,7 @@ theorem observe_eq : observe = Entry.observation := by
 
 def extractor : Mitos.Extractor where
   run s :=
-    let a := tokensFast s.toList
+    let a := readTokens s.toList
     let t := tables a
     (List.range a.size).filterMap fun f => (entryFast a t f).map observe
 
@@ -754,7 +476,7 @@ def extractor : Mitos.Extractor where
 theorem run_eq (s : String) : extractor.run s =
     ((List.range (tokens s.toList).length).filterMap (entryAt (tokens s.toList))).map
       Entry.observation := by
-  rw [← tokensFast_eq]
+  rw [← readTokens_eq]
   simp only [extractor, entryFast_eq, List.map_filterMap, Array.length_toList, observe_eq]
 
 theorem mem_run {s : String} {o : Mitos.Observation} :

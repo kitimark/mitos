@@ -4,6 +4,7 @@ public import Mitos.Core
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 public import Models.GoGrpcClient
+public import Plugins.Shared.Go.Rows
 
 public section
 
@@ -14,7 +15,7 @@ The model reads a file as a list of tokens and answers each question by walking 
 start, for each position. This plugin gives the same answers in one pass over the text and a few
 over the tokens:
 
-1. `lexed` reads the tokens into an array, with loops that keep no stack.
+1. `Shared.Go.readTokens` reads the tokens into an array, with loops that keep no stack.
 2. `index` walks the array a fixed number of times. It finds where the block at each position ends,
    what follows each name, and which names an import cannot have.
 3. `callersLoop` follows the variable of each `New…Client` once, from use to use, and notes the
@@ -31,104 +32,8 @@ Go accepts, a second `x :=` in the same block is such a use, so the walks do not
 namespace GoGrpcClient
 
 open Models.GoLex Models.GoPattern Models.GoScope Models.GoGrpcClient
-
-/-! ## A lexer with loops
-
-The model's lexer recurses once for each character of a comment or a string, and reads to the end of
-the line at each quote that no other closes. The one here keeps what it read in an accumulator, and
-remembers up to where a quote is known to have no partner. -/
-
-/-- `n` and the bytes of `cs`. -/
-def bytes : List Char → Nat → Nat
-  | [], n => n
-  | c :: cs, n => bytes cs (n + c.utf8Size)
-
-def lineLoop : List Char → List Char → List Char × List Char
-  | [], acc => (acc.reverse, [])
-  | c :: rest, acc => if c != '\n' then lineLoop rest (c :: acc) else (acc.reverse, c :: rest)
-
-def identLoop : List Char → List Char → List Char × List Char
-  | [], acc => (acc.reverse, [])
-  | c :: rest, acc => if isIdentChar c then identLoop rest (c :: acc) else (acc.reverse, c :: rest)
-
-def blockLoop : List Char → List Char → List Char × List Char
-  | [], acc => (acc.reverse, [])
-  | '*' :: '/' :: rest, acc => (('/' :: '*' :: acc).reverse, rest)
-  | c :: rest, acc => blockLoop rest (c :: acc)
-
-def rawLoop : List Char → List Char → Option (List Char × List Char)
-  | [], _ => none
-  | c :: rest, acc => if c = '`' then some ((c :: acc).reverse, rest) else rawLoop rest (c :: acc)
-
-def digitsLoop (exps : List Char) : Char → List Char → List Char → List Char × List Char
-  | _, [], acc => (acc.reverse, [])
-  | prev, c :: rest, acc =>
-    if isIdentChar c || c == '.' || ((c == '+' || c == '-') && exps.contains prev) then
-      digitsLoop exps c rest (c :: acc)
-    else (acc.reverse, c :: rest)
-
-def quotedLoop (q : Char) : List Char → List Char → Option (List Char × List Char)
-  | [], _ => none
-  | '\\' :: c :: rest, acc => quotedLoop q rest (c :: '\\' :: acc)
-  | c :: rest, acc =>
-    if c = q then some ((c :: acc).reverse, rest)
-    else if c = '\n' then none
-    else quotedLoop q rest (c :: acc)
-
-/-- The byte offset where the search for the closing `q` gives up, from offset `o` on. -/
-def giveUp (q : Char) : List Char → Nat → Nat
-  | [], o => o
-  | '\\' :: c :: rest, o => giveUp q rest (o + '\\'.utf8Size + c.utf8Size)
-  | c :: rest, o =>
-    if c = q then o else if c = '\n' then o else giveUp q rest (o + c.utf8Size)
-
-/-- `step` after a quote. No `q` before byte `dead` closes. -/
-def quoteStep (kind : Kind) (q : Char) (rest : List Char) (start dead : Nat) :
-    (Option Kind × List Char × List Char) × Nat :=
-  if start < dead then ((some .bad, [q], rest), dead)
-  else match quotedLoop q rest [q] with
-    | some r => ((some kind, r.1, r.2), dead)
-    | none => ((some .bad, [q], rest), giveUp q rest (start + q.utf8Size))
-
-/-- `step` where no interpreted string and no rune starts. -/
-def plainStep : List Char → Option Kind × List Char × List Char
-  | [] => (none, [], [])
-  | '/' :: '/' :: rest => (some .comment, lineLoop rest ['/', '/'])
-  | '/' :: '*' :: rest => (some .comment, blockLoop rest ['*', '/'])
-  | '"' :: rest => step ('"' :: rest)
-  | '\'' :: rest => step ('\'' :: rest)
-  | '`' :: rest =>
-    match rawLoop rest ['`'] with
-    | some r => (some .raw, r)
-    | none => (some .bad, ['`'], rest)
-  | c :: rest =>
-    if isSpace c then (none, [c], rest)
-    else if isLetter c then (some .ident, identLoop rest [c])
-    else if c.isDigit || (c == '.' && rest.head?.any Char.isDigit) then
-      let exps := if c == '0' && (rest.head? == some 'x' || rest.head? == some 'X')
-        then ['p', 'P'] else ['e', 'E']
-      (some .number, digitsLoop exps c rest [c])
-    else (some .punct, [c], rest)
-
-/-- The token at the front, and the bytes before which no `"` and no `'` closes. -/
-def fastStep (cs : List Char) (start dq sq : Nat) :
-    (Option Kind × List Char × List Char) × Nat × Nat :=
-  match cs with
-  | '"' :: rest => let r := quoteStep .interpreted '"' rest start dq; (r.1, r.2, sq)
-  | '\'' :: rest => let r := quoteStep .rune '\'' rest start sq; (r.1, dq, r.2)
-  | cs => (plainStep cs, dq, sq)
-
-def lexLoop : Nat → List Char → Nat → Nat → Nat → Array Token → Array Token
-  | 0, _, _, _, _, out => out
-  | _ + 1, [], _, _, _, out => out
-  | n + 1, c :: cs, start, dq, sq, out =>
-    match fastStep (c :: cs) start dq sq with
-    | ((none, text, rest), dq, sq) => lexLoop n rest (bytes text start) dq sq out
-    | ((some kind, text, rest), dq, sq) =>
-      lexLoop n rest (bytes text start) dq sq
-        (if kind != .comment then out.push ⟨kind, start, text⟩ else out)
-
-def lexed (cs : List Char) : Array Token := lexLoop (cs.length + 1) cs 0 0 0 Array.empty
+open Shared.Go (readTokens readTokens_eq size size_eq row row_eq after after_eq isCalled isCalled_eq
+  text text_eq)
 
 /-! ## What one pass over the tokens finds -/
 
@@ -150,34 +55,19 @@ structure Index where
   /-- For each position, the next one with the same text and no dot before it. -/
   nexts : Array (Option Nat)
 
-/-- `At`. -/
-def rowAt (a : Array Token) : Nat → List Pat → Bool
-  | _, [] => true
-  | i, p :: ps => (match a[i]? with | some t => p.fits t | none => false) && rowAt a (i + 1) ps
-
-def afterAt (a : Array Token) (i : Nat) (p : Pat) : Bool := decide (0 < i) && rowAt a (i - 1) [p]
-
 def selectedAt (a : Array Token) (j : Nat) : Bool :=
-  rowAt a (j + 1) [.punct '.'] && !rowAt a (j + 2) [.punct '.']
+  row a (j + 1) [.punct '.'] && !row a (j + 2) [.punct '.']
 
 def touchesAt (a : Array Token) (i : Nat) : Bool :=
   match a[i]?, a[i + 1]? with
-  | some t, some u => u.start == bytes t.text t.start
+  | some t, some u => u.start == size t.text t.start
   | _, _ => false
-
-def calledAt (a : Array Token) (i : Nat) : Bool :=
-  rowAt a (i + 1) [.punct '('] && touchesAt a i
 
 def namedAt (a : Array Token) (i : Nat) : Bool :=
   match a[i]? with
   | some t => "New".toList.isPrefixOf t.text && "Client".toList.isSuffixOf t.text &&
     decide ("New".toList.length + "Client".toList.length < t.text.length)
   | none => false
-
-def stretchAt (a : Array Token) (i : Nat) : Option Stretch :=
-  match a[i]? with
-  | some t => some (t.start, t.text)
-  | none => none
 
 /-- From the last token to the first: `close` and the first comma at the position after, the same
 two after each bracket that closes one of a position before, and the values so far. -/
@@ -204,7 +94,7 @@ def bodiesLoop (a : Array Token) (cl : Array (Option Nat)) :
   | [], _, _, out => out
   | _ :: rest, i, z, out =>
     bodiesLoop a cl rest (i + 1)
-      (if rowAt a i [.word "interface", .punct '{'] then max z (cl[i + 2]?.join.getD 0) else z)
+      (if row a i [.word "interface", .punct '{'] then max z (cl[i + 2]?.join.getD 0) else z)
       (out.push z)
 
 /-- Keep the first position for each end. -/
@@ -218,21 +108,21 @@ def receiversLoop (a : Array Token) (cl : Array (Option Nat)) :
   | [], _, _, m => m
   | t :: rest, i, d, m =>
     receiversLoop a cl rest (i + 1) (if isOpen t then d + 1 else if isClose t then d - 1 else d)
-      (if rowAt a i [.word "func", .punct '('] && d == 0 then noteFirst m cl[i + 2]?.join i else m)
+      (if row a i [.word "func", .punct '('] && d == 0 then noteFirst m cl[i + 2]?.join i else m)
 
 def groupsLoop (a : Array Token) (cl : Array (Option Nat)) :
     List Token → Nat → Std.HashMap Nat Nat → Std.HashMap Nat Nat
   | [], _, m => m
   | _ :: rest, i, m =>
     groupsLoop a cl rest (i + 1)
-      (if rowAt a i [.word "const", .punct '('] then noteFirst m cl[i + 2]?.join i else m)
+      (if row a i [.word "const", .punct '('] then noteFirst m cl[i + 2]?.join i else m)
 
 def takenLoop (a : Array Token) : List Token → Nat → Std.HashSet (List Char) →
     Std.HashSet (List Char)
   | [], _, s => s
   | t :: rest, i, s =>
     takenLoop a rest (i + 1)
-      (if afterAt a i (.punct '.') || selectedAt a i || rowAt a (i + 1) [.string] then s
+      (if after a i (.punct '.') || selectedAt a i || row a (i + 1) [.string] then s
         else s.insert t.text)
 
 /-- The lookup comes before the insert, so that no second reference to the map makes the insert copy
@@ -246,9 +136,9 @@ def nextsLoop (a : Array Token) : Nat → Std.HashMap (List Char) Nat → List (
     | some t =>
       match m[t.text]? with
       | some j =>
-        nextsLoop a i (if afterAt a i (.punct '.') then m else m.insert t.text i) (some j :: out)
+        nextsLoop a i (if after a i (.punct '.') then m else m.insert t.text i) (some j :: out)
       | none =>
-        nextsLoop a i (if afterAt a i (.punct '.') then m else m.insert t.text i) (none :: out)
+        nextsLoop a i (if after a i (.punct '.') then m else m.insert t.text i) (none :: out)
 
 def index (a : Array Token) : Index :=
   let cs := closesLoop a a.size none none [] [] []
@@ -278,8 +168,8 @@ def argumentAt (x : Index) (i : Nat) : Nat → Option Nat
     | none => none
 
 def declaredAt (x : Index) (n : Nat) : Bool :=
-  afterAt x.toks n (.word "func") ||
-    (afterAt x.toks n (.punct ')') && (x.receivers[n - 1]?).any (· < n)) ||
+  after x.toks n (.word "func") ||
+    (after x.toks n (.punct ')') && (x.receivers[n - 1]?).any (· < n)) ||
     (x.bodies[n]?).any (n < ·)
 
 def inConst (x : Index) (j : Nat) : Bool :=
@@ -288,15 +178,15 @@ def inConst (x : Index) (j : Nat) : Bool :=
   | none => false
 
 def readsAt (x : Index) (j : Nat) : Bool :=
-  afterAt x.toks j (.punct '.') || (!afterAt x.toks j (.punct '&') && (selectedAt x.toks j ||
-    (rowAt x.toks (j + 1) [.punct ')'] && !x.inConst j &&
-      (!afterAt x.toks j (.punct '(') ||
-        (afterAt x.toks (j - 1) .ident && touchesAt x.toks (j - 2) &&
-          !(rowAt x.toks (j - 2) [.word "if"] || rowAt x.toks (j - 2) [.word "for"] ||
-            rowAt x.toks (j - 2) [.word "switch"] || rowAt x.toks (j - 2) [.word "case"]))))))
+  after x.toks j (.punct '.') || (!after x.toks j (.punct '&') && (selectedAt x.toks j ||
+    (row x.toks (j + 1) [.punct ')'] && !x.inConst j &&
+      (!after x.toks j (.punct '(') ||
+        (after x.toks (j - 1) .ident && touchesAt x.toks (j - 2) &&
+          !(row x.toks (j - 2) [.word "if"] || row x.toks (j - 2) [.word "for"] ||
+            row x.toks (j - 2) [.word "switch"] || row x.toks (j - 2) [.word "case"]))))))
 
 def constructsAt (x : Index) (c : Nat) : Bool :=
-  namedAt x.toks c && calledAt x.toks c && (x.argumentAt (c + 2) 0).isSome &&
+  namedAt x.toks c && isCalled x.toks c && (x.argumentAt (c + 2) 0).isSome &&
     (x.argumentAt (c + 2) 1).isNone && !x.declaredAt c
 
 def importedAt (x : Index) (q : Nat) : Bool :=
@@ -305,18 +195,18 @@ def importedAt (x : Index) (q : Nat) : Bool :=
   | none => true
 
 def buildsAt (x : Index) (c : Nat) : Option Nat :=
-  if 2 ≤ c && x.constructsAt c && rowAt x.toks (c - 2) [.ident, .punct '.'] &&
-      !afterAt x.toks (c - 2) (.punct '.') && x.importedAt (c - 2) then x.closeAt (c + 2)
+  if 2 ≤ c && x.constructsAt c && row x.toks (c - 2) [.ident, .punct '.'] &&
+      !after x.toks (c - 2) (.punct '.') && x.importedAt (c - 2) then x.closeAt (c + 2)
   else none
 
 def inHeaderAt (x : Index) (v : Nat) : Bool :=
-  afterAt x.toks v (.word "if") || afterAt x.toks v (.word "for") ||
-    afterAt x.toks v (.word "switch") || afterAt x.toks v (.punct ',')
+  after x.toks v (.word "if") || after x.toks v (.word "for") ||
+    after x.toks v (.word "switch") || after x.toks v (.punct ',')
 
 def bindsAt (x : Index) (c : Nat) : Option Nat :=
-  if 5 ≤ c && rowAt x.toks (c - 5) [.ident, .punct ':', .punct '='] && !x.inHeaderAt (c - 5) then
+  if 5 ≤ c && row x.toks (c - 5) [.ident, .punct ':', .punct '='] && !x.inHeaderAt (c - 5) then
     match x.buildsAt c with
-    | some e => if rowAt x.toks (e + 1) [.punct '.'] then none else some e
+    | some e => if row x.toks (e + 1) [.punct '.'] then none else some e
     | none => none
   else none
 
@@ -337,7 +227,7 @@ def escapesLoop (x : Index) (e z : Nat) : Nat → Option Nat → Bool
   | n + 1, some j =>
     if z ≤ j then false
     else if e < j &&
-        !(rowAt x.toks (j + 1) [.punct '.', .ident] && calledAt x.toks (j + 2)) then true
+        !(row x.toks (j + 1) [.punct '.', .ident] && isCalled x.toks (j + 2)) then true
     else escapesLoop x e z n x.nexts[j]?.join
 
 def escapesAt (x : Index) (c : Nat) : Bool :=
@@ -382,7 +272,7 @@ def callersLoop (x : Index) : Nat → Callers → Callers
     callersLoop x c (if namedAt x.toks c then noteCallers c (x.methodsOf c) s else s)
 
 def callerAt (x : Index) (s : Callers) (m : Nat) : Option Nat :=
-  if 1 ≤ m && rowAt x.toks (m - 1) [.punct '.', .ident] && calledAt x.toks m then s[m]?.join
+  if 1 ≤ m && row x.toks (m - 1) [.punct '.', .ident] && isCalled x.toks m then s[m]?.join
   else none
 
 /-- The constructors that some method has. -/
@@ -395,43 +285,43 @@ def callFast (x : Index) (s : Callers) (m : Nat) : Option Entry :=
   match callerAt x s m with
   | none => none
   | some c =>
-    match stretchAt x.toks (c - 2), stretchAt x.toks c, stretchAt x.toks m with
+    match text x.toks (c - 2), text x.toks c, text x.toks m with
     | some q, some n, some t =>
       if (x.buildsAt c).any (· + 2 == m) then some (.call none q n t)
-      else match stretchAt x.toks (c - 5), stretchAt x.toks (m - 2) with
+      else match text x.toks (c - 5), text x.toks (m - 2) with
         | some v, some r => some (.call (some (v, r)) q n t)
         | _, _ => none
     | _, _, _ => none
 
 def looseAt (x : Index) (c : Nat) : Bool :=
-  namedAt x.toks c && !calledAt x.toks c && !x.declaredAt c &&
-    (afterAt x.toks c (.punct '.') || rowAt x.toks (c + 1) [.punct '('])
+  namedAt x.toks c && !isCalled x.toks c && !x.declaredAt c &&
+    (after x.toks c (.punct '.') || row x.toks (c + 1) [.punct '('])
 
 def gapFast (x : Index) (served : Std.HashSet Nat) (c : Nat) : Option Entry :=
   if namedAt x.toks c then
     if (x.constructsAt c && (!served.contains c || x.escapesAt c)) || looseAt x c then
-      match stretchAt x.toks c with
+      match text x.toks c with
       | some n => some (.gap n)
       | none => none
     else none
   else none
 
 def rawFast (x : Index) (i : Nat) : Option Entry :=
-  if afterAt x.toks i (.punct '.') &&
-      ((rowAt x.toks i [.word "Invoke"] && calledAt x.toks i &&
+  if after x.toks i (.punct '.') &&
+      ((row x.toks i [.word "Invoke"] && isCalled x.toks i &&
           (x.argumentAt (i + 2) 3).isSome) ||
-        (rowAt x.toks i [.word "NewStream"] && calledAt x.toks i &&
+        (row x.toks i [.word "NewStream"] && isCalled x.toks i &&
           (x.argumentAt (i + 2) 2).isSome)) then
-    match stretchAt x.toks i with
+    match text x.toks i with
     | some c =>
-      some (.raw (if rowAt x.toks (i - 2) [.ident] then stretchAt x.toks (i - 2) else none) c)
+      some (.raw (if row x.toks (i - 2) [.ident] then text x.toks (i - 2) else none) c)
     | none => none
   else none
 
 /-! ## The observations -/
 
 def fieldOf (name : String) (s : Stretch) : Mitos.Field :=
-  { name := name, span := { start := s.1, len := bytes s.2 0 }, text := String.ofList s.2 }
+  { name := name, span := { start := s.1, len := size s.2 0 }, text := String.ofList s.2 }
 
 def observe : Entry → Mitos.Observation
   | .call none q n m =>
@@ -460,276 +350,25 @@ def emitLoop (x : Index) (s : Callers) (served : Std.HashSet Nat) :
       (push (callFast x s i) (push (gapFast x served i) (push (rawFast x i) out)))
 
 def run (s : String) : List Mitos.Observation :=
-  let x := index (lexed s.toList)
+  let x := index (readTokens s.toList)
   let callers := callersLoop x x.toks.size Std.HashMap.emptyWithCapacity
   let served := servedLoop x callers x.toks.size Std.HashSet.emptyWithCapacity
   emitLoop x callers served x.toks.size []
 
-/-! ## The lexer reads the model's tokens -/
-
-theorem bytes_eq (cs : List Char) (n : Nat) : bytes cs n = n + String.utf8Len cs := by
-  induction cs generalizing n with
-  | nil => rfl
-  | cons c cs ih => simp only [bytes, ih, String.utf8Len_cons]; omega
-
-theorem lineLoop_eq (cs acc : List Char) :
-    lineLoop cs acc = (acc.reverse ++ cs.takeWhile (· != '\n'), cs.dropWhile (· != '\n')) := by
-  induction cs generalizing acc with
-  | nil => simp [lineLoop]
-  | cons c cs ih =>
-    unfold lineLoop
-    split <;> simp_all
-
-theorem identLoop_eq (cs acc : List Char) :
-    identLoop cs acc = (acc.reverse ++ cs.takeWhile isIdentChar, cs.dropWhile isIdentChar) := by
-  induction cs generalizing acc with
-  | nil => simp [identLoop]
-  | cons c cs ih =>
-    unfold identLoop
-    split <;> simp_all
-
-theorem blockLoop_eq (cs acc : List Char) :
-    blockLoop cs acc = (acc.reverse ++ (blockComment cs).1, (blockComment cs).2) := by
-  induction cs generalizing acc with
-  | nil => simp [blockLoop, blockComment]
-  | cons c cs ih =>
-    unfold blockLoop blockComment
-    split <;> simp_all
-
-theorem rawLoop_eq (cs acc : List Char) :
-    rawLoop cs acc = (rawString cs).map fun r => (acc.reverse ++ r.1, r.2) := by
-  induction cs generalizing acc with
-  | nil => rfl
-  | cons c cs ih =>
-    unfold rawLoop rawString
-    split
-    · simp
-    · simp [ih, Function.comp_def]
-
-theorem digitsLoop_eq (exps : List Char) (prev : Char) (cs acc : List Char) :
-    digitsLoop exps prev cs acc =
-      (acc.reverse ++ (digitsTail exps prev cs).1, (digitsTail exps prev cs).2) := by
-  induction cs generalizing acc prev with
-  | nil => simp [digitsLoop, digitsTail]
-  | cons c cs ih =>
-    unfold digitsLoop digitsTail
-    split <;> simp_all
-
-/-- No `q` of `cs`, which starts at byte `start`, closes when it stands before byte `e`. -/
-def Dead (q : Char) (cs : List Char) (start e : Nat) : Prop :=
-  ∀ pre rest, cs = pre ++ q :: rest → start + String.utf8Len pre < e → quoted q rest = none
-
-/-- The three cases of `quoted`, by what the search reads first. -/
-theorem quoted_cases (cs : List Char) : cs = [] ∨ (∃ c rest, cs = '\\' :: c :: rest) ∨
-    ∃ c rest, cs = c :: rest ∧ ∀ d r, c = '\\' → rest = d :: r → False := by
-  match cs with
-  | [] => exact .inl rfl
-  | [c] => exact .inr (.inr ⟨c, [], rfl, fun _ _ _ h => by cases h⟩)
-  | c :: d :: rest =>
-    by_cases hc : c = '\\'
-    · exact .inr (.inl ⟨d, rest, by rw [hc]⟩)
-    · exact .inr (.inr ⟨c, d :: rest, rfl, fun _ _ h _ => hc h⟩)
-
-theorem quotedLoop_eq (q : Char) (cs acc : List Char) :
-    quotedLoop q cs acc = (quoted q cs).map fun r => (acc.reverse ++ r.1, r.2) := by
-  suffices ∀ n (cs : List Char), cs.length < n → ∀ acc,
-      quotedLoop q cs acc = (quoted q cs).map fun r => (acc.reverse ++ r.1, r.2) from
-    this _ cs (Nat.lt_succ_self _) acc
-  intro n
-  induction n with
-  | zero => intro cs hl; omega
-  | succ n ih =>
-    intro cs hl acc
-    rcases quoted_cases cs with rfl | ⟨c, rest, rfl⟩ | ⟨c, rest, rfl, hne⟩
-    · rfl
-    · simp only [List.length_cons] at hl
-      rw [quotedLoop, quoted, ih rest (by omega)]
-      simp [Function.comp_def]
-    · simp only [List.length_cons] at hl
-      rw [quotedLoop, quoted, ih rest (by omega)]
-      split
-      · simp
-      · split <;> simp [Function.comp_def]
-      all_goals exact hne
-
-/-- Where the search for a closing quote gives up, every quote it passed was escaped, and a search
-from there takes the same steps. -/
-theorem dead_giveUp {q : Char} (hq : q ≠ '\\') {cs : List Char} (h : quoted q cs = none)
-    (o : Nat) : Dead q cs o (giveUp q cs o) := by
-  suffices ∀ n (cs : List Char), cs.length < n → quoted q cs = none → ∀ o,
-      Dead q cs o (giveUp q cs o) from this _ cs (Nat.lt_succ_self _) h o
-  intro n
-  induction n with
-  | zero => intro cs hl; omega
-  | succ n ih =>
-    intro cs hl h o pre rest hcs hlt
-    rcases quoted_cases cs with rfl | ⟨c, cs', rfl⟩ | ⟨c, cs', rfl, hne⟩
-    · simp at hcs
-    · simp only [List.length_cons] at hl
-      rw [quoted] at h
-      rw [giveUp] at hlt
-      have h' : quoted q cs' = none := by simpa using h
-      match pre, hcs with
-      | [], hcs => exact absurd (List.cons.inj hcs).1.symm hq
-      | [_], hcs =>
-        simp only [List.cons_append, List.nil_append, List.cons.injEq] at hcs
-        rw [← hcs.2.2]; exact h'
-      | a :: b :: pre, hcs =>
-        simp only [List.cons_append, List.cons.injEq] at hcs
-        obtain ⟨rfl, rfl, hcs⟩ := hcs
-        refine ih _ (by omega) h' (o + '\\'.utf8Size + c.utf8Size) pre rest hcs ?_
-        simp only [String.utf8Len_cons] at hlt
-        omega
-    · simp only [List.length_cons] at hl
-      rw [quoted.eq_3 _ _ _ hne] at h
-      rw [giveUp.eq_3 _ _ _ _ hne] at hlt
-      split at h
-      · cases h
-      · rename_i hcq
-        rw [ite_eq_right hcq] at hlt
-        split at h
-        · rename_i hn
-          rw [ite_eq_left hn] at hlt
-          omega
-        · rename_i hn
-          rw [ite_eq_right hn] at hlt
-          match pre, hcs with
-          | [], hcs => exact absurd (List.cons.inj hcs).1 hcq
-          | a :: pre, hcs =>
-            simp only [List.cons_append, List.cons.injEq] at hcs
-            obtain ⟨rfl, hcs⟩ := hcs
-            refine ih _ (by omega) (by simpa using h) (o + c.utf8Size) pre rest hcs ?_
-            simp only [String.utf8Len_cons] at hlt
-            omega
-
-theorem Dead.zero (q : Char) (cs : List Char) : Dead q cs 0 0 := fun _ _ _ h => by omega
-
-theorem Dead.tail {q : Char} {a b : List Char} {start e : Nat} (h : Dead q (a ++ b) start e) :
-    Dead q b (start + String.utf8Len a) e := fun pre rest hb hlt =>
-  h (a ++ pre) rest (by rw [hb, List.append_assoc]) (by rw [String.utf8Len_append]; omega)
-
-/-- What is known of the text after a quote holds with the quote, which has no partner either. -/
-theorem Dead.cons {q : Char} {cs : List Char} {start e : Nat} (hn : quoted q cs = none)
-    (h : Dead q cs (start + q.utf8Size) e) : Dead q (q :: cs) start e := by
-  intro pre rest hcs hlt
-  match pre, hcs with
-  | [], hcs => rw [← (List.cons.inj hcs).2]; exact hn
-  | a :: pre, hcs =>
-    simp only [List.cons_append, List.cons.injEq] at hcs
-    obtain ⟨rfl, hcs⟩ := hcs
-    refine h pre rest hcs ?_
-    simp only [String.utf8Len_cons] at hlt
-    omega
-
-theorem quoteStep_spec {kind : Kind} {q : Char} (hq : q ≠ '\\') {rest : List Char}
-    {start dead : Nat} (h : Dead q (q :: rest) start dead) :
-    (quoteStep kind q rest start dead).1 = (match quoted q rest with
-      | some r => (some kind, q :: r.1, r.2)
-      | none => (some .bad, [q], rest)) ∧
-    Dead q (q :: rest) start (quoteStep kind q rest start dead).2 := by
-  unfold quoteStep
-  split
-  · rename_i hlt
-    rw [h [] rest rfl (by simpa using hlt)]
-    exact ⟨rfl, h⟩
-  · rw [quotedLoop_eq]
-    cases hr : quoted q rest with
-    | some r => exact ⟨rfl, h⟩
-    | none => exact ⟨rfl, (dead_giveUp hq hr _).cons hr⟩
-
-theorem plainStep_eq (cs : List Char) : plainStep cs = step cs := by
-  unfold plainStep
-  split
-  · rfl
-  · simp [step, lineLoop_eq]
-  · simp [step, blockLoop_eq]
-  · rfl
-  · rfl
-  · rw [rawLoop_eq, step]
-    cases rawString _ <;> rfl
-  · rename_i h1 h2 h3 h4 h5
-    rw [step]
-    · simp only [identLoop_eq, digitsLoop_eq, List.reverse_cons, List.reverse_nil,
-        List.nil_append, List.cons_append]
-    all_goals assumption
-
-theorem fastStep_spec {cs : List Char} {start dq sq : Nat} (hd : Dead '"' cs start dq)
-    (hs : Dead '\'' cs start sq) :
-    (fastStep cs start dq sq).1 = step cs ∧ Dead '"' cs start (fastStep cs start dq sq).2.1 ∧
-      Dead '\'' cs start (fastStep cs start dq sq).2.2 := by
-  unfold fastStep
-  split
-  · have := quoteStep_spec (kind := .interpreted) (by decide) hd
-    exact ⟨this.1, this.2, hs⟩
-  · have := quoteStep_spec (kind := .rune) (by decide) hs
-    exact ⟨this.1, hd, this.2⟩
-  · exact ⟨plainStep_eq _, hd, hs⟩
-
-theorem lexLoop_eq (n : Nat) (cs : List Char) (start dq sq : Nat) (out : Array Token)
-    (hd : Dead '"' cs start dq) (hs : Dead '\'' cs start sq) :
-    (lexLoop n cs start dq sq out).toList =
-      out.toList ++ (lex.go n cs start).filter fun t => t.kind != .comment := by
-  induction n generalizing cs start dq sq out with
-  | zero => simp [lexLoop, lex.go]
-  | succ n ih =>
-    cases cs with
-    | nil => simp [lexLoop, lex.go]
-    | cons c cs =>
-      obtain ⟨h1, h2, h3⟩ := fastStep_spec hd hs
-      have hcat := (step_spec (c :: cs) (by simp)).1
-      rw [lexLoop, lex.go]
-      rcases hf : fastStep (c :: cs) start dq sq with ⟨⟨k, text, rest⟩, dq', sq'⟩
-      rw [hf] at h1 h2 h3
-      rw [← h1] at hcat ⊢
-      simp only at hcat h2 h3
-      rw [← hcat] at h2 h3
-      cases k with
-      | none => simp only [bytes_eq, ih _ _ _ _ _ h2.tail h3.tail]
-      | some kind =>
-        simp only [bytes_eq, ih _ _ _ _ _ h2.tail h3.tail, List.filter_cons]
-        split <;> simp
-
-theorem lexed_toList (cs : List Char) : (lexed cs).toList = tokens cs := by
-  unfold lexed tokens lex
-  rw [lexLoop_eq _ _ _ _ _ _ (Dead.zero _ _) (Dead.zero _ _)]
-  rfl
-
 /-! ## The index answers as the model does -/
 
-theorem rowAt_eq (a : Array Token) (i : Nat) (ps : List Pat) : rowAt a i ps = At a.toList i ps := by
-  induction ps generalizing i with
-  | nil => simp [rowAt, At, Row]
-  | cons p ps ih =>
-    rw [rowAt, ih, ← Array.getElem?_toList]
-    unfold At
-    rcases Nat.lt_or_ge i a.toList.length with h | h
-    · rw [List.getElem?_eq_getElem h, List.drop_eq_getElem_cons h, Row]
-    · rw [List.getElem?_eq_none h, List.drop_eq_nil_of_le h, Row]
-      rfl
-
-theorem afterAt_eq (a : Array Token) (i : Nat) (p : Pat) : afterAt a i p = After a.toList i p := by
-  rw [afterAt, After, rowAt_eq]
-
 theorem selectedAt_eq (a : Array Token) (j : Nat) : selectedAt a j = selected a.toList j := by
-  rw [selectedAt, selected, rowAt_eq, rowAt_eq]
+  rw [selectedAt, selected, row_eq, row_eq]
 
 theorem touchesAt_eq (a : Array Token) (i : Nat) :
     touchesAt a i = touches a.toList i := by
   unfold touches touchesAt
   rw [Array.getElem?_toList, Array.getElem?_toList]
-  cases a[i]? <;> cases a[i + 1]? <;> simp [bytes_eq]
-
-theorem calledAt_eq (a : Array Token) (i : Nat) : calledAt a i = called a.toList i := by
-  rw [calledAt, called, rowAt_eq, touchesAt_eq]
+  cases a[i]? <;> cases a[i + 1]? <;> simp [size_eq]
 
 theorem namedAt_eq (a : Array Token) (i : Nat) :
     namedAt a i = named a.toList i "New" "Client" := by
   unfold namedAt named
-  rw [Array.getElem?_toList]
-  cases a[i]? <;> rfl
-
-theorem stretchAt_eq (a : Array Token) (i : Nat) : stretchAt a i = textAt a.toList i := by
-  unfold stretchAt textAt
   rw [Array.getElem?_toList]
   cases a[i]? <;> rfl
 
@@ -867,7 +506,7 @@ theorem bodiesLoop_spec (a : Array Token) (cl : Array (Option Nat))
     obtain ⟨-, -, hr'⟩ := drop_step hr
     rw [bodiesLoop]
     refine ih _ _ _ hr' ?_ (by simp [hs]) fun k hk => ?_
-    · rw [rowAt_eq, hcl]
+    · rw [row_eq, hcl]
       intro k
       split
       · rename_i hp
@@ -982,7 +621,7 @@ theorem receiversLoop_spec (a : Array Token) (cl : Array (Option Nat))
     · rw [List.take_add_one, ht, List.foldl_append, hd]
       rfl
     · have ho : outside a.toList i = (d == 0) := by rw [outside, hd]
-      rw [rowAt_eq, hcl]
+      rw [row_eq, hcl]
       split
       · rename_i hp
         rw [Bool.and_eq_true] at hp
@@ -1015,7 +654,7 @@ theorem groupsLoop_spec (a : Array Token) (cl : Array (Option Nat))
     obtain ⟨-, -, hr'⟩ := drop_step hr
     rw [groupsLoop]
     refine ih _ _ hr' ?_
-    rw [rowAt_eq, hcl]
+    rw [row_eq, hcl]
     split
     · rename_i hp
       exact hm.note fun r => by simp only [hp, true_and]
@@ -1046,7 +685,7 @@ theorem takenLoop_spec (a : Array Token) (rest : List Token) (i : Nat)
     obtain ⟨ht, hlt, hr'⟩ := drop_step hr
     rw [takenLoop]
     refine ih _ _ hr' fun w => ?_
-    rw [afterAt_eq, selectedAt_eq, rowAt_eq]
+    rw [after_eq, selectedAt_eq, row_eq]
     have split : (∃ j < i + 1, Taken a.toList j w) ↔
         (∃ j < i, Taken a.toList j w) ∨ Taken a.toList i w := by
       constructor
@@ -1109,12 +748,12 @@ theorem nextsLoop_spec (a : Array Token) (i : Nat) (hi : i ≤ a.toList.length)
   | succ i ih =>
     have hlt : i < a.toList.length := hi
     have hstep : nextsLoop a (i + 1) m out =
-        nextsLoop a i (if afterAt a i (.punct '.') then m else m.insert a.toList[i].text i)
+        nextsLoop a i (if after a i (.punct '.') then m else m.insert a.toList[i].text i)
           (m[a.toList[i].text]? :: out) := by
       rw [nextsLoop, ← Array.getElem?_toList, List.getElem?_eq_getElem hlt]
       simp only
       split <;> simp_all
-    rw [hstep, afterAt_eq]
+    rw [hstep, after_eq]
     refine ih (by omega) _ _ (fun w => ?_) fun k t hk ht => ?_
     · split
       · rename_i hp
@@ -1184,11 +823,11 @@ namespace Index
 
 variable {x : Index} {ts : List Token}
 
-theorem Ok.row_eq (h : x.Ok ts) (i : Nat) (ps : List Pat) : rowAt x.toks i ps = At ts i ps := by
-  rw [rowAt_eq, h.toks]
+theorem Ok.row_eq (h : x.Ok ts) (i : Nat) (ps : List Pat) : row x.toks i ps = At ts i ps := by
+  rw [Shared.Go.row_eq, h.toks]
 
-theorem Ok.after_eq (h : x.Ok ts) (i : Nat) (p : Pat) : afterAt x.toks i p = After ts i p := by
-  rw [afterAt_eq, h.toks]
+theorem Ok.after_eq (h : x.Ok ts) (i : Nat) (p : Pat) : after x.toks i p = After ts i p := by
+  rw [Shared.Go.after_eq, h.toks]
 
 theorem Ok.sel_eq (h : x.Ok ts) (i : Nat) : selectedAt x.toks i = selected ts i := by
   rw [selectedAt_eq, h.toks]
@@ -1196,14 +835,14 @@ theorem Ok.sel_eq (h : x.Ok ts) (i : Nat) : selectedAt x.toks i = selected ts i 
 theorem Ok.touch_eq (h : x.Ok ts) (i : Nat) : touchesAt x.toks i = touches ts i := by
   rw [touchesAt_eq, h.toks]
 
-theorem Ok.call_eq (h : x.Ok ts) (i : Nat) : calledAt x.toks i = called ts i := by
-  rw [calledAt_eq, h.toks]
+theorem Ok.call_eq (h : x.Ok ts) (i : Nat) : isCalled x.toks i = called ts i := by
+  rw [Shared.Go.isCalled_eq, h.toks]
 
 theorem Ok.name_eq (h : x.Ok ts) (i : Nat) : namedAt x.toks i = named ts i "New" "Client" := by
   rw [namedAt_eq, h.toks]
 
-theorem Ok.stretch_eq (h : x.Ok ts) (i : Nat) : stretchAt x.toks i = textAt ts i := by
-  rw [stretchAt_eq, h.toks]
+theorem Ok.stretch_eq (h : x.Ok ts) (i : Nat) : text x.toks i = textAt ts i := by
+  rw [Shared.Go.text_eq, h.toks]
 
 theorem Ok.get_eq (h : x.Ok ts) (i : Nat) : x.toks[i]? = ts[i]? := by
   rw [← h.toks, Array.getElem?_toList]
@@ -1925,7 +1564,7 @@ theorem rawFast_eq {x : Index} {ts : List Token} (h : x.Ok ts) (i : Nat) :
   cases textAt ts i <;> rfl
 
 theorem fieldOf_eq (name : String) (s : Stretch) : fieldOf name s = field name s := by
-  rw [fieldOf, field, bytes_eq, Nat.zero_add]
+  rw [fieldOf, field, size_eq, Nat.zero_add]
 
 theorem observe_eq (e : Entry) : observe e = e.observation := by
   rcases e with ⟨_ | ⟨_, _⟩, _, _, _⟩ | _ | ⟨_ | _, _⟩ <;>
@@ -1950,8 +1589,8 @@ theorem emitLoop_eq {x : Index} {ts : List Token} (h : x.Ok ts) {s : Callers}
     simp [List.range_succ, entriesAt]
 
 theorem run_eq (s : String) : run s = spec s.toList := by
-  have h := index_ok (lexed s.toList)
-  rw [lexed_toList] at h
+  have h := index_ok (readTokens s.toList)
+  rw [readTokens_eq] at h
   have hc := callers_ok h
   unfold run spec
   simp only

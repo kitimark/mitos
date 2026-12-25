@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core
 public import Models.GoGrpcServer
+public import Plugins.Shared.Go.Tokens
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -11,8 +12,8 @@ public import Std.Data.HashSet
 The model holds the tokens of a file in a list and asks questions about the whole file at each
 position. `run` answers the same questions in time that grows with the size of the file:
 
-1. `lexF` is the model's lexer with loops that need no stack. `closing` finds for each character
-   whether a literal that opens before it closes, so an open quote is never scanned for its end.
+1. `Shared.Go.readTokens` is the model's lexer with loops that need no stack. It remembers how far a
+   quote is known to stay open, so an open quote is never scanned for its end twice.
 2. `Base` holds, for each position, where its block and its argument end and whether a bracket is
    open there. Each comes from one pass (`stackGo`, `outGo`).
 3. `Scopes` holds what the model finds with `someFrom` over the positions before one: the groups,
@@ -30,127 +31,17 @@ are the model's, in the same order.
 namespace GoGrpcServer
 
 open Models.GoLex Models.GoPattern Models.GoScope Models.GoGrpcServer
+open Shared.Go (readTokens readTokens_eq size size_eq)
 
-/-! ## Lexer -/
-
-/-- Whether the literal with quote `q` that opened before `c` closes, given the answers `acc` for
-the suffixes after `c`. -/
-def closes (q c : Char) (acc : List Bool) : Bool :=
-  if c = '\\' then
-    match acc with
-    | _ :: b :: _ => b
-    | _ => false
-  else if c = q then true
-  else if c = '\n' then false
-  else match acc with
-    | b :: _ => b
-    | _ => false
-
-def closingGo (q : Char) : List Char → List Bool → List Bool
-  | [], acc => acc
-  | c :: rev, acc => closingGo q rev (closes q c acc :: acc)
-
-/-- For each suffix of the reversed `rev`, whether a literal that opened before it closes. -/
-def closing (q : Char) (rev : List Char) : Array Bool := (closingGo q rev [false]).toArray
-
-def blockGo : List Char → List Char → List Char × List Char
-  | [], acc => (acc.reverse, [])
-  | '*' :: '/' :: rest, acc => (('/' :: '*' :: acc).reverse, rest)
-  | c :: rest, acc => blockGo rest (c :: acc)
-
-def quotedGo (q : Char) : List Char → List Char → Option (List Char × List Char)
-  | [], _ => none
-  | '\\' :: c :: rest, acc => quotedGo q rest (c :: '\\' :: acc)
-  | c :: rest, acc =>
-    if c = q then some ((c :: acc).reverse, rest)
-    else if c = '\n' then none
-    else quotedGo q rest (c :: acc)
-
-def rawGo : List Char → List Char → Option (List Char × List Char)
-  | [], _ => none
-  | c :: rest, acc =>
-    if c = '`' then some ((c :: acc).reverse, rest) else rawGo rest (c :: acc)
-
-def digitsGo (exps : List Char) : Char → List Char → List Char → List Char × List Char
-  | _, [], acc => (acc.reverse, [])
-  | prev, c :: rest, acc =>
-    if isIdentChar c || c == '.' || ((c == '+' || c == '-') && exps.contains prev) then
-      digitsGo exps c rest (c :: acc)
-    else (acc.reverse, c :: rest)
-
-def identGo : List Char → List Char → List Char × List Char
-  | [], acc => (acc.reverse, [])
-  | c :: rest, acc =>
-    if isIdentChar c then identGo rest (c :: acc) else (acc.reverse, c :: rest)
-
-def lineGo : List Char → List Char → List Char × List Char
-  | [], acc => (acc.reverse, [])
-  | c :: rest, acc =>
-    if c != '\n' then lineGo rest (c :: acc) else (acc.reverse, c :: rest)
-
-/-- The model's `step`, for input whose first character has the answers `dq` and `sq` of
-`closing` after it. -/
-def stepF (dq sq : Bool) : List Char → Option Kind × List Char × List Char
-  | [] => (none, [], [])
-  | '/' :: '/' :: rest =>
-    let r := lineGo rest []
-    (some .comment, '/' :: '/' :: r.1, r.2)
-  | '/' :: '*' :: rest =>
-    let r := blockGo rest []
-    (some .comment, '/' :: '*' :: r.1, r.2)
-  | '"' :: rest =>
-    if dq then
-      match quotedGo '"' rest [] with
-      | some r => (some .interpreted, '"' :: r.1, r.2)
-      | none => (some .bad, ['"'], rest)
-    else (some .bad, ['"'], rest)
-  | '\'' :: rest =>
-    if sq then
-      match quotedGo '\'' rest [] with
-      | some r => (some .rune, '\'' :: r.1, r.2)
-      | none => (some .bad, ['\''], rest)
-    else (some .bad, ['\''], rest)
-  | '`' :: rest =>
-    match rawGo rest [] with
-    | some r => (some .raw, '`' :: r.1, r.2)
-    | none => (some .bad, ['`'], rest)
-  | c :: rest =>
-    if isSpace c then (none, [c], rest)
-    else if isLetter c then
-      let r := identGo rest []
-      (some .ident, c :: r.1, r.2)
-    else if c.isDigit || (c == '.' && rest.head?.any Char.isDigit) then
-      let exps := if c == '0' && (rest.head? == some 'x' || rest.head? == some 'X')
-        then ['p', 'P'] else ['e', 'E']
-      let r := digitsGo exps c rest []
-      (some .number, c :: r.1, r.2)
-    else (some .punct, [c], rest)
-
-/-- `o` and the byte length of the characters. -/
-def bytesGo : List Char → Nat → Nat
-  | [], o => o
-  | c :: cs, o => bytesGo cs (o + c.utf8Size)
-
-/-- `o` and the number of characters. -/
+/-- The number of `cs`, added to `o`. -/
 def charsGo : List Char → Nat → Nat
   | [], o => o
   | _ :: cs, o => charsGo cs (o + 1)
 
-/-- The tokens of `cs`, which starts at character `i` and byte `start`, without comments. -/
-def lexGo (dq sq : Array Bool) : Nat → List Char → Nat → Nat → Array Token → Array Token
-  | 0, _, _, _, out => out
-  | _ + 1, [], _, _, out => out
-  | n + 1, c :: cs, i, start, out =>
-    match stepF (dq.getD (i + 1) false) (sq.getD (i + 1) false) (c :: cs) with
-    | (kind, text, rest) =>
-      lexGo dq sq n rest (charsGo text i) (bytesGo text start)
-        (match kind with
-          | none | some .comment => out
-          | some k => out.push ⟨k, start, text⟩)
-
-def lexF (cs : List Char) : Array Token :=
-  let rev := cs.reverse
-  lexGo (closing '"' rev) (closing '\'' rev) (charsGo cs 1) cs 0 0 Array.empty
+theorem charsGo_eq (cs : List Char) (o : Nat) : charsGo cs o = o + cs.length := by
+  induction cs generalizing o with
+  | nil => simp [charsGo]
+  | cons c cs ih => rw [charsGo, ih, List.length_cons]; omega
 
 /-! ## Words -/
 
@@ -349,7 +240,7 @@ def WB (a : Array Token) (i : Nat) (w : List Char) : Bool := decide (0 < i) && W
 
 def touchesF (a : Array Token) (i : Nat) : Bool :=
   match a[i]?, a[i + 1]? with
-  | some t, some u => u.start == bytesGo t.text t.start
+  | some t, some u => u.start == size t.text t.start
   | _, _ => false
 
 def calledF (a : Array Token) (i : Nat) : Bool := P a (i + 1) '(' && touchesF a i
@@ -691,7 +582,7 @@ def Flow.entries (x : Flow) (i : Nat) (l : List Entry) : List Entry :=
     else l
 
 def fieldF (name : String) (s : Stretch) : Mitos.Field :=
-  { name := name, span := { start := s.1, len := bytesGo s.2 0 }, text := String.ofList s.2 }
+  { name := name, span := { start := s.1, len := size s.2 0 }, text := String.ofList s.2 }
 
 def observationF : Entry → Mitos.Observation
   | .registration none r => { type := "grpc.registration", fields := [fieldF "register" r] }
@@ -713,210 +604,10 @@ def Flow.go (x : Flow) : Nat → List Entry → List Entry
   | i + 1, l => x.go i (x.entries i l)
 
 def entries (s : List Char) : List Entry :=
-  let x := flow (names (scopes (base (lexF s))))
+  let x := flow (names (scopes (base (readTokens s))))
   x.go x.n.s.b.a.size []
 
 def run (s : String) : List Mitos.Observation := (entries s.toList).map observationF
-
-/-! ## The lexer is the model's -/
-
-section LexProofs
-
-/-- `closing`, as the model says it. -/
-def oks (q : Char) : List Char → List Bool
-  | [] => [false]
-  | c :: cs => (quoted q (c :: cs)).isSome :: oks q cs
-
-theorem oks_getD (q : Char) (cs : List Char) (i : Nat) :
-    (oks q cs).getD i false = (quoted q (cs.drop i)).isSome := by
-  induction cs generalizing i with
-  | nil => cases i <;> simp [oks, quoted]
-  | cons c cs ih =>
-    cases i with
-    | zero => rfl
-    | succ i => simpa [oks] using ih i
-
-theorem quoted_other {q c : Char} {rest : List Char}
-    (h : ∀ (d : Char) (r : List Char), c = '\\' → rest = d :: r → False) :
-    quoted q (c :: rest) = if c = q then some ([c], rest) else if c = '\n' then none
-      else (quoted q rest).map fun r => (c :: r.1, r.2) := by
-  rw [quoted]
-  exact h
-
-theorem oks_cons (q : Char) (cs : List Char) :
-    ∃ l, oks q cs = (quoted q cs).isSome :: l := by
-  cases cs <;> simp [oks, quoted]
-
-theorem closes_eq {q : Char} (hq : q ≠ '\\') (c : Char) (cs : List Char) :
-    closes q c (oks q cs) = (quoted q (c :: cs)).isSome := by
-  unfold closes
-  split
-  · rename_i hc
-    subst hc
-    cases cs with
-    | nil => simp [oks, quoted, Ne.symm hq]
-    | cons d r =>
-      obtain ⟨l, hl⟩ := oks_cons q r
-      simp [oks, hl, quoted]
-  · rename_i hc
-    obtain ⟨l, hl⟩ := oks_cons q cs
-    rw [hl, quoted_other fun _ _ h => absurd h hc]
-    split
-    · simp
-    · split <;> simp
-
-theorem closingGo_eq {q : Char} (hq : q ≠ '\\') (rev cs : List Char) :
-    closingGo q rev (oks q cs) = oks q (rev.reverse ++ cs) := by
-  induction rev generalizing cs with
-  | nil => rfl
-  | cons c rev ih =>
-    rw [closingGo, closes_eq hq, ← oks, ih]
-    simp
-
-theorem closing_eq {q : Char} (hq : q ≠ '\\') (cs : List Char) (i : Nat) :
-    (closing q cs.reverse).getD i false = (quoted q (cs.drop i)).isSome := by
-  have := closingGo_eq hq cs.reverse []
-  simp only [oks, List.reverse_reverse, List.append_nil] at this
-  rw [closing, this, ← oks_getD]
-  simp [Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD]
-
-theorem blockGo_eq (cs acc : List Char) :
-    blockGo cs acc = (acc.reverse ++ (blockComment cs).1, (blockComment cs).2) := by
-  induction cs generalizing acc with
-  | nil => simp [blockGo, blockComment]
-  | cons c rest ih =>
-    unfold blockGo blockComment
-    split <;> simp_all
-
-theorem quotedGo_eq (q : Char) (cs acc : List Char) :
-    quotedGo q cs acc = (quoted q cs).map fun r => (acc.reverse ++ r.1, r.2) := by
-  suffices ∀ n (cs : List Char), cs.length < n → ∀ acc,
-      quotedGo q cs acc = (quoted q cs).map fun r => (acc.reverse ++ r.1, r.2) from
-    this _ cs (Nat.lt_succ_self _) acc
-  intro n
-  induction n with
-  | zero => intro cs h; omega
-  | succ n ih =>
-    intro cs h acc
-    unfold quotedGo
-    split
-    · rfl
-    · simp only [List.length_cons] at h
-      rw [ih _ (by omega), quoted]
-      simp [Function.comp_def]
-    · rename_i hc
-      rw [quoted_other hc]
-      split
-      · simp
-      · split
-        · rfl
-        · simp only [List.length_cons] at h
-          rw [ih _ (by omega)]
-          simp [Function.comp_def]
-
-theorem rawGo_eq (cs acc : List Char) :
-    rawGo cs acc = (rawString cs).map fun r => (acc.reverse ++ r.1, r.2) := by
-  induction cs generalizing acc with
-  | nil => rfl
-  | cons c rest ih =>
-    unfold rawGo rawString
-    split
-    · simp
-    · rw [ih]; simp [Function.comp_def]
-
-theorem digitsGo_eq (exps : List Char) (prev : Char) (cs acc : List Char) :
-    digitsGo exps prev cs acc =
-      (acc.reverse ++ (digitsTail exps prev cs).1, (digitsTail exps prev cs).2) := by
-  induction cs generalizing prev acc with
-  | nil => simp [digitsGo, digitsTail]
-  | cons c rest ih =>
-    unfold digitsGo digitsTail
-    split
-    · rw [ih]; simp
-    · simp
-
-theorem identGo_eq (cs acc : List Char) :
-    identGo cs acc = (acc.reverse ++ cs.takeWhile isIdentChar, cs.dropWhile isIdentChar) := by
-  induction cs generalizing acc with
-  | nil => simp [identGo]
-  | cons c rest ih =>
-    unfold identGo
-    split
-    · rename_i h; rw [ih]; simp [h]
-    · rename_i h; simp [h]
-
-theorem lineGo_eq (cs acc : List Char) :
-    lineGo cs acc = (acc.reverse ++ cs.takeWhile (· != '\n'), cs.dropWhile (· != '\n')) := by
-  induction cs generalizing acc with
-  | nil => simp [lineGo]
-  | cons c rest ih =>
-    unfold lineGo
-    split
-    · rename_i h; rw [ih]; simp [h]
-    · rename_i h; simp [h]
-
-theorem stepF_eq (cs : List Char) :
-    stepF (quoted '"' cs.tail).isSome (quoted '\'' cs.tail).isSome cs = step cs := by
-  unfold stepF step
-  split
-  · rfl
-  · simp [lineGo_eq]
-  · simp [blockGo_eq]
-  · rename_i rest
-    simp only [quotedGo_eq, List.tail_cons]
-    cases quoted '"' rest <;> simp
-  · rename_i rest
-    simp only [quotedGo_eq, List.tail_cons]
-    cases quoted '\'' rest <;> simp
-  · rename_i rest
-    simp only [rawGo_eq]
-    cases rawString rest <;> simp
-  · simp [identGo_eq, digitsGo_eq]
-
-theorem bytesGo_eq (cs : List Char) (o : Nat) : bytesGo cs o = o + String.utf8Len cs := by
-  induction cs generalizing o with
-  | nil => simp [bytesGo]
-  | cons c cs ih => rw [bytesGo, ih, String.utf8Len_cons]; omega
-
-theorem charsGo_eq (cs : List Char) (o : Nat) : charsGo cs o = o + cs.length := by
-  induction cs generalizing o with
-  | nil => simp [charsGo]
-  | cons c cs ih => rw [charsGo, ih, List.length_cons]; omega
-
-theorem lexGo_eq {cs : List Char} {dq sq : Array Bool}
-    (hd : ∀ i, dq.getD i false = (quoted '"' (cs.drop i)).isSome)
-    (hs : ∀ i, sq.getD i false = (quoted '\'' (cs.drop i)).isSome) (n : Nat) (rest : List Char)
-    (i start : Nat) (out : Array Token) (h : cs.drop i = rest) :
-    (lexGo dq sq n rest i start out).toList =
-      out.toList ++ (lex.go n rest start).filter fun t => t.kind != .comment := by
-  induction n generalizing rest i start out with
-  | zero => simp [lexGo, lex.go]
-  | succ n ih =>
-    cases rest with
-    | nil => simp [lexGo, lex.go]
-    | cons c r =>
-      have ht : cs.drop (i + 1) = (c :: r).tail := by
-        rw [← h, List.tail_drop]
-      have hstep := stepF_eq (c :: r)
-      rw [← ht, ← hd, ← hs] at hstep
-      have hsp := (step_spec (c :: r) (by simp)).1
-      rw [lexGo, lex.go, hstep]
-      rcases hst : step (c :: r) with ⟨k, text, r'⟩
-      rw [hst] at hsp
-      simp only at hsp ⊢
-      rw [ih r' (charsGo text i) (bytesGo text start) _ (by
-        rw [charsGo_eq, ← List.drop_drop, h, ← hsp, List.drop_left]), bytesGo_eq]
-      rcases k with _ | k
-      · rfl
-      · cases k <;> simp
-
-theorem lexF_eq (cs : List Char) : (lexF cs).toList = tokens cs := by
-  unfold tokens lex
-  change (lexGo (closing '"' cs.reverse) (closing '\'' cs.reverse) (charsGo cs 1) cs 0 0
-    Array.empty).toList = _
-  rw [lexGo_eq (cs := cs) (closing_eq (by decide) cs) (closing_eq (by decide) cs) _ cs 0 0 _ rfl,
-    charsGo_eq, Nat.add_comm]
-  simp [Array.empty]
 
 /-! ### Which tokens are identifiers -/
 
@@ -971,7 +662,6 @@ theorem ident_of_text {cs : List Char} {t u : Token} (ht : t ∈ tokens cs) (hu 
   have h2 := go_nameLike _ _ _ u (List.mem_filter.1 hu).1
   exact h2.2 (h ▸ h1.1 hk)
 
-end LexProofs
 
 /-! ## Words and rows -/
 
@@ -1048,7 +738,7 @@ theorem textF_eq (a : Array Token) (i : Nat) : textF a i = textAt a.toList i := 
 
 theorem touchesF_eq (a : Array Token) (i : Nat) : touchesF a i = touches a.toList i := by
   unfold touchesF touches
-  simp only [Array.getElem?_toList, bytesGo_eq]
+  simp only [Array.getElem?_toList, size_eq]
   cases a[i]? <;> cases a[i + 1]? <;> rfl
 
 theorem calledF_eq (a : Array Token) (i : Nat) : calledF a i = called a.toList i := by
@@ -1216,13 +906,13 @@ structure Base.Ok (x : Base) : Prop where
   ident : ∀ {i j : Nat} {t u : Token}, x.a[i]? = some t → x.a[j]? = some u → t.kind = .ident →
     t.text = u.text → u.kind = .ident
 
-theorem base_ok (cs : List Char) : (base (lexF cs)).Ok where
+theorem base_ok (cs : List Char) : (base (readTokens cs)).Ok where
   close i := stack_eq false _ i
   comma i := stack_eq true _ i
-  out i hi := outGo_eq (a := lexF cs) _ 0 0 Array.empty (by simp) rfl rfl (by simp) i hi
+  out i hi := outGo_eq (a := readTokens cs) _ 0 0 Array.empty (by simp) rfl rfl (by simp) i hi
   ident := by
     intro i j t u hi hj
-    refine ident_of_text (cs := cs) ?_ ?_ <;> rw [← lexF_eq, Array.mem_toList_iff]
+    refine ident_of_text (cs := cs) ?_ ?_ <;> rw [← readTokens_eq, Array.mem_toList_iff]
     · exact Array.mem_of_getElem? hi
     · exact Array.mem_of_getElem? hj
 
@@ -2808,14 +2498,14 @@ theorem go_eq {x : Base} (h : x.Ok) (i : Nat) (hi : i ≤ x.a.size) (l : List En
 /-- The plugin's entries are the model's, in the order of their positions. -/
 theorem entries_model (s : List Char) :
     entries s = (List.range (tokens s).length).flatMap (entriesAt (tokens s)) := by
-  have := go_eq (base_ok s) (base (lexF s)).a.size (Nat.le_refl _) []
+  have := go_eq (base_ok s) (base (readTokens s)).a.size (Nat.le_refl _) []
   rw [List.append_nil] at this
   refine this.trans ?_
-  change (List.range (lexF s).size).flatMap (entriesAt (lexF s).toList) = _
-  rw [lexF_eq, ← Array.length_toList, lexF_eq]
+  change (List.range (readTokens s).size).flatMap (entriesAt (readTokens s).toList) = _
+  rw [readTokens_eq, ← Array.length_toList, readTokens_eq]
 
 theorem fieldF_eq (name : String) (s : Stretch) : fieldF name s = field name s := by
-  simp [fieldF, field, bytesGo_eq]
+  simp [fieldF, field, size_eq]
 
 theorem observationF_eq (e : Entry) : observationF e = e.observation := by
   rcases e with ⟨_ | _, _⟩ | _ | ⟨_, _ | _, _⟩ | _ | _ <;>
