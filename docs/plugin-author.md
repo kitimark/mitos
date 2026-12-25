@@ -33,9 +33,9 @@ Fill it from the issue.
 ```text
 Task: issue #<n>: <the issue's text>. Role: responsible implementer.
 Start: worktree at main <sha>, after <M> merged and the issues it waits for closed.
-Owns: <the paths the issue names> and their tests.
-Reads: <what the issue lists as read>. Writes nothing else.
-You did not write <M>. Do not read eval/cheats/ or other plugins.
+Owns: <the paths the issue names> and their tests. The branch that will merge changes nothing else.
+You did not write <M>. Do not read eval/cheats/. Read the other plugins, and reuse what helps: their
+  lemmas, their readers, their way of proving.
 Libraries: any pinned library, in any file, with all its tactics and notation (docs/process.md,
   Libraries). Prefer a library's lemma to your own proof.
 Each iteration, as a normal user, is one
@@ -45,8 +45,10 @@ Gate before each push: the accept run above and the fast checks directly about t
   (docs/process.md, "What runs where"). CI runs the rest.
 Done when: <observable result>; generated files regenerated at the head; PR says Closes #<n>;
   gate green at the head; every review thread answered.
-Stop and report when: an edit falls outside Owns; a statement or a model looks false; a theorem,
-  gate, cheat case or expect line would weaken. A mismatch at gate 7 is a model gap: open a model
+When something outside Owns is in the way, such as a limit of the gate, try the change on an
+  experiment branch (docs/process.md, Experiments) and report what it showed.
+Stop and report when: a statement or a model looks false; a theorem, gate, cheat case or expect
+  line would weaken on the branch that will merge. A mismatch at gate 7 is a model gap: open a model
   issue with the case, the observation and a golden file, and stop (counterexample).
 Budget: <iterations> accept runs, <hours> h wall. When it runs out, a stuck report.
 PR: linked issue, runnable command, result and failure case. No session link or ID.
@@ -57,8 +59,7 @@ PR: linked issue, runnable command, result and failure case. No session link or 
 `mitos-gate sandbox author`, `Sandbox.spawn` and `Worker.launch` refuse root, so `accept`, `cheats`
 and `lake test` need a normal user. Where a session runs as root, as in an agent container, it keeps
 its own user and credentials and runs Lean as a second user with an empty environment. That confines
-the Lean code, not the agent: the rule not to read `eval/cheats/` or other plugins stays an
-instruction.
+the Lean code, not the agent: the rule not to read `eval/cheats/` stays an instruction.
 
 A session that is not root (`id -u` is not 0) runs every command itself and skips the rest of this
 section.

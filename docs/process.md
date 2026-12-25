@@ -8,6 +8,28 @@ file.
 
 ## 1. How to work
 
+### Experiments
+
+An experiment is a branch that tries an idea and never merges. Put `try-` in its name, as in
+`claude/try-shared-lexer`. It needs no issue, PR, design, threat model, theorem, test, review or yes
+from the owner. One agent may write a model and its plugin together.
+
+On that branch, change anything the idea needs: a gate, a statement, a limit, a check. Use `sorry`,
+and leave checks red. Push the branch, so that the work outlasts the session. With no PR it starts
+no CI.
+
+Nothing on it counts as accepted, and it is not evidence that a plugin, a model or a proof is right.
+When you stop, tell whoever asked what you tried, what a run showed, and what is still unproved or
+switched off. "It does not work, because" is a good result.
+
+To keep a result, start a new branch from `main`, bring over what you need and follow the rules
+below. Whoever wrote a model in an experiment is still its writer, so another agent reviews the model
+and someone else writes the plugin that merges.
+
+These hold on every branch: `CLAUDE.md`, Attribution; no key, token or ID; no push to another
+agent's branch; Fable only when the owner asks; and what stays with the user outside the repo
+(kitimark-mode).
+
 ### Ordinary changes
 
 One implementer owns the issue through verification, on any host. Put the user outcome and
@@ -32,7 +54,7 @@ forces a handoff.
 
 Hand off changes to meaning or enforcement to the owner for merge; no separate approval step
 is required by CI. Preserve independent model review and the separation of model writer and
-sandboxed pilot author.
+plugin author.
 
 Independent model review means that another agent, one that did not write the model, reads it in
 the same working session and reports what it finds. That agent may come from any host or provider,
@@ -87,7 +109,7 @@ same run. Label changes do not start CI.
 
 ### Rules for builders
 
-- **Budget.** Respect explicit budgets, including pilot limits. When one runs out, the
+- **Budget.** Respect explicit budgets. When one runs out, the
   agent writes a stuck report (goal state, what it tried, best hypothesis) and stops. A `sorry`
   never reaches `main`.
 - **Escalation ladder.** Hint (a lemma or an approach) → automation (`grind`, `decide`, hammer)

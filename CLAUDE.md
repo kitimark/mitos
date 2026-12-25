@@ -1,7 +1,8 @@
 # Mitos
 
-Follow [Ordinary changes](docs/process.md#ordinary-changes) and kitimark-mode. One implementer
-owns the issue and PR. Keep pilot evidence and the owner decisions for trusted changes.
+To try an idea, follow [Experiments](docs/process.md#experiments). For a change that will merge,
+follow [Ordinary changes](docs/process.md#ordinary-changes) and kitimark-mode. One implementer
+owns the issue and PR. Keep the owner decisions for trusted changes.
 
 ## Attribution
 
