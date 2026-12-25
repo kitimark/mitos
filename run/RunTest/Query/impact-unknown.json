@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {
+        "kind": "impact",
+        "subject": {"kind": "file", "file": {"repo": "app", "path": "App/Use.lean"}},
+        "context": "lib"
+      },
+      "scopes": ["runtime", "dev", "test", "build"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "imports",
+      "contexts": ["app", "lib"],
+      "answers": [
+        {
+          "context": "lib",
+          "found": {"kind": "unknown", "what": ["app/App/Use.lean"]},
+          "steps": [],
+          "gaps": [],
+          "likely": []
+        }
+      ]
+    },
+    "coverage": {"read": 3, "excluded": 0, "gaps": []},
+    "evidence": [],
+    "diagnostics": []
+  }
+}

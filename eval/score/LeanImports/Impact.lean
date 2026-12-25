@@ -1,6 +1,7 @@
 module
 
 public import LeanImports
+public import MitosRun.ImpactAnswer
 public import MitosRun.ImpactText
 public import MitosRun.Pipeline
 
@@ -155,7 +156,7 @@ def ask (s : Snapshot) (context : String) (q : MitosRun.Impact.Request) : IO Mit
       throw <| .userError s!"{context}: {bad.length} wrong gaps: {"; ".intercalate (bad.take 5)}"
     return r
   | .ok _ => throw <| .userError s!"{context}: not one reply"
-  | .error e => throw <| .userError e
+  | .error e => throw <| .userError e.message
 
 /-- The labels' ids of the imports, or the place of one where the labels name no such import. -/
 def Labels.idsOf (l : Labels) (s : Snapshot) : Std.HashMap Nat String :=
@@ -331,7 +332,8 @@ def Labels.compare (l : Labels) (built : List Built) (base : Snapshot) (v : View
     | other => throw <| .userError s!"no question {other}"
   -- Every gap counts for every question, so one answer gives those of the view.
   let some q := questions.head? | throw <| .userError s!"{v.context}/{v.name}: no question"
-  let r ← asked s (← orThrow q[3]! (MitosRun.Impact.subject q[3]!))
+  let subject ← orThrow q[3]! (MitosRun.Impact.subject q[3]!)
+  let r ← asked s (← orThrow q[3]! ((MitosRun.Impact.question (.impact subject none)).map (·.1)))
   if v.name == "base" then
     let steps := r.steps.map fun t => (id t.imp, t)
     let kept := if whole then steps else steps.filter fun t => labelledSteps.any (·[1]! == t.1)

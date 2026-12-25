@@ -6,6 +6,7 @@ public import RunTest.Suite.Readers
 /-!
 The answers of `mitos providers`, `consumers`, `explain` and `graph`, from the bytes of a snapshot to the text
 and the JSON, and the arguments of every offline command. Expected names and lines are written by hand.
+`RunTest.Suite.Impact` has the answers about Lean imports.
 -/
 
 public section
@@ -135,6 +136,8 @@ def documents : List (String × Bool) :=
         | "consumers" => s.contains "Conflict: 2 declarations fit"
         | "consumers-gaps" => s.contains "Incomplete coverage"
         | "graph-through" => s.contains " | bound, " && s.contains "  via "
+        | "impact" => s.contains "app: 2 modules to inspect, 1 confirmed" && s.contains "1 import that is not settled"
+        | "path-too-many" => s.contains "more than 1000 routes of at most 9 steps"
         | _ => true)]
 
 /-! ## Errors -/
@@ -170,13 +173,13 @@ def refuses (args : List String) (why : String) : Bool :=
 def arguments : List (String × Bool) :=
   let f := ["--snapshot", "f"]
   [("each query is the one that was typed",
-      shows (["providers"] ++ f) false (.query .providers allScopes) && shows (["graph", "--json"] ++ f) true (.query .graph allScopes) &&
-        shows (["consumers", "k"] ++ f) false (.query (.consumers none "k") allScopes) &&
-        shows (["consumers", "--kind", "env", "--json"] ++ f ++ ["k"]) true (.query (.consumers (some "env") "k") allScopes) &&
-        shows (["explain", "a", "b"] ++ f) false (.query (.explain "a" "b") allScopes) &&
-        shows ["graph", "--snapshot=f"] false (.query .graph allScopes) && shows (["imports"] ++ f) false .imports),
+      shows (["providers"] ++ f) false (.query .providers allScopes false) && shows (["graph", "--json"] ++ f) true (.query .graph allScopes false) &&
+        shows (["consumers", "k"] ++ f) false (.query (.consumers none "k") allScopes false) &&
+        shows (["consumers", "--kind", "env", "--json"] ++ f ++ ["k"]) true (.query (.consumers (some "env") "k") allScopes false) &&
+        shows (["explain", "a", "b"] ++ f) false (.query (.explain "a" "b") allScopes false) &&
+        shows ["graph", "--snapshot=f"] false (.query .graph allScopes false) && shows (["imports"] ++ f) false .imports),
     ("--scope takes scopes in any order and gives them in one",
-      shows (["graph", "--scope", "build,runtime"] ++ f) false (.query .graph [.runtime, .build]) &&
+      shows (["graph", "--scope", "build,runtime"] ++ f) false (.query .graph [.runtime, .build] false) &&
         ["", "prod", "runtime,", "Runtime"].all fun s => refuses (["graph", s!"--scope={s}"] ++ f) "--scope takes"),
     ("the old forms and unknown commands are refused, and the message has the new form",
       ["providers", "imports", "graph"].all (refuses [·, "f"] "--snapshot <file>") &&
@@ -185,11 +188,14 @@ def arguments : List (String × Bool) :=
     ("a missing, empty or repeated file, a flag without a value and a wrong number of arguments are refused",
       [["graph"], ["graph", "--snapshot="], ["graph"] ++ f ++ f, ["graph", "--snapshot", "--scope"], ["consumers"] ++ f,
         ["consumers", "a", "b"] ++ f, ["explain", "a"] ++ f, ["graph", "--kind", "env"] ++ f].all (refuses · "mitos ")),
-    ("imports, impact and path have no JSON yet, and say so in JSON",
-      [["imports"], ["impact", "a/b"], ["path", "a/b", "a/c"]].all fun a =>
-        match Arguments.plan (a ++ f ++ ["--json"]) with
-        | .refuse true w => w.contains "--json"
-        | _ => false),
+    ("imports has no JSON yet, and says so in JSON",
+      match Arguments.plan (["imports"] ++ f ++ ["--json"]) with
+      | .refuse true w => w.contains "--json"
+      | _ => false),
+    ("impact and path are the queries that were typed, and their scopes are every scope",
+      shows (["impact", "a/b/c", "--json"] ++ f) true (.query (.impact (.file ⟨"a", "b/c"⟩) none) allScopes false) &&
+        shows (["impact", "a", "--context", "x", "--all"] ++ f) false (.query (.impact (.repository "a") (some "x")) allScopes true) &&
+        shows (["path", "a/b", "c/d", "--json"] ++ f) true (.query (.path ⟨"a", "b"⟩ ⟨"c", "d"⟩ none none) allScopes false)),
     ("--help prints the arguments of a command",
       match Arguments.plan ["consumers", "--help"], Arguments.plan ["--help"] with
       | .help a, .help b => a.contains "--kind" && b.contains "scan" && b.contains "verify"

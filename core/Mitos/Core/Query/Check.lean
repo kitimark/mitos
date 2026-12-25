@@ -57,6 +57,7 @@ def Body.refs : Body → List Nat
   | .trace t => t.refs
   | .dependencies d => d.refs
   | .graph d es => d.refs ++ es.flatMap (·.key.support)
+  | .imports x => x.refs
 
 def Gap.refs : Gap → List Nat
   | .form i => [i]
@@ -82,6 +83,7 @@ def Body.premises : Body → List Nat
   | .trace (.choose sites) => sites
   | .trace (.site i fs) => i :: fs.flatMap Finding.premises
   | .dependencies d | .graph d _ => d.premises
+  | .imports x => x.refs
 
 /-- The observation with an id. -/
 def look (ev : List Placed) (i : Nat) : Option Placed := ev.find? (·.id == i)
@@ -410,6 +412,103 @@ instance RepoEdge.decidableOk (ev : List Placed) (f : Finding) (v : Value) (w : 
 def Dependencies.supports (d : Dependencies) : List (Finding × Value × Witness) :=
   d.findings.flatMap fun f => f.answers.flatMap fun a => a.witnesses.map fun w => (f, a.value, w)
 
+/-! ## Imports -/
+
+/-- Each witness rests on this import alone, and no two have one key. They have one status. -/
+def ImportStep.Ok (ev : List Placed) (s : ImportStep) : Prop :=
+  s.witnesses ≠ [] ∧ (s.witnesses.map (·.key)).Nodup ∧
+    ∀ w ∈ s.witnesses, w.key.support = [s.imp] ∧ w.assumes = origins ev w ∧
+      ∀ w' ∈ s.witnesses, w'.status = w.status
+
+instance (ev : List Placed) (s : ImportStep) : Decidable (s.Ok ev) := by
+  unfold ImportStep.Ok; infer_instance
+
+/-- The import stands in the file. -/
+def InFile (ev : List Placed) (i : Nat) (f : FileRef) : Prop :=
+  ∃ p ∈ look ev i, p.repo = f.repo ∧ p.path = f.path
+
+def InRepo (ev : List Placed) (i : Nat) (repo : String) : Prop := ∃ p ∈ look ev i, p.repo = repo
+
+instance (ev : List Placed) (i : Nat) (f : FileRef) : Decidable (InFile ev i f) := by
+  unfold InFile; infer_instance
+
+instance (ev : List Placed) (i : Nat) (r : String) : Decidable (InRepo ev i r) := by
+  unfold InRepo; infer_instance
+
+/-- The nearest first, each once and at least one step away. A support is a step of an import `inside` the node,
+and each step is a support. A confirmed node has a support that is confirmed. -/
+def Ranked {α : Type} (inside : Nat → α → Prop) (l : List (Modules.Affected α)) (ss : List ImportStep) :
+    Prop :=
+  (l.map (·.node)).Nodup ∧ (l.map (·.distance)).Pairwise (· ≤ ·) ∧
+    (∀ m ∈ l, 1 ≤ m.distance ∧ m.supports ≠ [] ∧ m.supports.Nodup ∧
+      (∀ i ∈ m.supports, inside i m.node ∧ i ∈ ss.map (·.imp)) ∧
+      (m.status = .confirmed → ∃ s ∈ ss, s.imp ∈ m.supports ∧ ∃ w ∈ s.witnesses, w.status = .confirmed)) ∧
+    ∀ s ∈ ss, ∃ m ∈ l, s.imp ∈ m.supports
+
+instance {α : Type} [DecidableEq α] (inside : Nat → α → Prop) [∀ i a, Decidable (inside i a)]
+    (l : List (Modules.Affected α)) (ss : List ImportStep) : Decidable (Ranked inside l ss) := by
+  unfold Ranked; infer_instance
+
+/-- The positions are those of steps that lead from `a` to `b`: each import stands in the file where the step
+before it ends. -/
+def Follows (ev : List Placed) (ss : List ImportStep) : List Nat → FileRef → FileRef → Prop
+  | [], _, _ => False
+  | [i], a, b => ∃ s ∈ ss[i]?, InFile ev s.imp a ∧ s.file = b
+  | i :: j :: r, a, b => ∃ s ∈ ss[i]?, InFile ev s.imp a ∧ Follows ev ss (j :: r) s.file b
+
+instance Follows.decidable (ev : List Placed) (ss : List ImportStep) :
+    (r : List Nat) → (a b : FileRef) → Decidable (Follows ev ss r a b)
+  | [], _, _ => .isFalse id
+  | [i], a, b => inferInstanceAs (Decidable (∃ s ∈ ss[i]?, InFile ev s.imp a ∧ s.file = b))
+  | i :: j :: r, a, b =>
+    have := fun s : ImportStep => Follows.decidable ev ss (j :: r) s.file b
+    inferInstanceAs (Decidable (∃ s ∈ ss[i]?, InFile ev s.imp a ∧ Follows ev ss (j :: r) s.file b))
+
+/-- The answer is of the kind that the query asks for, and it agrees with its steps and their evidence. -/
+def Reached.Ok (ev : List Placed) (ss : List ImportStep) : Query → Reached → Prop
+  | _, .unknown w => w ≠ [] ∧ ss = []
+  | .impact (.file _) _, .files l => Ranked (InFile ev) l ss
+  | .impact (.repository _) _, .repositories l => Ranked (InRepo ev) l ss
+  | .path a b n _, .routes bound listed sole => (∀ k ∈ n, bound = k) ∧
+      (sole.Nodup ∧ sole ⊆ ss.map (·.imp)) ∧
+      ∀ l ∈ listed, l.routes.Nodup ∧ ∀ w ∈ l.routes, w.length ≤ bound ∧ Follows ev ss w a b
+  | _, _ => False
+
+instance Reached.decidableOk (ev : List Placed) (ss : List ImportStep) :
+    (q : Query) → (f : Reached) → Decidable (f.Ok ev ss q)
+  | .impact (.file _) _, .files _ | .impact (.repository _) _, .repositories _
+  | .path .., .routes .. => by unfold Reached.Ok; infer_instance
+  | .trace .., .unknown _ | .providers, .unknown _ | .consumers .., .unknown _ | .explain .., .unknown _
+  | .graph, .unknown _ | .impact .., .unknown _ | .path .., .unknown _ => by
+    unfold Reached.Ok; infer_instance
+  | .trace .., .files _ | .trace .., .repositories _ | .trace .., .routes ..
+  | .providers, .files _ | .providers, .repositories _ | .providers, .routes ..
+  | .consumers .., .files _ | .consumers .., .repositories _ | .consumers .., .routes ..
+  | .explain .., .files _ | .explain .., .repositories _ | .explain .., .routes ..
+  | .graph, .files _ | .graph, .repositories _ | .graph, .routes ..
+  | .path .., .files _ | .path .., .repositories _
+  | .impact (.file _) _, .repositories _ | .impact (.file _) _, .routes ..
+  | .impact (.repository _) _, .files _ | .impact (.repository _) _, .routes .. => .isFalse id
+
+def Reached.isUnknown : Reached → Bool
+  | .unknown _ => true
+  | _ => false
+
+/-- The context that was asked for answers, whatever it knows. Else each that answers knows all that the query
+names, and they stand in the order of the snapshot. That none is left out needs the snapshot, so it is not
+said here. -/
+def Imports.Ok (ev : List Placed) (q : Query) (x : Imports) : Prop :=
+  q.aboutImports = true ∧ x.contexts.Nodup ∧ (x.answers.map (·.context)).Sublist x.contexts ∧
+    (match q.context with
+      | some c => x.answers.map (·.context) = [c]
+      | none => ∀ a ∈ x.answers, a.found.isUnknown = false) ∧
+    ∀ a ∈ x.answers, a.found.Ok ev a.steps q ∧ (a.steps.map fun s => (s.imp, s.file)).Nodup ∧
+      (∀ s ∈ a.steps, s.Ok ev) ∧ a.gaps.Nodup ∧ a.likely.Nodup
+
+instance (ev : List Placed) (q : Query) (x : Imports) : Decidable (x.Ok ev q) := by
+  unfold Imports.Ok
+  cases q.context <;> infer_instance
+
 def Body.Ok (ev : List Placed) (gaps : List Gap) (r : Request) : Body → Prop
   | .trace t => match r.query with
     | .trace repo path byte env => t.Ok ev gaps r.scopes repo path byte env
@@ -429,15 +528,18 @@ def Body.Ok (ev : List Placed) (gaps : List Gap) (r : Request) : Body → Prop
   | .graph d es => d.Ok ev gaps r.scopes ∧ r.query = .graph ∧ d.unlisted = 0 ∧
     Lists d (fun _ => True) ∧ d.supports.length = es.length ∧
     ∀ x ∈ d.supports.zip es, x.2.Ok ev x.1.1 x.1.2.1 x.1.2.2
+  | .imports x => x.Ok ev r.query
 
 instance Body.decidableOk (ev : List Placed) (g : List Gap) :
     (r : Request) → (b : Body) → Decidable (b.Ok ev g r)
   | ⟨_, .trace .., _⟩, .trace _ | ⟨_, .providers, _⟩, .dependencies _
   | ⟨_, .consumers .., _⟩, .dependencies _ | ⟨_, .explain .., _⟩, .dependencies _
-  | _, .graph .. => by unfold Body.Ok; infer_instance
+  | _, .graph .. | _, .imports _ => by unfold Body.Ok; infer_instance
   | ⟨_, .providers, _⟩, .trace _ | ⟨_, .consumers .., _⟩, .trace _
-  | ⟨_, .explain .., _⟩, .trace _ | ⟨_, .graph, _⟩, .trace _ => .isFalse id
-  | ⟨_, .trace .., _⟩, .dependencies _ | ⟨_, .graph, _⟩, .dependencies _ => .isFalse (·.2)
+  | ⟨_, .explain .., _⟩, .trace _ | ⟨_, .graph, _⟩, .trace _
+  | ⟨_, .impact .., _⟩, .trace _ | ⟨_, .path .., _⟩, .trace _ => .isFalse id
+  | ⟨_, .trace .., _⟩, .dependencies _ | ⟨_, .graph, _⟩, .dependencies _
+  | ⟨_, .impact .., _⟩, .dependencies _ | ⟨_, .path .., _⟩, .dependencies _ => .isFalse (·.2)
 
 /-! ## The whole result -/
 

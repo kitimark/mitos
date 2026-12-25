@@ -79,6 +79,70 @@ def everyDiagnostic : Result :=
     places := [⟨"mitos", none, none, none⟩] }
   { base .providers (.dependencies ⟨[], [], 0⟩) [] with diagnostics := [found, none', absent] }
 
+/-! ### Lean imports: `Top` imports `Use`, which imports `Base` of another repository -/
+
+def importAt (id : Nat) (repo path : String) (start : Nat) (name : String) : Placed :=
+  { tp id repo path "lean.import" [("import", start, "import"), ("name", start + 7, name)] with
+    scope := .build, origin := .extractor "LeanImport" }
+
+def useBase := importAt 20 "app" "App/Use.lean" 0 "Lib.Base"
+def topUse := importAt 21 "app" "App/Top.lean" 0 "App.Use"
+def topOther := importAt 22 "app" "App/Top.lean" 15 "Other.File"
+/-- In a file that no context builds. -/
+def tryUse := importAt 23 "app" "notes/Try.lean" 0 "App.Use"
+
+def baseFile : FileRef := ⟨"lib", "Lib/Base.lean"⟩
+def useFile : FileRef := ⟨"app", "App/Use.lean"⟩
+def topFile : FileRef := ⟨"app", "App/Top.lean"⟩
+
+/-- An import of the context `app` with a file, by the library of its repository. -/
+def stepTo (p : Placed) (f : FileRef) (st : Status) : ImportStep :=
+  ⟨p.id, f, [⟨⟨"lean.import", ["app", f.repo, f.repo], [p.id]⟩, [p.origin], st⟩]⟩
+
+/-- What an answer about imports could not see, and each reason against an import. -/
+def importGaps : List ImportGap :=
+  [.context "not every file is known", .unread ⟨"app", "App/Broken.lean"⟩, .outside ⟨"app", "notes/Try.lean"⟩,
+    .unlisted "lib"] ++
+  ([.notPinned ⟨"other", "Other/File.lean"⟩, .noFile ⟨"app", "Other/File.lean"⟩, .noTarget,
+    .executableRoot "app" "tool", .toolchain, .unsupportedPart, .noContext] : List ImportReason).map (.unresolved 22)
+
+def impactFile : Result :=
+  base (.impact (.file baseFile) none) (.imports ⟨["app", "lib"],
+    [{ context := "app"
+       found := .files [⟨useFile, 1, [20], .confirmed⟩, ⟨topFile, 2, [21], .inferred⟩]
+       steps := [stepTo useBase baseFile .confirmed, stepTo topUse useFile .inferred]
+       gaps := importGaps, likely := [23] },
+      { context := "lib", found := .files [], steps := [], gaps := [], likely := [] }]⟩)
+    [useBase, topUse, topOther, tryUse]
+
+def impactRepository : Result :=
+  base (.impact (.repository "lib") (some "app")) (.imports ⟨["app", "lib"],
+    [{ context := "app", found := .repositories [⟨"app", 1, [20], .confirmed⟩]
+       steps := [stepTo useBase baseFile .confirmed], gaps := [], likely := [] }]⟩) [useBase]
+
+/-- The context that was asked for does not build the file. -/
+def impactUnknown : Result :=
+  base (.impact (.file useFile) (some "lib")) (.imports ⟨["app", "lib"],
+    [{ context := "lib", found := .unknown ["app/App/Use.lean"], steps := [], gaps := [], likely := [] }]⟩) []
+
+/-- No context builds the file, so none answers. -/
+def impactNoBuild : Result :=
+  base (.impact (.file ⟨"app", "notes/Try.lean"⟩) none) (.imports ⟨["app", "lib"], []⟩) []
+
+def pathOf (steps : Option Nat) (bound : Nat) (listed : Option RouteList) (sole : List Nat) : Result :=
+  base (.path topFile baseFile steps none) (.imports ⟨["app", "lib"],
+    [{ context := "app", found := .routes bound listed sole
+       steps := [stepTo useBase baseFile .confirmed, stepTo topUse useFile .confirmed]
+       gaps := [], likely := [] }]⟩) [useBase, topUse]
+
+/-- `Use` imports `Base` twice, so there are two routes, and both need the import of `Use`. -/
+def path : Result :=
+  base (.path topFile baseFile none none) (.imports ⟨["app", "lib"],
+    [{ context := "app", found := .routes 2 (some ⟨[[1, 0], [1, 2]], false⟩) [21]
+       steps := [stepTo useBase baseFile .confirmed, stepTo topUse useFile .confirmed,
+        stepTo (importAt 24 "app" "App/Use.lean" 16 "Lib.Base") baseFile .confirmed]
+       gaps := [], likely := [] }]⟩) [useBase, topUse, importAt 24 "app" "App/Use.lean" 16 "Lib.Base"]
+
 def files : List (String × Response) :=
   [("consumers", .result consumers),
     ("consumers-absent", .result absent),
@@ -94,6 +158,12 @@ def files : List (String × Response) :=
     ("graph", .result graph),
     ("graph-no-rule", .result noRule),
     ("graph-through", .result (through ["deploy"])),
+    ("impact", .result impactFile),
+    ("impact-in-no-build", .result impactNoBuild),
+    ("impact-repository", .result impactRepository),
+    ("impact-unknown", .result impactUnknown),
+    ("path", .result path),
+    ("path-too-many", .result (pathOf (some 9) 9 none [])),
     ("providers", .result providers),
     ("providers-origins", .result everyOrigin),
     ("trace", .result trace),
@@ -116,5 +186,48 @@ theorem depth_reached : ¬ (encode (.result trace)).Fits ⟨11, maxNumber⟩ := 
 theorem file_value :
     jValue (.file "mitos" "A.lean") =
       .obj [("kind", .str "file"), ("repo", .str "mitos"), ("path", .str "A.lean")] := rfl
+
+/-! ## Wrong answers about imports -/
+
+/-- `impactFile` with another first answer. -/
+def withAnswer (f : ImportAnswer → ImportAnswer) : Result :=
+  match impactFile.body with
+  | .imports ⟨cs, a :: as⟩ => { impactFile with body := .imports ⟨cs, f a :: as⟩ }
+  | _ => impactFile
+
+/-- An answer that leaves out the step of a support, one that says two things of one import, a step without a
+witness, a far file first, a support in another file, a file that nothing leads to, a confirmed file whose only
+support is inferred, a step that supports nothing, an answer of the wrong kind, and one of a context that the
+snapshot does not have. -/
+theorem impact_wrong : ∀ f ∈ ([fun a => { a with steps := a.steps.take 1 },
+      fun a => { a with steps := a.steps ++ [stepTo useBase baseFile .inferred] },
+      fun a => { a with steps := a.steps.map fun x => { x with witnesses := [] } },
+      fun a => { a with found := .files [⟨topFile, 2, [21], .inferred⟩, ⟨useFile, 1, [20], .confirmed⟩] },
+      fun a => { a with found := .files [⟨useFile, 1, [21], .inferred⟩, ⟨topFile, 2, [20], .inferred⟩] },
+      fun a => { a with found := .files [⟨useFile, 1, [20], .confirmed⟩, ⟨topFile, 2, [21], .inferred⟩, ⟨baseFile, 2, [], .inferred⟩] },
+      fun a => { a with found := .files [⟨useFile, 1, [20], .confirmed⟩, ⟨topFile, 2, [21], .confirmed⟩] },
+      fun a => { a with found := .files [⟨useFile, 1, [20], .confirmed⟩] },
+      fun a => { a with found := .repositories [⟨"app", 1, [20], .confirmed⟩] },
+      fun a => { a with context := "other" }] : List (ImportAnswer → ImportAnswer)),
+    ¬ (withAnswer f).Ok := by decide +kernel
+
+/-- A route of a step that is not there, one longer than the bound, another bound than was asked for, a route in
+the wrong order, half of one and an empty one. -/
+theorem path_wrong : ∀ r ∈ [pathOf none 2 (some ⟨[[1, 2]], false⟩) [], pathOf none 1 (some ⟨[[1, 0]], false⟩) [],
+      pathOf (some 9) 2 (some ⟨[[1, 0]], false⟩) [], pathOf none 2 (some ⟨[[0, 1]], false⟩) [],
+      pathOf none 2 (some ⟨[[1]], false⟩) [], pathOf none 2 (some ⟨[[]], false⟩) []], ¬ r.Ok := by decide +kernel
+
+/-- A context that knows nothing and was not asked for, an answer of another context than the one that was, a
+name that is empty, a number that is too large, and a scope that is left out. -/
+theorem imports_wrong : ∀ r ∈ [{ impactUnknown with request.query := .impact (.file useFile) none },
+      { impactUnknown with request.query := .impact (.file useFile) (some "app") },
+      { impactNoBuild with request.query := .impact (.file ⟨"app", ""⟩) none },
+      { impactNoBuild with request.query := .impact (.file ⟨"", "A.lean"⟩) none },
+      { impactNoBuild with request.query := .impact (.repository "") none },
+      { impactRepository with request.query := .impact (.repository "lib") (some "") },
+      { impactNoBuild with request.scopes := [.build] },
+      { path with request.query := .path ⟨"", "A.lean"⟩ baseFile none none },
+      { impactNoBuild with request.query := .path topFile baseFile (some (2 ^ 53)) none }],
+    ¬ r.Ok := by decide +kernel
 
 end Mitos.Query.Examples

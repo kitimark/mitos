@@ -10,7 +10,7 @@ def req : Request := ⟨"sha256:00", .providers, allScopes⟩
 theorem answers : ∃ r, Impl.Respond.respond Go.view whole req = .result r ∧
     maxNumber < r.coverage.read := by
   have hm : Impl.Respond.missing Go.view whole = [] := by decide +kernel
-  have hq : req.Ok := by decide
+  have hq : Takes req := by decide
   exact ⟨_, by simp only [Impl.Respond.respond, hq, not_true_eq_false, ite_false, hm]; rfl,
     Nat.lt_add_right _ (Nat.lt_succ_self _)⟩
 

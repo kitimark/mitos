@@ -11,7 +11,7 @@ namespace Mitos.Proofs.Respond
 
 open Mitos.Impl.Respond
 open Mitos.Query (Gap Body Finding look Result Increasing Sized)
-open Mitos.Respond (View Agree Covered cut look_eq_some placed_nodup gapsOf RespondRefuses RespondOk
+open Mitos.Respond (View Takes Agree Covered cut look_eq_some placed_nodup gapsOf RespondRefuses RespondOk
   RespondCoverage RespondAnswers RespondFits)
 open Mitos.Rules (Scan ids)
 open Run (Placed)
@@ -90,39 +90,52 @@ theorem look_filter {ps : List Placed} (k : Placed → Bool) {i : Nat}
     · simp [h p List.mem_cons_self hi, hi]
     · by_cases hk : k p = true <;> simp [hk, hi, ih]
 
-/-- What `respond` gives when it gives a result, without the set that finds the evidence. -/
-structure Answered (v : View) (s : Snapshot) (req : Query.Request) (r : Result) : Prop where
+theorem not_imports {v : View} {s : Snapshot} {req : Query.Request} {G : List Query.Gap} {x : Query.Imports} :
+    ¬ Mitos.Respond.BodyExact v s req G (.imports x) := by
+  obtain ⟨_, q, _⟩ := req
+  cases q <;> exact id
+
+/-- What `assemble` gives, without the set that finds the evidence. -/
+structure Assembled (s : Snapshot) (req : Query.Request) (b : List Gap → Body) (r : Result) : Prop where
   request : r.request = req
-  body : r.body = body (v.table s) s s.scan r.coverage.gaps req
+  body : r.body = b r.coverage.gaps
   read : r.coverage.read = s.files.countP fun f => f.outcome matches .read ..
   excluded : r.coverage.excluded = s.files.countP fun f => f.outcome matches .excluded _
   gaps : r.coverage.gaps = sortBy Gap.order (gapsOf s)
   evidence : r.evidence = s.placed.filter fun p => r.refs.contains p.id
   diagnostics : r.diagnostics = []
 
-theorem answered (req : Query.Request) : Answered v s req (answer (v.table s) s req) := by
+theorem assembled (s : Snapshot) (req : Query.Request) (b : List Gap → Body) :
+    Assembled s req b (assemble s s.scan (sortBy Gap.order (gapsBy s s.scan.placed)) req
+      (b (sortBy Gap.order (gapsBy s s.scan.placed)))) := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, rfl⟩
   refine List.filter_congr fun p _ => ?_
   rw [Std.TreeSet.contains_ofList]
   rfl
 
-variable {req : Query.Request} {r : Result}
+/-- What `respond` gives when it gives a result. -/
+abbrev Answered (v : View) (s : Snapshot) (req : Query.Request) : Result → Prop :=
+  Assembled s req fun gs => body (v.table s) s s.scan gs req
 
-theorem Answered.mem_gaps (h : Answered v s req r) (g : Gap) :
+theorem answered (req : Query.Request) : Answered v s req (answer (v.table s) s req) := assembled s req _
+
+variable {req : Query.Request} {r : Result} {b : List Gap → Body}
+
+theorem Assembled.mem_gaps (h : Assembled s req b r) (g : Gap) :
     g ∈ r.coverage.gaps ↔ g ∈ gapsOf s := by rw [h.gaps]; exact Respond.mem_gaps g
 
-theorem Answered.right (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) :
-    BodyRight v s r.coverage.gaps req r.body :=
-  h.body ▸ body_right hs hv (fun g hg => (h.mem_gaps g).1 hg) req
+theorem Answered.right (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s)
+    (hq : req.query.aboutImports = false) : BodyRight v s r.coverage.gaps req r.body :=
+  h.body ▸ body_right hs hv (fun g hg => (h.mem_gaps g).1 hg) req hq
 
-theorem Answered.sub (h : Answered v s req r) : ∀ p ∈ r.evidence, p ∈ s.placed := by
+theorem Assembled.sub (h : Assembled s req b r) : ∀ p ∈ r.evidence, p ∈ s.placed := by
   rw [h.evidence]; exact fun p hp => (List.mem_filter.1 hp).1
 
-theorem Answered.refs (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) :
+theorem Assembled.refs (h : Assembled s req b r) (hb : BodyOk s r.coverage.gaps req r.body) :
     r.refs ⊆ ids s.placed := by
   intro i hi
   rcases List.mem_append.1 hi with hi | hi
-  · exact (h.right hs hv).refs hi
+  · exact hb.refs hi
   · obtain ⟨g, hg, hi⟩ := List.mem_flatMap.1 hi
     have hg := (h.mem_gaps g).1 hg
     cases g <;> simp only [Query.Gap.refs, List.mem_singleton, List.not_mem_nil] at hi
@@ -134,17 +147,17 @@ theorem Answered.refs (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) :
     · cases he; exact List.mem_map_of_mem hx.1
     · split at hg <;> simp at hg
 
-theorem Answered.agree (h : Answered v s req r) : Agree s r.evidence r.refs := by
+theorem Assembled.agree (h : Assembled s req b r) : Agree s r.evidence r.refs := by
   intro i hi
   rw [h.evidence]
   exact look_filter _ fun p _ he => List.contains_iff_mem.2 (he ▸ hi)
 
-theorem Answered.ok (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) (hq : req.Ok) : r.Ok := by
-  have hb := h.right hs hv
+theorem Assembled.ok (h : Assembled s req b r) (hs : s.Ok) (hb : BodyOk s r.coverage.gaps req r.body)
+    (hq : req.Ok) : r.Ok := by
   refine ⟨h.request ▸ hq, ?_, fun p hp => (mem_placed hs (h.sub p hp)).1, fun i hi => ?_,
     fun i hi => ?_, ?_, fun g hg => ?_, fun p hp => ?_, fun p hp hg hm => ?_, ?_, ?_⟩
   · rw [h.evidence]; exact ids_increasing hs _
-  · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 (h.refs hs hv hi)
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 (h.refs hb hi)
     rw [h.evidence]
     exact List.mem_map_of_mem (List.mem_filter.2 ⟨hp, List.contains_iff_mem.2 hi⟩)
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hi
@@ -199,6 +212,7 @@ theorem positions_lt {ev : List Placed} {gs : List Gap} {b : Body} (h : b.Ok ev 
     | _ => exact h.elim
   | dependencies d => exact deps h.1
   | graph d es => exact deps h.1
+  | imports x => intro n hn; cases hn
 
 theorem unlisted_le (hs : s.Ok) {gs : List Gap} {b : Body}
     (h : Mitos.Respond.BodyExact v s req gs b) : unlisted b ≤ s.entries.length := by
@@ -210,17 +224,18 @@ theorem unlisted_le (hs : s.Ok) {gs : List Gap} {b : Body}
     exact Nat.le_trans List.countP_le_length (List.length_filter_le _ _)
   obtain ⟨_, q, _⟩ := req
   cases b with
-  | trace t => exact Nat.zero_le _
+  | trace t | imports x => exact Nat.zero_le _
   | dependencies d | graph d es => cases q <;> first | exact deps h | exact h.elim
 
 theorem increasing_nodup {gs : List Gap} (h : Increasing Gap.order gs) : gs.Nodup :=
   List.nodup_iff_pairwise_ne.2 (h.imp fun {a b} hab he => by
     subst he; exact Mitos.Respond.gap_asymm _ _ hab hab)
 
-theorem Answered.fits (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) (hq : req.Ok)
+theorem Answered.fits (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) (hq : Takes req)
     (hf : s.Fits) (hu : Mitos.Respond.unnamed s ≤ Query.maxNumber)
     (hg : (gapsOf s).length ≤ Query.maxNumber) : (Query.Response.result r).Fits := by
-  have hok := h.ok hs hv hq
+  have hr := h.right hs hv hq.2
+  have hok := h.ok hs hr.bodyOk hq.1
   have num := Snapshot.fits_iff.1 hf
   have manifest : ∀ n ∈ (Snapshot.jManifest s).numbers, n ≤ Query.maxNumber :=
     num _ List.mem_cons_self
@@ -229,15 +244,16 @@ theorem Answered.fits (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) (hq : r
     small_num.1 (man ("files", .num s.files.length) (by simp))
   have hent : s.entries.length ≤ Query.maxNumber :=
     small_num.1 (man ("entries", .num s.entries.length) (by simp))
-  have low : Low r.refs := fun i hi => Nat.le_trans (Nat.le_of_lt (ids_lt hs (h.refs hs hv hi))) hent
+  have low : Low r.refs := fun i hi => Nat.le_trans (Nat.le_of_lt (ids_lt hs (h.refs hr.bodyOk hi))) hent
   have hlen : r.coverage.gaps.length ≤ Query.maxNumber := by
     refine Nat.le_trans ?_ hg
     refine List.Nodup.length_le_of_subset (increasing_nodup (h.gaps ▸ sortBy_increasing _)) ?_
     exact fun g hg => (h.mem_gaps g).1 hg
   have hb : Small (Query.jBody r.body) := small_body
+    (fun x e => not_imports (e ▸ hr.exact))
     (fun i hi => low i (List.mem_append_left _ hi))
     (fun n hn => Nat.le_trans (Nat.le_of_lt (positions_lt hok.2.2.2.2.2.2.2.2.2.1 n hn)) hlen)
-    (Nat.le_trans (unlisted_le hs (h.right hs hv).exact) hent)
+    (Nat.le_trans (unlisted_le hs hr.exact) hent)
   have hc : Small (Query.jCoverage r.coverage) := by
     have h1 : Small (.arr (r.coverage.gaps.map Query.jGap)) := small_map fun g hg =>
       small_gap (fun i hi => low i (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, hi⟩)))
@@ -277,7 +293,7 @@ theorem Answered.fits (h : Answered v s req r) (hs : s.Ok) (hv : v.Ok s) (hq : r
     have hgm := small_obj.1 (small_arr.1 hem _ (List.mem_map_of_mem hg))
     exact ⟨small_num.1 (hgm ("start", .num g.span.start) (by simp)),
       small_num.1 (hgm ("len", .num g.span.len) (by simp))⟩
-  have hr := small_request (h.request.symm ▸ hq : r.request.Ok)
+  have hr := small_request (h.request.symm ▸ hq.1 : r.request.Ok)
   rw [Query.Response.fits_iff]
   show Small (Query.encode (.result r))
   have hall : Small (Query.jResult r) := by
@@ -298,11 +314,11 @@ theorem missing_nil : missing v s = [] ↔ Covered v s := by
 
 /-- The three ends of `respond`. -/
 theorem respond_cases (v : View) (s : Snapshot) (req : Query.Request) :
-    (¬ req.Ok ∧ ∃ m, respond v s req = .error ⟨.invalidRequest, m⟩) ∨
-    (req.Ok ∧ ¬ Covered v s ∧ ∃ m, respond v s req = .error ⟨.incompleteScan, m⟩) ∨
-    (req.Ok ∧ Covered v s ∧ respond v s req = .result (answer (v.table s) s req)) := by
+    (¬ Takes req ∧ ∃ m, respond v s req = .error ⟨.invalidRequest, m⟩) ∨
+    (Takes req ∧ ¬ Covered v s ∧ ∃ m, respond v s req = .error ⟨.incompleteScan, m⟩) ∨
+    (Takes req ∧ Covered v s ∧ respond v s req = .result (answer (v.table s) s req)) := by
   unfold respond
-  by_cases hq : req.Ok
+  by_cases hq : Takes req
   · rw [ite_eq_right (not_not.2 hq)]
     cases hm : missing v s with
     | nil => exact .inr (.inr ⟨hq, missing_nil.1 hm, rfl⟩)
@@ -317,21 +333,21 @@ theorem respond_refuses : RespondRefuses respond := by
     simp [*]
 
 theorem result_of {v : View} {s : Snapshot} {req : Query.Request} {r : Result}
-    (h : respond v s req = .result r) : req.Ok ∧ Answered v s req r := by
+    (h : respond v s req = .result r) : Takes req ∧ Answered v s req r := by
   rcases respond_cases v s req with ⟨-, m, e⟩ | ⟨-, -, m, e⟩ | ⟨hq, -, e⟩ <;> rw [e] at h <;> cases h
   exact ⟨hq, answered req⟩
 
 theorem respond_ok : RespondOk respond := fun _ _ _ hs hv _ h =>
   have ⟨hq, ha⟩ := result_of h
-  ⟨ha.ok hs hv hq, ha.request, ha.diagnostics⟩
+  ⟨ha.ok hs (ha.right hs hv hq.2).bodyOk hq.1, ha.request, ha.diagnostics⟩
 
 theorem respond_coverage : RespondCoverage respond := fun _ _ _ _ _ _ h =>
   have ⟨_, ha⟩ := result_of h
   ⟨ha.read, ha.excluded, ha.mem_gaps⟩
 
 theorem respond_answers : RespondAnswers respond := fun _ _ _ hs hv _ h =>
-  have ⟨_, ha⟩ := result_of h
-  ⟨(ha.right hs hv).exact, ha.sub⟩
+  have ⟨hq, ha⟩ := result_of h
+  ⟨(ha.right hs hv hq.2).exact, ha.sub⟩
 
 theorem respond_fits : RespondFits respond := fun _ _ _ hs hv _ h hf hu hg =>
   have ⟨hq, ha⟩ := result_of h

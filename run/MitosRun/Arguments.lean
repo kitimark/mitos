@@ -90,6 +90,7 @@ def impactCmd : Cli.Cmd := `[Cli|
     snapshot : String; "The file that mitos scan wrote."
     context : String; "One build context. Without it, each that holds the file answers."
     all; "Show each import, gap and file that the short text counts."
+    json; "One JSON document on standard output, which always holds all of them."
 
   ARGS:
     subject : String; "A file as repository/path, or a repository."
@@ -105,6 +106,7 @@ def pathCmd : Cli.Cmd := `[Cli|
     context : String; "One build context. Without it, each that holds both files answers."
     steps : Nat; "Every route of at most so many imports. Without it, the shortest."
     all; "Show each import, gap and file that the short text counts."
+    json; "One JSON document on standard output, which always holds all of them."
 
   ARGS:
     start : String; "The file that imports, as repository/path."
@@ -153,10 +155,9 @@ def Typed.of (c : Cli.Cmd) (p : Cli.Parsed) : Typed :=
   ⟨c.meta.name, p.positionalArgs.toList.map (·.value), p.flags.toList.map fun f => (f.flag.longName, f.value)⟩
 
 inductive Question where
-  /-- A query with one answer for text and JSON. -/
-  | query (q : Query) (scopes : List Scope)
+  /-- A query with one answer for text and JSON. `all` is for the text. -/
+  | query (q : Query) (scopes : List Scope) (all : Bool)
   | imports
-  | impact (q : Impact.Request) (context : Option String) (all : Bool)
   deriving DecidableEq
 
 /-- The scopes in the order that a request has them, or `none` when a name is no scope. -/
@@ -191,16 +192,16 @@ def Typed.question (t : Typed) (ss : List Scope) : Except String Question :=
   let all := (t.flags.lookup "all").isSome
   let context := t.flags.lookup "context"
   match t.command, t.args with
-  | "providers", [] => .ok (.query .providers ss)
-  | "graph", [] => .ok (.query .graph ss)
-  | "consumers", [key] => .ok (.query (.consumers (t.flags.lookup "kind") key) ss)
-  | "explain", [consumer, provider] => .ok (.query (.explain consumer provider) ss)
+  | "providers", [] => .ok (.query .providers ss false)
+  | "graph", [] => .ok (.query .graph ss false)
+  | "consumers", [key] => .ok (.query (.consumers (t.flags.lookup "kind") key) ss false)
+  | "explain", [consumer, provider] => .ok (.query (.explain consumer provider) ss false)
   | "imports", [] => .ok .imports
   | "impact", [x] => match Impact.subject x with
-    | some q => .ok (.impact q context all)
+    | some x => .ok (.query (.impact x context) ss all)
     | none => .error s!"{x} is neither repository/path nor a repository."
   | "path", [a, b] => match Impact.fileArg a, Impact.fileArg b with
-    | some x, some y => .ok (.impact (.path x y ((t.flags.lookup "steps").bind (·.toNat?))) context all)
+    | some x, some y => .ok (.query (.path x y ((t.flags.lookup "steps").bind (·.toNat?)) context) ss all)
     | _, _ => .error "path takes two files, each as repository/path."
   | _, _ => .error "There is no such command."
 
@@ -210,13 +211,19 @@ def ask (t : Typed) : Except String Question :=
   | none => .error "--scope takes runtime, dev, test and build, with commas between."
 
 /-- **A query is the one that was typed**: the command gives its kind, and nothing typed is dropped. -/
-theorem ask_query {t : Typed} {q : Query} {ss : List Scope} (h : ask t = .ok (.query q ss)) :
+theorem ask_query {t : Typed} {q : Query} {ss : List Scope} {all : Bool}
+    (h : ask t = .ok (.query q ss all)) :
     t.scopes = some ss ∧
     match q with
     | .providers => t.command = "providers" ∧ t.args = []
     | .graph => t.command = "graph" ∧ t.args = []
     | .consumers kind key => t.command = "consumers" ∧ t.args = [key] ∧ t.flags.lookup "kind" = kind
     | .explain c p => t.command = "explain" ∧ t.args = [c, p]
+    | .impact x c => t.command = "impact" ∧ t.args.map Impact.subject = [some x] ∧
+        t.flags.lookup "context" = c ∧ all = (t.flags.lookup "all").isSome
+    | .path a b n c => t.command = "path" ∧ t.args.map Impact.fileArg = [some a, some b] ∧
+        (t.flags.lookup "steps").bind (·.toNat?) = n ∧ t.flags.lookup "context" = c ∧
+        all = (t.flags.lookup "all").isSome
     | .trace .. => False := by
   unfold ask at h
   split at h

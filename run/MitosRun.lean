@@ -18,6 +18,7 @@ public import MitosRun.Execution
 public import MitosRun.Pipeline
 public import MitosRun.Imports
 public import MitosRun.Impact
+public import MitosRun.ImpactAnswer
 public import MitosRun.ImpactText
 public import MitosRun.Answer
 public import MitosRun.AnswerText
@@ -37,7 +38,8 @@ def MitosRun.coreModules : List String :=
   ["Mitos.Core", "Mitos.Core.Fact", "Mitos.Core.Graph", "Mitos.Core.Lines",
     "Mitos.Core.ModelExamples", "Mitos.Core.Obligations", "Mitos.Core.Observation",
     "Mitos.Core.Query.Bound", "Mitos.Core.Query.Check", "Mitos.Core.Query.Codec",
-    "Mitos.Core.Query.Diagnostic", "Mitos.Core.Query.Injective", "Mitos.Core.Query.Obligation",
+    "Mitos.Core.Query.Diagnostic", "Mitos.Core.Query.Imports", "Mitos.Core.Query.Injective",
+    "Mitos.Core.Query.Obligation",
     "Mitos.Core.Query.Request", "Mitos.Core.Query.Result", "Mitos.Core.Query.Schema",
     "Mitos.Core.Respond.Go", "Mitos.Core.Respond.Obligation", "Mitos.Core.Respond.Theorems",
     "Mitos.Core.Respond.Unique", "Mitos.Core.Respond.View", "Mitos.Core.Role",

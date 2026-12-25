@@ -47,12 +47,21 @@ theorem small_exclusion (x) : Small (jExclusion x) := by cases x <;> exact small
 theorem small_assumption (x) : Small (jAssumption x) := by cases x <;> fields []
 theorem small_identity (x) : Small (jIdentity x) := by fields []
 
+theorem small_file (f) : Small (jFile f) := by fields []
+
 theorem small_request {r : Request} (h : r.Ok) : Small (jRequest r) := by
   have hq : Small (jQuery r.query) := by
     obtain ⟨-, -, -, h⟩ := h
     cases hq : r.query with
     | trace a b n e => rw [hq] at h; cases e <;> fields [h.2.2.1]
     | consumers k _ => cases k <;> fields []
+    | impact x c =>
+      have hx : Small (jSubject x) := by cases x <;> fields [small_file]
+      cases c <;> fields [hx]
+    | path a b n c =>
+      rw [hq] at h
+      have hn := h.2.2.1
+      cases c <;> cases n <;> fields [small_file, hn]
     | _ => fields []
   fields [hq, small_map fun _ _ => small_scope _]
 
@@ -104,15 +113,16 @@ theorem small_gap {g : Gap} (h : Low g.refs) (hu : ∀ n, g = .unnamed n → n �
 
 theorem small_excluded (x) : Small (jExcluded x) := by fields [small_exclusion]
 
-/-- The positions of gaps that a body holds. -/
+/-- The positions of gaps that a body holds. The lists of an answer about imports are its own. -/
 def positions : Body → List Nat
   | .trace (.noFile gs _) | .trace (.noSite gs _) => gs
   | .trace (.choose _) => []
   | .trace (.site _ fs) => fs.flatMap (·.gaps)
   | .dependencies d | .graph d _ => d.findings.flatMap (·.gaps)
+  | .imports _ => []
 
 def unlisted : Body → Nat
-  | .trace _ => 0
+  | .trace _ | .imports _ => 0
   | .dependencies d | .graph d _ => d.unlisted
 
 theorem small_findings {fs : List Finding} (h : Low (fs.flatMap Finding.refs))
@@ -120,7 +130,8 @@ theorem small_findings {fs : List Finding} (h : Low (fs.flatMap Finding.refs))
   small_map fun f hf => small_finding (fun i hi => h i (List.mem_flatMap.2 ⟨f, hf, hi⟩))
     fun i hi => hg i (List.mem_flatMap.2 ⟨f, hf, hi⟩)
 
-theorem small_body {b : Body} (h : Low b.refs) (hg : Low (positions b))
+/-- `respond` gives no answer about imports, and `MitosRun.Answer` prints one only when it fits. -/
+theorem small_body {b : Body} (hi : ∀ x, b ≠ .imports x) (h : Low b.refs) (hg : Low (positions b))
     (hu : unlisted b ≤ maxNumber) : Small (jBody b) := by
   have deps {d : Dependencies} (h : Low d.refs) (hg : Low (d.findings.flatMap (·.gaps))) :
       Small (jNums d.providers) ∧ Small (.arr (d.findings.map jFinding)) :=
@@ -156,6 +167,7 @@ theorem small_body {b : Body} (h : Low b.refs) (hg : Low (positions b))
       fields [this, small_identity, small_scope]
     simp only [jBody, dependencyFields]
     fields [h1, h2, h3, hu]
+  | imports x => exact (hi x rfl).elim
 
 theorem small_placed {p : Placed} (h : p.id ≤ maxNumber) (hs : p.site ∈ p.obs.fields.map (·.span))
     (hf : ∀ f ∈ p.obs.fields, f.span.start ≤ maxNumber ∧ f.span.len ≤ maxNumber) :

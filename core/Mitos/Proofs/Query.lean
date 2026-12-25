@@ -60,8 +60,12 @@ theorem status_eq (a : Status) : lookStatus (jStatus a) = some a := by
   cases a <;> rfl
 theorem assumption_eq (a : Assumption) : lookAssumption (jAssumption a) = some a := by
   cases a <;> found [lookAssumption, jAssumption]
+theorem file_eq (a : FileRef) : lookFile (jFile a) = some a := by found [lookFile, jFile]
+theorem subject_eq (a : Subject) : lookSubject (jSubject a) = some a := by
+  cases a <;> found [lookSubject, jSubject, file_eq]
 theorem query_eq (a : Query) : lookQuery (jQuery a) = some a := by
-  rcases a with ⟨_, _, _, _ | _⟩ | _ | ⟨_ | _, _⟩ | _ | _ <;> found [lookQuery, jQuery]
+  rcases a with ⟨_, _, _, _ | _⟩ | _ | ⟨_ | _, _⟩ | _ | _ | ⟨_, _ | _⟩ | ⟨_, _, _ | _, _ | _⟩ <;>
+    found [lookQuery, jQuery, file_eq, subject_eq]
 theorem request_eq (a : Request) : lookRequest (jRequest a) = some a := by
   found [lookRequest, jRequest, query_eq, list_map scope_eq]
 theorem topic_eq (a : Topic) : lookTopic (.str a.code) = some a := by cases a <;> rfl
@@ -94,10 +98,29 @@ theorem trace_eq (a : Trace) : lookTrace (jTrace a) = some a := by
   cases a <;> found [lookTrace, jTrace, list_map finding_eq, list_map excluded_eq]
 theorem edge_eq (a : RepoEdge) : lookEdge (jEdge a) = some a := by
   found [lookEdge, jEdge, identity_eq, scope_eq, key_eq]
+theorem step_eq (a : ImportStep) : lookStep (jStep a) = some a := by
+  found [lookStep, jStep, file_eq, list_map witness_eq]
+theorem importReason_eq (a : ImportReason) : lookImportReason (jImportReason a) = some a := by
+  cases a <;> found [lookImportReason, jImportReason, file_eq]
+theorem importGap_eq (a : ImportGap) : lookImportGap (jImportGap a) = some a := by
+  cases a <;> found [lookImportGap, jImportGap, file_eq, importReason_eq]
+theorem affectedFile_eq (a : Mitos.Modules.Affected FileRef) :
+    lookAffected "file" lookFile (jAffected "file" jFile a) = some a := by
+  found [lookAffected, jAffected, file_eq, status_eq]
+theorem affectedRepo_eq (a : Mitos.Modules.Affected String) :
+    lookAffected "repo" asStr (jAffected "repo" .str a) = some a := by
+  found [lookAffected, jAffected, status_eq]
+theorem routeList_eq (a : RouteList) : lookRouteList (jRouteList a) = some a := by
+  found [lookRouteList, jRouteList, list_map nums_eq]
+theorem reached_eq (a : Reached) : lookReached (jReached a) = some a := by
+  rcases a with _ | _ | _ | ⟨_, _ | _, _⟩ <;>
+    found [lookReached, jReached, list_map affectedFile_eq, list_map affectedRepo_eq, routeList_eq]
+theorem importAnswer_eq (a : ImportAnswer) : lookImportAnswer (jImportAnswer a) = some a := by
+  found [lookImportAnswer, jImportAnswer, reached_eq, list_map step_eq, list_map importGap_eq]
 theorem body_eq (a : Body) : lookBody (jBody a) = some a := by
   cases a <;>
     found [lookBody, lookDependencies, jBody, dependencyFields, trace_eq, list_map finding_eq,
-      list_map edge_eq]
+      list_map edge_eq, list_map importAnswer_eq]
 theorem field_eq (a : Field) : lookField (jField a) = some a := by
   found [lookField, lookSpan, jField]
 theorem placed_eq (a : Run.Placed) : lookPlaced (jPlaced a) = some a := by

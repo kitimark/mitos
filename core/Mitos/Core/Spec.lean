@@ -36,6 +36,7 @@ public import Mitos.Core.Spec.Modules.Theorems
 public import Mitos.Core.Spec.Modules.Examples
 public import Mitos.Core.Query.Request
 public import Mitos.Core.Query.Diagnostic
+public import Mitos.Core.Query.Imports
 public import Mitos.Core.Query.Result
 public import Mitos.Core.Query.Check
 public import Mitos.Core.Query.Codec

@@ -1,20 +1,23 @@
 module
 
 public import MitosRun.Impact
+public import Std.Data.HashMap
+public import Std.Data.HashSet
 
 public section
 
 /-!
-The words of `mitos impact` and `mitos path`. All of it is glue: the answers are those of
-`MitosRun.Impact.replies`, and a line only counts or shows them. `--all` shows each import, gap and file
-that the short text counts.
+The words of `mitos impact` and `mitos path`. All of it is glue: it reads the result that the JSON holds too
+(`Mitos.Query.Imports` and its evidence), and a line only counts or shows it. `--all` shows each import, gap
+and file that the short text counts.
 -/
 
 namespace MitosRun.Impact
 
 open Mitos
-open Mitos.LeanProvider (Loc Context)
-open Mitos.Modules (Step Affected Gap Coverage)
+open Mitos.LeanProvider (Loc)
+open Mitos.Modules (Affected)
+open Mitos.Query (FileRef Subject ImportStep ImportGap ImportAnswer Imports)
 
 /-- The observations by their ids. -/
 abbrev ById := Std.HashMap Nat Run.Placed
@@ -29,26 +32,36 @@ def written (p : Run.Placed) : String :=
   let name := ((p.obs.field? "name").map (·.text)).getD "?"
   s!"byte {p.site.start} {flag "public"}{flag "meta"}import {flag "all"}{name}"
 
+/-- The file that holds the import. -/
+def userOf (byId : ById) (s : ImportStep) : FileRef :=
+  match byId[s.imp]? with
+  | some p => ⟨p.repo, p.path⟩
+  | none => ⟨"?", "?"⟩
+
+/-- The witnesses of a step have one status, and there is one or more. -/
+def stepStatus (s : ImportStep) : Status :=
+  if s.witnesses.any (·.status == .confirmed) then .confirmed else .inferred
+
 /-- A step with all of its evidence. -/
-def stepText (byId : ById) (s : Step Loc) : String :=
-  let via := (s.via.map fun a => "/".intercalate (a.key.param.drop 1)).dedup
+def stepText (byId : ById) (s : ImportStep) : String :=
+  let via := (s.witnesses.map fun a => "/".intercalate (a.key.param.drop 1)).dedup
   let evidence := match byId[s.imp]? with
     | none => s!"import {s.imp}"
     | some p => s!"{written p}, scope {(Lean.toJson p.scope).compress}, read by {match p.origin with
         | .extractor x => x
         | a => (Lean.toJson a).compress}"
-  s!"{evidence} -> {Loc.show s.file} via {", ".intercalate via}, {statusText s.status}"
+  s!"{evidence} -> {FileRef.show s.file} via {", ".intercalate via}, {statusText (stepStatus s)}"
 
 /-! ## What the answer could not see -/
 
 def packagePrefix : String := "targets not all known: "
 
 /-- The gaps in a few words, those of one kind together. -/
-def gapSummary (gs : List Gap) : List String :=
+def gapSummary (gs : List ImportGap) : List String :=
   let whys := gs.filterMap fun | .context w => some w | _ => none
   let (packages, others) := whys.partition (·.startsWith packagePrefix)
   let some' (k : Nat) (one many : String) : List String := if k == 0 then [] else [count k one many]
-  let n (p : Gap → Bool) := some' (gs.countP p)
+  let n (p : ImportGap → Bool) := some' (gs.countP p)
   -- One import can have several reasons.
   let imports := Std.HashSet.ofList (gs.filterMap fun | .unresolved i _ => some i | _ => none)
   others ++
@@ -59,17 +72,17 @@ def gapSummary (gs : List Gap) : List String :=
     n (· matches .outside _) "Lean file in no build" "Lean files in no build" ++
     n (· matches .unlisted _) "repository with a path that is not UTF-8" "repositories with a path that is not UTF-8"
 
-def gapText (byId : ById) : Gap → String
+def gapText (byId : ById) : ImportGap → String
   | .context w => w
-  | .unread f => s!"the header of {Loc.show f}"
+  | .unread f => s!"the header of {FileRef.show f}"
   | .unresolved i why => s!"{((byId[i]?).map importAt).getD s!"import {i}"}: {reasonText why}"
-  | .outside f => s!"in no build: {Loc.show f}"
+  | .outside f => s!"in no build: {FileRef.show f}"
   | .unlisted r => s!"a path of {r} that is not UTF-8"
 
 /-- The first two folders of a file, with its repository. -/
 def folder (f : Loc) : String := "/".intercalate (f.repo :: f.path.dropLast.take 2)
 
-def coverageLines (byId : ById) (all : Bool) (c : Coverage) : List String :=
+def coverageLines (byId : ById) (all : Bool) (c : ImportAnswer) : List String :=
   let files := (((c.likely.filterMap (byId[·]?)).map Rules.LeanImport.fileOf).dedup).mergeSort
     (Loc.show · ≤ Loc.show ·)
   let folders := tally (files.map folder)
@@ -86,122 +99,119 @@ def coverageLines (byId : ById) (all : Bool) (c : Coverage) : List String :=
 
 /-! ## The answers -/
 
-/-- The steps out of each node, for the evidence below it. -/
-def outOf {α : Type} [BEq α] [Hashable α] (key : Step Loc → α) (ss : List (Step Loc)) :
-    Std.HashMap α (List (Step Loc)) :=
+/-- The steps out of each node, for the evidence below it. Each leads into the subject or another node. -/
+def outOf {α : Type} [BEq α] [Hashable α] (key : ImportStep → α) (ss : List ImportStep) :
+    Std.HashMap α (List ImportStep) :=
   ss.foldr (fun s m => m.insert (key s) (s :: m.getD (key s) [])) {}
 
-/-- The steps of a node that are supports, whose files are among those that `into` takes. -/
-def supportLines (byId : ById) (own : List (Step Loc)) (supports : List Nat) (into : Loc → Bool) :
-    List String :=
+/-- The steps of a node that are supports. -/
+def supportLines (byId : ById) (own : List ImportStep) (supports : List Nat) : List String :=
   let ids := Std.HashSet.ofList supports
-  (own.filter fun s => ids.contains s.imp && into s.file).map fun s => s!"      {stepText byId s}"
+  (own.filter (ids.contains ·.imp)).map fun s => s!"      {stepText byId s}"
 
 /-- The nearest first, and those of one distance by name. -/
 def ordered {α : Type} (name : α → String) (l : List (Affected α)) : List (Affected α) :=
   l.mergeSort fun a b => a.distance < b.distance || a.distance == b.distance && name a.node ≤ name b.node
 
-def fileLines (byId : ById) (all : Bool) (x : Loc) (l : List (Affected Loc)) (ss : List (Step Loc)) :
+def fileLines (byId : ById) (all : Bool) (l : List (Affected FileRef)) (ss : List ImportStep) :
     List String :=
-  let nodes := Std.HashSet.ofList (l.map (·.node))
-  let own := if all then outOf (·.user) ss else {}
-  (ordered Loc.show l).flatMap fun m =>
+  let own := if all then outOf (FileRef.show ∘ userOf byId) ss else {}
+  (ordered FileRef.show l).flatMap fun m =>
     let how := if m.distance == 1 && m.supports.length == 1 then "imports it"
       else (if m.distance == 1 then "imports it, " else "") ++ "by " ++ count m.supports.length "import" "imports"
-    s!"  {m.distance} {Loc.show m.node} {how}{if m.status == .confirmed then ", confirmed" else ""}" ::
-      if all then supportLines byId (own.getD m.node []) m.supports fun f => f == x || nodes.contains f
-      else []
+    s!"  {m.distance} {FileRef.show m.node} {how}{if m.status == .confirmed then ", confirmed" else ""}" ::
+      if all then supportLines byId (own.getD (FileRef.show m.node) []) m.supports else []
 
-def repoLines (byId : ById) (all : Bool) (x : String) (l : List (Affected String))
-    (ss : List (Step Loc)) : List String :=
-  let nodes := Std.HashSet.ofList (l.map (·.node))
-  let own := if all then outOf (·.user.repo) ss else {}
+def repoLines (byId : ById) (all : Bool) (l : List (Affected String)) (ss : List ImportStep) : List String :=
+  let own := if all then outOf (fun s => (userOf byId s).repo) ss else {}
   (ordered id l).flatMap fun m =>
     s!"  {m.distance} {m.node} by {count m.supports.length "import" "imports"}\
       {if m.status == .confirmed then ", confirmed" else ""}" ::
-      if all then supportLines byId (own.getD m.node []) m.supports fun f =>
-        f.repo == x || f.repo != m.node && nodes.contains f.repo
-      else []
+      if all then supportLines byId (own.getD m.node []) m.supports else []
 
-def routeLines (byId : ById) (w : List (Step Loc)) (n : Nat) : List String :=
-  let sure := w.all (·.status == .confirmed)
+/-- A route from the positions of its steps. -/
+def routeSteps (ss : Array ImportStep) (w : List Nat) : List ImportStep := w.filterMap (ss[·]?)
+
+def routeLines (byId : ById) (w : List ImportStep) (n : Nat) : List String :=
+  let sure := w.all (stepStatus · == .confirmed)
   s!"  Route {n}, {if sure then "confirmed" else "inferred"}" :: w.map fun s =>
-    s!"    {Loc.show s.user} {((byId[s.imp]?).map written).getD s!"import {s.imp}"}"
+    s!"    {FileRef.show (userOf byId s)} {((byId[s.imp]?).map written).getD s!"import {s.imp}"}"
 
 def importOf (byId : ById) (i : Nat) : String :=
   match byId[i]? with
   | some p => s!"{p.repo}/{p.path} {written p}"
   | none => s!"import {i}"
 
-def pathLines (byId : ById) (all : Bool) (a b : Loc) (steps : Option Nat) (n : Nat)
-    (r : Modules.Routes Loc) : List String :=
-  let between := (r.between.map (·.imp)).dedup
-  let ends := s!"from {Loc.show a} to {Loc.show b}"
-  if r.between.isEmpty then [s!"no route {ends}."] else
-  let head := match r.listed with
+def pathLines (byId : ById) (all : Bool) (a b : FileRef) (steps : Option Nat) (n : Nat)
+    (listed : Option Query.RouteList) (sole : List Nat) (between : List ImportStep) : List String :=
+  let imports := (between.map (·.imp)).dedup
+  let ends := s!"from {FileRef.show a} to {FileRef.show b}"
+  if between.isEmpty then [s!"no route {ends}."] else
+  let head := match listed with
     | none => [s!"more than {Modules.routeLimit} routes of at most {n} steps {ends}, so none is listed. " ++
         "Ask for fewer with --steps."]
     | some l =>
-      let sure := l.routes.countP (·.all (·.status == .confirmed))
+      let ss := between.toArray
+      let routes := l.routes.map (routeSteps ss)
+      let sure := routes.countP (·.all (stepStatus · == .confirmed))
       let k := l.routes.length
       [(if steps.isNone then s!"{count k "shortest route" "shortest routes"} of " else s!"{count k "route" "routes"} of at most ") ++
         s!"{count n "step" "steps"} {ends}, {confirmedOf sure}." ++
         if l.longer then " There are longer ones, for a higher --steps." else " There is no longer one."] ++
-      l.routes.zipIdx.flatMap fun (w, i) => routeLines byId w (i + 1)
+      routes.zipIdx.flatMap fun (w, i) => routeLines byId w (i + 1)
   head ++
-    (if r.sole.isEmpty then ["  No import is on every known route."] else
-      "  On every known route:" :: r.sole.map fun i => s!"    {importOf byId i}") ++
-    [s!"  In all, {count between.length "import leads" "imports lead"} from the one file towards the other."] ++
-    if all then r.between.map fun s => s!"    {Loc.show s.user} {stepText byId s}" else []
+    (if sole.isEmpty then ["  No import is on every known route."] else
+      "  On every known route:" :: sole.map fun i => s!"    {importOf byId i}") ++
+    [s!"  In all, {count imports.length "import leads" "imports lead"} from the one file towards the other."] ++
+    if all then between.map fun s => s!"    {FileRef.show (userOf byId s)} {stepText byId s}" else []
 
 /-- The lines of one context. The first says how much there is to inspect. -/
-def replyLines (byId : ById) (all : Bool) (q : Request) (r : Reply) : List String :=
-  let head (t : String) := s!"{r.context.name}: {t}"
-  match q, r.found with
+def answerLines (byId : ById) (all : Bool) (q : Query.Query) (x : ImportAnswer) : List String :=
+  let head (t : String) := s!"{x.context}: {t}"
+  match q, x.found with
   | _, .unknown what =>
     [head s!"unknown. This context builds no file for {", ".intercalate what}."]
-  | .file x, .file l =>
-    (if l.isEmpty then head s!"no import in this build leads to {Loc.show x}."
+  | .impact (.file f) _, .files l =>
+    (if l.isEmpty then head s!"no import in this build leads to {FileRef.show f}."
       else head s!"{count l.length "module" "modules"} to inspect, {confirmedOf (l.countP (·.status == .confirmed))}. \
         This does not say that one breaks.") ::
-      fileLines byId all x l r.steps ++ coverageLines byId all r.coverage
-  | .repo x, .repo l =>
-    (if l.isEmpty then head s!"no import in this build leads to {x}."
+      fileLines byId all l x.steps ++ coverageLines byId all x
+  | .impact (.repository r) _, .repositories l =>
+    (if l.isEmpty then head s!"no import in this build leads to {r}."
       else head s!"{count l.length "repository" "repositories"} to inspect, \
         {confirmedOf (l.countP (·.status == .confirmed))}. Each hop stands alone, so no single route has to join them.") ::
-      repoLines byId all x l r.steps ++ coverageLines byId all r.coverage
-  | .path a b steps, .path n x =>
-    match pathLines byId all a b steps n x with
+      repoLines byId all l x.steps ++ coverageLines byId all x
+  | .path a b steps _, .routes n listed sole =>
+    match pathLines byId all a b steps n listed sole x.steps with
     | [] => []
-    | h :: t => head h :: t ++ coverageLines byId all r.coverage
+    | h :: t => head h :: t ++ coverageLines byId all x
   | _, _ => []
 
-def subjects : Request → String
-  | .file x => s!"the file {Loc.show x}"
-  | .repo r => s!"a file of the repository {r}"
-  | .path a b _ => s!"both the file {Loc.show a} and the file {Loc.show b}"
+def subjects : Query.Query → String
+  | .impact (.file x) _ => s!"the file {FileRef.show x}"
+  | .impact (.repository r) _ => s!"a file of the repository {r}"
+  | .path a b _ _ => s!"both the file {FileRef.show a} and the file {FileRef.show b}"
+  | _ => "it"
 
-/-- The whole text, or why there is none. -/
-def lines (q : Request) (only : Option String) (all : Bool) (s : Snapshot) : Except String (List String) := do
-  let rs ← replies s q only
-  if rs.isEmpty then
-    let names := (contexts s).map (·.name)
-    return [s!"Unknown: no build of this snapshot holds {subjects q}. " ++
-      if names.isEmpty then "It has no Lean build." else s!"Its builds are {", ".intercalate names}."]
-  let byId : ById := .ofList (s.scan.placed.map fun p => (p.id, p))
-  return rs.flatMap (replyLines byId all q)
+/-- The whole text of an answer. `byId` is the evidence of its result. -/
+def lines (byId : ById) (all : Bool) (q : Query.Query) (x : Imports) : List String :=
+  if x.answers.isEmpty then
+    [s!"Unknown: no build of this snapshot holds {subjects q}. " ++
+      if x.contexts.isEmpty then "It has no Lean build."
+      else s!"Its builds are {", ".intercalate x.contexts}."]
+  else x.answers.flatMap (answerLines byId all q)
 
 /-! ## The arguments -/
 
 /-- `repository/path`, or the name of a repository. An option is neither. -/
-def subject (s : String) : Option Request :=
+def subject (s : String) : Option Subject :=
   if s.startsWith "--" then none else
   match s.splitOn "/" with
-  | [r] => if r.isEmpty then none else some (.repo r)
-  | r :: p => if (r :: p).any (·.isEmpty) then none else some (.file ⟨r, p⟩)
+  | [r] => if r.isEmpty then none else some (.repository r)
+  | r :: p => if (r :: p).any (·.isEmpty) then none else some (.file ⟨r, "/".intercalate p⟩)
   | [] => none
 
-def fileArg (s : String) : Option Loc :=
+def fileArg (s : String) : Option FileRef :=
   match subject s with
   | some (.file x) => some x
   | _ => none

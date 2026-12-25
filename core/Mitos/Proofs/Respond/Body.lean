@@ -38,6 +38,16 @@ structure BodyRight (v : View) (s : Snapshot) (G : List Gap) (req : Query.Reques
   ok : ∀ ev, (∀ p ∈ ev, p ∈ s.placed) → Agree s ev b.refs →
     Agree s ev (G.flatMap Gap.refs) → b.Ok ev G req
 
+/-- What a body owes for its result to be well formed, whatever its rules are. -/
+structure BodyOk (s : Snapshot) (G : List Gap) (req : Query.Request) (b : Body) : Prop where
+  refs : b.refs ⊆ ids s.placed
+  premises : ∀ i ∈ b.premises, ∃ y ∈ s.placed, y.id = i ∧ y.gap = false
+  ok : ∀ ev, (∀ p ∈ ev, p ∈ s.placed) → Agree s ev b.refs →
+    Agree s ev (G.flatMap Gap.refs) → b.Ok ev G req
+
+theorem BodyRight.bodyOk {v : View} {s : Snapshot} {G : List Gap} {req : Query.Request} {b : Body}
+    (h : BodyRight v s G req b) : BodyOk s G req b := ⟨h.refs, h.premises, h.ok⟩
+
 theorem look_ev (hs : s.Ok) {ev : List Placed} {is : List Nat} (ha : Agree s ev is) {p : Placed}
     (hp : p ∈ s.placed) (hi : p.id ∈ is) : look ev p.id = some p :=
   (ha _ hi).trans (look_eq_some (placed_nodup hs) hp)
@@ -78,7 +88,8 @@ end
 theorem countP_false {α : Type} (l : List α) : l.countP (fun _ => false) = 0 := by
   induction l <;> simp_all
 
-theorem body_right (hs : s.Ok) (hv : v.Ok s) (hG : ∀ g ∈ G, g ∈ gapsOf s) (req : Query.Request) :
+theorem body_right (hs : s.Ok) (hv : v.Ok s) (hG : ∀ g ∈ G, g ∈ gapsOf s) (req : Query.Request)
+    (hq : req.query.aboutImports = false) :
     BodyRight v s G req (body (v.table s) s s.scan G req) := by
   have h := seen_whole hs hv hG
   obtain ⟨snap, q, scopes⟩ := req
@@ -183,6 +194,7 @@ theorem body_right (hs : s.Ok) (hv : v.Ok s) (hG : ∀ g ∈ G, g ∈ gapsOf s) 
     obtain ⟨p, hp, -, -, hl, rfl⟩ := hd.mem.1 hf
     obtain ⟨hc, hl⟩ := Bool.and_eq_true_iff.1 hl
     exact ⟨hd.reaches h hp hl, p, Depends.subject_look h ha hp hf', by simpa using hc⟩
+  | impact | path => cases hq
   | graph =>
     simp only [body]
     have hd := depends_right (v := v) (s := s) (G := G) ⟨snap, .graph, scopes⟩ (fun _ => true)

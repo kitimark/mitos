@@ -234,7 +234,10 @@ instance BodyExact.decidable (v : View) (s : Snapshot) (gaps : List Gap) :
   | ⟨_, .consumers .., _⟩, .trace _ | ⟨_, .consumers .., _⟩, .graph ..
   | ⟨_, .explain .., _⟩, .trace _ | ⟨_, .explain .., _⟩, .graph ..
   | ⟨_, .graph, _⟩, .trace _ | ⟨_, .graph, _⟩, .dependencies _
-  | ⟨_, .trace .., _⟩, .dependencies _ | ⟨_, .trace .., _⟩, .graph .. => .isFalse id
+  | ⟨_, .trace .., _⟩, .dependencies _ | ⟨_, .trace .., _⟩, .graph ..
+  | ⟨_, .impact .., _⟩, _ | ⟨_, .path .., _⟩, _ | ⟨_, .providers, _⟩, .imports _
+  | ⟨_, .consumers .., _⟩, .imports _ | ⟨_, .explain .., _⟩, .imports _ | ⟨_, .graph, _⟩, .imports _
+  | ⟨_, .trace .., _⟩, .imports _ => .isFalse id
 
 /-! ## Statements -/
 
@@ -263,13 +266,19 @@ instance (v : View) (s : Snapshot) (req : Request) (r : Result) :
 def Each (R : Responder) (P : View → Snapshot → Request → Result → Prop) : Prop :=
   ∀ v s req, s.Ok → v.Ok s → ∀ r, R v s req = .result r → P v s req r
 
-/-- A request that is not well formed gets one error, a scan that did not look for everything the rules
+/-- A well-formed request about the rules of a view. The rules of imports are those of `Mitos.Modules`, so a
+query about them is none of these, and `MitosRun.Answer` answers it. -/
+def Takes (req : Request) : Prop := req.Ok ∧ req.query.aboutImports = false
+
+instance (req : Request) : Decidable (Takes req) := by unfold Takes; infer_instance
+
+/-- A request that `respond` does not take gets one error, a scan that did not look for everything the rules
 read another, and nothing else gets any. The other errors are of the reader of the file. -/
 def RespondRefuses (R : Responder) : Prop :=
   ∀ v s req, s.Ok → v.Ok s →
-    (¬ req.Ok ↔ ∃ m, R v s req = .error ⟨.invalidRequest, m⟩) ∧
-      (req.Ok ∧ ¬ Covered v s ↔ ∃ m, R v s req = .error ⟨.incompleteScan, m⟩) ∧
-      (req.Ok ∧ Covered v s ↔ ∃ r, R v s req = .result r)
+    (¬ Takes req ↔ ∃ m, R v s req = .error ⟨.invalidRequest, m⟩) ∧
+      (Takes req ∧ ¬ Covered v s ↔ ∃ m, R v s req = .error ⟨.incompleteScan, m⟩) ∧
+      (Takes req ∧ Covered v s ↔ ∃ r, R v s req = .result r)
 
 /-- The result is well formed, repeats the request and holds no diagnostic. One is added to a finished
 result (`attach`), so it cannot change an answer. -/

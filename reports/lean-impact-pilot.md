@@ -107,7 +107,7 @@ One scan of the three repositories took 51 s, with the workers already in the ca
 ## Limits
 
 - The labels cover the function behind the commands. The text itself is checked by the examples of
-  `run/RunTest/Suite/Impact.lean`. There is no JSON yet (#1366).
+  `run/RunTest/Suite/Impact.lean`, and so is the JSON, which came after this report.
 - The labels have no column for the imports that every route needs, the way through a library, the
   distance, imports and status of a repository, the reason of a gap, the count of imports between two files, or
   the files that import by name only.
@@ -125,7 +125,7 @@ One scan of the three repositories took 51 s, with the workers already in the ca
 .github/scripts/oracles.sh lean-imports
 lake --dir run build mitos
 run/.lake/build/bin/mitos scan --repos repos.tsv --out scan
-run/.lake/build/bin/mitos impact mitos/core/Mitos/Core/Fact.lean --report scan/snapshot.jsonl | wc -lc
+run/.lake/build/bin/mitos impact mitos/core/Mitos/Core/Fact.lean --snapshot scan/snapshot.jsonl | wc -lc
 ```
 
 `repos.tsv` has a row for Mitos at the commit above. The three-repository scan adds the revisions of

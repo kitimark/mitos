@@ -46,6 +46,11 @@ def jAssumption : Assumption → J
   | .humanDeclaredOutsideSource i => .obj [("kind", .str "human_declared"), ("id", .str i)]
   | .ai i => .obj [("kind", .str "ai"), ("id", .str i)]
 
+def jFile (f : FileRef) : J := .obj [("repo", .str f.repo), ("path", .str f.path)]
+def jSubject : Subject → J
+  | .file f => .obj [("kind", .str "file"), ("file", jFile f)]
+  | .repository r => .obj [("kind", .str "repository"), ("repo", .str r)]
+
 def jQuery : Query → J
   | .trace r p b e => .obj ([("kind", .str "trace"), ("repo", .str r), ("path", .str p),
       ("byte", .num b)] ++ opt "env" .str e)
@@ -54,6 +59,9 @@ def jQuery : Query → J
       [("key", .str key)])
   | .explain c p => .obj [("kind", .str "explain"), ("consumer", .str c), ("provider", .str p)]
   | .graph => .obj [("kind", .str "graph")]
+  | .impact x c => .obj ([("kind", .str "impact"), ("subject", jSubject x)] ++ opt "context" .str c)
+  | .path a b n c => .obj ([("kind", .str "path"), ("start", jFile a), ("finish", jFile b)] ++
+      opt "steps" .num n ++ opt "context" .str c)
 
 def jRequest (r : Request) : J :=
   .obj [("snapshot", .str r.snapshot), ("query", jQuery r.query),
@@ -143,11 +151,52 @@ def jEdge (e : RepoEdge) : J :=
     ("ident", jIdentity e.ident), ("scope", jScope e.scope), ("through", jStrs e.through),
     ("key", jKey e.key)]
 
+def jStep (s : ImportStep) : J :=
+  .obj [("import", .num s.imp), ("file", jFile s.file), ("witnesses", .arr (s.witnesses.map jWitness))]
+
+def jImportReason : ImportReason → J
+  | .notPinned f => .obj [("kind", .str "not_pinned"), ("file", jFile f)]
+  | .noFile f => .obj [("kind", .str "no_file"), ("file", jFile f)]
+  | .noTarget => .obj [("kind", .str "no_target")]
+  | .executableRoot p t =>
+    .obj [("kind", .str "executable_root"), ("package", .str p), ("target", .str t)]
+  | .toolchain => .obj [("kind", .str "toolchain")]
+  | .unsupportedPart => .obj [("kind", .str "unsupported_part")]
+  | .noContext => .obj [("kind", .str "no_context")]
+
+def jImportGap : ImportGap → J
+  | .context w => .obj [("kind", .str "context"), ("why", .str w)]
+  | .unread f => .obj [("kind", .str "unread"), ("file", jFile f)]
+  | .unresolved i w => .obj [("kind", .str "unresolved"), ("import", .num i), ("why", jImportReason w)]
+  | .outside f => .obj [("kind", .str "outside"), ("file", jFile f)]
+  | .unlisted r => .obj [("kind", .str "unlisted"), ("repo", .str r)]
+
+def jAffected {α : Type} (name : String) (f : α → J) (a : Modules.Affected α) : J :=
+  .obj [(name, f a.node), ("distance", .num a.distance), ("supports", jNums a.supports),
+    ("status", jStatus a.status)]
+
+def jRouteList (l : RouteList) : J :=
+  .obj [("routes", .arr (l.routes.map jNums)), ("longer", .bool l.longer)]
+
+def jReached : Reached → J
+  | .unknown w => .obj [("kind", .str "unknown"), ("what", jStrs w)]
+  | .files l => .obj [("kind", .str "files"), ("files", .arr (l.map (jAffected "file" jFile)))]
+  | .repositories l =>
+    .obj [("kind", .str "repositories"), ("repositories", .arr (l.map (jAffected "repo" .str)))]
+  | .routes n l sole => .obj ([("kind", .str "routes"), ("bound", .num n)] ++
+      opt "listed" jRouteList l ++ [("sole", jNums sole)])
+
+def jImportAnswer (a : ImportAnswer) : J :=
+  .obj [("context", .str a.context), ("found", jReached a.found), ("steps", .arr (a.steps.map jStep)),
+    ("gaps", .arr (a.gaps.map jImportGap)), ("likely", jNums a.likely)]
+
 def jBody : Body → J
   | .trace t => .obj [("kind", .str "trace"), ("trace", jTrace t)]
   | .dependencies d => .obj (("kind", .str "dependencies") :: dependencyFields d)
   | .graph d es => .obj (("kind", .str "graph") :: dependencyFields d ++
       [("edges", .arr (es.map jEdge))])
+  | .imports x => .obj [("kind", .str "imports"), ("contexts", jStrs x.contexts),
+      ("answers", .arr (x.answers.map jImportAnswer))]
 
 def jField (f : Field) : J :=
   .obj [("name", .str f.name), ("start", .num f.span.start), ("len", .num f.span.len),

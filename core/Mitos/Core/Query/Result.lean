@@ -1,7 +1,7 @@
 module
 
 public import Mitos.Core.Spec.Rules
-public import Mitos.Core.Query.Request
+public import Mitos.Core.Query.Imports
 public import Mitos.Core.Query.Diagnostic
 
 @[expose] public section
@@ -45,13 +45,6 @@ def Topic.outcome (t : Topic) : Nat → Outcome
   | 0 => .unresolved
   | 1 => .one
   | _ + 2 => if t = .registrations then .alternatives else .conflict
-
-/-- One support of one value. The status is of this support alone. -/
-structure Witness where
-  key     : Key
-  assumes : List Assumption
-  status  : Status
-  deriving DecidableEq, Repr
 
 structure Answer where
   value     : Value
@@ -164,6 +157,7 @@ inductive Body where
   | trace (t : Trace)
   | dependencies (d : Dependencies)
   | graph (d : Dependencies) (edges : List RepoEdge)
+  | imports (x : Imports)
   deriving DecidableEq, Repr
 
 /-! ## The response -/

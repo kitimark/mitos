@@ -309,8 +309,8 @@ structured result data. Operational messages still go to stderr.
 
 ### CLI and JSON
 
-`providers`, `consumers`, `explain` and `graph` take `--json`. `trace` will once it ships. For example, these two
-requests will differ only in presentation.
+`providers`, `consumers`, `explain`, `graph`, `impact` and `path` take `--json`. `trace` will once it ships. For
+example, these two requests will differ only in presentation.
 
 ```sh
 mitos trace --snapshot snapshot.jsonl --repo checkout --path client.go --byte 42 --env production
@@ -324,6 +324,8 @@ mitos trace --snapshot snapshot.jsonl --repo checkout --path client.go --byte 42
 | `consumers` | Exact provider key |
 | `explain` | Directed consumer and provider pair |
 | `graph` | Dependency view with support for each edge |
+| `impact` | Lean file or repository that changes, and optional build context |
+| `path` | Two Lean files, with an optional number of steps and build context |
 
 In JSON mode write one versioned document to stdout and send operational messages to stderr.
 Keep ordering deterministic. Preserve exact source strings and byte offsets.
@@ -355,8 +357,9 @@ The schema is `encode` in `core/Mitos/Core/Query/Schema.lean`, and
 | error | `code`, `message` |
 | result | `request`, `verification`, `answer`, `coverage`, `evidence`, `diagnostics` |
 | request | `snapshot`, `query`, `scopes` |
-| query | `kind`, then `repo`, `path`, `byte`, `env`? (`trace`), `ident_kind`?, `key` (`consumers`), or `consumer`, `provider` (`explain`) |
-| answer | `kind`, then `trace`, or `providers`, `findings`, `unlisted`, and `edges` for a graph |
+| query | `kind`, then `repo`, `path`, `byte`, `env`? (`trace`), `ident_kind`?, `key` (`consumers`), `consumer`, `provider` (`explain`), `subject`, `context`? (`impact`), or `start`, `finish`, `steps`?, `context`? (`path`) |
+| subject of `impact` | `kind`, then `file` (`file`) or `repo` (`repository`) |
+| answer | `kind`, then `trace`, `contexts`, `answers` (`imports`), or `providers`, `findings`, `unlisted`, and `edges` for a graph |
 | trace | `kind`, then `gaps`, `excluded` (`no_file`, `no_site`), `sites` (`choose`), or `id`, `findings` (`site`) |
 | finding | `question`, `subject`, `env`?, `outcome`, `answers`, `reasons`, `gaps` |
 | answer of a finding | `value`, `witnesses` |
@@ -379,6 +382,8 @@ The schema is `encode` in `core/Mitos/Core/Query/Schema.lean`, and
 | reason, gap or note of a diagnostic | `code`, `about` |
 | place | `repo`, `path`?, `span`?, `text`? |
 
+The answers of `impact` and `path` have [objects of their own](#answers-about-lean-imports).
+
 - A field with `?` is left out when it has no value. Nothing is ever `null`.
 - **An occurrence id is no position.** Look it up by the `id` of an entry of `evidence`. A finding's
   `subject`, each `providers`, `sites` and `support`, and the `id` of a trace, a value and a `form`
@@ -388,6 +393,32 @@ The schema is `encode` in `core/Mitos/Core/Query/Schema.lean`, and
 - Numbers are integers up to 2^53 − 1. Offsets and lengths count UTF-8 bytes.
 - **A version is closed.** Any change to a field, a code, an order or a meaning raises it. Version 1
   can still change until the Phase 4 release. The text of an error's `message` can change at any time.
+
+#### Answers about Lean imports
+
+`impact` and `path` answer with the kind `imports`. `contexts` names each build context of the snapshot, and
+`answers` has one entry for the context that was asked for, or for each that builds what the query names.
+None at all says that no context builds it.
+
+| Object | Fields |
+|---|---|
+| answer of a context | `context`, `found`, `steps`, `gaps`, `likely` |
+| found | `kind`, then `what` (`unknown`), `files` (`files`), `repositories` (`repositories`), or `bound`, `listed`?, `sole` (`routes`) |
+| affected file or repository | `file` or `repo`, `distance`, `supports`, `status` |
+| listed routes | `routes`, `longer` |
+| step | `import`, `file`, `witnesses` |
+| gap of a context | `kind`, then `why` (`context`), `file` (`unread`, `outside`), `import`, `why` (`unresolved`), or `repo` (`unlisted`) |
+| reason of an import | `kind`, then `file` (`not_pinned`, `no_file`), `package`, `target` (`executable_root`), or nothing (`no_target`, `toolchain`, `unsupported_part`, `no_context`) |
+| `file`, `start`, `finish` | `repo`, `path` |
+
+- A step is one import and one file that can provide it. Its `import` is the occurrence id of the import, and
+  the evidence has the file that holds it, its bytes and its text. There is a witness for each library that
+  maps the module to the file.
+- `supports`, `sole` and `likely` hold occurrence ids of imports. The `steps` of an impact are those that a support
+  names, and those of a path are every step between the two files, whatever the bound.
+- A route is a list of positions in `steps`, counted from zero. Without `listed` there are more than 1,000 routes
+  within the `bound`.
+- `gaps` and `likely` are those of the context. The gaps in `coverage` are those of the whole scan.
 
 `scan` produces the snapshot and `verify` checks it. A query response describes
 one selection and has its own schema version. It cannot substitute for the snapshot
@@ -430,13 +461,13 @@ the decoder, the printer and the parser owe. Twelve levels hold every response
 [`Mitos.Respond.Obligation`](../core/Mitos/Core/Respond/Obligation.lean) states what
 the function from a snapshot and a request to a response owes: the answers, supports,
 gaps and reasons that `Mitos.Rules` derives, and no other. It works for any rule table
-that meets `Respond.View.Ok`. The table that ships answers dependencies alone.
+that meets `Respond.View.Ok`. The table that ships answers dependencies alone. It takes no query about Lean imports.
 `Mitos.Impl.Respond.respond` meets them, and `mitos-gate core` judges it.
 
-`run/MitosRun/Answer.lean` joins the reader of snapshots, that function and the printer for `mitos providers`,
-`consumers`, `explain` and `graph` (#1366). Its theorems say that an answer is that of the snapshot in the file and that the
+`run/MitosRun/Answer.lean` joins the reader of snapshots, that function and the printer for each query command
+(#1366). Its theorems say that an answer is that of the snapshot in the file and that the
 document reads back as the response. `run/MitosRun/AnswerText.lean` words the same response, and
-`support_shown` says that the text has every support.
+`support_shown` says that the text has every support of an answer about dependencies.
 
 [`Mitos.Modules.Obligation`](../core/Mitos/Core/Spec/Modules/Obligation.lean) states what the
 programs behind `mitos impact` and `mitos path` owe: the steps between Lean files, what a file or a
@@ -444,7 +475,8 @@ repository affects, the routes between two files, and what an answer could not s
 `Mitos.Impl.Modules` meets them, and `mitos-gate core` judges it. `MitosRun.Impact` calls it for both
 commands, and `MitosRun.Impact.replies_right` says that each reply is the answer of the spec. CI
 compares the replies with the hand labels of [`leanimpact/`](../eval/oracle/leanimpact/README.md).
-The commands print text alone. Their JSON is PR 6 of #1391.
+`MitosRun.Impact.respond` puts the replies in the form of a query response, and `respond_right` says that the
+result is well formed and holds them. The text is glue that reads this result alone.
 
 A scan has to look for every type that the rules read. If no extractor of a snapshot
 declares one, each query fails with `incomplete_scan`. `mitos scan` runs every plugin of the
