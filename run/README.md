@@ -437,8 +437,8 @@ under `testdata`, is still left out. The policy makes no exception for standard 
 `GoMod` treats every `go.mod` as source, even under `testdata`, since the Go
 command finds a module by that file name alone (#332). `GhaUses` and
 `ToyRequire` also have only source files. `GoGrpcStub` reads the `.pb.go` files, `ProtoRpc`
-the `.proto` files, and `GoGrpcClient` and `GoGrpcServer` the other `.go` files, all under the policy of
-the Go files.
+the `.proto` files, and `GoGrpcClient`, `GoGrpcConn` and `GoGrpcServer` the other `.go` files, all under
+the policy of the Go files.
 `DeployBinding` reads every `.yaml` and `.yml` file as source, except under `vendor/` and `testdata/`.
 A folder named `test` is often the test environment, so it does not change the role.
 
@@ -483,12 +483,14 @@ A new model needs a rule in the table before its observations give edges.
 A `lean.import` counts as answered: each one is asked about in a build context or listed as in
 none. When the contexts repeat a name or a library, they give no answer, and the imports count here
 again. No rule takes `lean.header`, so each Lean file read adds to the count.
-No rule takes the types of the four gRPC plugins until the trace has its rules (#1364). So the count
-grows with each gRPC method, service, call and registration, and with each `go.method`, a method that
-may serve a gRPC call.
-No rule takes the types of `DeployBinding` until the trace links a client to its service (#1365), so
-the count grows with each `deploy.workload`, `deploy.binding` and `deploy.binding-gap`. A YAML file that
-holds both `environment` and `workload` as words gives at least one fact, even when only its prose does.
+No rule takes the types of `GoGrpcClient`, `GoGrpcServer`, `GoGrpcStub` and `ProtoRpc` until the trace
+has its rules (#1364). So the count grows with each gRPC method, service, call and registration, and
+with each `go.method`, a method that may serve a gRPC call.
+No rule takes the types of `DeployBinding` and `GoGrpcConn` until the trace links a client to its
+service (#1365), so the count grows with each `deploy.workload`, `deploy.binding` and `grpc.connection`,
+and with each `go.main`, one for each file of a `package main` that `GoGrpcConn` reads. Their gap types
+count as gaps instead. A YAML file that holds both `environment` and `workload` as words gives at least
+one fact, even when only its prose does. It may be a `deploy.binding-gap`.
 No rule takes `go.replace`: the resolver does not apply a `replace`, so an edge through
 a replaced module can name the wrong provider, and the count says that such lines exist.
 

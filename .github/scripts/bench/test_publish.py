@@ -19,7 +19,7 @@ RUN = subprocess.run
 
 
 def comparison():
-    reference = dict(files=777, facts=1519, edges=2, unresolved=1365, failed=0, skipped=0,
+    reference = dict(files=970, facts=1524, edges=2, unresolved=1365, failed=0, skipped=0,
                      snapshotSha256="1" * 64, answersSha256="2" * 64)
     plan = dict(base=REQUEST["base"], head=REQUEST["head"], full=False, headFirst=False)
     rows = []
@@ -29,8 +29,8 @@ def comparison():
             rows.append(dict(job=dict(pair=pair if pair <= 5 else 0, side=side, mode=mode),
                              status=0, programSha256=("c" if side == "base" else "d") * 64,
                              evidence=reference, wallMs=900 if side == "base" else 600,
-                             cacheHits=777 if mode == "warm" else 0,
-                             launches=0 if mode == "warm" else 777, phasesMs=["@attacker"]))
+                             cacheHits=970 if mode == "warm" else 0,
+                             launches=0 if mode == "warm" else 970, phasesMs=["@attacker"]))
 
     def stats(n):
         return dict(minMs=n, maxMs=n, medianMs=n)
@@ -38,8 +38,8 @@ def comparison():
     summary = dict(outcome="equivalent", firstScans="faster", matchingEvidence=reference,
                    speedup="repeatable", pairs=[dict(baseMs=900, headMs=600)] * 5,
                    base=stats(900), head=stats(600))
-    plugins = ["DeployBinding", "GhaUses", "GoEnv", "GoGrpcClient", "GoGrpcServer", "GoGrpcStub",
-               "GoImport", "GoMod", "LeanImport", "ProtoRpc", "ToyRequire"]
+    plugins = ["DeployBinding", "GhaUses", "GoEnv", "GoGrpcClient", "GoGrpcConn", "GoGrpcServer",
+               "GoGrpcStub", "GoImport", "GoMod", "LeanImport", "ProtoRpc", "ToyRequire"]
     return dict(schema="mitos-bench/1", harness=REQUEST["base"], rows=rows, summary=summary,
                 plan=dict(profile="sample", request=plan, plugins=plugins))
 
@@ -195,7 +195,7 @@ class Publisher(unittest.TestCase):
             (b'"run":42', b'"run":43'), (b'"comment":9', b'"comment":10'),
             (b'"GhaUses"', b'"substitute"'),
             (b'"sample"', b'"full"'), (b'a' * 40, b'f' * 40), (b'b' * 40, b'f' * 40),
-            (b'"pr":6', b'"pr":6,"pr":6'), (b'"files":777', b'"files":778'), (b"1" * 64, b"3" * 64),
+            (b'"pr":6', b'"pr":6,"pr":6'), (b'"files":970', b'"files":971'), (b"1" * 64, b"3" * 64),
             (b'"status":0', b'"status":0,"log":"@attacker"'), (b'"wallMs":900', b'"wallMs":600001'),
             (b'c' * 64, b'd' * 64)]:
             with self.subTest(before=before):
