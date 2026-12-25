@@ -5,6 +5,7 @@ public import MitosGate.ImportsCli
 public import MitosGate.Lint
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
+public import MitosGateTest.Workspace
 
 @[expose] public section
 
@@ -750,7 +751,37 @@ def checkTokenPositions : CheckM Unit := do
         (lines actual == lines spec && actual.size == (if opts.isEmpty then 3 else 1) +
           (if heads.isEmpty then 1 else 0)) (toString (lines actual))
 
+/-- `mitos-gate lint` gives a file of `Plugins/` the row that `accept` gives it, and reads it with the
+syntax that its modules load. -/
+def pluginFiles (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun tmp => do
+  let ws := tmp / "ws"
+  let lint (files : List String) := do
+    let out ← Workspace.runGate ctx.root (#["lint"] ++ (files.map fun f => (ws / f).toString).toArray)
+      (some ctx.root)
+    return (out.exitCode, out.stdout)
+  for (f, text) in [("Plugins/P.lean", "module\n\npublic import Plugins.P.Run\npublic import Plugins.Shared.Syntax\n"),
+      ("Plugins/P/Run.lean", "module\n\npublic import Plugins.P.Rows\npublic import Plugins.Shared.Syntax\n"),
+      ("Plugins/P/Rows.lean", "module\n"),
+      ("Plugins/Shared/Syntax.lean", "module\n\npublic import Mathlib.Tactic.Trace\n"),
+      ("Plugins/Shared/Up.lean", "module\n\npublic import Plugins.P.Rows\n"),
+      ("Plugins/Q.lean", "module\n\npublic import Plugins.P.Rows\n"),
+      ("Plugins/T.lean", "module\n\npublic import Plugins.Shared.Syntax\n\ntheorem t : True := by\n  trace (toString 1)\n  trivial\n"),
+      ("Plugins/P/Plugins/X.lean", "module\n\npublic import Plugins.P.Rows\n"),
+      ("other/lakefile.toml", ""), ("other/Plugins/P.lean", "module\n\npublic import Plugins.P.Run\n"),
+      ("lakefile.toml", ""), ("P.lean", "module\n\npublic import Plugins.P.Rows\n")] do
+    Workspace.writeFile ws f text
+  let own := ["Plugins/P.lean", "Plugins/P/Run.lean", "Plugins/P/Rows.lean", "Plugins/Shared/Syntax.lean",
+    -- another spelling of the workspace, a folder `Plugins` of a plugin, and another workspace
+    "./other/../Plugins//P.lean", "Plugins/P/Plugins/X.lean", "other/Plugins/P.lean"]
+  let (code, out) ← lint own
+  expect "lint takes a plugin's imports of its own and the shared modules" (code == 0) out
+  for (f, rule) in [("Plugins/Shared/Up.lean", "import:root"), ("Plugins/Q.lean", "import:root"),
+      ("P.lean", "import:root"), ("Plugins/T.lean", "kind:Lean.Parser.Tactic.trace")] do
+    let (code, out) ← lint [f]
+    expect s!"lint refuses {f} by {rule}" (code == 1 && Workspace.has out s!"[{rule}]") out
+
 def run (ctx : Context) : CheckM Unit := do
+  pluginFiles ctx
   checkTokenPositions
   let first : Lint.Rule := .banned "term"
   let second : Lint.Rule := .banned "term%"

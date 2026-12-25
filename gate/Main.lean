@@ -20,7 +20,8 @@ def usage : String := s!"usage:
   mitos-gate workflow each <file> <selector>     print matching path<TAB>value lines
   mitos-gate lint <file.lean>...                 gate 1 on plugin sources, run from the Mitos root:
                                                  a core import is followed to the libraries it
-                                                 loads, a model import is not
+                                                 loads, and so is an import of the plugin's
+                                                 own or a shared module, a model import is not
   mitos-gate imports [--policy]                  check repository imports or print the policy
   mitos-gate vendor check                       verify the pinned vendor tree offline
   mitos-gate core [--paranoid]                   from the repository root: write what core must prove to
@@ -154,10 +155,29 @@ def cli (args : List String) : IO UInt32 := do
   match args with
   | "lint" :: files@(_ :: _) =>
     let srcs ← files.mapM fun (f : String) => return (f, ← IO.FS.readFile f)
-    let ctx ← Lint.Context.new "." (← Accept.coreFiles ".") (srcs.toArray.map (·.2))
+    let core ← Accept.coreFiles "."
+    -- The real path, so that two spellings of a workspace are one. A pipe has none.
+    let judged ← srcs.mapM fun (f, src) => do
+      let real ← try some <$> IO.FS.realPath f catch _ => pure none
+      let place ← ((real.map (PluginModules.places ·.toString)).getD []).findM? fun p =>
+        (System.FilePath.mk p.workspace / "lakefile.toml").pathExists
+      return (f, src, place)
+    let mut contexts : List (Option String × Lint.Context) := []
+    for ws in (judged.map fun (_, _, p) => p.map (·.workspace)).eraseDups do
+      let group := judged.filter fun (_, _, p) => p.map (·.workspace) == ws
+      let mut modules := #[]
+      if let some ws := ws then
+        for d in (Imports.sharedPlugins :: group.filterMap fun (_, _, p) => p.map (·.plugin)).eraseDups do
+          modules := modules ++ (← Accept.moduleFiles (System.FilePath.mk ws / "Plugins" / d) s!"Plugins/{d}")
+      let ctx ← Lint.Context.new "." (core ++ modules) (group.toArray.map (·.2.1))
+      contexts := (ws, ctx) :: contexts
     let mut bad := 0
-    for (f, src) in srcs do
-      let vs ← Lint.check ctx Imports.Layer.plugin.allowed src
+    for (f, src, place) in judged do
+      let some ctx := contexts.lookup (place.map (·.workspace)) | throw <| IO.userError s!"no context for {f}"
+      let allowed := match place with
+        | some p => Imports.pluginAllowed p.plugin p.rel
+        | none => Imports.Layer.plugin.allowed
+      let vs ← Lint.check ctx allowed src
       for v in vs do IO.println (ciLine (v.render f))
       bad := bad + vs.size
     IO.println s!"{bad} violation(s)"
