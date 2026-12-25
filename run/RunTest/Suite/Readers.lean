@@ -477,7 +477,7 @@ def left (plugin : Option String) (path : String) (outcome : Snapshot.Outcome) :
   .left { extractor := plugin, repo := "sdk", path, outcome }
 
 def cannedGathered : Gathered :=
-  { repos := [webRepo, sdkRepo].map fun r => ⟨r.name, r.url, r.commit, r.licence, 0⟩, plugins := [plugP],
+  { repos := [webRepo, sdkRepo].map fun r => ⟨r.name, r.url, r.commit, r.licence, 0, [], []⟩, plugins := [plugP],
     items := [item webSrc (.read webMarks), item sdkSrc (.read sdkMarks)] }
 
 /-- The canned run with more files after its own. -/
@@ -596,7 +596,7 @@ def statuses : List (String × Bool) :=
   let other := { sdkSrc with path := "b/go.mod" }
   let env : Plugin := { plugP with name := "E", types := [one "go.env-read" .runtime] }
   let skip (plugin : Option String) (why : Snapshot.Skip) : Gathered :=
-    { withItems [left plugin "b/go.mod" (.skipped why)] with plugins := [plugP, env] }
+    { withItems [left plugin "b/go.mod" (.skipped why (plugin.map fun _ => .source))] with plugins := [plugP, env] }
   [("status: an edge of a scan that read everything is confirmed", of cannedGathered == [.confirmed]),
    ("status: a file whose worker failed or whose marks were refused leaves it inferred",
       [End.failed "timeout", .refused .outOfOrder, .refused (.unread 0)].all fun ends =>
@@ -614,9 +614,9 @@ def statuses : List (String × Bool) :=
 
 /-- One run with every kind of record. -/
 def oddGathered : Gathered :=
-  { repos := [⟨"we b", "https://example.com/web", oid1, "MIT", 3⟩, ⟨"sdk", "https://example.com/sdk", oid2, "MIT", 1⟩]
+  { repos := [⟨"we b", "https://example.com/web", oid1, "MIT", 3, [⟨"go.mod", "v1.2.0"⟩], []⟩, ⟨"sdk", "https://example.com/sdk", oid2, "MIT", 1, [], [⟨"go.mod", "../web", "we b", "go.mod"⟩]⟩]
     plugins := [plugP, ⟨"bad`name", "x<y>", goEnv⟩]
-    items := [left none "a\tb" (.skipped .unaskable),
+    items := [left none "a\tb" (.skipped .unaskable none),
       item { webSrc with repo := { webRepo with name := "we b" } } (.read webMarks), item sdkSrc (.read sdkMarks),
       left (some "P") "vendor/a`b.go" (.excluded .vendored), left (some "P") "vendor/c.go" (.excluded .vendored),
       item { sdkSrc with path := "d.go" } (.failed "timeout") "bad`name",
@@ -643,7 +643,7 @@ def assembles : List (String × Bool) :=
       [End.failed "timeout", .refused .outOfOrder, .refused (.unread 0)].all fun ends =>
         !clean (withItems [item { sdkSrc with path := "x" } ends]).snapshot),
     ("snapshot: skipped and excluded files leave it clean",
-      clean (withItems [left (some "P") "x" (.skipped .tooLarge), left (some "P") "y" (.excluded .ignored)]).snapshot),
+      clean (withItems [left (some "P") "x" (.skipped .tooLarge (some .test)), left (some "P") "y" (.excluded .ignored)]).snapshot),
     ("encode gives nothing for a run without a plugin, a repository or a listed one, or with a file twice",
       [{ cannedGathered with plugins := [] }, { cannedGathered with repos := [] },
         { cannedGathered with repos := cannedGathered.repos.take 1 },
@@ -671,7 +671,7 @@ def reports : List (String × Bool) :=
         !passes [({ pinWeb.1 with path := "go.sum" }, oid2)] none &&
         !passes [({ pinWeb.1 with repo := { webRepo with name := "other" } }, oid2)] none),
     ("report: a designated file that no worker read does not pass",
-      !(Report.of (viewOf (withItems [left (some "P") "x" (.skipped .link)]))
+      !(Report.of (viewOf (withItems [left (some "P") "x" (.skipped .link (some .source))]))
         [({ pinSdk.1 with path := "x" }, oid2)]).passes none),
     ("report: the pairs between designated files are the expected ones, or it does not pass",
       passes [pinWeb, pinSdk] (some [("web", "sdk")]) && !passes [pinWeb, pinSdk] (some [("sdk", "web")]) &&
@@ -735,12 +735,13 @@ def reportShape : List (String × Bool) :=
 /-! ### Files that are no snapshot -/
 
 def refusals : List (String × Bool) :=
-  [ ("the commands refuse a report of version 1 to 4 and a later snapshot by the version, and ask for a scan",
+  [ ("the commands refuse a report of version 1 to 4, and an earlier or later snapshot, by the version, and ask for a scan",
       let old (n : Nat) := s!"\{\"facts\":[],\"version\":{n}}\n".toUTF8
       let later (n : Nat) := s!"\{\"version\":{n},\"rules\":1}\n".toUTF8
-      ([1, 2, 3, 4].all fun n => errIs (readSnapshot (old n)) s!"unsupported_snapshot_version: the file has version {n} and this mitos reads version 5, so scan again") &&
-        errIs (readSnapshot (later 6)) "unsupported_snapshot_version: the file has version 6 and this mitos reads version 5, so scan again" &&
-        errIs (readSnapshot "{\"version\":5,\"rules\":2,}".toUTF8) "unsupported_snapshot_version: the scan was made for version 2 of the rules and this mitos has version 1, so scan again"),
+      ([1, 2, 3, 4].all fun n => errIs (readSnapshot (old n)) s!"unsupported_snapshot_version: the file has version {n} and this mitos reads version 6, so scan again") &&
+        errIs (readSnapshot (later 5)) "unsupported_snapshot_version: the file has version 5 and this mitos reads version 6, so scan again" &&
+        errIs (readSnapshot (later 7)) "unsupported_snapshot_version: the file has version 7 and this mitos reads version 6, so scan again" &&
+        errIs (readSnapshot "{\"version\":6,\"rules\":2,}".toUTF8) "unsupported_snapshot_version: the scan was made for version 2 of the rules and this mitos has version 1, so scan again"),
     ("the commands refuse what is no snapshot",
       ["", "{}", "null\n"].all fun t => errIs (readSnapshot t.toUTF8) "not a snapshot as mitos scan writes it") ]
 

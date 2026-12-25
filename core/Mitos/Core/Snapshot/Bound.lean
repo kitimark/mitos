@@ -27,7 +27,10 @@ theorem jType_within {d} (t) : Within (d + 6) (jType t) := by
   fields [jScope_within, within_map jShape_within]
 theorem jExtractor_within {d} (x) : Within (d + 8) (jExtractor x) := by
   fields [within_map jType_within]
-theorem jRepo_within {d} (r) : Within (d + 1) (jRepo r) := by fields []
+theorem jRelease_within {d} (r) : Within (d + 1) (jRelease r) := by fields []
+theorem jOutside_within {d} (o) : Within (d + 1) (jOutside o) := by fields []
+theorem jRepo_within {d} (r) : Within (d + 3) (jRepo r) := by
+  fields [within_map jRelease_within, within_map jOutside_within]
 theorem jManifest_within {d} (s) : Within (d + 10) (jManifest s) := by
   fields [within_map jRepo_within, within_map jExtractor_within]
 theorem jLoc_within {d} (l) : Within (d + 2) (jLoc l) := by fields [jStrs_within]
@@ -50,8 +53,7 @@ theorem jProblem_within {d} (p) : Within (d + 2) (jProblem p) := by
 theorem jSkip_within {d} (s) : Within d (jSkip s) := by cases s <;> exact .str
 theorem jExclusion_within {d} (e) : Within d (jExclusion e) := by cases e <;> exact .str
 theorem jFile_within {d} (f) : Within (d + 5) (jFile f) := by
-  obtain ⟨x, _, _, o⟩ := f
-  cases x <;> cases o <;> simp only [jFile, outcomeFields] <;>
+  obtain ⟨x, _, _, _ | _ | _ | ⟨_, _ | _⟩ | _⟩ := f <;> cases x <;> simp only [jFile, outcomeFields] <;>
     fields [jRole_within, within_map jEntry_within, jProblem_within, jSkip_within,
       jExclusion_within]
 

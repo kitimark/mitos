@@ -5,17 +5,19 @@ namespace Mitos.Refute
 open Mitos Mitos.Snapshot
 
 /-- A snapshot of no file, and the same snapshot whose manifest says that one follows. -/
-def s : Snapshot := ⟨1, [⟨"shop", "u", "c", "MIT", 0⟩], [⟨"GoMod", "77ab", []⟩], [], []⟩
+def s : Snapshot := ⟨1, [⟨"shop", "u", "c", "MIT", 0, [], []⟩], [⟨"GoMod", "77ab", []⟩], [], []⟩
 
 def cut : String :=
-  "{\"version\":5,\"rules\":1,\"builds\":0,\"files\":1,\"entries\":0,\"repos\":[{\"name\":\"shop\"," ++
-    "\"url\":\"u\",\"commit\":\"c\",\"licence\":\"MIT\",\"unnamed\":0}],\"extractors\":[" ++
+  "{\"version\":6,\"rules\":1,\"builds\":0,\"files\":1,\"entries\":0,\"repos\":[{\"name\":\"shop\"," ++
+    "\"url\":\"u\",\"commit\":\"c\",\"licence\":\"MIT\",\"unnamed\":0," ++
+    "\"releases\":[],\"outside\":[]}],\"extractors\":[" ++
     "{\"name\":\"GoMod\",\"inputs\":\"77ab\",\"types\":[]}]}\n"
 
 def value : Query.J :=
-  .obj [("version", .num 5), ("rules", .num 1), ("builds", .num 0), ("files", .num 1),
+  .obj [("version", .num 6), ("rules", .num 1), ("builds", .num 0), ("files", .num 1),
     ("entries", .num 0), ("repos", .arr [.obj [("name", .str "shop"), ("url", .str "u"),
-      ("commit", .str "c"), ("licence", .str "MIT"), ("unnamed", .num 0)]]),
+      ("commit", .str "c"), ("licence", .str "MIT"), ("unnamed", .num 0),
+      ("releases", .arr []), ("outside", .arr [])]]),
     ("extractors", .arr [.obj [("name", .str "GoMod"), ("inputs", .str "77ab"), ("types", .arr [])]])]
 
 theorem parsed : Impl.JsonText.read limits cut.toUTF8 = some value := by

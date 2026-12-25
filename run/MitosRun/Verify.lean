@@ -206,6 +206,7 @@ def fileDifference : List Snapshot.File → List Snapshot.File → Option String
         else if es.length ≠ es'.length then "the number of observations differs"
         else if es.map (·.obs) = es'.map (·.obs) then "the ids differ"
         else "an observation differs"
+      | .skipped w _, .skipped w' _ => if w = w' then "the role differs" else "the outcome differs"
       | _, _ => "the outcome differs") ++ s!": {place g}"
 
 theorem fileDifference_eq_none_iff : ∀ {fs gs : List Snapshot.File},
@@ -218,11 +219,15 @@ theorem fileDifference_eq_none_iff : ∀ {fs gs : List Snapshot.File},
     · by_cases hk : (f.extractor, f.repo, f.path) ≠ (g.extractor, g.repo, g.path) <;>
         simp [fileDifference, h, hk]
 
+/-- The repository without what a person read of it. -/
+def bare (r : Snapshot.Repo) : Snapshot.Repo := { r with releases := [], outside := [] }
+
 /-- Diagnostic glue after a rejection. Never chooses the verdict. -/
 def diagnosis (s fresh : Snapshot) : String :=
   if !clean s then "the snapshot has a file whose worker failed or whose marks were refused"
   else if !clean fresh then "a worker failed or its marks were refused"
-  else if s.repos != fresh.repos then "repository pins or their unreadable paths differ"
+  else if s.repos.map bare != fresh.repos.map bare then "repository pins or their unreadable paths differ"
+  else if s.repos != fresh.repos then s!"what {ModRow.file} says of the pins differs"
   else if s.extractors.map (fun x => (x.name, x.inputs)) != fresh.extractors.map (fun x => (x.name, x.inputs))
     then "plugin digests differ"
   else if s.extractors != fresh.extractors then "declared types differ"

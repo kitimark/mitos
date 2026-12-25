@@ -89,7 +89,7 @@ instance : Std.TransCmp Excluded.order :=
 
 /-- What `Gap.order` compares, one after the other. -/
 def gapRank : Query.Gap → Nat × List String × Nat
-  | .file r p e w => (0, [r, p] ++ e.toList, w.index)
+  | .file r p e o w => (0, [r, p] ++ e.toList, 7 * w.index + Query.roleIndex o)
   | .form i => (1, [], i)
   | .question t e w => (2, w :: e.toList, t.index)
   | .unnamed _ => (3, [], 0)
@@ -130,6 +130,20 @@ theorem reason_order_eq {a b : Query.Reason} (h : Reason.order a b = .eq) :
 
 theorem fileGap_index_inj {a b : Query.FileGap} (h : a.index = b.index) : a = b := by
   cases a <;> cases b <;> first | rfl | cases h
+
+theorem roleIndex_lt (o : Option Role) : Query.roleIndex o < 7 := by
+  rcases o with _ | _ | _ <;> decide
+
+theorem roleIndex_inj {a b : Option Role} (h : Query.roleIndex a = Query.roleIndex b) : a = b := by
+  rcases a with _ | a <;> rcases b with _ | b <;> (try cases a) <;> (try cases b) <;>
+    first | rfl | cases h
+
+/-- The last number of a file's rank gives both parts back. -/
+theorem fileRank_inj {w w' : Query.FileGap} {o o' : Option Role}
+    (h : 7 * w.index + Query.roleIndex o = 7 * w'.index + Query.roleIndex o') : w = w' ∧ o = o' := by
+  have := roleIndex_lt o
+  have := roleIndex_lt o'
+  exact ⟨fileGap_index_inj (by omega), roleIndex_inj (by omega)⟩
 
 theorem topic_index_inj {a b : Query.Topic} (h : a.index = b.index) : a = b := by
   cases a <;> cases b <;> first | rfl | cases h

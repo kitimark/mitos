@@ -150,7 +150,7 @@ def lookGap (j : J) : Option Gap := do
   match ← J.get j "kind" asStr with
   | "file" =>
     return .file (← J.get j "repo" asStr) (← J.get j "path" asStr) (← J.opt j "extractor" asStr)
-      (← J.get j "why" lookFileGap)
+      (← J.opt j "role" lookRole) (← J.get j "why" lookFileGap)
   | "form" => return .form (← J.get j "id" asNum)
   | "question" =>
     return .question (← J.get j "question" lookTopic) (← J.opt j "env" asStr)

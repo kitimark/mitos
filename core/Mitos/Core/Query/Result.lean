@@ -98,7 +98,8 @@ inductive FileGap where
   deriving DecidableEq, Repr
 
 inductive Gap where
-  | file (repo path : String) (plugin : Option String) (why : FileGap)
+  /-- The role is the one that the file has by its path, and is absent when no model was asked. -/
+  | file (repo path : String) (plugin : Option String) (role : Option Role) (why : FileGap)
   /-- An admitted occurrence of a form that its model recognises and does not support. -/
   | form (id : Nat)
   /-- The scan could not state this question in full (`Rules.Incomplete`). -/

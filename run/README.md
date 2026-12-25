@@ -474,13 +474,27 @@ commit, as long as the URL, the path and the blob are those of a row. A row can 
   is the only one outside the test folders.
 - **After a change of a row**, `verify` says that the role differs for an older snapshot that holds the file.
 
+[releases-reviewed.tsv](releases-reviewed.tsv) lists what a person read about the modules of a pinned
+commit, which no file of the commit says. `scan` writes the rows for its pins into the snapshot, and `verify`
+reads the same list. A row counts for its repository at its commit alone.
+
+- **A `release` row** gives the version that the module of a `go.mod` has at that commit. Read it off the
+  tag that names the commit. With it a trace can follow a requirement of that version into the repository.
+- **A `folder` row** gives the repository and the `go.mod` that a `replace` with a folder outside its own
+  repository means, such as `../api`. It counts when the scan holds that repository once.
+- **A row without its `go.mod`** at the commit stops the scan.
+- **A repository with rows for other commits only** is named on standard error. After a pin moves, look the
+  new commit up and add a row.
+- **After a change of a row**, `verify` says that the list differs for an older snapshot of that commit.
+
 A record with the end `excluded` in snapshot.jsonl names the plugin, repository, path and reason.
 An exclusion follows the reviewed policy, so it does not make coverage
-incomplete. The end `skipped` marks the gaps, such as links and oversized blobs.
+incomplete. The end `skipped` marks the gaps, such as links and oversized blobs, with the role that the
+path gives the file.
 
 ## The snapshot format
 
-snapshot.jsonl is version 5, and versions 1 to 4 were those of `graph.json`. The commands refuse
+snapshot.jsonl is version 6. Versions 1 to 4 were those of `graph.json`, and version 5 held no releases. The commands refuse
 every other version with `unsupported_snapshot_version` and ask for a new scan. The first line is the
 manifest, and each later line is one record. The schema is `lines` in
 [`Core/Snapshot/Schema.lean`](../core/Mitos/Core/Snapshot/Schema.lean), and one snapshot has exactly
@@ -488,10 +502,10 @@ one file, byte for byte.
 
 | Line | What it holds |
 |---|---|
-| Manifest | The versions, the repositories with URL, commit and licence, each plugin with its inputs digest and declared types, and the counts |
+| Manifest | The versions, the repositories with URL, commit, licence and the rows of [releases-reviewed.tsv](releases-reviewed.tsv) for that commit, each plugin with its inputs digest and declared types, and the counts |
 | `file`, `read` | One plugin's reading of one file: role, blob and the observations found, each with an id and its fields with byte span and text |
 | `file`, `failed` or `refused` | A file whose worker failed, or whose marks were refused, with the reason |
-| `file`, `skipped` or `excluded` | A path that no worker was given, with the reason |
+| `file`, `skipped` or `excluded` | A path that no worker was given, with the reason, and the role of a skipped one |
 | `build` | One Lean build context: a folder with a `lakefile.toml` or `lakefile.lean`, its toolchain, its packages with their targets, the known files, and each Lake file and `lean-toolchain` it was read from, by blob |
 
 Edges, keys, scopes and unresolved requirements are not in the file. A command derives

@@ -5,25 +5,27 @@ namespace Mitos.Refute
 open Mitos Mitos.Snapshot
 
 /-- A snapshot with two records of one file. -/
-def f : File := ⟨some "GoMod", "shop", "go.mod", .skipped .tooLarge⟩
-def s : Snapshot := ⟨1, [⟨"shop", "u", "c", "MIT", 0⟩], [⟨"GoMod", "77ab", []⟩], [], [f, f]⟩
+def f : File := ⟨some "GoMod", "shop", "go.mod", .skipped .tooLarge (some .source)⟩
+def s : Snapshot := ⟨1, [⟨"shop", "u", "c", "MIT", 0, [], []⟩], [⟨"GoMod", "77ab", []⟩], [], [f, f]⟩
 
 def first : String :=
-  "{\"version\":5,\"rules\":1,\"builds\":0,\"files\":2,\"entries\":0,\"repos\":[{\"name\":\"shop\"," ++
-    "\"url\":\"u\",\"commit\":\"c\",\"licence\":\"MIT\",\"unnamed\":0}],\"extractors\":[" ++
+  "{\"version\":6,\"rules\":1,\"builds\":0,\"files\":2,\"entries\":0,\"repos\":[{\"name\":\"shop\"," ++
+    "\"url\":\"u\",\"commit\":\"c\",\"licence\":\"MIT\",\"unnamed\":0," ++
+    "\"releases\":[],\"outside\":[]}],\"extractors\":[" ++
     "{\"name\":\"GoMod\",\"inputs\":\"77ab\",\"types\":[]}]}\n"
 def second : String :=
   "{\"kind\":\"file\",\"extractor\":\"GoMod\",\"repo\":\"shop\",\"path\":\"go.mod\"," ++
-    "\"end\":\"skipped\",\"why\":\"too_large\"}\n"
+    "\"role\":\"source\",\"end\":\"skipped\",\"why\":\"too_large\"}\n"
 
 def manifest : Query.J :=
-  .obj [("version", .num 5), ("rules", .num 1), ("builds", .num 0), ("files", .num 2),
+  .obj [("version", .num 6), ("rules", .num 1), ("builds", .num 0), ("files", .num 2),
     ("entries", .num 0), ("repos", .arr [.obj [("name", .str "shop"), ("url", .str "u"),
-      ("commit", .str "c"), ("licence", .str "MIT"), ("unnamed", .num 0)]]),
+      ("commit", .str "c"), ("licence", .str "MIT"), ("unnamed", .num 0),
+      ("releases", .arr []), ("outside", .arr [])]]),
     ("extractors", .arr [.obj [("name", .str "GoMod"), ("inputs", .str "77ab"), ("types", .arr [])]])]
 def file : Query.J :=
   .obj [("kind", .str "file"), ("extractor", .str "GoMod"), ("repo", .str "shop"),
-    ("path", .str "go.mod"), ("end", .str "skipped"), ("why", .str "too_large")]
+    ("path", .str "go.mod"), ("role", .str "source"), ("end", .str "skipped"), ("why", .str "too_large")]
 
 /-- Each line reads as its value and is what the value is written as. -/
 theorem both {v : Query.J} {t : String} (hf : Impl.JsonText.fits limits.nat limits.depth v = true)

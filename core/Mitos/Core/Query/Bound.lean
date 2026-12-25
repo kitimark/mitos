@@ -108,8 +108,9 @@ theorem jFinding_within {d} : ∀ f, Within (d + 7) (jFinding f)
   | ⟨_, _, none, _, _, _, _⟩ | ⟨_, _, some _, _, _, _, _⟩ => by
     fields [within_map jAnswer_within, within_map jReason_within, jNums_within]
 theorem jGap_within {d} : ∀ g, Within (d + 1) (jGap g)
-  | .file _ _ none _ | .file _ _ (some _) _ | .form _ | .question _ none _
-  | .question _ (some _) _ | .unnamed _ => by fields []
+  | .file _ _ none none _ | .file _ _ none (some _) _ | .file _ _ (some _) none _
+  | .file _ _ (some _) (some _) _ | .form _ | .question _ none _
+  | .question _ (some _) _ | .unnamed _ => by fields [jRole_within]
 theorem jCoverage_within {d} (c) : Within (d + 3) (jCoverage c) := by
   fields [within_map jGap_within]
 theorem jExclusion_within {d} (e) : Within d (jExclusion e) := by cases e <;> exact .str

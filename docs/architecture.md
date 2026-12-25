@@ -74,7 +74,7 @@ and writes it, and `mitos-gate core` judges both. `MitosRun.Answer` derives the 
 
 | Record | Contents |
 |---|---|
-| Manifest | Format and rule versions, the counts of the records below, each repository with its commit and its number of paths that are not UTF-8, and each extractor with the digest of its inputs and the types that its model declares |
+| Manifest | Format and rule versions, the counts of the records below, each repository with its commit, its number of paths that are not UTF-8 and what a person read about its modules, and each extractor with the digest of its inputs and the types that its model declares |
 | Build context | The Lake context that Lean imports resolve in, its toolchain, and each Lake file that it was derived from, by blob |
 | File | One path as one extractor saw it: repository, path, role, blob, and how it ended. It was read, or its worker failed, or its marks were refused, or it was skipped or excluded, with the reason |
 | Observation | Inside the record of its file: occurrence ID, type, and named UTF-8 byte offsets, lengths and text for offline use |
@@ -90,12 +90,13 @@ verified unless the reader has actually established that fact.
 
 A reader checks the form of the file, and refuses it whole when the form is wrong
 (`Mitos.Snapshot.Ok`). It cannot see that a text is not in the pinned file, that an occurrence is
-missing, or that a role, a blob or a digest is wrong. `mitos verify` finds a wrong text, role, blob or
-digest by building the snapshot again from the pins, and only its `--rescan` finds a missing occurrence.
+missing, or that a role, a release, a blob or a digest is wrong. `mitos verify` finds a wrong text, role,
+release, blob or digest by building the snapshot again from the pins, and only its `--rescan` finds a missing occurrence.
 
-#### Snapshot fields, version 5
+#### Snapshot fields, version 6
 
-Versions 1 to 4 were those of `graph.json`. The schema is `lines` in
+Versions 1 to 4 were those of `graph.json`, and version 5 had no `releases`, no `outside` and no `role` of
+a skipped file. The schema is `lines` in
 `core/Mitos/Core/Snapshot/Schema.lean`, and `Snapshot/Examples.lean` shows a whole file. The file is
 lines of JSON: the manifest, then the build contexts, then the files. An object holds these fields in
 this order.
@@ -103,7 +104,7 @@ this order.
 | Object | Fields |
 |---|---|
 | manifest | `version`, `rules`, `builds`, `files`, `entries`, `repos`, `extractors` |
-| repository | `name`, `url`, `commit`, `licence`, `unnamed` |
+| repository | `name`, `url`, `commit`, `licence`, `unnamed`, `releases` (`path`, `version`), `outside` (`path`, `target`, `repo`, `mod`) |
 | extractor | `name`, `inputs`, `types` |
 | type | `name`, `scope`, `site`, `unsupported`, `shapes` |
 | shape | `fields`, `key`? (`kind`, `parts`) |
@@ -114,13 +115,16 @@ this order.
 | shape of a target | `kind`, then `roots`, `globs` (`lib`), or `root` (`exe`) |
 | glob | `kind`, `module` |
 | file | `kind` (`file`), `extractor`?, `repo`, `path`, then the fields of its `end` |
-| `end` of a file | `role`, `blob`, `end`, then `found` (`read`), `status` (`failed`) or `why` (`refused`). Or only `end`, `why` (`skipped`, `excluded`) |
+| `end` of a file | `role`, `blob`, `end`, then `found` (`read`), `status` (`failed`) or `why` (`refused`). Or only `role`?, `end`, `why` (`skipped`), or `end`, `why` (`excluded`) |
 | `why` of refused marks | `kind`, then `count` (`too_many`), `type`, `fields` (`undeclared`), nothing (`repeated`, `out_of_order`), or `mark` (`unread`), the position of the mark |
 | observation, in `found` | `id`, `type`, `fields` |
 | field of an observation | `name`, `start`, `len`, `text` |
 
 - A field with `?` is left out when it has no value. Only a path that no model could be asked about has
-  no `extractor`. Nothing is ever `null`.
+  no `extractor` and no `role`. Nothing is ever `null`.
+- `releases` and `outside` hold the rows of `run/releases-reviewed.tsv` for the commit. The `go.mod` at `path`
+  is the release `version`, and the folder `target` that it names outside its repository is the one of the
+  `go.mod` at `mod` in the repository `repo`.
 - `builds`, `files` and `entries` in the manifest are counts, so a file that was cut is refused.
 - In the `files` of a build context and the `dir` of a target, a `path` is a list of names. Anywhere
   else it is one string.
@@ -371,7 +375,7 @@ The schema is `encode` in `core/Mitos/Core/Query/Schema.lean`, and
 | known environment | `name`, `support` |
 | edge | `consumer`, `provider`, `ident`, `scope`, `through`, `key` |
 | coverage | `read`, `excluded`, `gaps` |
-| coverage gap | `kind`, then `repo`, `path`, `extractor`?, `why` (`file`), `id` (`form`), `question`, `env`?, `why` (`question`), or `count` (`unnamed`) |
+| coverage gap | `kind`, then `repo`, `path`, `extractor`?, `role`?, `why` (`file`), `id` (`form`), `question`, `env`?, `why` (`question`), or `count` (`unnamed`) |
 | evidence | `id`, `repo`, `rev`, `path`, `role`, `scope`, `origin`, `type`, `unsupported`, `ident`?, `site`, `fields` |
 | origin, or an entry of `assumes` | `kind`, then `name` (`extractor`) or `id` (`human_declared`, `ai`) |
 | ident | `kind`, `key` |

@@ -116,8 +116,8 @@ def FileGap.code : FileGap → String
   | .notUtf8 => "not_utf8" | .tooLarge => "too_large" | .failed => "failed" | .refused => "refused"
 
 def jGap : Gap → J
-  | .file r p e w => .obj ([("kind", .str "file"), ("repo", .str r), ("path", .str p)] ++
-      opt "extractor" .str e ++ [("why", .str w.code)])
+  | .file r p e o w => .obj ([("kind", .str "file"), ("repo", .str r), ("path", .str p)] ++
+      opt "extractor" .str e ++ opt "role" jRole o ++ [("why", .str w.code)])
   | .form i => .obj [("kind", .str "form"), ("id", .num i)]
   | .question t e w => .obj ([("kind", .str "question"), ("question", .str t.code)] ++
       opt "env" .str e ++ [("why", .str w)])

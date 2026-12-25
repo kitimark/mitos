@@ -28,8 +28,12 @@ theorem jType_inj (a b : ObsType) : jType a = jType b ↔ a = b := by
   cases a; cases b; simp [jType, jScope_inj, arr_map jShape_inj]; tauto
 theorem jExtractor_inj (a b : Extractor) : jExtractor a = jExtractor b ↔ a = b := by
   cases a; cases b; simp [jExtractor, arr_map jType_inj]
+theorem jRelease_inj (a b : Release) : jRelease a = jRelease b ↔ a = b := by
+  cases a; cases b; simp [jRelease]
+theorem jOutside_inj (a b : Outside) : jOutside a = jOutside b ↔ a = b := by
+  cases a; cases b; simp [jOutside]
 theorem jRepo_inj (a b : Repo) : jRepo a = jRepo b ↔ a = b := by
-  cases a; cases b; simp [jRepo]
+  cases a; cases b; simp [jRepo, arr_map jRelease_inj, arr_map jOutside_inj]
 theorem jLoc_inj (a b : LeanProvider.Loc) : jLoc a = jLoc b ↔ a = b := by
   cases a; cases b; simp [jLoc, jStrs_inj]
 theorem jGlob_inj (a b : LeanProvider.Glob) : jGlob a = jGlob b ↔ a = b := by
@@ -60,8 +64,9 @@ theorem jSkip_inj (a b : Skip) : jSkip a = jSkip b ↔ a = b := by
 theorem jExclusion_inj (a b : Exclusion) : jExclusion a = jExclusion b ↔ a = b := by
   cases a <;> cases b <;> simp [jExclusion]
 theorem outcomeFields_inj (a b : Outcome) : outcomeFields a = outcomeFields b ↔ a = b := by
-  cases a <;> cases b <;>
-    simp [outcomeFields, jRole_inj, arr_map jEntry_inj, jProblem_inj, jSkip_inj, jExclusion_inj]
+  rcases a with _ | _ | _ | ⟨_, _ | _⟩ | _ <;> rcases b with _ | _ | _ | ⟨_, _ | _⟩ | _ <;>
+    simp [outcomeFields, opt, jRole_inj, arr_map jEntry_inj, jProblem_inj, jSkip_inj, jExclusion_inj,
+      and_comm]
 theorem jFile_inj (a b : File) : jFile a = jFile b ↔ a = b := by
   obtain ⟨x, _, _, _⟩ := a; obtain ⟨x', _, _, _⟩ := b
   cases x <;> cases x' <;> simp [jFile, opt, outcomeFields_inj]

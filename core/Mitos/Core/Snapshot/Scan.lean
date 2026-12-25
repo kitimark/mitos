@@ -41,9 +41,9 @@ def placed (s : Snapshot) : List Placed := s.files.flatMap (·.placed s)
 /-- The file as the rules see one that was not read. Its extractor could have found any of its types,
 and any type at all where no extractor is named. -/
 def File.gap (s : Snapshot) (f : File) : Rules.Skip :=
-  ⟨f.repo, some f.path, (f.extractor.bind s.types?).map (·.map (·.name)), none⟩
+  ⟨f.repo, some f.path, (f.extractor.bind s.types?).map (·.map (·.name)), f.role?⟩
 
-def File.isSkipped (f : File) : Bool := f.outcome matches .skipped _
+def File.isSkipped (f : File) : Bool := f.outcome matches .skipped ..
 
 /-- The worker or its marks failed. -/
 def File.isFailed (f : File) : Bool := f.outcome matches .failed .. | .refused ..
@@ -92,7 +92,7 @@ theorem Entry.place_ids {ts : List ObsType} (hts : TypesOk ts) (x repo rev path 
 /-- No occurrence of a well-formed file vanishes. -/
 theorem File.placed_ids {s : Snapshot} (h : s.Ok) {f : File} (hf : f ∈ s.files) :
     (f.placed s).map (·.id) = f.found.map (·.id) := by
-  obtain ⟨hr, hn, hx⟩ := h.files f hf
+  obtain ⟨hr, hn, -, hx⟩ := h.files f hf
   obtain ⟨x, repo, path, o⟩ := f
   cases o with
   | read role blob es =>

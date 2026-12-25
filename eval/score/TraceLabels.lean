@@ -168,7 +168,7 @@ def scan (files : List Source) (skip : List String) : Snapshot := Id.run do
       match p.classify f.path with
       | .read role =>
         if skip.contains f.name then
-          out := out.push ⟨some p.name, f.repo, f.path, .skipped .tooLarge⟩
+          out := out.push ⟨some p.name, f.repo, f.path, .skipped .tooLarge (some role)⟩
         else
           let obs := p.run f.text
           let found := obs.zipIdx.map fun (o, i) => (⟨next + i, o⟩ : Snapshot.Entry)
@@ -177,7 +177,7 @@ def scan (files : List Source) (skip : List String) : Snapshot := Id.run do
       | .excluded why => out := out.push ⟨some p.name, f.repo, f.path, .excluded why⟩
       | .other => pure ()
   return { rules := Rules.version, builds := [], files := out.toList
-           repos := (files.map (·.repo)).eraseDups.map fun r => ⟨r, "", "", "", 0⟩
+           repos := (files.map (·.repo)).eraseDups.map fun r => ⟨r, "", "", "", 0, [], []⟩
            extractors := plugins.map fun p => ⟨p.name, "", p.types⟩ }
 
 /-! ## The rules -/

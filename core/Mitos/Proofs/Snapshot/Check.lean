@@ -125,7 +125,9 @@ theorem fileOk_iff {s : Mitos.Snapshot} (hts : ∀ x ∈ s.extractors, TypesOk x
     obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.1 h
     exact hts y (List.mem_of_find?_eq_some hy)
   obtain ⟨x, repo, path, o⟩ := f
-  simp only [fileOk, File.Ok, Bool.and_eq_true]
+  simp only [fileOk, File.Ok, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+  refine and_congr_right fun _ => ?_
+  rw [and_left_comm (b := Outcome.Roled o)]
   refine and_congr_right fun _ => ?_
   cases x with
   | none => simp

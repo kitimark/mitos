@@ -4,6 +4,7 @@ public import MitosRun.ResultCache
 public import MitosRun.Git
 public import MitosRun.Builds
 public import MitosRun.TestFiles
+public import MitosRun.Releases
 public import Std.Data.HashSet
 public import Std.Data.HashMap
 
@@ -254,7 +255,7 @@ def gatherAll (s : Setting) (tests : List TestFile) (sels : List (Plugin × Sele
           got := got.push <| match row with
             | .ok (text, work) =>
               .ask { repo := t.repo, path := e.path, text, work, role, blob := e.oid }
-            | .error why => left (.skipped why)
+            | .error why => left (.skipped why role)
       acc := acc.set! k got
   return acc.toList.map (·.toList)
 
@@ -360,6 +361,14 @@ def checkTests (tests : List TestFile) (t : Tree) : RunM Unit := do
     IO.eprintln s!"mitos: {t.repo.name}: {e.path} is not the file that {TestFile.file} lists, \
       so it keeps the role of its path"
 
+/-- Compare the reviewed releases with a fetched tree, in the same way. -/
+def checkReleases (rows : List ModRow) (t : Tree) : RunM Unit := do
+  if let some r := ModRow.unfit rows t.repo t.listing.entries then
+    throw s!"{ModRow.file}: {t.repo.url} has no {r.path} at the commit {r.commit}"
+  if ModRow.moved rows t.repo then
+    IO.eprintln s!"mitos: {t.repo.name}: {ModRow.file} has no row for this commit, \
+      so its release is not known"
+
 /-- The Lean build contexts of the fetched trees. `rows` are the reviewed Lake files. -/
 def buildsOf (rows : List LeanPilot.Reviewed) (ts : List Tree) : RunM (List Snapshot.Build) := do
   let trees : List Builds.Tree := ts.map fun t =>
@@ -378,6 +387,8 @@ def prepare (a : Args) : RunM Prepared := do
   let reviewed ← orAbort reviewed.toString (LeanPilot.Reviewed.read (← readText reviewed))
   let tests := a.mitosRoot / TestFile.file
   let tests ← orAbort tests.toString (TestFile.read (← readText tests))
+  let mods := a.mitosRoot / ModRow.file
+  let mods ← orAbort mods.toString (ModRow.read (← readText mods))
   if ← a.out.pathExists then throw s!"{a.out} exists; --out takes a new directory"
   IO.FS.createDirAll a.out
   let s : Setting :=
@@ -388,10 +399,11 @@ def prepare (a : Args) : RunM Prepared := do
   if digests.isEmpty then throw s!"{a.workspace}: no plugin to scan with"
   let ts ← timed "fetch" (fetchAll (a.clones.getD (a.out / "clones")) repos)
   ts.forM (checkTests tests)
+  ts.forM (checkReleases mods)
   let all := ts.flatMap fun t => t.listing.entries.map fun e => (t.repo.name, e.path)
   let paths := askPaths (all.map (·.2))
   let unaskable := (all.filter fun x => !askable x.2).map fun (repo, path) =>
-    { extractor := none, repo, path, outcome := .skipped .unaskable }
+    { extractor := none, repo, path, outcome := .skipped .unaskable none }
   -- The first `select` or `types` call for a plugin checks its inputs and builds its worker, so both
   -- calls belong to its one `select` phase.
   let asked ← digests.mapM fun (name, digest) => timed s!"select {name}" do
@@ -401,7 +413,8 @@ def prepare (a : Args) : RunM Prepared := do
   let builds ← timed "lake contexts" (buildsOf reviewed ts)
   let repos := ts.map fun t =>
     { name := t.repo.name, url := t.repo.url, commit := t.repo.commit, licence := t.repo.licence,
-      unnamed := t.listing.notUtf8 }
+      unnamed := t.listing.notUtf8, releases := ModRow.releases mods t.repo
+      outside := ModRow.outside mods repos t.repo }
   return ⟨s, repos, asked.map (·.1), unaskable, selected, builds⟩
 
 /-- The run of `p`, whose plugins gave `rows`, each one list in the order of what it was asked. -/

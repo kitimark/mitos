@@ -4,7 +4,7 @@ import Mitos.Core.Snapshot.ObligationExamples
 namespace Mitos.Refute
 open Mitos Mitos.Snapshot
 
-def f : File := ⟨some "GoMod", "shop", "go.mod", .skipped .tooLarge⟩
+def f : File := ⟨some "GoMod", "shop", "go.mod", .skipped .tooLarge (some .source)⟩
 def s : Snapshot := Examples.withFiles [f]
 
 /-- What it writes ends with the file's line, where the path stands as the repository. -/

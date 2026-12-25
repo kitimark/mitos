@@ -43,7 +43,7 @@ def base : Gathered := scan [web, sdk]
 def rival : Gathered :=
   let g := scan [web, sdk, named webRepo "a.go" "example.com/sdk" ["go.import"],
     named webRepo "b.go" "PORT" ["go.env-read"], item { srcOf sdkRepo "go.mod" sdkText "w2" with repo := also } (.read sdkMarks)]
-  { g with repos := g.repos ++ [⟨also.name, also.url, also.commit, also.licence, 0⟩] }
+  { g with repos := g.repos ++ [⟨also.name, also.url, also.commit, also.licence, 0, [], []⟩] }
 
 def respond (g : Gathered) (q : Query) (scopes : List Scope := allScopes) : Response :=
   MitosRun.Answer.answer ((encode g.snapshot).getD .empty) q scopes
@@ -105,7 +105,7 @@ def answers : List (String × Bool) :=
       let s := spoken rival .graph
       count s "web -> sdk" == 2 && s.contains "Unresolved P [env] PORT"),
     ("an unread file, a refused one and a path that is no text each show as incomplete coverage",
-      [scan [web, sdk, left none "a\tb" (.skipped .unaskable)], scan [web, sdk, item (srcOf sdkRepo "x" "x" "w3") (.failed "timeout")],
+      [scan [web, sdk, left none "a\tb" (.skipped .unaskable none)], scan [web, sdk, item (srcOf sdkRepo "x" "x" "w3") (.failed "timeout")],
         scan [web, sdk, named sdkRepo "x" "x" ["bad"]], { base with repos := base.repos.map ({ · with unnamed := 1 }) }].all fun g =>
           (spoken g (.consumers none "k")).contains "Incomplete coverage. --json lists each gap."),
     ("a file that the policy leaves out is counted and is no gap",
@@ -149,7 +149,7 @@ def errors : List (String × Bool) :=
         (code · == some ("invalid_request", 2))),
     ("a file that is no snapshot is malformed, and one of another version says so",
       ["", "{}", "null\n"].all (of · == some ("malformed_snapshot", 2)) &&
-        ["{\"facts\":[],\"version\":4}\n", "{\"version\":6,\"rules\":1}\n", "{\"version\":5,\"rules\":2,}"].all
+        ["{\"facts\":[],\"version\":4}\n", "{\"version\":7,\"rules\":1}\n", "{\"version\":6,\"rules\":2,}"].all
           (of · == some ("unsupported_snapshot_version", 2))),
     ("a scan that did not look for a type that the rules read is refused, with the type",
       Respond.Go.view.needs.all fun t =>

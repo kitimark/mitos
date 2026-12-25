@@ -84,8 +84,9 @@ theorem FileGap.code_inj (a b : FileGap) : a.code = b.code ↔ a = b := by
   cases a <;> cases b <;> simp [FileGap.code]
 theorem jGap_inj (a b : Gap) : jGap a = jGap b ↔ a = b := by
   cases a with
-  | file _ _ e _ => cases b with
-    | file _ _ e' _ => cases e <;> cases e' <;> simp [jGap, opt, FileGap.code_inj]
+  | file _ _ e o _ => cases b with
+    | file _ _ e' o' _ =>
+      cases e <;> cases e' <;> cases o <;> cases o' <;> simp [jGap, opt, FileGap.code_inj, jRole_inj]
     | _ => simp [jGap]
   | question _ e _ => cases b with
     | question _ e' _ => cases e <;> cases e' <;> simp [jGap, opt, Topic.code_inj]

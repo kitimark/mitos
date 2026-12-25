@@ -25,8 +25,12 @@ theorem type_eq (a : ObsType) : lookType (jType a) = some a := by
   found [lookType, jType, scope_eq, list_map shape_eq]
 theorem extractor_eq (a : Mitos.Snapshot.Extractor) : lookExtractor (jExtractor a) = some a := by
   found [lookExtractor, jExtractor, list_map type_eq]
+theorem release_eq (a : Release) : lookRelease (jRelease a) = some a := by
+  found [lookRelease, jRelease]
+theorem outside_eq (a : Outside) : lookOutside (jOutside a) = some a := by
+  found [lookOutside, jOutside]
 theorem repo_eq (a : Repo) : lookRepo (jRepo a) = some a := by
-  found [lookRepo, jRepo]
+  found [lookRepo, jRepo, list_map release_eq, list_map outside_eq]
 theorem loc_eq (a : LeanProvider.Loc) : lookLoc (jLoc a) = some a := by
   found [lookLoc, jLoc]
 theorem glob_eq (a : LeanProvider.Glob) : lookGlob (jGlob a) = some a := by
@@ -53,7 +57,7 @@ theorem problem_eq (a : Problem) : lookProblem (jProblem a) = some a := by
 theorem skip_eq (a : Skip) : lookSkip (jSkip a) = some a := by cases a <;> rfl
 theorem exclusion_eq (a : Exclusion) : lookExclusion (jExclusion a) = some a := by cases a <;> rfl
 theorem file_eq (a : File) : lookFile (jFile a) = some a := by
-  rcases a with ⟨_ | _, _, _, _ | _ | _ | _ | _⟩ <;>
+  rcases a with ⟨_ | _, _, _, _ | _ | _ | ⟨_, _ | _⟩ | _⟩ <;>
     found [lookFile, lookOutcome, jFile, outcomeFields, role_eq, list_map entry_eq, problem_eq,
       skip_eq, exclusion_eq]
 theorem manifest_eq (s : Mitos.Snapshot) : lookManifest (jManifest s) =

@@ -6,11 +6,11 @@ public import Mitos.Core.Query.Schema
 @[expose] public section
 
 /-!
-# The file of a snapshot, version 5
+# The file of a snapshot, version 6
 
-Versions 1 to 4 are those of `graph.json`. The file is lines of JSON: the manifest, one line for each
-build context, and one for each file record, in the order of the snapshot. `lines` is the schema and
-`encoding` the only bytes that a reader takes.
+Versions 1 to 4 are those of `graph.json`, and version 5 holds no releases. The file is lines of JSON:
+the manifest, one line for each build context, and one for each file record, in the order of the snapshot.
+`lines` is the schema and `encoding` the only bytes that a reader takes.
 
 An object has its fields in the order below. A field with no value is left out, and nothing is `null`.
 A value with cases is an object whose first field is `kind`, or a string when no case carries data. A
@@ -27,7 +27,7 @@ namespace Mitos.Snapshot
 
 open Query (J jStrs opt)
 
-def version : Nat := 5
+def version : Nat := 6
 
 /-! ## What an extractor declares -/
 
@@ -49,9 +49,15 @@ def jType (t : ObsType) : J :=
 def jExtractor (x : Extractor) : J :=
   .obj [("name", .str x.name), ("inputs", .str x.inputs), ("types", .arr (x.types.map jType))]
 
+def jRelease (r : Release) : J := .obj [("path", .str r.path), ("version", .str r.version)]
+
+def jOutside (o : Outside) : J :=
+  .obj [("path", .str o.path), ("target", .str o.target), ("repo", .str o.repo), ("mod", .str o.mod)]
+
 def jRepo (r : Repo) : J :=
   .obj [("name", .str r.name), ("url", .str r.url), ("commit", .str r.commit),
-    ("licence", .str r.licence), ("unnamed", .num r.unnamed)]
+    ("licence", .str r.licence), ("unnamed", .num r.unnamed),
+    ("releases", .arr (r.releases.map jRelease)), ("outside", .arr (r.outside.map jOutside))]
 
 /-! ## The manifest -/
 
@@ -128,7 +134,7 @@ def outcomeFields : Outcome → List (String × J)
       ("status", .str s)]
   | .refused r b p => [("role", jRole r), ("blob", .str b), ("end", .str "refused"),
       ("why", jProblem p)]
-  | .skipped w => [("end", .str "skipped"), ("why", jSkip w)]
+  | .skipped w r => opt "role" jRole r ++ [("end", .str "skipped"), ("why", jSkip w)]
   | .excluded w => [("end", .str "excluded"), ("why", jExclusion w)]
 
 def jFile (f : File) : J :=

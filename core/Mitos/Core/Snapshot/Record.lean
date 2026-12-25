@@ -15,7 +15,23 @@ the roles, so no stored copy can disagree. It cannot say that it was verified ei
 
 namespace Mitos.Snapshot
 
-/-- A pinned repository: its row of `repos.tsv`. -/
+/-- What a person read off a tag of the repository: at the pinned commit, the module of the `go.mod` at
+`path` is the release `version`. -/
+structure Release where
+  path    : String
+  version : String
+  deriving DecidableEq, Repr
+
+/-- What a person read of a `replace` that leaves the repository, such as `../api`: in the `go.mod` at
+`path`, the folder `target` is the one of the `go.mod` at `mod` in `repo`. -/
+structure Outside where
+  path   : String
+  target : String
+  repo   : String
+  mod    : String
+  deriving DecidableEq, Repr
+
+/-- A pinned repository: its row of `repos.tsv`, and what `releases-reviewed.tsv` says of its commit. -/
 structure Repo where
   name    : String
   url     : String
@@ -23,6 +39,8 @@ structure Repo where
   licence : String
   /-- How many of its paths are not UTF-8, so that no `String` holds them. -/
   unnamed : Nat
+  releases : List Release
+  outside  : List Outside
   deriving DecidableEq, Repr
 
 structure Extractor where
@@ -69,7 +87,8 @@ inductive Outcome where
   | failed (role : Role) (blob status : String)
   /-- The worker ended well and its marks were refused. -/
   | refused (role : Role) (blob : String) (why : Problem)
-  | skipped (why : Skip)
+  /-- The role is the one that the file has by its path. An `unaskable` one has none. -/
+  | skipped (why : Skip) (role : Option Role)
   /-- The reviewed file policy leaves the file out, so it is no gap. -/
   | excluded (why : Exclusion)
   deriving DecidableEq, Repr
@@ -120,6 +139,14 @@ def File.found (f : File) : List Entry :=
   match f.outcome with
   | .read _ _ es => es
   | _ => []
+
+/-- The role that the file has by its path. No model reads an excluded file, and none was asked about an
+`unaskable` one. -/
+def File.role? (f : File) : Option Role :=
+  match f.outcome with
+  | .read r .. | .failed r .. | .refused r .. => some r
+  | .skipped _ r => r
+  | .excluded _ => none
 
 /-- Every occurrence, in the order of the files. -/
 def entries (s : Snapshot) : List Entry := s.files.flatMap (·.found)

@@ -17,6 +17,7 @@
           "repo": "shop",
           "path": "main.go",
           "extractor": "GoCall",
+          "role": "source",
           "why": "too_large"
         }
       ]

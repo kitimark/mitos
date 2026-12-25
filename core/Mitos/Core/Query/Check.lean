@@ -96,13 +96,17 @@ def FileGap.index : FileGap → Nat
   | .unaskable => 0 | .link => 1 | .submodule => 2 | .notUtf8 => 3 | .tooLarge => 4 | .failed => 5
   | .refused => 6
 
+def roleIndex : Option Role → Nat
+  | none => 0 | some .source => 1 | some .test => 2 | some .example => 3 | some .generated => 4
+  | some .vendored => 5 | some .fixture => 6
+
 def Topic.index : Topic → Nat
   | .dependency => 0 | .operation => 1 | .contract => 2 | .registrations => 3 | .definitions => 4
   | .destination => 5 | .source => 6
 
 def Gap.order (a b : Gap) : Ordering :=
   let rank : Gap → Nat × List String × Nat
-    | .file r p e w => (0, [r, p] ++ e.toList, w.index)
+    | .file r p e o w => (0, [r, p] ++ e.toList, 7 * w.index + roleIndex o)
     | .form i => (1, [], i)
     | .question t e w => (2, w :: e.toList, t.index)
     | .unnamed _ => (3, [], 0)
@@ -296,7 +300,7 @@ def Reason.isRestsOn : Reason → Bool
 /-- Whether a gap could hide a call of a file: it is a gap of the file, of a link or submodule above
 it, or an unsupported form in it. -/
 def Gap.hides (ev : List Placed) (repo path : String) : Gap → Bool
-  | .file r p _ why => r == repo && (p == path ||
+  | .file r p _ _ why => r == repo && (p == path ||
       ((why == .link || why == .submodule) && (p.toList ++ ['/']).isPrefixOf path.toList))
   | .form i => (look ev i).any fun q => q.repo == repo && q.path == path
   | .question .. | .unnamed _ => false

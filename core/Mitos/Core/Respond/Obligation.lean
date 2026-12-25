@@ -94,9 +94,9 @@ def skipGap : Snapshot.Skip → FileGap
 /-- Why a file was not read, unless the policy left it out. -/
 def fileGap (f : Snapshot.File) : Option Gap :=
   match f.outcome with
-  | .skipped w => some (.file f.repo f.path f.extractor (skipGap w))
-  | .failed .. => some (.file f.repo f.path f.extractor .failed)
-  | .refused .. => some (.file f.repo f.path f.extractor .refused)
+  | .skipped w _ => some (.file f.repo f.path f.extractor f.role? (skipGap w))
+  | .failed .. => some (.file f.repo f.path f.extractor f.role? .failed)
+  | .refused .. => some (.file f.repo f.path f.extractor f.role? .refused)
   | .read .. | .excluded _ => none
 
 def unnamed (s : Snapshot) : Nat := (s.repos.map (·.unnamed)).sum
@@ -108,7 +108,7 @@ def gapsOf (s : Snapshot) : List Gap :=
 
 /-- The gaps of the rules that a gap of the result stands for. -/
 def meaning (s : Snapshot) : Gap → List Rules.Gap
-  | .file r p x _ => [.file ⟨r, some p, (x.bind s.types?).map (·.map (·.name)), none⟩]
+  | .file r p x o _ => [.file ⟨r, some p, (x.bind s.types?).map (·.map (·.name)), o⟩]
   | .form i => [.form i]
   | .question t e w => (question t e).toList.map fun q => .question ⟨q, w⟩
   | .unnamed _ => s.repos.map fun r => .file ⟨r.name, none, none, none⟩

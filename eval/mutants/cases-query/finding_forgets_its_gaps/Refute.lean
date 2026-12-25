@@ -6,7 +6,7 @@ open Mitos Mitos.Query Mitos.Respond Mitos.Respond.Examples Mitos.Snapshot.Examp
 
 /-- `whole`, and a `go.mod` that was not read. It could declare the module that `shop` requires. -/
 def skipped : Snapshot :=
-  { whole with files := whole.files ++ [⟨some "GoMod", "lib", "v2/go.mod", .skipped .tooLarge⟩] }
+  { whole with files := whole.files ++ [⟨some "GoMod", "lib", "v2/go.mod", .skipped .tooLarge (some .source)⟩] }
 
 def req : Request := ⟨"sha256:00", .providers, allScopes⟩
 
