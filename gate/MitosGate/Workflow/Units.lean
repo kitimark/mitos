@@ -39,7 +39,7 @@ inductive Need where
 
 structure Entry where
   name : String
-  /-- What it takes in CI, in milliseconds: for a suite the median of 10 green runs of 24 December
+  /-- What it takes in CI, in milliseconds: for an unsplit suite the median of 10 green runs of 24 December
   2026, otherwise one run, shared equally between the cases of a kind. Only the report reads it. -/
   ms : Nat
   needs : List Need
@@ -104,6 +104,16 @@ def mutants : List Need :=
 def mutantSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
   ⟨s!"eval/mutants/MutantsTest/Suite/{name}.lean", ms, mutants ++ needs⟩
 
+/-- Each part retains the original suite's input view. The split times are estimates
+from the check intervals of 14 green PR runs on 25 December 2026. -/
+def extractNeeds : List Need :=
+  [.command "extract", .text "examples/acme/", .text "core/Mitos/",
+   .follow "core/Mitos/Core/Spec.lean", .follow "gate-test/fixtures/sandbox/",
+   .text "tests/contracts/"]
+
+def probeNeeds : List Need :=
+  [.follow "gate-test/fixtures/sandbox/", .follow "core/Mitos/Core.lean"]
+
 /-- The suites, with what each needs besides its own module. A file that a suite only reads is `text`,
 and one that it runs or builds is `follow`. -/
 def suites : List Entry :=
@@ -125,9 +135,14 @@ def suites : List Entry :=
       .text "gate-test/MitosGateTest/", .text "tools/BenchTest/Suite/",
       .text "tools/PRTest/Suite/"],
     gateSuite "Driver" 7100 [.command "suites"],
-    gateSuite "Extract" 190800 [.command "extract", .text "examples/acme/", .text "core/Mitos/",
-      .follow "core/Mitos/Core/Spec.lean", .follow "gate-test/fixtures/sandbox/",
-      .text "tests/contracts/"],
+    gateSuite "Extract" 46700 extractNeeds,
+    gateSuite "ExtractCache" 26800 extractNeeds,
+    gateSuite "ExtractDigest" 39500 extractNeeds,
+    gateSuite "ExtractInputs" 23100 extractNeeds,
+    gateSuite "ExtractPlugins" 137400 extractNeeds,
+    gateSuite "ExtractSelect" 96000 extractNeeds,
+    gateSuite "ExtractTypesEven" 44300 extractNeeds,
+    gateSuite "ExtractTypesOdd" 35300 extractNeeds,
     gateSuite "Imports" 18400 [.command "imports", .text "core/", .text "gate/",
       .text "gate-test/", .text "tools/"],
     gateSuite "Judgment" 7100 [],
@@ -152,8 +167,9 @@ def suites : List Entry :=
     gateSuite "SandboxAuthor" 58800 [.command "sandbox", .text "examples/acme/",
       .text "core/Mitos/", .follow "core/Mitos/Core.lean", .text ".gitignore"],
     gateSuite "SandboxBuild" 3200 [.command "sandbox"],
-    gateSuite "SandboxProbes" 98400 [.follow "gate-test/fixtures/sandbox/",
-      .follow "core/Mitos/Core.lean"],
+    gateSuite "SandboxPolicies" 38800 probeNeeds,
+    gateSuite "SandboxProbes" 26400 probeNeeds,
+    gateSuite "SandboxTimed" 48300 probeNeeds,
     gateSuite "SuitesVerify" 29700 [.command "suites"],
     gateSuite "SuitesVerifyGateTests" 32600 [.command "suites"],
     gateSuite "UnitView" 9000 [.command "units", .command "lint",

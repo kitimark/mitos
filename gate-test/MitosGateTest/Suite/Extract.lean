@@ -2,6 +2,7 @@ module
 
 public import Lean.Data.Json
 public import MitosGate.Corpus
+public import MitosGate.IndexMod
 public import MitosGate.Sandbox
 public import MitosGate.Worker
 public import MitosGateTest.Suite
@@ -494,7 +495,15 @@ def oneByte (ctx : Context) : CheckM Unit := do
     IO.FS.writeFile plugin (source ++ "\n-- another accepted plugin\n")
     let r ← runExtract ctx (base ++ #[case])
     expectEq "without --expect an edited plugin that gates 0 and 1 pass runs" r.exitCode 0
-    IO.FS.writeFile plugin source
+
+def badInputs (ctx : Context) : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let ws := tmp / "acme"
+    copyTree (acme ctx) ws
+    let case := (corpus ctx.root / "cases" / "hard-block").toString
+    let base := #["run", "--workspace", ws.toString, "--plugin", "GoMod"]
+    let plugin := ws / "Plugins" / "GoMod.lean"
+    let source ← IO.FS.readFile plugin
     IO.FS.writeFile (ws / "GoMod.lean") source
     let r ← runExtract ctx #["run", "--workspace", ws.toString, "--plugin", "../GoMod", case]
     expectEq "extract run exits 2 for a plugin name that is not an identifier" r.exitCode 2
@@ -503,6 +512,8 @@ def oneByte (ctx : Context) : CheckM Unit := do
     IO.FS.removeFile (ws / "GoMod.lean")
     let r ← runExtract ctx base
     expectEq "extract run exits 2 with no file" r.exitCode 2
+    let digest ← digestOf ctx ws "GoMod"
+    expect "the clean plugin has a digest before the gate 1 refusal" (isDigest digest.toList) digest
     let marker := tmp / "built-code-ran"
     IO.FS.writeFile plugin (source ++ s!"\n#eval (IO.FS.writeFile \"{marker}\" \"x\" : IO Unit)\n")
     let evil ← digestOf ctx ws "GoMod"
@@ -555,6 +566,11 @@ def oneByte (ctx : Context) : CheckM Unit := do
       (lines[1]?.any fun l => (l.splitOn "\"status\":\"input-too-large\"").length > 1) (toString lines[1]?)
     expect "the file after it is still run" (lines.getLast?.any fun l => (l.splitOn "\"status\":\"ok\"").length > 1)
       (toString lines.getLast?)
+
+def severalPlugins (ctx : Context) : CheckM Unit := do
+  IO.FS.withTempDir fun tmp => do
+    let ws := tmp / "acme"
+    copyTree (acme ctx) ws
     let r ← runExtract ctx #["select", "--workspace", ws.toString, "--", "go.mod", "deps.toy"]
     expectEq "extract select with no --plugin exits 0" r.exitCode 0
     expectEq "it asks every plugin of Plugins/" r.stdout "go.mod\tGoMod\tsource\ndeps.toy\tToyRequire\tsource\n"
@@ -640,7 +656,7 @@ def selecting (ctx : Context) : CheckM Unit := do
 
 /-- `extract types` prints what each model declares: the reviewed lines, written here by hand, one
 per type, for every plugin in `Plugins/`. -/
-def declaring (ctx : Context) : CheckM Unit := do
+def declaring (part : Fin 2) (ctx : Context) : CheckM Unit := do
   let shape := fun (kind key : String) (fields : List String) =>
     let names := ",".intercalate (fields.map fun f => s!"\"{f}\"")
     s!"\{\"fields\":[{names}],\"key\":\{\"kind\":\"{kind}\",\"parts\":[\{\"field\":\"{key}\"}]}}"
@@ -706,14 +722,16 @@ def declaring (ctx : Context) : CheckM Unit := do
               "{\"lit\":\"/\"},{\"field\":\"service\"},{\"lit\":\"/\"},{\"field\":\"method\"}]}}"] ++
         lineOf true "proto.rpc-gap" "runtime" "method" ["{\"fields\":[\"method\"]}"]),
       ("ToyRequire", line "toy.requirement" "runtime" "name" [shape "toy" "name" ["name"]]) ]
-  expectEq "every plugin has a reviewed declaration"
-    (← workspacePlugins (acme ctx)).toOption (some (reviewed.map (·.1)))
   let ask := fun (args : Array String) =>
     runExtract ctx (#["types", "--workspace", (acme ctx).toString] ++ args)
-  for (plugin, want) in reviewed do
+  -- Both suites use this same table. IndexMod.byMod_join_perm covers each row once.
+  for (plugin, want) in IndexMod.byMod reviewed 2 part.val do
     let r ← ask #["--plugin", plugin]
     expectEq s!"extract types {plugin} exits 0" r.exitCode 0
     expectEq s!"extract types {plugin} prints what its model declares" r.stdout want
+  if part != 0 then return
+  expectEq "every plugin has a reviewed declaration"
+    (← workspacePlugins (acme ctx)).toOption (some (reviewed.map (·.1)))
   for (what, args, why) in ([
       ("with no plugin", #[], "types takes one --plugin"),
       ("with two plugins", #["--plugin", "GoMod", "--plugin", "GoEnv"], "types takes one --plugin"),
@@ -907,6 +925,12 @@ def bridge : CheckM Unit := do
       (r.exitCode == 0 && r.stdout.contains " types agree") s!"exit {r.exitCode}: {r.stdout}{r.stderr}"
     IO.eprintln (trim r.stdout)
 
+/-- Each suite checks its own runner before it tries to launch a worker. -/
+def onHost (checks : Context → CheckM Unit) (ctx : Context) : CheckM Unit := do
+  match ← SandboxProbes.Host.check (refuser := "Worker.launch") with
+  | .error e => expect "the host can run a worker" false e
+  | .ok _ => checks ctx
+
 def run (ctx : Context) : CheckM Unit := do
   grammar
   typeGrammar
@@ -915,16 +939,10 @@ def run (ctx : Context) : CheckM Unit := do
   readTable
   bridge
   rootCase ctx
-  match ← SandboxProbes.Host.check (refuser := "Worker.launch") with
-  | .error e => expect "the host can run a worker" false e
-  | .ok _ =>
+  onHost (fun ctx => do
     launchChecks s!"{(← IO.monoNanosNow) % 1000000000}"
     batchChecks s!"{(← IO.monoNanosNow) % 1000000000}"
-    everyCase ctx
-    oneByte ctx
-    selecting ctx
-    declaring ctx
-    caching ctx
+    everyCase ctx) ctx
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 
