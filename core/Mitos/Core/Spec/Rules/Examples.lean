@@ -897,6 +897,20 @@ theorem skipped_as_unsure_as_read :
       ¬ Supported nearTable (skip "shop.go" (some ["b"])) .operation (call 0) := by
   decide
 
+/-- A step can say where its gaps are, for one that was read and for one in a skipped file alike. -/
+theorem gap_near :
+    let near : Table := { nearTable with rules := fun q => (nearTable.rules q).map fun r =>
+      { r with steps := r.steps.map fun st => { st with gapNear := fileOf 0 } } }
+    let b := obs 20 "shop" "shop.go" "b" []
+    let bad (path : String) := obs 21 "shop" path "b.unsupported" [] none true
+    let skip (path : String) : Scan := ⟨[call 0, b], [⟨"shop", some path, some ["b.unsupported"]⟩], []⟩
+    Supported near ⟨[call 0, b, bad "y"], [], []⟩ .operation (call 0) ∧
+      ¬ Supported near ⟨[call 0, b, bad "shop.go"], [], []⟩ .operation (call 0) ∧
+      Supported near (skip "y") .operation (call 0) ∧
+      ¬ Supported near (skip "shop.go") .operation (call 0) ∧
+      ¬ Supported near ⟨[call 0, b], [⟨"shop", none, none⟩], []⟩ .operation (call 0) := by
+  decide
+
 /-- What the gaps of the trace can hide. -/
 def TraceHides (g h : Placed) : Prop :=
   (g.obs.type = "registration.unsupported" ∧ h.obs.type = "registration" ∧

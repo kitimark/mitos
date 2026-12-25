@@ -89,12 +89,12 @@ theorem could_of_stands {st : Rules.Step} {c : List Placed} {h : Held}
   cases g with
   | form i =>
     simp only [stands, could, List.any_eq_true, Rules.Step.gapped, Bool.and_eq_true] at hs ⊢
-    obtain ⟨p, hp, h, -⟩ := hs
+    obtain ⟨p, hp, ⟨h, -⟩, -⟩ := hs
     exact ⟨p, hp, h⟩
   | file k =>
     simp only [stands, could, Rules.Step.skipped, List.any_append, Bool.or_eq_true,
       Bool.and_eq_true] at hs ⊢
-    exact hs.imp_right (·.1)
+    exact hs.imp (·.1) (·.1)
   | question b => exact hs
 
 theorem reaches_eq (ps : List Placed) (g : Gap) (steps : List Rules.Step) (c : List Placed) :
