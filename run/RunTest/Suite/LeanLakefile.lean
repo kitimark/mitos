@@ -43,7 +43,7 @@ def inputs (texts : List (String × String)) (lean : List String) : Inputs where
   read l := match texts.find? (loc ·.1 == l) with
     | some t => return t.2
     | none => throw <| .userError "not a file"
-  reviewed package dir _ := return [{ target := ⟨package, "G", dir, .lib [["G"]] [.one ["G"]]⟩, name := none }]
+  reviewed package dir _ _ := return [{ target := ⟨package, "G", dir, .lib [["G"]] [.one ["G"]]⟩, name := none }]
 
 /-- The files that provide `m` in the context of `a`, and whether the answer is unique. -/
 def ask (texts : List (String × String)) (lean : List String) (m : Module) :
@@ -147,18 +147,23 @@ def tree (extra : List MitosRun.TreeEntry) : MitosRun.Builds.Tree where
     (fun p => ⟨.file, p, p⟩) ++ extra
   complete := true
 
-def blobs : List (String × String) :=
-  [("lakefile.toml", "name = \"r\"\n[[lean_lib]]\nname = \"A\"\n"), ("lake-manifest.json", manifest "")]
+/-- A Lake file that is a program. The name of its library starts at byte 24. -/
+def program : String := "import Lake\n\nlean_lib «Prog» where\n"
 
-/-- The files that provide `A` in the one context of the tree, and whether the answer is unique. -/
-def scanned (extra : List MitosRun.TreeEntry) : IO (List String × Bool) := do
+def blobs : List (String × String) :=
+  [("lakefile.toml", "name = \"r\"\n[[lean_lib]]\nname = \"A\"\n"), ("lake-manifest.json", manifest ""),
+    ("lakefile.lean", program)]
+
+/-- The files that provide the module in the one context of the tree, and whether the answer is unique. -/
+def scanned (extra : List MitosRun.TreeEntry) (rows : List Reviewed := []) (m : Module := ["A"]) :
+    IO (List String × Bool) := do
   let read (_ : System.FilePath) (oid : String) : IO (Except String ByteArray) :=
     return match blobs.lookup oid with
       | some t => .ok t.toUTF8
       | none => .error s!"no blob {oid}"
-  match ← MitosRun.Builds.derive [tree extra] read with
+  match ← MitosRun.Builds.derive rows [tree extra] read with
   | .ok [b] =>
-    let a := b.context.answer ["A"]
+    let a := b.context.answer m
     return (a.witnesses.map fun w => "/".intercalate (w.2.repo :: w.2.path), a.unique)
   | .ok _ => return (["not one context"], false)
   | .error e => return ([e], false)
@@ -169,11 +174,44 @@ def scans : List (String × List MitosRun.TreeEntry × List String × Bool) :=
       [⟨.link, "lakefile.lean", "lakefile.lean"⟩], ["r/A.lean"], false),
    ("a submodule leaves the scan's context incomplete", [⟨.submodule, "x", "vendor/x"⟩], ["r/A.lean"], false)]
 
+/-- A row of the reviewed table, with a cell for each column. -/
+def row (blob start name : String) (kind : String := "lib") : String :=
+  "\t".intercalate [blob, kind, start, name] ++ "\n"
+
+def oid : String := String.ofList (List.replicate 40 'a')
+
+/-- Each text of a table with whether it reads. -/
+def reviewedTables : List (String × String × Bool) :=
+  [("a reviewed table with one library reads", row oid "24" "Prog", true),
+   ("a reviewed table refuses a library that stands twice for one file",
+      row oid "24" "Prog" ++ row oid "30" "Prog", false),
+   ("a reviewed table refuses a kind that is not `lib`", row oid "24" "Prog" "exe", false),
+   ("a reviewed table refuses a name of two parts", row oid "24" "Prog.Sub", false),
+   ("a reviewed table refuses a blob that is no object id", row "b18a" "24" "Prog", false),
+   ("a reviewed table refuses an offset that is no number", row oid "x" "Prog", false),
+   ("a reviewed table refuses an offset with a leading zero", row oid "024" "Prog", false)]
+
+/-- A scan's context of a folder whose Lake file is a program. The tree holds `Prog.lean`. -/
+def reviewedScans : IO (List (String × Bool)) := do
+  let extra : List MitosRun.TreeEntry := ["lakefile.lean", "Prog.lean"].map fun p => ⟨.file, p, p⟩
+  let ask (rows : List Reviewed) := scanned extra rows ["Prog"]
+  return [
+    ("a `lakefile.lean` that nobody read gives a scan no library", (← ask []) == ([], false)),
+    ("a reviewed library provides its modules in a scan, and confirms none",
+      (← ask [⟨"lakefile.lean", 24, "Prog"⟩]) == (["r/Prog.lean"], false)),
+    ("a row for another blob gives a scan no library",
+      (← ask [⟨"other", 24, "Prog"⟩]) == ([], false)),
+    ("a row whose name is not in the file stops the scan",
+      (← ask [⟨"lakefile.lean", 23, "Prog"⟩]) ==
+        (["run/lakefile-reviewed.tsv: Prog is not at byte 23 of the file lakefile.lean"], false))]
+
 def checks : IO (List (String × Bool)) := do
   let own ← cases.mapM fun (name, texts, lean, m, files, unique) => do
     return (name, (← ask texts lean m) == (files, unique))
   let derived ← scans.mapM fun (name, extra, files, unique) => do
     return (name, (← scanned extra) == (files, unique))
-  return own ++ derived
+  let tables := reviewedTables.map fun (name, rows, reads) =>
+    (name, (Reviewed.read (Reviewed.header ++ "\n" ++ rows)).toBool == reads)
+  return own ++ derived ++ tables ++ (← reviewedScans)
 
 end RunTest.Suite.LeanLakefile

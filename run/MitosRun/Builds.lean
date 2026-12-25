@@ -1,7 +1,7 @@
 module
 
 public import MitosRun.Git
-public import MitosRun.LeanPilot.Lakefile
+public import MitosRun.LeanPilot.Reviewed
 public import Mitos.Core.Snapshot.Record
 public import Std.Data.HashMap
 
@@ -14,8 +14,8 @@ are the files that are known, and every repository of the scan is a checkout tha
 point to at its commit. `MitosRun.LeanPilot.Inputs.context` reads the Lake files with the decoders
 of the pinned Lake and runs none of them.
 
-A `lakefile.lean` is a program. No person's reading of one is part of a scan, so its package has no
-known target and leaves every answer of its context unconfirmed.
+A `lakefile.lean` is a program. Its package has the libraries that a person read in that very file
+(`LeanPilot.Reviewed`), or none, and either way it leaves every answer of its context unconfirmed.
 
 The decisions are `folders`, `contextName` and `complete`, with their theorems: which folders are
 contexts, what they are called, and when the known files are all files. Reading the blobs and the Lake
@@ -116,8 +116,10 @@ theorem complete_iff {ts : List Tree} :
   simp [complete]
 
 /-- The contexts of the scanned repositories, each with the Lake files that were read for it and the
-text of its folder's `lean-toolchain`. A thrown string aborts the scan. -/
-def derive (ts : List Tree) (readBlob : System.FilePath → String → IO (Except String ByteArray)) :
+text of its folder's `lean-toolchain`. `rows` is what people read in a `lakefile.lean`. A thrown string
+aborts the scan. -/
+def derive (rows : List LeanPilot.Reviewed) (ts : List Tree)
+    (readBlob : System.FilePath → String → IO (Except String ByteArray)) :
     IO (Except String (List Snapshot.Build)) := do
   -- Only a repository with a Lake file can be a package, so only its files are listed.
   let paths (t : Tree) := (t.entries.filter (Tree.isRegular ·)).map fun e => MitosTable.splitStr '/' e.path
@@ -148,7 +150,12 @@ def derive (ts : List Tree) (readBlob : System.FilePath → String → IO (Excep
         let seen ← IO.mkRef []
         let inputs : Inputs :=
           { checkouts, files, complete := complete lean, read := read seen
-            reviewed := fun _ _ _ => pure [] }
+            reviewed := fun package dir file text => do
+              let some (_, blob) := oid[(file.repo, pathOf file)]? |
+                throw <| .userError s!"{file.repo}: {pathOf file} is not a file of the tree"
+              match LeanPilot.Reviewed.targets rows blob text package dir with
+              | .ok ds => return ds
+              | .error e => throw <| .userError s!"{LeanPilot.Reviewed.file}: {e}" }
         let (context, _) ← inputs.context (contextName t.name d) ⟨t.name, d⟩
         let toolchainAt : Loc := ⟨t.name, d ++ ["lean-toolchain"]⟩
         let toolchain ← if files.contains toolchainAt then

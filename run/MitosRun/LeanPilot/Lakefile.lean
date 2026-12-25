@@ -237,8 +237,9 @@ structure Inputs where
   /-- Whether `files` is every file of the checkouts. -/
   complete : Bool
   read : Loc → IO String
-  /-- The targets that a person read in the `lakefile.lean` with these bytes. -/
-  reviewed : String → Loc → String → IO (List Declared)
+  /-- The targets that a person read in the `lakefile.lean` of a package in the folder `dir`. `file` is
+  that file and `text` its content. -/
+  reviewed : (package : String) → (dir file : Loc) → (text : String) → IO (List Declared)
 
 def Inputs.siblings (i : Inputs) : List String :=
   (i.checkouts.filter (·.url.isNone)).map (·.name)
@@ -281,7 +282,7 @@ def examine (i : Inputs) (package? : Option String) (dir : Option Loc) (config :
     | .ok (name, ts, rs) => return ⟨⟨name, .toml, ts.map (·.target), rs⟩, dir, config, ts, none⟩
     | .error why => return unexamined s!"its Lake file is not read: {why}"
   else
-    let ts ← i.reviewed shown d text
+    let ts ← i.reviewed shown d file text
     return ⟨⟨shown, .code, ts.map (·.target), []⟩, dir, config, ts, none⟩
 
 /-- The context that `lake` has in the folder `dir`: its own package, then each package of its
