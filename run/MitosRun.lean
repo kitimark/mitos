@@ -21,6 +21,7 @@ public import MitosRun.Imports
 public import MitosRun.Impact
 public import MitosRun.ImpactAnswer
 public import MitosRun.ImpactText
+public import MitosRun.TraceText
 public import MitosRun.Answer
 public import MitosRun.AnswerText
 public import MitosRun.Arguments

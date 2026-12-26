@@ -47,10 +47,26 @@ Three runs of each on a 4-core cloud machine with nothing else running: the medi
 
 The scan itself took 256 s once, with other work on the machine. Most of the time of a query is reading the file.
 
+## `mitos trace`
+
+Compared the same way on 26 December 2026, when the command was added.
+
+- **The hand labels.** Each of the 12 cases of [`trace/testdata/status`](../eval/oracle/trace/README.md) became Git repositories, a real `mitos scan` and
+  32 traces, which answer the 82 questions of its labels. A Python script read the JSON and the text. Every value, support and
+  outcome was that of the labels, in both forms, and no answer was falsely unique. As in CI's `trace-labels`, 8 targets and 5 sources that the labels call unique are not confirmed,
+  because no file says what the workload `billing` runs.
+- **One of two witnesses.** In the case `duplicate-binding`, two files give the same target. The script reports a JSON answer from which one of them was dropped (#1314, #1375).
+- **Other planted errors.** It also reports a changed label, a dropped support, a moved position, a confirmed answer that the labels do not call unique, and a status changed in the text.
+- **Two cases are not the labelled ones to the letter.** A scan cannot withdraw one observation, so the file that holds it was left out. An unread file was made too large to read.
+- **Real calls.** The 29 calls in the production code of the 13 pins took 4.5 to 6.9 s each for the text, one run each, most of it reading the file. 13 of the 18 client calls have an
+  operation, and 4 have a confirmed server and method. A text has 1.7 to 7 KB and a JSON document 650 to 750 KB.
+
+The scripts are not kept. CI compares the rules behind the command with the same labels, and theorems say that the document and the text hold the whole answer
+(`document_reads_back` and `trace_shown` in `run/MitosRun/`).
+
 ## What it does not show
 
-- **Two witnesses for one answer.** On these pins each answer has one, so the case that drops one of two (#1314, #1375) waits for `mitos trace`.
-- **Conflicts and partial answers.** The pins have none. The [example responses](../run/RunTest/Query/README.md) test them.
+- **Conflicts and partial answers about dependencies.** The pins have none. The [example responses](../run/RunTest/Query/README.md) test them.
 - **The `incomplete_scan` error** was not run here. The run suites test it.
 - **The rules themselves.** The join uses the same reading of a `go.mod` line and of an import as the rules. The pairs are the only labels made by hand.
 

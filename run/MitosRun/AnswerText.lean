@@ -3,14 +3,15 @@ module
 public import Mathlib.Data.List.Dedup
 public import MitosRun.Answer
 public import MitosRun.ImpactText
+public import MitosRun.TraceText
 public import Std.Data.HashMap
 
 @[expose] public section
 
 /-!
 The words of a result, for a person. They read the result and nothing else, so they decide no answer and no
-status. A short text could hide a support, so `support_shown` says that each one of a dependency answer has its
-lines. The text about Lean imports counts them, and `--all` shows them.
+status. A short text could hide a support, so `support_shown` and `trace_shown` say that each one of a dependency
+answer or a trace has its lines. The text about Lean imports counts them, and `--all` shows them.
 -/
 
 namespace MitosRun.Answer
@@ -128,7 +129,7 @@ def unlistedLines (q : Query) (n : Nat) : List String :=
   [s!"References{whose} without a provider, not listed: {n}. mitos graph lists them."]
 
 def title : Query → String
-  | .trace r p b _ => s!"Trace of {r}/{p} byte {b}"
+  | .trace r p b env => s!"Trace of {r}/{p} byte {b}{(env.map (s!" in the environment {·}")).getD ""}"
   | .providers => "Providers"
   | .consumers none k => s!"Consumers of {k}"
   | .consumers (some kind) k => s!"Consumers of {k} [{kind}]"
@@ -147,16 +148,18 @@ def headLines (r : Result) : List String :=
     s!"Snapshot {r.request.snapshot}, not verified. Scopes {", ".intercalate (r.request.scopes.map scopeText)}",
     s!"Coverage | files read {c.read}, excluded by policy {c.excluded}, not read {files}, each counted once for \
       each extractor; unsupported forms {forms}, non-UTF8 paths {unnamed}",
-    "Limits | A declaration or an import does not show what was built or deployed. A replace line in go.mod is \
-      not applied, so a match can name the wrong provider."] ++
+    match r.body with
+    | .trace _ => "Limits | A trace follows source code and deployment files. It does not show that a call was made or \
+        that a service runs."
+    | _ => "Limits | A declaration or an import does not show what was built or deployed. A replace line in go.mod is \
+        not applied, so a match can name the wrong provider."] ++
   if c.gaps.isEmpty then [] else ["Incomplete coverage. --json lists each gap."]
 
-/-- The whole text. `all` shows what the short text of an answer about imports counts. No
-command asks for a trace yet (#1366), so a trace has no words. -/
+/-- The whole text. `all` shows what the short text of a trace or an answer about imports counts. -/
 def lines (r : Result) (all : Bool := false) : List String :=
   let e : ById := .ofList (r.evidence.map fun p => (p.id, p))
   match r.body with
-  | .trace _ => headLines r
+  | .trace t => headLines r ++ Trace.lines e all t
   | .dependencies d | .graph d _ =>
     headLines r ++ bodyLines e r.request.query d ++ unlistedLines r.request.query d.unlisted
   -- Each context says what it could not see, so these answers have no lines above them.
@@ -169,8 +172,7 @@ def _root_.Mitos.Query.Body.dependencies? : Body → Option Dependencies
   | .trace _ | .imports _ => none
   | .dependencies d | .graph d _ => some d
 
-theorem infix_flatMap {α β : Type} {a : α} {as : List α} (h : a ∈ as) (f : α → List β) : f a <:+: as.flatMap f :=
-  List.infix_of_mem_flatten (List.mem_map_of_mem h)
+open Trace (infix_flatMap)
 
 theorem answerLines_infix {e : ById} {keep : Rules.Value → Bool} {f : Finding} {a : Answer} {w : Witness}
     (ha : a ∈ f.answers) (hk : keep a.value = true) (hw : w ∈ a.witnesses) :
@@ -203,5 +205,17 @@ theorem support_shown {r : Result} {all : Bool} {d : Dependencies} (hd : r.body.
     refine .trans ?_ (List.suffix_append _ _).isInfix
     exact (answerLines_infix ha (by simp) hw).trans (infix_flatMap hf _)
   all_goals exact any.trans (List.suffix_append _ _).isInfix
+
+/-- **Each answer of a trace has its lines in the text**, with each of its supports, and each observation of a support
+has its own. So the text shows every target that competes with another. -/
+theorem trace_shown {r : Result} {all : Bool} {i : Nat} {fs : List Finding} (hb : r.body = .trace (.site i fs))
+    {f : Finding} (hf : f ∈ fs) {a : Answer} (ha : a ∈ f.answers) :
+    let e : ById := .ofList (r.evidence.map fun p => (p.id, p))
+    Trace.answerLines e a <:+: lines r all ∧
+      ∀ w ∈ a.witnesses, ∀ n ∈ w.key.support, Trace.evidenceLine e n ∈ lines r all := by
+  unfold lines
+  rw [hb]
+  exact ⟨(Trace.answer_shown hf ha).trans (List.suffix_append _ _).isInfix,
+    fun w hw n hn => List.mem_append_right _ (Trace.evidence_shown hf ha hw hn)⟩
 
 end MitosRun.Answer

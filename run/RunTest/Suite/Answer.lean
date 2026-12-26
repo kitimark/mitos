@@ -4,7 +4,7 @@ public import Mitos.Core.Query.SchemaExamples
 public import RunTest.Suite.Readers
 
 /-!
-The answers of `mitos providers`, `consumers`, `explain` and `graph`, from the bytes of a snapshot to the text
+The answers of `mitos providers`, `consumers`, `explain`, `graph` and `trace`, from the bytes of a snapshot to the text
 and the JSON, and the arguments of every offline command. Expected names and lines are written by hand.
 `RunTest.Suite.Impact` has the answers about Lean imports.
 -/
@@ -137,6 +137,18 @@ def documents : List (String × Bool) :=
         | "consumers-gaps" => s.contains "Incomplete coverage"
         | "graph-through" => s.contains " | bound, " && s.contains "  via "
         | "impact" => s.contains "app: 2 modules to inspect, 1 confirmed" && s.contains "1 import that is not settled"
+        | "trace" => ["Operation: confirmed", "Configured target: conflict, 2 compete", "  north, configured for production",
+            "  west, configured for production", "    not confirmed by trace.destination (production) from #1 #9, assuming",
+            "Source of the configured target: one found, not confirmed",
+            "  Open: it rests on \"Configured target\", which is not settled."].all (fun x => s.contains x)
+        | "trace-two-registrations" => s.contains "Servers that register it: 2 found, and each can serve it"
+        | "trace-gap" | "trace-skipped-file" => s.contains "Incomplete coverage" && s.contains "of the scan can hide"
+        | "trace-open-item" => s.contains "another answer can be missing, since no "
+        | "trace-no-environment" => s.contains "no environment was given with --env. The scan names production"
+        | "trace-unknown-environment" => s.contains "the scan does not name this environment. It names production"
+        | "trace-no-call" => s.contains "No gRPC call that Mitos knows covers this byte."
+        | "trace-excluded-file" => s.contains "The scan read no such file." && s.contains "vendored code"
+        | "trace-overlap" => s.contains "2 calls cover this byte."
         | "path-too-many" => s.contains "more than 1000 routes of at most 9 steps"
         | _ => true)]
 
@@ -198,8 +210,32 @@ def operation (g : Gathered) : Option (List Rules.Value × Query.Outcome) :=
     (fs.find? (·.topic == .operation)).map fun f => (f.answers.map (·.value), f.outcome)
   | _ => none
 
+/-- The trace of the call as text. -/
+def told (g : Gathered) (all : Bool := false) : String :=
+  match respond g (.trace webRepo.name "main.go" "example.com/sdk/pb\n".utf8ByteSize none) [.runtime] with
+  | .result r => "\n".intercalate (MitosRun.Answer.lines r all)
+  | .error e => e.message
+
 def traces : List (String × Bool) :=
-  [("a trace goes from a call to the generated code of the release that its module requires",
+  [("the text of a trace gives the answer, each observation of its support and the commits",
+      let s := told (traced [⟨"go.mod", "v1.2.0"⟩])
+      ["This is the call of Check on a client of pb.NewStatusClient at web/main.go bytes ", "Operation: ",
+        "  /s.v1.Status/Check", " by trace.operation from #", " import of example.com/sdk/pb at web/main.go bytes 0+18",
+        " requirement of example.com/sdk v1.2.0 at web/go.mod bytes ", " module example.com/sdk at sdk/go.mod bytes 0+15",
+        " generated client method for /s.v1.Status/Check at sdk/pb/s.pb.go bytes ",
+        s!"Commits | sdk {sdkRepo.commit}, web {webRepo.commit}"].all fun x => s.contains x),
+    ("without a reviewed release, the text names the requirement that needs one",
+      (told (traced [])).contains
+        "no repository of the scan is known to be the release in the requirement of example.com/sdk v1.2.0 at web/go.mod bytes "),
+    ("the short text counts the places that --all shows",
+      let g := traced []
+      let many := { g with items := g.items ++ [marked webRepo "a/main.go" .source
+        ((List.range 5).map (fun i => ("go.import", [("package", s!"example.org/p{i}")])) ++ client)] }
+      let ask (all : Bool) := match respond many (.trace webRepo.name "a/main.go" 95 none) [.runtime] with
+        | .result r => "\n".intercalate (MitosRun.Answer.lines r all)
+        | .error e => e.message
+      (ask false).contains " more, with --all" && !(ask true).contains "with --all" && (ask true).contains "example.org/p4"),
+    ("a trace goes from a call to the generated code of the release that its module requires",
       operation (traced [⟨"go.mod", "v1.2.0"⟩]) == some ([.operation "/s.v1.Status/Check"], .one)),
     ("a trace stops at the border of the repository with no release, another one, or one of another go.mod",
       [[], [⟨"go.mod", "v1.3.0"⟩], [⟨"v2/go.mod", "v1.2.0"⟩]].all fun rs =>
@@ -208,6 +244,11 @@ def traces : List (String × Bool) :=
       Respond.Trace.view.needs.all fun t =>
         text (respond (traced [] [t]) (.trace "web" "main.go" 0 none) [.runtime]) ==
           s!"error incomplete_scan: No extractor of the scan looks for {t}."),
+    ("what a trace reads is not counted as outside the rules, but for a replace, which dependencies ignore",
+      let replaced := marked sdkRepo "x/go.mod" .source [("go.replace", [("x", "example.com/web")])]
+      let g := traced []
+      (view g.snapshot).outside.isNone &&
+        (view { g with items := g.items ++ [replaced] }.snapshot).outside == some "Outside the rules: go.replace 1"),
     ("a scan that lacks the types of a trace still answers about dependencies",
       code (respond base (.trace "web" "main.go" 0 none) [.runtime]) == some ("incomplete_scan", 2) &&
         code (respond base .graph) == none)]
@@ -239,7 +280,7 @@ def arguments : List (String × Bool) :=
     ("the old forms and unknown commands are refused, and the message has the new form",
       ["providers", "imports", "graph"].all (refuses [·, "f"] "--snapshot <file>") &&
         refuses ["consumers", "k", "--report", "f"] "--snapshot <file>" && refuses ["nope"] "There is no command nope. See mitos --help." &&
-        refuses [] "mitos --help" && refuses (["trace"] ++ f) "mitos --help"),
+        refuses [] "mitos --help"),
     ("a missing, empty or repeated file, a flag without a value and a wrong number of arguments are refused",
       [["graph"], ["graph", "--snapshot="], ["graph"] ++ f ++ f, ["graph", "--snapshot", "--scope"], ["consumers"] ++ f,
         ["consumers", "a", "b"] ++ f, ["explain", "a"] ++ f, ["graph", "--kind", "env"] ++ f].all (refuses · "mitos ")),
@@ -251,6 +292,15 @@ def arguments : List (String × Bool) :=
       shows (["impact", "a/b/c", "--json"] ++ f) true (.query (.impact (.file ⟨"a", "b/c"⟩) none) allScopes false) &&
         shows (["impact", "a", "--context", "x", "--all"] ++ f) false (.query (.impact (.repository "a") (some "x")) allScopes true) &&
         shows (["path", "a/b", "c/d", "--json"] ++ f) true (.query (.path ⟨"a", "b"⟩ ⟨"c", "d"⟩ none none) allScopes false)),
+    ("trace is the call that was typed, in the scope of production, and every part of its place is needed",
+      let at' := ["trace", "--repo", "a", "--path", "b/c.go", "--byte", "42"]
+      shows (at' ++ f) false (.query (.trace "a" "b/c.go" 42 none) [.runtime] false) &&
+        shows (at' ++ ["--env", "production", "--all", "--json"] ++ f) true
+          (.query (.trace "a" "b/c.go" 42 (some "production")) [.runtime] true) &&
+        [["--byte", "x"], ["--byte=-1"], ["--scope", "test"], ["d"]].all (fun more =>
+          refuses (["trace", "--repo", "a", "--path", "b/c.go"] ++ more ++ f) "mitos trace --help") &&
+        [at'.eraseIdx 1 |>.eraseIdx 1, at'.take 5, ["trace"]].all (refuses · "mitos trace --help") &&
+        refuses (["trace"] ++ f) "--repo, --path and --byte"),
     ("--help prints the arguments of a command",
       match Arguments.plan ["consumers", "--help"], Arguments.plan ["--help"] with
       | .help a, .help b => a.contains "--kind" && b.contains "scan" && b.contains "verify"
