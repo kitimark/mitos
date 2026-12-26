@@ -17,10 +17,10 @@ theorem line {v : Query.J} {l : ByteArray} (h : Impl.JsonText.write limits v = s
 
 theorem swapped : (Impl.JsonText.put "" (jFile { f with repo := f.path, path := f.repo })).push '\n' =
     "{\"kind\":\"file\",\"extractor\":\"GoMod\",\"repo\":\"go.mod\",\"path\":\"shop\"," ++
-      "\"end\":\"skipped\",\"why\":\"too_large\"}\n" := by
+      "\"role\":\"source\",\"end\":\"skipped\",\"why\":\"too_large\"}\n" := by
   change (Impl.JsonText.put "" (.obj [("kind", .str "file"), ("extractor", .str "GoMod"),
-    ("repo", .str "go.mod"), ("path", .str "shop"), ("end", .str "skipped"),
-    ("why", .str "too_large")])).push _ = _
+    ("repo", .str "go.mod"), ("path", .str "shop"), ("role", .str "source"),
+    ("end", .str "skipped"), ("why", .str "too_large")])).push _ = _
   simp only [Impl.JsonText.put, Impl.JsonText.put.members, Impl.JsonText.putString,
     String.foldl_eq_foldl_toList]
   decide +kernel
