@@ -172,8 +172,12 @@ def landPublish : List (String × String × String) :=
       "      contents: write\n      pull-requests: write"),
     ("label-blocks-land", "  land:\n", "  land:\n    needs: mark\n"),
     ("hold-trigger", "github.event.comment.body, '/hold')", "github.event.comment.body, 'hold')"),
-    ("label-anyone", "github.actor_id == '31288625' && github.event.issue.pull_request &&\n      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/hold')",
-      "github.event.issue.pull_request && contains(github.event.comment.body, '/hold')"),
+    ("review-event", "  issue_comment:\n", "  pull_request_review:\n    types: [submitted]\n  issue_comment:\n"),
+    ("review-early", "    types: [completed]\n", "    types: [requested]\n"),
+    ("review-follows-another", "workflows: [Land review]", "workflows: [Land review, ci]"),
+    ("review-any-event", "github.event.workflow_run.event == 'pull_request_review' &&\n      ", ""),
+    ("label-anyone", "github.actor_id == '31288625' && ((github.event.issue.pull_request &&\n      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/hold'))",
+      "((github.event.issue.pull_request && contains(github.event.comment.body, '/hold'))"),
     ("label-or", "contains(github.event.comment.body, '/hold')", "contains(github.event.comment.body, '/hold') || true"),
     ("label-secret", "          MARKED:", "          KEY: ${{ secrets.PR_UPDATER_APP_KEY }}\n          MARKED:"),
     ("label-any-secret", "          MARKED:", "          KEY: ${{ toJSON(Secrets) }}\n          MARKED:"),
@@ -192,7 +196,7 @@ def landPublish : List (String × String × String) :=
 /-- Changes that `mint.land` leaves to the PR: the names of steps, and what a label job runs. -/
 def landFree : List (String × String × String) :=
   [ ("step-name", "name: Publish the leased source", "name: Push the leased source"),
-    ("run-name", "run-name: Land PR", "run-name: Landing PR"),
+    ("run-name", "format('Land PR {0}'", "format('Landing PR {0}'"),
     ("label-command", "label.py hold", "label.py hold --quiet"),
     ("label-needs", "needs: [mark, land]", "needs: [land]"),
     ("label-minutes", "    timeout-minutes: 10\n", "    timeout-minutes: 15\n"),

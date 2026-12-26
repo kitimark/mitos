@@ -52,7 +52,7 @@ def posted(rows, run):
 def report():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     try:
-        pr = land.owner_event(os.environ, event)
+        pr, comment = land.owner_command(os.environ, event)
     except (land.Stop, KeyError, TypeError, ValueError):
         return
     run = os.environ["GITHUB_RUN_ID"]
@@ -68,11 +68,10 @@ def report():
     if attempted and reason not in ("moved", "refused", "partial"):
         reason = "unknown"
     land.summary(text(run, reason))
-    comment = event["comment"]
     try:
-        rows = land.comments(pr, comment["created_at"])
+        rows = land.spoken(pr, comment["created_at"])
         try:
-            land.visible(pr, comment["id"], comment["created_at"], rows)
+            land.visible(pr, comment["id"], comment["created_at"], rows, review=comment.get("review", False))
         except land.Stop as error:
             if error.notice != "withdrawn" or (not attempted and reason not in ("auto", "leftover")):
                 return

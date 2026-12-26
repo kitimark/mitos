@@ -64,9 +64,9 @@ def cancel(run):
 
 def notify(pr, command, run):
     """The comment that Land posts when it stops because the branch changed."""
-    rows = land.comments(pr, command["created_at"])
+    rows = land.spoken(pr, command["created_at"])
     try:
-        land.visible(pr, command["id"], command["created_at"], rows)
+        land.visible(pr, command["id"], command["created_at"], rows, review=command.get("review", False))
     except land.Stop:
         return  # The owner has already withdrawn or replaced the command.
     if not report.posted(rows, run):
@@ -84,7 +84,7 @@ def moved(number, after):
     commands = {pr: (land.timestamp(row["created_at"]), land.word(row["body"])) for pr, row in rows.items()}
     for pr in stale(order, number, land.timestamp(at), commands):
         try:
-            run = label.run_of(land.get(label.RUNS)["workflow_runs"], pr, rows[pr])
+            run = label.run_of(pr, rows[pr])
             if run is None or label.land_job(run["id"]) != "waiting":
                 print(f"PR {pr}: no /land waits, so nothing to cancel", flush=True)
                 continue

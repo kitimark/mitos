@@ -104,7 +104,7 @@ def oldMutations : List (String × String × String × String × String) :=
     ("writer-any-ref", "workflows/main-cache.yml", "    if: github.ref == 'refs/heads/main' && ", "    if: ", "main-cache.yml is not exactly the main-only writer"),
     ("writer-on-workflow-run", "workflows/main-cache.yml", " && github.event_name != 'workflow_run'", "", "main-cache.yml is not exactly the main-only writer"),
     ("dispatch-after-failed-land", "workflows/main-cache.yml", "      github.event.workflow_run.conclusion == 'success'", "      true", "main-cache.yml is not exactly the main-only writer"),
-    ("dispatch-follows-any-land", "workflows/main-cache.yml", "      github.event.workflow_run.event == 'issue_comment' &&\n", "", "main-cache.yml is not exactly the main-only writer"),
+    ("dispatch-follows-any-land", "workflows/main-cache.yml", "      (github.event.workflow_run.event == 'issue_comment' || github.event.workflow_run.event == 'workflow_run') &&\n", "", "main-cache.yml is not exactly the main-only writer"),
     ("dispatch-other-ref", "workflows/main-cache.yml", "run: gh workflow run main-cache.yml --ref main", "run: gh workflow run main-cache.yml --ref \"${{ github.event.workflow_run.head_branch }}\"", "main-cache.yml is not exactly the main-only writer"),
     ("dispatch-more-commands", "workflows/main-cache.yml", "run: gh workflow run main-cache.yml --ref main", "run: gh workflow run main-cache.yml --ref main && gh workflow run ci.yml --ref main", "main-cache.yml is not exactly the main-only writer"),
     ("dispatch-checks-out", "workflows/main-cache.yml", "    steps:\n      - env:", "    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262\n      - env:", "main-cache.yml is not exactly the main-only writer"),

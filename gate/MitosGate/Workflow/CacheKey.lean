@@ -42,7 +42,7 @@ permissions: {}
 jobs:
   dispatch:
     if: >-
-      github.event.workflow_run.event == 'issue_comment' &&
+      (github.event.workflow_run.event == 'issue_comment' || github.event.workflow_run.event == 'workflow_run') &&
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
