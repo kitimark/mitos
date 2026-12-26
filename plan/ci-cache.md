@@ -250,7 +250,7 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `skipped_or_passed` | When `prove` accepts, every suite of `lake test` passed in this run or is skipped by name |
 | `verified_shards` | When `prove` accepts, each plugin was judged in this run or is skipped by name |
 | `recorded_or_skipped` | When `prove` accepts the cheat shards, each case was judged in this run or is skipped by name |
-| `le_length_kept` | Each shard has a case, whatever is skipped |
+| `le_length_kept` | Each shard has a case, whatever is skipped, when the corpus has at least one for each |
 | `not_mem_ran`, `new_of_mem_passes` | A unit that a run can have skipped gets no receipt from it |
 | `input_eq_iff` | What a key hashes is the same exactly when nothing the unit reaches changed, at any depth |
 | `input_isSome_iff` | A key is missing only when a file is |
