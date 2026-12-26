@@ -6,14 +6,14 @@ consumers and source positions. Use `mitos consumers` to find
 a specific key, `mitos explain` to inspect one directed pair and `mitos graph` for
 everything, unresolved requirements included. Each prints text, or JSON with `--json`. For Lean code,
 `mitos impact` lists the files that a change can reach and `mitos path` the imports
-that lead from one file to another. Check the
+that lead from one file to another. `mitos trace` follows one Go gRPC call to its servers and its configured target. Check the
 saved evidence against trusted inputs with `mitos verify`. The snapshot holds
 no answer: every command derives its answers from the evidence when it reads the file.
 
 ## What you need
 
 - **Read a snapshot.** The built `mitos` executable and the file are enough.
-  `providers`, `consumers`, `explain`, `graph`, `imports`, `impact` and `path` run offline, without a checkout,
+  `providers`, `consumers`, `explain`, `graph`, `trace`, `imports`, `impact` and `path` run offline, without a checkout,
   Lean, Git, GitHub credentials or a running service.
 - **Scan or verify.** Run from the Mitos root on Linux as a non-root user with Git,
   Bash, GNU coreutils and bubblewrap with unprivileged user namespaces.
@@ -125,6 +125,32 @@ its file as `--snapshot <file>`.
   scan that did not look for a type that the rules read (`incomplete_scan`) exit 2. The message goes to standard
   error, and with `--json` standard output has one document with the code. These queries trust the evidence in the file. Keep the scan
   status and check gaps before drawing conclusions from an empty answer.
+
+## Where does a gRPC call go?
+
+`mitos trace` takes the place of one call in Go code that no tool generated: its repository, its file and one byte of it.
+`grep -bo` prints the byte.
+
+```sh
+grep -bo 'client.NodePrepareResources' pkg/kubelet/cm/dra/plugin/dra_plugin.go   # in the pinned Kubernetes
+mitos trace --snapshot snapshot.jsonl --repo kubernetes --path pkg/kubelet/cm/dra/plugin/dra_plugin.go --byte 3848
+```
+
+- **Six questions.** The operation that the call asks for, its declaration in a `.proto` file, the servers that register it, the
+  methods that handle it, the target that the deployment files of one environment configure, and the source of that
+  target. Each has its own answers and is `confirmed`, open or a conflict by itself.
+- **`--env production`** names the environment of the last two. Without it they stay open, and the text gives the names that
+  the scan has. Nothing is chosen for you.
+- **Evidence.** A line under each answer gives its rule and its observations as `#` and an id. `Evidence` has one line for each,
+  with its file, its bytes and what it says. `--json` has the same ids.
+- **`Open`** says why a question has no answer, or why its answer is not confirmed. A line such as `no repository of the scan
+  is known to be the release in the requirement of google.golang.org/grpc v1.82.1` asks for a pin and a row in
+  [releases-reviewed.tsv](releases-reviewed.tsv). The short text counts the places where the rules stopped. `--all` lists them.
+- **Several calls on one byte.** The name of the function that makes a client belongs to each call on that client. The
+  text then lists the calls. Take a byte of the method's name.
+- **Limits.** It follows clients and servers of generated Go code. A call that names its method in a string has no
+  operation. The deployment files are small YAML files of [one form](../examples/acme/Models/DeployBinding.lean), so on the 13 pinned
+  repositories no call has a target. No answer shows that a call was made or that a service runs.
 
 ## What can a change to a Lean file reach?
 
@@ -528,11 +554,10 @@ A new model needs a rule in the table before its observations give edges.
 A `lean.import` counts as answered: each one is asked about in a build context or listed as in
 none. When the contexts repeat a name or a library, they give no answer, and the imports count here
 again. No rule takes `lean.header`, so each Lean file read adds to the count.
-No command asks a trace yet (#1366), so a type that only the rules of a trace take counts here too: each gRPC
-method, service, call, connection and registration, each `go.method`, `go.main`, `deploy.workload` and
-`deploy.binding`. Their gap types count as gaps instead. A YAML file that holds both `environment` and
+A type that `mitos trace` reads does not count for a scan and `verify`, when the scan looked for every type of a trace. report.md is
+about dependencies alone, and counts it. A gap type counts as a gap instead. A YAML file that holds both `environment` and
 `workload` as words gives at least one fact, even when only its prose does. It may be a `deploy.binding-gap`.
-`go.replace` counts here as well: the rules of dependencies do not apply a `replace`, so an edge through
+`go.replace` always counts here: the rules of dependencies do not apply a `replace`, so an edge through
 a replaced module can name the wrong provider, which each answer says and the count shows.
 
 ## When a provider is missing

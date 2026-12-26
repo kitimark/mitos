@@ -314,8 +314,8 @@ structured result data. Operational messages still go to stderr.
 
 ### CLI and JSON
 
-`providers`, `consumers`, `explain`, `graph`, `impact` and `path` take `--json`. `trace` will once it ships. For
-example, these two requests will differ only in presentation.
+`providers`, `consumers`, `explain`, `graph`, `trace`, `impact` and `path` take `--json`. For
+example, these two requests differ only in presentation.
 
 ```sh
 mitos trace --snapshot snapshot.jsonl --repo checkout --path client.go --byte 42 --env production
@@ -472,7 +472,8 @@ that meets `Respond.View.Ok`. A trace and the dependencies have a view each. It 
 `run/MitosRun/Answer.lean` joins the reader of snapshots, that function and the printer for each query command
 (#1366). Its theorems say that an answer is that of the snapshot in the file and that the
 document reads back as the response. `run/MitosRun/AnswerText.lean` words the same response, and
-`support_shown` says that the text has every support of an answer about dependencies.
+`support_shown` says that the text has every support of an answer about dependencies. `trace_shown` says it of a
+trace, with each observation of each support.
 
 [`Mitos.Modules.Obligation`](../core/Mitos/Core/Spec/Modules/Obligation.lean) states what the
 programs behind `mitos impact` and `mitos path` owe: the steps between Lean files, what a file or a

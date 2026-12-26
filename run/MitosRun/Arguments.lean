@@ -73,6 +73,21 @@ def graphCmd : Cli.Cmd := `[Cli|
 ]
 
 open Cli in
+def traceCmd : Cli.Cmd := `[Cli|
+  trace VIA nothing;
+  "Where a Go gRPC call goes: its operation, the servers that register it, and the target that one environment configures."
+
+  FLAGS:
+    snapshot : String; "The file that mitos scan wrote."
+    repo : String; "The name of the repository that holds the call."
+    path : String; "The file of the call, from the root of its repository."
+    byte : Nat; "A byte of the call, counted from 0. grep -bo prints it."
+    env : String; "The environment, such as production. Without it, the target stays open."
+    all; "Show each place that the short text counts."
+    json; "One JSON document on standard output, which always holds all of them."
+]
+
+open Cli in
 def importsCmd : Cli.Cmd := `[Cli|
   imports VIA nothing;
   "Each Lean import, as the build contexts of the scan answer it."
@@ -137,6 +152,7 @@ def mitos : Cli.Cmd := `[Cli|
     consumersCmd;
     explainCmd;
     graphCmd;
+    traceCmd;
     importsCmd;
     impactCmd;
     pathCmd
@@ -181,10 +197,10 @@ theorem scopes_eq_some {s : String} {l : List Scope} (h : scopes s = some l) :
     exact ⟨x, by simp [all, hm], rfl⟩
   · cases h
 
-/-- The scopes that count: every scope unless `--scope` names some. -/
+/-- The scopes that count: every scope unless `--scope` names some, and for a trace what production runs. -/
 def Typed.scopes (t : Typed) : Option (List Scope) :=
   match t.flags.lookup "scope" with
-  | none => some allScopes
+  | none => some (if t.command == "trace" then [.runtime] else allScopes)
   | some s => Arguments.scopes s
 
 /-- The question for the scopes `ss`, without the file. -/
@@ -196,6 +212,9 @@ def Typed.question (t : Typed) (ss : List Scope) : Except String Question :=
   | "graph", [] => .ok (.query .graph ss false)
   | "consumers", [key] => .ok (.query (.consumers (t.flags.lookup "kind") key) ss false)
   | "explain", [consumer, provider] => .ok (.query (.explain consumer provider) ss false)
+  | "trace", [] => match t.flags.lookup "repo", t.flags.lookup "path", (t.flags.lookup "byte").bind (·.toNat?) with
+    | some r, some p, some b => .ok (.query (.trace r p b (t.flags.lookup "env")) ss all)
+    | _, _, _ => .error "trace takes the place of a call as --repo, --path and --byte."
   | "imports", [] => .ok .imports
   | "impact", [x] => match Impact.subject x with
     | some x => .ok (.query (.impact x context) ss all)
@@ -224,7 +243,9 @@ theorem ask_query {t : Typed} {q : Query} {ss : List Scope} {all : Bool}
     | .path a b n c => t.command = "path" ∧ t.args.map Impact.fileArg = [some a, some b] ∧
         (t.flags.lookup "steps").bind (·.toNat?) = n ∧ t.flags.lookup "context" = c ∧
         all = (t.flags.lookup "all").isSome
-    | .trace .. => False := by
+    | .trace r p b env => t.command = "trace" ∧ t.args = [] ∧ t.flags.lookup "repo" = some r ∧
+        t.flags.lookup "path" = some p ∧ (t.flags.lookup "byte").bind (·.toNat?) = some b ∧
+        t.flags.lookup "env" = env ∧ all = (t.flags.lookup "all").isSome := by
   unfold ask at h
   split at h
   next ss' hs =>
