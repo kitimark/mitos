@@ -71,6 +71,8 @@ class Fixture:
         (scripts / "land-command/test_land.py").write_text("print('land')\n")
         (self.root / "gate/workflow-tree-check.py").write_text("print('tree')\n")
         self.env = {**os.environ, "GITHUB_RUN_ID": "12345", "RUNNER_TEMP": str(self.base)}
+        # The units that this test's own run skips. The runs below skip none.
+        self.env.pop("SKIP", None)
         self.git("init", "-q")
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
