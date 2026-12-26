@@ -289,14 +289,15 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   network access or replace the plugin sandbox.
 - **A change to the table** is a change under `gate/`: every lane but `kernel` runs, and the owner
   merges it.
-- **Skipped units.** On a pull request a suite of `lake test`, the judging of a plugin, a cheat case, or the `run/`
-  suites as one do not run when `main` has a receipt for that unit: a pass of the last 7 days with the same key, so nothing that
+- **Skipped units.** On a pull request a CI unit does not run when `main` has a receipt for it. A unit is a suite of
+  `lake test`, the judging of a plugin, a cheat case, a mutant suite, a scorecard fixture, or as one each the `run/` suites, the
+  kernel replay, the core contract, the oracles, the `run/` boundary and the native gate tests. A receipt is a pass of the last 7 days with the same key, so nothing that
   it depends on changed (`plan/ci-cache.md`). Every plugin is still linted, and each
   cheat shard runs at least one case. The merged `cheat-logs` hold only the cases that ran, and `prove` lists the
   others. The
   job `units-report` chooses them with the base commit's script and gate, and lists them in its summary. The
-  lanes wait for it. When it fails, that is a warning and every unit runs. `prove` requires a pass or a skip
-  by name of each, and fails when a suite has no row in the table of units. Runs on `main` and the
+  lanes wait for it. When it fails, that is a warning and every unit runs. `prove` requires that every lane succeeded
+  and, for the units whose runs are recorded, a pass or a skip by name of each. It fails when a suite has no row in the table of units. Runs on `main` and the
   nightly skip nothing. To run every unit on a pull request, change a file that all units depend on, such as
   `ci-lane.sh`, or run them here. If a skip hid a failure, the nightly shows it.
 

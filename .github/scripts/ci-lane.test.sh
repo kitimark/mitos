@@ -7,8 +7,8 @@
 # - Each lane that the script can run is listed, and runs something that no other lane runs.
 # - The checks that accept a plugin run (`must`), and a lane that lints the plugins does that first. Outside the
 #   sandbox, no Lake call builds a plugin.
-# - The lanes of `lake test`, of the plugins and of the cheat cases leave out the units that units-report.sh chose. The runner lane runs
-#   nothing exactly when its unit is one of them.
+# - The lanes of `lake test`, of the plugins, of the cheat cases and of the mutant suites leave out the units that
+#   units-report.sh chose. A check that is one unit starts exactly when that unit is not one of them (`skips`).
 # - On a pull request, a job or lane first deletes the files that it does not read, so a new read of one fails.
 # - Nothing runs without LAKE_NO_CACHE=1, and only the gate is built before the tree is packed.
 # - Every Lake build passes --wfail.
@@ -27,6 +27,7 @@ must='core|mitos-gate core --paranoid
 core|mitos-gate imports
 kernel|lake check
 cheat-shard-0|mitos-gate cheats
+eval-1|--jobs 2 --skip eval/mutants/MutantsTest/Suite/A.lean --record-dir
 lean-tests-0|--shard 0/4 --skip gate-test/A.lean --skip tools/B.lean --record-dir
 accept-0|accept-ci run --skip examples/acme/Plugins/C.lean --shard
 cheat-shard-0|--shard 0/3 --skip eval/cheats/d
@@ -56,8 +57,9 @@ stubs=(bin/{lake,lean,python3,ldd} .lake/build/bin/mitos-{gate,test} eval/score/
 mapfile -t -O "${#stubs[@]}" stubs < <(cd "$here" && git ls-files '.github/scripts/*.sh' '.claude/scripts/*.sh')
 (
   mkdir "$scratch/tree" && cd "$scratch/tree"
-  printf '%s\n' "${stubs[@]%/*}" gate/MitosGate/Workflow eval/diff eval/fixtures/one core/.lake | sort -u | xargs mkdir -p
+  printf '%s\n' "${stubs[@]%/*}" gate/MitosGate/Workflow eval/diff eval/fixtures/{one,two} eval/mutants/MutantsTest/Suite core/.lake | sort -u | xargs mkdir -p
   for p in "${stubs[@]}"; do ln "$scratch/stub" "$p"; done
+  touch eval/mutants/MutantsTest/Suite/{A,B}.lean
   echo 1 | tee eval/diff/.go-version lean-toolchain > gate/MitosGate/Workflow/CiSelect.lean
   git init -q && git add gate lean-toolchain
   git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm t
@@ -68,7 +70,7 @@ dry() {
   local status=0
   rm -rf "$1.temp" "$1.calls" "$1.calls.cache" && mkdir "$1.temp" && : > "$1.calls"
   (cd "$1" && env ROOT="$1" CALLS="$1.calls" FAIL_AT="$4" LAKE_NO_CACHE=1 GITHUB_EVENT_NAME="$2" \
-    SKIP="${SKIP-eval/cheats/d gate-test/A.lean examples/acme/Plugins/C.lean tools/B.lean}" RUNNER_TEMP="$1.temp" GITHUB_STEP_SUMMARY=/dev/null PATH="$1/bin:$PATH" \
+    SKIP="${SKIP-eval/mutants/MutantsTest/Suite/A.lean eval/cheats/d gate-test/A.lean examples/acme/Plugins/C.lean tools/B.lean}" RUNNER_TEMP="$1.temp" GITHUB_STEP_SUMMARY=/dev/null PATH="$1/bin:$PATH" \
     bash .github/scripts/ci-lane.sh "$3") > "$1.log" 2>&1 || status=1
   [ ! -e "$1.calls.cache" ] || fail "$3 runs a command without LAKE_NO_CACHE=1: $(head -n 1 "$1.calls.cache")"
   return "$status"
@@ -150,19 +152,37 @@ wfail() {
     || fail "run-boundary.sh does not build run/ with --wfail, so a warning passes"
 }
 
-# runner_skips <root>: with its unit skipped, the runner lane still checks its inputs, and starts no suite.
-runner_skips() {
-  local tree=$scratch/runner-skips
+# skips <root>: a lane starts none of the commands of a unit that is skipped, and still runs its other checks. It
+# starts them all when the skipped unit is another one, also when only a part of its units is skipped.
+skips() {
+  local tree lane units cmd other some
+  tree=$(mktemp -d "$scratch/skips.XXXX")
   rm -rf "$tree" && cp -al "$scratch/tree" "$tree"
-  cp --remove-destination "$1/.github/scripts/ci-lane.sh" "$tree/.github/scripts/"
-  SKIP="examples/acme/Plugins/C.lean check/run" dry "$tree" pull_request run-tests-0 0 || fail "the runner lane fails when its unit is skipped"
-  grep -q 'runner-inputs.sh check' "$tree.calls" || fail "the runner lane does not check its inputs when its unit is skipped"
-  ! grep -q ' test ' "$tree.calls" || fail "the runner lane runs its suites, though its unit is skipped"
+  cp --remove-destination "$1"/.github/scripts/{ci-lane,oracles}.sh "$tree/.github/scripts/"
+  while IFS='|' read -r lane units cmd; do
+    other=${cmd##*|} cmd=${cmd%|*} # the commands are a pattern with bars
+    SKIP="x $units" dry "$tree" pull_request "$lane" 0 || fail "$lane fails when it skips $units"
+    ! grep -qE -- "$cmd" "$tree.calls" || fail "$lane runs $units, though they are skipped"
+    grep -qE -- "$other" "$tree.calls" || fail "$lane does not run $other when it skips $units"
+    some=${units#* }
+    [ "$some" != "$units" ] || some=$units-2
+    SKIP="$some" dry "$tree" pull_request "$lane" 0 || fail "$lane fails when it skips $some"
+    [ "$(grep -cE -- "$cmd" "$tree.calls")" = "$(tr -cd '^' <<< "$cmd" | wc -c)" ] || fail "$lane does not run all of $units when it skips $some"
+  done <<'TABLE'
+run-tests-0|check/run|^bin/lake --dir run test|runner-inputs.sh check
+kernel|check/kernel|^bin/lake check|drop
+core|check/core-contract|^.lake/build/bin/mitos-gate core|run-boundary.sh
+core|check/run-boundary|^.github/scripts/run-boundary.sh|mitos-gate core
+eval|check/oracles|^bin/lake --dir eval/diff test|^eval/oracle/test.sh|^bin/lake --dir eval/score exe trace-labels|^bin/lake --dir eval/score exe lean-imports impact|mitos-score eval/fixtures/two
+eval|eval/fixtures/one eval/fixtures/two|^eval/score/.lake/build/bin/mitos-score eval/fixtures/one|^eval/score/.lake/build/bin/mitos-score eval/fixtures/two|oracle/test.sh
+eval-1|eval/mutants/MutantsTest/Suite/A.lean eval/mutants/MutantsTest/Suite/B.lean|^bin/lake --dir eval/mutants test|drop
+gate-tests-0|check/gate-tests|^.lake/build/bin/mitos-test --native|drop
+TABLE
 }
 
-if [ $# -eq 1 ]; then check "$1"; wfail "$1"; runner_skips "$1"; exit; fi
+if [ $# -eq 1 ]; then check "$1"; wfail "$1"; skips "$1"; exit; fi
 check "$here"
-runner_skips "$here"
+skips "$here"
 wfail "$here"
 printf 'ok   every lane is listed, runs its checks and fails when one of them fails\n'
 
@@ -271,7 +291,7 @@ mutate() {
     "$work/root/$3" "$4" "$5"
   (
     # shellcheck disable=SC2086 # a list of lanes
-    if (if [ "$2" = wfail ]; then wfail "$work/root"; else check "$work/root" $2; fi) >/dev/null 2>&1; then
+    if (case $2 in wfail | skips) "$2" "$work/root" ;; *) check "$work/root" $2 ;; esac) >/dev/null 2>&1; then
       fail "mutation $1 passed"
     fi
     printf 'ok   refuses %s\n' "$1"
@@ -299,7 +319,11 @@ mutate plugin-skips-dropped $pr.accept-0 "$sh" 'accept-ci run "${skip[@]}"' 'acc
 mutate suites-get-plugins $pr.lean-tests-0 "$sh" 'skips gate-test/ tools/)
   step' 'skips "")
   step'
-mutate skips-dropped $pr.lean-tests-0 "$sh" ' "${skip[@]}" --record-dir' ' --record-dir'
+mutate skips-dropped $pr.lean-tests-0 "$sh" '$lean_test_shards" "${skip[@]}" --record-dir' '$lean_test_shards" --record-dir'
+mutate mutant-skips-dropped $pr.eval-1 "$sh" '--jobs 2 "${skip[@]}"' '--jobs 2'
+mutate no-unit-runs $pr.core "$sh" 'if skipped "$1"; then' 'if true; then'
+mutate one-skipped-is-all skips "$sh" '|| return 1; done' '&& return; done; false'
+mutate skipped-units-run skips "$sh" 'if skipped "$1"; then' 'if false; then'
 mutate lane-runs-another "$pr.eval $pr.eval-1" "$sh" 'eval-1) eval_mutants ;;' 'eval-1) eval_lane ;;'
 mutate shard-is-fixed "$pr.cheat-shard-0 $pr.cheat-shard-1" "$sh" '--shard "$1/$cheat_shards"' '--shard 0/3'
 mutate lane-not-listed $pr.core "$sh" 'core kernel eval eval-1' 'core eval eval-1'

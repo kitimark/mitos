@@ -234,7 +234,7 @@ verifies() {
 
 mkdir -p "$work/p/gate-bin" && cd "$work/p"
 stub_gate gate-bin/mitos-gate
-sed -n '/^gate_test_shards=/p; /^lean_test_shards=/p; /^cheat_shards=/p; /^accept_shards=/p; /^skips() {/,/^}/p; /^skipped() {/p; /^selected_lanes() {/,/^}/p; /^jobs_succeeded() {/,/^}/p;
+sed -n '/^gate_test_shards=/p; /^lean_test_shards=/p; /^cheat_shards=/p; /^accept_shards=/p; /^skips() {/,/^}/p; /^skipped() {/,/^}/p; /^not_run() {/p; /^selected_lanes() {/,/^}/p; /^jobs_succeeded() {/,/^}/p;
   /^shard_dirs() {/,/^}/p; /^verify_selected() {/,/^}/p' "$here/.github/scripts/ci-lane.sh" > funcs.sh
 prove_with() {
   : > calls && rm -rf merged
@@ -264,6 +264,8 @@ expect "the units that the run skipped are handed over, each to the verifier of 
 expect "the run/ suites need no record when their unit is skipped" \
   "$(SKIP='check/run' prove_with success '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]' && cat calls)" \
   "pass 1"$'\n'"$(verifies success success lean-tests)"
+expect "nor do the native suites" "$(SKIP='check/gate-tests' prove_with success "$all" && ! grep native calls)" "pass 3"
+expect "their record is still required when the lane failed, too" "$(SKIP='check/gate-tests' prove_with failure "$all")" fail
 expect "a unit with a longer name does not stand for them" \
   "$(SKIP='check/run-boundary' prove_with success '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]')" "pass 2"
 expect "their record is still required when the lane failed" \

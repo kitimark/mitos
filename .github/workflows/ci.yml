@@ -396,7 +396,7 @@ jobs:
 
   # A fork's token cannot comment; its scorecard stays in the eval lane's summary.
   # A run that did not select the eval lane leaves the last comment. A first comment is posted only
-  # when the scorecard is not the one of main's newest green run, or that one cannot be read.
+  # when the run scored the fixtures and the scorecard is not the one of main's newest green run, or that one cannot be read.
   scorecard-comment:
     needs: [build, prove]
     if: >-
@@ -424,6 +424,9 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if grep -q '^No scorecard: ' scorecard.md; then
+            echo "The run skipped every fixture, so no comment is posted or updated."; exit 0
+          fi
           marker='<!-- mitos-scorecard -->'
           { echo "$marker"; cat scorecard.md; echo; echo "_Head ${SHA}, from the \`eval\` lane._"; } > body.md
           ids=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \

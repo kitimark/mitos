@@ -100,7 +100,7 @@ def skips (now : Nat) (ledger : List Ledger.Receipt) (base head : Checkout) : IO
   let old ← keyOf base.nodes name
   let new ← keyOf head.nodes name
   return UnitSkip.skips now (old.isSome && old == new) ledger
-    (← named head fun n => UnitSkip.canSkip n && ledger.any (·.unit == n))
+    (← named head fun n => ledger.any (·.unit == n))
 
 /-- What a cache of every unit would skip in the run by the ledger `old`, and which jobs that ran such a unit failed. -/
 def shadow (old out : System.FilePath) (run : List String) : IO Unit := do
