@@ -7,7 +7,7 @@
       "scopes": ["runtime"]
     },
     "verification": "unverified",
-    "answer": {"kind": "trace", "trace": {"kind": "no_site", "gaps": [0], "excluded": []}},
+    "answer": {"kind": "trace", "trace": {"kind": "no_site", "gaps": [0], "excluded": [], "clients": []}},
     "coverage": {"read": 3, "excluded": 0, "gaps": [{"kind": "form", "id": 1}]},
     "evidence": [
       {

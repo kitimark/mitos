@@ -216,16 +216,63 @@ theorem mem_excluded (hs : s.Ok) {repo path : String} {x : Excluded} :
   obtain ⟨_, _⟩ := b
   simp_all
 
+theorem mem_clients {s : Snapshot} {repo path : String} {c : List Nat} :
+    c ∈ clients (v.clients s) s.scan (s.placed.filter fun p => p.repo == repo && p.path == path) ↔
+      c ∈ Mitos.Respond.clientsAt v s repo path := by
+  simp only [clients, Mitos.Proofs.Rules.chainsAt_eq]
+  exact mem_sortBy fun a _ b _ he => Std.LawfulEqOrd.eq_of_compare he
+
+/-- A client starts at an observation of the file, and holds observations of the scan that are no gaps. -/
+theorem clients_of {s : Snapshot} {repo path : String} {c : List Nat}
+    (h : c ∈ Mitos.Respond.clientsAt v s repo path) :
+    (∃ p ∈ s.placed, p.repo = repo ∧ p.path = path ∧ p.id ∈ c.head?) ∧
+      ∀ i ∈ c, ∃ y ∈ s.placed, y.id = i ∧ y.gap = false := by
+  have ext {steps : List Rules.Step} : ∀ {c d : List Placed}, d ∈ Rules.extend s.placed steps c →
+      c <+: d ∧ ∀ y ∈ d, y ∈ c ∨ y ∈ s.placed ∧ y.gap = false := by
+    induction steps with
+    | nil => intro c d hd; cases List.mem_singleton.1 hd; exact ⟨List.prefix_rfl, fun y hy => .inl hy⟩
+    | cons st rest ih =>
+      intro c d hd
+      obtain ⟨q, hq, hd⟩ := List.mem_flatMap.1 hd
+      obtain ⟨hq, ht⟩ := List.mem_filter.1 hq
+      obtain ⟨h1, h2⟩ := ih hd
+      refine ⟨(List.prefix_append _ _).trans h1, fun y hy => ?_⟩
+      rcases h2 y hy with hy | hy
+      · rcases List.mem_append.1 hy with hy | hy
+        · exact .inl hy
+        · cases List.mem_singleton.1 hy
+          simp only [Rules.Step.takes, Bool.and_eq_true, Bool.not_eq_true'] at ht
+          exact .inr ⟨hq, ht.1.1.1.1⟩
+      · exact .inr hy
+  obtain ⟨p, hp, hc⟩ := List.mem_flatMap.1 h
+  obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hc
+  simp only [List.mem_filter, Bool.and_eq_true, beq_iff_eq] at hp
+  unfold Rules.chainsAt at hd
+  split at hd
+  · cases hd
+  · split at hd
+    · next ht =>
+      obtain ⟨⟨r, rfl⟩, h2⟩ := ext hd
+      refine ⟨⟨p, hp.1, hp.2.1, hp.2.2, by simp [ids]⟩, fun i hi => ?_⟩
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hi
+      rcases h2 y hy with hy | hy
+      · cases List.mem_singleton.1 hy
+        simp only [Rules.Step.takes, Bool.and_eq_true, Bool.not_eq_true'] at ht
+        exact ⟨p, hp.1, rfl, ht.1.1.1.1⟩
+      · exact ⟨y, hy.1, rfl, hy.2⟩
+    · cases hd
+
 /-! ## The whole trace -/
 
 /-- The three ways in which a trace ends. -/
 theorem trace_cases (hs : s.Ok) (repo path : String) (byte : Nat) (env : Option String) :
-    let t := trace (v.table s) s s.scan G scopes repo path byte env
+    let t := trace (v.table s) (v.clients s) s s.scan G scopes repo path byte env
     (wasRead s repo path = false ∧ t = .noFile (fileGaps s.placed G repo path)
       (sortBy Excluded.order (excludedAt s repo path))) ∨
     (wasRead s repo path = true ∧ sitesAt (v.table s) s repo path byte = [] ∧
       t = .noSite (fileGaps s.placed G repo path)
-        (sortBy Excluded.order (excludedAt s repo path))) ∨
+        (sortBy Excluded.order (excludedAt s repo path)) (clients (v.clients s) s.scan
+          (s.placed.filter fun p => p.repo == repo && p.path == path))) ∨
     (∃ p ∈ s.placed, p.repo = repo ∧ p.path = path ∧ Covers p byte ∧
       (v.table s).asks .operation p = true ∧ sitesAt (v.table s) s repo path byte = [p.id] ∧
       t = .site p.id (Topic.ofTrace.map (one v s G scopes env p))) ∨
@@ -239,7 +286,7 @@ theorem trace_cases (hs : s.Ok) (repo path : String) (byte : Nat) (env : Option 
     refine List.filter_congr fun p _ => ?_
     cases (v.table s).asks .operation p <;> cases (p.repo == repo) <;> cases (p.path == path) <;> simp
   intro t
-  have ht : t = trace (v.table s) s s.scan G scopes repo path byte env := rfl
+  have ht : t = trace (v.table s) (v.clients s) s s.scan G scopes repo path byte env := rfl
   simp only [trace, show s.scan.placed = s.placed from rfl, fileGaps_here hs, hh] at ht
   by_cases hw : wasRead s repo path = true
   · rw [hw, ite_eq_left rfl] at ht

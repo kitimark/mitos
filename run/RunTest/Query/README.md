@@ -26,6 +26,7 @@ repositories and offsets are made up.
 | `trace-no-environment`, `trace-unknown-environment` | No target, and the environments that the snapshot names |
 | `trace-overlap` | Two calls at the position |
 | `trace-no-call`, `trace-skipped-file` | No call and no file at the position, with the gap that could hide one |
+| `trace-unread-call` | No call at the position that Mitos reads, in a file that imports a generated client. `clients` leads to each of its methods |
 | `trace-excluded-file` | A file that the policy kept from each extractor, for each reason |
 | `diagnostics` | Findings that no accepted model stands behind |
 | `impact` | The files that a change can reach, a build where it reaches none, and each kind of gap and reason |

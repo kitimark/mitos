@@ -346,6 +346,15 @@ def rpcStep (s : Nat) : Step :=
       (c[s]?.bind (·.ident)).any fun i => ('/' :: m.toList).isSuffixOf i.key.toList)
     (join := some fun c => c[s]?.bind (·.ident))
 
+/-! ## The clients of a file -/
+
+/-- From an import, which stands at 0, to each method of a generated client in the package that it names.
+They are the steps of `operation` without the call. This is no rule and answers nothing: a file can import
+the package and call no method. -/
+def Inputs.toClient (I : Inputs) : List Step :=
+  [step ["go.import"] (fun _ _ _ => true) (fun _ _ => true), I.lineStep 0, I.moduleStep 1,
+    step ["grpc.stub-method"] (I.reaches 0 0 .qualified) fun _ _ => true]
+
 /-! ## The rules -/
 
 /-- Where the generated method stands when it follows the call at once. -/

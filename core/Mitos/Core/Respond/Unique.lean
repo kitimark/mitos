@@ -415,6 +415,10 @@ theorem excluded_eq {xs ys : List Query.Excluded} (hx : Increasing Query.Exclude
     (hy : Increasing Query.Excluded.order ys) (h : ∀ a, a ∈ xs ↔ a ∈ ys) : xs = ys :=
   eq_of_pairwise (asymm_of_swap fun a b => cmp_swap a.extractor b.extractor) hx hy h
 
+theorem clients_eq {xs ys : List (List Nat)} (hx : Increasing compare xs) (hy : Increasing compare ys)
+    (h : ∀ a, a ∈ xs ↔ a ∈ ys) : xs = ys :=
+  eq_of_pairwise (asymm_of_swap fun a b => cmp_swap a b) hx hy h
+
 theorem body_eq {v : View} {s : Snapshot} {req : Request} {gs : List Gap} {b b' : Body}
     {ev ev' : List Placed} (x : BodyExact v s req gs b) (x' : BodyExact v s req gs b')
     (k : b.Ok ev gs req) (k' : b'.Ok ev' gs req) (a : Agree s ev b.refs) (a' : Agree s ev' b'.refs)
@@ -443,7 +447,8 @@ theorem body_eq {v : View} {s : Snapshot} {req : Request} {gs : List Gap} {b b' 
         excluded_eq k.2.1 k'.2.1 fun y => (x.2 y).trans (x'.2 y).symm]
     case noSite.noSite =>
       rw [k.1, k'.1, fileGaps_eq g, fileGaps_eq g',
-        excluded_eq k.2 k'.2 fun y => (x.2.2 y).trans (x'.2.2 y).symm]
+        excluded_eq k.2.1 k'.2.1 fun y => (x.2.2.1 y).trans (x'.2.2.1 y).symm,
+        clients_eq k.2.2.1 k'.2.2.1 fun y => (x.2.2.2 y).trans (x'.2.2.2 y).symm]
     case choose.choose => rw [← x, ← x']
     case site.site i fs j fs' =>
       obtain rfl : i = j := by simpa using x.1.symm.trans x'.1

@@ -169,7 +169,9 @@ def lookExcluded (j : J) : Option Excluded :=
 def lookTrace (j : J) : Option Trace := do
   match ← J.get j "kind" asStr with
   | "no_file" => return .noFile (← J.get j "gaps" (asList asNum)) (← J.get j "excluded" (asList lookExcluded))
-  | "no_site" => return .noSite (← J.get j "gaps" (asList asNum)) (← J.get j "excluded" (asList lookExcluded))
+  | "no_site" =>
+    return .noSite (← J.get j "gaps" (asList asNum)) (← J.get j "excluded" (asList lookExcluded))
+      (← J.get j "clients" (asList (asList asNum)))
   | "choose" => return .choose (← J.get j "sites" (asList asNum))
   | "site" => return .site (← J.get j "id" asNum) (← J.get j "findings" (asList lookFinding))
   | _ => none
