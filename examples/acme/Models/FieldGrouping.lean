@@ -18,4 +18,16 @@ theorem grouped_of_starts {M : Mitos.Model} {ex : Mitos.ModelExamples} {t : Mito
   .inl ⟨g, hg, a, ha, b, hb, fun e => h (by rw [e]), hat, hbt, han, hbn, .inl fun e => h (by
     simpa only [Option.map_map, Function.comp_def] using congrArg (Option.map (·.start)) e)⟩
 
+/-- Every field is grouped when, for each, some golden file holds two occurrences that take it from
+two places. `decide +kernel` checks that for all types at once. -/
+theorem grouped_of_golden {M : Mitos.Model} {ex : Mitos.ModelExamples}
+    (h : ∀ t ∈ M.types, ∀ sh ∈ t.shapes, ∀ n ∈ sh.fields, n ≠ t.site →
+      ∃ g ∈ ex.golden, ∃ a ∈ g.observations, ∃ b ∈ g.observations, a ≠ b ∧ a.type = t.name ∧
+        b.type = t.name ∧ a.names = sh.fields ∧ b.names = sh.fields ∧
+        (a.field? n).map (·.span) ≠ (b.field? n).map (·.span)) :
+    ∀ t ∈ M.types, ∀ sh ∈ t.shapes, ∀ n ∈ sh.fields, n ≠ t.site → Mitos.Grouped M ex t sh n := by
+  intro t ht sh hsh n hn hne
+  obtain ⟨g, hg, a, ha, b, hb, h1, h2, h3, h4, h5, h6⟩ := h t ht sh hsh n hn hne
+  exact .inl ⟨g, hg, a, ha, b, hb, h1, h2, h3, h4, h5, .inl h6⟩
+
 end Models

@@ -383,9 +383,8 @@ type must give it, and whether it is a gap. The module imports only `Mitos.Core`
 libraries, so a golden fact shares no definition with the model. `Models.X.Adequacy`, the only model module that imports the
 examples, proves `Models.X.model.adequate : Mitos.Model.Adequate Models.X.model
 Models.X.model.examples` (`core/Mitos/Core/ModelExamples.lean`). Write golden facts as literal
-values, field by field, with each span from `Span.after`, and check them without a `decide` that
-compares `String`s: under `--paranoid` it overflowed nanoda's stack
-(`examples/acme/Models/ToyRequire/`).
+values, field by field, with each span from `Span.after`, and check them with one `decide +kernel` for
+each golden file (`exact_of_computed` in `examples/acme/Models/GoldenExact.lean`).
 
 A model declares its observations in `types`: for each type its name, scope and site, and for each
 shape its field names and how the key is made from them. `Adequate` asks that the types are

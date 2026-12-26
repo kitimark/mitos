@@ -314,13 +314,4 @@ theorem constructs_seen {ts : List Token} {c : Nat} {n : Stretch} (h : construct
     exact ha fun m _ hm => bne_iff_ne.2 fun hc => hne ⟨m, hm, hc⟩
   · exact .inl (by simp [gapAt, h, ha, hn])
 
-/-- A golden file is exact when its observations are those of `es`, the entries at its positions. -/
-theorem exact_of_entries {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.observations = es.map Entry.observation)
-    (h : (List.range (tokens g.file.toList).length).flatMap (entriesAt (tokens g.file.toList)) = es) :
-    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  intro o
-  rw [hf, ← h]
-  simp only [model, States, List.mem_map, List.mem_flatMap, List.mem_range, eq_comm]
-
 end Models.GoGrpcClient

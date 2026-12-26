@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core
 public import Models.FieldGrouping
+public import Models.GoldenExact
 public import Models.ProtoRpc
 public import Models.ProtoRpc.Examples
 
@@ -11,69 +12,20 @@ namespace Models.ProtoRpc
 
 open Models.GoLex Models.GoPattern
 
-theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  simp only [model.examples, List.forall_mem_cons]
-  refine ⟨
-    exact_of_entries (g := twoServices)
-      [.rpc (some (27, "a.b.v1".toList)) (43, "S".toList) (53, "Get".toList),
-        .rpc (some (27, "a.b.v1".toList)) (43, "S".toList) (114, "Watch".toList),
-        .rpc (some (27, "a.b.v1".toList)) (190, "T".toList) (198, "Get".toList)] rfl ?_,
-    exact_of_entries (g := noPackage)
-      [.rpc none (8, "S".toList) (16, "Get".toList),
-        .rpc none (46, "T".toList) (54, "Put".toList)] rfl ?_,
-    exact_of_entries (g := packageAtTheEnd)
-      [.rpc (some (46, "a".toList)) (8, "S".toList) (16, "Get".toList)] rfl ?_,
-    exact_of_entries (g := spacedPackage)
-      [.gap (31, "Get".toList),
-        .gap (55, "Put".toList)] rfl ?_,
-    exact_of_entries (g := commentInPackage)
-      [.gap (36, "Get".toList)] rfl ?_,
-    exact_of_entries (g := twoPackages)
-      [.gap (38, "Get".toList)] rfl ?_,
-    exact_of_entries (g := keywordsAsNames)
-      [.rpc (some (8, "rpc.package".toList)) (106, "service".toList) (120, "rpc".toList)] rfl ?_,
-    exact_of_entries (g := hidden)
-      [.rpc (some (41, "a".toList)) (110, "S".toList) (143, "Get".toList)] rfl ?_,
-    exact_of_entries (g := packageField)
-      [.rpc (some (43, "a".toList)) (54, "S".toList) (62, "Get".toList)] rfl ?_,
-    exact_of_entries (g := otherSpaces)
-      [.rpc (some (8, "a".toList)) (19, "S".toList) (27, "Get".toList)] rfl ?_,
-    exact_of_entries (g := notInAService) [] rfl ?_,
-    exact_of_entries (g := noService) [] rfl ?_,
-    fun _ h => absurd h List.not_mem_nil⟩
-  -- Expose the source as characters before kernel reduction, which decodes its UTF-8 once.
-  all_goals
-    simp only [twoServices, noPackage, packageAtTheEnd, spacedPackage, commentInPackage, twoPackages,
-      keywordsAsNames, hidden, packageField, otherSpaces, notInAService, noService]
-    repeat rw [String.toList_ofList]
-    decide +kernel
-
-theorem declares_meant (p s m : Place) {key : String}
-    (h : key = String.ofList (("/" ++ p.2 ++ "." ++ s.2 ++ "/" ++ m.2).toList)) :
-    (declares p s m key).Meant types :=
-  ⟨congrArg some (congrArg (Mitos.Identity.mk "grpc-method") (by
-    rw [h]; simp [Place.field, String.toList_append])), rfl⟩
-
-theorem declaresBare_meant (s m : Place) {key : String}
-    (h : key = String.ofList (("/" ++ s.2 ++ "/" ++ m.2).toList)) :
-    (declaresBare s m key).Meant types :=
-  ⟨congrArg some (congrArg (Mitos.Identity.mk "grpc-method") (by
-    rw [h]; simp [Place.field, String.toList_append])), rfl⟩
-
-theorem misses_meant (m : Place) : (misses m).Meant types := ⟨rfl, rfl⟩
+theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations :=
+  exact_of_computed
+    (fun s => ((List.range (tokens s.toList).length).filterMap (entryAt (tokens s.toList))).map
+      Entry.observation)
+    (fun s o => by
+      simp only [model, States, List.mem_map, List.mem_filterMap, List.mem_range, eq_comm])
+    (by
+      repeat' refine List.forall_mem_cons.2 ⟨?_, ?_⟩
+      all_goals decide +kernel)
 
 theorem model.adequate : model.Adequate model.examples where
   typesOk := by decide
   exact := exact
-  meant := by
-    simp only [model.examples, List.forall_mem_cons, twoServices, noPackage, packageAtTheEnd,
-      spacedPackage, commentInPackage, twoPackages, keywordsAsNames, hidden, packageField,
-      otherSpaces, notInAService, noService, model, misses_meant, List.not_mem_nil, false_implies,
-      implies_true, and_true, true_and]
-    exact ⟨⟨declares_meant _ _ _ rfl, declares_meant _ _ _ rfl, declares_meant _ _ _ rfl⟩,
-      ⟨declaresBare_meant _ _ rfl, declaresBare_meant _ _ rfl⟩, declares_meant _ _ _ rfl,
-      declares_meant _ _ _ rfl, declares_meant _ _ _ rfl, declares_meant _ _ _ rfl,
-      declares_meant _ _ _ rfl⟩
+  meant := by decide +kernel
   read := by
     intro g hg o ho
     obtain ⟨e, he, rfl⟩ := (exact g hg o).2 ho
@@ -85,15 +37,7 @@ theorem model.adequate : model.Adequate model.examples where
     rintro s a b ⟨e, he, rfl⟩ ⟨e', he', rfl⟩ - h
     simp only [model, site_observation, Option.map_some, Option.some.injEq] at h
     rw [states_unique he he' h]
-  shown := by
-    intro t ht sh hsh
-    simp only [model, types, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hsh
-    · rcases hsh with rfl | rfl
-      · exact ⟨twoServices, .head _, _, .head _, rfl, rfl⟩
-      · exact ⟨noPackage, .tail _ (.head _), _, .head _, rfl, rfl⟩
-    · cases hsh
-      exact ⟨spacedPackage, .tail _ (.tail _ (.tail _ (.head _))), _, .head _, rfl, rfl⟩
+  shown := by decide +kernel
   grouped := by
     intro t ht sh hsh n hn hne
     simp only [model, types, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -114,7 +58,6 @@ theorem model.adequate : model.Adequate model.examples where
         · exact absurd rfl hne
     · cases hsh
       exact absurd (List.mem_singleton.1 hn) hne
-  told_apart := ⟨twoServices, .head _, noService, by simp only [model.examples, List.mem_cons,
-    true_or, or_true], _, .head _, fun _ h => absurd h List.not_mem_nil⟩
+  told_apart := by decide +kernel
 
 end Models.ProtoRpc
