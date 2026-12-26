@@ -138,14 +138,19 @@ def findings (T : Table) (S : Scan) (hs : List (Nat × List Held)) (ks : List En
     | none => {}
   fs.map (finish fs)
 
-def trace (T : Table) (s : Snapshot) (S : Scan) (gaps : List Gap) (scopes : List Scope)
+/-- The ways from the imports among `here`, the observations of one file, to a generated client. -/
+def clients (steps : List Rules.Step) (S : Scan) (here : List Placed) : List (List Nat) :=
+  let ix := index S.placed (steps.tail.map (·.types))
+  sortBy compare (here.flatMap fun p => (ix.chainsAt steps p).map ids)
+
+def trace (T : Table) (C : List Rules.Step) (s : Snapshot) (S : Scan) (gaps : List Gap) (scopes : List Scope)
     (repo path : String) (byte : Nat) (env : Option String) : Trace :=
   let here := S.placed.filter fun p => p.repo == repo && p.path == path
   let hides := fileGaps here gaps repo path
   let excluded := sortBy Excluded.order (excludedAt s repo path)
   if wasRead s repo path then
     match here.filter fun p => T.asks .operation p && decide (Covers p byte) with
-    | [] => .noSite hides excluded
+    | [] => .noSite hides excluded (clients C S here)
     | [p] =>
       let S' := cut scopes S
       .site p.id (findings T S' (held s S' gaps) (environments S.placed) env p)
@@ -159,10 +164,10 @@ def gapsBy (s : Snapshot) (ps : List Placed) : List Gap :=
   s.files.filterMap fileGap ++ (ps.filter (·.gap)).map (.form ·.id) ++
     if unnamed s = 0 then [] else [.unnamed (unnamed s)]
 
-def body (T : Table) (s : Snapshot) (S : Scan) (gaps : List Gap) (req : Request) : Body :=
+def body (T : Table) (C : List Rules.Step) (s : Snapshot) (S : Scan) (gaps : List Gap) (req : Request) : Body :=
   let byId := lookup (some ·.id) S.placed
   match req.query with
-  | .trace repo path byte env => .trace (trace T s S gaps req.scopes repo path byte env)
+  | .trace repo path byte env => .trace (trace T C s S gaps req.scopes repo path byte env)
   | .providers => .dependencies <| depends T S (held s S gaps) req.scopes (fun _ => true)
       (fun _ => leads T byId fun _ => true) fun _ is => is.isEmpty
   | .consumers kind key =>
@@ -192,10 +197,10 @@ def assemble (s : Snapshot) (S : Scan) (gaps : List Gap) (req : Request) (b : Bo
   let named := Std.TreeSet.ofList r.refs
   { r with evidence := S.placed.filter fun p => named.contains p.id }
 
-def answer (T : Table) (s : Snapshot) (req : Request) : Result :=
+def answer (T : Table) (C : List Rules.Step) (s : Snapshot) (req : Request) : Result :=
   let S := s.scan
   let gaps := sortBy Gap.order (gapsBy s S.placed)
-  assemble s S gaps req (body T s S gaps req)
+  assemble s S gaps req (body T C s S gaps req)
 
 /-- The types that the view needs and no extractor looks for. -/
 def missing (v : View) (s : Snapshot) : List String :=
@@ -204,7 +209,7 @@ def missing (v : View) (s : Snapshot) : List String :=
 def respond : Mitos.Respond.Responder := fun v s req =>
   if ¬ Takes req then .error ⟨.invalidRequest, "The request is not well formed."⟩
   else match missing v s with
-    | [] => .result (answer (v.table s) s req)
+    | [] => .result (answer (v.table s) (v.clients s) s req)
     | ts => .error ⟨.incompleteScan, s!"No extractor of the scan looks for {", ".intercalate ts}."⟩
 
 end Mitos.Impl.Respond

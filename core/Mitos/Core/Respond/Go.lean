@@ -50,6 +50,7 @@ theorem View.Ok.of_dependencies {v : View} {s : Snapshot} (table : (v.table s).O
     (rests : (v.table s).restsOn .dependency = [])
     (subjects : ∀ p, (v.table s).asks .dependency p = true →
       p.gap = false ∧ p.obs.type ∈ v.needs)
+    (clients : v.clients s = [])
     (needs : ∀ st ∈ ((v.table s).paths .dependency).flatten ++
       ((v.table s).debts .dependency).flatMap (·.ways.flatten),
       ∀ ty ∈ st.types ++ st.gaps, ty ∈ v.needs) : v.Ok s := by
@@ -71,6 +72,7 @@ theorem View.Ok.of_dependencies {v : View} {s : Snapshot} (table : (v.table s).O
         by_cases h : q = .dependency
         · subst h; exact needs
         · simp [Rules.Table.paths, (none q h).1, (none q h).2.1]
+      clients := by simp [clients]
       rests := fun t e q hq h q' => ?_
       debts := fun e => ⟨by simp [(none .registrations nofun).2.1], fun q _ => by
         simp [(none .definitions nofun).2.1]⟩
@@ -98,7 +100,7 @@ def Go.view : View where
   needs   := ["go.requirement", "go.import", "go.env-read", "gha.uses", "go.module"]
 
 theorem Go.view_ok (s : Snapshot) : Go.view.Ok s := by
-  refine .of_dependencies Rules.Go.table_ok (fun q hq => ?_) rfl (fun p h => ?_) ?_
+  refine .of_dependencies Rules.Go.table_ok (fun q hq => ?_) rfl (fun p h => ?_) rfl ?_
   · cases q <;> first | exact absurd rfl hq | exact ⟨rfl, rfl, fun _ => rfl⟩
   · simp only [Go.view, Rules.Go.table, Bool.and_eq_true, Bool.not_eq_true'] at h
     refine ⟨h.1.2, ?_⟩

@@ -23,6 +23,8 @@ def traceView : View where
   table _ := { trace with asks := fun q p => trace.asks q p && !p.gap }
   needs := ["call", "client", "import", "wire", "rpc", "registration", "handler", "workload",
     "binding", "connection", "binding.unsupported", "registration.unsupported"]
+  clients _ := [plain { types := ["import"] },
+    plain { types := ["wire"], ok := fun c p => Has p "package" (field c 0 "package") }]
 
 theorem gives_iff {s : Snapshot} {S : Scan} {t : Topic} {env : Option String} {p : Placed}
     {d : Derivation} : Gives (traceView.table s) S t env p d ↔ ∃ q ∈ question t env,
@@ -43,6 +45,7 @@ theorem traceView_ok (s : Snapshot) : traceView.Ok s where
     cases q <;> simp [traceView, trace, Table.paths, regDebt, defDebt, regSteps, opSteps, destSteps,
       sourceSteps, callStep, clientStep, importStep, wireStep, rpcStep, regStep, handlerStep,
       workloadStep, bindingStep, connectionStep, plain]
+  clients := by simp [traceView, plain]
   rests t env q hq h q' := by
     cases t <;> cases env <;> simp [question] at hq <;> subst hq <;>
       simp [traceView, trace, Topic.restsOn, question] at h ⊢ <;> grind

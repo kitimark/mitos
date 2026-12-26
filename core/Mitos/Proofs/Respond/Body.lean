@@ -90,7 +90,7 @@ theorem countP_false {α : Type} (l : List α) : l.countP (fun _ => false) = 0 :
 
 theorem body_right (hs : s.Ok) (hv : v.Ok s) (hG : ∀ g ∈ G, g ∈ gapsOf s) (req : Query.Request)
     (hq : req.query.aboutImports = false) :
-    BodyRight v s G req (body (v.table s) s s.scan G req) := by
+    BodyRight v s G req (body (v.table s) (v.clients s) s s.scan G req) := by
   have h := seen_whole hs hv hG
   obtain ⟨snap, q, scopes⟩ := req
   cases q with
@@ -105,8 +105,16 @@ theorem body_right (hs : s.Ok) (hv : v.Ok s) (hG : ∀ g ∈ G, g ∈ gapsOf s) 
       · exact (Mitos.Respond.fileGaps_eq hg' repo path).symm
       · have := Mitos.Respond.wasRead_of_placed (he p hp)
         rw [hr, hpa, hw] at this; cases this
-    · refine ⟨⟨hw, hn, fun _ => ha⟩, List.nil_subset _, by simp [Body.premises], fun ev he ha' hg' => ?_⟩
-      exact ⟨(Mitos.Respond.fileGaps_eq hg' repo path).symm, sortBy_increasing _⟩
+    · refine ⟨⟨hw, hn, fun _ => ha, fun _ => mem_clients⟩, fun i hi => ?_, fun i hi => ?_,
+        fun ev _ ha' hg' => ⟨(Mitos.Respond.fileGaps_eq hg' repo path).symm, sortBy_increasing _,
+          sortBy_increasing _, fun c hc => ?_⟩⟩
+      · obtain ⟨c, hc, hi⟩ := List.mem_flatten.1 hi
+        obtain ⟨y, hy, rfl, -⟩ := (clients_of (mem_clients.1 hc)).2 i hi
+        exact List.mem_map_of_mem hy
+      · obtain ⟨c, hc, hi⟩ := List.mem_flatten.1 hi
+        exact (clients_of (mem_clients.1 hc)).2 i hi
+      · obtain ⟨p, hp, hr, hpa, hh⟩ := (clients_of (mem_clients.1 hc)).1
+        exact ⟨p.id, hh, p, look_ev hs ha' hp (List.mem_flatten.2 ⟨c, hc, List.mem_of_mem_head? hh⟩), hr, hpa⟩
     · refine ⟨⟨hn, site_exact hc hp⟩, ?_, ?_, fun ev _ ha' _ => site_ok hc hp hr hpa hcv ha'⟩
       · intro i hi
         rcases List.mem_cons.1 hi with rfl | hi

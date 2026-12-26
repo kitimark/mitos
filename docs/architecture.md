@@ -366,7 +366,7 @@ The schema is `encode` in `core/Mitos/Core/Query/Schema.lean`, and
 | query | `kind`, then `repo`, `path`, `byte`, `env`? (`trace`), `ident_kind`?, `key` (`consumers`), `consumer`, `provider` (`explain`), `subject`, `context`? (`impact`), or `start`, `finish`, `steps`?, `context`? (`path`) |
 | subject of `impact` | `kind`, then `file` (`file`) or `repo` (`repository`) |
 | answer | `kind`, then `trace`, `contexts`, `answers` (`imports`), or `providers`, `findings`, `unlisted`, and `edges` for a graph |
-| trace | `kind`, then `gaps`, `excluded` (`no_file`, `no_site`), `sites` (`choose`), or `id`, `findings` (`site`) |
+| trace | `kind`, then `gaps`, `excluded` (`no_file`, `no_site`), `clients` (`no_site`), `sites` (`choose`), or `id`, `findings` (`site`) |
 | finding | `question`, `subject`, `env`?, `outcome`, `answers`, `reasons`, `gaps` |
 | answer of a finding | `value`, `witnesses` |
 | value | `kind`, then `id` (`occurrence`), `name` (`operation`, `definition`), `id`, `program`? (`registration`), `env`, `service` (`destination`), `program`, `definition` (`source`), or `repo`, `path` (`file`) |
@@ -394,6 +394,10 @@ The answers of `impact` and `path` have [objects of their own](#answers-about-le
 - **An occurrence id is no position.** Look it up by the `id` of an entry of `evidence`. A finding's
   `subject`, each `providers`, `sites` and `support`, and the `id` of a trace, a value and a `form`
   gap hold occurrence ids.
+- **`clients` is a warning and no answer.** It is empty unless the file of a `no_site` imports a generated gRPC client.
+  Each entry is a list of occurrence ids: the import, a line of a `go.mod`, the module and a method of the client. A call of that
+  method can stand at the position in a form that no extractor reads. Compare the name there with the field `method`.
+  An empty list does not say that no call is there, since the scan may not hold the generated code, or the import may not lead to it.
 - A finding's `gaps` and a trace's `gaps` are positions in `coverage.gaps`. A diagnostic's `place`, `places`, `subject` and `start` are
   positions in its own `places`, all counted from zero.
 - Numbers are integers up to 2^53 − 1. Offsets and lengths count UTF-8 bytes.

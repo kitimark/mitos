@@ -46,7 +46,8 @@ def Finding.refs (f : Finding) : List Nat :=
     f.reasons.flatMap Reason.refs
 
 def Trace.refs : Trace → List Nat
-  | .noFile .. | .noSite .. => []
+  | .noFile .. => []
+  | .noSite _ _ clients => clients.flatten
   | .choose sites => sites
   | .site i fs => i :: fs.flatMap Finding.refs
 
@@ -79,7 +80,8 @@ def Dependencies.premises (d : Dependencies) : List Nat :=
   d.providers ++ d.findings.flatMap Finding.premises
 
 def Body.premises : Body → List Nat
-  | .trace (.noFile ..) | .trace (.noSite ..) => []
+  | .trace (.noFile ..) => []
+  | .trace (.noSite _ _ clients) => clients.flatten
   | .trace (.choose sites) => sites
   | .trace (.site i fs) => i :: fs.flatMap Finding.premises
   | .dependencies d | .graph d _ => d.premises
@@ -350,7 +352,10 @@ def Trace.Ok (ev : List Placed) (gaps : List Gap) (scopes : List Scope) (repo pa
     (byte : Nat) (env : Option String) : Trace → Prop
   | .noFile gs xs => gs = fileGaps ev gaps repo path ∧ Increasing Excluded.order xs ∧
       ∀ p ∈ ev, p.repo = repo → p.path ≠ path
-  | .noSite gs xs => gs = fileGaps ev gaps repo path ∧ Increasing Excluded.order xs
+  | .noSite gs xs cs => gs = fileGaps ev gaps repo path ∧ Increasing Excluded.order xs ∧
+      Increasing compare cs ∧
+      -- A client is one that this file uses, and not one of another file.
+      ∀ c ∈ cs, ∃ i ∈ c.head?, ∃ p ∈ look ev i, p.repo = repo ∧ p.path = path
   | .choose sites => 2 ≤ sites.length ∧ sites.Pairwise (· < ·) ∧ ∀ i ∈ sites, At ev repo path byte i
   | .site i fs =>
     At ev repo path byte i ∧ fs.map (·.topic) = Topic.ofTrace ∧

@@ -187,6 +187,21 @@ theorem lacking_refused : ∀ x ∈ [(["rpc"], ["s.proto"]), (["handler"], ["h.g
 
 theorem shop_covered : Covered traceView shop := by decide +kernel
 
+/-- A trace of a byte of `path` at which no call stands, with the clients `cs`. -/
+def noCall (path : String) (cs : List (List Nat)) : Result :=
+  result shop (.trace "shop" path 1000 none) (.trace (.noSite [] [] cs)) 6 []
+
+/-- A file that imports a generated client says so, and names its method. One that does not has none. -/
+theorem noCall_right : Right traceView shop (noCall "shop.go" []).request (noCall "shop.go" [[2, 4]]) ∧
+    Right traceView shop (noCall "h.go" []).request (noCall "h.go" []) := by decide +kernel
+
+/-- "No call" alone is well formed and wrong there. So is a warning in the file without the import, half a
+support, and a client beside those that the file uses. -/
+theorem noCall_wrong : ¬ Right traceView shop (noCall "shop.go" []).request (noCall "shop.go" []) ∧
+    (noCall "shop.go" []).Ok ∧
+    ∀ x ∈ [("h.go", [[2, 4]]), ("shop.go", [[2]]), ("shop.go", [[2, 4], [7, 4]]), ("north.go", [[2, 4]])],
+      ¬ Right traceView shop (noCall x.1 []).request (noCall x.1 x.2) := by decide +kernel
+
 /-- `shop`, and a file of the policy's choice that only `X` was kept from. -/
 def withVendor : Snapshot :=
   { shop with files := shop.files ++ [⟨some "X", "shop", "vendor/v.go", .excluded .vendored⟩] }
@@ -223,7 +238,7 @@ def wrongTraces : List Result :=
     result shop (ask (some "prod")) (.trace (.site 0 fs)) 6 []
   let target := one .destination (some "prod") "trace.destination" (.destination "prod" "north")
     [0, 1, 3, 9, 11]
-  [result shop (ask (some "prod")) (.trace (.noSite [] [])) 6 [],
+  [result shop (ask (some "prod")) (.trace (.noSite [] [] [])) 6 [],
     result shop (ask (some "prod")) (.trace (.noFile [] [])) 6 [],
     site (shared ++ [target, none_ .source [.noRule] (some "prod")]),
     site (shared ++ [none_ .destination [.noRule] (some "prod"),

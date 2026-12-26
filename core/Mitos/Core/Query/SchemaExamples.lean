@@ -175,7 +175,8 @@ def files : List (String × Response) :=
     ("trace-overlap", .result overlap),
     ("trace-skipped-file", .result (tooLarge [0])),
     ("trace-two-registrations", .result twoRegistrations),
-    ("trace-unknown-environment", .result unknownEnv)]
+    ("trace-unknown-environment", .result unknownEnv),
+    ("trace-unread-call", .result (unread toApi))]
 
 /-- Twelve levels hold every example, the deepest being a witness of a trace. -/
 theorem files_ok : ∀ f ∈ files, f.2.Ok ∧ (encode f.2).Fits ⟨12, maxNumber⟩ := by decide +kernel

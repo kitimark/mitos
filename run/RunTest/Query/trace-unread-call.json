@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "trace", "repo": "shop", "path": "main.go", "byte": 200},
+      "scopes": ["runtime"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "trace",
+      "trace": {
+        "kind": "no_site",
+        "gaps": [],
+        "excluded": [],
+        "clients": [[2, 6, 9, 12], [2, 6, 9, 13]]
+      }
+    },
+    "coverage": {"read": 3, "excluded": 0, "gaps": []},
+    "evidence": [
+      {
+        "id": 2,
+        "repo": "shop",
+        "rev": "c0ffee",
+        "path": "main.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.import"},
+        "type": "go.import",
+        "unsupported": false,
+        "site": {"start": 5, "len": 5},
+        "fields": [
+          {"name": "package", "start": 5, "len": 5, "text": "x/api"}
+        ]
+      },
+      {
+        "id": 6,
+        "repo": "shop",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.requirement"},
+        "type": "go.requirement",
+        "unsupported": false,
+        "site": {"start": 20, "len": 5},
+        "fields": [
+          {"name": "module", "start": 20, "len": 5, "text": "x/api"}
+        ]
+      },
+      {
+        "id": 9,
+        "repo": "api",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "go.module"},
+        "type": "go.module",
+        "unsupported": false,
+        "site": {"start": 7, "len": 5},
+        "fields": [
+          {"name": "module", "start": 7, "len": 5, "text": "x/api"}
+        ]
+      },
+      {
+        "id": 12,
+        "repo": "api",
+        "rev": "c0ffee",
+        "path": "s_grpc.pb.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "grpc.stub-method"},
+        "type": "grpc.stub-method",
+        "unsupported": false,
+        "site": {"start": 30, "len": 5},
+        "fields": [
+          {"name": "method", "start": 30, "len": 5, "text": "Check"},
+          {"name": "constructor", "start": 10, "len": 10, "text": "NewSClient"},
+          {"name": "operation", "start": 50, "len": 10, "text": "/s.S/Check"}
+        ]
+      },
+      {
+        "id": 13,
+        "repo": "api",
+        "rev": "c0ffee",
+        "path": "s_grpc.pb.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "grpc.stub-method"},
+        "type": "grpc.stub-method",
+        "unsupported": false,
+        "site": {"start": 130, "len": 5},
+        "fields": [
+          {"name": "method", "start": 130, "len": 5, "text": "Watch"},
+          {"name": "constructor", "start": 10, "len": 10, "text": "NewSClient"},
+          {"name": "operation", "start": 150, "len": 10, "text": "/s.S/Watch"}
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

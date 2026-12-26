@@ -137,8 +137,9 @@ def jExcluded (x : Excluded) : J :=
 def jTrace : Trace → J
   | .noFile gs xs =>
     .obj [("kind", .str "no_file"), ("gaps", jNums gs), ("excluded", .arr (xs.map jExcluded))]
-  | .noSite gs xs =>
-    .obj [("kind", .str "no_site"), ("gaps", jNums gs), ("excluded", .arr (xs.map jExcluded))]
+  | .noSite gs xs cs =>
+    .obj [("kind", .str "no_site"), ("gaps", jNums gs), ("excluded", .arr (xs.map jExcluded)),
+      ("clients", .arr (cs.map jNums))]
   | .choose ss => .obj [("kind", .str "choose"), ("sites", jNums ss)]
   | .site i fs => .obj [("kind", .str "site"), ("id", .num i), ("findings", .arr (fs.map jFinding))]
 

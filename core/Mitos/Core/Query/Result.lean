@@ -132,8 +132,10 @@ inductive Trace where
   that is not there. -/
   | noFile (gaps : List Nat) (excluded : List Excluded)
   /-- No call is at the position, as far as the file was read. An excluded extractor could have found
-  one. -/
-  | noSite (gaps : List Nat) (excluded : List Excluded)
+  one. An extractor does not read every form of a call either. So each of `clients` goes from an import of
+  the file to a method of a generated client in the package that it names, by the ids of its observations.
+  A call of such a method can stand here unread. None of them says that one does. -/
+  | noSite (gaps : List Nat) (excluded : List Excluded) (clients : List (List Nat))
   /-- Two or more calls are at the position. -/
   | choose (sites : List Nat)
   | site (id : Nat) (findings : List Finding)

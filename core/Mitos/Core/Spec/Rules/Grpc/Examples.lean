@@ -688,6 +688,32 @@ theorem gap_types :
       (table inputs).asks .operation { s with gap := true } = false := by
   decide +kernel
 
+/-! ## The clients of a file -/
+
+/-- The clients that the import `i` leads to. -/
+def clientsOf (I : Inputs) (ps : List Placed) (i : Placed) : List (List Nat) :=
+  (chainsAt ps I.toClient i).map ids
+
+/-- A file that gets its client from another function, a field or a parameter has the import and no call.
+The import leads to the method. One of another package leads to none, and nothing else starts a chain. -/
+theorem clients_without_a_call :
+    let ps := without [0]
+    let i := import_ 1 "shop" "cmd/main.go" "x.test/api/status" (some "pb")
+    clientsOf inputs ps i = [[1, 2, 3, 4]] ∧
+      clientsOf inputs (import_ 40 "shop" "cmd/main.go" "x.test/api/status" :: ps)
+        (import_ 40 "shop" "cmd/main.go" "x.test/api/status") = [[40, 2, 3, 4]] ∧
+      clientsOf inputs ps (import_ 40 "shop" "cmd/main.go" "x.test/api") = [] ∧
+      clientsOf inputs ps (import_ 40 "shop" "cmd/main.go" "context") = [] ∧ clientsOf inputs base s = [] := by
+  decide +kernel
+
+/-- An import leads nowhere without the generated code, its module or the line of the `go.mod`, and with
+another release than the required one. So no client is no sign that the file makes no call. -/
+theorem clients_need_the_scan :
+    let i := import_ 1 "shop" "cmd/main.go" "x.test/api/status" (some "pb")
+    (∀ n ∈ [2, 3, 4], clientsOf inputs (without [n]) i = []) ∧
+      clientsOf { inputs with release := fun _ => none } base i = [] := by
+  decide +kernel
+
 /-! ## Withdrawal -/
 
 /-- Without one observation the answers are those that did not use it. With the requirement of the shop
