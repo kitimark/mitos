@@ -1,17 +1,26 @@
 package main
 
-import "strconv"
+import (
+	"go/ast"
+	"go/token"
+	"strconv"
+)
 
 func goImport(file string) ([]Observation, error) {
 	f, err := parseGo(file)
 	if err != nil {
 		return nil, err
 	}
-	var observations []Observation
+	observations, _, err := importsIn(f)
+	return observations, err
+}
+
+// importsIn also gives the first byte of each path's literal.
+func importsIn(f *ast.File) (observations []Observation, at []token.Pos, _ error) {
 	for _, spec := range f.Imports {
 		path, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var fields []Field
 		if spec.Name != nil {
@@ -19,6 +28,7 @@ func goImport(file string) ([]Observation, error) {
 		}
 		fields = append(fields, Field{"package", path})
 		observations = append(observations, Observation{"go.import", fields})
+		at = append(at, spec.Path.Pos())
 	}
-	return observations, nil
+	return observations, at, nil
 }
