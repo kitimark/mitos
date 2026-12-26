@@ -47,9 +47,9 @@ switched off. "It does not work, because" is a good result.
 To keep a result, start a new branch from `main`, bring over what you need and follow the rules
 below. Whoever wrote a model in an experiment is still its writer, so another agent reviews it.
 
-These hold on every branch: `CLAUDE.md`, Attribution; no key, token or ID; no push to another
-agent's branch; Fable only when the owner asks; and what stays with the user outside the repo
-(kitimark-mode).
+These hold on every branch: `CLAUDE.md`, Attribution; no key, token or ID; no push to a
+branch that another agent works on; Fable only when the owner asks; and what stays with the user
+outside the repo (kitimark-mode).
 
 ### Ordinary changes
 
@@ -66,8 +66,8 @@ comment pass, watcher or coordinator handoff is required for ordinary work.
 
 Fix failing checks and blocking findings on the same PR. For example, if a CLI regression
 still fails on the third push, the implementer reproduces it and continues. A helper returns
-the failing command and output to that same implementer. Outside agents follow the same rule
-on their own branches (#514). If scope grows, name the blocker and separate unrelated work. File a
+the failing command and output to that same implementer. Every agent follows the same rules,
+from any provider (#514). If scope grows, name the blocker and separate unrelated work. File a
 follow-up only for a concrete outstanding risk. Ask the owner for reserved decisions.
 A third iteration needs no new assignment or paperwork. No round count waives a check or
 forces a handoff.
@@ -128,7 +128,7 @@ of its own.
 
 The implementer works within the issue's scope and may edit their branch and PR. Set the labels
 and the milestone that fit, but not `landing:queue`, `landing:now` or `conflict`, which Land keeps.
-Never push to another agent's branch.
+Push to another agent's branch only after you take over its PR (kitimark-mode, Taking over a PR).
 A verifier checks a head they did not write. Answer every review thread.
 
 Use GitHub's native squash merge by default for a current PR with `gate` and every other required
