@@ -14,7 +14,8 @@ an agent's output tokens by about 45% when it was complete and saved little when
 every agent rechecked it. So completeness comes first, and a spike with a stop rule comes before the feature.
 
 **Result, 26 Dec.** Spike 1 ran and hit its stop rule. The answer missed uses without saying so.
-Section 9 has the numbers and what they leave open. Sections 3 to 6 stand as they were written before it.
+Section 9 has the numbers. A smaller claim then passed on 20 fresh names (section 10). Sections 3 to 6
+stand as they were written before both.
 
 ## 1. What agents do today
 
@@ -288,8 +289,8 @@ result, and it should be a third arm of spike 2.
 
 ## 8. Decisions for the owner
 
-1. Run spike 1, or stop here. *Done: it ran and hit its stop rule.* The open question is now whether to
-   accept a smaller claim (section 9). The recommendation is to build nothing.
+1. Run spike 1, or stop here. *Done: it hit its stop rule, and a smaller claim then passed.* The open
+   question is now whether to go on to spike 3 (section 10). Nothing should be built before it.
 2. Whether #1392 should lead with this question. Its labels already cover most of the kinds of use.
 3. Whether a separate local program is acceptable (5.4).
 4. #1620 can land on its own merits. Nothing here depends on it.
@@ -361,8 +362,52 @@ two new scans. The answer would have to state that tactics can also unfold `d` u
 such a proof, the build fails there, so an agent hears about it another way. In the 1,016 pairs, 965 users are
 theorems. That is an argument, not a measurement.
 
-**Recommendation.** Do not start spike 2, and do not build `mitos impact <declaration>` on claim (C). If the
-smaller claim is enough for you, the next step is the fresh sample, still outside Mitos. Otherwise end here.
+**Recommendation.** Do not start spike 2, and do not build `mitos impact <declaration>` on claim (C). The
+owner then asked to try the smaller claim, which section 10 reports.
 
 Limits: one repository, one Lean version, one model for both scans, and 20 names. The collector is not in this
 repository, as it was only a probe.
+
+## 10. The smaller claim
+
+> **(C′)** The list holds every declaration whose **source or finished term** uses `d`, and it always says that a
+> tactic can also use or unfold `d` without a trace in either.
+
+**Verdict: it held.** On 20 fresh names, two blind scans each found the same 221 uses, and the tool listed
+all 221. It listed nothing that is not a use.
+
+### How it was tested
+
+1. **Whole repository first.** The first scan's own walk over the compiled terms gave 46,760 pairs of user and
+   target. Comparing all of them with the tool found two more gaps that the first 20 names had not shown:
+   matches inside the statement of a type, and helpers shared by mutually recursive definitions. Both were fixed,
+   which also removed 123 wrong pairs that credited a definition with what its mutual partner uses. The 50 pairs still missing come only from what Lean generates for every type, such as recursors and `sizeOf`.
+2. **Then freeze, then draw.** The definition of a use and the tool were fixed before the draw. Seed 20261228 drew ten
+   names from all declarations, five from structures and inductives, and five whose last name part is in the
+   text at least five times. No name from an earlier draw could come up.
+3. **Two new scans.** Two agents who saw neither the tool nor the earlier work built their own. Both also
+   recompiled every file and read the terms of the unnamed examples.
+
+The definition is narrower than in section 9. A use that only a tactic made no longer counts, and neither
+does what Lean generates for every type.
+
+The tool splits a derived instance into its parts, and names two uses differently from the scans: one instance
+by its method, and one `variable` command by its next line. Those rows were matched by hand.
+
+### What the answer still cannot see
+
+- **Tactics.** The 1,016 pairs of section 9 stay invisible. The answer says so once, not per name.
+- **Unnamed examples.** Lean keeps no finished term for them, so only the names in their text are seen. There are
+  50 in 4 files, and the answer gives that count. No scan found one that uses a drawn name.
+- **Macros.** A name inside a tactic macro can leave no trace where the macro is used. The answer warns on the
+  names that this or a simp lemma proved by `rfl` can hit: 23 of 4,699 declarations.
+
+Collecting took 10.2 s after a build, and two runs gave the same output (one of them timed).
+
+### What it does not show
+
+Whether an agent trusts (C′) enough to stop checking is not tested. In comparison 4, all three
+agents checked the prototype against their own scan, and (C′) carries a fixed hedge. The limits of section 9 also apply here.
+
+**Recommendation.** Run spike 3 before spike 2, and build nothing yet. Spike 3 asks whether agents miss places in real
+changes. It can end the work, and it needs about 20 agent runs, where spike 2 needs 50 or more.
