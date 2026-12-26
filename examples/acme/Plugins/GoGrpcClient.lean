@@ -4,6 +4,7 @@ public import Mitos.Core
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 public import Models.GoGrpcClient
+public import Plugins.Shared.Go.Brackets
 public import Plugins.Shared.Go.Rows
 
 public section
@@ -32,7 +33,8 @@ Go accepts, a second `x :=` in the same block is such a use, so the walks do not
 namespace GoGrpcClient
 
 open Models.GoLex Models.GoPattern Models.GoScope Models.GoGrpcClient
-open Shared.Go (readTokens readTokens_eq size size_eq row row_eq after after_eq isCalled isCalled_eq
+open Shared.Go (Brackets brackets brackets_right close_bounds close_end readTokens readTokens_eq
+  size size_eq row row_eq after after_eq isCalled isCalled_eq
   text text_eq)
 
 /-! ## What one pass over the tokens finds -/
@@ -40,10 +42,8 @@ open Shared.Go (readTokens readTokens_eq size size_eq row row_eq after after_eq 
 /-- What the model looks up by walking the tokens. -/
 structure Index where
   toks : Array Token
-  /-- `close` at each position. -/
-  closes : Array (Option Nat)
-  /-- The first comma of the list at each position. -/
-  commas : Array (Option Nat)
+  /-- `close` and the first comma of the list at each position. -/
+  ends : Brackets
   /-- For each position, the last end of the interface bodies that start before it. -/
   bodies : Array Nat
   /-- The end of each `func (…` outside of brackets, with the first position that has it. -/
@@ -69,32 +69,12 @@ def namedAt (a : Array Token) (i : Nat) : Bool :=
     decide ("New".toList.length + "Client".toList.length < t.text.length)
   | none => false
 
-/-- From the last token to the first: `close` and the first comma at the position after, the same
-two after each bracket that closes one of a position before, and the values so far. -/
-def closesLoop (a : Array Token) : Nat → Option Nat → Option Nat → List (Option Nat × Option Nat) →
-    List (Option Nat) → List (Option Nat) → List (Option Nat) × List (Option Nat)
-  | 0, _, _, _, cls, cms => (cls, cms)
-  | i + 1, cl, cm, st, cls, cms =>
-    match a[i]? with
-    | none => (cls, cms)
-    | some t =>
-      if isOpen t then
-        match st with
-        | [] => closesLoop a i none none [] (none :: cls) (none :: cms)
-        | (x, y) :: st => closesLoop a i x y st (x :: cls) (y :: cms)
-      else if isClose t then
-        closesLoop a i (some i) none ((cl, cm) :: st) (some i :: cls) (none :: cms)
-      else
-        let cl := if t.isWord "case" || t.isWord "default" then some i else cl
-        let cm := if t.isPunct ',' then some i else cm
-        closesLoop a i cl cm st (cl :: cls) (cm :: cms)
-
-def bodiesLoop (a : Array Token) (cl : Array (Option Nat)) :
+def bodiesLoop (a : Array Token) (cl : Brackets) :
     List Token → Nat → Nat → Array Nat → Array Nat
   | [], _, _, out => out
   | _ :: rest, i, z, out =>
     bodiesLoop a cl rest (i + 1)
-      (if row a i [.word "interface", .punct '{'] then max z (cl[i + 2]?.join.getD 0) else z)
+      (if row a i [.word "interface", .punct '{'] then max z ((cl.close (i + 2)).getD 0) else z)
       (out.push z)
 
 /-- Keep the first position for each end. -/
@@ -103,19 +83,19 @@ def noteFirst (m : Std.HashMap Nat Nat) (z : Option Nat) (i : Nat) : Std.HashMap
   | some z => m.insertIfNew z i
   | none => m
 
-def receiversLoop (a : Array Token) (cl : Array (Option Nat)) :
+def receiversLoop (a : Array Token) (cl : Brackets) :
     List Token → Nat → Int → Std.HashMap Nat Nat → Std.HashMap Nat Nat
   | [], _, _, m => m
   | t :: rest, i, d, m =>
     receiversLoop a cl rest (i + 1) (if isOpen t then d + 1 else if isClose t then d - 1 else d)
-      (if row a i [.word "func", .punct '('] && d == 0 then noteFirst m cl[i + 2]?.join i else m)
+      (if row a i [.word "func", .punct '('] && d == 0 then noteFirst m (cl.close (i + 2)) i else m)
 
-def groupsLoop (a : Array Token) (cl : Array (Option Nat)) :
+def groupsLoop (a : Array Token) (cl : Brackets) :
     List Token → Nat → Std.HashMap Nat Nat → Std.HashMap Nat Nat
   | [], _, m => m
   | _ :: rest, i, m =>
     groupsLoop a cl rest (i + 1)
-      (if row a i [.word "const", .punct '('] then noteFirst m cl[i + 2]?.join i else m)
+      (if row a i [.word "const", .punct '('] then noteFirst m (cl.close (i + 2)) i else m)
 
 def takenLoop (a : Array Token) : List Token → Nat → Std.HashSet (List Char) →
     Std.HashSet (List Char)
@@ -141,12 +121,10 @@ def nextsLoop (a : Array Token) : Nat → Std.HashMap (List Char) Nat → List (
         nextsLoop a i (if after a i (.punct '.') then m else m.insert t.text i) (none :: out)
 
 def index (a : Array Token) : Index :=
-  let cs := closesLoop a a.size none none [] [] []
-  let cl := cs.1.toArray
+  let cl := brackets a
   let ts := a.toList
   { toks := a
-    closes := cl
-    commas := cs.2.toArray
+    ends := cl
     bodies := bodiesLoop a cl ts 0 0 Array.empty
     receivers := receiversLoop a cl ts 0 0 Std.HashMap.emptyWithCapacity
     groups := groupsLoop a cl ts 0 Std.HashMap.emptyWithCapacity
@@ -157,15 +135,9 @@ def index (a : Array Token) : Index :=
 
 namespace Index
 
-def closeAt (x : Index) (i : Nat) : Option Nat := x.closes[i]?.join
+def closeAt (x : Index) (i : Nat) : Option Nat := x.ends.close i
 
-def argumentAt (x : Index) (i : Nat) : Nat → Option Nat
-  | 0 => match x.toks[i]? with
-    | some t => if isClose t then none else some i
-    | none => some i
-  | k + 1 => match x.commas[i]?.join with
-    | some a => argumentAt x (a + 1) k
-    | none => none
+def argumentAt (x : Index) (i k : Nat) : Option Nat := x.ends.argument x.toks i k
 
 def declaredAt (x : Index) (n : Nat) : Bool :=
   after x.toks n (.word "func") ||
@@ -372,110 +344,6 @@ theorem namedAt_eq (a : Array Token) (i : Nat) :
   rw [Array.getElem?_toList]
   cases a[i]? <;> rfl
 
-/-- What `closesLoop` holds at position `i`. -/
-structure Closing (ts : List Token) (i : Nat) (cl cm : Option Nat)
-    (st : List (Option Nat × Option Nat)) : Prop where
-  close : closeFrom (ts.drop i) i 0 = cl
-  comma : commaFrom (ts.drop i) i 0 = cm
-  outer : ∀ d, closeFrom (ts.drop i) i (d + 1) = st[d]?.bind (·.1) ∧
-    commaFrom (ts.drop i) i (d + 1) = st[d]?.bind (·.2)
-
-theorem values_cons {n i : Nat} (f : Nat → Option Nat) (h : i < n) :
-    (List.range' i (n - i)).map f = f i :: (List.range' (i + 1) (n - (i + 1))).map f := by
-  rw [show n - i = (n - (i + 1)) + 1 by omega, List.range'_succ, List.map_cons]
-
-theorem values_get {n : Nat} (f : Nat → Option Nat) (i : Nat) (h : n ≤ i → f i = none) :
-    ((List.range' 0 (n - 0)).map f).toArray[i]?.join = f i := by
-  rw [List.getElem?_toArray, List.getElem?_map]
-  rcases Nat.lt_or_ge i n with hi | hi
-  · rw [List.getElem?_range' (by omega)]
-    simp
-  · rw [List.getElem?_eq_none (by simp; omega), h hi]
-    rfl
-
-def commaAt (ts : List Token) (i : Nat) : Option Nat := commaFrom (ts.drop i) i 0
-
-/-- `close` at each position from `i` on. -/
-def closesFrom (ts : List Token) (i : Nat) : List (Option Nat) :=
-  (List.range' i (ts.length - i)).map (close ts)
-
-def commasFrom (ts : List Token) (i : Nat) : List (Option Nat) :=
-  (List.range' i (ts.length - i)).map (commaAt ts)
-
-theorem closesLoop_eq (a : Array Token) (i : Nat) (hi : i ≤ a.toList.length) (cl cm : Option Nat)
-    (st : List (Option Nat × Option Nat)) (h : Closing a.toList i cl cm st) :
-    closesLoop a i cl cm st (closesFrom a.toList i) (commasFrom a.toList i) =
-      (closesFrom a.toList 0, commasFrom a.toList 0) := by
-  induction i generalizing cl cm st with
-  | zero => simp only [closesLoop]
-  | succ i ih =>
-    have hlt : i < a.toList.length := hi
-    have hd := List.drop_eq_getElem_cons hlt
-    obtain ⟨h1, h2, h3⟩ := h
-    have hcl : closesFrom a.toList i = _ := values_cons (close a.toList) hlt
-    have hcm : commasFrom a.toList i = _ := values_cons (commaAt a.toList) hlt
-    rw [← closesFrom] at hcl
-    rw [← commasFrom] at hcm
-    rw [close, hd, closeFrom, h1] at hcl
-    rw [commaAt, hd, commaFrom, h2] at hcm
-    unfold closesLoop
-    rw [← Array.getElem?_toList, List.getElem?_eq_getElem hlt]
-    simp only
-    generalize a.toList[i] = t at hd hcl hcm
-    by_cases ho : isOpen t = true
-    · simp only [ho, ite_true, (h3 0).1, (h3 0).2] at hcl hcm ⊢
-      match st with
-      | [] =>
-        simp only [List.getElem?_nil, Option.bind_none] at hcl hcm ⊢
-        rw [← hcl, ← hcm]
-        refine ih (by omega) _ _ _ ⟨?_, ?_, fun d => ?_⟩
-        · rw [hd, closeFrom, ite_eq_left ho, (h3 0).1]; rfl
-        · rw [hd, commaFrom, ite_eq_left ho, (h3 0).2]; rfl
-        · rw [hd, closeFrom, commaFrom, ite_eq_left ho, ite_eq_left ho, (h3 _).1, (h3 _).2]
-          exact ⟨rfl, rfl⟩
-      | (x, y) :: st =>
-        simp only [List.getElem?_cons_zero, Option.bind_some] at hcl hcm ⊢
-        rw [← hcl, ← hcm]
-        refine ih (by omega) _ _ _ ⟨?_, ?_, fun d => ?_⟩
-        · rw [hd, closeFrom, ite_eq_left ho, (h3 0).1]; rfl
-        · rw [hd, commaFrom, ite_eq_left ho, (h3 0).2]; rfl
-        · rw [hd, closeFrom, commaFrom, ite_eq_left ho, ite_eq_left ho, (h3 _).1, (h3 _).2]
-          exact ⟨rfl, rfl⟩
-    · by_cases hc : isClose t = true
-      · simp only [ho, hc, ite_true, Bool.false_eq_true, ite_false] at hcl hcm ⊢
-        rw [← hcl, ← hcm]
-        refine ih (by omega) _ _ _ ⟨?_, ?_, fun d => ?_⟩
-        · rw [hd, closeFrom, ite_eq_right ho, ite_eq_left hc, ite_eq_left rfl]
-        · rw [hd, commaFrom, ite_eq_right ho, ite_eq_left hc, ite_eq_left rfl]
-        · rw [hd, closeFrom, commaFrom, ite_eq_right ho, ite_eq_left hc, ite_eq_right ho,
-            ite_eq_left hc, ite_eq_right (Nat.succ_ne_zero d), ite_eq_right (Nat.succ_ne_zero d)]
-          cases d with
-          | zero => exact ⟨h1, h2⟩
-          | succ d => exact h3 d
-      · simp only [ho, hc, Bool.false_eq_true, ite_false, decide_true, Bool.true_and] at hcl hcm ⊢
-        rw [← hcl, ← hcm]
-        refine ih (by omega) _ _ _ ⟨?_, ?_, fun d => ?_⟩
-        · rw [hd, closeFrom, ite_eq_right ho, ite_eq_right hc, h1]
-          simp
-        · rw [hd, commaFrom, ite_eq_right ho, ite_eq_right hc, h2]
-          simp
-        · rw [hd, closeFrom, commaFrom, ite_eq_right ho, ite_eq_right hc, ite_eq_right ho,
-            ite_eq_right hc, ite_eq_right (by simp), ite_eq_right (by simp)]
-          exact h3 d
-
-theorem closesLoop_all (a : Array Token) : closesLoop a a.size none none [] [] [] =
-    (closesFrom a.toList 0, commasFrom a.toList 0) := by
-  have h := closesLoop_eq a a.toList.length (Nat.le_refl _) none none []
-    ⟨by rw [List.drop_length, closeFrom], by rw [List.drop_length, commaFrom],
-      fun d => by rw [List.drop_length, closeFrom, commaFrom]; exact ⟨rfl, rfl⟩⟩
-  simpa [closesFrom, commasFrom] using h
-
-theorem close_end {ts : List Token} {i : Nat} (h : ts.length ≤ i) : close ts i = none := by
-  rw [close, List.drop_eq_nil_of_le h, closeFrom]
-
-theorem commaAt_end {ts : List Token} {i : Nat} (h : ts.length ≤ i) : commaAt ts i = none := by
-  rw [commaAt, List.drop_eq_nil_of_le h, commaFrom]
-
 /-- The rest of the tokens from `i` on, one token taken. -/
 theorem drop_step {ts rest : List Token} {t : Token} {i : Nat} (h : ts.drop i = t :: rest) :
     ts[i]? = some t ∧ i < ts.length ∧ ts.drop (i + 1) = rest := by
@@ -494,8 +362,8 @@ def Bodies (ts : List Token) (n z : Nat) : Prop :=
   ∀ k, k < z ↔ ∃ j < n, At ts j [.word "interface", .punct '{'] = true ∧
     ∃ w, close ts (j + 2) = some w ∧ k < w
 
-theorem bodiesLoop_spec (a : Array Token) (cl : Array (Option Nat))
-    (hcl : ∀ i, cl[i]?.join = close a.toList i) (rest : List Token) (i z : Nat) (out : Array Nat)
+theorem bodiesLoop_spec (a : Array Token) (cl : Brackets)
+    (hcl : ∀ i, cl.close i = close a.toList i) (rest : List Token) (i z : Nat) (out : Array Nat)
     (hr : a.toList.drop i = rest) (hz : Bodies a.toList i z) (hs : out.size = i)
     (ho : ∀ k < i, ∃ w, out[k]? = some w ∧ Bodies a.toList k w) :
     ∀ k < a.toList.length, ∃ w, (bodiesLoop a cl rest i z out)[k]? = some w ∧
@@ -591,8 +459,8 @@ theorem First.note {E : Nat → Nat → Prop} {n : Nat} {m : Std.HashMap Nat Nat
           obtain ⟨j, hj, -, hE'⟩ := this
           refine (h z k).2 ⟨j, hj, by omega, hE'⟩
 
-theorem receiversLoop_spec (a : Array Token) (cl : Array (Option Nat))
-    (hcl : ∀ i, cl[i]?.join = close a.toList i) (rest : List Token) (i : Nat) (d : Int)
+theorem receiversLoop_spec (a : Array Token) (cl : Brackets)
+    (hcl : ∀ i, cl.close i = close a.toList i) (rest : List Token) (i : Nat) (d : Int)
     (m : Std.HashMap Nat Nat) (hr : a.toList.drop i = rest)
     (hd : (a.toList.take i).foldl
       (fun (d : Int) t => if isOpen t then d + 1 else if isClose t then d - 1 else d) 0 = d)
@@ -630,8 +498,8 @@ theorem receiversLoop_spec (a : Array Token) (cl : Array (Option Nat))
         rw [Bool.and_eq_true] at hp
         exact hm.skip fun r h => hp ⟨h.1, ho ▸ h.2.1⟩
 
-theorem groupsLoop_spec (a : Array Token) (cl : Array (Option Nat))
-    (hcl : ∀ i, cl[i]?.join = close a.toList i) (rest : List Token) (i : Nat)
+theorem groupsLoop_spec (a : Array Token) (cl : Brackets)
+    (hcl : ∀ i, cl.close i = close a.toList i) (rest : List Token) (i : Nat)
     (m : Std.HashMap Nat Nat) (hr : a.toList.drop i = rest)
     (hm : First (fun j r => At a.toList j [.word "const", .punct '('] = true ∧
       close a.toList (j + 2) = some r) i m) :
@@ -781,8 +649,7 @@ theorem nextsLoop_spec (a : Array Token) (i : Nat) (hi : i ≤ a.toList.length)
 /-- What the index of `ts` holds. -/
 structure Index.Ok (x : Index) (ts : List Token) : Prop where
   toks : x.toks.toList = ts
-  closes : ∀ i, x.closes[i]?.join = close ts i
-  commas : ∀ i, x.commas[i]?.join = commaAt ts i
+  ends : x.ends.Right ts
   bodies : ∀ k < ts.length, ∃ w, x.bodies[k]? = some w ∧ Bodies ts k w
   receivers : First (fun j r => At ts j [.word "func", .punct '('] = true ∧
     outside ts j = true ∧ close ts (j + 2) = some r) ts.length x.receivers
@@ -793,16 +660,9 @@ structure Index.Ok (x : Index) (ts : List Token) : Prop where
     ∃ o, x.nexts[k]? = some o ∧ NextUse ts t.text (k + 1) o
 
 theorem index_ok (a : Array Token) : (index a).Ok a.toList := by
-  have hcl (i : Nat) : (closesLoop a a.size none none [] [] []).1.toArray[i]?.join =
-      close a.toList i := by
-    rw [closesLoop_all]
-    exact values_get _ _ close_end
-  have hcm (i : Nat) : (closesLoop a a.size none none [] [] []).2.toArray[i]?.join =
-      commaAt a.toList i := by
-    rw [closesLoop_all]
-    exact values_get _ _ commaAt_end
+  have hcl := (brackets_right a).close
   have hn : a.size = a.toList.length := by simp
-  refine ⟨rfl, hcl, hcm, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨rfl, brackets_right a, ?_, ?_, ?_, ?_, ?_⟩
   · exact bodiesLoop_spec a _ hcl _ 0 0 _ rfl (fun k => by simp) rfl (fun k hk => by omega)
   · exact receiversLoop_spec a _ hcl _ 0 0 _ rfl rfl (First.empty _)
   · exact groupsLoop_spec a _ hcl _ 0 _ rfl (First.empty _)
@@ -847,18 +707,11 @@ theorem Ok.stretch_eq (h : x.Ok ts) (i : Nat) : text x.toks i = textAt ts i := b
 theorem Ok.get_eq (h : x.Ok ts) (i : Nat) : x.toks[i]? = ts[i]? := by
   rw [← h.toks, Array.getElem?_toList]
 
-theorem Ok.closeAt_eq (h : x.Ok ts) (i : Nat) : x.closeAt i = close ts i := h.closes i
+theorem Ok.closeAt_eq (h : x.Ok ts) (i : Nat) : x.closeAt i = close ts i := h.ends.close i
 
 theorem Ok.argument_eq (h : x.Ok ts) (i k : Nat) : x.argumentAt i k = argument ts i k := by
-  induction k generalizing i with
-  | zero =>
-    rw [argumentAt, Models.GoScope.argument, h.get_eq]
-    cases ts[i]? <;> rfl
-  | succ k ih =>
-    rw [argumentAt, Models.GoScope.argument, h.commas, commaAt]
-    cases commaFrom (ts.drop i) i 0 with
-    | none => rfl
-    | some a => exact ih _
+  obtain rfl := h.toks
+  exact h.ends.argument i k
 
 theorem someFrom_iff {p : Nat → Bool} {a b : Nat} :
     someFrom p a b = true ↔ ∃ j, a ≤ j ∧ j < b ∧ p j = true := by
@@ -900,11 +753,6 @@ where
     · rintro ⟨j, -, hj, h1, h2⟩
       exact ⟨j, hj, h1, h2⟩
 
-theorem close_lt {ts : List Token} {i z : Nat} (h : close ts i = some z) : i < ts.length := by
-  rcases Nat.lt_or_ge i ts.length with hi | hi
-  · exact hi
-  · rw [close_end hi] at h; cases h
-
 theorem Ok.const_eq (h : x.Ok ts) (j : Nat) : x.inConst j = inGroup ts "const" '(' j := by
   unfold inConst inGroup
   rw [h.closeAt_eq, Bool.eq_iff_iff, someFrom_iff]
@@ -918,7 +766,7 @@ theorem Ok.const_eq (h : x.Ok ts) (j : Nat) : x.inConst j = inGroup ts "const" '
     · rintro ⟨k, -, hk, h1⟩
       simp only [Bool.and_eq_true, Option.any_eq_true, Option.any_some, beq_iff_eq] at h1
       obtain ⟨h1, w, h2, rfl⟩ := h1
-      exact ⟨k, by have := close_lt h2; omega, hk, h1, h2⟩
+      exact ⟨k, by have := close_bounds h2; omega, hk, h1, h2⟩
 
 theorem Ok.reads_eq (h : x.Ok ts) (j : Nat) : x.readsAt j = reads ts j := by
   unfold readsAt Models.GoScope.reads isHeader
@@ -982,23 +830,6 @@ theorem Ok.binds_eq (h : x.Ok ts) (c : Nat) : x.bindsAt c = binds ts c := by
       simp only [Option.filter_some]
       split <;> simp_all
   · rfl
-
-theorem closeFrom_ge {l : List Token} {i d z : Nat} (h : closeFrom l i d = some z) : i ≤ z := by
-  induction l generalizing i d with
-  | nil => cases h
-  | cons t l ih =>
-    unfold closeFrom at h
-    split at h
-    · exact Nat.le_of_succ_le (ih h)
-    · split at h
-      · split at h
-        · cases h; exact Nat.le_refl _
-        · exact Nat.le_of_succ_le (ih h)
-      · split at h
-        · cases h; exact Nat.le_refl _
-        · exact Nat.le_of_succ_le (ih h)
-
-theorem close_ge {ts : List Token} {i z : Nat} (h : close ts i = some z) : i ≤ z := closeFrom_ge h
 
 theorem use_lt {ts : List Token} {w : List Char} {j : Nat} (h : Use ts w j) : j < ts.length := by
   obtain ⟨⟨t, ht, -⟩, -⟩ := h
@@ -1141,7 +972,7 @@ theorem binds_parts {c e : Nat} (h : binds ts c = some e) :
     · have := (Option.filter_eq_some_iff.1 h).1
       unfold builds at this
       split at this
-      · exact close_ge this
+      · exact (close_bounds this).1
       · cases this
     · have ha := hc.1.2
       unfold At at ha

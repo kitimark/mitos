@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core
 public import Models.GoGrpcConn
+public import Plugins.Shared.Go.Brackets
 public import Plugins.Shared.Go.Rows
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -36,158 +37,30 @@ namespace GoGrpcConn
 
 open Models.GoLex Models.GoPattern Models.GoScope Models.GoGrpcConn Shared.Go
 
-/-! ## Brackets
-
-`closeFrom` and `commaFrom` read on from each position. One pass from the end of the file keeps
-their answers for every number of open brackets: opening one takes the first answer away, and
-closing one puts a new answer in front. -/
-
-/-- The first comma from `i` on that no bracket holds. -/
-def comma (ts : List Token) (i : Nat) : Option Nat := commaFrom (ts.drop i) i 0
+/-! ## The tokens and their brackets -/
 
 /-- The tokens, and `close` and `comma` at each position. -/
 structure File where
   tokens : Array Token
-  ends : Array (Option Nat × Option Nat)
+  ends : Brackets
 
-/-- `closes` and `commas` hold the answers of `closeFrom` and `commaFrom` at `i`. -/
-def endsOf (a : Array Token) : (i : Nat) → (closes : List Nat) → (commas : List (Option Nat)) →
-    List (Option Nat × Option Nat) → List (Option Nat × Option Nat)
-  | 0, _, _, out => out
-  | i + 1, closes, commas, out =>
-    match a[i]? with
-    | none => endsOf a i closes commas out
-    | some t =>
-      if isOpen t then
-        endsOf a i closes.tail commas.tail ((closes.tail.head?, commas.tail.head?.join) :: out)
-      else if isClose t then endsOf a i (i :: closes) (none :: commas) ((some i, none) :: out)
-      else if t.isWord "case" || t.isWord "default" then
-        endsOf a i (i :: closes.tail) commas ((some i, commas.head?.join) :: out)
-      else if t.isPunct ',' then
-        endsOf a i closes (some i :: commas.tail) ((closes.head?, some i) :: out)
-      else endsOf a i closes commas ((closes.head?, commas.head?.join) :: out)
+def File.of (a : Array Token) : File := ⟨a, brackets a⟩
 
-theorem isPunct_of_word {t : Token} {w : String} (h : t.isWord w = true) (c : Char) :
-    t.isPunct c = false := by
-  simp only [Token.isWord, Bool.and_eq_true, beq_iff_eq] at h
-  simp [Token.isPunct, h.1]
-
-theorem endsOf_eq (a : Array Token) (i : Nat) (hi : i ≤ a.size) (closes : List Nat)
-    (commas : List (Option Nat)) (out : List (Option Nat × Option Nat))
-    (h1 : ∀ d, closes[d]? = closeFrom (a.toList.drop i) i d)
-    (h2 : ∀ d, commas[d]?.join = commaFrom (a.toList.drop i) i d) :
-    endsOf a i closes commas out =
-      ((List.range i).map fun j => (close a.toList j, comma a.toList j)) ++ out := by
-  induction i generalizing closes commas out with
-  | zero => simp [endsOf]
-  | succ i ih =>
-    have ht : a.toList[i]? = some a[i] := by simp [Nat.lt_of_succ_le hi]
-    have hd := drop_of_getElem? ht
-    have go (closes' : List Nat) (commas' : List (Option Nat))
-        (h1' : ∀ d, closes'[d]? = closeFrom (a.toList.drop i) i d)
-        (h2' : ∀ d, commas'[d]?.join = commaFrom (a.toList.drop i) i d) :
-        endsOf a i closes' commas' ((closes'.head?, commas'.head?.join) :: out) =
-          ((List.range (i + 1)).map fun j => (close a.toList j, comma a.toList j)) ++ out := by
-      rw [ih (by omega) _ _ _ h1' h2', List.range_succ, List.map_append, List.append_assoc]
-      simp only [close, comma, ← h1', ← h2', List.map_cons, List.map_nil, List.cons_append,
-        List.nil_append, List.head?_eq_getElem?]
-    unfold endsOf
-    rw [show a[i]? = some a[i] from by simp [Nat.lt_of_succ_le hi]]
-    simp only
-    generalize a[i] = t at hd
-    split
-    · rename_i ho
-      refine go closes.tail commas.tail ?_ ?_ <;> intro d <;> rw [hd]
-      · rw [closeFrom, ho, List.getElem?_tail]; exact h1 _
-      · rw [commaFrom, ho, List.getElem?_tail]; exact h2 _
-    · rename_i ho
-      split
-      · rename_i hc
-        refine go (i :: closes) (none :: commas) ?_ ?_ <;> intro d <;> rw [hd]
-        · rw [closeFrom]
-          cases d with
-          | zero => simp [ho, hc]
-          | succ d => simp [ho, hc, h1]
-        · rw [commaFrom]
-          cases d with
-          | zero => simp [ho, hc]
-          | succ d => simp [ho, hc, h2]
-      · rename_i hc
-        split
-        · rename_i hw
-          have hp : t.isPunct ',' = false := by
-            rcases Bool.or_eq_true_iff.1 hw with hw | hw <;> exact isPunct_of_word hw _
-          refine go (i :: closes.tail) commas ?_ ?_ <;> intro d <;> rw [hd]
-          · rw [closeFrom]
-            cases d with
-            | zero => simp [ho, hc, hw]
-            | succ d => simp [ho, hc, ← h1]
-          · rw [commaFrom]
-            simp [ho, hc, hp, h2]
-        · rename_i hw
-          split
-          · rename_i hp
-            refine go closes (some i :: commas.tail) ?_ ?_ <;> intro d <;> rw [hd]
-            · rw [closeFrom]
-              simp only [ho, hc, hw, Bool.and_false, Bool.false_eq_true, ite_false, h1]
-            · rw [commaFrom]
-              cases d with
-              | zero => simp [ho, hc, hp]
-              | succ d => simp [ho, hc, ← h2]
-          · rename_i hp
-            refine go closes commas ?_ ?_ <;> intro d <;> rw [hd]
-            · rw [closeFrom]
-              simp only [ho, hc, hw, Bool.and_false, Bool.false_eq_true, ite_false, h1]
-            · rw [commaFrom]
-              simp only [ho, hc, hp, Bool.and_false, Bool.false_eq_true, ite_false, h2]
-
-def File.of (a : Array Token) : File := ⟨a, (endsOf a a.size [] [] []).toArray⟩
-
-def File.close (f : File) (i : Nat) : Option Nat :=
-  match f.ends[i]? with
-  | some p => p.1
-  | none => none
-
-def File.comma (f : File) (i : Nat) : Option Nat :=
-  match f.ends[i]? with
-  | some p => p.2
-  | none => none
+def File.close (f : File) (i : Nat) : Option Nat := f.ends.close i
 
 /-- The table says what the model says. -/
-structure File.Right (f : File) : Prop where
-  close (i : Nat) : f.close i = Models.GoScope.close f.tokens.toList i
-  comma (i : Nat) : f.comma i = GoGrpcConn.comma f.tokens.toList i
+abbrev File.Right (f : File) : Prop := f.ends.Right f.tokens.toList
 
-theorem File.of_right (a : Array Token) : (File.of a).Right := by
-  have h : (File.of a).ends = ((List.range a.size).map fun j =>
-      (Models.GoScope.close a.toList j, GoGrpcConn.comma a.toList j)).toArray := by
-    have hd : a.toList.drop a.size = [] := List.drop_eq_nil_of_le (by simp)
-    rw [File.of, endsOf_eq a _ (Nat.le_refl _) [] [] [] (fun d => by simp [hd, closeFrom])
-      (fun d => by simp [hd, commaFrom]), List.append_nil]
-  constructor <;> intro i <;> simp only [File.close, File.comma, h, List.getElem?_toArray] <;>
-    rcases Nat.lt_or_ge i a.size with hi | hi
-  · simp [hi, File.of]
-  · have hd : a.toList.drop i = [] := List.drop_eq_nil_of_le (by simpa using hi)
-    simp [hi, File.of, Models.GoScope.close, hd, closeFrom]
-  · simp [hi, File.of]
-  · have hd : a.toList.drop i = [] := List.drop_eq_nil_of_le (by simpa using hi)
-    simp [hi, File.of, GoGrpcConn.comma, hd, commaFrom]
+theorem File.of_right (a : Array Token) : (File.of a).Right := brackets_right a
+
+theorem File.Right.close {f : File} (h : f.Right) (i : Nat) :
+    f.close i = Models.GoScope.close f.tokens.toList i := Brackets.Right.close h i
 
 /-- `argument` of the model. -/
-def File.argument (f : File) (i : Nat) : Nat → Option Nat
-  | 0 => if f.tokens[i]?.any isClose then none else some i
-  | k + 1 =>
-    match f.comma i with
-    | some c => f.argument (c + 1) k
-    | none => none
+def File.argument (f : File) (i k : Nat) : Option Nat := f.ends.argument f.tokens i k
 
 theorem File.Right.argument {f : File} (h : f.Right) (i k : Nat) :
-    f.argument i k = Models.GoScope.argument f.tokens.toList i k := by
-  induction k generalizing i with
-  | zero => simp only [File.argument, Models.GoScope.argument, Array.getElem?_toList]
-  | succ k ih =>
-    simp only [File.argument, Models.GoScope.argument, h.comma, GoGrpcConn.comma]
-    cases commaFrom (f.tokens.toList.drop i) i 0 <;> simp [ih]
+    f.argument i k = Models.GoScope.argument f.tokens.toList i k := Brackets.Right.argument h i k
 
 /-! ## Functions and uses
 
@@ -845,28 +718,13 @@ theorem isPackage_eq (a : Array Token) (path own : String) (q : Nat) :
 
 /-! ## The statement that opens the connection -/
 
-theorem le_closeFrom {ts : List Token} {i d m : Nat} (h : closeFrom ts i d = some m) : i ≤ m := by
-  induction ts generalizing i d with
-  | nil => cases h
-  | cons t ts ih =>
-    unfold closeFrom at h
-    split at h
-    · have := ih h; omega
-    · split at h
-      · split at h
-        · cases h; exact Nat.le_refl _
-        · have := ih h; omega
-      · split at h
-        · cases h; exact Nat.le_refl _
-        · have := ih h; omega
-
 /-- With fewer open brackets a block ends no later. -/
 theorem closeFrom_mono {ts : List Token} {i d m : Nat} (h : closeFrom ts i d = some m) (e : Nat)
     (he : e ≤ d) : ∃ n ≤ m, closeFrom ts i e = some n := by
   induction ts generalizing i d e with
   | nil => cases h
   | cons t ts ih =>
-    have hle := le_closeFrom h
+    have hle := (closeFrom_bounds h).1
     unfold closeFrom at h ⊢
     split at h
     · rename_i ho
@@ -990,7 +848,7 @@ theorem File.Right.onlyCredentials {f : File} (h : f.Right) (g z n j : Nat) (hn 
         obtain rfl : k = j := by omega
         simp [hc]
       | some m =>
-        have hm := le_closeFrom hc
+        have hm := (close_bounds hc).1
         simp only
         split
         · rename_i hmz
@@ -1218,7 +1076,7 @@ theorem dials_row {ts : List Token} {a : Nat} {p : Nat × Nat}
     (h : Models.GoGrpcConn.dials ts a = some p) :
     (∃ t, ts[a]? = some t ∧ t.kind = .ident) ∧ a < p.2 := by
   have hz := (dials_target (t := p.1) (z := p.2) h).2.1
-  refine ⟨?_, Nat.lt_of_lt_of_le (by omega) (le_closeFrom hz)⟩
+  refine ⟨?_, Nat.lt_of_lt_of_le (by omega) (close_bounds hz).1⟩
   unfold Models.GoGrpcConn.dials at h
   split at h
   · rename_i hc

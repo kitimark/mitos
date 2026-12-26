@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core
 public import Models.GoGrpcServer
+public import Plugins.Shared.Go.Brackets
 public import Plugins.Shared.Go.Tokens
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -15,7 +16,7 @@ position. `run` answers the same questions in time that grows with the size of t
 1. `Shared.Go.readTokens` is the model's lexer with loops that need no stack. It remembers how far a
    quote is known to stay open, so an open quote is never scanned for its end twice.
 2. `Base` holds, for each position, where its block and its argument end and whether a bracket is
-   open there. Each comes from one pass (`stackGo`, `outGo`).
+   open there. Each comes from one pass (`Shared.Go.brackets`, `outGo`).
 3. `Scopes` holds what the model finds with `someFrom` over the positions before one: the groups,
    the receivers and the interfaces around it (`groupGo`, `maxGo`), and where the function around it
    ends (`stopGo`).
@@ -31,7 +32,8 @@ are the model's, in the same order.
 namespace GoGrpcServer
 
 open Models.GoLex Models.GoPattern Models.GoScope Models.GoGrpcServer
-open Shared.Go (readTokens readTokens_eq size size_eq)
+open Shared.Go (Brackets brackets brackets_right close_bounds opens opens_eq readTokens readTokens_eq
+  shuts shuts_eq size size_eq)
 
 /-- The number of `cs`, added to `o`. -/
 def charsGo : List Char → Nat → Nat
@@ -52,7 +54,6 @@ def wConst : List Char := ['c', 'o', 'n', 's', 't']
 def wStruct : List Char := ['s', 't', 'r', 'u', 'c', 't']
 def wInterface : List Char := ['i', 'n', 't', 'e', 'r', 'f', 'a', 'c', 'e']
 def wCase : List Char := ['c', 'a', 's', 'e']
-def wDefault : List Char := ['d', 'e', 'f', 'a', 'u', 'l', 't']
 def wIf : List Char := ['i', 'f']
 def wFor : List Char := ['f', 'o', 'r']
 def wSwitch : List Char := ['s', 'w', 'i', 't', 'c', 'h']
@@ -88,31 +89,7 @@ def Q (a : Array Token) (i : Nat) : Bool :=
   | some t => t.kind == .interpreted || t.kind == .raw
   | none => false
 
-def opens (t : Token) : Bool :=
-  t.kind == .punct && (t.text == ['('] || t.text == ['['] || t.text == ['{'])
-
-def shuts (t : Token) : Bool :=
-  t.kind == .punct && (t.text == [')'] || t.text == [']'] || t.text == ['}'])
-
 /-! ## Brackets -/
-
-/-- The answers of `closeFrom` (or of `commaFrom`, when `comma`) at position `i`, for each depth
-from 0 on, from those at `i + 1`. -/
-def stackStep (comma : Bool) (t : Token) (i : Nat) (st : List (Option Nat)) : List (Option Nat) :=
-  if opens t then st.tail
-  else if shuts t then (if comma then none else some i) :: st
-  else if (if comma then t.kind == .punct && t.text == [',']
-      else t.kind == .ident && (t.text == wCase || t.text == wDefault)) then some i :: st.tail
-  else st
-
-def stackGo (comma : Bool) (a : Array Token) :
-    Nat → List (Option Nat) → List (Option Nat) → List (Option Nat)
-  | 0, _, out => out
-  | i + 1, st, out =>
-    let st := match a[i]? with
-      | some t => stackStep comma t i st
-      | none => st
-    stackGo comma a i st (st.headD none :: out)
 
 def outGo (a : Array Token) : Nat → Nat → Int → Array Bool → Array Bool
   | 0, _, d, out => out.push (d == 0)
@@ -125,21 +102,18 @@ def outGo (a : Array Token) : Nat → Nat → Int → Array Bool → Array Bool
 
 structure Base where
   a : Array Token
-  /-- `close`. -/
-  C : Array (Option Nat)
-  /-- `commaFrom` at depth 0. -/
-  M : Array (Option Nat)
+  /-- `close` and the first comma. -/
+  E : Brackets
   /-- `outside`. -/
   O : Array Bool
 
-def Base.close (x : Base) (i : Nat) : Option Nat := x.C.getD i none
-def Base.comma (x : Base) (i : Nat) : Option Nat := x.M.getD i none
+def Base.close (x : Base) (i : Nat) : Option Nat := x.E.close i
+def Base.comma (x : Base) (i : Nat) : Option Nat := x.E.comma i
 def Base.out (x : Base) (i : Nat) : Bool := x.O.getD i false
 
 def base (a : Array Token) : Base where
   a := a
-  C := (stackGo false a a.size [] []).toArray
-  M := (stackGo true a a.size [] []).toArray
+  E := brackets a
   O := outGo a a.size 0 0 Array.empty
 
 /-! ## What stands around a position -/
@@ -720,7 +694,6 @@ theorem s_const : "const".toList = wConst := by decide
 theorem s_struct : "struct".toList = wStruct := by decide
 theorem s_interface : "interface".toList = wInterface := by decide
 theorem s_case : "case".toList = wCase := by decide
-theorem s_default : "default".toList = wDefault := by decide
 theorem s_if : "if".toList = wIf := by decide
 theorem s_for : "for".toList = wFor := by decide
 theorem s_switch : "switch".toList = wSwitch := by decide
@@ -756,92 +729,6 @@ theorem isLastF_eq (a : Array Token) (i : Nat) : isLastF a i = isLast a.toList i
 
 /-! ## Brackets -/
 
-theorem opens_eq (t : Token) : opens t = isOpen t := by
-  unfold opens isOpen Token.isPunct
-  cases t.kind == .punct <;> simp
-
-theorem shuts_eq (t : Token) : shuts t = isClose t := by
-  unfold shuts isClose Token.isPunct
-  cases t.kind == .punct <;> simp
-
-/-- What `stackGo` computes at position `i` and depth `d`. -/
-def ends (comma : Bool) (l : List Token) (i d : Nat) : Option Nat :=
-  if comma then commaFrom l i d else closeFrom l i d
-
-theorem getD_tail (st : List (Option Nat)) (d : Nat) :
-    st.tail.getD d none = st.getD (d + 1) none := by
-  cases st <;> simp
-
-theorem stackStep_eq {comma : Bool} {t : Token} {l : List Token} {i : Nat}
-    {st : List (Option Nat)} (h : ∀ d, st.getD d none = ends comma l (i + 1) d) (d : Nat) :
-    (stackStep comma t i st).getD d none = ends comma (t :: l) i d := by
-  unfold stackStep
-  rw [opens_eq, shuts_eq]
-  cases comma with
-  | false =>
-    simp only [ends, Bool.false_eq_true, ite_false] at h ⊢
-    have e : (t.kind == .ident && (t.text == wCase || t.text == wDefault)) =
-        (t.isWord "case" || t.isWord "default") := by
-      simp only [Token.isWord, s_case, s_default]
-      cases t.kind == .ident <;> simp
-    rw [closeFrom, e]
-    split
-    · rw [getD_tail, h]
-    · split
-      · cases d with
-        | zero => simp
-        | succ d => simpa using h d
-      · split
-        · cases d with
-          | zero => simp_all
-          | succ d => simpa [getD_tail] using h (d + 1)
-        · simp_all
-  | true =>
-    simp only [ends, ite_true] at h ⊢
-    have e : (t.kind == .punct && t.text == [',']) = t.isPunct ',' := rfl
-    rw [commaFrom, e]
-    split
-    · rw [getD_tail, h]
-    · split
-      · cases d with
-        | zero => simp
-        | succ d => simpa using h d
-      · split
-        · cases d with
-          | zero => simp_all
-          | succ d => simpa [getD_tail] using h (d + 1)
-        · simp_all
-
-theorem stackGo_eq {comma : Bool} {a : Array Token} (i : Nat) (st out : List (Option Nat))
-    (hi : i ≤ a.size) (h : ∀ d, st.getD d none = ends comma (a.toList.drop i) i d)
-    (ho : ∀ k, out.getD k none = ends comma (a.toList.drop (i + k)) (i + k) 0) (k : Nat) :
-    (stackGo comma a i st out).getD k none = ends comma (a.toList.drop k) k 0 := by
-  induction i generalizing st out with
-  | zero => simpa [stackGo] using ho k
-  | succ i ih =>
-    have hl : i < a.size := by omega
-    have hd : a.toList.drop i = a[i] :: a.toList.drop (i + 1) := by
-      rw [List.drop_eq_getElem_cons (by simpa using hl)]; simp
-    rw [stackGo, Array.getElem?_eq_getElem hl]
-    have hs := fun d => stackStep_eq (t := a[i]) h d
-    rw [← hd] at hs
-    refine ih _ _ (by omega) hs fun k => ?_
-    cases k with
-    | zero =>
-      have := hs 0
-      rw [Nat.add_zero, ← this]
-      change (stackStep comma a[i] i st).headD none = _
-      cases stackStep comma a[i] i st <;> rfl
-    | succ k => simpa [Nat.add_assoc, Nat.add_comm 1] using ho k
-
-theorem stack_eq (comma : Bool) (a : Array Token) (k : Nat) :
-    (stackGo comma a a.size [] []).toArray.getD k none = ends comma (a.toList.drop k) k 0 := by
-  have e : ∀ i d, ends comma [] i d = none := by intro i d; cases comma <;> rfl
-  rw [getD_toArray]
-  refine stackGo_eq _ _ _ (Nat.le_refl _) (fun d => ?_) (fun d => ?_) k
-  · rw [List.drop_eq_nil_of_le (by simp), e]; simp
-  · rw [List.drop_eq_nil_of_le (by simp), e]; simp
-
 theorem outGo_eq {a : Array Token} (k j : Nat) (d : Int) (out : Array Bool) (hk : j + k = a.size)
     (hd : d = (a.toList.take j).foldl
       (fun (d : Int) t => if isOpen t then d + 1 else if isClose t then d - 1 else d) 0)
@@ -875,29 +762,6 @@ theorem outGo_eq {a : Array Token} (k j : Nat) (d : Int) (out : Array Bool) (hk 
       simp only [Array.size_push, hs] at e
       exact push i (by omega)
 
-theorem closeFrom_bounds {l : List Token} {i d z : Nat} (h : closeFrom l i d = some z) :
-    i ≤ z ∧ z < i + l.length := by
-  induction l generalizing i d with
-  | nil => simp [closeFrom] at h
-  | cons t l ih =>
-    unfold closeFrom at h
-    simp only [List.length_cons]
-    split at h
-    · have := ih h; omega
-    · split at h
-      · split at h
-        · cases h; omega
-        · have := ih h; omega
-      · split at h
-        · cases h; omega
-        · have := ih h; omega
-
-theorem close_bounds {ts : List Token} {i z : Nat} (h : close ts i = some z) :
-    i ≤ z ∧ z < ts.length := by
-  have := closeFrom_bounds h
-  rw [List.length_drop] at this
-  omega
-
 /-- What the plugin holds is what the model finds in the tokens. -/
 structure Base.Ok (x : Base) : Prop where
   close : ∀ i, x.close i = Models.GoScope.close x.a.toList i
@@ -907,8 +771,8 @@ structure Base.Ok (x : Base) : Prop where
     t.text = u.text → u.kind = .ident
 
 theorem base_ok (cs : List Char) : (base (readTokens cs)).Ok where
-  close i := stack_eq false _ i
-  comma i := stack_eq true _ i
+  close := (brackets_right _).close
+  comma := (brackets_right _).comma
   out i hi := outGo_eq (a := readTokens cs) _ 0 0 Array.empty (by simp) rfl rfl (by simp) i hi
   ident := by
     intro i j t u hi hj
