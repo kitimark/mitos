@@ -17,7 +17,7 @@ open MitosGateTest.TrialFixture
 def hex (n : Nat) (c : Char) : String := String.ofList (List.replicate n c)
 
 def inputs : MitosGate.AcceptanceEvidence.Context :=
-  ⟨"91", "2", hex 40 'a', hex 40 'b', ["GhaUses", "GoEnv", "New"]⟩
+  ⟨"91", "2", hex 40 'a', hex 40 'b', ["GhaUses", "GoEnv", "New"], []⟩
 
 /-- Independent gate output fixture. Each arm has to lint all three names. -/
 def lint : String :=
@@ -198,6 +198,39 @@ esac
       refuse s!"reject stale shard identity {wrong}" (← invoke verifyPair)
     IO.FS.writeFile (r / "manifest.txt") header
     expect "restored pair verifies" ((← invoke verifyPair).exitCode == 0)
+    let skip (ps : List String) := (ps.flatMap fun p => ["--skip", s!"examples/acme/Plugins/{p}.lean"]).toArray
+    let some_ := skip ["New", "GhaUses"]
+    let few := tmp / "few"
+    IO.FS.createDir few
+    let runAll (skipped : Array String) (dir : FilePath) :=
+      invoke (#["run"] ++ skipped ++ #["--shard", "0/1", "--jobs", "5", (dir / "accept-0").toString])
+    let verifyAt (skipped : Array String) (dir : FilePath) :=
+      invoke (#["verify"] ++ skipped ++ #["--shards", "1", "success", dir.toString])
+    let before := (← IO.FS.readFile (tmp / "calls")).length
+    let result ← runAll some_ few
+    expect "a worker that skips two plugins" (result.exitCode == 0) result.stderr
+    let calls := (((← IO.FS.readFile (tmp / "calls")).drop before).toString.splitOn "\n").filter
+      (·.startsWith "--judge")
+    expectEq "a skipped plugin is not judged, and each other one is" calls.mergeSort ["--judge GoEnv", "--judge Other"]
+    exactDirectory (few / "accept-0") ["manifest.txt", "lint.log", "judge-GoEnv.log", "judge-Other.log"]
+    expectEq "it still lints every plugin" (← IO.FS.readFile (few / "accept-0" / "lint.log")) (lintLog 4)
+    let result ← verifyAt some_ few
+    expectEq "the verifier says which plugins were skipped" (result.exitCode, result.stdout) (0,
+      "Verified acceptance for 2 plugins.\nSkipped New, which main's ledger holds a pass of.\n" ++
+        "Skipped GhaUses, which main's ledger holds a pass of.\n")
+    refuse "a skipped plugin that the verifier does not skip" (← verifyAt #[] few)
+    refuse "one of two skipped plugins that the verifier does not skip" (← verifyAt (skip ["New"]) few)
+    refuse "a plugin that the verifier skips and the worker judged" (← verifyAt (skip ["New"]) out)
+    refuse "a skipped plugin that is not in the inventory" (← verifyAt (skip ["Gone"]) few)
+    refuse "a skipped path that is no plugin" (← verifyAt #["--skip", "eval/cheats/admit"] few)
+    refuse "a plugin skipped twice" (← verifyAt (skip ["New", "New"]) few)
+    let none_ := tmp / "none"
+    IO.FS.createDir none_
+    let every := skip ["GhaUses", "GoEnv", "New", "Other"]
+    let result ← runAll every none_
+    expect "a worker that skips every plugin" (result.exitCode == 0) result.stderr
+    expect "verifies when the verifier skips every plugin too" ((← verifyAt every none_).exitCode == 0)
+    refuse "and not when the verifier skips none" (← verifyAt #[] none_)
     put "Plugins/GoEnv.lean" "-- changed\n"
     refuse "changed plugin in the verifier checkout" (← invoke check)
 
@@ -213,6 +246,7 @@ def run (ctx : MitosGateTest.Context) : CheckM Unit := do
   expect "incomplete serial" (!verify inputs.names workerA workerA workerB)
   expect "incomplete lint" (!ok { workerB with lint := "" })
   expect "noncanonical run" (!{ inputs with run := "01" }.valid)
+  expect "a skipped plugin outside the inventory" (!{ inputs with skipped := ["Other"] }.valid)
   expect "empty inventory" (!{ inputs with names := [] }.valid)
   expect "invalid tree" (!{ inputs with tree := hex 40 'z' }.valid)
   for (before, after) in [

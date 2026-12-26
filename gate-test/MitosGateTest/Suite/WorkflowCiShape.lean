@@ -45,7 +45,7 @@ def hiddenMsg : String := "a job or a step can hide a failure"
 def freshMsg : String := "the evidence that prove reads must come from this run"
 def onlyReadsMsg : String := "a deciding job must only read, and a checkout must not keep its credentials"
 def needsMsg : String := "prove must need every job that is not a report"
-def skipsMsg : String := "the skipped suites must be the ones that the base commit's script chose in units-report"
+def skipsMsg : String := "the skipped units must be the ones that the base commit's script chose in units-report"
 def triggersMsg : String := "CI must run on every pull request and on every push to main"
 
 def laneRun : String := "        run: .github/scripts/ci-lane.sh \"$LANE\"\n"
@@ -110,7 +110,7 @@ def cases : List (String × Edit × Option String) :=
     ("a lane may write", after "\n  lane:\n" "contents: read" "contents: write", onlyReadsMsg),
     ("rules may write everything", after "\n  rules:\n" "    permissions:\n      contents: read\n" "    permissions: write-all\n", onlyReadsMsg),
     ("a checkout keeps its credentials", ed "          persist-credentials: false\n" "", onlyReadsMsg),
-    -- the skipped suites
+    -- the skipped units
     ("the lanes skip a constant list", after "\n  lane:\n" "SKIP: ${{ needs.units-report.outputs.skip }}" "SKIP: gate-test/A.lean", skipsMsg),
     ("prove takes another list", after "\n  prove:\n" "SKIP: ${{ needs.units-report.outputs.skip }}" "SKIP: gate-test/A.lean", readsMsg),
     ("prove does not know the list", after "\n  prove:\n" "          SKIP: ${{ needs.units-report.outputs.skip }}\n" "", readsMsg),

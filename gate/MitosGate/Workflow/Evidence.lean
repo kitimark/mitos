@@ -63,7 +63,8 @@ def plan (jobs : Jobs) (xs : List String) : Option (List String) :=
     some (required xs)
   else none
 
-/-- A receipt is a family name appended only after that verifier exits successfully.
+/-- A receipt is a family name appended only after that verifier exits successfully, or, for `run-tests`,
+when the run skipped that unit by the base commit's choice.
 These are local outcomes, never input read out of the uploaded artifacts. -/
 def confirm (jobs : Jobs) (xs done : List String) : Bool :=
   plan jobs xs == some done

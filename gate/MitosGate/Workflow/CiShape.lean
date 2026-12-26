@@ -19,7 +19,7 @@ check ran and passed. This is the one check of that file's job graph:
 - `gate` passes only when `prove` succeeded.
 - `prove` needs every job but the reports, and reads the result of each.
 - The lanes are the ones that the build job selected, before any code of the pull request ran.
-- The suites that a run skips are the ones that `units-report` chose with the base commit's script. The lanes and
+- The units that a run skips are the ones that `units-report` chose with the base commit's script. The lanes and
   `prove` get the same list, and that job runs nothing else.
 - Each of these jobs runs `ci-lane.sh`, and no job hides a failure.
 - The evidence that `prove` reads was written by this run.
@@ -108,7 +108,7 @@ def proveNeedsAll (ci : Doc) : Bool := (checked ci).all (needs (job ci "prove"))
 def skipped : String := "${{ needs.units-report.outputs.skip }}"
 
 /-- The environment of the one command of `prove`: the result of each job that it needs and that is no report, the
-selection, and the suites that were skipped.
+selection, and the units that were skipped.
 A constant in place of a result is refused. `prove.test.py` fails each of these results in turn. -/
 def proveReads (ci : Doc) : Bool :=
   let prove := job ci "prove"
@@ -152,7 +152,7 @@ def choosesOnBase (report : Node) : Bool :=
       is ledger ["name"] "Ledger ${{ steps.skip.outputs.ledger || 'none' }}"
   | _ => false
 
-/-- The base commit's script chooses the suites that the lanes skip, and the names that `unit-ledger.sh` reads say
+/-- The base commit's script chooses the units that the lanes skip, and the names that `unit-ledger.sh` reads say
 which files the run tested and which ledger it used. -/
 def skipsAreChosen (ci : Doc) : Bool :=
   let report := job ci "units-report"
@@ -212,7 +212,7 @@ def rules (ci : Doc) : List (Bool × String) :=
     (nothingHidden ci, "a job or a step can hide a failure"),
     (evidenceIsFresh ci, "the evidence that prove reads must come from this run"),
     (readsOnly ci, "a deciding job must only read, and a checkout must not keep its credentials"),
-    (skipsAreChosen ci, "the skipped suites must be the ones that the base commit's script chose in units-report") ]
+    (skipsAreChosen ci, "the skipped units must be the ones that the base commit's script chose in units-report") ]
 
 /-- `none` when every rule holds, and otherwise the first problem. -/
 def check (ci : Doc) : Option String := ((rules ci).find? (!·.1)).map (·.2)

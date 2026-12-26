@@ -42,7 +42,7 @@ tested_commit() {
   jq -r '[.jobs[].name | capture("^units-report \\((?<sha>[0-9a-f]{40})\\)$").sha][0] // empty' "$work/jobs.json"
 }
 
-# The run whose ledger a pull request's run skipped suites by, or `none`. The name of a step says it. Nothing when no
+# The run whose ledger a pull request's run skipped units by, or `none`. The name of a step says it. Nothing when no
 # step does.
 used_ledger() {
   jq -r '[.jobs[] | select(.name | startswith("units-report (")) | .steps[]?.name | capture("^Ledger (?<id>none|[0-9]+)$").id][0]

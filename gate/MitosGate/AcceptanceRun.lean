@@ -75,7 +75,8 @@ def required (key : String) : IO String := do
   let some value ← IO.getEnv key | throw <| IO.userError s!"missing {key}"
   return value
 
-def checkout (gate : String) (localOnly : Bool) (attemptKey : String) : IO Context := do
+def checkout (gate : String) (localOnly : Bool) (attemptKey : String) (skipped : List String := []) :
+    IO Context := do
   let names ← inventory gate
   let [commit, tree] := (← checked "git" #["rev-parse", "HEAD", "HEAD^{tree}"]).splitOn "\n"
     | throw <| IO.userError "bad git identity"
@@ -84,7 +85,7 @@ def checkout (gate : String) (localOnly : Bool) (attemptKey : String) : IO Conte
       throw <| IO.userError "checkout does not match workflow revision"
   let run ← if localOnly then pure "1" else required "GITHUB_RUN_ID"
   let attempt ← if localOnly then pure "1" else required attemptKey
-  let c : Context := { run, attempt, commit, tree, names }
+  let c : Context := { run, attempt, commit, tree, names, skipped }
   unless c.valid do throw <| IO.userError "invalid acceptance context"
   return c
 
@@ -94,7 +95,7 @@ Join all children and check every exit before publishing a slot. -/
 def collect (tag : String) (c : Context) (arm : Arm) (jobs : Nat := 2) : IO Slot := do
   let native := match arm with | .pr _ => true | _ => false
   unless native || valid c.names do throw <| IO.userError "empty trial partition"
-  let selected := arm.select c.names id
+  let selected := arm.select c.judged id
   let start ← IO.monoMsNow
   let lint ← if native then nativeLint c.names else Prod.fst <$> measure (.lint c.names.length)
   let elapsed := (← IO.monoMsNow) - start

@@ -36,12 +36,17 @@ event_lanes() {
 }
 # A command with only the files that the CI unit named first declares (gate/MitosGate/UnitView.lean).
 in_unit() { .lake/build/bin/mitos-gate units run "$@"; }
-# The suites of `lake test` that this run skips, as options. units-report.sh chose them.
+# skips <folder>...: the units below these folders that this run skips, as options. units-report.sh chose them.
 skips() {
   local -a paths
+  local p d
   read -ra paths <<< "${SKIP:-}"
-  for p in "${paths[@]}"; do printf '%s\n' --skip "$p"; done
+  for p in "${paths[@]}"; do
+    for d in "$@"; do if [[ $p == "$d"* ]]; then printf '%s\n' --skip "$p"; fi; done
+  done
 }
+# skipped <unit>: this run skips the unit.
+skipped() { [[ " ${SKIP:-} " == *" $1 "* ]]; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
 # --- helpers that a step calls ---------------------------------------------------------------
@@ -145,7 +150,7 @@ shard_dirs() {
   done
 }
 
-# Only successful verifier calls produce receipts. The gate checks their exact order and set.
+# Only a successful verifier call produces a receipt, or the skip of check/run. The gate checks their exact order and set.
 verify_selected() {
   local fams dirs skip
   local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED" --accept-shards "$accept_shards") verified=()
@@ -157,12 +162,16 @@ verify_selected() {
   fi
   if grep -qxF lean-tests <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs lean-test-logs lean-tests "$lean_test_shards")
-    mapfile -t skip < <(skips)
+    mapfile -t skip < <(skips gate-test/ tools/)
     gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${skip[@]}" "${dirs[@]}"
     verified+=(lean-tests)
   fi
   if grep -qxF run-tests <<< "$fams"; then
-    gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0
+    if skipped check/run; then
+      echo "run-tests: skipped, because main's ledger holds a pass of check/run"
+    else
+      gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0
+    fi
     verified+=(run-tests)
   fi
   if grep -qxF cheat-shard <<< "$fams"; then
@@ -172,7 +181,8 @@ verify_selected() {
     verified+=(cheat-shard)
   fi
   if grep -qxF accept <<< "$fams"; then
-    gate-bin/mitos-gate accept-ci verify --shards "$accept_shards" "$LANES" "$RUNNER_TEMP/accept-logs"
+    mapfile -t skip < <(skips examples/acme/Plugins/)
+    gate-bin/mitos-gate accept-ci verify "${skip[@]}" --shards "$accept_shards" "$LANES" "$RUNNER_TEMP/accept-logs"
     verified+=(accept)
   fi
   gate-bin/mitos-gate workflow evidence confirm "${jobs[@]}" "${verified[@]}"
@@ -310,11 +320,12 @@ gate_tests() {
 
 lean_tests() {
   local -a skip
-  mapfile -t skip < <(skips)
+  mapfile -t skip < <(skips gate-test/ tools/)
   step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" "${skip[@]}" --record-dir "$out"
 }
 
 run_tests() {
+  if skipped check/run; then echo "The run/ suites do not run, because main's ledger holds a pass of them"; return; fi
   step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$out"
 }
 
@@ -328,7 +339,9 @@ accept() {
 }
 
 accept_pr() {
-  step "Lint all plugins and judge this shard" /usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run --shard "$1/$accept_shards" --jobs "$accept_jobs" "$out"
+  local -a skip
+  mapfile -t skip < <(skips examples/acme/Plugins/)
+  step "Lint all plugins and judge this shard" /usr/bin/time -v .lake/build/bin/mitos-gate accept-ci run "${skip[@]}" --shard "$1/$accept_shards" --jobs "$accept_jobs" "$out"
 }
 
 prove() {
