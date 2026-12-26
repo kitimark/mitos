@@ -34,8 +34,9 @@ pr_lanes() {
 event_lanes() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then pr_lanes; else lanes accept; fi
 }
-# A command with only the files that the CI unit named first declares (gate/MitosGate/UnitView.lean).
-in_unit() { .lake/build/bin/mitos-gate units run "$@"; }
+# A command with only the files that the CI unit named first declares (gate/MitosGate/UnitView.lean), unless this run
+# skips the unit.
+in_unit() { if skipped "$1"; then not_run "$1"; else .lake/build/bin/mitos-gate units run "$@"; fi; }
 # skips <folder>...: the units below these folders that this run skips, as options. units-report.sh chose them.
 skips() {
   local -a paths
@@ -45,8 +46,12 @@ skips() {
     for d in "$@"; do if [[ $p == "$d"* ]]; then printf '%s\n' --skip "$p"; fi; done
   done
 }
-# skipped <unit>: this run skips the unit.
-skipped() { [[ " ${SKIP:-} " == *" $1 "* ]]; }
+# skipped <unit>...: this run skips each of these units.
+skipped() {
+  local u
+  for u in "$@"; do [[ " ${SKIP:-} " == *" $u "* ]] || return 1; done
+}
+not_run() { echo "This run skips $1, because main's ledger holds a pass of it"; }
 step() { printf '::group::%s\n' "$1"; shift; ( "$@" ); printf '::endgroup::\n'; }
 
 # --- helpers that a step calls ---------------------------------------------------------------
@@ -150,14 +155,18 @@ shard_dirs() {
   done
 }
 
-# Only a successful verifier call produces a receipt, or the skip of check/run. The gate checks their exact order and set.
+# Only a successful verifier call produces a receipt, or the skip of check/gate-tests or check/run. The gate checks their exact order and set.
 verify_selected() {
   local fams dirs skip
   local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED" --accept-shards "$accept_shards") verified=()
   fams=$(gate-bin/mitos-gate workflow evidence plan "${jobs[@]}")
   if grep -qxF gate-tests <<< "$fams"; then
-    mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
-    gate-bin/mitos-gate suites verify --native --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
+    if skipped check/gate-tests; then
+      not_run check/gate-tests
+    else
+      mapfile -t dirs < <(shard_dirs gate-test-logs gate-tests "$gate_test_shards")
+      gate-bin/mitos-gate suites verify --native --job "lane=$LANES" --shards "$gate_test_shards" "${dirs[@]}"
+    fi
     verified+=(gate-tests)
   fi
   if grep -qxF lean-tests <<< "$fams"; then
@@ -168,7 +177,7 @@ verify_selected() {
   fi
   if grep -qxF run-tests <<< "$fams"; then
     if skipped check/run; then
-      echo "run-tests: skipped, because main's ledger holds a pass of check/run"
+      not_run check/run
     else
       gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0
     fi
@@ -205,14 +214,21 @@ trace_labels() {
   in_unit check/oracles .github/scripts/oracles.sh trace-labels
 }
 
+# All fixtures or none, because the comment on the pull request compares the whole scorecard with main's.
 scorecard() {
+  local -a fixtures=(eval/fixtures/*/)
+  local f
   lake --dir eval/score build --wfail
   mkdir -p "$out"
-  : > "$out/scorecard.md"
-  for f in eval/fixtures/*/; do
-    in_unit "${f%/}" eval/score/.lake/build/bin/mitos-score "${f%/}" >> "$out/scorecard.md"
-    echo >> "$out/scorecard.md"
-  done
+  if skipped "${fixtures[@]%/}"; then
+    echo "No scorecard: main's ledger holds a pass of every fixture." > "$out/scorecard.md"
+  else
+    : > "$out/scorecard.md"
+    for f in "${fixtures[@]%/}"; do
+      SKIP='' in_unit "$f" eval/score/.lake/build/bin/mitos-score "$f" >> "$out/scorecard.md"
+      echo >> "$out/scorecard.md"
+    done
+  fi
   cat "$out/scorecard.md"
   cat "$out/scorecard.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
@@ -285,6 +301,7 @@ core() {
 # replay takes about 150 s and checks nothing else. It uses the gate only to make its view. The
 # projection deletes the gate's sources, so this lane does not check the handed-over gate.
 kernel() {
+  if skipped check/kernel; then not_run check/kernel; return; fi
   # The handed-over tree lacks the modules that only this package needs, and a view cannot write packages.
   step "Core builds with no warning" lake --dir core build --wfail
   step "Core has no sorry and only standard axioms (sandboxed kernel replay)" in_unit check/kernel bash -c 'cd core && lake check'
@@ -312,12 +329,16 @@ eval_lane() {
 # about 84 s to about 180 s, and the shared lane was the last to finish in most PR runs. They write
 # their logs in a folder of "$out", and prove takes this lane's result from the matrix, not from them.
 eval_mutants() {
+  local -a suites=(eval/mutants/MutantsTest/Suite/*.lean) skip
+  if skipped "${suites[@]}"; then not_run "each mutant suite"; return; fi
+  mapfile -t skip < <(skips eval/mutants/)
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "The folder of this lane's evidence exists before the suites write to it" mkdir -p "$out"
-  step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test --wfail -- --jobs 2 --record-dir "$out/mutants"
+  step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test --wfail -- --jobs 2 "${skip[@]}" --record-dir "$out/mutants"
 }
 
 gate_tests() {
+  if skipped check/gate-tests; then not_run check/gate-tests; return; fi
   step "Gate suite shard $1 of $gate_test_shards" /usr/bin/time -v .lake/build/bin/mitos-test --native --shard "$1/$gate_test_shards" --record-dir "$out"
 }
 
@@ -328,7 +349,7 @@ lean_tests() {
 }
 
 run_tests() {
-  if skipped check/run; then echo "The run/ suites do not run, because main's ledger holds a pass of them"; return; fi
+  if skipped check/run; then not_run check/run; return; fi
   step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$out"
 }
 

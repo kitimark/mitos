@@ -99,7 +99,10 @@ def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   for n in [unit, "examples/acme/Plugins/GoMod.lean", "eval/cheats/admit"] do
     expect s!"{n}, which the run can have skipped, gets no receipt from it"
       (green.any (·.unit == n) && !again.any (·.unit == n))
-  expect "a unit that is never skipped does" (again.any (·.unit == "check/core-contract"))
+  let some first := green.head? | return
+  IO.FS.writeFile (dir / "one") (Ledger.render [first])
+  let (_, rest) ← update "none" "success" (used := (dir / "one").toString)
+  expectEq "the units that it cannot have skipped do" (rest.map (·.unit)) ((green.map (·.unit)).filter (· != first.unit))
   let (said, red) ← update "old" "failure"
   expectEq "a red lane empties the ledger" red []
   expectContains "and names the receipt" said s!"`{unit}` failed with the key that run 7 passed it with"
@@ -153,7 +156,12 @@ def effects (c : Checkout) : CheckM Unit := do
     expect s!"{path} is tracked" (c.paths.contains path)
     expectEq s!"which units keep their key after a change of {path}" (← changed c path us) want
   expectEq "the run/ suites run after a change of the code that checks their record"
-    (← changed c "gate/MitosGate/SuitesRecord.lean" ["check/run"]) [false]
+    (← changed c "gate/MitosGate/SuitesRecord.lean" ["check/run", "check/gate-tests"]) [false, false]
+  for u in (units c.paths).filter (·.name == "check/run") do
+    let some i := input c.nodes.size (c.nodes[·]?) (unitName u.name) | expect "check/run has a key" false; continue
+    let held := (plan c.paths i).filterMap (·.path?)
+    expectEq "they depend on every file of run/ but this one"
+      (c.paths.filter fun p => p.startsWith "run/" && !held.contains p) ["run/README.md"]
 
 /-- Which changes make a suite run that `main`'s ledger holds a pass of. `Yaml.lean` is four imports below it. -/
 def skipping (ctx : Context) (c : Checkout) : CheckM Unit := do
@@ -185,11 +193,9 @@ def skipping (ctx : Context) (c : Checkout) : CheckM Unit := do
   for (name, head, ledger, now, want) in cases do
     expectEq s!"whether the suite is skipped after: {name}" ((← UnitsCli.skips now ledger c head).contains unit) want
   let all ← UnitsCli.skips 2000 receipts c c
-  let suites := (ctx.discovered.map SuiteId.path).filter fun n => !always.contains n
-  let plugins := (found c.paths).filterMap fun (k, n) => if k = .plugin || k = .cheat then some n else none
-  expectEq "with every receipt, the suites of lake test, the plugins, the cheat cases and the run/ suites are skipped, \
-    and nothing else"
-    (all.toArray.qsort (· < ·)) (("check/run" :: suites ++ plugins).toArray.qsort (· < ·))
+  -- CI deletes files that this lane does not read, so a unit such as `check/oracles` can have no key here.
+  expectEq "with every receipt, every unit with a key is skipped" (all.toArray.qsort (· < ·))
+    ((receipts.map (·.unit)).toArray.qsort (· < ·))
   expect "the suites that always run are not" !(always.any all.contains)
   IO.FS.withTempDir fun dir => do
     let ask (text : String) := do
