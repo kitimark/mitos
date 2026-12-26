@@ -4,8 +4,9 @@ public import Mitos.Impl.JsonText
 public import RunTest.Suite.Repos
 
 /-!
-The compiled JSON reader and writer on `run/RunTest/Json/corpus.tsv`, the 318 files of JSONTestSuite
-with what Python's `json` reads from each (`run/RunTest/Json/README.md`). The theorems are about the
+The compiled JSON reader and writer on the 318 files of JSONTestSuite, with what Python's `json` reads
+from each. `run/RunTest/Json/corpus.py` fetches the files at a pinned commit and prints the corpus
+(`run/RunTest/Json/README.md`). The suite fails when it cannot. The theorems are about the
 kernel's definitions and say nothing of the compiler or of `Std.HashSet` at run time, so the suite
 runs the code on bytes that Mitos did not make.
 -/
@@ -63,7 +64,8 @@ where
 
 def checks : IO (List (String × Bool)) := do
   let root ← Repos.findRoot (← IO.currentDir)
-  let text ← IO.FS.readFile (root / "run" / "RunTest" / "Json" / "corpus.tsv")
+  let text ← IO.Process.run
+    { cmd := "python3", args := #["-I", (root / "run" / "RunTest" / "Json" / "corpus.py").toString] }
   let lines := (text.splitOn "\n").filter (!·.isEmpty)
   let rows := lines.filterMap Row.parse
   let accepted := rows.filter (·.expected.isSome)
