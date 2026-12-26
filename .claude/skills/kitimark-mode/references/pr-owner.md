@@ -1,7 +1,8 @@
 # kitimark mode: PR owners carry their PR
 
 Follow `docs/process.md` from issue through verification. One implementer owns failures
-and replies, including on outside PRs. Never call your own work independently reviewed.
+and replies. These rules are the same for every agent, from any provider. Never call your own work
+independently reviewed.
 
 1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled ones.
    A small fix that you meet on the way may come along when it touches no path that the user keeps, and
@@ -10,8 +11,7 @@ and replies, including on outside PRs. Never call your own work independently re
    Land replays a PR that is behind (`docs/land.md`).
    Before you push, check for the labels `landing:queue` and `landing:now`. A push ends that `/land`,
    so tell the owner that the new head needs a new one. When a conflict stops Land, the PR's owner
-   rebases by hand, resolves it, reruns the checks and force-pushes with a lease. An outside agent's
-   PR goes back to that agent (see Outside branches).
+   rebases by hand, resolves it, reruns the checks and force-pushes with a lease.
 2. Before pushing, run locally the fast checks that are directly about the change
    (`docs/process.md`, What runs where). CI runs the full set.
    Prefer existing lemmas. Check coverage of changed decisions as described in
@@ -68,12 +68,15 @@ times. This wins over the pstack files that say to open a PR ready (`playbooks/o
 GraphQL uses `gh api -X POST repos/{owner}/{repo}/pulls/<n>/ccr/ready_for_review` and
 `.../ccr/convert_to_draft` instead. Read `draft` back from the PR after a switch.
 
-## Conflicts and outside branches
+## Conflicts and taking over a PR
 
 - A conflict resolution is new content, not a rebase. A PR owner that resolved a conflict lists
   each resolved file in its report and confirms that every check either side added survives the
   resolution, or says which one went (see Rounds).
-- **Outside branches.** Claude never pushes onto an outside agent's branch. Only the outside
-  agent and Land, on the owner's `/land`, push there. A round, a rebase or a fix on an outside
-  PR goes to its outside agent, and starting that agent stays with the user (see Outside the
-  repo). Claude work on that task goes in a new PR that the `claude` app opens.
+- **Taking over a PR.** One agent at a time pushes to a branch, and Land on the owner's `/land`. Any
+  agent may take over a PR that another one opened, whatever the provider, when the user or the PR's
+  owner hands it over, or when it is stuck: it has a red check, a conflict or an open blocking
+  finding, and its owner has not pushed or commented for two hours, the longest that one command of an
+  agent may run. Read the landing labels first (step 1). Then say in a comment on the PR that you take
+  it over, and push with a lease on the tip that you read. The PR is now yours to carry. An agent that
+  finds such a comment, or whose lease fails, stops pushing to that branch.

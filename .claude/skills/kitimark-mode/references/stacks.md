@@ -6,8 +6,7 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
 - PRs that build on each other form a GitHub stack, not a base-branch chain retargeted by hand.
   A chain that exists anyway, such as #73 on #62's branch, gets no replay from Land, because Land
   takes only PRs based on `main` or in a GitHub stack. When its base merges, the root
-  gives it to a PR owner, except an outside agent's PR, which goes back to that agent (`references/pr-owner.md`,
-  Outside branches). The owner retargets it to `main`. Then the owner
+  gives it to a PR owner. The owner retargets it to `main`. Then the owner
   runs `.claude/scripts/restack.sh start --old-base <commit> <branch>` and `restack.sh push`, which
   starts `gate` against `main`. The commit is the parent of the branch's own first commit, not the
   base branch's last tip, which Land may have replayed since. These
@@ -27,9 +26,10 @@ The root, and a PR owner or an Implementor whose PR is in a stack, read this fil
   be a draft (`references/pr-owner.md`, Draft until it can land). A conflict stops Land before
   it pushes. Then the stack's owner rebases the whole stack, or the root gives it to a PR owner,
   as it would a PR whose Land run stopped on a conflict.
-  A stack that holds an outside agent's PR never goes to a Claude PR owner, because the push
-  below names every branch. A stack of only that agent's PRs goes back to that agent, and a
-  mixed one waits on the user. Claude never stacks a PR with an outside agent's PR.
+  A stack may hold PRs of several agents, from any provider. The push below names every branch, so
+  first take over each PR in it that another agent owns (`references/pr-owner.md`, Taking over a PR).
+  To follow a PR below yours that its owner changed, move only your own branch:
+  `git rebase --onto <its new tip> <its old tip> <branch>`, then `git push --force-with-lease`.
   Rebase and push the stack with `.claude/scripts/restack.sh start <bottom> <next>...`. It replays
   each branch's own commits onto the branch below and stops on a conflict. Resolve it, run
   `git rebase --continue`, then `restack.sh continue`. Rerun the checks, then `restack.sh push`

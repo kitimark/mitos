@@ -51,8 +51,7 @@ Fill it from the issue.
 
 ```text
 Task: issue #<n>: <the issue's text>. Role: responsible implementer.
-Start: worktree at main <sha>, or at the head of <M>'s PR when that has not merged
-  (never an outside agent's PR).
+Start: worktree at main <sha>, or at the head of <M>'s PR when that has not merged.
 Owns: <the paths the issue names> and their tests. The branch that will merge changes nothing else.
 An agent that did not write <M> reads it before it lands. Read the other plugins and eval/cheats/, and
   reuse what helps: their lemmas, their readers, their way of proving.
