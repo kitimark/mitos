@@ -4,7 +4,7 @@ import Mitos.Core.Snapshot.ObligationExamples
 namespace Mitos.Refute
 open Mitos Mitos.Snapshot
 
-def file : ByteArray := "{\"version\":5,\"rules\":2,".toUTF8
+def file : ByteArray := "{\"version\":6,\"rules\":2,".toUTF8
 
 /-- The digits of a number do not compute in a proof, so they are put in first. -/
 theorem taken : Impl.Snapshot.refusal? file = none := by

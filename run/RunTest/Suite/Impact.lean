@@ -52,7 +52,7 @@ def snapshot : Snapshot :=
       next + os.length)
   let known := (files.filter (·.path != "notes/Try.lean")).map fun f => Modules.locOf f.repo f.path
   { rules := Rules.version
-    repos := ["app", "lib"].map fun r => ⟨r, "u", "c", "MIT", 0⟩
+    repos := ["app", "lib"].map fun r => ⟨r, "u", "c", "MIT", 0, [], []⟩
     extractors := [⟨"LeanImport", "d", types⟩]
     builds := [⟨"t", ⟨"app", [packageOf "app" ["lib"], packageOf "lib" []], true, known⟩, []⟩,
       ⟨"t", ⟨"lib", [packageOf "lib" []], false, known.filter (·.repo == "lib")⟩, []⟩]

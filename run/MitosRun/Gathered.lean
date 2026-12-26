@@ -191,7 +191,8 @@ asked about it. -/
 structure Left (g : Gathered) (f : Snapshot.File) : Prop where
   repo : ∃ q ∈ g.repos, q.name = f.repo
   plugin : ∀ x ∈ f.extractor, ∃ p ∈ g.plugins, p.name = x
-  asked : f.extractor = none ↔ f.outcome = .skipped .unaskable
+  asked : f.extractor = none ↔ f.outcome = .skipped .unaskable none
+  roled : f.outcome.Roled
   found : f.found = []
 
 def Item.Checked (g : Gathered) : Item → Prop
@@ -321,17 +322,27 @@ theorem Item.file_unread (i : Item) (n : Nat) :
   match i with
   | .ran ⟨_, _, .read _⟩ | .ran ⟨_, _, .failed _⟩ | .ran ⟨_, _, .refused _⟩ | .left _ => rfl
 
-/-- The rules count exactly these as not read: each unread item, for the types of its plugin, and while
-some path is not UTF-8, all of each repository. -/
+/-- The role in which a worker reads the file, whether or not it was read. -/
+def Item.role? : Item → Option Role
+  | .ran r => some r.src.role
+  | .left f => f.role?
+
+theorem Item.file_role (i : Item) (n : Nat) : (i.file n).role? = i.role? := by
+  match i with
+  | .ran ⟨_, _, .read _⟩ | .ran ⟨_, _, .failed _⟩ | .ran ⟨_, _, .refused _⟩ | .left _ => rfl
+
+/-- The rules count exactly these as not read: each unread item, for the types of its plugin and with
+its role, and while some path is not UTF-8, all of each repository. -/
 theorem mem_snapshot_unread {k : Rules.Skip} : k ∈ g.snapshot.scan.skipped ↔
     (∃ i ∈ g.items, i.unread = true ∧ k = ⟨i.key.2.1, some i.key.2.2,
-      (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), none⟩) ∨
+      (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), i.role?⟩) ∨
     (g.repos.map (·.unnamed)).sum ≠ 0 ∧ ∃ r ∈ g.repos, k = ⟨r.name, none, none, none⟩ := by
   have gap (i : Item) (n : Nat) : (i.file n).gap g.snapshot = ⟨i.key.2.1, some i.key.2.2,
-      (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), none⟩ := by rw [← i.file_key n]; rfl
+      (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), i.role?⟩ := by
+    rw [← i.file_key n, ← i.file_role n]; rfl
   have left : (∃ f ∈ g.snapshot.files, (f.isSkipped || f.isFailed) = true ∧ f.gap g.snapshot = k) ↔
       ∃ i ∈ g.items, i.unread = true ∧ k = ⟨i.key.2.1, some i.key.2.2,
-        (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), none⟩ := by
+        (i.key.1.bind g.snapshot.types?).map (·.map (·.name)), i.role?⟩ := by
     constructor
     · rintro ⟨f, hf, hu, rfl⟩
       obtain ⟨i, hi, n, rfl⟩ := mem_files hf
@@ -429,16 +440,17 @@ theorem run_ok (h : g.Checked) : g.snapshot.Ok where
     have hc := h.items i hi
     match i, hc with
     | .left f, hf =>
-      obtain ⟨⟨q, hq, hn⟩, hx, ha, he⟩ := hf
-      refine ⟨by rw [Item.file, ← hn, h.repo? hq]; rfl, ha, fun x hm => ?_⟩
+      obtain ⟨⟨q, hq, hn⟩, hx, ha, ho, he⟩ := hf
+      refine ⟨by rw [Item.file, ← hn, h.repo? hq]; rfl, ha, ho, fun x hm => ?_⟩
       obtain ⟨p, hp, rfl⟩ := hx x hm
       rw [h.types? hp]
       refine ⟨rfl, fun ts ht => ?_⟩
       simp [Item.file, he, Snapshot.FoundOk]
     | .ran ⟨plugin, src, ends⟩, hr =>
       obtain ⟨⟨p, hp, rfl, hm⟩, q, hq, hn, -⟩ := hr
-      refine ⟨by rw [Item.file, Row.file, ← hn, h.repo? hq]; rfl, ?_, fun x hx => ?_⟩
+      refine ⟨by rw [Item.file, Row.file, ← hn, h.repo? hq]; rfl, ?_, ?_, fun x hx => ?_⟩
       · cases ends <;> simp [Item.file, Row.file]
+      · cases ends <;> trivial
       · cases hx
         rw [h.types? hp]
         refine ⟨rfl, fun ts ht => ?_⟩
@@ -469,10 +481,10 @@ theorem Gathered.checked {g : Gathered} (h : g.snapshot.Ok)
     | .ran r, hi => exact ran r hi
     | .left f, hi =>
       obtain ⟨n, hn⟩ := file_mem (n := 0) hi
-      obtain ⟨hr, ha, hx⟩ := h.files f hn
+      obtain ⟨hr, ha, ho, hx⟩ := h.files f hn
       obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 hr
       refine ⟨⟨q, List.mem_of_find?_eq_some hq, by simpa using List.find?_some hq⟩, fun x hm => ?_, ha,
-        left f hi⟩
+        ho, left f hi⟩
       obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.1 (hx x hm).1
       obtain ⟨y, hy, -⟩ := Option.map_eq_some_iff.1 ht
       have hy' := List.mem_of_find?_eq_some hy

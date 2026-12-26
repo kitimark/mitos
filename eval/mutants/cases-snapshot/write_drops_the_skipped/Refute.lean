@@ -6,12 +6,12 @@ open Mitos Mitos.Snapshot
 
 /-- A snapshot with one file, which was skipped. -/
 def s (path : String) : Snapshot :=
-  Examples.withFiles [⟨some "GoMod", "shop", path, .skipped .tooLarge⟩]
+  Examples.withFiles [⟨some "GoMod", "shop", path, .skipped .tooLarge (some .source)⟩]
 
 /-- The file's line is the last one, and it holds no number. The digits of the manifest's numbers do
 not compute in a proof. -/
 theorem ends (path : String) : (s path).encoding = JsonText.encoding (jManifest (s "a")) ++
-    JsonText.encoding (jFile ⟨some "GoMod", "shop", path, .skipped .tooLarge⟩) := by
+    JsonText.encoding (jFile ⟨some "GoMod", "shop", path, .skipped .tooLarge (some .source)⟩) := by
   change _ ++ (_ ++ ByteArray.empty) = _
   rw [ByteArray.append_empty]; rfl
 

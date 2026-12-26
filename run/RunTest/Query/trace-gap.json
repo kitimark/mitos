@@ -179,6 +179,7 @@
           "repo": "deploy",
           "path": "prod/west.yaml",
           "extractor": "Deploy",
+          "role": "source",
           "why": "too_large"
         }
       ]

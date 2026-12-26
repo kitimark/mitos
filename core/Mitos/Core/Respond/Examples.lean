@@ -97,7 +97,7 @@ def types : List ObsType :=
 /-- One call, its client and its connection, a server with one handler, and one deployment. -/
 def shop : Snapshot where
   rules := 1
-  repos := [⟨"shop", "https://example.com/shop", "c0ffee", "MIT", 0⟩]
+  repos := [⟨"shop", "https://example.com/shop", "c0ffee", "MIT", 0, [], []⟩]
   extractors := [⟨"X", "77ab", types⟩]
   builds := []
   files :=

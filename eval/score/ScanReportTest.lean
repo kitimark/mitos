@@ -19,8 +19,8 @@ meta def oid (c : Char) : String := String.ofList (List.replicate 40 c)
 /-- `web` requires the module that `sdk` declares. -/
 meta def scan : Snapshot where
   rules := Rules.version
-  repos := [⟨"web", "https://example.com/web", oid '1', "MIT", 0⟩,
-    ⟨"sdk", "https://example.com/sdk", oid '2', "MIT", 0⟩]
+  repos := [⟨"web", "https://example.com/web", oid '1', "MIT", 0, [], []⟩,
+    ⟨"sdk", "https://example.com/sdk", oid '2', "MIT", 0, [], []⟩]
   extractors := [⟨"GoMod", "0", [
     ⟨"go.requirement", .runtime, "module", [⟨["module", "version"], some ⟨"go-module", [.field "module"]⟩⟩], false⟩,
     ⟨"go.module", .runtime, "module", [⟨["module"], some ⟨"go-module", [.field "module"]⟩⟩], false⟩]⟩]

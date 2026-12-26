@@ -106,7 +106,7 @@ theorem small_finding {f : Finding} (h : Low f.refs) (hg : Low f.gaps) : Small (
 theorem small_gap {g : Gap} (h : Low g.refs) (hu : ∀ n, g = .unnamed n → n ≤ maxNumber) :
     Small (jGap g) := by
   cases g with
-  | file r p e w => cases e <;> fields []
+  | file r p e o w => cases e <;> cases o <;> fields [small_role]
   | form i => fields [h i List.mem_cons_self]
   | question t e w => cases e <;> fields []
   | unnamed n => fields [hu n rfl]

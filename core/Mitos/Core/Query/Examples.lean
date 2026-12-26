@@ -143,7 +143,7 @@ def through (rs : List String) : Result :=
   base .graph (.graph ⟨[4], [linked], 0⟩
     [{ edge with through := rs, key := ⟨"chain.bound", [], [1, 2, 4]⟩ }]) [req, link, sdk]
 
-def skipped : Gap := .file "deploy" "prod/west.yaml" (some "Deploy") .tooLarge
+def skipped : Gap := .file "deploy" "prod/west.yaml" (some "Deploy") (some .source) .tooLarge
 def ev7 : List Placed := [call, wire, rpc, regN, han, bindN]
 def oneNorth (env : String) (st : Status) : Answer :=
   ⟨.destination env "north", [w "trace.destination" [env] [call, bindN] st]⟩
@@ -162,7 +162,7 @@ def partial' : Result :=
 /-- The file is there, and it was too large to read. -/
 def tooLarge (gs : List Nat) : Result :=
   { traceOf none 92 (.noFile gs []) [] with
-    coverage := ⟨2, 0, [.file "shop" "main.go" (some "GoCall") .tooLarge]⟩ }
+    coverage := ⟨2, 0, [.file "shop" "main.go" (some "GoCall") (some .source) .tooLarge]⟩ }
 
 /-- The file is there, and the policy kept each extractor from it. -/
 def excludedFile (xs : List Excluded) : Result :=
@@ -181,7 +181,7 @@ def atForm (gs : List Nat) : Result :=
 /-- The file is inside a submodule that was not read. -/
 def inSubmodule (gs : List Nat) : Result :=
   { base (.trace "shop" "third/main.go" 9 none) (.trace (.noFile gs [])) [] with
-    coverage := ⟨3, 0, [.file "shop" "third" none .submodule]⟩ }
+    coverage := ⟨3, 0, [.file "shop" "third" none none .submodule]⟩ }
 /-- The position is on a call in a test, which production does not run. -/
 def inTest : Result :=
   let blocked (t : Topic) : Finding :=
@@ -279,7 +279,7 @@ def backwards : Result :=
 def gapIgnored : Result :=
   { providers with
     body := .dependencies ⟨[0, 4], [{ found with gaps := [0] }], 0⟩
-    coverage := ⟨3, 0, [.file "web" "vendor.mod" (some "GoMod") .tooLarge]⟩ }
+    coverage := ⟨3, 0, [.file "web" "vendor.mod" (some "GoMod") (some .source) .tooLarge]⟩ }
 /-- `north` is confirmed as the source although `west` competes. -/
 def pathWins : Result := traceOf (some "production") 92 (.site 1 (head ++ conflict.take 1 ++
     [fnd .source (some "production") [srcNorth .confirmed] []]))
@@ -333,7 +333,7 @@ def lyingReason : Result := traceOf (some "production") 92 (.site 1 (head ++
 def knownAfterAll : Result := traceOf (some "production") 92 (.site 1 (head ++
     [fnd .destination (some "production") [] [.unknownEnvironment known],
       fnd .source (some "production") [] [.restsOn .destination .unresolved]])) ev7
-def g (path : String) : Gap := .file "web" path none .tooLarge
+def g (path : String) : Gap := .file "web" path none none .tooLarge
 def swappedGaps : Result := { consumers with coverage := ⟨3, 0, [g "b", g "a"]⟩ }
 def swappedReasons : Result := withFinding { ambiguous with
   reasons := [.stopped "b" [] [1] [], .stopped "a" [] [1] []] }

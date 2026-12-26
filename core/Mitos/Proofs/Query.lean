@@ -87,8 +87,8 @@ theorem finding_eq (a : Finding) : lookFinding (jFinding a) = some a := by
     found [lookFinding, jFinding, topic_eq, outcome_eq, list_map answer_eq, list_map reason_eq]
 theorem fileGap_eq (a : FileGap) : lookFileGap (.str a.code) = some a := by cases a <;> rfl
 theorem gap_eq (a : Gap) : lookGap (jGap a) = some a := by
-  rcases a with ⟨_, _, _ | _, _⟩ | _ | ⟨_, _ | _, _⟩ | _ <;>
-    found [lookGap, jGap, fileGap_eq, topic_eq]
+  rcases a with ⟨_, _, _ | _, _ | _, _⟩ | _ | ⟨_, _ | _, _⟩ | _ <;>
+    found [lookGap, jGap, fileGap_eq, topic_eq, role_eq]
 theorem coverage_eq (a : Coverage) : lookCoverage (jCoverage a) = some a := by
   found [lookCoverage, jCoverage, list_map gap_eq]
 theorem exclusion_eq (a : Exclusion) : lookExclusion (jExclusion a) = some a := by cases a <;> rfl

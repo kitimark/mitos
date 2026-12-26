@@ -117,7 +117,8 @@ structure ExcludedRow where
 deriving instance ToJson for Mitos.Identity, Mitos.Role, Mitos.Exclusion, Mitos.Span,
   Mitos.Field, Mitos.Observation, Mitos.Part, Mitos.KeyRule, Mitos.Shape, Mitos.ObsType,
   Mitos.Run.Placed, Mitos.Rules.Key, Mitos.Rules.Edge, Mitos.Snapshot.Problem, Mitos.Snapshot.Skip,
-  Mitos.Snapshot.Repo, Mitos.Snapshot.Extractor, FileEnd, FileRow, SkipRow, ExcludedRow, PinRow, RuleRow
+  Mitos.Snapshot.Release,
+  Mitos.Snapshot.Outside, Mitos.Snapshot.Repo, Mitos.Snapshot.Extractor, FileEnd, FileRow, SkipRow, ExcludedRow, PinRow, RuleRow
 
 /-- What a snapshot says and what follows from it, for a reader with no Lean: each observation with its
 key, scope and site, the edges with the ids of their chains, the unresolved ids, and the files by how
@@ -154,7 +155,7 @@ def Report.of (v : View) (pins : List (Pinned × String)) : Report where
     | _ => none
   skipped := v.snapshot.files.filterMap fun f =>
     match f.outcome with
-    | .skipped why => some ⟨f.extractor, f.repo, f.path, why⟩
+    | .skipped why _ => some ⟨f.extractor, f.repo, f.path, why⟩
     | _ => none
   excluded := v.snapshot.files.filterMap fun f =>
     match f.outcome with

@@ -40,9 +40,14 @@ def lookType (j : J) : Option ObsType :=
     ← J.get j "shapes" (asList lookShape), ← J.get j "unsupported" asBool⟩
 def lookExtractor (j : J) : Option Mitos.Snapshot.Extractor :=
   return ⟨← J.get j "name" asStr, ← J.get j "inputs" asStr, ← J.get j "types" (asList lookType)⟩
+def lookRelease (j : J) : Option Release := return ⟨← J.get j "path" asStr, ← J.get j "version" asStr⟩
+def lookOutside (j : J) : Option Outside :=
+  return ⟨← J.get j "path" asStr, ← J.get j "target" asStr, ← J.get j "repo" asStr,
+    ← J.get j "mod" asStr⟩
 def lookRepo (j : J) : Option Repo :=
   return ⟨← J.get j "name" asStr, ← J.get j "url" asStr, ← J.get j "commit" asStr,
-    ← J.get j "licence" asStr, ← J.get j "unnamed" asNum⟩
+    ← J.get j "licence" asStr, ← J.get j "unnamed" asNum, ← J.get j "releases" (asList lookRelease),
+    ← J.get j "outside" (asList lookOutside)⟩
 
 def lookLoc (j : J) : Option LeanProvider.Loc :=
   return ⟨← J.get j "repo" asStr, ← J.get j "path" (asList asStr)⟩
@@ -106,7 +111,7 @@ def lookOutcome (j : J) : Option Outcome := do
     return .failed (← J.get j "role" lookRole) (← J.get j "blob" asStr) (← J.get j "status" asStr)
   | "refused" =>
     return .refused (← J.get j "role" lookRole) (← J.get j "blob" asStr) (← J.get j "why" lookProblem)
-  | "skipped" => return .skipped (← J.get j "why" lookSkip)
+  | "skipped" => return .skipped (← J.get j "why" lookSkip) (← J.opt j "role" lookRole)
   | "excluded" => return .excluded (← J.get j "why" lookExclusion)
   | _ => none
 def lookFile (j : J) : Option File :=
@@ -136,9 +141,9 @@ def foundOk (ts : List ObsType) (start : Nat) (types : List String) : List Entry
 
 def fileOk (s : Snapshot) (f : File) : Bool :=
   (s.repo? f.repo).isSome &&
-    match f.extractor with
-    | none => decide (f.outcome = .skipped .unaskable)
-    | some x => !decide (f.outcome = .skipped .unaskable) &&
+    decide f.outcome.Roled && match f.extractor with
+    | none => decide (f.outcome = .skipped .unaskable none)
+    | some x => !decide (f.outcome = .skipped .unaskable none) &&
       match s.types? x with
       | none => false
       | some ts => foundOk ts 0 [] f.found

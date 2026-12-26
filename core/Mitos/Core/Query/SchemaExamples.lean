@@ -44,10 +44,10 @@ def everyGap : Result :=
   { nothingFor (.consumers (some "go-module") "x/none") with
     evidence := [{ envRead with gap := true, ident := none }]
     coverage := ⟨12, 4,
-      [.file "web" "a" (some "GoMod") .unaskable, .file "web" "b" none .link,
-        .file "web" "c" none .submodule, .file "web" "d" (some "GoMod") .notUtf8,
-        .file "web" "e" (some "GoMod") .tooLarge, .file "web" "f" (some "GoMod") .failed,
-        .file "web" "g" (some "GoMod") .refused, .form 2,
+      [.file "web" "a" (some "GoMod") none .unaskable, .file "web" "b" none none .link,
+        .file "web" "c" none (some .test) .submodule, .file "web" "d" (some "GoMod") (some .source) .notUtf8,
+        .file "web" "e" (some "GoMod") (some .test) .tooLarge, .file "web" "f" (some "GoMod") (some .example) .failed,
+        .file "web" "g" (some "GoMod") (some .generated) .refused, .form 2,
         .question .dependency none "go.work was not read",
         .question .destination (some "production") "the chart was not rendered", .unnamed 3]⟩ }
 

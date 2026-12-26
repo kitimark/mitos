@@ -154,7 +154,7 @@ theorem trusting_reader {read : Reader} (unique : Unique)
     (hr : ∀ s : Snapshot, read s.encoding = .ok s) : ¬ ReadExact read := fun h =>
   h.refuses_ill_formed unique (s := { small with repos := [], files := [] }) empty_refused.1 (hr _)
 
-theorem names : toString version = "5" ∧ toString 2 = "2" ∧ toString 4 = "4" ∧ toString 6 = "6" := by
+theorem names : toString version = "6" ∧ toString 2 = "2" ∧ toString 4 = "4" ∧ toString 5 = "5" := by
   simp [← String.toList_inj, version, toString, Nat.toList_repr, Nat.toDigits_of_lt_base]
 
 /-- A reader that says nothing of why. -/
@@ -162,10 +162,10 @@ theorem silent_reader : ¬ ReadExact (fun _ => .error .malformed) ∧
     ¬ ReadVersion (fun _ => .error .malformed) ∧ ¬ ReadRules (fun _ => .error .malformed) := by
   refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
   · exact nomatch (h _ small).2 ⟨small_ok.1, small_ok.2, rfl⟩
-  · refine nomatch (h "{\"version\":6}".toUTF8 6).2 ⟨by decide, .inl ⟨⟨"}", by simp, .empty, ?_⟩, ?_⟩⟩
+  · refine nomatch (h "{\"version\":5}".toUTF8 5).2 ⟨by decide, .inl ⟨⟨"}", by simp, .empty, ?_⟩, ?_⟩⟩
     · rw [names.2.2.2]; decide +kernel
     · decide
-  · refine nomatch (h "{\"version\":5,\"rules\":2,".toUTF8 2).2 ⟨by decide, by decide, .empty, ?_⟩
+  · refine nomatch (h "{\"version\":6,\"rules\":2,".toUTF8 2).2 ⟨by decide, by decide, .empty, ?_⟩
     rw [names.1, names.2.1]; decide +kernel
 
 /-- An old report. It holds a `null`, and its version stands at its end. -/
@@ -204,6 +204,15 @@ theorem other_writer {write : Writer} (unique : Unique) {s t : Snapshot}
 theorem dropping_writer {write : Writer} (unique : Unique)
     (h : write every = some
       { every with files := every.files.filter (!·.isSkipped) }.encoding) : ¬ WriteExact write :=
+  other_writer unique h (by decide +kernel)
+
+/-- `small` with nothing that a person read of its repositories. -/
+def unreviewed : Snapshot :=
+  { small with repos := small.repos.map fun r => ⟨r.name, r.url, r.commit, r.licence, r.unnamed, [], []⟩ }
+
+/-- One that forgets what a person read of the repositories, so that no call has a release. -/
+theorem forgetting_writer {write : Writer} (unique : Unique)
+    (h : write small = some unreviewed.encoding) : ¬ WriteExact write :=
   other_writer unique h (by decide +kernel)
 
 /-- One that swaps the start and the length of a span. -/

@@ -32,8 +32,8 @@ def libMod : List Entry := [⟨2, ⟨"go.module", [field "path" 7 "x/lib"]⟩⟩
 
 def small : Snapshot where
   rules := 1
-  repos := [⟨"shop", "https://example.com/shop", "c0ffee", "MIT", 0⟩,
-    ⟨"lib", "https://example.com/lib", "facade", "MIT", 0⟩]
+  repos := [⟨"shop", "https://example.com/shop", "c0ffee", "MIT", 0, [], [⟨"go.mod", "../lib", "lib", "go.mod"⟩]⟩,
+    ⟨"lib", "https://example.com/lib", "facade", "MIT", 0, [⟨"go.mod", "v1.2.0"⟩], []⟩]
   extractors := [goMod]
   builds := []
   files := [⟨some "GoMod", "shop", "go.mod", .read .source "5e1f" shopMod⟩,
@@ -43,11 +43,13 @@ theorem small_ok : small.Ok ∧ small.Fits := by decide +kernel
 
 /-- The whole file. -/
 def text : String :=
-  "{\"version\":5,\"rules\":1,\"builds\":0,\"files\":2,\"entries\":3,\"repos\":[" ++
+  "{\"version\":6,\"rules\":1,\"builds\":0,\"files\":2,\"entries\":3,\"repos\":[" ++
     "{\"name\":\"shop\",\"url\":\"https://example.com/shop\",\"commit\":\"c0ffee\"," ++
-      "\"licence\":\"MIT\",\"unnamed\":0}," ++
+      "\"licence\":\"MIT\",\"unnamed\":0,\"releases\":[],\"outside\":[{\"path\":\"go.mod\"," ++
+      "\"target\":\"../lib\",\"repo\":\"lib\",\"mod\":\"go.mod\"}]}," ++
     "{\"name\":\"lib\",\"url\":\"https://example.com/lib\",\"commit\":\"facade\"," ++
-      "\"licence\":\"MIT\",\"unnamed\":0}]," ++
+      "\"licence\":\"MIT\",\"unnamed\":0,\"releases\":[{\"path\":\"go.mod\"," ++
+      "\"version\":\"v1.2.0\"}],\"outside\":[]}]," ++
     "\"extractors\":[{\"name\":\"GoMod\",\"inputs\":\"77ab\",\"types\":[" ++
     "{\"name\":\"go.module\",\"scope\":\"runtime\",\"site\":\"path\",\"unsupported\":false," ++
       "\"shapes\":[{\"fields\":[\"path\"],\"key\":{\"kind\":\"go-module\",\"parts\":[" ++
@@ -80,7 +82,7 @@ theorem text_eq : small.encoding = text.toUTF8 := by
     simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at d
     simp only [lines, jManifest, e]
     simp only [version, small, shopMod, libMod, goMod, field, List.map, List.length, Nat.reduceAdd,
-      jRepo, jExtractor, jType, jScope, jShape, jKeyRule, jPart, jFile, outcomeFields, jRole,
+      jRepo, jRelease, jOutside, jExtractor, jType, jScope, jShape, jKeyRule, jPart, jFile, outcomeFields, jRole,
       jEntry, jField, Query.opt, Query.jStrs, List.flatMap_cons, List.flatMap_nil,
       List.cons_append, List.nil_append, JsonText.canonical, JsonText.canonicalItems,
       JsonText.canonicalMembers, shop, lib, d]
@@ -122,15 +124,15 @@ def context : LeanProvider.Context where
 
 def build : Build := ⟨"example/lean:v1", context, [⟨"shop", "lakefile.toml", "b10b"⟩]⟩
 
-def unasked : File := ⟨none, "shop", "a\tb.md", .skipped .unaskable⟩
+def unasked : File := ⟨none, "shop", "a\tb.md", .skipped .unaskable none⟩
 
 /-- A file of each other outcome, but for the observations of `odd`. -/
 def outcomes : List File :=
   [⟨some "GoMod", "shop", "_old/go.mod", .excluded .ignored⟩,
-    ⟨some "GoMod", "shop", "big/go.mod", .skipped .tooLarge⟩,
-    ⟨some "GoMod", "shop", "latin/go.mod", .skipped .notUtf8⟩,
-    ⟨some "GoMod", "shop", "link/go.mod", .skipped .link⟩,
-    ⟨some "GoMod", "shop", "sub/go.mod", .skipped .submodule⟩,
+    ⟨some "GoMod", "shop", "big/go.mod", .skipped .tooLarge (some .generated)⟩,
+    ⟨some "GoMod", "shop", "latin/go.mod", .skipped .notUtf8 (some .source)⟩,
+    ⟨some "GoMod", "shop", "link/go.mod", .skipped .link (some .source)⟩,
+    ⟨some "GoMod", "shop", "sub/go.mod", .skipped .submodule (some .test)⟩,
     ⟨some "GoMod", "shop", "testdata/go.mod", .excluded .testdata⟩,
     ⟨some "GoMod", "shop", "vendor/go.mod", .excluded .vendored⟩,
     ⟨some "Notes", "shop", "a.md", .read .fixture "0a" []⟩,
@@ -182,11 +184,15 @@ def everyText : List String :=
       "\"files\":[{\"repo\":\"shop\",\"path\":[\"lean\",\"Shop.lean\"]}]}",
     "{\"kind\":\"file\",\"repo\":\"shop\",\"path\":\"a\\tb.md\",\"end\":\"skipped\"," ++
       "\"why\":\"unaskable\"}"] ++
-  [("_old", "excluded", "ignored"), ("big", "skipped", "too_large"), ("latin", "skipped", "not_utf8"),
-      ("link", "skipped", "link"), ("sub", "skipped", "submodule"),
-      ("testdata", "excluded", "testdata"), ("vendor", "excluded", "vendored")].map (fun (dir, ends, why) =>
+  [("_old", "\"end\":\"excluded", "ignored"),
+      ("big", "\"role\":\"generated\",\"end\":\"skipped", "too_large"),
+      ("latin", "\"role\":\"source\",\"end\":\"skipped", "not_utf8"),
+      ("link", "\"role\":\"source\",\"end\":\"skipped", "link"),
+      ("sub", "\"role\":\"test\",\"end\":\"skipped", "submodule"),
+      ("testdata", "\"end\":\"excluded", "testdata"),
+      ("vendor", "\"end\":\"excluded", "vendored")].map (fun (dir, ends, why) =>
     "{\"kind\":\"file\",\"extractor\":\"GoMod\",\"repo\":\"shop\",\"path\":\"" ++ dir ++
-      "/go.mod\",\"end\":\"" ++ ends ++ "\",\"why\":\"" ++ why ++ "\"}") ++
+      "/go.mod\"," ++ ends ++ "\",\"why\":\"" ++ why ++ "\"}") ++
   [("a.md", "fixture", "0a", "read\",\"found\":[]"),
       ("b.md", "example", "0b", "failed\",\"status\":\"timeout\""),
       ("c.md", "generated", "0c", "refused\",\"why\":{\"kind\":\"too_many\",\"count\":10001}"),
@@ -223,11 +229,12 @@ theorem every_placed : (every.scan.placed.filter (·.path == "h.md")).map
 excluded file is not here. -/
 theorem every_unread : every.scan.skipped =
     (let mod := some ["go.module", "go.requirement"]
-     [⟨"shop", some "a\tb.md", none, none⟩, ⟨"shop", some "big/go.mod", mod, none⟩,
-        ⟨"shop", some "latin/go.mod", mod, none⟩, ⟨"shop", some "link/go.mod", mod, none⟩,
-        ⟨"shop", some "sub/go.mod", mod, none⟩]) ++
-    ["b.md", "c.md", "d.md", "e.md", "f.md", "g.md"].map (fun p =>
-      ⟨"shop", some p, some ["note.link", "note.odd", "note.build"], none⟩) ++
+     [⟨"shop", some "a\tb.md", none, none⟩, ⟨"shop", some "big/go.mod", mod, some .generated⟩,
+        ⟨"shop", some "latin/go.mod", mod, some .source⟩, ⟨"shop", some "link/go.mod", mod, some .source⟩,
+        ⟨"shop", some "sub/go.mod", mod, some .test⟩]) ++
+    [("b.md", .example), ("c.md", .generated), ("d.md", .vendored), ("e.md", .test), ("f.md", .source),
+        ("g.md", .source)].map (fun (p, r) =>
+      ⟨"shop", some p, some ["note.link", "note.odd", "note.build"], some r⟩) ++
     [⟨"shop", none, none, none⟩, ⟨"lib", none, none, none⟩] := by decide +kernel
 
 theorem every_incomplete : every.scan.incomplete.map (·.question) =
@@ -253,15 +260,17 @@ theorem twins_refused :
     ¬ { small with extractors := [goMod, goMod] }.Ok ∧
     ¬ { small with extractors := [{ goMod with types := goMod.types ++ goMod.types }] }.Ok ∧
     ¬ { every with builds := every.builds ++ every.builds }.Ok ∧
-    ¬ (withFiles [⟨some "GoMod", "lib", "go.mod", .skipped .link⟩,
+    ¬ (withFiles [⟨some "GoMod", "lib", "go.mod", .skipped .link (some .source)⟩,
       ⟨some "GoMod", "lib", "go.mod", .excluded .ignored⟩]).Ok := by decide +kernel
 
-/-- A record names what the manifest declares, and an unasked path no extractor. -/
+/-- A record names what the manifest declares, and an unasked path no extractor and no role. -/
 theorem names_refused :
-    ¬ (withFiles [⟨some "GoMod", "none", "go.mod", .skipped .link⟩]).Ok ∧
-    ¬ (withFiles [⟨some "None", "shop", "go.mod", .skipped .link⟩]).Ok ∧
-    ¬ (withFiles [⟨none, "shop", "go.mod", .skipped .link⟩]).Ok ∧
-    ¬ (withFiles [⟨some "GoMod", "shop", "go.mod", .skipped .unaskable⟩]).Ok := by decide +kernel
+    ¬ (withFiles [⟨some "GoMod", "none", "go.mod", .skipped .link (some .source)⟩]).Ok ∧
+    ¬ (withFiles [⟨some "None", "shop", "go.mod", .skipped .link (some .source)⟩]).Ok ∧
+    ¬ (withFiles [⟨none, "shop", "go.mod", .skipped .link (some .source)⟩]).Ok ∧
+    ¬ (withFiles [⟨some "GoMod", "shop", "go.mod", .skipped .unaskable none⟩]).Ok ∧
+    ¬ (withFiles [⟨some "GoMod", "shop", "go.mod", .skipped .unaskable (some .source)⟩]).Ok ∧
+    ¬ (withFiles [⟨some "GoMod", "shop", "go.mod", .skipped .link none⟩]).Ok := by decide +kernel
 
 /-- An id twice, a hole, a type and a shape that are not declared, a text of another length than its
 span, a wrong order, and two occurrences at one site. -/

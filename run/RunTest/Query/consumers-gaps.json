@@ -14,11 +14,11 @@
       "gaps": [
         {"kind": "file", "repo": "web", "path": "a", "extractor": "GoMod", "why": "unaskable"},
         {"kind": "file", "repo": "web", "path": "b", "why": "link"},
-        {"kind": "file", "repo": "web", "path": "c", "why": "submodule"},
-        {"kind": "file", "repo": "web", "path": "d", "extractor": "GoMod", "why": "not_utf8"},
-        {"kind": "file", "repo": "web", "path": "e", "extractor": "GoMod", "why": "too_large"},
-        {"kind": "file", "repo": "web", "path": "f", "extractor": "GoMod", "why": "failed"},
-        {"kind": "file", "repo": "web", "path": "g", "extractor": "GoMod", "why": "refused"},
+        {"kind": "file", "repo": "web", "path": "c", "role": "test", "why": "submodule"},
+        {"kind": "file", "repo": "web", "path": "d", "extractor": "GoMod", "role": "source", "why": "not_utf8"},
+        {"kind": "file", "repo": "web", "path": "e", "extractor": "GoMod", "role": "test", "why": "too_large"},
+        {"kind": "file", "repo": "web", "path": "f", "extractor": "GoMod", "role": "example", "why": "failed"},
+        {"kind": "file", "repo": "web", "path": "g", "extractor": "GoMod", "role": "generated", "why": "refused"},
         {"kind": "form", "id": 2},
         {"kind": "question", "question": "dependency", "why": "go.work was not read"},
         {

@@ -131,14 +131,14 @@ theorem gap_listed {v : View} {s : Snapshot} {env : Option String} {scopes : Opt
       rcases hk with (⟨f, ⟨hf, hf'⟩, rfl⟩ | ⟨f, ⟨hf, hf'⟩, rfl⟩) | hk
       · obtain ⟨e, r, pa, o⟩ := f
         cases o <;> simp [Snapshot.File.isSkipped] at hf'
-        next w => exact ⟨.file r pa e (skipGap w), .inl (.inl
-          (List.mem_filterMap.2 ⟨_, hf, rfl⟩)), by simp [meaning, Snapshot.File.gap]⟩
+        next w o => exact ⟨.file r pa e o (skipGap w), .inl (.inl
+          (List.mem_filterMap.2 ⟨_, hf, rfl⟩)), by simp [meaning, Snapshot.File.gap, Snapshot.File.role?]⟩
       · obtain ⟨e, r, pa, o⟩ := f
         cases o <;> simp [Snapshot.File.isFailed] at hf'
-        · exact ⟨.file r pa e .failed, .inl (.inl
-            (List.mem_filterMap.2 ⟨_, hf, rfl⟩)), by simp [meaning, Snapshot.File.gap]⟩
-        · exact ⟨.file r pa e .refused, .inl (.inl
-            (List.mem_filterMap.2 ⟨_, hf, rfl⟩)), by simp [meaning, Snapshot.File.gap]⟩
+        · exact ⟨.file r pa e _ .failed, .inl (.inl
+            (List.mem_filterMap.2 ⟨_, hf, rfl⟩)), by simp [meaning, Snapshot.File.gap, Snapshot.File.role?]⟩
+        · exact ⟨.file r pa e _ .refused, .inl (.inl
+            (List.mem_filterMap.2 ⟨_, hf, rfl⟩)), by simp [meaning, Snapshot.File.gap, Snapshot.File.role?]⟩
       · split at hk
         · simp at hk
         · next hn =>

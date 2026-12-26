@@ -288,7 +288,7 @@ exit $code
   let kept ← relabeled "s/toy.requirement/toy.requirement/g" (tmp / "kept")
   let mismatch ← relabeled "s/toy.requirement/go.env-read/g" (tmp / "mismatch")
   let outside ← relabeled "s/\"start\":[0-9]*/\"start\":99999999999999999999/g" (tmp / "outside")
-  let ends (why : String) (dir : String) := jqHolds ("[.[] | select(.extractor == \"ToyRequire\" and .role) | " ++
+  let ends (why : String) (dir : String) := jqHolds ("[.[] | select(.extractor == \"ToyRequire\" and .blob) | " ++
     s!"[.end, .why]] | length > 0 and all(. == [\"refused\", {why}])") (tmp / dir / "snapshot.jsonl")
   let refusal ← ends "{kind: \"undeclared\", type: \"go.env-read\", fields: [\"name\"]}" "mismatch"
   let unread ← ends "{kind: \"unread\", mark: 0}" "outside"
@@ -414,7 +414,7 @@ private def declarationChecks (base : Gathered) : List (String × Bool) :=
     -- Each field of a mark takes one byte, so the text is as long as the longest field list tried.
     let src : Source := ⟨⟨"r", "url", "rev", "MIT"⟩, "file", "abcdefg", "0", role, "blob"⟩
     let prepared (plugin : Plugin) : Prepared :=
-      ⟨⟨"", "", "", "", ""⟩, [⟨"r", "url", "rev", "MIT", 0⟩], [plugin], [], [[.ask src]], []⟩
+      ⟨⟨"", "", "", "", ""⟩, [⟨"r", "url", "rev", "MIT", 0, [], []⟩], [plugin], [], [[.ask src]], []⟩
     let mark (t : Mitos.ObsType) (fields : List String) : Mitos.Run.Mark :=
       ⟨t.name, fields.zipIdx.map fun (n, i) => (n, ⟨i, 1⟩)⟩
     let judge (plugin : Plugin) (t : Mitos.ObsType) (fields : List String) :=
@@ -486,7 +486,7 @@ private def edits : List (String × String × By) :=
     s!"map(if .extractor == \"{x}\" and .repo == \"{repo}\" and .end == \"read\" then {f} else . end) | fix"
   let req := on "GoMod" "web"
   let sel (cond : String) := s!"map(select({cond} | not)) | fix"
-  [ ("a later version", ".[0].version = 6", .reader),
+  [ ("a later version", ".[0].version = 7", .reader),
     ("another version of the rules", ".[0].rules = 2", .reader),
     ("an id twice", "fix | map(if .extractor == \"GoMod\" and .repo == \"web\" then .found[1].id = 0 else . end)", .reader),
     ("ids that do not start at 0", "map(if .found then .found |= map(.id += 1) else . end)", .reader),
@@ -525,7 +525,12 @@ private def edits : List (String × String × By) :=
     ("a hidden gap", sel ".end == \"skipped\" and .extractor == null", .verify),
     ("every gap hidden", sel ".end == \"skipped\"", .verify),
     ("another reason for a gap", "map(if .end == \"skipped\" and .extractor then .why = \"too_large\" else . end)", .verify),
-    ("a gap told as an exclusion", "map(if .end == \"skipped\" and .extractor then .end = \"excluded\" | .why = \"ignored\" else . end)", .verify),
+    ("a gap told as an exclusion", "map(if .end == \"skipped\" and .extractor then .end = \"excluded\" | .why = \"ignored\" | del(.role) else . end)", .verify),
+    ("another role of an unread file", "map(if .end == \"skipped\" and .extractor then .role = \"test\" else . end)", .verify),
+    ("an unread file with no role", "map(if .end == \"skipped\" then del(.role) else . end)", .reader),
+    ("a release that nobody read", ".[0].repos[0].releases = [{path: \"go.mod\", version: \"v9.9.9\"}]", .verify),
+    ("a folder outside the repository that nobody read", ".[0].repos[0].outside = " ++
+      "[{path: \"go.mod\", target: \"../sdk\", repo: \"sdk\", mod: \"go.mod\"}]", .verify),
     ("a worker that failed", on "GoMod" "sdk" "del(.found) | .end = \"failed\" | .status = \"timeout\"", .verify),
     ("refused marks", on "GoMod" "sdk" "del(.found) | .end = \"refused\" | .why = {kind: \"repeated\"}", .verify),
     ("records in another order", ".[:1] + (.[1:] | reverse) | fix", .verify),
@@ -701,7 +706,8 @@ private def roles (root tmp clones : System.FilePath) (repo : String) : IO (List
       ("hidden exclusions", "map(select(.end != \"excluded\")) | fix"),
       ("another reason for an exclusion", "map(if .end == \"excluded\" then .why = \"vendored\" else . end)"),
       ("an exclusion moved to the gaps",
-        "map(if .path == \"vendor/server.go\" then .end = \"skipped\" | .why = \"link\" else . end)")] do
+        "map(if .path == \"vendor/server.go\" then {kind, extractor, repo, path, role: \"source\", " ++
+          "end: \"skipped\", why: \"link\"} else . end)")] do
     let s ← IO.ofExcept (readSnapshot (← jqLines s!"{program} | .[]" saved).toUTF8)
     tests := tests ++ [(s!"roles: both verify modes reject {name}",
       s != control && !Verify.accepts s (supplied s) && !Verify.accepts s reference)]
@@ -822,7 +828,7 @@ def checks : IO (List (String × Bool)) := do
     ("a span moved by a byte", onReq ".fields[0].start += 1", none, "is not the bytes of its span", true),
     ("a wrong count", ".[0].entries += 1", none, "the counts of the snapshot or the ids", true),
     ("an id twice", onReq ".id = 0", none, "the counts of the snapshot or the ids", true),
-    ("a snapshot of version 4", ".[0].version = 4", none, "is not a snapshot of version 5", false),
+    ("a snapshot of version 5", ".[0].version = 5", none, "is not a snapshot of version 6", false),
     ("a report that lacks an observation", ".", some ".edges = [] | .observations |= .[1:]",
       "observations of the report are not those of the snapshot", false),
     ("a report with another commit for an observation", ".", some ".observations[0].rev |= (.[1:] + \"0\")",

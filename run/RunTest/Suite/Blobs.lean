@@ -153,7 +153,7 @@ def ioChecks : IO (List (String × Bool)) := do
       let items := ((asked p).take 1).map (row "p") ++ ((asked q).take 1).map (row "q") ++
         ((asked p).take 1).map (row "none")
       let data : Gathered :=
-        { repos := [⟨repo.name, repo.url, repo.commit, repo.licence, 0⟩], plugins := [typed "q", typed "p"], items }
+        { repos := [⟨repo.name, repo.url, repo.commit, repo.licence, 0, [], []⟩], plugins := [typed "q", typed "p"], items }
       (readingsAll data).map (fun r => (r.origin, r.types)) ==
         [(.extractor "p", (typed "p").types), (.extractor "q", (typed "q").types), (.extractor "none", [])]
     | _ => false
@@ -195,23 +195,32 @@ def ioChecks : IO (List (String × Bool)) := do
   let some [(ps, pLeft), (qs, qLeft)] := unlisted | throw (IO.userError "gatherAll gave no two plugins")
   let onlyTest (paths : List String) (xs : List (String × Mitos.Role)) :=
     xs.map fun (p, r) => (p, if paths.contains p then .test else r)
+  let binTest (f : Mitos.Snapshot.File) : Mitos.Snapshot.File :=
+    if f.path == "bin" then { f with outcome := .skipped .notUtf8 (some .test) } else f
   let listed ← rolesWith (["a.go", "b.go", "bin", "run.sh", "run"].map (row repo.url ·))
   let foreign ← rolesWith [row "file:///other" "a.go", row repo.url "a.go" (blob := missing),
     row repo.url "go.sum" (blob := oidOf "go.mod")]
   let tried (rows : List TestFile) := (checkTests rows t1).run
   let fits ← tried [row repo.url "b.go" (at' := commit), row repo.url "a.go" (blob := missing)]
   let unfit ← tried [row repo.url "b.go" (blob := missing) (at' := commit)]
+  let release (path : String) (at' := commit) : ModRow := ⟨repo.url, at', path, .release "v1.2.0", "the tag"⟩
+  let released ← (checkReleases [release "go.mod", release "gone/go.mod" missing] t1).run
+  let unreleased ← (checkReleases [release "gone/go.mod"] t1).run
   let changed := (TestFile.stale [row repo.url "a.go" (blob := missing), row repo.url "b.go",
     row "file:///other" "go.mod" (blob := missing)] repo.url listing.entries).map (·.path)
   IO.FS.removeDirAll tmp
   return [
-    ("a listed file is read as a test by every plugin that reads it, and nothing else changes",
+    ("a listed file is read as a test by every plugin that reads it, and has that role when it cannot be read",
       ps.contains ("a.go", .source) && qs.contains ("b.go", .example) &&
-        listed == some [(onlyTest ["a.go"] ps, pLeft), (onlyTest ["a.go", "b.go"] qs, qLeft)]),
+        listed == some [(onlyTest ["a.go"] ps, pLeft), (onlyTest ["a.go", "b.go"] qs, qLeft.map binTest)]),
     ("a row for another repository, other bytes or another path changes no role", foreign == unlisted),
     ("a row that is right about its commit passes, and so does one for another commit", fits.isOk),
     ("a row whose blob is not in the tree of its own commit stops the scan",
       errHas unfit "run/test-files-reviewed.tsv: b.go is not the blob"),
+    ("a release of a go.mod in the tree of its commit passes, and one of another commit is not asked about",
+      released.isOk),
+    ("a release of a go.mod that is not in the tree of its commit stops the scan",
+      errHas unreleased s!"run/releases-reviewed.tsv: {repo.url} has no gone/go.mod at the commit {commit}"),
     ("a listed file that has changed is named, and one that has not is not", changed == ["a.go"]),
     ("firstBy: keep the first occurrence in order, including a repeated empty string",
       firstBy id ["b","a","b","","a","c",""] == ["b","a","","c"] &&
@@ -240,12 +249,12 @@ def ioChecks : IO (List (String × Bool)) := do
       gathered == some (
         [("fixture", "a.go", "package a\n", .source), ("fixture", "go.mod", "module x\n", .source),
          ("again", "a.go", "package a\n", .source), ("again", "go.mod", "module x\n", .source)],
-        ["fixture", "again"].map fun repo => (some "p", repo, "link", .skipped .link),
+        ["fixture", "again"].map fun repo => (some "p", repo, "link", .skipped .link (some .source)),
         [("fixture", "a.go", "package a\n", .test), ("fixture", "b.go", "package a\n", .example),
          ("fixture", "empty", "", .source), ("again", "a.go", "package a\n", .test),
          ("again", "b.go", "package a\n", .example), ("again", "empty", "", .source)],
         ["fixture", "again"].flatMap fun repo =>
-          [(some "q", repo, "bin", .skipped .notUtf8), (some "q", repo, "run.sh", .excluded .vendored)])),
+          [(some "q", repo, "bin", .skipped .notUtf8 (some .source)), (some "q", repo, "run.sh", .excluded .vendored)])),
     ("gatherAll: a path that is not read keeps its place, and a source has its blob", ordered),
     ("readingsAll: each reading carries the types of its own plugin, and none for an unknown one", types),
     ("stageOnce: each source's file holds its text", written.all id && !written.isEmpty)]

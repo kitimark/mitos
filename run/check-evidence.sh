@@ -80,9 +80,9 @@ commits_json=$(
 ) || { echo "check-evidence.sh: cannot read $repos" >&2; exit 2; }
 
 # The first line is the manifest of a snapshot, and it pins what repos.tsv pins.
-if ! head -n 1 "$snapshot" | jq -e '(type == "object") and .version == 5 and
+if ! head -n 1 "$snapshot" | jq -e '(type == "object") and .version == 6 and
   ([.repos, .extractors] | all(type == "array"))' > /dev/null 2>&1; then
-  problem "$snapshot is not a snapshot of version 5"
+  problem "$snapshot is not a snapshot of version 6"
   finish
 fi
 head -n 1 "$snapshot" | jq -e --argjson commits "$commits_json" \

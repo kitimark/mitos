@@ -32,9 +32,9 @@ def codec (s : Snapshot) (file : ByteArray) : Bool :=
 /-- Edits of `Examples.text`: what each does, the text it replaces, which stands there once, the new text
 and what the reader says. -/
 def edits : List (String × String × String × String) :=
-  [("another version", "\"version\":5,", "\"version\":6,", "version 6"),
-    ("an earlier version", "\"version\":5,", "\"version\":4,", "version 4"),
-    ("a version too large to name", "\"version\":5,",
+  [("another version", "\"version\":6,", "\"version\":7,", "version 7"),
+    ("an earlier version", "\"version\":6,", "\"version\":5,", "version 5"),
+    ("a version too large to name", "\"version\":6,",
       "\"version\":99999999999999999999,", "malformed"),
     ("other rules", "\"rules\":1,", "\"rules\":2,", "rules 2"),
     ("a space in the manifest", "\"builds\":0", "\"builds\": 0", "malformed"),
@@ -44,7 +44,7 @@ def edits : List (String × String × String × String) :=
     ("a missing field", "\"builds\":0,", "", "malformed"),
     ("a repeated field", "\"builds\":0,", "\"builds\":0,\"builds\":0,", "malformed"),
     ("an unknown field", "\"builds\":0,", "\"builds\":0,\"note\":0,", "malformed"),
-    ("two records of one file", "\"repo\":\"lib\"", "\"repo\":\"shop\"", "malformed"),
+    ("two records of one file", "\"repo\":\"lib\",\"path\"", "\"repo\":\"shop\",\"path\"", "malformed"),
     ("an id that is skipped", "\"id\":2", "\"id\":3", "malformed"),
     ("an id that is repeated", "\"id\":2", "\"id\":1", "malformed"),
     ("a text shorter than its span", "x/shop\"}", "x/sho\"}", "malformed"),

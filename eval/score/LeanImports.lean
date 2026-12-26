@@ -370,7 +370,7 @@ def Fixture.snapshot (f : Fixture) (built : List Built) : IO Mitos.Snapshot := d
   let repos := (f.files.map (·.repo)).dedup.map fun r =>
     let c := f.checkouts.find? (·.name == r)
     ({ name := r, url := ((c.bind (·.url)).getD ""), commit := ((c.bind (·.commit)).getD ""),
-       licence := "", unnamed := 0 } : Mitos.Snapshot.Repo)
+       licence := "", unnamed := 0, releases := [], outside := [] } : Mitos.Snapshot.Repo)
   return { rules := Mitos.Rules.version, repos
            extractors := [⟨"LeanImport", "", Models.LeanImport.types⟩]
            builds := built.map fun b => { toolchain := "", context := b.context, inputs := [] }

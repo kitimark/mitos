@@ -33,11 +33,11 @@ theorem mem_gaps (g : Gap) : g ∈ sortBy Gap.order (gapsOf s) ↔ g ∈ gapsOf 
       · cases hn
       · simpa using hn
   cases a with
-  | file r p e w =>
+  | file r p e o w =>
     cases b <;> simp [gapRank] at hr
-    next r' p' e' w' =>
+    next r' p' e' o' w' =>
       obtain ⟨⟨rfl, rfl, he⟩, hw⟩ := hr
-      cases fileGap_index_inj hw
+      obtain ⟨rfl, rfl⟩ := fileRank_inj hw
       cases e <;> cases e' <;> simp_all
   | form i => cases b <;> simp_all [gapRank]
   | question t e w => have := no_question (fun _ h => h) _ ha; cases this
@@ -51,7 +51,7 @@ theorem mem_gaps (g : Gap) : g ∈ sortBy Gap.order (gapsOf s) ↔ g ∈ gapsOf 
 theorem mem_placed (hs : s.Ok) {p : Placed} (hp : p ∈ s.placed) :
     Sized p ∧ ∃ f ∈ s.files, ∃ e ∈ f.found, p.id = e.id ∧ p.obs = e.obs := by
   obtain ⟨f, hf, hp⟩ := List.mem_flatMap.1 hp
-  obtain ⟨-, -, hx⟩ := hs.files f hf
+  obtain ⟨-, -, -, hx⟩ := hs.files f hf
   obtain ⟨x, repo, path, o⟩ := f
   unfold Snapshot.File.placed at hp
   split at hp
