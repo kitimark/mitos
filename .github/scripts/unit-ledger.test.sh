@@ -176,7 +176,7 @@ reset; runs unit-ledger.yml "$(run_json 4 unit-ledger.yml main workflow_run "$P"
 runs ci.yml "$(run_json 6 ci.yml g pull_request "$G" success)" "$pr_run" "$main_run"; pull 6 "$G" "$N"; jobs 6 "$U"
 check "each merge since the old ledger counts" 0 "$all${nl}source 6 success $N"
 
-# The ledger that a pull request's run skipped suites by. Without it, its green lanes say too much.
+# The ledger that a pull request's run skipped units by. Without it, its green lanes say too much.
 used() { # name expected [jq on the run that wrote the ledger]
   jobs 2 "$T" 7
   run_json 7 unit-ledger.yml main workflow_run "$P" success | jq -c "${3:-.}" > "$work/api/actions_runs_7"

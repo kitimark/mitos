@@ -1,7 +1,7 @@
 name: unit-ledger
 
 # Which CI units passed on main, and with what key (plan/ci-cache.md, Receipts). Pull requests
-# skip suites on it.
+# skip units on it.
 # The ledger is an artifact of a run of this workflow on main, never an entry of the Actions cache, where a
 # pull request could plant one. It follows main-cache, which each merge starts, the nightly, and the runs of
 # ci.yml on main that a person started. The end of a run that a bot started does not start it, so the next

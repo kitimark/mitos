@@ -13,7 +13,7 @@ main=$(git rev-parse HEAD)
 
 sources=()
 # add <run id> <commit> <used>: the run with its jobs. Main's commit <commit> has the files that the run tested, and
-# <used> is the ledger that it skipped suites by, or `-`.
+# <used> is the ledger that it skipped units by, or `-`.
 add() {
   local id=$1 commit=$2 used=$3
   record "actions/runs/$id" "$work/$id.run"
@@ -72,7 +72,7 @@ for commit in "${commits[@]}"; do
       [ "$tree" = "$(git rev-parse "$commit^{tree}")" ]
     then
       if ! used=$(skipped_by "$(used_ledger)"); then
-        echo "::warning::pull request #$pr: run $id does not count, because the ledger that it skipped suites by is not known"
+        echo "::warning::pull request #$pr: run $id does not count, because the ledger that it skipped units by is not known"
         continue
       fi
       echo "Pull request #$pr: run $id tested the files of $commit"

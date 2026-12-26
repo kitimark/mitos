@@ -229,7 +229,9 @@ def checks : List Entry :=
       .text "run/pinned-pairs.tsv", .text "run/lakefile-reviewed.tsv",
       .text ".github/scripts/install-go.sh",
       .text ".github/scripts/oracles.sh"]⟩,
-    ⟨"check/run", 150000, [.command "extract", .text "run/", .text "core/", .text "examples/acme/",
+    -- Its pass includes that `suites verify` took its record, whose format `run/` has a copy of. That is no
+    -- command here, because the runner lane may not run it.
+    ⟨"check/run", 150000, [.command "extract", .follow "gate/MitosGate/SuitesCli.lean", .text "run/", .text "core/", .text "examples/acme/",
       .text "tests/contracts/", .text ".github/scripts/runner-inputs.sh"]⟩,
     ⟨"check/run-boundary", 30000, [.command "run-boundary", .text "run/", .follow "core/",
       .text ".github/scripts/run-boundary.sh", .text "examples/acme/lakefile.toml"]⟩ ]
@@ -457,7 +459,8 @@ def report (us kept keyless : List Entry) : List String :=
   let moved := us.filter fun u => !kept.any (·.name == u.name)
   ["### What a cache per CI unit would skip", "",
     "A unit counts as unchanged when neither it nor anything it depends on differs from the base commit. " ++
-      "Of these, CI skips only suites of lake test that main's ledger holds a pass of (plan/ci-cache.md).", "",
+      "Of these, CI skips only suites of lake test, plugins and the run/ suites, when main's ledger holds a pass of \
+      them (plan/ci-cache.md).", "",
     "| Units | All | Unchanged | Test minutes | Unchanged |", "|---|---|---|---|---|"] ++
     ((us.map group).eraseDups.map fun g =>
       line s!"`{g}`" (us.filter (group · == g)) (kept.filter (group · == g))) ++

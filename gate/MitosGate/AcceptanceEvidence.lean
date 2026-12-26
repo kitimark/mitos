@@ -8,6 +8,7 @@ public import MitosGate.SuitesRecord
 /-!
 Shared acceptance partition and evidence format. Trials use pairs 1 and 2 and
 compare to a serial control. Each PR shard uses slot 0 with its own residue and modulus.
+A PR run skips the plugins that `main`'s ledger holds a pass of, and its manifest names them.
 All expectations come from the verifier's checkout and workflow context.
 -/
 namespace MitosGate.AcceptanceEvidence
@@ -68,12 +69,24 @@ structure Context where
   /-- The Git tree, which holds every input the gate judges. -/
   tree : String
   names : List String
+  /-- The plugins that this run does not judge, because `main`'s ledger holds a pass of each. -/
+  skipped : List String
   deriving Repr, BEq
+
+/-- The plugins that this run judges. -/
+def judged (names skipped : List String) : List String := names.filter fun p => !skipped.contains p
+
+/-- **Each plugin is judged or is skipped by name.** -/
+theorem skipped_append_judged (names skipped : List String) :
+    (names.filter skipped.contains ++ judged names skipped).Perm names :=
+  List.filter_append_perm skipped.contains names
+
+def Context.judged (c : Context) : List String := AcceptanceEvidence.judged c.names c.skipped
 
 def Context.valid (c : Context) : Bool :=
   SuitesRecord.isPosDecimal c.run && SuitesRecord.isPosDecimal c.attempt &&
   SuitesRecord.isLowerHex 40 c.commit && SuitesRecord.isLowerHex 40 c.tree &&
-  validInventory c.names
+  validInventory c.names && c.skipped.all c.names.contains
 
 inductive Arm where
   | serial | left | right | pr (shard : IndexMod.Shard)
@@ -110,6 +123,7 @@ def manifest (c : Context) (pair : Nat) (arm : Arm) (logs : List (String × Stri
     s!"mitos-accept-v2 {c.run} {c.attempt} {pair} {arm.label}\n",
     s!"git {c.commit} {c.tree}\n"] ++
     c.names.map (fun p => s!"plugin {p}\n") ++
+    c.skipped.map (fun p => s!"skipped {p}\n") ++
     logs.map (fun (file, h) => s!"log {file} {h}\n"))
 
 def lintLines := ["GATE 0 provenance: PASS", "GATE 1 lint: PASS — 0 violation(s)"]
@@ -237,7 +251,7 @@ def readText (file : FilePath) : IO String := do
   return body
 
 def loadSlot (dir : FilePath) (c : Context) (pair : Nat) (arm : Arm) : IO Slot := do
-  let names := arm.select c.names id
+  let names := arm.select c.judged id
   exactDirectory dir ("manifest.txt" :: "lint.log" :: names.map logName)
   let logs ← names.mapM fun p => do return (p, ← readText (dir / logName p))
   let slot : Slot := ⟨← readText (dir / "lint.log"), logs⟩

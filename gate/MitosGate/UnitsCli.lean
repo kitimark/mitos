@@ -12,8 +12,8 @@ public import MitosGate.Workflow.UnitSkip
 which of them have the same key in both. CI builds the binary from the base commit. It reads files of
 the head and runs none.
 
-`mitos-gate units skip <ledger> <now> <base> <head>` lists the suites of `lake test` that a run on `<head>` may skip
-by the ledger (`MitosGate.Workflow.UnitSkip`), with the same binary.
+`mitos-gate units skip <ledger> <now> <base> <head>` lists the units that a run on `<head>` may skip by the
+ledger (`MitosGate.Workflow.UnitSkip`), with the same binary.
 
 `mitos-gate units check <checkout>` fails when a suite has no row in the table, or a row is stale. `prove`
 runs it on every pull request, because one that skips the lanes of `lake test` can add a mutant suite.
@@ -23,7 +23,7 @@ and `mitos-gate units run <unit> <command>..` runs a command with only that unit
 
 `mitos-gate units ledger <now> <old> <new> <missing> (<run> <checkout> <used>)..` makes one update of `main`'s
 ledger. The current checkout is `main`, and each `<checkout>` holds the files that the CI run in the file `<run>`
-tested. `<used>` is the ledger that the run skipped suites by, or `-` when it skipped none. The file `<missing>` gets the units with a key and no receipt, one on each line.
+tested. `<used>` is the ledger that the run skipped units by, or `-` when it skipped none. The file `<missing>` gets the units with a key and no receipt, one on each line.
 
 `mitos-gate units shadow <ledger> <out> <run> <checkout> <used>` writes to `<out>` what a cache of every unit would
 skip in the run by the ledger, and which failed jobs ran such a unit (`MitosGate.Workflow.UnitShadow`).
@@ -64,8 +64,8 @@ def keys (c : Checkout) (us : List Entry) : IO (Std.HashMap String String) := do
   return found
 
 /-- The names and keys of the units of `c`, for the ledger. -/
-def named (c : Checkout) : IO (List (String × String)) := do
-  let us := units c.paths
+def named (c : Checkout) (wanted : String → Bool := fun _ => true) : IO (List (String × String)) := do
+  let us := (units c.paths).filter (wanted ·.name)
   let ks ← keys c us
   return us.filterMap fun u => (ks[u.name]?).map (u.name, ·)
 
@@ -93,13 +93,14 @@ def tested : List String → IO (List Tested)
     return ⟨r, us, ran⟩ :: (← tested rest)
   | run :: _ => throw <| IO.userError s!"no checkout and ledger are given for {run}"
 
-/-- The suites that a run on `head` may skip. When the command `units` differs between the two checkouts, or has no
-key, it skips none. -/
+/-- The units that a run on `head` may skip. When the command `units` differs between the two checkouts, or has no
+key, it skips none. Only a unit with a receipt needs a key. -/
 def skips (now : Nat) (ledger : List Ledger.Receipt) (base head : Checkout) : IO (List String) := do
   let name := commandName "units"
   let old ← keyOf base.nodes name
   let new ← keyOf head.nodes name
-  return UnitSkip.skips now (old.isSome && old == new) ledger (← named head)
+  return UnitSkip.skips now (old.isSome && old == new) ledger
+    (← named head fun n => UnitSkip.canSkip n && ledger.any (·.unit == n))
 
 /-- What a cache of every unit would skip in the run by the ledger `old`, and which jobs that ran such a unit failed. -/
 def shadow (old out : System.FilePath) (run : List String) : IO Unit := do

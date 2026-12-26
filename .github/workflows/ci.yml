@@ -201,7 +201,7 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  # It waits for the list of suites to skip, and runs every suite when there is none.
+  # It waits for the list of units to skip, and runs every unit when there is none.
   lane:
     needs: [build, units-report]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.lanes != '[]' }}
@@ -280,7 +280,7 @@ jobs:
       - name: Generated mutants that the approved proofs let through (warning only)
         run: .github/scripts/mutants-warn.sh "$BASE_REF"
 
-  # It lists the suites that this pull request's run skips, because main's ledger holds a pass with the same key
+  # It lists the units that this pull request's run skips, because main's ledger holds a pass with the same key
   # (plan/ci-cache.md, Skipping). The base commit's script and gate choose them, and only read the pull request's
   # files. The built tree comes from the Actions cache, as in build. When this job fails, nothing is skipped. A run on main has no such job, so it runs everything.
   units-report:
@@ -308,12 +308,12 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           tree: cache
-      - name: Choose the suites to skip, and report what is unchanged, with the base commit's script and gate
+      - name: Choose the units to skip, and report what is unchanged, with the base commit's script and gate
         id: skip
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/units-report.sh "$RUNNER_TEMP/head"
-      # unit-ledger.sh reads from this name which ledger the run skipped by. A skipped suite is no new pass.
+      # unit-ledger.sh reads from this name which ledger the run skipped by. A skipped unit is no new pass.
       - name: Ledger ${{ steps.skip.outputs.ledger || 'none' }}
         run: 'true'
 

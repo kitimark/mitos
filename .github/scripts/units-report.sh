@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The suites of `lake test` that a pull request's run skips, because main's ledger holds a pass with the same key, and
+# The CI units that a pull request's run skips, because main's ledger holds a pass with the same key, and
 # a report of the CI units that it leaves unchanged (plan/ci-cache.md, Skipping). ci.yml runs main's copy of this script
 # on main's files, and only reads the pull request's.
 # Usage: units-report.sh <head>   on a checkout of the base commit; <head> holds the files that the run tests.
-# It writes the job outputs `skip`, the suites, and `ledger`, the run that wrote the ledger. Any problem is a warning,
-# and then there is no output, so every suite runs.
+# It writes the job outputs `skip`, the units, and `ledger`, the run that wrote the ledger. Any problem is a warning,
+# and then there is no output, so every unit runs.
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/../.."
@@ -43,11 +43,11 @@ choose() {
   id=$(newest_ledger)
   timeout 60 "$gate" units skip "$work/ledger" "$(date +%s)" . "$head" > "$work/skip"
   if [ -s "$work/skip" ]; then
-    { echo "$(wc -l < "$work/skip") suites do not run, because run $id wrote down a pass with the same key:"
+    { echo "$(wc -l < "$work/skip") units do not run, because run $id wrote down a pass with the same key:"
       echo; sed 's/^/- /' "$work/skip"; echo; } | tee -a "$summary"
     printf 'skip=%s\nledger=%s\n' "$(paste -sd ' ' "$work/skip")" "$id" >> "${GITHUB_OUTPUT:-/dev/null}"
   else
-    echo "No suite is skipped."
+    echo "No unit is skipped."
   fi
 }
 
@@ -55,6 +55,6 @@ report() { timeout 60 "$gate" units report . "$head" > "$work/report.md" && tee 
 
 # Each in a process of its own, where a failure stops it: `set -e` is off in a function that `||` follows.
 if [ $# -eq 2 ]; then "$2"; exit 0; fi
-timeout 150 lake build --wfail mitos-gate || { echo "::warning::main's gate does not build in time, so every suite runs"; exit 0; }
-"$0" "$head" choose || echo "::warning::the suites to skip are not known, so every suite runs"
+timeout 150 lake build --wfail mitos-gate || { echo "::warning::main's gate does not build in time, so every unit runs"; exit 0; }
+"$0" "$head" choose || echo "::warning::the units to skip are not known, so every unit runs"
 "$0" "$head" report || echo "::warning::there is no report of the unchanged CI units"

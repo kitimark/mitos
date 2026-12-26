@@ -78,56 +78,59 @@ theorem complete_iff (data : ModelFiles) (p log : String) :
     obtain ⟨_, _⟩ := result
     cases Corpus.read (Corpus.corpusDir ("Models." ++ p)) data <;> simp
 
-def verified (names : List String) (data : ModelFiles) (shard : Shard) (s : Slot) : Bool :=
+def verified (names skipped : List String) (data : ModelFiles) (shard : Shard) (s : Slot) : Bool :=
   validInventory names && decide (shard.modulus ≤ names.length) &&
-    s.names == byMod names shard.modulus shard.residue && s.lint == lintLog names.length &&
+    s.names == byMod (judged names skipped) shard.modulus shard.residue && s.lint == lintLog names.length &&
     s.logs.all fun entry => complete data entry.1 entry.2
 
-theorem verified_coverage {names : List String} {data : ModelFiles} {shard : Shard} {s : Slot}
-    (h : verified names data shard s) :
-    s.names = byMod names shard.modulus shard.residue ∧ s.names.Nodup ∧ s.names ≠ [] ∧
+/-- The shard judged its part of the plugins that are not skipped, and linted every plugin. -/
+theorem verified_coverage {names skipped : List String} {data : ModelFiles} {shard : Shard} {s : Slot}
+    (h : verified names skipped data shard s) :
+    s.names = byMod (judged names skipped) shard.modulus shard.residue ∧ s.names.Nodup ∧
+    (skipped = [] → s.names ≠ []) ∧
     s.lint = lintLog names.length ∧
     ∀ entry ∈ s.logs, complete data entry.1 entry.2 = true := by
   simp only [verified, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨ok, len⟩, hs⟩, lint⟩, logs⟩ := h
   rw [hs]
-  exact ⟨rfl, IndexMod.byMod_nodup ((validInventory_iff names).mp ok).1 _ _,
-    IndexMod.byMod_ne_nil_of_length shard.modulus_pos shard.residue_lt len, lint, logs⟩
+  refine ⟨rfl, IndexMod.byMod_nodup (((validInventory_iff names).mp ok).1.filter _) _ _, ?_, lint, logs⟩
+  rintro rfl
+  exact IndexMod.byMod_ne_nil_of_length shard.modulus_pos shard.residue_lt (by simpa [judged] using len)
 
-/-- The verifier requires the exact directories for 0 .. n-1. Their verified
-plugin lists together contain the entire inventory without duplicates. -/
-theorem verified_shards {names : List String} {data : ModelFiles} {n : Nat} (hn : 0 < n)
+/-- The verifier requires the exact directories for 0 .. n-1. **Their verified plugin lists and the skipped
+plugins together are the entire inventory**, and no plugin is in two lists. -/
+theorem verified_shards {names skipped : List String} {data : ModelFiles} {n : Nat} (hn : 0 < n)
     (slots : Nat → Slot)
-    (ok : ∀ k, ∀ hk : k < n, verified names data ⟨n, k, hn, hk⟩ (slots k)) :
+    (ok : ∀ k, ∀ hk : k < n, verified names skipped data ⟨n, k, hn, hk⟩ (slots k)) :
     let all := (List.range n).flatMap fun k => (slots k).names
-    all.Perm names ∧ all.Nodup := by
+    (names.filter skipped.contains ++ all).Perm names ∧ all.Nodup := by
   have eq : (List.range n).flatMap (fun k => (slots k).names) =
-      (List.range n).flatMap (byMod names n) := by
+      (List.range n).flatMap (byMod (judged names skipped) n) := by
     apply List.flatMap_congr
     exact fun k hk => (verified_coverage (ok k (List.mem_range.mp hk))).1
   have unique : names.Nodup := by
     have valid := ok 0 hn
     simp only [verified, Bool.and_eq_true, validInventory_iff, and_assoc] at valid
     exact valid.1
-  have perm := (List.Perm.of_eq eq).trans (IndexMod.byMod_join_perm names hn)
-  exact ⟨perm, perm.symm.nodup unique⟩
+  have perm := (List.Perm.of_eq eq).trans (IndexMod.byMod_join_perm (judged names skipped) hn)
+  exact ⟨(perm.append_left _).trans (skipped_append_judged names skipped), perm.symm.nodup (unique.filter _)⟩
 
 /-- Projection deletes unrelated files on a PR. Check the inputs acceptance
 uses, independently of the artifact tree. A retry of failed jobs keeps the
 successful build's identity. A rebuild changes the attempt. -/
-def context : IO Context := do
+def context (skipped : List String) : IO Context := do
   let status ← checked "git" #["status", "--porcelain", "--untracked-files=all", "--", "examples/acme"]
   unless status.isEmpty do throw <| IO.userError "acceptance workspace changed"
-  checkout (← IO.appPath).toString false "MITOS_BUILD_ATTEMPT"
+  checkout (← IO.appPath).toString false "MITOS_BUILD_ATTEMPT" skipped
 
 /-- Process glue. Join every child and check all results before publishing anything. -/
-def worker (shard : Shard) (jobs : Nat) (dir : FilePath) : IO Unit := do
+def worker (skipped : List String) (shard : Shard) (jobs : Nat) (dir : FilePath) : IO Unit := do
   let start ← IO.monoMsNow
-  let c ← context
+  let c ← context skipped
   unless shard.modulus ≤ c.names.length do throw <| IO.userError "empty acceptance shard"
-  IO.println s!"inventory {c.names}, shard {shard.render}, jobs {jobs}"
+  IO.println s!"inventory {c.names}, skipped {c.skipped}, shard {shard.render}, jobs {jobs}"
   let s ← collect "accept-ci" c (.pr shard) jobs
-  unless (← context) == c do throw <| IO.userError "acceptance inputs changed"
+  unless (← context skipped) == c do throw <| IO.userError "acceptance inputs changed"
   save dir c 0 (.pr shard) s
   IO.println s!"accept-ci total {(← IO.monoMsNow) - start} ms"
 
@@ -135,11 +138,11 @@ def modelData : IO ModelFiles := do
   return (← Accept.modelFiles AcceptAll.workspace).toList
 
 def verifySlot (c : Context) (data : ModelFiles) (shard : Shard) (s : Slot) : IO Unit := do
-  unless verified c.names data shard s do
+  unless verified c.names c.skipped data shard s do
     throw <| IO.userError "incomplete or invalid acceptance transcripts"
 
-def verify (n : Nat) (root : FilePath) : IO Unit := do
-  let c ← context
+def verify (skipped : List String) (n : Nat) (root : FilePath) : IO Unit := do
+  let c ← context skipped
   unless 0 < n && n ≤ c.names.length do throw <| IO.userError "invalid acceptance shard count"
   let dirs := (List.range n).map fun k => s!"accept-{k}"
   exactDirectory root dirs
@@ -148,22 +151,41 @@ def verify (n : Nat) (root : FilePath) : IO Unit := do
     let some shard := Shard.mk? n k | throw <| IO.userError "invalid shard"
     let s ← loadSlot (root / s!"accept-{k}") c 0 (.pr shard)
     verifySlot c data shard s
-  IO.println s!"Verified acceptance for {c.names.length} plugins."
+  IO.println s!"Verified acceptance for {c.judged.length} plugins."
+  for p in c.skipped do IO.println s!"Skipped {p}, which main's ledger holds a pass of."
+
+/-- The plugin with the file `path`. -/
+def pluginAt (path : String) : Option String :=
+  ((path.dropPrefix? "examples/acme/Plugins/").bind fun p => p.toString.dropSuffix? ".lean").map (·.toString)
+
+/-- The leading `--skip <plugin file>` pairs of the arguments, as plugin names, and the other arguments. -/
+def takeSkips : List String → Except String (List String × List String)
+  | "--skip" :: path :: rest => do
+    let some p := pluginAt path | .error s!"{path} is the file of no plugin"
+    let (ps, args) ← takeSkips rest
+    if ps.contains p then .error s!"{path} is skipped twice" else return (p :: ps, args)
+  | args => return ([], args)
+
+#guard (takeSkips ["--skip", "examples/acme/Plugins/A.lean", "--shards", "1"]).toOption == some (["A"], ["--shards", "1"])
+#guard (takeSkips ["--skip", "eval/cheats/admit"]).toOption == none
+#guard (takeSkips ["--skip", "examples/acme/Plugins/A.lean", "--skip", "examples/acme/Plugins/A.lean"]).toOption == none
 
 /-- CLI glue. Require the shard, a positive concurrency bound and one output directory. -/
 def cli (args : List String) (usage : String) : IO UInt32 := do
   try
-    match args with
+    let verb :: rest := args | IO.eprintln usage; return 2
+    let (skipped, rest) ← IO.ofExcept (takeSkips rest)
+    match verb :: rest with
     | ["run", "--shard", spec, "--jobs", count, dir]
     | ["run", "--jobs", count, "--shard", spec, dir] =>
       let some shard := Shard.parse spec | IO.eprintln usage; return 2
       let some jobs := parseCanonNat count | IO.eprintln usage; return 2
       unless jobs > 0 do IO.eprintln usage; return 2
-      worker shard jobs dir
+      worker skipped shard jobs dir
     | ["verify", "--shards", count, result, dir] =>
       let some n := parseCanonNat count | IO.eprintln usage; return 2
       unless result == "success" do throw <| IO.userError "acceptance jobs did not succeed"
-      verify n dir
+      verify skipped n dir
     | _ => IO.eprintln usage; return 2
     return 0
   catch e =>

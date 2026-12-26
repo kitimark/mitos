@@ -245,7 +245,7 @@ in `lake build --wfail`.
 The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, the one script
 `.github/workflows/ci.yml` runs, holds every command, including the script tests under
 `.github/scripts/`. `prove` fails unless every job before it succeeded and the evidence of each
-lane that `build` selected verifies; `gate`, the only required check, reads `prove`. The nightly
+lane that `build` selected verifies, but for the units that the run skipped (Skipped units, below); `gate`, the only required check, reads `prove`. The nightly
 (`.github/workflows/nightly.yml`) adds the scorecard trend; the differential run, which refreshes
 each model corpus with its oracle (but `ProtoRpc` and `ToyRequire`, `eval/oracle/README.md`) and fails
 on any change, checks the go.mod pins online, runs
@@ -254,7 +254,7 @@ again with `mitos verify --rescan` and re-reads every span with `run/check-evide
 and runs every lane on main, and ends red when that run does. Its `full` job starts with no built tree.
 The toolchain canary (`.github/workflows/canary.yml`) tries the next Lean once a day, so its failure
 does not turn the nightly red. After each merge and each nightly, `.github/workflows/unit-ledger.yml` records
-which CI units passed on `main`, and starts `ci.yml` when a unit has no pass (`plan/ci-cache.md`, Receipts). Pull requests skip suites on it (Skipped suites, below).
+which CI units passed on `main`, and starts `ci.yml` when a unit has no pass (`plan/ci-cache.md`, Receipts). Pull requests skip units on it (Skipped units, below).
 
 An executable root declares a public `main`, because a private one links another `main` from the
 toolchain that exits 0.
@@ -289,13 +289,14 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   network access or replace the plugin sandbox.
 - **A change to the table** is a change under `gate/`: every lane but `kernel` runs, and the owner
   merges it.
-- **Skipped suites.** On a pull request a suite of `lake test` does not run when `main` has a receipt for it: a
-  pass of the last 7 days with the same key, so nothing that it depends on changed (`plan/ci-cache.md`). The
+- **Skipped units.** On a pull request a suite of `lake test`, the judging of a plugin, or the `run/` suites as one
+  do not run when `main` has a receipt for that unit: a pass of the last 7 days with the same key, so nothing that
+  it depends on changed (`plan/ci-cache.md`). Every plugin is still linted. The
   job `units-report` chooses them with the base commit's script and gate, and lists them in its summary. The
-  lanes wait for it. When it fails, that is a warning and every suite runs. `prove` requires a pass or a skip
-  by name of every suite, and fails when a suite has no row in the table of units. Runs on `main` and the
-  nightly skip nothing. To run every suite on a pull request, change a file that all units depend on, such as
-  `ci-lane.sh`, or run `lake test` here. If a skip hid a failure, the nightly shows it.
+  lanes wait for it. When it fails, that is a warning and every unit runs. `prove` requires a pass or a skip
+  by name of each, and fails when a suite has no row in the table of units. Runs on `main` and the
+  nightly skip nothing. To run every unit on a pull request, change a file that all units depend on, such as
+  `ci-lane.sh`, or run them here. If a skip hid a failure, the nightly shows it.
 
 ### Review keeps meaning
 

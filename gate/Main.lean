@@ -40,8 +40,8 @@ def usage : String := s!"usage:
                                                  core/Mitos/Core/ from core's own build
   mitos-gate accept --workspace <dir> --plugin <Name> --model <Module.const>
                     [--plugin-file <f>] [--paranoid] [--keep] [--skip-lint] [--lint-only]
-  mitos-gate accept-ci run --shard k/n --jobs N <out-dir>
-  mitos-gate accept-ci verify --shards N <matrix-result> <artifact-dir>
+  mitos-gate accept-ci run [--skip <plugin file>]... --shard k/n --jobs N <out-dir>
+  mitos-gate accept-ci verify [--skip <plugin file>]... --shards N <matrix-result> <artifact-dir>
                                                  run a PR shard or verify all acceptance shards
   mitos-gate accept --all --list | --lint-only | --judge [<Name>]
                                                  from the repository root: examples/acme/Plugins/ holds
@@ -124,8 +124,8 @@ def usage : String := s!"usage:
                                                  <old> and the job results of CI runs, and
                                                  into <missing> the units it lacks
   mitos-gate units skip <ledger> <now> <base> <head>
-                                                 list the suites of lake test that a run on <head>
-                                                 skips by the ledger
+                                                 list the CI units that a run on <head> skips by the
+                                                 ledger
   mitos-gate units shadow <ledger> <out> <run> <checkout> <used>
                                                  write into <out> what a CI run would have skipped by
                                                  the ledger, and the failed jobs that ran such a unit
