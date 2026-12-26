@@ -150,6 +150,12 @@ mitos trace --snapshot snapshot.jsonl --repo kubernetes --path pkg/kubelet/cm/dr
   text then lists the calls. Take a byte of the method's name.
 - **A call into another repository.** [probe-repos.tsv](../eval/oracle/trace/probe-repos.tsv) pins Kubernetes with the grpc release that it requires. The
   [report](../reports/phase-4-trace-probe.md) follows its health probe and says what stays open.
+- **No call at the byte.** Mitos reads a call only where its client is made and used in one block of a function, and most code
+  gets its client from a parameter, a field or another function. So when it reads no call there and the file imports a generated
+  client, the text says that there may be one, and names the methods of each client. Compare the name at the byte with
+  them. It is a warning about the file and never says that a call is there. `clients` has the same in JSON. An import that
+  Mitos cannot follow to generated code in the scan gives no warning, such as one into another repository
+  whose release the scan does not know.
 - **Limits.** It follows clients and servers of generated Go code. A call that names its method in a string has no
   operation. The deployment files are small YAML files of [one form](../examples/acme/Models/DeployBinding.lean), so on the 13 pinned
   repositories no call has a target. No answer shows that a call was made or that a service runs.

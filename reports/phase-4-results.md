@@ -88,6 +88,9 @@ The table has the files that Mitos reads as source. Apart from them are 161 call
   as `NewRepoServerClient()`, etcd keeps it in a field, and others pass it on.
 - **The answer does not say so.** `mitos trace` at `server/application/application.go:594` of argo-cd, where a parameter calls `GenerateManifest`, prints `No gRPC call that Mitos knows covers this byte.` The scan has no gap for
   such a call, because the model reports a client only where it is made. At the call in `benchmark_client.go` the same line comes with `4 gaps of the scan can hide a call there.`
+- **Since #1674 it does.** On the same scan of 26 December, at `73eddd2`, each of the 464 calls that Mitos does not read has a warning. At 452 of them, and at all 294 with no client gap, the
+  answer names the methods of each generated client that the file imports, and the called method is among them at 451. The other 12 have a gap line as before. 307 of the 13,140 source files give this warning, and 230 of
+  them have no call in the 481. The calls themselves are still not read.
 
 **The 29 calls that Mitos knows in production code** are 18 on a client and 11 that name their method in a string. A trace of each, with no environment, since the pins name none:
 
@@ -208,7 +211,7 @@ Each criterion of the [plan](../plan/phase-4.md#exit-criteria) was held against 
 
 **What tracing lacks:**
 
-- **A form that Mitos cannot read has to show a gap.** It does in every labelled case. In real code, 294 calls stand in files with no such gap, as [counted above](#how-many-real-grpc-calls-a-trace-can-start-from). [#1674](https://github.com/kitimark/mitos/issues/1674) has the work, outside Phase 4.
+- **A form that Mitos cannot read has to show a gap.** It does in every labelled case. In real code, 294 calls stand in files with no such gap, as [counted above](#how-many-real-grpc-calls-a-trace-can-start-from). [#1674](https://github.com/kitimark/mitos/issues/1674) has the work, outside Phase 4. Its first half is done: the answer at each of them now has a warning from the imports of the file. The calls are still not read.
 - **The labelled cases have to agree exactly.** The values, supports, outcomes, reasons and gaps do. 13 answers that the labels call unique stay open, for the reason given above. That errs on the careful side.
 
 **The nightly was last red.** On 26 December at `8cbdb9c2` one mutant case was out of date, `pair_swaps_repo_and_path`, and all else passed. #1667 mended it and ran the 7 cases of its contract. No nightly has run since.

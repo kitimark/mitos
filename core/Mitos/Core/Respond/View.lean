@@ -28,6 +28,9 @@ structure View where
   /-- The types that a scan must look for, or it can answer nothing (`Covered`). `View.Ok` asks for
   each type that the rules read or are asked about. It allows more, which refuses more scans. -/
   needs : List String
+  /-- The steps from an import of a file to a method of a generated client in the package that it names. They
+  answer no question. A trace that finds no call uses them to say which calls it could have missed. -/
+  clients : Snapshot → List Rules.Step := fun _ => []
 
 /-- An extractor of the snapshot looks for each type that the view needs. This compares names alone.
 Whether an extractor says that a type is an unsupported form is for the review of its model. -/
@@ -69,6 +72,8 @@ structure View.Ok (v : View) (s : Snapshot) : Prop where
   /-- The rules read no other type. -/
   needs : ∀ q, ∀ st ∈ ((v.table s).paths q).flatten ++ ((v.table s).debts q).flatMap (·.ways.flatten),
     ∀ ty ∈ st.types ++ st.gaps, ty ∈ v.needs
+  /-- Nor do the steps to a client, so a scan that is answered has looked for each. -/
+  clients : ∀ st ∈ v.clients s, ∀ ty ∈ st.types, ty ∈ v.needs
   /-- The table and `Topic.restsOn` agree. `registrations` and `definitions` count through their open
   items alone, which `debts` hands on. -/
   rests : ∀ t env, ∀ q ∈ question t env, (∃ p, (v.table s).asks q p = true) →
