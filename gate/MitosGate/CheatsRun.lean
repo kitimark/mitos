@@ -25,6 +25,7 @@ structure Options where
   timeout : Nat := 600
   cases : List String := []
   shard : Option String := none
+  skipped : List String := []
   listOnly : Bool := false
   casesDir : Option String := none
 
@@ -36,6 +37,10 @@ def parseArgs : List String → Options → Except String Options
   | "--shard" :: v :: rest, o =>
     if o.shard.isSome then .error "--shard is given twice"
     else parseArgs rest { o with shard := some v }
+  | "--skip" :: v :: rest, o =>
+    match CheatsShard.skipName v with
+    | some c => parseArgs rest { o with skipped := o.skipped ++ [c] }
+    | none => .error s!"--skip {v} is not a folder in eval/cheats/"
   | "--list" :: rest, o => parseArgs rest { o with listOnly := true }
   | "--cases" :: v :: rest, o =>
     if o.casesDir.isSome then .error "--cases is given twice"
@@ -94,8 +99,22 @@ theorem shardOrder_exactly_once {n : Nat} (hn : 0 < n) {names : List String}
   have hp := shardOrder_perm n names
   exact IndexMod.exactly_one_byMod hn (hp.nodup_iff.mpr hd) (hp.mem_iff.mpr h)
 
-def shardCases (dir : System.FilePath) (n : Nat) : IO (List String) := do
-  return shardOrder n (← listCases dir)
+open CheatsAggregate in
+/-- **When `prove` accepts the shards, each cheat case was judged in this run or is skipped by name.** `i.directory`
+is what `shardCases` gives. -/
+theorem recorded_or_skipped {i : AggregateInput} {plan : MergePlan} (h : verdict i = .accept plan)
+    (hd : i.directory = shardOrder i.count (CheatsShard.kept i.count names skipped)) (hc : c ∈ names) :
+    c ∈ recordedUnion i ∨ c ∈ skipped := by
+  obtain ⟨_, _, _, _, _, _, _, _, same⟩ := (aggregateAccepts i).1 ⟨plan, h⟩
+  rw [((DecideList.sameNames_iff _ _).1 same).2.2 c, hd, (shardOrder_perm _ _).mem_iff]
+  exact (Decidable.em _).imp_right (CheatsShard.mem_skipped_of_not_mem_kept hc)
+
+/-- The cases that `n` shards judge, and the ones that they leave out. The runner and `prove` both compute them. -/
+def shardCases (dir : System.FilePath) (n : Nat) (skipped : List String) : IO (List String × List String) := do
+  let names ← listCases dir
+  if let some why := CheatsShard.skipProblem names skipped then throw <| IO.userError why
+  let kept := CheatsShard.kept n names skipped
+  return (shardOrder n kept, names.filter (!kept.contains ·))
 
 def readCase (cheats : System.FilePath) (name : String) : IO Case := do
   let f := cheats / name / "expect"
@@ -478,7 +497,7 @@ def runShard (o : Options) (usage : String) : IO UInt32 := do
       IO.eprintln (ciLine s!"--shard {spec} is not k/n with k < n and n > 0")
       return 2
     | some shard =>
-      let names ← shardCases dir shard.modulus
+      let (names, _) ← shardCases dir shard.modulus o.skipped
       match CheatsShard.selection names shard with
       | .error why =>
         IO.eprintln (ciLine why.text)
@@ -504,6 +523,7 @@ structure AggFlags where
   shardsJob : Option String := none
   merged : Option String := none
   casesDir : Option String := none
+  skipped : List String := []
   dirs : List String := []
 
 /-- Structural recursion, so the fixture reduces in the kernel. A `let rec`
@@ -523,6 +543,10 @@ def parseAggGo (rest : List String) (a : AggFlags) : Except String AggFlags :=
   | "--cases" :: v :: more =>
     if a.casesDir.isSome then .error "--cases is given twice"
     else parseAggGo more { a with casesDir := some v }
+  | "--skip" :: v :: more =>
+    match CheatsShard.skipName v with
+    | some c => parseAggGo more { a with skipped := a.skipped ++ [c] }
+    | none => .error s!"--skip {v} is not a folder in eval/cheats/"
   | flag :: more =>
     if flag.startsWith "-" then .error ("unknown or incomplete option " ++ flag)
     else
@@ -593,7 +617,7 @@ def aggregateCli (args : List String) : IO UInt32 := do
       let path := System.FilePath.mk d
       if path.isAbsolute then path else root / path
     try
-      let names ← shardCases dir slots.length
+      let (names, left) ← shardCases dir slots.length a.skipped
       let mut records : List CheatsAggregate.ShardSlot := []
       for slot in slots do
         records := records ++ [← readSlot slot]
@@ -607,6 +631,7 @@ def aggregateCli (args : List String) : IO UInt32 := do
       | .accept plan =>
         publish merged plan slots
         IO.print plan.stdout
+        for c in left do IO.println (ciLine s!"Skipped {c}, which main's ledger holds a pass of.")
         return 0
     catch e =>
       IO.eprintln (ciLine s!"mitos-gate cheats aggregate stopped on an I/O error: {e}")
@@ -620,8 +645,8 @@ def cli (args : List String) (usage : String) : IO UInt32 := do
     | .error e => IO.eprintln (ciLine e); IO.eprintln usage; return 2
     | .ok o =>
       if o.shard.isSome then runShard o usage
-      else if o.listOnly || o.casesDir.isSome then
-        IO.eprintln (ciLine "--list and --cases belong to cheats --shard or cheats aggregate")
+      else if o.listOnly || o.casesDir.isSome || !o.skipped.isEmpty then
+        IO.eprintln (ciLine "--list, --cases and --skip belong to cheats --shard or cheats aggregate")
         IO.eprintln usage
         return 2
       else

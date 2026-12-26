@@ -289,9 +289,11 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   network access or replace the plugin sandbox.
 - **A change to the table** is a change under `gate/`: every lane but `kernel` runs, and the owner
   merges it.
-- **Skipped units.** On a pull request a suite of `lake test`, the judging of a plugin, or the `run/` suites as one
-  do not run when `main` has a receipt for that unit: a pass of the last 7 days with the same key, so nothing that
-  it depends on changed (`plan/ci-cache.md`). Every plugin is still linted. The
+- **Skipped units.** On a pull request a suite of `lake test`, the judging of a plugin, a cheat case, or the `run/`
+  suites as one do not run when `main` has a receipt for that unit: a pass of the last 7 days with the same key, so nothing that
+  it depends on changed (`plan/ci-cache.md`). Every plugin is still linted, and each
+  cheat shard runs at least one case. The merged `cheat-logs` hold only the cases that ran, and `prove` lists the
+  others. The
   job `units-report` chooses them with the base commit's script and gate, and lists them in its summary. The
   lanes wait for it. When it fails, that is a warning and every unit runs. `prove` requires a pass or a skip
   by name of each, and fails when a suite has no row in the table of units. Runs on `main` and the

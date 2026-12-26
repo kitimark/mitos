@@ -257,10 +257,10 @@ expect "no lane selected but the lane job ran" "$(prove_with success '[]')" "fai
 expect "a selected lane was skipped" "$(prove_with skipped '["core"]')" "fail"
 expect "every lane: gate-tests, lean-tests, run-tests and cheats are verified" "$(prove_with success "$all")" "pass 4"
 expect "the suite records are verified over every shard before cheat aggregation" "$(cat calls)" "$(verifies success success)"
-skip='gate-test/A.lean examples/acme/Plugins/C.lean tools/B.lean'
+skip='eval/cheats/d gate-test/A.lean examples/acme/Plugins/C.lean tools/B.lean'
 expect "the units that the run skipped are handed over, each to the verifier of its family" \
-  "$(SKIP=$skip RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory" > /dev/null && grep -E 'prefix|accept-ci' calls)" \
-  "$(SKIP='gate-test/A.lean tools/B.lean' verifies success success lean-tests run-tests)"$'\n'"accept-ci verify --skip examples/acme/Plugins/C.lean --shards $ACCEPT_COUNT success /tmp/ci/accept-logs"
+  "$(SKIP=$skip RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory" > /dev/null && grep -E 'prefix|aggregate|accept-ci' calls)" \
+  "$(SKIP='gate-test/A.lean tools/B.lean' verifies success success lean-tests run-tests)"$'\n'"$(verifies success success cheat-shard | sed 's|aggregate|& --skip eval/cheats/d|')"$'\n'"accept-ci verify --skip examples/acme/Plugins/C.lean --shards $ACCEPT_COUNT success /tmp/ci/accept-logs"
 expect "the run/ suites need no record when their unit is skipped" \
   "$(SKIP='check/run' prove_with success '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]' && cat calls)" \
   "pass 1"$'\n'"$(verifies success success lean-tests)"
