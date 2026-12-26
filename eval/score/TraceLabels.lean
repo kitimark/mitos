@@ -366,7 +366,8 @@ def gapFile (ps : List Placed) : Query.Gap → List String
   | .form i => ((ps.find? (·.id == i)).map fun p => s!"{p.repo}/{p.path}").toList
   | g => [reprStr g]
 
-/-- The labels' gaps that lie outside every pinned file. No snapshot can show one (#1371, decision 8). -/
+/-- The labels' gaps that lie outside every pinned file. No snapshot can show one (#1371, decision 8), so
+they are listed (`Row.unseen`) and not compared. -/
 def outside : List String :=
   ["proto-not-pinned", "servers-outside-pins", "client-not-pinned", "runtime-target"]
 
@@ -400,6 +401,8 @@ structure Row where
   confirmed : Bool
   answers   : Nat
   found     : List (Difference × String)
+  /-- The gaps of the labels that are `outside`, with the row. -/
+  unseen    : List String := []
 
 /-- One row of `outcomes.tsv`, with its rows of `answers.tsv`. Each reason of the labels must be among those
 of the rules. The rules give more, one for each chain that stopped. -/
@@ -415,8 +418,9 @@ def Labels.compareRow (l : Labels) (ps : List Placed) (fs : List Finding) (gaps 
   let got := l.answersOf ps fs f
   let words := sorted (f.reasons.flatMap (wordsOf ps f))
   let missing := (cells reasons).filter (!words.contains ·)
-  let wantGaps := sorted <| (cells gapIds).filterMap fun g =>
-    (l.gaps.find? (·[0]! == g)).bind fun x => if outside.contains x[3]! then none else some x[4]!
+  let (unseen, seen) := ((cells gapIds).filterMap fun g => l.gaps.find? (·[0]! == g)).partition
+    fun x => outside.contains x[3]!
+  let wantGaps := sorted (seen.map (·[4]!))
   let gotGaps := sorted <| f.gaps.flatMap fun n => (gaps[n]?.map (gapFile ps)).getD []
   let open_ := f.reasons.filterMap fun
     | .unlinked support wants => some s!"{",".intercalate ((support.getLast?.bind fun i =>
@@ -435,7 +439,8 @@ def Labels.compareRow (l : Labels) (ps : List Placed) (fs : List Finding) (gaps 
     found := (⟨.reasons, at_⟩, s!"labels {orDash missing}, rules {orDash words}") :: found
   if wantGaps != gotGaps then found := (⟨.gaps, at_⟩, s!"labels {wantGaps}, rules {gotGaps}") :: found
   return { question, labelled := unique == "yes", confirmed := f.confirmed, answers := want.length
-           found := found.reverse }
+           found := found.reverse
+           unseen := if unseen.isEmpty then [] else [s!"{at_}: {", ".intercalate (unseen.map (·[3]!))}"] }
 
 /-- Without the withdrawn observations, the keys are those of the whole case that hold none of them. -/
 def keysKept (gone : List Nat) (whole rest : List Finding) : Bool :=
