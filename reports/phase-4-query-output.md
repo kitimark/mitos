@@ -1,6 +1,6 @@
 # The query output on the 13 pinned repositories
 
-[#1366](https://github.com/kitimark/mitos/issues/1366) · [#1314](https://github.com/kitimark/mitos/issues/1314) · [#1375](https://github.com/kitimark/mitos/issues/1375) · [Architecture](../docs/architecture.md#shared-query-contract) · [The queries](../run/README.md)
+[#1366](https://github.com/kitimark/mitos/issues/1366) · [#1314](https://github.com/kitimark/mitos/issues/1314) · [#1375](https://github.com/kitimark/mitos/issues/1375) · [Architecture](../docs/architecture.md#shared-query-contract) · [#1379](https://github.com/kitimark/mitos/issues/1379) · [The queries](../run/README.md)
 
 A single comparison on 25 December 2026, with the build that retires `mitos-run`. It reads what `mitos` prints, as text
 and as JSON, with two Python scripts that share no code with Mitos, and compares both with the report of the evaluation, a join
@@ -64,9 +64,33 @@ Compared the same way on 26 December 2026, when the command was added.
 The scripts are not kept. CI compares the rules behind the command with the same labels, and theorems say that the document and the text hold the whole answer
 (`document_reads_back` and `trace_shown` in `run/MitosRun/`).
 
+## Conflicts and incomplete scans
+
+On the pins every reference has one provider or none, and every `go.mod` was read. So four small repositories were scanned on 26 December 2026,
+with Mitos at `f761163`. Two of them declare one module, one declares another module in two files, and one name has no declaration. In a second
+scan of them, a `go.mod` is too large to read, another is a link, and a Go file is not UTF-8.
+
+`providers`, `consumers`, `explain` and `graph` gave 72 answers on each scan, for each name, each pair and several scopes. The 36 that were asked on
+the pins again are in the last column.
+
+| Different, of those compared | Four repositories | With unread files | 13 pins |
+|---|---:|---:|---:|
+| Answers compared with the [other readers](../eval/oracle/README.md) (`refresh.sh --pins`) | 0 of 72 | not compared | 0 of 36 |
+| Outcome, reasons and gaps of each reference | 0 of 95 | 0 of 95 | 0 of 199,261 |
+| Status and assumptions of each support | 0 of 119 | 0 of 119 | 0 of 8,443 |
+
+- **A conflict** shows each declaration that fits, and none is confirmed.
+- **An unread `go.mod`** could declare any module. Each requirement and import names the two as gaps, and nothing is confirmed.
+- **An unread Go file** is a gap of the scan and of no single answer. The pins have 15 that hold back imports, and their answers stay confirmed.
+- **Planted errors.** Seven changes to one answer each show: a provider dropped, a conflict called one answer or confirmed, an assumption or a reason
+  dropped, a gap invented, and a file not counted. `parts.py` reports all seven, and `refresh.sh --pins` the three that are about what it compares.
+
+**The labels that no scan can match.** For the Kubernetes probe, all 10 labelled rows name a gap that lies outside the pins, such as the images of the
+probed pods. No scan can see one. `trace-labels` now lists those rows by name.
+
 ## What it does not show
 
-- **Conflicts and partial answers about dependencies.** The pins have none. The [example responses](../run/RunTest/Query/README.md) test them.
+- **Dependency answers in the nightly.** The comparisons of this section and of the pins ran once. CI has the trace labels, the mutants and the proofs.
 - **The `incomplete_scan` error** was not run here. The run suites test it.
 - **The rules themselves.** The join uses the same reading of a `go.mod` line and of an import as the rules. The pairs are the only labels made by hand.
 
@@ -80,7 +104,16 @@ python3 compare.py scan/snapshot.jsonl report/report.json run/pinned-pairs.tsv a
 python3 spans.py scan/clones answers/graph.json
 ```
 
-The names of the answers are `consumers`, `absent`, `explain`, `providers` and `graph`, in the order of the table.
+For the conflicts, with each answer saved from `mitos <query> --json`:
+
+```sh
+bash make.sh four && bash make.sh unread unread
+mitos scan --repos four/repos.tsv --out four-out          # and unread/repos.tsv
+eval/oracle/refresh.sh --pins four/repos.tsv four-out/clones four-out/snapshot.jsonl four-answers/*.json
+python3 parts.py four-out/snapshot.jsonl four-answers/*.json
+```
+
+The names of the answers on the pins are `consumers`, `absent`, `explain`, `providers` and `graph`, in the order of the table.
 
 <details>
 <summary>compare.py</summary>
@@ -223,6 +256,95 @@ for repo in sorted({k[0] for k in files}):
     git.stdin.close(); git.wait()
 print(f"{fields} fields in {len(files)} files, {bad} with other bytes in Git")
 sys.exit(bad > 0 or fields == 0)
+```
+
+</details>
+
+<details>
+<summary>make.sh</summary>
+
+```bash
+# make.sh <dir> [unread]: four repositories with pins in <dir>/repos.tsv. `unread` adds three files that a scan cannot read.
+set -eu
+d=$1; mkdir -p "$d"; d=$(cd "$d" && pwd)
+w() { mkdir -p "$(dirname "$d/$1")"; printf "$2" > "$d/$1"; }
+w web/go.mod 'module example.com/web\n\nrequire (\n\texample.com/sdk v1.0.0\n\texample.com/twice v0.1.0\n\texample.com/shared v0.2.0\n\texample.com/absent v0.3.0 // indirect\n)\n\nreplace example.com/sdk => ../sdk\n'
+w web/a.go 'package a\n\nimport sdk "example.com/sdk"\nimport "os"\nimport "example.com/shared"\n\nvar x, y = os.Getenv("PORT"), os.Getenv("PORT")\n'
+w web/a_test.go 'package a\n\nimport "example.com/sdk"\nimport "example.com/twice"\n'
+w web/examples/e.go 'package main\n\nimport "example.com/shared"\n'
+w web/vendor/x.go 'package x\n\nimport "example.com/sdk"\n'
+w web/testdata/go.mod 'module example.com/data\n'
+w web/.github/workflows/ci.yml 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n'
+w sdk/go.mod 'module example.com/sdk\n'
+w sdk/copy/go.mod 'module example.com/twice\n'
+w sdk/other/go.mod 'module example.com/twice\n'
+w sdk/shared/go.mod 'module example.com/shared\n'
+w sdk/self.go 'package sdk\n\nimport "example.com/sdk"\nimport "example.com/sdk/sub"\n'
+w fork/go.mod 'module example.com/shared\n\nrequire example.com/shared v0.0.1\n'
+w fork/f.go 'package shared\n\nimport "example.com/twice"\n'
+w idle/go.mod 'module example.com/idle\n'
+if [ "${2:-}" = unread ]; then
+  w sdk/huge/go.mod 'module example.com/absent\n//'
+  head -c 1100000 /dev/zero | tr '\0' x >> "$d/sdk/huge/go.mod"
+  mkdir "$d/idle/l" && ln -s ../go.mod "$d/idle/l/go.mod"
+  w web/bad.go 'package a\n\nimport "example.com/sdk"\n// \377\n'
+fi
+printf '# name\turl\tcommit\tlicence (SPDX)\n' > "$d/repos.tsv"
+for r in fork idle sdk web; do
+  git -C "$d/$r" init -q; git -C "$d/$r" add -f .
+  git -C "$d/$r" -c user.name=t -c user.email=t@example.test commit -qm pin
+  printf '%s\tfile://%s\t%s\tMIT\n' "$r" "$d/$r" "$(git -C "$d/$r" rev-parse HEAD)" >> "$d/repos.tsv"
+done
+```
+
+</details>
+
+<details>
+<summary>parts.py</summary>
+
+```python
+"""parts.py <snapshot.jsonl> <answer.json>...: the parts of a dependency answer that refresh.sh --pins leaves out.
+It shares no code with Mitos."""
+import hashlib, json, sys
+from collections import Counter
+
+snapshot, *answers = sys.argv[1:]
+raw = open(snapshot, "rb").read()
+files = [r for r in map(json.loads, raw.splitlines()[1:]) if r["kind"] == "file"]
+ends = Counter(r["end"] for r in files)
+unread = Counter((r["repo"], r["path"], r["extractor"]) for r in files if r["end"] not in ("read", "excluded"))
+assumes = {"go.require": ["GoMod"], "go.import-root": ["GoImport", "GoMod"]}
+seen, bad = Counter(), Counter()
+def check(what, ok):
+    seen[what] += 1
+    bad[what] += not ok
+
+for name in answers:
+    r = json.load(open(name))["result"]
+    evidence, gaps = {e["id"]: e for e in r["evidence"]}, r["coverage"]["gaps"]
+    check("the snapshot, unverified", (r["request"]["snapshot"], r["verification"], r["diagnostics"])
+          == ("sha256:" + hashlib.sha256(raw).hexdigest(), "unverified", []))
+    check("files read and left out", (r["coverage"]["read"], r["coverage"]["excluded"]) == (ends["read"], ends["excluded"]))
+    check("files not read", Counter((g["repo"], g["path"], g["extractor"]) for g in gaps if g["kind"] == "file") == unread)
+    # Only a go.mod that was not read could hold another declaration, and so change an answer.
+    doubt = [i for i, g in enumerate(gaps) if g["kind"] == "file" and g["extractor"] == "GoMod"]
+    used = set(r["answer"]["providers"])
+    for f in r["answer"]["findings"]:
+        asks = evidence[f["subject"]]["type"] in ("go.requirement", "go.import")
+        found, reasons = f["answers"], f["reasons"]
+        used |= {f["subject"]} | {a["value"]["id"] for a in found}
+        check("outcome", f["outcome"] == ["unresolved", "one", "conflict"][min(len(found), 2)])
+        check("gaps of an answer", sorted(f["gaps"]) == (doubt if asks else []))
+        if found: check("reasons", reasons == [])
+        elif asks: check("reasons", [(x["kind"], x["support"], x["wants"]) for x in reasons] == [("stopped", [f["subject"]], ["go.module"])])
+        else: check("reasons", reasons == [{"kind": "no_rule"}])
+        for a in found:
+            for w in a["witnesses"]:
+                check("assumptions", [x["name"] for x in w["assumes"]] == assumes[w["key"]["rule"]])
+                check("status", (w["status"] == "confirmed") == (len(found) == 1 and not doubt))
+    check("every id is in the evidence", used <= set(evidence))
+for what in seen: print(f"{what}: {seen[what]} compared, {bad[what]} different")
+sys.exit(bad.total() > 0)
 ```
 
 </details>

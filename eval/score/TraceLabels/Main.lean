@@ -47,6 +47,7 @@ def compare (title : String) (l : Labels) (more : List Source) (reading : Bool)
   let gone := known.filter fun d => !found.any (·.1 == d)
   for (d, why) in found do
     IO.println s!"- {if known.contains d then "known" else "NEW"}: {d.kind.show}: {d.where_}: {why}"
+  for u in rows.flatMap (·.unseen) do IO.println s!"- outside the pins, so no scan can show it: {u}"
   for d in gone do IO.println s!"- GONE: {d.kind.show}: {d.where_}: listed as known, and not there"
   IO.println ""
   return wrong == 0 && gone.isEmpty && found.all fun (d, _) => known.contains d
