@@ -116,7 +116,8 @@ theorem jCoverage_within {d} (c) : Within (d + 3) (jCoverage c) := by
 theorem jExclusion_within {d} (e) : Within d (jExclusion e) := by cases e <;> exact .str
 theorem jExcluded_within {d} (x) : Within (d + 1) (jExcluded x) := by fields [jExclusion_within]
 theorem jTrace_within {d} (t) : Within (d + 9) (jTrace t) := by
-  cases t <;> fields [jNums_within, within_map jFinding_within, within_map jExcluded_within]
+  cases t <;> fields [jNums_within, within_map jFinding_within, within_map jExcluded_within,
+    within_map jNums_within]
 theorem jEdge_within {d} (e) : Within (d + 3) (jEdge e) := by
   fields [jIdentity_within, jScope_within, jStrs_within, jKey_within]
 theorem jStep_within {d} (s) : Within (d + 5) (jStep s) := by

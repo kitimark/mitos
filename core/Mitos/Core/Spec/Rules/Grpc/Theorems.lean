@@ -816,6 +816,40 @@ theorem not_supported_of_unlinked {T : Table} {S : Scan} {q : Question} {s : Pla
     (h : x ∈ unlinkedAt T S.placed q s) : ¬ Supported T S q s := fun hs =>
   List.eq_nil_iff_forall_not_mem.1 hs.1.2.2 x h
 
+/-! ## The clients of a file -/
+
+/-- **What a client of a file is**: an import, a line of its `go.mod` and a module that lead to the package
+of a generated method. The import says nothing of how the file uses the package. -/
+theorem mem_toClient {I : Inputs} {ps : List Placed} {i : Placed} {d : List Placed} :
+    d ∈ chainsAt ps I.toClient i ↔ i.gap = false ∧ i.obs.type = "go.import" ∧
+      ∃ l ∈ ps, (I.lineStep 0).takes [i] l = true ∧ ∃ m ∈ ps, (I.moduleStep 1).takes [i, l] m = true ∧
+        ∃ p ∈ ps, d = [i, l, m, p] ∧ p.gap = false ∧ p.obs.type = "grpc.stub-method" ∧
+          ∃ name pkg, text l "module" = some name ∧ text i "package" = some pkg ∧
+            I.holds (modOf m) name pkg p.repo p.path = true := by
+  simp only [Inputs.toClient, mem_chainsAt, mem_extend_cons, mem_extend_nil, List.cons_append,
+    List.nil_append, step_takes, List.mem_singleton, and_true, reduceCtorEq, Option.mem_def,
+    false_implies, implies_true, Inputs.reaches, field, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.any_some, Option.bind_some, Option.any_eq_true]
+  grind
+
+/-- **A call that has an operation has its method among the clients of its file.** So nothing that the rules
+can follow is a call that the warning leaves out. -/
+theorem client_of_operation {I : Inputs} {ps : List Placed} {c : Placed} {d : List Placed}
+    (h : d ∈ chainsAt ps I.toOperation c) : ∃ i ∈ ps, i.repo = c.repo ∧ i.path = c.path ∧
+      ∃ e ∈ chainsAt ps I.toClient i, d = c :: e := by
+  rw [Inputs.toOperation, mem_chainsAt, Inputs.operation, mem_link (c := [c]) (user := c) (u := 0) (n := 1) rfl rfl] at h
+  obtain ⟨-, via, p, rfl, hp, ⟨i, l, m, rfl, r⟩, hg, ht, -⟩ := h
+  obtain ⟨name, pkg, h1, h2, h3⟩ := r.holds
+  have hin : (inside name pkg).isSome := by
+    simp only [Inputs.holds, Bool.and_eq_true, Option.any_eq_true] at h3
+    obtain ⟨⟨-, x, hx, -⟩, -⟩ := h3
+    simp [hx]
+  refine ⟨i, r.mem.1, r.file.1, r.file.2, [i, l, m, p], mem_toClient.2 ⟨r.gap.1, r.types.1, l, r.mem.2.1,
+    (lineStep_iff rfl).2 ⟨r.gap.2.1, r.types.2.1, r.governs, name, pkg, h1, h2, hin,
+      fun h => (r.required h).1 _ h1, fun h => (r.replaced h).1 _ h1⟩, m, r.mem.2.2,
+    (moduleStep_iff rfl r.types.2.1).2 ⟨r.gap.2.2, r.types.2.2, r.own, fun h => (r.required h).2,
+      fun h => (r.replaced h).2⟩, p, hp, rfl, hg, ht, name, pkg, h1, h2, h3⟩, rfl⟩
+
 /-! ## The table is well formed -/
 
 /-- The kinds of steps in a trace, at any position. -/

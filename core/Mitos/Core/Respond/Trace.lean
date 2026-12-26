@@ -48,6 +48,7 @@ def over (I : Snapshot → Grpc.Inputs) : View where
     "grpc.stub-service", "grpc.handler", "grpc.handler-gap", "go.method", "proto.rpc", "proto.rpc-gap",
     "grpc.connection", "grpc.connection-gap", "go.main", "deploy.workload", "deploy.binding",
     "deploy.binding-gap"]
+  clients s := (I s).toClient
 
 def view : View := over inputs
 
@@ -132,6 +133,9 @@ theorem needs : ∀ q, ∀ st ∈ (((over I).table s).paths q).flatten ++
     Grpc.Inputs.link, Grpc.Inputs.between, Grpc.Inputs.arrive, Grpc.callStep, Grpc.importStep,
     Grpc.Inputs.lineStep, Grpc.Inputs.moduleStep, Grpc.stubMethod, Grpc.stubService, Grpc.regStep,
     Grpc.sameOperation, Grpc.handlerStep, Grpc.method, Grpc.rpcStep, Grpc.step, Grpc.callTypes]
+
+theorem clients : ∀ st ∈ (over I).clients s, ∀ ty ∈ st.types, ty ∈ (over I).needs := by
+  simp [over, Grpc.Inputs.toClient, Grpc.Inputs.lineStep, Grpc.Inputs.moduleStep, Grpc.step]
 
 /-- The first four questions have the rules of `Grpc.table`. -/
 theorem toG {S : Scan} {q p d} (h1 : ∀ env, q ≠ .source env) (h2 : ∀ env, q ≠ .destination env) :
@@ -248,6 +252,7 @@ theorem over_ok : (over I).Ok s where
   subjects := subjects I s
   sites := sites I s
   needs := needs I s
+  clients := clients I s
   rests := rests I s
   debts := debts I s
   values S _ := values I s S

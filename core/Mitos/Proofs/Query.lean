@@ -95,7 +95,7 @@ theorem exclusion_eq (a : Exclusion) : lookExclusion (jExclusion a) = some a := 
 theorem excluded_eq (a : Excluded) : lookExcluded (jExcluded a) = some a := by
   found [lookExcluded, jExcluded, exclusion_eq]
 theorem trace_eq (a : Trace) : lookTrace (jTrace a) = some a := by
-  cases a <;> found [lookTrace, jTrace, list_map finding_eq, list_map excluded_eq]
+  cases a <;> found [lookTrace, jTrace, list_map finding_eq, list_map excluded_eq, list_map nums_eq]
 theorem edge_eq (a : RepoEdge) : lookEdge (jEdge a) = some a := by
   found [lookEdge, jEdge, identity_eq, scope_eq, key_eq]
 theorem step_eq (a : ImportStep) : lookStep (jStep a) = some a := by

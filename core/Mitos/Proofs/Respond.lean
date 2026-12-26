@@ -115,9 +115,9 @@ theorem assembled (s : Snapshot) (req : Query.Request) (b : List Gap → Body) :
 
 /-- What `respond` gives when it gives a result. -/
 abbrev Answered (v : View) (s : Snapshot) (req : Query.Request) : Result → Prop :=
-  Assembled s req fun gs => body (v.table s) s s.scan gs req
+  Assembled s req fun gs => body (v.table s) (v.clients s) s s.scan gs req
 
-theorem answered (req : Query.Request) : Answered v s req (answer (v.table s) s req) := assembled s req _
+theorem answered (req : Query.Request) : Answered v s req (answer (v.table s) (v.clients s) s req) := assembled s req _
 
 variable {req : Query.Request} {r : Result} {b : List Gap → Body}
 
@@ -203,7 +203,7 @@ theorem positions_lt {ev : List Placed} {gs : List Gap} {b : Body} (h : b.Ok ev 
     cases q with
     | trace repo path byte env =>
       cases t with
-      | noFile gs' xs | noSite gs' xs => intro n hn; exact file _ _ n (h.1 ▸ hn)
+      | noFile gs' xs | noSite gs' xs cs => intro n hn; exact file _ _ n (h.1 ▸ hn)
       | choose is => intro n hn; cases hn
       | site i fs =>
         intro n hn
@@ -316,7 +316,7 @@ theorem missing_nil : missing v s = [] ↔ Covered v s := by
 theorem respond_cases (v : View) (s : Snapshot) (req : Query.Request) :
     (¬ Takes req ∧ ∃ m, respond v s req = .error ⟨.invalidRequest, m⟩) ∨
     (Takes req ∧ ¬ Covered v s ∧ ∃ m, respond v s req = .error ⟨.incompleteScan, m⟩) ∨
-    (Takes req ∧ Covered v s ∧ respond v s req = .result (answer (v.table s) s req)) := by
+    (Takes req ∧ Covered v s ∧ respond v s req = .result (answer (v.table s) (v.clients s) s req)) := by
   unfold respond
   by_cases hq : Takes req
   · rw [ite_eq_right (not_not.2 hq)]

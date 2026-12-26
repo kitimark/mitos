@@ -146,7 +146,10 @@ def documents : List (String × Bool) :=
         | "trace-open-item" => s.contains "another answer can be missing, since no "
         | "trace-no-environment" => s.contains "no environment was given with --env. The scan names production"
         | "trace-unknown-environment" => s.contains "the scan does not name this environment. It names production"
-        | "trace-no-call" => s.contains "No gRPC call that Mitos knows covers this byte."
+        | "trace-no-call" => s.contains "covers this byte, and it finds no generated gRPC client among the imports of this file." &&
+            s.contains "1 gap of the scan can hide a call there." && !s.contains "may be"
+        | "trace-unread-call" => s.contains "covers this byte, but there may be one that it can't read." &&
+            s.contains "\n    s.S: Check, Watch"
         | "trace-excluded-file" => s.contains "The scan read no such file." && s.contains "vendored code"
         | "trace-overlap" => s.contains "2 calls cover this byte."
         | "path-too-many" => s.contains "more than 1000 routes of at most 9 steps"
@@ -216,6 +219,21 @@ def told (g : Gathered) (all : Bool := false) : String :=
   | .result r => "\n".intercalate (MitosRun.Answer.lines r all)
   | .error e => e.message
 
+/-- The last lines of a trace of byte 0 of `path`, and its clients. The extractors read an import and no call in the
+three files that get their client from another function, a field and a parameter. -/
+def unread (path : String) : Option (String × List (List Nat)) :=
+  let g := traced [⟨"go.mod", "v1.2.0"⟩]
+  let uses (path pkg : String) := marked webRepo path .source [("go.import", [("package", pkg)])]
+  let g := { g with items := g.items ++ [uses "another.go" "example.com/sdk/pb", uses "field.go" "example.com/sdk/pb",
+    uses "parameter.go" "example.com/sdk/pb", uses "plain.go" "context", uses "alone/main.go" "example.com/sdk/pb",
+    marked webRepo "alone/go.mod" .source [("go.module", [("module", "example.com/alone")])]] }
+  match respond g (.trace webRepo.name path 0 none) [.runtime] with
+  | .result r => match r.body with
+    | .trace (.noSite _ _ cs) =>
+      some ("\n".intercalate ((MitosRun.Answer.lines r false).dropWhile (!·.startsWith "No gRPC call")), cs)
+    | _ => none
+  | .error _ => none
+
 def traces : List (String × Bool) :=
   [("the text of a trace gives the answer, each observation of its support and the commits",
       let s := told (traced [⟨"go.mod", "v1.2.0"⟩])
@@ -240,6 +258,13 @@ def traces : List (String × Bool) :=
     ("a trace stops at the border of the repository with no release, another one, or one of another go.mod",
       [[], [⟨"go.mod", "v1.3.0"⟩], [⟨"v2/go.mod", "v1.2.0"⟩]].all fun rs =>
         operation (traced rs) == some ([], .unresolved)),
+    ("where no call is read, a file that imports a generated client says that one may stand there, and names its methods",
+      ["another.go", "field.go", "parameter.go"].all fun path => (unread path).any fun (s, clients) =>
+        clients.length == 1 && s.contains "covers this byte, but there may be one that it can't read." &&
+          s.contains "\n    s.v1.Status: Check"),
+    ("a file that imports no generated client, and one whose go.mod has no line for it, have the plain answer",
+      ["plain.go", "alone/main.go"].all fun path => unread path ==
+        some ("No gRPC call that Mitos reads covers this byte, and it finds no generated gRPC client among the imports of this file.", [])),
     ("a scan that lacks a type of the trace is refused for a trace, with the type",
       Respond.Trace.view.needs.all fun t =>
         text (respond (traced [] [t]) (.trace "web" "main.go" 0 none) [.runtime]) ==

@@ -199,6 +199,11 @@ def sitesAt (T : Table) (s : Snapshot) (repo path : String) (byte : Nat) : List 
   ids (s.placed.filter fun p =>
     T.asks .operation p && p.repo == repo && p.path == path && decide (Covers p byte))
 
+/-- The clients that a file uses: each chain from an import of the file, whatever its scope. -/
+def clientsAt (v : View) (s : Snapshot) (repo path : String) : List (List Nat) :=
+  (s.placed.filter fun p => p.repo == repo && p.path == path).flatMap fun p =>
+    (Rules.chainsAt s.placed (v.clients s) p).map ids
+
 def BodyExact (v : View) (s : Snapshot) (req : Request) (gaps : List Gap) (b : Body) : Prop :=
   let T := v.table s
   let every : Placed → Bool := fun _ => true
@@ -216,8 +221,8 @@ def BodyExact (v : View) (s : Snapshot) (req : Request) (gaps : List Gap) (b : B
   | .trace repo path byte env, .trace t =>
     match t with
     | .noFile _ xs => wasRead s repo path = false ∧ ∀ x, x ∈ xs ↔ x ∈ excludedAt s repo path
-    | .noSite _ xs => wasRead s repo path = true ∧ sitesAt T s repo path byte = [] ∧
-        ∀ x, x ∈ xs ↔ x ∈ excludedAt s repo path
+    | .noSite _ xs cs => wasRead s repo path = true ∧ sitesAt T s repo path byte = [] ∧
+        (∀ x, x ∈ xs ↔ x ∈ excludedAt s repo path) ∧ ∀ c, c ∈ cs ↔ c ∈ clientsAt v s repo path
     | .choose is => sitesAt T s repo path byte = is
     | .site i fs => sitesAt T s repo path byte = [i] ∧
         ∀ f ∈ fs, FindingExact v s gaps (cut req.scopes s.scan) env f

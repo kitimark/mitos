@@ -177,7 +177,27 @@ theorem excludedFile_ok : (excludedFile everyExclusion).Ok ∧
 /-- An unsupported form at the position. It is no call, and the answer points at it. -/
 def oddCall : Placed := { call with obs := ⟨"go.call-unsupported", call.obs.fields⟩, gap := true }
 def atForm (gs : List Nat) : Result :=
-  { traceOf none 92 (.noSite gs []) [oddCall] with coverage := ⟨3, 0, [.form 1]⟩ }
+  { traceOf none 92 (.noSite gs [] []) [oddCall] with coverage := ⟨3, 0, [.form 1]⟩ }
+/-! No call that an extractor reads is at the position. The file imports the package of a generated client. -/
+
+def importApi := tp 2 "shop" "main.go" "go.import" [("package", 5, "x/api")]
+def requireApi := tp 6 "shop" "go.mod" "go.requirement" [("module", 20, "x/api")]
+def moduleApi := tp 9 "api" "go.mod" "go.module" [("module", 7, "x/api")]
+def checkApi := tp 12 "api" "s_grpc.pb.go" "grpc.stub-method"
+  [("method", 30, "Check"), ("constructor", 10, "NewSClient"), ("operation", 50, "/s.S/Check")]
+def watchApi := tp 13 "api" "s_grpc.pb.go" "grpc.stub-method"
+  [("method", 130, "Watch"), ("constructor", 10, "NewSClient"), ("operation", 150, "/s.S/Watch")]
+def unread (clients : List (List Nat)) : Result :=
+  traceOf none 200 (.noSite [] [] clients) [importApi, requireApi, moduleApi, checkApi, watchApi]
+def toApi : List (List Nat) := [[2, 6, 9, 12], [2, 6, 9, 13]]
+
+/-- The clients stand in order, each once. Each starts in the file, and none rests on an unsupported form. -/
+theorem unread_wrong : ∀ r ∈ [unread toApi.reverse, unread (toApi ++ [[2, 6, 9, 13]]), unread ([] :: toApi),
+      unread (toApi ++ [[9, 12]]),
+      { unread toApi with
+        evidence := [importApi, requireApi, moduleApi, checkApi, { watchApi with gap := true }]
+        coverage := ⟨3, 0, [.form 13]⟩ }], ¬ r.Ok := by decide +kernel
+
 /-- The file is inside a submodule that was not read. -/
 def inSubmodule (gs : List Nat) : Result :=
   { base (.trace "shop" "third/main.go" 9 none) (.trace (.noFile gs [])) [] with
@@ -248,7 +268,7 @@ def aiBeside : Result := declared [rpc, rpcAI] []
 
 theorem examples_ok : ∀ r ∈ [providers, consumers, absent, explain, graph, trace, noEnv, overlap,
     noRule, narrow, through ["deploy"], partial', tooLarge [0],
-    atForm [0], inSubmodule [0], inTest, openItem, openHandler, named (.registration 5 none),
+    atForm [0], unread toApi, inSubmodule [0], inTest, openItem, openHandler, named (.registration 5 none),
     named (.registration 5 (some "north")), aiDeclared, aiBeside], r.Ok := by decide +kernel
 
 /-! ## What is refused -/

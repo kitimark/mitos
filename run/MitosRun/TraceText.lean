@@ -203,10 +203,42 @@ def hiddenLines (gaps : List Nat) (excluded : List Excluded) : List String :=
   (if gaps.isEmpty then [] else [s!"  {count gaps.length "gap" "gaps"} of the scan can hide a call there. --json gives each."]) ++
     excluded.map fun x => s!"  The policy kept {x.extractor} from the file: {exclusionText x.why}"
 
+/-- The service of a generated client method, from its operation `/service/method`, or else the constructor. -/
+def serviceOf (p : Run.Placed) : String :=
+  let f (n : String) : String := ((p.obs.field? n).map (·.text)).getD "?"
+  match (f "operation").splitOn "/" with
+  | [_, s, _] => s
+  | _ => f "constructor"
+
+def methodOf (p : Run.Placed) : String := ((p.obs.field? "method").map (·.text)).getD "?"
+
+/-- The methods that the clients of a file end at. -/
+def clientMethods (e : ById) (cs : List (List Nat)) : List Run.Placed := cs.filterMap fun c => c.getLast?.bind (e[·]?)
+
+def methodsIn (ps : List Run.Placed) (service : String) : List String :=
+  ((ps.filter (serviceOf · == service)).map methodOf).dedup.mergeSort
+
+/-- One line for each service, with the names of its methods. -/
+def clientLines (ps : List Run.Placed) : List String :=
+  (ps.map serviceOf).dedup.mergeSort.map fun s => s!"    {s}: {", ".intercalate (methodsIn ps s)}"
+
+/-- A file that imports a generated client can call it in a form that no extractor reads. Nothing here says that it
+does. In the file of another one, no such import was found, which is all that can be said. -/
+def unreadLines (e : ById) (gaps : List Nat) (excluded : List Excluded) (clients : List (List Nat)) : List String :=
+  if clients.isEmpty then
+    "No gRPC call that Mitos reads covers this byte, and it finds no generated gRPC client among the imports of this file." ::
+      hiddenLines gaps excluded
+  else
+    "No gRPC call that Mitos reads covers this byte, but there may be one that it can't read." :: hiddenLines gaps excluded ++
+      "  Mitos reads a call only where its client is made and used in one block of a function. It does not follow a client \
+        from a parameter, a field or another function." ::
+      "  This file imports generated gRPC clients. If the name at this byte is one of their methods, it may be such a call:" ::
+      clientLines (clientMethods e clients)
+
 /-- The text of what stands at the position. `e` is the evidence of the result. -/
 def lines (e : ById) (all : Bool) : Query.Trace → List String
   | .noFile gaps excluded => "The scan read no such file." :: hiddenLines gaps excluded
-  | .noSite gaps excluded => "No gRPC call that Mitos knows covers this byte." :: hiddenLines gaps excluded
+  | .noSite gaps excluded clients => unreadLines e gaps excluded clients
   | .choose is => s!"{is.length} calls cover this byte. Ask again with a byte that one of them has alone:" ::
       is.map fun i => s!"  {shown e i}"
   | .site i fs =>
@@ -218,6 +250,21 @@ def lines (e : ById) (all : Bool) : Query.Trace → List String
 
 theorem infix_flatMap {α β : Type} {a : α} {as : List α} (h : a ∈ as) (f : α → List β) : f a <:+: as.flatMap f :=
   List.infix_of_mem_flatten (List.mem_map_of_mem h)
+
+/-- The method that each client ends at is named, in the line of its service. -/
+theorem client_shown {e : ById} {all : Bool} {gaps : List Nat} {excluded : List Excluded} {cs : List (List Nat)}
+    {c : List Nat} (hc : c ∈ cs) {i : Nat} (hi : c.getLast? = some i) {p : Run.Placed} (hp : e[i]? = some p) :
+    ∃ ms, methodOf p ∈ ms ∧
+      s!"    {serviceOf p}: {", ".intercalate ms}" ∈ lines e all (.noSite gaps excluded cs) := by
+  have hm : p ∈ clientMethods e cs := List.mem_filterMap.2 ⟨c, hc, by simp [hi, hp]⟩
+  have hne : cs.isEmpty = false := by
+    rw [List.isEmpty_eq_false_iff]; exact List.ne_nil_of_mem hc
+  refine ⟨methodsIn (clientMethods e cs) (serviceOf p), ?_, ?_⟩
+  · simp only [methodsIn, List.mem_mergeSort, List.mem_dedup, List.mem_map, List.mem_filter, beq_iff_eq]
+    exact ⟨p, ⟨hm, rfl⟩, rfl⟩
+  · simp only [lines, unreadLines, hne]
+    refine List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ?_)))
+    exact List.mem_map.2 ⟨serviceOf p, by simpa using ⟨p, hm, rfl⟩, rfl⟩
 
 /-- Each answer of each question has its lines, with every support. -/
 theorem answer_shown {e : ById} {all : Bool} {i : Nat} {fs : List Finding} {f : Finding} (hf : f ∈ fs)

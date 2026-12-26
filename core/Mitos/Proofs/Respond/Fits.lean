@@ -115,7 +115,7 @@ theorem small_excluded (x) : Small (jExcluded x) := by fields [small_exclusion]
 
 /-- The positions of gaps that a body holds. The lists of an answer about imports are its own. -/
 def positions : Body → List Nat
-  | .trace (.noFile gs _) | .trace (.noSite gs _) => gs
+  | .trace (.noFile gs _) | .trace (.noSite gs _ _) => gs
   | .trace (.choose _) => []
   | .trace (.site _ fs) => fs.flatMap (·.gaps)
   | .dependencies d | .graph d _ => d.findings.flatMap (·.gaps)
@@ -141,10 +141,16 @@ theorem small_body {b : Body} (hi : ∀ x, b ≠ .imports x) (h : Low b.refs) (h
   | trace t =>
     have : Small (jTrace t) := by
       cases t with
-      | noFile gs xs | noSite gs xs =>
+      | noFile gs xs =>
         have h1 : Small (jNums gs) := small_nums hg
         have h2 : Small (.arr (xs.map jExcluded)) := small_map fun _ _ => small_excluded _
         fields [h1, h2]
+      | noSite gs xs cs =>
+        have h1 : Small (jNums gs) := small_nums hg
+        have h2 : Small (.arr (xs.map jExcluded)) := small_map fun _ _ => small_excluded _
+        have h3 : Small (.arr (cs.map jNums)) := small_map fun c hc =>
+          small_nums fun i hi => h i (List.mem_flatten.2 ⟨c, hc, hi⟩)
+        fields [h1, h2, h3]
       | choose is =>
         have h1 : Small (jNums is) := small_nums h
         fields [h1]
