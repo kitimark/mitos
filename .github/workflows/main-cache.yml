@@ -2,7 +2,8 @@ name: main-cache
 
 # A Land merges with GITHUB_TOKEN, which starts no push run, and a workflow_run token cannot write
 # the cache, so a Land only dispatches this workflow on main. Only a Land run started by an issue
-# comment counts, because a pull request can add a workflow named Land.
+# comment or by the end of another workflow (a review) counts, because those run main's own files. A
+# pull request can add a workflow named Land.
 on:
   push:
     branches: [main]
@@ -16,7 +17,7 @@ permissions: {}
 jobs:
   dispatch:
     if: >-
-      github.event.workflow_run.event == 'issue_comment' &&
+      (github.event.workflow_run.event == 'issue_comment' || github.event.workflow_run.event == 'workflow_run') &&
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

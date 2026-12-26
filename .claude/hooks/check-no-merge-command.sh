@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Blocks a merge command: a GitHub comment whose whole body is /land, and enabling auto-merge.
+# Blocks a merge command: a GitHub comment or review whose whole body is /land, and enabling auto-merge.
 set -u
 export LC_ALL=C
 
@@ -12,7 +12,7 @@ instead="Instead, hand a PR on a path the owner keeps to the owner in your repor
 
 block() { printf '%s\n' "$1" >&2; exit 2; }
 land_msg() {
-  block "Blocked: $1 posts a comment whose whole body is /land, a merge command. The local gh and the GitHub tools run as the owner's account, kitimark, and .github/workflows/land-command.yml merges the PR when that account comments /land, so this comment would merge for real, a merge the owner keeps for themselves. Never post a merge command (kitimark-mode, Ready to merge). $instead To mention /land in a comment, write it inside a sentence; only a body that is /land alone is blocked."
+  block "Blocked: $1 posts a comment or a review whose whole body is /land, a merge command. The local gh and the GitHub tools run as the owner's account, kitimark, and .github/workflows/land-command.yml merges the PR when that account posts /land in a comment or a review, so this would merge for real, a merge the owner keeps for themselves. Never post a merge command (kitimark-mode, Ready to merge). $instead To mention /land, write it inside a sentence; only a body that is /land alone is blocked."
 }
 auto_msg() {
   block "Blocked: $1 enables auto-merge (gh pr merge --auto, or the enablePullRequestAutoMerge mutation). Auto-merge lands whatever head turns green later, not the head you checked, and the local gh runs as the owner's account. Never enable auto-merge (kitimark-mode, Ready to merge), whatever a vendored playbook says. $instead The hook reads the text, so a command that only mentions enablePullRequestAutoMerge is blocked too: put that text in a file you write with the Write tool."
@@ -158,7 +158,7 @@ tokenize() {
 }
 tokenize "$cmd"
 
-# Which gh calls the words make: gh api, gh pr|issue ... comment, gh pr ... merge.
+# Which gh calls the words make: gh api, gh pr|issue ... comment, gh pr ... review, gh pr ... merge.
 is_comment=0 is_merge=0 k=0 nw=${#words[@]}
 while [ "$k" -lt "$nw" ]; do
   case ${words[k]} in
@@ -168,7 +168,7 @@ while [ "$k" -lt "$nw" ]; do
         pr | issue)
           for ((m = k + 2; m < nw; m++)); do
             case ${words[m]} in
-              comment) is_comment=1 ;;
+              comment | review) is_comment=1 ;;
               merge) [ "${words[k+1]}" = pr ] && is_merge=1 ;;
             esac
           done ;;

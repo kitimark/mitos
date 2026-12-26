@@ -20,12 +20,12 @@ import land
 NOW = "landing:now"
 QUEUE = "landing:queue"
 CONFLICT = "conflict"
-RUNS = "actions/workflows/land-command.yml/runs?event=issue_comment&per_page=100"
+RUNS = "actions/workflows/land-command.yml/runs?event={}&per_page=100"
 
 
 def covered(order, last, unfinished):
     """The PRs that a live /land covers. `order` is the open PRs of one stack, bottom-up, `last` maps
-    a PR to its latest owner command (comment ID, word), and `unfinished` holds the comment IDs
+    a PR to its latest owner command (key, word), and `unfinished` holds the keys of the commands
     whose Land job has not ended. A /land is live while that job is unfinished and no PR it covers has a
     later owner command, and it covers its own PR and every open PR below it."""
     out = set()
@@ -37,13 +37,19 @@ def covered(order, last, unfinished):
     return out
 
 
+def key(row):
+    """Names one command, a comment or a review, and orders the commands. Only comments share one order of
+    IDs, so the time comes first."""
+    return row["created_at"], row.get("review", False), row["id"]
+
+
 def latest_command(pr, created):
     """The latest exact, unedited owner command on the PR in the day before `created` or since."""
     day_before = (land.timestamp(created) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    said = [row for row in land.comments(pr, day_before)
-            if land.owner(row["user"]) and not row.get("performed_via_github_app")
+    said = [row for row in land.spoken(pr, day_before)
+            if row["created_at"] >= day_before and land.owner(row["user"]) and not row.get("performed_via_github_app")
             and row["created_at"] == row["updated_at"] and land.word(row["body"])]
-    return max(said, key=lambda row: row["id"], default=None)
+    return max(said, key=key, default=None)
 
 
 def open_stack(pr):
@@ -54,7 +60,7 @@ def open_stack(pr):
 
 def wanted(order, last, waiting, running):
     """The label of each PR of `order` that a live /land covers. `waiting` and `running` hold the
-    comment IDs whose Land job has not started and has started. A running job wins over a waiting one."""
+    keys of the commands whose Land job has not started and has started. A running job wins over a waiting one."""
     now = covered(order, last, running)
     return {pr: NOW if pr in now else QUEUE for pr in covered(order, last, waiting | running)}
 
@@ -66,9 +72,13 @@ def land_job(run):
     return {"in_progress": "running", "completed": "ended"}.get(status, "waiting")
 
 
-def run_of(runs, pr, command):
-    """The run that a command started: the first one for its PR created at or after the comment."""
-    own = [run for run in runs if run["display_title"] == f"Land PR {pr}"
+def run_of(pr, command):
+    """The run that a command started: the first one for its PR created at or after the comment, or the
+    one whose title names the review."""
+    review = command.get("review", False)
+    title = re.compile(f"Land PR {pr}" + (f" review {command['id']}( /land)?( /hold)?" if review else ""))
+    runs = land.get(RUNS.format("workflow_run" if review else "issue_comment"))["workflow_runs"]
+    own = [run for run in runs if title.fullmatch(run["display_title"])
            and land.timestamp(run["created_at"]) >= land.timestamp(command["created_at"])]
     return min(own, key=lambda run: run["run_number"], default=None)
 
@@ -77,18 +87,17 @@ def current_labels(order, comment, phase):
     """The landing label that each covered PR of `order` should have now. This run's own Land job
     runs in phase `now` and has ended in `unmark`."""
     rows = {pr: row for pr in order if (row := latest_command(pr, comment["created_at"]))}
-    jobs, runs = {"waiting": set(), "running": set(), "ended": set()}, None
+    jobs = {"waiting": set(), "running": set(), "ended": set()}
     for pr, row in rows.items():
         if land.word(row["body"]) != "/land":
             continue
-        if row["id"] == comment["id"]:
+        if key(row) == key(comment):
             job = {"now": "running", "unmark": "ended"}.get(phase) or land_job(os.environ["GITHUB_RUN_ID"])
         else:
-            runs = runs or land.get(RUNS)["workflow_runs"]
-            run = run_of(runs, pr, row)
+            run = run_of(pr, row)
             job = land_job(run["id"]) if run and run["status"] != "completed" else "ended"
-        jobs[job].add(row["id"])
-    last = {pr: (row["id"], land.word(row["body"])) for pr, row in rows.items()}
+        jobs[job].add(key(row))
+    last = {pr: (key(row), land.word(row["body"])) for pr, row in rows.items()}
     return wanted(order, last, jobs["waiting"], jobs["running"])
 
 
@@ -226,11 +235,13 @@ def main(phase):
         pushed(event["number"])
         return
     try:
-        pr = land.owner_event(os.environ, event, "/hold" if phase == "hold" else "/land")
+        pr, comment = land.owner_command(os.environ, event, "/hold" if phase == "hold" else "/land")
     except land.Stop:
-        print("Not an exact owner command, so no label changes", flush=True)
-        return
-    comment = event["comment"]
+        if not (phase == "unmark" and "workflow_run" in event and os.environ.get("MARKED")):
+            print("Not an exact owner command, so no label changes", flush=True)
+            return
+        # The review was a command when `mark` read it and has been edited since. Its labels still go.
+        pr, comment = None, {"id": 0, "created_at": event["workflow_run"]["created_at"]}
     if phase == "mark":
         mark(pr, comment)
     elif phase == "now":

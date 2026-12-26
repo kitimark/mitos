@@ -6,11 +6,34 @@ How `.github/workflows/land-command.yml` and `.github/scripts/land-command/land.
 
 ## Commands
 
-Post `/land` on a PR as the repository owner. A new, unedited owner comment starts one job on the
-trusted default branch. Jobs queue in the concurrency group `land-owner-commands` in the order
+Post `/land` on a PR as the repository owner, in a comment or as the whole text of a submitted review.
+A new, unedited owner comment or review starts one job on the trusted default branch. Jobs queue in the concurrency group `land-owner-commands` in the order
 GitHub receives them, and concurrent deliveries can arrive out of comment order. A later owner
-`/hold` or `/land` on the same PR withdraws the earlier command at its next read. For an
+`/hold` or `/land` on the same PR, in either form, withdraws the earlier command at its next read. For an
 immediate stop, disable auto-merge on GitHub too. A merge can beat the next poll.
+
+### Commands in a review
+
+GitHub has no review event that runs `main`'s own workflow: `pull_request_review` runs the PR's copy.
+So a review only wakes Land. `.github/workflows/land-review.yml` holds no token and no secret, and its
+one job never runs. When it ends, `workflow_run` starts `land-command.yml` from `main`. The run's title
+names the PR and the review, and Land treats it only as a pointer. It takes the event, the account, the
+file and the branch from GitHub's record of the run, and reads the review again through the API. The
+review must be the owner's, say exactly `/land`, be neither edited nor dismissed, and have been submitted
+at most ten minutes before the run ended.
+
+- **What counts.** Any submitted review: comment, approval or change request, with or without line
+  comments. The text of a line comment never counts. An edit or a dismissal starts nothing, and it
+  stops a landing that the review started. A dismissed `/hold` still counts. As with a comment, an edited
+  one counts while its text is still `/hold`.
+- **The order.** Comments and reviews are ordered by time. Two commands in the same second, one of them a
+  review, withdraw each other, so post `/land` again.
+- **When nothing starts.** GitHub runs the review workflow from the PR's merge commit, so a PR that conflicts
+  with its base, or a stack whose branches do not have `land-review.yml` yet, may start none. A `/hold` in such a review still stops a landing,
+  because Land reads the reviews itself. Post `/land` as a comment there.
+- **Apps.** Land refuses a comment that an app posted in the owner's name. GitHub does not say whether an app
+  submitted a review, so Land cannot refuse that. `.claude/hooks/check-no-merge-command.sh` blocks an
+  agent's `/land` in both forms, as far as it reads the command.
 
 ### Preview a comment in the terminal
 
@@ -38,7 +61,7 @@ and issue comment access only. Never give it the updater App token. The receipt 
 posting only. Check Actions for acceptance and completion. All authority, branch checks,
 Git operations and merge decisions stay with trusted Land on `main`.
 
-You can always type the comment directly in GitHub. Use a new comment containing the
+You can always type the comment directly in GitHub. Use a new comment or review containing the
 exact command alone. Surrounding spaces, tabs, CR and LF are allowed. Benchmark requests
 neither start nor withdraw Land. Only the [sample benchmark](bench.md) can run on GitHub.
 Land requires no Lean installation. Its offline reference in `tools/PR/Commands.lean`
@@ -80,12 +103,12 @@ that does not affect the merge. If GitHub is unavailable, a label can stay behin
 
 ## When commits change after `/land`
 
-A `/land` covers the commits at the time of the comment. A push, a rebase or any other change to the
+A `/land` covers the commits at the time of the comment or review. A push, a rebase or any other change to the
 branch of a PR it covers ends it, and the owner checks the new head and posts `/land` again:
 
 - **While it waits**, `.github/workflows/land-moved.yml` cancels its run, removes `landing:queue` and
   posts the same comment as a stop at its turn. It uses Land's own rule: each branch must be unchanged
-  since the comment. A `/land` posted after the push stays.
+  since the command. A `/land` posted after the push stays.
 - **While it runs**, Land stops at its next read, disables its own auto-merge, comments and frees the
   queue. The workflow never cancels a running Land job, because that could leave auto-merge enabled.
 
@@ -183,10 +206,10 @@ name and the request's UUID.
 
 ## Retrying GitHub reads
 
-Land's REST GET helper allows up to six attempts for timeouts, HTTP 408, 429 and 5xx.
-Other failures keep the four-attempt limit. Before each retry it waits 2, 4, 8, 16 or 32
-seconds, with independent jitter of up to 20% either way. The Actions log shows each failed
-attempt, the delay before another try and which attempt recovered. The helper omits query
+Land's REST GET helper, and its GraphQL read of a PR's history and reviews, allow up to six attempts
+for timeouts, HTTP 408, 429 and 5xx. Other failures keep the four-attempt limit. Before each retry
+it waits 2, 4, 8, 16 or 32 seconds, with independent jitter of up to 20% either way. The Actions log
+shows each failed attempt, the delay before another try and which attempt recovered. The log omits query
 strings and response bodies. This policy leaves push confirmation and merge requests unchanged.
 
 ## When it stops

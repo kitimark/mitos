@@ -58,6 +58,15 @@ check "gh api -fbody=/land" "$(bash_in "gh api $comments -fbody=/land")" block "
 check "gh api --raw-field=body=/land" "$(bash_in "gh api $comments --raw-field=body=/land")" block "merge command"
 check "gh api --field body=' /land'" "$(bash_in "gh api -X POST $comments --field body=' /land'")" block "merge command"
 
+# A review whose whole body is /land merges too (docs/land.md).
+check "gh pr review --comment -b /land" "$(bash_in "gh pr review 5 --comment -b /land")" block "merge command"
+check "gh pr review --approve --body=' /land '" "$(bash_in "gh pr review 5 --approve --body=' /land '")" block "merge command"
+check "gh pr review -F <file holding /land>" "$(bash_in "gh pr review 5 -c -F land.md")" block "land.md"
+check "gh api on the reviews route" "$(bash_in "gh api repos/o/r/pulls/5/reviews -f event=COMMENT -f body=/land")" block "merge command"
+check "gh api that submits a draft review" "$(bash_in "gh api repos/o/r/pulls/5/reviews/9/events -f event=COMMENT -f body=/land")" block "merge command"
+check "gh api --input of a review" "$(bash_in "gh api repos/o/r/pulls/5/reviews --input land.json")" block "land.json"
+check "a review with prose that mentions /land" "$(bash_in "gh pr review 5 --comment -b 'The owner can type /land when ready.'")" allow
+
 # A body file that strips to /land.
 check "gh pr comment -F <file holding /land>" "$(bash_in "gh pr comment 5 -F $work/land.md")" block "land.md"
 check "gh pr comment --body-file, relative to cwd" "$(bash_in "gh pr comment 5 --body-file land.md")" block "land.md"
@@ -140,6 +149,8 @@ check "MCP plugin server add_issue_comment /land" \
   "$(mcp_in mcp__plugin_github_github__add_issue_comment "$(mcp_body /land)")" block "merge command"
 check "MCP comment field /land" \
   "$(mcp_in mcp__github__add_comment '{"owner":"o","repo":"r","number":5,"comment":"/land"}')" block "merge command"
+check "MCP pull_request_review_write /land" \
+  "$(mcp_in mcp__github__pull_request_review_write '{"method":"create","event":"COMMENT","pullNumber":5,"body":"/land"}')" block "merge command"
 check "MCP graphql input with enablePullRequestAutoMerge" \
   "$(mcp_in mcp__github__graphql '{"query":"mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }"}')" block "auto-merge"
 check "MCP tool that enables auto-merge" \

@@ -1,0 +1,23 @@
+name: Land review
+run-name: >-
+  Land PR ${{ github.event.pull_request.number }} review ${{ github.event.review.id
+  }}${{ contains(github.event.review.body, '/land') && ' /land' || ''
+  }}${{ contains(github.event.review.body, '/hold') && ' /hold' || '' }}
+
+# Wakes Land when a review is submitted, because GitHub has no review event that runs main's own workflow
+# (docs/land.md). GitHub runs the PR's copy of this file, so it holds no token and no secret, and Land
+# trusts nothing in it: its title only says which review land-command.yml reads again. The job never
+# runs, so the run needs no runner and ends at once.
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+jobs:
+  wake:
+    if: github.event_name != 'pull_request_review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: "true"

@@ -1,8 +1,13 @@
 name: Land
-run-name: Land PR ${{ github.event.issue.number }}
+run-name: ${{ github.event.workflow_run.display_title || format('Land PR {0}', github.event.issue.number) }}
+# The end of land-review.yml says that a review was submitted. That run may be a PR's own copy, so its
+# title only picks the jobs, and land.py reads the review again (docs/land.md).
 on:
   issue_comment:
     types: [created]
+  workflow_run:
+    workflows: [Land review]
+    types: [completed]
 permissions: {}
 
 jobs:
@@ -10,8 +15,10 @@ jobs:
     if: >-
       github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      github.actor_id == '31288625' && github.event.issue.pull_request &&
-      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')
+      github.actor_id == '31288625' && ((github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')) ||
+      (github.event.workflow_run.event == 'pull_request_review' &&
+      contains(github.event.workflow_run.display_title, '/land')))
     environment: trusted
     concurrency:
       group: land-owner-commands
@@ -75,8 +82,10 @@ jobs:
     if: >-
       github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      github.actor_id == '31288625' && github.event.issue.pull_request &&
-      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')
+      github.actor_id == '31288625' && ((github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')) ||
+      (github.event.workflow_run.event == 'pull_request_review' &&
+      contains(github.event.workflow_run.display_title, '/land')))
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -102,8 +111,10 @@ jobs:
     if: >-
       always() && github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      github.actor_id == '31288625' && github.event.issue.pull_request &&
-      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')
+      github.actor_id == '31288625' && ((github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/land')) ||
+      (github.event.workflow_run.event == 'pull_request_review' &&
+      contains(github.event.workflow_run.display_title, '/land')))
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -127,8 +138,10 @@ jobs:
     if: >-
       github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      github.actor_id == '31288625' && github.event.issue.pull_request &&
-      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/hold')
+      github.actor_id == '31288625' && ((github.event.issue.pull_request &&
+      !github.event.comment.performed_via_github_app && contains(github.event.comment.body, '/hold')) ||
+      (github.event.workflow_run.event == 'pull_request_review' &&
+      contains(github.event.workflow_run.display_title, '/hold')))
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10

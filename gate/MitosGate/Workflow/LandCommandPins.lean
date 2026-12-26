@@ -21,8 +21,10 @@ private def checkout : Node :=
 private def guard (word : String) : String :=
   "github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' && " ++
     "github.ref == 'refs/heads/main' && github.run_attempt == 1 && " ++
-    "github.actor_id == '31288625' && github.event.issue.pull_request && " ++
-    "!github.event.comment.performed_via_github_app && contains(github.event.comment.body, '" ++ word ++ "')"
+    "github.actor_id == '31288625' && ((github.event.issue.pull_request && " ++
+    "!github.event.comment.performed_via_github_app && contains(github.event.comment.body, '" ++ word ++ "')) || " ++
+    "(github.event.workflow_run.event == 'pull_request_review' && " ++
+    "contains(github.event.workflow_run.display_title, '" ++ word ++ "')))"
 
 private def steps : Node := .seq [
   checkout,
@@ -87,7 +89,11 @@ private def harmless (job : Node) : Bool :=
     | _ => false
   | _ => false
 
-private def trigger : Node := .map [("issue_comment", .map [("types", .seq [.text "created"])])]
+/-- A comment starts Land, and so does the end of `land-review.yml`, which says that a review was submitted.
+Both run main's own copy of this workflow. An event that runs a PR's copy, such as
+`pull_request_review`, never starts it. -/
+private def trigger : Node := .map [("issue_comment", .map [("types", .seq [.text "created"])]),
+  ("workflow_run", .map [("workflows", .seq [.text "Land review"]), ("types", .seq [.text "completed"])])]
 
 @[no_expose]
 def holds (d : Doc) : Bool :=

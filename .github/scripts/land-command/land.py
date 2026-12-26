@@ -25,6 +25,8 @@ API_VERSION = "2026-03-10"
 READ_ATTEMPTS = 6
 DEFAULT_ATTEMPTS = 4
 READ_BACKOFF = 2
+# How long after a review its run may end. GitHub usually takes seconds, because the run has no job to do.
+REVIEW_DELAY = timedelta(minutes=10)
 
 
 class Stop(RuntimeError):
@@ -72,6 +74,7 @@ class Request:
     stack: int = 0
     below: tuple = ()
     above: tuple = ()
+    review: bool = False
 
 
 def scope(req):
@@ -121,6 +124,46 @@ def owner_event(env, event, expected="/land"):
     return pr
 
 
+REVIEW_RUN = re.compile(r"Land PR ([1-9][0-9]{0,9}) review ([1-9][0-9]{0,19})(?: /land)?(?: /hold)?")
+
+
+def review_event(env, event, expected="/land"):
+    """The PR and the owner's review that a completed run of land-review.yml points to. The PR's own
+    copy of that workflow ran, so its title is only a pointer: GitHub sets the run's event, actor,
+    branch and time, and everything about the review is read again here."""
+    repo, run = event["repository"], event["workflow_run"]
+    title = REVIEW_RUN.fullmatch(run["display_title"])
+    require(env["GITHUB_REPOSITORY"] == repo["full_name"] == REPO and repo["id"] == REPO_ID
+            and env["GITHUB_EVENT_NAME"] == "workflow_run" and event["action"] == "completed"
+            and env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_RUN_ATTEMPT"] == "1"
+            and run["event"] == "pull_request_review" and run["run_attempt"] == 1
+            and run["path"] == ".github/workflows/land-review.yml"
+            and owner(run["actor"]) and owner(run["triggering_actor"]) and title, "unexpected workflow invocation")
+    pr, review = int(title[1]), int(title[2])
+    head = get(f"pulls/{pr}")["head"]
+    require(head["repo"] and (head["repo"]["full_name"], head["ref"]) == (run["head_repository"]["full_name"], run["head_branch"]),
+            "the review run belongs to another branch")
+    for attempt in range(DEFAULT_ATTEMPTS):  # GitHub can list a new review late.
+        if attempt:
+            sleep(READ_BACKOFF * 2 ** (attempt - 1))
+        row = next((row for row in pull_history(pr, run["created_at"])[1] if row["id"] == review), None)
+        if row:
+            break
+    # One review starts one landing: the submission starts one run of that file. The bound on the run's end
+    # refuses a title that names an earlier review, and a branch that ends its run hours later.
+    require(row and owner(row["user"]) and word(row["body"]) == expected and row["created_at"] == row["updated_at"]
+            and abs(timestamp(run["updated_at"]) - timestamp(row["created_at"])) <= REVIEW_DELAY,
+            f"expected a fresh original owner {expected} in the review of this PR")
+    return pr, row
+
+
+def owner_command(env, event, expected="/land"):
+    """The PR and the owner's command, a comment or a review in the same shape, that started this run."""
+    if "workflow_run" in event:
+        return review_event(env, event, expected)
+    return owner_event(env, event, expected), event["comment"]
+
+
 def source_of(pull):
     repository = pull["head"]["repo"]["full_name"]
     require(re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", repository) and repository.split("/")[1] not in (".", ".."), "invalid GitHub source repository")
@@ -142,8 +185,7 @@ def unchanged_since(repository, source, head, created):
 
 
 def authorization(env, event):
-    pr = owner_event(env, event)
-    comment = event["comment"]
+    pr, comment = owner_command(env, event)
     pull = read_pr(pr, None)
     repository, source, head = source_of(pull)
     base = read_ref("main")
@@ -171,17 +213,23 @@ def authorization(env, event):
             raise Stop(f"PR #{n} has a session or project link in its body", "message")
     member = lambda row: (row[0], row[2], row[3])
     return Request(pr, repository, source, head, base, comment["created_at"], comment["id"], number,
-                   tuple(member(row) for row in rows[:len(below)]), tuple(member(row) for row in rows[len(below) + 1:]))
+                   tuple(member(row) for row in rows[:len(below)]), tuple(member(row) for row in rows[len(below) + 1:]),
+                   comment.get("review", False))
 
 
 def get(path, repository=REPO, *, pages=False):
     args = ["gh", "api", "--hostname", "github.com", "--method", "GET", "-H", "Cache-Control: no-cache"]
     if pages:
         args.extend(["--paginate", "--slurp"])
-    endpoint = path.partition("?")[0]
+    data = read([*args, f"repos/{repository}/{path}"], "GET " + path.partition("?")[0])
+    return [row for page in data for row in page] if pages else data
+
+
+def read(args, what):
+    """The JSON answer of one gh call that only reads, tried again when it fails."""
     for attempt in range(1, READ_ATTEMPTS + 1):
         try:
-            result = subprocess.run([*args, f"repos/{repository}/{path}"], capture_output=True, text=True, timeout=60)
+            result = subprocess.run(args, capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired:
             reason = "timed out after 60s"
             transient = True
@@ -189,37 +237,53 @@ def get(path, repository=REPO, *, pages=False):
             if result.returncode == 0:
                 data = json.loads(result.stdout)
                 if attempt > 1:
-                    print(f"GET {endpoint} recovered on attempt {attempt}", flush=True)
-                return [row for page in data for row in page] if pages else data
+                    print(f"{what} recovered on attempt {attempt}", flush=True)
+                return data
             # gh reports both "HTTP 503" and "message (HTTP 503)". Never log the response body.
             status = re.search(r"\bHTTP ([1-5][0-9]{2})\b", result.stderr or result.stdout)
             code = int(status[1]) if status else None
             reason = f"HTTP {code}" if code else f"gh exit {result.returncode}"
             transient = code in (408, 429) or (code is not None and code >= 500)
 
-        failure = f"GET {endpoint} attempt {attempt} failed ({reason})"
+        failure = f"{what} attempt {attempt} failed ({reason})"
         if attempt >= (READ_ATTEMPTS if transient else DEFAULT_ATTEMPTS):
             print(failure, flush=True)
-            raise Stop(f"GitHub state could not be read ({endpoint}, {attempt} attempts): {reason}")
+            raise Stop(f"GitHub state could not be read ({what.removeprefix('GET ')}, {attempt} attempts): {reason}")
         delay = READ_BACKOFF * 2 ** (attempt - 1) * uniform(0.8, 1.2)
         print(f"{failure}, retrying in {delay:.2f}s", flush=True)
         sleep(delay)
 
 
-def check_transitions(pr, since):
+def pull_history(pr, since):
+    """Whether the PR changed its target or open state since a time, and the owner's submitted reviews
+    as comment rows. Only GraphQL shows that a review was edited. A person's draft review can be edited
+    before it is submitted, so only a later edit counts. A review that was edited or dismissed never has
+    `updated_at` equal to `created_at`, like an edited comment."""
     query = """query($pr: Int!, $since: DateTime!) {
       repository(owner:"kitimark", name:"mitos") {
         pullRequest(number:$pr) {
           timelineItems(first:1, since:$since, itemTypes:[
             BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT, CLOSED_EVENT, REOPENED_EVENT
           ]) { nodes { __typename } }
+          reviews(last:100, author:"kitimark") { nodes {
+            databaseId state body submittedAt lastEditedAt
+            author { __typename login ... on User { databaseId } }
+          } }
         }
       }
     }"""
-    result = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"pr={pr}", "-f", f"since={since}"],
-                            capture_output=True, text=True, check=True, timeout=30)
-    rows = json.loads(result.stdout)["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
-    require(rows == [], f"PR #{pr} target or open state changed since /land")
+    answer = read(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"pr={pr}", "-f", f"since={since}"],
+                  f"history of PR #{pr}")["data"]["repository"]["pullRequest"]
+    reviews = []
+    for row in answer["reviews"]["nodes"]:
+        at, edited, author = row["submittedAt"], row["lastEditedAt"], row["author"]
+        if not at or author["__typename"] != "User":
+            continue
+        updated = None if row["state"] == "DISMISSED" else max(at, edited or at)
+        reviews.append({"id": row["databaseId"], "review": True, "body": row["body"], "created_at": at, "updated_at": updated,
+                        "user": {"id": author["databaseId"], "type": "User", "login": author["login"]},
+                        "issue_url": f"{API}/issues/{pr}"})
+    return answer["timelineItems"]["nodes"], reviews
 
 
 def comments(pr, created):
@@ -227,15 +291,26 @@ def comments(pr, created):
     return get(f"issues/{pr}/comments?since={since}&per_page=100", pages=True)
 
 
-def visible(pr, comment, created, rows, own=True):
+def spoken(pr, created):
+    """The PR's comments since a time, and every review of the owner, as rows of one shape."""
+    return comments(pr, created) + pull_history(pr, created)[1]
+
+
+def visible(pr, comment, created, rows, own=True, review=False):
+    """Stop unless the command, a comment or a review, is there unedited and no later comment or review
+    of the owner is a command. Comments have IDs in order. A review has IDs of its own, so against one
+    the time decides, and two commands in the same second withdraw each other."""
     found = not own
     withdrawn = False
     for row in rows:
-        if row["id"] < comment or row["user"]["id"] != OWNER_ID or row.get("performed_via_github_app"):
+        reviewed = row.get("review", False)
+        if row["user"]["id"] != OWNER_ID or row.get("performed_via_github_app"):
+            continue
+        if row["created_at"] < created if review or reviewed else row["id"] < comment:
             continue
         require(owner(row["user"]) and row["issue_url"] == f"{API}/issues/{pr}"
                 and isinstance(row["body"], str), "unreadable owner comment")
-        if row["id"] == comment:
+        if (row["id"], reviewed) == (comment, review):
             found = word(row["body"]) == "/land" and row["created_at"] == row["updated_at"] == created
         elif word(row["body"]):
             withdrawn = True
@@ -245,10 +320,14 @@ def visible(pr, comment, created, rows, own=True):
 
 
 def command(req):
+    changed = []
     for number, _, _ in scope(req):
-        visible(number, req.comment, req.created, comments(number, req.created), own=number == req.pr)
-    for number, _, _ in scope(req):
-        check_transitions(number, req.created)
+        rows = comments(number, req.created)
+        transitions, reviews = pull_history(number, req.created)
+        visible(number, req.comment, req.created, rows + reviews, own=number == req.pr, review=req.review)
+        if transitions:
+            changed.append(number)
+    require(not changed, f"PR #{changed and changed[0]} target or open state changed since /land")
 
 
 def read_ref(ref, repository=REPO):

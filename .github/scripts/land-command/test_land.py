@@ -102,7 +102,8 @@ class OwnerCommand(unittest.TestCase):
         os.environ["PATH"] = str(self.root) + ":" + os.environ["PATH"]
         os.environ["CHECKS"] = str(self.root / "checks")
         os.environ["TRANSITIONS"] = str(self.root / "transitions")
-        self.transitions = {"nodes":[]}
+        self.transitions, self.reviews = {"nodes":[]}, []
+        self.write_history()
         os.environ["LINKED"] = str(self.root / "linked")
         os.environ["ISSUE_LOG"] = str(self.root / "issue-log")
         os.environ["CLOSES"] = str(self.root / "closes")
@@ -116,12 +117,16 @@ class OwnerCommand(unittest.TestCase):
     def tip(self, name):
         return self.git("rev-parse", name)
 
+    def write_history(self):
+        Path(os.environ["TRANSITIONS"]).write_text(json.dumps({"data":{"repository":{"pullRequest":{
+            "timelineItems":self.transitions, "reviews":{"nodes":self.reviews}}}}}))
+
     def invoke(self, app_token="offline-app-push", workflow=False):
         run = land.run if workflow else land.main
         self.merged_sha = None
         (self.root / "event.json").write_text(json.dumps(self.event))
         Path(os.environ["CHECKS"]).write_text(json.dumps([{"name":"gate", "bucket":"fail" if b == "approval" else b, "state":"ACTION_REQUIRED" if b == "approval" else "COMPLETED"} for b in self.buckets]))
-        Path(os.environ["TRANSITIONS"]).write_text(json.dumps({"data":{"repository":{"pullRequest":{"timelineItems":self.transitions}}}}))
+        self.write_history()
         linked = Path(os.environ["LINKED"])
         linked.unlink(missing_ok=True)
         if self.linked is not None:
@@ -804,6 +809,116 @@ class OwnerCommand(unittest.TestCase):
             self.invoke(app_token="")
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(self.pushes, [])
+
+    def review(self, body="/land", **change):
+        at = self.comment["created_at"]
+        return {"databaseId": 900, "state": "COMMENTED", "body": body, "submittedAt": at, "lastEditedAt": None,
+                "author": {"__typename": "User", "login": "kitimark", "databaseId": land.OWNER_ID}, **change}
+
+    def by_review(self, body="/land", **change):
+        """The same command as a review, and the end of the land-review.yml run it started."""
+        os.environ["GITHUB_EVENT_NAME"] = "workflow_run"
+        self.rows, self.reviews = [], [self.review(body, **change)]
+        self.event = {"action": "completed", "repository": self.event["repository"], "workflow_run": {
+            "event": "pull_request_review", "run_attempt": 1, "actor": self.user, "triggering_actor": self.user,
+            "display_title": "Land PR 29 review 900 /land", "created_at": self.comment["created_at"],
+            "updated_at": self.comment["created_at"], "path": ".github/workflows/land-review.yml",
+            "head_branch": SOURCE, "head_repository": {"full_name": land.REPO}}}
+
+    def later(self, seconds):
+        return (land.timestamp(self.comment["created_at"]) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def test_review_lands_like_a_comment(self):
+        # A draft review can be edited before it is submitted.
+        for change in ({}, {"state": "APPROVED"}, {"lastEditedAt": self.later(-5)}, {"body": " /land\r\n"}):
+            with self.subTest(change=change):
+                self.requests = []
+                self.by_review(**change)
+                self.invoke()
+                self.assertEqual([r[2]["sha"] for r in self.requests], [self.head])
+
+    def test_review_that_is_not_the_owners_fresh_original_command_starts_nothing(self):
+        run = lambda **change: lambda: self.event["workflow_run"].update(change)
+        review = lambda **change: lambda: self.reviews[0].update(change)
+        other = {"id": 1, "type": "User", "login": "kitimark"}
+        for change in (
+                review(lastEditedAt=self.later(1)), review(state="DISMISSED"), review(body="/land now"), review(body="/hold"),
+                review(author={"__typename": "User", "login": "kitimark", "databaseId": 1}),
+                review(author={"__typename": "Bot", "login": "kitimark"}), review(submittedAt=self.later(-601)),
+                review(submittedAt=None),
+                run(updated_at=self.later(601)), run(path=".github/workflows/copy.yml"),
+                run(event="pull_request"), run(run_attempt=2), run(actor=other), run(triggering_actor=other),
+                run(head_branch="other"), run(head_repository={"full_name": "fork/mitos"}),
+                run(display_title="Land PR 29"), run(display_title="Land PR 29 review 900 /land\nx"),
+                run(display_title="Land PR 29 review 901 /land"),
+                lambda: self.event.update(action="requested"), lambda: self.event["repository"].update(id=1),
+                lambda: os.environ.update(GITHUB_RUN_ATTEMPT="2"), lambda: os.environ.update(GITHUB_REF="refs/heads/x")):
+            repository, env = dict(self.event["repository"]), dict(os.environ)
+            self.by_review()
+            change()
+            with patch.object(land, "sleep"), patch.object(report, "post") as notify, self.assertRaises(SystemExit):
+                self.invoke(workflow=True)
+            notify.assert_not_called()
+            self.assertEqual((self.requests, self.pushes), ([], []))
+            self.event["repository"] = repository
+            os.environ.update(env)
+
+    def test_a_review_that_github_lists_late_is_read_again(self):
+        self.by_review()
+        self.reviews, listed = [], self.reviews
+        def wait(_):
+            self.reviews = listed
+            self.write_history()
+        self.wait.side_effect = wait
+        self.invoke()
+        self.assertEqual((self.wait.call_count, len(self.requests)), (1, 1))
+
+    def test_comments_and_reviews_withdraw_each_other_by_time(self):
+        comment = lambda word, at: dict(self.comment, id=1, body=word, created_at=self.later(at), updated_at=self.later(at))
+        review = lambda word, at, edited=None: self.review(word, databaseId=1, submittedAt=self.later(at), lastEditedAt=edited)
+        for by_review, word, at in itertools.product((False, True), ("/land", "/hold", "a note"), (-1, 0, 1)):
+            for other in ("comment", "review", "edited review"):
+                if other == "comment" and not by_review:
+                    continue  # Two comments: the ID decides, as the tests above pin.
+                with self.subTest(by_review=by_review, word=word, at=at, other=other):
+                    self.requests = []
+                    if by_review:
+                        self.by_review()
+                    else:
+                        self.rows, self.reviews = [self.comment], []
+                    if other == "comment":
+                        self.rows.append(comment(word, at))
+                    else:
+                        self.reviews.append(review(word, at, self.later(30) if other == "edited review" else None))
+                    if word == "a note" or at < 0:
+                        self.invoke()
+                    else:
+                        with self.assertRaises(land.Stop) as stop:
+                            self.invoke()
+                        self.assertEqual(stop.exception.notice, "withdrawn")
+                    self.assertEqual(len(self.requests), int(word == "a note" or at < 0))
+            os.environ["GITHUB_EVENT_NAME"] = "issue_comment"
+            self.event = {"action": "created", "issue": {"state":"open", "number": 29, "pull_request": {"url": land.API + "/pulls/29"}},
+                          "repository": self.event["repository"], "sender": self.user, "comment": self.comment.copy()}
+
+    def test_push_at_or_after_the_review_reports_moved(self):
+        self.by_review()
+        self.after = self.comment["created_at"]
+        with patch.object(report, "post") as notify, self.assertRaises(SystemExit):
+            self.invoke(workflow=True)
+        self.assertTrue(notify.call_args.args[1].startswith("Land stopped. " + report.ADVICE["moved"]))
+        self.assertEqual(self.requests, [])
+
+    def test_editing_the_review_stops_a_landing_that_waits(self):
+        self.fake_auto()
+        self.by_review()
+        def edit(_):
+            self.reviews[0].update(lastEditedAt=self.later(30))
+            self.write_history()
+        self.wait.side_effect = edit
+        with self.assertRaisesRegex(land.Stop, "missing or edited"):
+            self.invoke()
+        self.assertEqual((self.changes[-1], self.auto, self.requests), (None, None, []))
 
     def test_event_and_visible_command(self):
         for env in ({"GITHUB_ACTOR_ID":"99"}, {"GITHUB_REPOSITORY":"elsewhere/mitos"}):
@@ -1514,7 +1629,16 @@ class OwnerCommand(unittest.TestCase):
 
     def test_workflow(self):
         wf = workflow_tree.load(land.ROOT / ".github/workflows/land-command.yml")
-        self.assertEqual(wf["on"], {"issue_comment":{"types":["created"]}})
+        self.assertEqual(wf["on"], {"issue_comment":{"types":["created"]},
+                                    "workflow_run":{"workflows":["Land review"], "types":["completed"]}})
+        # GitHub runs a PR's own copy of this one, so main's copy must not hold anything worth taking.
+        self.assertEqual(workflow_tree.load(land.ROOT / ".github/workflows/land-review.yml"), {
+            "name": "Land review", "run-name": "Land PR ${{ github.event.pull_request.number }} review ${{ github.event.review.id "
+                "}}${{ contains(github.event.review.body, '/land') && ' /land' || '' "
+                "}}${{ contains(github.event.review.body, '/hold') && ' /hold' || '' }}",
+            "on": {"pull_request_review": {"types": ["submitted"]}}, "permissions": {},
+            "jobs": {"wake": {"if": "github.event_name != 'pull_request_review'", "runs-on": "ubuntu-24.04",
+                              "timeout-minutes": "1", "steps": [{"run": "true"}]}}})
         self.assertEqual(wf["permissions"], {})
         self.assertEqual(set(wf["jobs"]), {"land", "mark", "unmark", "hold"})
         job = wf["jobs"]["land"]
@@ -1876,6 +2000,9 @@ class LandingLabel(unittest.TestCase):
         self.start = datetime.now(timezone.utc) - timedelta(minutes=30)
         self.order, self.closed = [27, 29, 30], set()
         self.rows, self.runs, self.events = {n: [] for n in (27, 29, 30, 40)}, [], {}
+        self.reviewing = False
+        self.enterContext(patch.object(land, "pull_history", lambda pr, _: ([], copy.deepcopy(
+            [row for row in self.rows[pr] if row.get("review")]))))
         self.queue, self.now, self.failing, self.on_write = set(), set(), set(), None
         self.conflicts, self.heads, self.clean = set(), {n: "a" * 40 for n in self.rows}, set()
         self.enterContext(patch.object(label, "merges_cleanly", lambda pr: pr in self.clean))
@@ -1894,7 +2021,18 @@ class LandingLabel(unittest.TestCase):
                    "issue_url": f"{land.API}/issues/{pr}", "created_at": at, "updated_at": at, **change}
         self.rows[pr].append(comment)
         self.runs.append({"id": 5000 + number, "run_number": number, "display_title": f"Land PR {pr}", "created_at": at,
-                          "status": "pending", "land": "pending"})
+                          "status": "pending", "land": "pending", "event": "issue_comment"})
+        if self.reviewing:
+            # Review IDs have no order against comment IDs.
+            comment.update(id=9000 - number, review=True)
+            title = f"Land PR {pr} review {9000 - number} {body}"
+            self.runs[-1].update(display_title=title, event="workflow_run")
+            self.events[number] = {"action": "completed", "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO},
+                                   "workflow_run": {"event": "pull_request_review", "run_attempt": 1, "actor": self.user,
+                                                    "triggering_actor": self.user, "display_title": title, "created_at": at,
+                                                    "updated_at": at, "path": ".github/workflows/land-review.yml",
+                                                    "head_branch": f"pr-{pr}", "head_repository": {"full_name": land.REPO}}}
+            return number
         self.events[number] = {"action": "created", "comment": comment, "sender": self.user,
                                "issue": {"state": "open", "number": pr, "pull_request": {"url": f"{land.API}/pulls/{pr}"}},
                                "repository": {"id": land.REPO_ID, "owner": self.user, "full_name": land.REPO}}
@@ -1905,7 +2043,8 @@ class LandingLabel(unittest.TestCase):
         event.write_text(json.dumps(self.events[number]))
         output.write_text("")
         with patch.dict(os.environ, {
-                "GITHUB_REPOSITORY": land.REPO, "GITHUB_EVENT_NAME": "issue_comment", "GITHUB_REF": "refs/heads/main",
+                "GITHUB_REPOSITORY": land.REPO, "GITHUB_REF": "refs/heads/main",
+                "GITHUB_EVENT_NAME": "workflow_run" if "workflow_run" in self.events[number] else "issue_comment",
                 "GITHUB_RUN_ATTEMPT": "1", "GITHUB_ACTOR": "kitimark", "GITHUB_ACTOR_ID": str(land.OWNER_ID),
                 "GITHUB_EVENT_PATH": str(event), "GITHUB_OUTPUT": str(output), "GITHUB_RUN_ID": str(5000 + number),
                 "MARKED": marked, "CONFLICT": conflict}), redirect_stdout(io.StringIO()) as log:
@@ -1933,8 +2072,8 @@ class LandingLabel(unittest.TestCase):
         self.runs[number - 1]["status"] = "completed"
 
     def get(self, path, repository=land.REPO, *, pages=False):
-        if path == label.RUNS:
-            return copy.deepcopy({"workflow_runs": self.runs[::-1]})
+        if path in (label.RUNS.format("issue_comment"), label.RUNS.format("workflow_run")):
+            return copy.deepcopy({"workflow_runs": [run for run in self.runs[::-1] if f"event={run['event']}&" in path]})
         if m := re.fullmatch(r"actions/runs/([0-9]+)/jobs\?per_page=100", path):
             run = next(run for run in self.runs if run["id"] == int(m[1]))
             return {"jobs": [{"name": "mark", "status": "completed"}, {"name": "land", "status": run["land"]}]}
@@ -1944,9 +2083,9 @@ class LandingLabel(unittest.TestCase):
             return [{"number": 969, "pull_requests": [
                 {"number": n, "state": "closed" if n in self.closed else "open"} for n in self.order]}]
         if m := re.fullmatch(r"pulls/([0-9]+)", path):
-            return {"state": "closed" if int(m[1]) in self.closed else "open", "head": {"sha": self.heads[int(m[1])]}}
+            return {"state": "closed" if int(m[1]) in self.closed else "open", "head": {"sha": self.heads[int(m[1])], "ref": f"pr-{m[1]}", "repo": {"full_name": land.REPO}}}
         if (m := re.fullmatch(r"issues/([0-9]+)/comments\?since=.*", path)) and pages:
-            return copy.deepcopy(self.rows[int(m[1])])
+            return copy.deepcopy([row for row in self.rows[int(m[1])] if not row.get("review")])
         raise AssertionError("unexpected GET " + path)
 
     def write(self, method, path, body=None):
@@ -2143,7 +2282,8 @@ class LandingLabel(unittest.TestCase):
         self.assertEqual(self.labels, set())
 
     def test_hold_while_marking_clears_the_label_again(self):
-        self.on_write = lambda: self.rows[27].append(dict(self.rows[29][-1], id=900, body="/hold"))
+        at = (self.start + timedelta(seconds=11)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.on_write = lambda: self.rows[27].append(dict(self.rows[29][-1], id=900, body="/hold", created_at=at, updated_at=at))
         self.command(29)
         self.assertEqual(self.labels, set())
 
@@ -2282,6 +2422,40 @@ class LandingLabel(unittest.TestCase):
                 self.assertEqual(label.wanted(order, last, waiting, running),
                                  {**{pr: "landing:queue" for pr in any_live}, **{pr: "landing:now" for pr in now}})
                 self.assertLessEqual(now, any_live)
+
+
+    def test_a_review_edited_during_its_landing_still_clears_the_labels(self):
+        self.reviewing = True
+        number, marked = self.command(29)
+        self.assertEqual(self.labels, {27, 29})
+        self.rows[29][-1]["updated_at"] = "2099-01-01T00:00:00Z"
+        self.end(number, marked)
+        self.assertEqual(self.labels, set())
+
+    def test_a_hold_in_either_form_clears_a_landing_in_the_other(self):
+        for self.reviewing in (True, False):
+            number, marked = self.command(29)
+            self.turn(number)
+            self.assertEqual(self.now, {27, 29})
+            self.reviewing = not self.reviewing
+            self.hold(27)
+            self.assertEqual(self.labels, set())
+            self.end(number, marked)
+
+    def test_other_reviews_of_the_pr_are_not_taken_for_the_commands_run(self):
+        self.reviewing = True
+        self.say(29, "a note")
+        number, _ = self.command(29)
+        self.say(29, "another note")
+        self.assertEqual(label.run_of(29, self.rows[29][1])["run_number"], number)
+
+
+class ReviewLabel(LandingLabel):
+    """The same labels when every command is a review."""
+
+    def setUp(self):
+        super().setUp()
+        self.reviewing = True
 
 
 class MovedLand(LandingLabel):
@@ -2455,6 +2629,14 @@ class MovedLand(LandingLabel):
 
 for _name in [n for n in vars(LandingLabel) if n.startswith("test") and n not in vars(MovedLand)]:
     setattr(MovedLand, _name, None)
+
+
+class MovedReview(MovedLand):
+    """The same pushes when every command is a review."""
+
+    def setUp(self):
+        super().setUp()
+        self.reviewing = True
 
 
 class MergesCleanly(unittest.TestCase):
