@@ -154,7 +154,7 @@ theorem trusting_reader {read : Reader} (unique : Unique)
     (hr : ∀ s : Snapshot, read s.encoding = .ok s) : ¬ ReadExact read := fun h =>
   h.refuses_ill_formed unique (s := { small with repos := [], files := [] }) empty_refused.1 (hr _)
 
-theorem names : toString version = "6" ∧ toString 2 = "2" ∧ toString 4 = "4" ∧ toString 5 = "5" := by
+theorem names : toString version = "6" ∧ toString 1 = "1" ∧ toString 4 = "4" ∧ toString 5 = "5" := by
   simp [← String.toList_inj, version, toString, Nat.toList_repr, Nat.toDigits_of_lt_base]
 
 /-- A reader that says nothing of why. -/
@@ -165,7 +165,7 @@ theorem silent_reader : ¬ ReadExact (fun _ => .error .malformed) ∧
   · refine nomatch (h "{\"version\":5}".toUTF8 5).2 ⟨by decide, .inl ⟨⟨"}", by simp, .empty, ?_⟩, ?_⟩⟩
     · rw [names.2.2.2]; decide +kernel
     · decide
-  · refine nomatch (h "{\"version\":6,\"rules\":2,".toUTF8 2).2 ⟨by decide, by decide, .empty, ?_⟩
+  · refine nomatch (h "{\"version\":6,\"rules\":1,".toUTF8 1).2 ⟨by decide, by decide, .empty, ?_⟩
     rw [names.1, names.2.1]; decide +kernel
 
 /-- An old report. It holds a `null`, and its version stands at its end. -/

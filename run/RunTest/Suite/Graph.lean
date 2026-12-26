@@ -487,7 +487,7 @@ private def edits : List (String × String × By) :=
   let req := on "GoMod" "web"
   let sel (cond : String) := s!"map(select({cond} | not)) | fix"
   [ ("a later version", ".[0].version = 7", .reader),
-    ("another version of the rules", ".[0].rules = 2", .reader),
+    ("another version of the rules", ".[0].rules = 1", .reader),
     ("an id twice", "fix | map(if .extractor == \"GoMod\" and .repo == \"web\" then .found[1].id = 0 else . end)", .reader),
     ("ids that do not start at 0", "map(if .found then .found |= map(.id += 1) else . end)", .reader),
     ("a last line cut off", ".[:-1]", .reader),

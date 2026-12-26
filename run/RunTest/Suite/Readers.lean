@@ -737,11 +737,11 @@ def reportShape : List (String × Bool) :=
 def refusals : List (String × Bool) :=
   [ ("the commands refuse a report of version 1 to 4, and an earlier or later snapshot, by the version, and ask for a scan",
       let old (n : Nat) := s!"\{\"facts\":[],\"version\":{n}}\n".toUTF8
-      let later (n : Nat) := s!"\{\"version\":{n},\"rules\":1}\n".toUTF8
+      let later (n : Nat) := s!"\{\"version\":{n},\"rules\":2}\n".toUTF8
       ([1, 2, 3, 4].all fun n => errIs (readSnapshot (old n)) s!"unsupported_snapshot_version: the file has version {n} and this mitos reads version 6, so scan again") &&
         errIs (readSnapshot (later 5)) "unsupported_snapshot_version: the file has version 5 and this mitos reads version 6, so scan again" &&
         errIs (readSnapshot (later 7)) "unsupported_snapshot_version: the file has version 7 and this mitos reads version 6, so scan again" &&
-        errIs (readSnapshot "{\"version\":6,\"rules\":2,}".toUTF8) "unsupported_snapshot_version: the scan was made for version 2 of the rules and this mitos has version 1, so scan again"),
+        errIs (readSnapshot "{\"version\":6,\"rules\":1,}".toUTF8) "unsupported_snapshot_version: the scan was made for version 1 of the rules and this mitos has version 2, so scan again"),
     ("the commands refuse what is no snapshot",
       ["", "{}", "null\n"].all fun t => errIs (readSnapshot t.toUTF8) "not a snapshot as mitos scan writes it") ]
 

@@ -1,9 +1,8 @@
 module
 
 public import MitosTable
-public import Mitos.Core.Spec.Rules.Source
 public import Mitos.Impl.Respond
-public import Mitos.Impl.Rules.Grpc
+public import Mitos.Impl.Respond.Trace
 public import Plugins.DeployBinding
 public import Plugins.GoGrpcClient
 public import Plugins.GoGrpcConn
@@ -16,7 +15,7 @@ public import Plugins.ProtoRpc
 public section
 
 /-!
-`trace-labels` asks the rules of a gRPC trace (`Mitos.Rules.Source.table`) every question of a fixture of
+`trace-labels` asks the rules of a gRPC trace (`Mitos.Respond.Trace.view`) every question of a fixture of
 `eval/oracle/trace/`, and sets the answers against its hand labels (#1365).
 
 Each case becomes a snapshot of its own. The shipped plugins read its files in the roles that their
@@ -38,8 +37,9 @@ glue: what decides is in the rules, and each result is checked again with the sp
   worked out here, so the module that it takes is added to the support.
 * The labels leave out `go.main` and `grpc.stub-service`.
 
-**What a scan does not say yet, and is given here:** that `../<repository>` in a `replace` is the
-repository next to it, as in the fixture, and which release the pin of grpc is, as its README says.
+**What a person would read, and is written here** (`scan`): that `../<repository>` in a `replace` is the
+repository next to it, as in the fixture, and which release the pin of grpc is, as its README says. A real
+scan takes both from `run/releases-reviewed.tsv`.
 -/
 
 namespace TraceLabels
@@ -159,6 +159,9 @@ def Labels.files (l : Labels) (layers : List String) : IO (List Source) := do
   let more ← layers.mapM fun n => under (l.dir / "layers" / n)
   return base ++ more.flatten
 
+/-- The release that a pinned repository of a fixture is. -/
+def releases : List (String × String) := [("grpc", "v1.82.1")]
+
 /-- What a scan of these files records. `skip` names the files that it could not read. -/
 def scan (files : List Source) (skip : List String) : Snapshot := Id.run do
   let mut out := #[]
@@ -176,34 +179,11 @@ def scan (files : List Source) (skip : List String) : Snapshot := Id.run do
           next := next + obs.length
       | .excluded why => out := out.push ⟨some p.name, f.repo, f.path, .excluded why⟩
       | .other => pure ()
+  let names := (files.map (·.repo)).eraseDups
   return { rules := Rules.version, builds := [], files := out.toList
-           repos := (files.map (·.repo)).eraseDups.map fun r => ⟨r, "", "", "", 0, [], []⟩
+           repos := names.map fun r => ⟨r, "", "", "", 0, (releases.lookup r).toList.map (⟨"go.mod", ·⟩),
+             (names.filter (· != r)).map fun x => ⟨"go.mod", s!"../{x}", x, "go.mod"⟩⟩
            extractors := plugins.map fun p => ⟨p.name, "", p.types⟩ }
-
-/-! ## The rules -/
-
-/-- What the rules read. No scan ships them yet, so no view of the product lists these. -/
-def needs : List String :=
-  ["grpc.client-call", "grpc.raw-call", "go.import", "go.module", "go.requirement", "go.replace",
-    "grpc.stub-method", "grpc.stub-gap", "grpc.registration", "grpc.registration-gap", "grpc.stub-service",
-    "grpc.handler", "grpc.handler-gap", "go.method", "proto.rpc", "proto.rpc-gap", "grpc.connection",
-    "grpc.connection-gap", "go.main", "deploy.workload", "deploy.binding", "deploy.binding-gap"]
-
-/-- The release that a pinned repository of a fixture is. -/
-def releases : List (String × String) := [("grpc", "v1.82.1")]
-
-def inputs (s : Snapshot) : Rules.Grpc.Inputs :=
-  let mods : List Rules.Grpc.ModFile :=
-    (s.files.filter (·.extractor == some "GoMod")).map fun f => ⟨f.repo, f.path⟩
-  Impl.Rules.Grpc.withLines
-    { mods
-      release := fun m => if m.path == "go.mod" then releases.lookup m.repo else none
-      outside := fun m target => mods.find? fun x =>
-        m.path == "go.mod" && x.path == "go.mod" && target == s!"../{x.repo}" } s.placed
-
-def view : Respond.View where
-  table s := Rules.Source.table (inputs s)
-  needs   := needs
 
 /-! ## Observations and labels -/
 
@@ -278,27 +258,27 @@ def Labels.snapshot (l : Labels) (c : Case) (more : List Source) : IO Snapshot :
 def _root_.Mitos.Query.Finding.confirmed (f : Finding) : Bool :=
   f.answers.any fun a => a.witnesses.any (·.status == .confirmed)
 
-/-- The findings for one site, and the gaps that they name by position. No proof says that `view` is
-`View.Ok`, so each result is checked with the definitions that `respond` owes. The response takes from
-`Topic.restsOn` which questions an answer rests on, and the resolver from the table. So the two are also
-compared on `source`, which rests on all that comes before it. -/
+/-- The findings for one site, and the gaps that they name by position. Each result of the compiled code is
+checked with the definitions that `respond` owes. The response takes from `Topic.restsOn` which questions
+an answer rests on, and the resolver from the table. So the two are also compared on `source`, which rests
+on all that comes before it. -/
 def Labels.ask (l : Labels) (s : Snapshot) (site env : String) : IO (List Finding × List Query.Gap) := do
   let some o := l.occurrences.find? (·.id == site) | throw <| .userError s!"no occurrence {site}"
   let some m := o.marks.find? (·.name == "receiver") | throw <| .userError s!"{site} has no receiver"
   let req : Query.Request :=
     { snapshot := "labels", query := .trace o.repo o.path m.start (if env == "-" then none else env)
       scopes := [.runtime] }
-  match Impl.Respond.respond view s req with
+  match Impl.Respond.respond Impl.Respond.Trace.view s req with
   | .error e => throw <| .userError s!"{site}: {e.message}"
   | .result r =>
-    unless decide (r.Ok ∧ Respond.CoverageExact s r ∧ Respond.AnswersExact view s req r) do
+    unless decide (r.Ok ∧ Respond.CoverageExact s r ∧ Respond.AnswersExact Respond.Trace.view s req r) do
       throw <| .userError s!"{site}, {env}: the result is not what the rules say"
     match r.body with
     | .trace (.site i fs) =>
       let cut := Respond.cut req.scopes s.scan
       for f in fs do
         if f.topic == .source then if let some e := f.env then
-          let said := (Impl.Rules.resolve (view.table s) cut (.source e)).filter (·.subject == i)
+          let said := (Impl.Rules.resolve (Respond.Trace.view.table s) cut (.source e)).filter (·.subject == i)
           unless said.any (·.answers.any (·.status == .confirmed)) == f.confirmed do
             throw <| .userError s!"{site}, {env}: the resolver and the response differ on what is confirmed"
       return (fs, r.coverage.gaps)

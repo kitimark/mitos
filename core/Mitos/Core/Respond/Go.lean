@@ -6,9 +6,9 @@ public import Mitos.Core.Spec.Rules.Go
 @[expose] public section
 
 /-!
-# The view that ships
+# The view of a dependency query
 
-It answers dependencies alone. The questions of a trace get their rules in #1364 and #1365.
+It answers dependencies alone. `Trace.view` answers the questions of a trace.
 -/
 
 namespace Mitos.Rules

@@ -8,9 +8,9 @@ public import Mitos.Core.Spec.Rules.Examples
 /-!
 # A view with a trace
 
-The invented trace table of the rules meets `View.Ok`, so the statements about a trace are not empty
-before #1364 and #1365 bring the real one. That table can be asked about an unsupported form, which
-`View.Ok` refuses, so the view here takes that away.
+The invented trace table of the rules meets `View.Ok`, so the examples can give each
+topic by hand. The table of a real trace is in `Respond.Trace`. The invented one can be asked about an
+unsupported form, which `View.Ok` refuses, so the view here takes that away.
 -/
 
 namespace Mitos.Respond.Examples

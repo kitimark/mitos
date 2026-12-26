@@ -151,7 +151,8 @@ def headLines (r : Result) : List String :=
       not applied, so a match can name the wrong provider."] ++
   if c.gaps.isEmpty then [] else ["Incomplete coverage. --json lists each gap."]
 
-/-- The whole text. `all` shows what the short text of an answer about imports counts. No command asks for a trace before its rules ship (#1365), so a trace has no words yet. -/
+/-- The whole text. `all` shows what the short text of an answer about imports counts. No
+command asks for a trace yet (#1366), so a trace has no words. -/
 def lines (r : Result) (all : Bool := false) : List String :=
   let e : ById := .ofList (r.evidence.map fun p => (p.id, p))
   match r.body with

@@ -153,8 +153,8 @@ below, from the call to the operation, its contract, the registrations and the h
 [Those of a target](../core/Mitos/Core/Spec/Rules/Binding.lean) follow the call to the service that the
 deployment files of one environment name for the variable that its connection reads.
 [Those of a source](../core/Mitos/Core/Spec/Rules/Source.lean) join both branches: the program that this
-service runs, its registration of the operation, and the method of the handler. The table that ships has
-none of them yet (#1364, #1365).
+service runs, its registration of the operation, and the method of the handler. A query for a trace gets
+these rules, and one about dependencies gets `Rules.Go.table` (`MitosRun.Answer.rules`).
 
 | Question | Required evidence | Distinct answers |
 |---|---|---|
@@ -466,7 +466,7 @@ the decoder, the printer and the parser owe. Twelve levels hold every response
 [`Mitos.Respond.Obligation`](../core/Mitos/Core/Respond/Obligation.lean) states what
 the function from a snapshot and a request to a response owes: the answers, supports,
 gaps and reasons that `Mitos.Rules` derives, and no other. It works for any rule table
-that meets `Respond.View.Ok`. The table that ships answers dependencies alone. It takes no query about Lean imports.
+that meets `Respond.View.Ok`. A trace and the dependencies have a view each. It takes no query about Lean imports.
 `Mitos.Impl.Respond.respond` meets them, and `mitos-gate core` judges it.
 
 `run/MitosRun/Answer.lean` joins the reader of snapshots, that function and the printer for each query command
@@ -483,12 +483,11 @@ compares the replies with the hand labels of [`leanimpact/`](../eval/oracle/lean
 `MitosRun.Impact.respond` puts the replies in the form of a query response, and `respond_right` says that the
 result is well formed and holds them. The text is glue that reads this result alone.
 
-A scan has to look for every type that the rules read. If no extractor of a snapshot
-declares one, each query fails with `incomplete_scan`. `mitos scan` runs every plugin of the
+A scan has to look for every type that the rules of a query read. If no extractor of a snapshot
+declares one, the query fails with `incomplete_scan`. A trace has a table of its own, so a scan that lacks one
+of its types still answers about dependencies. `mitos scan` runs every plugin of the
 workspace, so a rule ships after or together with the plugins that it needs. The check does
-not show that an extractor ran on every file. It also covers no question without a rule: the
-table that ships has none for a trace, so #1366 must not offer `trace` before the trace rules
-ship.
+not show that an extractor ran on every file.
 
 An environment is what an observation has in its field `environment`. An unsupported form
 can name one too. A file that the policy left out is no gap. A trace into one names the

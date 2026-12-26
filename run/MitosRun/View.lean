@@ -22,8 +22,8 @@ namespace MitosRun
 
 open Mitos
 
-/-- The rules of the product. They are trusted and written in the spec: no plugin and no snapshot
-supplies one. -/
+/-- The rules of dependencies, behind each command that ships. They are trusted and written
+in the spec: no plugin and no snapshot supplies one. -/
 abbrev table : Rules.Table := Rules.Go.table
 
 /-- What the commands say of a rule: its name, and the types that each of its steps takes. -/

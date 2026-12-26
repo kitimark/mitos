@@ -62,5 +62,6 @@ public import Mitos.Core.Respond.Obligation
 public import Mitos.Core.Respond.Go
 public import Mitos.Core.Respond.Unique
 public import Mitos.Core.Respond.Theorems
+public import Mitos.Core.Respond.Trace
 public import Mitos.Core.Respond.TraceExample
 public import Mitos.Core.Respond.Examples

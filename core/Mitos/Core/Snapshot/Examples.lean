@@ -31,7 +31,7 @@ def shopMod : List Entry :=
 def libMod : List Entry := [⟨2, ⟨"go.module", [field "path" 7 "x/lib"]⟩⟩]
 
 def small : Snapshot where
-  rules := 1
+  rules := 2
   repos := [⟨"shop", "https://example.com/shop", "c0ffee", "MIT", 0, [], [⟨"go.mod", "../lib", "lib", "go.mod"⟩]⟩,
     ⟨"lib", "https://example.com/lib", "facade", "MIT", 0, [⟨"go.mod", "v1.2.0"⟩], []⟩]
   extractors := [goMod]
@@ -43,7 +43,7 @@ theorem small_ok : small.Ok ∧ small.Fits := by decide +kernel
 
 /-- The whole file. -/
 def text : String :=
-  "{\"version\":6,\"rules\":1,\"builds\":0,\"files\":2,\"entries\":3,\"repos\":[" ++
+  "{\"version\":6,\"rules\":2,\"builds\":0,\"files\":2,\"entries\":3,\"repos\":[" ++
     "{\"name\":\"shop\",\"url\":\"https://example.com/shop\",\"commit\":\"c0ffee\"," ++
       "\"licence\":\"MIT\",\"unnamed\":0,\"releases\":[],\"outside\":[{\"path\":\"go.mod\"," ++
       "\"target\":\"../lib\",\"repo\":\"lib\",\"mod\":\"go.mod\"}]}," ++
@@ -149,7 +149,7 @@ def odd : File := ⟨some "Notes", "shop", "h.md", .read .example "11"
     ⟨4, ⟨"note.odd", [field "line" 0 "é→b#c"]⟩⟩, ⟨5, ⟨"note.link", [field "to" 9 "odd"]⟩⟩]⟩
 
 def every : Snapshot where
-  rules := 1
+  rules := 2
   repos := small.repos.map fun r => if r.name = "lib" then { r with unnamed := 2 } else r
   extractors := [goMod, notes]
   builds := [build]
@@ -253,7 +253,7 @@ def withFound (es : List Entry) : Snapshot :=
 theorem empty_refused : ¬ { small with repos := [], files := [] }.Ok ∧
     ¬ { small with extractors := [], files := [] }.Ok := by decide +kernel
 
-theorem other_rules_refused : ¬ { small with rules := 2 }.Ok := by decide +kernel
+theorem other_rules_refused : ¬ { small with rules := 1 }.Ok := by decide +kernel
 
 theorem twins_refused :
     ¬ { small with repos := small.repos ++ small.repos }.Ok ∧
