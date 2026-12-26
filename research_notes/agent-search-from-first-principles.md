@@ -5,7 +5,7 @@ Mitos answer those searches better, and what would it look like if we designed i
 nothing?
 
 Written on 25 Dec 2026 against `main` at `2206300` and #1620 at `2ed9e17`. All timings come from one
-cloud container, and all agent runs used one model (Opus 5.6). Section 7 lists the limits.
+cloud container, and all agent runs used one model. Section 7 lists the limits.
 
 **Short answer.** Do not build a better grep. Agents find names and places well already, and no tool
 we tried made that cheaper. Build one answer that text search cannot give: *what must I look at again
@@ -14,8 +14,10 @@ an agent's output tokens by about 45% when it was complete and saved little when
 every agent rechecked it. So completeness comes first, and a spike with a stop rule comes before the feature.
 
 **Result, 26 Dec.** Spike 1 ran and hit its stop rule. The answer missed uses without saying so.
-Section 9 has the numbers. A smaller claim then passed on 20 fresh names (section 10). Sections 3 to 6
-stand as they were written before both.
+Section 9 has the numbers. A smaller claim then passed on 20 fresh names (section 10). Spike 3 then hit
+its stop rule: agents without the answer already found every place that a changed definition affects, and the
+answer names few of them (section 11). **So the advice is now to build none of this.** The short answer above
+and sections 3 to 6 stand as they were written before the spikes.
 
 ## 1. What agents do today
 
@@ -289,10 +291,11 @@ result, and it should be a third arm of spike 2.
 
 ## 8. Decisions for the owner
 
-1. Run spike 1, or stop here. *Done: it hit its stop rule, and a smaller claim then passed.* The open
-   question is now whether to go on to spike 3 (section 10). Nothing should be built before it.
-2. Whether #1392 should lead with this question. Its labels already cover most of the kinds of use.
-3. Whether a separate local program is acceptable (5.4).
+1. Run spike 1, or stop here. *Done: it hit its stop rule, and a smaller claim then passed. Spike 3
+   hit its stop rule too, so the advice is to build nothing (section 11).*
+2. Whether #1392 should lead with this question. Its labels already cover most of the kinds of use. *Section 11 speaks
+   against it.*
+3. Whether a separate local program is acceptable (5.4). *Section 11 leaves it nothing to answer.*
 4. #1620 can land on its own merits. Nothing here depends on it.
 
 ## 9. Result of spike 1
@@ -411,3 +414,79 @@ agents checked the prototype against their own scan, and (C′) carries a fixed 
 
 **Recommendation.** Run spike 3 before spike 2, and build nothing yet. Spike 3 asks whether agents miss places in real
 changes. It can end the work, and it needs about 20 agent runs, where spike 2 needs 50 or more.
+
+## 11. Result of spike 3
+
+**Verdict: it hit its stop rule, so there is nothing to build.** Ten past commits had changed what a definition means.
+With only that one change applied, plain agents found every place that had to follow: 109 of 109, including the 92
+that the normal build does not point to. Agents that also got the list found the same 109. The list itself named 7 of those 92.
+
+### How it was tested
+
+1. **Pool.** The commits on `main` since 21 Dec (the current toolchain) that change the body of a definition, keep its
+   signature, name nothing new in it, and also change a declaration that names it: 75 commits, shuffled with
+   seed 20261229.
+2. **Rules, fixed before the diffs were read in detail.** A commit counts when the definition gives a new result for some input, a direct
+   user changed because of that, and at least one such place raises no build error. The first 38 commits gave the ten. The other 28
+   failed because the change could not stand alone (8), did not change the meaning (7), or no direct user had
+   to follow (13).
+3. **The task.** Each agent got the parent commit with only the new definition applied, no later history, and the
+   request to make the repository consistent with it. One arm also got the frozen tool's list of direct uses. The rest of the prompt
+   was the same. There was one run per arm and commit, so 20 runs, all with one model.
+4. **The answer key.** Before any run, the author's own diff was turned into a list of 109 places that follow from the
+   change. A place counts as revisited when the agent changed it, or named it in its report as checked and
+   left alone.
+
+| Commit | Definition | Reported by the build | By a test or another package | By nothing | Silent places in the list |
+|---|---|---|---|---|---|
+| `d6937394` | `MitosRun.parseArgs` | 0 | 3 | 15 | 2 |
+| `5bc44bcd` | `LaneResults.Run.green` | 1 | 2 | 5 | 2 |
+| `1d1adbb9` | `Workflow.Pins.check` | 1 | 1 | 7 | 1 |
+| `b74629f4` | `MitosRun.decodeGraphJson` | 2 | 6 | 3 | 0 |
+| `67f06a17` | `Workflow.Pins.check` | 1 | 1 | 7 | 1 |
+| `f5b6f2b3` | `Mitos.Rules.version` | 6 | 6 | 3 | 0 |
+| `b5533065` | `Arguments.Typed.question` | 1 | 1 | 7 | 0 |
+| `f1bdd4c9` | `Mitos.Snapshot.version` | 2 | 9 | 4 | 0 |
+| `92a6149f` | `MitosRun.decodeGraphJson` | 2 | 3 | 3 | 0 |
+| `b394a716` | `CiSelect.ciLanes` | 1 | 4 | 2 | 1 |
+| **All** | | **17** | **36** | **56** | **7** |
+
+"Silent" is the third and fourth columns together: 92 places. In both arms the agents changed 80 of them, and named
+the other 12 as checked. Most of those 12 are judgement calls, such as keeping a workflow file required after its text is no longer pinned.
+
+| Median of the ten runs (range) | Plain | With the list |
+|---|---|---|
+| Tokens, as the harness reports them | 161k (104k–244k) | 175k (98k–240k) |
+| Tool calls | 22.5 (8–36) | 29.5 (7–41) |
+| Wall time (min) | 30 (8–54) | 26 (5–56) |
+
+The list saved nothing that one run per arm can show. The times are rough: up to six runs shared four cores.
+
+### Why the list does not help
+
+**The places that must follow a change of meaning are mostly not users of the definition.** They are the writer of a
+format whose reader changed, a shell script that repeats a number, a nightly job that passes a removed flag, a test
+with a literal, or a paragraph in a guide. They share a fact with the definition, not a name. For
+`decodeGraphJson` the one place that mattered most was the writer's default version. Left alone, every new report would
+have been refused by its own reader. The list does not name it, and all four agents found it.
+
+A list of indirect users would not reach a script, a document or a copied number either. Text search does, and agents
+already use it well.
+
+### What it does not show
+
+- **Ten changes in one repository, one run each, one model.** A weaker model or a larger repository could miss more.
+- **The task was explicit.** The agent was told that one definition had changed and that the rest had to follow. In
+  everyday work an agent may not notice that it changed a meaning. That is a different problem, and a list that
+  has to be asked for does not solve it.
+- **The answer key is the author's diff.** A place that the author missed is not in it. One line that the author
+  did change was left out of the key by mistake: a sentence on the report format in `docs/architecture.md`, for `92a6149f`. Both agents changed it.
+- **"Named as checked" rests on the agents' reports.** The edits were compared with the key by script, and the reports by
+  hand by one reader who had also written the key. The builds and tests of the 20 runs are as the agents reported them.
+- The transcripts were searched for reads outside each agent's own folder, and none turned up.
+
+### Recommendation
+
+Stop here. Spike 2 asks whether the list makes agents cheaper, and it has no case left: the list does not find
+places, and it did not save work. The compiler reports some of the places, tests and other packages catch more, and
+agents found the others by searching.
