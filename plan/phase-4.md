@@ -10,8 +10,9 @@ The [architecture](../docs/architecture.md) defines the evidence and answer cont
 This plan replaces the defaults in [the original draft](https://github.com/kitimark/mitos/issues/1310).
 The [Phase 4 milestone](https://github.com/kitimark/mitos/milestone/20) tracks work and status.
 The release criteria below cover the Go trace and existing capabilities. The
-[Lean source pilot](#lean-source-pilot) runs in parallel. The
-[current runner](../run/README.md) still uses the Phase 3 graph.
+[Lean source pilot](#lean-source-pilot) runs in parallel. The planned work is in `main`:
+the [runner guide](../run/README.md) describes the commands, and the
+[results](../reports/phase-4-results.md#against-the-exit-criteria) say where each criterion stands.
 
 ## Scope
 
@@ -52,13 +53,14 @@ counts describe one revision and sample. They are unsuitable as acceptance label
 |---|---|
 | 4A · Imports and Lake | Locate each explicit import by byte span and flags. Derive possible providers from the pinned package, target and source roots. Preserve ordinary and meta imports of the same name. Distinguish the gate and runner `Main` modules. Report missing or ambiguous providers. |
 | 4B · Module impact | Explain alternative paths from Mitos through Mathlib to Batteries and list downstream modules of `Mitos.Impl.Rules.Resolve`. Compare with an independent traversal. Check a cycle, an isolated root, missing pins and removal of one support followed by the last. Preserve the repository view. |
-| 4C · Declarations and proofs | Locate uses of `Mitos.Impl.Rules.resolve` and the Batteries lemma. Separate the challenge stub, implementation, proof references, compiler substitution, generated obligations and fixture text. Detect stale metadata and disclose any unexamined modules. |
+
+**Stage 4C is no longer part of Phase 4.** The uses of declarations and proofs are in
+[#1392](https://github.com/kitimark/mitos/issues/1392), and only their
+[hand labels](../eval/oracle/leandecl/README.md) are in `main`.
 
 Use the [same query contract](../docs/architecture.md#shared-query-contract) for CLI text
 and versioned JSON. Compare scope, witness IDs, evidence, verification state and gaps
-in both outputs. In a control run, omit, corrupt or replace the compiler data. The
-[trusted answers](../docs/architecture.md#lean-source-analysis) must stay identical.
-Apply the [formal guarantees](#formal-guarantees) to every relation before accepting it.
+in both outputs. Apply the [formal guarantees](#formal-guarantees) to every relation before accepting it.
 Keep the pilot results separate from the Go oracle and dependency regression totals.
 
 ## Exit criteria

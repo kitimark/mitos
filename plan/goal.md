@@ -27,7 +27,8 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
   accepted only with machine-checked proofs.
 - **[Repo]** The [current resolver](../core/Mitos/Core/Spec/Rules.lean) follows the rules of one table, and the
   [Go rules](../core/Mitos/Core/Spec/Rules/Go.lean) match a requirement to a module directly. The
-  [binding example](../core/Mitos/Core/Spec/Rules/Examples.lean) is hand-written. No accepted extractor states a binding today.
+  [rules of a target](../core/Mitos/Core/Spec/Rules/Binding.lean) follow a binding that
+  [DeployBinding](../examples/acme/Plugins/DeployBinding.lean) reads from a small YAML form.
 
 ## Questions a maintainer should be able to answer
 
@@ -55,20 +56,20 @@ Every answer names the repository, commit, path and byte span of each fact it re
 
 ## Where each piece stands
 
-The baseline is [5b4bcb62](https://github.com/kitimark/mitos/tree/5b4bcb6217ac9a82fdfb0c3626667870ec097433).
-[Phase 4](phase-4.md) describes planned behavior. Its [milestone](https://github.com/kitimark/mitos/milestone/20)
-tracks implementation.
+The baseline is [5b4bcb62](https://github.com/kitimark/mitos/tree/5b4bcb6217ac9a82fdfb0c3626667870ec097433),
+before [Phase 4](phase-4.md). The last column is what `main` has with its work. The
+[results](../reports/phase-4-results.md) measure it.
 
-| Capability | Baseline | Phase 4 |
+| Capability | Baseline | With Phase 4 |
 |---|---|---|
-| Pinned scan and offline queries | `scan`, `providers`, `consumers`, `explain` and `verify` on saved graphs | Retain the questions, graph view and Git verification over one evidence snapshot |
-| GoMod, GoImport, GoEnv and GhaUses | [Accepted plugins](../examples/acme/Plugins) | Reprove affected contracts and check all four on the pinned regression corpus |
-| Go import links | Exact matches to module declarations | Preserve exact matches and distinguish packages from modules. Broader prefix resolution follows later. |
-| File role and coverage | File selection and recorded skips | Classify roles, isolate tests and disclose gaps per question |
-| Call, contract, registration and definition | No end-to-end query | Direct Go gRPC trace, including candidate source locations |
-| Deployment | No extracted service bindings | One scoped, anchored YAML binding form |
-| Reverse impact | `ImpactCorrect` in the [core](../core/Mitos/Core/Spec/Rules.lean) | Retain reachability guarantees. `mitos impact` asks it of Lean imports alone. A command for the other relations and PR checks remain future work. |
-| Lean source analysis | [LeanImport](../examples/acme/Plugins/LeanImport.lean) reads the imports of a file, and `mitos imports` says which files can provide each one in each Lake build context. `mitos impact` and `mitos path` follow them | [Parallel pilot](phase-4.md#lean-source-pilot) on Mitos, with module impact and declaration diagnostics |
+| Pinned scan and offline queries | `scan`, `providers`, `consumers`, `explain` and `verify` on saved graphs | The same questions, `graph` and the check against Git over one [evidence snapshot](../run/README.md#the-snapshot-format), each as text or JSON |
+| GoMod, GoImport, GoEnv and GhaUses | [Accepted plugins](../examples/acme/Plugins) | All four proved again on typed observations. They [match independent readers](../reports/phase-4-extractors.md) on every file of the 13 pins |
+| Go import links | Exact matches to module declarations | Exact matches stay, and a package has a kind of key of its own. An import below a module root is unresolved (#1318) |
+| File role and coverage | File selection and recorded skips | Each file has a [role](../run/README.md#file-roles-and-exclusions), test code answers no trace, and each answer names the gaps that reach it |
+| Call, contract, registration and definition | No end-to-end query | [`mitos trace`](../run/README.md#where-does-a-grpc-call-go) follows a client that is made and used in one block of one function. That is 17 of the 481 calls in production code of the pins, and at most of the others the answer gives no warning (#1674) |
+| Deployment | No extracted service bindings | One scoped YAML form with both ends anchored. No pinned repository has it |
+| Reverse impact | `ImpactCorrect` in the [core](../core/Mitos/Core/Spec/Rules.lean) | The same guarantee. `mitos impact` asks it of Lean imports alone. A command for the other relations and PR checks remain future work |
+| Lean source analysis | None | [LeanImport](../examples/acme/Plugins/LeanImport.lean) reads the imports of a file, and `mitos imports` says which files can provide each one in each Lake build context. `mitos impact` and `mitos path` follow them. Declarations and proofs are open (#1392) |
 
 ## Lean source investigations
 
