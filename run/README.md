@@ -148,6 +148,8 @@ mitos trace --snapshot snapshot.jsonl --repo kubernetes --path pkg/kubelet/cm/dr
   [releases-reviewed.tsv](releases-reviewed.tsv). The short text counts the places where the rules stopped. `--all` lists them.
 - **Several calls on one byte.** The name of the function that makes a client belongs to each call on that client. The
   text then lists the calls. Take a byte of the method's name.
+- **A call into another repository.** [probe-repos.tsv](../eval/oracle/trace/probe-repos.tsv) pins Kubernetes with the grpc release that it requires. The
+  [report](../reports/phase-4-trace-probe.md) follows its health probe and says what stays open.
 - **Limits.** It follows clients and servers of generated Go code. A call that names its method in a string has no
   operation. The deployment files are small YAML files of [one form](../examples/acme/Models/DeployBinding.lean), so on the 13 pinned
   repositories no call has a target. No answer shows that a call was made or that a service runs.
