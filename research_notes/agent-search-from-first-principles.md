@@ -13,6 +13,9 @@ if I change this declaration?* It helps only if it misses nothing and can say so
 an agent's output tokens by about 45% when it was complete and saved little when it was not, because
 every agent rechecked it. So completeness comes first, and a spike with a stop rule comes before the feature.
 
+**Result, 26 Dec.** Spike 1 ran and hit its stop rule. The answer missed uses without saying so.
+Section 9 has the numbers and what they leave open. Sections 3 to 6 stand as they were written before it.
+
 ## 1. What agents do today
 
 From 16 past Mitos Lean sessions (1,840 tool calls, 8.67 MB of tool output; three sessions are cut
@@ -285,8 +288,81 @@ result, and it should be a third arm of spike 2.
 
 ## 8. Decisions for the owner
 
-1. Run spike 1, or stop here. The recommendation is to run it, and to build nothing larger until
-   spike 2 has a result.
+1. Run spike 1, or stop here. *Done: it ran and hit its stop rule.* The open question is now whether to
+   accept a smaller claim (section 9). The recommendation is to build nothing.
 2. Whether #1392 should lead with this question. Its labels already cover most of the kinds of use.
 3. Whether a separate local program is acceptable (5.4).
 4. #1620 can land on its own merits. Nothing here depends on it.
+
+## 9. Result of spike 1
+
+**Verdict: stop.** Claim (C) does not hold for the tool as designed. On 20 names drawn at random, it
+missed 14 direct uses of 3 names and warned about none of them. The other 17 answers were complete.
+
+### How it was tested
+
+- The code was #1620 at `2ed9e17`: all 142 modules of `core/Mitos` and `run/MitosRun`, on Lean 4.37.1.
+- The collector joined `.olean` terms, `.ilean` references, constructors and matches. It also warned where
+  it knew of a blind spot: simp lemmas proved by `rfl`, and names inside a tactic macro.
+- What counts as a use, the sampling rule and the tool were all fixed before the draw. Seed 20261226
+  drew ten names from all declarations and ten from those whose last name part is in the text at least
+  five times.
+- Two agents then each built their own scan, without seeing the tool or each other. Both recompiled every
+  file with Lean's diagnostics on, to see what tactics used.
+
+### What passed
+
+- **Labels.** Every labelled dependency that we ran was found: all 67 in the small cases and 95 of the 99 in
+  the Mitos set. The other 4 are in cheat and mutant files that we did not build. One use in the small cases
+  was credited to a structure instead of its field.
+- **Freshness.** `lake build --no-build` named the one module whose source had changed, and ignored a file
+  that was only touched. It took 1.5 to 1.9 s for 1,109 jobs (four runs).
+- **Cost.** Collecting took 11.3 s after a build (one timed run).
+
+### What failed
+
+| Cause | Uses missed | Names hit |
+|---|---|---|
+| A structure's fields and constructor were not counted as uses of the structure | 5 | `Modules.Routes` |
+| A tactic unfolded the definition, and neither the text nor the finished term shows it | 9 | `Modules.Routes`, `Placed.obs`, `Shape.fields` |
+
+The first is a plain bug. After a fix, the tool found all five. That is not a pass, because the fix was
+made after seeing the answer.
+
+The second is a limit of the design. In `routes_exact`, `exact this` makes Lean unfold `Routes.listed`,
+and nothing in the `.olean` or `.ilean` files records it. Lean's diagnostics do record it, so we counted such
+pairs over the whole repository:
+
+| Unfolded while elaborating, and absent from the collector | Pairs |
+|---|---|
+| All | 15,623 |
+| Where the user's text has no `decide` | 1,016, over 315 definitions |
+
+So this is common. A warning on every affected name would be the blanket hedge that principle 2 rules out.
+Listing the pairs needs a build with diagnostics on (126 s, against 107 s for a plain one, one run each).
+Even then 94% of them are in declarations that use `decide`, which computes through many definitions.
+
+### How sure the scans are
+
+The scans had 454 and 448 rows, and they agree on 442. Of the 18 other rows, 8 are the same four
+`deriving instance` uses under different names. Eight are unfoldings that only the first scan counted; the
+second saw this kind and left it out. The other 2 are only in the second scan, reach the target through
+another definition, and so are not direct uses. The rule fixed before the draw counts "a definition it
+unfolded", so we count them. Without them the tool still misses the 5 uses of `Routes`.
+
+Both scans also left out a further kind: a target reached only because `decide` computes through another
+definition. The first scan listed 357 such pairs for these names. Counting them would make the result worse.
+
+### What this leaves
+
+A smaller claim may still hold: *every declaration whose source or finished term uses `d`*. The fixed tool
+agreed with both scans on that for all 20 names, but only after the fix. Testing it needs 20 fresh names and
+two new scans. The answer would have to state that tactics can also unfold `d` unseen. When a change breaks
+such a proof, the build fails there, so an agent hears about it another way. In the 1,016 pairs, 965 users are
+theorems. That is an argument, not a measurement.
+
+**Recommendation.** Do not start spike 2, and do not build `mitos impact <declaration>` on claim (C). If the
+smaller claim is enough for you, the next step is the fresh sample, still outside Mitos. Otherwise end here.
+
+Limits: one repository, one Lean version, one model for both scans, and 20 names. The collector is not in this
+repository, as it was only a probe.
