@@ -1,53 +1,27 @@
 module
 
 public import Mitos.Core
+public import Models.FieldGrouping
+public import Models.GoldenExact
 public import Models.ToyRequire
 public import Models.ToyRequire.Examples
 
 @[expose] public section
 
-/-!
-# Adequacy of the toy `require` model
-
-The concrete requirements and golden facts reduce definitionally to the three lists below, so
-`decide` never compares `String`s: comparing observations built from a non-ASCII file overflowed
-nanoda's stack under `--paranoid`. The non-ASCII example still checks both byte offsets.
--/
-
 namespace Models.ToyRequire
 
-theorem exact_of_requirements {g : Mitos.GoldenFile} (rs : List (Nat × List Char))
-    (hr : requirements g.file = rs)
-    (hf : g.observations = rs.map fun r => requirement r.1 r.2) :
-    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  intro o
-  simp only [hf, ← hr, model, List.mem_map, Prod.exists, mem_requirements, eq_comm]
-
-theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  have h1 := exact_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)] rfl rfl
-  have h2 := exact_of_requirements (g := charOffsetNotByteOffset)
-    [(0, "é".toList), (11, "left-pad".toList)] rfl rfl
-  have h3 := exact_of_requirements (g := commentedOutLine) [] rfl rfl
-  intro g hg
-  simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
-  rcases hg with rfl | rfl | rfl
-  · exact h1
-  · exact h2
-  · exact h3
+theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations :=
+  exact_of_computed
+    (fun s => (requirements s).map fun r => requirement r.1 r.2)
+    (fun s o => by simp only [model, List.mem_map, Prod.exists, mem_requirements, eq_comm])
+    (by
+      repeat' refine List.forall_mem_cons.2 ⟨?_, ?_⟩
+      all_goals decide +kernel)
 
 theorem model.adequate : model.Adequate model.examples where
   typesOk := by decide
   exact := exact
-  meant := by
-    intro g hg e he
-    simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
-    rcases hg with rfl | rfl | rfl
-    · simp only [wholeLineAsPackage, List.mem_cons, List.not_mem_nil, or_false] at he
-      subst e
-      exact ⟨rfl, rfl⟩
-    · simp only [charOffsetNotByteOffset, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> exact ⟨rfl, rfl⟩
-    · exact absurd he List.not_mem_nil
+  meant := by decide +kernel
   read := by
     intro g hg o ho
     obtain ⟨off, name, h, rfl⟩ := (exact g hg o).2 ho
@@ -60,17 +34,8 @@ theorem model.adequate : model.Adequate model.examples where
     have : o = o' := Nat.add_right_cancel (Option.some.inj h)
     subst this
     rw [List.append_cancel_left (Mitos.lines_unique ha hb)]
-  shown := by
-    intro t ht sh hsh
-    cases List.mem_singleton.1 ht
-    cases List.mem_singleton.1 hsh
-    exact ⟨wholeLineAsPackage, .head _, _, .head _, rfl, rfl⟩
-  grouped := by
-    intro t ht sh hsh n hn hne
-    cases List.mem_singleton.1 ht
-    cases List.mem_singleton.1 hsh
-    exact absurd (List.mem_singleton.1 hn) hne
-  told_apart := ⟨wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
-    _, .head _, fun _ h => absurd h List.not_mem_nil⟩
+  shown := by decide +kernel
+  grouped := grouped_of_golden (by decide +kernel)
+  told_apart := by decide +kernel
 
 end Models.ToyRequire

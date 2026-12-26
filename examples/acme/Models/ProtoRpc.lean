@@ -238,13 +238,4 @@ theorem states_package {s : List Char} {e : Entry} (h : States s e)
   · rw [hp]; cases p <;> rfl
   · exact absurd ht (by simp [Entry.observation])
 
-/-- A golden file is exact when its observations are those of `es`, the entries at its positions. -/
-theorem exact_of_entries {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.observations = es.map Entry.observation)
-    (h : (List.range (tokens g.file.toList).length).filterMap (entryAt (tokens g.file.toList)) = es) :
-    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  intro o
-  rw [hf, ← h]
-  simp only [model, States, List.mem_map, List.mem_filterMap, List.mem_range, eq_comm]
-
 end Models.ProtoRpc

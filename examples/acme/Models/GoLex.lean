@@ -9,9 +9,7 @@ public import Mitos.Core
 
 The lexer is what the Go models read a file through: `GoImport` (P3-010) and `GoEnv` (P3-012)
 state their `Holds` over the token positions of `tokens`. A token carries the byte offset of its
-first character and its source text as a `List Char`, never as a `String`: comparing `String`s
-built from a non-ASCII file overflowed nanoda's stack under `--paranoid`
-(`Models/ToyRequire/Adequacy.lean`).
+first character and its source text as a `List Char`.
 
 What it reads. Whitespace is skipped. A comment (`// …` to the end of the line, `/* … */`), an
 interpreted string `"…"`, a raw string `` `…` `` and a rune `'…'` are one token each, so a quote

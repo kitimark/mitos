@@ -2,6 +2,7 @@ module
 
 public import Mitos.Core
 public import Models.FieldGrouping
+public import Models.GoldenExact
 public import Models.GoGrpcStub
 public import Models.GoGrpcStub.Examples
 
@@ -11,112 +12,15 @@ namespace Models.GoGrpcStub
 
 open Models.GoLex Models.GoPattern
 
-set_option maxRecDepth 4000 in
-theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  simp only [model.examples, List.forall_mem_cons]
-  refine ⟨
-    exact_of_entries (g := constantNames)
-      [.method (8, "p".toList) (106, "NewAClient".toList) (188, "aClient".toList)
-          (197, "Get".toList) (some (262, "A_Get_FullMethodName".toList))
-          (44, "/a.v1.A/Get".toList),
-        .method (8, "p".toList) (300, "NewBClient".toList) (382, "bClient".toList)
-          (391, "Watch".toList) (some (484, "B_Watch_FullMethodName".toList))
-          (84, "/a.v1.B/Watch".toList)] rfl ?_,
-    exact_of_entries (g := literalNames)
-      [.method (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList)
-          (107, "Get".toList) none (173, "/a.v1.A/Get".toList),
-        .method (8, "p".toList) (203, "NewBClient".toList) (285, "bClient".toList)
-          (294, "Watch".toList) none (388, "/a.v1.B/Watch".toList)] rfl ?_,
-    exact_of_entries (g := oldCalls)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList),
-        .gap (8, "p".toList) (209, "NewBClient".toList) (291, "bClient".toList)
-          (300, "Watch".toList)] rfl ?_,
-    exact_of_entries (g := services)
-      [.service (8, "p".toList) (16, "RegisterAServer".toList) (92, "A_ServiceDesc".toList)
-          (262, "a.v1.A".toList),
-        .service (8, "p".toList) (119, "RegisterBServer".toList) (186, "_B_serviceDesc".toList)
-          (327, "a.v1.B".toList)] rfl ?_,
-    exact_of_entries (g := joinedLiteral)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := joinedConstant)
-      [.gap (8, "p".toList) (45, "NewAClient".toList) (127, "aClient".toList)
-          (136, "Get".toList)] rfl ?_,
-    exact_of_entries (g := escapedName)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := constantOfAnotherFile)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := constantSetTwice)
-      [.gap (8, "p".toList) (78, "NewAClient".toList) (160, "aClient".toList)
-          (169, "Get".toList)] rfl ?_,
-    exact_of_entries (g := variableName)
-      [.gap (8, "p".toList) (50, "NewAClient".toList) (132, "aClient".toList)
-          (141, "Get".toList)] rfl ?_,
-    exact_of_entries (g := setInFunction)
-      [.gap (8, "p".toList) (65, "NewAClient".toList) (147, "aClient".toList)
-          (156, "Get".toList)] rfl ?_,
-    exact_of_entries (g := setAfterType)
-      [.gap (8, "p".toList) (78, "NewAClient".toList) (160, "aClient".toList)
-          (169, "Get".toList)] rfl ?_,
-    exact_of_entries (g := constantsOnOneLine)
-      [.method (8, "p".toList) (61, "NewAClient".toList) (143, "aClient".toList)
-          (152, "Get".toList) (some (217, "n".toList)) (23, "/a.v1.A/Get".toList),
-        .method (8, "p".toList) (61, "NewAClient".toList) (240, "aClient".toList)
-          (249, "Put".toList) (some (293, "m".toList)) (42, "/a.v1.A/Put".toList)] rfl ?_,
-    exact_of_entries (g := emptyName)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := twoCalls)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := callOfAnother)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := callInFunctionLiteral)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := otherField)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := otherCall)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := otherStream)
-      [.gap (8, "p".toList) (16, "NewAClient".toList) (98, "aClient".toList) (107, "Get".toList)] rfl ?_,
-    exact_of_entries (g := otherConstructors) [] rfl ?_,
-    exact_of_entries (g := valueReceiver) [] rfl ?_,
-    exact_of_entries (g := noConstructor) [] rfl ?_,
-    exact_of_entries (g := twoConstructors) [] rfl ?_,
-    exact_of_entries (g := unnamedConstructor)
-      [.method (8, "p".toList) (16, "NewAClient".toList) (146, "aClient".toList)
-          (155, "Get".toList) none (221, "/a.v1.A/Get".toList)] rfl ?_,
-    exact_of_entries (g := hidden)
-      [.method (8, "p".toList) (73, "NewAClient".toList) (188, "aClient".toList)
-          (197, "Get".toList) none (263, "/a.v1.A/Get".toList)] rfl ?_,
-    exact_of_entries (g := descriptorSetTwice) [] rfl ?_,
-    exact_of_entries (g := descriptorOfAnotherFile) [] rfl ?_,
-    exact_of_entries (g := otherDescriptor) [] rfl ?_,
-    exact_of_entries (g := renamedDescriptor) [] rfl ?_,
-    exact_of_entries (g := twoRegistrations) [] rfl ?_,
-    exact_of_entries (g := descriptorByValue) [] rfl ?_,
-    exact_of_entries (g := otherRegister) [] rfl ?_,
-    exact_of_entries (g := noPackage) [] rfl ?_,
-    fun _ h => absurd h List.not_mem_nil⟩
-  -- Expose the source as characters before kernel reduction, which decodes its UTF-8 once.
-  all_goals
-    simp only [constantNames, literalNames, oldCalls, services, joinedLiteral, joinedConstant, escapedName,
-      constantOfAnotherFile, constantSetTwice, variableName, setInFunction, setAfterType,
-      constantsOnOneLine, emptyName, twoCalls, callOfAnother, callInFunctionLiteral, otherField,
-      otherCall, otherStream, otherConstructors, valueReceiver, noConstructor, twoConstructors,
-      unnamedConstructor, hidden, descriptorSetTwice, descriptorOfAnotherFile, otherDescriptor,
-      renamedDescriptor, twoRegistrations, descriptorByValue, otherRegister, noPackage, clause,
-      newA, newB, tail, constants, getA, watchB, oldInvoke, oldStream, gapOf, registerA,
-      registerB, descriptorA, String.toList_append]
-    repeat rw [String.toList_ofList]
-    decide +kernel
-
-theorem sends_meant (p c r m o : Place) : (sends p c r m o).Meant types :=
-  ⟨congrArg some (congrArg (Mitos.Identity.mk "grpc-method") (by simp [Place.field])), rfl⟩
-
-theorem sendsBy_meant (p c r m k o : Place) : (sendsBy p c r m k o).Meant types :=
-  ⟨congrArg some (congrArg (Mitos.Identity.mk "grpc-method") (by simp [Place.field])), rfl⟩
-
-theorem misses_meant (p c r m : Place) : (misses p c r m).Meant types := ⟨rfl, rfl⟩
-
-theorem serves_meant (p r d s : Place) : (serves p r d s).Meant types := ⟨rfl, rfl⟩
+theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations :=
+  exact_of_computed
+    (fun s => ((List.range (tokens s.toList).length).filterMap (entryAt (tokens s.toList))).map
+      Entry.observation)
+    (fun s o => by
+      simp only [model, States, List.mem_map, List.mem_filterMap, List.mem_range, eq_comm])
+    (by
+      repeat' refine List.forall_mem_cons.2 ⟨?_, ?_⟩
+      all_goals decide +kernel)
 
 /-- A file has one package. -/
 theorem grouped_package (t : Mitos.ObsType) (sh : Mitos.Shape) {g : Mitos.GoldenFile}
@@ -132,16 +36,7 @@ set_option maxRecDepth 4000 in
 theorem model.adequate : model.Adequate model.examples where
   typesOk := by decide
   exact := exact
-  meant := by
-    simp only [model.examples, List.forall_mem_cons, constantNames, literalNames, oldCalls, services,
-      joinedLiteral, joinedConstant, escapedName, constantOfAnotherFile, constantSetTwice,
-      variableName, setInFunction, setAfterType, constantsOnOneLine, emptyName, twoCalls,
-      callOfAnother, callInFunctionLiteral, otherField, otherCall, otherStream, otherConstructors,
-      valueReceiver, noConstructor, twoConstructors, unnamedConstructor, hidden,
-      descriptorSetTwice, descriptorOfAnotherFile, otherDescriptor, renamedDescriptor,
-      twoRegistrations, descriptorByValue, otherRegister, noPackage, gapOf, model, sends_meant,
-      sendsBy_meant, misses_meant, serves_meant, List.not_mem_nil, false_implies, implies_true,
-      and_true]
+  meant := by decide +kernel
   read := by
     intro g hg o ho
     obtain ⟨e, he, rfl⟩ := (exact g hg o).2 ho
@@ -153,17 +48,7 @@ theorem model.adequate : model.Adequate model.examples where
     rintro s a b ⟨e, he, rfl⟩ ⟨e', he', rfl⟩ ht h
     simp only [model, site_observation, Option.map_some, Option.some.injEq] at h
     rw [states_unique he he' ht h]
-  shown := by
-    intro t ht sh hsh
-    simp only [model, types, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hsh
-    · rcases hsh with rfl | rfl
-      · exact ⟨literalNames, .tail _ (.head _), _, .head _, rfl, rfl⟩
-      · exact ⟨constantNames, .head _, _, .head _, rfl, rfl⟩
-    · cases hsh
-      exact ⟨oldCalls, .tail _ (.tail _ (.head _)), _, .head _, rfl, rfl⟩
-    · cases hsh
-      exact ⟨services, .tail _ (.tail _ (.tail _ (.head _))), _, .head _, rfl, rfl⟩
+  shown := by decide +kernel
   grouped := by
     intro t ht sh hsh n hn hne
     simp only [model, types, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -217,7 +102,6 @@ theorem model.adequate : model.Adequate model.examples where
       · exact absurd rfl hne
       · exact at' (by decide : some 92 ≠ some 186)
       · exact at' (by decide : some 262 ≠ some 327)
-  told_apart := ⟨constantNames, .head _, noPackage, by simp only [model.examples, List.mem_cons,
-    true_or, or_true], _, .head _, fun _ h => absurd h List.not_mem_nil⟩
+  told_apart := by decide +kernel
 
 end Models.GoGrpcStub

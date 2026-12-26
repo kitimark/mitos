@@ -893,11 +893,4 @@ theorem read_shares {s : List Char} {a b : Entry} (ha : a ∈ read s) (hb : b �
     cases ha.symm.trans hb
     exact ⟨rfl, rfl⟩
 
-/-- A golden file is exact when its observations are those of `es`, the entries it reads as. -/
-theorem exact_of_entries {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.observations = es.map Entry.observation) (h : read g.file.toList = es) :
-    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  intro o
-  rw [holds_iff, hf, h]
-
 end Models.DeployBinding

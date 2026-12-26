@@ -1014,11 +1014,4 @@ theorem gaps_alone {s : String} {g o : Mitos.Observation} (hg : model.Holds s g)
   · rw [List.mem_singleton.1 he, List.mem_singleton.1 he']
   · rw [List.mem_singleton.1 he, List.mem_singleton.1 he']
 
-/-- A golden file is exact when its observations are those of `es`, the entries of the file. -/
-theorem exact_of_entries {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.observations = es.map Entry.observation) (h : entries g.file.toList = es) :
-    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  intro o
-  simp only [hf, model, h, List.mem_map, eq_comm]
-
 end Models.LeanImport

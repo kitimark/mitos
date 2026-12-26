@@ -139,26 +139,4 @@ theorem imports_unique {s : List Char} {a b : Entry} (ha : Imports s a) (hb : Im
   cases tokens_index ht hu hstart
   exact Option.some.inj (ha.symm.trans hb)
 
-/-- A golden file is exact when its observations are those of `es`, and `es` is the list of the
-imports at the file's token positions: every position that is an import path has its import in
-`es`, and every import in `es` is that of such a position. Both halves are bounded searches over
-the positions, so `decide +kernel` closes them, comparing fields as offsets and characters and
-never `String`s. -/
-theorem exact_of_entries {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.observations = es.map observation)
-    (both : (∀ i < (tokens g.file.toList).length, ImportPath (tokens g.file.toList) i →
-        (entryAt (tokens g.file.toList) i).all (fun e => decide (e ∈ es)) = true) ∧
-      ∀ e ∈ es, ∃ i < (tokens g.file.toList).length,
-        ImportPath (tokens g.file.toList) i ∧ entryAt (tokens g.file.toList) i = some e) :
-    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  intro o
-  rw [hf, List.mem_map]
-  constructor
-  · rintro ⟨e, ⟨i, hi, hp, hs⟩, rfl⟩
-    have := both.1 i hi hp
-    rw [hs] at this
-    exact ⟨e, by simpa using this, rfl⟩
-  · rintro ⟨e, he, rfl⟩
-    exact ⟨e, both.2 e he, rfl⟩
-
 end Models.GoImport

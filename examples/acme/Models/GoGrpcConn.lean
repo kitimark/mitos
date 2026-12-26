@@ -512,14 +512,4 @@ theorem raw_seen {ts : List Token} (hi : importsGrpc ts = true) {i : Nat} {r t :
     rw [ite_eq_left this]
     exact ⟨_, said_seen hi _ hr _⟩
 
-/-- A golden file is exact when its observations are those of `es`, the entries at its positions. -/
-theorem exact_of_entries {g : Mitos.GoldenFile} (es : List Entry)
-    (hf : g.observations = es.map Entry.observation)
-    (h : (List.range (tokens g.file.toList).length).flatMap
-      (entriesAt (tokens g.file.toList)) = es) :
-    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
-  intro o
-  rw [hf, ← h]
-  simp only [model, States, List.mem_map, List.mem_flatMap, List.mem_range, eq_comm]
-
 end Models.GoGrpcConn
