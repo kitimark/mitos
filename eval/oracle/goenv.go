@@ -18,8 +18,13 @@ func goEnv(file string) ([]Observation, error) {
 	if err != nil {
 		return nil, err
 	}
+	observations, _, err := envReadsIn(f)
+	return observations, err
+}
+
+// envReadsIn also gives the first byte of each key's literal.
+func envReadsIn(f *ast.File) (observations []Observation, at []token.Pos, err error) {
 	imp := osImportOf(f)
-	var observations []Observation
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok || len(call.Args) != 1 || !imp.reads(ast.Unparen(call.Fun)) {
@@ -35,9 +40,10 @@ func goEnv(file string) ([]Observation, error) {
 			return false
 		}
 		observations = append(observations, Observation{"go.env-read", []Field{{"key", key}}})
+		at = append(at, lit.Pos())
 		return true
 	})
-	return observations, err
+	return observations, at, err
 }
 
 func osImportOf(f *ast.File) osImport {

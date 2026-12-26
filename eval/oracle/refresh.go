@@ -54,14 +54,27 @@ var notRefreshed = map[string]string{
 
 const usage = `usage: eval/oracle/refresh.sh [--check] <corpus dir>...
        eval/oracle/refresh.sh --check
+       eval/oracle/refresh.sh --pins <repos.tsv> <clones> <snapshot.jsonl> [<response.json>...]
   <corpus dir> is .../Models/<M>/Corpus. A run names at least one, except --check alone,
   which covers every examples/acme/Models/*/Corpus.
   Rewrites <corpus dir>/expected.tsv from the oracle of <M>, or writes nothing.
   --check writes nothing: it prints a unified diff of what would change.
   Exit 0 when every named corpus is written, unchanged or not refreshed by design, 1 when
-  --check finds a corpus that differs, 2 for anything else (a refusal wins over a difference).`
+  --check finds a corpus that differs, 2 for anything else (a refusal wins over a difference).
+  --pins compares a scan of whole repositories instead (README.md, Whole repositories).`
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--pins" {
+		differs, err := comparePins(os.Stdout, filepath.Join(os.Getenv("MITOS_ROOT"), "run", "test-files-reviewed.tsv"), os.Args[2:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		if differs {
+			os.Exit(1)
+		}
+		return
+	}
 	check, dirs, ok := parseArgs(os.Args[1:])
 	if !ok {
 		fmt.Fprintln(os.Stderr, usage)

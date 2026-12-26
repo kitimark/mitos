@@ -318,6 +318,32 @@ and in no file, so a tool bump that changes no observation changes no corpus.
 **Determinism.** The bytes are a function of the case bytes, the Go release, the Lean release, L4YAML
 and the source of `eval/oracle/`. A second run writes nothing.
 
+**Whole repositories.** `refresh.sh --pins` compares a scan with the oracles of GoMod, GoImport, GoEnv and
+GhaUses on every file of its repositories, and the answers about dependencies with a join of what the
+oracles read (#1363). CI and the nightly do not run it. It takes the clones and the snapshot of a scan
+(`run/README.md`), and any number of answers on that snapshot:
+
+```sh
+mitos graph --snapshot results/snapshot.jsonl --json > graph.json
+mitos explain argo-cd grpc --snapshot results/snapshot.jsonl --json > explain.json
+eval/oracle/refresh.sh --pins run/repos.tsv results/clones results/snapshot.jsonl graph.json explain.json
+```
+
+- **Files.** Which files each extractor reads, each with its role, and which it does not read and why. The
+  program has its own copy of the policy, and takes the test files that a person listed from
+  `run/test-files-reviewed.tsv`.
+- **Observations.** Each one with its type, all its fields and its file, as often as it stands there. An
+  import and a read of the environment are compared by their byte too. The go command and L4YAML give no
+  bytes, so `run/check-evidence.sh` has to check those of the others.
+- **Answers.** `providers`, `consumers`, `explain` and `graph`: the declarations, each reference with every
+  declaration that answers it, the rule, the scope and the status, each reference without an answer, and
+  the edges. A `go.mod` that the scan does not read stops the comparison, since it could leave any answer open.
+- It prints each difference, 20 of a kind at most. Exit 0 means none, 1 some, and 2 that it could not
+  compare. Go 1.24.7 refuses the syntax of a few files that are written for a later Go. The program reads what its
+  parser gives of them and names them.
+
+[The report](../../reports/phase-4-extractors.md) has the result on the 13 pins.
+
 **The trace labels.** [`trace/`](trace/README.md) holds the hand labels of the first Go gRPC trace.
 `refresh.sh` does not write them.
 
