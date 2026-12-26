@@ -1,7 +1,8 @@
 # Mitos architecture
 
-This is the target for [Phase 4](../plan/phase-4.md). The [runner guide](../run/README.md)
-describes the commands and the snapshot that work today.
+This is the design behind [Phase 4](../plan/phase-4.md). The [runner guide](../run/README.md)
+describes the commands and the snapshot that work today. The uses of Lean declarations and
+proofs have no code yet ([#1392](https://github.com/kitimark/mitos/issues/1392)).
 
 **Scan once, keep the evidence, answer each question separately.** A dependency query
 can start at a module. A trace starts at a call site in a pinned file. Both use the same
@@ -272,7 +273,7 @@ a library. A measured optimization must also preserve the reference semantics.
 
 ## Shared query contract
 
-In Phase 4, a maintainer at a terminal and a script reading JSON ask the same
+A maintainer at a terminal and a script reading JSON ask the same
 question of the same snapshot. The Lean core computes one typed result. Only
 the rendering changes. A local query needs no running service or Git checkout. The
 types, the check that a result is well formed and the JSON schema are in
@@ -305,9 +306,9 @@ the one path to North. A renderer may group witnesses under an answer. It cannot
 choose a winner, recompute status or drop an alternative. Reference IDs resolve
 within the result and identify their originating snapshot.
 
-The [Lean pilot](#lean-source-analysis) adds scoped module and declaration
-subjects to this contract. Use the same typed answers for import paths, reverse
-impact and declaration uses. Include the relation, supporting locations, coverage
+The [Lean pilot](#lean-source-analysis) adds files and repositories as subjects of
+this contract, for import paths and reverse impact. Declaration uses are to get the
+same typed answers (#1392). Include the relation, supporting locations, coverage
 and trust of each finding. Preserve that distinction in text, JSON and later MCP.
 A successful query may have only diagnostic findings. These findings are
 structured result data. Operational messages still go to stderr.

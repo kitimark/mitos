@@ -193,6 +193,26 @@ The same machine for all: 4 cores at 2.1 GHz, 15 GB, no other heavy work running
 - **Impact and paths (#1391):** all 1,023 labelled rows of 31 views match, and nothing is confirmed that the labels leave open. The [pilot report](lean-impact-pilot.md) has the cost, at `7971b197`.
 - **Declarations and proofs (#1392) were not measured.** That issue is open and outside the milestone, and only its labels are in `main`.
 
+## Against the exit criteria
+
+Each criterion of the [plan](../plan/phase-4.md#exit-criteria) was held against `main` at `224f219b`, on 26 December 2026. **Five of the six parts are met. Tracing is met in part.**
+
+| Part | State | What shows it |
+|---|---|---|
+| Shared query contract, CLI and JSON | Met | The theorems `answer_right`, `answer_error` and `document_reads_back` in `run/MitosRun/Answer.lean`, the [examples of version 1](../run/RunTest/Query/README.md), and the comparisons of text and JSON above |
+| JSON codec | Met | The contracts `json` and `response`, their 19 broken codecs, which are all refuted, and the 318 files that the suite `JsonText` reads |
+| Existing capabilities | Met | [The four extractors](phase-4-extractors.md) against other readers. The nightly scans the 13 pins, finds the 20 pairs, reads everything again and checks each span against Git |
+| Tracing | **In part** | The [labelled cases](#the-trace-against-the-hand-labels) and the [Kubernetes probe](phase-4-trace-probe.md), but for the two points below |
+| Formal guarantees | Met | All six contracts and all 12 plugins pass on the external kernels, with the three standard axioms. The 149 mutant cases and the cheat corpus end as they should |
+| Evidence for completion | Met | This report. The nightly, the benchmark and `check-evidence.sh` read today's snapshot. The examples of the two READMEs ran on a new scan, and two statements of one were out of date |
+
+**What tracing lacks:**
+
+- **A form that Mitos cannot read has to show a gap.** It does in every labelled case. In real code, 294 calls stand in files with no such gap, as [counted above](#how-many-real-grpc-calls-a-trace-can-start-from). [#1674](https://github.com/kitimark/mitos/issues/1674) has the work, outside Phase 4.
+- **The labelled cases have to agree exactly.** The values, supports, outcomes, reasons and gaps do. 13 answers that the labels call unique stay open, for the reason given above. That errs on the careful side.
+
+**The nightly was last red.** On 26 December at `8cbdb9c2` one mutant case was out of date, `pair_swaps_repo_and_path`, and all else passed. #1667 mended it and ran the 7 cases of its contract. No nightly has run since.
+
 ## What was not measured
 
 - **Calls that no type names.** The count above has generated clients alone, on Linux, with cgo off. It has no call through a wrapper of its own, such as an interface that a person wrote.

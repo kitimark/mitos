@@ -465,9 +465,9 @@ worker is. A saved snapshot never supplies one.
 | `ignored` | A folder or file name starts with `_` or `.` | Not read, listed in `excluded` |
 
 `Mitos.Run.registrations` keeps the production registrations: runtime observations
-of a declaring type from source files. It is a definition for later queries. Edge
-resolution does not use it and matches declarations whatever their role or scope.
-Today only `GoMod` declares any.
+of a declaring type from source files. It is a definition that no query uses. Edge
+resolution matches declarations whatever their role or scope. The rules of a trace have
+a check of their own: only a gRPC registration in a source file answers.
 
 The exclusions apply first, then a `_test.go` name, then the example folders, the
 test folders and the generated names. So `examples/test/x.go` is an example and

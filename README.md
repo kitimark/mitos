@@ -17,8 +17,8 @@ each piece of work is an issue in its milestone.
 | Phase 0 and Phase 1 | Complete. | [Milestone 1](https://github.com/kitimark/mitos/milestone/1?closed=1) |
 | Phase 2: chains and the first real extractor | Complete (milestone closed 30 Nov): the chain resolver with its proofs, the chain mutants, the go.mod model and plugin, the differential run against `go mod edit -json`, and the nightly scorecard. | [Milestone 2](https://github.com/kitimark/mitos/milestone/2?closed=1) |
 | Phase 3: agent-written extractors on real repos | Complete. GhaUses, GoImport and GoEnv all merged. GoEnv found 891 environment reads. They remain unresolved because the graph has no environment provider. See the [pilot report](reports/phase-3-pilot.md) for the 13-repository results and rule DSL requirements. | [Milestone 11](https://github.com/kitimark/mitos/milestone/11?closed=1) · [Writing a plugin](docs/plugin-author.md) |
-| Phase 4 | Planned. Trace Go gRPC calls and inspect dependencies offline. CLI text and JSON share one query contract and the same Lean guarantees. MCP follows Phase 4. | [Plan](plan/phase-4.md) · [Architecture](docs/architecture.md) · [Interfaces](plan/goal.md#application-interfaces) · [Milestone](https://github.com/kitimark/mitos/milestone/20) |
-| Lean source analysis | Planned alongside Phase 4. Use Mitos's own sources to investigate imports, change impact and proof dependencies. The initial study is diagnostic. | [Cases](reports/lean-source-study.md) · [Impact pilot](reports/lean-impact-pilot.md) · [Plan](plan/phase-4.md#lean-source-pilot) |
+| Phase 4: evidence snapshots and a Go gRPC trace | The planned work is in `main`. `mitos trace` follows a Go gRPC call to its servers and its configured target. Queries read a saved snapshot offline, and all but `mitos imports` give the same proved answer as text or JSON. The [results](reports/phase-4-results.md) say what it finds and misses, and [where each exit criterion stands](reports/phase-4-results.md#against-the-exit-criteria). MCP is next. | [Plan](plan/phase-4.md) · [Architecture](docs/architecture.md) · [Interfaces](plan/goal.md#application-interfaces) · [Milestone](https://github.com/kitimark/mitos/milestone/20) |
+| Lean source analysis | `mitos imports`, `mitos impact` and `mitos path` follow the imports of Lean files, and match the hand labels. Uses of declarations and proofs are open in [#1392](https://github.com/kitimark/mitos/issues/1392), outside Phase 4. | [Cases](reports/lean-source-study.md) · [Impact pilot](reports/lean-impact-pilot.md) · [Plan](plan/phase-4.md#lean-source-pilot) |
 | Land | An owner `/land` squash-merges the PR once its required checks pass. [How Land works](docs/land.md) | [Milestone 5](https://github.com/kitimark/mitos/milestone/5) |
 | Mathlib adoption | Complete (milestone closed 23 Dec). Mathlib and CSLib v4.37.1, with the Batteries that Mathlib pins, are pinned in `core/`. Every Lean file, `gate-test/` included, may import them (`lake exe mitos-gate imports --policy`), and `mitos-gate` links them. The first spec statement on a Mathlib definition, `WellFormed.injOn` on `Set.InjOn`, landed with [#394](https://github.com/kitimark/mitos/issues/394). The plugin surface counts UTF-8 bytes with Batteries' `String.utf8Len` ([#659](https://github.com/kitimark/mitos/issues/659)). | [Milestone 12](https://github.com/kitimark/mitos/milestone/12?closed=1) |
 
@@ -26,7 +26,7 @@ each piece of work is an issue in its milestone.
 |---|---|
 | `core/` | trusted core (Lean): facts, the line layer, extractor obligations; every file may use the pinned libraries |
 | `gate/` | `mitos-gate`: lint, import rule, manifest check, the acceptance pipeline |
-| [`run/`](run/README.md#how-a-scan-runs) | `mitos scan` scans pinned repositories with all plugins and writes dependency evidence |
+| [`run/`](run/README.md) | `mitos` [scans](run/README.md#how-a-scan-runs) pinned repositories with all plugins, saves the evidence and answers queries from it |
 | `gate-test/` | `lake test`: the test driver `mitos-test` and its Lean suites, which `mitos-gate` never imports |
 | `examples/acme/` | an example user workspace: a reviewed model and an agent-written plugin |
 | `eval/cheats/` | cheat corpus the gate must reject |
@@ -78,11 +78,13 @@ same 22 bytes start at offset 5428 in Argo CD's `go.mod` and 7 in
 gRPC's. Offsets start at zero. The declarations match. Whether Argo CD
 deployed gRPC and which version it used remain unknown.
 
-The scan skipped 30 paths. The five unresolved references shown for
-Argo CD are a sample of 11,216 with no assigned provider.
+The scan could not read 29 paths: 15 links and 14 files that are too large. The
+answer counts each once for every extractor that asked for it, which gives 85.
+`explain` also counts 11,216 references of Argo CD that have no provider, and
+`mitos graph` lists them.
 
 </details>
 
-[Check the source lines at both commits](run/README.md#read-the-real-sample-by-provider)
-or [verify a saved snapshot](run/README.md#verify-a-saved-snapshot).
+[Check the source lines at both commits](run/README.md#read-the-real-sample-by-provider),
+[follow a gRPC call](run/README.md#where-does-a-grpc-call-go) or [verify a saved snapshot](run/README.md#verify-a-saved-snapshot).
 For a smaller example, [try two local repositories](run/README.md#local-example).
