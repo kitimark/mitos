@@ -78,7 +78,7 @@ def lanes (ctx : Context) (paths : List String) : CheckM Unit := do
 def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   let unit := "gate-test/MitosGateTest/Suite/Imports.lean"
   let update (old : String) (conclusion : String) (used := "-") : CheckM (String × List Ledger.Receipt) := do
-    let jobs := ["accept-0", "lean-tests-0", "cheat-shard-0"].map (s!"lane ({·})\t{conclusion}\n") ++
+    let jobs := ["accept-0", "lean-tests-0", "cheat-shard-0", "core"].map (s!"lane ({·})\t{conclusion}\n") ++
       [s!"gate\t{conclusion}\n"]
     IO.FS.writeFile (dir / "run") (s!"7\t1000\t{conclusion}\n" ++ String.join jobs)
     let root := ctx.root.toString
@@ -96,10 +96,10 @@ def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   expect "a unit that passed is not missing" !(missing.contains unit)
   IO.FS.writeFile (dir / "old") (Ledger.render green)
   let (_, again) ← update "none" "success" (used := (dir / "old").toString)
-  for n in [unit, "examples/acme/Plugins/GoMod.lean"] do
+  for n in [unit, "examples/acme/Plugins/GoMod.lean", "eval/cheats/admit"] do
     expect s!"{n}, which the run can have skipped, gets no receipt from it"
       (green.any (·.unit == n) && !again.any (·.unit == n))
-  expect "a unit that is never skipped does" (again.any (·.unit == "eval/cheats/admit"))
+  expect "a unit that is never skipped does" (again.any (·.unit == "check/core-contract"))
   let (said, red) ← update "old" "failure"
   expectEq "a red lane empties the ledger" red []
   expectContains "and names the receipt" said s!"`{unit}` failed with the key that run 7 passed it with"
@@ -108,7 +108,7 @@ def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   expectEq s!"units shadow exits 0: {out.stderr}" out.exitCode 0
   let line := (← IO.FS.readFile (dir / "shadow")).splitOn "\t"
   expectEq "a red lane that ran a unit with a receipt is a suspect" (line.drop 3)
-    [toString green.length, "lane (accept-0), lane (lean-tests-0), lane (cheat-shard-0)\n"]
+    [toString green.length, "lane (accept-0), lane (lean-tests-0), lane (cheat-shard-0), lane (core)\n"]
   IO.FS.writeFile (dir / "cut") ((Ledger.render green).dropEnd 1).toString
   expect "a ledger that was cut does not read" (← UnitsCli.readLedger (dir / "cut")).isNone
 
@@ -186,8 +186,9 @@ def skipping (ctx : Context) (c : Checkout) : CheckM Unit := do
     expectEq s!"whether the suite is skipped after: {name}" ((← UnitsCli.skips now ledger c head).contains unit) want
   let all ← UnitsCli.skips 2000 receipts c c
   let suites := (ctx.discovered.map SuiteId.path).filter fun n => !always.contains n
-  let plugins := (found c.paths).filterMap fun (k, n) => if k = .plugin then some n else none
-  expectEq "with every receipt, the suites of lake test, the plugins and the run/ suites are skipped, and nothing else"
+  let plugins := (found c.paths).filterMap fun (k, n) => if k = .plugin || k = .cheat then some n else none
+  expectEq "with every receipt, the suites of lake test, the plugins, the cheat cases and the run/ suites are skipped, \
+    and nothing else"
     (all.toArray.qsort (· < ·)) (("check/run" :: suites ++ plugins).toArray.qsort (· < ·))
   expect "the suites that always run are not" !(always.any all.contains)
   IO.FS.withTempDir fun dir => do

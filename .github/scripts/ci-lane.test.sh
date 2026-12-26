@@ -7,7 +7,7 @@
 # - Each lane that the script can run is listed, and runs something that no other lane runs.
 # - The checks that accept a plugin run (`must`), and a lane that lints the plugins does that first. Outside the
 #   sandbox, no Lake call builds a plugin.
-# - The lanes of `lake test` and of the plugins leave out the units that units-report.sh chose. The runner lane runs
+# - The lanes of `lake test`, of the plugins and of the cheat cases leave out the units that units-report.sh chose. The runner lane runs
 #   nothing exactly when its unit is one of them.
 # - On a pull request, a job or lane first deletes the files that it does not read, so a new read of one fails.
 # - Nothing runs without LAKE_NO_CACHE=1, and only the gate is built before the tree is packed.
@@ -29,6 +29,7 @@ kernel|lake check
 cheat-shard-0|mitos-gate cheats
 lean-tests-0|--shard 0/4 --skip gate-test/A.lean --skip tools/B.lean --record-dir
 accept-0|accept-ci run --skip examples/acme/Plugins/C.lean --shard
+cheat-shard-0|--shard 0/3 --skip eval/cheats/d
 run-tests-0|lake --dir run test
 accept-0|mitos-gate accept-ci run
 accept|mitos-gate accept --all --judge'
@@ -67,7 +68,7 @@ dry() {
   local status=0
   rm -rf "$1.temp" "$1.calls" "$1.calls.cache" && mkdir "$1.temp" && : > "$1.calls"
   (cd "$1" && env ROOT="$1" CALLS="$1.calls" FAIL_AT="$4" LAKE_NO_CACHE=1 GITHUB_EVENT_NAME="$2" \
-    SKIP="${SKIP-gate-test/A.lean examples/acme/Plugins/C.lean tools/B.lean}" RUNNER_TEMP="$1.temp" GITHUB_STEP_SUMMARY=/dev/null PATH="$1/bin:$PATH" \
+    SKIP="${SKIP-eval/cheats/d gate-test/A.lean examples/acme/Plugins/C.lean tools/B.lean}" RUNNER_TEMP="$1.temp" GITHUB_STEP_SUMMARY=/dev/null PATH="$1/bin:$PATH" \
     bash .github/scripts/ci-lane.sh "$3") > "$1.log" 2>&1 || status=1
   [ ! -e "$1.calls.cache" ] || fail "$3 runs a command without LAKE_NO_CACHE=1: $(head -n 1 "$1.calls.cache")"
   return "$status"
@@ -293,6 +294,7 @@ mutate cache-on $pr.kernel "$sh" 'cd "$(dirname "$0")/../.."' $'export LAKE_NO_C
 mutate cheat-status-dropped $pr.cheat-shard-0 "$sh" '  return "$status"' '  return 0'
 mutate oracle-swallowed $pr.eval "$ora" 'eval/oracle/test.sh' 'eval/oracle/test.sh || true'
 mutate lane-does-nothing $pr.lean-tests-0 "$sh" 'lean-tests-*) lean_tests "${lane#lean-tests-}" ;;' 'lean-tests-*) : ;;'
+mutate cheat-skips-dropped $pr.cheat-shard-0 "$sh" ' "${skip[@]}" \' ' \'
 mutate plugin-skips-dropped $pr.accept-0 "$sh" 'accept-ci run "${skip[@]}"' 'accept-ci run'
 mutate suites-get-plugins $pr.lean-tests-0 "$sh" 'skips gate-test/ tools/)
   step' 'skips "")

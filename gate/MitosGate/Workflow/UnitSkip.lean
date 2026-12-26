@@ -22,9 +22,15 @@ def isSuite (name : String) : Bool :=
   | some (.suite, top :: _) => top != "eval"
   | _ => false
 
-/-- The units that a run can skip: the suites of `lake test`, the plugins, and the `run/` suites as one. -/
+/-- The unit is a cheat case, which is named by its folder. -/
+def isCheat (name : String) : Bool :=
+  match segments name with
+  | ["eval", "cheats", _] => true
+  | _ => false
+
+/-- The units that a run can skip: the suites of `lake test`, the plugins, the cheat cases, and the `run/` suites as one. -/
 def canSkip (name : String) : Bool :=
-  name == "check/run" || isSuite name || (owner (segments name)).any (·.1 == .plugin)
+  name == "check/run" || isSuite name || isCheat name || (owner (segments name)).any (·.1 == .plugin)
 
 /-- The units that the run skips. `us` are the units of its files with their keys. `alike` says that the command
 `units`, which holds the table and makes the views, is the one of the base commit. -/
@@ -80,7 +86,7 @@ def plugin : String := "examples/acme/Plugins/GoMod.lean"
 #guard skips 200 true [⟨"tools/PRTest/Suite/Land.lean", "k1", 100, 7⟩] us == []
 #guard ran old us == us.drop 1 && ran [] us == us
 #guard skips 200 true (⟨plugin, "k4", 100, 7⟩ :: old) ((plugin, "k4") :: us) == [plugin, suite]
-#guard canSkip "check/run" && !canSkip "check/kernel" && !canSkip "eval/cheats/admit"
+#guard canSkip "check/run" && !canSkip "check/kernel" && canSkip "eval/cheats/admit" && !canSkip "eval/fixtures/toy"
 #guard !canSkip "examples/acme/Models/GoMod/Examples.lean" && !canSkip "examples/acme/Plugins/GoGrpcClient/Calls.lean"
 #guard !isSuite "eval/mutants/MutantsTest/Suite/Gen.lean" && !isSuite "eval/cheats/admit"
 -- Four suites always run, one for each lane of `lake test`. A lane without a suite fails (`lean_test_shards`).

@@ -176,7 +176,8 @@ verify_selected() {
   fi
   if grep -qxF cheat-shard <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs shards cheat-shard "$cheat_shards")
-    gate-bin/mitos-gate cheats aggregate --checks "$BUILD" --shards "$LANES" --merged merged "${dirs[@]}"
+    mapfile -t skip < <(skips eval/cheats/)
+    gate-bin/mitos-gate cheats aggregate "${skip[@]}" --checks "$BUILD" --shards "$LANES" --merged merged "${dirs[@]}"
     [ -n "$(ls -A merged 2>/dev/null)" ] || { echo "::error::the cheat aggregate wrote no merged logs"; return 1; }
     verified+=(cheat-shard)
   fi
@@ -220,7 +221,9 @@ cheat_run() {
   rm -rf .lake/cheats
   mkdir -p .lake/cheats
   local status=0
-  .lake/build/bin/mitos-gate cheats --jobs 4 --timeout 600 --shard "$1/$cheat_shards" \
+  local -a skip
+  mapfile -t skip < <(skips eval/cheats/)
+  .lake/build/bin/mitos-gate cheats --jobs 4 --timeout 600 --shard "$1/$cheat_shards" "${skip[@]}" \
     > .lake/cheats/table.txt || status=$?
   printf '%s\n' "$status" > .lake/cheats/shard-exit
   if [ "$status" -eq 0 ] && [ ! -s .lake/cheats/shard-cases ]; then

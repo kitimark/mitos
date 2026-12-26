@@ -62,12 +62,12 @@ def fillGood (work : FilePath) : IO Unit := do
 
 /-- Run `cheats aggregate` on the three shard directories, the first named with `suffix`. -/
 def aggregate (root work tiny : FilePath) (checks := "success") (shards := "success")
-    (suffix := "") : IO IO.Process.Output :=
-  Workspace.runGate root #["cheats", "aggregate", "--checks", checks, "--shards", shards,
+    (suffix := "") (skipped : Array String := #[]) : IO IO.Process.Output :=
+  Workspace.runGate root (#["cheats", "aggregate"] ++ skipped ++ #["--checks", checks, "--shards", shards,
     "--merged", (work / "merged").toString, "--cases", tiny.toString,
     (work / "shards" / "cheat-shard-logs-0").toString ++ suffix,
     (work / "shards" / "cheat-shard-logs-1").toString,
-    (work / "shards" / "cheat-shard-logs-2").toString] (some root) (timeoutMs := some gateTimeoutMs)
+    (work / "shards" / "cheat-shard-logs-2").toString]) (some root) (timeoutMs := some gateTimeoutMs)
 
 /-- Why an aggregate run did not end as wanted: `none` wants exit 0, `some reason` a non-zero exit
 with `reason` in the standard error. -/
@@ -212,6 +212,33 @@ def run (ctx : Context) : CheckM Unit := do
       "one\tlint\t0\t1\t1\tfalse\none\tcomparator\t1\t2\t1\tfalse\n"
     let w := aggregateWrong "headerless timing" (some "shard 0 timing.tsv does not start with its header") (← agg)
     expect "a timing file without its header fails" w.isNone (w.getD "")
+
+    -- With skipped cases, the runner and the aggregate split the cases that are left.
+    let skip (cs : List String) := (cs.flatMap fun c => ["--skip", "eval/cheats/" ++ c]).toArray
+    let list (cs : List String) (k : Nat) := gate (
+      #["cheats", "--list", "--shard", s!"{k}/3", "--cases", tiny.toString] ++ skip cs)
+    for c in ["four", "five"] do IO.FS.createDirAll (tiny / c)
+    for d in ["shards", "merged"] do removeAll (work / d)
+    for (k, name) in [(0, "five"), (1, "four"), (2, "two")] do
+      let out ← list ["three", "one"] k
+      expectEq s!"shard {k} without the skipped cases" (out.exitCode, lines out.stdout) (0, [name])
+      fillShard work k name
+    let agg' (cs : List String) := aggregate root work tiny (skipped := skip cs)
+    let out ← agg' ["three", "one"]
+    expect "the cases that are left are accepted" (aggregateWrong "skipped cases" none out).isNone out.stderr
+    for said in ["all 3 cases behave", "Skipped one, which", "Skipped three, which"] do
+      expectContains "it says what was skipped" out.stdout said
+    for (title, cs) in [("no skip", []), ("one of two skips", ["one"]), ("another skip", ["one", "two"])] do
+      let w := aggregateWrong title (some "not the partition") (← agg' cs)
+      expect s!"records without two cases fail with {title}" w.isNone (w.getD "")
+    for (title, cs, reason) in [("an unknown case", ["one", "gone"], "no cheat case to skip is called gone"),
+        ("a repeated case", ["one", "one"], "skipped twice")] do
+      let w := aggregateWrong title (some reason) (← agg' cs)
+      expect s!"a skip of {title} fails" w.isNone (w.getD "")
+    let mut every := []
+    for k in [0, 1, 2] do every := every ++ lines (← list ["five", "four", "one", "three", "two"] k).stdout
+    expectEq "when every case can be skipped, each shard still runs one" every ["five", "four", "one"]
+    for c in ["four", "five"] do IO.FS.removeDir (tiny / c)
 
     fillGood work
     let ws := [aggregateWrong "checks failed" (some "checks=failure") (← agg (checks := "failure")),

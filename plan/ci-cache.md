@@ -4,7 +4,7 @@
 1 (the nightly and the L4YAML pin) is built in #1514, the keys with their proofs in #1517, and the table of
 units with a report on each PR in #1518, views, which give each unit only its declared files, in #1520, and the
 closed list of symbols, initializers, unsafe code and axioms in #1519. `main` writes the ledger of the units
-that passed (#1521), and a pull request skips the `lake test` suites (#1522), the plugins and the `run/` suites
+that passed (#1521), and a pull request skips the `lake test` suites (#1522), the plugins, the cheat cases and the `run/` suites
 (#1523) that have a receipt. The other kinds of unit always run, and nothing else below is built. The owner asked for this version on 24 December 2026: small units linked by their dependencies, as golangci-lint does it.
 
 **Goal.** A pull request re-checks a unit only when the unit, or something it depends on, changed. A
@@ -149,7 +149,7 @@ So the separate `mitos-judge` program of the first design is no longer needed.
   no checkout, only the files that `runner-inputs.sh` packs and the build of this run.
 - **Imports.** The selector reads headers with Lean's own parser, not a pattern match.
 - **Order.** The base commit's code computes the keys, before any code of the PR runs.
-- **Proof of coverage.** `prove` requires, for every suite of `lake test`, every plugin and the `run/` suites, a pass in this
+- **Proof of coverage.** `prove` requires, for every suite of `lake test`, every plugin, every cheat case and the `run/` suites, a pass in this
   run or its name in the list that `units-report` chose by the receipts. The other units always run.
 - **Any error** means that the unit runs.
 
@@ -179,7 +179,7 @@ of them that ran succeeded (`LaneResults.passed_iff`).
 
 The job `units-report` of a pull request leaves the pull request's files for the base commit's, and builds the base
 commit's gate. That gate reads the pull request's files as data, computes the keys, and lists each suite of
-`lake test`, each plugin and `check/run` (the `run/` suites) whose name and key has a receipt in `main`'s newest ledger. The lanes and `prove` get this list. Any
+`lake test`, each plugin, each cheat case and `check/run` (the `run/` suites) whose name and key has a receipt in `main`'s newest ledger. The lanes and `prove` get this list. Any
 problem there gives an empty list, so every unit runs. An older ledger is never used instead, because it can hold a
 receipt of a unit that failed since. A failure on `main` counts once an update of the ledger has read it
 (Receipts says when that is).
@@ -196,6 +196,8 @@ receipt of a unit that failed since. A failure on `main` counts once an update o
 - **The four suites with no unit** always run, one in each lane of `lake test`, so no lane is empty.
 - **The plugin lane** still lints every plugin and its model, and its manifest names the skipped plugins, so `prove`
   refuses it when it skipped another set.
+- **The cheat shards** split the cases that are left, by the same function in the runner and in `prove`. When fewer
+  than three are left, some that could be skipped run too, so no shard is empty.
 - **The runner lane** still checks its inputs. The `run/` suites have one key, so they all run or none does.
 
 ### Nightly
@@ -247,6 +249,8 @@ Mathlib's `ReflTransGen` and `Set.InjOn`.
 | `mem_skips` | A skipped unit is of a kind that CI can skip, and has a receipt that counts, for its own name and its key now |
 | `skipped_or_passed` | When `prove` accepts, every suite of `lake test` passed in this run or is skipped by name |
 | `verified_shards` | When `prove` accepts, each plugin was judged in this run or is skipped by name |
+| `recorded_or_skipped` | When `prove` accepts the cheat shards, each case was judged in this run or is skipped by name |
+| `le_length_kept` | Each shard has a case, whatever is skipped, when the corpus has at least one for each |
 | `not_mem_ran`, `new_of_mem_passes` | A unit that a run can have skipped gets no receipt from it |
 | `input_eq_iff` | What a key hashes is the same exactly when nothing the unit reaches changed, at any depth |
 | `input_isSome_iff` | A key is missing only when a file is |
@@ -306,8 +310,8 @@ Each is one PR or a few. All touch paths the owner merges.
    because it finds hidden dependencies.
 4. **Receipts in shadow mode.** Write the ledger on `main`, and compare runs with it. Built. The comparison goes on, and is
    counted at 100 PR runs and 7 nightlies, but stage 5 does not wait for it (Decisions, 5).
-5. **Skip on receipts,** suites first (built), then plugins and the `run/` suites (built), then cheat
-   cases, mutants and the other whole checks. Then split `Extract`.
+5. **Skip on receipts,** suites first (built), then plugins, the `run/` suites and cheat cases (built),
+   then mutants, scorecard fixtures and the other whole checks. Then split `Extract`.
 
 Tests for stage 5, each of which must make the unit run or `prove` fail: one changed byte in an import
 two levels down; a changed file mode; a new import; a missing module; an import cycle; a receipt of

@@ -104,15 +104,17 @@ def usage : String := s!"usage:
   mitos-gate cheats [--jobs N] [--timeout S] [case]...
                                                  run the cheat corpus (eval/cheats/), N runs at a time
                                                  (default 4), each stopped after S seconds (default 600)
-  mitos-gate cheats --shard k/n [--jobs N] [--timeout S] [--list] [--cases <dir>]
+  mitos-gate cheats --shard k/n [--jobs N] [--timeout S] [--list] [--cases <dir>] [--skip eval/cheats/<case>]...
                                                  run the cases whose index mod n is k, from eval/cheats/
-                                                 (or <dir> with --list). N runs at a time (default 4),
+                                                 (or <dir> with --list) without the skipped cases. When
+                                                 fewer than n are left, some skipped cases run too. N runs at a time (default 4),
                                                  each stopped after S seconds (default 600). Refuses an
                                                  empty residue, because no names would run the whole corpus
-  mitos-gate cheats aggregate --checks <s> --shards <s> --merged <dir> [--cases <dir>] <shard>...
+  mitos-gate cheats aggregate --checks <s> --shards <s> --merged <dir> [--cases <dir>] [--skip eval/cheats/<case>]... <shard>...
                                                  accept the shard records only when both jobs
                                                  succeeded and the records are the partition of the
-                                                 case directory; publish the logs into <dir>
+                                                 case directory without the skipped cases, chosen as
+                                                 cheats --shard does, and name those; publish the logs into <dir>
   mitos-gate suites verify [--native] [--prefix <name>] [--root <dir>] --job <name>=<status>... --shards <n> <dir>...
                                                  verify gate suite shard records against Git HEAD and
                                                  job conclusions, failing closed on any gap or mismatch
