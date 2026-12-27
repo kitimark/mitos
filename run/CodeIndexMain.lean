@@ -65,7 +65,7 @@ def main (args : List String) : IO UInt32 := do
   let mut f : Facts := {}
   for l in (← IO.FS.readFile a.facts).splitOn "\n" do
     if l != "" then f ← IO.ofExcept (f.line l)
-  let isGo := f.syms.any (·.startsWith "scip-go ")
+  let isGo := f.syms.any fun s => s.startsWith "scip-go " || s.startsWith "go/types "
   let index : Scan := { placed := f.placed a.repo a.rev, skipped := f.skipped a.repo }
   let admitted ← match a.snapshot with
     | none => pure { placed := [] }

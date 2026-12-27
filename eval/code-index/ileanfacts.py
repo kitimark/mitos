@@ -8,7 +8,7 @@ declaration has is a `ref` at the name of the declaration that uses it.
 
 `lake build` writes the index, so a file that the build did not compile is a `skip`.
 """
-import glob, json, os, subprocess, sys
+import json, os, re, subprocess, sys
 
 root, built = sys.argv[1:3]
 pairs = sys.argv[3] if len(sys.argv) > 3 else None
@@ -24,12 +24,20 @@ def sym(s):
 
 
 files = [p for p in subprocess.check_output(["git", "-C", root, "ls-files", "-z", "*.lean"]).decode().split("\0") if p]
+tracked = set(files)
 ilean = {}
 for d in subprocess.check_output(["find", built, "-path", "*/packages", "-prune", "-o", "-name", "*.ilean",
                                   "-path", "*/build/lib/lean/*", "-print"], text=True).split("\n"):
     if d:
         pkg, mod = d.split("/.lake/build/lib/lean/")
-        ilean[os.path.normpath(os.path.join(os.path.relpath(pkg, built), mod[:-6] + ".lean"))] = d
+        pkg = os.path.relpath(pkg, built)
+        # A library can keep its sources in a folder of its own (`srcDir`).
+        lake = os.path.join(built, pkg, "lakefile.toml")
+        dirs = re.findall(r'^srcDir = "(.*)"', open(lake).read(), re.M) if os.path.exists(lake) else []
+        for s in [".", *dirs]:
+            p = os.path.normpath(os.path.join(pkg, s, mod[:-6] + ".lean"))
+            if p in tracked:
+                ilean.setdefault(p, d)
 version = None
 defs, refs, seen = [], [], set()
 for p in files:

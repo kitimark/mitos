@@ -62,7 +62,7 @@ def Facts.line (f : Facts) (s : String) : Except String Facts :=
 
 /-- What follows the package: `Service#GenerateManifest`, `RegisterHealthServer`. -/
 def shortName (symbol : String) : String :=
-  let s := if symbol.startsWith "scip-go " then (symbol.splitOn "/").getLastD symbol else symbol
+  let s := if symbol.startsWith "scip-go " || symbol.startsWith "go/types " then (symbol.splitOn "/").getLastD symbol else symbol
   ((s.dropSuffix ".").toString.dropSuffix "()").toString
 
 /-- The name that the source spells at the site. -/

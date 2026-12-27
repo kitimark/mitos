@@ -48,6 +48,33 @@ What the checks found wrong with the indexes:
 - **`.ilean` has 67% of the compiled uses in code and 43% in proofs**, since it has only what the source
   names. With the pairs of the compiled environment it has all, by construction.
 
+## Go without scip-go
+
+`gofacts.go` writes every Go fact from Go's type checker, so scip-go, `scipfacts` and `goimpl` are not needed.
+On Argo CD it gives the same 342 client uses, and the same operation and handler for all 219 calls.
+
+- **Places.** Of 430,503 places that scip-go uses, 418,401 are the same. The other 12,102 are imports and
+  type parameters, which no rule reads. All 335,253 named places spell their name.
+- **Time, warm, three runs:** 9 s, against 17.5 s for the three steps with scip-go (6 s for scip-go alone).
+- **Reach.** Given the path of `gitops-engine` too, it reads all but 14 files, and not all but 124.
+- **Why scip-go leaves out implementations.** With `--skip-tests` it has 1,296 of the 1,298 method pairs, and
+  1,133 without. So the likely cause is that a package and its test variant have different types for one name.
+
+## Mitos itself: what a change touches
+
+`replay.py` takes 270 commits of `main` (2026-12-12 to 12-26, each with 2 to 20 files that still exist) and asks,
+for each of the 1,839 changed files, whether a link leads to another file of the same commit.
+
+| Link | Changed files |
+|---|---|
+| a Lean use | 674 (37%) |
+| no Lean use, but one file names the other's path | 833 (45%) |
+| neither | 332 (18%) |
+
+This is an upper bound on what links can find. It uses the links of today, and it does not count the files that
+a link would name needlessly. A mistake of `ileanfacts.py` had left out `gate/` and `gate-test/`, which are the
+folders that change most. It now reads `srcDir`.
+
 ## Agents
 
 `agents.py` gives fresh agents the same question with search only, with today's Mitos, or with
@@ -81,7 +108,7 @@ on `Server.Get`, and by 27k against 47k on `resolve`.
 ## Run it
 
 ```bash
-scip-go index --output argo.scip ./...                      # in the checkout, 3 minutes
+scip-go index --output argo.scip ./...                      # in the checkout, 6 s warm, 3 minutes the first time
 scipfacts argo.scip <checkout> > a.tsv                      # 4 s
 (cd <checkout> && goimpl ../a.tsv > ../facts.tsv)           # 8 s
 mitos scan --repos argo.tsv --out scan
