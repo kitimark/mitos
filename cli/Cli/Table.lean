@@ -1,4 +1,5 @@
 import Cli.Ci
+import Cli.Config
 /-!
 # `mitos.toml`: the checks of a project
 
@@ -44,7 +45,7 @@ def Table.parse (text : String) : IO Table := do
   | .error e => throw (.userError e)
   | .ok t =>
     for k in t.keys do
-      unless [`check, `skip, `ignore, `draft].contains k do throw (.userError s!"mitos.toml: unknown key {k}")
+      unless ([`check, `skip, `ignore, `draft] ++ Config.keys).contains k do throw (.userError s!"mitos.toml: unknown key {k}")
     let checks ← (tables t `check).mapM fun x => do
       for k in x.keys do
         unless known.contains k do throw (.userError s!"mitos.toml: unknown key {k} in a check")
