@@ -4,7 +4,7 @@
 
 - **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
-  gRPC between Go services comes with it.
+  gRPC between Go services comes with it, and so does Lean itself.
 
 This is an experiment: steps 1 and 3 of [the redesign](../research_notes/redesign/README.md). It is the new `mitos`. The
 old one in `run/` goes away as its questions move here. Nobody uses either yet, so names and files can change without notice. The open work is in
@@ -59,6 +59,29 @@ never = ["Service.Charge"]
 A few links can be written by hand as `[[link]]` with `rel`, `from`, `to` and `at`. `complete = ["publishes"]` says that all of that
 relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[not known]` when the answer is open.
 
+## Ask what uses a Lean declaration
+
+```bash
+mitos ask Toy.two_eq --back --use lean   # each theorem and definition that rests on it, in every package
+```
+
+The project has to be built. [The reader](readers/lean/Main.lean) takes the names from the compiled files, so a lemma that only a
+tactic used is there too. It is built once with the Lean of your project, since another Lean cannot read its files. In the JSON
+`rel` says how one uses the other: `states` in its type, `computes` in its value, `proves` in its proof, and `names` if only the
+source does.
+
+| This opens the answer | Because |
+|---|---|
+| A file that is not built, or changed since, and imports one that is | Nobody knows what it uses now |
+| A file with an `example`, a `#guard` or another command | Lean checks it and forgets what it used |
+| A `simp` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
+
+**Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, and a
+simp set with another name than `simp`. Names of Lean and of libraries are left out.
+
+On this repository (288 built files, 139,000 links) reading takes 3 seconds and a question 1 to 4. For 797 definitions with
+9,416 users the reader and Lean's own environment agree. The reader counts what Lean makes for a type, such as `rec_1`, as a part of it.
+
 ## Write an extension in Lean
 
 For a private library, another language or a file format of your own. It is a Lake package with a program `extension`, and
@@ -87,6 +110,7 @@ what Lean proved. `@[implemented_by]` and `@[extern]` can break the last one, an
 | Which scripts CI runs, and which files they name | A search of each `run:` step and of the scripts that it names, one after the other | A command whose name is in a variable, or a script that the table lacks, opens the answer |
 | What changed | Git | Error |
 | Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
+| Which Lean declaration uses which | The compiled files and the index of Lean, by [the reader for Lean](readers/lean/Main.lean) | The answer is open |
 | Links of a project's own | Its extension, or `[[link]]`. A function that they name has to be one that the reader for Go has seen | The answer is open |
 
 It runs your own project's `lake` and `lean`, like any build. Run it on other people's code only where you would build that code.

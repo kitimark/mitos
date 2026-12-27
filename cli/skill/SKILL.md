@@ -1,6 +1,6 @@
 ---
 name: mitos
-description: "Finds which builds and tests a change to a Lean project can break, including separate Lake packages and nightly-only checks. Also follows how services reach each other, such as gRPC between Go modules. Use before saying that a Lean change is done, before pushing it, and when asked what a file affects, which checks to run, who calls an operation or what a function reaches."
+description: "Finds which builds and tests a change to a Lean project can break, including separate Lake packages and nightly-only checks. Also follows how services reach each other, such as gRPC between Go modules. Use before saying that a Lean change is done, before pushing it, and when asked what a file affects, which checks to run, who calls an operation what a function reaches, or what uses a Lean definition or theorem."
 ---
 
 # What do I have to check?
@@ -38,6 +38,9 @@ mitos ask Server.Get                    # what it reaches. The end of a name is 
 mitos ask PaymentService/Charge --back  # what reaches it
 mitos rules                             # the project's own rules
 ```
+
+In a Lean project, `mitos ask Name --back --use lean` lists what rests on a declaration, also through tactics. Build first: a file
+that is not built, or that changed since, opens the answer. Use it before you change or remove a lemma.
 
 Add `--use grpc` if `mitos.toml` does not have `use`. `->` is a step, `=>` what comes next, and `DEAD END` an operation that nothing
 serves here. Prefer this to a text search: it knows two functions with one name apart, and it crosses services.
