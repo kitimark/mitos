@@ -6,11 +6,12 @@ Then it builds, renames the name at each position that the compiler rejects, and
 the code compiles. The renamed positions outside generated files are the calls. No index, no Mitos
 and no text search takes part. Every edit is in an overlay, so the checkout is not changed.
 
-    compiler_oracle.py <checkout> <out.tsv>
+    compiler_oracle.py <checkout> <out.tsv> [<client interface>.<method>]
 """
 import json, os, re, subprocess, sys, tempfile
 
 root, out = os.path.abspath(sys.argv[1]), sys.argv[2]
+only = sys.argv[3] if len(sys.argv) > 3 else None
 SUF = "XRENAMED"
 text, edits = {}, set()
 tmp = tempfile.mkdtemp()
@@ -36,12 +37,12 @@ for p in tracked("*.pb.go"):
         base = src[: m.start(1)].count("\n")
         for i, line in enumerate(m.group(1).split("\n")):
             n = re.match(r"\t(\w+)\(", line)
-            if n:
+            if n and only in (None, f"{iface}.{n.group(1)}"):
                 edits.add((p, base + i + 1, 2, n.group(1)))
                 names.setdefault(p, set()).add((iface, n.group(1)))
         low = re.search(r"^func New%s\(.*?return &(\w+)\{" % iface, src, re.M | re.S).group(1)
         for d in re.finditer(r"^func \(\w+ \*%s\) (\w+)\(" % low, src, re.M):
-            if (iface, d.group(1)) in names[p]:
+            if (iface, d.group(1)) in names.get(p, ()):
                 l = src[: d.start(1)].count("\n") + 1
                 edits.add((p, l, d.start(1) - src.rfind("\n", 0, d.start(1)), d.group(1)))
 seeds = set(edits)

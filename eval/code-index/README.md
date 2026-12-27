@@ -13,7 +13,8 @@ form of source code.
 - `run/CodeIndex/Facts.lean`, `run/CodeIndexMain.lean`: the fact file and the `mitos-code` driver.
 - `scipfacts.go` (SCIP), `goimpl.go` (Go's type checker), `ileanfacts.py` and `LeanOracle.lean` (Lean):
   the sources of facts. Each answer names those that it rests on.
-- `compiler_oracle.py`, `compare.py`, `score_calls.py`, `score_uses.py`, `trace_today.py`: the checks.
+- `compiler_oracle.py`, `compare.py`, `score_calls.py`, `score_uses.py`, `trace_today.py`,
+  `agents.py`, `score_agents.py`: the checks.
 
 No file of `core/`, `gate/` or the models changed. The theorems have no `sorry` and use the standard axioms.
 
@@ -49,15 +50,21 @@ What the checks found wrong with the indexes:
 
 ## Agents
 
-Two tasks, one agent for each cell, all four answers right.
+`agents.py` gives fresh agents the same question with search only, with today's Mitos, or with
+`mitos-code`. Each starts near 3,000 tokens, with a one-line system prompt and Bash. Five runs for each
+cell, and all 45 answers were exactly right. Input tokens over all model calls, median (range):
 
-| Task | Search only | With `mitos-code` |
-|---|---|---|
-| Argo CD: the 20 calls that reach `Server.Get` | 2 calls, context +15k tokens | 2 calls, +18k |
-| Mitos: the 16 declarations that use `resolve` | 7 calls, +47k | 4 calls, +27k |
+| Question | Search | Mitos today | `mitos-code` |
+|---|---|---|---|
+| the 20 calls that reach `Server.Get` | 35,952 (15,807-42,137) | 49,814 (37,915-71,275) | 24,081 (13,100-29,704) |
+| the 3 calls that reach `GenerateManifest` | 13,038 (9,104-21,934) | 15,999 (15,140-23,968) | 7,423 (7,105-8,611) |
+| the 16 declarations that use `resolve` | 284,276 (155,563-367,273) | 115,677 (94,713-144,233) | 40,041 (36,281-62,101) |
 
-So fewer tokens are **not shown** in general. The answers of `mitos-code` were short, but the agents read
-the source again to check them. One run each is too few to rank the two.
+Limits: three questions, all of a kind that this tool answers. The ranges of the first overlap. The Go
+keys come from the compiler alone (`compiler_oracle.py` with one method). The key of the third comes from
+the same compiled data as the tool's facts. Building the index is not counted. An earlier trial with one
+run each, in agents that started near 58,000 tokens, was mixed: context grew by 18k against 15k for search
+on `Server.Get`, and by 27k against 47k on `resolve`.
 
 ## What is unproved or missing
 
