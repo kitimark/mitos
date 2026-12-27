@@ -1,130 +1,150 @@
 # Mitos from first principles
 
-A design proposal, not a plan. Nobody has agreed to it, and no code on `main` follows it. Written on 27 Dec 2026
-against `main` at `b9fee9a`. [`Sketch.lean`](Sketch.lean) has the types and compiles with Lean alone.
+A design proposal, not a plan. Nobody has agreed to it, and no code on `main` follows it. Written on 27 Dec 2026 against
+`main` at `b9fee9a`. [`Sketch.lean`](Sketch.lean) has the types and the proofs, and compiles with Lean alone.
+[`ARENA.md`](ARENA.md) says how four designs were compared and what came from which. This one replaces the first draft,
+which came last.
 
-**Short answer.** Keep the proved resolver. Stop proving readers for languages that have a compiler. Make the *build
-unit* a first-class thing, so that an answer can say "that is all of them" and mean it. Everything else is an adapter
-or a rule, and rules are data.
+**Short answer.** Prove how facts are joined, not how files are read. Each language's own tool writes *links* between names,
+and also writes what it could not read. A question is a table of steps, and one small proved walk answers all of them. An
+answer says "complete, given these readers" or "open, because of these holes". The first question is: *I changed this file.
+What has to build or run, and does a pull request run it?*
 
-## 1. What the evidence says
+## Principles
 
-| We believed | We measured |
+1. **Join with proofs. Read with the best tool, and name it in the answer.**
+2. **Silence is a hole.** A unit that nobody read, or that changed since, opens the answer. So does a dead end.
+3. **A reader earns trust.** Its "I missed nothing" counts only after a second tool has checked it for that relation.
+4. **Questions, protocols and languages are data.** None of them adds a proof.
+5. **Languages meet only at names that both sides share**, such as `/repo.Service/Generate`.
+6. **The search is not trusted.** A small check accepts what it found.
+7. **Do not repeat a build or `rg`.** Agents already do both well.
+8. **Each step has a stop rule, written before the test.**
+
+## Why
+
+| Measured | So |
 |---|---|
-| A proved reader makes the answer trustworthy | It makes what is read right, and reads little: 17 of 481 production gRPC calls ([results](../../reports/phase-4-results.md)) |
-| A compiler's facts are too weak a base | `gofacts.go`, 322 lines over Go's type checker, gave an operation and a handler for 219 of 219 calls in Argo CD. Mitos today has 1 of them |
-| The resolver is tied to our own extractors | It ran on the compiler's facts with no change to `core/` or its proofs |
-| Agents need a better search | Agents found every place without it, 109 of 109, and single lookups saved nothing |
-| Agents need every kind of link | Fresh agents read 33 to 86% fewer tokens on three questions that take several hops. That is three questions, chosen because the tool answers them |
-| Leftover names are a problem | 0 clear mistakes in 399 commits |
-| | Costly misses were in code that the agent had **not built**: `eval/score` in one gRPC change, `mitos-refute` in #1527, a nightly-only mutant case in #1656 |
+| The proved readers are right, and a trace can start from 17 of 481 production gRPC calls. 322 lines over Go's type checker gave 219 of 219 in Argo CD | Readers are tools, named in the answer |
+| scip-go missed 163 of 1,289 implementations in silence. `.ilean` has 67% of the compiled uses in code | A reader has to earn "complete", and text is checked against it |
+| Agents recheck a list that does not say whether it is complete | The verdict comes first |
+| Agents found 109 of 109 places without a list of uses | "Every use of X" is not a product |
+| Three costly misses were in things that nobody had built | `checks` is the first question |
 
-## 2. Principles
+## Shapes
 
-1. **Answer what no single tool can.** A language server has definitions and uses inside one language. Mitos joins
-   across languages, builds and repositories. It takes a language server's facts, and does not compete with it.
-2. **The compiler reads.** Mitos parses a format only when no tool that defines the format can be asked.
-3. **Prove the join, name the reader.** The part that is ours and that every answer uses is proved once. A reader that is
-   not proved is named in each answer that rests on it.
-4. **"None" is an answer only when everything that could hold one was read.** Otherwise name what was not read.
-5. **A protocol is data.** gRPC, HTTP, a queue and a build system are rows of steps. None of them is a new engine.
-6. **The subject is the tree on disk.** Pinned commits are for other repositories.
-7. **An answer fits on one screen**, with `path:line`, and a count of what it left out.
-8. **A part needs a case that happened, and a stop rule written before the test.**
+| Shape | Key types | Verdict |
+|---|---|---|
+| Proved readers (today) | `Model.Holds`, `CompleteWrt` | Each form of code costs a model, a plugin and proofs. The missing calls need types, so this ends in proving a type checker |
+| Tool facts in today's rule table | `Step` with functions, `Table.Ok`, closed `Question` | Works, and is the nearest rival. Each table still owes proofs, and a relation changes the spec |
+| Rules as logic clauses, any engine, a proved audit | `Rule`, `Derives`, `AuditOk` | Can say more. More to build and to explain. **The fallback** if a real question needs a join that a walk cannot follow |
+| A ledger of every place where a name is written | `Claim`, `settled` | Its text check is kept. Its product is the list of uses |
+| Live language servers | `Ask → IO (List Place)` | Cannot say what is complete, and joins no repositories |
+| **Ledger of links, and a walk** | `Link`, `Hole`, `Report`, `Step`, `ask` | **Chosen** |
 
-## 3. Three shapes
-
-| | A. Proved readers (today) | B. Compiler facts, proved join | C. Ask language servers live |
-|---|---|---|---|
-| Who reads code | Our Lean plugin, one for each form | The language's compiler | The language's server |
-| What is proved | Reading and joining | Joining, and when an answer is whole | Nothing |
-| New form of the same call | New model and proof | Nothing | Nothing |
-| New language | Lexer, model, proof, corpus | One adapter | One client |
-| New protocol | Models, plugins and rules | Rules | Code |
-| "Nobody uses this" | Only for the forms that are read | Yes, with the list of unread units | No |
-| Same answer again later | Yes | Yes, from stored facts | Depends on the server's state |
-| What the caller must know | The question, and which forms are read | The question | Which server to ask, and how to join |
-
-**Pick B.** A stays for formats that have no compiler. C is simpler and is right for one language, but it cannot say
-when it is done, and each caller would write the join again.
-
-## 4. The design
+## The design
 
 ```text
- build tool ──► units ─────────────┐
- compiler   ──► adapter ──► facts ─┼─► engine (proved) ─► answer: evidence, unread, trusts ─► text, JSON, MCP
- YAML, …    ──► proved reader ─────┘        ▲
-                                     rules (data)
+source ─ reader (Go, Lean, CI table …) ─ links + holes ─ admit ─ ledger ─ ask ─ page ─ text, JSON, MCP
+                                                    question: a table of steps ┘
 ```
 
 | Module | Owns | Knows about |
 |---|---|---|
-| `core/` | `Fact`, `World`, `Rule`, `Answer`, the engine and its proofs | no language, no protocol |
-| `readers/<language>/` | turning a unit into facts, in that language's own toolchain | one compiler |
-| `rules/<protocol>` | steps, and small examples | names of relations |
-| `mitos` | the store, the commands, the printer | the types of `core/` |
+| Readers, one program each | running one tool, and the spelling of its names | the form of links and reports |
+| `Ledger` | links, holes, reports, admission, age | nothing |
+| `Index` | lookup by one end of a link | Ledger |
+| `Walk` | what "reachable" means | Ledger |
+| `Answer` | the check, `complete`, the doubts, dead ends, the text check | Walk, Index |
+| `Questions` | tables of steps | names of relations |
+| `Show` | text and JSON, with a size limit | Answer |
+| `mitos` | Git, sandbox, cache | all of them |
 
-Each piece of state has one owner. Units come from the build tool alone. What was read comes from the reader alone. What
-is missing is computed from those two, and nobody writes it down.
+- **A unit** is what a reader runs on, such as one Lake package. The list of units comes from the build tool alone.
+- **One report counts for each unit and relation.** Two readers are merged, and the holes of both stay.
+- **After an edit** a report lapses, its links go, and the unit is open until it is read again.
+- **`mustLead`** names the points of a question that have to lead on. "No check builds this file" is then an answer, and not an
+  empty list.
 
-- **`Fact`**: in this unit, at this place, `subject` stands in relation `rel` to `object`. Names carry their kind:
-  `go:pkg.T.M`, `rpc:/repo.Server/Get`, `lean:Mitos.Rules.Table`.
-- **`World`**: the units, the facts, and which relations were read to the end in which unit.
-- **`Rule`**: a question by name, and a list of joins. Today `Question` is a closed type in the spec, so a new one changes
-  `core/`.
-- **`Answer`**: `evidence`, `unread` and `trusts`. These are three separate things. Today `confirmed` mixes them.
+## Proved, trusted, tested
 
-### The theorem
+**Proved in the sketch**, with only the three standard axioms:
 
-`ask_whole` says: if an answer lists nothing unread, then any world that Mitos could reach by reading more gives the same
-answer. `trusts_exact` says: an answer names each unproved reader that it rests on, and no other. Both are proved in the
-sketch. The present core states which gaps can reach an answer, but not this, and it has no way to say that a list is
-complete.
-
-**It rests on three things that Lean cannot check:** that the build tool listed every unit, that a reader which says it
-read a unit to the end did so, and that its facts are true. A second tool has to test those, as `compiler_oracle.py` does
-for Go.
-
-### Two rules on one engine
-
-```lean
-def grpc  : Rule := ⟨"answered by", "grpc",  [⟨"client-of", false⟩, ⟨"serves", true⟩]⟩
-def build : Rule := ⟨"checked by",  "build", [⟨"in-unit", false⟩, ⟨"needs", true⟩, ⟨"compiles", true⟩]⟩
-```
-
-The sketch's joins are on one name. The real table also has joins on place, role and environment, which stay.
-
-## 5. What it costs
-
-- **A smaller claim.** The README says that extractors are accepted only with machine-checked proofs. For compiled
-  languages this becomes: the join is proved, and the compiler is named.
-- **A new trust boundary.** `docs/architecture.md` says never to run a project's build for an offline query, and that
-  compiler data cannot be a premise. Here reading runs the toolchain, so an untrusted repository has to be read in the
-  sandbox. A query still runs nothing.
-- **It needs a project that builds.** A unit that does not compile is an unread unit. The proved readers work on any text.
-- **One bad unit can spoil "all of them".** In Argo CD 14 files stay unread even with `gitops-engine`. If real answers
-  nearly always list something unread, agents will recheck them and the gain is gone. This is the main risk.
-
-## 6. What stays and what goes
-
-| Part | |
+| Theorem | Says |
 |---|---|
-| Resolver, its spec and proofs; JSON codec; snapshot checks against Git; `impact` and `path` | Stay |
-| `GoGrpcStub`, `ProtoRpc`, `GhaUses`, `DeployBinding` | Stay. They read what no compiler explains |
-| `GoGrpcClient`, `GoGrpcConn`, `GoGrpcServer`, `GoImport`, `GoEnv`, `GoMod`, `LeanImport`: 12,766 lines of Lean | Retire once a compiler adapter does at least as well on the same labels |
-| The gate that accepts plugins | Shrinks to what the kept plugins need. How much is not measured |
+| `ask_sound` | An answer is true if the links on it are, whatever the holes |
+| `ask_complete` | Given only the reports that the answer names, and the list of units, nothing is left out |
+| `complete_iff` | A whole answer says "complete" exactly when nothing that the readers left possible adds a hop |
+| `withdraw_exact` | Without some links, the ways left are those that did not use them |
+| `search_passes` | The check never refuses the search, so each question gets an answer |
+| `text_accounts` | Where links are spelled in the source, a plain text scan replaces the trust in "I missed nothing" |
+| `report_refuted` | One true link that is neither given nor under a hole shows that a report is false |
 
-## 7. The order, with stop rules
+**Trusted:** that links are right, each tested report, the list of units, the meaning of each relation, and Lean. A wrong
+link makes a wrong answer. `text_accounts` does not help where no name is written, such as a Lean instance or `simp`.
 
-Not a rewrite in a new repository. Each step is useful alone, and `main` keeps working.
+**Tested only:** each reader against a second tool, and the printed forms.
 
-| Step | Shows | Stop if |
-|---|---|---|
-| 1. `build` on Mitos itself: which checks compile what this change touches, and which of them have you not run | The build unit is the right idea, on our own work | It misses any of the three real cases, or most warnings on ordinary changes are noise |
-| 2. `ask_whole` for the real engine, and open question names | "All of them" can be said in the product | The theorem needs a condition that real tables do not meet |
-| 3. The Go adapter on all 481 calls | It is not only Argo CD | Any wrong handler, or under 90% answered |
-| 4. Agents on ordinary tasks, not on questions chosen for the tool | It helps | Tokens do not fall, or answers get worse |
-| 5. A second language and HTTP | A protocol really is data | It needs a change in `core/` |
-| 6. Retire the seven readers | Less to maintain | The labels get worse |
+## What changes for the owner
 
-Steps 1 and 2 need no decision. Before step 3 the owner decides the smaller claim and the new trust boundary.
+| Today | Then |
+|---|---|
+| Readers are accepted only with machine-checked proofs | Trusted by name, tested, with their holes. A proved reader is still welcome |
+| Compiler data is never a premise (`docs/architecture.md`) | It is the usual premise. Reading runs the project's toolchain, so other people's code is read in the sandbox. A query runs nothing |
+| `confirmed` needs a single value | `complete`, for lists and for "none" too |
+| An AI's word can open and never close | Kept |
+
+## First use: agents that change Mitos
+
+`mitos checks <changed files>`. The sketch was run on the tree **from before** each of the three misses, starting at the files
+that the change touched outside the package that broke ([`trial/`](trial/)):
+
+| Miss | Named by the sketch |
+|---|---|
+| `eval/score` after a change to the `GoMod` model (#1461) | `lake --dir eval/score build` |
+| `mitos-refute` in #1527 | `lake --dir eval/mutants test` |
+| the mutant case in #1656 | `mitos-mutants`, nightly only |
+
+Of 108 recent commits that change Lean files, 62 get one or two of nine checks and 22 get seven or eight. One has a file that
+leads to no check. The four runs took 7 s together.
+
+**Limits:** imports come from a pattern and the CI rows were typed by hand. It names the command and not the file that breaks.
+Paths written in text were not read. For the 22 wide changes it says little more than "run everything".
+
+## Another language, another protocol
+
+A language is a reader that writes `calls` and `can-be`. A protocol is an agreed name, with `sends` and `serves`. The sketch has a
+Go client that reaches a TypeScript server with the same steps. Each pair of language and protocol still needs a small
+recogniser for its generated code.
+
+## Today's systems
+
+| System | Then |
+|---|---|
+| `core`: rules, modules, responder, their proofs | Replaced by the modules above, after step 4 |
+| `core`: snapshot, spans, checks against Git | Kept in spirit: a ledger file for each reader and unit, at pinned blobs |
+| `core`: JSON | Kept for as long as it is the smallest way to a tested form |
+| `examples/acme`: `GoGrpcStub`, `ProtoRpc`, `GhaUses`, `GoEnv`, `DeployBinding` | Run as readers. No capability goes without the owner's word |
+| `examples/acme`: `GoGrpcClient`, `GoGrpcConn`, `GoGrpcServer`, `GoImport`, `GoMod`, `LeanImport` | Retire when a tool does at least as well on their labels |
+| `gate`: acceptance, lint, cheats | Shrinks with the plugins that it accepts |
+| `gate`: sandbox, workflow, CI selection, Land | Stay. The CI tables become a reader's input |
+| `run`: `trace`, `impact`, `path`, `providers`, `consumers`, `explain`, `graph` | Step tables behind one `ask` |
+| `eval/mutants`: 83 cases import `Spec.Rules` | The largest cost of the move. They go with the rules that they test, and a few are written for the new statements |
+| `eval/oracle`, `eval/score`, corpora | Stay, as second readers and labels |
+| `docs`, `plan`, `README` | Rewritten in the step that changes them |
+
+## Order of work
+
+| Step | Stop if |
+|---|---|
+| 1. `mitos checks`, with real readers for Lake and the CI tables. It also prints which of the named checks have not run on this tree | It misses one of the three cases, or a script that builds all packages is quick enough. Then ship the script |
+| 2. For agents: the time to be fresh after an edit, a size limit, one MCP tool. Ordinary tasks, five agents for each cell | Median input tokens are not below plain search with answers as good |
+| 3. Go and gRPC on the 481 calls, with a second tool for each relation | A complete answer is wrong and no hole can be stated for it, or under half the calls get an operation |
+| 4. Move the dependency questions, then delete | A labelled answer differs and nobody can explain it |
+| 5. A TypeScript or Java reader | The core has to change |
+| 6. HTTP | Few routes in real code are literal enough to name |
+
+Steps 1 to 3 remove nothing. **Step 3 needs the owner's yes** to the changes above.
+
+**It is wrong if** most real answers are open, if agents still recheck complete ones, or if a new language changes `Walk` or
+`Answer`. None of these has been measured.
