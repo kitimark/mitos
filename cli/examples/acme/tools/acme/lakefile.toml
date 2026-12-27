@@ -1,0 +1,9 @@
+name = "acme"
+
+[[require]]
+name = "mitos"
+path = "../../../.."
+
+[[lean_exe]]
+name = "extension"
+root = "Extension"

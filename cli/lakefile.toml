@@ -1,0 +1,31 @@
+name = "mitos"
+defaultTargets = ["mitos"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Mitos"
+globs = ["Mitos.+"]
+
+# What the program carries. Without these rows Lake would not see that one of them changed.
+[[input_dir]]
+name = "readers"
+path = "readers"
+
+[[input_dir]]
+name = "wiring"
+path = "wiring"
+
+[[input_file]]
+name = "skill"
+path = "skill/SKILL.md"
+
+[[lean_lib]]
+name = "Cli"
+globs = ["Cli.+"]
+needs = ["readers", "wiring", "skill"]
+
+[[lean_exe]]
+name = "mitos"
+root = "Main"
