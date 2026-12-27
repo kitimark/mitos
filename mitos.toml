@@ -112,37 +112,37 @@ also = ["lake --dir eval/mutants build"]
 # One row for each contract, because the command without `--contract` runs only the first folder.
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants"
-when = "nightly only, about 17 minutes for the snapshot cases"
+when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases/**"]
 
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract json --cases-dir eval/mutants/cases-json"
-when = "nightly only, about 17 minutes for the snapshot cases"
+when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases-json/**"]
 
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract response --cases-dir eval/mutants/cases-response"
-when = "nightly only, about 17 minutes for the snapshot cases"
+when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases-response/**"]
 
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract snapshot --cases-dir eval/mutants/cases-snapshot"
-when = "nightly only, about 17 minutes for the snapshot cases"
+when = "nightly only. All of them take about 17 minutes. Name a case at the end to run only that one"
 pr = false
 builds = ["eval/mutants/cases-snapshot/**"]
 
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract query --cases-dir eval/mutants/cases-query"
-when = "nightly only, about 17 minutes for the snapshot cases"
+when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases-query/**"]
 
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir eval/mutants/cases-modules"
-when = "nightly only, about 17 minutes for the snapshot cases"
+when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases-modules/**"]
 

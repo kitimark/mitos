@@ -44,6 +44,9 @@ ok "setup writes a draft, keeps what a person changed, and the draft stays open"
 sed -i '/^draft/d; s/^skip = .*/skip = ["docs\/", "mitos.toml", ".claude\/"]/' mitos.toml
 want 0 "a table that was read is complete" "$bin" checks a/A/Base.lean
 has "COMPLETE"; has "look first at b/Main.lean"; has "look first at b/Test.lean"; has "look first at c/C/One.lean"
+cp a/lakefile.toml "$tmp/keep"; sed -i '/^defaultTargets/d' a/lakefile.toml
+want 0 "a package without default targets" "$bin" checks a/A.lean; hasnt '[to run] lake --dir a build'
+cp "$tmp/keep" a/lakefile.toml
 ok "a change reaches other packages, a test driver and a lakefile.lean"
 
 want 0 "a file that nothing builds" "$bin" checks a/A/Lost.lean cases/one/Case.lean docs/x.md

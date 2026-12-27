@@ -140,7 +140,8 @@ where
       if seen.contains key then go todo seen else
       let seen := key :: seen
       if name == "@default" then
-        let ds := if p.defaults.isEmpty then p.targets.map (·.name) else p.defaults
+        -- Without default targets, `lake build` builds nothing and still exits with 0.
+        let ds := p.defaults
         go (ds.map (p, ·) ++ todo) seen
       else if name == "@test" then
         match p.testDriver with
