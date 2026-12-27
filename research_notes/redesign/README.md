@@ -128,7 +128,7 @@ It takes about a second. It also runs on Batteries, Aesop and Cslib without a ta
 **A small trial with agents** (the change of #1656, on the tree from before it, two agents for each side, one model). All four
 found the same broken files. The two with the tool used 103,500 tokens on average, and the two without it 133,500. The two
 without it also found nightly steps that the tool's `COMPLETE` had left out. That fault is fixed for programs that Lake built, and
-[open for scripts](../../cli/IMPROVEMENTS.md). **So the tool does not find more when an agent is asked this question.** It
+open for scripts (#1683). **So the tool does not find more when an agent is asked this question.** It
 also did not help ten agents that had an ordinary task and were not told about it: [all ten were right](TRIAL.md), and those with
 the skill used 10% more tokens. A text search could find what broke there. A task where it cannot is the next test.
 
