@@ -141,9 +141,17 @@ them too, if its package requires them.
 
 ## How good the gRPC reader is
 
-On Argo CD (commit `94037c4d4e1a`) all 219 production calls lead to the right operation and handler, against a list that was
-checked with the compiler and gopls. For 68 of them the generated `Unimplemented` method is listed too, since the service is
-registered through an interface. Reading takes two minutes on a busy machine with four cores. A question then takes under a second.
+The 13 repositories of `run/repos.tsv` have 565 calls on generated clients, in 6 of them. All lead to the right operation, and to
+each handler that a second tool finds. That tool takes the operation from the service description and the handlers from the call
+graph of `golang.org/x/tools` (VTA). Where a service is registered through an interface, the generated `Unimplemented` method is
+listed too.
+
+Reading takes 6 to 19 seconds on four cores, and 2 min 40 s for the 39 modules of Kubernetes. A question then takes under a
+second, and up to 15 seconds in Kubernetes.
+
+**Such an answer can be right and too wide.** One step through a common interface, such as `error.Error` or `io.Closer.Close`, leads
+to every type that fits. So in Argo CD half of the calling functions reach 130 operations. Ask about an operation, or with
+`--back`, where you can (#1713).
 
 `uses` means that one function names another. A function that is stored in one place and called in another is found where it is
 stored. Tests are not read, nor code for another system than the one it runs on, nor the inside of dependencies.
