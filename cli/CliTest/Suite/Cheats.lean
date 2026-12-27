@@ -13,11 +13,31 @@ namespace CliTest.Suite
 private def ext := "tools/acme/Extension.lean"
 private def ask := ["ask", "POST /checkout"]
 
+/-- Mathlib as a requirement of the extension itself, at the revision of this checkout and from its folder. -/
+private def withMathlib (p : Project) (cli : String) : IO Unit := do
+  let packages := s!"{cli}/../core/.lake/packages"
+  let core ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile s!"{cli}/../core/lake-manifest.json"))
+  let all ← items core "packages"
+  let some mathlib ← all.findM? fun x => return (← text x "name") == "mathlib" | throw (.userError "core has no mathlib")
+  let file := "tools/acme/lakefile.toml"
+  p.edit file "name = \"acme\"\n" s!"name = \"acme\"\npackagesDir = \"{packages}\"\n"
+  p.edit file "[[lean_exe]]" s!"[[require]]\nname = \"mathlib\"\ngit = \"{← text mathlib "url"}\"\nrev = \"{← text mathlib "inputRev"}\"\n\n[[lean_exe]]"
+  let own : Lean.Json := .mkObj [("type", "path"), ("scope", ""), ("name", "«mitos-cli»"), ("dir", cli), ("inherited", false),
+    ("copy", false), ("configFile", "lakefile.toml"), ("manifestFile", "lake-manifest.json")]
+  let j := (core.setObjVal! "name" "acme").setObjVal! "packagesDir" packages
+  p.write "tools/acme/lake-manifest.json" (j.setObjVal! "packages" (.arr (own :: all).toArray)).pretty
+
 def cheats : Suite where
   name := "Cheats"
   run c := do
     let p ← c.acme
     p.case "the example is accepted before it is changed" do discard <| p.answer 0 ask
+    p.case "a proof can use Mathlib" do
+      withMathlib p (← IO.FS.realPath c.cli).toString
+      p.edit ext "public import Mitos.Extension\n" "public import Mitos.Extension\nimport Mathlib.Tactic.Tauto\n"
+      p.edit ext "exact .publishes c _ _ hc ‹_› ‹_›" "have := Means.publishes c _ _ hc ‹_› ‹_›; tauto"
+      let given ← texts (← p.answer 0 ask) "given"
+      expect "proved" (given.contains "acme (proved)") s!"{given}"
     p.case "a reader that turns a link round" do
       p.edit ext "some (r, c) => ([⟨\"runs\", r, c, ⟨f.path, n⟩⟩], [])" "some (r, c) => ([⟨\"runs\", c, r, ⟨f.path, n⟩⟩], [])"
       let r ← p.run ["ask", "web.Refund"]; r.code? 1; r.says ["does not compile"]

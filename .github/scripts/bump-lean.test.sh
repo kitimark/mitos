@@ -41,11 +41,11 @@ write_manifest() {
 seed() {
   local fx=$1 mathlib=$2 acme_rev=$3
   local ws
-  for ws in . examples/acme eval/score eval/mutants eval/diff run eval/extra eval/yaml-oracle .lake/packages/decoy core/.lake/packages/mathlib; do
+  for ws in . examples/acme eval/score eval/mutants eval/diff run cli/proofs eval/extra eval/yaml-oracle .lake/packages/decoy core/.lake/packages/mathlib; do
     mkdir -p "$fx/$ws"
   done
   printf '%s\n' "$old" >"$fx/lean-toolchain"
-  for ws in examples/acme eval/score eval/mutants eval/diff run eval/extra; do
+  for ws in examples/acme eval/score eval/mutants eval/diff run cli/proofs eval/extra; do
     printf '%s\n' "$old" >"$fx/$ws/lean-toolchain"
   done
   printf '%s\n' 'leanprover/lean4:v4.32.0' >"$fx/eval/yaml-oracle/lean-toolchain"
@@ -80,7 +80,7 @@ name = "mitos"
 name = "mitos-core"
 path = "core"
 EOF
-  for ws in examples/acme eval/score eval/mutants; do
+  for ws in examples/acme eval/score eval/mutants cli/proofs; do
     cat >"$fx/$ws/lakefile.toml" <<'EOF'
 name = "workspace"
 
@@ -107,6 +107,8 @@ EOF
     '{"type":"path","name":"acme","dir":"../../examples/acme"}'
   write_manifest "$fx/eval/mutants/lake-manifest.json" "$rev_old" true "../../core/.lake/packages" \
     '{"type":"path","name":"mitos","dir":"../.."}'
+  write_manifest "$fx/cli/proofs/lake-manifest.json" "$rev_old" true "../../core/.lake/packages" \
+    '{"type":"path","name":"mitos-cli","dir":".."}'
   printf 'name = "mitos-diff"\n' >"$fx/eval/diff/lakefile.toml"
   printf '%s\n' '{"version":"1.3.0","packagesDir":".lake/packages","packages":[],"name":"«mitos-diff»"}' \
     >"$fx/eval/diff/lake-manifest.json"
@@ -222,7 +224,7 @@ prepare() {
 assert_toolchains() {
   local fx=$1 ws
   for ws in lean-toolchain examples/acme/lean-toolchain eval/score/lean-toolchain \
-      eval/mutants/lean-toolchain eval/diff/lean-toolchain run/lean-toolchain eval/extra/lean-toolchain \
+      eval/mutants/lean-toolchain eval/diff/lean-toolchain run/lean-toolchain cli/proofs/lean-toolchain eval/extra/lean-toolchain \
       eval/yaml-oracle/lean-toolchain; do
     [ "$(cat "$fx/$ws")" = "$candidate" ] || { printf 'toolchain not rewritten: %s\n' "$ws" >&2; return 1; }
   done
@@ -245,7 +247,8 @@ assert_update_order() {
     "$fx/eval/score update" \
     "$fx/eval/mutants update" \
     "$fx/eval/diff update" \
-    "$fx/run update" >"$log.want"
+    "$fx/run update" \
+    "$fx/cli/proofs update" >"$log.want"
   cmp -s "$log.want" "$log.order"
 }
 
@@ -455,7 +458,7 @@ EOF
 # `stays` is a git pin on an older tag and `branch` tracks a branch, so neither of those follows.
 add_followers() {
   local fx=$1 ws
-  for ws in core . examples/acme eval/score eval/mutants run; do
+  for ws in core . examples/acme eval/score eval/mutants run cli/proofs; do
     jq --arg rev "$rev_old" '.packages += [
       {name:"cslib", type:"git", inherited:false, url:"https://github.com/leanprover/cslib", rev:$rev, inputRev:"v4.35.0"},
       {name:"stays", type:"git", inherited:false, url:"https://example.invalid/stays", rev:$rev, inputRev:"v4.34.0"},
@@ -556,7 +559,7 @@ case_discovery() {
   cd "$fx"
   "$installer" --list >"$stubs/paths"
   tr '\0' '\n' <"$stubs/paths" | sort >"$stubs/got"
-  printf '%s\n' lean-toolchain {examples/acme,eval/{score,mutants,diff,extra,yaml-oracle},run}/lean-toolchain |
+  printf '%s\n' lean-toolchain {examples/acme,cli/proofs,eval/{score,mutants,diff,extra,yaml-oracle},run}/lean-toolchain |
     sort >"$stubs/want"
   cmp "$stubs/want" "$stubs/got"
   # The installer remains usable without a Lean compiler.
