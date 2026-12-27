@@ -1,0 +1,10 @@
+name = "acme"
+requiresModuleSystem = true
+
+[[require]]
+name = "mitos"
+path = "../../../.."
+
+[[lean_exe]]
+name = "extension"
+root = "Extension"

@@ -1,0 +1,29 @@
+# gRPC between services. A project turns it on with `use = ["grpc"]` in its mitos.toml.
+# These rows are all that Mitos knows about gRPC. A project writes its own rows in the same way.
+readers = ["go"]
+
+[[wire]]
+from = "code"
+follow = "uses"        # one function names another
+to = "code"
+
+[[wire]]
+from = "code"
+follow = "can-be"      # a method of an interface, and one that implements it
+to = "code"
+
+[[wire]]
+from = "code"
+follow = "sends"
+to = "operation"
+
+[[wire]]
+from = "operation"
+follow = "serves"
+back = true            # the link points from the code to the operation
+to = "code"
+
+[[point]]
+name = "operation"
+show = true            # an answer lists these first
+must_lead = true       # one that nobody serves, or nobody sends, is a finding

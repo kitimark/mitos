@@ -1,0 +1,82 @@
+module
+
+public section
+
+/-!
+# The files of a Git working tree, and what changed in it
+-/
+
+set_option autoImplicit false
+
+namespace Cli
+
+/-- Run a command and take its output. A failure is an error that shows what it printed. -/
+def sh (cmd : String) (args : Array String) (cwd : Option String := none)
+    (env : Array (String × Option String) := #[]) : IO String := do
+  let out ← IO.Process.output { cmd, args, cwd := cwd.map System.FilePath.mk, env }
+  if out.exitCode != 0 then
+    throw (.userError s!"{cmd} {" ".intercalate args.toList}: {out.stderr.trimAscii}")
+  return out.stdout
+
+def lines (s : String) : List String := (s.splitOn "\n").filter (· != "")
+
+/-- Remove `.` and `..` from a path relative to the root of the repository. -/
+def clean (path : String) : String :=
+  let ps := (path.splitOn "/").foldl (init := ([] : List String)) fun out p =>
+    if p == "" || p == "." then out else if p == ".." then out.drop 1 else p :: out
+  "/".intercalate ps.reverse
+
+def join (dir path : String) : String := clean (dir ++ "/" ++ path)
+
+/-- Whether `path` is below `dir`. The root is the empty name. -/
+def below (dir path : String) : Bool := dir == "" || path.startsWith (dir ++ "/")
+
+/-- `*` stands for a part of one name and `**` for any number of folders. A pattern ending in `/` means
+everything below. -/
+partial def globMatch (pattern path : String) : Bool :=
+  let pattern := if pattern.endsWith "/" then pattern ++ "**" else pattern
+  go (pattern.splitOn "/") (path.splitOn "/")
+where
+  go : List String → List String → Bool
+    | [], [] => true
+    | ["**"], _ :: _ => true
+    | "**" :: ps, [] => go ps []
+    | "**" :: ps, x :: xs => go ps (x :: xs) || go ("**" :: ps) xs
+    | p :: ps, x :: xs => name p.toList x.toList && go ps xs
+    | _, _ => false
+  name : List Char → List Char → Bool
+    | [], [] => true
+    | '*' :: ps, [] => name ps []
+    | '*' :: ps, x :: xs => name ps (x :: xs) || name ('*' :: ps) xs
+    | p :: ps, x :: xs => p == x && name ps xs
+    | _, _ => false
+
+#guard globMatch "eval/mutants/cases*/**" "eval/mutants/cases-json/a/Refute.lean"
+#guard globMatch "docs/" "docs/a/b.md"
+#guard globMatch "**/*.md" "README.md"
+#guard !globMatch "*.md" "docs/a.md"
+#guard clean "eval/score/../../run" == "run"
+
+def root : IO String := return (← sh "git" #["rev-parse", "--show-toplevel"]).trimAscii.copy
+
+/-- Tracked files and new ones that Git does not ignore, without those that were deleted. -/
+def files (root : String) : IO (List String) := do
+  let all := lines (← sh "git" #["-c", "core.quotePath=false", "ls-files", "-co", "--exclude-standard"] root)
+  all.eraseReps.filterM fun f => return !(← System.FilePath.isDir s!"{root}/{f}") && (← System.FilePath.pathExists s!"{root}/{f}")
+
+/-- What the working tree changes since it left `base`: committed, not committed and new files. A renamed
+file counts under both names, because what used the old one may break. -/
+def changed (root base : String) : IO (List String) := do
+  let since := (← sh "git" #["merge-base", base, "HEAD"] root).trimAscii.copy
+  let diff := lines (← sh "git" #["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", since] root)
+  let new := lines (← sh "git" #["-c", "core.quotePath=false", "ls-files", "-o", "--exclude-standard"] root)
+  return (diff ++ new).eraseDups
+
+/-- The first of the usual names of the main branch that exists. -/
+def defaultBase (root : String) : IO String := do
+  for b in ["origin/HEAD", "origin/main", "origin/master", "main", "master"] do
+    if (← IO.Process.output { cmd := "git", args := #["rev-parse", "--verify", "-q", b], cwd := some root }).exitCode == 0 then
+      return b
+  return "HEAD"
+
+end Cli
