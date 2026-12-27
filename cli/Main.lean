@@ -4,15 +4,15 @@ import Cli.Show
 
 open Cli
 
-def usage : String := "mitos-next: which checks can a change to a Lean project break?
+def usage : String := "mitos: which checks can a change to a Lean project break?
 
-  mitos-next checks [<file>...] [--base <branch>] [--json] [--all]
+  mitos checks [<file>...] [--base <branch>] [--json] [--all]
       The checks that the given files can affect. Without files: all that changed since the main branch.
-  mitos-next run '<command>'
+  mitos run '<command>'
       Run a check from the root of the repository, and remember if it passed on these exact files.
-  mitos-next setup [--force]
+  mitos setup [--force]
       Draft mitos.toml from CI and install the skill for agents. It never replaces a mitos.toml.
-  mitos-next doctor
+  mitos doctor
       What the tool cannot read here, and which Lean files no check builds.
 
 `checks` exits 0 when the answer is complete, 3 when it is open, and 1 on an error."
@@ -62,4 +62,4 @@ def main (args : List String) : IO UInt32 := do
     | ["doctor"] => doctor (← root)
     | ["--help"] | ["help"] | [] => IO.println usage; return 0
     | _ => IO.eprintln usage; return 1
-  catch e => IO.eprintln s!"mitos-next: {e}"; return 1
+  catch e => IO.eprintln s!"mitos: {e}"; return 1

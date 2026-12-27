@@ -1,5 +1,5 @@
-# The checks of Mitos, for `mitos-next checks`. docs/process.md, "What runs where", explains each of them.
-# `mitos-next setup` says what the keys mean.
+# The checks of Mitos, for `mitos checks`. docs/process.md, "What runs where", explains each of them.
+# `mitos setup` says what the keys mean.
 
 skip = ["research_notes/", "LICENSE", ".gitignore", "**/.gitignore", ".gitattributes"]
 
@@ -169,9 +169,9 @@ when = "every pull request"
 reads = [".claude/**", ".agents/**", "AGENTS.md", "CLAUDE.md"]
 
 [[check]]
-run = "next/test.sh"
+run = "cli/test.sh"
 when = "Not in CI. The package is an experiment"
 pr = false
-package = "next"
+package = "cli"
 targets = ["@default", "Mitos", "Cli"]
-reads = ["next/**", "mitos.toml"]
+reads = ["cli/**", "mitos.toml"]

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tests of mitos-next on small repositories that it makes in a temporary folder. Lake is the second tool:
+# Tests of mitos on small repositories that it makes in a temporary folder. Lake is the second tool:
 # what the answer says is built has to be what `lake build` writes.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-lake --dir "$here" build --wfail mitos-next Mitos Cli > /dev/null
-bin=$here/.lake/build/bin/mitos-next
+lake --dir "$here" build --wfail mitos Mitos Cli > /dev/null
+bin=$here/.lake/build/bin/mitos
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 n=0
@@ -34,10 +34,10 @@ want 3 "a draft is open" "$bin" checks a/A/Base.lean
 has "OPEN"; has "a draft"; has "lake --dir a build"; has "lake --dir b test"; has "lake --dir b build"; has "lake --dir c build"; hasnt "NO PULL REQUEST"
 ok "without a table, the checks come from CI and the packages, and the answer is open"
 
-want 0 "setup" "$bin" setup; has "written  mitos.toml"; has "written  .claude/skills/mitos-next/SKILL.md"
-echo mine >> .claude/skills/mitos-next/SKILL.md
-want 0 "setup again" "$bin" setup; has "kept     mitos.toml"; has "it differs"; grep -q mine .claude/skills/mitos-next/SKILL.md || fail "setup replaced a changed file"
-want 0 "setup by force" "$bin" setup --force; has "kept     mitos.toml"; ! grep -q mine .claude/skills/mitos-next/SKILL.md || fail "--force kept the file"
+want 0 "setup" "$bin" setup; has "written  mitos.toml"; has "written  .claude/skills/mitos/SKILL.md"
+echo mine >> .claude/skills/mitos/SKILL.md
+want 0 "setup again" "$bin" setup; has "kept     mitos.toml"; has "it differs"; grep -q mine .claude/skills/mitos/SKILL.md || fail "setup replaced a changed file"
+want 0 "setup by force" "$bin" setup --force; has "kept     mitos.toml"; ! grep -q mine .claude/skills/mitos/SKILL.md || fail "--force kept the file"
 want 3 "a written draft is open" "$bin" checks a/A/Base.lean
 ok "setup writes a draft, keeps what a person changed, and the draft stays open"
 

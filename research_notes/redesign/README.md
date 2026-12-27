@@ -114,7 +114,7 @@ Paths written in text were not read. For the 22 wide changes it says little more
 
 ## Step 1, as built
 
-The owner said yes on 27 Dec 2026 to the smaller claim, tried first on Mitos's own source. [`next/`](../../next/) has the command
+The owner said yes on 27 Dec 2026 to the smaller claim, tried first on Mitos's own source. [`cli/`](../../cli/) has the command
 line tool, the skill and `setup`. On the trees from before the three misses it names the file that broke:
 
 | Miss | Check | Place of the broken file in its list |
@@ -128,7 +128,7 @@ It takes about a second. It also runs on Batteries, Aesop and Cslib without a ta
 **A small trial with agents** (the change of #1656, on the tree from before it, two agents for each side, one model). All four
 found the same broken files. The two with the tool used 103,500 tokens on average, and the two without it 133,500. The two
 without it also found nightly steps that the tool's `COMPLETE` had left out. That fault is fixed for programs that Lake built, and
-[open for scripts](../../next/IMPROVEMENTS.md). **So the tool does not find more when an agent is asked this question.** Whether it
+[open for scripts](../../cli/IMPROVEMENTS.md). **So the tool does not find more when an agent is asked this question.** Whether it
 helps an agent that was not asked, which is how the three misses happened, is still to be measured in step 2.
 
 ## Another language, another protocol
@@ -144,7 +144,7 @@ recogniser for its generated code.
 | `core`: rules, modules, responder, their proofs | Replaced by the modules above, after step 4 |
 | `core`: snapshot, spans, checks against Git | Kept in spirit: a ledger file for each reader and unit, at pinned blobs |
 | `core`: JSON | Kept for as long as it is the smallest way to a tested form |
-| `examples/acme`: `GoGrpcStub`, `ProtoRpc`, `GhaUses`, `GoEnv`, `DeployBinding` | Run as readers. No capability goes without the owner's word |
+| `examples/acme`: `GoGrpcStub`, `ProtoRpc`, `GhaUses`, `GoEnv`, `DeployBinding` | Run as readers, or deleted once a tool answers the same question |
 | `examples/acme`: `GoGrpcClient`, `GoGrpcConn`, `GoGrpcServer`, `GoImport`, `GoMod`, `LeanImport` | Retire when a tool does at least as well on their labels |
 | `gate`: acceptance, lint, cheats | Shrinks with the plugins that it accepts |
 | `gate`: sandbox, workflow, CI selection, Land | Stay. The CI tables become a reader's input |
@@ -160,11 +160,13 @@ recogniser for its generated code.
 | 1. `mitos checks`, with real readers for Lake and the CI tables. It also prints which of the named checks have not run on this tree | It misses one of the three cases, or a script that builds all packages is quick enough. Then ship the script |
 | 2. For agents: the time to be fresh after an edit, a size limit, one MCP tool. Ordinary tasks, five agents for each cell | Median input tokens are not below plain search with answers as good |
 | 3. Go and gRPC on the 481 calls, with a second tool for each relation | A complete answer is wrong and no hole can be stated for it, or under half the calls get an operation |
-| 4. Move the dependency questions, then delete | A labelled answer differs and nobody can explain it |
+| 4. Move the dependency questions, and delete the old ones in the same change | A labelled answer differs and nobody can explain it |
 | 5. A TypeScript or Java reader | The core has to change |
 | 6. HTTP | Few routes in real code are literal enough to name |
 
-Steps 1 to 3 remove nothing. **Step 3 needs the owner's yes** to the changes above.
+**Breaking changes are accepted** (the owner, 27 Dec 2026: the project is experimental and nobody uses it). So a step deletes what
+it replaces in the same change. Nothing is kept side by side, and no old name or file format is supported. What stays is the
+labelled test data, because it shows whether the new answer is right.
 
 **It is wrong if** most real answers are open, if agents still recheck complete ones, or if a new language changes `Walk` or
 `Answer`. None of these has been measured.

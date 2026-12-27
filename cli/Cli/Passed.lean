@@ -19,7 +19,7 @@ def treeOf (root : String) : IO String := IO.FS.withTempDir fun tmp => do
   return (← sh "git" #["write-tree"] root env).trimAscii.copy
 
 def passedFile (root : String) : IO String :=
-  return (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-next-passed"] root).trimAscii.copy
+  return (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-passed"] root).trimAscii.copy
 
 def passed (root : String) : IO (List String) := do
   let file ← passedFile root

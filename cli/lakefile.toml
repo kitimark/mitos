@@ -1,5 +1,5 @@
-name = "mitos-next"
-defaultTargets = ["mitos-next"]
+name = "mitos"
+defaultTargets = ["mitos"]
 
 [leanOptions]
 warningAsError = true
@@ -13,5 +13,5 @@ name = "Cli"
 globs = ["Cli.+"]
 
 [[lean_exe]]
-name = "mitos-next"
+name = "mitos"
 root = "Main"

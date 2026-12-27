@@ -83,7 +83,7 @@ def Table.drafted (ps : List Package) (uses : List Use) : Table :=
 def Table.toToml (t : Table) : String :=
   let q (s : String) := Lake.Toml.ppString s
   let list (xs : List String) := "[" ++ ", ".intercalate (xs.map q) ++ "]"
-  let head := "# The checks of this project, for `mitos-next checks`.\n#\n" ++
+  let head := "# The checks of this project, for `mitos checks`.\n#\n" ++
     "# run      the command, from the root of the repository. `lake --dir <package> build` already says\n" ++
     "#          which package and targets it builds. `package` and `targets` say it for other commands.\n" ++
     "# when     when CI runs it, in your words\n" ++

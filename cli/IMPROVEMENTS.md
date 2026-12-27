@@ -1,4 +1,4 @@
-# Improvements found while building and using mitos-next
+# Improvements found while building and using mitos
 
 Each entry is written to become one issue. None is open yet.
 
@@ -6,8 +6,8 @@ Each entry is written to become one issue. None is open yet.
 
 1. **No check compiles `eval/score/GoImportProbe.lean` or `GoImportProfile.lean`.** They are optional diagnostics that
    `GoImportProfile.md` explains, so a change to what they import can break them unseen. Build them in a lane, or delete them.
-   Found by `mitos-next doctor`.
-2. **No pull request compiles a mutant case.** #1656 broke one, and #1667 repaired it after the nightly. `mitos-next checks
+   Found by `mitos doctor`.
+2. **No pull request compiles a mutant case.** #1656 broke one, and #1667 repaired it after the nightly. `mitos checks
    core/Mitos/Core/Snapshot/Record.lean` names that very file first. A pull request could run only the cases that it reaches.
    Measure the time first: the snapshot cases took 1,044 s together in #1667.
 

@@ -1,20 +1,21 @@
-# mitos-next
+# mitos
 
-**I changed this file. What do I have to build and test?** `mitos-next` answers that for a Lean project. It follows imports
+**I changed this file. What do I have to build and test?** `mitos` answers that for a Lean project. It follows imports
 across every Lake package of the repository, and says which checks no pull request runs.
 
-This is an experiment: step 1 of [the redesign](../research_notes/redesign/README.md). It takes nothing away from Mitos.
+This is an experiment: step 1 of [the redesign](../research_notes/redesign/README.md). It is the new `mitos`. The
+old one in `run/` goes away as its questions move here. Nobody uses either yet, so names and files can change without notice.
 
 ## Use it
 
 ```bash
-next/install.sh             # builds in seconds, without Mathlib, into ~/.local/bin
+cli/install.sh             # builds in seconds, without Mathlib, into ~/.local/bin
 cd <your Lean project>
-mitos-next setup            # drafts mitos.toml from CI, and installs a skill for agents
-mitos-next checks           # everything that changed since the main branch
-mitos-next checks A/B.lean  # one file, also before you edit it
-mitos-next run 'lake test'  # run a check, and remember that it passed on these files
-mitos-next doctor           # what it cannot read, and the Lean files that no check builds
+mitos setup            # drafts mitos.toml from CI, and installs a skill for agents
+mitos checks           # everything that changed since the main branch
+mitos checks A/B.lean  # one file, also before you edit it
+mitos run 'lake test'  # run a check, and remember that it passed on these files
+mitos doctor           # what it cannot read, and the Lean files that no check builds
 ```
 
 An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the

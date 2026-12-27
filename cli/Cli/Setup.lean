@@ -26,7 +26,7 @@ def setup (root : String) (force : Bool) : IO Unit := do
   if !f.written then discard <| place root "mitos.toml" f.table.toToml false
   else IO.println "  kept     mitos.toml"
   let dirs := [".claude/skills"] ++ (if ← System.FilePath.pathExists s!"{root}/.agents" then [".agents/skills"] else [])
-  for d in dirs do discard <| place root s!"{d}/mitos-next/SKILL.md" skillText force
+  for d in dirs do discard <| place root s!"{d}/mitos/SKILL.md" skillText force
 
 /-- What the tool cannot see in this project. -/
 def doctor (root : String) : IO UInt32 := do

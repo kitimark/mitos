@@ -89,7 +89,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
     headers.filterMap fun h => if unit h.file == u then h.bad.map (⟨some [h.file], none, s!"Lean could not read the imports of {h.file}: {·}"⟩) else none
   let buildHoles : List Hole :=
     (if table.draft then [⟨none, none, "the list of checks is a draft that nobody has read. " ++
-      if written then "Read mitos.toml, then delete `draft = true`" else "`mitos-next setup` writes it to mitos.toml"⟩] else []) ++
+      if written then "Read mitos.toml, then delete `draft = true`" else "`mitos setup` writes it to mitos.toml"⟩] else []) ++
     packages.filterMap (fun p => p.bad.map fun e => ⟨none, none, s!"Lake could not read {p.label}: {e}"⟩) ++
     work.flatMap (fun (c, b) => b.unknown.map fun n => ⟨some [c.run], none, s!"`{c.run}` names {n}, which no lakefile defines"⟩) ++
     missing.map fun u => ⟨some [u.command.show], none, s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list"⟩
