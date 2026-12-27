@@ -75,6 +75,25 @@ This is an upper bound on what links can find. It uses the links of today, and i
 a link would name needlessly. A mistake of `ileanfacts.py` had left out `gate/` and `gate-test/`, which are the
 folders that change most. It now reads `srcDir`.
 
+## Names that a change leaves behind
+
+`deadnames.py` asks which docs, comments, tests and mutant cases still mention a Lean name or a file that a change
+removes. It reads source text, so it needs no build. One change takes about 2 s, and 399 commits of `main`
+(2026-12-12 to 12-26) take about 50 s.
+
+**Result: not worth a check.** 112 commits removed a name or a file, and 1,689 mentions were left. 1,648 are in task
+notes, run records, reports, plans and data pinned to an old commit. One reader judged the other 41, in 17 commits:
+
+- None is a clear mistake. They are example paths in tests, comments that say what a thing replaced, and labels
+  about an old commit.
+- 34 are still on `main`. The other 7 went with later changes. One of them, a fixture that names
+  `gate-tests.py`, went in a cleanup of rules for scripts that are gone (#1497).
+- `--unknown` lists full names that nothing declares, whoever removed them. All 157 outside history and pinned
+  data are names that tests or docs made up, or limits of the parser, or already in the 41.
+
+The replay sees only what was merged. Reviewers did find dead names inside pull requests, and those versions are
+squashed away, so it does not show how much earlier the check would have found them.
+
 ## Agents
 
 `agents.py` gives fresh agents the same question with search only, with today's Mitos, or with
