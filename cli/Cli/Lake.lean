@@ -1,5 +1,6 @@
 module
 
+public import Lean.Data.Position
 public import Lean.Parser.Extension
 public import Lake.Toml.Load
 public import Std.Data.HashSet
@@ -61,6 +62,12 @@ def parseToml (name text : String) : IO (Except String Table) := do
   match ← (Lake.Toml.loadToml (Lean.Parser.mkInputContext text name)).toBaseIO with
   | .ok t => return .ok t
   | .error e => return .error ("; ".intercalate (← e.toList.mapM fun m => return (← m.toString).trimAscii.copy))
+
+/-- The line of a value, from 1, or 0 if there is none. -/
+def lineOf (text : String) (t : Table) (k : Lean.Name) : Nat :=
+  match (t.find? k).bind (·.ref.getPos?) with
+  | some p => ((Lean.FileMap.ofString text).toPosition p).line
+  | none => 0
 
 def Package.ofToml (dir : String) (t : Table) : Package :=
   let src := join dir ((str? t `srcDir).getD "")

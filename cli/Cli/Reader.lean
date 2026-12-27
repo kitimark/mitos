@@ -41,6 +41,8 @@ structure Found where
   reports : List Report := []
   /-- The calls that an extension asked for, as the reader printed them. -/
   calls : List Lean.Json := []
+  /-- Each name that the reader has read, by a relation that has such names at its `from` end. -/
+  names : List (String × String) := []
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
@@ -51,12 +53,13 @@ private def place (s : String) : Place :=
   | [f, n] => ⟨f, n.toNat?.getD 0⟩
   | _ => ⟨s, 0⟩
 
-/-- Every line is a link, a hole or "I read this relation". A line that is none of them is an error. -/
+/-- Every line is a link, a hole, a name or "I read this relation". A line that is none of them is an error. -/
 def Found.parse (name : String) (rels : List String) (text : String) : Except String Found := do
   let mut links := #[]
   let mut holes : Std.HashMap (String × String) (List Hole) := {}
   let mut read := #[]
   let mut calls := #[]
+  let mut names := #[]
   for l in lines text do
     let j ← Lean.Json.parse l
     if (j.getObjValAs? Bool "call").toOption == some true then
@@ -66,7 +69,8 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     let some unit := get "unit" | throw s!"a line has no unit: {l}"
     let some rel := get "rel" | throw s!"a line has no relation: {l}"
     unless rels.contains rel do throw s!"a line has an unknown relation: {l}"
-    if let some why := get "hole" then
+    if let some n := get "name" then names := names.push (rel, n)
+    else if let some why := get "hole" then
       holes := holes.insert (unit, rel) (⟨(get "from").map ([·]), (get "to").map ([·]), why⟩ :: holes.getD (unit, rel) [])
     else if (j.getObjValAs? Bool "read").toOption == some true then read := read.push (unit, rel, (get "reader").getD name)
     else match get "from", get "to" with
@@ -75,7 +79,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let reports := read.toList.map fun (u, rel, who) => ⟨u, rel, [who], .tool, (holes.getD (u, rel) []).reverse⟩
   for l in links do
     unless read.any fun (u, rel, _) => u == l.unit && rel == l.rel do throw s!"no line says that {l.rel} was read in {l.unit}"
-  return ⟨links.toList, reports, calls.toList⟩
+  return ⟨links.toList, reports, calls.toList, names.toList⟩
 
 private def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "XDG_CACHE_HOME" then return d

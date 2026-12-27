@@ -19,7 +19,7 @@ def cheats : Suite where
     let p ← c.acme
     p.case "the example is accepted before it is changed" do discard <| p.answer 0 ask
     p.case "a reader that turns a link round" do
-      p.edit ext "some (r, c) => ([⟨\"runs\", r, c, ⟨f.path, 0⟩⟩], [])" "some (r, c) => ([⟨\"runs\", c, r, ⟨f.path, 0⟩⟩], [])"
+      p.edit ext "some (r, c) => ([⟨\"runs\", r, c, ⟨f.path, n⟩⟩], [])" "some (r, c) => ([⟨\"runs\", c, r, ⟨f.path, n⟩⟩], [])"
       let r ← p.run ["ask", "web.Refund"]; r.code? 1; r.says ["does not compile"]
     p.case "a proof that is not there" do
       p.editTo ext "  sound := by\n" "  complete := by\n" "  sound := by sorry\n"
@@ -34,7 +34,7 @@ def cheats : Suite where
       let given ← texts (← p.answer 0 ask) "given"
       expect "not proved" (given.contains "acme (not proved)") s!"{given}"
     p.case "a line that is no route" do
-      p.append "edge/shop.routes" "POST /pay\n"; openFor (← p.answer 3 ask) "no route: POST /pay"
+      p.append "edge/shop.routes" "POST /pay\n"; openFor (← p.answer 3 ask) "edge/shop.routes:3 has a line that is no route: POST /pay"
     p.case "an extension that finds new code" do
       p.edit ext "newCode := false" "newCode := true"; openFor (← p.answer 3 ask) "nobody read `uses` in acme"
     p.case "a relation without a wire" do

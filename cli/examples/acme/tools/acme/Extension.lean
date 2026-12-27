@@ -23,8 +23,8 @@ inductive Means (i : Input) : Fact → Prop where
   /-- `b.Subscribe("t", f)` lets f handle t. -/
   | handles (c : Call) (t f : String) : c ∈ i.calls → c.callee = "bus.Client.Subscribe" →
       c.args = [.text t, .name f] → Means i ⟨"handles", f, t, c.place⟩
-  | runs (f : File) (l r c : String) : f ∈ i.files → l ∈ f.text.splitOn "\n" → blank l = false →
-      route l = some (r, c) → Means i ⟨"runs", r, c, ⟨f.path, 0⟩⟩
+  | runs (f : File) (l r c : String) (n : Nat) : f ∈ i.files → (l, n) ∈ (f.text.splitOn "\n").zipIdx 1 → blank l = false →
+      route l = some (r, c) → Means i ⟨"runs", r, c, ⟨f.path, n⟩⟩
 
 /-! How it is read, and the proof. -/
 
@@ -40,14 +40,14 @@ def ofCall (c : Call) : List Fact × List Gap :=
     | _ => ([], [⟨"handles", none, none, s!"{at_} subscribes in a way that is not read"⟩])
   else ([], [])
 
-def ofLine (f : File) (l : String) : List Fact × List Gap :=
+def ofLine (f : File) (l : String) (n : Nat) : List Fact × List Gap :=
   if blank l then ([], []) else
     match route l with
-    | some (r, c) => ([⟨"runs", r, c, ⟨f.path, 0⟩⟩], [])
-    | none => ([], [⟨"runs", none, none, s!"{f.path} has a line that is no route: {l}"⟩])
+    | some (r, c) => ([⟨"runs", r, c, ⟨f.path, n⟩⟩], [])
+    | none => ([], [⟨"runs", none, none, s!"{f.path}:{n} has a line that is no route: {l}"⟩])
 
 def parts (i : Input) : List (List Fact × List Gap) :=
-  i.calls.map ofCall ++ i.files.flatMap fun f => (f.text.splitOn "\n").map (ofLine f)
+  i.calls.map ofCall ++ i.files.flatMap fun f => ((f.text.splitOn "\n").zipIdx 1).map fun (l, n) => ofLine f l n
 
 def extension : Proved where
   name := "acme"
@@ -60,7 +60,7 @@ def extension : Proved where
   sound := by
     intro i f hf
     simp only [parts, List.flatMap_append, List.mem_append, List.mem_flatMap, List.mem_map] at hf
-    rcases hf with ⟨_, ⟨c, hc, rfl⟩, h⟩ | ⟨_, ⟨g, hg, l, hl, rfl⟩, h⟩
+    rcases hf with ⟨_, ⟨c, hc, rfl⟩, h⟩ | ⟨_, ⟨g, hg, ⟨l, n⟩, hl, rfl⟩, h⟩
     · unfold ofCall at h
       split at h
       · split at h <;> simp at h
@@ -73,7 +73,7 @@ def extension : Proved where
       split at h
       · simp at h
       · split at h <;> simp at h
-        subst h; exact .runs g l _ _ hg hl (by simpa using ‹¬ blank l = true›) ‹_›
+        subst h; exact .runs g l _ _ n hg hl (by simpa using ‹¬ blank l = true›) ‹_›
   complete := by
     intro i f hf
     left
@@ -81,6 +81,6 @@ def extension : Proved where
     cases hf with
     | publishes c t rest hc hn ha => exact .inl ⟨_, ⟨c, hc, rfl⟩, by simp [ofCall, hn, ha]⟩
     | handles c t f hc hn ha => exact .inl ⟨_, ⟨c, hc, rfl⟩, by simp [ofCall, hn, ha]⟩
-    | runs g l r c hg hl hb hr => exact .inr ⟨_, ⟨g, hg, l, hl, rfl⟩, by simp [ofLine, hb, hr]⟩
+    | runs g l r c n hg hl hb hr => exact .inr ⟨_, ⟨g, hg, (l, n), hl, rfl⟩, by simp [ofLine, hb, hr]⟩
 
 def main := extension.main

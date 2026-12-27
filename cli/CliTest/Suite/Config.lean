@@ -26,7 +26,7 @@ def config : Suite where
     let c ← load (wire ++ "back = true\n[[point]]\nname = \"b\"\nshow = true\n[[link]]\nrel = \"r\"\nfrom = \"x\"\nto = \"y\"\n[[rule]]\nsays = \"s\"\nfrom = \"x\"\nnever = [\"y\"]\n")
     expectEq "a wire" (c.wires.map fun w => (w.source, w.rel, w.back, w.target)) [("a", "r", true, "b")]
     expectEq "a point" (c.points.map fun p => (p.name, p.main, p.mustLead)) [("b", true, false)]
-    expectEq "a link without a place is at the file" (c.links.map (·.place)) ["mitos.toml"]
+    expectEq "a link knows its own line" (c.links.map fun l => (l.place, l.row)) [(none, ⟨"mitos.toml", 11⟩)]
     expectEq "a rule" (c.rules.map fun r => (r.says, r.never, r.must)) [("s", ["y"], [])]
     let g ← load "use = [\"grpc\"]\n"
     expectEq "gRPC brings its reader" g.readers ["go"]; expectEq "and its wires" (g.wires.map (·.rel)) ["uses", "can-be", "sends", "serves"]

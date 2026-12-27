@@ -25,6 +25,19 @@ structure Wired where
 /-- The unit of the links that a person wrote. -/
 private def byHand := "mitos.toml"
 
+private def _root_.Mitos.Place.text (p : Place) : String := if p.line == 0 then p.path else s!"{p.path}:{p.line}"
+
+/-- The kinds of thing at one end of a relation. -/
+private def kindsAt (wires : List Wire) (rel : String) (e : End) : List String :=
+  (wires.filter (·.rel == rel)).map fun w => if (e == .src) == w.back then w.target else w.source
+
+/-- Look up both ends of a link that no reader of code found. A kind of thing that nobody lists cannot be checked. -/
+private def slip (wires : List Wire) (listed : Std.HashSet String) (known : Std.HashSet (String × String))
+    (row : Link → Place) (l : Link) : Option Hole :=
+  let lost (e : End) := (kindsAt wires l.rel e).filter fun k => listed.contains k && !known.contains (k, (l.near e).headD "")
+  let named := [End.src, .dst].filterMap fun e => (lost e).head?.map fun k => s!"names {k} {(l.near e).headD ""}, which is not there"
+  l.slip (fun e _ => (lost e).isEmpty) s!"{(row l).text} {" and ".intercalate named}"
+
 /-- The readers that the wiring needs and the links of the file, as one ledger. -/
 def wired (root : String) (use : List String) : IO Wired := do
   let file := s!"{root}/mitos.toml"
@@ -56,13 +69,32 @@ def wired (root : String) (use : List String) : IO Wired := do
     (units.flatMap fun u => (w.rels.filter (!has u ·)).map fun r => ⟨u, r, names, .tool, []⟩) ++
       if w.newCode then [] else (rels.filter (!w.rels.contains ·)).map fun r => ⟨w.name, r, [], .tool, []⟩
   let filled := wrote.flatMap fun (w, f) => about w f
-  found := found ++ wrote.map (·.2)
+  -- The names that readers of code know. What they lead to themselves is there, also outside of the repository.
+  let kinds := c.wires.foldl (init := (∅ : Std.HashMap String (List String × List String))) fun m w =>
+    m.insert w.rel (kindsAt c.wires w.rel .src, kindsAt c.wires w.rel .dst)
+  let read := found
+  let listed := read.foldl (init := (∅ : Std.HashSet String)) fun s f =>
+    f.names.foldl (fun s (rel, _) => s.insertMany (kinds.getD rel ([], [])).1) s
+  let known := read.foldl (init := (∅ : Std.HashSet (String × String))) fun s f =>
+    let s := f.names.foldl (fun s (rel, n) => (kinds.getD rel ([], [])).1.foldl (fun s k => s.insert (k, n)) s) s
+    f.links.foldl (fun s l => let (a, b) := kinds.getD l.rel ([], [])
+      b.foldl (fun s k => s.insert (k, l.dst.headD "")) (a.foldl (fun s k => s.insert (k, l.src.headD "")) s)) s
+  let slipOf := slip c.wires listed known
+  found := found ++ wrote.map fun (_, f) => { f with reports := f.reports.map fun r =>
+    { r with holes := r.holes ++ (f.links.filter fun l => l.unit == r.unit && l.rel == r.rel).filterMap (slipOf (·.place)) } }
   let units := ((found.flatMap (·.reports)).map (·.unit)).eraseDups
-  let hand := c.links.map fun l => (⟨byHand, l.rel, [l.src], [l.dst], ⟨l.place, 0⟩, "mitos.toml"⟩ : Link)
+  let hand := c.links.map fun l => (⟨byHand, l.rel, [l.src], [l.dst], (l.place.map (⟨·, 0⟩)).getD l.row, "mitos.toml"⟩ : Link)
+  -- A question can also start at a name that is not there. Nobody knows what it leads to.
+  let lost := (hand ++ wrote.flatMap (·.2.links)).flatMap fun l => [End.src, .dst].flatMap fun e =>
+    ((kindsAt c.wires l.rel e).map (·, (l.near e).headD "")).filter fun x => listed.contains x.1 && !known.contains x
+  let from_ (r : String) := lost.eraseDups.flatMap fun (k, n) => (c.wires.filter fun w => w.rel == r && w.source == k).map fun w =>
+    let why := s!"no {k} is named {n}"
+    (if w.back then ⟨none, some [n], why⟩ else ⟨some [n], none, why⟩ : Hole)
+  let slips := (c.links.zip hand).filterMap fun (l, h) => (slipOf (fun _ => l.row) h).map (l.rel, ·)
   -- The file speaks for its own links. For a relation that is complete, it speaks for every unit.
   let mine := rels.map fun r =>
     let used := c.complete.contains r || c.links.any (·.rel == r)
-    (⟨byHand, r, if used then ["mitos.toml"] else [], .person, []⟩ : Report)
+    (⟨byHand, r, if used then ["mitos.toml"] else [], .person, (slips.filter (·.1 == r)).map (·.2) ++ from_ r⟩ : Report)
   let vouched := units.flatMap fun u => c.complete.map fun r => (⟨u, r, ["mitos.toml"], .person, []⟩ : Report)
   let links := found.flatMap (·.links) ++ hand
   let ends (l : Link) (w : Wire) := let (a, b) := if w.back then (l.dst, l.src) else (l.src, l.dst)
@@ -115,7 +147,6 @@ def Wired.walk (w : Wired) (start : String × String) (back : Bool) : IO Walked 
   return { start, back, answer := a, doubts, given, stuck }
 
 private def many (n : Nat) (one : String) : String := s!"{n} {one}{if n == 1 then "" else "s"}"
-private def _root_.Mitos.Place.text (p : Place) : String := if p.line == 0 then p.path else s!"{p.path}:{p.line}"
 
 /-- The first hop into each state. The search goes breadth first, so these make shortest ways. -/
 private def Walked.into (w : Walked) : Std.HashMap State Hop :=
