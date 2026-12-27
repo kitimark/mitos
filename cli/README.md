@@ -95,7 +95,8 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 
 `Mitos/` holds the types and the walk, with proofs in [`Mitos/Answer.lean`](Mitos/Answer.lean): an answer is true if its
 links are (`ask_sound`), it leaves nothing out if the reports are true (`ask_complete`), and it says "complete" exactly when
-nothing that the readers left open can add a step (`complete_iff`). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves what
+nothing that the readers left open can add a step (`complete_iff`). The program runs a faster form that is proved
+equal ([`ask_fast`](Mitos/Fast.lean)). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves what
 `[holds]` and `[BROKEN]` mean. [`Mitos/Extension.lean`](Mitos/Extension.lean)
 proves that a proved extension reports as an answer needs it (`Proved.accounted`). `Cli/` holds the readers and the printing. They are
 tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.

@@ -48,7 +48,7 @@ structure Hop where
   before : State
   link : Link
   after : State
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Hashable, Repr
 
 /-- What is true in the code, or a ledger's part of it. Everything below is about any such set. -/
 abbrev World := Link → Prop
