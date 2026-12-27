@@ -27,7 +27,7 @@ drafted `mitos.toml` and deleted `draft = true`. [The skill](skill/SKILL.md) exp
 |---|---|---|
 | Which file imports which | Lean (`lean --deps-json`), with no build | The answer is open |
 | What a build starts from | Lake's parser. A `lakefile.lean` is translated by `lake`, which runs it | The answer is open |
-| When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/` that the table lacks opens the answer |
+| When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
 | What changed | Git | Error |
 
 It runs your own project's `lake` and `lean`, like any build. Run it on other people's code only where you would build that code.
@@ -43,4 +43,4 @@ tested by [`test.sh`](test.sh) and not proved.
 
 - Follow a path that is only named in text. Use `rg`.
 - Say that something is broken. It says what can be.
-- See a CI command that is not `lake`, unless the table has it.
+- See a CI command of another kind, such as a script, unless the table has it. So `COMPLETE` is only as good as the table.

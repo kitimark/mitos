@@ -25,6 +25,7 @@ Run the narrow checks first. If nearly every check is listed, build the changed 
 
 ## What it does not know
 
+- A CI script that is neither `lake` nor a program built by it, if `mitos.toml` does not list it. When a check matters, look at the nightly workflow too.
 - A file that only names a path in text, such as a script or a document. Use `rg` for those.
 - Whether the break is real. It says what can be affected. The build says what is.
 

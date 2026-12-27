@@ -112,6 +112,25 @@ leads to no check. The four runs took 7 s together.
 **Limits:** imports come from a pattern and the CI rows were typed by hand. It names the command and not the file that breaks.
 Paths written in text were not read. For the 22 wide changes it says little more than "run everything".
 
+## Step 1, as built
+
+The owner said yes on 27 Dec 2026 to the smaller claim, tried first on Mitos's own source. [`next/`](../../next/) has the command
+line tool, the skill and `setup`. On the trees from before the three misses it names the file that broke:
+
+| Miss | Check | Place of the broken file in its list |
+|---|---|---|
+| #1461 | `lake --dir eval/score build` | 2 of 6 |
+| #1527 | `lake --dir eval/mutants test` | 1 and 3 of 27 |
+| #1656 | the snapshot mutant cases, nightly only | 1 of 13 |
+
+It takes about a second. It also runs on Batteries, Aesop and Cslib without a table, and says that it cannot read Mathlib's.
+
+**A small trial with agents** (the change of #1656, on the tree from before it, two agents for each side, one model). All four
+found the same broken files. The two with the tool used 103,500 tokens on average, and the two without it 133,500. The two
+without it also found nightly steps that the tool's `COMPLETE` had left out. That fault is fixed for programs that Lake built, and
+[open for scripts](../../next/IMPROVEMENTS.md). **So the tool does not find more when an agent is asked this question.** Whether it
+helps an agent that was not asked, which is how the three misses happened, is still to be measured in step 2.
+
 ## Another language, another protocol
 
 A language is a reader that writes `calls` and `can-be`. A protocol is an agreed name, with `sends` and `serves`. The sketch has a

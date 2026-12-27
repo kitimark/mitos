@@ -72,6 +72,9 @@ ok "a check can compile and read files that no lakefile names"
 echo '      - run: lake --dir a exe other' >> .github/workflows/ci.yml
 want 3 "a new CI command" "$bin" checks a/A.lean; has 'ci.yml:6 runs `lake --dir a exe other`'
 git checkout -q .github
+echo '      - run: b/.lake/build/bin/scan --all' >> .github/workflows/ci.yml
+want 3 "a program that Lake built" "$bin" checks a/A.lean; has 'ci.yml:6 runs `lake --dir b exe scan`'
+git checkout -q .github
 printf 'import\n' > a/A/Bad.lean
 want 3 "a header that Lean cannot read" "$bin" checks a/A.lean; has "a/A/Bad.lean"; rm a/A/Bad.lean
 cp b/lakefile.toml "$tmp/keep"; echo '[[' >> b/lakefile.toml

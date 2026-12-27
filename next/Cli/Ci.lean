@@ -1,6 +1,6 @@
 import Cli.Lake
 /-!
-# The `lake` commands that CI runs
+# The commands of Lake, and the programs built by it, that CI runs
 
 This is a plain text scan of `.github/`. It is the second look at the table of checks: a command that the
 table lacks opens every answer.
@@ -40,15 +40,24 @@ private partial def ofWords (dir : String) : List String → Option Command
     some ⟨dir, v, if v == "exe" then args.take 1 else if v == "build" then args else []⟩
   | [] => none
 
+/-- A program that Lake built and CI starts by its path, as in `run/.lake/build/bin/mitos scan`. -/
+private def ofPath (w : String) : Option Command :=
+  match (word w).splitOn ".lake/build/bin/" with
+  | [dir, exe] =>
+    -- A variable before the path, such as `$PWD/`, stands for the root, and so does `$(pwd)/`.
+    let dir := clean ("/".intercalate ((dir.splitOn "/").filter fun d => d == "." || d == ".." || isName d))
+    if isName exe && !exe.contains '/' then some ⟨dir, "exe", [exe]⟩ else none
+  | _ => none
+
 /-- Every `lake` command on a line. `cd x &&` before it names its folder. -/
 def commandsOf (line : String) : List Command :=
   let rec go (dir : String) : List String → List Command
     | [] => []
-    | [_] => []
+    | [a] => (ofPath a).toList
     | a :: b :: ws =>
       if word a == "cd" then go (clean (word b)) ws
       else if word a == "lake" then (ofWords dir (b :: ws)).toList ++ go dir (b :: ws)
-      else go dir (b :: ws)
+      else (ofPath a).toList ++ go dir (b :: ws)
   let line := line.trimAsciiStart.copy
   let label := ["#", "name:", "- name:", "description:"].any fun (p : String) => line.startsWith p
   if label then [] else go "" ((line.splitOn " ").filter (· != ""))
@@ -58,6 +67,9 @@ def commandsOf (line : String) : List Command :=
 #guard commandsOf "step \"run it (lake test)\" lake test -- --jobs 2" == [⟨"", "test", []⟩, ⟨"", "test", []⟩]
 #guard commandsOf "lake build --wfail \"${targets[@]}\"" == [⟨"", "build", []⟩]
 #guard commandsOf "# lake build" == []
+#guard commandsOf "run/.lake/build/bin/mitos scan --repos x" == [⟨"run", "exe", ["mitos"]⟩]
+#guard commandsOf "\"$PWD/.lake/build/bin/mitos-gate\" cheats" == [⟨"", "exe", ["mitos-gate"]⟩]
+#guard commandsOf "gate=$(pwd)/.lake/build/bin/mitos-gate" == [⟨"", "exe", ["mitos-gate"]⟩]
 #guard commandsOf "- name: lake test runs here" == []
 
 structure Use where

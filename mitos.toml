@@ -39,7 +39,7 @@ run = "lake test"
 when = "every pull request that changes the gate, tools, core or examples"
 builds = ["gate-test/**", "tools/**"]
 reads = ["gate/**", "core/Mitos/**", "examples/acme/**", "eval/cheats/**", "tests/contracts/**", ".github/**", "run/*.tsv"]
-also = ["lake test"]
+also = ["lake exe mitos-test", "lake exe mitos-bench"]
 
 [[check]]
 run = "lake exe mitos-gate accept --all --lint-only && lake exe mitos-gate accept --all --judge"
@@ -145,6 +145,18 @@ run = "lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir 
 when = "nightly only, about 17 minutes for the snapshot cases"
 pr = false
 builds = ["eval/mutants/cases-modules/**"]
+
+# The scan of the 13 pinned repositories, its report, `mitos verify --rescan` and `run/check-evidence.sh`.
+# It takes several steps, so `run` names the place to copy them from.
+[[check]]
+run = "the steps of job `diff` in .github/workflows/nightly.yml, from `mitos scan` to `check-evidence.sh`"
+when = "nightly only"
+pr = false
+package = "eval/score"
+targets = ["scan-report"]
+builds = ["run/Product.lean"]
+reads = ["run/check-evidence.sh", "run/*.tsv", "examples/acme/**"]
+also = ["lake --dir run exe mitos", "lake --dir eval/score exe scan-report"]
 
 [[check]]
 run = ".github/scripts/ci-lane.sh rules"
