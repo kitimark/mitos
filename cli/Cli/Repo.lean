@@ -1,5 +1,7 @@
 module
 
+public import Std.Data.HashSet
+
 public section
 
 /-!
@@ -17,6 +19,22 @@ def sh (cmd : String) (args : Array String) (cwd : Option String := none)
   if out.exitCode != 0 then
     throw (.userError s!"{cmd} {" ".intercalate args.toList}: {out.stderr.trimAscii}")
   return out.stdout
+
+/-- Reasons that differ only in their first word, such as a file, become one line. -/
+def alike (xs : List String) : List String := Id.run do
+  let kind (x : String) := " ".intercalate ((x.splitOn " ").drop 1)
+  let size := xs.foldl (init := (∅ : Std.HashMap String Nat)) fun m x => m.insert (kind x) (m.getD (kind x) 0 + 1)
+  let mut seen : Std.HashSet String := {}
+  let mut out := #[]
+  for x in xs do
+    let k := kind x
+    unless seen.contains k do
+      seen := seen.insert k
+      let n := size.getD k 1
+      out := out.push (if n == 1 then x else s!"{x} [{n - 1} more like this]")
+  return out.toList
+
+#guard alike ["a is new", "b is old", "c is new", "d"] == ["a is new [1 more like this]", "b is old", "d"]
 
 def lines (s : String) : List String := (s.splitOn "\n").filter (· != "")
 

@@ -19,7 +19,14 @@ def written : Suite where
     p.case "a link by hand" do
       let j ← p.answer 0 ["ask", "nightly"]
       expectEq "given" (← texts j "given") ["mitos.toml"]; expectEq "reached" (← reached j) ["job:backup"]; step j "backup" "crontab"
-      (← p.run ["ask", "nightly"]).says ["COMPLETE, given mitos.toml", "job backup  crontab"]
+      (← p.run ["ask", "nightly"]).says ["COMPLETE, given mitos.toml", "job nightly reaches 1 job.\n  backup  crontab"]
+    p.case "two ways that have a step in common" do
+      let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"{b} here\"\n"
+      let ends (a b : String) := (link a b).replace "starts" "ends"
+      p.append "mitos.toml" ("\n[[wire]]\nfrom = \"job\"\nfollow = \"ends\"\nto = \"mail\"\n\n[[point]]\nname = \"mail\"\nshow = true\n" ++
+        link "backup" "copy" ++ ends "copy" "ok" ++ ends "copy" "bad")
+      (← p.run ["ask", "nightly"]).says ["job nightly reaches 2 mail, 2 job.\n  backup  crontab\n    copy  copy here\n      mail ok  ok here\n      mail bad  bad here\n"]
+      expectEq "the JSON has each step" (← items (← p.answer 0 ["ask", "nightly"]) "hops").length 4
     p.case "a wrong key" do
       p.edit "mitos.toml" "\nat = " "\natt = "
       let r ← p.run ["ask", "nightly"]; r.code? 1; r.says ["unknown key att in a link"]

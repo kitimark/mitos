@@ -75,6 +75,9 @@ def lean : Suite where
       p.write "cases/Other.lean" "import Init\ndef x := 1\n"
       let j ← p.answer 3 ["ask", "Toy.alone", "--back"]
       openFor j "cases/Late.lean is not built"; openFor j "cases/Later.lean is not built"
+      let r ← p.run ["ask", "Toy.alone", "--back"]
+      r.says ["is not built [1 more like this]"]
+      expectEq "both are in the full answer" (((← p.run ["ask", "Toy.alone", "--back", "--all"]).out.splitOn "is not built").length) 3
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       -- What a built declaration uses does not depend on files that were not built.
       discard <| p.answer 0 ["ask", "Toy.big"]
