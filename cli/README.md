@@ -97,7 +97,7 @@ links are (`ask_sound`), it leaves nothing out if the reports are true (`ask_com
 nothing that the readers left open can add a step (`complete_iff`). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves that `--back` is
 the same question from the other end (`back_iff`), and what `[holds]` and `[BROKEN]` mean. [`Mitos/Extension.lean`](Mitos/Extension.lean)
 proves that a proved extension reports as an answer needs it (`Proved.accounted`). `Cli/` holds the readers and the printing. They are
-tested by [`test.sh`](test.sh) and [`test-ask.sh`](test-ask.sh), and not proved.
+tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.
 
 The proof needs only Lean's own library. Where Mathlib or CSLib would save real work, use them in a package of proofs that
 the program does not import, so that an install stays small.
