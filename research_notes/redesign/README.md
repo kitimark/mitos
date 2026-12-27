@@ -13,7 +13,8 @@ What has to build or run, and does a pull request run it?*
 ## Principles
 
 1. **Join with proofs. Read with the best tool, and name it in the answer.**
-2. **Silence is a hole.** A unit that nobody read, or that changed since, opens the answer. So does a dead end.
+2. **Silence is a hole.** A unit that nobody read, or that changed since, opens the answer. A dead end is
+   shown, not dropped.
 3. **A reader earns trust.** Its "I missed nothing" counts only after a second tool has checked it for that relation.
 4. **Questions, protocols and languages are data.** None of them adds a proof.
 5. **Languages meet only at names that both sides share**, such as `/repo.Service/Generate`.
