@@ -1,4 +1,8 @@
-import Mitos.Ledger
+module
+
+public import Mitos.Ledger
+
+@[expose] public section
 
 /-!
 # The steps of a question, and what they reach

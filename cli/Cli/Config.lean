@@ -1,5 +1,10 @@
-import Cli.Lake
-import Mitos.Wiring
+module
+
+public import Cli.Lake
+public import Mitos.Wiring
+
+public section
+
 /-!
 # What a project says about its own wiring
 

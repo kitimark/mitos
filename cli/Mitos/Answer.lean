@@ -1,5 +1,9 @@
-import Mitos.Index
-import Mitos.Walk
+module
+
+public import Mitos.Index
+public import Mitos.Walk
+
+@[expose] public section
 
 /-!
 # The checked answer, and what "complete" means

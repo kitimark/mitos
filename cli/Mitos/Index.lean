@@ -1,5 +1,9 @@
-import Std.Data.HashMap
-import Mitos.Ledger
+module
+
+public import Std.Data.HashMap
+public import Mitos.Ledger
+
+@[expose] public section
 
 /-!
 # Lookup of links by one end

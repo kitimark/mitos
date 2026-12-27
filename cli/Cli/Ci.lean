@@ -1,4 +1,10 @@
-import Cli.Lake
+module
+
+public import Cli.Lake
+meta import Cli.Repo
+
+public section
+
 /-!
 # The commands of Lake, and the programs built by it, that CI runs
 

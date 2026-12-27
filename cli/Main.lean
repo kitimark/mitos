@@ -1,7 +1,11 @@
-import Cli.Ask
-import Cli.Passed
-import Cli.Setup
-import Cli.Show
+module
+
+public import Cli.Ask
+public import Cli.Passed
+public import Cli.Setup
+public import Cli.Show
+
+public section
 
 open Cli
 

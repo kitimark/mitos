@@ -1,4 +1,8 @@
-import Mitos.Answer
+module
+
+public import Mitos.Answer
+
+@[expose] public section
 
 /-!
 # Wiring that a project writes, walked in both directions, and rules about it

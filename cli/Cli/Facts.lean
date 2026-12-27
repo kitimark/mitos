@@ -1,6 +1,11 @@
-import Mitos.Question
-import Cli.Imports
-import Cli.Table
+module
+
+public import Mitos.Question
+public import Cli.Imports
+public import Cli.Table
+
+public section
+
 /-!
 # The question "what do I have to check?", and its ledger
 

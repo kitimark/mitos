@@ -1,4 +1,9 @@
-import Mitos.Extension
+module
+
+public import Mitos.Extension
+
+@[expose] public section
+
 open Mitos
 
 /-! What a link means in this company. A reviewer reads this part only. -/

@@ -1,6 +1,11 @@
-import Cli.Passed
-import Lean.Data.Json
-import Mitos.Ledger
+module
+
+public import Cli.Passed
+public import Lean.Data.Json
+public import Mitos.Ledger
+
+public section
+
 /-!
 # The readers that come with Mitos and are not written in Lean
 

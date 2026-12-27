@@ -1,6 +1,12 @@
-import Lake.Toml.Load
-import Std.Data.HashSet
-import Cli.Repo
+module
+
+public import Lean.Parser.Extension
+public import Lake.Toml.Load
+public import Std.Data.HashSet
+public import Cli.Repo
+
+public section
+
 /-!
 # What a Lake package builds
 

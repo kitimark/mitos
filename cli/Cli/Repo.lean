@@ -1,3 +1,7 @@
+module
+
+public section
+
 /-!
 # The files of a Git working tree, and what changed in it
 -/

@@ -1,4 +1,8 @@
-import Mitos.Answer
+module
+
+public import Mitos.Answer
+
+@[expose] public section
 
 /-!
 # A question, which is only data

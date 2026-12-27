@@ -1,5 +1,10 @@
-import Lean.Data.Json
-import Cli.Lake
+module
+
+public import Lean.Data.Json
+public import Cli.Lake
+
+public section
+
 /-!
 # Which file imports which
 

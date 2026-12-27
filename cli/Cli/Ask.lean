@@ -1,6 +1,12 @@
-import Cli.Config
-import Cli.Reader
-import Std.Data.HashSet
+module
+
+public import Cli.Config
+public import Cli.Reader
+public import Std.Data.HashSet
+meta import Cli.Repo
+
+public section
+
 /-!
 # `mitos ask` and `mitos rules`: a walk over the wiring of a project
 -/

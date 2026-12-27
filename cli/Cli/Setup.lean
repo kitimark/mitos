@@ -1,4 +1,9 @@
-import Cli.Facts
+module
+
+public import Cli.Facts
+
+public section
+
 /-!
 # Setting up a project
 -/

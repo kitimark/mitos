@@ -1,7 +1,11 @@
-import Mitos.Wiring
-import Lean.Data.Json.Parser
-import Lean.Data.Json.Printer
-import Lean.Data.Json.FromToJson.Basic
+module
+
+public import Mitos.Wiring
+public import Lean.Data.Json.Parser
+public import Lean.Data.Json.Printer
+public import Lean.Data.Json.FromToJson.Basic
+
+@[expose] public section
 
 /-!
 # An extension: a reader that a project writes in Lean
@@ -118,9 +122,9 @@ theorem Proved.accounted (p : Proved) (i : Input) {L : Ledger} {unit rel : Strin
 
 open Lean (Json)
 
-private def str (j : Json) (k : String) : Except String String := j.getObjValAs? String k
+def str (j : Json) (k : String) : Except String String := j.getObjValAs? String k
 
-private def Input.ofJson (j : Json) : Except String Input := do
+def Input.ofJson (j : Json) : Except String Input := do
   let files ← (← j.getObjValAs? (Array Json) "files").mapM fun f => return ⟨← str f "path", ← str f "text"⟩
   let calls ← (← j.getObjValAs? (Array Json) "calls").mapM fun c => do
     let args ← (← c.getObjValAs? (Array Json) "args").mapM fun a =>
@@ -129,7 +133,7 @@ private def Input.ofJson (j : Json) : Except String Input := do
     return ⟨← str c "unit", ← str c "from", ← str c "to", args.toList, ⟨← str c "path", ← c.getObjValAs? Nat "line"⟩⟩
   return ⟨files.toList, calls.toList⟩
 
-private def Output.lines (o : Output) (e : Extension) (who : String) : List Json :=
+def Output.lines (o : Output) (e : Extension) (who : String) : List Json :=
   let unit := ("unit", Json.str e.name)
   o.facts.map (fun f => .mkObj [unit, ("rel", f.rel), ("from", f.src), ("to", f.dst),
     ("at", if f.place.line == 0 then f.place.path else s!"{f.place.path}:{f.place.line}")]) ++
@@ -137,7 +141,7 @@ private def Output.lines (o : Output) (e : Extension) (who : String) : List Json
     (g.src.map fun s => ("from", Json.str s)).toList ++ (g.dst.map fun d => ("to", Json.str d)).toList) ++
   e.rels.map fun r => .mkObj [unit, ("rel", r), ("reader", who), ("read", true)]
 
-private def serve (e : Extension) (who : String) (args : List String) : IO UInt32 := do
+def serve (e : Extension) (who : String) (args : List String) : IO UInt32 := do
   match args with
   | ["wants"] =>
     let strs (xs : List String) : Json := .arr (xs.map Json.str).toArray

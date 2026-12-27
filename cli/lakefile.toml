@@ -1,5 +1,6 @@
 name = "mitos"
 defaultTargets = ["mitos"]
+requiresModuleSystem = true
 
 [leanOptions]
 warningAsError = true

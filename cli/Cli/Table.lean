@@ -1,5 +1,10 @@
-import Cli.Ci
-import Cli.Config
+module
+
+public import Cli.Ci
+public import Cli.Config
+
+public section
+
 /-!
 # `mitos.toml`: the checks of a project
 

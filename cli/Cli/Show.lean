@@ -1,6 +1,11 @@
-import Cli.Facts
-import Std.Data.HashSet
-import Lean.Data.Json
+module
+
+public import Cli.Facts
+public import Std.Data.HashSet
+public import Lean.Data.Json
+
+public section
+
 /-!
 # The answer as text and as JSON
 -/

@@ -1,4 +1,5 @@
 name = "acme"
+requiresModuleSystem = true
 
 [[require]]
 name = "mitos"

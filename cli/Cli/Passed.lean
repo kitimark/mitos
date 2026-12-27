@@ -1,4 +1,9 @@
-import Cli.Repo
+module
+
+public import Cli.Repo
+
+public section
+
 /-!
 # Which checks passed on exactly these files
 
