@@ -1,6 +1,6 @@
 ---
 name: mitos
-description: "Finds which builds and tests a change to a Lean project can break, including separate Lake packages and nightly-only checks. Use before saying that a Lean change is done, before pushing it, and when asked what a file affects or which checks to run."
+description: "Finds which builds and tests a change to a Lean project can break, including separate Lake packages and nightly-only checks. Also follows how services reach each other, such as gRPC between Go modules. Use before saying that a Lean change is done, before pushing it, and when asked what a file affects, which checks to run, who calls an operation or what a function reaches."
 ---
 
 # What do I have to check?
@@ -12,6 +12,8 @@ mitos checks                    # everything that changed since the main branch
 mitos checks path/to/File.lean  # what this file can affect, before you edit it
 mitos run 'lake --dir eval/score build'   # run a check and remember that it passed
 ```
+
+`mitos` is a program on your `PATH`. If a build of the project has a program with the same name, that is another one.
 
 ## Read the answer
 
@@ -28,6 +30,17 @@ Run the narrow checks first. If nearly every check is listed, build the changed 
 - A CI script that is neither `lake` nor a program built by it, if `mitos.toml` does not list it. When a check matters, look at the nightly workflow too.
 - A file that only names a path in text, such as a script or a document. Use `rg` for those.
 - Whether the break is real. It says what can be affected. The build says what is.
+
+## Who reaches what
+
+```bash
+mitos ask Server.Get                    # what it reaches. The end of a name is enough
+mitos ask PaymentService/Charge --back  # what reaches it
+mitos rules                             # the project's own rules
+```
+
+Add `--use grpc` if `mitos.toml` does not have `use`. `->` is a step, `=>` what comes next, and `DEAD END` an operation that nothing
+serves here. Prefer this to a text search: it knows two functions with one name apart, and it crosses services.
 
 ## Set up a project
 

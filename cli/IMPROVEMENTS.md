@@ -27,3 +27,11 @@ Each entry is written to become one issue. None is open yet.
 9. **Releases.** `install.sh` builds from source. A download for each platform needs a release workflow, and the program has
    93 MB, since it contains Lean's parser.
 10. **One tool call.** An MCP server would save the agent the shell call and the reading of the skill.
+11. **`mitos ask`: a name that only an extension knows.** If a routes file names `web.Chekout`, which no code has, the walk stops
+    there and the answer says `COMPLETE`. A reader could list every name that it knows, and a name that nobody knows would open it.
+12. **`mitos ask`: a proved extension can still run other code** than what was proved, with `@[implemented_by]` or `@[extern]`. The
+    gate of Mitos has tests for such cheats.
+13. **`mitos ask`: an answer repeats the start of each way.** On Argo CD ten operations take 4 to 7 KB. Print the ways as one tree.
+14. **`mitos ask`: another language with types.** TypeScript needs its own type checker as a reader, as Go has. The form of an extension
+    would let its author work on resolved calls there too.
+15. **The old `mitos` in `run/` has the same name.** In the trial an agent ran that one and got no answer. Delete it with its questions.

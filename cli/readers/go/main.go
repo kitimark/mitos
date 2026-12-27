@@ -1,7 +1,10 @@
 // Command go reads the gRPC wiring of the Go modules in a repository with Go's type checker, and prints it
 // as links for `mitos ask`.
 //
-//	go run . <root of the repository>
+//	go run . <root of the repository> [<function>...]
+//
+// It also prints each call of the functions that are named, by the end of their name, with its arguments. An
+// extension in Lean makes links of them.
 //
 // A name is the folder of the package from the root, the type and the function: `server/app.Server.Get`.
 // Code outside the repository has the import path in place of the folder. Of such code only packages with
@@ -35,13 +38,23 @@ var relations = []string{"uses", "can-be", "sends", "serves"}
 // line is what `mitos` reads: a link, a hole or "I read all of this relation".
 type line struct {
 	Unit   string `json:"unit"`
-	Rel    string `json:"rel"`
+	Rel    string `json:"rel,omitempty"`
 	Reader string `json:"reader,omitempty"`
 	From   string `json:"from,omitempty"`
 	To     string `json:"to,omitempty"`
 	At     string `json:"at,omitempty"`
 	Hole   string `json:"hole,omitempty"`
 	Read   bool   `json:"read,omitempty"`
+	Call   bool   `json:"call,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Args   []arg  `json:"args,omitempty"`
+}
+
+// arg is a constant text, the name of a function or a variable, or neither.
+type arg struct {
+	Text *string `json:"text,omitempty"`
+	Name string  `json:"name,omitempty"`
 }
 
 type reader struct {
@@ -49,8 +62,9 @@ type reader struct {
 	fset       *token.FileSet
 	dirs       map[*types.Package]string
 	pkgs       []*packages.Package // those that are read
-	out        map[line]bool
+	out        map[link]bool
 	lines      []line
+	wants      []string
 	// uses of interface methods and the bodies of functions, for the later steps
 	dynamic map[*types.Func]bool
 	bodies  map[*types.Func]body
@@ -61,10 +75,11 @@ type body struct {
 	decl *ast.FuncDecl
 }
 
+type link struct{ rel, from, to, hole string }
+
 func (r *reader) emit(l line) {
 	l.Unit = r.unit
-	key := l
-	key.At = ""
+	key := link{l.Rel, l.From, l.To, l.Hole}
 	if !r.out[key] {
 		r.out[key] = true
 		r.lines = append(r.lines, l)
@@ -145,12 +160,53 @@ func text(info *types.Info, e ast.Expr) (string, bool) {
 	return "", false
 }
 
+func (r *reader) wanted(name string) bool {
+	return slices.ContainsFunc(r.wants, func(w string) bool {
+		return name == w || strings.HasSuffix(name, "."+w) || strings.HasSuffix(name, "/"+w)
+	})
+}
+
+// call prints a call as it is written. A function that is named and not called has no arguments.
+func (r *reader) call(info *types.Info, from string, f *types.Func, at token.Pos, args []ast.Expr) {
+	where := r.at(at)
+	i := strings.LastIndexByte(where, ':')
+	l := line{Unit: r.unit, Call: true, From: from, To: r.name(f), Path: where[:i], Line: r.fset.PositionFor(at, false).Line, Args: []arg{}}
+	for _, a := range args {
+		l.Args = append(l.Args, r.arg(info, from, a))
+	}
+	r.lines = append(r.lines, l)
+}
+
+func (r *reader) arg(info *types.Info, from string, e ast.Expr) arg {
+	if t, ok := text(info, e); ok {
+		return arg{Text: &t}
+	}
+	switch x := ast.Unparen(e).(type) {
+	case *ast.FuncLit:
+		return arg{Name: from} // what its body names belongs to the function around it
+	case *ast.CallExpr:
+		if info.Types[x.Fun].IsType() && len(x.Args) == 1 { // a conversion
+			return r.arg(info, from, x.Args[0])
+		}
+	case *ast.UnaryExpr:
+		return r.arg(info, from, x.X)
+	}
+	if f := function(info, e); f != nil {
+		return arg{Name: r.name(f)}
+	}
+	if v, ok := object(info, e).(*types.Var); ok && !v.IsField() && v.Pkg() != nil && v.Parent() == v.Pkg().Scope() {
+		return arg{Name: r.name(v)}
+	}
+	return arg{}
+}
+
 // The place of the method name in the calls that send. Generated clients use the first two.
 var methodArg = map[string]int{"Invoke": 1, "NewStream": 2, "NewClientStream": 3}
 
 // code reads one declaration: what it names, and what it sends.
 func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 	from := r.name(owner)
+	called := map[*ast.Ident]bool{}
 	ast.Inspect(node, func(x ast.Node) bool {
 		switch x := x.(type) {
 		case *ast.Ident:
@@ -163,6 +219,9 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 				if recv := v.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 					r.dynamic[v.Origin()] = true
 				}
+				if !called[x] && r.wanted(r.name(v)) {
+					r.call(p.TypesInfo, from, v, x.Pos(), nil)
+				}
 			case *types.Var:
 				if v.IsField() || v.Pkg() == nil || v.Parent() != v.Pkg().Scope() {
 					return true
@@ -173,6 +232,15 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 			r.emit(line{Rel: "uses", From: from, To: r.name(o), At: r.at(x.Pos())})
 		case *ast.CallExpr:
 			f := function(p.TypesInfo, x.Fun)
+			if f != nil && r.wanted(r.name(f)) {
+				ast.Inspect(x.Fun, func(y ast.Node) bool {
+					if id, ok := y.(*ast.Ident); ok && p.TypesInfo.Uses[id] == f {
+						called[id] = true
+					}
+					return true
+				})
+				r.call(p.TypesInfo, from, f, x.Pos(), x.Args)
+			}
 			if f == nil || f.Pkg() == nil || f.Pkg().Path() != grpc {
 				return true
 			}
@@ -562,8 +630,8 @@ func (r *reader) module(dir string) error {
 }
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: go run . <root of the repository>")
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: go run . <root of the repository> [<function>...]")
 		os.Exit(2)
 	}
 	root, err := filepath.EvalSymlinks(os.Args[1])
@@ -584,8 +652,8 @@ func main() {
 			continue
 		}
 		dir := path.Dir(m)
-		r := &reader{root: root, unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
-			out: map[line]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}}
+		r := &reader{root: root, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}}
 		if err := r.module(dir); err != nil {
 			for _, rel := range relations {
 				r.hole(rel, "", "", m+" could not be loaded: "+err.Error())
@@ -595,7 +663,7 @@ func main() {
 			r.lines = append(r.lines, line{Unit: r.unit, Rel: rel, Reader: who, Read: true})
 		}
 		slices.SortStableFunc(r.lines, func(a, b line) int {
-			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
+			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 		})
 		for _, l := range r.lines {
 			if err := enc.Encode(l); err != nil {

@@ -1,7 +1,10 @@
 # mitos
 
-**I changed this file. What do I have to build and test?** `mitos` answers that for a Lean project. It follows imports
-across every Lake package of the repository, and says which checks no pull request runs.
+`mitos` follows the links of a project and says when some may be missing. It answers two questions:
+
+- **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
+- **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
+  gRPC between Go services comes with it.
 
 This is an experiment: step 1 of [the redesign](../research_notes/redesign/README.md). It is the new `mitos`. The
 old one in `run/` goes away as its questions move here. Nobody uses either yet, so names and files can change without notice.
@@ -22,6 +25,57 @@ An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project 
 drafted `mitos.toml` and deleted `draft = true`. [The skill](skill/SKILL.md) explains the rest, and
 [Mitos's own table](../mitos.toml) is an example.
 
+## Ask how services are wired
+
+```bash
+mitos ask server/application.Server.Get --use grpc          # what it reaches, through each service
+mitos ask RepoServerService/GenerateManifest --back --use grpc   # what reaches it
+mitos rules                                                  # whether the project's own rules hold
+```
+
+The configuration is `mitos.toml` and nothing else. gRPC is [four rows](wiring/grpc.toml) in the same form that a project uses:
+
+```toml
+use = ["grpc"]
+
+[[wire]]                 # code publishes a topic
+from = "code"
+follow = "publishes"
+to = "topic"
+
+[[wire]]                 # a topic leads to the code that handles it
+from = "topic"
+follow = "handles"
+back = true              # the link points from the code to the topic
+to = "code"
+
+[[rule]]
+says = "a refund never charges"
+from = "web.Refund"
+never = ["Service.Charge"]
+```
+
+A few links can be written by hand as `[[link]]` with `rel`, `from`, `to` and `at`. `complete = ["publishes"]` says that all of that
+relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[not known]` when the answer is open.
+
+## Write an extension in Lean
+
+For a private library, another language or a file format of your own. It is a Lake package with a program `extension`, and
+`extensions = ["tools/acme"]` in `mitos.toml` turns it on. [`examples/acme`](examples/acme) is a whole one.
+
+| You write | What it is |
+|---|---|
+| `files`, `calls` | What you want to read: files by pattern, and calls of functions by name. Go's type checker resolves the calls, with constant arguments, so you parse no Go |
+| `read` | A function from these to links, and to gaps where it cannot tell |
+| `Means` | When a link is really there, in your own words. A reviewer reads this |
+| `sound`, `complete` | The proof that `read` reports what `Means` says, and that each one it leaves out is under a gap |
+
+`def extension : Proved` does not compile without the proofs. A proof with `sorry` or another axiom is refused. An answer then
+says `given acme (proved)`. `Extension` has no proofs, and the answer says `(not proved)`.
+
+**What the proof does not say:** that `Means` is what you meant, that the calls and files are right, or that compiled code does
+what Lean proved. `@[implemented_by]` and `@[extern]` can break the last one, and nothing looks for them yet.
+
 ## Where each fact comes from
 
 | Fact | Read by | If it cannot be read |
@@ -30,6 +84,8 @@ drafted `mitos.toml` and deleted `draft = true`. [The skill](skill/SKILL.md) exp
 | What a build starts from | Lake's parser. A `lakefile.lean` is translated by `lake`, which runs it | The answer is open |
 | When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
 | What changed | Git | Error |
+| Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
+| Links of a project's own | Its extension, or `[[link]]` | The answer is open |
 
 It runs your own project's `lake` and `lean`, like any build. Run it on other people's code only where you would build that code.
 
@@ -37,11 +93,22 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 
 `Mitos/` holds the types and the walk, with proofs in [`Mitos/Answer.lean`](Mitos/Answer.lean): an answer is true if its
 links are (`ask_sound`), it leaves nothing out if the reports are true (`ask_complete`), and it says "complete" exactly when
-nothing that the readers left open can add a step (`complete_iff`). `Cli/` holds the readers and the printing. They are
-tested by [`test.sh`](test.sh) and not proved.
+nothing that the readers left open can add a step (`complete_iff`). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves that `--back` is
+the same question from the other end (`back_iff`), and what `[holds]` and `[BROKEN]` mean. [`Mitos/Extension.lean`](Mitos/Extension.lean)
+proves that a proved extension reports as an answer needs it (`Proved.accounted`). `Cli/` holds the readers and the printing. They are
+tested by [`test.sh`](test.sh) and [`test-ask.sh`](test-ask.sh), and not proved.
 
 The proof needs only Lean's own library. Where Mathlib or CSLib would save real work, use them in a package of proofs that
 the program does not import, so that an install stays small.
+
+## How good the gRPC reader is
+
+On Argo CD (commit `94037c4d4e1a`) all 219 production calls lead to the right operation and handler, against a list that was
+checked with the compiler and gopls. For 68 of them the generated `Unimplemented` method is listed too, since the service is
+registered through an interface. Reading takes two minutes on a busy machine with four cores. A question then takes under a second.
+
+`uses` means that one function names another. A function that is stored in one place and called in another is found where it is
+stored. Tests are not read, nor code for another system than the one it runs on, nor the inside of dependencies.
 
 ## What it does not do
 

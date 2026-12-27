@@ -1,0 +1,33 @@
+extensions = ["tools/acme"]
+use = ["grpc"]
+
+[[wire]]
+from = "route"
+follow = "runs"
+to = "code"
+
+[[wire]]
+from = "code"
+follow = "publishes"
+to = "topic"
+
+[[wire]]
+from = "topic"
+follow = "handles"
+back = true
+to = "code"
+
+[[point]]
+name = "topic"
+show = true
+must_lead = true
+
+[[rule]]
+says = "a checkout is charged"
+from = "route:POST /checkout"
+must = ["Service.Charge"]
+
+[[rule]]
+says = "a refund never charges"
+from = "web.Refund"
+never = ["Service.Charge"]

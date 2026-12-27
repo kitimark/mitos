@@ -27,14 +27,30 @@ def wired (root : String) (use : List String) : IO Wired := do
   if c.wires.isEmpty then
     throw (.userError "nothing says how this project is wired. Write `use = [\"grpc\"]` or a [[wire]] in mitos.toml, or add --use grpc")
   let onDisk ← files root
+  let rels := (c.wires.map (·.rel)).eraseDups
+  let tree ← treeOf root
+  let own ← c.extensions.mapM fun d => do
+    let w ← extension root tree d
+    for r in w.rels do
+      unless rels.contains r do throw (.userError s!"the extension {w.name} reports `{r}`, which no wire follows")
+    pure w
+  let calls := (own.flatMap (·.calls)).eraseDups
   let mut found : List Found := []
-  let mut tree := ""
   for name in c.readers do
     let some r := readers.find? (·.name == name) | throw (.userError s!"no reader is named {name}")
-    if onDisk.any fun f => (f.splitOn "/").getLast! == r.file then
-      if tree == "" then tree ← treeOf root
-      found := (← r.read root tree) :: found
-  let rels := (c.wires.map (·.rel)).eraseDups
+    if onDisk.any fun f => (f.splitOn "/").getLast! == r.file then found := (← r.read root tree calls) :: found
+  let units := ((found.flatMap (·.reports)).map (·.unit)).eraseDups
+  let given := found.flatMap (·.calls)
+  let wrote ← own.mapM fun w => do return (w, ← w.read root tree onDisk given (hash (given.map (·.compress))))
+  -- An extension reads the whole repository, so it speaks for each unit. In its own unit, a relation that it
+  -- does not report is only missing if it reads code that nobody else reads.
+  let about (w : Wants) (f : Found) : List Report :=
+    let names := (f.reports.flatMap (·.readers)).eraseDups
+    let has (u r : String) := found.any fun g => g.reports.any fun p => p.unit == u && p.rel == r
+    (units.flatMap fun u => (w.rels.filter (!has u ·)).map fun r => ⟨u, r, names, .tool, []⟩) ++
+      if w.newCode then [] else (rels.filter (!w.rels.contains ·)).map fun r => ⟨w.name, r, [], .tool, []⟩
+  let filled := wrote.flatMap fun (w, f) => about w f
+  found := found ++ wrote.map (·.2)
   let units := ((found.flatMap (·.reports)).map (·.unit)).eraseDups
   let hand := c.links.map fun l => (⟨byHand, l.rel, [l.src], [l.dst], ⟨l.place, 0⟩, "mitos.toml"⟩ : Link)
   -- The file speaks for its own links. For a relation that is complete, it speaks for every unit.
@@ -48,7 +64,7 @@ def wired (root : String) (use : List String) : IO Wired := do
   let byRel := c.wires.foldl (init := (∅ : Std.HashMap String (List Wire))) fun m w => m.insert w.rel (w :: m.getD w.rel [])
   let spots := links.foldl (init := (∅ : Std.HashSet (String × String))) fun s l =>
     (byRel.getD l.rel []).foldl (fun s w => (ends l w).foldl (·.insert ·) s) s
-  return { config := c, ledger := ⟨units ++ [byHand], found.flatMap (·.reports) ++ vouched ++ mine, links⟩
+  return { config := c, ledger := ⟨units ++ [byHand], found.flatMap (·.reports) ++ filled ++ vouched ++ mine, links⟩
            spots := spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2 }
 
 /-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/

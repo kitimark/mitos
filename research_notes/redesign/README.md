@@ -131,6 +131,13 @@ without it also found nightly steps that the tool's `COMPLETE` had left out. Tha
 [open for scripts](../../cli/IMPROVEMENTS.md). **So the tool does not find more when an agent is asked this question.** Whether it
 helps an agent that was not asked, which is how the three misses happened, is still to be measured in step 2.
 
+## Step 3, begun: `mitos ask`
+
+The owner asked for it on 27 Dec 2026, with two limits: configuration is TOML and Lean only, and a project can write an extension
+in Lean and prove it. gRPC is the first wiring. It is four rows and a reader over Go's type checker, and **nothing in `Mitos/` knows
+it**, which was the test. All 219 production calls of Argo CD lead to the right operation and handler.
+[How to use it and what is proved](../../cli/README.md).
+
 ## Another language, another protocol
 
 A language is a reader that writes `calls` and `can-be`. A protocol is an agreed name, with `sends` and `serves`. The sketch has a

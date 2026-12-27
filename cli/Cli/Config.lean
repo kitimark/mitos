@@ -40,6 +40,8 @@ structure Config where
   /-- Wirings that come with Mitos, such as `grpc`. -/
   uses : List String := []
   readers : List String := []
+  /-- Folders of Lake packages with a reader of the project's own. -/
+  extensions : List String := []
   wires : List Wire := []
   points : List Point := []
   links : List Written := []
@@ -49,10 +51,10 @@ structure Config where
   deriving Repr
 
 def Config.append (a b : Config) : Config :=
-  ⟨a.uses ++ b.uses, (a.readers ++ b.readers).eraseDups, (a.wires ++ b.wires).eraseDups, a.points ++ b.points,
+  ⟨a.uses ++ b.uses, (a.readers ++ b.readers).eraseDups, a.extensions ++ b.extensions, (a.wires ++ b.wires).eraseDups, a.points ++ b.points,
     a.links ++ b.links, a.complete ++ b.complete, a.rules ++ b.rules⟩
 
-def Config.keys : List Lean.Name := [`use, `wire, `point, `link, `complete, `rule]
+def Config.keys : List Lean.Name := [`use, `extensions, `wire, `point, `link, `complete, `rule]
 
 /-- The wirings that come with Mitos. They are written as a project would write them. -/
 def builtIn : List (String × String) := [("grpc", include_str ".." / "wiring" / "grpc.toml")]
@@ -82,7 +84,7 @@ def Config.ofToml (file : String) (more : List Lean.Name) (t : Lake.Toml.Table) 
     let r : Rule := { says := ← need "a rule" x `says, start := ← need "a rule" x `from, never := (strs? x `never).getD [], must := (strs? x `must).getD [] }
     if r.never.isEmpty == r.must.isEmpty then throw s!"{file}: the rule \"{r.says}\" needs `never` or `must`, and not both"
     pure r
-  return { uses := (strs? t `use).getD [], readers := (strs? t `readers).getD [], wires, points, links, complete := (strs? t `complete).getD [], rules }
+  return { uses := (strs? t `use).getD [], readers := (strs? t `readers).getD [], extensions := ((strs? t `extensions).getD []).map clean, wires, points, links, complete := (strs? t `complete).getD [], rules }
 
 /-- The file, with the wirings that it uses. -/
 def Config.load (file text : String) (extra : List String := []) : IO Config := do
