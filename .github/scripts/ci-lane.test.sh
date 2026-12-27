@@ -26,6 +26,8 @@ work=$scratch/live
 must='core|mitos-gate core --paranoid
 core|mitos-gate imports
 kernel|lake check
+eval-1|lake --dir cli test
+eval-1|lake --dir cli/proofs build --wfail
 cheat-shard-0|mitos-gate cheats
 eval-1|--jobs 2 --skip eval/mutants/MutantsTest/Suite/A.lean --record-dir
 lean-tests-0|--shard 0/4 --skip gate-test/A.lean --skip tools/B.lean --record-dir
