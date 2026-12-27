@@ -1,0 +1,17 @@
+name = "mitos-next"
+defaultTargets = ["mitos-next"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Mitos"
+globs = ["Mitos.+"]
+
+[[lean_lib]]
+name = "Cli"
+globs = ["Cli.+"]
+
+[[lean_exe]]
+name = "mitos-next"
+root = "Main"
