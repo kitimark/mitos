@@ -24,3 +24,11 @@ name = "RunTest"
 [[lean_exe]]
 name = "mitos-run-test"
 root = "RunTest"
+
+# The code index experiment (`eval/code-index/README.md`). Nothing in `mitos` imports it.
+[[lean_lib]]
+name = "CodeIndex"
+
+[[lean_exe]]
+name = "mitos-code"
+root = "CodeIndexMain"
