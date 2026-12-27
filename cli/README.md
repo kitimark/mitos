@@ -40,6 +40,9 @@ links are (`ask_sound`), it leaves nothing out if the reports are true (`ask_com
 nothing that the readers left open can add a step (`complete_iff`). `Cli/` holds the readers and the printing. They are
 tested by [`test.sh`](test.sh) and not proved.
 
+The proof needs only Lean's own library. Where Mathlib or CSLib would save real work, use them in a package of proofs that
+the program does not import, so that an install stays small.
+
 ## What it does not do
 
 - Follow a path that is only named in text. Use `rg`.
