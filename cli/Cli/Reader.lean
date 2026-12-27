@@ -1,5 +1,6 @@
 module
 
+public import Cli.Lake
 public import Cli.Passed
 public import Lean.Data.Json
 public import Mitos.Ledger
@@ -161,17 +162,16 @@ def extension (root tree dir : String) : IO Wants := do
   let list (k : String) : IO (List String) := do return (← IO.ofExcept (j.getObjValAs? (Array String) k)).toList
   return ⟨dir, ← IO.ofExcept (j.getObjValAs? String "name"), ← list "files", ← list "calls", ← list "rels", ← IO.ofExcept (j.getObjValAs? Bool "newCode")⟩
 
-/-- Lean's own three axioms. `sorry` and `native_decide` add others. -/
-private def standard : List String := ["propext", "Classical.choice", "Quot.sound"]
-
-/-- What the proofs of a proved extension rest on. -/
-private def axioms (root dir : String) : IO (List String) := IO.FS.withTempDir fun tmp => do
-  let file := (tmp / "Axioms.lean").toString
-  IO.FS.writeFile file "import Extension\n#print axioms extension\n"
-  let out ← sh "lake" #["env", "lean", file] s!"{root}/{dir}"
-  match out.splitOn "depends on axioms: [" with
-  | [_, xs] => return ((xs.splitOn "]").headD "").splitOn "," |>.map (·.trimAscii.copy)
-  | _ => if (out.splitOn "does not depend on any axioms").length == 2 then return [] else throw (.userError s!"no axioms in: {out}")
+/-- Why a proved extension does not run what it proved, or rests on more than Lean's own three axioms. -/
+private def refused (root dir : String) (onDisk : List String) : IO (List String) := IO.FS.withTempDir fun tmp => do
+  -- The check looks at the module `Extension`, so the program has to be made from it.
+  let roots := ((← readPackages root (onDisk.filter (below dir))).flatMap (·.targets)).filter (·.name == "extension") |>.map (·.globs)
+  unless roots == [["Extension"]] do return ["its program is not made from Extension.lean"]
+  let file := (tmp / "Check.lean").toString
+  IO.FS.writeFile file (include_str ".." / "readers" / "proof" / "Check.lean")
+  let out := lines (← sh "lake" #["env", "lean", file] s!"{root}/{dir}")
+  unless out.contains "checked" do throw (.userError s!"its proof could not be checked: {out}")
+  return out.filterMap fun l => (l.dropPrefix? "no: ").map (·.copy)
 
 def Wants.read (w : Wants) (root tree : String) (onDisk : List String) (calls : List Lean.Json) (salt : UInt64) : IO Found := do
   try
@@ -187,8 +187,8 @@ def Wants.read (w : Wants) (root tree : String) (onDisk : List String) (calls : 
         IO.FS.writeFile (tmp / "input.json") input
         sh (program root w.dir) #["read", (tmp / "input.json").toString] root
       if (out.splitOn s!"{w.name} (proved)").length > 1 then
-        let extra := (← axioms root w.dir).filter (!standard.contains ·)
-        unless extra.isEmpty do throw (.userError s!"it says that it is proved, and its proof rests on {", ".intercalate extra}")
+        let no ← refused root w.dir onDisk
+        unless no.isEmpty do throw (.userError s!"it says that it is proved, and {", ".intercalate no}")
       pure out
     match Found.parse w.name w.rels text with
     | .ok f => return f

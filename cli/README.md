@@ -97,8 +97,12 @@ For a private library, another language or a file format of your own. It is a La
 `def extension : Proved` does not compile without the proofs. A proof with `sorry` or another axiom is refused. An answer then
 says `given acme (proved)`. `Extension` has no proofs, and the answer says `(not proved)`.
 
-**What the proof does not say:** that `Means` is what you meant, that the calls and files are right, or that compiled code does
-what Lean proved. `@[implemented_by]` and `@[extern]` can break the last one, and nothing looks for them yet.
+**What is refused** next to a proof, because then other code runs than the proved one: `@[implemented_by]`, `@[extern]`, `@[export]`,
+`unsafe`, a `@[csimp]` theorem without a proof, and a program that is not `extension.main`. [The check](readers/proof/Check.lean)
+follows all that the program runs, up to the code of Lean and of Mitos.
+
+**What the proof does not say:** that `Means` is what you meant, that the calls and files are right, or that Lean's compiler is
+right. The lakefile is not checked further than the file that the program is made from, so it can still link other code.
 
 ## Where each fact comes from
 

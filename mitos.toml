@@ -194,5 +194,5 @@ when = "Not in CI yet"
 pr = false
 package = "cli"
 targets = ["@default", "@test"]
-builds = ["cli/examples/**", "cli/readers/lean/**"]
+builds = ["cli/examples/**", "cli/readers/lean/**", "cli/readers/proof/**"]
 reads = ["cli/**", "eval/oracle/trace/testdata/status/repos/**"]
