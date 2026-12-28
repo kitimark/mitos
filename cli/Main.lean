@@ -24,7 +24,7 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos setup [--force]
       Draft mitos.toml from CI and install the skills for agents. It never replaces a mitos.toml.
   mitos doctor
-      What the tool cannot read here, and which Lean files no check builds.
+      What the tool cannot read here, which programs it misses, and which Lean files no check builds.
 
   mitos ask <name> [--back] [--use grpc] [--json] [--all]
       What a function, an operation or another named thing reaches. With --back: what reaches it.
