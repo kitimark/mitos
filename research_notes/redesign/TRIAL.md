@@ -100,7 +100,7 @@ find the break, count the setup, give each agent its own machine, and have a thi
 
 # The third trial: who uses this name?
 
-**A plan. No agent has started. It starts only when the owner says so.** The task and the rule below are fixed before that.
+**Done on 28 Dec 2026, see [Result](#result).** The task and the rule were fixed before the first agent started, and are unchanged below.
 
 ## Why another task
 
@@ -195,6 +195,12 @@ rule asks for 15% fewer. The ranges overlap, so this is no evidence that `mitos`
 
 The cheapest agent of the tool side had all names after about 9,300 added tokens and ended at 25,183. The rest was the check and the answer.
 That is one agent, and it does not show what a better answer would save. #1753 is about that answer.
+
+**Weak points, seen after the run:**
+
+- **The task gives most of the hint away.** Its text says "also if a tactic put it there", and each side got that. So the hint side differs less
+  from the plain side than planned, and the trial says little about what the hint is worth. A next task should not say it.
+- The checkouts were clones of one commit with the remote still set, not trees without a remote as planned. No agent of the three sides used it.
 
 **What follows by the rule.** The skills are deleted. This is for the owner to decide.
 
