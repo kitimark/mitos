@@ -65,7 +65,8 @@ def Config.append (a b : Config) : Config :=
 def Config.keys : List Lean.Name := [`use, `extensions, `wire, `point, `link, `complete, `rule]
 
 /-- The wirings that come with Mitos. They are written as a project would write them. -/
-def builtIn : List (String × String) := [("grpc", include_str ".." / "wiring" / "grpc.toml")]
+def builtIn : List (String × String) := [
+  ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("lean", include_str ".." / "wiring" / "lean.toml")]
 
 private def flag (t : Lake.Toml.Table) (k : Lean.Name) : Bool := t.find? k matches some (.boolean _ true)
 

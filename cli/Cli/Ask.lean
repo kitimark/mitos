@@ -57,7 +57,7 @@ def wired (root : String) (use : List String) : IO Wired := do
   let mut found : List Found := []
   for name in c.readers do
     let some r := readers.find? (·.name == name) | throw (.userError s!"no reader is named {name}")
-    if onDisk.any fun f => (f.splitOn "/").getLast! == r.file then found := (← r.read root tree calls) :: found
+    if onDisk.any (named r) then found := (← r.read root tree onDisk calls) :: found
   let units := ((found.flatMap (·.reports)).map (·.unit)).eraseDups
   let given := found.flatMap (·.calls)
   let wrote ← own.mapM fun w => do return (w, ← w.read root tree onDisk given (hash (given.map (·.compress))))
@@ -69,6 +69,11 @@ def wired (root : String) (use : List String) : IO Wired := do
     (units.flatMap fun u => (w.rels.filter (!has u ·)).map fun r => ⟨u, r, names, .tool, []⟩) ++
       if w.newCode then [] else (rels.filter (!w.rels.contains ·)).map fun r => ⟨w.name, r, [], .tool, []⟩
   let filled := wrote.flatMap fun (w, f) => about w f
+  -- A reader knows one language. What it read has no links of another one.
+  let foreign := c.readers.flatMap fun a => (readers.filter (·.name == a)).flatMap fun r => r.rels
+  let apart := found.flatMap fun f =>
+    let has := (f.reports.map (·.rel)).eraseDups
+    (f.reports.map (·.unit)).eraseDups.flatMap fun u => (foreign.filter (!has.contains ·)).map fun r => (⟨u, r, [], .tool, []⟩ : Report)
   -- The names that readers of code know. What they lead to themselves is there, also outside of the repository.
   let kinds := c.wires.foldl (init := (∅ : Std.HashMap String (List String × List String))) fun m w =>
     m.insert w.rel (kindsAt c.wires w.rel .src, kindsAt c.wires w.rel .dst)
@@ -100,9 +105,10 @@ def wired (root : String) (use : List String) : IO Wired := do
   let ends (l : Link) (w : Wire) := let (a, b) := if w.back then (l.dst, l.src) else (l.src, l.dst)
     [(w.source, a.headD ""), (w.target, b.headD "")]
   let byRel := c.wires.foldl (init := (∅ : Std.HashMap String (List Wire))) fun m w => m.insert w.rel (w :: m.getD w.rel [])
-  let spots := links.foldl (init := (∅ : Std.HashSet (String × String))) fun s l =>
+  -- What a reader listed is there, also if no link leads to it or from it.
+  let spots := links.foldl (init := known) fun s l =>
     (byRel.getD l.rel []).foldl (fun s w => (ends l w).foldl (·.insert ·) s) s
-  return { config := c, ledger := ⟨units ++ [byHand], found.flatMap (·.reports) ++ filled ++ vouched ++ mine, links⟩
+  return { config := c, ledger := ⟨units ++ [byHand], found.flatMap (·.reports) ++ filled ++ apart ++ vouched ++ mine, links⟩
            spots := spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2 }
 
 /-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/
