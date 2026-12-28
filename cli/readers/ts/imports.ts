@@ -1,0 +1,104 @@
+// What the imports of a file do not find. It matters where the code uses it.
+import path from "node:path";
+import ts from "typescript";
+import { memberName } from "./names.js";
+import type { Owner, Program } from "./program.js";
+
+const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|json|html|md|txt|wasm|graphql|sql)(\?.*)?$/;
+export const isAsset = (spec: string): boolean => asset.test(spec);
+
+/** Clients of gRPC that are not read. A file that imports one can send and serve operations that nobody shows. */
+const otherClients = new RegExp(
+  "^(" + ["nice-grpc", "nice-grpc-web", "nice-grpc-common", "@grpc/grpc-js", "grpc", "grpc-web", "@improbable-eng/grpc-web",
+    "@protobuf-ts/(runtime-rpc|\\w+-transport)", "twirp-ts", "@connectrpc/connect-query(-core)?"].join("|") + ")(/|$)");
+
+/** What a name stands for whose import found nothing. */
+export type Missing =
+  /** Code of a package that has no types. */
+  | { kind: "untyped"; name: string }
+  /** Code of a package that is not installed. */
+  | { kind: "of package"; package: string; why: string }
+  /** It can be anything. The name is there if the import says it. */
+  | { kind: "lost"; name: string | undefined; why: string };
+
+export class Imports {
+  private readonly missing = new Map<ts.Node, Missing>();
+  private readonly cache: ts.ModuleResolutionCache;
+
+  constructor(private readonly p: Program) {
+    this.cache = ts.createModuleResolutionCache(p.repository.root, (x) => x, p.options);
+  }
+
+  /** What was missing, for the import that brings a name into its file. */
+  of(local: ts.Node | undefined): Missing | undefined { return local && this.missing.get(local); }
+
+  /** `names` are all names of the file. */
+  read(sf: ts.SourceFile, names: Owner): void {
+    for (const s of sf.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier)) this.statement(sf, s, s.moduleSpecifier, names);
+  }
+
+  private statement(sf: ts.SourceFile, s: ts.ImportDeclaration | ts.ExportDeclaration, specifier: ts.StringLiteral, names: Owner): void {
+    const p = this.p;
+    const spec = specifier.text;
+    const found = ts.resolveModuleName(spec, sf.fileName, p.options, ts.sys, this.cache).resolvedModule;
+    if (this.isOtherClient(spec, found)) {
+      const why = `${p.at(s)} uses ${spec}, and this client of gRPC is not read`;
+      p.hole(names, "sends", why);
+      p.hole(names, "serves", why);
+    }
+    const module = p.checker.getSymbolAtLocation(specifier);
+    // To import a file runs the code at its top.
+    const to = module?.declarations?.find(ts.isSourceFile);
+    if (to && !onlyTypes(s) && p.names.isInside(to)) p.out.link("uses", p.names.one(sf), p.names.one(to), p.at(s));
+    if (module || (isAsset(spec) && !found) || ts.isExportDeclaration(s)) return;
+    if (s.importClause) this.lose(s, s.importClause, spec, found);
+    else if (!found) p.out.hole("uses", p.names.one(sf), this.notFound(s, spec));
+  }
+
+  private isOtherClient(spec: string, found: ts.ResolvedModuleFull | undefined): boolean {
+    if (otherClients.test(spec)) return true;
+    return /^@connectrpc\/connect($|\/)/.test(spec) && found !== undefined && /^[01]\./.test(this.p.names.version(found.resolvedFileName));
+  }
+
+  private lose(s: ts.ImportDeclaration, c: ts.ImportClause, spec: string, found: ts.ResolvedModuleFull | undefined): void {
+    const outside = this.outside(spec);
+    const missing = (name: string | undefined): Missing => {
+      if (found && this.p.names.inside(found.resolvedFileName) === undefined) return { kind: "untyped", name: `${spec}.${name ?? "default"}` };
+      const why = this.notFound(s, spec);
+      return outside === undefined ? { kind: "lost", name, why } : { kind: "of package", package: outside, why };
+    };
+    if (c.name) this.missing.set(c, missing(undefined));
+    const b = c.namedBindings;
+    if (b && ts.isNamespaceImport(b)) this.missing.set(b, missing(undefined));
+    if (b && ts.isNamedImports(b)) for (const e of b.elements) this.missing.set(e, missing(memberName(e.propertyName ?? e.name)));
+  }
+
+  /** The package that an import names, unless the repository has one of that name or a path of its own for it. */
+  private outside(spec: string): string | undefined {
+    if (/^[./#~]/.test(spec) || this.p.options.baseUrl) return undefined;
+    const own = Object.keys(this.p.options.paths ?? {}).some((x) => (x.includes("*") ? spec.startsWith(x.slice(0, x.indexOf("*"))) : spec === x));
+    const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+    return own || this.p.repository.packages.has(name) ? undefined : name;
+  }
+
+  notFound(node: ts.Node, spec: string): string {
+    const why = `${this.p.at(node)} imports ${spec}, which is not found`;
+    if (/^[./]/.test(spec)) return why;
+    for (let d = path.dirname(node.getSourceFile().fileName); ; d = path.dirname(d)) {
+      if (ts.sys.directoryExists(d + "/node_modules")) return why;
+      if (d === path.dirname(d)) return why + ". There is no node_modules, so install the packages first";
+    }
+  }
+}
+
+/** An import of types is gone when the code runs. */
+function onlyTypes(s: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+  if (ts.isExportDeclaration(s)) {
+    const names = s.exportClause && ts.isNamedExports(s.exportClause) ? s.exportClause.elements : [];
+    return s.isTypeOnly || (names.length > 0 && names.every((e) => e.isTypeOnly));
+  }
+  const c = s.importClause;
+  if (!c) return false;
+  const names = c.namedBindings && ts.isNamedImports(c.namedBindings) ? c.namedBindings.elements : [];
+  return c.isTypeOnly || (names.length > 0 && !c.name && names.every((e) => e.isTypeOnly));
+}

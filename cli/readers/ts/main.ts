@@ -1,0 +1,128 @@
+// Reads the TypeScript of a repository with TypeScript's own type checker, and prints it as links for `mitos ask`.
+//
+//     node js/main.js <root of the repository> [<function>...]
+//
+// `../README.md` says what the lines are. Each tsconfig.json is one unit. It writes nothing to the repository.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import ts from "typescript";
+import { Code } from "./code.js";
+import { implementations } from "./implementations.js";
+import { relations, type Line, type Read } from "./lines.js";
+import { Names, memberName, posix } from "./names.js";
+import { Out, lastPart, setOf } from "./out.js";
+import { Program, type Built, type Repository } from "./program.js";
+import { Workspace, isOurs, projectsOf, type Project } from "./projects.js";
+
+/** Paths without the ending that several files have, such as `a.ts` beside `a.tsx`. */
+function clashes(root: string, projects: readonly Project[]): Set<string> {
+  const once = new Set<string>();
+  const twice = new Set<string>();
+  for (const f of new Set(projects.flatMap((p) => p.files))) {
+    if (!f.startsWith(root + "/")) continue;
+    const stem = Names.stem(f.slice(root.length + 1));
+    (once.has(stem) ? twice : once).add(stem);
+  }
+  return twice;
+}
+
+/** The names that an export has besides its own: `b` for `export { a as b }`, and `default`. */
+function otherExports(sf: ts.SourceFile): { as: string; name: string }[] {
+  return sf.statements.flatMap((s) => {
+    if (ts.isExportDeclaration(s) && !s.moduleSpecifier && s.exportClause && ts.isNamedExports(s.exportClause)) {
+      return s.exportClause.elements.flatMap((e) => (e.propertyName ? [{ as: e.name.text, name: e.propertyName.text }] : []));
+    }
+    if (ts.isExportAssignment(s)) return ts.isIdentifier(s.expression) ? [{ as: "default", name: s.expression.text }] : [];
+    const isDefault = (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && s.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
+    const name = isDefault ? memberName(s.name) : undefined;
+    return name === undefined ? [] : [{ as: "default", name }];
+  });
+}
+
+/** What was built has its code in the package that the built file is in. */
+function linkBuilt(out: Out, files: ReadonlySet<string>, { name, last, dir, at }: Built): void {
+  const sources = [...out.names].filter(([n, f]) => n !== name && f.startsWith(dir) && files.has(f) && lastPart(n) === last);
+  for (const [n] of sources) out.link("uses", name, n, at);
+  if (!sources.length) out.unknown(name, { kind: "named", words: [last], how: "runs" }, `${at} was built from a source that is not found`);
+}
+
+/** Files that can use the code and are not read. Such a file can only name what its text has. */
+function readAsText(out: Out, root: string, files: readonly string[]): void {
+  /** From a word of a text to the last parts of the names that it can stand for. */
+  const meant = new Map<string, Set<string>>();
+  for (const n of out.names.keys()) setOf(meant, lastPart(n)).add(lastPart(n));
+  for (const n of out.exportedAs.get("default") ?? []) {
+    // A default export has the name that the import gives it, so the file counts.
+    const file = out.names.get(n.slice(0, n.lastIndexOf(".")));
+    const word = file && Names.stem(file).split("/").filter((x) => x !== "index").at(-1);
+    if (word) setOf(meant, word).add(lastPart(n));
+  }
+  for (const f of files) {
+    if (!fs.existsSync(`${root}/${f}`)) continue;
+    out.name(f, f);
+    const text = fs.readFileSync(`${root}/${f}`, "utf8").match(/[\w$#-]+/g) ?? [];
+    const words = new Set(text.flatMap((w) => [w, ...w.split("-")]).flatMap((w) => [...(meant.get(w) ?? [])]));
+    out.unknown(f, { kind: "code named", words: [...words] }, `${f} is not read, and its text has the name`);
+  }
+}
+
+function read(root: string, wants: string[]): Line[] {
+  const listed = execFileSync("git", ["-C", root, "ls-files", "-z", "-co", "--exclude-standard"], { maxBuffer: 2 ** 30, encoding: "utf8" }).split("\0").filter(Boolean);
+  const projects = projectsOf(root, listed);
+  const workspace = new Workspace(root, listed);
+  const repository: Repository = { root, files: new Set(listed), packages: workspace.names };
+  const clash = clashes(root, projects);
+  const inProject = new Set(projects.flatMap((p) => p.files));
+  const out = new Out(wants);
+  const done = new Set<string>();
+  const built: { unit: string; file: Built }[] = [];
+  /** Folders of projects whose templates can use the code. */
+  const angular: string[] = [];
+
+  for (const project of projects) {
+    out.unit = project.unit;
+    if (project.error !== undefined) for (const rel of relations) out.hole(rel, undefined, project.error);
+    if (!project.files.length) continue;
+    const program = workspace.program(project);
+    const names = new Names(root, clash);
+    const p = new Program(out, names, program, repository);
+    const code = new Code(p);
+    const mine = new Set(project.files);
+    for (const sf of program.getSourceFiles()) {
+      const file = names.inside(sf.fileName);
+      // If another project has this file, that one reads it with its own settings.
+      if (file === undefined || done.has(file) || (!mine.has(sf.fileName) && inProject.has(sf.fileName))) continue;
+      done.add(file);
+      code.read(sf, file);
+      for (const e of otherExports(sf)) setOf(out.exportedAs, e.as).add(`${names.module(sf)}.${e.name}`);
+    }
+    implementations(p);
+    for (const file of p.built.values()) built.push({ unit: project.unit, file });
+    if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
+  }
+  for (const b of built) {
+    out.unit = b.unit;
+    linkBuilt(out, repository.files, b.file);
+  }
+
+  const units = projects.map((p) => p.unit);
+  const others = listed.filter((f) => (/\.([cm]?jsx?|vue|svelte|astro|mdx)$/.test(f) && !done.has(f) && isOurs(f)) ||
+    (f.endsWith(".html") && angular.some((d) => d === "." || f.startsWith(d + "/"))));
+  if (others.length) {
+    out.unit = "Files beside TypeScript";
+    units.push(out.unit);
+    readAsText(out, root, others);
+  }
+  // The groups come first, since a line can only name a group that is there.
+  const groups = out.close();
+  const reader = `TypeScript's type checker (${ts.version})`;
+  const said: Read[] = units.flatMap((unit) => relations.map((rel): Read => ({ unit, rel, reader, read: true })));
+  return [...groups, ...out.lines, ...said];
+}
+
+const [root, ...wants] = process.argv.slice(2);
+if (root === undefined) {
+  console.error("usage: node js/main.js <root of the repository> [<function>...]");
+  process.exit(2);
+}
+process.stdout.write(read(posix(fs.realpathSync(root)), wants).map((l) => JSON.stringify(l) + "\n").join(""));

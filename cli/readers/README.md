@@ -149,7 +149,8 @@ folder that it is built in, only the program `reader` stays, so a build that nee
 is kept under `.git` for exactly the files that it read. A reader changes nothing in the project. It exits with an error if it could
 not read, and never with half of an output.
 
-**The one for TypeScript** needs Node.js 20 or newer and npm. It installs TypeScript 6.0.3 once, by a lock file with hashes, because
+**The one for TypeScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
+installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. It is version 6 because
 TypeScript 7 has no type checker that a program can ask. So the version of the project does not matter. Each `tsconfig.json` is a unit,
 with those that it refers to. TypeScript that none of them has is read too, with common settings. The operation of a call is in the
 comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. So a wrapper around `createClient`,
