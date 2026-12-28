@@ -1,6 +1,7 @@
 module
 
 public import Cli.Ask
+public import Cli.Before
 public import Cli.Run
 public import Cli.Setup
 public import Cli.Show
@@ -18,6 +19,8 @@ def usage : String := "mitos: follow the links of a project, and say when some m
       line for a pass, and for a failure the first errors and where the whole log is. What passed on these exact files
       is not run again. The run goes on without this command: after 9 minutes it stops waiting, and the same command
       again waits for the rest. `mitos run --stop` ends the run.
+  mitos run --before '<command>' [--base <branch>] [--wait <minutes>]
+      Whether a check also fails without the change. It runs in a copy of the files from where the change began.
   mitos setup [--force]
       Draft mitos.toml from CI and install the skills for agents. It never replaces a mitos.toml.
   mitos doctor
@@ -82,6 +85,7 @@ structure Options where
   /-- Minutes. A tool that agents use ends a call after 10. -/
   wait : Nat := 9
   stop : Bool := false
+  before : Option String := none
   names : List String := []
   deriving Inhabited
 
@@ -96,7 +100,8 @@ partial def options (known : List String) : List String → Options → IO Optio
     | "--wait", n :: as => match n.toNat? with
       | some n => options known as { o with wait := n }
       | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
-    | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
+    | "--before", c :: as => options known as { o with before := some c }
+    | "--before", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
     | "--stop", _ => options known as { o with stop := true }
     | "--back", _ => options known as { o with back := true }
     | "--json", _ => options known as { o with json := true }
@@ -130,11 +135,15 @@ def rules (args : List String) : IO UInt32 := do
   return if js.any (·.verdict == .broken) then 1 else if js.any (·.verdict == .unknown) then 3 else 0
 
 def run (args : List String) : IO UInt32 := do
-  let o ← options ["--base", "--wait", "--stop"] args {}
+  let o ← options ["--base", "--wait", "--stop", "--before"] args {}
   let root ← root
   if o.stop then
     IO.println (if (← stopRuns root) > 0 then "Stopped." else "Nothing runs.")
+    dropBefore root
     return 0
+  if let some c := o.before then
+    unless o.names.isEmpty do throw (.userError "--before takes one command, in quotes")
+    return match ← runBefore root (← o.base.getDM (defaultBase root)) c (o.wait * 60000) with | .passed => 0 | .failed => 1 | .unknown => 3
   let (commands, reply) ← if o.names.isEmpty then do
       let base ← o.base.getDM (defaultBase root)
       let fs ← changed root base

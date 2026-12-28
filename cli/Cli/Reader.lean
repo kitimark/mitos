@@ -122,7 +122,8 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     unless read.any fun (u, rel, _) => u == l.unit && rel == l.rel do throw s!"no line says that {l.rel} was read in {l.unit}"
   return ⟨links.toList, reports, calls.toList, names.toList, spans.toList, homes, groups⟩
 
-private def home : IO System.FilePath := do
+/-- Where a user keeps what can be made again. -/
+def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "XDG_CACHE_HOME" then return d
   if let some d := ← IO.getEnv "HOME" then return System.FilePath.mk d / ".cache"
   throw (.userError "HOME is not set")
