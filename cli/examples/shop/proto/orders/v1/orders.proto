@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package shop.orders.v1;
+
+option go_package = "shop.example/server/gen/ordersv1";
+
+service Orders {
+  rpc Get(GetRequest) returns (GetResponse);
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+}
+
+message GetRequest { string id = 1; }
+message GetResponse { string title = 1; }
+message CancelRequest { string id = 1; }
+message CancelResponse {}

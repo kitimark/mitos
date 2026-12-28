@@ -39,7 +39,16 @@ def readers : List Reader := [
     source := [("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean"), ("Files.lean", include_str ".." / "readers" / "lean" / "Files.lean")]
     -- Git ignores what Lake builds, and it can ignore a manifest and what overrides it. A trace has the hash of each file that it made.
     env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
-    build := ("sh", ["-c", "lean -o Files.olean -c files.c Files.lean && LEAN_PATH=. lean -c reader.c Main.lean && leanc -O3 -o reader files.c reader.c && rm files.c reader.c Files.olean"]) }]
+    build := ("sh", ["-c", "lean -o Files.olean -c files.c Files.lean && LEAN_PATH=. lean -c reader.c Main.lean && leanc -O3 -o reader files.c reader.c && rm files.c reader.c Files.olean"]) },
+  -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
+  { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "sends", "serves"]
+    source := [("main.mjs", include_str ".." / "readers" / "ts" / "main.mjs"), ("code.mjs", include_str ".." / "readers" / "ts" / "code.mjs"),
+      ("names.mjs", include_str ".." / "readers" / "ts" / "names.mjs"), ("rpc.mjs", include_str ".." / "readers" / "ts" / "rpc.mjs"),
+      ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
+    -- Git ignores packages and most generated code. Each installer leaves a file in node_modules that says what is there.
+    env := [("node", ["--version"]), ("sh", ["-c", "find . -name .git -prune -o -path '*/node_modules/.*' -type f -exec cksum {} + -o " ++
+      "-path '*/node_modules/*' -prune -print -o -type f \\( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \\) -exec cksum {} + | sort"])]
+    build := ("npm", ["run", "--silent", "build"]) }]
 
 /-- Whether this file turns the reader on. -/
 def named (r : Reader) (f : String) : Bool := (f.splitOn "/").getLast! == r.file

@@ -1,0 +1,9 @@
+{
+  "name": "mitos-reader-ts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm ci --ignore-scripts --no-audit --no-fund >&2 && a=app-$$ && mkdir ../$a && mv *.mjs package.json node_modules ../$a/ && printf '%s\\n' '#!/bin/sh' \"exec node \\\"\\$(dirname \\\"\\$0\\\")/$a/main.mjs\\\" \\\"\\$@\\\"\" > start && chmod +x start && mv start reader"
+  },
+  "dependencies": { "typescript": "6.0.3" }
+}

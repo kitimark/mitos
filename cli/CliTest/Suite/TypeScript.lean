@@ -1,0 +1,110 @@
+module
+
+public import CliTest.Suite.Grpc
+public import Cli.Reader
+
+public section
+
+/-! A client in TypeScript, its server in Go, and what the reader for TypeScript cannot know. -/
+
+namespace CliTest
+
+/-- The example, as a project of its own, with the packages of its page. -/
+def Context.typescript (c : Context) : IO Project := do
+  let p ← c.copy "shop" (c.cli / "examples/shop") fun p => IO.FS.rename (p.dir / "go.mod.txt") (p.dir / "go.mod")
+  discard <| must (p.dir / "web") "npm" #["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+  return p
+
+namespace Suite
+
+private def page := "web/src/page.ts"
+private def opens := ["ask", "OrderPage.open"]
+private def returned := "return `Order: ${title}`;"
+/-- What reaches the function that `returned` stands in. -/
+private def heading := ["ask", "OrderPage.heading", "--back"]
+
+def typescript : Suite where
+  name := "TypeScript"
+  run c := do
+    let p ← c.typescript
+    p.case "from the page to the server" do
+      let j ← p.answer 0 opens
+      reaches j "operation:shop.orders.v1.Orders/Get"
+      step j "server/orders.Server.Get" "server/orders/orders.go:15"
+      reaches j "code:server/store.Find"
+      noReach j "Orders/Cancel"
+      let given ← texts j "given"
+      expect "both readers are named" (given.any (has · "TypeScript's type checker") && given.any (has · "Go's type checker")) s!"{given}"
+      (← p.run opens).says ["COMPLETE", "operation shop.orders.v1.Orders/Get  web/src/page.ts:8", "=> server/orders.Server.Get"]
+      expectEq "the project is as it was" (← p.git #["status", "--porcelain"]) ""
+    p.case "from the server to the page" do
+      let j ← p.answer 0 ["ask", "store.Remove", "--back"]
+      step j "web/src/page.OrderPage.close" "web/src/page.ts:13"
+      noReach j "OrderPage.open"
+    p.case "a server in TypeScript" do
+      p.write "web/src/server.ts" "import type { ConnectRouter, ServiceImpl } from \"@connectrpc/connect\";
+import { Orders } from \"../gen/orders/v1/orders_pb\";
+const orders: ServiceImpl<typeof Orders> = { get: () => ({ title: \"\" }), cancel };
+function cancel() { return {}; }
+export function routes(r: ConnectRouter) { r.service(Orders, orders); }
+export function unknown(r: ConnectRouter, o: ServiceImpl<typeof Orders>) { return r; }\n"
+      step (← p.answer 0 ["ask", "Orders/Get"]) "web/src/server.orders.get" "web/src/server.ts:3"
+      step (← p.answer 0 ["ask", "Orders/Cancel"]) "web/src/server.cancel" "web/src/server.ts:4"
+      p.edit "web/src/server.ts" "{ return r; }" "{ r.service(Orders, o); }"
+      openFor (← p.answer 3 ["ask", "Orders/Get"]) "registers a value that does not show what serves shop.orders.v1.Orders/Get"
+    p.case "a client behind an interface" do
+      p.write "web/src/api.ts" "import { ordersClient } from \"./client\";
+export interface Api { get(r: { id: string }): Promise<{ title: string }> }
+const api: Api = ordersClient(null!);
+export const load = () => api.get({ id: \"1\" });\n"
+      reaches (← p.answer 0 ["ask", "api.load"]) "operation:shop.orders.v1.Orders/Get"
+    p.case "a package of the repository that is not built" do
+      p.write "kit/package.json" "{ \"name\": \"@shop/kit\", \"exports\": { \"./v2\": { \"types\": \"./dist/v2.d.ts\" } } }\n"
+      p.write "kit/src/v2.ts" "export function shout(s: string) { return s + \"!\"; }\n"
+      p.edit page "\nexport class" "import { shout } from \"@shop/kit/v2\";\n\nexport class"
+      p.edit page returned "return shout(title);"
+      reaches (← p.answer 0 ["ask", "v2.shout", "--back"]) "code:web/src/page.OrderPage.open"
+    p.case "a type parameter that can be nothing" do
+      -- Asking such a type for its parts never ended in the login app of ZITADEL.
+      p.write "web/src/box.ts" "export type Box<T> = { get?: T };
+export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport const load = () => open({ get: 1 });\n"
+      reaches (← p.answer 0 ["ask", "box.open", "--back"]) "code:web/src/box.load"
+    p.case "a value of type any" do
+      p.edit page returned "return (title as any).heading();"
+      openFor (← p.answer 3 heading) "web/src/page.ts:18 calls heading of a value whose type is any"
+      -- It can only be something with this name.
+      expectEq "another name is not touched" ((← texts (← p.answer 0 ["ask", "clientFor", "--back"]) "open_because")) []
+    p.case "an import that is not there" do
+      p.edit page "\nexport class" "import { heading } from \"./gone\";\n\nexport class"
+      p.edit page returned "return heading(title);"
+      openFor (← p.answer 3 heading) "web/src/page.ts:3 imports ./gone, which is not found"
+    p.case "a client that is not read" do
+      p.edit page "\nexport class" "import { createChannel } from \"nice-grpc\";\n\nexport class"
+      openFor (← p.answer 3 opens) "web/src/page.ts:3 uses nice-grpc, and this client of gRPC is not read"
+    p.case "a call that is only in a file beside TypeScript" do
+      p.write "web/old.js" "import { ordersClient } from './src/client'; ordersClient();\n"
+      openFor (← p.answer 3 ["ask", "client.ordersClient", "--back"]) "web/old.js is not read, and its text has the name"
+    p.case "without the packages" do
+      IO.FS.removeDirAll (p.dir / "web/node_modules")
+      let j ← p.answer 3 opens
+      openFor j "imports @connectrpc/connect, which is not found. There is no node_modules, so install the packages first"
+      discard <| must (p.dir / "web") "npm" #["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+      discard <| p.answer 0 opens
+    p.case "the calls that an extension asks for" do
+      p.write "web/src/track.ts" "export function send(topic: string, by: unknown, more?: unknown) {}\n"
+      p.edit page "\nexport class" "import * as track from \"./track\";\nconst topic = \"seen\";\nexport function look() { track.send(topic, look, 1 + 1); }\n\nexport class"
+      let some r := Cli.readers.find? (·.name == "ts") | throw (.userError "no reader for TypeScript")
+      let ran ← exec p.dir ((← Cli.home) / "mitos" / s!"ts-{hash r.source}" / "reader").toString #[p.dir.toString, "track.send"]
+      let calls := (ran.out.splitOn "\n").filter (has · "\"call\":true")
+      -- The same form as from Go. The last argument is known only when the program runs.
+      expectEq "one call, with what its arguments are" calls ["{\"unit\":\"TypeScript project web\",\"call\":true,\"from\":\"web/src/page.look\"," ++
+        "\"to\":\"web/src/track.send\",\"path\":\"web/src/page.ts\",\"line\":5,\"args\":[{\"text\":\"seen\"},{\"name\":\"web/src/page.look\"},{}]}"]
+    p.case "no Node" do
+      let bin := c.tmp / "bin"
+      IO.FS.createDirAll bin
+      for t in ["sh", "git", "env"] do
+        discard <| must c.tmp "ln" #["-s", (← must c.tmp "which" #[t]).trimAscii.copy, (bin / t).toString]
+      let r ← exec p.dir "env" (#[s!"PATH={bin}", p.mitos.toString] ++ opens.toArray)
+      r.code? 1; r.says ["the reader ts failed: this needs `node`, and no program with that name was found"]; r.silent "nothing is named"
+
+end CliTest.Suite
