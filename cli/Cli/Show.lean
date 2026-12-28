@@ -116,11 +116,36 @@ def covered (needs : List Need) : List (Need × Option Need) :=
       -- Of two that build the same, the first one stays.
       (j < i || !onlyBuilds m.run || !m.roots.all n.roots.contains)).map (·.1))
 
+/-- The checks in the order in which to run them. -/
+structure Plan where
+  /-- No pull request runs these, so nobody else finds a break. -/
+  late : List Need
+  builds : List Need
+  /-- They compile no change themselves, and no file that uses one or may. -/
+  last : List Need
+  reads : List Need
+  /-- Another one does all of it. -/
+  less : List Need
+
+def Plan.all (p : Plan) : List Need := p.late ++ p.builds ++ p.last ++ p.reads
+
+def Reply.plan (r : Reply) : Plan :=
+  let (less, needs) := (covered r.needs).partition (·.2.isSome)
+  let needs := needs.map (·.1)
+  let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
+  let (last, builds) := builds.partition fun n => r.uses.2.2.isNone && !n.own && n.direct.isEmpty && n.using_.isEmpty && n.unsure.isEmpty
+  { late := needs.filter (!·.pr), builds, last, reads, less := less.map (·.1) }
+
+def Reply.verdict (r : Reply) (limit : Nat) : List String :=
+  (if r.complete then s!"COMPLETE, given {", ".intercalate r.given}." else "OPEN: there can be more checks than these.") ::
+    cut limit (r.doubts.map ("  ? " ++ ·))
+
+def Reply.unchecked (r : Reply) (limit : Nat) : List String :=
+  if r.stuck.isEmpty then [] else
+    s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" :: cut limit (r.stuck.map ("  ! " ++ ·))
+
 /-- The verdict comes first. -/
 def Reply.text (r : Reply) (limit : Nat) : String :=
-  let given := ", ".intercalate r.given
-  let verdict := if r.complete then s!"COMPLETE, given {given}." else "OPEN: there can be more checks than these."
-  let doubts := cut limit (r.doubts.map ("  ? " ++ ·))
   let size := many r.changed "changed file" ++ (if r.skipped == 0 then "" else s!" ({r.skipped} more need no check)") ++
     s!", {many r.reached "file"} import them, {many r.needs.length "check"}."
   let some_ (n : Nat) (xs : List String) := ", ".intercalate (xs.take n) ++ if xs.length > n then s!" and {xs.length - n} more" else ""
@@ -130,27 +155,20 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
     if first.isEmpty then s!"    compiles or reads {some_ 3 n.direct}" else s!"    look first at {some_ 3 first}"]
   let group (title : String) (show_ : Need → List String) (ns : List Need) :=
     if ns.isEmpty then [] else title :: ns.flatMap show_
-  let (less, needs) := (covered r.needs).partition (·.2.isSome)
-  let needs := needs.map (·.1)
-  let less := if less.isEmpty then [] else
-    [s!"Left out, because a check above compiles the same files: {", ".intercalate (less.map fun (n, _) => s!"{mark n} {n.run}")}"]
-  let late := needs.filter (!·.pr)
-  let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
-  -- A check that compiles no change itself, and no file that uses one or may, can wait.
-  let (last, builds) := builds.partition fun n => r.uses.2.2.isNone && !n.own && n.direct.isEmpty && n.using_.isEmpty && n.unsure.isEmpty
-  let needs := group "NO PULL REQUEST RUNS THESE. Run them yourself, or tell the user:" full late ++
-    group "These compile a changed file, or a file that imports one:" full builds ++
-    group "These compile files that import a change, and none was found to use it. Run them last:" (fun n => [s!"{mark n} {n.run}"]) last ++
-    group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) reads
-  let stuck := if r.stuck.isEmpty then [] else
-    s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" :: cut limit (r.stuck.map ("  ! " ++ ·))
+  let p := r.plan
+  let less := if p.less.isEmpty then [] else
+    [s!"Left out, because a check above compiles the same files: {", ".intercalate (p.less.map fun n => s!"{mark n} {n.run}")}"]
+  let needs := group "NO PULL REQUEST RUNS THESE. Run them yourself, or tell the user:" full p.late ++
+    group "These compile a changed file, or a file that imports one:" full p.builds ++
+    group "These compile files that import a change, and none was found to use it. Run them last:" (fun n => [s!"{mark n} {n.run}"]) p.last ++
+    group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) p.reads
   let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
   let (yes, maybe, failed) := r.uses
   let uses := match failed with
     | some why => if r.reached == 0 then [] else [s!"Who uses what changed is not known, so this follows imports alone: {why}."]
     | none => if r.reached == 0 then [] else if yes + maybe == 0 then ["None of them was found to use what changed."] else
       [s!"{yes} of them use what changed" ++ if maybe == 0 then "." else s!", and of {maybe} more it is not known (not built, or a use that leaves no trace)."]
-  "\n".intercalate (verdict :: doubts ++ size :: uses ++ stuck ++ needs ++ less ++ told ++
+  "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++
     ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
 
 def Reply.json (r : Reply) : Lean.Json := .mkObj [

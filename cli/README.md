@@ -18,7 +18,8 @@ cd <your Lean project>
 mitos setup            # drafts mitos.toml from CI, and installs three small skills for agents
 mitos checks           # everything that changed since the main branch
 mitos checks A/B.lean  # one file, also before you edit it
-mitos run 'lake test'  # run a check, and remember that it passed on these files
+mitos run              # run all of these checks, one at a time, with a short result
+mitos run 'lake test'  # run only this one
 mitos doctor           # what it cannot read, and the Lean files that no check builds
 ```
 
@@ -29,6 +30,10 @@ program itself runs without Lean, but `checks` needs the Lean of your project, a
 An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
 drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos-setup/SKILL.md) explains the rest, and
 [Mitos's own table](../mitos.toml) is an example.
+
+`mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
+when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
+again. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
 
 ## Ask how services are wired
 

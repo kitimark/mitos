@@ -1,7 +1,7 @@
 module
 
 public import Cli.Ask
-public import Cli.Passed
+public import Cli.Run
 public import Cli.Setup
 public import Cli.Show
 
@@ -13,8 +13,11 @@ def usage : String := "mitos: follow the links of a project, and say when some m
 
   mitos checks [<file>...] [--base <branch>] [--json] [--all]
       The checks that the given files can affect. Without files: all that changed since the main branch.
-  mitos run '<command>'
-      Run a check from the root of the repository, and remember if it passed on these exact files.
+  mitos run ['<command>'...] [--base <branch>] [--wait <minutes>]
+      Run all that `mitos checks` lists, or these commands, one at a time from the root of the repository. It shows one
+      line for a pass, and for a failure the first errors and where the whole log is. What passed on these exact files
+      is not run again. The run goes on without this command: after 9 minutes it stops waiting, and the same command
+      again waits for the rest. `mitos run --stop` ends the run.
   mitos setup [--force]
       Draft mitos.toml from CI and install the skills for agents. It never replaces a mitos.toml.
   mitos doctor
@@ -26,6 +29,7 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos rules [--use grpc] [--all]
       Whether the [[rule]] rows of mitos.toml hold.
 
+`run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet or more checks can be needed.
 `checks` and `ask` exit 0 when the answer is complete, 3 when it is open, and 1 on an error.
 `rules` exits 0 when all hold, 3 when one is not known, and 1 when one is broken or on an error."
 
@@ -40,6 +44,11 @@ def fromRoot (root path : String) : IO String := do
     else pure full
   unless full.startsWith (root ++ "/") do throw (.userError s!"{path} is not in {root}")
   return (full.drop (root.length + 1)).copy
+
+def answer (root base : String) (fs : List String) : IO Reply := do
+  let facts ← gather root fs
+  let some r := reply facts (← passed root) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
+  return r
 
 partial def checks (args : List String) : IO UInt32 := do
   let root ← root
@@ -59,8 +68,7 @@ partial def checks (args : List String) : IO UInt32 := do
       let base ← base.getDM (defaultBase root)
       let fs ← if fs.isEmpty then changed root base else pure fs
       if fs.isEmpty then IO.println "Nothing changed."; return 0
-      let facts ← gather root fs
-      let some r := reply facts (← passed root) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
+      let r ← answer root base fs
       IO.println (if json then r.json.pretty else r.text (if all then 100000 else 10))
       return if r.complete then 0 else 3
   go args [] none false false
@@ -70,6 +78,10 @@ structure Options where
   back : Bool := false
   json : Bool := false
   all : Bool := false
+  base : Option String := none
+  /-- Minutes. A tool that agents use ends a call after 10. -/
+  wait : Nat := 9
+  stop : Bool := false
   names : List String := []
   deriving Inhabited
 
@@ -80,6 +92,12 @@ partial def options (known : List String) : List String → Options → IO Optio
     match a, as with
     | "--use", u :: as => options known as { o with use := o.use ++ [u] }
     | "--use", [] => throw (.userError "--use needs a name")
+    | "--base", b :: as => options known as { o with base := some b }
+    | "--wait", n :: as => match n.toNat? with
+      | some n => options known as { o with wait := n }
+      | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
+    | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
+    | "--stop", _ => options known as { o with stop := true }
     | "--back", _ => options known as { o with back := true }
     | "--json", _ => options known as { o with json := true }
     | "--all", _ => options known as { o with all := true }
@@ -111,13 +129,33 @@ def rules (args : List String) : IO UInt32 := do
   for j in js do IO.println (j.text (if o.all then 100000 else 5))
   return if js.any (·.verdict == .broken) then 1 else if js.any (·.verdict == .unknown) then 3 else 0
 
+def run (args : List String) : IO UInt32 := do
+  let o ← options ["--base", "--wait", "--stop"] args {}
+  let root ← root
+  if o.stop then
+    IO.println (if ← stopRun root then "Stopped." else "Nothing runs.")
+    return 0
+  let (commands, reply) ← if o.names.isEmpty then do
+      let base ← o.base.getDM (defaultBase root)
+      let fs ← changed root base
+      if fs.isEmpty then IO.println "Nothing changed."; return 0
+      let r ← answer root base fs
+      pure (r.plan.all.map (·.run), some r)
+    else pure (o.names, none)
+  let more := reply.elim [] fun r => (if r.complete then [] else r.verdict 5) ++ r.unchecked 5
+  let v ← runChecks root commands.eraseDups (o.wait * 60000)
+  if v == .passed then IO.println s!"PASSED on exactly these files: {commands.eraseDups.length} of {commands.eraseDups.length}."
+  for l in more do IO.println l
+  return match v with | .passed => if reply.all (·.complete) then 0 else 3 | .failed => 1 | .unknown => 3
+
 def main (args : List String) : IO UInt32 := do
   try
     match args with
     | "checks" :: as => checks as
     | "ask" :: as => askNamed as
     | "rules" :: as => rules as
-    | ["run", c] => runCheck (← root) c
+    | "run" :: as => run as
+    | ["run-worker", dir] => work (← root) dir
     | ["setup"] => setup (← root) false; discard <| doctor (← root); return 0
     | ["setup", "--force"] => setup (← root) true; discard <| doctor (← root); return 0
     | ["doctor"] => doctor (← root)

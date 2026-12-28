@@ -136,7 +136,6 @@ private def passes (p : Project) : CheckM Unit := do
     p.edit "mitos.toml" "run = \"lake --dir a build\"" s!"run = \"{build}\""
     expect "nothing passed yet" (!(← passed))
     (← p.run ["run", build]).code? 0 "a run"
-    (← p.run ["run", "exit 7"]).code? 7 "the code of a failed run"
     expect "a pass" (← passed)
     (← p.run ["checks", "a/A/Base.lean"]).says [s!"[passed] {build}"]
     let toml ← p.read "mitos.toml"
