@@ -11,7 +11,7 @@ public section
 Another process runs the checks, one at a time, and this one only watches it. So nothing is lost when the caller is cut
 off, and the next call goes on watching the same run. All that is known of a run is in its folder under `.git`:
 
-- `job`: the tree of the files, then each command
+- `job`: the tree of the files, the folder that they are in, then each command
 - `<n>.start` and `<n>.end`: when command `n` started, and how it ended
 - `<n>.log`: all that it printed
 - `pid`: the process that runs it, or waits for its turn
@@ -49,6 +49,8 @@ def Ended.parse (s : String) : Option Ended :=
 structure Job where
   dir : FilePath
   tree : String
+  /-- Where the commands run: the user's folder, or a copy with other files. -/
+  at_ : String
   commands : List String
 
 private def read? (f : FilePath) : IO (Option String) := do
@@ -67,12 +69,12 @@ private def Job.load (dir : FilePath) : IO (Option Job) := do
   let some text ← read? (dir / "job") | return none
   let some (.arr all) := (Lean.Json.parse text).toOption | return none
   match all.toList.filterMap (·.getStr?.toOption) with
-  | tree :: commands => return some ⟨dir, tree, commands⟩
+  | tree :: at_ :: commands => return some ⟨dir, tree, at_, commands⟩
   | _ => return none
 
 private def Job.save (j : Job) : IO Unit := do
   IO.FS.createDirAll j.dir
-  put (j.dir / "job") (Lean.Json.arr ((j.tree :: j.commands).map Lean.Json.str).toArray).compress
+  put (j.dir / "job") (Lean.Json.arr ((j.tree :: j.at_ :: j.commands).map Lean.Json.str).toArray).compress
 
 private def Job.ended (j : Job) (i : Nat) : IO (Option Ended) := return (← read? (j.dir / s!"{i}.end")).bind Ended.parse
 private def Job.log (j : Job) (i : Nat) : FilePath := j.dir / s!"{i}.log"
@@ -96,14 +98,14 @@ where
     let some j ← Job.load dir | return 1
     for (c, i) in j.commands.zipIdx do
       if (← j.ended i).isSome then continue
-      if (← treeOf root) != j.tree then
+      if (← treeOf j.at_) != j.tree then
         put (j.dir / "stopped") ""
         return 0
       let start ← IO.monoMsNow
       put (j.dir / s!"{i}.start") s!"{start}"
-      let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -c \"$1\"", (j.log i).toString, c], cwd := some root, stdin := .null }
+      let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -c \"$1\"", (j.log i).toString, c], cwd := some j.at_, stdin := .null }
       let code ← child.wait
-      let same := (← treeOf root) == j.tree
+      let same := (← treeOf j.at_) == j.tree
       if code == 0 && same then keepPass root j.tree c
       put (j.dir / s!"{i}.end") (Ended.text ⟨code.toNat, ((← IO.monoMsNow) - start + 500) / 1000, same⟩)
     return 0
@@ -245,21 +247,21 @@ private def Job.watch (root : String) (j : Job) (wait : Nat) : IO Verdict := do
   return if failed then .failed else .unknown
 
 /-- Run the commands that did not pass on these exact files yet, or go on watching a run of the same ones. -/
-def runChecks (root : String) (commands : List String) (wait : Nat) : IO Verdict := do
+def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : String := root) : IO Verdict := do
   let runs ← runsDir root
-  let tree ← treeOf root
-  let dir := runs / s!"{hash (tree, commands)}"
+  let tree ← treeOf at_
+  let dir := runs / s!"{hash (tree, at_, commands)}"
   if ← (dir / "told").pathExists then IO.FS.removeDirAll dir
   let j ← match ← Job.load dir with
     | some j => pure j
     | none =>
       let old ← passed root tree
-      let j : Job := ⟨dir, tree, commands.filter (!old.contains ·)⟩
+      let j : Job := ⟨dir, tree, at_, commands.filter (!old.contains ·)⟩
       j.save
       pure j
   for c in commands do unless j.commands.contains c do IO.println s!"[passed] {c}  (before, on these files)"
   -- A run on files that are not there any more tells nothing.
-  if (← stopRuns root fun o => return o.tree != tree) > 0 then
+  if (← stopRuns root fun o => return o.tree != (← try treeOf o.at_ catch _ => pure "")) > 0 then
     IO.println "Stopped an earlier run, because the files changed since it began."
   unless ← j.over do if (← runner dir).isNone then j.launch root
   -- The logs of a few runs are enough.
