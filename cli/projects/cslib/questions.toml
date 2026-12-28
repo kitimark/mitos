@@ -1,0 +1,32 @@
+repo = "https://github.com/leanprover/cslib"
+commit = "9d63f629c8129f3b49ff88e8a5c4facebc90add8"
+
+[[question]]
+ask = "Cslib.RelationAlgebra.IsIntegral --back --use lean"
+why = "What breaks if the definition of IsIntegral changes?"
+status = "OPEN"
+has = ["Cslib.RelationAlgebra.isIntegral_iff_isAtom_one", "Cslib.RelationAlgebra.identityAtoms_eq_of_isIntegral", "Cslib.RelationAlgebra.ncard_setOf_isAtom_of_isIntegral", "Cslib.RelationAlgebra.IsIntegral.nontrivial", "Cslib.RelationAlgebra.IsIntegral.isSimple", "Cslib.RelationAlgebra.IsIntegral.one_ne_bot", "Cslib.RelationAlgebra.IsIntegral.injective", "Cslib.RelationAlgebra.IsIntegral.mul_eq_bot_iff", "Cslib.RelationAlgebra.IsIntegral.relCod_eq_one", "Cslib.RelationAlgebra.IsIntegral.relDom_eq_one", "Cslib.RelationAlgebra.IsIntegral.representable_iff", "Cslib.RelationAlgebra.isIntegral_tfae", "Cslib.RelationAlgebra.isIntegral_iff_forall_relDom", "Cslib.RelationAlgebra.isIntegral_iff_forall_relCod", "Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_iff", "Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_ofGroup", "Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective", "Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup", "Cslib.RelationAlgebra.GroupRepresentable.isIntegral", "Cslib.RelationAlgebra.GroupRepresentable.representable", "Cslib.RelationAlgebra.IntegralAtom.isIntegral_ofCycles", "Cslib.RelationAlgebra.IntegralAtom.exists_ofCycles_of_isIntegral", "Cslib.RelationAlgebraHom.isIntegral_of_injective", "CslibTests.not_representable_ra14"]
+
+[[question]]
+ask = "isIntegral_ofGroup --back --use lean"
+why = "What rests on the instance that a complex algebra of a group is integral?"
+status = "OPEN"
+has = ["Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective", "Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup", "Cslib.RelationAlgebra.GroupRepresentable.isIntegral", "Cslib.RelationAlgebra.GroupRepresentable.representable"]
+
+[[question]]
+ask = "Proof.onlyAtomicAxioms --back --use lean"
+why = "What reaches the check of CLL proofs that was fixed, tests included?"
+status = "OPEN"
+has = ["Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms", "Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms_dual", "Cslib.Logic.CLL.Proof.onlyAtomicAxioms_rwConclusion", "CslibTests/CLL.lean"]
+
+[[question]]
+ask = "toMarkingLTS_enabled_iff_exists_tr --use lean"
+why = "What does this Petri net theorem rest on?"
+status = "OPEN"
+has = ["Cslib.PetriNet.WeightedNet", "Cslib.PetriNet.Marking", "Cslib.LTS", "Cslib.PetriNet.WeightedNet.Enabled", "Cslib.PetriNet.WeightedNet.Fires", "Cslib.PetriNet.WeightedNet.firingResult", "Cslib.PetriNet.WeightedNet.toMarkingLTS", "Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult"]
+
+[[question]]
+ask = "firingResult --back --use lean"
+why = "What rests on WeightedNet.firingResult?"
+status = "OPEN"
+has = ["Cslib.PetriNet.WeightedNet.firingResult_apply", "Cslib.PetriNet.WeightedNet.firingResult_add", "Cslib.PetriNet.WeightedNet.Fires.eq_firingResult", "Cslib.PetriNet.WeightedNet.Fires", "Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult", "Cslib.PetriNet.WeightedNet.fires_is_deterministic", "Cslib.PetriNet.WeightedNet.isDead_iff_toMarkingLTS_isTerminal", "Cslib.PetriNet.WeightedNet.toMarkingLTS_enabled_iff_exists_tr", "Cslib.PetriNet.WeightedNet.toMarkingLTS_tr_iff", "Cslib.PetriNet.WeightedNet.toMarkingLTS", "Cslib.PetriNet.WeightedNet.instDeterministicMarkingToMarkingLTS", "Cslib.PetriNet.WeightedNet.FiresSequence", "Cslib.PetriNet.WeightedNet.Reachable"]
