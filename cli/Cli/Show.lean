@@ -66,9 +66,9 @@ structure Reply where
 def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
   let q := checksQuestion
   let a ← ask f.ledger q.steps start
-  let ends := (a.states.filter fun s => q.ends.contains s.point).eraseDups
+  let ends := unique (a.states.filter fun s => q.ends.contains s.point)
   let given := ((a.leansOn f.ledger q.steps).filterMap fun x => (f.ledger.report? x.1 x.2).map (·.readers)).flatten.eraseDups
-  let order := a.states.eraseDups
+  let order := unique a.states
   let changed := f.changed
   let needs := ends.map fun s =>
     let run := s.vars.getD 0 ""
@@ -88,11 +88,11 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := 
   let doubts := (if a.whole then [] else ["the search stopped at its limit"]) ++
     (a.doubts.map fun d => (d.hole.map (·.why)).getD s!"nobody read {d.rel} in {d.unit}").eraseDups
   return { complete := a.complete, doubts, given, changed := f.changed.length, skipped := f.skipped
-           reached := ((a.states.filter (·.point == "file")).map (·.vars)).eraseDups.length, needs
+           reached := (unique ((a.states.filter (·.point == "file")).map (·.vars))).length, needs
            -- Files that a check may read come before those that only import one.
            stuck := (a.stuck q).flatMap (·.vars) |>.eraseDups
            told := f.told
-           uses := let fs := ((a.states.filter (·.point == "file")).filterMap (·.vars.head?)).eraseDups.filter (!changed.contains ·)
+           uses := let fs := (unique ((a.states.filter (·.point == "file")).filterMap (·.vars.head?))).filter (!changed.contains ·)
              ((fs.filter u.using_.contains).length, (fs.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
            first := u.first }
 
