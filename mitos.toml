@@ -191,17 +191,10 @@ run = "lake --dir cli/proofs build --wfail"
 when = "every pull request that changes cli, this file or a manifest"
 
 [[check]]
-run = "lake --dir cli build --wfail mitos && cli/pack.sh cli/.lake/build/bin/mitos linux-x64 \"$(mktemp -d)\""
-when = "every pull request that changes cli, on Linux and macOS"
-also = ["lake --dir cli exe mitos"]
-package = "cli"
-targets = ["mitos"]
-reads = ["cli/**", ".github/workflows/cli-release.yml", ".github/scripts/install-elan.sh"]
-
-[[check]]
 run = "lake --dir cli test"
 when = "every pull request that changes cli, this file or its test data"
-also = ["lake --dir cli build --wfail mitos-cli-test"]
+# The suite Get packs the program as cli-release.yml does. That one runs on macOS too, after a merge into main.
+also = ["lake --dir cli build --wfail mitos-cli-test", "lake --dir cli build --wfail mitos", "lake --dir cli exe mitos"]
 package = "cli"
 targets = ["@default", "@test"]
 builds = ["cli/examples/**", "cli/readers/lean/**", "cli/readers/proof/**"]
