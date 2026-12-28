@@ -160,6 +160,7 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Ledger`](Mitos/Ledger.lean) | Links, holes, and who read what | If each source tells the truth about its part, each link of the code is there or under a hole (`Ledger.accounted`) |
 | [`Walk`](Mitos/Walk.lean) | A question, and what it means | `--back` is the same question from the other end (`Reach.back_iff`) |
 | [`Answer`](Mitos/Answer.lean) | The search, and the check of what it found | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`), and an answer is `COMPLETE` exactly when nothing can be missing (`complete_iff`) |
+| [`Search`](Mitos/Search.lean) | Why the search always finds an answer | What it finds passes the check, for each ledger and each question (`ask_isSome`) |
 | [`Views`](Mitos/Views.lean) | Ways, dead ends and rules | No known way is shorter than the one that is shown (`way_shortest`). `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
 | [`Extension`](Mitos/Extension.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
 
