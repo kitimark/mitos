@@ -51,8 +51,8 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let own := whole start
   let (shown, rest) := w.reached.partition fun s => main.contains s.point
   let head := if w.answer.complete then s!"COMPLETE, given {", ".intercalate w.given}." else "OPEN: there can be more than this."
-  let count (ss : List State) := ", ".intercalate <| (ss.map (·.point)).eraseDups.map fun p => many (ss.filter (·.point == p)).length p
-  let rest := (rest.map whole).eraseDups.filter fun s => s != own && s != start
+  let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length p
+  let rest := (unique (rest.map whole)).filter fun s => s != own && s != start
   let size := s!"{w.start.1} {w.start.2} " ++ (if w.back then "is reached by " else "reaches ") ++
     (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ "."
   let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n then [s!"  … and {xs.length - n} more (--all)"] else []
@@ -62,11 +62,11 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let (near, far) := if limit > 1000 then (shown, []) else nearest (ways.map fun (s, hs) => (s, hs.map (·.after))) 12
   let onWay := (ways.take near.length).flatMap fun (_, hs) => hs.map (·.after)
   let nodes := Std.HashSet.ofList onWay
-  let below := onWay.eraseDups.foldl (init := (∅ : Std.HashMap State (List State))) fun m s =>
+  let below := (unique onWay).foldl (init := (∅ : Std.HashMap State (List State))) fun m s =>
     match into[s]? with
     | some h => m.insert h.before (m.getD h.before [] ++ [s])
     | none => m
-  let next (s : State) := ((w.answer.hops.filter fun h => h.before == s && !nodes.contains h.after).map seen).eraseDups
+  let next (s : State) := unique ((w.answer.hops.filter fun h => h.before == s && !nodes.contains h.after).map seen)
   let rec tree : Nat → String → State → List String
     | 0, _, _ => []
     | n + 1, pad, s => (below.getD s []).flatMap fun t =>
@@ -77,7 +77,7 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   -- Those further away are told by the first step to them, because that is where to ask on.
   let first := (ways.drop near.length).filterMap fun (_, hs) => hs.head?
   let gates := first.foldl (init := (∅ : Std.HashMap State Nat)) fun m h => m.insert h.after (m.getD h.after 0 + 1)
-  let gates := (((first.map (·.after)).eraseDups.map fun s => (s, gates.getD s 0)).mergeSort fun a b => a.2 ≥ b.2)
+  let gates := (((unique (first.map (·.after))).map fun s => (s, gates.getD s 0)).mergeSort fun a b => a.2 ≥ b.2)
   let gates := cut 4 (gates.map fun (s, n) => s!"  {n} through {(into[s]?).elim (s.vars.headD "") seen}")
   let further := if far.isEmpty then [] else s!"Further away, not shown (--all): {count far}. The first steps to them:" :: gates
   let rest := rest.filter (!nodes.contains ·)
@@ -86,7 +86,7 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
     let to := whole h.after
     if (h.before == start || whole h.before == start) && !m.contains to then m.insert to h else m
   let (direct, through) := rest.partition first.contains
-  let kinds := (rest.map (·.point)).eraseDups
+  let kinds := unique (rest.map (·.point))
   let stuck := if w.stuck.isEmpty then [] else
     s!"DEAD END, nothing here {if w.back then "leads to" else "follows"}:" :: cut limit (w.stuck.map fun (p, n) => s!"  ! {p} {n}")
   let kind (s : State) := if kinds.length > 1 then s.point ++ " " else ""

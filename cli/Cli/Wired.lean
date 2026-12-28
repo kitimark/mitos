@@ -92,7 +92,7 @@ def wired (root : String) (use : List String) : IO Wired := do
   -- A question can also start at a name that is not there. Nobody knows what it leads to.
   let lost := (hand ++ wrote.flatMap (·.2.links)).flatMap fun l => [End.src, .dst].flatMap fun e =>
     ((kindsAt c.wires l.rel e).map (·, (l.near e).headD "")).filter fun x => listed.contains x.1 && !known.contains x
-  let from_ (r : String) := lost.eraseDups.flatMap fun (k, n) => (c.wires.filter fun w => w.rel == r && w.source == k).map fun w =>
+  let from_ (r : String) := (unique lost).flatMap fun (k, n) => (c.wires.filter fun w => w.rel == r && w.source == k).map fun w =>
     let why := s!"no {k} is named {n}"
     (if w.back then ⟨none, some [n], why, none⟩ else ⟨some [n], none, why, none⟩ : Hole)
   let slips := (c.links.zip hand).filterMap fun (l, h) => (slipOf (fun _ => l.row) h).map (l.rel, ·)
@@ -147,10 +147,10 @@ def Wired.walk (w : Wired) (start : String × String) (back : Bool) : IO Walked 
   let some a := ask w.ledger steps (spot start.1 start.2) (w.spots.length + 1) | throw (.userError "the search did not pass its check")
   let given := ((a.leansOn w.ledger steps).filterMap fun x => (w.ledger.report? x.1 x.2).map (·.readers)).flatten.eraseDups
   let doubts := (if a.whole then [] else ["the search stopped at its limit"]) ++
-    (a.doubts.map fun d => (d.hole.map (·.why)).getD s!"nobody read `{d.rel}` in {d.unit}").eraseDups
+    unique (a.doubts.map fun d => (d.hole.map (·.why)).getD s!"nobody read `{d.rel}` in {d.unit}")
   let leads := Std.HashSet.ofList (a.hops.map (·.before))
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
-  let stuck := (a.states.filter fun s => must.contains s.point && !leads.contains s).eraseDups.map pair
+  let stuck := (unique (a.states.filter fun s => must.contains s.point && !leads.contains s)).map pair
   return { start, back, answer := a, doubts, given, stuck }
 
 end Cli

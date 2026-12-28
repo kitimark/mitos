@@ -156,7 +156,7 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   for f in changed do
     -- Who imports a file that is not built is not built either, so the reader has a hole for it.
     if let some spans := byFile[f]? then names := (← changedIn root base spans f).getD (spans.map (·.name)) ++ names
-  let (seen, found) := usersOf read.links names.eraseDups
+  let (seen, found) := usersOf read.links (unique names)
   let mut unsure : Std.HashSet String := {}
   let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
   -- A changed file that is not built has names that nobody knows.
