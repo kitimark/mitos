@@ -8,17 +8,20 @@ description: "Lists every build and test that a change to a Lean project can bre
 ```bash
 mitos checks                    # all that changed since the main branch
 mitos checks path/to/File.lean  # one file, also before you edit it
-mitos run 'lake test'           # run a check, and remember that it passed on these files
+mitos run                       # run them all, one at a time, with a short result
+mitos run 'lake test'           # only this one
 ```
 
 1. Run what is under `NO PULL REQUEST RUNS THESE`, or tell the user that you did not. CI does not catch a break there.
 2. Open the files after `look first at`. A break most likely shows there.
-3. Run narrow checks before wide ones. If nearly every check is listed, leave the wide ones to CI.
-4. Never report an `OPEN` answer as complete. Say what it does not know. If that is about `mitos.toml`, read [mitos-setup](../mitos-setup/SKILL.md).
-5. Tell the user about each file under `NO CHECK BUILDS OR READS`.
+3. Use `mitos run` in place of the checks themselves. It shows the first errors and where the whole log is, and skips what passed on these files.
+4. On `NOT DONE`, give the same command again. The run goes on meanwhile. Do not edit files until it ends.
+5. If nearly every check is listed, name the narrow ones and leave the wide ones to CI.
+6. Never report an `OPEN` answer as complete. Say what it does not know. If that is about `mitos.toml`, read [mitos-setup](../mitos-setup/SKILL.md).
+7. Tell the user about each file under `NO CHECK BUILDS OR READS`.
 
 It does not see what a Python script runs, or which files a script finds by a pattern such as `cases/*`.
 
-If `mitos` says that it has no command `checks`, that is a program of the project with the same name. Call the installed one by its path.
+If `mitos` has no command `checks`, it is a program of the project with that name. Call the installed one by its path.
 
 **Reply:** the checks that passed, those that you did not run, and what stayed open.

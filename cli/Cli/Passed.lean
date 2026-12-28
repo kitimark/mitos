@@ -26,26 +26,19 @@ def treeOf (root : String) : IO String := IO.FS.withTempDir fun tmp => do
 def passedFile (root : String) : IO String :=
   return (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-passed"] root).trimAscii.copy
 
-def passed (root : String) : IO (List String) := do
+/-- The commands that passed on this tree. -/
+def passed (root tree : String) : IO (List String) := do
   let file ← passedFile root
   if !(← System.FilePath.pathExists file) then return []
-  let tree ← treeOf root
   return (lines (← IO.FS.readFile file)).filterMap fun l => match l.splitOn "\t" with
     | [t, c] => if t == tree then some c else none
     | _ => none
 
-/-- Run one check from the root and keep the pass. If the check changed a file, there is nothing to keep. -/
-def runCheck (root command : String) : IO UInt32 := do
-  let before ← treeOf root
-  let child ← IO.Process.spawn { cmd := "bash", args := #["-c", command], cwd := some root }
-  let code ← child.wait
-  if code == 0 then
-    if (← treeOf root) == before then
-      let file ← passedFile root
-      let old ← if ← System.FilePath.pathExists file then pure (lines (← IO.FS.readFile file)) else pure []
-      let new := s!"{before}\t{command}"
-      IO.FS.writeFile file ("\n".intercalate (((old.filter (· != new)) ++ [new]).reverse.take 200).reverse ++ "\n")
-    else IO.eprintln "The check passed, but it changed files, so the pass is not kept."
-  return code
+/-- Keep that a check passed on this tree. -/
+def keepPass (root tree command : String) : IO Unit := do
+  let file ← passedFile root
+  let old ← if ← System.FilePath.pathExists file then pure (lines (← IO.FS.readFile file)) else pure []
+  let new := s!"{tree}\t{command}"
+  IO.FS.writeFile file ("\n".intercalate (((old.filter (· != new)) ++ [new]).reverse.take 200).reverse ++ "\n")
 
 end Cli
