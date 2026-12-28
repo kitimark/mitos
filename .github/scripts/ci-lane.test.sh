@@ -182,8 +182,31 @@ gate-tests-0|check/gate-tests|^.lake/build/bin/mitos-test --native|drop
 TABLE
 }
 
-if [ $# -eq 1 ]; then check "$1"; wfail "$1"; skips "$1"; exit; fi
+# events <root>: without the variables of CI, the rules compare the vendored folders with main, or with upstream if
+# something there is not committed. In CI nothing takes the place of a missing variable.
+events() {
+  local tree head
+  tree=$(mktemp -d "$scratch/events.XXXX")
+  rm -rf "$tree" && cp -a "$scratch/tree" "$tree"
+  cp --remove-destination "$1"/.github/scripts/{ci-lane,oracles}.sh "$tree/.github/scripts/"
+  rm "$tree/.github/scripts/vendor-provenance.sh"
+  printf '#!/bin/bash\necho "${EVENT_NAME:-} ${BEFORE_SHA:-} ${HEAD_SHA:-}" > "$ROOT.event"\n' > "$tree/.github/scripts/vendor-provenance.sh"
+  chmod +x "$tree/.github/scripts/vendor-provenance.sh"
+  git -C "$tree" branch -M main
+  head=$(git -C "$tree" rev-parse HEAD)
+  event() {
+    (unset EVENT_NAME BASE_SHA HEAD_SHA BEFORE_SHA; GITHUB_ACTIONS=$1 dry "$tree" '' rules 0) || { cat "$tree.log" >&2; fail "the rules fail with GITHUB_ACTIONS=$1"; }
+    [ "$(cat "$tree.event")" = "$2" ] || fail "the rules compare '$(cat "$tree.event")' and not '$2' with GITHUB_ACTIONS=$1"
+  }
+  event true '  '
+  event '' "push $head $head"
+  mkdir -p "$tree/gate/vendor" && touch "$tree/gate/vendor/new"
+  event '' "push  $head"
+}
+
+if [ $# -eq 1 ]; then check "$1"; wfail "$1"; skips "$1"; events "$1"; exit; fi
 check "$here"
+events "$here"
 skips "$here"
 wfail "$here"
 printf 'ok   every lane is listed, runs its checks and fails when one of them fails\n'

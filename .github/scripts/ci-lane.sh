@@ -270,7 +270,20 @@ cheat_run() {
 
 # --- the jobs and lanes: lists of steps (ci-lane.test.sh runs them on stubs) ------------------
 
+# Two steps of the rules compare vendored folders with the event of the CI run. On a checkout there is no event, so they
+# compare with main. Without main, or with changes that are not committed, they compare with upstream.
+event_of_checkout() {
+  [ "${GITHUB_ACTIONS:-}" != true ] && [ -z "${EVENT_NAME:-}" ] || return 0
+  local main=''
+  if [ -z "$(git status --porcelain -- gate/vendor .claude/skills/pstack)" ]; then
+    main=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main 2>/dev/null) || main=''
+  fi
+  HEAD_SHA=$(git rev-parse HEAD)
+  export EVENT_NAME=push HEAD_SHA BEFORE_SHA=$main
+}
+
 rules() {
+  event_of_checkout
   step "The skill copies under .agents/ equal their sources" python3 .agents/scripts/agents-skills.py check
   step "Every relative link in the docs, and every repository path the rule files name, is in the tree" python3 -I .github/scripts/doc-links.py
   step "Only a matching main sandbox build can warm eval" python3 -I .github/scripts/acme-build.test.py
