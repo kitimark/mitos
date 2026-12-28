@@ -106,6 +106,11 @@ A file can use a name that it does not write in two ways: through a name that it
 something registered the name for Lean. This was measured on the built files, as if they were not built: of the 13,522 times
 that they use a name of another file, 3,645 are not in their text, and the rule has all of them.
 
+A module can come from the package itself, from one that its `lake-manifest.json` or its `lakefile` names, and from the packages that
+need this one or are around it. If one of these has a file for it, no other one counts. So test data with a `Main.lean` of its own does
+not open the answers about another `Main.lean`. A file is only left out if all of this is understood. One package with a link in the
+file system, an override, a folder in a clone, or a path put together in its `lakefile.lean` is enough for each file of that name to count.
+
 Two files can have one name, such as the `main` of two programs. Then each is shown with its file: `cli/Main.lean/main`.
 A file with an error in its imports does not count, because Lean does not compile it.
 

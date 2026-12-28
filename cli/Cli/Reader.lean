@@ -37,8 +37,8 @@ def readers : List Reader := [
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names"], fits := true
     source := [("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean"), ("Files.lean", include_str ".." / "readers" / "lean" / "Files.lean")]
-    -- Git ignores what Lake builds. A trace has the hash of each file that it made.
-    env := [("sh", ["-c", "find . -name '*.trace' -path '*/.lake/build/lib/*' -not -path '*/.lake/packages/*' -exec cksum {} + | sort"])]
+    -- Git ignores what Lake builds, and it can ignore a manifest and what overrides it. A trace has the hash of each file that it made.
+    env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
     build := ("sh", ["-c", "lean -o Files.olean -c files.c Files.lean && LEAN_PATH=. lean -c reader.c Main.lean && leanc -O3 -o reader files.c reader.c && rm files.c reader.c Files.olean"]) }]
 
 /-- Whether this file turns the reader on. -/
