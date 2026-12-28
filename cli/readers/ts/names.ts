@@ -50,6 +50,37 @@ export function memberName(n: ts.Node | undefined): string | undefined {
   return ts.isPropertyAccessExpression(e) && e.expression.getText() === "Symbol" ? "@@" + e.name.text : undefined;
 }
 
+export type Assignment = ts.BinaryExpression;
+export const isAssignment = (n: ts.Node): n is Assignment => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+
+/** `["app", "use"]` for `app.use`, and nothing if a part has no plain name. */
+function pathOf(e: ts.Expression): string[] | undefined {
+  if (ts.isIdentifier(e)) return [e.text];
+  const last = ts.isPropertyAccessExpression(e) ? memberName(e.name) : ts.isElementAccessExpression(e) ? memberName(e.argumentExpression) : undefined;
+  const first = last !== undefined && (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) ? pathOf(e.expression) : undefined;
+  return first && last !== undefined ? [...first, last] : undefined;
+}
+
+/** Whether an assignment stands at the top of a file, also inside of `var a = exports.a = …`. */
+function runsAtTop(n: Assignment): boolean {
+  let up = whole(n).parent;
+  while (isAssignment(up)) up = whole(up).parent;
+  return ts.isExpressionStatement(up) ? ts.isSourceFile(up.parent) : ts.isVariableDeclaration(up) && ts.isVariableStatement(up.parent.parent) && ts.isSourceFile(up.parent.parent.parent);
+}
+
+/** The path that an assignment gives a name to, below the file. `module.exports = …` is the file itself, and has none. */
+function assignedPath(n: Assignment): string[] | undefined {
+  const path = runsAtTop(n) ? pathOf(n.left) : undefined;
+  if (!path) return undefined;
+  const [root, second] = path;
+  const own = root === "exports" ? path.slice(1) : root === "module" && second === "exports" ? path.slice(2) : path.length > 1 ? path : undefined;
+  return own?.filter((x) => x !== "prototype");
+}
+
+/** `run` for `x.run = f`, whatever `x` is. */
+export const storedName = (n: Assignment): string | undefined =>
+  ts.isPropertyAccessExpression(n.left) ? memberName(n.left.name) : ts.isElementAccessExpression(n.left) ? memberName(n.left.argumentExpression) : undefined;
+
 /** The names that `const { a, b: [c] } = x` makes. */
 const bound = (name: ts.BindingName): string[] =>
   ts.isIdentifier(name) ? [name.text] : name.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : bound(e.name)));
@@ -121,21 +152,44 @@ export class Names {
       const { text } = n.name;
       if (ts.isVariableDeclaration(d) && this.hasOwn(d)) return this.of(d.parent).map((p) => `${p}.${text}`);
     }
+    if (isAssignment(n)) return this.assigned(n) ?? around;
+    const holder = ts.isObjectLiteralExpression(n.parent) ? whole(n.parent).parent : undefined;
+    if (holder && isAssignment(holder) && this.isMember(n) && ts.isObjectLiteralElement(n)) {
+      // `module.exports = { get() {} }` exports `get`, and `X.prototype = { get() {} }` makes `X.get`.
+      const name = memberName(n.name);
+      if (name !== undefined && assignedPath(holder)?.length === 0) return [`${this.module(n.getSourceFile())}.${name}`];
+    }
     return this.isMember(n) ? under(memberName(ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) ? n.name : undefined)) : around;
+  }
+
+  /** The name that `exports.get = …`, `X.prototype.get = …` or `module.exports = …` gives, at the top of a file. */
+  private assigned(n: Assignment): readonly string[] | undefined {
+    const path = assignedPath(n);
+    if (!path) return undefined;
+    if (path.length) return [[this.module(n.getSourceFile()), ...path].join(".")];
+    const value = bare(n.right);
+    const name = ts.isFunctionExpression(value) || ts.isClassExpression(value) ? value.name?.text : undefined;
+    return [`${this.module(n.getSourceFile())}.${name ?? "default"}`];
+  }
+
+  /** Whether this value is what a named thing holds: a variable of a file, a property, or `exports.x`. */
+  isHeld(value: ts.Node): boolean {
+    const p = whole(value).parent;
+    return this.hasOwn(p) && (ts.isVariableDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p) || ts.isExportAssignment(p) || isAssignment(p));
   }
 
   /** A method, or a property with a function in it, of a class, an interface or a constant that has a name itself. */
   private isMember(n: ts.Node): boolean {
     const p = n.parent;
-    if (ts.isClassDeclaration(p)) {
-      return atTop(p) && (ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyDeclaration(n) && holdsFunction(n.initializer)));
+    if (ts.isClassLike(p)) {
+      return (ts.isClassDeclaration(p) ? atTop(p) : this.isHeld(p)) && (ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyDeclaration(n) && holdsFunction(n.initializer)));
     }
     if (ts.isInterfaceDeclaration(p)) return ts.isTypeElement(n);
     if (ts.isTypeLiteralNode(p)) return ts.isTypeElement(n) && ts.isTypeAliasDeclaration(p.parent);
     if (!ts.isObjectLiteralExpression(p)) return false;
     if (!(ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyAssignment(n) && holdsFunction(n.initializer)))) return false;
     const v = whole(p).parent;
-    return (ts.isVariableDeclaration(v) || ts.isExportAssignment(v)) && this.hasOwn(v);
+    return (ts.isVariableDeclaration(v) || ts.isExportAssignment(v) || isAssignment(v)) && this.hasOwn(v);
   }
 
   /** The version of the package that a file outside of the repository is from. */

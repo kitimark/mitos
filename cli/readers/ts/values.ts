@@ -10,7 +10,8 @@ const hasBody = (d: ts.Node): boolean =>
   (isFunctionValue(d) || ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isAccessor(d) || ts.isConstructorDeclaration(d)) && d.body !== undefined;
 
 export class Values {
-  constructor(private readonly p: Program) {}
+  /** `isLibrary` says whether a value of type `any` is code of a package without types. */
+  constructor(private readonly p: Program, private readonly isLibrary: (e: ts.Expression) => boolean) {}
 
   /** A function without a name can be called wherever values are. One that goes right into a library stays there. */
   literal(f: FunctionValue, from: Owner): void {
@@ -30,7 +31,11 @@ export class Values {
   /** `f(g)`: what `f` does with its parameter, it can do with `g`. */
   passed(node: ts.CallExpression | ts.NewExpression, from: Owner): void {
     const d = this.p.checker.getResolvedSignature(node)?.declaration;
-    if (d && !ts.isJSDocSignature(d)) for (const a of node.arguments ?? []) if (ts.isSpreadElement(a) || this.p.isCallable(a)) this.put(d, a, from);
+    if (!d || ts.isJSDocSignature(d)) return;
+    for (const a of node.arguments ?? []) {
+      if (ts.isSpreadElement(a) || this.p.isCallable(a)) this.put(d, a, from);
+      else if (this.p.isAny(this.p.checker.getTypeAtLocation(a)) && this.p.names.isInside(d)) for (const n of this.p.names.of(d)) this.p.out.vague.add(n);
+    }
   }
 
   /** `x.f = g` */
@@ -69,7 +74,7 @@ export class Values {
   private takenFrom(value: ts.Expression, depth = 8): string[] {
     const e = bare(value);
     const { checker } = this.p;
-    if (depth === 0 || !this.p.isAny(checker.getTypeAtLocation(e))) return [];
+    if (depth === 0 || !this.p.isAny(checker.getTypeAtLocation(e)) || this.isLibrary(e)) return [];
     if (depth < 8 && ts.isPropertyAccessExpression(e)) return checker.getSymbolAtLocation(e.name)?.declarations?.length ? [] : [e.name.text];
     if (ts.isConditionalExpression(e)) return [...this.takenFrom(e.whenTrue, depth - 1), ...this.takenFrom(e.whenFalse, depth - 1)];
     if (ts.isBinaryExpression(e)) return [...this.takenFrom(e.left, depth - 1), ...this.takenFrom(e.right, depth - 1)];
@@ -88,7 +93,8 @@ export class Values {
     if (e.kind === ts.SyntaxKind.SuperKeyword || e.kind === ts.SyntaxKind.ImportKeyword || e.kind === ts.SyntaxKind.ThisKeyword) return undefined;
     const { checker } = this.p;
     const t = checker.getTypeAtLocation(e);
-    if (this.p.isAny(t) || !this.p.callable(t)) return undefined; // the holes for `any` say it, or it is not called
+    const any = this.p.isAny(t);
+    if (any ? this.isLibrary(e) : !this.p.callable(t)) return undefined;
     const next = (x: ts.Expression): string | undefined => this.unfollowed(x, from, depth - 1);
     const unless = (why: string): string | undefined => (this.typeTells(t, from) ? undefined : why);
     const declared = (n: ts.Node): boolean => (checker.getSymbolAtLocation(n)?.declarations?.length ?? 0) > 0;
@@ -101,7 +107,11 @@ export class Values {
       const d = checker.getResolvedSignature(e)?.declaration;
       return d && this.p.names.isInside(d) ? next(e.expression) : unless("which a library returned");
     }
-    if (ts.isPropertyAccessExpression(e)) return declared(e.name) ? undefined : unless("and nothing declares it");
+    if (ts.isPropertyAccessExpression(e)) {
+      if (any) return declared(e.name) ? "whose type is any" : undefined; // the hole for a member of an `any` says it
+      return declared(e.name) ? undefined : unless("and nothing declares it");
+    }
+    if (any && !ts.isIdentifier(e)) return undefined; // so does the one for a call of an `any`
     if (ts.isElementAccessExpression(e)) return declared(e.argumentExpression) ? undefined : unless("which was stored under a key");
     if (!ts.isIdentifier(e)) return unless("whose value is not followed");
     const s = this.p.meaning(e).symbol;
@@ -117,7 +127,7 @@ export class Values {
       // Each call of a named function gives its parameters, if nobody else can call it.
       const f = d.parent;
       if (!this.p.isNamedFunction(f) || !this.p.names.isInside(f)) return unless("a parameter of a function without a name");
-      const why = `${this.p.at(d)} has the parameter ${d.name.getText()}, and its function is handed on, so nobody knows what it gets`;
+      const why = `${this.p.at(d)} has the parameter ${d.name.getText()}, and nobody knows all that its function gets`;
       this.p.out.parameters.push({ unit: this.p.out.unit, names: [...this.p.names.of(f)], why });
       return undefined;
     }
@@ -127,6 +137,7 @@ export class Values {
     }
     if (!ts.isVariableDeclaration(d)) return undefined;
     if (d.initializer) return next(d.initializer);
+    if (this.p.isAny(this.p.checker.getTypeAtLocation(d)) && !d.getSourceFile().isDeclarationFile) return "whose type is any";
     // What is put into a variable of a function is named in that function, unless a loop gives it.
     const around = d.parent.parent;
     return ts.isForOfStatement(around) || ts.isForInStatement(around) ? unless("which was taken out of a list") : undefined;
@@ -134,6 +145,7 @@ export class Values {
 
   /** The type itself says what is called: a function that a library made, or the very function of which this is the type. */
   private typeTells(type: ts.Type, from: Owner): boolean {
+    if (this.p.isAny(type)) return false;
     const t = this.p.checker.getNonNullableType(type);
     const parts = t.isUnionOrIntersection() ? t.types : [t];
     return parts.every((x) => [...x.getCallSignatures(), ...x.getConstructSignatures()].every(({ declaration: d }) => {

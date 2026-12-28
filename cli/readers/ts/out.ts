@@ -23,6 +23,14 @@ export class Out {
   readonly names = new Map<string, string>();
   /** The names that an export has besides its own, with what it exports. */
   readonly exportedAs = new Map<string, Set<string>>();
+  /** Members that hold a value of type `any`, which can be a function, with the code that puts it there. */
+  readonly mayHold = new Map<string, Set<string>>();
+  /** From a function that makes objects to those that inherit from it. */
+  readonly subclasses = new Map<string, Set<string>>();
+  /** Whether something of the repository can have to do with gRPC. If not, no code can send an operation. */
+  carries = true;
+  /** Functions that get a value of type `any`, which can be a function. */
+  readonly vague = new Set<string>();
   /** Functions and operations that are handed on, so that others call them. */
   readonly taken = new Set<string>();
   /** Whose code has functions without a name that go around as values. */
@@ -61,11 +69,29 @@ export class Out {
   call(call: Omit<Call, "unit" | "call">): void { this.say({ unit: this.unit, call: true, ...call }); }
 
   hole(rel: Relation, from: string | undefined, why: string, end: End = {}): void {
+    if (!this.carries && (rel === "sends" || rel === "serves")) return;
     this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), ...end, hole: why });
   }
 
   /** The code of `from` means something, and it is not known what. */
   unknown(from: string, what: Unknown, why: string): void { this.open.push({ unit: this.unit, from, what, why }); }
+
+  /** `animal.speak()` can be `Dog.speak`, also if a class between them has none. */
+  linkSubclasses(): void {
+    for (const base of this.subclasses.keys()) {
+      const below = new Set<string>();
+      const add = (x: string): void => { for (const s of this.subclasses.get(x) ?? []) if (!below.has(s)) { below.add(s); add(s); } };
+      add(base);
+      for (const n of [...this.names.keys()]) {
+        if (!n.startsWith(base + ".")) continue;
+        for (const s of below) {
+          const to = s + n.slice(base.length);
+          const file = this.names.get(to);
+          if (file !== undefined && to !== n) { this.link("can-be", n, to, file); this.taken.add(to); }
+        }
+      }
+    }
+  }
 
   /** Print the holes that waited, and give the groups that they name. */
   close(): Group[] {
@@ -93,10 +119,12 @@ export class Out {
       return label;
     };
 
+    // Each call of a function gives its parameters, unless somebody else can call it too.
+    const anybody = this.open.some((o) => o.what.kind === "anything");
+    const byName = new Set(this.open.flatMap((o) => (o.what.kind === "named" && o.what.how === "runs" ? o.what.words : [])).flatMap((w) => [...(byWord.get(w) ?? [])]));
     for (const { unit, names, why } of this.parameters) {
       this.unit = unit;
-      // Each call of a function gives its parameters, unless somebody else can call it too.
-      for (const n of names) if (this.taken.has(n)) this.unknown(n, { kind: "value" }, why);
+      for (const n of names) if (anybody || this.taken.has(n) || this.vague.has(n) || byName.has(n)) this.unknown(n, { kind: "value" }, why);
     }
     const values = [...this.taken, ...this.loose];
     const takenOperations = values.filter((v) => this.operations.has(v));
@@ -132,13 +160,16 @@ export class Out {
           const words = sorted(what.words);
           if (!words.length) break;
           const operations = (): string => operationsNamed("operations: " + words.join(" "), words);
-          if (what.kind === "named" && what.how !== "runs" && !words.some((w) => byWord.has(w))) {
+          if (what.kind === "named" && what.how !== "runs" && !words.some((w) => byWord.has(w) || (what.how === "hands on" && this.mayHold.has(w)))) {
             if (what.how === "hands on") this.hole("sends", from, why, { among: operations() });
             break;
           }
           this.hole("uses", from, why, { among: named(words) });
           // An export can have another name where it is used.
-          for (const w of words) for (const to of byWord.get(w) ?? []) if (lastPart(to) !== w) this.hole("uses", from, why, { to });
+          for (const w of words) {
+            const held = what.kind === "named" && what.how !== "takes" ? this.mayHold.get(w) : undefined;
+            for (const to of [...(byWord.get(w) ?? []), ...(held ?? [])]) if (lastPart(to) !== w) this.hole("uses", from, why, { to });
+          }
           if (what.kind === "named") this.hole("sends", from, why, { among: operations() });
           break;
         }

@@ -71,6 +71,8 @@ makes an answer wrong.
   functions in a constant object, such as `web/src/server.orders.get`. A constructor and the fields of a class belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
 - **The code at the top of a file** has the name of the file, `web/src/main`. Who imports the file runs it, and that is a link.
+- **JavaScript before modules and classes:** `exports.get = …` and `module.exports = { get() {} }` are `lib/orders.get`, `X.prototype.get = …` is
+  `lib/orders.X.get`, `app.use = …` is `lib/orders.app.use`, and `module.exports = …` of anything else is `lib/orders.default`.
 - **From a package:** the package and the symbol, `@connectrpc/connect.createClient`. What each program has is `js.fetch`. The methods of
   its values, such as `map` of an array, are left out.
 - **From a package of the repository itself** that has to be built: the source, `src/v2.ts` for `./dist/v2.d.ts`. So it needs no build.
@@ -118,7 +120,7 @@ Print one for each place where a link can be that you did not print. These are t
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl` |
 | A library that is missing | the module does not compile | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
 | Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `@protobuf-ts`, `grpc-web`, connect-query or Connect 1 | – |
-| Code in a file that is not read | – | `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
+| Code in a file that is not read | – | a bundle or a minified `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
 | The tool itself is missing | end with an error. Mitos makes it a hole in each relation | the same, such as no `node` | the same |
 
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say
@@ -150,18 +152,28 @@ folder that it is built in, only the program `reader` stays, so a build that nee
 is kept under `.git` for exactly the files that it read. A reader changes nothing in the project. It exits with an error if it could
 not read, and never with half of an output.
 
-**The one for TypeScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
+**The one for TypeScript and JavaScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
 installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. It is version 6 because
 TypeScript 7 has no type checker that a program can ask. So the version of the project does not matter. Each `tsconfig.json` is a unit,
 with those that it refers to. TypeScript that none of them has is read too, with common settings. The operation of a call is in the
 comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. So a wrapper around `createClient`,
 a client that is taken apart, and one behind an interface are followed.
 
+**JavaScript** is read by the same reader and the same checker. A file that no `tsconfig.json` has is read with `allowJs`, so a project needs none.
+Most parameters are `any` there, so an answer is more often `OPEN`: `x.get()` can be each `get`, also one that is stored in an object inside of
+another function. A value of a package without types counts as code of that package, as it would with types. `inherits(Dog, Animal)` and
+`Dog.prototype = Object.create(Animal.prototype)` give `can-be`. Mixins such as `Object.assign(X.prototype, …)` do not: the call is a hole.
+
+**When it runs.** If the repository has a `tsconfig.json` or a file of JavaScript, but not for one in `node_modules` or `testdata`. A program in Go can have a few such
+files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc` or `connectrpc`, the failure opens no answer: that code
+cannot lead to Go or come from it. Only a question about a name that is not found says that the reader failed. In the same case the reader prints no holes for
+`sends` and `serves`. A client that a private package hides, without one of the two words in a lock file, is not seen.
+
 ## The test that every reader passes
 
     lake --dir cli test -- Contract
 
-[The suite](../CliTest/Suite/Contract.lean) has one small project for each language, and asks `mitos` the same five things: a use,
+[The suite](../CliTest/Suite/Contract.lean) has one small project for each language and one more for old JavaScript, and asks `mitos` the same five things: a use,
 an implementation, a name that is computed, a file that does not compile, and an edit after the first run. It also runs each reader
 once more without its holes, and that has to fail. A new reader adds one `Sample`. A reader without a sample is an error.
 

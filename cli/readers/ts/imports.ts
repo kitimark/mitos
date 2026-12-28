@@ -1,8 +1,9 @@
 // What the imports of a file do not find. It matters where the code uses it.
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import ts from "typescript";
 import { memberName } from "./names.js";
-import type { Owner, Program } from "./program.js";
+import { isRequire, type Owner, type Program } from "./program.js";
 
 const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|json|html|md|txt|wasm|graphql|sql)(\?.*)?$/;
 export const isAsset = (spec: string): boolean => asset.test(spec);
@@ -29,8 +30,47 @@ export class Imports {
     this.cache = ts.createModuleResolutionCache(p.repository.root, (x) => x, p.options);
   }
 
-  /** What was missing, for the import that brings a name into its file. */
-  of(local: ts.Node | undefined): Missing | undefined { return local && this.missing.get(local); }
+  /** What was missing, for the import that brings a name into its file, or for a `require`. */
+  of(local: ts.Node | undefined): Missing | undefined {
+    if (local && isRequire(local) && !this.missing.has(local)) {
+      const [module] = local.arguments;
+      if (!module || !ts.isStringLiteralLike(module) || this.p.checker.getSymbolAtLocation(module)) return undefined;
+      this.missing.set(local, this.lost(local, module.text, this.resolve(local.getSourceFile(), module.text), undefined));
+    }
+    return local && this.missing.get(local);
+  }
+
+  /** Whether an import brings code of a package that has no types, or that is not here. */
+  readonly isLibrary = (local: ts.Node | undefined): boolean => {
+    const kind = this.of(local)?.kind;
+    return kind === "untyped" || kind === "of package";
+  };
+
+  private resolve(sf: ts.SourceFile, spec: string): ts.ResolvedModuleFull | undefined {
+    return ts.resolveModuleName(spec, sf.fileName, this.p.options, ts.sys, this.cache).resolvedModule;
+  }
+
+  private lost(node: ts.Node, spec: string, found: ts.ResolvedModuleFull | undefined, name: string | undefined): Missing {
+    // Node brings its own modules, also where its types are not installed.
+    if (isBuiltin(spec) || (found && this.p.names.inside(found.resolvedFileName) === undefined)) return { kind: "untyped", name: `${spec}.${name ?? "default"}` };
+    const outside = this.outside(spec);
+    const why = this.notFound(node, spec);
+    return outside === undefined ? { kind: "lost", name, why } : { kind: "of package", package: outside, why };
+  }
+
+  /** `require("x")`: the file runs, and what it exports is named by the name that it gets. */
+  require(node: ts.CallExpression, module: ts.StringLiteralLike, from: Owner): void {
+    const spec = module.text;
+    const p = this.p;
+    if (otherClients.test(spec)) for (const rel of ["sends", "serves"] as const) p.hole([p.names.one(node.getSourceFile()), ...from], rel, `${p.at(node)} uses ${spec}, and this client of gRPC is not read`);
+    const to = p.checker.getSymbolAtLocation(module)?.declarations?.find(ts.isSourceFile);
+    if (to && p.names.isInside(to)) p.link(from, "uses", p.names.one(to), node);
+    if (isAsset(spec)) return;
+    const missing = this.of(node);
+    if (missing?.kind === "untyped") p.link(from, "uses", missing.name, node);
+    else if (missing?.kind === "of package") p.unknown(from, { kind: "of package", name: missing.package }, missing.why);
+    else if (missing) p.unknown(from, { kind: "anything" }, missing.why);
+  }
 
   /** `names` are all names of the file. */
   read(sf: ts.SourceFile, names: Owner): void {
@@ -40,7 +80,7 @@ export class Imports {
   private statement(sf: ts.SourceFile, s: ts.ImportDeclaration | ts.ExportDeclaration, specifier: ts.StringLiteral, names: Owner): void {
     const p = this.p;
     const spec = specifier.text;
-    const found = ts.resolveModuleName(spec, sf.fileName, p.options, ts.sys, this.cache).resolvedModule;
+    const found = this.resolve(sf, spec);
     if (this.isOtherClient(spec, found)) {
       const why = `${p.at(s)} uses ${spec}, and this client of gRPC is not read`;
       p.hole(names, "sends", why);
@@ -61,12 +101,7 @@ export class Imports {
   }
 
   private lose(s: ts.ImportDeclaration, c: ts.ImportClause, spec: string, found: ts.ResolvedModuleFull | undefined): void {
-    const outside = this.outside(spec);
-    const missing = (name: string | undefined): Missing => {
-      if (found && this.p.names.inside(found.resolvedFileName) === undefined) return { kind: "untyped", name: `${spec}.${name ?? "default"}` };
-      const why = this.notFound(s, spec);
-      return outside === undefined ? { kind: "lost", name, why } : { kind: "of package", package: outside, why };
-    };
+    const missing = (name: string | undefined): Missing => this.lost(s, spec, found, name);
     if (c.name) this.missing.set(c, missing(undefined));
     const b = c.namedBindings;
     if (b && ts.isNamespaceImport(b)) this.missing.set(b, missing(undefined));
