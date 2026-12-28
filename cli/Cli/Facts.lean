@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Question
+public import Mitos.Views
 public import Cli.Imports
 public import Cli.Table
 
@@ -9,29 +9,21 @@ public section
 /-!
 # The question "what do I have to check?", and its ledger
 
-Every relation has one report in each package, so what a reader could not read opens the answer.
+What a reader could not read opens the answer.
 -/
 
 namespace Cli
 open Mitos
 
-/-- "I changed these files. What has to build or run, and when does CI do it?" A changed file can be read as
-text by a check. A file that only imports it is compiled again, and its text is the same. -/
-def checksQuestion : Question where
-  name := "checks"
-  says := "can be affected by this change"
-  ends := ["runs"]
-  mustLead := ["changed", "file"]
-  steps := [
-    ⟨"change", "changes", .src, [.lit "change"], "changed", [.far 0]⟩,
-    ⟨"changed", "reads", .dst, [.var 0], "check", [.far 0]⟩,
-    ⟨"changed", "builds", .dst, [.var 0], "check", [.far 0]⟩,
-    ⟨"changed", "imports", .dst, [.var 0], "file", [.far 0]⟩,
-    ⟨"file", "builds", .dst, [.var 0], "check", [.far 0]⟩,
-    ⟨"file", "imports", .dst, [.var 0], "file", [.far 0]⟩,
-    ⟨"check", "runs", .src, [.var 0], "runs", [.var 0, .far 0]⟩]
-
-def start : State := ⟨"change", []⟩
+/-- "I changed these files. What has to build or run?" A changed file can be read as text by a check. A file that only
+imports it is compiled again, and its text is the same. -/
+def checksQuery : Query where
+  wires := [
+    { source := "changed", rel := "reads", back := true, target := "check" },
+    { source := "changed", rel := "builds", back := true, target := "check" },
+    { source := "changed", rel := "imports", back := true, target := "file" },
+    { source := "file", rel := "builds", back := true, target := "check" },
+    { source := "file", rel := "imports", back := true, target := "file" }]
 
 /-- What the readers found, before the question. -/
 structure Facts where
@@ -102,39 +94,37 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let headers ← readHeaders root lean
   let resolve := resolver packages has
   let unit (f : String) := ((owner? packages f).map unitOf).getD "no package"
-  let link (unit rel : String) (s d : String) (at_ : String) (reader : String) : Link := ⟨unit, rel, [s], [d], ⟨at_, 0⟩, reader⟩
-  let imports := headers.flatMap fun h => (h.imports.flatMap (resolve h.file)).eraseDups.map fun d =>
-    link (unit h.file) "imports" h.file d h.file "Lean"
-  let builds := work.flatMap fun (c, b) => b.roots.map fun f => link "checks" "builds" c.run f "mitos.toml" "Lake"
+  let imports := headers.foldl (init := (∅ : Std.HashMap String (Array Link))) fun m h =>
+    let ls := (h.imports.flatMap (resolve h.file)).eraseDups.map fun d => (⟨"imports", h.file, d, h.file⟩ : Link)
+    m.alter (unit h.file) fun o => some (o.getD #[] ++ ls)
+  let builds := work.flatMap fun (c, b) => b.roots.map fun f => (⟨"builds", c.run, f, "mitos.toml"⟩ : Link)
   let reads := work.flatMap fun (c, b) => (changed.filter fun f => b.reads.any (globMatch · f)).map fun f =>
-    link "checks" "reads" c.run f "mitos.toml" "mitos.toml"
+    (⟨"reads", c.run, f, "mitos.toml"⟩ : Link)
   let mentions := (table.checks.zip reach).flatMap fun (c, fs) => (fs.filter fun (f, _) => changed.contains f).map fun (f, at_) =>
-    (⟨"checks", "reads", [c.run], [f], ⟨at_.file, at_.line⟩, "scripts"⟩ : Link)
-  let runs := table.checks.map fun c => link "checks" "runs" c.run c.when_ "mitos.toml" "mitos.toml"
-  let changes := changed.map fun f => link "checks" "changes" "change" f f "Git"
+    (⟨"reads", c.run, f, at_.text⟩ : Link)
   let units := (packages.map unitOf ++ ["no package", "checks"]).eraseDups
   let written := onDisk.contains "mitos.toml"
-  let importHoles (u : String) : List Hole :=
-    headers.filterMap fun h => if unit h.file == u then h.bad.map (⟨some [h.file], none, s!"Lean could not read the imports of {h.file}: {·}", none⟩) else none
+  let importHoles (u : String) : List Hole := headers.filterMap fun h => if unit h.file == u then
+    h.bad.map fun e => { rel := "imports", src := .name h.file, why := s!"Lean could not read the imports of {h.file}: {e}" } else none
+  let hole (why : String) : Hole := { rel := "builds", why }
+  let holeOf (check why : String) : Hole := { rel := "builds", src := .name check, why }
   let buildHoles : List Hole :=
-    (if table.draft then [⟨none, none, "the list of checks is a draft that nobody has read. " ++
-      if written then "Read mitos.toml, then delete `draft = true`" else "`mitos setup` writes it to mitos.toml", none⟩] else []) ++
-    packages.filterMap (fun p => p.bad.map fun e => ⟨none, none, s!"Lake could not read {p.label}: {e}", none⟩) ++
-    work.flatMap (fun (c, b) => b.unknown.map fun n => ⟨some [c.run], none, s!"`{c.run}` names {n}, which no lakefile defines", none⟩) ++
-    missing.map (fun u => ⟨some [u.command.show], none, s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list", none⟩) ++
-    (table.unknown ci known).map (fun (f, at_) => ⟨some [f], none, s!"{at_.text} names the script {f}, which no check in mitos.toml runs or reads", none⟩) ++
-    (table.unread ci).map fun (at_, c) => ⟨none, none, s!"{at_.text} runs `{(c.take 60).copy}`, which cannot be read", none⟩
-  let reports := units.flatMap fun u => ["changes", "imports", "builds", "reads", "runs"].map fun r =>
-    if u == "checks" then
-      match r with
-      | "changes" => ⟨u, r, ["Git"], .tool, []⟩
-      | "builds" => ⟨u, r, ["Lake", "mitos.toml"], .tool, buildHoles⟩
-      | "reads" => ⟨u, r, ["mitos.toml", "scripts"], .person, []⟩
-      | "imports" => ⟨u, r, [], .tool, []⟩
-      | _ => ⟨u, r, ["mitos.toml"], .person, []⟩
-    else if r == "imports" then ⟨u, r, ["Lean"], .tool, importHoles u⟩
-    else (⟨u, r, [], .tool, []⟩ : Report)
+    (if table.draft then [hole <| "the list of checks is a draft that nobody has read. " ++
+      if written then "Read mitos.toml, then delete `draft = true`" else "`mitos setup` writes it to mitos.toml"] else []) ++
+    packages.filterMap (fun p => p.bad.map fun e => hole s!"Lake could not read {p.label}: {e}") ++
+    work.flatMap (fun (c, b) => b.unknown.map fun n => holeOf c.run s!"`{c.run}` names {n}, which no lakefile defines") ++
+    missing.map (fun u => holeOf u.command.show s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list") ++
+    (table.unknown ci known).map (fun (f, at_) => holeOf f s!"{at_.text} names the script {f}, which no check in mitos.toml runs or reads") ++
+    (table.unread ci).map fun (at_, c) => hole s!"{at_.text} runs `{(c.take 60).copy}`, which cannot be read"
+  let parts : List Part := units.flatMap fun u =>
+    if u == "checks" then [
+      { unit := u, who := ["Lake", "mitos.toml"], read := ["builds"], links := builds, holes := buildHoles },
+      { unit := u, who := ["mitos.toml", "scripts"], read := ["reads"], links := reads ++ mentions },
+      { unit := u, read := ["imports"] }]
+    else [
+      { unit := u, who := ["Lean"], read := ["imports"], links := (imports.getD u #[]).toList, holes := importHoles u },
+      { unit := u, read := ["builds", "reads"] }]
   return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, changed, skipped := asked.length - changed.length
-           ledger := ⟨units, reports, imports ++ builds ++ reads ++ mentions ++ runs ++ changes, fun _ _ => true⟩ }
+           ledger := { units, parts } }
 
 end Cli

@@ -27,8 +27,25 @@ def textHash (text : String) : String :=
   let digits := String.ofList (Nat.toDigits 16 h.toNat)
   "".pushn '0' (16 - digits.length) ++ digits
 
-/-- Some of the names that a reader listed. -/
+/-- Where something was seen. Line 0 is the whole file. -/
+structure Place where
+  path : String
+  line : Nat := 0
+  deriving DecidableEq, Hashable, Repr
+
+def Place.text (p : Place) : String := if p.line == 0 then p.path else s!"{p.path}:{p.line}"
+
+def Place.of (s : String) : Place :=
+  match s.splitOn ":" with
+  | [f, n] => ⟨f, n.toNat?.getD 0⟩
+  | _ => ⟨s, 0⟩
+
+def _root_.Mitos.Link.place (l : Link) : Place := .of l.at_
+
+/-- Some of the names that a reader listed. A name has to pass each of these. -/
 structure Group where
+  /-- It starts with one of the folders of each list. -/
+  under : List (List String) := []
   /-- The files that they come from, or none for every file. -/
   files : Option (Std.HashSet String) := none
   /-- It has the registered names of these files. -/
@@ -38,8 +55,7 @@ structure Group where
 
 /-- What a reader printed, in the terms of the ledger. -/
 structure Found where
-  links : List Link := []
-  reports : List Report := []
+  parts : List Part := []
   /-- The calls that an extension asked for, as the reader printed them. -/
   calls : List Lean.Json := []
   /-- Each name that the reader has read, by a relation that has such names at its `from` end. -/
@@ -56,28 +72,41 @@ structure Found where
 /-- The end of a name, as a source writes it. -/
 def lastPart (name : String) : String := (((name.splitOn "/").getLastD "").splitOn ".").getLastD ""
 
-/-- A name that nobody listed could be in any group. -/
+/-- Whether a name is in a folder, or in one below it. -/
+def inFolder (name folder : String) : Bool :=
+  (name.dropPrefix? folder).any fun rest => rest.startsWith "." || rest.startsWith "/"
+
+#guard inFolder "api/client.Client.Get" "api/client"
+#guard inFolder "api/client/proto.Get" "api/client"
+#guard !inFolder "api/clients.Get" "api/client"
+
+/-- Each once, in the order of the first. -/
+def unique {α : Type} [BEq α] [Hashable α] (xs : List α) : List α :=
+  (xs.foldl (init := ((∅ : Std.HashSet α), #[])) fun (seen, out) x =>
+    if seen.contains x then (seen, out) else (seen.insert x, out.push x)).2.toList
+
+/-- A name whose file nobody listed could be in any group of files. -/
 def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
-  let n := n.headD ""
-  match f.groups[group]?, f.homes[n]? with
-  | some g, some home => g.files.all (·.contains home) &&
+  match f.groups[group]? with
+  | none => true
+  | some g => g.under.all (·.any (inFolder n)) && match f.homes[n]? with
+    | none => true
+    | some home => g.files.all (·.contains home) &&
       (g.words.isNone && !g.registered || g.registered && f.registered.contains n || g.words.any (·.contains (lastPart n)))
-  | _, _ => true
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
   let why := s!"the {what} {name} failed: {why}"
-  { reports := rels.map fun rel => ⟨name, rel, [], .tool, [⟨none, none, why, none⟩]⟩, failed := some why }
+  { parts := [{ unit := name, read := rels, holes := rels.map fun rel => { rel, why } }], failed := some why }
 
-private def place (s : String) : Place :=
-  match s.splitOn ":" with
-  | [f, n] => ⟨f, n.toNat?.getD 0⟩
-  | _ => ⟨s, 0⟩
+def Found.links (f : Found) : List Link := f.parts.flatMap (·.links)
+def Found.holes (f : Found) : List Hole := f.parts.flatMap (·.holes)
 
-/-- Every line is a link, a hole, a name or "I read this relation". A line that is none of them is an error. -/
+/-- Every line is a link, a hole, a name, a group or "I read this relation". A line that is none of them is an error.
+`readers/README.md` says how each is written. -/
 def Found.parse (name : String) (rels : List String) (text : String) : Except String Found := do
-  let mut links := #[]
-  let mut holes : Std.HashMap (String × String) (List Hole) := {}
+  let mut links : Std.HashMap (String × String) (Array Link) := {}
+  let mut holes : Std.HashMap (String × String) (Array Hole) := {}
   let mut read := #[]
   let mut calls := #[]
   let mut names := #[]
@@ -85,18 +114,24 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut homes : Std.HashMap String String := {}
   let mut groups : Std.HashMap String Group := {}
   let mut registered : Std.HashSet String := {}
+  -- Two readers can use the same word for a group.
+  let whole (g : String) := s!"{name}: {g}"
   for l in lines text do
     let j ← Lean.Json.parse l
     if (j.getObjValAs? Bool "call").toOption == some true then
       calls := calls.push j
       continue
     if let .ok g := j.getObjValAs? String "group" then
-      let set (k : String) : Except String (Option (Std.HashSet String)) := match j.getObjVal? k with
-        | .ok v => return some (.ofList (← Lean.fromJson? (α := Array String) v).toList)
+      if groups.contains (whole g) then throw s!"the group {g} is described twice"
+      let list (k : String) : Except String (Option (List String)) := match j.getObjVal? k with
+        | .ok v => return some (← Lean.fromJson? (α := Array String) v).toList
         | .error _ => return none
-      let of := ((j.getObjValAs? String "of").toOption.bind (groups[·]?)).getD {}
-      let marked := (j.getObjValAs? Bool "registered").toOption == some true
-      groups := groups.insert g ⟨(← set "in").or of.files, marked, ← set "words"⟩
+      let of ← match j.getObjValAs? String "of" with
+        | .ok o => match groups[whole o]? with | some o => pure o | none => throw s!"the group {g} is made of {o}, which is not described before it"
+        | .error _ => pure {}
+      groups := groups.insert (whole g) {
+        under := (← list "under").toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
+        registered := (j.getObjValAs? Bool "registered").toOption == some true, words := (← list "words").map Std.HashSet.ofList }
       continue
     let get (k : String) := (j.getObjValAs? String k).toOption
     let some unit := get "unit" | throw s!"a line has no unit: {l}"
@@ -109,14 +144,19 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       if let (some file, some of, .ok first, .ok last) := (get "file", get "of", j.getObjValAs? Nat "first", j.getObjValAs? Nat "last") then
         spans := spans.push ⟨n, file, first, last, of⟩
     else if let some why := get "hole" then
-      holes := holes.insert (unit, rel) (⟨(get "from").map ([·]), (get "to").map ([·]), why, get "among"⟩ :: holes.getD (unit, rel) [])
+      let side (one among : String) : Region := match get one, get among with | some n, _ => .name n | _, some g => .group (whole g) | _, _ => .any
+      holes := holes.alter (unit, rel) fun hs => some ((hs.getD #[]).push ⟨rel, side "from" "from-among", side "to" "among", why⟩)
     else if (j.getObjValAs? Bool "read").toOption == some true then read := read.push (unit, rel, (get "reader").getD name)
     else match get "from", get "to" with
-      | some a, some b => links := links.push ⟨unit, rel, [a], [b], place ((get "at").getD ""), name⟩
+      | some a, some b => links := links.alter (unit, rel) fun ls => some ((ls.getD #[]).push ⟨rel, a, b, (get "at").getD ""⟩)
       | _, _ => throw s!"a link has no end: {l}"
-  let reports := read.toList.map fun (u, rel, who) => ⟨u, rel, [who], .tool, (holes.getD (u, rel) []).reverse⟩
-  for l in links do
-    unless read.any fun (u, rel, _) => u == l.unit && rel == l.rel do throw s!"no line says that {l.rel} was read in {l.unit}"
-  return { links := links.toList, reports, calls := calls.toList, names := names.toList, spans := spans.toList, homes, registered, groups }
+  for k in links.keys ++ holes.keys do
+    unless read.any fun (u, rel, _) => (u, rel) == k do throw s!"no line says that {k.2} was read in {k.1}"
+  let whos := (read.toList.map fun (u, _, who) => (u, who)).eraseDups
+  let parts := whos.map fun (unit, who) =>
+    let rs := ((read.toList.filter fun (u, _, w) => u == unit && w == who).map (·.2.1)).eraseDups
+    { unit, who := [who], read := rs, links := rs.flatMap fun r => (links.getD (unit, r) #[]).toList
+      holes := rs.flatMap fun r => (holes.getD (unit, r) #[]).toList : Part }
+  return { parts, calls := calls.toList, names := names.toList, spans := spans.toList, homes, registered, groups }
 
 end Cli

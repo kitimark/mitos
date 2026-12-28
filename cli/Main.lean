@@ -121,11 +121,11 @@ def askNamed (args : List String) : IO UInt32 := do
     -- A file that cannot be read can only have it if its text has each part of the name.
     let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
     let mut doubts := []
-    for h in w.ledger.reports.flatMap (·.holes) do
-      let file := (h.src.bind (·.head?)).getD ""
+    for h in w.graph.ledger.parts.flatMap (·.holes) do
+      let file := h.src.name?.getD ""
       if doubts.length < 5 && !doubts.contains h.why then
         let text ← (IO.FS.readFile (root / file)).toBaseIO
-        if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.isNone) then
+        if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
           doubts := doubts ++ [h.why]
     throw (.userError ("\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·))))
   | [s] =>
@@ -135,7 +135,7 @@ def askNamed (args : List String) : IO UInt32 := do
     return if a.answer.complete then 0 else 3
   | many =>
     IO.eprintln s!"mitos: {many.length} things are named {name}. Which one?"
-    for (p, n) in many.take (if o.all then many.length else 20) do IO.eprintln s!"  {p}:{n}"
+    for s in many.take (if o.all then many.length else 20) do IO.eprintln s!"  {s.point}:{s.name}"
     if many.length > 20 && !o.all then IO.eprintln s!"  … and {many.length - 20} more (--all)"
     return 1
 

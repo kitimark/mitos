@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Wiring
+public import Mitos.Ledger
 public import Lean.Data.Json.Parser
 public import Lean.Data.Json.Printer
 public import Lean.Data.Json.FromToJson.Basic
@@ -31,41 +31,24 @@ inductive Arg where
   | other
   deriving DecidableEq, Repr
 
-/-- A call in code that a reader of Mitos has resolved. `callee` is the function that is named there. -/
+/-- A call in code that a reader of Mitos has resolved. `callee` is the function that is named there, and `at_` the
+file and the line. -/
 structure Call where
   unit : String
   caller : String
   callee : String
   args : List Arg
-  place : Place
+  at_ : String
   deriving DecidableEq, Repr
 
 structure Input where
   files : List File := []
   calls : List Call := []
 
-/-- A link as an extension gives it. -/
-structure Fact where
-  rel : String
-  src : String
-  dst : String
-  place : Place
-  deriving DecidableEq, Repr
-
-/-- A place that the extension could not read. An end that is `none` can be anything. -/
-structure Gap where
-  rel : String
-  src : Option String := none
-  dst : Option String := none
-  why : String
-  deriving DecidableEq, Repr
-
-def Gap.covers (g : Gap) (f : Fact) : Prop :=
-  g.rel = f.rel ∧ (∀ s ∈ g.src, s = f.src) ∧ ∀ d ∈ g.dst, d = f.dst
-
 structure Output where
-  facts : List Fact := []
-  gaps : List Gap := []
+  links : List Link := []
+  /-- Where it could not read. -/
+  holes : List Hole := []
 
 structure Extension where
   name : String
@@ -83,38 +66,19 @@ structure Extension where
 /-- An extension with the author's own meaning of a link, and the proof that `read` agrees with it. -/
 structure Proved extends Extension where
   /-- When a link is there. This is the sentence to review: nothing else says what the extension is for. -/
-  Means : Input → Fact → Prop
+  Means : Input → World
   /-- Each link that it reports is there. -/
-  sound : ∀ i, ∀ f ∈ (read i).facts, Means i f
-  /-- Each link that is there is reported, or is under a gap. -/
-  complete : ∀ i f, Means i f → f ∈ (read i).facts ∨ ∃ g ∈ (read i).gaps, g.covers f
+  sound : ∀ i, ∀ l ∈ (read i).links, Means i l
+  /-- Each link that is there is reported, or is under a hole. -/
+  complete : ∀ i l, Means i l → l.rel ∈ rels → l ∈ (read i).links ∨ ∃ h ∈ (read i).holes, ∀ g, h.covers g l = true
 
-/-! ### What the proof gives to an answer -/
-
-def Fact.link (unit reader : String) (f : Fact) : Link := ⟨unit, f.rel, [f.src], [f.dst], f.place, reader⟩
-def Gap.hole (g : Gap) : Hole := ⟨g.src.map ([·]), g.dst.map ([·]), g.why, none⟩
-
-theorem Gap.covers_hole {g : Gap} {f : Fact} {unit reader : String} {of : Groups} (h : g.covers f) :
-    g.hole.covers of (f.link unit reader) = true := by
-  obtain ⟨-, hs, hd⟩ := h
-  obtain ⟨rel, src, dst, why⟩ := g
-  cases src <;> cases dst <;> simp_all [Gap.hole, Hole.covers, Hole.allows, Fact.link]
-
-/-- The world in which exactly the links of one proved extension are there. -/
-def Proved.World (p : Proved) (i : Input) (unit : String) : World :=
-  fun l => ∃ f, p.Means i f ∧ l = f.link unit p.name
+def Extension.part (e : Extension) (who : String) (i : Input) : Part :=
+  { unit := e.name, who := [who], read := e.rels, links := (e.read i).links, holes := (e.read i).holes }
 
 /-- The one sentence that an answer has to trust about a reader. For a proved extension it is a theorem. -/
-theorem Proved.accounted (p : Proved) (i : Input) {L : Ledger} {unit rel : String} {r : Report}
-    (hl : ∀ f ∈ (p.read i).facts, f.link unit p.name ∈ L.links) (hr : L.report? unit rel = some r)
-    (hg : ∀ g ∈ (p.read i).gaps, g.rel = rel → g.hole ∈ r.holes) :
-    Accounted L (p.World i unit) (unit, rel) := by
-  intro r' hr' l ⟨f, hf, he⟩ _ hrel
-  obtain rfl : r = r' := by simpa [hr] using hr'
-  subst he
-  rcases p.complete i f hf with h | ⟨g, hg', hc⟩
-  · exact .inl (hl f h)
-  · exact .inr ⟨g.hole, hg g hg' (hc.1.trans hrel), g.covers_hole hc⟩
+theorem Proved.part_true (p : Proved) (who : String) (i : Input) (g : Groups) :
+    (p.toExtension.part who i).True g (p.Means i) := fun l hl hr =>
+  (p.complete i l hl hr).imp id fun ⟨h, hh, hc⟩ => ⟨h, hh, hc g⟩
 
 /-! ### How the program talks to it -/
 
@@ -128,16 +92,19 @@ def Input.ofJson (j : Json) : Except String Input := do
     let args ← (← c.getObjValAs? (Array Json) "args").mapM fun a =>
       return match a.getObjValAs? String "text", a.getObjValAs? String "name" with
         | .ok t, _ => Arg.text t | _, .ok n => .name n | _, _ => .other
-    return ⟨← str c "unit", ← str c "from", ← str c "to", args.toList, ⟨← str c "path", ← c.getObjValAs? Nat "line"⟩⟩
+    return ⟨← str c "unit", ← str c "from", ← str c "to", args.toList, s!"{← str c "path"}:{← c.getObjValAs? Nat "line"}"⟩
   return ⟨files.toList, calls.toList⟩
 
-def Output.lines (o : Output) (e : Extension) (who : String) : List Json :=
-  let unit := ("unit", Json.str e.name)
-  o.facts.map (fun f => .mkObj [unit, ("rel", f.rel), ("from", f.src), ("to", f.dst),
-    ("at", if f.place.line == 0 then f.place.path else s!"{f.place.path}:{f.place.line}")]) ++
-  o.gaps.map (fun g => .mkObj <| [unit, ("rel", g.rel), ("hole", Json.str g.why)] ++
-    (g.src.map fun s => ("from", Json.str s)).toList ++ (g.dst.map fun d => ("to", Json.str d)).toList) ++
-  e.rels.map fun r => .mkObj [unit, ("rel", r), ("reader", who), ("read", true)]
+def Region.fields (one among : String) : Region → List (String × Json)
+  | .any => [] | .name n => [(one, n)] | .group g => [(among, g)]
+
+/-- The lines of a reader, as `cli/readers/README.md` says. -/
+def Part.lines (p : Part) : List Json :=
+  let unit := ("unit", Json.str p.unit)
+  p.links.map (fun l => .mkObj [unit, ("rel", l.rel), ("from", l.src), ("to", l.dst), ("at", l.at_)]) ++
+  p.holes.map (fun h => .mkObj ([unit, ("rel", h.rel), ("hole", Json.str h.why)] ++
+    h.src.fields "from" "from-among" ++ h.dst.fields "to" "among")) ++
+  p.read.map fun r => .mkObj [unit, ("rel", r), ("reader", ", ".intercalate p.who), ("read", true)]
 
 def serve (e : Extension) (who : String) (args : List String) : IO UInt32 := do
   match args with
@@ -148,7 +115,7 @@ def serve (e : Extension) (who : String) (args : List String) : IO UInt32 := do
   | ["read", file] =>
     let text ← IO.FS.readFile file
     match Json.parse text >>= Input.ofJson with
-    | .ok i => for l in (e.read i).lines e who do IO.println l.compress
+    | .ok i => for l in (e.part who i).lines do IO.println l.compress
                return 0
     | .error m => IO.eprintln s!"the input is not understood: {m}"; return 1
   | _ => IO.eprintln "`mitos ask` runs this program"; return 1

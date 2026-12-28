@@ -37,7 +37,7 @@ def cheats : Suite where
       let given ← texts (← p.answer 0 ask) "given"
       expect "proved" (given.contains "acme (proved)") s!"{given}"
     p.case "a reader that turns a link round" do
-      p.edit ext "some (r, c) => ([⟨\"runs\", r, c, ⟨f.path, n⟩⟩], [])" "some (r, c) => ([⟨\"runs\", c, r, ⟨f.path, n⟩⟩], [])"
+      p.edit ext "some (r, c) => ([⟨\"runs\", r, c, s!\"{f.path}:{n}\"⟩], [])" "some (r, c) => ([⟨\"runs\", c, r, s!\"{f.path}:{n}\"⟩], [])"
       let r ← p.run ["ask", "web.Refund"]; r.code? 1; r.says ["does not compile"]
     p.case "a proof that is not there" do
       p.editTo ext "  sound := by\n" "  complete := by\n" "  sound := by sorry\n"

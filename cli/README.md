@@ -117,9 +117,9 @@ For a private library, another language or a file format of your own. It is a La
 | You write | What it is |
 |---|---|
 | `files`, `calls` | What you want to read: files by pattern, and calls of functions by name. Go's type checker resolves the calls, with constant arguments, so you parse no Go |
-| `read` | A function from these to links, and to gaps where it cannot tell |
+| `read` | A function from these to links, and to holes where it cannot tell |
 | `Means` | When a link is really there, in your own words. A reviewer reads this |
-| `sound`, `complete` | The proof that `read` reports what `Means` says, and that each one it leaves out is under a gap |
+| `sound`, `complete` | The proof that `read` reports what `Means` says, and that each one it leaves out is under a hole |
 
 `def extension : Proved` does not compile without the proofs. A proof with `sorry` or another axiom is refused. An answer then
 says `given acme (proved)`. `Extension` has no proofs, and the answer says `(not proved)`.
@@ -153,20 +153,27 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 
 ## What is proved
 
-`Mitos/` holds the types and the walk, with proofs in [`Mitos/Answer.lean`](Mitos/Answer.lean): an answer is true if its
-links are (`ask_sound`), it leaves nothing out if the reports are true (`ask_complete`), and it says "complete" exactly when
-nothing that the readers left open can add a step (`complete_iff`). The program runs a faster form that is proved
-equal ([`ask_fast`](Mitos/Fast.lean)). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves what
-`[holds]` and `[BROKEN]` mean. [`Mitos/Extension.lean`](Mitos/Extension.lean)
-proves that a proved extension reports as an answer needs it (`Proved.accounted`). `Cli/` holds the readers and the printing. They are
-tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.
+`Mitos/` is the core. It knows links, holes and wires, and no language and no protocol.
+
+| File | What it has | What is proved |
+|---|---|---|
+| [`Ledger`](Mitos/Ledger.lean) | Links, holes, and who read what | If each source tells the truth about its part, each link of the code is there or under a hole (`Ledger.accounted`) |
+| [`Walk`](Mitos/Walk.lean) | A question, and what it means | `--back` is the same question from the other end (`Reach.back_iff`) |
+| [`Answer`](Mitos/Answer.lean) | The search, and the check of what it found | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`), and an answer is `COMPLETE` exactly when nothing can be missing (`complete_iff`) |
+| [`Views`](Mitos/Views.lean) | Ways, dead ends and rules | No known way is shorter than the one that is shown (`way_shortest`). `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
+| [`Extension`](Mitos/Extension.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
+
+**The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
+numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
+
+`Cli/` holds the readers and the printing. They are tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.
+[`readers/README.md`](readers/README.md) says what a reader prints.
 
 [`proofs/`](proofs/MitosProofs/Lts.lean) goes on with Mathlib and CSLib. A question is one of CSLib's labelled transition systems,
 and what CSLib proves about those holds for answers:
 
 - `complete_traces`: every way through the code is a way through a `COMPLETE` answer, link by link.
 - `complete_stable`: a better reader, which finds more links or closes holes, never changes a `COMPLETE` answer.
-- `back_iff`: `--back` is the same question from the other end.
 
 It is a package of its own, so neither an install nor an extension fetches the libraries. The proof of an extension can use
 them too, if its package requires them.

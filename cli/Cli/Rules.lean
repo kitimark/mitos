@@ -27,20 +27,19 @@ def Wired.judge (w : Wired) (r : Rule) : IO Judged := do
   let mut notes := #[]
   for s in starts do
     let a ← w.walk s false
-    let test (x : State) := goal.contains (pair x) && pair x != s
+    let test (x : State) := goal.contains x && x != s
     let v := if r.must.isEmpty then a.answer.never test else a.answer.must test
     match v with
     | .holds => pure ()
     | .unknown =>
       if verdict == .holds then verdict := .unknown
-      notes := notes ++ (a.doubts.map fun d => s!"not known from {s.2}: {d}").toArray
+      notes := notes ++ (a.doubts.map fun d => s!"not known from {s.name}: {d}").toArray
     | .broken =>
       verdict := .broken
       if r.must.isEmpty then
         for x in a.reached.filter test do
-          let steps := way a.into a.answer.start x
-          notes := notes.push (s.2 ++ String.join (steps.map fun h => s!"\n      -> {h.after.vars.headD ""}  {h.link.place.text}"))
-      else notes := notes.push s!"{s.2} does not reach it"
+          notes := notes.push (s.name ++ String.join ((a.answer.way x).map fun (t, l) => s!"\n      -> {t.name}  {l.at_}"))
+      else notes := notes.push s!"{s.name} does not reach it"
   return ⟨r, verdict, notes.toList⟩
 
 def Judged.text (j : Judged) (limit : Nat) : String :=
