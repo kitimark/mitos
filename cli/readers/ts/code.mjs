@@ -10,9 +10,10 @@ const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|
 const otherClients = /^(nice-grpc|nice-grpc-web|nice-grpc-common|@grpc\/grpc-js|grpc|grpc-web|@improbable-eng\/grpc-web|@protobuf-ts\/(runtime-rpc|\w+-transport)|twirp-ts|@connectrpc\/connect-query(-core)?)(\/|$)/;
 
 export class Program {
-  /** `out` takes the lines, `names` gives the names, and `tracked` has the files that Git does not ignore. */
-  constructor(out, names, program, tracked) {
-    Object.assign(this, { out, names, program, tracked, checker: program.getTypeChecker() });
+  /** `out` takes the lines, `names` gives the names, `tracked` has the files that Git does not
+   * ignore, and `packages` the names of the packages of the repository. */
+  constructor(out, names, program, tracked, packages) {
+    Object.assign(this, { out, names, program, tracked, packages, checker: program.getTypeChecker() });
     this.dynamic = new Set(); // members outside of the repository that the code uses
     this.clients = new Map(); // each type of a client of Connect
     this.missing = new Map(); // for each name that an import brings in, what was not found
@@ -71,12 +72,21 @@ export class Program {
       if (module || (asset.test(spec.text) && !found)) continue;
       // Code from outside that has no types is known by its name. Of all else nothing is known.
       const pkg = found && this.names.inside(found.resolvedFileName) === undefined ? spec.text : undefined;
-      const miss = (local, name) => local && this.missing.set(local, { pkg, name, why: this.notFound(s, spec.text) });
+      const miss = (local, name) => local && this.missing.set(local, { pkg, name, outside: this.outside(spec.text), why: this.notFound(s, spec.text) });
       if (!c) continue;
       miss(c.name, undefined);
       if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) miss(c.namedBindings.name, undefined);
       if (c.namedBindings && ts.isNamedImports(c.namedBindings)) for (const e of c.namedBindings.elements) miss(e.name, memberName(e.propertyName ?? e.name));
     }
+  }
+
+  /** The package that an import names, unless the repository has one of that name or a path of its own for it. */
+  outside(spec) {
+    if (/^[./#~]/.test(spec)) return undefined;
+    const o = this.program.getCompilerOptions();
+    const own = Object.keys(o.paths ?? {}).some((p) => (p.includes("*") ? spec.startsWith(p.split("*")[0]) : spec === p));
+    const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+    return own || o.baseUrl || this.packages.has(name) ? undefined : name;
   }
 
   notFound(node, spec) {
@@ -163,6 +173,8 @@ export class Program {
     if (miss?.pkg) return this.link(from, "uses", miss.pkg + "." + (miss.name ?? "default"), id);
     if (miss) {
       if (ts.isNamespaceImport(local) && ts.isPropertyAccessExpression(p)) return;
+      // A package that is not here is still not the code of this repository.
+      if (miss.outside) return from.forEach((f) => this.out.unknown(f, undefined, miss.why, true, true, miss.outside));
       return this.unknown(from, miss.name && [miss.name], miss.why, true);
     }
     if (known && local && !ts.isImportSpecifier(local) && !ts.isImportClause(local)) return; // `undefined` and `arguments`

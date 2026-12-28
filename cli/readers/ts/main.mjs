@@ -50,7 +50,8 @@ class Out {
     this.say({ unit: this.unit, rel, ...(from && { from }), ...(to && { to }), ...(among && { among }), hole });
   }
 
-  unknown(from, words, why, always, known) { this.open.push({ unit: this.unit, from, words, why, always, known }); }
+  /** `outside` is the package that the name is from. */
+  unknown(from, words, why, always, known, outside) { this.open.push({ unit: this.unit, from, words, why, always, known, outside }); }
 
   /** The holes that name a word, now that all names are there. */
   close() {
@@ -70,8 +71,14 @@ class Out {
       if (!groups.has(key)) groups.set(key, { group: words ? `TypeScript that is named ${words.length > 4 ? "one of " + words.length + " words, " + groups.size : words.join(" or ")}` : "TypeScript", under: [...folders].sort(), ...(words && { words }) });
       return groups.get(key).group;
     };
-    for (const { unit, from, words, why, always, known } of this.open) {
+    for (const { unit, from, words, why, always, known, outside } of this.open) {
       this.unit = unit;
+      if (outside) {
+        const g = "the package " + outside;
+        groups.set(g, { group: g, under: [outside] });
+        this.hole("uses", from, why, { among: g });
+        continue;
+      }
       if (!always && !words?.some((w) => last.has(w))) continue; // a plain value: no code has this name
       if (words && !words.length) continue;
       this.hole("uses", from, why, { among: group(words && [...new Set(words)].sort()) });
@@ -126,7 +133,7 @@ function workspace(root, files) {
   }
   const leaves = (e) => (typeof e === "string" ? [e] : e && typeof e === "object" ? Object.values(e).flatMap(leaves) : []);
   const has = new Set(files);
-  return (spec) => {
+  const find = (spec) => {
     const parts = spec.split("/");
     const name = parts.splice(0, spec.startsWith("@") ? 2 : 1).join("/");
     const p = dirs.get(name);
@@ -142,6 +149,7 @@ function workspace(root, files) {
     }
     return undefined;
   };
+  return { find, names: new Set(dirs.keys()) };
 }
 
 const [arg, ...wants] = process.argv.slice(2);
@@ -188,11 +196,11 @@ for (const p of projects) {
     const r = ts.resolveModuleName(l.text, file, opts, host, cache, redirect, ts.getModeForUsageLocation(sf, l, opts));
     const to = r.resolvedModule?.resolvedFileName;
     if (/^[./]/.test(l.text) || (to && (!to.startsWith(root + "/") || to.includes("/node_modules/") || tracked.has(to.slice(root.length + 1))))) return r;
-    return { resolvedModule: source(l.text) ?? r.resolvedModule };
+    return { resolvedModule: source.find(l.text) ?? r.resolvedModule };
   });
   const program = ts.createProgram({ rootNames: p.files, options, host });
   const names = new Names(root, clash);
-  const reader = new Program(out, names, program, tracked);
+  const reader = new Program(out, names, program, tracked, source.names);
   const mine = new Set(p.files);
   for (const sf of program.getSourceFiles()) {
     const file = names.inside(sf.fileName);
