@@ -97,3 +97,73 @@ This became #1719 (run the listed checks in one call) and #1720 (show the code, 
 
 **What follows by the rule.** The skill is deleted. This is for the owner to decide. A next trial first has to show that a search does not
 find the break, count the setup, give each agent its own machine, and have a third side that gets the hint and not the tool.
+
+# The third trial: who uses this name?
+
+**A plan. No agent has started. It starts only when the owner says so.** The task and the rule below are fixed before that.
+
+## Why another task
+
+In both trials so far a text search found the break. The breaks of #1461 and #1527 do not help either: they were counts in a test
+that had to change, and `mitos` does not follow those. What a search cannot find in this repository is a use that only the compiled
+proof has, because a tactic put it there. So this trial asks the question that comes before a change.
+
+**Task.** The same text for each agent, on `main` at the commit where the trial starts, with `core/` built:
+
+> We want to change `Mitos.Query.RepoEdge.toRepoKey`, `Mitos.Snapshot.jBuild` and `Mitos.Rules.Step.joins`. For each of them, list every
+> declaration in `core/Mitos/Core/` that uses it directly: in its statement, in its definition or in its proof, also if a tactic
+> put it there. Do not list what only uses it through another declaration. Change no file.
+
+## Shown before the start: a search does not find them
+
+| Name | Uses it directly | Of these, the text has the word | Files |
+|---|---|---|---|
+| `RepoEdge.toRepoKey` | 12 | 2 | 8 |
+| `Snapshot.jBuild` | 12 | 4 | 6 |
+| `Step.joins` | 11 | 5 | 9 |
+
+The right answer comes from Lean and not from `mitos`: [Truth.lean](trial/Truth.lean) reads the compiled terms. `mitos ask` gives the same
+35. That also means the trial cannot show whether `mitos` is right, only whether an agent gets there and at what cost.
+
+The answer is not written here. Its sorted lines have the SHA-256 `f3beec568ad04851e77929b9965833878e22eb44ff00790b0ada279132ae2ce7`.
+It is made again on the commit of the trial. If it differs there, the new one is published before the start.
+
+## Three sides, five agents each
+
+| Side | Has |
+|---|---|
+| Plain | The tree |
+| Hint | The tree, and one more line in the prompt: "A tactic can use a name that the source does not write. Lean's compiled files have those uses." |
+| Tool | The tree, the skills of `mitos`, `mitos.toml` and the program. Nobody tells it to use them |
+
+The hint side is new. Without it nobody can tell the tool from the idea that there is something to look for.
+
+One model for all. Each agent has a machine of its own, and no two run on one. The tree has no history, no remote and no `research_notes/`.
+
+## Counted for each agent
+
+1. **Main result:** how many of the three lists are right. A list is right if it has each name of the truth and no other. A name counts if it
+   is clear which declaration is meant.
+2. Tokens. Also tool calls and minutes, which now can be compared.
+3. Names that are missing and names that are too many.
+4. For the tool side: whether it ran `mitos ask`.
+
+**Setup is counted apart.** One more agent gets the tree without `mitos` and is asked to set it up. Its tokens are shown next to the result,
+with the number of such tasks after which they are paid back.
+
+## The rule
+
+**It helps** if the tool side has at least 5 more right lists of 15 than each of the other two sides. It also helps if it has as many right lists as the
+better one, with at least 15% fewer median tokens.
+
+**Otherwise it does not**, and by the rule of the first trial the skills are deleted. `mitos` then keeps only what it does without an agent's tokens.
+
+If fewer than three agents of the tool side run `mitos ask`, the finding is that the skill does not lead to it, whatever the numbers say.
+
+## Limits known now
+
+- The names were chosen because a search does not find their users. The result says nothing about names where it does. Of 238 direct uses of 60
+  names here, 80 are not written in the source.
+- It is a question and not a change. Whether a better answer leads to a better change is not measured.
+- One repository, one language, one model.
+- The first two trials took 126,000 to 205,000 tokens for each agent. Sixteen agents at that rate are 2 to 3.3 million tokens.
