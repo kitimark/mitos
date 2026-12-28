@@ -12,8 +12,6 @@ public import Mitos.Answer
 place. `ask_fast` proves that the two are equal, so all that is proved about `ask` holds for what runs.
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 open Std
 

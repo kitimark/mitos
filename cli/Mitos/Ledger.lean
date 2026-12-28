@@ -6,8 +6,6 @@ module
 # The ledger: links that readers found, and what they could not read
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 
 /-- What a link joins: a function, a wire operation, a module, a CI lane. Its parts are compared whole. -/

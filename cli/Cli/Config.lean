@@ -12,8 +12,6 @@ public section
 format would need a second parser and nothing else.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

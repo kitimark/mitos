@@ -10,8 +10,6 @@ header parser. Every import that Lean gives has to be a line that the pattern fi
 the header.
 -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 open Lean (Json)
 

@@ -12,8 +12,6 @@ A person writes it, or `setup` drafts it from CI. It says what no build tool kno
 which files it reads at run time.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 structure Check where

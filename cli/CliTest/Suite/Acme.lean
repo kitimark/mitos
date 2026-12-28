@@ -6,8 +6,6 @@ public section
 
 /-! A company with a private bus, a file format of its own, and an extension in Lean for both. -/
 
-set_option autoImplicit false
-
 namespace CliTest
 
 /-- The example, as a project of its own. Its extension uses the Mitos of this checkout. -/

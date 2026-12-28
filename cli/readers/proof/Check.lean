@@ -9,6 +9,8 @@ proof is about the definitions that Lean's kernel knows. An attribute can put ot
 proof says nothing about what runs.
 -/
 
+set_option autoImplicit false
+
 open Lean
 
 /-- Code of Lean itself and of `Mitos` is trusted. A module below this folder is the author's, whatever its name. -/

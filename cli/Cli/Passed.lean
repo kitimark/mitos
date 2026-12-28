@@ -10,8 +10,6 @@ public section
 A pass is kept with the Git tree of the whole working copy, so any edit makes it old. It lives under `.git`.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 /-- The tree of the working copy, new files included. The real index is not touched. -/

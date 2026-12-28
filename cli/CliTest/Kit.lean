@@ -17,8 +17,6 @@ driver (`gate-test/MitosGateTest/Suite.lean`): `CheckM`, `expect`, `Suite`. That
 - **A failed check shows the command and all that it printed.**
 -/
 
-set_option autoImplicit false
-
 namespace CliTest
 open Lean (Json)
 open System (FilePath)

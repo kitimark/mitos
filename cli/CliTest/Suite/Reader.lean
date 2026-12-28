@@ -7,8 +7,6 @@ public section
 
 /-! The lines that a reader prints. One that is not understood is an error, since a lost line would be a lost link. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 open Cli Mitos
 

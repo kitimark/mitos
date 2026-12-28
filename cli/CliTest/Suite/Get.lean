@@ -6,8 +6,6 @@ public section
 
 /-! `pack.sh` makes a download and `get.sh` installs it. The release is a folder here, so nothing is fetched. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 def get : Suite where

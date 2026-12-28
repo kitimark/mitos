@@ -6,8 +6,6 @@ public section
 
 /-! A link that names what is not there. The walk stops at it, so the answer has to be open, from both ends. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def hand (to : String) := s!"\n[[link]]\nrel = \"uses\"\nfrom = \"web.Refund\"\nto = \"{to}\"\nat = \"a letter\"\n"

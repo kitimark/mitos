@@ -11,8 +11,6 @@ Only as much of the language as it takes to see where a command starts: quotes, 
 `case`. A command whose name is in a variable is a place that nobody can read without running it.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 /-- One command, with its words as they are written and without quotes. -/

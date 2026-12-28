@@ -11,8 +11,6 @@ public section
 # What a walk goes over: the wiring of a project and what its readers found
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

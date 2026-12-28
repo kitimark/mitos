@@ -13,8 +13,6 @@ An import says that a file can be affected. This says which of them name somethi
 first. It never takes a check away: a use can leave no trace, and then the import is all that is known.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

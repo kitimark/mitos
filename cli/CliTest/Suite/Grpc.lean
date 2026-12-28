@@ -6,8 +6,6 @@ public section
 
 /-! `mitos ask` over gRPC: a client in one Go module, its server in another, and the contract in a third. -/
 
-set_option autoImplicit false
-
 namespace CliTest
 open Lean (Json)
 

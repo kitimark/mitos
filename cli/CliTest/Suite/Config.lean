@@ -7,8 +7,6 @@ public section
 
 /-! `mitos.toml`, read without a project. A slip of the pen is an error with the name of what is wrong. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 open Cli
 

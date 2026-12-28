@@ -6,8 +6,6 @@ public section
 
 /-! `mitos checks` through the scripts that CI runs: what they build, what they name, and what nobody can read. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 open Lean (Json)
 

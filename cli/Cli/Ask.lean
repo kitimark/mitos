@@ -8,8 +8,6 @@ public section
 # The answer of `mitos ask`, as text and as JSON
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

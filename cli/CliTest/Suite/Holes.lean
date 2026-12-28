@@ -6,8 +6,6 @@ public section
 
 /-! What the reader for Go cannot know opens the answer, and an operation that nobody serves is a dead end. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def north := "status/cmd/north/main.go"

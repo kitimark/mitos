@@ -9,8 +9,6 @@ public section
 # Extensions that a project writes in Lean
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

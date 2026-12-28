@@ -11,8 +11,6 @@ Nothing here changes what an answer says. A line is shown only if its file is th
 in a compiled file are those of the text that it was built from.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

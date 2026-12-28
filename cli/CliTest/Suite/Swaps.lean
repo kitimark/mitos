@@ -6,8 +6,6 @@ public section
 
 /-! Extensions with a real proof that run something else than what they proved. Each one is refused, with the reason. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def ext := "tools/acme/Extension.lean"

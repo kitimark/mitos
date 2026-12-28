@@ -8,8 +8,6 @@ public import Mitos.Fast
 # A question, which is only data
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 
 structure Question where

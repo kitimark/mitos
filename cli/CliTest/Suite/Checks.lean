@@ -9,8 +9,6 @@ public section
 the answer says is built has to be what `lake build` writes.
 -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 open Lean (Json)
 

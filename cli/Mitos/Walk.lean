@@ -8,8 +8,6 @@ public import Mitos.Ledger
 # The steps of a question, and what they reach
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 
 /-- Where a walk stands: a named point of the question, and the names that it carries. -/

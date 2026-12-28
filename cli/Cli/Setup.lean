@@ -8,8 +8,6 @@ public section
 # Setting up a project
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 /-- The skills for agents. Each has one job, so that an agent loads only the one that it needs. -/

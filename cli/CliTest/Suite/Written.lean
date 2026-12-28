@@ -6,8 +6,6 @@ public section
 
 /-! Links that a person writes, with no reader at all. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def toml := "[[wire]]\nfrom = \"job\"\nfollow = \"starts\"\nto = \"job\"\n\n[[link]]\nrel = \"starts\"\nfrom = \"nightly\"\nto = \"backup\"\nat = \"crontab\"\n"

@@ -6,8 +6,6 @@ public section
 
 /-! `mitos run`: a short result, a run that goes on without its caller, and no failure that looks like a pass. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def toml := "[[check]]\nrun = \"./one.sh\"\nwhen = \"every pull request\"\nreads = [\"a.txt\"]\n

@@ -6,8 +6,6 @@ public section
 
 /-! Attempts to get a wrong extension, or one without a proof, past `mitos ask`. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def ext := "tools/acme/Extension.lean"

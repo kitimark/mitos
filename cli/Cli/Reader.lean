@@ -12,8 +12,6 @@ The program carries their source. A reader is built once for a user, and its out
 exact files that it read.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

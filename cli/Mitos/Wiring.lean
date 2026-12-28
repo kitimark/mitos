@@ -10,8 +10,6 @@ public import Mitos.Fast
 An extension names its relations and says how they join. It adds no proof: what holds here holds for any rows.
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 
 /-- "From a `source`, follow `rel` to a `target`." With `back`, the link points the other way: an operation
