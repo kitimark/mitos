@@ -90,10 +90,14 @@ source does.
 
 | This opens the answer | Because |
 |---|---|
-| A file that is not built and can import the name, also through other files | Nobody knows what it uses |
+| A file that is not built and can import the name, also through other files, if its text has the name or if Lean can use the name there without its text, as in the third row | Nobody knows what it uses |
 | A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
 | A file that can import the name and has an `example`, a `#guard` or another command, if Lean can use the name there without its text: an instance, a field, a name with an attribute, a name that a macro writes | Lean checks the command and forgets what it used |
 | A `simp` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
+
+A file can use a name that it does not write in two ways: through a name that it does write, which the links show, or because
+something registered the name for Lean. This was measured on the built files, as if they were not built: of the 13,522 times
+that they use a name of another file, 3,645 are not in their text, and the rule has all of them.
 
 Two files can have one name, such as the `main` of two programs. Then each is shown with its file: `cli/Main.lean/main`.
 A file with an error in its imports does not count, because Lean does not compile it.

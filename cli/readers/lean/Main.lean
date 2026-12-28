@@ -146,8 +146,7 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
 name that it does not tell to the index. -/
 def Project.untold (p : Project) (u : File) (w : Usages) : List Name := Id.run do
   let told := Std.HashSet.ofList (w.loose.toList.filterMap fun (n, _) => n.toName.components.getLast?.map toString)
-  let texts := (commandsOf ((bare u.r.text).splitOn "\n").toArray).toList.map (·.2)
-  let words := (texts.filter fun t => t.startsWith "example" || t.startsWith "#").flatMap fun t => (wordsOf t).drop 1
+  let words := wordsIn u.r.text fun t => t.startsWith "example" || t.startsWith "#"
   let mut out := []
   for x in Std.HashSet.ofList words do
     unless told.contains x do
@@ -235,6 +234,14 @@ def main (args : List String) : IO Unit := do
   let groups ← IO.mkRef ∅
   for ((f, e), i) in p.bad.zipIdx p.reads.size do
     let near ← p.among groups i
+    -- It can use the names that its text has, and the registered ones. A file without a text can use every name.
+    let near ← match p.texts[f]? with
+      | some text =>
+        let g := s!"text of {f}"
+        let words := (Std.HashSet.ofList (wordsIn text)).toList.filter p.byLast.contains
+        say ([("group", (g : Json)), ("registered", true), ("words", .arr (words.map Json.str).toArray)] ++ near.map fun (_, of) => ("of", of))
+        pure [("among", (g : Json))]
+      | none => pure near
     for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
   let mut quiet : Quiet := {}
   for (r, i) in p.ordered do

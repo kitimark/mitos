@@ -27,6 +27,15 @@ def textHash (text : String) : String :=
   let digits := String.ofList (Nat.toDigits 16 h.toNat)
   "".pushn '0' (16 - digits.length) ++ digits
 
+/-- Some of the names that a reader listed. -/
+structure Group where
+  /-- The files that they come from, or none for every file. -/
+  files : Option (Std.HashSet String) := none
+  /-- It has the registered names of these files. -/
+  registered : Bool := false
+  /-- It has the names that end with one of these words. With neither of the two, it has every name of these files. -/
+  words : Option (Std.HashSet String) := none
+
 /-- What a reader printed, in the terms of the ledger. -/
 structure Found where
   links : List Link := []
@@ -40,13 +49,17 @@ structure Found where
   homes : Std.HashMap String String := {}
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
-  /-- The files that each group of names comes from, and whether it has only the registered names of them. -/
-  groups : Std.HashMap String (Std.HashSet String × Bool) := {}
+  groups : Std.HashMap String Group := {}
+
+/-- The end of a name, as a source writes it. -/
+def lastPart (name : String) : String := (((name.splitOn "/").getLastD "").splitOn ".").getLastD ""
 
 /-- A name that nobody listed could be in any group. -/
 def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
-  match f.groups[group]?, f.homes[n.headD ""]? with
-  | some (files, only), some home => files.contains home && (!only || f.registered.contains (n.headD ""))
+  let n := n.headD ""
+  match f.groups[group]?, f.homes[n]? with
+  | some g, some home => g.files.all (·.contains home) &&
+      (g.words.isNone && !g.registered || g.registered && f.registered.contains n || g.words.any (·.contains (lastPart n)))
   | _, _ => true
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
@@ -67,7 +80,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut names := #[]
   let mut spans := #[]
   let mut homes : Std.HashMap String String := {}
-  let mut groups : Std.HashMap String (Std.HashSet String × Bool) := {}
+  let mut groups : Std.HashMap String Group := {}
   let mut registered : Std.HashSet String := {}
   for l in lines text do
     let j ← Lean.Json.parse l
@@ -75,7 +88,12 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       calls := calls.push j
       continue
     if let .ok g := j.getObjValAs? String "group" then
-      groups := groups.insert g (.ofList (← j.getObjValAs? (Array String) "in").toList, (j.getObjValAs? Bool "registered").toOption == some true)
+      let set (k : String) : Except String (Option (Std.HashSet String)) := match j.getObjVal? k with
+        | .ok v => return some (.ofList (← Lean.fromJson? (α := Array String) v).toList)
+        | .error _ => return none
+      let of := ((j.getObjValAs? String "of").toOption.bind (groups[·]?)).getD {}
+      let marked := (j.getObjValAs? Bool "registered").toOption == some true
+      groups := groups.insert g ⟨(← set "in").or of.files, marked, ← set "words"⟩
       continue
     let get (k : String) := (j.getObjValAs? String k).toOption
     let some unit := get "unit" | throw s!"a line has no unit: {l}"

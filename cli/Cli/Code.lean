@@ -60,9 +60,6 @@ def hasWord (word line : String) : Bool :=
 #guard !hasWord "cut" "shortcut cuts cut'"
 #guard hasWord "cut" "cuts cut"
 
-/-- The end of a name, as a source writes it. -/
-def lastPart (name : String) : String := (((name.splitOn "/").getLastD "").splitOn ".").getLastD ""
-
 /-- The lines of a declaration without its comment, and the number of the first. -/
 private def Code.lines (c : Code) (s : Span) : List (String × Nat) :=
   let all := (((c.files[s.file]?).getD #[]).extract (s.first - 1) s.last).toList.zipIdx s.first

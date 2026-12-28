@@ -110,7 +110,8 @@ def lean : Suite where
       (← p.run ["ask", "Toy.alone", "--back"]).says ["COMPLETE", "is reached by nothing"]
     p.case "a file that is not built" do
       p.write "cases/Late.lean" "import Toy.Base\nexample : Toy.alone = 7 := rfl\n"
-      p.write "cases/Later.lean" "import cases.Late\n"
+      p.write "cases/Later.lean" "import cases.Late\n#guard Toy.alone == 7\n"
+      p.write "cases/Quiet.lean" "import cases.Late\n-- It does not say `alone`.\ndef quiet := \"alone\"\n"
       p.write "cases/Other.lean" "import Init\ndef x := 1\n"
       let j ← p.answer 3 ["ask", "Toy.alone", "--back"]
       openFor j "cases/Late.lean is not built"; openFor j "cases/Later.lean is not built"
@@ -120,6 +121,10 @@ def lean : Suite where
       r.code? 3 "no text does not close an answer"; r.says ["OPEN", "No file that opens the answer has the word `near`"]
       expectEq "both are in the full answer" (((← p.run ["ask", "Toy.alone", "--back", "--all"]).out.splitOn "is not built").length) 3
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
+      expectEq "one that does not write it does not matter" ((← texts j "open_because").filter (has · "Quiet")) []
+      -- It can use an instance, a field or a `simp` theorem without writing it.
+      for n in ["Toy.instReprBox", "Toy.Box.size", "Toy.odd"] do openFor (← p.answer 3 ["ask", n, "--back"]) "cases/Quiet.lean is not built"
+      p.remove "cases/Quiet.lean"
       -- What a built declaration uses does not depend on files that were not built.
       discard <| p.answer 0 ["ask", "Toy.big"]
       -- Lean puts a part of this name into the build of `Toy.Use`. It is still a name of `Toy.Base`.
@@ -127,7 +132,7 @@ def lean : Suite where
       -- `cases/Late.lean` imports `Toy.Base` and not `Toy.Use`, where this name is.
       discard <| p.answer 0 ["ask", "Toy.big", "--back"]
     p.case "a file that is not built and reaches the name through others" do
-      p.write "cases/Far.lean" "import cases.Middle\n"
+      p.write "cases/Far.lean" "import cases.Middle\n#guard Toy.big == 4\n#guard Toy.alone == 7\n"
       p.write "cases/Middle.lean" "import Toy.Use\n"
       openFor (← p.answer 3 ["ask", "Toy.big", "--back"]) "cases/Far.lean is not built"
       openFor (← p.answer 3 ["ask", "Toy.alone", "--back"]) "cases/Far.lean is not built"
