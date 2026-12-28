@@ -239,9 +239,23 @@ before in etcd, and 1.4 times in Argo CD. The widest reach 3,123 and 6,478 names
 If a package does not compile, a function that it keeps in a field of another package can be missing. Then each place that it can fill
 has a hole, and each function that calls what is there.
 
-**Not seen, and the answer does not say so:** what code outside of the repository calls later. `mux.HandleFunc("/", f)` leads to `f` from
-the function that has this line, and not from the one that starts the server. The inside of dependencies is not read, nor are tests,
-nor code for another system than the one it runs on.
+**A method that only a library calls is followed from the code that gives the value away.** `http.ListenAndServe("", h)` leads to
+`ServeHTTP`, `sort.Sort(l)` to `Less`, and `fmt.Sprint(e)` to `Error`. Which methods count depends on what the library asks for:
+
+| The library gets it as | Methods that count |
+|---|---|
+| An interface | Those of the interface, and of other interfaces of the same module that the type fits, such as `http.Flusher` |
+| `any` | Those of `error` and of the interfaces of `fmt`, `encoding`, `encoding/json`, `encoding/xml`, `encoding/gob`, `database/sql` and `log/slog`, also of its exported fields, and those of the module that gets it |
+
+With every interface of every library, half of the operations of Argo CD reached 3,684 names or more. With this choice it is 1,026, and 730 with none.
+
+**Not seen, and the answer does not say so:**
+
+- When a library calls what it was given. `mux.HandleFunc("/", f)` leads to `f` from the function that has this line, and not from the
+  one that starts the server.
+- A library that gets a value and looks for an interface of another library. In Argo CD that is 6 methods of those that VTA knows.
+- What the protobuf library does with a message: methods in files that `protoc` made, and calls from there.
+- The inside of dependencies, tests, and code for another system than the one it runs on.
 
 ## What it does not do
 

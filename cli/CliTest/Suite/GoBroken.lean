@@ -195,6 +195,13 @@ def files : List (String × String) := [
     "func Fill() keep.Box { keep.Hook = legs.Jump; keep.Make = legs.Made; keep.Any(legs.Lift); keep.Goes(keep.Kind(legs.Turn)); kept = legs.Ask; return keep.Box{legs.Kick} }\n" ++
     "func Give() { keep.Each(func() { legs.Bend() }) }\n"),
   ("ask/ask.go", "package ask\nimport \"example.test/m/fill\"\nfunc Ask() { fill.Get()() }\n"),
+  -- `lend` gives values of whole packages to the standard library, and `take` gives one of a type of `lend`.
+  ("goods/goods.go", "package goods\nimport \"net/http\"\ntype List []int\nfunc (List) Len() int { return 0 }\nfunc (List) Less(i, j int) bool { return true }\nfunc (List) Swap(i, j int) {}\n" ++
+    "type Page struct{}\nfunc (Page) ServeHTTP(http.ResponseWriter, *http.Request) {}\ntype Text struct{}\nfunc (Text) String() string { return \"\" }\n"),
+  ("lend/loan.go", "package lend\ntype Loan struct{}\n"),
+  ("lend/lend.go", "package lend\nimport (\n\t\"example.test/m/goods\"\n\t\"fmt\"\n\t\"net/http\"\n\t\"sort\"\n)\n// break\n" ++
+    "func (Loan) Error() string { return \"\" }\nfunc Lend(h http.Handler) { sort.Sort(goods.List{}); fmt.Sprint(goods.Text{}); http.ListenAndServe(\"\", h) }\n"),
+  ("take/take.go", "package take\nimport (\n\t\"example.test/m/lend\"\n\t\"fmt\"\n)\nfunc Take() { fmt.Sprint(lend.Loan{}) }\n"),
   -- Nothing here has to do with any of them.
   ("well/well.go", "package well\nimport \"google.golang.org/grpc\"\ntype quiet interface { Rest() }\ntype Bed struct{}\nfunc (Bed) Rest() { sleep() }\n" ++
     "func sleep() {}\nfunc Well(q quiet) { q.Rest(); sleep() }\nfunc Tell(c *grpc.ClientConn) { c.Invoke(nil, \"/m.Other/Hear\") }\n")]
@@ -218,8 +225,10 @@ structure Case where
   /-- The links are those of functions as values, which have holes of their own. -/
   functions : Bool := false
 
-/-- A hole for functions that are kept somewhere. It is wider than the others, so it must not be the only one for their links. -/
-def Hole.ofFunctions (h : Hole) : Bool := CliTest.has h.why "a function that is kept somewhere can be missing"
+/-- A hole for functions that are kept somewhere, or for methods that a library calls. These are wider than the others, so
+one of them must not be the only hole for another link. -/
+def Hole.ofFunctions (h : Hole) : Bool :=
+  CliTest.has h.why "a function that is kept somewhere can be missing" || CliTest.has h.why "a method that only a library calls can be missing"
 
 def cases : List Case := [
   { name := "a method of a package that is imported through another one"
@@ -271,6 +280,11 @@ def cases : List Case := [
     edit := (·.edit "fill/fill.go" "// break" unread)
     want := [(("can-be", "keep.Box.F", "legs.Kick"), "in Go module ."), (("can-be", "keep.Each(f)", "fill.Give.func1"), "in Go module ."), (("can-be", "keep.Hook", "legs.Jump"), "in Go module ."),
       (("uses", "keep.Made", "legs.Late"), "in Go module ."), (("can-be", "any.(func())", "legs.Lift"), "in Go module ."), (("can-be", "any.(keep.Kind)", "legs.Turn"), "in Go module ."), (("can-be", "fill.kept", "legs.Ask"), "in Go module .")]
+    functions := true },
+  { name := "a package that gives values to a library"
+    edit := (·.edit "lend/lend.go" "// break" unread)
+    want := [(("uses", "lend.Lend", "goods.List.Less"), "in Go module ."), (("uses", "lend.Lend", "goods.Text.String"), "in Go module ."),
+      (("can-be", "net/http.Handler.ServeHTTP", "goods.Page.ServeHTTP"), "in Go module ."), (("uses", "take.Take", "lend.Loan.Error"), "in Go module .")]
     functions := true },
   { name := "a C header that is not there"
     edit := (·.remove "native/native.h")
