@@ -94,7 +94,7 @@ def wired (root : String) (use : List String) : IO Wired := do
     ((kindsAt c.wires l.rel e).map (·, (l.near e).headD "")).filter fun x => listed.contains x.1 && !known.contains x
   let from_ (r : String) := lost.eraseDups.flatMap fun (k, n) => (c.wires.filter fun w => w.rel == r && w.source == k).map fun w =>
     let why := s!"no {k} is named {n}"
-    (if w.back then ⟨none, some [n], why⟩ else ⟨some [n], none, why⟩ : Hole)
+    (if w.back then ⟨none, some [n], why, none⟩ else ⟨some [n], none, why, none⟩ : Hole)
   let slips := (c.links.zip hand).filterMap fun (l, h) => (slipOf (fun _ => l.row) h).map (l.rel, ·)
   -- The file speaks for its own links. For a relation that is complete, it speaks for every unit.
   let mine := rels.map fun r =>
@@ -108,7 +108,7 @@ def wired (root : String) (use : List String) : IO Wired := do
   -- What a reader listed is there, also if no link leads to it or from it.
   let spots := links.foldl (init := known) fun s l =>
     (byRel.getD l.rel []).foldl (fun s w => (ends l w).foldl (·.insert ·) s) s
-  return { config := c, ledger := ⟨units ++ [byHand], found.flatMap (·.reports) ++ filled ++ apart ++ vouched ++ mine, links⟩
+  return { config := c, ledger := ⟨units ++ [byHand], found.flatMap (·.reports) ++ filled ++ apart ++ vouched ++ mine, links, fun g n => read.all (·.inside g n)⟩
            spots := spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2 }
 
 /-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/

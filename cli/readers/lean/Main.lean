@@ -21,6 +21,7 @@ structure Source where
 
 structure Read where
   path : String
+  package : String
   mod : ModuleData
   index : Server.Ilean
   /-- Why it is not to be trusted. -/
@@ -79,8 +80,12 @@ unsafe def silentUnsafe (mod : ModuleData) : Array Name :=
 
 @[implemented_by rangesUnsafe] opaque ranges (mod : ModuleData) : Array (Name × DeclarationRanges)
 
+/-- The nearest package that a file is in. `packages` has the nearest first. -/
+def packageOf (packages : List String) (path : String) : Option String :=
+  packages.find? fun p => p == "" || path.startsWith (p ++ "/")
+
 def load (root : String) (packages : List String) (path : String) : IO (Except String Read) := do
-  let some package := packages.find? fun p => p == "" || path.startsWith (p ++ "/") | return .error "is not built"
+  let some package := packageOf packages path | return .error "is not built"
   let (dir, rel) := if package == "" then (root, path) else (s!"{root}/{package}", (path.drop (package.length + 1)).copy)
   let some (base, h) ← compiled dir rel | return .error "is not built"
   try
@@ -91,7 +96,7 @@ def load (root : String) (packages : List String) (path : String) : IO (Except S
     let some mod := mods.back? | return .error "is not built"
     let index ← Server.Ilean.load (base ++ ".ilean")
     let text ← IO.FS.readFile s!"{root}/{path}"
-    return .ok ⟨path, mod.1, index, if textHash text == h then none else some "changed since it was built", text, h⟩
+    return .ok ⟨path, package, mod.1, index, if textHash text == h then none else some "changed since it was built", text, h⟩
   catch e => return .error s!"cannot be read: {((toString e).take 200).copy}"
 
 /-- A command that Lean checks and forgets, such as `example` or `#guard`, by the line that it starts at. A name in
@@ -114,6 +119,47 @@ where
     if k.contains m then some m else match m with
       | .str p _ | .num p _ => up p
       | .anonymous => none
+
+/-- What a file imports now, or `none` if that is not known. Lean does not compile a file with an error in its imports,
+so such a file uses nothing. It does compile one with a byte in a comment that is no UTF-8. -/
+def headerOf (file : String) : IO (Option (Array Name)) := do
+  let some bytes ← (some <$> IO.FS.readBinFile file) <|> pure none | return none
+  let text := (String.fromUTF8? bytes).getD (String.ofList (bytes.toList.map fun b => if b < 128 then Char.ofNat b.toNat else '?'))
+  if let some h ← (some <$> parseImports' text file) <|> pure none then return some (h.imports.map (·.module))
+  let (_, _, log) ← Parser.parseHeader (Parser.mkInputContext text file)
+  return if log.hasErrors then some #[] else none
+
+/-- Which files each file imports, by their numbers. Two packages can have a module with one name, so its own package
+comes first. If that does not settle it, each of them counts. `known` is the module of a file that was read. The module
+of another file is some end of its path. -/
+def importsOf (files : Array (String × String × Option Name × Option (Array Name))) : Array (Array Nat) := Id.run do
+  let mut byModule : Std.HashMap String (Array Nat) := {}
+  for ((path, _, known, _), i) in files.zipIdx do
+    match known with
+    | some m => byModule := byModule.insert (toString m) ((byModule.getD (toString m) #[]).push i)
+    | none =>
+      let mut parts := ((path.dropEnd 5).copy).splitOn "/"
+      while !parts.isEmpty do
+        let m := ".".intercalate parts
+        byModule := byModule.insert m ((byModule.getD m #[]).push i)
+        parts := parts.tail
+  return files.map fun (_, package, _, imports) => (imports.getD #[]).flatMap fun m =>
+    let all := byModule.getD (toString m) #[]
+    let near := all.filter fun i => files[i]!.2.1 == package
+    if near.any fun i => files[i]!.2.2.1.isSome then near else all
+
+/-- What a file can reach through imports, itself included. -/
+def reachOf (imports : Array (Array Nat)) (start : Nat) : Std.HashSet Nat := Id.run do
+  let mut seen := (∅ : Std.HashSet Nat).insert start
+  let mut todo := [start]
+  for _ in [0:imports.size] do
+    let i :: rest := todo | break
+    todo := rest
+    for j in imports[i]! do
+      unless seen.contains j do
+        seen := seen.insert j
+        todo := j :: todo
+  return seen
 
 /-- A private name is only unique together with its module. -/
 def shown (n : Name) : String :=
@@ -145,21 +191,33 @@ def main (args : List String) : IO Unit := do
       match ← (load root packages f : IO _) with
       | .ok r => reads := reads.push r
       | .error e => bad := bad.push (f, e)
+  -- Each file has a number, and those that were read come first.
+  let header (f : String) := headerOf s!"{root}/{f}"
+  let package (f : String) := (packageOf packages f).getD ""
+  let nodes := (← reads.mapM fun r => do
+      let now ← if r.old.isNone then pure (some (r.mod.imports.map (·.module))) else header r.path
+      return (r.path, r.package, some r.index.module, now)) ++
+    (← bad.mapM fun (f, _) => return (f, package f, none, ← header f))
+  let imports := importsOf nodes
+  let compiledImports := importsOf (reads.map fun r => (r.path, r.package, some r.index.module, some (r.mod.imports.map (·.module))))
   -- A build is as old as the oldest one that it rests on.
-  let mut old : Std.HashMap Name String := {}
-  for r in reads do if r.old.isSome then old := old.insert r.index.module r.path
+  let mut old : Std.HashMap Nat String := {}
+  for (r, i) in reads.zipIdx do if r.old.isSome then old := old.insert i r.path
   let mut more := true
   while more do
     more := false
-    for r in reads do
-      unless old.contains r.index.module do
-        if let some i := r.mod.imports.find? (old.contains ·.module) then
-          old := old.insert r.index.module old[i.module]!
+    for i in [0:reads.size] do
+      unless old.contains i do
+        if let some o := compiledImports[i]!.findSome? (old[·]?) then
+          old := old.insert i o
           more := true
   let mut written : Written := {}
   let mut own : Std.HashSet Name := {}
-  for r in reads do
+  -- Two programs both have a `main`, and two packages can have more names in common.
+  let mut homes : Std.HashMap Name (Array Nat) := {}
+  for (r, i) in reads.zipIdx do
     own := own.insertMany r.mod.constNames
+    for n in r.mod.constNames do homes := homes.insert n ((homes.getD n #[]).push i)
     let all := Std.HashMap.ofList (ranges r.mod).toList
     for (n, d) in all do
       -- What Lean makes for a type, such as `casesOn`, has the place of the type.
@@ -167,51 +225,58 @@ def main (args : List String) : IO Unit := do
       unless made do written := written.insert n (r.path, d.range.pos.line)
   let known := written
   for rel in rels do say [("rel", rel), ("read", true)]
-  -- A file that imports nothing of what was read cannot use it. Its own names are still not known.
-  let modules := reads.foldl (init := (∅ : Std.HashSet Name)) fun s r => s.insert r.index.module
-  let headers ← bad.mapM fun (f, _) => do
-    try return some ((← parseImports' (← IO.FS.readFile s!"{root}/{f}") f).imports.map (·.module)) catch _ => return none
-  let mut near : Std.HashSet String := {}
-  more := true
-  while more do
-    more := false
-    for ((f, _), header) in bad.zip headers do
-      unless near.contains f do
-        let reaches (m : Name) := modules.contains m ||
-          near.any fun g => ("/" ++ g).endsWith ("/" ++ "/".intercalate ((toString m).splitOn ".") ++ ".lean")
-        if header.all (·.any reaches) then
-          near := near.insert f
-          more := true
-  for (f, e) in bad do
-    for rel in rels do
-      say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ if near.contains f then [] else [("to", (f : Json))])
-  -- Every module comes after what it imports.
+  -- A file can use no more than it can import, so what is not known of it matters to no other name.
+  let groups ← IO.mkRef (∅ : Std.HashMap (List Nat) String)
+  let among (i : Nat) : IO (List (String × Json)) := do
+    let reached := (reachOf imports i).toList
+    if reached.any fun j => nodes[j]!.2.2.2.isNone then return []
+    let key := (reached.filter (· < reads.size)).mergeSort
+    if let some g := (← groups.get)[key]? then return [("among", g)]
+    let g := s!"imports {(← groups.get).size}"
+    groups.modify (·.insert key g)
+    say [("group", g), ("in", .arr (key.map fun j => (nodes[j]!.1 : Json)).toArray)]
+    return [("among", g)]
+  for ((f, e), i) in bad.zipIdx reads.size do
+    let near ← among i
+    for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
+  -- Every file comes after what it imports.
   let mut order := #[]
-  let mut done : Std.HashSet Name := {}
-  let mut waiting := reads
+  let mut done : Std.HashSet Nat := {}
+  let mut waiting := reads.zipIdx
   while !waiting.isEmpty do
-    let (now, later) := waiting.partition fun r => r.mod.imports.all fun i => !modules.contains i.module || done.contains i.module
+    let (now, later) := waiting.partition fun (_, i) => compiledImports[i]!.all done.contains
     -- Imports cannot go in a circle. If they seem to, two packages have a module with one name.
     let (now, later) := if now.isEmpty then (later, #[]) else (now, later)
     order := order ++ now
-    done := now.foldl (fun s r => s.insert r.index.module) done
+    done := done.insertMany (now.map (·.2))
     waiting := later
   let mut byRfl : Std.HashSet Name := {}
-  let mut hushed : Array (Name × Array Name) := #[]
-  let mut reach : Std.HashMap Name (Std.HashSet Name) := {}
-  for r in order do
-    let place (src : Name) (line : Option Nat) : String :=
-      match line, written[src]? with
-      | some l, _ => s!"{r.path}:{l}"
-      | none, some (p, l) => s!"{p}:{l}"
-      | none, none => r.path
-    let named := r.mod.constNames.foldl (init := (∅ : Std.HashSet Name)) fun s n => s.insert (known.owner n)
+  let mut hushed : Array (Nat × Array Name) := #[]
+  for (r, i) in order do
+    let below := reachOf compiledImports i
+    -- A name that several files have is told apart by its file.
+    let shown (n : Name) : String := match homes[n]? with
+      | some hs => if hs.size < 2 then shown n else
+        let h := if hs.contains i then i else (hs.find? below.contains).getD hs[0]!
+        s!"{nodes[h]!.1}/{(privateToUserName? n).getD n}"
+      | none => shown n
     let spans := Std.HashMap.ofList (ranges r.mod).toList
+    let place (src : Name) (line : Option Nat) : String :=
+      match line, spans[src]?, written[src]? with
+      | some l, _, _ => s!"{r.path}:{l}"
+      | none, some d, _ => s!"{r.path}:{d.range.pos.line}"
+      | none, none, some (p, l) => s!"{p}:{l}"
+      | none, none, none => r.path
+    let named := r.mod.constNames.foldl (init := (∅ : Std.HashSet Name)) fun s n => s.insert (known.owner n)
     for n in named do
-      say ([("rel", ("states" : Json)), ("name", (shown n : Json))] ++ match spans[n]? with
+      -- Lean can put a part of `f`, such as `f.match_1`, into another file than `f`.
+      let home := if (homes[n]?.any (·.contains i)) then [("in", (r.path : Json))] else []
+      say ([("rel", ("states" : Json)), ("name", (shown n : Json))] ++ home ++ match spans[n]? with
         | some d => [("file", (r.path : Json)), ("of", (r.of : Json)), ("first", (d.range.pos.line : Json)), ("last", (d.range.endPos.line : Json))]
         | none => [])
-    if let some o := old[r.index.module]? then
+    -- What the source names outside of a declaration is used by the file itself.
+    say [("rel", "states"), ("name", r.path), ("in", r.path)]
+    if let some o := old[i]? then
       let why := if o == r.path then s!"{o} changed since it was built" else s!"{r.path} was built before {o} changed"
       for rel in rels do
         say [("rel", rel), ("from", r.path), ("hole", why)]
@@ -248,22 +313,21 @@ def main (args : List String) : IO Unit := do
     -- `attribute [simp]` can also name one from another file.
     let quiet := (mine.filter fun n => written.contains n && has (textOf n) "simp") ++
       ((loose.map (·.1.toName)).filter fun n => written.contains n && byRfl.contains n)
-    if !quiet.isEmpty then hushed := hushed.push (r.index.module, quiet)
+    if !quiet.isEmpty then hushed := hushed.push (i, quiet)
     let proofs := r.mod.constants.foldl (init := (∅ : Std.HashSet Name)) fun s c =>
       -- Lean makes equations such as `f.eq_1` without a tactic, and `f._proof_1` from a proof inside of `f`.
       if c matches .thmInfo _ && (known.owner c.name == c.name || has (toString c.name) "._proof_") then s.insert (known.owner c.name) else s
     let provers := (named.filter fun n => proofs.contains n || has (textOf n) "by").toList
-    let below := r.mod.imports.foldl (init := (∅ : Std.HashSet Name).insert r.index.module) fun s i =>
-      (reach.getD i.module ∅).fold (·.insert ·) s
-    reach := reach.insert r.index.module below
     for (m, quiet) in hushed do
       if below.contains m then
         for n in quiet do for x in provers do
           if x != n then say [("rel", "proves"), ("from", shown x), ("to", shown n),
             ("hole", s!"{shown n} is a simp theorem that holds by rfl, and simp leaves no trace of it")]
     if hidden then
+      let near ← among i
       for rel in rels do
-        say [("rel", rel), ("from", r.path), ("hole", s!"{r.path} has an example or a command, and what it uses without a name is not kept")]
+        say ([("rel", (rel : Json)), ("from", (r.path : Json)),
+          ("hole", s!"{r.path} has an example or a command, and what it uses without a name is not kept")] ++ near)
     let mut seen : Std.HashSet (Name × Name) := {}
     let mut linked : Std.HashSet (Name × Name × String) := {}
     for c in r.mod.constants do

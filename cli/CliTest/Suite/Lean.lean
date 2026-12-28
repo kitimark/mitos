@@ -23,13 +23,15 @@ theorem box_eta (b : Box) : Box.mk b.size = b := by cases b; rfl\n
 private def hidden : Nat := 5\n
 def shown : Nat := hidden\n
 theorem sourced : 3 = 3 := rfl\n
-@[expose] def alone : Nat := 7\n\nend Toy\n"),
+@[expose] def alone : Nat := 7\n
+@[expose] def near : Option Nat → Nat\n  | none => 0\n  | some n => n\n\nend Toy\n"),
   ("pkg/src/Toy/Use.lean", "module\n\npublic import Toy.Base\n\npublic section\n\nnamespace Toy\n
 theorem by_tactic (n : Nat) (h : n = 3) : n ≠ two := by simp [-two_eq, h]\n
 theorem by_rfl : two + 0 = 2 := by simp\n
 theorem says (b : Box) : b.size ≤ b.size := Nat.le_refl _\n
 theorem unfolds : two < 3 := by\n  simp only [sourced, two]\n  first | done | decide\n
-def big : Nat := two * 2\n\nend Toy\n")]
+def big : Nat := two * 2\n
+theorem parts (x : Option Nat) : near x = x.getD 0 := by unfold near; split <;> rfl\n\nend Toy\n")]
 
 /-- The relations of the links between two names. -/
 private def ways (j : Lean.Json) (a b : String) : IO (List String) := do
@@ -67,6 +69,18 @@ def lean : Suite where
     p.case "a private name" do
       let j ← p.answer 0 ["ask", "Toy.hidden", "--back"]
       reaches j "declaration:Toy.shown"
+    p.case "two programs that both have a main" do
+      for (d, n) in [("one", "1"), ("two", "2")] do
+        p.write s!"{d}/lakefile.toml" s!"name = \"{d}\"\ndefaultTargets = [\"{d}\"]\n[[lean_exe]]\nname = \"{d}\"\nroot = \"Main\"\n"
+        p.write s!"{d}/Main.lean" s!"def only_{d} : Nat := {n}\n\nprivate def help : Nat := only_{d}\n\ndef main : IO Unit := IO.println help\n"
+        discard <| must (p.dir / d) "lake" #["build"]
+      for (d, other) in [("one", "two"), ("two", "one")] do
+        let j ← p.answer 0 ["ask", s!"only_{d}", "--back"]
+        reaches j s!"declaration:{d}/Main.lean/main"; reaches j s!"declaration:{d}/Main.lean/help"
+        noReach j s!"declaration:{other}/Main.lean/main"
+        (← p.run ["ask", s!"only_{d}", "--back"]).says [s!"{d}/Main.lean/main  {d}/Main.lean:5"]
+      let r ← p.run ["ask", "main"]
+      r.code? 1; r.says ["2 things are named main. Which one?", "declaration:one/Main.lean/main", "declaration:two/Main.lean/main"]
     p.case "nothing uses it" do
       (← p.run ["ask", "Toy.alone", "--back"]).says ["COMPLETE", "is reached by nothing"]
     p.case "a file that is not built" do
@@ -81,16 +95,41 @@ def lean : Suite where
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       -- What a built declaration uses does not depend on files that were not built.
       discard <| p.answer 0 ["ask", "Toy.big"]
+      -- Lean puts a part of this name into the build of `Toy.Use`. It is still a name of `Toy.Base`.
+      openFor (← p.answer 3 ["ask", "Toy.near", "--back"]) "cases/Late.lean is not built"
+      -- `cases/Late.lean` imports `Toy.Base` and not `Toy.Use`, where this name is.
+      discard <| p.answer 0 ["ask", "Toy.big", "--back"]
+    p.case "a file that is not built and reaches the name through others" do
+      p.write "cases/Far.lean" "import cases.Middle\n"
+      p.write "cases/Middle.lean" "import Toy.Use\n"
+      openFor (← p.answer 3 ["ask", "Toy.big", "--back"]) "cases/Far.lean is not built"
+      openFor (← p.answer 3 ["ask", "Toy.alone", "--back"]) "cases/Far.lean is not built"
+      p.remove "cases/Far.lean"; p.remove "cases/Middle.lean"
+    p.case "a file whose imports are wrong" do
+      p.write "cases/Broken.lean" "import Toy.Use\nimport\n"
+      expect "Lean does not compile it" ((← exec (p.dir / "pkg") "lake" #["env", "lean", "../cases/Broken.lean"]).code != 0)
+      discard <| p.answer 0 ["ask", "Toy.big", "--back"]
+    p.case "a file with a byte that is no text" do
+      for (f, m) in [("Use", "Toy.Use"), ("Base", "Toy.Base")] do
+        IO.FS.writeBinFile (p.dir / s!"{f}Byte.lean") (s!"import {m}\n-- ".toUTF8 ++ ⟨#[255, 10]⟩)
+      expectEq "Lean compiles it" (← exec (p.dir / "pkg") "lake" #["env", "lean", "--root=..", "../UseByte.lean"]).code 0
+      let j ← p.answer 3 ["ask", "Toy.big", "--back"]
+      openFor j "UseByte.lean is not built"
+      expectEq "the other one cannot use it" ((← texts j "open_because").filter (has · "BaseByte")) []
     p.case "a file that changed" do
       p.append "pkg/src/Toy/Base.lean" "\n-- later\n"
       openFor (← p.answer 3 ["ask", "Toy.alone", "--back"]) "pkg/src/Toy/Base.lean changed since it was built"
       openFor (← p.answer 3 ["ask", "Toy.big"]) "pkg/src/Toy/Use.lean was built before pkg/src/Toy/Base.lean changed"
     p.case "an example keeps no name for what it uses" do
+      p.write "pkg/src/Toy/Side.lean" "def aside : Nat := 1\n"
       p.append "pkg/src/Toy/Use.lean" "\nexample : Toy.alone = 7 := rfl\n"
       discard <| must (p.dir / "pkg") "lake" #["build"]
       let j ← p.answer 3 ["ask", "Toy.alone", "--back"]
       reaches j "declaration:pkg/src/Toy/Use.lean"
       openFor j "pkg/src/Toy/Use.lean has an example or a command"
+      -- The file itself is a user, and it leads to what is not known. A name that it cannot import is not touched.
+      openFor (← p.answer 3 ["ask", "pkg/src/Toy/Use.lean"]) "pkg/src/Toy/Use.lean has an example or a command"
+      discard <| p.answer 0 ["ask", "aside", "--back"]
     discard <| must (p.dir / "pkg") "lake" #["build"]
     p.case "with the index and without the compiled files" do
       let built := p.dir / "pkg/.lake/build/lib/lean/Toy"

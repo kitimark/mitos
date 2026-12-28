@@ -117,15 +117,15 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let units := (packages.map unitOf ++ ["no package", "checks"]).eraseDups
   let written := onDisk.contains "mitos.toml"
   let importHoles (u : String) : List Hole :=
-    headers.filterMap fun h => if unit h.file == u then h.bad.map (⟨some [h.file], none, s!"Lean could not read the imports of {h.file}: {·}"⟩) else none
+    headers.filterMap fun h => if unit h.file == u then h.bad.map (⟨some [h.file], none, s!"Lean could not read the imports of {h.file}: {·}", none⟩) else none
   let buildHoles : List Hole :=
     (if table.draft then [⟨none, none, "the list of checks is a draft that nobody has read. " ++
-      if written then "Read mitos.toml, then delete `draft = true`" else "`mitos setup` writes it to mitos.toml"⟩] else []) ++
-    packages.filterMap (fun p => p.bad.map fun e => ⟨none, none, s!"Lake could not read {p.label}: {e}"⟩) ++
-    work.flatMap (fun (c, b) => b.unknown.map fun n => ⟨some [c.run], none, s!"`{c.run}` names {n}, which no lakefile defines"⟩) ++
-    missing.map (fun u => ⟨some [u.command.show], none, s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list"⟩) ++
-    (table.unknown ci known).map (fun (f, at_) => ⟨some [f], none, s!"{at_.text} names the script {f}, which no check in mitos.toml runs or reads"⟩) ++
-    (table.unread ci).map fun (at_, c) => ⟨none, none, s!"{at_.text} runs `{(c.take 60).copy}`, which cannot be read"⟩
+      if written then "Read mitos.toml, then delete `draft = true`" else "`mitos setup` writes it to mitos.toml", none⟩] else []) ++
+    packages.filterMap (fun p => p.bad.map fun e => ⟨none, none, s!"Lake could not read {p.label}: {e}", none⟩) ++
+    work.flatMap (fun (c, b) => b.unknown.map fun n => ⟨some [c.run], none, s!"`{c.run}` names {n}, which no lakefile defines", none⟩) ++
+    missing.map (fun u => ⟨some [u.command.show], none, s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list", none⟩) ++
+    (table.unknown ci known).map (fun (f, at_) => ⟨some [f], none, s!"{at_.text} names the script {f}, which no check in mitos.toml runs or reads", none⟩) ++
+    (table.unread ci).map fun (at_, c) => ⟨none, none, s!"{at_.text} runs `{(c.take 60).copy}`, which cannot be read", none⟩
   let reports := units.flatMap fun u => ["changes", "imports", "builds", "reads", "runs"].map fun r =>
     if u == "checks" then
       match r with
@@ -137,6 +137,6 @@ def gather (root : String) (asked : List String) : IO Facts := do
     else if r == "imports" then ⟨u, r, ["Lean"], .tool, importHoles u⟩
     else (⟨u, r, [], .tool, []⟩ : Report)
   return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, changed, skipped := asked.length - changed.length
-           ledger := ⟨units, reports, imports ++ builds ++ reads ++ mentions ++ runs ++ changes⟩ }
+           ledger := ⟨units, reports, imports ++ builds ++ reads ++ mentions ++ runs ++ changes, fun _ _ => true⟩ }
 
 end Cli

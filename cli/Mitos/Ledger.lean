@@ -49,35 +49,42 @@ structure Ask where
 
 def Link.fits (l : Link) (a : Ask) : Bool := l.rel == a.rel && l.near a.given == a.name
 
-/-- Links that the reader may have missed. An end that is `none` can be any name. -/
+/-- Links that the reader may have missed. An end that is `none` can be any name. `among` limits the far end to one
+group of names: a file can only use what it can import. The ledger knows who is in a group. -/
 structure Hole where
   src : Option Name := none
   dst : Option Name := none
   why : String
+  among : Option String := none
   deriving DecidableEq, Hashable, Repr
 
-def Hole.end (h : Hole) : End → Option Name
-  | .src => h.src | .dst => h.dst
+/-- Which names are in a group. -/
+abbrev Groups := String → Name → Bool
 
-def Hole.covers (h : Hole) (l : Link) : Bool := h.src.all (· == l.src) && h.dst.all (· == l.dst)
+def Hole.allows (h : Hole) (g : Groups) (dst : Name) : Bool := h.dst.all (· == dst) && h.among.all (g · dst)
 
-def Hole.touches (h : Hole) (a : Ask) : Bool := (h.end a.given).all (· == a.name)
+def Hole.covers (h : Hole) (g : Groups) (l : Link) : Bool := h.src.all (· == l.src) && h.allows g l.dst
+
+def Hole.touches (h : Hole) (g : Groups) (a : Ask) : Bool :=
+  match a.given with
+  | .src => h.src.all (· == a.name)
+  | .dst => h.allows g a.name
 
 /-- A link that somebody wrote by hand can name what is not there. Then the link that was meant is unknown at that
 end, and is a hole. `known` is the names that the reader of that kind of thing listed. -/
 def Link.slip (known : End → Name → Bool) (why : String) (l : Link) : Option Hole :=
   if known .src l.src && known .dst l.dst then none
-  else some ⟨if known .src l.src then some l.src else none, if known .dst l.dst then some l.dst else none, why⟩
+  else some ⟨if known .src l.src then some l.src else none, if known .dst l.dst then some l.dst else none, why, none⟩
 
 /-- Whatever was meant is under the hole, as long as the ends that are known were right. -/
-theorem Link.slip_covers {known : End → Name → Bool} {why : String} {l meant : Link} {h : Hole}
+theorem Link.slip_covers {known : End → Name → Bool} {why : String} {l meant : Link} {h : Hole} {g : Groups}
     (hs : l.slip known why = some h) (h1 : known .src l.src = true → meant.src = l.src)
-    (h2 : known .dst l.dst = true → meant.dst = l.dst) : h.covers meant = true := by
+    (h2 : known .dst l.dst = true → meant.dst = l.dst) : h.covers g meant = true := by
   unfold Link.slip at hs
   split at hs
   · cases hs
   · cases hs
-    cases ha : known .src l.src <;> cases hb : known .dst l.dst <;> simp_all [Hole.covers]
+    cases ha : known .src l.src <;> cases hb : known .dst l.dst <;> simp_all [Hole.covers, Hole.allows]
 
 /-- A link is let through only if both of its names are known. -/
 theorem Link.slip_none {known : End → Name → Bool} {why : String} {l : Link} :
@@ -106,6 +113,8 @@ structure Ledger where
   units : List String
   reports : List Report
   links : List Link
+  /-- A group that nobody described has every name. -/
+  groups : Groups := fun _ _ => true
 
 def Ledger.report? (L : Ledger) (unit rel : String) : Option Report :=
   L.reports.find? fun p => p.unit == unit && p.rel == rel && p.maker != .model
@@ -121,6 +130,9 @@ def Ledger.doubts (L : Ledger) (a : Ask) : List Doubt :=
   L.units.flatMap fun u =>
     match L.report? u a.rel with
     | none => [⟨u, a.rel, none⟩]
-    | some p => (p.holes.filter (·.touches a)).map fun h => ⟨u, a.rel, some h⟩
+    | some p => (p.holes.filter (·.touches L.groups a)).map fun h => ⟨u, a.rel, some h⟩
+
+/-- Each hole has a name that it can lead to. A hole that has none hides nothing, and should not be there. -/
+def Ledger.Open (L : Ledger) : Prop := ∀ p ∈ L.reports, ∀ h ∈ p.holes, ∃ n, h.allows L.groups n = true
 
 end Mitos

@@ -76,9 +76,13 @@ source does.
 
 | This opens the answer | Because |
 |---|---|
-| A file that is not built, or changed since, and imports one that is | Nobody knows what it uses now |
-| A file with an `example`, a `#guard` or another command | Lean checks it and forgets what it used |
+| A file that is not built and can import the name, also through other files | Nobody knows what it uses |
+| A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
+| A file that can import the name and has an `example`, a `#guard` or another command | Lean checks it and forgets what it used |
 | A `simp` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
+
+Two files can have one name, such as the `main` of two programs. Then each is shown with its file: `cli/Main.lean/main`.
+A file with an error in its imports does not count, because Lean does not compile it.
 
 **Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, and a
 simp set with another name than `simp`. Names of Lean and of libraries are left out.

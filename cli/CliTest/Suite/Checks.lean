@@ -64,6 +64,9 @@ private def reach (p : Project) : CheckM Unit := do
     let j ← p.answer 0 ["checks", "a/A/Base.lean"]
     compiles j "lake --dir b build" "b/Main.lean"; compiles j "lake --dir b test" "b/Test.lean"; compiles j "lake --dir c build" "c/C/One.lean"
     let r ← p.run ["checks", "a/A/Base.lean"]; r.code? 0; r.says ["COMPLETE", "look first at b/Main.lean"]
+  p.case "without Lean it says what is missing" do
+    let r ← exec p.dir "env" #["PATH=/usr/bin:/bin", p.mitos.toString, "checks", "a/A/Base.lean"]
+    r.code? 1; r.says ["this needs `lean`", "Install Lean"]
   p.case "a build that another check contains is named once" do
     let row (pr : String) := s!"\n[[check]]\nrun = \"lake --dir a build A Extra\"\nwhen = \"often\"\n{pr}"
     p.append "mitos.toml" (row "")

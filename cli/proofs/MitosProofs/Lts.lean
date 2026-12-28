@@ -101,12 +101,23 @@ theorem complete_traces (h : ask L T start n = some x) (hc : x.complete = true) 
   (complete_bisim h hc hW).traceEq ⟨rfl, .here⟩
 
 /-- `L'` comes from a better reader of the same code: it has every link of `L`, any link more was under a hole of `L`,
-and it has no hole that `L` did not have. -/
+it has no hole that `L` did not have, and no name more in a group that limits a hole. -/
 structure Better (L L' : Ledger) : Prop where
   units : L'.units = L.units
   links : ∀ l ∈ L.links, l ∈ L'.links
   agrees : Agrees L (· ∈ L'.links)
   holes : ∀ u r p, L.report? u r = some p → ∃ p', L'.report? u r = some p' ∧ ∀ h ∈ p'.holes, h ∈ p.holes
+  groups : ∀ g n, L'.groups g n = true → L.groups g n = true
+
+theorem Better.touches (hb : Better L L') {o : Hole} {q : Ask} (h : o.touches L'.groups q = true) :
+    o.touches L.groups q = true := by
+  unfold Hole.touches at h ⊢
+  cases hq : q.given <;> simp only [hq, Hole.allows, Bool.and_eq_true] at h ⊢
+  · exact h
+  · refine ⟨h.1, ?_⟩
+    cases hg : o.among with
+    | none => rfl
+    | some g => exact hb.groups g _ (by simpa [hg] using h.2)
 
 /-- **A better reader never changes a complete answer.** It is complete again, with the same steps. -/
 theorem complete_stable (hb : Better L L') (h : ask L T start n = some x) (hc : x.complete = true)
@@ -149,7 +160,7 @@ theorem complete_stable (hb : Better L L') (h : ask L T start n = some x) (hc : 
       simp only [hr', List.mem_map, List.mem_filter] at hd
       obtain ⟨o, ⟨ho, ht⟩, -⟩ := hd
       simp only [List.map_eq_nil_iff, List.filter_eq_nil_iff] at hn
-      exact hn o (hh o ho) ht
+      exact hn o (hh o ho) (hb.touches ht)
   refine ⟨hd, fun s => ⟨back s, fun hs => ?_⟩⟩
   have snd := ask_sound h (W := (· ∈ L'.links)) fun z hz =>
     hb.links _ ((ask_sound h (W := fun _ => True) fun _ _ => trivial).2 z hz).2

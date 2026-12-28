@@ -12,12 +12,18 @@ set_option autoImplicit false
 
 namespace Cli
 
-/-- Run a command and take its output. A failure is an error that shows what it printed. -/
+private def install (cmd : String) : String :=
+  if ["lean", "lake"].contains cmd then ". Install Lean (https://lean-lang.org/install), or add ~/.elan/bin to PATH." else ""
+
+/-- Run a command and take its output. A failure is an error that shows what it printed: Lean prints
+its errors with its output. -/
 def sh (cmd : String) (args : Array String) (cwd : Option String := none)
     (env : Array (String × Option String) := #[]) : IO String := do
-  let out ← IO.Process.output { cmd, args, cwd := cwd.map System.FilePath.mk, env }
+  let out ← try IO.Process.output { cmd, args, cwd := cwd.map System.FilePath.mk, env } catch
+    | .noFileOrDirectory .. => throw (.userError s!"this needs `{cmd}`, and no program with that name was found{install cmd}")
+    | e => throw e
   if out.exitCode != 0 then
-    throw (.userError s!"{cmd} {" ".intercalate args.toList}: {out.stderr.trimAscii}")
+    throw (.userError s!"{cmd} {" ".intercalate args.toList}: {(if out.stderr.trimAscii.isEmpty then out.stdout else out.stderr).trimAscii}")
   return out.stdout
 
 /-- Reasons that differ only in their first word, such as a file, become one line. -/
