@@ -12,6 +12,11 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Hole | `rel`, `hole` (why, in words), and the ends below | links can be missing here |
 | Read | `rel`, `"read": true`, and if useful `reader` | "in this unit, each link of `rel` is above or under one of my holes" |
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
+| Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
+| Lost call | `"call": true`, `hole` (why), and `to`, as the extension asked for it | a call of `to` can be missing here |
+
+A lost call opens each relation of the extensions that asked for `to`, at both ends. Only the extension knows which names it
+makes of a call, and it cannot know of a call that it was not given.
 
 The program is strict, since a line that it does not understand could be a lost link. These are errors: a link or a hole in a relation
 without its `read` line for that unit, a group that is described twice, and `of` with a group that no line before it describes.

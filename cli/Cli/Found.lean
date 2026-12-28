@@ -65,6 +65,8 @@ structure Found where
   parts : List Part := []
   /-- The calls that an extension asked for, as the reader printed them. -/
   calls : List Lean.Json := []
+  /-- The functions of which a call can be missing, each with the reason. -/
+  lostCalls : List (String × String) := []
   /-- Each name that the reader has read, by a relation that has such names at its `from` end. -/
   names : List (String × String) := []
   spans : List Span := []
@@ -115,6 +117,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut holes : Std.HashMap (String × String) (Array Hole) := {}
   let mut read := #[]
   let mut calls := #[]
+  let mut lostCalls := #[]
   let mut names := #[]
   let mut spans := #[]
   let mut homes : Std.HashMap String String := {}
@@ -125,7 +128,10 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   for l in lines text do
     let j ← Lean.Json.parse l
     if (j.getObjValAs? Bool "call").toOption == some true then
-      calls := calls.push j
+      if let .ok why := j.getObjValAs? String "hole" then
+        let .ok to := j.getObjValAs? String "to" | throw s!"a call that can be missing has no `to`: {l}"
+        lostCalls := lostCalls.push (to, why)
+      else calls := calls.push j
       continue
     if let .ok g := j.getObjValAs? String "group" then
       if groups.contains (whole g) then throw s!"the group {g} is described twice"
@@ -169,6 +175,6 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     let rs := ((read.toList.filter fun (u, _, w) => u == unit && w == who).map (·.2.1)).eraseDups
     { unit, who := [who], read := rs, links := rs.flatMap fun r => (links.getD (unit, r) #[]).toList
       holes := rs.flatMap fun r => (holes.getD (unit, r) #[]).toList : Part }
-  return { parts, calls := calls.toList, names := names.toList, spans := spans.toList, homes, registered, groups }
+  return { parts, calls := calls.toList, lostCalls := lostCalls.toList, names := names.toList, spans := spans.toList, homes, registered, groups }
 
 end Cli
