@@ -13,9 +13,14 @@ set_option autoImplicit false
 
 open Lean
 
+/-- The last part of a helper: `eq_1`, `eq_def`, `match_1` or `_proof_1`. A lemma can be named `eq_of_le`. -/
+def helper (s : String) : Bool :=
+  s.startsWith "_" || s == "eq_def" ||
+    ["eq_", "match_"].any fun k => s.startsWith k && (s.drop k.length).all fun c => c.isDigit || c == '_'
+
 partial def ownerIn (env : Environment) : Name → Name
   | n@(.str p s) =>
-    if !(["_", "eq_", "match_"].any (s.startsWith ·)) && (declRangeExt.find? (level := .server) env n).isSome then n
+    if !helper s && (declRangeExt.find? (level := .server) env n).isSome then n
     else if p.isAnonymous then n else ownerIn env p
   | n@(.num p _) => if p.isAnonymous then n else ownerIn env p
   | .anonymous => .anonymous
