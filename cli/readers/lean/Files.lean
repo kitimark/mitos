@@ -225,6 +225,10 @@ def quotedIn (command : String) : List String :=
   if (parts.drop 1).any (·.startsWith "(") || (command.splitOn "q(").length > 1 then wordsOf command
   else (parts.drop 1).flatMap fun t => wordsOf (t.takeWhile fun c => isIdRest c || c == '.').copy
 
+/-- The words of the commands of a source. -/
+def wordsIn (text : String) (which : String → Bool := fun _ => true) : List String :=
+  (((commandsOf ((bare text).splitOn "\n").toArray).toList.map (·.2)).filter which).flatMap wordsOf
+
 /-- The name that a line at the margin declares, if it does nothing for a source that does not name it. An instance and
 a declaration with an attribute such as `simp` are not of this kind. -/
 def quietly (line : String) : Option String :=
@@ -275,6 +279,8 @@ structure Project where
   reads : Array Read
   /-- Files that could not be read, and why. -/
   bad : Array (String × String)
+  /-- The text of each of them. -/
+  texts : Std.HashMap String String
   /-- Path, package, the module if it is known, and what it imports now. -/
   nodes : Array (String × String × Option Name × Option (Array Name))
   imports : Array (Array Nat)
@@ -361,7 +367,11 @@ def Project.load (root : String) : IO Project := do
     for w in Std.HashSet.ofList words do
       for n in byLast.getD w [] do
         if (homes.getD n #[]).any below.contains then registered := registered.insert n
-  return { reads, bad, nodes, compiledImports, own, homes, shared, byLast, registered, known
+  let texts ← bad.foldlM (init := (∅ : Std.HashMap String String)) fun m (f, _) => do
+    match ← (IO.FS.readFile s!"{root}/{f}").toBaseIO with
+    | .ok t => return m.insert f t
+    | .error _ => return m
+  return { reads, bad, texts, nodes, compiledImports, own, homes, shared, byLast, registered, known
            imports := importsOf nodes, old := oldOf reads compiledImports }
 
 /-- Every file after what it imports. -/
