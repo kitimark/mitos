@@ -60,7 +60,8 @@ def fileProblem (path : System.FilePath) : IO (Option String) := do
 /-- The packages that must be among the tracked ones, so that an empty listing cannot pass. -/
 def known : List String :=
   ["lakefile.toml", "core/lakefile.toml", "run/lakefile.toml", "examples/acme/lakefile.toml",
-    "eval/diff/lakefile.toml", "eval/mutants/lakefile.toml", "eval/score/lakefile.toml"]
+    "eval/diff/lakefile.toml", "eval/mutants/lakefile.toml", "eval/score/lakefile.toml", "cli/lakefile.toml",
+    "cli/proofs/lakefile.toml"]
 
 def run (ctx : Context) : CheckM Unit := do
   let out ← Workspace.runProc "git" #["ls-files", "-z"] (some ctx.root) (timeoutMs := some 60000)

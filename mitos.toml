@@ -181,6 +181,11 @@ when = "every pull request"
 reads = [".claude/**", ".agents/**", "AGENTS.md", "CLAUDE.md"]
 
 [[check]]
+run = "lake --dir cli/proofs build --wfail"
+when = "Not in CI yet"
+pr = false
+
+[[check]]
 run = "lake --dir cli test"
 when = "Not in CI yet"
 pr = false

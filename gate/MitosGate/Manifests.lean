@@ -156,10 +156,11 @@ theorem gitPinDisagreements_eq_nil_iff_mem (a b : String) (xs ys : List GitPin) 
 
 /-- The packages of the workspaces that are folders of this checkout, each with its folder. Lake
 builds the folder that the manifest names, and gives no warning when the lakefile names another.
-`mitos-core` is the spec, `mitos` the gate that `eval/mutants` runs, and `acme` the plugins that
-`eval/score` scores. -/
+`mitos-core` is the spec, `mitos` the gate that `eval/mutants` runs, `acme` the plugins that
+`eval/score` scores, and `mitos-cli` the program that `cli/proofs` is about. -/
 def checkoutPackages : List (Name × String) :=
-  [(.mkSimple "mitos-core", "core"), (.mkSimple "mitos", "."), (.mkSimple "acme", "examples/acme")]
+  [(.mkSimple "mitos-core", "core"), (.mkSimple "mitos", "."), (.mkSimple "acme", "examples/acme"),
+   (.mkSimple "mitos-cli", "cli")]
 
 /-- A manifest's path entry for one of `checkoutPackages`. -/
 structure PathEntry where

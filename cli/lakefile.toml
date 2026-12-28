@@ -1,4 +1,4 @@
-name = "mitos"
+name = "mitos-cli"
 defaultTargets = ["mitos"]
 testDriver = "«mitos-cli-test»"
 requiresModuleSystem = true

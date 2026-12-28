@@ -194,6 +194,6 @@ theorem IsolatedCore.checkLeanPath_eq_ok {c : IsolatedCore} {lp r : String} :
 /-- The manifests that `mitos-gate manifests` reads beside the root's and core's. `Suite.Manifests`
 holds this list to the gate's. -/
 def dependentManifests : List String :=
-  ["examples/acme", "eval/score", "eval/mutants", "eval/diff"].map (· ++ "/lake-manifest.json")
+  ["examples/acme", "eval/score", "eval/mutants", "cli/proofs", "eval/diff"].map (· ++ "/lake-manifest.json")
 
 end MitosGateTest.Workspace

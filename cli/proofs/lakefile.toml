@@ -1,0 +1,21 @@
+# Proofs about `mitos` that rest on Mathlib and CSLib, at the revisions of core/lakefile.toml. This is a package of its
+# own, so that neither the program nor an extension of a project has to fetch them.
+name = "mitos-cli-proofs"
+defaultTargets = ["MitosProofs"]
+packagesDir = "../../core/.lake/packages"
+requiresModuleSystem = true
+
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "mitos-core"
+path = "../../core"
+
+[[require]]
+name = "mitos-cli"
+path = ".."
+
+[[lean_lib]]
+name = "MitosProofs"
+globs = ["MitosProofs.+"]

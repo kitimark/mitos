@@ -5,7 +5,7 @@ public import Mitos.Answer
 @[expose] public section
 
 /-!
-# Wiring that a project writes, walked in both directions, and rules about it
+# Wiring that a project writes, and rules about it
 
 An extension names its relations and says how they join. It adds no proof: what holds here holds for any rows.
 -/
@@ -66,48 +66,6 @@ theorem Wire.hop_flip {ws : List Wire} {W : World} (hW : Plain W) {p q a b : Str
     exact ⟨hl, w, hw, hq, hp, hr, by cases h : w.back <;> simp_all [Wire.flip]⟩
   · rintro ⟨hl, w, hw, hp, hq, hr, he⟩
     exact ⟨hl, w.flip, List.mem_map.2 ⟨w, hw, rfl⟩, hq, hp, hr, by cases h : w.back <;> simp_all [Wire.flip]⟩
-
-private theorem Reach.trans {T : Steps} {W : World} {a b c : State} (h : Reach T W a b)
-    (g : Reach T W b c) : Reach T W a c := by
-  induction g with
-  | here => exact h
-  | hop _ hh ih => exact .hop ih hh
-
-/-- A walk over wires stays on spots. -/
-private theorem Reach.spot {ws : List Wire} {W : World} (hW : Plain W) {s : State} {p a : String}
-    (h : Reach (onward ws) W (spot p a) s) : ∃ q b, s = Mitos.spot q b := by
-  induction h with
-  | here => exact ⟨p, a, rfl⟩
-  | @hop h _ hh _ =>
-    obtain ⟨hl, st, hst, -, -, he⟩ := hh
-    obtain ⟨w, -, rfl⟩ := List.mem_map.1 hst
-    obtain ⟨x, y, hx, hy⟩ := hW _ hl
-    cases hb : w.back
-    · exact ⟨w.target, y, by simp [he, Wire.step, Step.next, Term.eval, Link.far, hb, hy, Mitos.spot]⟩
-    · exact ⟨w.target, x, by simp [he, Wire.step, Step.next, Term.eval, Link.far, hb, hx, Mitos.spot]⟩
-
-private theorem reach_back {ws : List Wire} {W : World} (hW : Plain W) {p a : String} {s : State}
-    (h : Reach (onward ws) W (spot p a) s) : Reach (backward ws) W s (spot p a) := by
-  induction h with
-  | here => exact .here
-  | @hop h hr hh ih =>
-    obtain ⟨q, b, hq⟩ := hr.spot hW
-    obtain ⟨r, c, hc⟩ := (Reach.hop hr hh).spot hW
-    obtain ⟨before, link, after⟩ := h
-    subst hq hc
-    exact Reach.trans (.hop (h := ⟨spot r c, link, spot q b⟩) .here ((Wire.hop_flip hW).2 hh)) ih
-
-/-- "What does this reach?" and "what reaches this?" are one question. -/
-theorem back_iff {ws : List Wire} {W : World} (hW : Plain W) {p a q b : String} :
-    Reach (backward ws) W (spot q b) (spot p a) ↔ Reach (onward ws) W (spot p a) (spot q b) := by
-  constructor
-  · intro h
-    have hb : backward ws = onward (ws.map Wire.flip) := by simp [backward, onward]
-    have := reach_back (ws := ws.map Wire.flip) hW (hb ▸ h)
-    have hf : backward (ws.map Wire.flip) = onward ws := by
-      simp [backward, onward, Wire.flip, Function.comp_def]
-    exact hf ▸ this
-  · exact reach_back hW
 
 /-! ### Rules -/
 

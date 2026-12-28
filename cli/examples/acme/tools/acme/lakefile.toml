@@ -2,7 +2,7 @@ name = "acme"
 requiresModuleSystem = true
 
 [[require]]
-name = "mitos"
+name = "mitos-cli"
 path = "../../../.."
 
 [[lean_exe]]

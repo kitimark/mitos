@@ -95,13 +95,20 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 
 `Mitos/` holds the types and the walk, with proofs in [`Mitos/Answer.lean`](Mitos/Answer.lean): an answer is true if its
 links are (`ask_sound`), it leaves nothing out if the reports are true (`ask_complete`), and it says "complete" exactly when
-nothing that the readers left open can add a step (`complete_iff`). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves that `--back` is
-the same question from the other end (`back_iff`), and what `[holds]` and `[BROKEN]` mean. [`Mitos/Extension.lean`](Mitos/Extension.lean)
+nothing that the readers left open can add a step (`complete_iff`). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves what
+`[holds]` and `[BROKEN]` mean. [`Mitos/Extension.lean`](Mitos/Extension.lean)
 proves that a proved extension reports as an answer needs it (`Proved.accounted`). `Cli/` holds the readers and the printing. They are
 tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.
 
-The proof needs only Lean's own library. Where Mathlib or CSLib would save real work, use them in a package of proofs that
-the program does not import, so that an install stays small.
+[`proofs/`](proofs/MitosProofs/Lts.lean) goes on with Mathlib and CSLib. A question is one of CSLib's labelled transition systems,
+and what CSLib proves about those holds for answers:
+
+- `complete_traces`: every way through the code is a way through a `COMPLETE` answer, link by link.
+- `complete_stable`: a better reader, which finds more links or closes holes, never changes a `COMPLETE` answer.
+- `back_iff`: `--back` is the same question from the other end.
+
+It is a package of its own, so neither an install nor an extension fetches the libraries. The proof of an extension can use
+them too, if its package requires them.
 
 ## How good the gRPC reader is
 

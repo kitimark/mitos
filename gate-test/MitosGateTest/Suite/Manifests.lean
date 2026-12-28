@@ -20,7 +20,7 @@ namespace MitosGateTest.Suite.Manifests
 open System (FilePath)
 open Workspace (writeFile runGate runProc isolatedTimeoutMs)
 
-#guard MitosGate.Manifests.dependents == ["examples/acme", "eval/score", "eval/mutants"]
+#guard MitosGate.Manifests.dependents == ["examples/acme", "eval/score", "eval/mutants", "cli/proofs"]
 #guard Workspace.dependentManifests ==
   (MitosGate.Manifests.dependents ++ [MitosGate.Manifests.standalone]).map (· ++ "/lake-manifest.json")
 
@@ -218,7 +218,8 @@ def pathCases (spec : CleanSpec) : CheckM Unit := do
   -- The spellings of the tracked manifests, which all name one folder.
   for (ws, name, dir) in [(".", core, "core"), ("examples/acme", core, "../../core"),
       ("eval/score", core, "../../examples/acme/../../core"), ("eval/mutants", core, "../../core"),
-      ("eval/mutants", "mitos", "../.."), ("eval/score", "acme", "../../examples/acme")] do
+      ("eval/mutants", "mitos", "../.."), ("eval/score", "acme", "../../examples/acme"),
+      ("cli/proofs", core, "../../core"), ("cli/proofs", "«mitos-cli»", "..")] do
     check s!"{name} at {dir.replace "/" "_"}" ws [pathPackage name dir] none
   check "no copy field" "." [pathPackage core "core" []] none
   for ws in "." :: MitosGate.Manifests.dependents do
@@ -239,6 +240,8 @@ def pathCases (spec : CleanSpec) : CheckM Unit := do
     check "core from Git" ws [package (some "aaa") core] (bad ++ "is not a path package")
   check "another gate" "eval/mutants" [pathPackage "mitos" "../../elsewhere"]
     "path package mitos in the eval/mutants lake-manifest.json is at ../../elsewhere, not this checkout's ."
+  check "another cli" "cli/proofs" [pathPackage "«mitos-cli»" "../../elsewhere"]
+    "path package mitos-cli in the cli/proofs lake-manifest.json is at ../../elsewhere, not this checkout's cli"
   check "other plugins" "eval/score" [pathPackage "acme" "../../elsewhere"]
     "path package acme in the eval/score lake-manifest.json is at ../../elsewhere, not this checkout's examples/acme"
 

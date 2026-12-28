@@ -82,7 +82,7 @@ def driver : List Need :=
 
 /-- The manifests of the other Lake workspaces. -/
 def manifests : List Need :=
-  ["eval/diff", "eval/mutants", "eval/score", "examples/acme", "run"].map
+  ["cli/proofs", "eval/diff", "eval/mutants", "eval/score", "examples/acme", "run"].map
     fun d => .text (d ++ "/lake-manifest.json")
 
 def gateSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
