@@ -10,6 +10,42 @@ public section
 namespace CliTest.Suite
 open Cli Mitos
 
+/-- A `go` that takes its time. While it builds, the program is there and not whole. Its reader knows two functions. Both
+write to `log` that they ran. -/
+private def slowGo (log : System.FilePath) : String :=
+  let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}"
+  let out := [line "\"rel\":\"uses\",\"name\":\"p.main\"", line "\"rel\":\"uses\",\"name\":\"p.other\""] ++
+    ["uses", "can-be", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true"
+  "\n".intercalate ["#!/bin/sh", "[ \"$1\" = build ] || exit 0", s!"echo build >> '{log}'",
+    "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", "cat > reader <<'END'", "#!/bin/sh",
+    s!"echo read >> '{log}'", "sleep 1", "cat <<'LINES'"] ++ "\n" ++ "\n".intercalate out ++ "\nLINES\nEND\n"
+
+/-- Questions of several agents, when nothing is built or read yet. -/
+private def atOnce (c : Context) : CheckM Unit := do
+  let p ← c.project "once" [("go.mod", "module x\n")]
+  let bin := c.tmp / "slow"
+  let log := c.tmp / "log"
+  IO.FS.createDirAll bin
+  IO.FS.writeFile (bin / "go") (slowGo log)
+  discard <| must bin "chmod" #["+x", "go"]
+  let path := (← IO.getEnv "PATH").getD ""
+  let ask (name cache : String) := exec p.dir "env"
+    #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / cache}", p.mitos.toString, "ask", name, "--use", "grpc"]
+  p.case "six questions at once" do
+    let tasks ← (List.range 6).mapM fun i => IO.asTask (ask (if i % 2 == 0 then "p.main" else "p.other") "once-cache") .dedicated
+    for t in tasks do
+      let r ← IO.ofExcept t.get
+      r.code? 0; r.says ["COMPLETE"]; r.silent "nothing is named"; r.silent "failed"
+    expectEq "one of them builds and reads, and the others wait for it" (← IO.FS.readFile log) "build\nread\n"
+    let left := (← (p.dir / ".git/mitos-read").readDir).filter (·.fileName.startsWith "tmp-")
+    expectEq "no temporary file is left" (left.map (·.fileName)) #[]
+  p.case "an answer that cannot be kept" do
+    IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+    -- A file in the place of the folder stops root too, and a folder without rights does not.
+    p.write ".git/mitos-read" ""
+    let r ← ask "p.main" "once-cache"
+    r.code? 0; r.says ["COMPLETE", "could not be kept"]
+
 private def link := "{\"unit\":\"u\",\"rel\":\"r\",\"from\":\"a\",\"to\":\"b\",\"at\":\"f.go:7\"}\n"
 private def hole := "{\"unit\":\"u\",\"rel\":\"r\",\"hole\":\"why\",\"from\":\"a\"}\n"
 private def done := "{\"unit\":\"u\",\"rel\":\"r\",\"reader\":\"tool 1\",\"read\":true}\n"
@@ -50,5 +86,6 @@ def reader : Suite where
       let r ← exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "cache"}", p.mitos.toString, "ask", "main", "--use", "grpc"]
       r.code? 1; r.says ["it is not known if anything is named main", "the reader go failed", "was stopped by signal 9", "memory runs out"]
       r.silent "nothing is named"; r.silent "half of a line"
+    atOnce c
 
 end CliTest.Suite
