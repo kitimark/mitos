@@ -1,0 +1,45 @@
+# Questions a developer of Argo CD asks, taken from its recent commits before the tool was tried. `ask` is the words
+# after `mitos ask`, `has` names that the answer must reach, and `lacks` names that it must not.
+repo = "https://github.com/argoproj/argo-cd"
+commit = "bc08f6ee4831ca5f97ed28cf3145d4f3027cc3ee"
+
+[[question]]
+ask = "RepoServerService/GenerateManifest --all"
+why = "Does generating manifests reach the listing of Git LFS files (1c8139f9d)?"
+status = "COMPLETE"
+has = ["util/git.nativeGitClient.Checkout", "util/git.nativeGitClient.lsLargeFiles"]
+
+[[question]]
+ask = "settingsNotificationEventHandler --back"
+why = "Who sets up the handler that now reloads on a new TLS secret (c13ecc971)?"
+status = "COMPLETE"
+has = ["util/settings.SettingsManager.initialize", "util/settings.SettingsManager.ensureSynced"]
+
+[[question]]
+ask = "ApplicationService/List --back"
+why = "Who calls List, and so may miss a field that it no longer asks for (3c58f7b91)?"
+status = "COMPLETE"
+has = ["cmd/argocd/commands.NewApplicationListCommand", "cmd/argocd/commands.NewApplicationSyncCommand",
+  "cmd/argocd/commands.NewApplicationWaitCommand", "cmd/argocd/commands.getAppNamesBySelector"]
+
+[[question]]
+ask = "NewApplicationDiffCommand"
+why = "Which operations does `argocd app diff` call, and so can fail it (ab4e673fc)?"
+status = "COMPLETE"
+has = ["application.ApplicationService/Get", "application.ApplicationService/ManagedResources",
+  "application.ApplicationService/ServerSideDiff", "application.ApplicationService/GetManifests",
+  "application.ApplicationService/GetManifestsWithFiles", "cluster.SettingsService/Get", "cluster.ClusterService/Get",
+  "project.ProjectService/GetDetailedProject"]
+
+[[question]]
+ask = "application.ApplicationService/ListResourceActions --all"
+why = "Does listing the actions of a resource run the Lua discovery scripts (3390ef293)?"
+status = "COMPLETE"
+has = ["util/lua.VM.GetResourceActionDiscovery", "util/lua.VM.ExecuteResourceActionDiscovery"]
+
+[[question]]
+ask = "GitlabProvider.RepoHasPath --back"
+why = "Who relies on RepoHasPath, which now reports more errors (2dafec84b)?"
+status = "COMPLETE"
+has = ["applicationset/services/scm_provider.matchFilter", "applicationset/services/scm_provider.ListRepos"]
+lacks = ["applicationset/services/scm_provider.GithubProvider.RepoHasPath"]
