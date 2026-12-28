@@ -5,18 +5,21 @@ run-name: ${{ github.event_name == 'pull_request' && 'Try to build the mitos dow
 # of `lake --dir cli test` packs the program on Linux and runs it.
 # A Land merges with GITHUB_TOKEN, which starts no push run. Its end starts main-cache.yml, and the end of that starts this
 # workflow on main, as it does for unit-ledger.yml.
+# cli-target.yml builds and publishes each download, and cli-release-again.yml tries again if GitHub had no machine for one.
 on:
   push:
     branches: [main]
     paths:
       - 'cli/**'
       - '.github/workflows/cli-release.yml'
+      - '.github/workflows/cli-target.yml'
       - '.github/scripts/install-elan.sh'
   pull_request:
     paths:
       - 'cli/pack.sh'
       - 'cli/lean-toolchain'
       - '.github/workflows/cli-release.yml'
+      - '.github/workflows/cli-target.yml'
       - '.github/scripts/install-elan.sh'
   workflow_run:
     workflows: [main-cache]
@@ -44,21 +47,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          last=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '[.[].tag_name | select(startswith("cli-"))][0] // ""')
+          last=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq 'map(select(.tag_name | startswith("cli-"))) | max_by(.published_at).tag_name // ""')
           if [ -n "$last" ]; then
             files=$(gh api "repos/$GH_REPO/compare/$last...main" --jq '.files[].filename')
             # GitHub lists at most 300 files, so a full list can hide one.
             if [ "$(wc -l <<< "$files")" -lt 300 ] &&
-              ! grep -qE '^(cli/|\.github/workflows/cli-release\.yml$|\.github/scripts/install-elan\.sh$)' <<< "$files"; then
+              ! grep -qE '^(cli/|\.github/workflows/cli-(release|target)\.yml$|\.github/scripts/install-elan\.sh$)' <<< "$files"; then
               echo "nothing of the release changed since $last"
               exit 0
             fi
           fi
           gh workflow run cli-release.yml --ref main
 
-  build:
+  target:
     if: github.event_name != 'workflow_run'
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
@@ -67,54 +71,9 @@ jobs:
             target: linux-arm64
           - runner: macos-26
             target: macos-arm64
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    env:
-      LAKE_NO_CACHE: '1'
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - run: .github/scripts/install-elan.sh
-      - run: lake --dir cli build --wfail mitos
-      - name: Pack it, and run what was packed on a PATH without Lean
-        run: cli/pack.sh cli/.lake/build/bin/mitos ${{ matrix.target }} "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: mitos-${{ matrix.target }}
-          path: ${{ runner.temp }}/out
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-
-  # No code of the repository runs here, because this job can write.
-  publish:
-    needs: [build]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: mitos-*
-          merge-multiple: true
-          path: out
-      - name: One release for each commit, which never changes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          tag="cli-${SHA:0:12}"
-          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is published"; exit 0; fi
-          cd out
-          sha256sum mitos-*.tar.gz | tee SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" = 3 ]
-          gh release create "$tag" --target "$SHA" --latest --title "mitos $tag" \
-            --notes "The program of cli/ at $SHA. Install it with cli/get.sh. This is an experiment, and anything can change." \
-            mitos-*.tar.gz SHA256SUMS
+    uses: ./.github/workflows/cli-target.yml
+    with:
+      runner: ${{ matrix.runner }}
+      target: ${{ matrix.target }}

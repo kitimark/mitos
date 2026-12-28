@@ -24,8 +24,9 @@ mitos run --before 'lake test'  # whether it also fails without your change
 mitos doctor           # what it cannot read, and the Lean files that no check builds
 ```
 
-The download is for Linux (x64, arm64) and macOS (arm64), and has a release for each change of `cli/` on `main`. `MITOS_VERSION=cli-…`
-takes one of them and not the newest. `cli/install.sh` builds the program from a checkout, in seconds and without Mathlib. The
+The download is for Linux (x64, arm64) and macOS (arm64), and has a release for each change of `cli/` on `main`. The file for
+macOS can come some hours later, and until then you get the last release that has one. `MITOS_VERSION=cli-…` takes one of them and
+not the newest. `cli/install.sh` builds the program from a checkout, in seconds and without Mathlib. The
 program itself runs without Lean, but `checks` needs the Lean of your project, and `ask --use grpc` needs Go.
 
 An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
