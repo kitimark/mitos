@@ -5,6 +5,7 @@ import CliTest.Suite.Acme
 import CliTest.Suite.Cheats
 import CliTest.Suite.Checks
 import CliTest.Suite.Config
+import CliTest.Suite.Connect
 import CliTest.Suite.Contract
 import CliTest.Suite.First
 import CliTest.Suite.Get
@@ -39,9 +40,9 @@ It needs Lean, Git, Go and Node with npm. A tool that is missing is a failure, n
 
 namespace CliTest
 
-def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.contract, Suite.first, Suite.get, Suite.goBroken, Suite.grpc,
-  Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.library, Suite.names, Suite.reader, Suite.runs, Suite.scripts, Suite.skills, Suite.swaps,
-  Suite.typescript, Suite.uses, Suite.values, Suite.written]
+def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.first, Suite.get,
+  Suite.goBroken, Suite.grpc, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.library, Suite.names, Suite.reader, Suite.runs, Suite.scripts,
+  Suite.skills, Suite.swaps, Suite.typescript, Suite.uses, Suite.values, Suite.written]
 
 structure Options where
   names : List String := []

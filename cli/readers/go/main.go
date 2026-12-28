@@ -201,7 +201,7 @@ func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File,
 	return f, err
 }
 
-// speaksGrpc says whether some file in the folder of a package names the gRPC library.
+// speaksGrpc says whether some file in the folder of a package names the library of gRPC or of Connect.
 func (r *reader) speaksGrpc(dir string) bool {
 	speaks, _ := r.folders.LoadOrStore(dir, sync.OnceValue(func() bool {
 		files, err := os.ReadDir(dir)
@@ -213,7 +213,7 @@ func (r *reader) speaksGrpc(dir string) bool {
 				return false
 			}
 			src, err := os.ReadFile(filepath.Join(dir, f.Name()))
-			return err != nil || bytes.Contains(src, []byte(`"`+grpc+`"`))
+			return err != nil || bytes.Contains(src, []byte(`"`+grpc+`"`)) || bytes.Contains(src, []byte(`"`+connect+`"`)) || bytes.Contains(src, []byte(`"`+connect2+`"`))
 		})
 	}))
 	return speaks.(func() bool)()
@@ -259,7 +259,7 @@ func (r *reader) module(dir string) error {
 				r.dirs[p.Types] = filepath.ToSlash(rel)
 			}
 		}
-		if inside || generated(p) {
+		if inside || generated(p) || usesConnect(p) {
 			r.pkgs = append(r.pkgs, p)
 		}
 	})
@@ -782,7 +782,7 @@ func (r *reader) brokenHere() (counts []*packages.Package, mine map[*packages.Pa
 	}
 	for _, p := range slices.SortedFunc(maps.Keys(r.broken), func(a, b *packages.Package) int { return strings.Compare(a.PkgPath, b.PkgPath) }) {
 		// It can be generated gRPC code that is too broken to be known as such, or that nobody made yet.
-		if missing(p) || !mine[p] && p.Imports[grpc] != nil && hasAny(spelled(p), "ServiceName") {
+		if missing(p) || !mine[p] && (p.Imports[grpc] != nil && hasAny(spelled(p), "ServiceName") || usesConnect(p) && describesService(spelled(p))) {
 			mine[p] = true
 		}
 		all, _ := r.reach(p)
@@ -845,7 +845,7 @@ func (r *reader) brokenHoles() {
 			if hasAny(words, "C") {
 				hole("uses", from, from) // cgo makes functions with other names
 			}
-			if hasAny(words, slices.Collect(maps.Keys(methodArg))...) {
+			if hasAny(words, slices.Collect(maps.Keys(methodArg))...) || hasAny(words, connectCalls...) {
 				hole("sends", from, "")
 			}
 			// It can call a method of an interface, and then any type that fits is called.
@@ -936,7 +936,7 @@ func (r *reader) lostCalls(b *broken, words set, reach []*packages.Package, know
 
 // brokenRegistrations is for the calls in a broken package that register a server. The server can be of any package.
 func (r *reader) brokenRegistrations(id string, words, its, served set, hole func(rel, from, to string)) {
-	if hasAny(words, "RegisterService", "ServiceName") {
+	if describesService(words) {
 		// The service can be one that is not read.
 		all := its
 		if its != nil {
@@ -965,6 +965,12 @@ func (r *reader) brokenRegistrations(id string, words, its, served set, hole fun
 		hole("serves", from, r.group("operations that "+id+" can register", nil, ops))
 		hole("can-be", from, from)
 	}
+}
+
+// describesService says whether code with these words can say which method serves an operation.
+func describesService(words set) bool {
+	return hasAny(words, "RegisterService", "ServiceName") || hasAny(words, connectHandlers...) ||
+		hasAny(words, "SetUnknownHandler") || hasAny(words, "Method") && hasAny(words, "connectrpc")
 }
 
 // last is the last part of a name, as `words` of a group means it.
