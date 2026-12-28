@@ -147,6 +147,123 @@ def reachOf (imports : Array (Array Nat)) (start : Nat) : Std.HashSet Nat := Id.
         todo := j :: todo
   return seen
 
+/-- A source without its comments, in the same lines. Each `"` that is left starts or ends a text. -/
+def bare (text : String) : String := Id.run do
+  let cs := text.toList.toArray
+  let at_ (i : Nat) := cs.getD i ' '
+  let mut out : Array Char := #[]
+  let mut depth := 0
+  -- In a text: the number of `#` that end it, or none if a backslash can hide its end.
+  let mut quoted : Option (Option Nat) := none
+  let mut i := 0
+  while i < cs.size do
+    let c := at_ i
+    let next := at_ (i + 1)
+    let mut step := 1
+    if c == '\n' then out := out.push c
+    else if depth > 0 then
+      if c == '-' && next == '/' then (depth, step) := (depth - 1, 2)
+      else if c == '/' && next == '-' then (depth, step) := (depth + 1, 2)
+    else match quoted with
+      | some none =>
+        if c == '\\' && next != '\n' then
+          out := out.push ' '
+          step := 2
+        else
+          out := out.push c
+          if c == '"' then quoted := none
+      | some (some n) =>
+        if c == '"' then
+          if (List.range n).all fun k => at_ (i + 1 + k) == '#' then
+            out := out.push c
+            quoted := none
+            step := n + 1
+        else out := out.push c
+      | none =>
+        if c == '/' && next == '-' then (depth, step) := (1, 2)
+        else if c == '-' && next == '-' then
+          while i + step < cs.size && at_ (i + step) != '\n' do step := step + 1
+        else if c == '\'' && next == '"' && at_ (i + 2) == '\'' then step := 3
+        else if c == '\'' && next == '\\' && at_ (i + 3) == '\'' then step := 4
+        else
+          out := out.push c
+          if c == '"' then
+            let mut n := 0
+            while n < i && at_ (i - 1 - n) == '#' do n := n + 1
+            let raw := i > n && at_ (i - 1 - n) == 'r' && !(i > n + 1 && ((at_ (i - 2 - n)).isAlphanum || at_ (i - 2 - n) == '_'))
+            quoted := some (if raw then some n else none)
+    i := i + step
+  return String.ofList out.toList
+
+/-- The parts of each name in a command, without the dots. A text counts if one in the command has a `{`, because it can
+have code in it, as in `s!"{x}"`. -/
+def wordsOf (command : String) : List String :=
+  let parts := (command.splitOn "\"").zipIdx
+  let code := parts.any fun (t, i) => i % 2 == 1 && t.contains '{'
+  let text := " ".intercalate ((parts.filter fun (_, i) => code || i % 2 == 0).map (·.1))
+  -- `!` and `'` can be in a name and cannot start one: `!done` is `done` after a sign.
+  ((text.split fun c => !isIdRest c).toList.map fun w => (w.dropWhile fun c => !isIdFirst c && !c.isDigit).copy).filter (· != "")
+
+/-- Each command with the number of its first line. A line at the margin starts one. -/
+def commandsOf (lines : Array String) : Array (Nat × String) := Id.run do
+  let mut out := #[]
+  let mut block := #[]
+  let mut start := 1
+  let mut quoted := false
+  for (l, i) in (lines.push "end").zipIdx 1 do
+    if (!l.isEmpty && !l.startsWith " " && !quoted) || i > lines.size then
+      if !block.isEmpty then out := out.push (start, "\n".intercalate block.toList)
+      block := #[]
+      start := i
+    block := block.push l
+    if (l.splitOn "\"").length % 2 == 0 then quoted := !quoted
+  return out
+
+/-- What a declaration quotes: a name such as `` `f ``, or each word if it quotes a syntax, which can be anything. -/
+def quotedIn (command : String) : List String :=
+  let parts := command.splitOn "`"
+  if (parts.drop 1).any (·.startsWith "(") || (command.splitOn "q(").length > 1 then wordsOf command
+  else (parts.drop 1).flatMap fun t => wordsOf (t.takeWhile fun c => isIdRest c || c == '.').copy
+
+/-- The name that a line at the margin declares, if it does nothing for a source that does not name it. An instance and
+a declaration with an attribute such as `simp` are not of this kind. -/
+def quietly (line : String) : Option String :=
+  match (line.splitOn " ").dropWhile ["private", "protected", "public", "noncomputable", "partial", "@[expose]", "@[inline]"].contains with
+  | kind :: name :: _ => if ["def", "abbrev", "theorem", "lemma", "structure", "inductive"].contains kind
+      then some (String.ofList (name.toList.takeWhile fun c => ![':', '(', '{', '['].contains c)) else none
+  | _ => none
+
+/-- Names that a source can use without writing them. The elaborator finds a name in three ways: the source writes it, it is
+in the type or the value of a name that it has already found, or something was registered for it. This gives the third:
+
+- an instance, a declaration with an attribute, and one that an `attribute` command names,
+- what a macro, a notation or another command writes, and what is quoted for a tactic,
+- a part of a declaration, such as a field. `{ s with x := 1 }` uses the other fields.
+
+Each doubt counts as registered. -/
+def registeredIn (r : Read) (all : Array (Name × DeclarationRanges)) : List Name × List String := Id.run do
+  let lines := ((bare r.text).splitOn "\n").toArray
+  let mut names := []
+  let mut declares : Std.HashSet Nat := {}
+  for (n, d) in all do
+    let first := (List.range' d.range.pos.line (d.range.endPos.line + 1 - d.range.pos.line)).find? fun l => !(lines.getD (l - 1) "").trimAscii.isEmpty
+    let line := lines.getD (first.getD 1 - 1) ""
+    if let some l := first then declares := declares.insert l
+    match quietly line with
+    | some x =>
+      let u := toString ((privateToUserName? n).getD n)
+      unless u == x || u.endsWith ("." ++ x) do names := n :: names
+    | none => names := n :: names
+  -- What the other commands write, and what a declaration quotes.
+  let mut words := []
+  for (start, text) in commandsOf lines do
+    let word := (((text.splitOn "\n").headD "").splitOn " ").headD ""
+    if declares.contains start then words := quotedIn text ++ words
+    else unless ["", "example", "instance", "open", "namespace", "section", "end", "variable", "universe", "import", "module",
+        "public", "set_option", "export", "#guard", "#eval", "#check", "#print", "#reduce", "#synth", "#guard_msgs"].contains word do
+      words := wordsOf text ++ words
+  return (names, words)
+
 /-- Lean keeps a `match`, a case split or a proof as a definition of its own, named after the first declaration that needs
 it. Another one with the same `match` uses it again, and that is no use of the first. -/
 def isShared : Name → Bool
@@ -171,6 +288,10 @@ structure Project where
   homes : Std.HashMap Name (Array Nat)
   /-- What each part that declarations share uses itself. -/
   shared : Std.HashMap Name (List Name)
+  /-- The written names by their last part. -/
+  byLast : Std.HashMap String (List Name)
+  /-- Names that a source can use without writing them. -/
+  registered : Std.HashSet Name
 
 /-- A build is as old as the oldest one that it rests on. -/
 def oldOf (reads : Array Read) (compiledImports : Array (Array Nat)) : Std.HashMap Nat String := Id.run do
@@ -226,8 +347,22 @@ def Project.load (root : String) : IO Project := do
   let shared := reads.foldl (init := (∅ : Std.HashMap Name (List Name))) fun m r => r.mod.constants.foldl (init := m) fun m c =>
     if !isShared c.name then m else
       m.insert c.name (c.type.getUsedConstants ++ ((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]).toList
-  return { reads, bad, nodes, compiledImports, own, homes, shared
-           imports := importsOf nodes, old := oldOf reads compiledImports, known := writtenIn reads }
+  let known := writtenIn reads
+  let byLast := known.fold (init := (∅ : Std.HashMap String (List Name))) fun m n _ =>
+    let x := ((n.components.getLast?.map toString).getD "")
+    m.insert x (n :: m.getD x [])
+  -- `wordsOf` cannot find a name in `«»`.
+  let mut registered := Std.HashSet.ofList (known.toList.filterMap fun (n, _) => if (toString n).contains '«' then some n else none)
+  for (r, i) in reads.zipIdx do
+    let (names, words) := registeredIn r (ranges r.mod)
+    registered := registered.insertMany names
+    -- A command can only write what its file can import.
+    let below := reachOf compiledImports i
+    for w in Std.HashSet.ofList words do
+      for n in byLast.getD w [] do
+        if (homes.getD n #[]).any below.contains then registered := registered.insert n
+  return { reads, bad, nodes, compiledImports, own, homes, shared, byLast, registered, known
+           imports := importsOf nodes, old := oldOf reads compiledImports }
 
 /-- Every file after what it imports. -/
 def Project.ordered (p : Project) : Array (Read × Nat) := Id.run do

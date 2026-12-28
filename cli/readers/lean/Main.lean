@@ -43,14 +43,14 @@ def say (fields : List (String × Json)) : IO Unit := do
 
 /-- A file can use no more than it can import, so what is not known of it matters to no other name. This gives the field
 that says so, and prints each group of files once. -/
-def Project.among (p : Project) (groups : IO.Ref (Std.HashMap (List Nat) String)) (i : Nat) : IO (List (String × Json)) := do
+def Project.among (p : Project) (groups : IO.Ref (Std.HashMap (List Nat × Bool) String)) (i : Nat) (registered := false) : IO (List (String × Json)) := do
   let reached := (reachOf p.imports i).toList
   if reached.any fun j => p.nodes[j]!.2.2.2.isNone then return []
-  let key := (reached.filter (· < p.reads.size)).mergeSort
+  let key := ((reached.filter (· < p.reads.size)).mergeSort, registered)
   if let some g := (← groups.get)[key]? then return [("among", g)]
   let g := s!"imports {(← groups.get).size}"
   groups.modify (·.insert key g)
-  say [("group", g), ("in", .arr (key.map fun j => (p.nodes[j]!.1 : Json)).toArray)]
+  say [("group", g), ("in", .arr (key.1.map fun j => (p.nodes[j]!.1 : Json)).toArray), ("registered", registered)]
   return [("among", g)]
 
 /-- One file that was read, with what the steps below need of it. -/
@@ -100,7 +100,7 @@ def Project.sayNames (p : Project) (u : File) : IO Unit := do
   for n in u.named do
     -- Lean can put a part of `f`, such as `f.match_1`, into another file than `f`.
     let home := if (p.homes[n]?.any (·.contains u.i)) then [("in", (r.path : Json))] else []
-    say ([("rel", ("states" : Json)), ("name", (p.shown u n : Json))] ++ home ++ match u.spans[n]? with
+    say ([("rel", ("states" : Json)), ("name", (p.shown u n : Json)), ("registered", (p.registered.contains n || !u.spans.contains n : Bool))] ++ home ++ match u.spans[n]? with
       | some d => [("file", (r.path : Json)), ("of", (r.of : Json)), ("first", (d.range.pos.line : Json)), ("last", (d.range.endPos.line : Json))]
       | none => [])
   -- What the source names outside of a declaration is used by the file itself.
@@ -141,6 +141,18 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
             hidden := forgets u.lines[i]!
           loose := loose.push (n, line)
   return { inside, loose, hidden }
+
+/-- Known names in a command that Lean forgets, if the index does not have them there. A tactic of a project can take a
+name that it does not tell to the index. -/
+def Project.untold (p : Project) (u : File) (w : Usages) : List Name := Id.run do
+  let told := Std.HashSet.ofList (w.loose.toList.filterMap fun (n, _) => n.toName.components.getLast?.map toString)
+  let texts := (commandsOf ((bare u.r.text).splitOn "\n").toArray).toList.map (·.2)
+  let words := (texts.filter fun t => t.startsWith "example" || t.startsWith "#").flatMap fun t => (wordsOf t).drop 1
+  let mut out := []
+  for x in Std.HashSet.ofList words do
+    unless told.contains x do
+      out := (p.byLast.getD x []).filter (fun n => (p.homes.getD n #[]).any u.below.contains) ++ out
+  return out
 
 /-- Theorems that hold by `rfl`, and those of them that `simp` can use, by the file that says so. -/
 structure Quiet where
@@ -231,8 +243,10 @@ def main (args : List String) : IO Unit := do
     let w := p.usages u
     quiet ← p.sayQuiet u w.loose quiet
     if w.hidden then
-      let near ← p.among groups i
+      let near ← p.among groups i (registered := true)
       for rel in rels do
         say ([("rel", (rel : Json)), ("from", (r.path : Json)),
-          ("hole", s!"{r.path} has an example or a command, and what it uses without a name is not kept")] ++ near)
+          ("hole", s!"{r.path} has an example or a command, and it can use this without a name")] ++ near)
+      for n in p.untold u w do
+        say [("rel", "names"), ("from", r.path), ("to", p.shown u n), ("hole", s!"{r.path} has the word {(n.components.getLast?.map toString).getD ""} in an example or a command, and Lean does not say what it is")]
     p.sayLinks u w

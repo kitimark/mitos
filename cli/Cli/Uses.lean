@@ -161,15 +161,14 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
   -- A changed file that is not built has names that nobody knows.
   let known := changed.all byFile.contains
-  let from_ := Std.HashSet.ofList (seen.toList.filterMap (read.homes[·]?))
   for h in read.reports.flatMap (·.holes) do
     let src := (h.src.bind (·.head?)).getD ""
     match h.dst.bind (·.head?), places[src]? with
     -- A use of one name that leaves no trace.
-    | some d, some f => if seen.contains d then unsure := unsure.insert f
+    | some d, f => if seen.contains d then unsure := unsure.insert (f.getD src)
     -- A file built before a change above it still has its own uses, because its own text is the same.
     | _, none =>
-      let near := !known || (h.among.bind (read.groups[·]?)).all fun files => from_.any files.contains
+      let near := !known || h.among.all fun g => seen.any fun n => read.inside g [n]
       if near && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
     | _, _ => pure ()
   let first := (found.toList.filter (!changed.contains ·.2.2.path)).take 4
