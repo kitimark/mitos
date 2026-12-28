@@ -149,9 +149,10 @@ listed too.
 Reading takes 6 to 19 seconds on four cores, and 2 min 40 s for the 39 modules of Kubernetes. A question then takes under a
 second, and up to 15 seconds in Kubernetes.
 
-**Such an answer can be right and too wide.** One step through a common interface, such as `error.Error` or `io.Closer.Close`, leads
-to every type that fits. So in Argo CD half of the calling functions reach 130 operations. Ask about an operation, or with
-`--back`, where you can (#1713).
+**An answer can be right and very wide.** In Argo CD half of the calling functions reach 130 operations, because a command there can
+start the whole server in its own process. So the text shows the nearest operations with their ways. The others are counted by the
+first step to them, and `--all` shows them too. In grpc-go some of the width comes from interfaces that many types fit, such as
+`error`: a call through one leads to each of them.
 
 `uses` means that one function names another. A function that is stored in one place and called in another is found where it is
 stored. Tests are not read, nor code for another system than the one it runs on, nor the inside of dependencies.

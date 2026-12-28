@@ -43,7 +43,7 @@ In a Lean project, `mitos ask Name --back --use lean` lists what rests on a decl
 that is not built, or that changed since, opens the answer. Use it before you change or remove a lemma.
 
 Add `--use grpc` if `mitos.toml` does not have `use`. A line under another one is the next step. `=>` is what comes after an
-operation, and `DEAD END` an operation that nothing serves here. Prefer this to a text search: it knows two functions with one name apart, and it crosses services.
+operation, and `DEAD END` an operation that nothing serves here. `Further away` counts what is not shown by the first step to it. Ask about that step, or add `--all`. Prefer this to a text search: it knows two functions with one name apart, and it crosses services.
 
 ## Set up a project
 
