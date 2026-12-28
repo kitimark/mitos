@@ -1,0 +1,94 @@
+module
+
+import CliTest.Kit
+import CliTest.Suite.Acme
+import CliTest.Suite.Cheats
+import CliTest.Suite.Checks
+import CliTest.Suite.Config
+import CliTest.Suite.Grpc
+import CliTest.Suite.Holes
+import CliTest.Suite.Imports
+import CliTest.Suite.Kit
+import CliTest.Suite.Reader
+import CliTest.Suite.Written
+
+/-!
+# `lake --dir cli test`
+
+    lake --dir cli test                       every suite
+    lake --dir cli test -- Grpc Holes         only these
+    lake --dir cli test -- --list             their names
+    lake --dir cli test -- --jobs 2           two at a time. The default is 4
+
+It needs Lean, Git and Go. A tool that is missing is a failure, never a skip.
+-/
+
+set_option autoImplicit false
+
+namespace CliTest
+
+def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.grpc, Suite.holes,
+  Suite.imports, Suite.kit, Suite.reader, Suite.written]
+
+structure Options where
+  names : List String := []
+  jobs : Nat := 4
+  list : Bool := false
+
+def options : List String → Options → Except String Options
+  | [], o => .ok o
+  | "--list" :: as, o => options as { o with list := true }
+  | "--jobs" :: n :: as, o => match n.toNat? with
+    | some (k + 1) => options as { o with jobs := k + 1 }
+    | _ => .error s!"--jobs needs a number above 0, and not {n}"
+  | a :: as, o => if (suites.map (·.name)).contains a then options as { o with names := o.names ++ [a] } else .error s!"no suite or option {a}"
+
+structure Done where
+  suite : String
+  checks : Array Checked
+  ms : Nat
+
+def one (cli : System.FilePath) (s : Suite) : IO Done := do
+  let t ← IO.monoMsNow
+  let (_, checks) ← (IO.FS.withTempDir fun tmp => group s.name (s.run ⟨cli, tmp⟩) : CheckM Unit).run #[]
+  return ⟨s.name, checks, (← IO.monoMsNow) - t⟩
+
+/-- `jobs` workers take the next suite until none is left. -/
+def all (cli : System.FilePath) (todo : List Suite) (jobs : Nat) : IO (List Done) := do
+  let left ← IO.mkRef todo
+  let worker : IO (List Done) := do
+    let mut out := []
+    for _ in todo do
+      let next ← left.modifyGet fun | [] => (none, []) | s :: ss => (some s, ss)
+      let some s := next | break
+      out := (← one cli s) :: out
+    return out
+  let tasks ← (List.range (min jobs todo.length)).mapM fun _ => IO.asTask worker .dedicated
+  return (← tasks.mapM fun t => do IO.ofExcept t.get).flatten
+
+def Done.text (d : Done) : String :=
+  let bad := d.checks.filter (!·.ok)
+  let head := s!"{if bad.isEmpty then "ok  " else "FAIL"} {d.suite}: {d.checks.size} checks, {bad.size} failed, {d.ms / 1000}.{d.ms % 1000 / 100} s"
+  "\n".intercalate (head :: bad.toList.map fun c => s!"  FAIL {c.name}\n" ++ "\n".intercalate ((c.detail.splitOn "\n").map ("       " ++ ·)))
+
+end CliTest
+
+open CliTest in
+public def main (args : List String) : IO UInt32 := do
+  let o ← match options args {} with
+    | .ok o => pure o
+    | .error e => IO.eprintln e; return 2
+  if o.list then for s in suites do IO.println s.name
+                 return 0
+  -- `<cli>/.lake/build/bin/mitos-cli-test`
+  let some cli := ((((← IO.appPath).parent >>= (·.parent)) >>= (·.parent)) >>= (·.parent)) | IO.eprintln "the driver is not in a Lake package"; return 2
+  -- A suite that nobody lists would never run, and nothing would say so.
+  let onDisk := (← (cli / "CliTest" / "Suite").readDir).toList.filterMap fun e => (e.fileName.dropSuffix? ".lean").map (·.copy)
+  let lost := onDisk.filter fun f => !(suites.map (·.name)).contains f
+  unless lost.isEmpty do IO.eprintln s!"not in `suites` of CliTest/Main.lean: {lost}"; return 2
+  let todo := suites.filter fun s => o.names.isEmpty || o.names.contains s.name
+  let done := (← all cli todo o.jobs).mergeSort fun a b => a.suite ≤ b.suite
+  for d in done do IO.println d.text
+  let failed := done.filter (·.checks.any (!·.ok))
+  IO.println s!"{done.length} suites, {(done.map (·.checks.size)).sum} checks, {failed.length} suites failed"
+  return if failed.isEmpty && done.length == todo.length then 0 else 1

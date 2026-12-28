@@ -1,5 +1,6 @@
 name = "mitos"
 defaultTargets = ["mitos"]
+testDriver = "«mitos-cli-test»"
 requiresModuleSystem = true
 
 [leanOptions]
@@ -30,3 +31,13 @@ needs = ["readers", "wiring", "skill"]
 [[lean_exe]]
 name = "mitos"
 root = "Main"
+
+# `lake --dir cli test`. The suites run the program, so it is built first.
+[[lean_lib]]
+name = "CliTest"
+globs = ["CliTest.+"]
+
+[[lean_exe]]
+name = "mitos-cli-test"
+root = "CliTest.Main"
+needs = ["mitos"]
