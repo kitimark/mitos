@@ -1,0 +1,17 @@
+# id	repository	path	public	meta	import	all	name	module
+app-1	app	App.lean	-	-	0:import	-	7:App.Local	App|Local
+app-2	app	App.lean	-	-	17:import	-	24:App.«odd name»	App|odd name
+app-3	app	App.lean	-	-	41:import	-	48:App.Generated	App|Generated
+app-4	app	App.lean	-	-	62:import	-	69:Extra.Δelta	Extra|Δelta
+app-5	app	App.lean	-	-	82:import	-	89:Common.OnlyLeft	Common|OnlyLeft
+app-6	app	App.lean	-	-	105:import	-	112:Common.Both	Common|Both
+app-7	app	App.lean	-	-	124:import	-	131:App.Gone	App|Gone
+app-8	app	App.lean	-	-	140:import	-	147:Nowhere.Thing	Nowhere|Thing
+app-9	app	App.lean	-	-	161:import	-	168:Tool	Tool
+app-10	app	App.lean	-	-	173:import	-	180:Main	Main
+app-11	app	App.lean	-	-	185:import	-	192:«App.Local»	App.Local
+app-12	app	App.lean	-	-	206:import	-	213:App.«..».Main	App|..|Main
+app-13	app	App.lean	-	-	229:import	-	236:Init.Data.List.Basic	Init|Data|List|Basic
+appmain-1	app	Main.lean	-	-	0:import	-	7:App.Local	App|Local
+delta-1	app	extra/Extra/Δelta.lean	-	-	0:import	-	7:App.Local	App|Local
+leftmain-1	left	Main.lean	-	-	0:import	-	7:Common.Both	Common|Both

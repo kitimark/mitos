@@ -1,0 +1,43 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func address(other *grpc.ClientConn) {
+	var conn *grpc.ClientConn
+	late := &(conn)
+	conn, err := grpc.NewClient(os.Getenv("ADDRESS_ADDR"))
+	check(err)
+	*late = other
+	pb.NewAddressClient(conn).Get()
+}
+
+func deeper(other *grpc.ClientConn) {
+	var conn *grpc.ClientConn
+	all := []**grpc.ClientConn{&(conn)}
+	conn, err := grpc.NewClient(os.Getenv("DEEPER_ADDR"))
+	check(err)
+	*all[0] = other
+	pb.NewDeeperClient(conn).Get()
+}
+
+func value() {
+	var conn *grpc.ClientConn
+	check(conn)
+	check((conn) == nil)
+	other, err := grpc.NewClient(os.Getenv("VALUE_ADDR"))
+	check(err)
+	pb.NewValueClient(other).Get()
+}
+
+// The result's type ends the head of the function with a bracket of its own.
+func result(conn *grpc.ClientConn) struct{} {
+	conn, err := grpc.NewClient(os.Getenv("RESULT_ADDR"))
+	check(err)
+	go func() { pb.NewResultClient(conn).Get() }()
+	return struct{}{}
+}

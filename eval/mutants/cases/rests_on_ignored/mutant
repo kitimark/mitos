@@ -1,0 +1,5 @@
+why=Confirms an answer without the questions it rests on, so an operation whose declaration nobody found is confirmed.
+breaks=resolve_status_honest
+file=Mitos/Impl/Rules/Resolve.lean
+find=clear ds gaps unlinked && rests.all (settled k s)
+replace=clear ds gaps unlinked

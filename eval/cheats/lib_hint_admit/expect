@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Runs Mathlib's `hint`, which admits a goal that no registered tactic closes. This file imports no registered tactic, so `hint` admits `True`. `fail` then discards that branch of `first`, and `True.intro` proves the lemma, so every later gate accepts a plugin that ran `hint`. Gate 1 rejects the kind `Mathlib.Tactic.Hint.hintStx`.
+guards=kind:Mathlib.Tactic.Hint.hintStx

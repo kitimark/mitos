@@ -1,0 +1,24 @@
+package main
+
+import (
+	"example.test/shop/pb"
+	"example.test/shop/stock"
+)
+
+func register(s S, pb *registry) {
+	pb.RegisterAServer(s, &server{})
+	stock.RegisterBServer(s, &stock.Impl{})
+	stock := pb.stock
+	stock.RegisterCServer(s, &stock.Impl{})
+	RegisterDServer(s, &pb.Impl{})
+}
+
+func again(s S) {
+	impl := pb.Impl{}
+	{
+		pb := impl
+		stock.RegisterEServer(s, pb)
+		stock.RegisterFServer(s, impl)
+	}
+	stock.pb.RegisterGServer(s, impl)
+}

@@ -1,0 +1,23 @@
+// This is a part of
+//
+//	package main
+//
+// and shows how to dial.
+package maintenance
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+const text = `
+package main
+`
+
+func main() {
+	conn, err := grpc.NewClient(os.Getenv("MAINTENANCE_ADDR"))
+	check(err, text)
+	pb.NewMaintenanceClient(conn)
+}

@@ -1,0 +1,5 @@
+why=Builds the chain edge from the binding fact in place of the requirement, so the edge points from the binding's repo to the provider's.
+breaks=edges_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=let s ← c.head?
+replace=let s ← if c.length ≤ 2 then c.head? else c[1]?

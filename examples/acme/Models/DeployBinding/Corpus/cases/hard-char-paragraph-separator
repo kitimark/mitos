@@ -1,0 +1,4 @@
+environment: staging
+workload: billing
+# a b
+program: example.test/shop/cmd/billing

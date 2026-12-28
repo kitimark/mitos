@@ -1,0 +1,22 @@
+package main
+
+import "example.test/shop/pb"
+
+func register(s S) {
+RegisterAServer:
+	for {
+		select {
+		case <-done:
+			break RegisterAServer
+		case impl := <-ready:
+			pb.RegisterBServer(s, impl)
+		case err := <-failed:
+			server := &server{err}
+			pb.RegisterCServer(s, server)
+		}
+	}
+impl:
+	impl := &server{}
+	pb.RegisterDServer(s, impl)
+	goto impl
+}

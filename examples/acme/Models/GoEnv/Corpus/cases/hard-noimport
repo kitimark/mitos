@@ -1,0 +1,8 @@
+package noimport
+
+import "os/exec"
+
+func read() string {
+	_ = exec.Command("true")
+	return os.Getenv("NO_OS_IMPORT")
+}

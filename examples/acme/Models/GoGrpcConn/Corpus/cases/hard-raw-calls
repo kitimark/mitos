@@ -1,0 +1,63 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func (s *proxy) forward(ctx C, in, out any, opts ...grpc.CallOption) error {
+	conn, err := grpc.NewClient(os.Getenv("PROXY_ADDR"))
+	if err != nil {
+		return err
+	}
+	if err := conn.Invoke(ctx, "/shop.Orders/Get", in, out, opts...); err != nil {
+		return err
+	}
+	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, "/shop.Orders/Watch")
+	if err != nil {
+		return err
+	}
+	stream.Invoke(ctx, "/shop.Orders/Next", in, out)
+	s.next.Invoke(ctx, "/shop.Orders/Get", in, out)
+	s.pool.first.NewStream(ctx, nil, "/shop.Orders/Watch")
+	s.pick(ctx).Invoke(ctx, "/shop.Orders/Get", in, out)
+	s.conns[0].NewStream(ctx, nil, "/shop.Orders/Watch")
+	s.pick(ctx).own.Invoke(ctx, "/shop.Orders/Get", in, out)
+	grpc.Invoke(ctx, "/shop.Orders/Get", in, out, conn)
+	return nil
+}
+
+func (s *proxy) short(ctx C, in, out any, rest []any) error {
+	few, err := grpc.NewClient(os.Getenv("FEW_ADDR"))
+	if err != nil {
+		return err
+	}
+	few.Invoke(ctx, "/shop.Orders/Get", in)
+	few.Invoke(ctx, func(a, b, c, d any) {}, []any{in, out, rest})
+	few.NewStream(ctx, "a, b, c")
+	few.Invokes(ctx, "/shop.Orders/Get", in, out)
+	call := few.Invoke
+	call(ctx, "/shop.Orders/Get", in, out)
+	(few).Invoke(ctx, "/shop.Orders/Get", in, out)
+	few.Conn().Invoke(ctx, "/shop.Orders/Get", in, out)
+	return nil
+}
+
+func (s *proxy) lost(ctx C, in, out any) {
+	lost, err := grpc.NewClient(os.Getenv("LOST_ADDR"), s.opts...)
+	check(err)
+	lost.Invoke(ctx, "/shop.Orders/Get", in, out)
+}
+
+func (s *proxy) lines(ctx C, in, out any) {
+	lines, err := grpc.DialContext(ctx, os.Getenv("LINES_ADDR"))
+	check(err)
+	lines.
+		Invoke(
+			ctx,
+			"/shop.Orders/Get",
+			in,
+			out,
+		)
+}

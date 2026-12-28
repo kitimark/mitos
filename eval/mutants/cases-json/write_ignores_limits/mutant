@@ -1,0 +1,5 @@
+why=Writes a value past the limits.
+breaks=write_exact round_trip
+file=Mitos/Impl/JsonText.lean
+find=  if fits lim.nat lim.depth v then some ((put "" v).push '\n').toUTF8 else none
+replace=  if true then some ((put "" v).push '\n').toUTF8 else none

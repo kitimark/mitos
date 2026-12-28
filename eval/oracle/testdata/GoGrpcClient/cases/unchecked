@@ -1,0 +1,32 @@
+package p
+
+import (
+	"example.test/a/codes"
+	"example.test/a/pb"
+)
+
+func f(ctx C, conn D, others []A) {
+	a := pb.NewAClient(conn)
+	c := pb.NewCClient(conn)
+	c.Outer(ctx)
+	use(map[codes.Code]func(){
+		codes.OK: func() {
+			a.Get(ctx)
+			b := pb.NewBClient(conn)
+			b.Get(ctx)
+			c := others[0]
+			c.Hidden(ctx)
+			{
+				b := others[1]
+				b = others[2]
+				b.Hidden(ctx)
+			}
+		},
+		codes.Lost: func() {
+			pb := others[0]
+			d := pb.NewDClient(conn)
+			d.Get(ctx)
+			use(pb.Options{a: 1})
+		},
+	})
+}

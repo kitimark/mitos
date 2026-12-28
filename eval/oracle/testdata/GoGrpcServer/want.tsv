@@ -1,0 +1,187 @@
+# case	type	field=text...
+callees	grpc.handler	register=RegisterAServer	type=server
+callees	grpc.handler	register=RegisterBServer	type=server
+callees	grpc.handler	register=RegisterDServer	type=server
+callees	grpc.handler	register=RegisterEServer	type=server
+callees	grpc.handler	register=RegisterFServer	type=server
+callees	grpc.handler	register=RegisterGServer	type=server
+callees	grpc.handler	register=RegisterHServer	type=server
+callees	grpc.handler-gap	register=RegisterCServer
+callees	grpc.handler-gap	register=RegisterDServer
+callees	grpc.handler-gap	register=RegisterIServer
+callees	grpc.registration	register=RegisterDServer
+callees	grpc.registration	register=RegisterFServer
+callees	grpc.registration-gap	register=RegisterAServer
+callees	grpc.registration-gap	register=RegisterBServer
+callees	grpc.registration-gap	register=RegisterCServer
+callees	grpc.registration-gap	register=RegisterDServer
+callees	grpc.registration-gap	register=RegisterEServer
+callees	grpc.registration-gap	register=RegisterGServer
+callees	grpc.registration-gap	register=RegisterHServer
+callees	grpc.registration-gap	register=RegisterIServer
+forward	grpc.registration-gap	register=RegisterService
+forward-1	grpc.registration-gap	register=RegisterService
+forward-2	grpc.registration-gap	register=RegisterService
+forward-3	grpc.registration-gap	register=RegisterService
+forward-4	grpc.registration-gap	register=RegisterService
+forward-7	grpc.registration-gap	register=RegisterService
+forward-argument	grpc.registration-gap	register=RegisterService
+forward-deferred	grpc.registration-gap	register=RegisterService
+forward-goto	grpc.registration-gap	register=RegisterService
+forward-later	grpc.registration-gap	register=RegisterService
+forward-loop	grpc.registration-gap	register=RegisterService
+handlers	grpc.handler	register=RegisterListServer	type=list
+handlers	grpc.handler	register=RegisterOtherServer	type=elsewhere
+handlers	grpc.handler-gap	register=RegisterAnonServer
+handlers	grpc.handler-gap	register=RegisterBoxServer
+handlers	grpc.handler-gap	register=RegisterCallServer
+handlers	grpc.handler-gap	register=RegisterConvServer
+handlers	grpc.handler-gap	register=RegisterDeepServer
+handlers	grpc.handler-gap	register=RegisterFieldServer
+handlers	grpc.handler-gap	register=RegisterHiddenServer
+handlers	grpc.handler-gap	register=RegisterInnerServer
+handlers	grpc.handler-gap	register=RegisterLocalServer
+handlers	grpc.handler-gap	register=RegisterMapServer
+handlers	grpc.handler-gap	register=RegisterNewServer
+handlers	grpc.handler-gap	register=RegisterParamServer
+handlers	grpc.handler-gap	register=RegisterParenServer
+handlers	grpc.handler-gap	register=RegisterSliceServer
+handlers	grpc.handler-gap	register=RegisterThreeServer
+handlers	grpc.handler-gap	register=RegisterVarServer
+handlers	grpc.registration	package=pb	register=RegisterAnonServer
+handlers	grpc.registration	package=pb	register=RegisterBoxServer
+handlers	grpc.registration	package=pb	register=RegisterCallServer
+handlers	grpc.registration	package=pb	register=RegisterConvServer
+handlers	grpc.registration	package=pb	register=RegisterDeepServer
+handlers	grpc.registration	package=pb	register=RegisterFieldServer
+handlers	grpc.registration	package=pb	register=RegisterHiddenServer
+handlers	grpc.registration	package=pb	register=RegisterInnerServer
+handlers	grpc.registration	package=pb	register=RegisterListServer
+handlers	grpc.registration	package=pb	register=RegisterLocalServer
+handlers	grpc.registration	package=pb	register=RegisterMapServer
+handlers	grpc.registration	package=pb	register=RegisterNewServer
+handlers	grpc.registration	package=pb	register=RegisterOtherServer
+handlers	grpc.registration	package=pb	register=RegisterParamServer
+handlers	grpc.registration	package=pb	register=RegisterParenServer
+handlers	grpc.registration	package=pb	register=RegisterSliceServer
+handlers	grpc.registration	package=pb	register=RegisterThreeServer
+handlers	grpc.registration	register=RegisterVarServer
+methods	go.method	package=files	type=server	method=Bodyless
+methods	go.method	package=files	type=server	method=Get
+methods	go.method	package=files	type=server	method=Named
+methods	go.method	package=files	type=server	method=Unnamed
+methods	go.method	package=files	type=server	method=Watch
+names	grpc.handler-gap	register=RegisterParamServer
+names	grpc.registration-gap	register=RegisterParamServer
+names	grpc.registration-gap	register=RegisterValueServer
+receivers	grpc.handler	register=RegisterAServer	type=server
+receivers	grpc.handler	register=RegisterBServer	type=server
+receivers	grpc.handler	register=RegisterEServer	type=server
+receivers	grpc.handler	register=RegisterFServer	type=server
+receivers	grpc.handler	register=RegisterGServer	type=server
+receivers	grpc.handler-gap	register=RegisterCServer
+receivers	grpc.handler-gap	register=RegisterDServer
+receivers	grpc.handler-gap	register=RegisterHServer
+receivers	grpc.handler-gap	register=RegisterIServer
+receivers	grpc.handler-gap	register=RegisterJServer
+receivers	grpc.registration	package=pb	register=RegisterAServer
+receivers	grpc.registration	package=pb	register=RegisterBServer
+receivers	grpc.registration	package=pb	register=RegisterCServer
+receivers	grpc.registration	package=pb	register=RegisterDServer
+receivers	grpc.registration	package=pb	register=RegisterEServer
+receivers	grpc.registration	package=pb	register=RegisterFServer
+receivers	grpc.registration	package=pb	register=RegisterGServer
+receivers	grpc.registration	package=pb	register=RegisterHServer
+receivers	grpc.registration	package=pb	register=RegisterIServer
+receivers	grpc.registration	package=pb	register=RegisterJServer
+registrations	grpc.handler	register=RegisterAServer	type=server
+registrations	grpc.handler	register=RegisterBServer	type=server
+registrations	grpc.handler	register=RegisterCServer	package=pb	type=UnimplementedCServer
+registrations	grpc.handler	register=RegisterDServer	type=server
+registrations	grpc.handler	register=RegisterEServer	type=server
+registrations	grpc.handler	register=RegisterElsewhereServer	package=pb	type=UnimplementedAServer
+registrations	grpc.handler	register=RegisterLocalServer	type=server
+registrations	grpc.handler-gap	register=RegisterOneServer
+registrations	grpc.registration	package=pb	register=RegisterAServer
+registrations	grpc.registration	package=pb	register=RegisterCServer
+registrations	grpc.registration	package=pb	register=RegisterOneServer
+registrations	grpc.registration	package=real	register=RegisterBServer
+registrations	grpc.registration	register=RegisterElsewhereServer
+registrations	grpc.registration	register=RegisterLocalServer
+registrations	grpc.registration-gap	register=RegisterDServer
+registrations	grpc.registration-gap	register=RegisterEServer
+registrations	grpc.registration-gap	register=RegisterGServer
+registrations	grpc.registration-gap	register=RegisterHServer
+registrations	grpc.registration-gap	register=RegisterIServer
+registrations	grpc.registration-gap	register=RegisterJServer
+registrations	grpc.registration-gap	register=RegisterKServer
+registrations	grpc.registration-gap	register=RegisterService
+spread	grpc.handler	register=RegisterDServer	type=server
+spread	grpc.handler-gap	register=RegisterAServer
+spread	grpc.handler-gap	register=RegisterBServer
+spread	grpc.handler-gap	register=RegisterCServer
+spread	grpc.registration	package=pb	register=RegisterAServer
+spread	grpc.registration	package=pb	register=RegisterBServer
+spread	grpc.registration	package=pb	register=RegisterCServer
+spread	grpc.registration	package=pb	register=RegisterDServer
+typed-uses	grpc.registration-gap	register=RegisterAServer
+typed-uses	grpc.registration-gap	register=RegisterBServer
+typed-uses	grpc.registration-gap	register=RegisterCServer
+typed-uses	grpc.registration-gap	register=RegisterDServer
+typed-uses	grpc.registration-gap	register=RegisterEServer
+typed-uses	grpc.registration-gap	register=RegisterFServer
+typed-uses	grpc.registration-gap	register=RegisterGServer
+unchecked	grpc.handler	register=RegisterAServer	type=server
+unchecked	grpc.handler	register=RegisterBServer	type=server
+unchecked	grpc.handler-gap	register=RegisterCServer
+unchecked	grpc.handler-gap	register=RegisterDServer
+unchecked	grpc.registration	package=pb	register=RegisterAServer
+unchecked	grpc.registration	package=pb	register=RegisterBServer
+unchecked	grpc.registration	package=pb	register=RegisterCServer
+unchecked	grpc.registration-gap	register=RegisterDServer
+variables	grpc.handler	register=RegisterAServer	type=server
+variables	grpc.handler	register=RegisterAgainServer	type=server
+variables	grpc.handler	register=RegisterBServer	package=pb	type=Impl
+variables	grpc.handler	register=RegisterCServer	type=server
+variables	grpc.handler	register=RegisterDServer	type=server
+variables	grpc.handler	register=RegisterDeferServer	type=server
+variables	grpc.handler	register=RegisterEarlyServer	type=server
+variables	grpc.handler	register=RegisterFreshServer	type=server
+variables	grpc.handler	register=RegisterJServer	type=server
+variables	grpc.handler	register=RegisterLServer	type=server
+variables	grpc.handler	register=RegisterLaterServer	type=server
+variables	grpc.handler	register=RegisterLoopServer	type=server
+variables	grpc.handler	register=RegisterMServer	type=server
+variables	grpc.handler	register=RegisterNServer	type=server
+variables	grpc.handler	register=RegisterNowServer	type=server
+variables	grpc.handler	register=RegisterRangeServer	type=server
+variables	grpc.handler-gap	register=RegisterEServer
+variables	grpc.handler-gap	register=RegisterFServer
+variables	grpc.handler-gap	register=RegisterGServer
+variables	grpc.handler-gap	register=RegisterHServer
+variables	grpc.handler-gap	register=RegisterIServer
+variables	grpc.handler-gap	register=RegisterKServer
+variables	grpc.handler-gap	register=RegisterOServer
+variables	grpc.registration	package=pb	register=RegisterAServer
+variables	grpc.registration	package=pb	register=RegisterAgainServer
+variables	grpc.registration	package=pb	register=RegisterBServer
+variables	grpc.registration	package=pb	register=RegisterCServer
+variables	grpc.registration	package=pb	register=RegisterDServer
+variables	grpc.registration	package=pb	register=RegisterDeferServer
+variables	grpc.registration	package=pb	register=RegisterEServer
+variables	grpc.registration	package=pb	register=RegisterEarlyServer
+variables	grpc.registration	package=pb	register=RegisterFServer
+variables	grpc.registration	package=pb	register=RegisterFreshServer
+variables	grpc.registration	package=pb	register=RegisterGServer
+variables	grpc.registration	package=pb	register=RegisterHServer
+variables	grpc.registration	package=pb	register=RegisterIServer
+variables	grpc.registration	package=pb	register=RegisterJServer
+variables	grpc.registration	package=pb	register=RegisterKServer
+variables	grpc.registration	package=pb	register=RegisterLServer
+variables	grpc.registration	package=pb	register=RegisterLaterServer
+variables	grpc.registration	package=pb	register=RegisterLoopServer
+variables	grpc.registration	package=pb	register=RegisterMServer
+variables	grpc.registration	package=pb	register=RegisterNServer
+variables	grpc.registration	package=pb	register=RegisterNowServer
+variables	grpc.registration	package=pb	register=RegisterOServer
+variables	grpc.registration	package=pb	register=RegisterRangeServer

@@ -1,0 +1,32 @@
+# id	repository	path	public	meta	import	all	name	module
+flags-1	cases	flags.lean	-	-	8:import	-	15:A.Plain	A|Plain
+flags-2	cases	flags.lean	23:public	-	30:import	-	37:A.Public	A|Public
+flags-3	cases	flags.lean	-	46:meta	51:import	-	58:A.Meta	A|Meta
+flags-4	cases	flags.lean	65:public	72:meta	77:import	-	84:A.PublicMeta	A|PublicMeta
+flags-5	cases	flags.lean	-	-	97:import	104:all	108:A.All	A|All
+flags-6	cases	flags.lean	-	114:meta	119:import	126:all	130:A.MetaAll	A|MetaAll
+comments-1	cases	comments.lean	-	-	111:import	-	142:A.One	A|One
+comments-2	cases	comments.lean	168:public	206:meta	213:import	-	224:A.Two	A|Two
+escaped-1	cases	escaped.lean	-	-	8:import	-	15:A.«odd name».B	A|odd name|B
+escaped-2	cases	escaped.lean	-	-	32:import	-	39:«A.Plain»	A.Plain
+escaped-3	cases	escaped.lean	-	-	51:import	-	58:A.«..».Secret	A|..|Secret
+escaped-4	cases	escaped.lean	-	-	74:import	-	81:«import».«all»	import|all
+escaped-5	cases	escaped.lean	-	-	100:import	-	107:«A».B	A|B
+escaped-6	cases	escaped.lean	115:public	-	122:import	-	129:A.«雪»	A|雪
+unicode-1	cases	unicode.lean	-	-	38:import	-	45:Δelta.x₁	Δelta|x₁
+unicode-2	cases	unicode.lean	-	-	57:import	-	64:Été.«雪»	Été|雪
+unicode-3	cases	unicode.lean	-	-	78:import	-	85:A'.b_2!	A'|b_2!
+repeated-1	cases	repeated.lean	-	-	8:import	-	15:A.Same	A|Same
+repeated-2	cases	repeated.lean	-	22:meta	27:import	-	34:A.Same	A|Same
+repeated-3	cases	repeated.lean	-	-	41:import	-	48:A.Same	A|Same
+repeated-4	cases	repeated.lean	55:public	-	62:import	-	69:A.Same	A|Same
+repeated-5	cases	repeated.lean	-	-	76:import	-	83:A.Other	A|Other
+repeated-6	cases	repeated.lean	-	-	91:import	-	98:A.Same	A|Same
+crlf-1	cases	crlf.lean	-	-	10:import	-	17:A.One	A|One
+crlf-2	cases	crlf.lean	49:public	-	56:import	-	63:A.Two	A|Two
+prelude-1	cases	prelude.lean	-	-	8:import	-	15:A.One	A|One
+prelude-2	cases	prelude.lean	-	-	21:import	-	28:Init	Init
+last-1	cases	last-line.lean	-	-	0:import	-	7:A.One	A|One
+last-2	cases	last-line.lean	-	-	13:import	-	20:A.Two	A|Two
+late-1	cases	late.lean	-	-	0:import	-	7:A.One	A|One
+pair-1	cases	pair.lean	-	-	0:import	-	7:A.One	A|One

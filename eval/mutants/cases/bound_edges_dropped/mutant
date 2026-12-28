@@ -1,0 +1,5 @@
+why=Resolves a requirement's direct providers only, so a requirement met through a binding has no answer.
+breaks=resolve_complete
+file=Mitos/Impl/Rules/Resolve.lean
+find=(k.ix.chainsAt r.steps s).map (⟨r, ·⟩)
+replace=((k.ix.chainsAt r.steps s).filter fun c => c.length ≤ 2).map (⟨r, ·⟩)

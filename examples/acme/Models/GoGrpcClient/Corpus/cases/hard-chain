@@ -1,0 +1,24 @@
+package p
+
+import "example.test/shop/pb"
+
+func get(ctx C, conn D) (*pb.Reply, error) {
+	pb.NewAClient(conn).
+		Get(ctx, &pb.Request{
+			Name: "a",
+		},
+		)
+	pb.NewBClient(
+		conn,
+	).Watch(ctx)
+	stream, err := pb.NewCClient(pool.Pick(ctx, "c")).List(ctx).Recv()
+	use(stream, err)
+	pb.NewDClient(conn)
+	pb.
+		NewEClient /* the client */ (conn). // the call
+		Put(ctx)
+	pb.NewFClient(conn).Inner.Get(ctx)
+	return pb.NewGClient(dial(func() string {
+		return pb.NewHClient(conn).Name(ctx)
+	})).Get(ctx, nil)
+}

@@ -1,0 +1,15 @@
+# repository	url	commit	path	blob	licence (SPDX)
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	cmd/argocd-git-ask-pass/commands/argocd_git_ask_pass.go	298c9e070e0a8cf40cd278fea74a002939cc675a	Apache-2.0
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	commitserver/apiclient/clientset.go	be748d93842ac6ad756fcbfd647bc1281d1e396c	Apache-2.0
+cli	https://github.com/cli/cli	3d5a9e355a837f2f5ee78d7484c118cc1342ad1a	internal/codespaces/rpc/invoker.go	82c76950f72aff90c2c16c57e03cd783b370bd3f	MIT
+etcd	https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	client/v3/client.go	43d47077fe826eee9096bf125b7e686a15370d20	Apache-2.0
+etcd	https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	tests/integration/clientv3/naming/resolver_test.go	0ebe35fc5c59e185532b29ffc81a10dda749acc2	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	examples/helloworld/greeter_client/main.go	d746840e6036c5de0f8a45c2fc2c19ecd7c0540d	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	interop/xds_federation/client.go	d7e9fd3ec637f5a42dce367d119f71334a1b51d8	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	test/end2end_test.go	021445cf796c37462a0d54caaba322666a04bb54	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	test/invoke_test.go	4ee65251e4501070f0cf7ad5baf67b5d7d6d253e	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/kubelet/pluginmanager/pluginwatcher/example_handler.go	3f94ad951363b9e0ebadfc9b14788e4e4c33cf5a	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/probe/grpc/grpc.go	b76a950fff95e455cb145c073ae85b511eb70087	Apache-2.0
+prometheus	https://github.com/prometheus/prometheus	e2e28adeee2c5883d000fc82aca6008cfbf7e96d	tracing/tracing.go	9a632176882f373220b1f7ee637edc7c0ddc0bb8	Apache-2.0
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	integration/grpc_test.go	a624310f2cb38809af0e7625d64f6c8af7c10f08	MIT
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	pkg/healthcheck/healthcheck.go	6197499785680adbf3bd40fd337e00a58c105eeb	MIT

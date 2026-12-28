@@ -1,0 +1,5 @@
+why=Takes two imports of one module in one file for one, so the second is in no answer.
+breaks=steps_exact
+file=Mitos/Impl/Modules/Steps.lean
+find=  (S.placed.filter fun p => isImport p && inside.get (fileOf p)).flatMap (stepsOf k ls whole)
+replace=  ((S.placed.filter fun p => isImport p && inside.get (fileOf p)).pwFilter fun p q => ¬(fileOf p = fileOf q ∧ moduleOf p = moduleOf q)).flatMap (stepsOf k ls whole)

@@ -1,0 +1,8 @@
+# repository	url	commit	path	blob	licence (SPDX)
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	go.mod	9750a986436714632ff4d7a74f780651bd18cda4	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/kubelet/prober/prober.go	9b762d29172c06bfcc797e2ec00a16916e99965a	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/probe/grpc/grpc.go	b76a950fff95e455cb145c073ae85b511eb70087	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	pkg/probe/grpc/grpc_test.go	b24cfe65b8b474b2663db62b1cd635d953bad020	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	test/images/agnhost/grpc-health-checking/grpc-health-checking.go	f1a6233ca37bc0e819125bdb60a1b626fbe04268	Apache-2.0
+grpc	https://github.com/grpc/grpc-go	ebd8f06a09426fbece97157c95c3917abff28f4e	go.mod	8898423c997d87a950952643a032206271b518fd	Apache-2.0
+grpc	https://github.com/grpc/grpc-go	ebd8f06a09426fbece97157c95c3917abff28f4e	health/grpc_health_v1/health_grpc.pb.go	537ba0571c9b78575a50c5a14c413bae92d73c95	Apache-2.0

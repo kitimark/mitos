@@ -1,0 +1,5 @@
+why=Keeps the answer of one library, so the second that maps the module to the same file is no support.
+breaks=steps_exact
+file=Mitos/Impl/Modules/Steps.lean
+find=          via := (found.filter (·.file m = f)).map (answerOf k.context p st f) }
+replace=          via := ((found.filter (·.file m = f)).take 1).map (answerOf k.context p st f) }

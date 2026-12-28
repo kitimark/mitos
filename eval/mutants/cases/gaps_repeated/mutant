@@ -1,0 +1,5 @@
+why=Lists a gap once for each time the scan reports it, so one reason for doubt reads as two.
+breaks=resolve_reasons_nodup
+file=Mitos/Impl/Rules/Resolve.lean
+find=).pwFilter (·.1 ≠ ·.1)
+replace=)

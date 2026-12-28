@@ -1,0 +1,7 @@
+why=Writes a comma after the last item of an array, and reads it, so a round trip holds and the text is not JSON.
+breaks=write_exact
+file=Mitos/Impl/JsonText.lean
+find=    | [x] => put acc x
+replace=    | [x] => (put acc x).push ','
+find=        | ',' :: r => items max n d (x :: acc) r
+replace=        | ',' :: ']' :: r => some ((x :: acc).reverse, r) | ',' :: r => items max n d (x :: acc) r

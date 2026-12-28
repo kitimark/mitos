@@ -1,0 +1,10 @@
+# case	path	repository	revision	licence (SPDX)
+deps	deps.toy	-	-	-
+empty	empty.toy	-	-	-
+ignored-lines	notes/ignored.toy	-	-	-
+indented	indented.toy	-	-	-
+nested	src/main.toy	-	-	-
+no-final-newline	tail.toy	-	-	-
+twice	twice.toy	-	-	-
+unicode	lib/unicode.toy	-	-	-
+gone	gone.toy	-	-	-

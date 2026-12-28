@@ -1,0 +1,30 @@
+package p
+
+import (
+	"example.test/a/pb"
+	"example.test/go-real/v2"
+)
+
+type server struct{}
+
+func RegisterLocalServer(s grpc.ServiceRegistrar, srv any) { s.RegisterService(&desc, srv) }
+
+func f(s *grpc.Server, conn C, x holder) {
+	pb.RegisterAServer(s, &server{})
+	real.RegisterBServer(s, server{})
+	RegisterLocalServer(s, &server{})
+	RegisterElsewhereServer(s, pb.UnimplementedAServer{})
+	pb.RegisterCServer(s, &pb.UnimplementedCServer{})
+	pb.RegisterOneServer(s)
+	pb.RegisterServer(s, &server{})
+	x.pb.RegisterDServer(s, &server{})
+	s.RegisterEServer(s, &server{})
+	use(pb.RegisterGServer, RegisterHServer)
+	(pb.RegisterIServer)(s, &server{})
+	pb.RegisterJServer[int](s, &server{})
+	RegisterKServer = nil
+	s.RegisterService(&desc, &server{})
+	s.RegisterService()
+	use(s.RegisterService)
+	RegisterService(&desc, &server{})
+}

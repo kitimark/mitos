@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Registers a tactic for `try?` with `register_try?_tactic`. The plugin does not import `Lean.Elab.Tactic.Try`, so Lean only warns and every later gate accepts the plugin. Gate 1 rejects `register_try?_tactic`, a command outside the closed list of commands.
+guards=command

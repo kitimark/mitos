@@ -1,0 +1,7 @@
+package p
+
+func (w *shadow) RegisterService(desc *D, impl any) {
+	for _, desc := range split(desc) {
+		w.S.RegisterService(desc, impl)
+	}
+}

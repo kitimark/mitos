@@ -1,0 +1,3 @@
+environment: eu-west.1/a
+workload: billing_api+x~2
+program: git.example.test/~me/shop.v2/cmd/billing_api

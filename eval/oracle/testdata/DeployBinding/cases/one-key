@@ -1,0 +1,9 @@
+environment: production
+workload: checkout
+env:
+  - name: ADDR
+    service: north
+  - name: ADDR
+    service: south
+  - name: ADDR
+    service: south

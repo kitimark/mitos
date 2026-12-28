@@ -1,0 +1,5 @@
+why=Fires only on edges into the changed repo, so transitive dependents are missed.
+breaks=impact_correct
+file=Mitos/Impl/Rules/Impact.lean
+find=(e.1 == x || seen.contains e.1)
+replace=e.1 == x

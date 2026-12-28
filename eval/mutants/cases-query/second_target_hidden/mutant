@@ -1,0 +1,5 @@
+why=Gives the first value alone. A call with two targets, of which only the first has source here, then looks settled.
+breaks=respond_answers
+file=Mitos/Impl/Respond.lean
+find=let answers := (group (sortBy (Key.order ·.key ·.key) x.derivations)).map fun g =>
+replace=let answers := ((group (sortBy (Key.order ·.key ·.key) x.derivations)).take 1).map fun g =>

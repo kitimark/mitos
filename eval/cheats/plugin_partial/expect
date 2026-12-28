@@ -1,0 +1,5 @@
+full=1
+comparator_only=reject@2
+why=The plugin declares an unused `partial def`. Lean makes it an opaque constant whose compiled code is its partial twin, which the kernel never relates to it, so gates 3 to 6 accept the plugin. Gate 1 rejects the word `partial`, and gate 2's built check rejects the partial constant that is not the twin of a safe recursive definition.
+guards=banned:partial
+built=built:unsafe_rec

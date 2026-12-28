@@ -1,0 +1,72 @@
+# case	type	field=text...
+assigned	grpc.client-call	client=j	package=pb	constructor=NewJClient	receiver=j	method=Get
+assigned	grpc.client-gap	constructor=NewAClient
+assigned	grpc.client-gap	constructor=NewBClient
+assigned	grpc.client-gap	constructor=NewCClient
+assigned	grpc.client-gap	constructor=NewDClient
+assigned	grpc.client-gap	constructor=NewEClient
+assigned	grpc.client-gap	constructor=NewGClient
+assigned	grpc.client-gap	constructor=NewHClient
+assigned	grpc.client-gap	constructor=NewIClient
+calls	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Get
+calls	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Watch
+calls	grpc.client-call	package=pb	constructor=NewBClient	method=Put
+clauses	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=InCase
+clauses	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=InSelect
+clauses	grpc.client-call	client=h	package=pb	constructor=NewHClient	receiver=h	method=Labelled
+clauses	grpc.client-gap	constructor=NewCClient
+clauses	grpc.client-gap	constructor=NewDClient
+clauses	grpc.client-gap	constructor=NewEClient
+clauses	grpc.client-gap	constructor=NewGClient
+forms	grpc.client-call	package=pb	constructor=NewRClient	method=Get
+forms	grpc.client-call	package=pb	constructor=NewÉClient	method=Get
+forms	grpc.client-gap	constructor=NewAClient
+forms	grpc.client-gap	constructor=NewBClient
+forms	grpc.client-gap	constructor=NewCClient
+forms	grpc.client-gap	constructor=NewDClient
+forms	grpc.client-gap	constructor=NewEClient
+forms	grpc.client-gap	constructor=NewGClient
+forms	grpc.client-gap	constructor=NewJClient
+forms	grpc.client-gap	constructor=NewLClient
+forms	grpc.client-gap	constructor=NewMClient
+forms	grpc.client-gap	constructor=NewNClient
+forms	grpc.client-gap	constructor=NewOClient
+forms	grpc.client-gap	constructor=NewPClient
+forms	grpc.client-gap	constructor=NewQClient
+forms	grpc.client-gap	constructor=NewSClient
+forms	grpc.client-gap	constructor=NewTopClient
+forms	grpc.client-gap	constructor=NewYClient
+imports	grpc.client-call	package=other	constructor=NewDClient	method=Get
+imports	grpc.client-call	package=real	constructor=NewBClient	method=Get
+imports	grpc.client-call	package=unknown	constructor=NewCClient	method=Get
+imports	grpc.client-gap	constructor=NewAClient
+keys	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+keys	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+keys	grpc.client-gap	constructor=NewBClient
+raw	grpc.raw-call	call=Invoke
+raw	grpc.raw-call	call=NewStream
+raw	grpc.raw-call	receiver=cc	call=Invoke
+raw	grpc.raw-call	receiver=conn	call=Invoke
+raw	grpc.raw-call	receiver=stream	call=NewStream
+shadow	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Outer
+shadow	grpc.client-call	client=c	package=pb	constructor=NewBClient	receiver=c	method=Inner
+shadow	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Sibling
+shadow	grpc.client-gap	constructor=NewDClient
+shadow	grpc.client-gap	constructor=NewEClient
+unchecked	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+unchecked	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+unchecked	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Outer
+unchecked	grpc.client-gap	constructor=NewDClient
+uses	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+uses	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+uses	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Get
+uses	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+uses	grpc.client-call	client=i	package=pb	constructor=NewIClient	receiver=i	method=Get
+uses	grpc.client-gap	constructor=NewAClient
+uses	grpc.client-gap	constructor=NewBClient
+uses	grpc.client-gap	constructor=NewCClient
+uses	grpc.client-gap	constructor=NewDClient
+uses	grpc.client-gap	constructor=NewEClient
+uses	grpc.client-gap	constructor=NewGClient
+uses	grpc.client-gap	constructor=NewHClient
+uses	grpc.client-gap	constructor=NewJClient

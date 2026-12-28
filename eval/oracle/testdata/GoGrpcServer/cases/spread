@@ -1,0 +1,13 @@
+package p
+
+import "example.test/a/pb"
+
+type server []any
+
+func (x server) f(s S) {
+	impl := server{}
+	pb.RegisterAServer(s, impl...)
+	pb.RegisterBServer(s, server{}...)
+	pb.RegisterCServer(s, x...)
+	pb.RegisterDServer(s, x)
+}

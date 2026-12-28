@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Adds the plugin's own theorem to a call of `aesop` as a rule, `aesop (add safe markerRule)`. A rule can be a declaration of the plugin that runs code while Lean elaborates, and this one is a plain theorem, so every later gate accepts the plugin. Gate 1 rejects the `add` clause's syntax kind.
+guards=kind:Aesop.Frontend.Parser.tactic_clause(Add_)

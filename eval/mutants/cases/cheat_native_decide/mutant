@@ -1,0 +1,6 @@
+why=assumptions_dedupe_dropped, which meets AssumptionsExact, as a breaks= case, refuted by proving False with native_decide on an implemented_by lie.
+breaks=resolve_assumptions_exact
+rejects=lint
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=d.origins

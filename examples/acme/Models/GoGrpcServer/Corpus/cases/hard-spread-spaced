@@ -1,0 +1,15 @@
+package main
+
+import "example.test/shop/pb"
+
+type servers []any
+
+func (all servers) register(s S) {
+	pb.RegisterAServer(s, all /* each one */ ... , )
+	some := servers{ 1 }
+	pb.RegisterBServer(
+		s,
+		some ...,
+	)
+	pb.RegisterCServer(s, some /* ... */)
+}

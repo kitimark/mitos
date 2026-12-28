@@ -1,0 +1,30 @@
+package p
+
+import (
+	"example.test/shop/pb"
+	grpc "example.test/shop/transport"
+	system "os"
+
+	rpc "google.golang.org/grpc"
+	insecure "google.golang.org/grpc/credentials/insecure"
+)
+
+func dial(os lookup) []any {
+	a, err := rpc.NewClient(system.Getenv("A_ADDR"), rpc.WithTransportCredentials(insecure.NewCredentials()))
+	check(err)
+	b, err := grpc.NewClient(system.Getenv("B_ADDR"))
+	check(err)
+	c, err := rpc.NewClient(os.Getenv("C_ADDR"))
+	check(err)
+	d, err := rpc.Dial(system.Getenv("D_ADDR"), grpc.WithTransportCredentials(nil))
+	check(err)
+	e, err := rpc.Dial(system.Getenv("E_ADDR"))
+	check(err)
+	return []any{
+		pb.NewAClient(a),
+		pb.NewBClient(b),
+		pb.NewCClient(c),
+		pb.NewDClient(d),
+		pb.NewEClient(e),
+	}
+}

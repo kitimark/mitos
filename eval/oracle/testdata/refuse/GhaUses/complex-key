@@ -1,0 +1,7 @@
+on: push
+jobs:
+  a:
+    steps:
+      - ? [a, b]
+        : c
+        uses: a/b@v1

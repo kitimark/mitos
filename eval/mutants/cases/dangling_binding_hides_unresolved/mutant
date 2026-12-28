@@ -1,0 +1,5 @@
+why=Treats a binding of a requirement's identity as handling it, so a requirement whose binding reaches no provision has no finding.
+breaks=resolve_subjects_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=((S.placed.filter a.asks).map (findingOf k a rests)).filter fun f => !f.answers.isEmpty || f.stops.all (·.support.length == 1)

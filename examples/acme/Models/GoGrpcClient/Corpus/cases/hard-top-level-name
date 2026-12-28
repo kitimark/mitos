@@ -1,0 +1,11 @@
+package p
+
+import "example.test/shop/go-client"
+
+var client = factory{}
+
+func get(ctx C, conn D) {
+	client.NewAClient(conn).Get(ctx)
+	shop.NewBClient(conn).Get(ctx)
+	copy.NewCClient(conn).Get(ctx)
+}

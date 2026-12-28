@@ -1,0 +1,3 @@
+environment: production
+workload: north
+program: example.test/status/cmd/north

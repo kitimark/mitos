@@ -1,0 +1,6 @@
+package p
+
+import "os"
+
+var A = os.Getenv(("PAREN_ARG"))
+var B = (os.Getenv)("PAREN_FUN")

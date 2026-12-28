@@ -1,0 +1,21 @@
+package p
+
+func RegisterServer(s R, srv S) { s.RegisterService(&a, srv) }
+func RegisterSetServer(s R, srv S) { s.RegisterService(&set, srv) }
+func RegisterElsewhereServer(s R, srv S) { s.RegisterService(&elsewhere, srv) }
+func RegisterCopyServer(s R, srv S) { s.RegisterService(&b, srv) }
+func RegisterValueServer(s R, srv S) { s.RegisterService(a, srv) }
+func RegisterOtherServer(s R, srv S) { s.RegisterService(&other, srv) }
+func RegisterNamelessServer(s R, srv S) { s.RegisterService(&nameless, srv) }
+func RegisterA(s R, srv S) { s.RegisterService(&a, srv) }
+func ServeAServer(s R, srv S) { s.RegisterService(&a, srv) }
+func RegisterTwoServer(s R, srv S) { s.RegisterService(&a, srv); s.RegisterService(&a, srv) }
+func RegisterThreeServer(s R, srv S) { s.RegisterService(&a, srv, nil) }
+func (x X) RegisterFourServer(s R, srv S) { s.RegisterService(&a, srv) }
+func RegisterLocalServer(s R, srv S) { a := b; s.RegisterService(&a, srv) }
+var a = grpc.ServiceDesc{ServiceName: "a.A"}
+var b = a
+var set = grpc.ServiceDesc{ServiceName: "a.Set"}
+var other = grpc.MethodDesc{ServiceName: "a.O"}
+var nameless = grpc.ServiceDesc{HandlerType: nil}
+func init() { set = b }

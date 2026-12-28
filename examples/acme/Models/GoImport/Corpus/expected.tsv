@@ -1,0 +1,29 @@
+# case	type	field=text...
+hard-after-imports	go.import	package=a
+hard-after-imports	go.import	package=b
+hard-alias	go.import	alias=.	package=strings
+hard-alias	go.import	alias=_	package=embed
+hard-alias	go.import	alias=f	package=fmt
+hard-bom	go.import	package=errors
+hard-buildtag	go.import	package=os
+hard-cgo	go.import	package=C
+hard-cgo	go.import	package=unsafe
+hard-comments	go.import	package=strings
+hard-crlf	go.import	package=crlf/one
+hard-crlf	go.import	package=crlf/two
+hard-duplicate	go.import	alias=f	package=fmt
+hard-duplicate	go.import	package=fmt
+hard-escape	go.import	package=fmt
+hard-escape	go.import	package=hij
+hard-escape	go.import	package=net/http
+hard-escape	go.import	package=os
+hard-plain	go.import	package=fmt
+hard-plain	go.import	package=github.com/spf13/cobra
+hard-plain	go.import	package=net/http
+hard-separators	go.import	alias=x	package=a
+hard-separators	go.import	package=b
+hard-separators	go.import	package=c
+hard-separators	go.import	package=d
+hard-separators	go.import	package=e
+hard-separators	go.import	package=f
+hard-unicode	go.import	package=example.com/café

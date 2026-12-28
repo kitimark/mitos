@@ -1,0 +1,12 @@
+# repository	path	role	state	module	prelude	implicit	end
+app	App.lean	source	ok	-	-	Init,meta Init	257
+app	App/Generated.lean	generated	ok	-	-	Init,meta Init	0
+app	App/Local.lean	source	ok	-	-	Init,meta Init	0
+app	App/odd name.lean	source	ok	-	-	Init,meta Init	0
+app	Main.lean	source	ok	-	-	Init,meta Init	18
+app	extra/Extra/Δelta.lean	source	ok	-	-	Init,meta Init	18
+left	Common/Both.lean	source	ok	-	-	Init,meta Init	0
+left	Common/OnlyLeft.lean	source	ok	-	-	Init,meta Init	0
+left	Main.lean	source	ok	-	-	Init,meta Init	20
+left	Tool.lean	source	ok	-	-	Init,meta Init	0
+right	Common/Both.lean	source	ok	-	-	Init,meta Init	0

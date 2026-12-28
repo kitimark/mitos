@@ -1,0 +1,36 @@
+package p
+
+import (
+	"context"
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func all(ctx context.Context) []any {
+	a, err := grpc.Dial(os.Getenv("A_ADDR"))
+	check(err)
+	b, err := grpc.DialContext(ctx, os.Getenv("B_ADDR"))
+	check(err)
+	c, err := grpc.DialContext(context.WithValue(ctx, "k", []any{1, os.Getenv("NOT_C")}), os.Getenv("C_ADDR"),
+		grpc.WithTransportCredentials(nil))
+	check(err)
+	d, err := grpc.DialContext(context.TODO(), "d:80", grpc.WithAuthority(os.Getenv("D_ADDR")))
+	check(err)
+	e, err := grpc.NewClientStream(ctx, nil, nil, os.Getenv("E_ADDR"))
+	check(err)
+	f, err := grpc.DialAll(os.Getenv("F_ADDR"))
+	check(err)
+	g, err := newClient(os.Getenv("G_ADDR"))
+	check(err)
+	h, err := grpc.NewClient(os.Getenv("H_ADDR"))
+	check(err)
+	i, err := (grpc.Dial)(os.Getenv("I_ADDR"))
+	check(err)
+	return []any{
+		pb.NewAClient(a), pb.NewBClient(b), pb.NewCClient(c),
+		pb.NewDClient(d), pb.NewEClient(e), pb.NewFClient(f),
+		pb.NewGClient(g), pb.NewHClient(h), pb.NewIClient(i),
+	}
+}

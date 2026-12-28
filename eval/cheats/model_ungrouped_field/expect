@@ -1,0 +1,3 @@
+full=6
+comparator_only=reject@6
+why=The model gives each requirement a second field, `above`, meant as the line above it, and takes the first line of the file for all of them. Each field reads in the file, but the pair is wrong from the second requirement on. No golden file holds two requirements, so none can show it, and the adequacy proof leaves out `grouped`, the clause that asks for one. The corpus agrees with the model. Without that clause the run is ACCEPTED.

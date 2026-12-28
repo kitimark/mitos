@@ -1,0 +1,5 @@
+why=Leaves out of a finding the files that nobody read and that could change it.
+breaks=respond_answers
+file=Mitos/Impl/Respond.lean
+find=reasons := reasons ks t env x, gaps := x.gaps }
+replace=reasons := reasons ks t env x, gaps := [] }

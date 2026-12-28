@@ -1,0 +1,25 @@
+package p
+
+import "example.test/shop/pb"
+
+func NewLocalClient(conn D) *local { return &local{conn} }
+
+type NewTypeClient struct{ conn D }
+
+type factory interface {
+	NewDeclaredClient(conn D) A
+}
+
+func (f *impl) NewMethodClient(conn D) A {
+	return pb.NewAClient(conn)
+}
+
+func run(ctx C, conn D, f factory) {
+	NewLocalClient(conn).Get(ctx)
+	c := NewLocalClient(conn)
+	c.Get(ctx)
+	f.NewDeclaredClient(conn).Get(ctx)
+	d := f.NewDeclaredClient(conn)
+	d.Get(ctx)
+	use(NewTypeClient(conn), NewTypeClient{conn}, NewLocalClient)
+}

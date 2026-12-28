@@ -1,0 +1,6 @@
+module
+
+public import Acme.Store
+import Acme.Clock
+
+public def answer := 42

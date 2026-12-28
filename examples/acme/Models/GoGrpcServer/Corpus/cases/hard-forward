@@ -1,0 +1,19 @@
+package p
+
+type wrapped struct{ S }
+
+func (w *wrapped) RegisterService(desc *D, impl any) {
+	record(desc.ServiceName, impl)
+	w.S.RegisterService(desc, impl)
+}
+
+type multi struct{ all []S }
+
+func (m multi) RegisterService(desc *D, impl any) {
+	for _, s := range m.all {
+		s.RegisterService(desc, impl)
+	}
+	go func() { m.all[0].RegisterService(desc, nil) }()
+}
+
+func (*quiet) RegisterService(_ *D, impl any) {}

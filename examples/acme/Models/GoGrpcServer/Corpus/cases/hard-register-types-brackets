@@ -1,0 +1,15 @@
+package p
+
+import "example.test/shop/pb"
+
+type hooks struct { shop (RegisterShopServer); other (* pb . RegisterStockServer) }
+
+func apply(register (RegisterShopServer), RegisterHookServer (RegisterShopServer)) (RegisterShopServer) {
+	switch v := any(register).(type) {
+	case (RegisterShopServer), [] pb.
+		RegisterStockServer:
+		use(v)
+	}
+	all := [...](RegisterShopServer){}
+	return (*(new((RegisterShopServer))))
+}

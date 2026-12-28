@@ -1,0 +1,30 @@
+package main
+
+import "example.test/shop/pb"
+
+func (
+	s *server,
+) Get(
+	ctx C,
+) (
+	reply *Reply,
+	err error,
+) {
+	return
+}
+
+func register(s S) {
+	impl :=
+		&
+			server{
+				name: "a",
+			}
+	pb.
+		RegisterAServer(
+			s,
+			impl,
+		)
+	pb.RegisterBServer(s, &pb.
+		UnimplementedBServer{})
+	other := server{}; pb.RegisterCServer(s, other); other = server{}
+}

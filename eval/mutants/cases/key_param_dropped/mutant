@@ -1,0 +1,5 @@
+why=Leaves the rule's parameters out of an answer's key, so the answer for production reads as one for any environment.
+breaks=resolve_sound resolve_complete
+file=Mitos/Impl/Rules/Resolve.lean
+find=key := d.key
+replace=key := { d.key with param := [] }

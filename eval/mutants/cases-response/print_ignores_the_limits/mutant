@@ -1,0 +1,5 @@
+why=Prints a number above 2^53 - 1, which a reader of the JSON may round.
+breaks=print_exact
+file=Mitos/Impl/Query.lean
+find=def print (r : Response) : Option ByteArray := JsonText.write limits (encode r)
+replace=def print (r : Response) : Option ByteArray := some (Mitos.JsonText.encoding (encode r))

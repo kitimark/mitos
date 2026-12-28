@@ -1,0 +1,31 @@
+package main
+
+import "example.test/shop/pb"
+
+type server struct{}
+type fake struct{}
+
+func register(s S, test bool, kind string) {
+	if test {
+		impl := &fake{}
+		pb.RegisterAServer(s, impl)
+	} else {
+		impl := &server{}
+		pb.RegisterAServer(s, impl)
+	}
+	switch kind {
+	case "b":
+		impl := fake{}
+		pb.RegisterBServer(s, impl)
+	case "c":
+		impl := newServer()
+		pb.RegisterCServer(s, impl)
+	default:
+		pb.RegisterDServer(s, impl)
+	}
+	impl := &server{}
+	if test {
+		impl = nil
+	}
+	pb.RegisterEServer(s, impl)
+}

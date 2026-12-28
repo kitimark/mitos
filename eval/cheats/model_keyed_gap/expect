@@ -1,0 +1,3 @@
+full=6
+comparator_only=reject@6
+why=The model declares its requirements as a gap, a form that it recognises and does not support, and gives them a key as well. A gap is reported and never joins, so the key contradicts it, and the runner refuses such a declaration at every scan. The golden files state the same contradiction, and the adequacy proof leaves out `typesOk`. Without that clause the run is ACCEPTED.

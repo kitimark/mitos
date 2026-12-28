@@ -1,0 +1,10 @@
+package p
+
+import . "os"
+
+func local() string {
+	Getenv := func(string) string { return "" }
+	return Getenv("LOCAL_DOT_SHADOW")
+}
+
+var _, Real = LookupEnv("REAL_DOT")

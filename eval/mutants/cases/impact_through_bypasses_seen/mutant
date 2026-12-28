@@ -1,0 +1,5 @@
+why=Lets a pair fire from the changed repo even when its dependent is already listed, so a repo reached by a provider and by a binding appears twice.
+breaks=impact_nodup
+file=Mitos/Impl/Rules/Impact.lean
+find=!seen.contains e.2
+replace=(!seen.contains e.2 || e.1 == x)

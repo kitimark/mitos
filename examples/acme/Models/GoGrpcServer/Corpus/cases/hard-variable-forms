@@ -1,0 +1,29 @@
+package main
+
+import "example.test/shop/pb"
+
+func register(s S) {
+	var a = &server{}
+	pb.RegisterAServer(s, a)
+	var b server
+	pb.RegisterBServer(s, b)
+	c, d := &server{}, &server{}
+	pb.RegisterCServer(s, c)
+	pb.RegisterDServer(s, d)
+	e := new(server)
+	pb.RegisterEServer(s, e)
+	f := &server{}
+	g := f
+	pb.RegisterFServer(s, f)
+	pb.RegisterGServer(s, g)
+	h, ok := any(f).(*server)
+	pb.RegisterHServer(s, h)
+	i := []*server{{}}
+	pb.RegisterIServer(s, i[0])
+	pb.RegisterJServer(s, &pb.Impl{Name: "j"})
+	if k := newServer(); ok {
+		pb.RegisterKServer(s, k)
+	}
+	l := struct{ server }{}
+	pb.RegisterLServer(s, l)
+}

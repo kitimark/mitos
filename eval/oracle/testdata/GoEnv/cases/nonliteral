@@ -1,0 +1,12 @@
+package p
+
+import (
+	"fmt"
+	"os"
+)
+
+const name = "CONST_NAME"
+
+func F(key string) []string {
+	return []string{os.Getenv(key), os.Getenv(name), os.Getenv("A" + "B"), os.Getenv(fmt.Sprint("C"))}
+}

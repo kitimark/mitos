@@ -1,0 +1,5 @@
+why=Lists the origins of every binding of the requirement's identity under each chain edge, so retracting one binding removes the chain that goes through another.
+breaks=resolve_assumptions_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=answers := ds.map (answerOf supported)
+replace=answers := ds.map fun d => { answerOf supported d with assumes := (ds.flatMap (·.origins)).dedup }

@@ -1,0 +1,99 @@
+# case	missing|extra	issue	type	field=text...
+hard-branches	extra	1364	grpc.handler-gap	register=RegisterEServer
+hard-branches	missing	1364	grpc.handler	register=RegisterEServer	type=server
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterCountServer
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterFieldServer
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterHookServer
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterKindServer
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterPluginServer
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterQuietServer
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterResultServer
+hard-callee-brackets	extra	1364	grpc.handler-gap	register=RegisterUnusedServer
+hard-callee-brackets	extra	1364	grpc.registration-gap	register=RegisterCountServer
+hard-callee-brackets	extra	1364	grpc.registration-gap	register=RegisterFieldServer
+hard-callee-brackets	extra	1364	grpc.registration-gap	register=RegisterKindServer
+hard-callee-brackets	extra	1364	grpc.registration-gap	register=RegisterQuietServer
+hard-callee-brackets	extra	1364	grpc.registration-gap	register=RegisterResultServer
+hard-callee-brackets	extra	1364	grpc.registration-gap	register=RegisterStarServer
+hard-callee-brackets	extra	1364	grpc.registration-gap	register=RegisterUnusedServer
+hard-callee-brackets	missing	1364	grpc.handler	register=RegisterPluginServer	type=server
+hard-callee-variable	missing	1364	grpc.registration	register=RegisterLocalServer
+hard-comments	extra	1364	grpc.registration-gap	register=RegisterAServer
+hard-comments	missing	1364	grpc.handler	register=RegisterAServer	type=server
+hard-comments	missing	1364	grpc.registration	package=pb	register=RegisterAServer
+hard-forward-after	extra	1364	grpc.registration-gap	register=RegisterService
+hard-function-table	extra	1364	grpc.handler-gap	register=RegisterBServer
+hard-function-table	extra	1364	grpc.registration-gap	register=RegisterAServer
+hard-function-table	extra	1364	grpc.registration-gap	register=RegisterBServer
+hard-function-table	extra	1364	grpc.registration-gap	register=RegisterDServer
+hard-function-table	extra	1364	grpc.registration-gap	register=RegisterEServer
+hard-function-table	missing	1364	grpc.handler	register=RegisterBServer	type=server
+hard-function-table	missing	1364	grpc.registration	package=pb	register=RegisterAServer
+hard-function-table	missing	1364	grpc.registration	package=pb	register=RegisterBServer
+hard-function-table	missing	1364	grpc.registration	package=pb	register=RegisterDServer
+hard-function-table	missing	1364	grpc.registration	package=pb	register=RegisterEServer
+hard-handler-order	extra	1364	grpc.handler-gap	register=RegisterBServer
+hard-handler-order	extra	1364	grpc.handler-gap	register=RegisterCServer
+hard-handler-order	extra	1364	grpc.handler-gap	register=RegisterDServer
+hard-handler-order	extra	1364	grpc.handler-gap	register=RegisterEServer
+hard-handler-order	extra	1364	grpc.handler-gap	register=RegisterGServer
+hard-handler-order	extra	1364	grpc.handler-gap	register=RegisterHServer
+hard-handler-order	extra	1364	grpc.handler-gap	register=RegisterJServer
+hard-handler-order	missing	1364	grpc.handler	register=RegisterBServer	type=server
+hard-handler-order	missing	1364	grpc.handler	register=RegisterCServer	type=server
+hard-handler-order	missing	1364	grpc.handler	register=RegisterDServer	type=server
+hard-handler-order	missing	1364	grpc.handler	register=RegisterEServer	type=server
+hard-handler-order	missing	1364	grpc.handler	register=RegisterGServer	type=server
+hard-handler-order	missing	1364	grpc.handler	register=RegisterHServer	type=server
+hard-handler-order	missing	1364	grpc.handler	register=RegisterJServer	type=server
+hard-labels	extra	1364	grpc.registration-gap	register=RegisterAServer
+hard-local-types	extra	1364	grpc.handler-gap	register=RegisterAServer
+hard-local-types	extra	1364	grpc.handler-gap	register=RegisterEServer
+hard-local-types	missing	1364	grpc.handler	register=RegisterAServer	type=server
+hard-local-types	missing	1364	grpc.handler	register=RegisterEServer	type=later
+hard-newlines	extra	1364	grpc.handler-gap	register=RegisterCServer
+hard-newlines	missing	1364	go.method	package=main	type=server	method=Get
+hard-newlines	missing	1364	grpc.handler	register=RegisterCServer	type=server
+hard-parentheses	extra	1364	grpc.handler-gap	register=RegisterGServer
+hard-parentheses	extra	1364	grpc.registration-gap	register=RegisterCServer
+hard-parentheses	extra	1364	grpc.registration-gap	register=RegisterDServer
+hard-parentheses	extra	1364	grpc.registration-gap	register=RegisterEServer
+hard-parentheses	extra	1364	grpc.registration-gap	register=RegisterFServer
+hard-parentheses	extra	1364	grpc.registration-gap	register=RegisterGServer
+hard-parentheses	extra	1364	grpc.registration-gap	register=RegisterIServer
+hard-parentheses	missing	1364	grpc.handler	register=RegisterGServer	type=server
+hard-parentheses	missing	1364	grpc.registration	package=pb	register=RegisterCServer
+hard-parentheses	missing	1364	grpc.registration	package=pb	register=RegisterDServer
+hard-parentheses	missing	1364	grpc.registration	package=pb	register=RegisterEServer
+hard-parentheses	missing	1364	grpc.registration	package=pb	register=RegisterFServer
+hard-parentheses	missing	1364	grpc.registration	package=pb	register=RegisterGServer
+hard-parentheses	missing	1364	grpc.registration	package=pb	register=RegisterIServer
+hard-receivers	extra	1364	grpc.handler-gap	register=RegisterCServer
+hard-receivers	extra	1364	grpc.handler-gap	register=RegisterFServer
+hard-receivers	missing	1364	grpc.handler	register=RegisterCServer	type=server
+hard-receivers	missing	1364	grpc.handler	register=RegisterFServer	type=server
+hard-register-types	extra	1364	grpc.handler-gap	register=RegisterShopServer
+hard-register-types	extra	1364	grpc.registration-gap	register=RegisterElsewhereServer
+hard-register-types	extra	1364	grpc.registration-gap	register=RegisterShopServer
+hard-register-types	extra	1364	grpc.registration-gap	register=RegisterStockServer
+hard-register-types-brackets	extra	1364	grpc.registration-gap	register=RegisterHookServer
+hard-register-types-brackets	extra	1364	grpc.registration-gap	register=RegisterShopServer
+hard-register-types-brackets	extra	1364	grpc.registration-gap	register=RegisterStockServer
+hard-shadowed-package	extra	1364	grpc.handler-gap	register=RegisterBServer
+hard-shadowed-package	extra	1364	grpc.handler-gap	register=RegisterFServer
+hard-shadowed-package	extra	1364	grpc.handler-gap	register=RegisterGServer
+hard-shadowed-package	extra	1364	grpc.registration-gap	register=RegisterBServer
+hard-shadowed-package	extra	1364	grpc.registration-gap	register=RegisterEServer
+hard-shadowed-package	extra	1364	grpc.registration-gap	register=RegisterFServer
+hard-shadowed-package	missing	1364	grpc.handler	register=RegisterBServer	package=stock	type=Impl
+hard-shadowed-package	missing	1364	grpc.handler	register=RegisterFServer	package=pb	type=Impl
+hard-shadowed-package	missing	1364	grpc.handler	register=RegisterGServer	package=pb	type=Impl
+hard-shadowed-package	missing	1364	grpc.registration	package=stock	register=RegisterBServer
+hard-shadowed-package	missing	1364	grpc.registration	package=stock	register=RegisterEServer
+hard-shadowed-package	missing	1364	grpc.registration	package=stock	register=RegisterFServer
+hard-spread	extra	1364	grpc.handler-gap	register=RegisterDServer
+hard-spread	missing	1364	grpc.handler	register=RegisterDServer	type=servers
+hard-spread-spaced	extra	1364	grpc.handler-gap	register=RegisterCServer
+hard-spread-spaced	missing	1364	grpc.handler	register=RegisterCServer	type=servers
+hard-variable-forms	extra	1364	grpc.handler-gap	register=RegisterFServer
+hard-variable-forms	missing	1364	grpc.handler	register=RegisterFServer	type=server

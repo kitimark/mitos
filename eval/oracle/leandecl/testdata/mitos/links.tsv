@@ -1,0 +1,12 @@
+# field	name	stub	solution
+theorem_names	118:Mitos.Proofs.resolve_sound	stub-sound	sound
+theorem_names	152:Mitos.Proofs.resolve_complete	stub-complete	complete
+theorem_names	189:Mitos.Proofs.resolve_unresolved_exact	stub-unresolved-exact	unresolved-exact
+theorem_names	234:Mitos.Proofs.resolve_total	stub-total	total
+theorem_names	268:Mitos.Proofs.resolve_assumptions_exact	stub-assumptions-exact	assumptions-exact
+theorem_names	314:Mitos.Proofs.resolve_status_honest	stub-status-honest	status-honest
+theorem_names	356:Mitos.Proofs.resolve_retract_exact	stub-retract-exact	retract-exact
+theorem_names	433:Mitos.Proofs.resolve_edges_nodup	stub-edges-nodup	edges-nodup
+theorem_names	473:Mitos.Proofs.resolve_unresolved_nodup	stub-unresolved-nodup	unresolved-nodup
+theorem_names	518:Mitos.Proofs.resolve_assumptions_nodup	stub-assumptions-nodup	assumptions-nodup
+definition_names	620:Mitos.Impl.resolve	resolve-stub	resolve

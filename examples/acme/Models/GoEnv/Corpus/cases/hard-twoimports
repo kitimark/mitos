@@ -1,0 +1,10 @@
+package twoimports
+
+import (
+	"os"
+	o "os"
+)
+
+func read() []string {
+	return []string{os.Getenv("VIA_OS"), o.Getenv("VIA_O"), p.Getenv("VIA_P")}
+}

@@ -1,0 +1,5 @@
+why=Gives every direct edge the requirer's repo as a chain repo, so an edge with no binding reads as passing through one.
+breaks=edges_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=through := c.tail.dropLast.map (·.repo)
+replace=through := if c.length == 2 then [s.repo] else c.tail.dropLast.map (·.repo)

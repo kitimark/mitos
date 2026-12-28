@@ -1,0 +1,6 @@
+environment: staging
+workload: billing
+env:
+  - name: LEDGER_ADDR
+      EXTRA
+    service: ledger

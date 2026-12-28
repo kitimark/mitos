@@ -1,0 +1,5 @@
+why=Accepts text after the value.
+breaks=read_exact
+file=Mitos/Impl/JsonText.lean
+find=  | some (v, r) => if skipWs r = [] then some v else none
+replace=  | some (v, _) => some v

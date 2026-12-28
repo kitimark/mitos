@@ -1,0 +1,23 @@
+package main
+
+import "example.test/shop/pb"
+
+func register(s S, others []*server) {
+	a := &server{}
+	for _, o := range others {
+		pb.RegisterAServer(s, a)
+		a = o
+	}
+	for range others {
+		b := &server{}
+		pb.RegisterBServer(s, b)
+		b = nil
+	}
+	c := &server{}
+	start := func() { pb.RegisterCServer(s, c) }
+	c = others[0]
+	start()
+	d := &server{}
+	start = func() { pb.RegisterDServer(s, d) }
+	start()
+}

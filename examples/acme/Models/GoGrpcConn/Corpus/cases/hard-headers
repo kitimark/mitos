@@ -1,0 +1,39 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func headers(ctx C) {
+	if conn, err := grpc.NewClient(os.Getenv("IF_ADDR")); err != nil {
+		check(err)
+	} else {
+		pb.NewIfClient(conn).Get(ctx)
+	}
+	switch conn, err := grpc.NewClient(os.Getenv("SWITCH_ADDR")); {
+	case err == nil:
+		pb.NewSwitchClient(conn).Get(ctx)
+	}
+	for conn, err := grpc.NewClient(os.Getenv("FOR_ADDR")); err == nil; {
+		pb.NewForClient(conn).Get(ctx)
+		break
+	}
+	if conn, err := grpc.NewClient(os.Getenv("OUTER_ADDR")); err == nil {
+		conn, err := grpc.NewClient(os.Getenv("BODY_ADDR"))
+		check(err)
+		pb.NewBodyClient(conn).Get(ctx)
+	} else {
+		pb.NewElseClient(conn).Get(ctx)
+	}
+	conn, err := grpc.NewClient(os.Getenv("PLAIN_ADDR"))
+	if err := pb.NewPlainClient(conn).Ping(ctx); err != nil {
+		check(err)
+	}
+	if conn := wrap(conn); conn != nil {
+		pb.NewWrapClient(conn).Get(ctx)
+	}
+	check(err)
+}

@@ -1,0 +1,8 @@
+# path	class
+.github/workflows/ci.yml	source
+.github/workflows/release.yaml	source
+.github/workflows/sub/ci.yml	other
+.github/workflows/ci.yml.bak	other
+.github/actions/setup/action.yml	other
+.github/dependabot.yml	other
+pkg/.github/workflows/ci.yml	other

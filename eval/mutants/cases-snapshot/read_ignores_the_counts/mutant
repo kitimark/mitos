@@ -1,0 +1,5 @@
+why=Leaves out the check of the manifest, so a file cut at the end of a line still reads.
+breaks=read_exact
+file=Mitos/Impl/Snapshot.lean
+find=    if JsonText.write limits (jManifest s) = some first ∧ ok s then some s else none
+replace=    if ok s then some s else none

@@ -1,0 +1,12 @@
+# environment
+
+   
+environment: production
+    # indented
+
+workload: checkout
+#
+
+program: example.test/shop/cmd/a
+   
+# end

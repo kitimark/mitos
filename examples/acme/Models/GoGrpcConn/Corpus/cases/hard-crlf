@@ -1,0 +1,24 @@
+package main
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+// conn = nil
+func main() {
+	conn, err := grpc.NewClient(
+		os.Getenv("SHOP_ADDR"),
+		grpc.WithTransportCredentials(nil),
+	)
+	check(err) // pb.NewOldClient(conn)
+	/* conn = nil
+	 */
+	pb.NewShopClient(conn)
+	raw, err := grpc.NewClient(os.Getenv(`RAW_ADDR`))
+	check(err)
+	raw.Invoke(nil, `/shop
+Get`, nil, nil)
+}

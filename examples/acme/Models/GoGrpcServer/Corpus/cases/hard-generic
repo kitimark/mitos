@@ -1,0 +1,22 @@
+package p
+
+import "example.test/shop/pb"
+
+type box[T any] struct{ value T }
+
+func (b *box[T]) Get(ctx C) error { return nil }
+
+func (b box[T]) serve(s S) { pb.RegisterAServer(s, b) }
+
+func (b *box[_]) Close() error { return nil }
+
+func register[server ~struct{}, PT interface{ *server }](s S) {
+	pb.RegisterBServer(s, &box[int]{})
+	impl := &server{}
+	pb.RegisterCServer(s, impl)
+	pb.RegisterDServer[server](s, impl)
+	var zero PT
+	pb.RegisterEServer(s, zero)
+	pb.RegisterFServer(s, &pb.Box[int]{})
+	pb.RegisterGServer(s, &plain{value: box[int]{}})
+}

@@ -1,0 +1,5 @@
+why=Lists every finding without an answer twice, so an unresolved requirement is reported twice.
+breaks=resolve_subjects_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=((S.placed.filter a.asks).map (findingOf k a rests)).flatMap fun f => if f.answers.isEmpty then [f, f] else [f]

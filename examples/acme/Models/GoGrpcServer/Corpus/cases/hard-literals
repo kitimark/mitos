@@ -1,0 +1,15 @@
+package p
+
+import "example.test/shop/pb"
+
+type server struct{ open, text string }
+
+func register(s S) {
+	impl := &server{open: "{", text: `}
+	impl = nil
+	` + "\"}" + string('}') + string('"')}
+	pb.RegisterAServer(s, impl)
+	pb.RegisterBServer(named(",", ')', `(`), &server{"}", "//"})
+}
+
+func (s *server) Text() (string, error) { return "func (s *server) Hidden() error {", nil }

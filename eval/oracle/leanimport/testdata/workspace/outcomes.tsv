@@ -1,0 +1,18 @@
+# context	import	outcome	unique	reasons
+app	app-1	one	yes	-
+app	app-2	one	yes	-
+app	app-3	one	yes	-
+app	app-4	one	yes	-
+app	app-5	one	no	no-file:right/Common/OnlyLeft.lean
+app	app-6	conflict	no	-
+app	app-7	unresolved	no	no-file:app/App/Gone.lean
+app	app-8	unresolved	no	no-target
+app	app-9	unresolved	no	executable-root:left/tool
+app	app-10	unresolved	no	executable-root:app/app-exe,executable-root:left/left-exe
+app	app-11	unresolved	no	no-target
+app	app-12	unresolved	no	unsupported-component
+app	app-13	unresolved	no	toolchain
+app	appmain-1	one	yes	-
+app	delta-1	one	yes	-
+app	leftmain-1	conflict	no	-
+left	leftmain-1	one	yes	-

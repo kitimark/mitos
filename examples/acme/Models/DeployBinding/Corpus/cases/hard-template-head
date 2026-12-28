@@ -1,0 +1,3 @@
+environment: {{ .Values.name }}
+workload: billing
+program: example.test/shop/cmd/billing

@@ -1,0 +1,22 @@
+# context	view	question	of	from	found
+core	base	impact	mitos/core/Mitos/Impl/Resolve.lean	-	yes
+run	base	impact	mitos/core/Mitos/Impl/Resolve.lean	-	yes
+run	no-indexed	impact	mitos/core/Mitos/Impl/Resolve.lean	-	yes
+run	no-proofs	impact	mitos/core/Mitos/Impl/Resolve.lean	-	yes
+score	base	impact	mitos/core/Mitos/Impl/Resolve.lean	-	yes
+score	no-score	impact	mitos/core/Mitos/Impl/Resolve.lean	-	yes
+run	base	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	yes
+run	route-1	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	yes
+run	route-2	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	yes
+run	route-3	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	yes
+run	no-nodup	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	yes
+run	base	repositories	mitos	-	yes
+run	base	repositories	mathlib	-	yes
+run	base	repositories	batteries	-	yes
+run	last	impact	mitos/core/Mitos/Impl/Resolve.lean	-	none
+run	route-4	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	none
+run	shared-step	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	none
+run	no-mathlib	paths	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	none
+run	shared-step	repositories	batteries	-	none
+run	base	impact	mitos/core/Challenge/Resolver.lean	-	none
+core	base	impact	mitos/run/MitosRun/ResolveIndexed.lean	-	unknown

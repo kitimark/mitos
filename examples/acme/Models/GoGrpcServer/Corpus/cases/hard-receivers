@@ -1,0 +1,41 @@
+package p
+
+import "example.test/shop/pb"
+
+type server struct {
+	children []*server
+	next     *server
+}
+
+func (s *server) attach(r S) {
+	pb.RegisterAServer(r, s)
+	for _, s := range s.children {
+		pb.RegisterBServer(r, s)
+	}
+	go func() { pb.RegisterCServer(r, s) }()
+}
+
+func (s server) value(r S) { pb.RegisterDServer(r, s); pb.RegisterEServer(r, &s) }
+
+func (s *server) replaced(r S) {
+	if s == nil {
+		s = &server{}
+	}
+	pb.RegisterFServer(r, s)
+}
+
+func (s *server) other(r S, impl *server) { pb.RegisterGServer(r, impl) }
+
+func (s *server) shadow(r S) {
+	func(s any) { pb.RegisterHServer(r, s) }(nil)
+	{
+		s := s.next
+		pb.RegisterIServer(r, s)
+	}
+}
+
+func (server *server) same(r S) {
+	pb.RegisterJServer(r, server)
+}
+
+func attach(s *server, r S) { pb.RegisterKServer(r, s) }

@@ -1,0 +1,10 @@
+# case	type	field=text...
+deps	toy.requirement	name=is-even
+deps	toy.requirement	name=left-pad
+ignored-lines	toy.requirement	name=pad
+nested	toy.requirement	name=left-pad
+no-final-newline	toy.requirement	name=left-pad
+twice	toy.requirement	name=left-pad
+unicode	toy.requirement	name=naïve-date
+unicode	toy.requirement	name=é
+deps	toy.provision	name=app

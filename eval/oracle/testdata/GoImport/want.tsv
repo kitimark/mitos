@@ -1,0 +1,21 @@
+# case	type	field=text...
+alias	go.import	alias=.	package=strings
+alias	go.import	alias=_	package=embed
+alias	go.import	alias=f	package=fmt
+bom	go.import	package=errors
+buildtag	go.import	package=os
+cgo	go.import	package=C
+cgo	go.import	package=unsafe
+comments	go.import	package=strings
+crlf	go.import	package=crlf/one
+crlf	go.import	package=crlf/two
+duplicate	go.import	alias=f	package=fmt
+duplicate	go.import	package=fmt
+escape	go.import	package=fmt
+escape	go.import	package=hij
+escape	go.import	package=net/http
+escape	go.import	package=os
+plain	go.import	package=fmt
+plain	go.import	package=github.com/spf13/cobra
+plain	go.import	package=net/http
+unicode	go.import	package=example.com/café

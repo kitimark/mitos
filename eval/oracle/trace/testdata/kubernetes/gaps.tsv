@@ -1,0 +1,7 @@
+# id	case	questions	kind	subject
+gap-proto	base	operation,registrations,definitions,source	proto-not-pinned	grpc/health/v1/health.proto
+gap-servers	base	registrations,definitions,source	servers-outside-pins	the images of the probed pods
+gap-target	base	destination,source	runtime-target	status.PodIP and p.GRPC.Port
+run-gap-client	run-pins	operation,registrations,definitions,source	client-not-pinned	google.golang.org/grpc@v1.82.1
+run-gap-servers	run-pins	registrations,definitions,source	servers-outside-pins	the images of the probed pods
+run-gap-target	run-pins	destination,source	runtime-target	status.PodIP and p.GRPC.Port

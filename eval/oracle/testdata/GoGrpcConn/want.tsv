@@ -1,0 +1,134 @@
+# case	type	field=text...
+aliases	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+aliases	grpc.connection	dial=NewClient	conn=b	key=B_ADDR	constructor=NewBClient	use=b
+aliases	grpc.connection-gap	constructor=NewCClient	use=c
+before	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+before	grpc.connection	dial=NewClient	conn=d	key=D_ADDR	constructor=NewDClient	use=d
+before	grpc.connection	dial=NewClient	conn=i	key=I_ADDR	constructor=NewIClient	use=i
+before	grpc.connection-gap	constructor=NewBClient	use=b
+before	grpc.connection-gap	constructor=NewCClient	use=c
+before	grpc.connection-gap	constructor=NewEClient	use=e
+before	grpc.connection-gap	constructor=NewGClient	use=g
+before	grpc.connection-gap	constructor=NewHClient	use=h
+before	grpc.connection-gap	constructor=NewJClient	use=i
+brackets	grpc.connection	dial=NewClient	conn=other	key=VALUE_ADDR	constructor=NewValueClient	use=other
+brackets	grpc.connection-gap	constructor=NewAddressClient	use=conn
+brackets	grpc.connection-gap	constructor=NewDeeperClient	use=conn
+brackets	grpc.connection-gap	constructor=NewResultClient	use=conn
+changes	grpc.connection	dial=NewClient	conn=l	key=L_ADDR	constructor=NewLClient	use=l
+changes	grpc.connection	dial=NewClient	conn=n	key=N2_ADDR	constructor=NewOClient	use=n
+changes	grpc.connection-gap	constructor=NewAClient	use=a
+changes	grpc.connection-gap	constructor=NewBClient	use=b
+changes	grpc.connection-gap	constructor=NewCClient	use=c
+changes	grpc.connection-gap	constructor=NewDClient	use=d
+changes	grpc.connection-gap	constructor=NewEClient	use=e
+changes	grpc.connection-gap	constructor=NewGClient	use=g
+changes	grpc.connection-gap	constructor=NewHClient	use=h
+changes	grpc.connection-gap	constructor=NewIClient	use=i
+changes	grpc.connection-gap	constructor=NewJClient	use=j
+changes	grpc.connection-gap	constructor=NewKClient	use=k
+changes	grpc.connection-gap	constructor=NewMClient	use=m
+changes	grpc.connection-gap	constructor=NewNClient	use=n
+dot-grpc	grpc.connection-gap	constructor=NewAClient	use=conn
+dot-grpc	grpc.connection-gap	constructor=NewBClient	use=other
+functions	grpc.connection	dial=Dial	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+functions	grpc.connection	dial=DialContext	conn=b	key=B_ADDR	constructor=NewBClient	use=b
+functions	grpc.connection	dial=DialContext	conn=k	key=K_ADDR	constructor=NewKClient	use=k
+functions	grpc.connection-gap	constructor=NewCClient	use=c
+functions	grpc.connection-gap	constructor=NewDClient	use=d
+functions	grpc.connection-gap	constructor=NewEClient	use=e
+functions	grpc.connection-gap	constructor=NewGClient	use=g
+functions	grpc.connection-gap	constructor=NewHClient	use=h
+functions	grpc.connection-gap	constructor=NewIClient	use=i
+functions	grpc.connection-gap	constructor=NewJClient	use=j
+functions	grpc.connection-gap	constructor=NewLClient	use=l
+late	grpc.connection	dial=NewClient	conn=conn	key=NEW_ADDR	constructor=NewNewClient	use=conn
+late	grpc.connection	dial=NewClient	conn=conn	key=RESULT_ADDR	constructor=NewDirectClient	use=conn
+late	grpc.connection-gap	constructor=NewDeferredClient	use=conn
+late	grpc.connection-gap	use=conn
+main-test	grpc.connection-gap	constructor=NewAClient	use=conn
+main-test	grpc.connection-gap	constructor=NewBClient	use=nil
+no-grpc	go.main	package=main
+no-os	grpc.connection-gap	constructor=NewAClient	use=a
+no-os	grpc.connection-gap	constructor=NewBClient	use=b
+options	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+options	grpc.connection-gap	constructor=NewBClient	use=b
+options	grpc.connection-gap	constructor=NewCClient	use=c
+options	grpc.connection-gap	constructor=NewDClient	use=d
+options	grpc.connection-gap	constructor=NewEClient	use=e
+options	grpc.connection-gap	constructor=NewGClient	use=g
+options	grpc.connection-gap	constructor=NewHClient	use=h
+options	grpc.connection-gap	constructor=NewIClient	use=i
+other-grpc	grpc.connection-gap	constructor=NewAClient	use=conn
+plain	go.main	package=main
+plain	grpc.connection	dial=NewClient	conn=conn	key=STATUS_ADDR	constructor=NewStatusClient	use=conn
+plain	grpc.connection	dial=NewClient	conn=conn	key=STATUS_ADDR	use=conn
+scopes	grpc.connection	dial=NewClient	conn=conn	key=B_ADDR	constructor=NewBClient	use=conn
+scopes	grpc.connection	dial=NewClient	conn=conn	key=B_ADDR	constructor=NewCClient	use=conn
+scopes	grpc.connection	dial=NewClient	conn=conn	key=E_ADDR	constructor=NewFClient	use=conn
+scopes	grpc.connection	dial=NewClient	conn=conn	key=J_ADDR	constructor=NewJClient	use=conn
+scopes	grpc.connection	dial=NewClient	conn=late	key=H_ADDR	constructor=NewIClient	use=late
+scopes	grpc.connection	dial=NewClient	conn=late	key=K_ADDR	constructor=NewMClient	use=late
+scopes	grpc.connection-gap	constructor=NewAClient	use=conn
+scopes	grpc.connection-gap	constructor=NewDClient	use=conn
+scopes	grpc.connection-gap	constructor=NewEClient	use=conn
+scopes	grpc.connection-gap	constructor=NewGClient	use=conn
+scopes	grpc.connection-gap	constructor=NewHClient	use=late
+scopes	grpc.connection-gap	constructor=NewKClient	use=late
+scopes	grpc.connection-gap	constructor=NewLClient	use=late
+shadow	grpc.connection	dial=NewClient	conn=c	key=C_ADDR	constructor=NewCClient	use=c
+shadow	grpc.connection	dial=NewClient	conn=d	key=D_ADDR	constructor=NewDClient	use=d
+shadow	grpc.connection	dial=NewClient	conn=e	key=E_ADDR	constructor=NewEClient	use=e
+shadow	grpc.connection-gap	constructor=NewAClient	use=a
+shadow	grpc.connection-gap	constructor=NewBClient	use=b
+shadow	grpc.connection-gap	use=NewFClient
+shadow	grpc.connection-gap	use=err
+statements	grpc.connection	dial=NewClient	conn=a	key=A_ADDR	constructor=NewAClient	use=a
+statements	grpc.connection	dial=NewClient	conn=e	key=E_ADDR	constructor=NewEClient	use=e
+statements	grpc.connection	dial=NewClient	conn=g	key=G_ADDR	constructor=NewGClient	use=g
+statements	grpc.connection	dial=NewClient	conn=h	key=H_ADDR	constructor=NewHClient	use=h
+statements	grpc.connection	dial=NewClient	conn=i	key=I_ADDR	constructor=NewIClient	use=i
+statements	grpc.connection	dial=NewClient	conn=named	key=NAMED_ADDR	constructor=NewKClient	use=named
+statements	grpc.connection	dial=NewClient	conn=param	key=PARAM_ADDR	constructor=NewJClient	use=param
+statements	grpc.connection-gap	constructor=NewBClient	use=b
+statements	grpc.connection-gap	constructor=NewCClient	use=c
+statements	grpc.connection-gap	constructor=NewDClient	use=d
+statements	grpc.connection-gap	constructor=NewLClient	use=l
+statements	grpc.connection-gap	constructor=NewMClient	use=m
+statements	grpc.connection-gap	constructor=NewNClient	use=n
+statements	grpc.connection-gap	constructor=NewTopClient	use=top
+targets	grpc.connection	dial=NewClient	conn=k	key=K_ADDR	constructor=NewKClient	use=k
+targets	grpc.connection	dial=NewClient	conn=l	key=L_ADDR	constructor=NewLClient	use=l
+targets	grpc.connection-gap	constructor=NewAClient	use=a
+targets	grpc.connection-gap	constructor=NewBClient	use=b
+targets	grpc.connection-gap	constructor=NewCClient	use=c
+targets	grpc.connection-gap	constructor=NewDClient	use=d
+targets	grpc.connection-gap	constructor=NewEClient	use=e
+targets	grpc.connection-gap	constructor=NewGClient	use=g
+targets	grpc.connection-gap	constructor=NewHClient	use=h
+targets	grpc.connection-gap	constructor=NewIClient	use=i
+targets	grpc.connection-gap	constructor=NewJClient	use=j
+targets	grpc.connection-gap	constructor=NewMClient	use=m
+targets	grpc.connection-gap	constructor=NewNClient	use=n
+targets	grpc.connection-gap	constructor=NewOClient	use=o
+targets	grpc.connection-gap	constructor=NewQClient	use=q
+unchecked	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewAClient	use=conn
+unchecked	grpc.connection	dial=NewClient	conn=inner	key=C_ADDR	constructor=NewCClient	use=inner
+unchecked	grpc.connection-gap	constructor=NewBClient	use=lost
+unchecked	grpc.connection-gap	constructor=NewDClient	use=inner
+uses	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewAClient	use=conn
+uses	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewBClient	use=conn
+uses	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewCClient	use=conn
+uses	grpc.connection	dial=NewClient	conn=conn	key=A_ADDR	constructor=NewOClient	use=conn
+uses	grpc.connection-gap	constructor=NewDClient	use=(
+uses	grpc.connection-gap	constructor=NewEClient	use=s
+uses	grpc.connection-gap	constructor=NewFClient	use=&
+uses	grpc.connection-gap	constructor=NewGClient	use=dial
+uses	grpc.connection-gap	constructor=NewHClient	use=*
+uses	grpc.connection-gap	constructor=NewIClient	use=func
+uses	grpc.connection-gap	constructor=NewJClient	use="a b"
+uses	grpc.connection-gap	constructor=NewKClient	use=nil
+uses	grpc.connection-gap	constructor=NewPClient	use=other
+uses	grpc.connection-gap	constructor=NewQClient	use=s
+uses	grpc.connection-gap	use=conn
+uses	grpc.connection-gap	use=stream

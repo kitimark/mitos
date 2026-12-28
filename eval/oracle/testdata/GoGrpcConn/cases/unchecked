@@ -1,0 +1,27 @@
+package p
+
+import (
+	"os"
+
+	"example.test/a/codes"
+	rpc "google.golang.org/grpc"
+)
+
+func f() {
+	conn, err := rpc.NewClient(os.Getenv("A_ADDR"))
+	lost, err := rpc.NewClient(os.Getenv("B_ADDR"))
+	pb.NewBClient(lost)
+	use(err, map[codes.Code]func(){
+		codes.OK: func() {
+			pb.NewAClient(conn)
+			inner, err := rpc.NewClient(os.Getenv("C_ADDR"))
+			pb.NewCClient(inner)
+			lost = nil
+		},
+		codes.Lost: func() {
+			rpc := other
+			inner, err := rpc.NewClient(os.Getenv("D_ADDR"))
+			pb.NewDClient(inner)
+		},
+	})
+}

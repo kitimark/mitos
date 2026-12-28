@@ -1,0 +1,53 @@
+name = "mitos-mutants"
+defaultTargets = ["mitos-mutants", "mitos-refute"]
+testDriver = "«mitos-mutants-test»"
+packagesDir = "../../core/.lake/packages"
+requiresModuleSystem = true
+
+[leanOptions]
+warningAsError = true
+
+[[require]]
+name = "mitos-core"
+path = "../../core"
+
+[[require]]
+name = "mitos"
+path = "../.."
+
+[[lean_lib]]
+name = "Mutants"
+
+# The counterexample search of mitos-refute (#1084). It imports the core spec, so no program links
+# it: mitos-refute runs it with `lean --run` on the mutated resolver, and only its .olean files are
+# built (the `needs` of mitos-refute).
+[[lean_lib]]
+name = "MutantSearch"
+globs = ["MutantSearch.+"]
+
+[[lean_exe]]
+name = "mitos-mutants"
+root = "Main"
+supportInterpreter = true
+
+[[lean_exe]]
+name = "mitos-refute"
+root = "RefuteMain"
+supportInterpreter = true
+needs = ["MutantSearch"]
+
+[[lean_lib]]
+name = "MutantsTest"
+globs = ["MutantsTest.+"]
+
+# Every suite file. The test driver builds this library when it starts, then loads the suites, as
+# the root's MitosGateSuites (see `gate-test/MitosGateTest/Discover.lean`).
+[[lean_lib]]
+name = "MutantsSuites"
+globs = ["MutantsTest.Suite.+"]
+
+[[lean_exe]]
+name = "mitos-mutants-test"
+root = "MutantsTest"
+supportInterpreter = true
+needs = ["mitos-mutants", "mitos-refute"]

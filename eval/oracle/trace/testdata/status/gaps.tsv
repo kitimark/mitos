@@ -1,0 +1,4 @@
+# id	case	questions	kind	subject
+gap-south	skipped-registration	registrations,definitions,source	skipped	status/cmd/south/main.go
+gap-west	skipped-binding	destination,source	skipped	deploy/production/checkout-west.yaml
+gap-alias	unsupported-binding	destination,source	unsupported	deploy/production/checkout-alias.yaml

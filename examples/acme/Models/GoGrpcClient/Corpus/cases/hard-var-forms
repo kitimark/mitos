@@ -1,0 +1,25 @@
+package p
+
+import "example.test/shop/pb"
+
+func run(ctx C, conn D) {
+	var a = pb.NewAClient(conn)
+	a.Get(ctx)
+	var b pb.BClient = pb.NewBClient(conn)
+	b.Get(ctx)
+	var c pb.CClient
+	c = pb.NewCClient(conn)
+	c.Get(ctx)
+	d, e := pb.NewDClient(conn), pb.NewEClient(conn)
+	d.Get(ctx)
+	e.Get(ctx)
+	f := []pb.FClient{pb.NewFClient(conn)}
+	f[0].Get(ctx)
+	g := pb.NewGClient(conn).Get
+	g(ctx)
+	_ = pb.NewHClient(conn)
+	go pb.NewIClient(conn).Get(ctx)
+	defer pb.NewJClient(conn)
+	i := pb.NewKClient(conn).(caller)
+	i.Get(ctx)
+}

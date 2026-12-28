@@ -1,0 +1,21 @@
+package p
+
+import "example.test/shop/pb"
+
+type server struct{}
+
+func (s *server) Get(ctx C) error { return nil }
+
+func register(s S) {
+	pb.RegisterAServer(s, &server{})
+	type server struct{ name string }
+	pb.RegisterBServer(s, &server{})
+	impl := server{}
+	pb.RegisterCServer(s, impl)
+	type alias = pb.UnimplementedDServer
+	pb.RegisterDServer(s, alias{})
+	func() {
+		type later struct{}
+	}()
+	pb.RegisterEServer(s, later{})
+}

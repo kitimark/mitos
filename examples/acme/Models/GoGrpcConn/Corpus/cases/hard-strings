@@ -1,0 +1,21 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func texts(ctx C) {
+	use(`"`, '"', '\'', "\"", '`', "conn, err := grpc.NewClient(os.Getenv(\"TEXT_ADDR\"))", `
+	conn, err := grpc.NewClient(os.Getenv("RAW_ADDR"))
+	pb.NewRawClient(conn)
+}`)
+	conn, err := grpc.NewClient(os.Getenv("SHOP_ADDR"))
+	check(err, "}", '}', `{`, "/*", "// conn = nil")
+	use("conn = nil", "&conn", `*conn = x`, "*/", '\u007d', '\\', "\\")
+	pb.NewShopClient(conn).Get(ctx, "pb.NewTextClient(conn)", `conn.Invoke(ctx, m, in, out)`)
+	conn.Invoke(ctx, "a, b, c, d", ",", ")")
+	conn.NewStream(ctx, ")", "(")
+}

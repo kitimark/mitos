@@ -1,0 +1,17 @@
+package main
+
+type server struct{}
+
+var RegisterPluginServer func(s S, impl any)
+
+func RegisterLocalServer(s S, impl any) {}
+
+func register(s S, RegisterHookServer func(S, any)) {
+	RegisterPluginServer(s, &server{})
+	RegisterHookServer(s, load())
+	RegisterLocalServer(s, &server{})
+	RegisterElsewhereServer(s, &server{})
+	if RegisterLocalServer := choose(s); RegisterLocalServer != nil {
+		RegisterLocalServer(s, server{})
+	}
+}

@@ -1,0 +1,11 @@
+package p
+
+/*
+#include <stdio.h>
+// import "notreal"
+*/
+import "C"
+
+import "unsafe"
+
+var _ = unsafe.Sizeof(C.int(0))

@@ -1,0 +1,7 @@
+package p
+
+import _ "os"
+
+type cfg struct{ os struct{ Getenv func(string) string } }
+
+func F(c cfg) string { return c.os.Getenv("FIELD") }

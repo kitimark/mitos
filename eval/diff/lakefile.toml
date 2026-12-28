@@ -1,0 +1,19 @@
+name = "mitos-diff"
+defaultTargets = ["mitos-diff"]
+testDriver = "«mitos-diff-test»"
+requiresModuleSystem = true
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Diff"
+globs = ["Diff.+"]
+
+[[lean_exe]]
+name = "mitos-diff"
+root = "Main"
+
+[[lean_exe]]
+name = "mitos-diff-test"
+root = "DiffTest"
