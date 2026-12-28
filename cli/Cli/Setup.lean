@@ -30,10 +30,55 @@ def place (root path text : String) (force : Bool) : IO Bool := do
   IO.println s!"  written  {path}"
   return true
 
+/-- Whether the repository has a file that turns this reader on. -/
+def reads (onDisk : List String) (reader : String) : Bool :=
+  readers.any fun r => r.name == reader && onDisk.any (named r)
+
+/-- Whether the repository has Lean code that some command would need `lean` for. -/
+def hasLean (onDisk : List String) : Bool :=
+  onDisk.any fun f => ["lean-toolchain", "lakefile.toml", "lakefile.lean"].contains (f.splitOn "/").getLast!
+
+/-- Whether a `go.mod` asks for gRPC itself, and not only through something else. -/
+def needsGrpc (goMod : String) : Bool :=
+  (goMod.splitOn "\n").any fun l =>
+    let ws := (l.replace "\t" " ").splitOn " " |>.filter (· != "")
+    (if ws.head? == some "require" then ws.drop 1 else ws).head? == some "google.golang.org/grpc" && !ws.contains "indirect"
+
+/-- The wirings for the languages and protocols that are there. -/
+def usesFor (root : String) (onDisk : List String) : IO (List String) := do
+  let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").mapM fun f => IO.FS.readFile s!"{root}/{f}"
+  -- `grpc` also follows Go code without gRPC. In a Lean project a small Go program is no reason for each question to need Go.
+  let grpc := reads onDisk "go" && (!hasLean onDisk || mods.any needsGrpc)
+  return (if reads onDisk "lean" then ["lean"] else []) ++ if grpc then ["grpc"] else []
+
+/-- The first `mitos.toml`. A list of checks is drafted only where Lake says what each of them builds. -/
+def draft (f : Facts) (uses : List String) (go : Bool) : String :=
+  let ask := if uses.isEmpty then "# Mitos reads Go and Lean, and there is neither here. `mitos ask` needs a [[wire]] and an extension of your own.\n" else
+    "# What `mitos ask` follows, so that no question needs `--use`:\n" ++
+    (if uses.contains "lean" then "# lean     which Lean declaration uses which. Build the project first\n" else "") ++
+    (if uses.contains "grpc" then "# grpc     which Go function uses which, and gRPC from a call to the code that serves it\n" else "") ++
+    s!"use = [{", ".intercalate (uses.map fun u => s!"\"{u}\"")}]\n"
+  let build := if go then "the build of Go" else "the build of this project"
+  if !f.packages.isEmpty then
+    ask ++ (if go then s!"\n# `mitos checks` follows Lake and not {build}.\n\n" else "\n") ++ f.table.toToml
+  else ask ++ s!"
+# `mitos checks` does not follow {build}, so there is no list of checks here and its answers stay open.
+# To use it, write a row like this for each check, and then delete `draft = true`:
+#
+#   [[check]]
+#   run = \"{if go then "go test ./..." else "make test"}\"
+#   when = \"every pull request\"
+#   reads = [\"{if go then "**/*.go\", \"**/go.mod" else "src/**"}\"]    # the files that can change its result
+draft = true
+skip = []    # files that need no check, such as \"docs/\"
+ignore = []  # scripts of CI that check nothing
+"
+
 def setup (root : String) (force : Bool) : IO Unit := do
   let f ← gather root []
   -- A table that a person improved is never replaced.
-  if !f.written then discard <| place root "mitos.toml" f.table.toToml false
+  let onDisk ← files root
+  if !f.written then discard <| place root "mitos.toml" (draft f (← usesFor root onDisk) (reads onDisk "go")) false
   else IO.println "  kept     mitos.toml"
   let dirs := [".claude/skills"] ++ (if ← System.FilePath.pathExists s!"{root}/.agents" then [".agents/skills"] else [])
   for d in dirs do for (name, text) in skills do discard <| place root s!"{d}/{name}/SKILL.md" text force
@@ -56,10 +101,6 @@ def Tool.found (t : Tool) (root : String) : IO Bool := do
     IO.println s!"`{t.command}` does not run here, so {t.stops} cannot answer:\n  ? {e}"
     if t.install != "" then IO.println s!"  {t.install}"
     return false
-
-/-- Whether the repository has Lean code that some command would need `lean` for. -/
-def hasLean (onDisk : List String) : Bool :=
-  onDisk.any fun f => ["lean-toolchain", "lakefile.toml", "lakefile.lean"].contains (f.splitOn "/").getLast!
 
 /-- What the reader for Go could and could not read. The answer is kept, so the first question after it is fast. -/
 def doctorGo (root : String) (onDisk : List String) : IO Bool := do
@@ -86,10 +127,13 @@ def doctor (root : String) : IO UInt32 := do
   let file := s!"{root}/mitos.toml"
   let config ← if ← System.FilePath.pathExists file then Config.load "mitos.toml" (← IO.FS.readFile file) else pure {}
   -- A Lean project can have a small Go program that nobody asks about.
-  let go := onDisk.any (fun f => (f.splitOn "/").getLast! == "go.mod") && (!lean || config.readers.contains "go")
+  let go := reads onDisk "go" && (!lean || config.readers.contains "go")
   let goRead ← if go then doctorGo root onDisk else pure true
   if lean then unless ← leanTool.found root do return 1
   let f ← gather root []
+  if f.written && f.packages.isEmpty && f.table.checks.isEmpty then
+    IO.println "`mitos checks` does not follow the build of this project, and mitos.toml lists no check, so its answers stay open."
+    return if goRead then 0 else 1
   let sizes := if lean then s!"{many f.packages.length "Lake package"}, {many f.headers.length "Lean file"}, " else ""
   IO.println s!"{sizes}{many f.table.checks.length "check"}{if f.written then "" else " (no mitos.toml, so they are drafted from CI)"}"
   let holes := (f.ledger.reports.flatMap (·.holes)).map (·.why)
