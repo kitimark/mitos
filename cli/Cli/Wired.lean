@@ -153,12 +153,12 @@ structure Walked where
   /-- Points that had to lead on and do not. -/
   stuck : List State
 
-/-- The holes that can have the start of a link with a name that nobody listed. Without one, a name with a `*` stands for
+/-- The holes that can have the start of a link with a name that nobody listed, also where nobody read. Without one, a name with a `*` stands for
 what is listed and for nothing else, as far as links go. -/
 def Wired.unlisted (w : Wired) (q : Query) : List Hole :=
   let wires := q.wires.foldl (init := (∅ : Std.HashMap String (List Wire))) fun m x => m.insert x.rel (x :: m.getD x.rel [])
   let listed := Std.HashSet.ofList w.spots
-  w.graph.ledger.parts.flatMap fun p => p.holes.filter fun h => (wires.getD h.rel []).any fun x =>
+  (w.graph.ledger.holes q.rels).filter fun h => (wires.getD h.rel []).any fun x =>
     match (if x.back then h.dst else h.src) with
     | .name n => !listed.contains (x.source, n)
     | _ => true

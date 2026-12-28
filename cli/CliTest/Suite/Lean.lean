@@ -140,6 +140,9 @@ def lean : Suite where
         (← p.run ["rules"]).code? code s!"{start} never leads to {never}"
       rule "Toy.big*" "Toy.alone"
       (← p.run ["rules"]).says ["[not known] apart", "not known if there are more of Toy.big*: cases/Late.lean is not built"]
+      -- `Toy.big*` could also be a machine, and nobody read which there are.
+      p.write "mitos.toml" (toml ++ "[[wire]]\nfollow = \"hosts\"\nfrom = \"machine\"\nto = \"declaration\"\n")
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.pick"]; r.code? 3; r.says ["nobody read `hosts`"]
       p.write "mitos.toml" toml
       -- It can use an instance, a field or a `simp` theorem without writing it.
       for n in ["Toy.instReprBox", "Toy.Box.size", "Toy.odd"] do openFor (← p.answer 3 ["ask", n, "--back"]) "cases/Quiet.lean is not built"
@@ -167,6 +170,13 @@ def lean : Suite where
       let j ← p.answer 3 ["ask", "Toy.big", "--back"]
       openFor j "UseByte.lean is not built"
       expectEq "the other one cannot use it" ((← texts j "open_because").filter (has · "BaseByte")) []
+    p.case "a new name in a file that changed" do
+      let text ← p.read "pkg/src/Toy/Use.lean"
+      p.append "pkg/src/Toy/Use.lean" "\ndef Toy.big_new : Nat := Toy.alone\n"
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.code? 3; r.says ["pkg/src/Toy/Use.lean changed since it was built"]
+      discard <| p.answer 3 ["ask", "Toy.alone", "--to", "Toy.big*", "--back"]
+      p.write "pkg/src/Toy/Use.lean" text
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.code? 0; r.says ["NO, given"]
     p.case "a file that changed" do
       p.append "pkg/src/Toy/Base.lean" "\n-- later\n"
       openFor (← p.answer 3 ["ask", "Toy.alone", "--back"]) "pkg/src/Toy/Base.lean changed since it was built"

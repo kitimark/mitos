@@ -122,7 +122,10 @@ def nothing (w : Wired) (root name : String) : IO String := do
   -- A file that cannot be read can only have it if its text has each part of the name.
   let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
   let mut doubts := []
-  for h in w.graph.ledger.parts.flatMap (·.holes) do
+  let holes := w.graph.ledger.parts.flatMap (·.holes)
+  -- The file says more than a group with its names.
+  let filed := Std.HashSet.ofList (holes.filterMap fun h => h.src.name?.map fun _ => h.why)
+  for h in holes.filter fun h => h.src.name?.isSome || !filed.contains h.why do
     let file := h.src.name?.getD ""
     if doubts.length < 5 && !doubts.contains h.why then
       let text ← (IO.FS.readFile (root / file)).toBaseIO

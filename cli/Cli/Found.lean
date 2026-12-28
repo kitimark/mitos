@@ -131,7 +131,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       let under ← list "under"
       -- No name starts with one of these and then `.` or `/`, so the hole would open nothing.
       for f in under.getD [] do
-        if f == "" || f == "." || f.endsWith "/" then throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
+        if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' then throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
       groups := groups.insert (whole g) {
         under := under.toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
         registered := (j.getObjValAs? Bool "registered").toOption == some true, words := (← list "words").map Std.HashSet.ofList }

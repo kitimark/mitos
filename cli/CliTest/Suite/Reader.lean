@@ -87,7 +87,7 @@ def reader : Suite where
       expectEq "a name whose file nobody knows still needs the word" (["b.New.Get", "b.New.Put"].map (f.inside "go: w")) [true, false]
       expect "a group that nobody described has every name" (f.inside "go: other" "x")
     refused "a group with two meanings" (group "p" "\"in\":[]" ++ group "p" "\"in\":[]") "described twice"
-    for f in ["", ".", "a/"] do
+    for f in ["", ".", "a/", "/a", "./a", "a/*"] do
       refused s!"a group under the folder `{f}`" (group "p" s!"\"under\":[\"{f}\"]") "Leave `under` out for every name"
     refused "a group of nothing" (group "p" "\"of\":\"q\"") "is not described before it"
     refused "a hole in a relation that was not read" hole "no line says that r was read in u"
