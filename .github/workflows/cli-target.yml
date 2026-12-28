@@ -1,0 +1,74 @@
+name: cli-target
+# One download of cli-release.yml: build it, and on main publish it. Each one is a run of its own, so none waits for another.
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: .github/scripts/install-elan.sh
+      - run: lake --dir cli build --wfail mitos
+      - name: Pack it, and run what was packed on a PATH without Lean
+        env:
+          TARGET: ${{ inputs.target }}
+        run: cli/pack.sh cli/.lake/build/bin/mitos "$TARGET" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mitos-${{ inputs.target }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  # No code of the repository runs here, because this job can write.
+  publish:
+    needs: [build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mitos-${{ inputs.target }}
+          path: out
+      - name: Add the file to the release of this commit. A file that is there never changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          FILE: mitos-${{ inputs.target }}.tar.gz
+        run: |
+          set -euo pipefail
+          tag="cli-${SHA:0:12}"
+          cd out
+          sha256sum "$FILE" | tee "$FILE.sha256"
+          # The first of the downloads makes the release. Two can try it at the same time, and then one of them fails.
+          gh release view "$tag" > /dev/null 2>&1 ||
+            gh release create "$tag" --target "$SHA" --latest --title "mitos $tag" \
+              --notes "The program of cli/ at $SHA. Install it with cli/get.sh. This is an experiment, and anything can change." ||
+            gh release view "$tag" > /dev/null
+          there=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          if grep -qxF "$FILE.sha256" <<< "$there"; then echo "$FILE is published"; exit 0; fi
+          # The hash goes last, so a file with a hash is complete. A file without one is left from a run that broke off.
+          gh release upload "$tag" "$FILE" --clobber
+          gh release upload "$tag" "$FILE.sha256"
