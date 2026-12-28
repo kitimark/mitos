@@ -45,6 +45,8 @@ def imports : Suite where
     expectEq "the pattern itself" (((bare one).splitOn "\n").filterMap imported) ["B", "D", "E"]
     let root := c.cli / ".."
     let files := ((← must root "git" #["ls-files", "*.lean"]).splitOn "\n").filter fun f => f != "" && !has f "testdata"
+    -- A lane of CI deletes the tracked files that it does not read.
+    let files ← files.filterM fun (f : String) => (root / f).pathExists
     let out ← IO.FS.createDirAll (c.tmp / "x") *> must root "lean" (#["--deps-json"] ++ files.toArray)
     let results ← items (← IO.ofExcept (Json.parse out)) "imports"
     expectEq "Lean answers for every file" results.length files.length

@@ -185,13 +185,12 @@ reads = [".claude/**", ".agents/**", "AGENTS.md", "CLAUDE.md"]
 
 [[check]]
 run = "lake --dir cli/proofs build --wfail"
-when = "Not in CI yet"
-pr = false
+when = "every pull request that changes cli, this file or a manifest"
 
 [[check]]
 run = "lake --dir cli test"
-when = "Not in CI yet"
-pr = false
+when = "every pull request that changes cli, this file or its test data"
+also = ["lake --dir cli build --wfail mitos-cli-test"]
 package = "cli"
 targets = ["@default", "@test"]
 builds = ["cli/examples/**", "cli/readers/lean/**", "cli/readers/proof/**"]

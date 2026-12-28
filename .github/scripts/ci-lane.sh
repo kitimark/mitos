@@ -233,6 +233,22 @@ scorecard() {
   cat "$out/scorecard.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
+# The program `mitos` of cli/ and its proofs. Its reader for Go needs the pinned Go. This runs unless the diff shows that
+# nothing of it changed, so a diff that cannot be read runs it.
+cli_tests() {
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&
+    git diff --quiet HEAD^1 HEAD -- cli mitos.toml eval/oracle/trace/testdata/status/repos '*lean-toolchain' '*lake-manifest.json' \
+      eval/diff/.go-version .github/scripts/ci-lane.sh; then
+    echo "This run skips cli/, because the pull request changes nothing that it reads"
+    return
+  fi
+  .github/scripts/install-go.sh
+  PATH="$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin:$PATH"
+  lake --dir cli build --wfail mitos-cli-test
+  lake --dir cli test
+  lake --dir cli/proofs build --wfail
+}
+
 cheat_run() {
   rm -rf .lake/cheats
   mkdir -p .lake/cheats
@@ -330,9 +346,11 @@ eval_lane() {
 # their logs in a folder of "$out", and prove takes this lane's result from the matrix, not from them.
 eval_mutants() {
   local -a suites=(eval/mutants/MutantsTest/Suite/*.lean) skip
+  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
+  # Here and not in a lane of its own, because this lane is short, and it runs for each change that can break cli/.
+  step "mitos passes its suites (lake --dir cli test), and its proofs on Mathlib and CSLib build, when a file that they read changed" cli_tests
   if skipped "${suites[@]}"; then not_run "each mutant suite"; return; fi
   mapfile -t skip < <(skips eval/mutants/)
-  step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
   step "The folder of this lane's evidence exists before the suites write to it" mkdir -p "$out"
   step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test --wfail -- --jobs 2 "${skip[@]}" --record-dir "$out/mutants"
 }
