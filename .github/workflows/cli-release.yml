@@ -1,6 +1,8 @@
 name: cli-release
 run-name: ${{ github.event_name == 'pull_request' && 'Try to build the mitos downloads' || 'Publish the mitos downloads' }}
 # The program of cli/ for people who do not want to build it. A pull request builds and tries it. Only main publishes.
+# A Land merges with GITHUB_TOKEN, which starts no push run. Its end starts main-cache.yml, and the end of that starts this
+# workflow on main, as it does for unit-ledger.yml.
 on:
   push:
     branches: [main]
@@ -13,12 +15,46 @@ on:
       - 'cli/**'
       - '.github/workflows/cli-release.yml'
       - '.github/scripts/install-elan.sh'
+  workflow_run:
+    workflows: [main-cache]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  after-land:
+    # Only the run of main-cache that a Land started. A pull request cannot start one with this event.
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.workflow_run.event == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Start a release, unless nothing of it changed since the last one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          last=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '[.[].tag_name | select(startswith("cli-"))][0] // ""')
+          if [ -n "$last" ]; then
+            files=$(gh api "repos/$GH_REPO/compare/$last...main" --jq '.files[].filename')
+            # GitHub lists at most 300 files, so a full list can hide one.
+            if [ "$(wc -l <<< "$files")" -lt 300 ] &&
+              ! grep -qE '^(cli/|\.github/workflows/cli-release\.yml$|\.github/scripts/install-elan\.sh$)' <<< "$files"; then
+              echo "nothing of the release changed since $last"
+              exit 0
+            fi
+          fi
+          gh workflow run cli-release.yml --ref main
+
   build:
+    if: github.event_name != 'workflow_run'
     strategy:
       matrix:
         include:
