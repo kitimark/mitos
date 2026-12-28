@@ -5,6 +5,7 @@ import CliTest.Suite.Acme
 import CliTest.Suite.Cheats
 import CliTest.Suite.Checks
 import CliTest.Suite.Config
+import CliTest.Suite.Get
 import CliTest.Suite.Grpc
 import CliTest.Suite.Holes
 import CliTest.Suite.Imports
@@ -32,7 +33,7 @@ set_option autoImplicit false
 
 namespace CliTest
 
-def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.grpc, Suite.holes,
+def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.get, Suite.grpc, Suite.holes,
   Suite.imports, Suite.kit, Suite.lean, Suite.names, Suite.reader, Suite.scripts, Suite.swaps, Suite.uses, Suite.written]
 
 structure Options where

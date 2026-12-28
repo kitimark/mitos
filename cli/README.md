@@ -13,7 +13,7 @@ old one in `run/` goes away as its questions move here. Nobody uses either yet, 
 ## Use it
 
 ```bash
-cli/install.sh             # builds in seconds, without Mathlib, into ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/kitimark/mitos/main/cli/get.sh | bash   # a download, into ~/.local/bin
 cd <your Lean project>
 mitos setup            # drafts mitos.toml from CI, and installs a skill for agents
 mitos checks           # everything that changed since the main branch
@@ -21,6 +21,10 @@ mitos checks A/B.lean  # one file, also before you edit it
 mitos run 'lake test'  # run a check, and remember that it passed on these files
 mitos doctor           # what it cannot read, and the Lean files that no check builds
 ```
+
+The download is for Linux (x64, arm64) and macOS (arm64), and has a release for each change of `cli/` on `main`. `MITOS_VERSION=cli-…`
+takes one of them and not the newest. `cli/install.sh` builds the program from a checkout, in seconds and without Mathlib. The
+program itself runs without Lean, but `checks` needs the Lean of your project, and `ask --use grpc` needs Go.
 
 An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
 drafted `mitos.toml` and deleted `draft = true`. [The skill](skill/SKILL.md) explains the rest, and

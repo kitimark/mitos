@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Download mitos and put it in a folder on PATH. It needs no Lean.
+#   curl -fsSL https://raw.githubusercontent.com/kitimark/mitos/main/cli/get.sh | bash
+#   ... | bash -s -- <folder>       the default is ~/.local/bin
+# MITOS_VERSION=cli-0123456789ab takes that release and not the newest.
+set -euo pipefail
+to=${1:-$HOME/.local/bin}
+from=${MITOS_URL:-https://github.com/kitimark/mitos/releases}
+version=${MITOS_VERSION:-latest}
+fail() { echo "get.sh: $*" >&2; exit 1; }
+
+case "$(uname -s) $(uname -m)" in
+  "Linux x86_64") target=linux-x64 ;;
+  "Linux aarch64" | "Linux arm64") target=linux-arm64 ;;
+  "Darwin arm64") target=macos-arm64 ;;
+  *) fail "there is no download for $(uname -s) $(uname -m). Build it from a checkout with cli/install.sh" ;;
+esac
+if [ "$version" = latest ]; then from="$from/latest/download"; else from="$from/download/$version"; fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+file=mitos-$target.tar.gz
+for f in SHA256SUMS "$file"; do
+  curl -fsSL --retry 3 --connect-timeout 30 -o "$tmp/$f" "$from/$f" || fail "cannot download $from/$f"
+done
+# The hash shows a broken download. It comes from the same place, so it does not show who made the file.
+want=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/SHA256SUMS")
+if command -v sha256sum > /dev/null; then got=$(sha256sum < "$tmp/$file"); else got=$(shasum -a 256 < "$tmp/$file"); fi
+if [ -z "$want" ] || [ "$want" != "${got%% *}" ]; then fail "the hash of $file is not the one in SHA256SUMS. Nothing was installed. Try again"; fi
+tar -xzf "$tmp/$file" -C "$tmp" mitos
+mkdir -p "$to"
+# The rename lets a running copy finish.
+install -m 755 "$tmp/mitos" "$to/.mitos.new"
+mv -f "$to/.mitos.new" "$to/mitos"
+echo "installed: $to/mitos"
+case ":$PATH:" in *":$to:"*) ;; *) echo "$to is not on PATH. Add it, or call the program by its full name." ;; esac
+echo "next: cd <your project> && mitos setup"

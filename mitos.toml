@@ -16,6 +16,9 @@ ignore = [
   "$dest/go/bin/go",
   "$tmp/actionlint",
   "$work/oracle",
+  # `cli/install.sh` builds the same program as the check of cli/ and puts it in a folder.
+  "lake --dir $here build mitos",
+  "lake exe mitos",
   # The gate, under a name that `unit-runs.sh` sets. Its commands are listed below.
   "$gate units ledger",
   "$gate units shadow",
@@ -186,6 +189,14 @@ reads = [".claude/**", ".agents/**", "AGENTS.md", "CLAUDE.md"]
 [[check]]
 run = "lake --dir cli/proofs build --wfail"
 when = "every pull request that changes cli, this file or a manifest"
+
+[[check]]
+run = "lake --dir cli build --wfail mitos && cli/pack.sh cli/.lake/build/bin/mitos linux-x64 \"$(mktemp -d)\""
+when = "every pull request that changes cli, on Linux and macOS"
+also = ["lake --dir cli exe mitos"]
+package = "cli"
+targets = ["mitos"]
+reads = ["cli/**", ".github/workflows/cli-release.yml", ".github/scripts/install-elan.sh"]
 
 [[check]]
 run = "lake --dir cli test"

@@ -240,7 +240,7 @@ def expectedJobs : List (String × String) :=
     ("ci.yml", "rules"), ("ci.yml", "build"), ("ci.yml", "lane"), ("ci.yml", "prove"),
     ("main-cache.yml", "build"), ("nightly.yml", "full"), ("nightly.yml", "diff"),
     ("canary.yml", "canary"), ("unit-ledger.yml", "ledger"),
-     ("unit-ledger.yml", "shadow")]
+     ("unit-ledger.yml", "shadow"), ("cli-release.yml", "build")]
 
 private def field? (n : Node) (k : String) : Option Node :=
   match n with
