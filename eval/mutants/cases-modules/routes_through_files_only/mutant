@@ -1,0 +1,5 @@
+why=Finds the repositories by the routes of files, so it misses one that needs another file of a repository on the way.
+breaks=repositories_exact
+file=Mitos/Impl/Modules/Impact.lean
+find=  impactBy (fun s => s.file != s.user) (ofRepos ss) x
+replace=  let hit := setOf ((ss.filter (·.file.repo == x)).flatMap fun s => ((reach ss s.file).map (·.1.repo))); (impactBy (fun s => s.file != s.user) (ofRepos ss) x).filter (hit.get ·.node)

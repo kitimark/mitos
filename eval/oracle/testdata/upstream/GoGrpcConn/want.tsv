@@ -1,0 +1,23 @@
+# case	type	field=text...
+argo-cd/cmd/argocd-git-ask-pass/commands/argocd_git_ask_pass.go	grpc.connection-gap	constructor=NewAskPassServiceClient	use=conn
+argo-cd/commitserver/apiclient/clientset.go	grpc.connection-gap	constructor=NewCommitServiceClient	use=conn
+cli/internal/codespaces/rpc/invoker.go	grpc.connection-gap	constructor=NewCodespaceHostClient	use=conn
+cli/internal/codespaces/rpc/invoker.go	grpc.connection-gap	constructor=NewJupyterServerHostClient	use=conn
+cli/internal/codespaces/rpc/invoker.go	grpc.connection-gap	constructor=NewSshServerHostClient	use=conn
+etcd/tests/integration/clientv3/naming/resolver_test.go	grpc.connection-gap	constructor=NewTestServiceClient	use=conn
+grpc-go/examples/helloworld/greeter_client/main.go	go.main	package=main
+grpc-go/examples/helloworld/greeter_client/main.go	grpc.connection-gap	constructor=NewGreeterClient	use=conn
+grpc-go/interop/xds_federation/client.go	go.main	package=main
+grpc-go/interop/xds_federation/client.go	grpc.connection-gap	constructor=NewTestServiceClient	use=cc
+grpc-go/test/end2end_test.go	grpc.connection-gap	constructor=NewTestServiceClient	use=cc
+grpc-go/test/end2end_test.go	grpc.connection-gap	constructor=NewTestServiceClient	use=cc1
+grpc-go/test/end2end_test.go	grpc.connection-gap	constructor=NewTestServiceClient	use=cc2
+grpc-go/test/end2end_test.go	grpc.connection-gap	constructor=NewTestServiceClient	use=cc3
+grpc-go/test/end2end_test.go	grpc.connection-gap	constructor=NewTestServiceClient	use=te
+grpc-go/test/end2end_test.go	grpc.connection-gap	use=cc
+grpc-go/test/invoke_test.go	grpc.connection-gap	use=CC
+kubernetes/pkg/kubelet/pluginmanager/pluginwatcher/example_handler.go	grpc.connection-gap	constructor=NewExampleClient	use=conn
+kubernetes/pkg/kubelet/pluginmanager/pluginwatcher/example_handler.go	grpc.connection-gap	constructor=NewRegistrationClient	use=c
+kubernetes/pkg/probe/grpc/grpc.go	grpc.connection-gap	constructor=NewHealthClient	use=conn
+traefik/integration/grpc_test.go	grpc.connection-gap	constructor=NewGreeterClient	use=conn
+traefik/pkg/healthcheck/healthcheck.go	grpc.connection-gap	constructor=NewHealthClient	use=conn

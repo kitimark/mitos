@@ -1,0 +1,5 @@
+why=Takes the known environments from the scopes that count, so it calls one unknown that a test file names.
+breaks=respond_answers
+file=Mitos/Impl/Respond.lean
+find=(environments S.placed) env p)
+replace=(environments S'.placed) env p)

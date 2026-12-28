@@ -1,0 +1,4 @@
+environments: [staging]
+workload: billing
+my-environment: staging
+environment_name: staging

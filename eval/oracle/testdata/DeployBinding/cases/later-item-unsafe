@@ -1,0 +1,7 @@
+environment: production
+workload: checkout
+env:
+  - name: A
+    service: north
+  - name: B
+    value: a|

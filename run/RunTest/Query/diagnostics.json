@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "providers"},
+      "scopes": ["runtime", "dev", "test", "build"]
+    },
+    "verification": "unverified",
+    "answer": {"kind": "dependencies", "providers": [], "findings": [], "unlisted": 0},
+    "coverage": {"read": 3, "excluded": 0, "gaps": []},
+    "evidence": [],
+    "diagnostics": [
+      {
+        "origin": {"tool": "lean-imports", "toolchain": "4.37.1", "inputs": "sha256:77"},
+        "relation": "lean.import",
+        "context": "core",
+        "subject": 0,
+        "found": "found",
+        "bound": {"steps": 4, "more": true},
+        "answers": [
+          {
+            "name": "Mitos.Core",
+            "place": 1,
+            "steps": 2,
+            "sure": true,
+            "supports": [
+              {"places": [0, 1], "notes": [{"code": "public", "about": ["Mitos.Core"]}]}
+            ]
+          }
+        ],
+        "reasons": [],
+        "gaps": [],
+        "places": [
+          {
+            "repo": "mitos",
+            "path": "core/Mitos/Core/Spec.lean",
+            "span": {"start": 15, "len": 10},
+            "text": "Mitos.Core"
+          },
+          {"repo": "mitos", "path": "core/Mitos/Core.lean"}
+        ]
+      },
+      {
+        "origin": {"tool": "lean-imports", "toolchain": "4.37.1", "inputs": "sha256:77"},
+        "relation": "lean.impact",
+        "context": "core",
+        "subject": 0,
+        "start": 1,
+        "found": "none_found",
+        "answers": [],
+        "reasons": [],
+        "gaps": [{"code": "file_failed", "about": ["core/Mitos/Impl/Resolve.lean"]}],
+        "places": [
+          {"repo": "mitos", "path": "core/Mitos/Core.lean"},
+          {
+            "repo": "mitos",
+            "path": "core/Mitos/Core/Spec.lean",
+            "span": {"start": 15, "len": 10},
+            "text": "Mitos.Core"
+          }
+        ]
+      },
+      {
+        "origin": {"tool": "lean-imports", "toolchain": "4.37.1", "inputs": "sha256:77"},
+        "relation": "lean.import",
+        "context": "core",
+        "subject": 0,
+        "found": "unknown",
+        "answers": [],
+        "reasons": [{"code": "no_module", "about": ["Mitos.Cor"]}],
+        "gaps": [],
+        "places": [{"repo": "mitos"}]
+      }
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+module
+
+public import CliTest.Kit
+
+public section
+
+/-! `mitos checks` after a build: the files that use what changed come first, and no check is left out. -/
+
+namespace CliTest.Suite
+
+private def toml := "[[check]]\nrun = \"lake --dir pkg build\"\nwhen = \"every pull request\"\n" ++
+  String.join (["Use", "Far", "Top"].map fun m => s!"\n[[check]]\nrun = \"./{m}.sh\"\nwhen = \"every pull request\"\nbuilds = [\"pkg/Toy/{m}.lean\"]\n")
+
+private def files : List (String × String) := [
+  (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", toml),
+  ("pkg/lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"Toy\"]\n[[lean_lib]]\nname = \"Toy\"\nglobs = [\"Toy.+\"]\n"),
+  ("pkg/Toy/Base.lean", "def two : Nat := 2\n\ndef alone : Nat := 7\n\ntheorem small : two < 3 := by\n  decide\n"),
+  -- `small` is in a proof here, so what it says is all that the next file sees.
+  ("pkg/Toy/Use.lean", "import Toy.Base\n\ntheorem less : two < 4 := Nat.lt_succ_of_lt small\n"),
+  ("pkg/Toy/Far.lean", "import Toy.Base\n\ndef far : Nat := 1\n"),
+  ("pkg/Toy/Top.lean", "import Toy.Use\n\ntheorem top : True := (fun _ => trivial) less\n")]
+
+private def base := "pkg/Toy/Base.lean"
+
+/-- The files that use the change, by the checks that compile them. `none` if nothing is known. -/
+private def using_ (p : Project) (args : List String := []) : CheckM (Option (List String)) := do
+  let j ← p.answer 0 ("checks" :: args)
+  -- Whatever is known of the uses, each check stays in the answer.
+  expectEq "each check is there" (← items j "checks").length 4
+  if (← key j "uses_not_known_because") != .null then return none
+  let all ← (← items j "checks").mapM fun c => return (← texts c "uses") ++ (← texts c "may_use")
+  return some (all.flatten.eraseDups.map fun f => (f.splitOn "/").getLast!).mergeSort
+
+def uses : Suite where
+  name := "Uses"
+  run c := do
+    let p ← c.project "uses" (("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")) :: files)
+    let build : IO Unit := discard <| must (p.dir / "pkg") "lake" #["build"]
+    p.case "nothing is built" do
+      expectEq "uses" (← using_ p [base]) none
+      (← p.run ["checks", base]).says ["COMPLETE", "Who uses what changed is not known, so this follows imports alone: "]
+    build
+    p.case "before an edit, all of the file counts" do
+      expectEq "uses" (← using_ p [base]) (some ["Top.lean", "Use.lean"])
+    p.case "an edit that is not built yet" do
+      p.edit base "Nat := 7" "Nat := 8"
+      expectEq "uses" (← using_ p) (some [])
+      (← p.run ["checks"]).says ["none was found to use it. Run them last:\n[to run] ./Far.sh\n[to run] ./Use.sh\n[to run] ./Top.sh", "compiles or reads pkg/Toy/Base.lean"]
+    p.case "an edit that is built" do
+      p.edit base "def two" "\n\ndef two"; p.edit base "Nat := 7" "Nat := 8"; build
+      expectEq "uses" (← using_ p) (some [])
+    p.case "a build of another text tells nothing about the lines" do
+      p.edit base "Nat := 7" "Nat := 9"
+      expectEq "uses" (← using_ p) (some ["Top.lean", "Use.lean"])
+    build
+    p.case "a use through what a theorem says" do
+      p.edit base "two : Nat := 2" "two : Nat := 1 + 1"
+      expectEq "uses" (← using_ p) (some ["Top.lean", "Use.lean"])
+      let r ← p.run ["checks"]
+      r.says ["2 of them use what changed.\n  pkg/Toy/Top.lean:3  theorem top : True := (fun _ => trivial) less\n  pkg/Toy/Use.lean:3  theorem less", "look first at pkg/Toy/Use.lean", "Run them last:\n[to run] ./Far.sh"]
+    p.case "a use in a proof goes no further" do
+      p.edit base "  decide" "  exact Nat.lt_succ_self 2"
+      expectEq "uses" (← using_ p) (some ["Use.lean"])
+    p.case "a new theorem that nobody names" do
+      p.append base "\ntheorem new : two = 2 := rfl\n"
+      expectEq "uses" (← using_ p) (some [])
+    p.case "what acts without being named counts for the whole file" do
+      p.append base "\n@[simp] theorem new : two = 2 := rfl\n"
+      expectEq "an attribute" (← using_ p) (some ["Top.lean", "Use.lean"])
+      p.edit base "@[simp] theorem new : two = 2 := rfl" "open Nat"
+      expectEq "a command" (← using_ p) (some ["Top.lean", "Use.lean"])
+    p.case "a name that is gone counts for the whole file" do
+      p.edit base "alone" "other"
+      expectEq "before the build" (← using_ p) (some ["Top.lean", "Use.lean"])
+      build
+      expectEq "after the build" (← using_ p) (some ["Top.lean", "Use.lean"])
+    build
+    p.case "a file that was edited may use it" do
+      p.edit base "Nat := 7" "Nat := 8"; p.append "pkg/Toy/Far.lean" "\ndef now : Nat := alone\n"
+      expectEq "uses" (← using_ p [base]) (some ["Far.lean"])
+    p.case "a changed file that is not built" do
+      p.write "pkg/Toy/New.lean" "import Toy.Base\n"; p.write "pkg/Toy/Newer.lean" "import Toy.New\n"
+      p.edit base "Nat := 7" "Nat := 8"
+      expectEq "only who imports it may use it" (← using_ p [base, "pkg/Toy/New.lean"]) (some ["Newer.lean"])
+
+end CliTest.Suite

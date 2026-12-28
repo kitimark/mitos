@@ -1,0 +1,22 @@
+package p
+
+import "example.test/shop/pb"
+
+func build(ctx C, conn D, conns ...D) {
+	a := pb.NewAClient()
+	a.Get(ctx)
+	b := pb.NewBClient(conn, retry)
+	b.Get(ctx)
+	c := pb.NewCClient(conns...)
+	c.Get(ctx)
+	d := pb.NewDClient(conn,)
+	d.Get(ctx)
+	e := pb.NewEClient(func(a, b D) D { return a }(conn, nil))
+	e.Get(ctx)
+	f := pb.NewFClient(map[string]D{"a": conn, "b": nil}["a"])
+	f.Get(ctx)
+	pb.NewClient(conn).Get(ctx)
+	pb.NewClientSet(conn).Get(ctx)
+	pb.newGClient(conn).Get(ctx)
+	pb.NewHClient[Reply](conn).Get(ctx)
+}

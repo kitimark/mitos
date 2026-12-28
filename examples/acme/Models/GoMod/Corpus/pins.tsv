@@ -1,0 +1,9 @@
+# case	path	repository	revision	licence (SPDX)
+hard-block	go.mod	-	-	-
+hard-comments	go.mod	-	-	-
+hard-exclude-retract	go.mod	-	-	-
+hard-module-only	go.mod	-	-	-
+hard-nested	tools/go.mod	-	-	-
+hard-replace	go.mod	-	-	-
+hard-single	go.mod	-	-	-
+hard-toolchain	go.mod	-	-	-

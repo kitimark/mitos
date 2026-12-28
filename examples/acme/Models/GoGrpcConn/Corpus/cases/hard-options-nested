@@ -1,0 +1,43 @@
+package p
+
+import (
+	"crypto/tls"
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+)
+
+func nested() []any {
+	a, err := grpc.NewClient(
+		os.Getenv("A_ADDR"),
+		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
+			ServerName: os.Getenv("A_NAME"),
+			GetClientCertificate: func(info *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+				conn, err := grpc.NewClient(os.Getenv("CERT_ADDR"), grpc.WithTransportCredentials(plain()))
+				if err != nil {
+					return nil, err
+				}
+				defer conn.Close()
+				return fetch(pb.NewCertClient(conn))
+			},
+		})),
+	)
+	check(err)
+	b, err := grpc.NewClient(
+		os.Getenv("B_ADDR"),
+		grpc.WithTransportCredentials(pick(true, map[string]any{"x": []int{1, 2}, ")": ','})),
+		grpc.WithTransportCredentials(func() credentials.TransportCredentials { return plain() }()),
+	)
+	check(err)
+	c, err := grpc.NewClient(
+		os.Getenv("C_ADDR"),
+		grpc.WithTransportCredentials(plain()),
+		grpc.WithUnaryInterceptor(func(ctx C, method string, in, out any, conn *grpc.ClientConn, next grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			return conn.Invoke(ctx, method, in, out)
+		}),
+	)
+	check(err)
+	return []any{pb.NewAClient(a), pb.NewBClient(b), pb.NewCClient(c)}
+}

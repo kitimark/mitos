@@ -1,0 +1,119 @@
+name: setup
+description: >-
+  Give a Lake job the Lean toolchain, bubblewrap and a Lean build tree. tree "cache" restores
+  main's newest tree (ci's build job, main-cache, nightly). tree "artifact" unpacks the
+  tree this run's build job packed (ci's lanes). tree "none" gives no tree. This action never
+  saves a tree: only main-cache.yml does, on main.
+
+inputs:
+  tree:
+    description: cache, artifact or none.
+    default: cache
+
+outputs:
+  key:
+    description: The cache key of this commit's tree, computed before any tree is unpacked.
+    value: ${{ steps.key.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate the tree input
+      shell: bash
+      env:
+        TREE: ${{ inputs.tree }}
+      run: |
+        case "$TREE" in
+          cache|artifact|none) ;;
+          *) echo "::error::tree must be cache, artifact or none"; exit 1 ;;
+        esac
+
+    - name: Key of this commit's tree
+      id: key
+      shell: bash
+      env:
+        PREFIX: lake-tree-${{ hashFiles('**/lean-toolchain', '**/lake-manifest.json') }}-
+        SHA: ${{ github.sha }}
+      run: printf 'prefix=%s\nkey=%s%s\n' "$PREFIX" "$PREFIX" "$SHA" >> "$GITHUB_OUTPUT"
+
+    - name: Install elan (pinned, checked, retried)
+      shell: bash
+      run: ${{ github.action_path }}/../../scripts/install-elan.sh
+
+    # It runs beside the tree's download and unpack, and the last step waits for it. No step between
+    # them may use lean, lake or elan.
+    - name: Start installing the Lean toolchains from lean-toolchain (retried)
+      shell: bash
+      run: ${{ github.action_path }}/../../scripts/background.sh start lean-toolchains "${{ github.action_path }}/../../scripts/install-toolchains.sh"
+
+    - name: Restore main's newest tree
+      if: inputs.tree == 'cache'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.temp }}/lake-tree.tar.zst
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+
+    - name: Download the tree this run's build job packed
+      if: inputs.tree == 'artifact'
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: lake-tree
+        path: ${{ runner.temp }}
+
+    - name: Unpack the tree
+      if: inputs.tree != 'none'
+      shell: bash
+      env:
+        TREE: ${{ inputs.tree }}
+      run: |
+        set -euo pipefail
+        file="$RUNNER_TEMP/lake-tree.tar.zst"
+        if [ -f "$file" ]; then
+          if [ "${LANE:-}" = run-tests-0 ] && [ "$TREE" = artifact ]; then
+            tar -I zstd -xf "$file" -C "$GITHUB_WORKSPACE" .lake/build/bin/mitos-gate core/.lake
+          else
+            tar -I zstd -xf "$file" -C "$GITHUB_WORKSPACE"
+          fi
+          rm -f "$file"
+        elif [ "$TREE" = artifact ]; then
+          echo "::error::this run's build job handed over no tree"; exit 1
+        else
+          echo "No tree of main for these toolchains and manifests: this build starts cold."
+        fi
+
+    - name: Drop restored cheat and mutant logs
+      if: always()
+      shell: bash
+      run: rm -rf .lake/cheats .lake/mutants
+
+    - name: Cache key and folder of the pinned bubblewrap .deb
+      id: bwrap
+      shell: bash
+      run: ${{ github.action_path }}/../../scripts/install-bubblewrap.sh --cache-key >> "$GITHUB_OUTPUT"
+
+    - name: Restore the pinned bubblewrap .deb (saved at the end of a job that downloaded it)
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.bwrap.outputs.dir }}
+        key: ${{ steps.bwrap.outputs.key }}
+
+    - name: Install bubblewrap
+      shell: bash
+      run: |
+        ${{ github.action_path }}/../../scripts/install-bubblewrap.sh
+        # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bwrap needs them.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+    # Some cheat cases crash a Lean process on purpose. A reporter that reads its memory first makes
+    # the crash take most of a minute, so a worker's crash can end as a timeout. The kernel ignores
+    # `ulimit -c 0` when the pattern is a pipe, so the pipe goes to a program that reads nothing.
+    - name: Turn crash dumps off
+      shell: bash
+      run: |
+        echo "The image's crash reporter: $(cat /proc/sys/kernel/core_pattern)"
+        sudo sysctl -w kernel.core_pattern='|/bin/false'
+
+    - name: Wait for the Lean toolchains
+      shell: bash
+      run: ${{ github.action_path }}/../../scripts/background.sh wait lean-toolchains

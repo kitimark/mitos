@@ -1,0 +1,5 @@
+# context	view	of	from	bound	listed	more
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	1	0	yes
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	2	1	yes
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	3	3	yes
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	4	4	no

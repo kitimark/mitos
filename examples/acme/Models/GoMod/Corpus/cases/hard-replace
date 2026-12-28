@@ -1,0 +1,16 @@
+module example.com/replace
+
+go 1.22
+
+require (
+	example.com/a v1.0.0
+	example.com/b v1.1.0
+	example.com/c v1.2.0
+)
+
+replace example.com/a => example.com/fork/a v1.0.1
+
+replace (
+	example.com/b v1.1.0 => ../b
+	example.com/c => ./vendor/c
+)

@@ -1,0 +1,13 @@
+name = "acme"
+requiresModuleSystem = true
+
+[leanOptions]
+autoImplicit = false
+
+[[require]]
+name = "mitos-cli"
+path = "../../../.."
+
+[[lean_exe]]
+name = "extension"
+root = "Extension"

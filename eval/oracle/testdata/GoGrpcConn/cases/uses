@@ -1,0 +1,44 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func f(s *server) {
+	conn, err := grpc.NewClient(os.Getenv("A_ADDR"))
+	pb.NewAClient(conn)
+	NewBClient(conn)
+	s.pb.NewCClient(conn)
+	pb.NewDClient((conn))
+	pb.NewEClient(s.conn)
+	pb.NewFClient(&wrapped{conn})
+	pb.NewGClient(dial(conn))
+	pb.NewHClient(*conn)
+	pb.NewIClient(func() { conn.Close() })
+	pb.NewJClient("a b")
+	pb.NewKClient(/* conn */ nil)
+	pb.NewLClient(conn, err)
+	pb.NewMClient()
+	pb.NewClient(conn)
+	(pb.NewNClient)(conn)
+	go func() {
+		if ok {
+			pb.NewOClient(conn)
+		}
+	}()
+	pb.NewPClient(other)
+	s.conn.Invoke(ctx, m, in, out)
+	s.a.stream.NewStream(ctx, desc, m)
+	dial().Invoke(ctx, m, in, out)
+	(conn).Invoke(ctx, m, in, out)
+	conn.Do(ctx, m, in, out)
+	short.Invoke(ctx, m, in)
+	short.NewStream(ctx, desc)
+	NewQClient(s)
+	type NewRClient *grpc.ClientConn
+	NewRClient(conn)
+	use := pb.NewSClient
+	use(err)
+}

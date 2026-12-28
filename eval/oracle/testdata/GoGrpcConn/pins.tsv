@@ -1,0 +1,20 @@
+# case	path	repository	revision	licence (SPDX)
+aliases	aliases.go	-	-	-
+before	before.go	-	-	-
+brackets	brackets.go	-	-	-
+changes	changes.go	-	-	-
+dot-grpc	dot_grpc.go	-	-	-
+functions	functions.go	-	-	-
+late	late.go	-	-	-
+main-test	main_test.go	-	-	-
+no-grpc	no_grpc.go	-	-	-
+no-os	no_os.go	-	-	-
+options	options.go	-	-	-
+other-grpc	other_grpc.go	-	-	-
+plain	plain.go	-	-	-
+scopes	scopes.go	-	-	-
+shadow	shadow.go	-	-	-
+statements	statements.go	-	-	-
+targets	targets.go	-	-	-
+unchecked	unchecked.go	-	-	-
+uses	uses.go	-	-	-

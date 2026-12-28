@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "graph"},
+      "scopes": ["runtime", "dev", "test", "build"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "graph",
+      "providers": [],
+      "findings": [
+        {
+          "question": "dependency",
+          "subject": 2,
+          "outcome": "unresolved",
+          "answers": [],
+          "reasons": [{"kind": "no_rule"}],
+          "gaps": []
+        }
+      ],
+      "unlisted": 0,
+      "edges": []
+    },
+    "coverage": {"read": 3, "excluded": 0, "gaps": []},
+    "evidence": [
+      {
+        "id": 2,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "main.go",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "go.env-read",
+        "unsupported": false,
+        "ident": {"kind": "env", "key": "ADDR"},
+        "site": {"start": 40, "len": 4},
+        "fields": [{"name": "key", "start": 40, "len": 4, "text": "ADDR"}]
+      }
+    ],
+    "diagnostics": []
+  }
+}

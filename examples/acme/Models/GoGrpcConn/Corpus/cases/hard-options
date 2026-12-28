@@ -1,0 +1,41 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+)
+
+func options(opts []grpc.DialOption, creds C) []any {
+	a, err := grpc.NewClient(os.Getenv("A_ADDR"), grpc.WithTransportCredentials(creds), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	check(err)
+	b, err := grpc.NewClient(os.Getenv("B_ADDR"), opts...)
+	check(err)
+	c, err := grpc.NewClient(os.Getenv("C_ADDR"), grpc.WithContextDialer(dialer), grpc.WithTransportCredentials(creds))
+	check(err)
+	d, err := grpc.NewClient(os.Getenv("D_ADDR"), grpc.WithTransportCredentials(creds), grpc.WithBlock())
+	check(err)
+	e, err := grpc.NewClient(os.Getenv("E_ADDR"), []grpc.DialOption{grpc.WithTransportCredentials(creds)}...)
+	check(err)
+	f, err := grpc.NewClient(os.Getenv("F_ADDR"), grpc.WithInsecure())
+	check(err)
+	g, err := grpc.NewClient(os.Getenv("G_ADDR"), insecure.WithTransportCredentials(creds))
+	check(err)
+	h, err := grpc.NewClient(os.Getenv("H_ADDR"), WithTransportCredentials(creds))
+	check(err)
+	i, err := grpc.NewClient(os.Getenv("I_ADDR"), (grpc.WithTransportCredentials(creds)))
+	check(err)
+	j, err := grpc.NewClient(os.Getenv("J_ADDR"), traced(grpc.WithTransportCredentials(creds)))
+	check(err)
+	k, err := grpc.NewClient(os.Getenv("K_ADDR"), opts[0], opts[1])
+	check(err)
+	l, err := grpc.NewClient(os.Getenv("L_ADDR"), grpc.WithTransportCredentials(creds).(grpc.DialOption))
+	check(err)
+	return []any{
+		pb.NewAClient(a), pb.NewBClient(b), pb.NewCClient(c), pb.NewDClient(d),
+		pb.NewEClient(e), pb.NewFClient(f), pb.NewGClient(g), pb.NewHClient(h),
+		pb.NewIClient(i), pb.NewJClient(j), pb.NewKClient(k), pb.NewLClient(l),
+	}
+}

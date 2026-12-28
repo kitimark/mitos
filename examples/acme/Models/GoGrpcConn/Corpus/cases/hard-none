@@ -1,0 +1,29 @@
+package main
+
+import (
+	"log"
+	"net"
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+type server struct {
+	pb.UnimplementedShopServer
+}
+
+func main() {
+	l, err := net.Listen("tcp", os.Getenv("LISTEN_ADDR"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	conn, err := grpc.NewClient(os.Getenv("UNUSED_ADDR"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Close()
+	s := grpc.NewServer()
+	pb.RegisterShopServer(s, &server{})
+	log.Fatal(s.Serve(l))
+}

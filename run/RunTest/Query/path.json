@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {
+        "kind": "path",
+        "start": {"repo": "app", "path": "App/Top.lean"},
+        "finish": {"repo": "lib", "path": "Lib/Base.lean"}
+      },
+      "scopes": ["runtime", "dev", "test", "build"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "imports",
+      "contexts": ["app", "lib"],
+      "answers": [
+        {
+          "context": "app",
+          "found": {
+            "kind": "routes",
+            "bound": 2,
+            "listed": {"routes": [[1, 0], [1, 2]], "longer": false},
+            "sole": [21]
+          },
+          "steps": [
+            {
+              "import": 20,
+              "file": {"repo": "lib", "path": "Lib/Base.lean"},
+              "witnesses": [
+                {
+                  "key": {"rule": "lean.import", "param": ["app", "lib", "lib"], "support": [20]},
+                  "assumes": [{"kind": "extractor", "name": "LeanImport"}],
+                  "status": "confirmed"
+                }
+              ]
+            },
+            {
+              "import": 21,
+              "file": {"repo": "app", "path": "App/Use.lean"},
+              "witnesses": [
+                {
+                  "key": {"rule": "lean.import", "param": ["app", "app", "app"], "support": [21]},
+                  "assumes": [{"kind": "extractor", "name": "LeanImport"}],
+                  "status": "confirmed"
+                }
+              ]
+            },
+            {
+              "import": 24,
+              "file": {"repo": "lib", "path": "Lib/Base.lean"},
+              "witnesses": [
+                {
+                  "key": {"rule": "lean.import", "param": ["app", "lib", "lib"], "support": [24]},
+                  "assumes": [{"kind": "extractor", "name": "LeanImport"}],
+                  "status": "confirmed"
+                }
+              ]
+            }
+          ],
+          "gaps": [],
+          "likely": []
+        }
+      ]
+    },
+    "coverage": {"read": 3, "excluded": 0, "gaps": []},
+    "evidence": [
+      {
+        "id": 20,
+        "repo": "app",
+        "rev": "c0ffee",
+        "path": "App/Use.lean",
+        "role": "source",
+        "scope": "build",
+        "origin": {"kind": "extractor", "name": "LeanImport"},
+        "type": "lean.import",
+        "unsupported": false,
+        "site": {"start": 0, "len": 6},
+        "fields": [
+          {"name": "import", "start": 0, "len": 6, "text": "import"},
+          {"name": "name", "start": 7, "len": 8, "text": "Lib.Base"}
+        ]
+      },
+      {
+        "id": 21,
+        "repo": "app",
+        "rev": "c0ffee",
+        "path": "App/Top.lean",
+        "role": "source",
+        "scope": "build",
+        "origin": {"kind": "extractor", "name": "LeanImport"},
+        "type": "lean.import",
+        "unsupported": false,
+        "site": {"start": 0, "len": 6},
+        "fields": [
+          {"name": "import", "start": 0, "len": 6, "text": "import"},
+          {"name": "name", "start": 7, "len": 7, "text": "App.Use"}
+        ]
+      },
+      {
+        "id": 24,
+        "repo": "app",
+        "rev": "c0ffee",
+        "path": "App/Use.lean",
+        "role": "source",
+        "scope": "build",
+        "origin": {"kind": "extractor", "name": "LeanImport"},
+        "type": "lean.import",
+        "unsupported": false,
+        "site": {"start": 16, "len": 6},
+        "fields": [
+          {"name": "import", "start": 16, "len": 6, "text": "import"},
+          {"name": "name", "start": 23, "len": 8, "text": "Lib.Base"}
+        ]
+      }
+    ],
+    "diagnostics": []
+  }
+}

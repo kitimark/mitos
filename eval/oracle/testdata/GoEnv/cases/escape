@@ -1,0 +1,7 @@
+package p
+
+import "os"
+
+var A = os.Getenv("\x45SCAPED")
+var B = os.Getenv(`RAW_NAME`)
+var C = os.Getenv("O\103T")

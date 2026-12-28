@@ -1,0 +1,5 @@
+why=Matches a provider by name alone, so a requirement of a Go module resolves to an npm package of the same name.
+breaks=resolve_sound
+file=Mitos/Impl/Rules/Index.lean
+find=(c : List Placed) : List Placed :=
+replace=(c : List Placed) : List Placed := let st := { st with join := none, ok := fun (c : List Placed) (p : Placed) => st.ok c p && st.join.all fun (f : List Placed → Option Identity) => (f c).any fun (i : Identity) => p.ident.any fun (j : Identity) => j.key == i.key };

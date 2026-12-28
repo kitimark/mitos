@@ -1,0 +1,5 @@
+why=Lets a file that was not read unsettle a step that takes nothing from a file of its role, such as a test for a registration.
+breaks=resolve_gaps_exact resolve_status_honest
+file=Mitos/Impl/Rules/Index.lean
+find=| .file k => st.skipped c k
+replace=| .file k => st.skipped c { k with role := none }

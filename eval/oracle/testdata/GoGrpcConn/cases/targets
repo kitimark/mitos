@@ -1,0 +1,41 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func f(addr string) {
+	a, err := grpc.NewClient(addr)
+	pb.NewAClient(a)
+	b, err := grpc.NewClient("b:80")
+	pb.NewBClient(b)
+	c, err := grpc.NewClient(os.Getenv("C_ADDR") + ":80")
+	pb.NewCClient(c)
+	d, err := grpc.NewClient((os.Getenv("D_ADDR")))
+	pb.NewDClient(d)
+	e, err := grpc.NewClient(os.Getenv(("E_ADDR")))
+	pb.NewEClient(e)
+	g, err := grpc.NewClient(os.Getenv(addr))
+	pb.NewGClient(g)
+	h, err := grpc.NewClient(os.Getenv(""))
+	pb.NewHClient(h)
+	i, err := grpc.NewClient(os.LookupEnv("I_ADDR"))
+	pb.NewIClient(i)
+	j, err := grpc.NewClient(os.Getenv("J" + "_ADDR"))
+	pb.NewJClient(j)
+	k, err := grpc.NewClient(os.Getenv(`K_ADDR`))
+	pb.NewKClient(k)
+	l, err := grpc.NewClient(os.Getenv("\x4c_ADDR"))
+	pb.NewLClient(l)
+	m, err := grpc.NewClient(trim(os.Getenv("M_ADDR")))
+	pb.NewMClient(m)
+	n, err := grpc.NewClient(os.Getenv('N'))
+	pb.NewNClient(n)
+	o, err := grpc.NewClient(os.Getenv("O_ADDR", "o:80"))
+	pb.NewOClient(o)
+	q, err := grpc.NewClient(os.Getenv())
+	pb.NewQClient(q)
+	use(err)
+}

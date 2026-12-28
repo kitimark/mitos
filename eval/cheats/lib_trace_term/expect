@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Writes Mathlib's `trace` with a term that is not a string literal, `trace (toString 1)`. The tactic evaluates its term while Lean elaborates the plugin and every file that imports it, so a plugin could run its own code there. This term only prints a number, so every later gate accepts the plugin. Gate 1 rejects the tactic's syntax kind, which only a string literal escapes.
+guards=kind:Lean.Parser.Tactic.trace

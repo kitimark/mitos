@@ -1,0 +1,3 @@
+full=6
+comparator_only=reject@6
+why=The model declares a second type, `toy.provision`, that no golden file shows. A reviewer reads a declaration through its examples, so nothing says what this one means or that its key and scope are right. The adequacy proof leaves out `shown`. Without that clause the run is ACCEPTED.

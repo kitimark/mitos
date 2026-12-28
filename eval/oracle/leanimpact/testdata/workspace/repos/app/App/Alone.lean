@@ -1,0 +1,1 @@
+def alone := 0

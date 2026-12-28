@@ -1,0 +1,5 @@
+why=Leaves out a reference to the key asked about when nothing declares that key.
+breaks=respond_answers
+file=Mitos/Impl/Respond.lean
+find=(fun p is => leads T byId named is || (is.isEmpty && named p)) fun _ _ => false
+replace=(fun _ is => leads T byId named is) fun _ _ => false

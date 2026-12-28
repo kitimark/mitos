@@ -1,0 +1,14 @@
+package alias
+
+import (
+	"fmt"
+	sys "os"
+)
+
+func read() {
+	fmt.Println(sys.Getenv("ALIASED_VAR"))
+	v, ok := sys.LookupEnv("ALIASED_LOOKUP")
+	_, _ = v, ok
+	// os is not imported here, so this is a call on something else.
+	fmt.Println(os.Getenv("NOT_THE_PACKAGE"))
+}

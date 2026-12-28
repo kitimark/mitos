@@ -1,0 +1,31 @@
+package p
+
+import "example.test/shop/pb"
+
+func use(ctx C, conn D) (any, error) {
+	a := pb.NewAClient(conn)
+	a.Get(ctx, a)
+
+	b := pb.NewBClient(conn)
+	b.Get(ctx)
+	s := &server{client: b}
+
+	c := pb.NewCClient(conn)
+	c.Get(ctx)
+	go run(c.Put)
+
+	d := pb.NewDClient(conn)
+	d.Get(ctx)
+	d.(closer).Close()
+
+	e := pb.NewEClient(conn)
+	e.Get(ctx)
+	e.Conn.Close()
+
+	f := pb.NewFClient(conn)
+	f.Get(ctx)
+	list := []pb.FClient{f}
+
+	g := pb.NewGClient(conn)
+	return g, s.run(list)
+}

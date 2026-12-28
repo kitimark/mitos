@@ -1,0 +1,5 @@
+why=Says where a chain stopped only when nothing answers, so a binding that leads nowhere is hidden by a direct provider.
+breaks=resolve_stops_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=stops := (a.stops k s).dedup
+replace=stops := if ds.isEmpty then (a.stops k s).dedup else []

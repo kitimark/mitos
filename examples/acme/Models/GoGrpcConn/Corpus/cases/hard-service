@@ -1,0 +1,86 @@
+// Command checkout serves the checkout API of the shop.
+//
+// It takes the address of each service from the environment.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	orderspb "example.test/shop/gen/orders/v1"
+	stockpb "example.test/shop/gen/stock/v1"
+)
+
+type server struct {
+	orders orderspb.OrdersClient
+	stock  stockpb.StockClient
+}
+
+func (s *server) checkout(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	left, err := s.stock.Count(ctx, &stockpb.CountRequest{Item: r.PathValue("item")})
+	if err != nil || left.GetCount() == 0 {
+		http.Error(w, "sold out", http.StatusConflict)
+		return
+	}
+	order, err := s.orders.Place(ctx, &orderspb.PlaceRequest{Item: r.PathValue("item")})
+	if err != nil {
+		http.Error(w, "try again", http.StatusBadGateway)
+		return
+	}
+	fmt.Fprintln(w, order.GetId())
+}
+
+func run(ctx context.Context) error {
+	ordersConn, err := grpc.NewClient(
+		os.Getenv("ORDERS_ADDR"),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		return fmt.Errorf("orders: %w", err)
+	}
+	defer ordersConn.Close()
+
+	stockConn, err := grpc.NewClient(
+		os.Getenv("STOCK_ADDR"),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		return fmt.Errorf("stock: %w", err)
+	}
+	defer stockConn.Close()
+
+	s := &server{
+		orders: orderspb.NewOrdersClient(ordersConn),
+		stock:  stockpb.NewStockClient(stockConn),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /checkout/{item}", s.checkout)
+	web := &http.Server{Addr: os.Getenv("LISTEN_ADDR"), Handler: mux}
+	go func() {
+		<-ctx.Done()
+		_ = web.Shutdown(context.WithoutCancel(ctx))
+	}()
+	if err := web.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx); err != nil {
+		log.Fatal(err)
+	}
+}

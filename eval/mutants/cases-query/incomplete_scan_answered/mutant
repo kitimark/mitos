@@ -1,0 +1,5 @@
+why=Answers from a scan in which no extractor looked for a type that the rules read.
+breaks=respond_refuses
+file=Mitos/Impl/Respond.lean
+find=  v.needs.filter fun t => !s.extractors.any fun x => x.types.any (·.name == t)
+replace=  v.needs.filter fun _ => s.extractors.isEmpty

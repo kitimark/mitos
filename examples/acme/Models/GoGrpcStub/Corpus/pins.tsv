@@ -1,0 +1,16 @@
+# case	path	repository	revision	licence (SPDX)
+hard-bom	bom_grpc.pb.go	-	-	-
+hard-comments	comments_grpc.pb.go	-	-	-
+hard-crlf	crlf_grpc.pb.go	-	-	-
+hard-escape	escape_grpc.pb.go	-	-	-
+hard-multiline	multiline_grpc.pb.go	-	-	-
+hard-names	odd/names_grpc.pb.go	-	-	-
+hard-none	none.pb.go	-	-	-
+hard-nopackage	bare/bare_grpc.pb.go	-	-	-
+hard-order	order_grpc.pb.go	-	-	-
+hard-other-file	other_grpc.pb.go	-	-	-
+hard-raw	raw_grpc.pb.go	-	-	-
+hard-ttrpc	bare/bare_ttrpc.pb.go	-	-	-
+hard-two-calls	calls_grpc.pb.go	-	-	-
+hard-two-constructors	ctors_grpc.pb.go	-	-	-
+hard-variable	variable_grpc.pb.go	-	-	-

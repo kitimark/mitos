@@ -1,0 +1,3 @@
+full=2
+comparator_only=reject@2
+why=The extractor emits each package once, at its first `require` line, and says nothing of a later line that names it again. Its completeness proof covers each package and not each line, and gate 7 cannot see the difference, because `expected.tsv` counts no repeats. `Mitos.CompleteWrt` asks for every observation that holds, with its own spans, so `complete` has no proof and the plugin does not build. If it asked only for the type and the texts, the run would be ACCEPTED.

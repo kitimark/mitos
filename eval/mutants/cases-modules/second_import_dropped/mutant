@@ -1,0 +1,5 @@
+why=Keeps one import of each file, so a file that needs the module twice looks like a file that needs it once.
+breaks=impact_exact
+file=Mitos/Impl/Modules/Impact.lean
+find=      supports := distinct (((own.get e.1).filter fun s =>
+replace=      supports := (·.take 1) <| distinct (((own.get e.1).filter fun s =>

@@ -1,0 +1,23 @@
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"example.test/shop/google.golang.org/grpc"
+	"example.test/shop/pb"
+	"google.golang.org/grpc/credentials/insecure"
+)
+
+// The path "google.golang.org/grpc" stands in this file, but no import has it.
+const path = "google.golang.org/grpc"
+
+func main() {
+	conn, err := grpc.NewClient(os.Getenv("NONE_ADDR"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, path, err)
+		return
+	}
+	pb.NewNoneClient(conn)
+	conn.Invoke(nil, "/shop.None/Get", nil, nil)
+}

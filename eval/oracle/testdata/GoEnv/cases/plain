@@ -1,0 +1,10 @@
+package main
+
+import "os"
+
+func main() {
+	home := os.Getenv("HOME")
+	if v, ok := os.LookupEnv("MITOS_DEBUG"); ok {
+		println(home, v)
+	}
+}

@@ -1,0 +1,7 @@
+# environment	declaration	constant	runs	via
+demo	early	pick	pick	-
+demo	late	pick	fast	swap-1
+demo	swapped	pick	fast	swap-1
+demo	far	pick	fast	swap-1
+demo	near	pick	pick	-
+demo	fresh	slow	unproved	swap-2

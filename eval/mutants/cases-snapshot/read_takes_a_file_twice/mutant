@@ -1,0 +1,5 @@
+why=Does not check that a file has one record for each extractor, so what it holds counts twice.
+breaks=read_exact
+file=Mitos/Impl/Snapshot.lean
+find=    distinct ∅ (s.files.map fun f => (f.extractor, f.repo, f.path)) &&
+replace=    true &&

@@ -1,0 +1,78 @@
+// Command checkout serves the checkout API.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	orderspb "example.test/shop/gen/orders/v1"
+	stockpb "example.test/shop/gen/stock/v1"
+)
+
+var (
+	ordersAddr = flag.String("orders", "localhost:7001", "the orders service")
+	stockAddr  = flag.String("stock", "localhost:7002", "the stock service")
+)
+
+type checkout struct {
+	orders orderspb.OrdersClient
+}
+
+func (c *checkout) place(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	reply, err := c.orders.Place(ctx, &orderspb.PlaceRequest{Id: id})
+	if err != nil {
+		return fmt.Errorf("place %s: %w", id, err)
+	}
+	log.Printf("placed %s", reply.GetId())
+	return nil
+}
+
+func reserve(ctx context.Context, conn *grpc.ClientConn, ids []string) error {
+	client := stockpb.NewStockClient(conn)
+	stream, err := client.Reserve(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := stream.Send(&stockpb.ReserveRequest{Id: id}); err != nil {
+			return err
+		}
+	}
+	if _, err := stream.CloseAndRecv(); err != nil {
+		_, _ = client.Release(context.WithoutCancel(ctx), &stockpb.ReleaseRequest{Ids: ids})
+		return err
+	}
+	return nil
+}
+
+func main() {
+	flag.Parse()
+	opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+	orders, err := grpc.NewClient(*ordersAddr, opts...)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer orders.Close()
+	stock, err := grpc.NewClient(*stockAddr, opts...)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer stock.Close()
+	c := &checkout{orders: orderspb.NewOrdersClient(orders)}
+	if err := reserve(context.Background(), stock, flag.Args()); err != nil {
+		log.Fatal(err)
+	}
+	for _, id := range flag.Args() {
+		if err := c.place(context.Background(), id); err != nil {
+			log.Print(err)
+		}
+	}
+}

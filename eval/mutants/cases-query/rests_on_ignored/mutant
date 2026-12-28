@@ -1,0 +1,5 @@
+why=Confirms an answer while a question that it rests on is open.
+breaks=respond_ok
+file=Mitos/Impl/Respond.lean
+find=!f.hasOpen && bs.isEmpty
+replace=!f.hasOpen

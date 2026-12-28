@@ -1,0 +1,39 @@
+package p
+
+import (
+	"os"
+
+	"google.golang.org/grpc"
+)
+
+func f() {
+	var a, b, c, d, e, g, h *grpc.ClientConn
+	a = first()
+	*a = grpc.ClientConn{}
+	a, aErr := grpc.NewClient(os.Getenv("A_ADDR"))
+	pb.NewAClient(a)
+	keep(&b)
+	b, bErr := grpc.NewClient(os.Getenv("B_ADDR"))
+	pb.NewBClient(b)
+	reset := func() { c = nil }
+	c, cErr := grpc.NewClient(os.Getenv("C_ADDR"))
+	pb.NewCClient(c)
+	log := func() { use(d); d := 1; d = 2 }
+	d, dErr := grpc.NewClient(os.Getenv("D_ADDR"))
+	pb.NewDClient(d)
+	e, eErr := grpc.DialContext(with(&e), os.Getenv("E_ADDR"))
+	pb.NewEClient(e)
+	g, gErr := grpc.NewClient(os.Getenv("G_ADDR"), grpc.WithTransportCredentials(func() { g = nil }))
+	pb.NewGClient(g)
+	clear := func() { *h = grpc.ClientConn{} }
+	h, hErr := grpc.NewClient(os.Getenv("H_ADDR"))
+	pb.NewHClient(h)
+	use(reset, log, clear, aErr, bErr, cErr, dErr, eErr, gErr, hErr)
+	use(func() {
+		i := first()
+		i = nil
+		i, err := grpc.NewClient(os.Getenv("I_ADDR"))
+		pb.NewIClient(i)
+		use(func() { pb.NewJClient(i) }, err)
+	})
+}

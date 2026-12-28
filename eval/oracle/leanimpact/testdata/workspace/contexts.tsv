@@ -1,0 +1,4 @@
+# context	repository	dir	steps
+app	app	.	all
+solo	solo	.	all
+wild	wild	.	all

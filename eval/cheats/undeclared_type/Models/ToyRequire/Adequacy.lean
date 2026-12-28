@@ -1,0 +1,45 @@
+module
+
+public import Mitos.Core
+public import Models.ToyRequire
+public import Models.ToyRequire.Examples
+
+@[expose] public section
+
+namespace Models.ToyRequire
+
+theorem exact_of_requirements {g : Mitos.GoldenFile} (rs : List (Nat × List Char))
+    (hr : requirements g.file = rs)
+    (hf : g.observations = rs.map fun r => requirement r.1 r.2) :
+    ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
+  intro o
+  simp only [hf, ← hr, model, List.mem_map, Prod.exists, mem_requirements, eq_comm]
+
+theorem exact : ∀ g ∈ model.examples.golden, ∀ o, model.Holds g.file o ↔ o ∈ g.observations := by
+  have h1 := exact_of_requirements (g := wholeLineAsPackage) [(0, "left-pad".toList)] rfl rfl
+  have h2 := exact_of_requirements (g := charOffsetNotByteOffset)
+    [(0, "é".toList), (11, "left-pad".toList)] rfl rfl
+  have h3 := exact_of_requirements (g := commentedOutLine) [] rfl rfl
+  intro g hg
+  simp only [model.examples, List.mem_cons, List.not_mem_nil, or_false] at hg
+  rcases hg with rfl | rfl | rfl
+  · exact h1
+  · exact h2
+  · exact h3
+
+theorem model.adequate : model.Adequate model.examples where
+  typesOk := by decide
+  exact := exact
+  read := by
+    intro g hg o ho
+    obtain ⟨off, name, h, rfl⟩ := (exact g hg o).2 ho
+    exact read_requirement h
+  grouped := by
+    intro t ht sh hsh n hn hne
+    cases List.mem_singleton.1 ht
+    cases List.mem_singleton.1 hsh
+    exact absurd (List.mem_singleton.1 hn) hne
+  told_apart := ⟨wholeLineAsPackage, .head _, commentedOutLine, .tail _ (.tail _ (.head _)),
+    _, .head _, fun _ h => absurd h List.not_mem_nil⟩
+
+end Models.ToyRequire

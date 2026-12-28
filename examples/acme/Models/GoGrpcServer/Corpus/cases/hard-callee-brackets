@@ -1,0 +1,29 @@
+package main
+
+type server struct{}
+
+var RegisterPluginServer(func(S, any)) = load()
+
+var (
+	RegisterQuietServer(T)
+	RegisterOtherServer /* of the shop */ (func(S, any))
+)
+
+type table struct {
+	RegisterFieldServer(T)
+	RegisterStarServer (*T)
+}
+
+type RegisterKindServer(struct{ s S })
+
+func unused(RegisterUnusedServer(func(S, any))) (RegisterResultServer(T)) { return }
+
+func register(s S, RegisterHookServer(func(S, any))) {
+	var RegisterLocalServer(func(S, any)) = RegisterHookServer
+	const RegisterCountServer(int) = 1
+	RegisterPluginServer (s, & server { })
+	RegisterOtherServer(
+		s, &server{},
+	)
+	RegisterLocalServer(s, nil)
+}

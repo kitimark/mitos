@@ -1,0 +1,15 @@
+package main
+
+import (
+	"os"
+
+	"example.test/a/pb"
+	"google.golang.org/grpc/credentials"
+)
+
+func f() {
+	conn, err := grpc.NewClient(os.Getenv("A_ADDR"))
+	pb.NewAClient(conn)
+	conn.Invoke(ctx, m, in, out)
+	use(err, credentials.X)
+}

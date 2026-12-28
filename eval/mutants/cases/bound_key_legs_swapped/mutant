@@ -1,0 +1,5 @@
+why=Writes the provision's id where the binding's belongs in a chain answer's key, so no answer carries the key of the chain it stands for.
+breaks=resolve_sound resolve_complete
+file=Mitos/Impl/Rules/Resolve.lean
+find=key := d.key
+replace=key := { d.key with support := d.key.support.take 1 ++ (d.key.support.drop 1).reverse }

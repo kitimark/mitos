@@ -1,0 +1,5 @@
+why=Answers a query about Lean imports, for which the rule table has no rule, with an empty list of build contexts.
+breaks=respond_answers respond_refuses
+file=Mitos/Impl/Respond.lean
+find=  if ¬ Takes req then
+replace=  if ¬ req.Ok then

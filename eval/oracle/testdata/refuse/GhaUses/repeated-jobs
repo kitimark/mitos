@@ -1,0 +1,11 @@
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+jobs:
+  b:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/cache@v4

@@ -1,0 +1,15 @@
+// Package p has no client: pb.NewAClient(conn).Get(ctx).
+package p
+
+import "example.test/shop/pb"
+
+const usage = "c := pb.NewAClient(conn)"
+
+type server struct {
+	pb.UnimplementedAServer
+	client pb.AClient
+}
+
+func NewServer(client pb.AClient) *server { return &server{client: client} }
+
+func (s *server) Get(ctx C, in *pb.Request) (*pb.Reply, error) { return s.client.Get(ctx, in) }

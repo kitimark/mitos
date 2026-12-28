@@ -1,0 +1,13 @@
+# repository	url	commit	path	blob	licence (SPDX)
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	cmpserver/plugin/plugin.proto	2b50785857fa0664af1249c9ddf4c1128aa70f8f	Apache-2.0
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	commitserver/commit/commit.proto	6c03525747dce63a62911aef93bb15f65f621eaf	Apache-2.0
+argo-cd	https://github.com/argoproj/argo-cd	94037c4d4e1af4bd0651d37a179fbd9e347e668c	server/applicationset/applicationset.proto	f57ffcfe01f8630923b3778fe966727ff44462aa	Apache-2.0
+cli	https://github.com/cli/cli	3d5a9e355a837f2f5ee78d7484c118cc1342ad1a	internal/codespaces/rpc/codespace/codespace_host_service.v1.proto	b2cc92949294ab1e2c874cbbb374f0cb5cf7a89b	MIT
+etcd	https://github.com/etcd-io/etcd	0a173d0410a96d01091b484daae81365bbcde57e	api/etcdserverpb/rpc.proto	31d5283473b0dd2aa089bcddcd76ba4a8ecb719b	Apache-2.0
+grpc-go	https://github.com/grpc/grpc-go	c9ab42cdb0a2b3e7b9d5510ebbc999638ee41eb7	examples/route_guide/routeguide/route_guide.proto	7353f562689fa0d9a9cc24abb5d75d4f80d35bff	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	staging/src/k8s.io/kms/apis/v1beta1/api.proto	f62abc7bff9bb470c57326c3656954283dd26b92	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	staging/src/k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1/api.proto	a1ff7ddd7885dfc985f3137ba361f5a855cecc65	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	staging/src/k8s.io/kubelet/pkg/apis/dra/v1/api.proto	95b83ce225aa5248412bfb9be64085bb6c47d41a	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	staging/src/k8s.io/kubelet/pkg/apis/pluginregistration/v1/api.proto	6de64684a782c90bd407716dc61b257b984e78c6	Apache-2.0
+prometheus	https://github.com/prometheus/prometheus	e2e28adeee2c5883d000fc82aca6008cfbf7e96d	prompb/remote.proto	b4f82f5f9d741b91b517c0ba96df36862f7dc5ac	Apache-2.0
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	integration/helloworld/helloworld.proto	55624168f5a33eeb761b19f9618936305b5f25c3	MIT

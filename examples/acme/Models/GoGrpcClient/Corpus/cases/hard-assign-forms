@@ -1,0 +1,35 @@
+package p
+
+import "example.test/shop/pb"
+
+func swap(ctx C, conn D, next func() (pb.AClient, error)) {
+	a := pb.NewAClient(conn)
+	b := pb.NewBClient(conn)
+	a.Get(ctx)
+	b.Get(ctx)
+	other, a := pb.Pair(conn)
+	use(other)
+
+	c := pb.NewCClient(conn)
+	c.Get(ctx)
+	if c, err := next(); err == nil {
+		c.Hidden(ctx)
+	}
+
+	d := pb.NewDClient(conn)
+	d.Get(ctx)
+	if d, err = next(); err == nil {
+		d.Later(ctx)
+	}
+
+	e := pb.NewEClient(conn)
+	e.Get(ctx).Name = "x"
+	e.Set(ctx)[0]++
+	table[e.Index(ctx)] = 1
+
+	f := pb.NewFClient(conn)
+	f.Get(ctx)
+	x, f,
+		y = 1, nil, 2
+	use(x, y)
+}

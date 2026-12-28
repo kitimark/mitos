@@ -1,0 +1,27 @@
+# case	type	field=text...
+hard-block	go.module	module=example.com/block
+hard-block	go.requirement	module=example.com/a	version=v1.0.0
+hard-block	go.requirement	module=example.com/b/v2	version=v2.1.0
+hard-block	go.requirement	module=example.com/c	version=v0.0.0-20240102030405-abcdefabcdef
+hard-block	go.requirement	module=example.com/d	version=v1.4.0+incompatible
+hard-comments	go.module	module=example.com/comments
+hard-comments	go.requirement	module=example.com/a	version=v1.0.0
+hard-comments	go.requirement	module=example.com/b	version=v1.1.0
+hard-exclude-retract	go.module	module=example.com/retract
+hard-exclude-retract	go.requirement	module=example.com/a	version=v1.3.0
+hard-module-only	go.module	module=example.com/bare
+hard-nested	go.module	module=example.com/repo/tools
+hard-nested	go.replace	module=example.com/repo	target=../
+hard-nested	go.requirement	module=example.com/repo	version=v0.0.0-00010101000000-000000000000
+hard-replace	go.module	module=example.com/replace
+hard-replace	go.replace	module=example.com/a	target=example.com/fork/a
+hard-replace	go.replace	module=example.com/b	target=../b
+hard-replace	go.replace	module=example.com/c	target=./vendor/c
+hard-replace	go.requirement	module=example.com/a	version=v1.0.0
+hard-replace	go.requirement	module=example.com/b	version=v1.1.0
+hard-replace	go.requirement	module=example.com/c	version=v1.2.0
+hard-single	go.module	module=example.com/single
+hard-single	go.requirement	module=example.com/a	version=v1.2.3
+hard-single	go.requirement	module=golang.org/x/text	version=v0.14.0
+hard-toolchain	go.module	module=example.com/toolchain
+hard-toolchain	go.requirement	module=example.com/a	version=v0.1.0

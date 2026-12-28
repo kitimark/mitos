@@ -1,0 +1,21 @@
+# requiring	providing
+argo-cd	cobra
+argo-cd	go-redis
+argo-cd	grpc
+argo-cd	kubernetes
+etcd	cobra
+etcd	grpc
+etcd	zap
+gh-cli	cobra
+gh-cli	grpc
+kubernetes	cobra
+kubernetes	grpc
+kubernetes	zap
+prometheus	grpc
+prometheus	zap
+tailscale	cobra
+tailscale	prometheus
+tailscale	zap
+traefik	go-redis
+traefik	grpc
+traefik	zap

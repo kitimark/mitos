@@ -1,0 +1,18 @@
+# case	path	repository	revision	licence (SPDX)
+hard-alias	alias.go	-	-	-
+hard-blank	blank.go	-	-	-
+hard-bom	bom.go	-	-	-
+hard-comments	comments.go	-	-	-
+hard-crlf	crlf.go	-	-	-
+hard-dotimport	dotimport.go	-	-	-
+hard-escape	escape.go	-	-	-
+hard-methods	methods.go	-	-	-
+hard-multiline	multiline.go	-	-	-
+hard-noimport	noimport.go	-	-	-
+hard-none	none.go	-	-	-
+hard-nonliteral	nonliteral.go	-	-	-
+hard-parens	parens.go	-	-	-
+hard-raw	raw.go	-	-	-
+hard-shadow	shadow.go	-	-	-
+hard-twoimports	twoimports.go	-	-	-
+hard-unicode	unicode.go	-	-	-

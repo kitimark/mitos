@@ -1,0 +1,5 @@
+why=Skips providers in the requirer's own repo, so a requirement met inside its repo gets no answer.
+breaks=resolve_complete
+file=Mitos/Impl/Rules/Resolve.lean
+find=(k.ix.chainsAt r.steps s).map (⟨r, ·⟩)
+replace=((k.ix.chainsAt r.steps s).filter fun c => c.getLast?.all (·.repo != s.repo)).map (⟨r, ·⟩)

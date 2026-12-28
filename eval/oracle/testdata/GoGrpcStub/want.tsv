@@ -1,0 +1,27 @@
+# case	type	field=text...
+comments	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	operation=/a.A/Get
+constant	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	constant=A_Get	operation=/a.A/Get
+constant	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=New	constant=New	operation=/a.A/New
+constant	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Watch	constant=A_Get	operation=/a.A/Get
+constructors	grpc.stub-method	package=p	constructor=NewEClient	client=eClient	method=Get	operation=/a.e/Get
+escape	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	operation=/a.A/Get
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Again
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Elsewhere
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Empty
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Field
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Joined
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Later
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Local
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Other
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Qualified
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Shadow
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Short
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Two
+gaps	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Var
+literal	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	operation=/a.A/Get
+literal	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Raw	operation=/a.A/Raw
+literal	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Watch	operation=/a.A/Watch
+oldcalls	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Get
+oldcalls	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Watch
+services	grpc.stub-service	package=p	register=RegisterAServer	descriptor=A_ServiceDesc	service=a.A
+services	grpc.stub-service	package=p	register=RegisterBServer	descriptor=_B_serviceDesc	service=a.B

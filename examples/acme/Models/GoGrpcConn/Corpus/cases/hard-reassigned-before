@@ -1,0 +1,58 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func before(ctx C, all []*grpc.ClientConn) {
+	a := all[0]
+	a = all[1]
+	pb.NewOldClient(a).Get(ctx)
+	a, aErr := grpc.NewClient(os.Getenv("A_ADDR"))
+	check(aErr)
+	pb.NewAClient(a).Get(ctx)
+
+	var b *grpc.ClientConn
+	for _, b = range all {
+		pb.NewEachClient(b).Get(ctx)
+	}
+	if b == nil {
+		b, bErr := grpc.NewClient(os.Getenv("NOT_B_ADDR"))
+		check(bErr)
+		b.Close()
+	}
+	b, bErr := grpc.NewClient(os.Getenv("B_ADDR"))
+	check(bErr)
+	pb.NewBClient(b).Get(ctx)
+
+	var c *grpc.ClientConn
+	reset := func() { c = nil }
+	c, cErr := grpc.NewClient(os.Getenv("C_ADDR"))
+	check(cErr)
+	reset()
+	pb.NewCClient(c).Get(ctx)
+
+	var d *grpc.ClientConn
+	report := func() { d.Close() }
+	d, dErr := grpc.NewClient(os.Getenv("D_ADDR"))
+	check(dErr)
+	pb.NewDClient(d).Get(ctx)
+
+	var e *grpc.ClientConn
+	{
+		e := all[0]
+		stop := func() { e.Close(); e = nil }
+		stop()
+	}
+	e, eErr := grpc.NewClient(os.Getenv("E_ADDR"))
+	check(eErr)
+	pb.NewEClient(e).Get(ctx)
+
+	var f *grpc.ClientConn
+	func() { f, _ = grpc.NewClient(os.Getenv("F_ADDR")) }()
+	pb.NewFClient(f).Get(ctx)
+	report()
+}

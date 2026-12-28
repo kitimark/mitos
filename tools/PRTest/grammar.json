@@ -1,0 +1,22 @@
+[
+  {"body": "/land", "land": "/land", "bench": "", "argv": ["land", "42"]},
+  {"body": "/hold", "land": "/hold", "bench": "", "argv": ["hold", "42"]},
+  {"body": "/bench", "land": "", "bench": "sample", "argv": ["bench", "42"]},
+  {"body": "/bench full", "land": "", "bench": "full", "argv": ["bench", "42", "--profile", "full"]},
+  {"body": " \t/land\r\n", "land": "/land", "bench": "", "argv": []},
+  {"body": "\n/hold\t", "land": "/hold", "bench": "", "argv": []},
+  {"body": "\t/bench \r\n", "land": "", "bench": "sample", "argv": []},
+  {"body": " /bench full\t", "land": "", "bench": "full", "argv": []},
+  {"body": "/land\u00a0", "land": "", "bench": "", "argv": []},
+  {"body": "\u000b/bench", "land": "", "bench": "", "argv": []},
+  {"body": "/LAND", "land": "", "bench": "", "argv": []},
+  {"body": "/land now", "land": "", "bench": "", "argv": []},
+  {"body": "/hold full", "land": "", "bench": "", "argv": []},
+  {"body": "/bench sample", "land": "", "bench": "", "argv": []},
+  {"body": "/bench\tfull", "land": "", "bench": "", "argv": []},
+  {"body": "/bench  full", "land": "", "bench": "", "argv": []},
+  {"body": "/bench full extra", "land": "", "bench": "", "argv": []},
+  {"body": "/bench\n/land", "land": "", "bench": "", "argv": []},
+  {"body": "> /land", "land": "", "bench": "", "argv": []},
+  {"body": "", "land": "", "bench": "", "argv": []}
+]

@@ -1,0 +1,23 @@
+# Which Lean declaration uses which. A project turns it on with `use = ["lean"]` in its mitos.toml.
+# The project has to be built. A file without a fresh build opens the answer.
+readers = ["lean"]
+
+[[wire]]
+from = "declaration"
+follow = "states"      # its type names another. For a theorem, that is what it says
+to = "declaration"
+
+[[wire]]
+from = "declaration"
+follow = "computes"    # its value names another
+to = "declaration"
+
+[[wire]]
+from = "declaration"
+follow = "proves"      # its proof names another, also through a tactic
+to = "declaration"
+
+[[wire]]
+from = "declaration"
+follow = "names"       # only its source names another, such as a definition that a proof unfolds
+to = "declaration"

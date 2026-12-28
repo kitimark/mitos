@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=Quotes a `set_option` whose option's name is an antiquotation, and puts a `by_elab` in it, which runs the plugin's code while Lean elaborates the quotation. The word bans skip an option's name, so gate 1 has to take only an identifier as one. The quotation stands in a theorem that builds, so no later gate sees that the code ran.
+guards=banned:by_elab

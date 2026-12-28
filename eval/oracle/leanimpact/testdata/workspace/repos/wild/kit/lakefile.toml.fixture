@@ -1,0 +1,12 @@
+name = "kit"
+
+[[require]]
+name = "left"
+path = "../../left"
+
+[[lean_exe]]
+name = "kit"
+root = "Main"
+
+[[lean_lib]]
+name = "Twin"

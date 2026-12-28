@@ -1,0 +1,164 @@
+# case	type	field=text...
+hard-address	grpc.client-call	client=other	package=orderspb	constructor=NewStockClient	receiver=other	method=Bits
+hard-address	grpc.client-call	client=other	package=orderspb	constructor=NewStockClient	receiver=other	method=Get
+hard-address	grpc.client-gap	constructor=NewOrdersClient
+hard-address	grpc.client-gap	constructor=NewThirdClient
+hard-alias	grpc.client-call	client=c	package=payments	constructor=NewPaymentsClient	receiver=c	method=Charge
+hard-alias	grpc.client-call	package=health	constructor=NewHealthClient	method=Check
+hard-alias	grpc.client-gap	constructor=NewDottedClient
+hard-assign-forms	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+hard-assign-forms	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Get
+hard-assign-forms	grpc.client-call	client=e	package=pb	constructor=NewEClient	receiver=e	method=Get
+hard-assign-forms	grpc.client-call	client=e	package=pb	constructor=NewEClient	receiver=e	method=Index
+hard-assign-forms	grpc.client-call	client=e	package=pb	constructor=NewEClient	receiver=e	method=Set
+hard-assign-forms	grpc.client-gap	constructor=NewAClient
+hard-assign-forms	grpc.client-gap	constructor=NewDClient
+hard-assign-forms	grpc.client-gap	constructor=NewFClient
+hard-bom	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Get
+hard-chain	grpc.client-call	package=pb	constructor=NewAClient	method=Get
+hard-chain	grpc.client-call	package=pb	constructor=NewBClient	method=Watch
+hard-chain	grpc.client-call	package=pb	constructor=NewCClient	method=List
+hard-chain	grpc.client-call	package=pb	constructor=NewEClient	method=Put
+hard-chain	grpc.client-call	package=pb	constructor=NewGClient	method=Get
+hard-chain	grpc.client-call	package=pb	constructor=NewHClient	method=Name
+hard-chain	grpc.client-gap	constructor=NewDClient
+hard-chain	grpc.client-gap	constructor=NewFClient
+hard-clauses	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Get
+hard-clauses	grpc.client-call	client=c	package=pb	constructor=NewBClient	receiver=c	method=Get
+hard-clauses	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Close
+hard-clauses	grpc.client-call	client=c	package=pb	constructor=NewDClient	receiver=c	method=Get
+hard-clauses	grpc.client-call	client=c	package=pb	constructor=NewEClient	receiver=c	method=Get
+hard-closures	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+hard-closures	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+hard-closures	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-closures	grpc.client-gap	constructor=NewCClient
+hard-comments	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Get
+hard-comments	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Watch
+hard-constructor-arguments	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Get
+hard-constructor-arguments	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-constructor-arguments	grpc.client-call	client=e	package=pb	constructor=NewEClient	receiver=e	method=Get
+hard-constructor-arguments	grpc.client-call	client=f	package=pb	constructor=NewFClient	receiver=f	method=Get
+hard-constructor-arguments	grpc.client-gap	constructor=NewHClient
+hard-crlf	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Get
+hard-declared-names	grpc.client-gap	constructor=NewAClient
+hard-declared-names	grpc.client-gap	constructor=NewDeclaredClient
+hard-declared-names	grpc.client-gap	constructor=NewLocalClient
+hard-extra-uses	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+hard-extra-uses	grpc.client-call	client=b	package=pb	constructor=NewBClient	receiver=b	method=Get
+hard-extra-uses	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Get
+hard-extra-uses	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-extra-uses	grpc.client-call	client=e	package=pb	constructor=NewEClient	receiver=e	method=Get
+hard-extra-uses	grpc.client-call	client=f	package=pb	constructor=NewFClient	receiver=f	method=Get
+hard-extra-uses	grpc.client-gap	constructor=NewAClient
+hard-extra-uses	grpc.client-gap	constructor=NewBClient
+hard-extra-uses	grpc.client-gap	constructor=NewCClient
+hard-extra-uses	grpc.client-gap	constructor=NewDClient
+hard-extra-uses	grpc.client-gap	constructor=NewEClient
+hard-extra-uses	grpc.client-gap	constructor=NewFClient
+hard-extra-uses	grpc.client-gap	constructor=NewGClient
+hard-field-names	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Get
+hard-function-table	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Get
+hard-function-table	grpc.client-call	client=client	package=pb	constructor=NewCClient	receiver=client	method=Put
+hard-function-table	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-function-table	grpc.client-call	client=other	package=pb	constructor=NewBClient	receiver=other	method=Ready
+hard-function-table	grpc.client-gap	constructor=NewDClient
+hard-generic	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+hard-generic	grpc.client-gap	constructor=NewBClient
+hard-generic	grpc.client-gap	constructor=NewCClient
+hard-goto	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Get
+hard-goto	grpc.client-call	client=a	package=pb	constructor=NewAClient	receiver=a	method=Put
+hard-goto	grpc.client-gap	constructor=NewBClient
+hard-headers	grpc.client-call	client=c	package=pb	constructor=NewDClient	receiver=c	method=Get
+hard-headers	grpc.client-call	package=pb	constructor=NewCClient	method=Ping
+hard-headers	grpc.client-call	package=pb	constructor=NewFClient	method=List
+hard-headers	grpc.client-call	package=pb	constructor=NewHClient	method=Seq
+hard-headers	grpc.client-gap	constructor=NewAClient
+hard-headers	grpc.client-gap	constructor=NewBClient
+hard-headers	grpc.client-gap	constructor=NewEClient
+hard-headers	grpc.client-gap	constructor=NewGClient
+hard-literals	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Get
+hard-literals	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Put
+hard-local-scope	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=First
+hard-local-scope	grpc.client-call	client=c	package=pb	constructor=NewBClient	receiver=c	method=Second
+hard-local-scope	grpc.client-call	client=c	package=pb	constructor=NewCClient	receiver=c	method=Closure
+hard-local-scope	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-local-scope	grpc.client-gap	constructor=NewCClient
+hard-newlines	grpc.client-call	client=c	package=pb	constructor=NewAClient	receiver=c	method=Get
+hard-newlines	grpc.client-call	client=d	package=pb	constructor=NewBClient	receiver=d	method=Get
+hard-newlines	grpc.client-call	client=d	package=pb	constructor=NewBClient	receiver=d	method=Put
+hard-newlines	grpc.client-call	client=d	package=pb	constructor=NewBClient	receiver=d	method=Ready
+hard-newlines	grpc.client-call	package=pb	constructor=NewCClient	method=Get
+hard-package-level	grpc.client-call	package=pb	constructor=NewCClient	method=Ready
+hard-package-level	grpc.client-gap	constructor=NewAClient
+hard-package-level	grpc.client-gap	constructor=NewBClient
+hard-package-level	grpc.client-gap	constructor=NewDClient
+hard-parentheses	grpc.client-call	client=e	package=pb	constructor=NewEClient	receiver=e	method=Put
+hard-parentheses	grpc.client-gap	constructor=NewAClient
+hard-parentheses	grpc.client-gap	constructor=NewBClient
+hard-parentheses	grpc.client-gap	constructor=NewCClient
+hard-parentheses	grpc.client-gap	constructor=NewDClient
+hard-parentheses	grpc.client-gap	constructor=NewEClient
+hard-parentheses	grpc.client-gap	constructor=NewFClient
+hard-parentheses	grpc.client-gap	constructor=NewGClient
+hard-raw-calls	grpc.raw-call	call=Invoke
+hard-raw-calls	grpc.raw-call	call=NewStream
+hard-raw-calls	grpc.raw-call	receiver=cc	call=Invoke
+hard-raw-calls	grpc.raw-call	receiver=conn	call=Invoke
+hard-raw-calls	grpc.raw-call	receiver=desc	call=NewStream
+hard-raw-calls	grpc.raw-call	receiver=grpc	call=Invoke
+hard-raw-client	grpc.client-call	client=functions	package=pb	constructor=NewFunctionsClient	receiver=functions	method=Invoke
+hard-raw-client	grpc.client-call	package=pb	constructor=NewFunctionsClient	method=NewStream
+hard-raw-client	grpc.raw-call	call=NewStream
+hard-raw-client	grpc.raw-call	receiver=functions	call=Invoke
+hard-reassigned	grpc.client-call	client=d	package=pb	constructor=NewDClient	receiver=d	method=Get
+hard-reassigned	grpc.client-call	client=g	package=pb	constructor=NewGClient	receiver=g	method=Get
+hard-reassigned	grpc.client-call	client=g	package=pb	constructor=NewGClient	receiver=g	method=Index
+hard-reassigned	grpc.client-gap	constructor=NewAClient
+hard-reassigned	grpc.client-gap	constructor=NewBClient
+hard-reassigned	grpc.client-gap	constructor=NewCClient
+hard-reassigned	grpc.client-gap	constructor=NewDClient
+hard-reassigned	grpc.client-gap	constructor=NewEClient
+hard-reassigned	grpc.client-gap	constructor=NewFClient
+hard-reassigned	grpc.client-gap	constructor=NewHClient
+hard-same-constructor	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Get
+hard-same-constructor	grpc.client-call	client=client	package=pb	constructor=NewAClient	receiver=client	method=Put
+hard-same-constructor	grpc.client-gap	constructor=NewAClient
+hard-service	grpc.client-call	client=client	package=stockpb	constructor=NewStockClient	receiver=client	method=Release
+hard-service	grpc.client-call	client=client	package=stockpb	constructor=NewStockClient	receiver=client	method=Reserve
+hard-service	grpc.client-gap	constructor=NewOrdersClient
+hard-service-test	grpc.client-call	client=client	package=orderspb	constructor=NewOrdersClient	receiver=client	method=Place
+hard-service-test	grpc.client-call	client=client	package=orderspb	constructor=NewOrdersClient	receiver=client	method=Watch
+hard-service-test	grpc.client-gap	constructor=NewOrdersClient
+hard-shadowed-package	grpc.client-call	client=c	package=stock	constructor=NewCClient	receiver=c	method=Get
+hard-shadowed-package	grpc.client-call	client=orders	package=orders	constructor=NewEClient	receiver=orders	method=Get
+hard-shadowed-package	grpc.client-call	package=stock	constructor=NewBClient	method=Get
+hard-shadowed-package	grpc.client-call	package=stock	constructor=NewIClient	method=Get
+hard-shadowed-package	grpc.client-gap	constructor=NewAClient
+hard-shadowed-package	grpc.client-gap	constructor=NewDClient
+hard-shadowed-package	grpc.client-gap	constructor=NewFClient
+hard-shadowed-package	grpc.client-gap	constructor=NewGClient
+hard-shadowed-package	grpc.client-gap	constructor=NewHClient
+hard-top-level-name	grpc.client-call	package=copy	constructor=NewCClient	method=Get
+hard-top-level-name	grpc.client-call	package=shop	constructor=NewBClient	method=Get
+hard-top-level-name	grpc.client-gap	constructor=NewAClient
+hard-unicode	grpc.client-call	client=c	package=pb	constructor=NewÅClient	receiver=c	method=Get
+hard-unicode	grpc.client-call	client=клиент	package=pb	constructor=NewЗаказClient	receiver=клиент	method=Получить
+hard-values	grpc.client-gap	constructor=NewAClient
+hard-values	grpc.client-gap	constructor=NewBClient
+hard-values	grpc.client-gap	constructor=NewCClient
+hard-values	grpc.client-gap	constructor=NewDClient
+hard-values	grpc.client-gap	constructor=NewEClient
+hard-values	grpc.client-gap	constructor=NewGClient
+hard-values	grpc.client-gap	constructor=NewHClient
+hard-values	grpc.client-gap	constructor=NewIClient
+hard-var-forms	grpc.client-call	package=pb	constructor=NewIClient	method=Get
+hard-var-forms	grpc.client-gap	constructor=NewAClient
+hard-var-forms	grpc.client-gap	constructor=NewBClient
+hard-var-forms	grpc.client-gap	constructor=NewCClient
+hard-var-forms	grpc.client-gap	constructor=NewDClient
+hard-var-forms	grpc.client-gap	constructor=NewEClient
+hard-var-forms	grpc.client-gap	constructor=NewFClient
+hard-var-forms	grpc.client-gap	constructor=NewGClient
+hard-var-forms	grpc.client-gap	constructor=NewHClient
+hard-var-forms	grpc.client-gap	constructor=NewJClient
+hard-var-forms	grpc.client-gap	constructor=NewKClient

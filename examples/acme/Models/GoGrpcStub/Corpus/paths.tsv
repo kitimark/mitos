@@ -1,0 +1,26 @@
+# path	class
+health.pb.go	generated
+api/v1/health.pb.go	generated
+contest/x.pb.go	generated
+pkg/grpctesting/x.pb.go	generated
+examples/helloworld/x.pb.go	example
+examples/test/x.pb.go	example
+test/api/x.pb.go	test
+internal/testutil/x.pb.go	test
+pkg/mock/x.pb.go	test
+vendor/google.golang.org/x.pb.go	vendored
+staging/vendor/x/test/x.pb.go	vendored
+pkg/testdata/x.pb.go	testdata
+testdata/grpc_testing/examples/x.pb.go	testdata
+_examples/x.pb.go	ignored
+.tools/x.pb.go	ignored
+pkg/_x.pb.go	ignored
+x.pb.go.orig	other
+api/health_grpc.go	other
+api/health.pb.gw.go	other
+api/health.proto	other
+health_pb.go	other
+health.pb_test.go	other
+main.go	other
+pb.go	other
+README	other

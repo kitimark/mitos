@@ -1,0 +1,3 @@
+# case	missing|extra	issue	type	field=text...
+hard-escape	extra	1364	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Get
+hard-escape	missing	1364	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	operation=/a.v1.A/Get

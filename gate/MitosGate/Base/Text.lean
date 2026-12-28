@@ -1,0 +1,147 @@
+module
+
+import all Init.Data.List.SplitOn.Basic
+
+@[expose] public section
+
+/-!
+Structural text operations reduce under kernel `decide`, unlike the corresponding String helpers.
+Base contains pure functions and proofs only, with no IO or process calls.
+Speech's CR-aware lines and core's byte-offset line specification have different contracts.
+-/
+
+namespace MitosGate.Base.Text
+
+theorem sep_not_mem_split (sep : Char) (cs : List Char) :
+    ∀ p ∈ cs.splitOn sep, sep ∉ p := by
+  induction cs with
+  | nil => simp
+  | cons c cs ih =>
+    obtain ⟨q, qs, h⟩ := List.exists_cons_of_ne_nil (List.splitOn_ne_nil sep cs)
+    rw [List.splitOn_cons_eq_ite_modifyHead, h]
+    rw [h] at ih
+    split <;> simp_all [Ne.symm]
+
+def splitStr (sep : Char) (s : String) : List String :=
+  (s.toList.splitOn sep).map String.ofList
+
+theorem splitStr_eq_split (sep : Char) (s : String) :
+    splitStr sep s = (s.split sep).toList.map String.Slice.copy :=
+  String.toList_split_char.symm
+
+example : splitStr ',' ",a,," = ["", "a", "", ""] := by decide +kernel
+example : splitStr ',' "" = [""] := by decide +kernel
+
+def linesOf (s : String) : List String := splitStr '\n' s
+
+example : linesOf "a\r\nb\n" = ["a\r", "b", ""] := by decide +kernel
+example : linesOf "é\n" = ["é", ""] := by decide +kernel
+
+private def isDigit (c : Char) : Bool :=
+  '0'.toNat ≤ c.toNat && c.toNat ≤ '9'.toNat
+
+private def parseDigits (acc : Nat) : List Char → Option Nat
+  | [] => some acc
+  | c :: cs =>
+    if isDigit c then parseDigits (acc * 10 + (c.toNat - '0'.toNat)) cs else none
+
+private theorem parseDigits_eq (cs : List Char) (acc : Nat)
+    (h : ∀ c ∈ cs, c.isDigit = true) :
+    parseDigits acc cs = some (Nat.ofDigitChars 10 cs acc) := by
+  induction cs generalizing acc with
+  | nil => simp [parseDigits, Nat.ofDigitChars_nil]
+  | cons c cs ih =>
+    have hc : isDigit c = true := by
+      simpa only [isDigit, Bool.and_eq_true, decide_eq_true_eq] using
+        Char.isDigit_iff_toNat.mp (h c (by simp))
+    simp only [parseDigits, hc, ↓reduceIte]
+    rw [ih _ (fun d hd => h d (by simp [hd])), Nat.ofDigitChars_cons]
+    simp [Nat.mul_comm]
+
+@[no_expose]
+def parseNat : List Char → Option Nat
+  | [] => none
+  | cs => parseDigits 0 cs
+
+theorem parseNat_repr (n : Nat) : parseNat (Nat.repr n).toList = some n := by
+  rw [Nat.toList_repr]
+  have hne : Nat.toDigits 10 n ≠ [] := Nat.toDigits_ne_nil
+  have hp : parseNat (Nat.toDigits 10 n) = parseDigits 0 (Nat.toDigits 10 n) := by
+    cases h : Nat.toDigits 10 n with
+    | nil => exact absurd h hne
+    | cons c cs => rfl
+  rw [hp, parseDigits_eq _ _ (fun c hc =>
+    Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc), Nat.ofDigitChars_ten_toDigits]
+
+def parseNatStr (s : String) : Option Nat := parseNat s.toList
+
+example : parseNatStr "" = none := by decide +kernel
+example : parseNatStr "00" = some 0 := by decide +kernel
+example : parseNatStr "42" = some 42 := by decide +kernel
+example : parseNatStr "-1" = none := by decide +kernel
+example : parseNatStr "+1" = none := by decide +kernel
+example : parseNatStr " 1" = none := by decide +kernel
+example : parseNatStr "1 " = none := by decide +kernel
+example : parseNatStr "1\n" = none := by decide +kernel
+example : parseNatStr "١" = none := by decide +kernel
+
+def hasSub : List Char → List Char → Bool
+  | [], _ => true
+  | _, [] => false
+  | pat, b :: bs => List.isPrefixOf pat (b :: bs) || hasSub pat bs
+
+theorem hasSub_iff (p s : List Char) : hasSub p s = true ↔ p <:+: s := by
+  induction s generalizing p with
+  | nil => cases p <;> simp [hasSub]
+  | cons b bs ih =>
+    cases p with
+    | nil => simp [hasSub]
+    | cons a as => simp [hasSub, List.isPrefixOf_iff_prefix, ih, List.infix_cons_iff]
+
+def count (p : List Char) : List Char → Nat
+  | [] => 0
+  | c :: cs => (if List.isPrefixOf p (c :: cs) then 1 else 0) + count p cs
+
+theorem count_eq_zero_iff {p s : List Char} (hp : p ≠ []) :
+    count p s = 0 ↔ hasSub p s = false := by
+  induction s with
+  | nil => cases p <;> simp_all [count, hasSub]
+  | cons c cs ih =>
+    cases p with
+    | nil => contradiction
+    | cons a as =>
+      simp only [count, Nat.add_eq_zero_iff, hasSub, Bool.or_eq_false_iff]
+      rw [← ih]
+      cases List.isPrefixOf (a :: as) (c :: cs) <;> simp
+
+example : count "aa".toList "aaa".toList = 2 := by decide +kernel
+example : count "${{".toList "${{x}}${{y}}".toList = 2 := by decide +kernel
+example : count "a".toList [] = 0 := by decide +kernel
+example : count "ab".toList "acb".toList = 0 := by decide +kernel
+
+example : List.isPrefixOf [] ['a'] = true := by decide +kernel
+example : List.isPrefixOf ['a'] [] = false := by decide +kernel
+example : hasSub [] [] = true := by decide +kernel
+example : hasSub "ab".toList "zab".toList = true := by decide +kernel
+example : hasSub "ab".toList "acb".toList = false := by decide +kernel
+
+def dropChar (c : Char) : List Char → List Char
+  | [] => []
+  | x :: xs => if x == c then dropChar c xs else x :: dropChar c xs
+
+example : dropChar '\r' "\ra\rb\r".toList = "ab".toList := by decide +kernel
+
+def dropTrailNL (s : String) : String :=
+  String.ofList (s.toList.reverse.dropWhile (· == '\n') |>.reverse)
+
+example : dropTrailNL "a\r\n\n" = "a\r" := by decide +kernel
+
+def firstToken (line : String) : String :=
+  let cs := line.toList.dropWhile fun c => c == ' ' || c == '\t'
+  String.ofList (cs.takeWhile fun c => c != ' ' && c != '\t')
+
+example : firstToken " \ta\tb" = "a" := by decide +kernel
+example : firstToken "a\nb" = "a\nb" := by decide +kernel
+example : firstToken "\r a" = "\r" := by decide +kernel
+
+end MitosGate.Base.Text

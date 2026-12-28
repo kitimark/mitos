@@ -1,0 +1,4 @@
+environment: production
+workload: checkout
+program: example.test/shop/cmd/a
+# 

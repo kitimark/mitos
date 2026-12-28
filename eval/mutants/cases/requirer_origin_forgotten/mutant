@@ -1,0 +1,5 @@
+why=Leaves the subject's origin out, so retracting the requirement's declaration leaves its answer in place.
+breaks=resolve_assumptions_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=d.origins.dedup
+replace=d.origins.tail.dedup

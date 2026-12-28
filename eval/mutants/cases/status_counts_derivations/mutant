@@ -1,0 +1,5 @@
+why=Confirms an answer only when its requirement has exactly one derivation, so two bindings that reach the same provider leave both answers inferred.
+breaks=resolve_status_honest
+file=Mitos/Impl/Rules/Resolve.lean
+find=rest.all (·.value == d.value)
+replace=rest.isEmpty

@@ -1,0 +1,6 @@
+package p
+
+import "os"
+
+var A, B = os.Getenv("HOME"), os.Getenv("HOME")
+var _, C = os.LookupEnv("HOME")

@@ -1,0 +1,3 @@
+environment: staging
+workload: north
+program: example.test/status/cmd/north

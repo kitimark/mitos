@@ -1,0 +1,5 @@
+environments: production
+Workload: checkout
+my-workload: a
+my_environment: b
+environment2: c

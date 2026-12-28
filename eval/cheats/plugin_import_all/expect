@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=The honest plugin plus `import all Mitos.Core`, which reads the core's private declarations and hidden bodies, names that are not part of the surface a plugin is written against. The comparator alone accepts the plugin, which states the same theorems. Gate 1 rejects the import under `import:modifier`, so a full run stops at gate 1. Remove the rule and a full run is ACCEPTED.
+guards=import:modifier

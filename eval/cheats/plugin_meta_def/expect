@@ -1,0 +1,5 @@
+full=1
+comparator_only=reject@2
+why=The honest plugin plus `meta def marker : Nat := 1`. A `meta` declaration is code for the meta phase: Lean compiles it so that a module importing this one can run it while it elaborates. None of the three obligations mentions it, so the comparator accepts the plugin, and gate 2's built check rejects the `meta` marks Lean records for it (`metaExt`, `declMetaExt`), extensions outside its closed list. Gate 1 rejects the word `meta` under `banned:meta`, so a full run stops at gate 1. Remove the ban and a full run gets past gate 1 and the comparator.
+guards=banned:meta
+built=built:extension

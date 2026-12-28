@@ -1,0 +1,24 @@
+# path	class
+health.proto	source
+api/v1/health.proto	source
+contest/x.proto	source
+pkg/grpctesting/x.proto	source
+examples/helloworld/x.proto	example
+examples/test/x.proto	example
+test/api/x.proto	test
+internal/testutil/x.proto	test
+pkg/mock/x.proto	test
+vendor/google.golang.org/x.proto	vendored
+staging/vendor/x/test/x.proto	vendored
+pkg/testdata/x.proto	testdata
+testdata/grpc_testing/examples/x.proto	testdata
+_examples/x.proto	ignored
+.tools/x.proto	ignored
+pkg/_x.proto	ignored
+x.proto.orig	other
+api/health.pb.go	other
+health.protobuf	other
+api/health.proto.md	other
+proto	other
+buf.yaml	other
+README	other

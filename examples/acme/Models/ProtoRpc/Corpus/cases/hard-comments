@@ -1,0 +1,13 @@
+// syntax = "proto2"; package q; café
+syntax = "proto3";
+/* package r; */ package a.v1; // package s;
+service S {
+  // rpc Hidden(R) returns (R);
+  /* rpc Hidden(R) returns (R);
+   * } service U { ** /
+   */
+  rpc /* é */ Get // Put
+  (R) returns (R); /**/ rpc/**/Put(R)returns(R);
+}
+message R {}
+// service V { rpc Hidden(R) returns (R); }

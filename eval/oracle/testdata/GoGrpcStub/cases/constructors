@@ -1,0 +1,27 @@
+package p
+
+func NewAClient(cc C) A { return &aClient{cc} }
+func NewOtherClient(cc C) A { return &aClient{cc} }
+func NewClient(cc C) B { return &bClient{cc} }
+func MakeFClient(cc C) F { return &fClient{cc} }
+func NewGStub(cc C) G { return &gClient{cc} }
+func (f F) NewHClient(cc C) H { return &hClient{cc} }
+func NewCClient(cc C) C { return cClient{cc} }
+func NewDClient(cc C) D { f := func() D { return &dClient{cc} }; return f() }
+func NewEClient(cc C) E {
+	if cc == nil {
+		return nil
+	}
+	return &eClient{cc: cc}
+}
+func (c *aClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.a/Get", nil, nil) }
+func (c *bClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.b/Get", nil, nil) }
+func (c *cClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.c/Get", nil, nil) }
+func (c *dClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.d/Get", nil, nil) }
+func (c *eClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.e/Get", nil, nil) }
+func (c *fClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.f/Get", nil, nil) }
+func (c *gClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.g/Get", nil, nil) }
+func (c *hClient) Get(ctx X) { c.cc.Invoke(ctx, "/a.h/Get", nil, nil) }
+func (c eClient) Value(ctx X) { c.cc.Invoke(ctx, "/a.e/Value", nil, nil) }
+func (*eClient) Unnamed() {}
+func (e *other) Get() {}

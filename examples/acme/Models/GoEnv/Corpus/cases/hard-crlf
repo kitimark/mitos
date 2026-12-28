@@ -1,0 +1,10 @@
+package crlf
+
+import "os"
+
+func read() []string {
+	return []string{
+		os.Getenv("CRLF_ONE"),
+		os.Getenv("CRLF_TWO"),
+	}
+}

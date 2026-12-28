@@ -1,0 +1,41 @@
+environment: production
+workload: checkout
+env:
+  - name: R0
+    service: Y
+  - name: R1
+    service: n
+  - name: R2
+    service: yes
+  - name: R3
+    service: No
+  - name: R4
+    service: oN
+  - name: R5
+    service: OFF
+  - name: R6
+    service: True
+  - name: R7
+    service: FALSE
+  - name: R8
+    service: nUll
+  - name: B0
+    service: _x
+  - name: B1
+    service: 9x
+  - name: B2
+    service: a:b
+  - name: B3
+    service: a b
+  - name: B4
+    service: a@b
+  - name: B5
+    service: /x
+  - name: EMPTY
+    service:
+  - name: G0
+    service: yes1
+  - name: G1
+    service: none
+  - name: G2
+    service: a.on

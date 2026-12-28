@@ -1,0 +1,30 @@
+name: Land conflict
+
+# Takes the `conflict` label off a PR once a push fixes the conflict that stopped Land
+# (docs/land.md). pull_request_target runs this file from the default branch, so it also covers
+# stacked PRs. The job checks out main, fetches the PR's Git objects and never runs its code.
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions: {}
+
+jobs:
+  pushed:
+    if: >-
+      github.repository == 'kitimark/mitos' && github.repository_id == '1448527965' &&
+      contains(github.event.pull_request.labels.*.name, 'conflict')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Remove the label if the PR merges cleanly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IB .github/scripts/land-command/label.py pushed

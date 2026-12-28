@@ -1,0 +1,22 @@
+syntax = "proto2";
+package a.v1;
+import "google/protobuf/descriptor.proto";
+message O {
+  optional string rpc = 1;
+  optional O service = 2;
+  repeated string names = 3;
+  optional O tail = 4;
+}
+extend google.protobuf.ServiceOptions { optional O o = 50001; }
+extend google.protobuf.MethodOptions { optional O rpc = 50001; }
+service S {
+  option (o) = { rpc: "rpc No(R) returns (R); }" service { rpc: '}' } names: ["{", "("] tail < rpc: ")" > };
+  rpc Get(R) returns (R) {
+    option (rpc).rpc = "rpc No(R) returns (R)";
+    option (rpc).service = { rpc: "service U { rpc No(" };
+  }
+  option deprecated = true;
+  rpc Put(R) returns (R) { option (rpc) = {}; }
+  ;
+}
+message R {}
