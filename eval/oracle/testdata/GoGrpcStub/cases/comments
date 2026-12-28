@@ -1,0 +1,7 @@
+package p
+
+// func NewBClient(cc C) A { return &aClient{cc} }
+func NewAClient(cc C) AClient { return &aClient{cc} }
+const s = `func (c *aClient) Quoted() {}`
+// func (c *aClient) Hidden() {}
+func (c *aClient) Get(ctx X, in, out *R) error { return c.cc.Invoke(ctx, /* "/a.A/No" */ "/a.A/Get", in, out) }

@@ -1,0 +1,6 @@
+app	lib-pad	toy	left-pad	runtime
+app	ui-kit	toy	ui-kit	runtime
+app	date-lib	toy	naïve-date	runtime
+ui-kit	lib-pad	toy	left-pad	runtime
+web	date-lib	toy	naïve-date	runtime
+web	ui-kit	toy	ui-kit	runtime

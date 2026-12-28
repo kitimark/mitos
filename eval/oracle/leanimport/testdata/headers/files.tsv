@@ -1,0 +1,24 @@
+# repository	path	role	state	module	prelude	implicit	end
+cases	flags.lean	source	ok	0:module	-	Init,meta Init	140
+cases	comments.lean	source	ok	60:module	-	Init,meta Init	231
+cases	escaped.lean	source	ok	0:module	-	Init,meta Init	139
+cases	unicode.lean	source	ok	-	-	Init,meta Init	93
+cases	repeated.lean	source	ok	0:module	-	Init,meta Init	105
+cases	crlf.lean	source	ok	0:module	-	Init,meta Init	72
+cases	prelude.lean	source	ok	-	0:prelude	-	33
+cases	last-line.lean	source	ok	-	-	Init,meta Init	54
+cases	empty.lean	source	ok	-	-	Init,meta Init	0
+cases	no-import.lean	source	ok	0:module	-	Init,meta Init	8
+cases	late.lean	source	ok	-	-	Init,meta Init	14
+cases	pair.lean	source	ok	-	-	Init,meta Init	13
+cases	no-name.lean	source	invalid:missing-name	-	-	-	13
+cases	open-comment.lean	source	invalid:open-comment	-	-	-	13
+cases	open-escape.lean	source	invalid:open-escape	-	-	-	22
+cases	tab.lean	source	invalid:tab	-	-	-	13
+cases	public-without-module.lean	source	invalid:modifier-without-module	-	-	-	13
+cases	public-all.lean	source	invalid:public-import-all	-	-	-	35
+cases	not-utf8.lean	source	invalid:not-utf8	-	-	-	16
+cases	trailing-dot.lean	source	invalid:trailing-dot	-	-	-	25
+cases	byte-order-mark.lean	source	unsupported:byte-order-mark	-	-	-	0
+cases	glued.lean	source	unsupported:glued-keyword	-	-	-	13
+cases	glued-all.lean	source	unsupported:glued-keyword	-	-	-	28

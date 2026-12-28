@@ -1,0 +1,20 @@
+package shadow
+
+import "os"
+
+type env struct{}
+
+func (env) Getenv(string) string { return "" }
+
+func local() string {
+	os := env{}
+	return os.Getenv("SHADOWED_LOCAL")
+}
+
+func param(os env) string {
+	return os.Getenv("SHADOWED_PARAM")
+}
+
+func real() string {
+	return env{}.Getenv("A_METHOD_CALL") + os.Getenv("REAL_ONE")
+}

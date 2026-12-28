@@ -1,0 +1,18 @@
+package p
+
+import (
+	rpc "google.golang.org/grpc"
+	`google.golang.org/grpc`
+	system "os"
+	os "example.test/a/env"
+)
+
+func f() {
+	a, err := rpc.NewClient(system.Getenv("A_ADDR"), grpc.WithTransportCredentials(creds))
+	pb.NewAClient(a)
+	b, err := grpc.NewClient(system.Getenv("B_ADDR"))
+	pb.NewBClient(b)
+	c, err := grpc.NewClient(os.Getenv("C_ADDR"))
+	pb.NewCClient(c)
+	use(err)
+}

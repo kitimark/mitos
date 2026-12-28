@@ -1,0 +1,9 @@
+package p
+
+import /* a */ x /* b */ "a"
+import ( // c
+	/* d */ "b" // e
+)
+import("c";"d")
+import"e"
+import `f`

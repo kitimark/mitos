@@ -1,0 +1,47 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func pick(kind any, ready, done chan bool) any {
+	conn := shared()
+	switch kind {
+	case "a":
+		conn, err := grpc.NewClient(os.Getenv("A_ADDR"))
+		check(err)
+		return pb.NewAClient(conn)
+	case "b":
+		return pb.NewBClient(conn)
+	case "c":
+		conn, err := grpc.NewClient(os.Getenv("C_ADDR"))
+		check(err)
+		if ready != nil {
+			return pb.NewCClient(conn)
+		}
+		fallthrough
+	default:
+		conn = shared()
+	}
+	select {
+	case <-ready:
+		conn, err := grpc.NewClient(os.Getenv("D_ADDR"))
+		check(err)
+		return pb.NewDClient(conn)
+	case <-done:
+		return pb.NewEClient(conn)
+	}
+	switch conn := kind.(type) {
+	case *grpc.ClientConn:
+		old := pb.NewFClient(conn)
+		conn, err := grpc.NewClient(os.Getenv("G_ADDR"))
+		check(err)
+		return []any{old, pb.NewGClient(conn)}
+	case grpc.ClientConnInterface:
+		return pb.NewIClient(conn)
+	}
+	return pb.NewHClient(conn)
+}

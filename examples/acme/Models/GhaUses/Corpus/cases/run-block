@@ -1,0 +1,13 @@
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Script
+        run: |
+          echo start
+          uses: not/a/key@v1
+            - uses: nor/this@v1
+      - uses: actions/checkout@v4
+      - run: >
+          uses: folded/text@v1

@@ -1,0 +1,318 @@
+# case	type	field=text...
+hard-alias	grpc.handler	register=RegisterDottedServer	type=DottedImpl
+hard-alias	grpc.handler	register=RegisterHealthServer	type=Impl
+hard-alias	grpc.handler	register=RegisterStockServer	package=stock	type=UnimplementedStockServer
+hard-alias	grpc.registration	package=healthpb	register=RegisterHealthServer
+hard-alias	grpc.registration	package=stock	register=RegisterStockServer
+hard-alias	grpc.registration	register=RegisterDottedServer
+hard-arguments	grpc.handler	register=RegisterAServer	type=server
+hard-arguments	grpc.handler	register=RegisterBServer	type=server
+hard-arguments	grpc.handler-gap	register=RegisterCServer
+hard-arguments	grpc.handler-gap	register=RegisterDServer
+hard-arguments	grpc.handler-gap	register=RegisterEServer
+hard-arguments	grpc.handler-gap	register=RegisterFServer
+hard-arguments	grpc.handler-gap	register=RegisterGServer
+hard-arguments	grpc.handler-gap	register=RegisterHServer
+hard-arguments	grpc.handler-gap	register=RegisterIServer
+hard-arguments	grpc.handler-gap	register=RegisterJServer
+hard-arguments	grpc.handler-gap	register=RegisterKServer
+hard-arguments	grpc.handler-gap	register=RegisterLServer
+hard-arguments	grpc.registration	package=pb	register=RegisterAServer
+hard-arguments	grpc.registration	package=pb	register=RegisterBServer
+hard-arguments	grpc.registration	package=pb	register=RegisterCServer
+hard-arguments	grpc.registration	package=pb	register=RegisterDServer
+hard-arguments	grpc.registration	package=pb	register=RegisterEServer
+hard-arguments	grpc.registration	package=pb	register=RegisterFServer
+hard-arguments	grpc.registration	package=pb	register=RegisterGServer
+hard-arguments	grpc.registration	package=pb	register=RegisterHServer
+hard-arguments	grpc.registration	package=pb	register=RegisterIServer
+hard-arguments	grpc.registration	package=pb	register=RegisterJServer
+hard-arguments	grpc.registration	package=pb	register=RegisterKServer
+hard-arguments	grpc.registration	package=pb	register=RegisterLServer
+hard-bom	go.method	package=main	type=server	method=Get
+hard-bom	grpc.handler	register=RegisterAServer	type=server
+hard-bom	grpc.registration	package=pb	register=RegisterAServer
+hard-branches	grpc.handler	register=RegisterAServer	type=fake
+hard-branches	grpc.handler	register=RegisterAServer	type=server
+hard-branches	grpc.handler	register=RegisterBServer	type=fake
+hard-branches	grpc.handler	register=RegisterEServer	type=server
+hard-branches	grpc.handler-gap	register=RegisterCServer
+hard-branches	grpc.handler-gap	register=RegisterDServer
+hard-branches	grpc.registration	package=pb	register=RegisterAServer
+hard-branches	grpc.registration	package=pb	register=RegisterBServer
+hard-branches	grpc.registration	package=pb	register=RegisterCServer
+hard-branches	grpc.registration	package=pb	register=RegisterDServer
+hard-branches	grpc.registration	package=pb	register=RegisterEServer
+hard-callee-brackets	grpc.handler	register=RegisterOtherServer	type=server
+hard-callee-brackets	grpc.handler	register=RegisterPluginServer	type=server
+hard-callee-brackets	grpc.handler-gap	register=RegisterLocalServer
+hard-callee-brackets	grpc.registration-gap	register=RegisterHookServer
+hard-callee-brackets	grpc.registration-gap	register=RegisterLocalServer
+hard-callee-brackets	grpc.registration-gap	register=RegisterOtherServer
+hard-callee-brackets	grpc.registration-gap	register=RegisterPluginServer
+hard-callee-variable	grpc.handler	register=RegisterElsewhereServer	type=server
+hard-callee-variable	grpc.handler	register=RegisterLocalServer	type=server
+hard-callee-variable	grpc.handler	register=RegisterPluginServer	type=server
+hard-callee-variable	grpc.handler-gap	register=RegisterHookServer
+hard-callee-variable	grpc.registration	register=RegisterElsewhereServer
+hard-callee-variable	grpc.registration	register=RegisterLocalServer
+hard-callee-variable	grpc.registration-gap	register=RegisterHookServer
+hard-callee-variable	grpc.registration-gap	register=RegisterLocalServer
+hard-callee-variable	grpc.registration-gap	register=RegisterPluginServer
+hard-comments	go.method	package=main	type=server	method=Get
+hard-comments	grpc.handler	register=RegisterAServer	type=server
+hard-comments	grpc.handler	register=RegisterBServer	type=server
+hard-comments	grpc.registration	package=pb	register=RegisterAServer
+hard-comments	grpc.registration	package=pb	register=RegisterBServer
+hard-crlf	go.method	package=main	type=server	method=Get
+hard-crlf	grpc.handler	register=RegisterAServer	type=server
+hard-crlf	grpc.registration	package=pb	register=RegisterAServer
+hard-declared-names	grpc.handler-gap	register=RegisterFieldServer
+hard-declared-names	grpc.handler-gap	register=RegisterShopServer
+hard-declared-names	grpc.registration	register=RegisterShopServer
+hard-declared-names	grpc.registration-gap	register=RegisterFieldServer
+hard-declared-names	grpc.registration-gap	register=RegisterService
+hard-embedded	go.method	package=p	type=base	method=Get
+hard-embedded	grpc.handler	register=RegisterCServer	type=server
+hard-embedded	grpc.handler	register=RegisterDServer	type=server
+hard-embedded	grpc.handler-gap	register=RegisterAServer
+hard-embedded	grpc.handler-gap	register=RegisterBServer
+hard-embedded	grpc.handler-gap	register=RegisterEServer
+hard-embedded	grpc.handler-gap	register=RegisterFServer
+hard-embedded	grpc.registration	package=pb	register=RegisterAServer
+hard-embedded	grpc.registration	package=pb	register=RegisterBServer
+hard-embedded	grpc.registration	package=pb	register=RegisterCServer
+hard-embedded	grpc.registration	package=pb	register=RegisterDServer
+hard-embedded	grpc.registration	package=pb	register=RegisterEServer
+hard-embedded	grpc.registration	package=pb	register=RegisterFServer
+hard-forward-address	grpc.registration-gap	register=RegisterService
+hard-forward-changed	grpc.registration-gap	register=RegisterService
+hard-forward-copy	grpc.registration-gap	register=RegisterService
+hard-forward-function	grpc.registration-gap	register=RegisterService
+hard-forward-goto	grpc.registration-gap	register=RegisterService
+hard-forward-later	grpc.registration-gap	register=RegisterService
+hard-forward-other	grpc.registration-gap	register=RegisterService
+hard-forward-shadow	grpc.registration-gap	register=RegisterService
+hard-function-table	go.method	package=main	type=server	method=Get
+hard-function-table	grpc.handler	register=RegisterAServer	type=server
+hard-function-table	grpc.handler	register=RegisterBServer	type=server
+hard-function-table	grpc.handler	register=RegisterCServer	type=server
+hard-function-table	grpc.handler	register=RegisterDServer	type=server
+hard-function-table	grpc.handler-gap	register=RegisterEServer
+hard-function-table	grpc.registration	package=pb	register=RegisterAServer
+hard-function-table	grpc.registration	package=pb	register=RegisterBServer
+hard-function-table	grpc.registration	package=pb	register=RegisterDServer
+hard-function-table	grpc.registration	package=pb	register=RegisterEServer
+hard-function-table	grpc.registration-gap	register=RegisterCServer
+hard-generic	grpc.handler	register=RegisterGServer	type=plain
+hard-generic	grpc.handler-gap	register=RegisterAServer
+hard-generic	grpc.handler-gap	register=RegisterBServer
+hard-generic	grpc.handler-gap	register=RegisterCServer
+hard-generic	grpc.handler-gap	register=RegisterEServer
+hard-generic	grpc.handler-gap	register=RegisterFServer
+hard-generic	grpc.registration	package=pb	register=RegisterAServer
+hard-generic	grpc.registration	package=pb	register=RegisterBServer
+hard-generic	grpc.registration	package=pb	register=RegisterCServer
+hard-generic	grpc.registration	package=pb	register=RegisterEServer
+hard-generic	grpc.registration	package=pb	register=RegisterFServer
+hard-generic	grpc.registration	package=pb	register=RegisterGServer
+hard-generic	grpc.registration-gap	register=RegisterDServer
+hard-handler-loops	grpc.handler	register=RegisterAServer	type=server
+hard-handler-loops	grpc.handler	register=RegisterBServer	type=server
+hard-handler-loops	grpc.handler	register=RegisterCServer	type=server
+hard-handler-loops	grpc.handler	register=RegisterDServer	type=server
+hard-handler-loops	grpc.registration	package=pb	register=RegisterAServer
+hard-handler-loops	grpc.registration	package=pb	register=RegisterBServer
+hard-handler-loops	grpc.registration	package=pb	register=RegisterCServer
+hard-handler-loops	grpc.registration	package=pb	register=RegisterDServer
+hard-handler-order	grpc.handler	register=RegisterAServer	type=server
+hard-handler-order	grpc.handler	register=RegisterBServer	type=server
+hard-handler-order	grpc.handler	register=RegisterCServer	type=server
+hard-handler-order	grpc.handler	register=RegisterDServer	type=server
+hard-handler-order	grpc.handler	register=RegisterEServer	type=server
+hard-handler-order	grpc.handler	register=RegisterGServer	type=server
+hard-handler-order	grpc.handler	register=RegisterHServer	type=server
+hard-handler-order	grpc.handler	register=RegisterJServer	type=server
+hard-handler-order	grpc.handler-gap	register=RegisterFServer
+hard-handler-order	grpc.handler-gap	register=RegisterIServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterAServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterBServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterCServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterDServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterEServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterFServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterGServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterHServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterIServer
+hard-handler-order	grpc.registration	package=pb	register=RegisterJServer
+hard-labels	grpc.handler	register=RegisterCServer	type=server
+hard-labels	grpc.handler	register=RegisterDServer	type=server
+hard-labels	grpc.handler-gap	register=RegisterBServer
+hard-labels	grpc.registration	package=pb	register=RegisterBServer
+hard-labels	grpc.registration	package=pb	register=RegisterCServer
+hard-labels	grpc.registration	package=pb	register=RegisterDServer
+hard-literals	go.method	package=p	type=server	method=Text
+hard-literals	grpc.handler	register=RegisterAServer	type=server
+hard-literals	grpc.handler	register=RegisterBServer	type=server
+hard-literals	grpc.registration	package=pb	register=RegisterAServer
+hard-literals	grpc.registration	package=pb	register=RegisterBServer
+hard-local-types	go.method	package=p	type=server	method=Get
+hard-local-types	grpc.handler	register=RegisterAServer	type=server
+hard-local-types	grpc.handler	register=RegisterEServer	type=later
+hard-local-types	grpc.handler-gap	register=RegisterBServer
+hard-local-types	grpc.handler-gap	register=RegisterCServer
+hard-local-types	grpc.handler-gap	register=RegisterDServer
+hard-local-types	grpc.registration	package=pb	register=RegisterAServer
+hard-local-types	grpc.registration	package=pb	register=RegisterBServer
+hard-local-types	grpc.registration	package=pb	register=RegisterCServer
+hard-local-types	grpc.registration	package=pb	register=RegisterDServer
+hard-local-types	grpc.registration	package=pb	register=RegisterEServer
+hard-methods	go.method	package=p	type=server	method=Blank
+hard-methods	go.method	package=p	type=server	method=External
+hard-methods	go.method	package=p	type=server	method=Get
+hard-methods	go.method	package=p	type=server	method=Get2_x
+hard-methods	go.method	package=p	type=server	method=Pointer
+hard-methods	go.method	package=p	type=server	method=Sum
+hard-methods	go.method	package=p	type=server	method=Value
+hard-methods	go.method	package=p	type=server	method=Watch
+hard-methods	go.method	package=p	type=сервер	method=Name
+hard-newlines	go.method	package=main	type=server	method=Get
+hard-newlines	grpc.handler	register=RegisterAServer	type=server
+hard-newlines	grpc.handler	register=RegisterBServer	package=pb	type=UnimplementedBServer
+hard-newlines	grpc.handler	register=RegisterCServer	type=server
+hard-newlines	grpc.registration	package=pb	register=RegisterAServer
+hard-newlines	grpc.registration	package=pb	register=RegisterBServer
+hard-newlines	grpc.registration	package=pb	register=RegisterCServer
+hard-parentheses	grpc.handler	register=RegisterBServer	type=server
+hard-parentheses	grpc.handler	register=RegisterDServer	type=server
+hard-parentheses	grpc.handler	register=RegisterGServer	type=server
+hard-parentheses	grpc.handler	register=RegisterIServer	type=server
+hard-parentheses	grpc.handler-gap	register=RegisterCServer
+hard-parentheses	grpc.handler-gap	register=RegisterEServer
+hard-parentheses	grpc.handler-gap	register=RegisterFServer
+hard-parentheses	grpc.registration	package=pb	register=RegisterCServer
+hard-parentheses	grpc.registration	package=pb	register=RegisterDServer
+hard-parentheses	grpc.registration	package=pb	register=RegisterEServer
+hard-parentheses	grpc.registration	package=pb	register=RegisterFServer
+hard-parentheses	grpc.registration	package=pb	register=RegisterGServer
+hard-parentheses	grpc.registration	package=pb	register=RegisterIServer
+hard-parentheses	grpc.registration-gap	register=RegisterAServer
+hard-parentheses	grpc.registration-gap	register=RegisterBServer
+hard-parentheses	grpc.registration-gap	register=RegisterHServer
+hard-receivers	grpc.handler	register=RegisterAServer	type=server
+hard-receivers	grpc.handler	register=RegisterCServer	type=server
+hard-receivers	grpc.handler	register=RegisterDServer	type=server
+hard-receivers	grpc.handler	register=RegisterFServer	type=server
+hard-receivers	grpc.handler	register=RegisterJServer	type=server
+hard-receivers	grpc.handler-gap	register=RegisterBServer
+hard-receivers	grpc.handler-gap	register=RegisterEServer
+hard-receivers	grpc.handler-gap	register=RegisterGServer
+hard-receivers	grpc.handler-gap	register=RegisterHServer
+hard-receivers	grpc.handler-gap	register=RegisterIServer
+hard-receivers	grpc.handler-gap	register=RegisterKServer
+hard-receivers	grpc.registration	package=pb	register=RegisterAServer
+hard-receivers	grpc.registration	package=pb	register=RegisterBServer
+hard-receivers	grpc.registration	package=pb	register=RegisterCServer
+hard-receivers	grpc.registration	package=pb	register=RegisterDServer
+hard-receivers	grpc.registration	package=pb	register=RegisterEServer
+hard-receivers	grpc.registration	package=pb	register=RegisterFServer
+hard-receivers	grpc.registration	package=pb	register=RegisterGServer
+hard-receivers	grpc.registration	package=pb	register=RegisterHServer
+hard-receivers	grpc.registration	package=pb	register=RegisterIServer
+hard-receivers	grpc.registration	package=pb	register=RegisterJServer
+hard-receivers	grpc.registration	package=pb	register=RegisterKServer
+hard-register-types	grpc.registration-gap	register=RegisterValueServer
+hard-service	go.method	package=main	type=ordersServer	method=Place
+hard-service	go.method	package=main	type=ordersServer	method=Watch
+hard-service	grpc.handler	register=RegisterOrdersServer	type=ordersServer
+hard-service	grpc.handler-gap	register=RegisterHealthServer
+hard-service	grpc.registration	package=healthpb	register=RegisterHealthServer
+hard-service	grpc.registration	package=orderspb	register=RegisterOrdersServer
+hard-service-test	go.method	package=main	type=fakeStock	method=Reserve
+hard-service-test	grpc.handler	register=RegisterOrdersServer	type=ordersServer
+hard-service-test	grpc.handler-gap	register=RegisterStockServer
+hard-service-test	grpc.registration	package=orderspb	register=RegisterOrdersServer
+hard-service-test	grpc.registration	package=orderspb	register=RegisterStockServer
+hard-shadowed-package	grpc.handler	register=RegisterAServer	type=server
+hard-shadowed-package	grpc.handler	register=RegisterBServer	package=stock	type=Impl
+hard-shadowed-package	grpc.handler	register=RegisterFServer	package=pb	type=Impl
+hard-shadowed-package	grpc.handler	register=RegisterGServer	package=pb	type=Impl
+hard-shadowed-package	grpc.handler-gap	register=RegisterCServer
+hard-shadowed-package	grpc.handler-gap	register=RegisterDServer
+hard-shadowed-package	grpc.handler-gap	register=RegisterEServer
+hard-shadowed-package	grpc.registration	package=stock	register=RegisterBServer
+hard-shadowed-package	grpc.registration	package=stock	register=RegisterEServer
+hard-shadowed-package	grpc.registration	package=stock	register=RegisterFServer
+hard-shadowed-package	grpc.registration	register=RegisterDServer
+hard-shadowed-package	grpc.registration-gap	register=RegisterAServer
+hard-shadowed-package	grpc.registration-gap	register=RegisterCServer
+hard-shadowed-package	grpc.registration-gap	register=RegisterGServer
+hard-spread	grpc.handler	register=RegisterDServer	type=servers
+hard-spread	grpc.handler-gap	register=RegisterAServer
+hard-spread	grpc.handler-gap	register=RegisterBServer
+hard-spread	grpc.handler-gap	register=RegisterCServer
+hard-spread	grpc.registration	package=pb	register=RegisterAServer
+hard-spread	grpc.registration	package=pb	register=RegisterBServer
+hard-spread	grpc.registration	package=pb	register=RegisterDServer
+hard-spread	grpc.registration	register=RegisterCServer
+hard-spread-spaced	grpc.handler	register=RegisterCServer	type=servers
+hard-spread-spaced	grpc.handler-gap	register=RegisterAServer
+hard-spread-spaced	grpc.handler-gap	register=RegisterBServer
+hard-spread-spaced	grpc.registration	package=pb	register=RegisterAServer
+hard-spread-spaced	grpc.registration	package=pb	register=RegisterBServer
+hard-spread-spaced	grpc.registration	package=pb	register=RegisterCServer
+hard-top-level	grpc.handler	register=RegisterBServer	type=server
+hard-top-level	grpc.handler	register=RegisterCServer	package=copy	type=Impl
+hard-top-level	grpc.handler-gap	register=RegisterAServer
+hard-top-level	grpc.handler-gap	register=RegisterDServer
+hard-top-level	grpc.handler-gap	register=RegisterEServer
+hard-top-level	grpc.registration	package=copy	register=RegisterCServer
+hard-top-level	grpc.registration	package=pb	register=RegisterAServer
+hard-top-level	grpc.registration	package=pb	register=RegisterDServer
+hard-top-level	grpc.registration	package=pb	register=RegisterEServer
+hard-top-level	grpc.registration-gap	register=RegisterBServer
+hard-unicode	grpc.handler	register=RegisterÅServer	type=сервер
+hard-unicode	grpc.handler	register=RegisterЗаказServer	type=сервер
+hard-unicode	grpc.handler-gap	register=RegisterBServer
+hard-unicode	grpc.registration	package=pb	register=RegisterBServer
+hard-unicode	grpc.registration	package=pb	register=RegisterÅServer
+hard-unicode	grpc.registration	package=pb	register=RegisterЗаказServer
+hard-values	grpc.handler	register=RegisterCServer	type=server
+hard-values	grpc.handler	register=RegisterDServer	type=server
+hard-values	grpc.handler	register=RegisterEServer	type=server
+hard-values	grpc.handler	register=RegisterFServer	type=server
+hard-values	grpc.handler-gap	register=RegisterIServer
+hard-values	grpc.registration	package=pb	register=RegisterEServer
+hard-values	grpc.registration	package=pb	register=RegisterFServer
+hard-values	grpc.registration	package=pb	register=RegisterIServer
+hard-values	grpc.registration-gap	register=RegisterAServer
+hard-values	grpc.registration-gap	register=RegisterBServer
+hard-values	grpc.registration-gap	register=RegisterCServer
+hard-values	grpc.registration-gap	register=RegisterDServer
+hard-values	grpc.registration-gap	register=RegisterGServer
+hard-values	grpc.registration-gap	register=RegisterHServer
+hard-values	grpc.registration-gap	register=RegisterService
+hard-variable-forms	grpc.handler	register=RegisterFServer	type=server
+hard-variable-forms	grpc.handler	register=RegisterJServer	package=pb	type=Impl
+hard-variable-forms	grpc.handler-gap	register=RegisterAServer
+hard-variable-forms	grpc.handler-gap	register=RegisterBServer
+hard-variable-forms	grpc.handler-gap	register=RegisterCServer
+hard-variable-forms	grpc.handler-gap	register=RegisterDServer
+hard-variable-forms	grpc.handler-gap	register=RegisterEServer
+hard-variable-forms	grpc.handler-gap	register=RegisterGServer
+hard-variable-forms	grpc.handler-gap	register=RegisterHServer
+hard-variable-forms	grpc.handler-gap	register=RegisterIServer
+hard-variable-forms	grpc.handler-gap	register=RegisterKServer
+hard-variable-forms	grpc.handler-gap	register=RegisterLServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterAServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterBServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterCServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterDServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterEServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterFServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterGServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterHServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterIServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterJServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterKServer
+hard-variable-forms	grpc.registration	package=pb	register=RegisterLServer

@@ -1,0 +1,44 @@
+name = "mitos-cli"
+defaultTargets = ["mitos"]
+testDriver = "«mitos-cli-test»"
+requiresModuleSystem = true
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+
+[[lean_lib]]
+name = "Mitos"
+globs = ["Mitos.+"]
+
+# What the program carries. Without these rows Lake would not see that one of them changed.
+[[input_dir]]
+name = "readers"
+path = "readers"
+
+[[input_dir]]
+name = "wiring"
+path = "wiring"
+
+[[input_dir]]
+name = "skills"
+path = "skills"
+
+[[lean_lib]]
+name = "Cli"
+globs = ["Cli.+"]
+needs = ["readers", "wiring", "skills"]
+
+[[lean_exe]]
+name = "mitos"
+root = "Main"
+
+# `lake --dir cli test`. The suites run the program, so it is built first.
+[[lean_lib]]
+name = "CliTest"
+globs = ["CliTest.+"]
+
+[[lean_exe]]
+name = "mitos-cli-test"
+root = "CliTest.Main"
+needs = ["mitos"]

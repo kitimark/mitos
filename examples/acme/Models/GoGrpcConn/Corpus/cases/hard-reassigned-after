@@ -1,0 +1,66 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func after(ctx C, all []*grpc.ClientConn, ch chan *grpc.ClientConn, slow bool) {
+	a, err := grpc.NewClient(os.Getenv("A_ADDR"))
+	check(err)
+	a = all[0]
+	pb.NewAClient(a).Get(ctx)
+
+	b, err := grpc.NewClient(os.Getenv("B_ADDR"))
+	check(err)
+	pb.NewBClient(b).Get(ctx)
+	b = all[0]
+
+	c, err := grpc.NewClient(os.Getenv("C_ADDR"))
+	if err != nil {
+		c, err = grpc.NewClient(os.Getenv("C_BACKUP_ADDR"))
+	}
+	check(err)
+	pb.NewCClient(c).Get(ctx)
+
+	d, err := grpc.NewClient(os.Getenv("D_ADDR"))
+	check(err)
+	select {
+	case d = <-ch:
+	default:
+	}
+	pb.NewDClient(d).Get(ctx)
+
+	e, err := grpc.NewClient(os.Getenv("E_ADDR"))
+	check(err)
+	pb.NewEClient(e).Get(ctx)
+	e, more := <-ch
+	pb.NewELateClient(e).Get(ctx)
+
+	f, err := grpc.NewClient(os.Getenv("F_ADDR"))
+	check(err)
+	pb.NewFClient(f).Get(ctx)
+	switch f = all[1]; {
+	}
+
+	g, err := grpc.NewClient(os.Getenv("G1_ADDR"))
+	check(err)
+	pb.NewG1Client(g).Get(ctx)
+	g, again := grpc.NewClient(os.Getenv("G2_ADDR"))
+	check(again)
+	pb.NewG2Client(g).Get(ctx)
+
+	h, err := grpc.NewClient(os.Getenv("H_ADDR"))
+	check(err)
+	pb.NewHClient(h).Get(ctx)
+	_, (h) = more, nil
+
+	i, err := grpc.NewClient(os.Getenv("I_ADDR"))
+	check(err)
+	pb.NewIClient(i).Get(ctx)
+	if i == nil || i != all[2] {
+		all[0], i.Name = i, "i"
+	}
+}

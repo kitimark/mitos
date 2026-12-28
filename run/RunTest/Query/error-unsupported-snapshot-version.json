@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "error": {
+    "code": "unsupported_snapshot_version",
+    "message": "Rebuild the snapshot from the pinned repositories."
+  }
+}

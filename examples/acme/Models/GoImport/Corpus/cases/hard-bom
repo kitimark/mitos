@@ -1,0 +1,5 @@
+﻿package p
+
+import "errors"
+
+var E = errors.New("e")

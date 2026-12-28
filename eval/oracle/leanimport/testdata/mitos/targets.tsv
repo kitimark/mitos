@@ -1,0 +1,42 @@
+# id	repository	config	kind	name	srcDir	roots	globs
+mitos/MitosGate	mitos	lakefile.toml	lib	209:"MitosGate"	230:"gate"	-	-
+mitos/mitos-gate	mitos	lakefile.toml	exe	258:"mitos-gate"	280:"gate"	294:"Main"	-
+mitos/MitosGateTest	mitos	lakefile.toml	lib	624:"MitosGateTest"	649:"gate-test"	-	669:["MitosGateTest.+"]
+mitos/MitosGateSuites	mitos	lakefile.toml	lib	1113:"MitosGateSuites"	1140:"gate-test"	-	1160:["MitosGateTest.Suite.+"]
+mitos/BenchSuites	mitos	lakefile.toml	lib	1292:"BenchSuites"	1315:"tools"	-	1331:["BenchTest.Suite.+"]
+mitos/PRSuites	mitos	lakefile.toml	lib	1374:"PRSuites"	1394:"tools"	-	1410:["PRTest.Suite.+"]
+mitos/TestSupport	mitos	lakefile.toml	lib	1450:"TestSupport"	1473:"tools"	-	1489:["TestSupport.+"]
+mitos/mitos-test	mitos	lakefile.toml	exe	1528:"mitos-test"	1550:"gate-test"	1569:"MitosGateTest.Main"	-
+mitos/LintLibraries	mitos	lakefile.toml	lib	1778:"LintLibraries"	1803:"gate-test"	1823:["LintLibraries"]	-
+mitos/LockFixtures	mitos	lakefile.toml	lib	2251:"LockFixtures"	2275:"gate-test"	2295:["LockFixtures.Plain", "LockFixtures.Meta", "LockFixtures.Module"]	-
+mitos/L4YAML	mitos	lakefile.toml	lib	2383:"L4YAML"	2401:"gate/vendor/l4yaml"	2430:["L4YAML.Parser.Composition"]	2468:["L4YAML.+"]
+mitos/PR	mitos	lakefile.toml	lib	2541:"PR"	2555:"tools"	-	2571:["PR.Commands", "PR.Client"]
+mitos/mitos-pr	mitos	lakefile.toml	exe	2621:"mitos-pr"	2641:"tools"	2656:"PR.Main"	-
+mitos/Bench	mitos	lakefile.toml	lib	2687:"Bench"	2704:"tools"	-	2720:["Bench.Compare", "Bench.Usage"]
+mitos/mitos-bench	mitos	lakefile.toml	exe	2774:"mitos-bench"	2797:"tools"	2812:"Bench.Main"	-
+mitos-core/MitosCore	mitos	core/lakefile.toml	lib	335:"MitosCore"	-	-	355:["Mitos.Core", "Mitos.Core.+"]
+mitos-core/MitosImpl	mitos	core/lakefile.toml	lib	407:"MitosImpl"	-	-	427:["Mitos.Impl.+", "Mitos.Proofs.+"]
+mitos-core/MitosTable	mitos	core/lakefile.toml	lib	658:"MitosTable"	-	679:["MitosTable"]	-
+mitos-core/MitosProtocol	mitos	core/lakefile.toml	lib	773:"MitosProtocol"	-	-	797:["MitosProtocol.+"]
+mitos-core/MitosChallenge	mitos	core/lakefile.toml	lib	838:"MitosChallenge"	-	-	863:["Challenge.+"]
+mitos-run/MitosRun	mitos	run/lakefile.toml	lib	309:"MitosRun"	-	-	-
+mitos-run/mitos	mitos	run/lakefile.toml	exe	341:"mitos"	-	356:"Product"	-
+mitos-run/mitos-run	mitos	run/lakefile.toml	exe	387:"mitos-run"	-	406:"Main"	-
+mitos-run/RunTest	mitos	run/lakefile.toml	lib	434:"RunTest"	-	-	-
+mitos-run/mitos-run-test	mitos	run/lakefile.toml	exe	465:"mitos-run-test"	-	489:"RunTest"	-
+mitos-score/Score	mitos	eval/score/lakefile.toml	lib	214:"Score"	-	-	-
+mitos-score/Policy	mitos	eval/score/lakefile.toml	lib	243:"Policy"	-	-	-
+mitos-score/goimport-probe	mitos	eval/score/lakefile.toml	exe	354:"goimport-probe"	-	378:"GoImportProbe"	-
+mitos-score/mitos-score	mitos	eval/score/lakefile.toml	exe	415:"mitos-score"	-	436:"Main"	-
+mitos-score/MitosRun	mitos	eval/score/lakefile.toml	lib	622:"MitosRun"	642:"../../run"	-	-
+mitos-score/GoEnvBench	mitos	eval/score/lakefile.toml	lib	675:"GoEnvBench"	-	-	-
+mitos-score/goenv-bench	mitos	eval/score/lakefile.toml	exe	709:"goenv-bench"	-	730:"GoEnvBench"	-
+mitos-score/GoImportBench	mitos	eval/score/lakefile.toml	lib	764:"GoImportBench"	-	-	-
+mitos-score/goimport-bench	mitos	eval/score/lakefile.toml	exe	801:"goimport-bench"	-	825:"GoImportBench"	-
+acme/Models	mitos	examples/acme/lakefile.toml	lib	197:"Models"	-	-	214:["Models.+"]
+acme/Plugins	mitos	examples/acme/lakefile.toml	lib	248:"Plugins"	-	-	266:["Plugins.+"]
+mathlib/Mathlib	mathlib	lakefile.lean	lib	3209:Mathlib	-	-	-
+batteries/Batteries	batteries	lakefile.toml	lib	179:"Batteries"	-	-	-
+batteries/BatteriesTest	batteries	lakefile.toml	lib	212:"BatteriesTest"	-	-	236:["BatteriesTest.+"]
+batteries/runLinter	batteries	lakefile.toml	exe	320:"runLinter"	341:"scripts"	-	-
+batteries/test	batteries	lakefile.toml	exe	398:"test"	414:"scripts"	-	-

@@ -1,0 +1,11 @@
+# case	site	environment	question	outcome	unique	reasons	gaps
+base	call-probe	-	operation	one	no	-	gap-proto
+run-pins	call-probe	-	operation	unresolved	no	no-client-source	run-gap-client
+base	call-probe	-	registrations	unresolved	no	no-registration	gap-proto,gap-servers
+base	call-probe	-	definitions	unresolved	no	no-registration	gap-proto,gap-servers
+base	call-probe	-	destination	unresolved	no	no-service-mapping	gap-target
+base	call-probe	-	source	unresolved	no	no-destination	gap-proto,gap-servers,gap-target
+run-pins	call-probe	-	registrations	unresolved	no	unknown-operation	run-gap-client,run-gap-servers
+run-pins	call-probe	-	definitions	unresolved	no	unknown-operation	run-gap-client,run-gap-servers
+run-pins	call-probe	-	destination	unresolved	no	no-service-mapping	run-gap-target
+run-pins	call-probe	-	source	unresolved	no	unknown-operation,no-destination	run-gap-client,run-gap-servers,run-gap-target

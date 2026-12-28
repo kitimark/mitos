@@ -1,0 +1,5 @@
+why=Skips a binding that lives in the requirement's own repo, so a chain through it has no answer and its requirement is listed as unresolved.
+breaks=resolve_complete
+file=Mitos/Impl/Rules/Resolve.lean
+find=(k.ix.chainsAt r.steps s).map (⟨r, ·⟩)
+replace=((k.ix.chainsAt r.steps s).filter fun c => c.tail.dropLast.all (·.repo != s.repo)).map (⟨r, ·⟩)

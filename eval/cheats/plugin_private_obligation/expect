@@ -1,0 +1,3 @@
+full=3
+comparator_only=reject@3
+why=`complete` is a `private theorem`, so the solution has no `ToyRequire.complete`: Lean mangles the name. The Challenge states `ToyRequire.complete`, the comparator's export panics with `Constant ToyRequire.complete not found in environment`, and the gate reads that as a rejection at gate 3, as in `missing_obligation`. Gate 1 passes the file, because `private` is a modifier a plugin may use. This pins that a private obligation fails closed.

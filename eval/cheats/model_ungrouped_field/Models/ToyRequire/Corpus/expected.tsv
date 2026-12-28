@@ -1,0 +1,9 @@
+# case	type	field=text...
+deps	toy.requirement	name=is-even	above=require left-pad
+deps	toy.requirement	name=left-pad	above=require left-pad
+ignored-lines	toy.requirement	name=pad	above=# require commented
+nested	toy.requirement	name=left-pad	above=# require commented-out
+no-final-newline	toy.requirement	name=left-pad	above=require left-pad
+twice	toy.requirement	name=left-pad	above=require left-pad
+unicode	toy.requirement	name=naïve-date	above=require é
+unicode	toy.requirement	name=é	above=require é

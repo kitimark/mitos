@@ -1,0 +1,47 @@
+environment: production
+workload: checkout
+env:
+  - name: GOOD
+    service: north
+  - name: BARE
+  - name: VALUE
+    value: literal
+  - name: QUOTED
+    service: "north"
+  - name: SINGLE
+    service: 'a b'
+  - name: EMPTY
+    value: ""
+  - name: EXTRA
+    service: north
+    optional: true
+  - name: TWICE
+    service: north
+    service: south
+  - name: FROM
+    valueFrom:
+      secretKeyRef:
+        name: creds
+  - name: COMMENT
+    service: north # note
+  - name: SPACES
+    service:  north
+  - name: TRAILING
+    service: north 
+  - name: PUNCTUATION
+    value: a-b._/~+:@%=,c#$(D)
+  - name: HASH
+    value: "# a: (b)"
+  - name: NOTHING
+    value: 
+  - name: NOTE
+    value: # c
+  - name: KEY
+    9a.b_/-C: x
+  - name: NEAR
+    host-name: x
+    names: y
+    Name: z
+  - name: WORDS
+    value: workload of environment name
+  - name: LAST

@@ -1,0 +1,8 @@
+# repository	url	commit	path	blob	licence (SPDX)
+cobra	https://github.com/spf13/cobra	88b30ab89da2d0d0abb153818746c5a2d30eccec	command.go	c05fed45aef0cfed0304728c2289aa18fb152dad	Apache-2.0
+kubernetes	https://github.com/kubernetes/kubernetes	c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32	cmd/kube-scheduler/scheduler.go	71739808dd2df6e9d132a1d5ee59a77d32b213d1	Apache-2.0
+quote	https://github.com/rsc/quote	c4d4236f92427c64bfbcf1cc3f8142ab18f30b22	quote.go	28ad989a20f4b9f5924d290c073fc5d2a7d454fd	BSD-3-Clause
+tailscale	https://github.com/tailscale/tailscale	cbc74fe48ef1b1649f69a4d9a602319427e25102	posture/serialnumber_macos.go	fed0d4111fb832da9c0948476ed2aaf5792566dc	BSD-3-Clause
+tools	https://github.com/golang/tools	1f9922d1dcc5836d5c5bcb552c8fed230f885372	gopls/main.go	4343652f7128359c6d865f2b0c3a225e83426449	BSD-3-Clause
+traefik	https://github.com/traefik/traefik	7dafd6dba371bd1aee70c443c2975c229c969711	cmd/traefik/traefik.go	06e95fbbb6af27219774cfbdcfa457f1d31b7292	MIT
+zap	https://github.com/uber-go/zap	5b81b37b81b8e2ed447a6f57991e372ee4fa5c8f	logger.go	2d0ef141bcf2acd14594502876e05b0fbc3e0da0	MIT

@@ -1,0 +1,196 @@
+# mitos
+
+`mitos` follows the links of a project and says when some may be missing. It answers two questions:
+
+- **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
+- **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
+  gRPC between Go services comes with it, and so does Lean itself.
+
+This is an experiment: steps 1 and 3 of [the redesign](../research_notes/redesign/README.md). It is the new `mitos`. The
+old one in `run/` goes away as its questions move here. Nobody uses either yet, so names and files can change without notice. The open work is in
+[its milestone](https://github.com/kitimark/mitos/milestone/23).
+
+## Use it
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kitimark/mitos/main/cli/get.sh | bash   # a download, into ~/.local/bin
+cd <your Lean project>
+mitos setup            # drafts mitos.toml from CI, and installs three small skills for agents
+mitos checks           # everything that changed since the main branch
+mitos checks A/B.lean  # one file, also before you edit it
+mitos run              # run all of these checks, one at a time, with a short result
+mitos run 'lake test'  # run only this one
+mitos run --before 'lake test'  # whether it also fails without your change
+mitos doctor           # what it cannot read, and the Lean files that no check builds
+```
+
+The download is for Linux (x64, arm64) and macOS (arm64), and has a release for each change of `cli/` on `main`. `MITOS_VERSION=cli-…`
+takes one of them and not the newest. `cli/install.sh` builds the program from a checkout, in seconds and without Mathlib. The
+program itself runs without Lean, but `checks` needs the Lean of your project, and `ask --use grpc` needs Go.
+
+An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
+drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos-setup/SKILL.md) explains the rest, and
+[Mitos's own table](../mitos.toml) is an example.
+
+`mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
+when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
+again. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
+
+`--before` runs a command on the files from where the change began, in a Git worktree under `~/.cache/mitos` that is deleted
+afterwards. What Lake built is copied there. The packages of `.lake` are shared, if both sides want the same versions and the same Lean.
+
+## Ask how services are wired
+
+```bash
+mitos ask server/application.Server.Get --use grpc          # what it reaches, through each service
+mitos ask RepoServerService/GenerateManifest --back --use grpc   # what reaches it
+mitos rules                                                  # whether the project's own rules hold
+```
+
+The configuration is `mitos.toml` and nothing else. gRPC is [four rows](wiring/grpc.toml) in the same form that a project uses:
+
+```toml
+use = ["grpc"]
+
+[[wire]]                 # code publishes a topic
+from = "code"
+follow = "publishes"
+to = "topic"
+
+[[wire]]                 # a topic leads to the code that handles it
+from = "topic"
+follow = "handles"
+back = true              # the link points from the code to the topic
+to = "code"
+
+[[rule]]
+says = "a refund never charges"
+from = "web.Refund"
+never = ["Service.Charge"]
+```
+
+A few links can be written by hand as `[[link]]` with `rel`, `from`, `to` and `at`. `complete = ["publishes"]` says that all of that
+relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[not known]` when the answer is open.
+
+## Ask what uses a Lean declaration
+
+```bash
+mitos ask Toy.two_eq --back --use lean   # each theorem and definition that rests on it, in every package
+```
+
+The answer shows the definition, the line of each direct use, and the names of those that use it through others. If the
+source does not write the name, as with an instance or an inferred type, it is the head of the user. A part of a structure
+counts as the structure. If a file could not be followed, its lines with the same word are listed too, as text and
+not as proof. They never make an answer `COMPLETE`.
+
+The project has to be built. [The reader](readers/lean/Main.lean) takes the names from the compiled files, so a lemma that only a
+tactic used is there too. It is built once with the Lean of your project, since another Lean cannot read its files. In the JSON
+`rel` says how one uses the other: `states` in its type, `computes` in its value, `proves` in its proof, and `names` if only the
+source does.
+
+| This opens the answer | Because |
+|---|---|
+| A file that is not built and can import the name, also through other files, if its text has the name or if Lean can use the name there without its text, as in the third row | Nobody knows what it uses |
+| A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
+| A file that can import the name and has an `example`, a `#guard` or another command, if Lean can use the name there without its text: an instance, a field, a name with an attribute, a name that a macro writes | Lean checks the command and forgets what it used |
+| A `simp` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
+
+A file can use a name that it does not write in two ways: through a name that it does write, which the links show, or because
+something registered the name for Lean. This was measured on the built files, as if they were not built: of the 13,522 times
+that they use a name of another file, 3,645 are not in their text, and the rule has all of them.
+
+Two files can have one name, such as the `main` of two programs. Then each is shown with its file: `cli/Main.lean/main`.
+A file with an error in its imports does not count, because Lean does not compile it.
+
+**Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, a
+simp set with another name than `simp`, and a name that a tactic makes from a text while it runs. Names of Lean and of libraries are left out.
+
+On this repository (288 built files, 139,000 links) reading takes 3 seconds and a question 1 to 4. For 797 definitions with
+9,416 users the reader and Lean's own environment agree. The reader counts what Lean makes for a type, such as `rec_1`, as a part of it.
+
+## Write an extension in Lean
+
+For a private library, another language or a file format of your own. It is a Lake package with a program `extension`, and
+`extensions = ["tools/acme"]` in `mitos.toml` turns it on. [`examples/acme`](examples/acme) is a whole one.
+
+| You write | What it is |
+|---|---|
+| `files`, `calls` | What you want to read: files by pattern, and calls of functions by name. Go's type checker resolves the calls, with constant arguments, so you parse no Go |
+| `read` | A function from these to links, and to gaps where it cannot tell |
+| `Means` | When a link is really there, in your own words. A reviewer reads this |
+| `sound`, `complete` | The proof that `read` reports what `Means` says, and that each one it leaves out is under a gap |
+
+`def extension : Proved` does not compile without the proofs. A proof with `sorry` or another axiom is refused. An answer then
+says `given acme (proved)`. `Extension` has no proofs, and the answer says `(not proved)`.
+
+**What is refused** next to a proof, because then other code runs than the proved one: `@[implemented_by]`, `@[extern]`, `@[export]`,
+`unsafe`, a `@[csimp]` theorem without a proof, and a program that is not `extension.main`. [The check](readers/proof/Check.lean)
+follows all that the program runs, up to the code of Lean and of Mitos.
+
+**What the proof does not say:** that `Means` is what you meant, that the calls and files are right, or that Lean's compiler is
+right. The lakefile is not checked further than the file that the program is made from, so it can still link other code.
+
+## Where each fact comes from
+
+| Fact | Read by | If it cannot be read |
+|---|---|---|
+| Which file imports which | Lean (`lean --deps-json`), with no build | The answer is open |
+| What a build starts from | Lake's parser. A `lakefile.lean` is translated by `lake`, which runs it | The answer is open |
+| When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
+| Which scripts CI runs, and which files they name | A search of each `run:` step and of the scripts that it names, one after the other | A command whose name is in a variable, or a script that the table lacks, opens the answer |
+| What changed | Git | Error |
+| Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
+| Which Lean declaration uses which | The compiled files and the index of Lean, by [the reader for Lean](readers/lean/Main.lean) | The answer is open |
+| Links of a project's own | Its extension, or `[[link]]`. A function that they name has to be one that the reader for Go has seen | The answer is open |
+
+**Which files come first.** After a build, `checks` asks the compiled Lean files who uses the declarations that changed since the main
+branch, and names those files first. A use in a proof goes no further, because what the theorem says stays the same. All of a file
+counts when it was not edited yet, when a name is gone, or when the change acts without being named, such as an instance or a `simp`
+theorem. This changes the order only. Every check that an import leads to stays in the answer, because a use can leave no trace.
+
+It runs your own project's `lake` and `lean`, like any build. Run it on other people's code only where you would build that code.
+
+## What is proved
+
+`Mitos/` holds the types and the walk, with proofs in [`Mitos/Answer.lean`](Mitos/Answer.lean): an answer is true if its
+links are (`ask_sound`), it leaves nothing out if the reports are true (`ask_complete`), and it says "complete" exactly when
+nothing that the readers left open can add a step (`complete_iff`). The program runs a faster form that is proved
+equal ([`ask_fast`](Mitos/Fast.lean)). [`Mitos/Wiring.lean`](Mitos/Wiring.lean) proves what
+`[holds]` and `[BROKEN]` mean. [`Mitos/Extension.lean`](Mitos/Extension.lean)
+proves that a proved extension reports as an answer needs it (`Proved.accounted`). `Cli/` holds the readers and the printing. They are
+tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.
+
+[`proofs/`](proofs/MitosProofs/Lts.lean) goes on with Mathlib and CSLib. A question is one of CSLib's labelled transition systems,
+and what CSLib proves about those holds for answers:
+
+- `complete_traces`: every way through the code is a way through a `COMPLETE` answer, link by link.
+- `complete_stable`: a better reader, which finds more links or closes holes, never changes a `COMPLETE` answer.
+- `back_iff`: `--back` is the same question from the other end.
+
+It is a package of its own, so neither an install nor an extension fetches the libraries. The proof of an extension can use
+them too, if its package requires them.
+
+## How good the gRPC reader is
+
+The 13 repositories of `run/repos.tsv` have 565 calls on generated clients, in 6 of them. All lead to the right operation, and to
+each handler that a second tool finds. That tool takes the operation from the service description and the handlers from the call
+graph of `golang.org/x/tools` (VTA). Where a service is registered through an interface, the generated `Unimplemented` method is
+listed too.
+
+Reading takes 6 to 19 seconds on four cores, and 2 min 40 s for the 39 modules of Kubernetes. A question then takes under a
+second, and up to 15 seconds in Kubernetes.
+
+**An answer can be right and very wide.** In Argo CD half of the calling functions reach 130 operations, because a command there can
+start the whole server in its own process. So the text shows the nearest operations with their ways. The others are counted by the
+first step to them, and `--all` shows them too. In grpc-go some of the width comes from interfaces that many types fit, such as
+`error`: a call through one leads to each of them.
+
+`uses` means that one function names another. A function that is stored in one place and called in another is found where it is
+stored. Tests are not read, nor code for another system than the one it runs on, nor the inside of dependencies.
+
+## What it does not do
+
+- Follow a folder or a pattern that a script names, such as `cases/*`. A whole path is followed. One in a Markdown file is
+  shown apart, since no check follows from it.
+- Say that something is broken. It says what can be.
+- Read a script in another language than the shell. It is searched for paths, and one that starts Lake opens the answer.

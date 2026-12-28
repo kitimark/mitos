@@ -1,0 +1,36 @@
+package p
+
+import "example.test/a/pb"
+
+func f(ctx C, conn D) A {
+	a := pb.NewAClient(conn)
+	a.Get(ctx)
+	run(a)
+
+	b := pb.NewBClient(conn)
+	b.Get(ctx)
+	run(b.Put)
+
+	c := pb.NewCClient(conn)
+	c.Get(ctx)
+	c.inner.Hidden(ctx)
+
+	d := pb.NewDClient(conn)
+	if d != nil {
+		d.Get(ctx)
+	}
+
+	e := pb.NewEClient(conn)
+	_ = e
+
+	g := pb.NewGClient(conn)
+	(g).Get(ctx)
+
+	h := pb.NewHClient(conn)
+	(h.Get)(ctx)
+
+	i := pb.NewIClient(conn)
+	i.Get(ctx).Header()
+
+	return pb.NewJClient(conn)
+}

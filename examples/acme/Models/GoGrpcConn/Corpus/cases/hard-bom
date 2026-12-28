@@ -1,0 +1,16 @@
+﻿package main
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func main() {
+	conn, err := grpc.NewClient(os.Getenv("SHOP_ADDR"))
+	if err != nil {
+		os.Exit(1)
+	}
+	pb.NewShopClient(conn)
+}

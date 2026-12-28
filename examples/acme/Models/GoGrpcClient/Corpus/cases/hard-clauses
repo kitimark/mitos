@@ -1,0 +1,35 @@
+package p
+
+import "example.test/shop/pb"
+
+func pick(ctx C, conn D, kind string, done chan struct{}, v any) {
+	switch kind {
+	case "a":
+		c := pb.NewAClient(conn)
+		c.Get(ctx)
+		fallthrough
+	case "b":
+		c := pb.NewBClient(conn)
+		c.Get(ctx)
+	default:
+		c := pb.NewCClient(conn)
+		defer c.Close(ctx)
+	}
+	switch c := v.(type) {
+	case int:
+		use(c)
+	case string:
+		{
+			c := pb.NewDClient(conn)
+			c.Get(ctx)
+		}
+		use(c)
+	}
+	select {
+	case <-done:
+		c := pb.NewEClient(conn)
+		c.Get(ctx)
+	case c := <-clients:
+		c.Received(ctx)
+	}
+}

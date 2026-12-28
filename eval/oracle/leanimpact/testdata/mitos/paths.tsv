@@ -1,0 +1,13 @@
+# context	view	of	from	imports
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-1,listbasic-1
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-2,listnodup-1,listbasic-1
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-1,listbasic-1
+run	base	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-2,listnodup-1,listbasic-1
+run	route-1	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-2,listnodup-1,listbasic-1
+run	route-1	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-1,listbasic-1
+run	route-1	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-2,listnodup-1,listbasic-1
+run	route-2	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-1,listbasic-1
+run	route-2	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-2,listnodup-1,listbasic-1
+run	route-3	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-2,listnodup-1,listbasic-1
+run	no-nodup	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-1,listbasic-1
+run	no-nodup	batteries/Batteries/Data/List/Lemmas.lean	mitos/run/MitosRun/Tables.lean	tables-4,table-1,listbasic-1

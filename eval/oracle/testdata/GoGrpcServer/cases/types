@@ -1,0 +1,28 @@
+package p
+
+import "example.test/a/pb"
+
+type RegisterAServer(struct{})
+
+type embeds struct {
+	RegisterAServer
+	*pb.RegisterBServer
+	field RegisterCServer
+}
+
+type all interface {
+	~*RegisterOneServer | RegisterTwoServer
+	pb.RegisterDServer
+}
+
+func f(a RegisterEServer, b ...*pb.RegisterFServer) (RegisterGServer, error) {
+	var c [2]RegisterHServer = [2]RegisterHServer{}
+	d := map[RegisterIServer]chan (pb.RegisterJServer){}
+	switch v.(type) {
+	case RegisterKServer, *pb.RegisterLServer:
+	}
+	use(v.(RegisterMServer), RegisterNServer{}, new(RegisterOServer), box[RegisterPServer]{}, c, d)
+	use(RegisterAServer(v), (*RegisterQServer)(nil), pair[RegisterRServer, pb.RegisterSServer](v))
+	use(RegisterTServer.Method, RegisterUServer[int]{}, make(pb.RegisterVServer))
+	return a, nil
+}

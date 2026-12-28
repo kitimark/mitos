@@ -1,0 +1,14 @@
+# case	path	repository	revision	licence (SPDX)
+hard-after-imports	after-imports.go	-	-	-
+hard-alias	alias.go	-	-	-
+hard-bom	bom.go	-	-	-
+hard-buildtag	buildtag.go	-	-	-
+hard-cgo	cgo.go	-	-	-
+hard-comments	comments.go	-	-	-
+hard-crlf	crlf.go	-	-	-
+hard-duplicate	duplicate.go	-	-	-
+hard-escape	escape.go	-	-	-
+hard-none	none.go	-	-	-
+hard-plain	plain.go	-	-	-
+hard-separators	separators.go	-	-	-
+hard-unicode	unicode.go	-	-	-

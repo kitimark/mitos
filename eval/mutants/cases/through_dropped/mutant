@@ -1,0 +1,5 @@
+why=Leaves the binding's repo out of a chain edge, so the edge reads as a direct one and impact analysis loses the binding.
+breaks=edges_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=through := c.tail.dropLast.map (·.repo)
+replace=through := []

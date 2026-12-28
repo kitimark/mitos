@@ -1,0 +1,14 @@
+# case	type	field=text...
+cli/pkg/iostreams/iostreams.go	go.env-read	key=GLAMOUR_STYLE
+cli/pkg/iostreams/iostreams.go	go.env-read	key=LESS
+cli/pkg/iostreams/iostreams.go	go.env-read	key=LV
+cli/pkg/iostreams/iostreams.go	go.env-read	key=PAGER
+cobra/completions.go	go.env-read	key=BASH_COMP_DEBUG_FILE
+kubernetes/cmd/kubelet/app/server.go	go.env-read	key=DISABLE_HTTP2
+kubernetes/cmd/kubelet/app/server.go	go.env-read	key=GOGC
+kubernetes/cmd/kubelet/app/server.go	go.env-read	key=GOMAXPROCS
+kubernetes/cmd/kubelet/app/server.go	go.env-read	key=GOTRACEBACK
+prometheus/cmd/prometheus/main.go	go.env-read	key=DEBUG
+tailscale/cmd/tailscaled/tailscaled.go	go.env-read	key=_NETSHELL_CHILD_
+tailscale/paths/paths.go	go.env-read	key=LocalAppData
+tailscale/paths/paths.go	go.env-read	key=ProgramData

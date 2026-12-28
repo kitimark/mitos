@@ -1,0 +1,40 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func serve(ctx C, backups []*grpc.ClientConn) {
+	conn, err := grpc.NewClient(os.Getenv("MAIN_ADDR"))
+	if err != nil {
+		conn := backups[0]
+		pb.NewBackupClient(conn).Get(ctx)
+		conn = backups[1]
+		pb.NewSecondClient(conn).Get(ctx)
+	}
+	for _, conn := range backups {
+		pb.NewEachClient(conn).Get(ctx)
+	}
+	func(conn *grpc.ClientConn) {
+		pb.NewParameterClient(conn).Get(ctx)
+	}(backups[2])
+	each := func() (conn *grpc.ClientConn) {
+		pb.NewResultClient(conn).Get(ctx)
+		return
+	}
+	if conn := each(); conn != nil {
+		pb.NewHeaderClient(conn).Get(ctx)
+	}
+	{
+		var conn = backups[3]
+		pb.NewVarClient(conn).Get(ctx)
+	}
+	{
+		type conn struct{ *grpc.ClientConn }
+		pb.NewTypeClient(conn{}).Get(ctx)
+	}
+	pb.NewMainClient(conn).Get(ctx)
+}

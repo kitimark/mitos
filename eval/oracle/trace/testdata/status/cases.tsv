@@ -1,0 +1,13 @@
+# case	sites	environments	layers	remove	skip	withdraw
+base	call-orders,call-payments	production,staging,development,-	-	-	-	-
+two-connections	call-live,call-shadow	production	two-connections	-	-	-
+no-binding	call-orders	production	-	deploy/production/checkout-env.yaml	-	-
+unknown-operation	invoke-dynamic	production	unknown-operation	-	-	-
+conflicting-target	call-orders	production	conflicting-target	-	-	-
+no-selected-registration	call-orders	production	-	status/cmd/north/main.go	-	-
+duplicate-binding	call-orders	production	duplicate-binding	-	-	-
+one-support-withdrawn	call-orders	production	duplicate-binding	-	-	bind-production
+all-support-withdrawn	call-orders	production	duplicate-binding	-	-	bind-production,bind-copy
+skipped-registration	call-orders	production	-	-	status/cmd/south/main.go	-
+skipped-binding	call-orders	production	conflicting-target	-	deploy/production/checkout-west.yaml	-
+unsupported-binding	call-orders	production	unsupported-binding	-	-	-

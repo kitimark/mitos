@@ -1,0 +1,16 @@
+package comments
+
+import "os"
+
+// os.Getenv("IN_LINE_COMMENT")
+
+/* os.Getenv("IN_BLOCK_COMMENT")
+ */
+
+var doc = "os.Getenv(\"IN_STRING\")"
+
+var raw = `os.Getenv("IN_RAW_STRING")`
+
+func read() string {
+	return os.Getenv("REAL_ONE") // os.Getenv("TRAILING_COMMENT")
+}

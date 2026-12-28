@@ -1,0 +1,16 @@
+package p
+
+import (
+	"example.test/a/client"
+	"example.test/go-real/v2"
+	other "example.test/c"
+)
+
+var client factory
+
+func f(ctx C, conn D) {
+	client.NewAClient(conn).Get(ctx)
+	real.NewBClient(conn).Get(ctx)
+	unknown.NewCClient(conn).Get(ctx)
+	other.NewDClient(conn).Get(ctx)
+}

@@ -1,0 +1,57 @@
+package p
+
+import (
+	"example.test/a/pb"
+	. "example.test/b"
+)
+
+type NewZClient struct{ C }
+
+type maker interface {
+	NewYClient(conn D) A
+}
+
+func NewXClient(conn D) A { return nil }
+
+func (m *made) NewWClient(conn D) A { return nil }
+
+var top = pb.NewTopClient(conn)
+
+func f(ctx C, conn D, m maker, s holder) {
+	var a = pb.NewAClient(conn)
+	a.Get(ctx)
+
+	var b A
+	b = pb.NewBClient(conn)
+	b.Get(ctx)
+
+	c, err := pb.NewCClient(conn), error(nil)
+	c.Get(ctx, err)
+
+	d := NewDClient(conn)
+	d.Get(ctx)
+	NewEClient(conn).Get(ctx)
+
+	g := s.pb.NewGClient(conn)
+	g.Get(ctx)
+
+	h := pb.NewHClient()
+	h.Get(ctx)
+	i := pb.NewIClient(conn, 1)
+	i.Get(ctx)
+	pb.NewClient(conn).Get(ctx)
+
+	use(pb.NewJClient, NewKClient, m.NewYClient)
+	(pb.NewLClient)(conn).Get(ctx)
+	pb.NewMClient[int](conn).Get(ctx)
+	(pb.NewNClient(conn)).Get(ctx)
+	o := (pb.NewOClient(conn))
+	o.Get(ctx)
+	use(pb.NewPClient(conn).Get)
+	pb.NewQClient(conn).inner.Get(ctx)
+
+	z := NewZClient(conn)
+	z.Get(ctx)
+	pb.NewRClient(pb.NewSClient(conn)).Get(ctx)
+	pb.NewÉClient(conn).Get(ctx)
+}

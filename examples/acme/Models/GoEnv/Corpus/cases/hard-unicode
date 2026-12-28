@@ -1,0 +1,12 @@
+package unicode
+
+import "os"
+
+func lire() []string {
+	é := "été"
+	return []string{é, os.Getenv("VARIABLE_ÉTÉ")}
+}
+
+func ü() (string, bool) {
+	return os.LookupEnv("日本語")
+}

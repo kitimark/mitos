@@ -1,0 +1,103 @@
+package p
+
+import "example.test/a/pb"
+
+type server struct{ name string }
+
+func straight(s S, other *server) {
+	a := &server{}
+	a.name = "a"
+	pb.RegisterAServer(s, a)
+	a = other
+
+	b := pb.Impl{}
+	func() { pb.RegisterBServer(s, b) }()
+
+	c := &server{}
+	c = other
+	pb.RegisterCServer(s, c)
+
+	d := &server{}
+	swap(&d)
+	pb.RegisterDServer(s, d)
+
+	e, err := &server{}, error(nil)
+	pb.RegisterEServer(s, e, err)
+	pb.RegisterFServer(s, e)
+
+	var g = &server{}
+	pb.RegisterGServer(s, g)
+
+	if h := (server{}); true {
+		pb.RegisterHServer(s, h)
+	}
+
+	i := newServer()
+	pb.RegisterIServer(s, i)
+
+	j := &server{}
+	k := j
+	pb.RegisterJServer(s, j)
+	pb.RegisterKServer(s, k)
+
+	switch {
+	default:
+		l := &server{}
+		pb.RegisterLServer(s, l)
+	}
+
+	m := &server{}
+	m = pb.RegisterMServer(s, m)
+
+	n := &server{}
+	pb.RegisterNServer(reset(&n), n)
+
+	o := &server{}
+	{
+		o := other
+		pb.RegisterOServer(s, o)
+	}
+	use(o)
+}
+
+func order(s S, other *server) {
+	a := &server{}
+	for range 2 {
+		pb.RegisterLoopServer(s, a)
+		a = other
+	}
+
+	b := &server{}
+	later := func() { pb.RegisterLaterServer(s, b) }
+	b = other
+	later()
+
+	for range 2 {
+		c := &server{}
+		pb.RegisterFreshServer(s, c)
+		c = other
+	}
+
+	d := &server{}
+again:
+	pb.RegisterAgainServer(s, d)
+	d = other
+	goto again
+}
+
+func inline(s S, other *server) {
+	a := &server{}
+	func() { pb.RegisterNowServer(s, a) }()
+	a = other
+
+	b := &server{}
+	defer func() { pb.RegisterDeferServer(s, b) }()
+	b = other
+
+	c := &server{}
+	defer pb.RegisterEarlyServer(s, c)
+	c = other
+	for _, c = range s.all {
+		pb.RegisterRangeServer(s, c)
+	}
+}

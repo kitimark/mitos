@@ -1,0 +1,103 @@
+# case	type	field=text...
+hard-anchor	deploy.binding-gap	environment=staging	workload=billing	at=copy:
+hard-anchor	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-bom	deploy.binding-gap	at=environment
+hard-both	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-both	deploy.binding-gap	environment=staging	workload=billing	at=program:
+hard-char-bom-inside	deploy.binding-gap	at=environment
+hard-char-delete	deploy.binding-gap	at=environment
+hard-char-line-separator	deploy.binding-gap	at=environment
+hard-char-noncharacter	deploy.binding-gap	at=environment
+hard-char-noncharacter-swapped	deploy.binding-gap	at=environment
+hard-char-nul	deploy.binding-gap	at=environment
+hard-char-paragraph-separator	deploy.binding-gap	at=environment
+hard-char-vertical-tab	deploy.binding-gap	at=environment
+hard-characters	deploy.workload	environment=eu-west.1/a	workload=billing_api+x~2	program=git.example.test/~me/shop.v2/cmd/billing_api
+hard-comments	deploy.binding	environment=staging	workload=billing	key=LEDGER_ADDR	service=ledger
+hard-comments	deploy.binding	environment=staging	workload=billing	key=MAIL_ADDR	service=mail
+hard-crlf	deploy.binding-gap	at=environment
+hard-document-start	deploy.binding-gap	at=environment
+hard-duplicate	deploy.binding	environment=staging	workload=billing	key=LEDGER_ADDR	service=ledger
+hard-duplicate	deploy.binding	environment=staging	workload=billing	key=LEDGER_ADDR	service=ledger-next
+hard-duplicate	deploy.binding	environment=staging	workload=billing	key=MAIL_ADDR	service=ledger
+hard-env	deploy.binding	environment=staging	workload=billing	key=LEDGER_ADDR	service=ledger
+hard-env	deploy.binding	environment=staging	workload=billing	key=MAIL_ADDR	service=mail
+hard-env	deploy.binding	environment=staging	workload=billing	key=TAX_ADDR	service=tax-v2
+hard-env-comment	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-env-empty	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-environment-again	deploy.binding-gap	at=environment
+hard-flow	deploy.binding-gap	at=environment
+hard-head-only	deploy.binding-gap	at=environment
+hard-indent	deploy.binding-gap	environment=staging	workload=billing	at=-
+hard-indent	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-alias	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-anchor	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-block	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-braces	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-brackets	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-characters	deploy.binding	environment=staging	workload=billing	key=MAIL_ADDR	service=mail
+hard-item-characters	deploy.binding-gap	environment=staging	workload=billing	key=LEDGER_ADDR	at=value:
+hard-item-empty-quotes	deploy.binding	environment=staging	workload=billing	key=MAIL_ADDR	service=mail
+hard-item-empty-quotes	deploy.binding-gap	environment=staging	workload=billing	key=LEDGER_ADDR	at=value:
+hard-item-entry-goes-on	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-escape	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-explicit-key	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-flow-key	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-folded	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-goes-on	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-list	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-merge	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-nested-name	deploy.binding	environment=staging	workload=billing	key=MAIL_ADDR	service=mail
+hard-item-nested-name	deploy.binding-gap	environment=staging	workload=billing	key=LEDGER_ADDR	at=value:
+hard-item-no-key	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-quote-inside	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-quoted-comment	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-quoted-key	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-single-quote	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-tab	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-tag	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-item-values	deploy.binding-gap	environment=staging	workload=billing	key=A_ADDR	at=service:
+hard-item-values	deploy.binding-gap	environment=staging	workload=billing	key=B_ADDR	at=service:
+hard-item-values	deploy.binding-gap	environment=staging	workload=billing	key=C_ADDR	at=service:
+hard-item-values	deploy.binding-gap	environment=staging	workload=billing	key=D_ADDR	at=service:
+hard-item-values	deploy.binding-gap	environment=staging	workload=billing	key=E_ADDR	at=service:
+hard-item-values	deploy.binding-gap	environment=staging	workload=billing	key=F_ADDR	at=service:
+hard-item-values	deploy.binding-gap	environment=staging	workload=billing	key=G_ADDR	at=service:
+hard-items	deploy.binding	environment=staging	workload=billing	key=AUDIT_ADDR	service=audit
+hard-items	deploy.binding-gap	environment=staging	workload=billing	key=LEDGER_ADDR	at=value:
+hard-items	deploy.binding-gap	environment=staging	workload=billing	key=MAIL_ADDR	at=valueFrom:
+hard-items	deploy.binding-gap	environment=staging	workload=billing	key=RATES_ADDR	at=service:
+hard-items	deploy.binding-gap	environment=staging	workload=billing	key=TAX_ADDR	at=TAX_ADDR
+hard-key-again	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-key-goes-on	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-key-quoted	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-key-second	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-merge	deploy.binding-gap	environment=staging	workload=billing	at=<<:
+hard-merge	deploy.binding-gap	environment=staging	workload=billing	at=program:
+hard-nested	deploy.binding-gap	at=environment
+hard-next-line	deploy.binding-gap	at=environment
+hard-not-text	deploy.binding-gap	at=environment
+hard-open-quote	deploy.binding-gap	environment=staging	workload=billing	at=env:
+hard-order	deploy.binding-gap	at=environment
+hard-program	deploy.workload	environment=staging	workload=billing	program=example.test/shop/cmd/billing
+hard-program-goes-on	deploy.binding-gap	environment=staging	workload=billing	at=program:
+hard-program-quoted	deploy.binding-gap	environment=staging	workload=billing	at=program:
+hard-prose	deploy.binding-gap	at=environment
+hard-quoted	deploy.binding-gap	at=environment
+hard-tab-line	deploy.binding-gap	at=environment
+hard-tab-start	deploy.binding-gap	at=environment
+hard-template	deploy.binding-gap	at=environment
+hard-template-comment	deploy.binding-gap	at=environment
+hard-template-head	deploy.binding-gap	at=environment
+hard-template-item	deploy.binding-gap	at=environment
+hard-two-documents	deploy.binding-gap	at=environment
+hard-two-programs	deploy.binding-gap	environment=staging	workload=billing	at=program:
+hard-word-false	deploy.binding-gap	at=environment
+hard-word-n	deploy.binding-gap	at=environment
+hard-word-null	deploy.binding-gap	at=environment
+hard-word-off	deploy.binding-gap	at=environment
+hard-word-true	deploy.binding-gap	at=environment
+hard-word-y	deploy.binding-gap	at=environment
+hard-word-yes	deploy.binding-gap	at=environment
+hard-workload-again	deploy.binding-gap	at=environment
+hard-workload-goes-on	deploy.binding-gap	at=environment

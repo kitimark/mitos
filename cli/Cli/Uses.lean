@@ -1,0 +1,178 @@
+module
+
+public import Cli.Code
+public import Cli.Repo
+public import Std.Data.HashSet
+
+public section
+
+/-!
+# Which files use what changed
+
+An import says that a file can be affected. This says which of them name something that changed, so those can be shown
+first. It never takes a check away: a use can leave no trace, and then the import is all that is known.
+-/
+
+namespace Cli
+open Mitos
+
+/-- What is known of each file that imports a changed one. -/
+structure Uses where
+  /-- They use something that changed, also through a definition in between. -/
+  using_ : Std.HashSet String := {}
+  /-- They may use it: not built, edited since, or with a use that leaves no trace. -/
+  unsure : Std.HashSet String := {}
+  /-- The first use in each of the nearest files, with its line. -/
+  first : List String := []
+  /-- Why nothing at all is known. -/
+  failed : Option String := none
+
+/-- A name as the source writes it is the end of the whole one, or of one with its file in front. -/
+def Span.called (s : Span) (n : String) : Bool := s.name == n || s.name.endsWith ("." ++ n) || s.name.endsWith ("/" ++ n)
+
+/-- Lines that differ: the first and how many, before and after. -/
+structure Hunk where
+  old : Nat × Nat
+  new : Nat × Nat
+  deriving BEq, Repr
+
+def Hunk.parse (line : String) : Option Hunk := do
+  let "@@" :: a :: b :: "@@" :: _ := line.splitOn " " | none
+  let side (s : String) : Option (Nat × Nat) := match ((s.drop 1).copy).splitOn "," with
+    | [n] => return (← n.toNat?, 1)
+    | [n, k] => return (← n.toNat?, ← k.toNat?)
+    | _ => none
+  return ⟨← side a, ← side b⟩
+
+#guard Hunk.parse "@@ -3 +4,2 @@ def x" == some ⟨(3, 1), (4, 2)⟩
+
+private def modifiers := ["private", "protected", "public", "noncomputable", "partial", "@[expose]"]
+
+/-- The name that a line at the margin declares, if nothing can be affected by it that does not name it. An instance, a
+notation or a theorem with an attribute such as `simp` acts without being named. -/
+def declares (line : String) : Option String :=
+  match (line.splitOn " ").dropWhile modifiers.contains with
+  | kind :: name :: _ => if ["def", "abbrev", "theorem", "lemma", "structure", "inductive"].contains kind
+      then some (String.ofList (name.toList.takeWhile fun c => ![':', '(', '{', '['].contains c)) else none
+  | _ => none
+
+#guard declares "@[expose] def two : Nat := 2" == some "two"
+#guard declares "@[simp] theorem two_eq : two = 2 := rfl" == none
+#guard declares "instance : Inhabited Box := ⟨⟨0⟩⟩" == none
+
+private def blank (s : String) : Bool := s.trimAscii.isEmpty
+private def margin (s : String) : Bool := !blank s && !s.startsWith " "
+
+/-- The declarations that these lines change, or `none` if the change can matter to more than who names them. `built` is
+the text that the compiled file was made from and `other` the text on the other side of the difference. -/
+def touched (spans : List Span) (built other : List String) (hunks : List ((Nat × Nat) × (Nat × Nat))) : Option (List String) := do
+  let part (t : List String) (x : Nat × Nat) := (t.drop (x.1 - 1)).take x.2
+  let mut out := []
+  for (here, there) in hunks do
+    let lines := part built here
+    -- Each name on the other side has to be there or be new, or its users would not be found.
+    for l in (if there.2 == 0 then [] else part other there).filter margin do
+      let n ← declares l
+      -- On the built side the name is known, or nothing could use it yet.
+      guard (spans.any (·.called n) || here.2 == 0)
+    if here.2 == 0 then
+      -- Lines were only added or removed after this one.
+      if let some s := spans.find? fun s => s.first ≤ here.1 && here.1 < s.last then out := s.name :: out
+      else guard ((part other there).any margin || (part other there).all blank)
+    for (l, i) in lines.zipIdx here.1 do
+      unless blank l do
+        let s ← spans.find? fun s => s.first ≤ i && i ≤ s.last
+        out := s.name :: out
+  out := out.eraseDups
+  for s in spans do
+    if out.contains s.name then
+      let own := (part built (s.first, s.last + 1 - s.first)).filter margin
+      guard ((own.any fun l => (declares l).isSome) && !own.any fun l => l.startsWith "@[" && (declares l).isNone)
+  return out
+
+private def spansT : List Span := [⟨"N.a", "f", 1, 2, ""⟩, ⟨"N.b", "f", 4, 4, ""⟩]
+private def textT := ["def a :=", "  1", "", "theorem b : a = 1 := rfl"]
+#guard touched spansT textT textT [((2, 1), (2, 1))] == some ["N.a"]
+#guard touched spansT textT ["def a :=", "  1", "", "theorem c : a = 1 := rfl"] [((4, 1), (4, 1))] == none
+#guard touched spansT textT (textT ++ ["def new := 1"]) [((4, 0), (5, 1))] == some []
+#guard touched spansT textT (textT ++ ["instance : X := y"]) [((4, 0), (5, 1))] == none
+#guard touched spansT textT ["open Nat"] [((3, 0), (1, 1))] == none
+
+/-- What changed in a file since `base`, in the names of its compiled file. `none` stands for all of it. -/
+private def changedIn (root base : String) (spans : List Span) (f : String) : IO (Option (List String)) := do
+  let some s := spans.head? | return none
+  let now ← try IO.FS.readFile s!"{root}/{f}" catch _ => return none
+  let git (args : Array String) : IO String := sh "git" (#["-c", "core.quotePath=false"] ++ args) root
+  let before ← try git #["show", s!"{base}:{f}"] catch _ => return none
+  let hunks := (lines (← git #["diff", "--no-ext-diff", "--no-renames", "-U0", base, "--", f])).filterMap Hunk.parse
+  -- Before an edit, the question is about the whole file.
+  if hunks.isEmpty then return none
+  let (now', before') := (now.splitOn "\n", before.splitOn "\n")
+  return if s.of == textHash now then
+      -- A name that was removed is in no compiled file, so `touched` sees it on the other side.
+      if (hunks.all fun h => ((before'.drop (h.old.1 - 1)).take h.old.2).all fun l => !margin l || (declares l).any fun n =>
+        spans.any (·.called n))
+      then touched spans now' before' (hunks.map fun h => (h.new, h.old)) else none
+    else if s.of == textHash before then touched spans before' now' (hunks.map fun h => (h.old, h.new)) else none
+
+/-- The users of these names, and one use in each file as name, user and place, the nearest first. Who only proves something with a name ends the
+way: what it says stays the same, so its own users see no difference. -/
+def usersOf (links : List Link) (changed : List String) : Std.HashSet String × Array (String × String × Place) := Id.run do
+  let back := links.foldl (init := (∅ : Std.HashMap String (List (String × String × Place)))) fun m l =>
+    let d := l.dst.headD ""
+    m.insert d ((l.src.headD "", l.rel, l.place) :: m.getD d [])
+  let mut seen := Std.HashSet.ofList changed
+  let mut files : Std.HashSet String := {}
+  let mut found := #[]
+  let mut now := changed
+  for _ in [0:links.length + 1] do
+    if now.isEmpty then break
+    let mut next := []
+    for d in now do
+      for (s, rel, place) in back.getD d [] do
+        unless files.contains place.path do
+          files := files.insert place.path
+          found := found.push (d, s, place)
+        if rel != "proves" && !seen.contains s then
+          seen := seen.insert s
+          next := s :: next
+    now := next
+  return (seen, found)
+
+/-- Ask the compiled files who uses what changed. -/
+def usesOf (root base : String) (changed : List String) : IO Uses := do
+  let changed := changed.filter (·.endsWith ".lean")
+  if changed.isEmpty then return {}
+  let some r := readers.find? (·.name == "lean") | return {}
+  let onDisk ← files root
+  unless onDisk.any (named r) do return { failed := "there is no lean-toolchain" }
+  let read ← r.read root (← treeOf root) onDisk []
+  if read.spans.isEmpty then
+    let why := (read.reports.flatMap (·.holes)).find? fun h => h.src.isNone && h.dst.isNone
+    return { failed := (why.map (·.why)).getD "no Lean file is built" }
+  let base ← try pure (← sh "git" #["merge-base", base, "HEAD"] root).trimAscii.copy catch _ => pure "HEAD"
+  let byFile := read.spans.foldl (init := (∅ : Std.HashMap String (List Span))) fun m s => m.insert s.file (s :: m.getD s.file [])
+  let mut names := []
+  for f in changed do
+    -- Who imports a file that is not built is not built either, so the reader has a hole for it.
+    if let some spans := byFile[f]? then names := (← changedIn root base spans f).getD (spans.map (·.name)) ++ names
+  let (seen, found) := usersOf read.links names.eraseDups
+  let mut unsure : Std.HashSet String := {}
+  let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
+  -- A changed file that is not built has names that nobody knows.
+  let known := changed.all byFile.contains
+  for h in read.reports.flatMap (·.holes) do
+    let src := (h.src.bind (·.head?)).getD ""
+    match h.dst.bind (·.head?), places[src]? with
+    -- A use of one name that leaves no trace.
+    | some d, f => if seen.contains d then unsure := unsure.insert (f.getD src)
+    -- A file built before a change above it still has its own uses, because its own text is the same.
+    | _, none =>
+      let near := !known || h.among.all fun g => seen.any fun n => read.inside g [n]
+      if near && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
+    | _, _ => pure ()
+  let first := (found.toList.filter (!changed.contains ·.2.2.path)).take 4
+  let code ← codeOf root read.spans (first.map (·.2.2.path))
+  return { using_ := .ofList (found.toList.map (·.2.2.path)), unsure, first := first.map fun (d, s, p) => code.use d s p "  " }
+
+end Cli

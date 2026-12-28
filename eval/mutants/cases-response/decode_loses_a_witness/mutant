@@ -1,0 +1,5 @@
+why=Reads only the first witness of an answer. The comparison then refuses every response with a second one.
+breaks=schema_exact
+file=Mitos/Impl/Query.lean
+find=  return ⟨← J.get j "value" lookValue, ← J.get j "witnesses" (asList lookWitness)⟩
+replace=  return ⟨← J.get j "value" lookValue, (← J.get j "witnesses" (asList lookWitness)).take 1⟩

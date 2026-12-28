@@ -1,0 +1,14 @@
+# uses: commented/out@v1
+on: push
+env:
+  uses: top-level/env@v1
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    env:
+      uses: job/env@v1
+    steps:
+      - run: 'echo "uses: in/a/run@v1"'
+      - uses: actions/checkout@v4
+        with:
+          uses: in/with@v1

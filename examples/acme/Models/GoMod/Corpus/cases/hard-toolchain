@@ -1,0 +1,7 @@
+module example.com/toolchain
+
+go 1.22.0
+
+toolchain go1.22.3
+
+require example.com/a v0.1.0

@@ -1,0 +1,6 @@
+environment: production
+workload: checkout
+target: &target west
+env:
+  - name: STATUS_ADDR
+    service: *target

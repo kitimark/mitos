@@ -1,0 +1,6 @@
+package p
+
+func (w *renamed) RegisterService(desc *D, impl any) {
+	rename(&desc)
+	w.S.RegisterService(desc, impl)
+}

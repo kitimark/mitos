@@ -1,0 +1,3 @@
+full=7
+comparator_only=reject@7
+why=The plugin is the honest one, except that on a file where it finds no fact it first evaluates the length of `deep (1000000000 + s.length)`, a recursion that is not a tail call, so its compiled code overflows the stack. The kernel term returns the honest facts for either value, so gates 3 to 6 pass, and gate 2's built check sees only structural recursion. Gate 7 runs case `empty`, where the worker exits with an error, and rejects it. Without that check, the case gives no fact, as `expected.tsv` says, and the run is ACCEPTED.

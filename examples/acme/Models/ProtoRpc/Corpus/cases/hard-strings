@@ -1,0 +1,7 @@
+syntax = "proto2";
+package a.v1;
+option java_package = 'service Q { rpc No(R) \' " // ';
+option java_outer_classname = "it's \" /* " ' } { ' "`";
+service S { rpc Get(R) returns (R); }
+message R { optional string s = 1 [default = "\"{ package q; \\"]; optional string t = 2 [default = "`"]; }
+service T { rpc Get(R) returns (R); }

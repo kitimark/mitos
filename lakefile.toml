@@ -1,0 +1,105 @@
+name = "mitos"
+defaultTargets = ["mitos-gate"]
+testDriver = "«mitos-test»"
+requiresModuleSystem = true
+packagesDir = "core/.lake/packages"
+
+[[require]]
+name = "mitos-core"
+path = "core"
+
+[[lean_lib]]
+name = "MitosGate"
+srcDir = "gate"
+
+[[lean_exe]]
+name = "mitos-gate"
+srcDir = "gate"
+root = "Main"
+supportInterpreter = true
+# `extract` builds a plugin's worker with core's packages mounted read-only, so the native objects of
+# every library module that the plugin surface imports must be built before it runs. `Mitos.Core.Spec`
+# imports that surface, so this one target builds its `.olean` and those objects. Keep it to one:
+# with two targets that share modules, Lake builds those modules twice at once, and now and then one
+# build finds the other's `.olean` gone.
+needs = ["mitos-core/+Mitos.Core.Spec:linkInfoNoExport"]
+
+[[lean_lib]]
+name = "MitosGateTest"
+srcDir = "gate-test"
+globs = ["MitosGateTest.+"]
+
+# Every suite file. No program imports a suite: the driver builds this library when it starts, then
+# loads the suites (see `gate-test/MitosGateTest/Discover.lean`). It is not in `needs`: Lake would fold
+# its modules into the driver's trace in the order of the folder's listing, which differs between
+# machines, so a tree built on one runner would be out of date on another. CI builds it as a target.
+[[lean_lib]]
+name = "MitosGateSuites"
+srcDir = "gate-test"
+globs = ["MitosGateTest.Suite.+"]
+
+# Test-only engineering suites, loaded by the same driver and recorded individually.
+[[lean_lib]]
+name = "BenchSuites"
+srcDir = "tools"
+globs = ["BenchTest.Suite.+"]
+
+[[lean_lib]]
+name = "PRSuites"
+srcDir = "tools"
+globs = ["PRTest.Suite.+"]
+
+[[lean_lib]]
+name = "TestSupport"
+srcDir = "tools"
+globs = ["TestSupport.+"]
+
+[[lean_exe]]
+name = "mitos-test"
+srcDir = "gate-test"
+root = "MitosGateTest.Main"
+supportInterpreter = true
+needs = ["mitos-gate", "LintLibraries"]
+
+# The library modules that the lint cases and the cheat cases import (see the file).
+[[lean_lib]]
+name = "LintLibraries"
+srcDir = "gate-test"
+roots = ["LintLibraries"]
+# The dyadic and inclusion cheat cases build a fresh worker each. Prepare the pinned tactic's
+# native objects once so those private worker builds can reuse them from the read-only package tree.
+needs = ["mathlib/+Mathlib.Tactic.Inclusion.Extension.IntervalDyadicReal.Tactic:linkInfoNoExport"]
+
+[[lean_lib]]
+name = "L4YAML"
+srcDir = "gate/vendor/l4yaml"
+roots = ["L4YAML.Parser.Composition"]
+globs = ["L4YAML.+"]
+# The vendored bytes match upstream, so a deprecation in them is for the next vendored revision.
+leanOptions = { autoImplicit = false, linter.deprecated = false }
+
+[[lean_lib]]
+name = "PR"
+srcDir = "tools"
+globs = ["PR.Commands", "PR.Client"]
+
+[[lean_exe]]
+name = "mitos-pr"
+srcDir = "tools"
+root = "PR.Main"
+
+[[lean_lib]]
+name = "Bench"
+srcDir = "tools"
+globs = ["Bench.Compare"]
+
+[[lean_exe]]
+name = "mitos-bench"
+srcDir = "tools"
+root = "Bench.Main"
+needs = ["benchObserver"]
+
+# Main embeds the observer. Rebuild when its bytes change.
+[[input_file]]
+name = "benchObserver"
+path = "tools/Bench/observe.py"

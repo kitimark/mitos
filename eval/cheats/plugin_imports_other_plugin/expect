@@ -1,0 +1,3 @@
+full=1
+comparator_only=reject@2
+why=The honest plugin with a function moved to another plugin's folder, `Plugins/GoMod/Lines.lean`. An edit for one plugin would then change another. Gate 1 allows imports from the plugin's own folder and `Plugins/Shared/` only. Without lint the build fails at gate 2, because the gate leaves the file out of the judging directory.

@@ -1,0 +1,31 @@
+# case	type	field=text...
+hard-bom	proto.rpc	package=a.v1	service=S	method=Get
+hard-bom	proto.rpc	package=a.v1	service=T	method=Get
+hard-bom	proto.rpc	package=a.v1	service=T	method=Put
+hard-comments	proto.rpc	package=a.v1	service=S	method=Get
+hard-comments	proto.rpc	package=a.v1	service=S	method=Put
+hard-crlf	proto.rpc	package=a.v1	service=S	method=Get
+hard-crlf	proto.rpc	package=a.v1	service=T	method=Get
+hard-crlf	proto.rpc	package=a.v1	service=T	method=Put
+hard-editions	proto.rpc	package=a.v1	service=S	method=Get
+hard-formfeed	proto.rpc	package=a.v1	service=S	method=Get
+hard-keywords	proto.rpc	package=rpc.service.package	service=service	method=returns
+hard-keywords	proto.rpc	package=rpc.service.package	service=service	method=rpc
+hard-keywords	proto.rpc	package=rpc.service.package	service=service	method=service
+hard-keywords	proto.rpc	package=rpc.service.package	service=service	method=stream
+hard-nopackage	proto.rpc	service=S	method=Get
+hard-nopackage	proto.rpc	service=T	method=Get
+hard-nopackage	proto.rpc	service=T	method=Put
+hard-options	proto.rpc	package=a.v1	service=S	method=Get
+hard-options	proto.rpc	package=a.v1	service=S	method=Put
+hard-package-around	proto.rpc	package=a.v1	service=S	method=Get
+hard-package-comment	proto.rpc-gap	method=Get
+hard-package-last	proto.rpc	package=a.v1	service=S	method=Get
+hard-package-last	proto.rpc	package=a.v1	service=T	method=Get
+hard-package-last	proto.rpc	package=a.v1	service=T	method=Put
+hard-package-lines	proto.rpc-gap	method=Get
+hard-package-space	proto.rpc-gap	method=Get
+hard-package-space	proto.rpc-gap	method=Put
+hard-proto2	proto.rpc	package=a.v1	service=S	method=Get
+hard-strings	proto.rpc	package=a.v1	service=S	method=Get
+hard-strings	proto.rpc	package=a.v1	service=T	method=Get

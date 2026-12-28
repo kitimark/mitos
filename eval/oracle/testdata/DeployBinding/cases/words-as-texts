@@ -1,0 +1,7 @@
+environment: production
+workload: checkout
+env:
+  - name: name
+    service: name
+  - name: workload
+    service: environment

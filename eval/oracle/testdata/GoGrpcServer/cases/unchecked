@@ -1,0 +1,22 @@
+package p
+
+import (
+	"example.test/a/codes"
+	"example.test/a/pb"
+)
+
+type server struct{}
+
+var table = map[codes.Code]func(s S){
+	codes.OK: func(s S) {
+		pb.RegisterAServer(s, &server{})
+		impl := &server{}
+		pb.RegisterBServer(s, impl)
+	},
+	codes.Lost: func(s S) {
+		type server struct{}
+		pb.RegisterCServer(s, &server{})
+		pb := s
+		pb.RegisterDServer(s, nil)
+	},
+}

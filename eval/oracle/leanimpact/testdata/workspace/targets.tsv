@@ -1,0 +1,17 @@
+# target	repository	config	kind	source	holds
+app/App	app	lakefile.toml	lib	.	App.*
+app/AppTwice	app	lakefile.toml	lib	.	App.Twice.*
+app/Loop	app	lakefile.toml	lib	.	Loop.*
+app/app	app	lakefile.toml	exe	.	Main
+left/Left	left	lakefile.toml	lib	.	Left.*
+left/Shared	left	lakefile.toml	lib	.	Shared.*
+left/left	left	lakefile.toml	exe	.	Main
+right/Right	right	lakefile.toml	lib	.	Right.*
+right/Shared	right	lakefile.toml	lib	.	Shared.*
+solo/Solo	solo	lakefile.toml	lib	.	Solo.*
+wild/Wild	wild	lakefile.toml	lib	.	Wild.*
+wild/Shared	wild	lakefile.toml	lib	.	Shared.*
+wild/wild	wild	lakefile.toml	exe	.	Main
+kit/kit	wild	kit/lakefile.toml	exe	kit	Main
+wild/Twin	wild	lakefile.toml	lib	.	Twin.*
+kit/Twin	wild	kit/lakefile.toml	lib	kit	Twin.*

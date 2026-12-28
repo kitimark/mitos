@@ -1,0 +1,12 @@
+# case	path	repository	revision	licence (SPDX)
+alias	alias.go	-	-	-
+bom	bom.go	-	-	-
+buildtag	buildtag.go	-	-	-
+cgo	cgo.go	-	-	-
+comments	comments.go	-	-	-
+crlf	crlf.go	-	-	-
+duplicate	duplicate.go	-	-	-
+escape	escape.go	-	-	-
+none	none.go	-	-	-
+plain	plain.go	-	-	-
+unicode	unicode.go	-	-	-

@@ -1,0 +1,298 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The backstop of ci.yml's lane selection: once a day every lane runs on main, on the whole tree
+  # (no file deleted), so what selection or its projection could miss still runs daily. The job ends
+  # as that run ends, so a red main turns the nightly red.
+  ci-on-main:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Run ci on main, and end as it ends
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-on-main.sh
+
+  full:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # No restored tree: this job rebuilds everything, so a bad cached build cannot hide here.
+      - uses: ./.github/actions/setup
+        with:
+          tree: none
+
+      - name: Resources before the heavy steps
+        run: .github/scripts/sample-resources.sh before
+
+      - run: lake build --wfail
+      # A cold tree lacks the test-only syntax imports that the cheat cases read from it.
+      - run: lake build --wfail LintLibraries
+      - run: lake exe mitos-gate imports
+      - run: lake exe mitos-gate manifests
+      - run: cd core && lake check
+
+      - name: Core implementation proves the approved Challenge (paranoid)
+        run: lake exe mitos-gate core --paranoid
+
+      - name: Judged files pass gate 1 before any build
+        id: judged
+        run: lake exe mitos-gate accept --all --lint-only
+      - name: Example workspace builds in the sandbox, with no network and only its .lake writable
+        id: acme
+        if: ${{ success() && steps.judged.outcome == 'success' }}
+        run: lake exe mitos-gate sandbox build --workspace examples/acme
+      - name: Every plugin in examples/acme/Plugins is accepted
+        id: accept
+        if: ${{ success() && steps.judged.outcome == 'success' }}
+        run: lake exe mitos-gate accept --all --judge
+      - if: ${{ !cancelled() && (success() || steps.accept.outcome == 'failure' || steps.judged.outcome == 'failure') }}
+        run: lake exe mitos-gate cheats --jobs 4
+
+      - name: Build the mutant runner
+        if: ${{ !cancelled() }}
+        run: lake --dir eval/mutants build --wfail
+
+      - name: Mutation testing (paranoid)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          .github/scripts/sample-resources.sh during &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          status=0
+          lake --dir eval/mutants exe mitos-mutants --paranoid | tee "$RUNNER_TEMP/mutants.txt" \
+            || status=$?
+          lake --dir eval/mutants exe mitos-mutants --paranoid --contract json \
+            --cases-dir eval/mutants/cases-json | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
+          lake --dir eval/mutants exe mitos-mutants --paranoid --contract response \
+            --cases-dir eval/mutants/cases-response | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
+          lake --dir eval/mutants exe mitos-mutants --paranoid --contract snapshot \
+            --cases-dir eval/mutants/cases-snapshot | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
+          lake --dir eval/mutants exe mitos-mutants --paranoid --contract query \
+            --cases-dir eval/mutants/cases-query | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
+          lake --dir eval/mutants exe mitos-mutants --paranoid --contract modules \
+            --cases-dir eval/mutants/cases-modules | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
+          { echo '### Mutation testing'; echo '```'; cat "$RUNNER_TEMP/mutants.txt"; echo '```'; } \
+            >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: The numbers of main's newest nightly that has them, as the scorecard's baseline
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/nightly-baseline.sh
+
+      - name: Scorecard of every fixture, its diff against main's numbers, and the most derivations any repo-level edge has
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.acme.outcome == 'success' }}
+        shell: bash
+        run: |
+          # The sandbox built every judged module, so the scorer elaborates none on the runner.
+          lake --dir eval/score build --no-build acme/Models acme/Plugins
+          lake --dir eval/score build --wfail
+          base=()
+          if [ -f "$RUNNER_TEMP/base/numbers.tsv" ]; then base=("$RUNNER_TEMP/base/numbers.tsv"); fi
+          status=0
+          lake --dir eval/score exe mitos-score --all eval/fixtures "${base[@]}" > "$RUNNER_TEMP/scorecard.md" || status=$?
+          cat "$RUNNER_TEMP/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" -eq 0 ] || exit "$status"
+          lake --dir eval/score exe mitos-score --numbers eval/fixtures > "$RUNNER_TEMP/numbers.part"
+          mkdir -p "$RUNNER_TEMP/numbers"
+          mv "$RUNNER_TEMP/numbers.part" "$RUNNER_TEMP/numbers/numbers.tsv"
+          n=$(sed -n '/^Most derivations any repo-level edge has: /{s/^Most derivations any repo-level edge has: \([0-9][0-9]*\), .*/\1/p;q;}' "$RUNNER_TEMP/scorecard.md")
+          if [ -n "$n" ]; then
+            echo "Most derivations any repo-level edge has: $n"
+            if grep -q '^\*\*Above [0-9][0-9]*: D1 reopens ' "$RUNNER_TEMP/scorecard.md"; then
+              echo "::warning::a repo-level edge has $n derivations, above D1's threshold, so D1 is the owner's to reopen (docs/process.md, Tripwires)"
+            fi
+          elif ! grep -Fqx 'No fixture has a repo-level edge, so no derivations were counted.' "$RUNNER_TEMP/scorecard.md"; then
+            echo "::error::the scorecard has no line that starts 'Most derivations any repo-level edge has: <n>, ', so this step and mitos-score --all disagree on its format"
+            exit 1
+          fi
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scorecard
+          path: ${{ runner.temp }}/scorecard.md
+          if-no-files-found: error
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scorecard-numbers
+          path: ${{ runner.temp }}/numbers/numbers.tsv
+          if-no-files-found: ignore
+
+      - name: Resources at the end of the job
+        if: always()
+        run: .github/scripts/sample-resources.sh after
+
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cheat-logs
+          path: .lake/cheats/
+          if-no-files-found: ignore
+
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutant-logs
+          path: .lake/mutants/
+          if-no-files-found: ignore
+
+  # The differential run, on gate 7's corpora: each corpus refreshed with its oracle, where any
+  # change fails; the go.mod pins against sum.golang.org and the reviewed licence sources; and the
+  # 13 pinned repositories, with exactly the 20 designated GoMod pairs, a snapshot that a second scan
+  # gives again, and every span of it re-read with git by check-evidence.sh. Gate 7 compares each corpus with its plugin on every
+  # run of ci.yml's accept lane.
+  diff:
+    runs-on: ubuntu-24.04
+    env:
+      LAKE_NO_CACHE: '1'
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tree: none
+
+      - name: Go from eval/diff/.go-version (SHA256 pinned in install-go.sh, retried)
+        run: .github/scripts/install-go.sh
+
+      - name: Fetch the pinned upstream go.mod files of eval/oracle/testdata/upstream/GoMod
+        id: fetched
+        run: eval/oracle/trace/fetch-pins.sh "$PWD/eval/oracle/testdata/upstream/GoMod"
+
+      - name: Judged files pass gate 1 before any build
+        id: judged
+        run: lake exe mitos-gate accept --all --lint-only
+
+      - name: Build eval/diff and run its lake test, which runs mitos-diff --refresh with the pinned Go
+        if: ${{ success() && steps.judged.outcome == 'success' }}
+        run: |
+          lake --dir eval/diff build --wfail
+          lake --dir eval/diff test --wfail
+
+      - name: The pins match the fetched go.mod files, sum.golang.org and the reviewed licence sources
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.fetched.outcome == 'success' }}
+        run: lake --dir eval/diff exe mitos-diff pins eval/diff eval/oracle/testdata/upstream/GoMod --online
+
+      - name: Refresh each corpus with its oracle (eval/oracle for GoImport, GoEnv, GoGrpcStub, GoGrpcClient, GoGrpcConn, GoGrpcServer, GhaUses, DeployBinding and LeanImport, Go for GoMod)
+        id: refresh
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
+        shell: bash
+        run: |
+          status=0
+          {
+            eval/oracle/refresh.sh examples/acme/Models/*/Corpus &&
+              lake --dir eval/diff exe mitos-diff --refresh examples/acme/Models/GoMod/Corpus &&
+              lake --dir eval/diff exe mitos-diff --refresh-upstream eval/oracle/testdata/upstream/GoMod
+          } > "$RUNNER_TEMP/refresh.txt" || status=$?
+          cat "$RUNNER_TEMP/refresh.txt"
+          { echo '### Corpus refresh'; echo '```'; cat "$RUNNER_TEMP/refresh.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: The refresh changed no corpus
+        if: ${{ !cancelled() && steps.refresh.outcome != 'skipped' }}
+        run: |
+          moved=$(git status --porcelain --untracked-files=all -- examples/acme/Models eval/oracle/testdata/upstream/GoMod/want.tsv)
+          if [ -n "$moved" ]; then
+            printf '%s\n' "$moved"
+            git diff -- examples/acme/Models eval/oracle/testdata/upstream/GoMod/want.tsv
+            echo "::error::an oracle no longer prints a committed corpus table (examples/acme/Models/*/Corpus) or the GoMod upstream rows (eval/oracle/testdata/upstream/GoMod/want.tsv); refresh it in a PR, which gate 7 then judges"
+            exit 1
+          fi
+
+      - name: Build the gate and the runner
+        id: runner
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' }}
+        run: |
+          lake build --wfail mitos-gate
+          lake --dir run build --wfail mitos
+
+      - name: Example workspace builds in the sandbox for the evaluation package, which requires it
+        id: acme
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.runner.outcome == 'success' }}
+        run: lake exe mitos-gate sandbox build --workspace examples/acme
+
+      - name: Build scan-report
+        id: report
+        if: ${{ !cancelled() && steps.judged.outcome == 'success' && steps.acme.outcome == 'success' }}
+        run: |
+          # The sandbox built every judged module, so this build elaborates none on the runner.
+          lake --dir eval/score build --no-build acme/Models acme/Plugins
+          lake --dir eval/score build --wfail scan-report
+
+      - name: The 13 pinned repositories give exactly the 20 designated GoMod pairs
+        id: graph
+        if: ${{ !cancelled() && steps.runner.outcome == 'success' && steps.report.outcome == 'success' }}
+        shell: bash
+        run: |
+          status=0
+          start=$(date +%s)
+          run/.lake/build/bin/mitos scan --repos run/repos.tsv --out "$RUNNER_TEMP/graph" \
+            --worker-cache "$RUNNER_TEMP/workers" || status=$?
+          scanned=$(( $(date +%s) - start ))
+          report=0
+          eval/score/.lake/build/bin/scan-report "$RUNNER_TEMP/graph/snapshot.jsonl" --out "$RUNNER_TEMP/graph/report" \
+            --pinned eval/oracle/testdata/upstream/GoMod --expect run/pinned-pairs.tsv || report=$?
+          {
+            echo "### The pinned repositories: mitos scan exit $status, $scanned s, scan-report exit $report"
+            if [ -f "$RUNNER_TEMP/graph/report/report.md" ]; then cat "$RUNNER_TEMP/graph/report/report.md"; else echo 'No report.md: the scan or its report wrote no result.'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" -eq 0 ] && [ "$report" -eq 0 ]
+
+      - name: A second scan of every file gives the same snapshot (mitos verify --rescan)
+        if: ${{ !cancelled() && steps.graph.outcome == 'success' }}
+        run: |
+          run/.lake/build/bin/mitos verify "$RUNNER_TEMP/graph/snapshot.jsonl" --rescan --repos run/repos.tsv \
+            --clones "$RUNNER_TEMP/graph/clones" --worker-cache "$RUNNER_TEMP/workers"
+
+      - name: Every span of the snapshot reads its text at its pinned commit (check-evidence.sh)
+        if: ${{ !cancelled() && steps.graph.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          for file in snapshot.jsonl report/report.json; do
+            if [ ! -f "$RUNNER_TEMP/graph/$file" ]; then
+              echo "::error::there is no $file, so no span was re-read"
+              exit 1
+            fi
+          done
+          run/check-evidence.sh run/repos.tsv "$RUNNER_TEMP/graph/clones" "$RUNNER_TEMP/graph/snapshot.jsonl" \
+            "$RUNNER_TEMP/graph/report/report.json" | tee "$RUNNER_TEMP/evidence.txt"
+          { echo '### check-evidence.sh'; cat "$RUNNER_TEMP/evidence.txt"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - if: ${{ !cancelled() && steps.graph.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: graph
+          path: |
+            ${{ runner.temp }}/graph/snapshot.jsonl
+            ${{ runner.temp }}/graph/report/report.md
+            ${{ runner.temp }}/graph/report/report.json
+          if-no-files-found: error

@@ -1,0 +1,11 @@
+on: push
+jobs:
+  call:
+    uses: octo-org/shared/.github/workflows/build.yml@v1
+    with:
+      target: linux
+  after:
+    needs: call
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/cache@v4

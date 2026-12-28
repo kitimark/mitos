@@ -1,0 +1,18 @@
+# question	set	environment	constant	relation	state	examined	reasons	supports
+stub-uses	full	challenge	pick-stub	references	found	all	-	stub-3
+stub-deps	full	challenge	pick-stub	dependencies	found	all	-	stub-keeps/type,stub-keeps/value
+nothing	full	challenge	stub-keeps	references	none-found	all	-	-
+pick-uses	full	demo	pick	references	found	part	unexamined	proofs-2,proofs-3,proofs-6,proofs-10,sealed-2,sealed-3,sealed-4,sealed-5,alias-2,via-1,viavia-1,made-2,made-3,made-4,made-5,made-6,made-7,made-8,made-9,twin-a-2,twin-b-2,names-2,names-3,names-4,names-5,names-6,names-7,names-8,names-9,names-10,names-11,names-14,names-15,names-16,names-18,text-7,text-14,text-16,parts-1,parts-2,parts-3,parts-4,parts-5,parts-6,parts-7,parts-8,parts-9,parts-11,parts-12,parts-13,parts-14,parts-15,parts-16,parts-17,swap-2,swap-3,swap-4,swap-6,caller-1,caller-3,far-1,near-3,stale-2,same-2,crlf-2
+pick-deps	full	demo	pick	dependencies	found	part	unexamined	eq/type,eq/value,keeps/type,quiet/value,closed/value,shown/type,shown/value,inner/value,via-alias/value,via-via/value,uses/value:helper,tree/value:helper,loop/value:helper,kept/value,first/value:helper,second/value:helper,twin-a/value,twin-b/value,full/value,rooted/value,partly/value,explicit/value,escaped/value,projected/value,opened/value,renamed/value,member/value,letter/value,documented/value,filled/value,quote/value,short/value,go/value:helper,size/value:helper,inst/type,inst/value,bounded/value,uses-variable/type,uses-variable/value,noted/value,assumed/type,hidden/type,hidden/value,marked/type,marked/value,rewritten/type,early/value,swap/type,swap/value,late/value,slow/value,swapped/value,unswapped/type,unswapped/value,far/value,near/value,stale/value,same-bytes/value,crlf/value,Demo.Impl.pick.eq_1/type,Demo.Impl.pick.eq_1/value
+othr-uses	full	demo	othr-pick	references	found	part	unexamined	names-17
+spare-uses	full	demo	spare	references	none-found	part	unexamined	-
+stub-in-demo	full	demo	pick-stub	references	none-found	part	unexamined	-
+slow-uses	full	demo	slow	references	found	part	unexamined	caller-2
+slow-deps	full	demo	slow	dependencies	found	part	unexamined	fresh/value
+mutant-uses	full	mutant	pick-mutant	references	found	all	-	refute-4
+mutant-deps	full	mutant	pick-mutant	dependencies	found	all	-	refute/type,refute/value
+stale-uses	stale	demo	pick	references	found	part	unexamined	proofs-2,proofs-3,proofs-6,proofs-10,sealed-2,sealed-3,sealed-4,sealed-5
+stale-deps	stale	demo	pick	dependencies	found	part	no-bodies,unexamined	eq/type,eq/value,keeps/type,quiet/value,shown/type,Demo.Impl.pick.eq_1/type,Demo.Impl.pick.eq_1/value
+stale-othr	stale	demo	othr-pick	references	none-found	part	unexamined	-
+omitted-uses	omitted	demo	pick	references	none-found	part	unexamined	-
+omitted-deps	omitted	demo	pick	dependencies	none-found	part	unexamined	-

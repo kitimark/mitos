@@ -1,0 +1,43 @@
+name = "mitos-core"
+defaultTargets = ["MitosCore", "MitosImpl", "MitosTable", "MitosProtocol"]
+requiresModuleSystem = true
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.37.1"
+
+[[require]]
+name = "cslib"
+git = "https://github.com/leanprover/cslib"
+rev = "v4.37.1"
+
+[[lean_lib]]
+name = "MitosCore"
+globs = ["Mitos.Core", "Mitos.Core.+"]
+
+[[lean_lib]]
+name = "MitosImpl"
+globs = ["Mitos.Impl.+", "Mitos.Proofs.+"]
+
+# The table reader that the gate (`MitosGate.Corpus`) and the runner (`MitosRun.Tables`) share. Not
+# spec: no `Mitos.*` module imports it, and it imports only the libraries.
+[[lean_lib]]
+name = "MitosTable"
+roots = ["MitosTable"]
+
+# Shared by the gate and runner, outside the locked spec.
+[[lean_lib]]
+name = "MitosProtocol"
+globs = ["MitosProtocol.+"]
+
+# `mitos-gate core` writes this library, whose holes are `sorry`, before each comparison. It has no
+# tracked source, so it is not a default target. The comparator needs the holes, so their warning is
+# off, and any other Lean warning in a Challenge fails its build, as `--wfail` would. `warningAsError`
+# does not reach the warning about importing a deprecated module, so an argument names that one.
+[[lean_lib]]
+name = "MitosChallenge"
+srcDir = ".lake/challenge"
+globs = ["Challenge.+"]
+leanOptions = { warn.sorry = false, warningAsError = true }
+moreLeanArgs = ["--error=Lean.deprecatedModuleExt"]

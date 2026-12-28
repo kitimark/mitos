@@ -1,0 +1,16 @@
+# context	import	target	repository	path
+app	app-1	app/App	app	App/Local.lean
+app	app-1	app/AppLocal	app	App/Local.lean
+app	app-2	app/App	app	App/odd name.lean
+app	app-3	app/App	app	App/Generated.lean
+app	app-4	app/Extra	app	extra/Extra/Δelta.lean
+app	app-5	left/Common	left	Common/OnlyLeft.lean
+app	app-6	left/Common	left	Common/Both.lean
+app	app-6	right/Common	right	Common/Both.lean
+app	appmain-1	app/App	app	App/Local.lean
+app	appmain-1	app/AppLocal	app	App/Local.lean
+app	delta-1	app/App	app	App/Local.lean
+app	delta-1	app/AppLocal	app	App/Local.lean
+app	leftmain-1	left/Common	left	Common/Both.lean
+app	leftmain-1	right/Common	right	Common/Both.lean
+left	leftmain-1	left/Common	left	Common/Both.lean

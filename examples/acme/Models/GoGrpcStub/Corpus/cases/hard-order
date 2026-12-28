@@ -1,0 +1,54 @@
+package p
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+)
+
+var A_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "a.v1.A",
+	HandlerType: (*AServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams:     []grpc.StreamDesc{},
+	Metadata:    "a.proto",
+}
+
+func RegisterAServer(s grpc.ServiceRegistrar, srv AServer) {
+	s.RegisterService(&A_ServiceDesc, srv)
+}
+
+func (c *aClient) Get(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error) {
+	out := new(R)
+	err := c.cc.Invoke(ctx, A_Get_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *aClient) Put(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error) {
+	out := new(R)
+	err := c.cc.Invoke(ctx, A_Put_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func NewAClient(cc grpc.ClientConnInterface) AClient {
+	return &aClient{cc}
+}
+
+type AClient interface {
+	Get(ctx context.Context, in *R, opts ...grpc.CallOption) (*R, error)
+}
+
+type aClient struct {
+	cc grpc.ClientConnInterface
+}
+
+const (
+	A_Get_FullMethodName = "/a.v1.A/Get"
+	A_Put_FullMethodName = "/a.v1.A/Put"
+)

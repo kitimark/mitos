@@ -1,0 +1,35 @@
+# case	type	field=text...
+hard-bom	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	constant=A_Get_FullMethodName	operation=/a.v1.A/Get
+hard-bom	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Put	constant=A_Put_FullMethodName	operation=/a.v1.A/Put
+hard-bom	grpc.stub-service	package=p	register=RegisterAServer	descriptor=A_ServiceDesc	service=a.v1.A
+hard-comments	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	constant=A_Get_FullMethodName	operation=/a.v1.A/Get
+hard-comments	grpc.stub-service	package=p	register=RegisterAServer	descriptor=A_ServiceDesc	service=a.v1.A
+hard-crlf	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	constant=A_Get_FullMethodName	operation=/a.v1.A/Get
+hard-crlf	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Put	constant=A_Put_FullMethodName	operation=/a.v1.A/Put
+hard-crlf	grpc.stub-service	package=p	register=RegisterAServer	descriptor=A_ServiceDesc	service=a.v1.A
+hard-escape	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	operation=/a.v1.A/Get
+hard-escape	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Put	operation=/a.v1.A/Put
+hard-multiline	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	constant=A_Get_FullMethodName	operation=/a.v1.A/Get
+hard-multiline	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Put	constant=A_Put_FullMethodName	operation=/a.v1.A/Put
+hard-names	grpc.stub-method	package=odd	constructor=NewClientClient	client=clientClient	method=Invoke	constant=Client_Invoke_FullMethodName	operation=/odd.v1.Client/Invoke
+hard-names	grpc.stub-method	package=odd	constructor=NewClientClient	client=clientClient	method=NewStream	constant=Client_NewStream_FullMethodName	operation=/odd.v1.Client/NewStream
+hard-names	grpc.stub-method	package=odd	constructor=NewLowerCaseClient	client=lowerCaseClient	method=DoIt	constant=LowerCase_DoIt_FullMethodName	operation=/odd.v1.lower_case/do_it
+hard-names	grpc.stub-service	package=odd	register=RegisterClientServer	descriptor=Client_ServiceDesc	service=odd.v1.Client
+hard-names	grpc.stub-service	package=odd	register=RegisterEmptyServer	descriptor=Empty_ServiceDesc	service=odd.v1.Empty
+hard-names	grpc.stub-service	package=odd	register=RegisterLowerCaseServer	descriptor=LowerCase_ServiceDesc	service=odd.v1.lower_case
+hard-nopackage	grpc.stub-method	package=bare	constructor=NewGreeterClient	client=greeterClient	method=Chat	operation=/Greeter/Chat
+hard-nopackage	grpc.stub-method	package=bare	constructor=NewGreeterClient	client=greeterClient	method=SayHello	operation=/Greeter/SayHello
+hard-nopackage	grpc.stub-service	package=bare	register=RegisterGreeterServer	descriptor=_Greeter_serviceDesc	service=Greeter
+hard-order	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	constant=A_Get_FullMethodName	operation=/a.v1.A/Get
+hard-order	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Put	constant=A_Put_FullMethodName	operation=/a.v1.A/Put
+hard-order	grpc.stub-service	package=p	register=RegisterAServer	descriptor=A_ServiceDesc	service=a.v1.A
+hard-other-file	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Get
+hard-other-file	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=List
+hard-other-file	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Put
+hard-raw	grpc.stub-method	package=p	constructor=NewAClient	client=aClient	method=Get	operation=/a.v1.A/Get
+hard-raw	grpc.stub-service	package=p	register=RegisterAServer	descriptor=A_ServiceDesc	service=a.v1.A
+hard-ttrpc	grpc.stub-gap	package=bare	constructor=NewGreeterClient	client=greeterClient	method=Chat
+hard-ttrpc	grpc.stub-gap	package=bare	constructor=NewGreeterClient	client=greeterClient	method=SayHello
+hard-two-calls	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Close
+hard-two-calls	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Get
+hard-variable	grpc.stub-gap	package=p	constructor=NewAClient	client=aClient	method=Get

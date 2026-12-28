@@ -1,0 +1,59 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func parameter(grpc dialer) any {
+	conn, err := grpc.NewClient(os.Getenv("A_ADDR"))
+	check(err)
+	return pb.NewAClient(conn)
+}
+
+func local(env lookup) any {
+	os := env
+	conn, err := grpc.NewClient(os.Getenv("B_ADDR"))
+	check(err)
+	return pb.NewBClient(conn)
+}
+
+func inner(env lookup) any {
+	conn, err := grpc.NewClient(os.Getenv("C_ADDR"))
+	check(err)
+	{
+		os, grpc := env, env
+		check(os.Err(grpc))
+	}
+	return pb.NewCClient(conn)
+}
+
+func later(d dialer) any {
+	conn, err := grpc.NewClient(os.Getenv("D_ADDR"))
+	grpc := d
+	check(err)
+	other, err := grpc.NewClient(os.Getenv("E_ADDR"))
+	check(err)
+	return []any{pb.NewDClient(conn), pb.NewEClient(other)}
+}
+
+func (os *lookup) method() any {
+	conn, err := grpc.NewClient(os.Getenv("F_ADDR"))
+	check(err)
+	return pb.NewFClient(conn)
+}
+
+func fields(s *settings) any {
+	s.grpc, s.os = "grpc", "os"
+	conn, err := grpc.NewClient(os.Getenv("G_ADDR"))
+	check(err)
+	return pb.NewGClient(conn)
+}
+
+func field(s *settings) any {
+	conn, err := s.grpc.NewClient(os.Getenv("H_ADDR"))
+	check(err)
+	return pb.NewHClient(conn)
+}

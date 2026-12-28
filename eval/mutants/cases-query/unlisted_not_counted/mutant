@@ -1,0 +1,5 @@
+why=Leaves out the count of the references that have no provider.
+breaks=respond_answers
+file=Mitos/Impl/Respond.lean
+find=refs.countP fun p => counts p (providers p) }
+replace=0 }

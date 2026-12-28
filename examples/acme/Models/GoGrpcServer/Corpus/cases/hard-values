@@ -1,0 +1,28 @@
+package p
+
+import "example.test/shop/pb"
+
+type entry struct {
+	register func(S, any)
+	impl     any
+}
+
+func table(s S) []entry {
+	register := pb.RegisterAServer
+	register(s, &server{})
+	d.register = RegisterBServer
+	s.hooks.RegisterCServer(s, &server{})
+	hooks().RegisterDServer(s, &server{})
+	hook := s.RegisterService
+	hook(&desc, nil)
+	s.RegisterService(descs...)
+	grpc.Server.RegisterService(s, &desc, nil)
+	(*grpc.Server).RegisterService(s, &desc, nil)
+	go pb.RegisterEServer(s, &server{})
+	defer pb.RegisterFServer(s, server{})
+	return []entry{
+		{pb.RegisterGServer, &server{}},
+		{register: RegisterHServer, impl: nil},
+		{func(s S, impl any) { pb.RegisterIServer(s, impl) }, nil},
+	}
+}

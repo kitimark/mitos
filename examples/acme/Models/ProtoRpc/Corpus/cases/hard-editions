@@ -1,0 +1,5 @@
+edition = "2023";
+package a.v1;
+option features.field_presence = IMPLICIT;
+service S { rpc Get(R) returns (stream R); }
+message R {}

@@ -1,0 +1,13 @@
+// The module's own file.
+module example.com/comments // the path
+
+// The release.
+go 1.22
+
+
+require (
+	// A full-line comment in a block.
+	example.com/a v1.0.0 // a trailing comment
+
+	example.com/b v1.1.0
+)

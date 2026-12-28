@@ -1,0 +1,11 @@
+# case	path	repository	revision	licence (SPDX)
+comments	comments_grpc.pb.go	-	-	-
+constant	constant_grpc.pb.go	-	-	-
+constructors	constructors_grpc.pb.go	-	-	-
+escape	escape_grpc.pb.go	-	-	-
+gaps	gaps_grpc.pb.go	-	-	-
+literal	literal_grpc.pb.go	-	-	-
+messages	messages_grpc.pb.go	-	-	-
+noservices	noservices_grpc.pb.go	-	-	-
+oldcalls	oldcalls_grpc.pb.go	-	-	-
+services	services_grpc.pb.go	-	-	-

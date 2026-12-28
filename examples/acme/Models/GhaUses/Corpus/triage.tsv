@@ -1,0 +1,6 @@
+# case	missing|extra	issue	type	field=text...
+anchor	missing	#985	gha.uses	value=actions/cache@v4
+anchor	missing	#985	gha.uses	value=actions/checkout@v4
+block-scalar	missing	#985	gha.uses	value=actions/checkout@v4
+crlf	missing	#985	gha.uses	value=crlf/folded @v1
+flow	missing	#985	gha.uses	value=actions/checkout@v4

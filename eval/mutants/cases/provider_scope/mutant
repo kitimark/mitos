@@ -1,0 +1,5 @@
+why=Takes the edge's scope from the provision, so a dev dependency is reported as a runtime one.
+breaks=edges_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=scope := s.scope
+replace=scope := p.scope

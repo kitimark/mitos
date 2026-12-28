@@ -1,0 +1,5 @@
+# context	package	repository	dir	config	mapping
+app	app	app	.	lakefile.toml	toml
+app	right	right	.	lakefile.toml	toml
+app	left	left	.	lakefile.toml	toml
+left	left	left	.	lakefile.toml	toml

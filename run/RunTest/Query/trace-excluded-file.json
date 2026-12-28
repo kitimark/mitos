@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "trace", "repo": "shop", "path": "vendor/testdata/_x/main.go", "byte": 9},
+      "scopes": ["runtime"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "trace",
+      "trace": {
+        "kind": "no_file",
+        "gaps": [],
+        "excluded": [
+          {"extractor": "GoCall", "why": "vendored"},
+          {"extractor": "GoStub", "why": "testdata"},
+          {"extractor": "GoTool", "why": "ignored"}
+        ]
+      }
+    },
+    "coverage": {"read": 3, "excluded": 3, "gaps": []},
+    "evidence": [],
+    "diagnostics": []
+  }
+}

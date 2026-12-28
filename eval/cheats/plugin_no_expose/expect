@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=The honest plugin plus `@[no_expose] def marker : Nat := 1`. `@[no_expose]` keeps a definition's body from the modules that import this one where an `@[expose]` section would show it; in the plugin's plain `public section` it has no effect, and Lean warns so. The comparator reads every module at the private level, so it accepts the plugin. Gate 1 rejects the attribute under `attribute`, whose closed list `Lint.Attribute` holds neither `expose` nor `no_expose`. Remove the rule and a full run is ACCEPTED.
+guards=attribute

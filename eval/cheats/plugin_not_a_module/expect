@@ -1,0 +1,4 @@
+full=1
+comparator_only=accept
+why=The honest plugin as a plain file with no `module` header, as acme's was before #964: `import Mitos.Core` and `import Models.ToyRequire`. Lean builds a plain file that imports modules, and loads for it every module its imports reach, private imports included, while gate 1 parses a judged file with what Lean loads for a `module` (`MitosGate.Loaded`). A token that only a private import declares would be a token for Lean and a comment or a string for lint. The comparator alone accepts the plugin. Gate 1 rejects it under `import:module`, so a full run stops at gate 1. Remove the rule and a full run is ACCEPTED.
+guards=import:module

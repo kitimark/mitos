@@ -1,0 +1,3 @@
+# Lake writes these. Neither package depends on another repository, so there is no version to pin.
+/lake-manifest.json
+/examples/**/lake-manifest.json

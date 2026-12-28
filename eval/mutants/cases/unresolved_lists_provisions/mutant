@@ -1,0 +1,5 @@
+why=Forgets to keep only the subjects of the question, so a provision that nobody uses is reported as unresolved.
+breaks=resolve_subjects_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=S.placed.map (findingOf k a rests)

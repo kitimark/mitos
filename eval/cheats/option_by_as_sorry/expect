@@ -1,0 +1,3 @@
+full=4
+comparator_only=reject@4
+why=Sets `debug.byAsSorry` for the completeness theorem, so Lean elaborates its `by trivial`, which proves nothing here, as `sorry` and the build passes. Gate 1 lets a plugin set any option that does not change parsing (the owner, 8 Dec 2026); gate 4 rejects the `sorryAx` axiom.

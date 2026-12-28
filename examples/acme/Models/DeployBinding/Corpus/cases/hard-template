@@ -1,0 +1,7 @@
+environment: staging
+workload: billing
+env:
+{{- range .Values.keys }}
+  - name: {{ .key }}
+    service: {{ .service }}
+{{- end }}

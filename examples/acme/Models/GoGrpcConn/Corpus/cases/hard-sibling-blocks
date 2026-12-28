@@ -1,0 +1,48 @@
+package p
+
+import (
+	"os"
+
+	"example.test/shop/pb"
+	"google.golang.org/grpc"
+)
+
+func open(c *cache, fast bool) error {
+	{
+		conn, err := grpc.NewClient(os.Getenv("ORDERS_ADDR"))
+		if err != nil {
+			return err
+		}
+		c.orders = pb.NewOrdersClient(conn)
+	}
+	{
+		conn, err := grpc.NewClient(os.Getenv("STOCK_ADDR"))
+		if err != nil {
+			return err
+		}
+		c.stock = pb.NewStockClient(conn)
+	}
+	if fast {
+		conn, err := grpc.Dial(os.Getenv("FAST_ADDR"))
+		if err != nil {
+			return err
+		}
+		c.rates = pb.NewRatesClient(conn)
+	} else {
+		conn := c.fallback()
+		c.rates = pb.NewSlowRatesClient(conn)
+	}
+	{
+		conn := c.fallback()
+		c.other = pb.NewOtherClient(conn)
+		{
+			conn, err := grpc.NewClient(os.Getenv("INNER_ADDR"))
+			if err != nil {
+				return err
+			}
+			c.inner = pb.NewInnerClient(conn)
+		}
+		c.last = pb.NewLastClient(conn)
+	}
+	return nil
+}

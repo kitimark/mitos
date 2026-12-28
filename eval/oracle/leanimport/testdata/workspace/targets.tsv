@@ -1,0 +1,9 @@
+# id	repository	config	kind	name	srcDir	roots	globs
+app/App	app	lakefile.toml	lib	149:"App"	-	-	-
+app/AppLocal	app	lakefile.toml	lib	214:"AppLocal"	-	-	233:["App.Local"]
+app/Extra	app	lakefile.toml	lib	268:"Extra"	285:"extra"	-	301:["Extra.+"]
+app/app-exe	app	lakefile.toml	exe	334:"app"	-	347:"Main"	-
+left/Common	left	lakefile.toml	lib	35:"Common"	-	-	52:["Common.+"]
+left/tool	left	lakefile.toml	exe	86:"tool"	-	100:"Tool"	-
+left/left-exe	left	lakefile.toml	exe	128:"left"	-	142:"Main"	-
+right/Common	right	lakefile.toml	lib	36:"Common"	-	-	53:["Common.+"]

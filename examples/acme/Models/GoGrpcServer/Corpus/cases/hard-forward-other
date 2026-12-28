@@ -1,0 +1,5 @@
+package p
+
+func (w *other) RegisterService(desc, spare *D, impl any) {
+	w.S.RegisterService(spare, impl)
+}

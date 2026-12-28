@@ -1,0 +1,30 @@
+package p
+
+import "example.test/shop/pb"
+
+func handlers(ctx C, conn D) []func() {
+	a := pb.NewAClient(conn)
+	b := pb.NewBClient(conn)
+	c := pb.NewCClient(conn)
+	return []func(){
+		func() { a.Get(ctx) },
+		func() {
+			b := local(ctx)
+			b.Hidden(ctx)
+		},
+		func() { go b.Get(ctx) },
+		func() {
+			c = nil
+		},
+		func() { c.Get(ctx) },
+		func() {
+			a := func(a A) A { return a }
+			a(nil).Hidden(ctx)
+		},
+	}
+}
+
+var lazy = func(ctx C, conn D) {
+	d := pb.NewDClient(conn)
+	d.Get(ctx)
+}

@@ -1,0 +1,12 @@
+package p
+
+func RegisterAServer(s R, srv AServer) {
+	if t, ok := srv.(T); ok {
+		t.test()
+	}
+	s.RegisterService(&A_ServiceDesc, srv)
+}
+func RegisterBServer(s *grpc.Server, srv BServer) { s.RegisterService(&_B_serviceDesc, srv) }
+var A_ServiceDesc = grpc.ServiceDesc{HandlerType: nil, ServiceName: "a.A"}
+var _B_serviceDesc = grpc.ServiceDesc{ServiceName: "a.B"}
+var B_serviceDesc = _B_serviceDesc

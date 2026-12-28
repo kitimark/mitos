@@ -1,0 +1,3 @@
+environment: staging
+workload: checkout
+program: example.test/checkout/cmd/checkout

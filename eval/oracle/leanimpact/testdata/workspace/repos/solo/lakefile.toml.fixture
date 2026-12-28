@@ -1,0 +1,8 @@
+name = "solo"
+
+[[require]]
+name = "right"
+path = "../right"
+
+[[lean_lib]]
+name = "Solo"

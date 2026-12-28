@@ -1,0 +1,11 @@
+package p
+
+func f(s S, RegisterAServer *func(S), RegisterBServer int) {
+	(*RegisterAServer)(s)
+	use(table[RegisterBServer], *s.RegisterCServer, s.RegisterDServer.Method, len(RegisterEServer))
+	switch v {
+	case RegisterFServer:
+	}
+	new := s.build
+	new(RegisterGServer)
+}

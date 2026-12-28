@@ -1,0 +1,12 @@
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        action: [actions/checkout@v4]
+    steps:
+      - uses: ${{ matrix.action }}
+      - uses: actions/cache@${{ inputs.ref }}
+      - uses: "./.github/actions/${{ matrix.name }}"
+      - run: echo "${{ github.sha }}"

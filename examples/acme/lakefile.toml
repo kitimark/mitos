@@ -1,0 +1,16 @@
+name = "acme"
+defaultTargets = ["Models", "Plugins"]
+packagesDir = "../../core/.lake/packages"
+requiresModuleSystem = true
+
+[[require]]
+name = "mitos-core"
+path = "../../core"
+
+[[lean_lib]]
+name = "Models"
+globs = ["Models.+"]
+
+[[lean_lib]]
+name = "Plugins"
+globs = ["Plugins.+"]

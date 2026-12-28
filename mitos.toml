@@ -1,0 +1,201 @@
+# The checks of Mitos, for `mitos checks`. docs/process.md, "What runs where", explains each of them.
+# `mitos setup` says what the keys mean.
+
+# `mitos ask Mitos.Impl.Snapshot.read --back` lists what uses a declaration. Build the packages first.
+use = ["lean"]
+
+skip = ["research_notes/", "LICENSE", ".gitignore", "**/.gitignore", ".gitattributes"]
+
+# These only prepare the checks below, fill a cache or make a release build.
+ignore = [
+  "lake build LintLibraries",
+  "lake --dir eval/score build acme/Models acme/Plugins",
+  # Programs that a script has just downloaded or built, and that check nothing of this repository by themselves.
+  "$tmp/elan-init",
+  "$prefix/bin/lean",
+  "$dest/go/bin/go",
+  "$tmp/actionlint",
+  "$work/oracle",
+  # `cli/install.sh` builds the same program as the check of cli/ and puts it in a folder.
+  "lake --dir $here build mitos",
+  "lake exe mitos",
+  # The gate, under a name that `unit-runs.sh` sets. Its commands are listed below.
+  "$gate units ledger",
+  "$gate units shadow",
+  # The tests of the agent scripts, which `agent-tests.sh` finds by a pattern.
+  "python3 ${tests[i]}",
+  "bash ${tests[i]}",
+]
+
+[[check]]
+run = "lake --dir core build --wfail"
+when = "every pull request that changes core"
+
+[[check]]
+run = "cd core && lake check"
+when = "every pull request that changes core (about 3 minutes)"
+targets = ["@default"]
+
+[[check]]
+run = "lake exe mitos-gate core --paranoid"
+when = "every pull request that changes core"
+builds = ["core/**"]
+also = ["lake exe mitos-gate"]
+
+[[check]]
+run = "lake build --wfail"
+when = "every pull request that changes Lean"
+also = ["lake build mitos-gate", "lake build mitos-gate mitos-bench"]
+
+[[check]]
+run = "lake exe mitos-gate imports && lake exe mitos-gate manifests"
+when = "every pull request that changes Lean"
+reads = ["core/**", "gate/**", "gate-test/**", "tools/**", "run/**", "examples/acme/**", "eval/*/lake-manifest.json"]
+
+[[check]]
+run = "lake test"
+when = "every pull request that changes the gate, tools, core or examples"
+builds = ["gate-test/**", "tools/**"]
+reads = ["gate/**", "core/Mitos/**", "examples/acme/**", "eval/cheats/**", "tests/contracts/**", ".github/**", "run/*.tsv"]
+also = ["lake exe mitos-test", "lake exe mitos-bench"]
+
+[[check]]
+run = "lake exe mitos-gate accept --all --lint-only && lake exe mitos-gate accept --all --judge"
+when = "every pull request that changes a plugin, a model, the gate or core"
+builds = ["examples/acme/**"]
+reads = ["examples/acme/**"]
+also = ["lake --dir examples/acme build"]
+
+[[check]]
+run = "lake exe mitos-gate cheats"
+when = "every pull request that changes the gate, core or a cheat"
+builds = ["eval/cheats/**"]
+
+[[check]]
+run = "lake --dir run test"
+when = "every pull request that changes run, core or examples"
+targets = ["@default", "@test"]
+reads = ["run/**", "examples/acme/**", "tests/contracts/**", ".github/scripts/runner-inputs.sh"]
+also = ["lake --dir run build", "lake --dir run build mitos"]
+
+[[check]]
+run = "lake --dir eval/score build --wfail"
+when = "every pull request that changes Lean"
+also = ["lake --dir eval/score build scan-report"]
+
+[[check]]
+run = "lake --dir eval/score exe mitos-score --all eval/fixtures"
+when = "every pull request (its numbers never fail it)"
+reads = ["eval/fixtures/**"]
+
+[[check]]
+run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh lean-imports"
+when = "every pull request that changes Lean"
+package = "eval/score"
+targets = ["lean-imports"]
+reads = ["eval/oracle/leanimport/**", "eval/oracle/leanimpact/**"]
+also = ["lake --dir eval/score exe lean-imports"]
+
+[[check]]
+run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh trace-labels"
+when = "every pull request that changes Lean"
+package = "eval/score"
+targets = ["trace-labels"]
+reads = ["eval/oracle/trace/**", "run/*.tsv"]
+also = ["lake --dir eval/score exe trace-labels"]
+
+[[check]]
+run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh diff"
+when = "every pull request that changes eval/diff or examples"
+package = "eval/diff"
+targets = ["@default", "@test"]
+reads = ["eval/diff/**", "examples/acme/Models/GoMod/**", "eval/oracle/testdata/upstream/GoMod/**"]
+also = ["lake --dir eval/diff build", "lake --dir eval/diff test", "lake --dir eval/diff exe mitos-diff"]
+
+[[check]]
+run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh oracle"
+when = "every pull request that changes eval, gate or examples"
+package = "."
+targets = ["L4YAML"]
+builds = ["eval/oracle/*.lean", "eval/oracle/leandecl/*.lean", "eval/oracle/leanimport/*.lean"]
+reads = ["eval/oracle/**", "examples/acme/Models/**"]
+
+[[check]]
+run = "lake --dir eval/mutants test --wfail"
+when = "every pull request that changes core, the gate or a mutant case"
+targets = ["@default", "@test", "MutantsTest", "MutantsSuites"]
+reads = ["eval/mutants/**"]
+also = ["lake --dir eval/mutants build"]
+
+# One row for each contract, because the command without `--contract` runs only the first folder.
+[[check]]
+run = "lake --dir eval/mutants exe mitos-mutants"
+when = "nightly only"
+pr = false
+builds = ["eval/mutants/cases/**"]
+
+[[check]]
+run = "lake --dir eval/mutants exe mitos-mutants --contract json --cases-dir eval/mutants/cases-json"
+when = "nightly only"
+pr = false
+builds = ["eval/mutants/cases-json/**"]
+
+[[check]]
+run = "lake --dir eval/mutants exe mitos-mutants --contract response --cases-dir eval/mutants/cases-response"
+when = "nightly only"
+pr = false
+builds = ["eval/mutants/cases-response/**"]
+
+[[check]]
+run = "lake --dir eval/mutants exe mitos-mutants --contract snapshot --cases-dir eval/mutants/cases-snapshot"
+when = "nightly only. All of them take about 17 minutes. Name a case at the end to run only that one"
+pr = false
+builds = ["eval/mutants/cases-snapshot/**"]
+
+[[check]]
+run = "lake --dir eval/mutants exe mitos-mutants --contract query --cases-dir eval/mutants/cases-query"
+when = "nightly only"
+pr = false
+builds = ["eval/mutants/cases-query/**"]
+
+[[check]]
+run = "lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir eval/mutants/cases-modules"
+when = "nightly only"
+pr = false
+builds = ["eval/mutants/cases-modules/**"]
+
+# The scan of the 13 pinned repositories, its report, `mitos verify --rescan` and `run/check-evidence.sh`.
+# It takes several steps, so `run` names the place to copy them from.
+[[check]]
+run = "the steps of job `diff` in .github/workflows/nightly.yml, from `mitos scan` to `check-evidence.sh`"
+when = "nightly only"
+pr = false
+package = "eval/score"
+targets = ["scan-report"]
+builds = ["run/Product.lean"]
+reads = ["run/*.tsv", "examples/acme/**"]
+also = ["lake --dir run exe mitos", "lake --dir eval/score exe scan-report"]
+
+[[check]]
+run = ".github/scripts/ci-lane.sh rules"
+when = "every pull request"
+reads = [".github/**", ".claude/**", ".agents/**", "**/*.md", "run/*.sh", "gate/vendor/**"]
+
+[[check]]
+run = "python3 .agents/scripts/agents-skills.py check && .github/scripts/agent-tests.sh"
+when = "every pull request"
+reads = [".claude/**", ".agents/**", "AGENTS.md", "CLAUDE.md"]
+
+[[check]]
+run = "lake --dir cli/proofs build --wfail"
+when = "every pull request that changes cli, this file or a manifest"
+
+[[check]]
+run = "lake --dir cli test"
+when = "every pull request that changes cli, this file or its test data"
+# The suite Get packs the program as cli-release.yml does. That one runs on macOS too, after a merge into main.
+also = ["lake --dir cli build --wfail mitos-cli-test", "lake --dir cli build --wfail mitos", "lake --dir cli exe mitos"]
+package = "cli"
+targets = ["@default", "@test"]
+builds = ["cli/examples/**", "cli/readers/lean/**", "cli/readers/proof/**"]
+reads = ["cli/**", "eval/oracle/trace/testdata/status/repos/**"]

@@ -1,0 +1,13 @@
+module example.com/block
+
+go 1.23
+
+require (
+	example.com/a v1.0.0
+	example.com/b/v2 v2.1.0
+)
+
+require (
+	example.com/c v0.0.0-20240102030405-abcdefabcdef // indirect
+	example.com/d v1.4.0+incompatible // indirect
+)

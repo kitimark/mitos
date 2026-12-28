@@ -1,0 +1,5 @@
+why=Says nothing of a file whose header was not read, so an import that it holds is missed in silence.
+breaks=coverage_exact
+file=Mitos/Impl/Modules/Coverage.lean
+find=  (c.files.filter fun f => inside.get f && !read.get f).map .unread ++
+replace=  (c.files.filter fun f => inside.get f && !read.get f && false).map .unread ++

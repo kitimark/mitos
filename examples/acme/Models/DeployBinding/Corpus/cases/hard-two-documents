@@ -1,0 +1,7 @@
+environment: staging
+workload: billing
+program: example.test/shop/cmd/billing
+---
+environment: production
+workload: billing
+program: example.test/shop/cmd/billing

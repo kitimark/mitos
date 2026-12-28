@@ -1,0 +1,81 @@
+name: main-cache
+
+# A Land merges with GITHUB_TOKEN, which starts no push run, and a workflow_run token cannot write
+# the cache, so a Land only dispatches this workflow on main. Only a Land run started by an issue
+# comment or by the end of another workflow (a review) counts, because those run main's own files. A
+# pull request can add a workflow named Land.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Land]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: >-
+      (github.event.workflow_run.event == 'issue_comment' || github.event.workflow_run.event == 'workflow_run') &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run main-cache.yml --ref main
+
+  build:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_run'
+    concurrency:
+      group: main-cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      LAKE_NO_CACHE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup
+        with:
+          tree: cache
+      - name: Build the gate once, and pack the tree
+        run: .github/scripts/ci-lane.sh build
+      - name: Save the tree as main's cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/lake-tree.tar.zst
+          key: ${{ steps.setup.outputs.key }}
+      - name: Fail unless main's cache now holds this key
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/lake-tree.tar.zst
+          key: ${{ steps.setup.outputs.key }}
+          lookup-only: true
+          fail-on-cache-miss: true
+
+      # Keep judged output separate from the shared tree, even on main.
+      - name: Lint the plugins before building the example workspace
+        run: lake exe mitos-gate accept --all --lint-only
+      - name: Build the example workspace in the sandbox
+        run: lake exe mitos-gate sandbox build --workspace examples/acme
+      - name: Check the scorer can take the sandbox outputs as built
+        run: lake --dir eval/score build --no-build acme/Models acme/Plugins
+      - name: Publish only the example build for matching eval jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: acme-build
+          path: examples/acme/.lake/build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true

@@ -1,0 +1,9 @@
+package dotimport
+
+import . "os"
+
+func read(x env) string {
+	_ = x.Getenv("A_METHOD")
+	v, _ := LookupEnv("DOT_LOOKUP")
+	return Getenv("DOT_GETENV") + v
+}

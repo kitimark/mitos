@@ -1,0 +1,44 @@
+package main
+
+import "example.test/shop/pb"
+
+type server struct {
+	name string
+	next *server
+}
+
+func register(s S, others []*server) {
+	a := &server{}
+	pb.RegisterAServer(s, a)
+	a = others[0]
+	pb.RegisterBServer(s, a)
+
+	c := &server{}
+	c.name = "c"
+	c.next.name, others[0] = "d", c
+	pb.RegisterCServer(s, c)
+
+	d := &server{}
+	d, err := build(d)
+	pb.RegisterDServer(s, d)
+
+	e := server{}
+	set(&e.name)
+	pb.RegisterEServer(s, e)
+
+	f := server{}
+	pb.RegisterFServer(s, &f)
+	pb.RegisterGServer(s, f)
+
+	h := &server{}
+	for _, h = range others {
+	}
+	pb.RegisterHServer(s, h)
+
+	i := &server{}
+	for _, i := range others {
+		pb.RegisterIServer(s, i)
+	}
+	pb.RegisterJServer(s, i)
+	use(err)
+}

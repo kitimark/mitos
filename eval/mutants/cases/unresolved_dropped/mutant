@@ -1,0 +1,5 @@
+why=Leaves out a finding without an answer, so a requirement that nothing provides disappears silently.
+breaks=resolve_subjects_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=(S.placed.filter a.asks).map (findingOf k a rests)
+replace=((S.placed.filter a.asks).map (findingOf k a rests)).filter (!·.answers.isEmpty)

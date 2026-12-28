@@ -1,0 +1,5 @@
+why=Points the edge from the provider to the requirer, so impact analysis runs the wrong way.
+breaks=edges_exact
+file=Mitos/Impl/Rules/Resolve.lean
+find=requiringRepo := s.repo, providingRepo := p.repo
+replace=requiringRepo := p.repo, providingRepo := s.repo

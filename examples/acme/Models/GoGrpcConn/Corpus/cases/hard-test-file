@@ -1,0 +1,51 @@
+package orders_test
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
+	orderspb "example.test/shop/gen/orders/v1"
+)
+
+func dial(t *testing.T, l *bufconn.Listener) *grpc.ClientConn {
+	t.Helper()
+	conn, err := grpc.NewClient("passthrough:///buf",
+		grpc.WithContextDialer(l.DialContext),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+func TestPlace(t *testing.T) {
+	client := orderspb.NewOrdersClient(dial(t, serve(t)))
+	if _, err := client.Place(context.Background(), &orderspb.PlaceRequest{}); err == nil {
+		t.Fatal("placed an empty order")
+	}
+}
+
+func TestLive(t *testing.T) {
+	if os.Getenv("LIVE_ORDERS_ADDR") == "" {
+		t.Skip("no live service")
+	}
+	conn, err := grpc.NewClient(os.Getenv("LIVE_ORDERS_ADDR"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, tc := range []struct{ name, id string }{{"empty", ""}, {"plain", "a"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := orderspb.NewOrdersClient(conn)
+			if _, err := client.Get(t.Context(), &orderspb.GetRequest{Id: tc.id}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

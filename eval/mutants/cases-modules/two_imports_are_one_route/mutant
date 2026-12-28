@@ -1,0 +1,5 @@
+why=Takes one import from each file to the next, so a second import of the module is on no route.
+breaks=routes_exact
+file=Mitos/Impl/Modules/Routes.lean
+find=      let f := search own.get b left.get limit n [] [] a {}
+replace=      let f := search (fun u => (own.get u).pwFilter (·.file ≠ ·.file)) b left.get limit n [] [] a {}

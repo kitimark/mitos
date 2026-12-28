@@ -1,0 +1,14 @@
+package multiline
+
+import "os"
+
+func read() (string, bool) {
+	a := os.Getenv(
+		// the key
+		"MULTILINE_KEY",
+	)
+	b, ok := os. /* between */ LookupEnv(
+		"MULTILINE_LOOKUP", /* trailing */
+	)
+	return a + b, ok
+}

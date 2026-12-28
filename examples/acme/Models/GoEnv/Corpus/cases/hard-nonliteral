@@ -1,0 +1,17 @@
+package nonliteral
+
+import "os"
+
+const name = "FROM_CONSTANT"
+
+func read(key string) []string {
+	return []string{
+		os.Getenv(key),
+		os.Getenv(name),
+		os.Getenv("CON" + "CAT"),
+		os.Getenv("TWO", "ARGS"),
+		os.Getenv(),
+		os.Getenv('r'),
+		os.Getenv("ONLY_LITERAL"),
+	}
+}

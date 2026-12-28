@@ -1,0 +1,40 @@
+# Lint bans (`Lint.bannedRules`) that no cheat case guards yet, one rule id per line.
+# `lake test` fails unless every ban is guarded by a case (a `guards=` line in its `expect`) or
+# listed here, and unless this list is exactly `unguardedBans` and `unguardedSyntaxBans` in
+# `gate-test/MitosGateTest/Suite/LintRatchet.lean`. Guarding a ban takes it off both lists.
+# A `built:` line names a rule of gate 2's built check that no case's `built=` line names; it must
+# match `unguardedBuilt` there. None is listed.
+banned:sorry
+banned:admit
+banned:axiom
+banned:noncomputable
+banned:csimp
+banned:init
+banned:builtin_init
+banned:never_extract
+banned:native_decide
+banned:native
+banned:ofReduceBool
+banned:reduceBool
+banned:trustCompiler
+banned:leading_parser
+banned:trailing_parser
+banned:scoped
+banned:debug
+banned:Lean
+banned:run_tac
+banned:builtin_run_tac
+banned:builtin_by_elab
+banned:try?
+banned:suggestions
+banned:autoParam
+banned:eval%
+banned:by_elabq
+banned:run_tacq
+banned:run_conv
+banned:success_if_fail_with_msg
+banned:pi_lower_bound
+banned:pi_upper_bound
+banned:from_lrat
+banned:plausible
+banned:calc?

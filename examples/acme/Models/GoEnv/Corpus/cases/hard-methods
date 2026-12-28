@@ -1,0 +1,11 @@
+package methods
+
+import "os"
+
+func read() {
+	_ = os.Setenv("SET_IS_NOT_A_READ", "x")
+	_ = os.ExpandEnv("EXPAND_IS_NOT_A_READ")
+	_ = os.Environ()
+	_ = os.Unsetenv("UNSET_IS_NOT_A_READ")
+	_ = os.Getenv("GETENV")
+}

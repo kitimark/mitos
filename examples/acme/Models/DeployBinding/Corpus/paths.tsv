@@ -1,0 +1,22 @@
+# path	class
+checkout.yaml	source
+deploy/production/checkout.yml	source
+test/checkout.yaml	source
+examples/x.yaml	source
+.github/workflows/ci.yml	source
+_deploy/x.yaml	source
+vendor.yaml	source
+testdata.yml	source
+deploy/a_test.yaml	source
+deploy/.yaml	source
+vendor/a/x.yaml	vendored
+staging/vendor/testdata/x.yml	vendored
+pkg/testdata/x.yaml	testdata
+testdata/vendored/x.yml	testdata
+deploy/x.yaml.tmpl	other
+deploy/x.YAML	other
+deploy/x.json	other
+vendor/x.json	other
+yaml	other
+x.yaml/README	other
+docker-compose.toml	other

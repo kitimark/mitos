@@ -1,0 +1,5 @@
+why=Puts the file asked about in its own answer, so a file that nothing imports seems to affect one.
+breaks=impact_exact
+file=Mitos/Impl/Modules/Impact.lean
+find=def impact : Mitos.Modules.Impacter := fun _ _ _ ss x => impactBy (fun _ => true) ss x
+replace=def impact : Mitos.Modules.Impacter := fun _ _ _ ss x => ⟨x, 0, [], .confirmed⟩ :: impactBy (fun _ => true) ss x

@@ -1,0 +1,12 @@
+# case	path	repository	revision	licence (SPDX)
+assigned	assigned.go	-	-	-
+calls	calls.go	-	-	-
+clauses	clauses.go	-	-	-
+forms	forms.go	-	-	-
+imports	imports.go	-	-	-
+keys	keys.go	-	-	-
+none	none.go	-	-	-
+raw	raw.go	-	-	-
+shadow	shadow.go	-	-	-
+uses	uses.go	-	-	-
+unchecked	unchecked.go	-	-	-

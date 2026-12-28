@@ -1,0 +1,10 @@
+# environment	toolchain	sees	inventory
+challenge	leanprover/lean4:v4.37.1	-	partial
+core	leanprover/lean4:v4.37.1	-	partial
+batteries	leanprover/lean4:v4.37.1	-	partial
+run	leanprover/lean4:v4.37.1	core,batteries	partial
+gate	leanprover/lean4:v4.37.1	core,batteries	partial
+acme	leanprover/lean4:v4.37.1	core	partial
+score	leanprover/lean4:v4.37.1	core,acme,batteries	partial
+mutants	leanprover/lean4:v4.37.1	-	partial
+ai_ignored	leanprover/lean4:v4.37.1	-	partial

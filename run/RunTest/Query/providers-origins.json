@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "result": {
+    "request": {
+      "snapshot": "sha256:5e1f",
+      "query": {"kind": "providers"},
+      "scopes": ["runtime", "dev", "test", "build"]
+    },
+    "verification": "unverified",
+    "answer": {
+      "kind": "dependencies",
+      "providers": [0, 1, 2, 3, 4, 5],
+      "findings": [],
+      "unlisted": 7
+    },
+    "coverage": {"read": 3, "excluded": 0, "gaps": []},
+    "evidence": [
+      {
+        "id": 0,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "source",
+        "scope": "runtime",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "go.module",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/web"},
+        "site": {"start": 7, "len": 5},
+        "fields": [{"name": "path", "start": 7, "len": 5, "text": "x/web"}]
+      },
+      {
+        "id": 1,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "test",
+        "scope": "test",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "go.module",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/web"},
+        "site": {"start": 7, "len": 5},
+        "fields": [{"name": "path", "start": 7, "len": 5, "text": "x/web"}]
+      },
+      {
+        "id": 2,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "example",
+        "scope": "dev",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "go.module",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/web"},
+        "site": {"start": 7, "len": 5},
+        "fields": [{"name": "path", "start": 7, "len": 5, "text": "x/web"}]
+      },
+      {
+        "id": 3,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "generated",
+        "scope": "build",
+        "origin": {"kind": "extractor", "name": "GoMod"},
+        "type": "go.module",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/web"},
+        "site": {"start": 7, "len": 5},
+        "fields": [{"name": "path", "start": 7, "len": 5, "text": "x/web"}]
+      },
+      {
+        "id": 4,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "vendored",
+        "scope": "runtime",
+        "origin": {"kind": "human_declared", "id": "sdk-owner"},
+        "type": "go.module",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/web"},
+        "site": {"start": 7, "len": 5},
+        "fields": [{"name": "path", "start": 7, "len": 5, "text": "x/web"}]
+      },
+      {
+        "id": 5,
+        "repo": "web",
+        "rev": "c0ffee",
+        "path": "go.mod",
+        "role": "fixture",
+        "scope": "test",
+        "origin": {"kind": "ai", "id": "reader-1"},
+        "type": "go.module",
+        "unsupported": false,
+        "ident": {"kind": "go-module", "key": "x/web"},
+        "site": {"start": 7, "len": 5},
+        "fields": [{"name": "path", "start": 7, "len": 5, "text": "x/web"}]
+      }
+    ],
+    "diagnostics": []
+  }
+}

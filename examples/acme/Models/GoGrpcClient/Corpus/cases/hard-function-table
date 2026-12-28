@@ -1,0 +1,34 @@
+package p
+
+import (
+	"example.test/shop/pb"
+	"google.golang.org/grpc/codes"
+)
+
+func run(ctx C, conn D, next A) {
+	client := pb.NewAClient(conn)
+	other := pb.NewBClient(conn)
+	other.Ready(ctx)
+	for code, f := range map[codes.Code]func(ctx C){
+		codes.OK: func(ctx C) {
+			client.Get(ctx)
+			client := pb.NewCClient(conn)
+			client.Put(ctx)
+			{
+				client := next
+				client = nil
+				client.Hidden(ctx)
+			}
+		},
+		codes.Aborted: func(ctx C) {
+			other := next
+			other.Hidden(ctx)
+			other = nil
+			d := pb.NewDClient(conn)
+			d.Get(ctx)
+			use(d)
+		},
+	} {
+		use(code, f)
+	}
+}
