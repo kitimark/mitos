@@ -64,6 +64,15 @@ private def reach (p : Project) : CheckM Unit := do
     let j ← p.answer 0 ["checks", "a/A/Base.lean"]
     compiles j "lake --dir b build" "b/Main.lean"; compiles j "lake --dir b test" "b/Test.lean"; compiles j "lake --dir c build" "c/C/One.lean"
     let r ← p.run ["checks", "a/A/Base.lean"]; r.code? 0; r.says ["COMPLETE", "look first at b/Main.lean"]
+  p.case "a build that another check contains is named once" do
+    let row (pr : String) := s!"\n[[check]]\nrun = \"lake --dir a build A Extra\"\nwhen = \"often\"\n{pr}"
+    p.append "mitos.toml" (row "")
+    let r ← p.run ["checks", "a/A/Base.lean"]
+    r.says ["[to run] lake --dir a build A Extra\n", "Left out, because a check above compiles the same files: [to run] lake --dir a build"]
+    let rs ← runs (← p.answer 0 ["checks", "a/A/Base.lean"])
+    expectEq "the JSON has both" (rs.filter (·.startsWith "lake --dir a build")).length 2
+    p.edit "mitos.toml" (row "") (row "pr = false\n")
+    (← p.run ["checks", "a/A/Base.lean"]).silent "Left out"
   p.case "a package without default targets builds nothing" do
     p.edit "a/lakefile.toml" "defaultTargets = [\"A\"]\n" ""
     let rs ← runs (← p.answer 0 ["checks", "a/A.lean"])

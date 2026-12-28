@@ -42,8 +42,8 @@ mitos rules                             # the project's own rules
 In a Lean project, `mitos ask Name --back --use lean` lists what rests on a declaration, also through tactics. Build first: a file
 that is not built, or that changed since, opens the answer. Use it before you change or remove a lemma.
 
-Add `--use grpc` if `mitos.toml` does not have `use`. `->` is a step, `=>` what comes next, and `DEAD END` an operation that nothing
-serves here. Prefer this to a text search: it knows two functions with one name apart, and it crosses services.
+Add `--use grpc` if `mitos.toml` does not have `use`. A line under another one is the next step. `=>` is what comes after an
+operation, and `DEAD END` an operation that nothing serves here. Prefer this to a text search: it knows two functions with one name apart, and it crosses services.
 
 ## Set up a project
 

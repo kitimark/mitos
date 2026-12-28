@@ -185,17 +185,29 @@ def Walked.text (w : Walked) (c : Config) (limit : Nat) : String :=
     (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ "."
   let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n then [s!"  … and {xs.length - n} more (--all)"] else []
   let seen (h : Hop) := s!"{h.after.vars.headD ""}  {h.link.place.text}"
-  let next (s : State) := ((w.answer.hops.filter (·.before == s)).map seen).eraseDups
-  let one (s : State) : List String :=
-    let steps := way into start s
-    s!"{s.point} {s.vars.headD ""}" :: (steps.map fun h => s!"    {if w.back then "<-" else "->"} {seen h}").dropLast ++
-      (next s).map fun t => s!"    {if w.back then "<= " else "=> "}{t}"
+  -- The ways to what is shown have most of their steps in common, so they are printed as one tree.
+  let onWay := (shown.take limit).flatMap fun s => (way into start s).map (·.after)
+  let nodes := Std.HashSet.ofList onWay
+  let below := onWay.eraseDups.foldl (init := (∅ : Std.HashMap State (List State))) fun m s =>
+    match into[s]? with
+    | some h => m.insert h.before (m.getD h.before [] ++ [s])
+    | none => m
+  let next (s : State) := ((w.answer.hops.filter fun h => h.before == s && !nodes.contains h.after).map seen).eraseDups
+  let rec tree : Nat → String → State → List String
+    | 0, _, _ => []
+    | n + 1, pad, s => (below.getD s []).flatMap fun t =>
+      let line := (into[t]?).elim (t.vars.headD "") seen
+      let after := if main.contains t.point then next t else []
+      s!"{pad}{if main.contains t.point then t.point ++ " " else ""}{line}" ::
+        after.map (s!"{pad}  => " ++ ·) ++ tree n (pad ++ "  ") t
+  let rest := rest.filter (!nodes.contains ·)
+  let kinds := (rest.map (·.point)).eraseDups
   let stuck := if w.stuck.isEmpty then [] else
     s!"DEAD END, nothing here {if w.back then "leads to" else "follows"}:" :: cut limit (w.stuck.map fun (p, n) => s!"  ! {p} {n}")
-  "\n".intercalate <| head :: cut limit (w.doubts.map ("  ? " ++ ·)) ++ size :: stuck ++
-    (shown.take limit).flatMap one ++ (if shown.length > limit then [s!"… and {shown.length - limit} more (--all)"] else []) ++
+  "\n".intercalate <| head :: cut limit ((if limit > 1000 then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ size :: stuck ++
+    tree (nodes.size + 1) "  " start ++ (if shown.length > limit then [s!"… and {shown.length - limit} more (--all)"] else []) ++
     (if shown.isEmpty || w.back || limit > 1000 then
-      cut limit (rest.map fun s => s!"  {s.point} {(into[s]?).elim (s.vars.headD "") seen}") else [])
+      cut limit (rest.map fun s => s!"  {if kinds.length > 1 then s.point ++ " " else ""}{(into[s]?).elim (s.vars.headD "") seen}") else [])
 
 def Walked.json (w : Walked) : Lean.Json :=
   let s (p : String × String) : Lean.Json := .mkObj [("kind", p.1), ("name", p.2)]

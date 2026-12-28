@@ -28,6 +28,8 @@ structure Need where
   direct : List String
   /-- Whether it compiles one of the changed files itself. -/
   own : Bool
+  /-- The affected files that it starts to build from. It compiles what they import too. -/
+  roots : List State
 
 /-- The files that lead to a check, nearest to the change first. The search goes breadth first, so the order
 of its hops is the order of distance. -/
@@ -71,7 +73,8 @@ def reply (f : Facts) (passed : List String) : Option Reply := do
     let (own, other) := files.partition (home != "" && below home ·)
     { run, when_ := s.vars.getD 1 "", pr := row.pr, passed := passed.contains run, compiles := own ++ other
       direct := (a.hops.filter fun h => h.after == check && h.before.point == "changed").filterMap (·.before.vars.head?) |>.eraseDups
-      own := a.hops.any fun h => h.after == check && h.before.point == "changed" && h.link.rel == "builds" }
+      own := a.hops.any fun h => h.after == check && h.before.point == "changed" && h.link.rel == "builds"
+      roots := ((a.hops.filter fun h => h.after == check && h.link.rel == "builds").map (·.before)).eraseDups }
   let doubts := (if a.whole then [] else ["the search stopped at its limit"]) ++
     (a.doubts.map fun d => (d.hole.map (·.why)).getD s!"nobody read {d.rel} in {d.unit}").eraseDups
   return { complete := a.complete, doubts, given, changed := f.changed.length, skipped := f.skipped
@@ -84,6 +87,22 @@ private def many (n : Nat) (one : String) : String := s!"{n} {one}{if n == 1 the
 
 private def cut (limit : Nat) (xs : List String) : List String :=
   xs.take limit ++ if xs.length > limit then [s!"  … and {xs.length - limit} more (--all)"] else []
+
+/-- `lake build` and nothing else. Such a check finds nothing that another one does not find, if that one builds the same. -/
+def onlyBuilds (run : String) : Bool :=
+  match run.splitOn " " with
+  | "lake" :: "build" :: rest | "lake" :: "--dir" :: _ :: "build" :: rest => rest.all fun w => !["&&", "||", ";", "|"].contains w
+  | _ => false
+
+#guard onlyBuilds "lake --dir core build --wfail"
+#guard !onlyBuilds "lake build && lake test"
+
+/-- Each check, or the one that already does all of it. A nightly check does not stand in for one of a pull request. -/
+def covered (needs : List Need) : List (Need × Option Need) :=
+  needs.zipIdx.map fun (n, i) => (n, if !onlyBuilds n.run || n.roots.isEmpty then none else
+    (needs.zipIdx.find? fun (m, j) => i != j && (m.pr || !n.pr) && n.roots.all m.roots.contains &&
+      -- Of two that build the same, the first one stays.
+      (j < i || !onlyBuilds m.run || !m.roots.all n.roots.contains)).map (·.1))
 
 /-- The verdict comes first. -/
 def Reply.text (r : Reply) (limit : Nat) : String :=
@@ -98,15 +117,19 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
     if n.compiles.isEmpty then s!"    compiles or reads {some_ 3 n.direct}" else s!"    look first at {some_ 3 n.compiles}"]
   let group (title : String) (show_ : Need → List String) (ns : List Need) :=
     if ns.isEmpty then [] else title :: ns.flatMap show_
-  let late := r.needs.filter (!·.pr)
-  let (builds, reads) := (r.needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
+  let (less, needs) := (covered r.needs).partition (·.2.isSome)
+  let needs := needs.map (·.1)
+  let less := if less.isEmpty then [] else
+    [s!"Left out, because a check above compiles the same files: {", ".intercalate (less.map fun (n, _) => s!"{mark n} {n.run}")}"]
+  let late := needs.filter (!·.pr)
+  let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
   let needs := group "NO PULL REQUEST RUNS THESE. Run them yourself, or tell the user:" full late ++
     group "These compile a changed file, or a file that imports one:" full builds ++
     group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) reads
   let stuck := if r.stuck.isEmpty then [] else
     s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" :: cut limit (r.stuck.map ("  ! " ++ ·))
   let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
-  "\n".intercalate (verdict :: doubts ++ size :: stuck ++ needs ++ told ++
+  "\n".intercalate (verdict :: doubts ++ size :: stuck ++ needs ++ less ++ told ++
     ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
 
 def Reply.json (r : Reply) : Lean.Json := .mkObj [
