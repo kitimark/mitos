@@ -98,7 +98,9 @@ func (r *reader) at(p token.Pos) string {
 	return fmt.Sprintf("%s:%d", file, at.Line)
 }
 
-func (r *reader) hole(rel, from, to, why string) { r.emit(line{Rel: rel, From: from, To: to, Hole: why}) }
+func (r *reader) hole(rel, from, to, why string) {
+	r.emit(line{Rel: rel, From: from, To: to, Hole: why})
+}
 
 // name gives a function or a variable of a package a name that every module of the repository agrees on.
 func (r *reader) name(o types.Object) string {
@@ -263,12 +265,22 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 
 // implementations links each interface method that the code uses to the methods that it can be.
 func (r *reader) implementations() {
-	var concrete []*types.Named
+	// The types that have a method, by its name. A large repository has thousands of types and of methods, so each set
+	// of methods is made once.
+	type candidate struct {
+		t   *types.Named
+		set *types.MethodSet
+	}
+	having := map[string][]candidate{}
 	for _, p := range r.pkgs {
 		for _, o := range p.TypesInfo.Defs {
 			if t, ok := o.(*types.TypeName); ok && !t.IsAlias() {
 				if n, ok := t.Type().(*types.Named); ok && !types.IsInterface(n) {
-					concrete = append(concrete, n)
+					c := candidate{n, types.NewMethodSet(types.NewPointer(n))}
+					for i := range c.set.Len() {
+						f := c.set.At(i).Obj()
+						having[types.Id(f.Pkg(), f.Name())] = append(having[types.Id(f.Pkg(), f.Name())], c)
+					}
 				}
 			}
 		}
@@ -278,17 +290,16 @@ func (r *reader) implementations() {
 		if it == nil {
 			continue
 		}
-		for _, t := range concrete {
-			if impl := method(t, it, m); impl != nil && impl.Origin() != m {
+		for _, c := range having[types.Id(m.Pkg(), m.Name())] {
+			if impl := method(c.t, c.set, it, m); impl != nil && impl.Origin() != m {
 				r.emit(line{Rel: "can-be", From: r.name(m), To: r.name(impl), At: r.at(impl.Pos())})
 			}
 		}
 	}
 }
 
-// method gives the method of t that a call of m can reach, or nil if t is no such interface.
-func method(t *types.Named, it *types.Interface, m *types.Func) *types.Func {
-	set := types.NewMethodSet(types.NewPointer(t))
+// method gives the method of t that a call of m can reach, or nil if t is no such interface. set has the methods of *t.
+func method(t *types.Named, set *types.MethodSet, it *types.Interface, m *types.Func) *types.Func {
 	sel := set.Lookup(m.Pkg(), m.Name())
 	if sel == nil {
 		return nil
@@ -649,6 +660,9 @@ func main() {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	who := fmt.Sprintf("Go's type checker (%s, %s/%s, without tests)", runtime.Version(), cmp.Or(os.Getenv("GOOS"), runtime.GOOS), cmp.Or(os.Getenv("GOARCH"), runtime.GOARCH))
+	// Modules of one repository read each other, and a link is the same fact in each. So it is printed once. Each module
+	// still has its own holes, and says itself what it has read.
+	printed := map[link]bool{}
 	for _, m := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		if m == "" || strings.Contains("/"+m, "/testdata/") {
 			continue
@@ -668,6 +682,13 @@ func main() {
 			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 		})
 		for _, l := range r.lines {
+			if !l.Call && !l.Read && l.Hole == "" {
+				key := link{l.Rel, l.From, l.To, "", l.Name}
+				if printed[key] {
+					continue
+				}
+				printed[key] = true
+			}
 			if err := enc.Encode(l); err != nil {
 				panic(err)
 			}

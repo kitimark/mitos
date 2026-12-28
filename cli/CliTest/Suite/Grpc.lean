@@ -44,6 +44,9 @@ def grpc : Suite where
       let senders ← (← items j "hops").filterMapM fun h => do
         if (← text h "rel") == "sends" then return some (← text (← key h "from") "name")
         return none
+      -- Three modules read the contract, and each link of it is one step.
+      let hops ← (← items j "hops").mapM fun h => return (← text (← key h "from") "name", ← text h "rel", ← text (← key h "to") "name")
+      expectEq "no step is there twice" hops.length hops.eraseDups.length
       expectEq "only the client sends" senders.eraseDups ["contracts/gen/statusv1.statusClient.Check"]
       let r ← p.run args; r.code? 0
       r.says ["COMPLETE", "operation mitos.status.v1.Status/Check", "=> status/internal/handler.Status.Check  status/internal/handler/status.go:13"]
