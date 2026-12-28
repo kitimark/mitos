@@ -71,7 +71,7 @@ def ask (L : Ledger) (T : Steps) (start : State) (fuel : Nat := 10000) : Option 
   let hs := search I T fuel [start] [start]
   let ss := statesOf start hs
   if grounded I T [start] hs then
-    some ⟨start, hs, closed I T ss hs, ((asksOf T ss).flatMap L.doubts).eraseDups⟩
+    some ⟨start, hs, closed I T ss hs, ((asksOf T ss).eraseDups.flatMap L.doubts).eraseDups⟩
   else none
 
 /-- `complete` is a claim about the code, under the reports that the answer names. -/
@@ -112,7 +112,7 @@ theorem ask_parts {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Answer
     (h : ask L T start n = some a) :
     a.start = start ∧ grounded (index L.links) T [start] a.hops = true ∧
       a.whole = closed (index L.links) T a.states a.hops ∧
-      a.doubts = ((asksOf T a.states).flatMap L.doubts).eraseDups := by
+      a.doubts = ((asksOf T a.states).eraseDups.flatMap L.doubts).eraseDups := by
   simp only [ask] at h
   split at h
   · next hg => cases h; exact ⟨rfl, hg, rfl, rfl⟩
@@ -163,7 +163,7 @@ theorem ask_complete {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Ans
     rw [List.eq_nil_iff_forall_not_mem]
     intro d hdq
     have : d ∈ a.doubts := by
-      rw [hd, List.mem_eraseDups]; exact List.mem_flatMap.2 ⟨q, hq, hdq⟩
+      rw [hd, List.mem_eraseDups]; exact List.mem_flatMap.2 ⟨q, List.mem_eraseDups.2 hq, hdq⟩
     simp [hc.2] at this
   have step : ∀ x : Hop, x.before ∈ a.states → IsHop T W x → x ∈ a.hops := by
     rintro x hx ⟨hl, st, hst, hp, hf, hn⟩
@@ -246,7 +246,7 @@ theorem complete_iff {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Ans
   intro d hd
   rw [(ask_parts h).2.2.2, List.mem_eraseDups] at hd
   obtain ⟨q, hq, hd⟩ := List.mem_flatMap.1 hd
-  obtain ⟨s, hsa, st, hst, hp, rfl⟩ := mem_asksOf.1 hq
+  obtain ⟨s, hsa, st, hst, hp, rfl⟩ := mem_asksOf.1 (List.mem_eraseDups.1 hq)
   obtain ⟨l, hl, hf, hW⟩ := doubt_matters hs hd
   have held : ∀ x ∈ a.hops, x.link ∈ L.links :=
     fun x hx => ((ask_sound h (W := fun _ => True) fun _ _ => trivial).2 x hx).2

@@ -132,12 +132,12 @@ theorem complete_stable (hb : Better L L') (h : ask L T start n = some x) (hc : 
     refine ⟨hw, List.eq_nil_iff_forall_not_mem.2 fun d hd => ?_⟩
     rw [(ask_parts h').2.2.2, List.mem_eraseDups] at hd
     obtain ⟨q, hq, hd⟩ := List.mem_flatMap.1 hd
-    obtain ⟨s, hs, st, hst, hp, rfl⟩ := mem_asksOf.1 hq
+    obtain ⟨s, hs, st, hst, hp, rfl⟩ := mem_asksOf.1 (List.mem_eraseDups.1 hq)
     have none_ : L.doubts (st.ask s) = [] := by
       refine List.eq_nil_iff_forall_not_mem.2 fun e he => ?_
       have : e ∈ x.doubts := by
         rw [(ask_parts h).2.2.2, List.mem_eraseDups]
-        exact List.mem_flatMap.2 ⟨_, mem_asksOf.2 ⟨s, states s hs, st, hst, hp, rfl⟩, he⟩
+        exact List.mem_flatMap.2 ⟨_, List.mem_eraseDups.2 (mem_asksOf.2 ⟨s, states s hs, st, hst, hp, rfl⟩), he⟩
       simp [hc.2] at this
     simp only [Ledger.doubts, List.mem_flatMap, hb.units] at hd
     obtain ⟨u, hu, hd⟩ := hd

@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Answer
+public import Mitos.Fast
 
 @[expose] public section
 

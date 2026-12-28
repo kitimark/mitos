@@ -54,7 +54,7 @@ structure Hole where
   src : Option Name := none
   dst : Option Name := none
   why : String
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Hashable, Repr
 
 def Hole.end (h : Hole) : End → Option Name
   | .src => h.src | .dst => h.dst
@@ -115,7 +115,7 @@ structure Doubt where
   unit : String
   rel : String
   hole : Option Hole
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Hashable, Repr
 
 def Ledger.doubts (L : Ledger) (a : Ask) : List Doubt :=
   L.units.flatMap fun u =>
