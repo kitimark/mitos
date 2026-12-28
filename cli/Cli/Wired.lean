@@ -21,6 +21,8 @@ structure Wired where
   spots : List (String × String)
   /-- Where each name is written, for the readers that say so. -/
   spans : List Span
+  /-- Why a reader or an extension read nothing at all. -/
+  failed : List String
 
 /-- The unit of the links that a person wrote. -/
 private def byHand := "mitos.toml"
@@ -110,6 +112,7 @@ def wired (root : String) (use : List String) : IO Wired := do
     (byRel.getD l.rel []).foldl (fun s w => (ends l w).foldl (·.insert ·) s) s
   return { config := c, ledger := ⟨units ++ [byHand], found.flatMap (·.reports) ++ filled ++ apart ++ vouched ++ mine, links, fun g n => read.all (·.inside g n)⟩
            spans := read.flatMap (·.spans)
+           failed := found.filterMap (·.failed)
            spots := spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2 }
 
 /-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/

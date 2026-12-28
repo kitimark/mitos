@@ -20,6 +20,10 @@ def sh (cmd : String) (args : Array String) (cwd : Option String := none)
   let out ← try IO.Process.output { cmd, args, cwd := cwd.map System.FilePath.mk, env } catch
     | .noFileOrDirectory .. => throw (.userError s!"this needs `{cmd}`, and no program with that name was found{install cmd}")
     | e => throw e
+  -- A program that was stopped had no time to say why, and what it printed until then is its normal output.
+  if out.exitCode > 128 && out.exitCode < 160 && out.stderr.trimAscii.isEmpty then
+    let why := if out.exitCode == 137 then ". The system does that when memory runs out" else ""
+    throw (.userError s!"{cmd} was stopped by signal {out.exitCode - 128}{why}")
   if out.exitCode != 0 then
     throw (.userError s!"{cmd} {" ".intercalate args.toList}: {(if out.stderr.trimAscii.isEmpty then out.stdout else out.stderr).trimAscii}")
   return out.stdout

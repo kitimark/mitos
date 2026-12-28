@@ -23,7 +23,7 @@ private def refused (name text why : String) : CheckM Unit :=
 
 def reader : Suite where
   name := "Reader"
-  run _ := do
+  run c := do
     match parse (link ++ hole ++ done) with
     | .error e => expect "a good output" false e
     | .ok f =>
@@ -39,5 +39,16 @@ def reader : Suite where
     refused "no JSON" "panic: out of memory\n" "unexpected input"
     let f := Found.fail "reader" "go" ["r", "q"] "gone"
     expectEq "a reader that failed is a hole in each relation" (f.reports.map fun p => (p.rel, p.holes.length)) [("r", 1), ("q", 1)]
+    -- A `go` that builds a reader which the system stops in the middle of its output.
+    let p ← c.project "stopped" [("go.mod", "module x\n")]
+    let bin := c.tmp / "bin"
+    IO.FS.createDirAll bin
+    IO.FS.writeFile (bin / "go") "#!/bin/sh\n[ \"$1\" = build ] || exit 0\nprintf '#!/bin/sh\\necho half of a line\\nkill -9 $$\\n' > reader\nchmod +x reader\n"
+    discard <| must bin "chmod" #["+x", "go"]
+    p.case "a reader that the system stops" do
+      let path := (← IO.getEnv "PATH").getD ""
+      let r ← exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "cache"}", p.mitos.toString, "ask", "main", "--use", "grpc"]
+      r.code? 1; r.says ["it is not known if anything is named main", "the reader go failed", "was stopped by signal 9", "memory runs out"]
+      r.silent "nothing is named"; r.silent "half of a line"
 
 end CliTest.Suite
