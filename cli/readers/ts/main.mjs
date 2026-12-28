@@ -68,7 +68,7 @@ class Out {
     const groups = new Map();
     const group = (words) => {
       const key = words ? words.join(" ") : "";
-      if (!groups.has(key)) groups.set(key, { group: words ? `TypeScript that is named ${words.length > 4 ? "one of " + words.length + " words, " + groups.size : words.join(" or ")}` : "TypeScript", under: [...folders].sort(), ...(words && { words }) });
+      if (!groups.has(key)) groups.set(key, { group: words ? `TypeScript that is named ${words.length > 4 ? "one of " + words.length + " words, " + groups.size : words.join(" or ")}` : "TypeScript", under: [...folders].filter(Boolean).sort(), ...(words && { words }) });
       return groups.get(key).group;
     };
     for (const { unit, from, words, why, always, known, outside } of this.open) {
