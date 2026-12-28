@@ -1,6 +1,6 @@
 module
 
-public import Cli.Reader
+public import Cli.Code
 public import Cli.Repo
 public import Std.Data.HashSet
 
@@ -24,14 +24,10 @@ structure Uses where
   using_ : Std.HashSet String := {}
   /-- They may use it: not built, edited since, or with a use that leaves no trace. -/
   unsure : Std.HashSet String := {}
+  /-- The first use in each of the nearest files, with its line. -/
+  first : List String := []
   /-- Why nothing at all is known. -/
   failed : Option String := none
-
-/-- As Lake makes it: line ends do not count. The reader for Lean has the same. -/
-def textHash (text : String) : String :=
-  let h := mixHash 1723 (hash (text.replace "\r\n" "\n"))
-  let digits := String.ofList (Nat.toDigits 16 h.toNat)
-  "".pushn '0' (16 - digits.length) ++ digits
 
 /-- A name as the source writes it is the end of the whole one, or of one with its file in front. -/
 def Span.called (s : Span) (n : String) : Bool := s.name == n || s.name.endsWith ("." ++ n) || s.name.endsWith ("/" ++ n)
@@ -121,23 +117,28 @@ private def changedIn (root base : String) (spans : List Span) (f : String) : IO
       then touched spans now' before' (hunks.map fun h => (h.new, h.old)) else none
     else if s.of == textHash before then touched spans before' now' (hunks.map fun h => (h.old, h.new)) else none
 
-/-- The users of these names. Who only proves something with a name ends the way: what it says stays the same, so its
-own users see no difference. -/
-def usersOf (links : List Link) (changed : List String) : Std.HashSet String × Std.HashSet String := Id.run do
-  let back := links.foldl (init := (∅ : Std.HashMap String (List (String × String × String)))) fun m l =>
+/-- The users of these names, and one use in each file as name, user and place, the nearest first. Who only proves something with a name ends the
+way: what it says stays the same, so its own users see no difference. -/
+def usersOf (links : List Link) (changed : List String) : Std.HashSet String × Array (String × String × Place) := Id.run do
+  let back := links.foldl (init := (∅ : Std.HashMap String (List (String × String × Place)))) fun m l =>
     let d := l.dst.headD ""
-    m.insert d ((l.src.headD "", l.rel, l.place.path) :: m.getD d [])
+    m.insert d ((l.src.headD "", l.rel, l.place) :: m.getD d [])
   let mut seen := Std.HashSet.ofList changed
-  let mut found : Std.HashSet String := {}
-  let mut todo := changed
-  for _ in [0:links.length + changed.length + 1] do
-    let d :: rest := todo | break
-    todo := rest
-    for (s, rel, file) in back.getD d [] do
-      found := found.insert file
-      if rel != "proves" && !seen.contains s then
-        seen := seen.insert s
-        todo := s :: todo
+  let mut files : Std.HashSet String := {}
+  let mut found := #[]
+  let mut now := changed
+  for _ in [0:links.length + 1] do
+    if now.isEmpty then break
+    let mut next := []
+    for d in now do
+      for (s, rel, place) in back.getD d [] do
+        unless files.contains place.path do
+          files := files.insert place.path
+          found := found.push (d, s, place)
+        if rel != "proves" && !seen.contains s then
+          seen := seen.insert s
+          next := s :: next
+    now := next
   return (seen, found)
 
 /-- Ask the compiled files who uses what changed. -/
@@ -157,7 +158,7 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   for f in changed do
     -- Who imports a file that is not built is not built either, so the reader has a hole for it.
     if let some spans := byFile[f]? then names := (← changedIn root base spans f).getD (spans.map (·.name)) ++ names
-  let (seen, using_) := usersOf read.links names.eraseDups
+  let (seen, found) := usersOf read.links names.eraseDups
   let mut unsure : Std.HashSet String := {}
   let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
   -- A changed file that is not built has names that nobody knows.
@@ -173,6 +174,8 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
       let near := !known || (h.among.bind (read.groups[·]?)).all fun files => from_.any files.contains
       if near && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
     | _, _ => pure ()
-  return { using_, unsure }
+  let first := (found.toList.filter (!changed.contains ·.2.2.path)).take 4
+  let code ← codeOf root read.spans (first.map (·.2.2.path))
+  return { using_ := .ofList (found.toList.map (·.2.2.path)), unsure, first := first.map fun (d, s, p) => code.use d s p "  " }
 
 end Cli

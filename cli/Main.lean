@@ -111,14 +111,16 @@ partial def options (known : List String) : List String → Options → IO Optio
 def askNamed (args : List String) : IO UInt32 := do
   let o ← options ["--use", "--back", "--json", "--all"] args {}
   let [name] := o.names | throw (.userError "ask takes one name")
-  let w ← wired (← root) o.use
+  let root ← root
+  let w ← wired root o.use
   match w.find name with
   | [] =>
     let doubts := (w.ledger.reports.flatMap (·.holes)).map (·.why) |>.eraseDups
     throw (.userError ("\n".intercalate (s!"nothing is named {name}" :: (doubts.take 5).map ("  ? " ++ ·))))
   | [s] =>
     let a ← w.walk s o.back
-    IO.println (if o.json then a.json.pretty else a.text w.config (if o.all then 100000 else 10))
+    let code ← if o.json then pure {} else w.code root a
+    IO.println (if o.json then a.json.pretty else a.text w.config code (if o.all then 100000 else 10))
     return if a.answer.complete then 0 else 3
   | many =>
     IO.eprintln s!"mitos: {many.length} things are named {name}. Which one?"
