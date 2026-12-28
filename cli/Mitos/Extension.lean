@@ -69,16 +69,17 @@ structure Proved extends Extension where
   Means : Input → World
   /-- Each link that it reports is there. -/
   sound : ∀ i, ∀ l ∈ (read i).links, Means i l
-  /-- Each link that is there is reported, or is under a hole. -/
-  complete : ∀ i l, Means i l → l.rel ∈ rels → l ∈ (read i).links ∨ ∃ h ∈ (read i).holes, ∀ g, h.covers g l = true
+  /-- Each link that is there is reported, or is under a hole. That also goes for a relation that is not in `rels`: an
+  extension that means one and does not report it has no proof. -/
+  complete : ∀ i l, Means i l → l ∈ (read i).links ∨ ∃ h ∈ (read i).holes, ∀ g, h.covers g l = true
 
 def Extension.part (e : Extension) (who : String) (i : Input) : Part :=
   { unit := e.name, who := [who], read := e.rels, links := (e.read i).links, holes := (e.read i).holes }
 
 /-- The one sentence that an answer has to trust about a reader. For a proved extension it is a theorem. -/
 theorem Proved.part_true (p : Proved) (who : String) (i : Input) (g : Groups) :
-    (p.toExtension.part who i).True g (p.Means i) := fun l hl hr =>
-  (p.complete i l hl hr).imp id fun ⟨h, hh, hc⟩ => ⟨h, hh, hc g⟩
+    (p.toExtension.part who i).True g (p.Means i) := fun l hl _ =>
+  (p.complete i l hl).imp id fun ⟨h, hh, hc⟩ => ⟨h, hh, hc g⟩
 
 /-! ### How the program talks to it -/
 

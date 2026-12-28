@@ -102,7 +102,8 @@ def wired (root : String) (use : List String) : IO Wired := do
   let (used, silent) := rels.partition fun r => c.complete.contains r || c.links.any (·.rel == r)
   let mine : List Part := [{ unit := byHand, who := ["mitos.toml"], read := used, links := hand, holes := slips ++ lostHoles },
     { unit := byHand, read := silent }]
-  let vouched := units.map fun u => ({ unit := u, who := ["mitos.toml"], read := c.complete } : Part)
+  let reads := found.foldl (init := (∅ : Std.HashSet (String × String))) fun s f => f.parts.foldl (fun s p => s.insertMany (p.read.map (p.unit, ·))) s
+  let vouched := units.map fun u => ({ unit := u, who := ["mitos.toml"], read := c.complete.filter fun r => !reads.contains (u, r) } : Part)
   let parts := found.flatMap (·.parts) ++ filled ++ apart ++ vouched ++ mine
   let ends (l : Link) (w : Wire) := let (a, b) := if w.back then (l.dst, l.src) else (l.src, l.dst)
     [(w.source, a), (w.target, b)]
@@ -155,6 +156,9 @@ structure Walked where
 /-- Who an answer trusts. -/
 def givenOf {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : List String :=
   unique (a.given.flatMap (·.who))
+
+/-- The end of the first line of an answer. An answer that needs no source names none. -/
+def givenText (who : List String) : String := if who.isEmpty then "." else s!", given {", ".intercalate who}."
 
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   let q : Query := { wires := w.config.wires }

@@ -37,7 +37,7 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let whole (s : State) : State := { s with name := code.whole s.name }
   let own := whole start
   let (shown, rest) := w.reached.partition fun s => main.contains s.point
-  let head := if w.answer.complete then s!"COMPLETE, given {", ".intercalate w.given}." else "OPEN: there can be more than this."
+  let head := if w.answer.complete then "COMPLETE" ++ givenText w.given else "OPEN: there can be more than this."
   let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length p
   let rest := (unique (rest.map whole)).filter fun s => s != own && s != start
   let size := s!"{start.point} {start.name} " ++ (if w.back then "is reached by " else "reaches ") ++

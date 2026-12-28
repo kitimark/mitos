@@ -119,7 +119,7 @@ For a private library, another language or a file format of your own. It is a La
 | `files`, `calls` | What you want to read: files by pattern, and calls of functions by name. Go's type checker resolves the calls, with constant arguments, so you parse no Go |
 | `read` | A function from these to links, and to holes where it cannot tell |
 | `Means` | When a link is really there, in your own words. A reviewer reads this |
-| `sound`, `complete` | The proof that `read` reports what `Means` says, and that each one it leaves out is under a hole |
+| `sound`, `complete` | The proof that `read` reports what `Means` says, and that each one it leaves out is under a hole, also one of a relation that is not in `rels` |
 
 `def extension : Proved` does not compile without the proofs. A proof with `sorry` or another axiom is refused. An answer then
 says `given acme (proved)`. `Extension` has no proofs, and the answer says `(not proved)`.

@@ -74,7 +74,7 @@ def extension : Proved where
       · split at h <;> simp at h
         subst h; exact .runs g l _ _ n hg hl (by simpa using ‹¬ blank l = true›) ‹_›
   complete := by
-    intro i l hl _
+    intro i l hl
     left
     simp only [parts, List.flatMap_append, List.mem_append, List.mem_flatMap, List.mem_map]
     cases hl with

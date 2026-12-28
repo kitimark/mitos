@@ -86,6 +86,8 @@ def reader : Suite where
       expectEq "a group of a group" (["b.T.Get", "b.F", "c.T.Get"].map (f.inside "go: w")) [true, false, false]
       expect "a group that nobody described has every name" (f.inside "go: other" "x")
     refused "a group with two meanings" (group "p" "\"in\":[]" ++ group "p" "\"in\":[]") "described twice"
+    for f in ["", ".", "a/"] do
+      refused s!"a group under the folder `{f}`" (group "p" s!"\"under\":[\"{f}\"]") "Leave `under` out for every name"
     refused "a group of nothing" (group "p" "\"of\":\"q\"") "is not described before it"
     refused "a hole in a relation that was not read" hole "no line says that r was read in u"
     refused "a link in a relation that was not read" link "no line says that r was read in u"

@@ -132,7 +132,7 @@ def Reply.plan (r : Reply) : Plan :=
   { late := needs.filter (!·.pr), builds, last, reads, less := less.map (·.1) }
 
 def Reply.verdict (r : Reply) (limit : Nat) : List String :=
-  (if r.complete then s!"COMPLETE, given {", ".intercalate r.given}." else "OPEN: there can be more checks than these.") ::
+  (if r.complete then "COMPLETE" ++ givenText r.given else "OPEN: there can be more checks than these.") ::
     cut limit (r.doubts.map ("  ? " ++ ·))
 
 def Reply.unchecked (r : Reply) (limit : Nat) : List String :=

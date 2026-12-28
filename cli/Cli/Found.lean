@@ -129,8 +129,12 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       let of ← match j.getObjValAs? String "of" with
         | .ok o => match groups[whole o]? with | some o => pure o | none => throw s!"the group {g} is made of {o}, which is not described before it"
         | .error _ => pure {}
+      let under ← list "under"
+      -- No name starts with one of these and then `.` or `/`, so the hole would open nothing.
+      for f in under.getD [] do
+        if f == "" || f == "." || f.endsWith "/" then throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
       groups := groups.insert (whole g) {
-        under := (← list "under").toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
+        under := under.toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
         registered := (j.getObjValAs? Bool "registered").toOption == some true, words := (← list "words").map Std.HashSet.ofList }
       continue
     let get (k : String) := (j.getObjValAs? String k).toOption
