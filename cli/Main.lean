@@ -1,6 +1,6 @@
 module
 
-public import Cli.Ask
+public import Cli.Rules
 public import Cli.Before
 public import Cli.Run
 public import Cli.Setup
