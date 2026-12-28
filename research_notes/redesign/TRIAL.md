@@ -144,7 +144,8 @@ One model for all. Each agent has a machine of its own, and no two run on one. T
 
 1. **Main result:** how many of the three lists are right. A list is right if it has each name of the truth and no other. A name counts if it
    is clear which declaration is meant.
-2. Tokens. Also tool calls and minutes, which now can be compared.
+2. Tokens: how much the context grew from the first request to the last answer. What each session starts with is the same for all and does not
+   count. The estimated cost of the whole session is shown next to it. Also tool calls and minutes, without the time for the build.
 3. Names that are missing and names that are too many.
 4. For the tool side: whether it ran `mitos ask`.
 
@@ -160,10 +161,23 @@ better one, with at least 15% fewer median tokens.
 
 If fewer than three agents of the tool side run `mitos ask`, the finding is that the skill does not lead to it, whatever the numbers say.
 
+## A pilot, which does not count
+
+One session of the tool side on 28 Dec 2026, with three other names: `Query.Body.premises`, `Snapshot.jFile` and `Rules.chainOf`.
+
+- **A session of its own works.** The build took 3 minutes there, and the tokens of each request can be read.
+- **All three lists were right**, 37 names. The agent opened the skill and ran `mitos ask` without being told to.
+- **It found a mistake in Truth.lean**, which took the lemma `Correct.eq_evidence_iff` for a helper of Lean. That is fixed. The answer for the
+  names of the trial stays the same, with the same SHA-256.
+- **It did not stop at the answer of `mitos`.** The context grew by 39,600 tokens from 82,100. About 27,500 of these came after it had the answer,
+  mostly to check it with a Lean script of its own. The answer was `OPEN`.
+- So an agent can write such a script by itself. **The plain side may get all lists right too**, and then only the tokens decide.
+
 ## Limits known now
 
 - The names were chosen because a search does not find their users. The result says nothing about names where it does. Of 238 direct uses of 60
   names here, 80 are not written in the source.
 - It is a question and not a change. Whether a better answer leads to a better change is not measured.
 - One repository, one language, one model.
-- The first two trials took 126,000 to 205,000 tokens for each agent. Sixteen agents at that rate are 2 to 3.3 million tokens.
+- The first two trials took 126,000 to 205,000 tokens for each agent. Sixteen agents at that rate are 2 to 3.3 million tokens. The pilot ended with a
+  context of 122,000, counted with what it started with.
