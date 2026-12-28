@@ -63,6 +63,27 @@ def Hole.covers (h : Hole) (l : Link) : Bool := h.src.all (· == l.src) && h.dst
 
 def Hole.touches (h : Hole) (a : Ask) : Bool := (h.end a.given).all (· == a.name)
 
+/-- A link that somebody wrote by hand can name what is not there. Then the link that was meant is unknown at that
+end, and is a hole. `known` is the names that the reader of that kind of thing listed. -/
+def Link.slip (known : End → Name → Bool) (why : String) (l : Link) : Option Hole :=
+  if known .src l.src && known .dst l.dst then none
+  else some ⟨if known .src l.src then some l.src else none, if known .dst l.dst then some l.dst else none, why⟩
+
+/-- Whatever was meant is under the hole, as long as the ends that are known were right. -/
+theorem Link.slip_covers {known : End → Name → Bool} {why : String} {l meant : Link} {h : Hole}
+    (hs : l.slip known why = some h) (h1 : known .src l.src = true → meant.src = l.src)
+    (h2 : known .dst l.dst = true → meant.dst = l.dst) : h.covers meant = true := by
+  unfold Link.slip at hs
+  split at hs
+  · cases hs
+  · cases hs
+    cases ha : known .src l.src <;> cases hb : known .dst l.dst <;> simp_all [Hole.covers]
+
+/-- A link is let through only if both of its names are known. -/
+theorem Link.slip_none {known : End → Name → Bool} {why : String} {l : Link} :
+    l.slip known why = none ↔ known .src l.src = true ∧ known .dst l.dst = true := by
+  simp [Link.slip]
+
 /-- Who stands behind a report. A model may add links and may never close a question. -/
 inductive Maker where
   | tool | text | person | model

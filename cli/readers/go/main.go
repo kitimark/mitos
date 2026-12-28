@@ -1,5 +1,5 @@
 // Command go reads the gRPC wiring of the Go modules in a repository with Go's type checker, and prints it
-// as links for `mitos ask`.
+// as links for `mitos ask`. It also lists each function and variable that it has read.
 //
 //	go run . <root of the repository> [<function>...]
 //
@@ -44,6 +44,7 @@ type line struct {
 	To     string `json:"to,omitempty"`
 	At     string `json:"at,omitempty"`
 	Hole   string `json:"hole,omitempty"`
+	Name   string `json:"name,omitempty"` // it has been read, also if it uses nothing
 	Read   bool   `json:"read,omitempty"`
 	Call   bool   `json:"call,omitempty"`
 	Path   string `json:"path,omitempty"`
@@ -75,11 +76,11 @@ type body struct {
 	decl *ast.FuncDecl
 }
 
-type link struct{ rel, from, to, hole string }
+type link struct{ rel, from, to, hole, name string }
 
 func (r *reader) emit(l line) {
 	l.Unit = r.unit
-	key := link{l.Rel, l.From, l.To, l.Hole}
+	key := link{l.Rel, l.From, l.To, l.Hole, l.Name}
 	if !r.out[key] {
 		r.out[key] = true
 		r.lines = append(r.lines, l)
@@ -206,6 +207,7 @@ var methodArg = map[string]int{"Invoke": 1, "NewStream": 2, "NewClientStream": 3
 // code reads one declaration: what it names, and what it sends.
 func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 	from := r.name(owner)
+	r.emit(line{Rel: "uses", Name: from})
 	called := map[*ast.Ident]bool{}
 	ast.Inspect(node, func(x ast.Node) bool {
 		switch x := x.(type) {
@@ -663,7 +665,7 @@ func main() {
 			r.lines = append(r.lines, line{Unit: r.unit, Rel: rel, Reader: who, Read: true})
 		}
 		slices.SortStableFunc(r.lines, func(a, b line) int {
-			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
+			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 		})
 		for _, l := range r.lines {
 			if err := enc.Encode(l); err != nil {

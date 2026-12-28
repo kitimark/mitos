@@ -31,7 +31,10 @@ structure Written where
   rel : String
   src : String
   dst : String
-  place : String
+  /-- Where the link is in the project, if the person said so. -/
+  place : Option String
+  /-- The line of the row itself. -/
+  row : Place
   deriving Repr
 
 structure Rule where
@@ -67,7 +70,7 @@ def builtIn : List (String × String) := [("grpc", include_str ".." / "wiring" /
 private def flag (t : Lake.Toml.Table) (k : Lean.Name) : Bool := t.find? k matches some (.boolean _ true)
 
 /-- Read one file. `more` is the keys that belong to others. -/
-def Config.ofToml (file : String) (more : List Lean.Name) (t : Lake.Toml.Table) : Except String Config := do
+def Config.ofToml (file text : String) (more : List Lean.Name) (t : Lake.Toml.Table) : Except String Config := do
   let only (what : String) (ks : List Lean.Name) (t : Lake.Toml.Table) : Except String Unit :=
     for k in t.keys do unless ks.contains k do throw s!"{file}: unknown key {k}{what}"
   only "" (keys ++ more) t
@@ -83,7 +86,7 @@ def Config.ofToml (file : String) (more : List Lean.Name) (t : Lake.Toml.Table) 
     pure ({ name := ← need "a point" x `name, main := flag x `show, mustLead := flag x `must_lead } : Point)
   let links ← (tables t `link).mapM fun x => do
     only " in a link" [`rel, `from, `to, `at] x
-    pure ({ rel := ← need "a link" x `rel, src := ← need "a link" x `from, dst := ← need "a link" x `to, place := (str? x `at).getD file } : Written)
+    pure ({ rel := ← need "a link" x `rel, src := ← need "a link" x `from, dst := ← need "a link" x `to, place := str? x `at, row := ⟨file, lineOf text x `from⟩ } : Written)
   let rules ← (tables t `rule).mapM fun x => do
     only " in a rule" [`says, `from, `never, `must] x
     let r : Rule := { says := ← need "a rule" x `says, start := ← need "a rule" x `from, never := (strs? x `never).getD [], must := (strs? x `must).getD [] }
@@ -96,7 +99,7 @@ def Config.load (file text : String) (extra : List String := []) : IO Config := 
   let parse (file text : String) (more : List Lean.Name) : IO Config := do
     match ← parseToml file text with
     | .error e => throw (.userError e)
-    | .ok t => match Config.ofToml file more t with
+    | .ok t => match Config.ofToml file text more t with
       | .error e => throw (.userError e)
       | .ok c => pure c
   let own ← parse file text [`check, `skip, `ignore, `draft]

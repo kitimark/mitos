@@ -86,7 +86,7 @@ what Lean proved. `@[implemented_by]` and `@[extern]` can break the last one, an
 | When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
 | What changed | Git | Error |
 | Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
-| Links of a project's own | Its extension, or `[[link]]` | The answer is open |
+| Links of a project's own | Its extension, or `[[link]]`. A function that they name has to be one that the reader for Go has seen | The answer is open |
 
 It runs your own project's `lake` and `lean`, like any build. Run it on other people's code only where you would build that code.
 
