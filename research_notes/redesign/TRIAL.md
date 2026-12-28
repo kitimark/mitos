@@ -161,6 +161,43 @@ better one, with at least 15% fewer median tokens.
 
 If fewer than three agents of the tool side run `mitos ask`, the finding is that the skill does not lead to it, whatever the numbers say.
 
+## Result
+
+28 Dec 2026, sixteen sessions, each on its own machine. **By the rule, `mitos` does not help here.**
+
+| | Plain | Hint | Tool |
+|---|---|---|---|
+| Right lists | 15 of 15 | 15 of 15 | 15 of 15 |
+| Tokens added, median (range) | 30,431 (19,441 to 39,118) | 31,579 (25,068 to 39,378) | 35,580 (25,183 to 41,089) |
+| Estimated cost, median | $0.69 | $0.74 | $0.72 |
+| Tool calls, median | 9 | 10 | 10 |
+| Seconds without the build, median | 73 | 74 | 86 |
+
+No list has a name missing or a name too many. The tool side has as many right lists and 17% more median tokens than the plain side, where the
+rule asks for 15% fewer. The ranges overlap, so this is no evidence that `mitos` costs more. It is only no sign that it saves something.
+
+**The setup** added 47,285 tokens ($0.84) in one session. With nothing saved for each task, it is not paid back.
+
+**What the agents did:**
+
+- All ten agents of the plain and hint sides did it the same way: a short Lean script over the compiled files.
+- All five agents of the tool side opened the skill and ran `mitos ask`, without being told to. So the skill does lead to it.
+- **All five then wrote the same Lean script too**, to check the answer. They paid for both ways.
+- No agent of the three sides looked at GitHub or at this plan. None ran two `mitos ask` at the same time, so #1752 could not happen.
+
+**Why they did not stop at the answer:**
+
+- **The short answer leaves out what was asked for.** It stops at 10 direct uses, and these names have 11 or 12. It is 2 to 3 KB. All five also
+  asked with `--all`, which adds the indirect uses and each file that is not built: 12, 17 and 65 KB for the three names.
+- **It says `OPEN`** because of files outside the folder of the question, such as `core/Mitos/Impl`. It does not say that the direct uses in
+  `core/Mitos/Core` are all there.
+- One agent wrote that the output "mixes direct and indirect uses and shows nothing about auxiliary lemmas".
+
+The cheapest agent of the tool side had all names after about 9,300 added tokens and ended at 25,183. The rest was the check and the answer.
+That is one agent, and it does not show what a better answer would save. #1753 is about that answer.
+
+**What follows by the rule.** The skills are deleted. This is for the owner to decide.
+
 ## A pilot, which does not count
 
 One session of the tool side on 28 Dec 2026, with three other names: `Query.Body.premises`, `Snapshot.jFile` and `Rules.chainOf`.
