@@ -51,6 +51,10 @@ def grpc : Suite where
     p.case "backward" do
       let j ← p.answer 0 ["ask", "Status/Check", "--back", "--use", "grpc"]
       step j "checkout/cmd/checkout.ready" "checkout/cmd/checkout/main.go:26"; reaches j "code:checkout/cmd/checkout.main"
+    p.case "whether one leads to the other" do
+      let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", "grpc"]; r.code? 0
+      r.says ["YES: code checkout/cmd/checkout.main leads to operation mitos.status.v1.Status/Check in ", "checkout/cmd/checkout/main.go:26\n      "]
+      let r ← p.run ["ask", "Status/Check", "--to", "checkout.main", "--use", "grpc"]; r.code? 0; r.says ["NO, given Go's type checker"]
     p.case "names" do
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
       r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]

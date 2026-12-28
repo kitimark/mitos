@@ -5,6 +5,7 @@ public import Cli.Before
 public import Cli.Run
 public import Cli.Setup
 public import Cli.Show
+public import Cli.Lead
 
 public section
 
@@ -30,6 +31,9 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos ask <name> [--back] [--use grpc] [--json] [--all]
       What a function, an operation or another named thing reaches. With --back: what reaches it.
       The end of a name is enough, such as Server.Get. The wiring is in mitos.toml, or --use names one.
+  mitos ask <name> --to <name> [--use grpc] [--json]
+      Whether the first leads to the second, with each step of a shortest way. `NO` is said only if no link can be missing.
+      A name with a * stands for all that it fits, also in a file that cannot be read.
   mitos rules [--use grpc] [--all]
       Whether the [[rule]] rows of mitos.toml hold.
 
@@ -80,6 +84,7 @@ partial def checks (args : List String) : IO UInt32 := do
 structure Options where
   use : List String := []
   back : Bool := false
+  to : Option String := none
   json : Bool := false
   all : Bool := false
   base : Option String := none
@@ -97,47 +102,66 @@ partial def options (known : List String) : List String → Options → IO Optio
     match a, as with
     | "--use", u :: as => options known as { o with use := o.use ++ [u] }
     | "--use", [] => throw (.userError "--use needs a name")
+    | "--to", t :: as => options known as { o with to := some t }
     | "--base", b :: as => options known as { o with base := some b }
     | "--wait", n :: as => match n.toNat? with
       | some n => options known as { o with wait := n }
       | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
     | "--before", c :: as => options known as { o with before := some c }
-    | "--before", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
+    | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
     | "--stop", _ => options known as { o with stop := true }
     | "--back", _ => options known as { o with back := true }
     | "--json", _ => options known as { o with json := true }
     | "--all", _ => options known as { o with all := true }
     | _, _ => options known as { o with names := o.names ++ [a] }
 
+/-- Why nothing is found under a name. -/
+def nothing (w : Wired) (root name : String) : IO String := do
+  -- With a reader that read nothing, nobody knows what is there.
+  unless w.failed.isEmpty do return s!"it is not known if anything is named {name}: {"; ".intercalate w.failed}"
+  -- A file that cannot be read can only have it if its text has each part of the name.
+  let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
+  let mut doubts := []
+  for h in w.graph.ledger.parts.flatMap (·.holes) do
+    let file := h.src.name?.getD ""
+    if doubts.length < 5 && !doubts.contains h.why then
+      let text ← (IO.FS.readFile (root / file)).toBaseIO
+      if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
+        doubts := doubts ++ [h.why]
+  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·))
+
+def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
+  "\n".intercalate <| s!"{found.length} things are named {name}. Which one?" ::
+    (found.take (if all then found.length else 20)).map (fun s => s!"  {s.point}:{s.name}") ++
+    if found.length > 20 && !all then [s!"  … and {found.length - 20} more (--all)"] else []
+
 def askNamed (args : List String) : IO UInt32 := do
-  let o ← options ["--use", "--back", "--json", "--all"] args {}
+  let o ← options ["--use", "--back", "--to", "--json", "--all"] args {}
   let [name] := o.names | throw (.userError "ask takes one name")
   let root ← root
   let w ← wired root o.use
-  match w.find name with
-  | [] =>
-    -- With a reader that read nothing, nobody knows what is there.
-    unless w.failed.isEmpty do throw (.userError s!"it is not known if anything is named {name}: {"; ".intercalate w.failed}")
-    -- A file that cannot be read can only have it if its text has each part of the name.
-    let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
-    let mut doubts := []
-    for h in w.graph.ledger.parts.flatMap (·.holes) do
-      let file := h.src.name?.getD ""
-      if doubts.length < 5 && !doubts.contains h.why then
-        let text ← (IO.FS.readFile (root / file)).toBaseIO
-        if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
-          doubts := doubts ++ [h.why]
-    throw (.userError ("\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·))))
-  | [s] =>
-    let a ← w.walk s o.back
-    let code ← if o.json then pure {} else w.code root a
-    IO.println (if o.json then a.json.pretty else a.text w.config code (if o.all then 100000 else 10))
-    return if a.answer.complete then 0 else 3
-  | many =>
-    IO.eprintln s!"mitos: {many.length} things are named {name}. Which one?"
-    for s in many.take (if o.all then many.length else 20) do IO.eprintln s!"  {s.point}:{s.name}"
-    if many.length > 20 && !o.all then IO.eprintln s!"  … and {many.length - 20} more (--all)"
-    return 1
+  let find (n : String) (several : Bool) : IO (List Mitos.State) := do
+    match w.find n with
+    | [] => throw (.userError (← nothing w root n))
+    | [s] => return [s]
+    | many => if several && n.contains '*' then return many else throw (.userError (which n many o.all))
+  if let some goal := o.to then
+    let (starts, goals) := (← find name true, ← find goal true)
+    -- Nobody asks if a thing leads to itself, so a pattern stands for the others.
+    let (starts, goals) := if let [g] := goals then (starts.filter (· != g), goals)
+      else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
+    if starts.isEmpty || goals.isEmpty then throw (.userError s!"{name} and {goal} are the same thing")
+    if let some s := starts.find? goals.contains then
+      throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
+    let l ← w.lead name goal starts goals o.back
+    let code ← l.code w root
+    IO.println (if o.json then l.json.pretty else l.text code (if o.all then 100000 else 5))
+    return l.exit
+  let [s] ← find name false | return 1
+  let a ← w.walk s o.back
+  let code ← if o.json then pure {} else w.code root a
+  IO.println (if o.json then a.json.pretty else a.text w.config code (if o.all then 100000 else 10))
+  return if a.answer.complete then 0 else 3
 
 def rules (args : List String) : IO UInt32 := do
   let o ← options ["--use", "--all"] args {}

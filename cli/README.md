@@ -45,8 +45,14 @@ afterwards. What Lake built is copied there. The packages of `.lake` are shared,
 ```bash
 mitos ask server/application.Server.Get --use grpc          # what it reaches, through each service
 mitos ask RepoServerService/GenerateManifest --back --use grpc   # what reaches it
+mitos ask GenerateManifest --to lsLargeFiles --use grpc      # whether the first leads to the second, and how
 mitos rules                                                  # whether the project's own rules hold
 ```
+
+`--to` answers `YES` with each step of a shortest way and its line of code, `NO` if no link can be missing, or `OPEN`. One end that
+was read whole is enough for a `NO`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
+be the other end. This goes for a rule too. `YES` says that the code names each next step, and not that a run takes them: a function
+can come to the next one only for some inputs, and a call through an interface leads to each type that fits.
 
 The configuration is `mitos.toml` and nothing else. gRPC is [four rows](wiring/grpc.toml) in the same form that a project uses:
 
@@ -162,6 +168,7 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Answer`](Mitos/Answer.lean) | The search, and the check of what it found | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`), and an answer is `COMPLETE` exactly when nothing can be missing (`complete_iff`) |
 | [`Search`](Mitos/Search.lean) | Why the search always finds an answer | What it finds passes the check, for each ledger and each question (`ask_isSome`) |
 | [`Views`](Mitos/Views.lean) | Ways, dead ends and rules | No known way is shorter than the one that is shown (`way_shortest`). `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
+| [`Leads`](Mitos/Leads.lean) | Whether one thing leads to another | A `NO` is one in the code (`leads_no`), and each step of a `YES` is a link that a source gave (`leads_way`) |
 | [`Extension`](Mitos/Extension.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these

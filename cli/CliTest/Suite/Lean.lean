@@ -128,6 +128,19 @@ def lean : Suite where
       expectEq "both are in the full answer" (((← p.run ["ask", "Toy.alone", "--back", "--all"]).out.splitOn "is not built").length) 3
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       expectEq "one that does not write it does not matter" ((← texts j "open_because").filter (has · "Quiet")) []
+      -- A name with a `*` also stands for those of a file that nobody read.
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.code? 3; r.says ["OPEN", "cases/Late.lean is not built"]
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.pick"]; r.code? 0; r.says ["NO, given"]
+      discard <| p.answer 3 ["ask", "Toy.big*", "--to", "Toy.pick*"]
+      discard <| p.answer 0 ["ask", "Toy.big", "--to", "Toy.pick*"]
+      let toml ← p.read "mitos.toml"
+      let rule (start never : String) := p.write "mitos.toml" (toml ++ s!"[[rule]]\nsays = \"apart\"\nfrom = \"{start}\"\nnever = [\"{never}\"]\n")
+      for (start, never, code) in [("Toy.big*", "Toy.alone", 3), ("Toy.big*", "Toy.pick", 0), ("Toy.big*", "Toy.pick*", 3), ("Toy.big", "Toy.pick*", 0)] do
+        rule start never
+        (← p.run ["rules"]).code? code s!"{start} never leads to {never}"
+      rule "Toy.big*" "Toy.alone"
+      (← p.run ["rules"]).says ["[not known] apart", "not known if there are more of Toy.big*: cases/Late.lean is not built"]
+      p.write "mitos.toml" toml
       -- It can use an instance, a field or a `simp` theorem without writing it.
       for n in ["Toy.instReprBox", "Toy.Box.size", "Toy.odd"] do openFor (← p.answer 3 ["ask", n, "--back"]) "cases/Quiet.lean is not built"
       p.remove "cases/Quiet.lean"
