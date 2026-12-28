@@ -12,8 +12,6 @@ The states of a walk are its states, and the links are its labels. What CSLib pr
 answers.
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 open Cslib
 

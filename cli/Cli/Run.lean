@@ -19,8 +19,6 @@ off, and the next call goes on watching the same run. All that is known of a run
 - `told`: somebody has read the result
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open System (FilePath)
 

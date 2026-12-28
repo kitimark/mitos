@@ -12,8 +12,6 @@ This is a plain text scan of `.github/`. It is the second look at the table of c
 table lacks opens every answer.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 /-- A `lake` command without its flags. -/

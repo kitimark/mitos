@@ -5,6 +5,7 @@ requiresModuleSystem = true
 
 [leanOptions]
 warningAsError = true
+autoImplicit = false
 
 [[lean_lib]]
 name = "Mitos"

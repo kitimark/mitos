@@ -15,8 +15,6 @@ From each `run:` of a workflow to the scripts that it names, and on from there. 
 shell is searched for paths only.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 /-- Where a script or a command is. -/

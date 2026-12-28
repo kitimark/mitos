@@ -6,8 +6,6 @@ public section
 
 /-! Which Lean declaration uses which, from the compiled files. Each file without a fresh build opens the answer. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def files : List (String × String) := [

@@ -7,6 +7,7 @@ requiresModuleSystem = true
 
 [leanOptions]
 warningAsError = true
+autoImplicit = false
 
 [[require]]
 name = "mitos-core"

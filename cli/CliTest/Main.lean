@@ -31,8 +31,6 @@ import CliTest.Suite.Written
 It needs Lean, Git and Go. A tool that is missing is a failure, never a skip.
 -/
 
-set_option autoImplicit false
-
 namespace CliTest
 
 def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.get, Suite.grpc, Suite.holes,

@@ -6,6 +6,8 @@ import Lean
 This finds the compiled files of each source, says whether they are fresh, and which file can import which.
 -/
 
+set_option autoImplicit false
+
 open Lean
 
 /-- One Lean file of the project. `base` is its compiled files without their last extension. -/

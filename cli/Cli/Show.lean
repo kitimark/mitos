@@ -11,8 +11,6 @@ public section
 # The answer as text and as JSON
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

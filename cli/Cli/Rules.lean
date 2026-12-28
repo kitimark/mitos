@@ -8,8 +8,6 @@ public section
 # `mitos rules`: whether what a project says of its wiring holds
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

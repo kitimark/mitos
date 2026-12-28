@@ -15,8 +15,6 @@ Lake's own parser reads the file. Lake translates a `lakefile.lean` first, which
 other `lake` command does.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Lake.Toml (Table Value)
 

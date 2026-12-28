@@ -6,8 +6,6 @@ public section
 
 /-! `mitos checks` after a build: the files that use what changed come first, and no check is left out. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 private def toml := "[[check]]\nrun = \"lake --dir pkg build\"\nwhen = \"every pull request\"\n" ++

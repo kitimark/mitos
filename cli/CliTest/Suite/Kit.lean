@@ -6,8 +6,6 @@ public section
 
 /-! The kit itself: what it must not let pass. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 /-- The checks that `act` records, apart from those of this suite. -/

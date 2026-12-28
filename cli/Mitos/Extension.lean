@@ -14,8 +14,6 @@ It is a function from what was read to links and holes. It never opens a file by
 An extension says what its links mean. `Proved` asks for the proof that it reports them all and no others.
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 
 /-- A file of the repository, by its path from the root. -/

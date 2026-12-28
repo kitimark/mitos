@@ -12,8 +12,6 @@ Lean reads each header (`lean --deps-json`), so no pattern has to guess what an 
 no build.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 structure Header where

@@ -12,8 +12,6 @@ The files as they were before the change go into a Git worktree of their own, so
 touched. What Lake built is copied there, or a project on Mathlib would start from nothing.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open System (FilePath)
 

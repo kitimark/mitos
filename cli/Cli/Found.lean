@@ -10,8 +10,6 @@ public section
 # What a reader found, in the terms of the ledger
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

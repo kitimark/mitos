@@ -8,8 +8,6 @@ public section
 # The files of a Git working tree, and what changed in it
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 
 private def install (cmd : String) : String :=

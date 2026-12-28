@@ -12,8 +12,6 @@ public section
 Every relation has one report in each package, so what a reader could not read opens the answer.
 -/
 
-set_option autoImplicit false
-
 namespace Cli
 open Mitos
 

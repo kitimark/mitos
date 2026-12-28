@@ -9,8 +9,6 @@ public import Mitos.Ledger
 # Lookup of links by one end
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 
 abbrev Index := Std.HashMap Ask (List Link)

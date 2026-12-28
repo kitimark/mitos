@@ -6,8 +6,6 @@ public section
 
 /-! The skills for agents stay small, and say nothing that the program does not have. -/
 
-set_option autoImplicit false
-
 namespace CliTest.Suite
 
 /-- Every second part between two marks. -/

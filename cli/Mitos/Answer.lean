@@ -11,8 +11,6 @@ public import Mitos.Walk
 The search is not trusted. A small check accepts what it found, so a faster search needs no new proof.
 -/
 
-set_option autoImplicit false
-
 namespace Mitos
 
 def expand (I : Index) (T : Steps) (s : State) : List Hop :=

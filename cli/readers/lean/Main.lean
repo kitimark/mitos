@@ -12,6 +12,8 @@ fresh build of either is a hole.
 This prints one line of JSON for each link, hole and name, as every reader does.
 -/
 
+set_option autoImplicit false
+
 open Lean
 
 def rels : List String := ["states", "computes", "proves", "names"]
