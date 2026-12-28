@@ -117,7 +117,7 @@ Print one for each place where a link can be that you did not print. These are t
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl` |
 | A library that is missing | the module does not compile | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
 | Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `@protobuf-ts`, `grpc-web`, connect-query or Connect 1 | – |
-| Code in a file that is not read | – | `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names that its text has | – |
+| Code in a file that is not read | – | `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
 | The tool itself is missing | end with an error. Mitos makes it a hole in each relation | the same, such as no `node` | the same |
 
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say

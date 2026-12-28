@@ -120,6 +120,12 @@ export class Out {
           this.hole("uses", from, why, { among: group });
           break;
         }
+        case "operation in text": {
+          const group = "operations in the text of " + what.file;
+          groups.set(group, { group, words: this.operationWords(sorted(what.words)) });
+          for (const rel of ["sends", "serves"] as const) this.hole(rel, from, why, { among: group });
+          break;
+        }
         case "value":
           this.hole("uses", from, why, { among: groups.has(valueGroup) ? valueGroup : typescript() });
           for (const to of takenOperations) this.hole("sends", from, why, { to });

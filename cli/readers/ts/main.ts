@@ -61,8 +61,10 @@ function readAsText(out: Out, root: string, files: readonly string[]): void {
     if (!fs.existsSync(`${root}/${f}`)) continue;
     out.name(f, f);
     const text = fs.readFileSync(`${root}/${f}`, "utf8").match(/[\w$#-]+/g) ?? [];
-    const words = new Set(text.flatMap((w) => [w, ...w.split("-")]).flatMap((w) => [...(meant.get(w) ?? [])]));
-    out.unknown(f, { kind: "code named", words: [...words] }, `${f} is not read, and its text has the name`);
+    const words = new Set(text.flatMap((w) => [w, ...w.split("-")]));
+    const why = `${f} is not read, and its text has the name`;
+    out.unknown(f, { kind: "code named", words: [...words].flatMap((w) => [...(meant.get(w) ?? [])]) }, why);
+    out.unknown(f, { kind: "operation in text", file: f, words: [...words].filter((w) => /^[A-Za-z_]\w*$/.test(w)) }, why);
   }
 }
 

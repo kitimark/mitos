@@ -38,6 +38,8 @@ export type Unknown =
   | { kind: "named"; words: string[]; how: "runs" | "takes" }
   /** Code of this repository with one of these names, as when the text of a file has them. It is no operation. */
   | { kind: "code named"; words: string[] }
+  /** An operation that a client or a server in this file can mean, because its text has these words. */
+  | { kind: "operation in text"; file: string; words: string[] }
   /** Something of this package, which is not installed. */
   | { kind: "of package"; name: string }
   /** A function that somebody uses as a value. */

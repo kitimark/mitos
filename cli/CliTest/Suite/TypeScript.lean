@@ -84,6 +84,14 @@ export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport
     p.case "a call that is only in a file beside TypeScript" do
       p.write "web/old.js" "import { ordersClient } from './src/client'; ordersClient();\n"
       openFor (← p.answer 3 ["ask", "client.ordersClient", "--back"]) "web/old.js is not read, and its text has the name"
+    p.case "a client and a server that are only in a file beside TypeScript" do
+      p.write "web/old.js" "import { createClient } from \"@connectrpc/connect\";
+import { Orders } from \"./gen/orders/v1/orders_pb.js\";
+export const drop = (transport, id) => createClient(Orders, transport).cancel({ id });\n"
+      openFor (← p.answer 3 ["ask", "Orders/Cancel", "--back"]) "web/old.js is not read, and its text has the name"
+      openFor (← p.answer 3 ["ask", "Orders/Cancel"]) "web/old.js is not read, and its text has the name"
+      -- Its text has no `get`.
+      discard <| p.answer 0 ["ask", "Orders/Get", "--back"]
     p.case "without the packages" do
       IO.FS.removeDirAll (p.dir / "web/node_modules")
       let j ← p.answer 3 opens
