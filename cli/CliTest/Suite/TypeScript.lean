@@ -175,6 +175,14 @@ export const table = [loose];\n"
       -- The same form as from Go. The last argument is known only when the program runs.
       expectEq "one call, with what its arguments are" calls ["{\"unit\":\"TypeScript project web\",\"call\":true,\"from\":\"web/src/page.look\"," ++
         "\"to\":\"web/src/track.send\",\"path\":\"web/src/page.ts\",\"line\":5,\"args\":[{\"text\":\"seen\"},{\"name\":\"web/src/page.look\"},{}]}"]
+    p.case "doctor and setup" do
+      p.write "web/old.js" "export function old() {}\n"
+      p.edit page returned "return (title as any).heading();"
+      let r ← p.run ["doctor"]; r.code? 0
+      r.says ["3 files of TypeScript and 1 file of JavaScript, ", "This TypeScript and JavaScript code could not be read", "web/src/page.ts:18 calls heading of a value whose type is any"]
+      let q ← c.project "plain" [("package.json", "{}\n"), ("lib/a.js", "exports.f = () => g();\nfunction g() {}\n")]
+      let r ← q.run ["setup"]; r.code? 0; r.says ["1 file of JavaScript, ", "All of the TypeScript and JavaScript code could be read"]
+      let r ← q.run ["ask", "a.g", "--back"]; r.code? 0 "a question without --use"; r.says ["lib/a.f"]
     p.case "no Node" do
       let bin := c.tmp / "bin"
       IO.FS.createDirAll bin
@@ -188,6 +196,8 @@ export const table = [loose];\n"
       discard <| must bin "ln" #["-s", (← must c.tmp "which" #["go"]).trimAscii.copy, "go"]
       let ask (n : String) := exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "ask", n, "--back"]
       let r ← ask "x.G"; r.code? 0; r.says ["COMPLETE, given Go"]
+      let r ← exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "doctor"]; r.code? 0 "doctor"
+      r.says ["`node` does not run here", "No other answer depends on it", "All of the Go code could be read"]
       let r ← ask "app.show"; r.code? 1; r.says ["it is not known if anything is named app.show", "this needs `node`"]
       q.write "package.json" "{ \"dependencies\": { \"@connectrpc/connect\": \"2\" } }\n"
       let r ← ask "x.G"; r.code? 3; r.says ["OPEN", "this needs `node`"]
