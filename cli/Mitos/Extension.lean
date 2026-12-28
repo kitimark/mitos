@@ -94,13 +94,13 @@ structure Proved extends Extension where
 /-! ### What the proof gives to an answer -/
 
 def Fact.link (unit reader : String) (f : Fact) : Link := ⟨unit, f.rel, [f.src], [f.dst], f.place, reader⟩
-def Gap.hole (g : Gap) : Hole := ⟨g.src.map ([·]), g.dst.map ([·]), g.why⟩
+def Gap.hole (g : Gap) : Hole := ⟨g.src.map ([·]), g.dst.map ([·]), g.why, none⟩
 
-theorem Gap.covers_hole {g : Gap} {f : Fact} {unit reader : String} (h : g.covers f) :
-    g.hole.covers (f.link unit reader) = true := by
+theorem Gap.covers_hole {g : Gap} {f : Fact} {unit reader : String} {of : Groups} (h : g.covers f) :
+    g.hole.covers of (f.link unit reader) = true := by
   obtain ⟨-, hs, hd⟩ := h
   obtain ⟨rel, src, dst, why⟩ := g
-  cases src <;> cases dst <;> simp_all [Gap.hole, Hole.covers, Fact.link]
+  cases src <;> cases dst <;> simp_all [Gap.hole, Hole.covers, Hole.allows, Fact.link]
 
 /-- The world in which exactly the links of one proved extension are there. -/
 def Proved.World (p : Proved) (i : Input) (unit : String) : World :=

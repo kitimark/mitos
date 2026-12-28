@@ -30,7 +30,7 @@ def reader : Suite where
     | .error e => expect "a good output" false e
     | .ok f =>
       expectEq "the link" f.links [⟨"u", "r", ["a"], ["b"], ⟨"f.go", 7⟩, "go"⟩]
-      expectEq "the report, with its hole and the name of the tool" f.reports [⟨"u", "r", ["tool 1"], .tool, [⟨some ["a"], none, "why"⟩]⟩]
+      expectEq "the report, with its hole and the name of the tool" f.reports [⟨"u", "r", ["tool 1"], .tool, [⟨some ["a"], none, "why", none⟩]⟩]
     match parse ("{\"call\":true,\"from\":\"a\"}\n" ++ done) with
     | .error e => expect "a call" false e
     | .ok f => expectEq "a call is kept for the extensions and is no link" (f.calls.length, f.links.length) (1, 0)

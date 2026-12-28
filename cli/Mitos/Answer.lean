@@ -86,7 +86,7 @@ def Answer.leansOn (a : Answer) (L : Ledger) (T : Steps) : List (String × Strin
 /-- The trusted sentence of one report: each true link is in the ledger or under a hole. -/
 def Accounted (L : Ledger) (W : World) (x : String × String) : Prop :=
   ∀ p, L.report? x.1 x.2 = some p → ∀ l, W l → l.unit = x.1 → l.rel = x.2 →
-    l ∈ L.links ∨ ∃ h ∈ p.holes, h.covers l = true
+    l ∈ L.links ∨ ∃ h ∈ p.holes, h.covers L.groups l = true
 
 def InScope (L : Ledger) (W : World) : Prop := ∀ l, W l → l.unit ∈ L.units
 
@@ -190,49 +190,45 @@ theorem exists_later (ls : List Link) : ∃ n, ∀ l ∈ ls, l.place.line < n :=
     exact ⟨by omega, fun x hx => by have := hn x hx; omega⟩
 
 /-- A hole that an answer names is a real one: some link that the readers did not deny would add a hop. -/
-theorem doubt_matters {L : Ledger} {q : Ask} {d : Doubt} (hs : ∀ l ∈ L.links, l.unit ∈ L.units)
+theorem doubt_matters {L : Ledger} {q : Ask} {d : Doubt} (hs : ∀ l ∈ L.links, l.unit ∈ L.units) (ho : L.Open)
     (hd : d ∈ L.doubts q) :
     ∃ l, l ∉ L.links ∧ l.fits q = true ∧ Agrees L fun x => x ∈ L.links ∨ x = l := by
   obtain ⟨n, hn⟩ := exists_later L.links
   simp only [Ledger.doubts, List.mem_flatMap] at hd
   obtain ⟨u, hx, hd⟩ := hd
-  obtain ⟨o, ho⟩ : ∃ o : Hole, o.touches q = true ∧ ∀ p, L.report? u q.rel = some p → o ∈ p.holes := by
+  obtain ⟨src, dst, hf, hc⟩ : ∃ src dst, (match q.given with | .src => src | .dst => dst) = q.name ∧
+      ∀ p, L.report? u q.rel = some p → ∃ h ∈ p.holes, h.src.all (· == src) = true ∧ h.allows L.groups dst = true := by
     split at hd
-    · next hp => exact ⟨⟨none, none, ""⟩, by cases h : q.given <;> simp [Hole.touches, Hole.end, h],
-        by simp [hp]⟩
+    · next hp => exact ⟨q.name, q.name, by cases q.given <;> rfl, by simp [hp]⟩
     · next p hp =>
       simp only [List.mem_map, List.mem_filter] at hd
-      obtain ⟨o, ⟨ho, ht⟩, -⟩ := hd
-      exact ⟨o, ht, by rintro _ h; cases hp.symm.trans h; exact ho⟩
-  let l : Link :=
-    { unit := u, rel := q.rel, reader := "",
-      src := if q.given = .src then q.name else o.src.getD []
-      dst := if q.given = .dst then q.name else o.dst.getD []
-      place := ⟨"", n⟩ }
-  have hf : l.fits q = true := by
-    simp only [Link.fits, Bool.and_eq_true, beq_iff_eq]
+      obtain ⟨o, ⟨hm, ht⟩, -⟩ := hd
+      obtain ⟨m, hm'⟩ := ho p (List.mem_of_find?_eq_some hp) o hm
+      cases h : q.given <;> simp only [Hole.touches, h] at ht
+      · exact ⟨q.name, m, rfl, by rintro _ h; cases hp.symm.trans h; exact ⟨o, hm, ht, hm'⟩⟩
+      · refine ⟨o.src.getD [], q.name, rfl, ?_⟩
+        rintro _ h; cases hp.symm.trans h
+        exact ⟨o, hm, by cases o.src <;> simp, ht⟩
+  let l : Link := { unit := u, rel := q.rel, reader := "", src, dst, place := ⟨"", n⟩ }
+  refine ⟨l, fun h => absurd (hn l h) (by simp [l]), ?_, fun x => .inl, ?_, ?_⟩
+  · simp only [Link.fits, Bool.and_eq_true, beq_iff_eq]
     refine ⟨rfl, ?_⟩
-    cases h : q.given <;> simp [l, Link.near, h]
-  have hc : o.covers l = true := by
-    obtain ⟨ho, -⟩ := ho
-    simp only [Hole.touches, Hole.end] at ho
-    cases h : q.given <;> rw [h] at ho <;> cases h1 : o.src <;> cases h2 : o.dst <;>
-      simp_all [Hole.covers, l]
-  refine ⟨l, fun h => absurd (hn l h) (by simp [l]), hf, fun x => .inl, ?_, ?_⟩
+    cases h : q.given <;> simp_all [l, Link.near]
   · rintro x (h | rfl)
     · exact hs x h
     · exact hx
   · rintro u' - r' p hp x (h | rfl) hu hr'
     · exact .inl h
-    · simp only at hp hu hr'
+    · simp only [l] at hp hu hr'
       subst hu hr'
-      exact .inr ⟨o, ho.2 p hp, hc⟩
+      obtain ⟨o, hm, h1, h2⟩ := hc p hp
+      exact .inr ⟨o, hm, by simp [Hole.covers, l, h1, h2]⟩
 
 /-- **`complete` is exact.** A whole answer says it when, and only when, no world that fits what the
 readers said has another hop. The other world may hold a link that no real program has, so a hole can still turn out
 to hide nothing. -/
 theorem complete_iff {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Answer}
-    (hs : ∀ l ∈ L.links, l.unit ∈ L.units) (h : ask L T start n = some a)
+    (hs : ∀ l ∈ L.links, l.unit ∈ L.units) (ho : L.Open) (h : ask L T start n = some a)
     (hw : a.whole = true) :
     a.complete = true ↔
       ∀ W, Agrees L W → ∀ x, Reach T W start x.before → IsHop T W x → x ∈ a.hops := by
@@ -247,7 +243,7 @@ theorem complete_iff {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Ans
   rw [(ask_parts h).2.2.2, List.mem_eraseDups] at hd
   obtain ⟨q, hq, hd⟩ := List.mem_flatMap.1 hd
   obtain ⟨s, hsa, st, hst, hp, rfl⟩ := mem_asksOf.1 (List.mem_eraseDups.1 hq)
-  obtain ⟨l, hl, hf, hW⟩ := doubt_matters hs hd
+  obtain ⟨l, hl, hf, hW⟩ := doubt_matters hs ho hd
   have held : ∀ x ∈ a.hops, x.link ∈ L.links :=
     fun x hx => ((ask_sound h (W := fun _ => True) fun _ _ => trivial).2 x hx).2
   have hr := (ask_sound h (W := fun x => x ∈ L.links ∨ x = l) fun x hx => .inl (held x hx)).1 s hsa

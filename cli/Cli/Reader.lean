@@ -64,10 +64,20 @@ structure Found where
   /-- Each name that the reader has read, by a relation that has such names at its `from` end. -/
   names : List (String × String) := []
   spans : List Span := []
+  /-- The file that has each name. -/
+  homes : Std.HashMap String String := {}
+  /-- The files that each group of names comes from. -/
+  groups : Std.HashMap String (Std.HashSet String) := {}
+
+/-- A name that nobody listed could be in any group. -/
+def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
+  match f.groups[group]?, f.homes[n.headD ""]? with
+  | some files, some home => files.contains home
+  | _, _ => true
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
-  { reports := rels.map fun rel => ⟨name, rel, [], .tool, [⟨none, none, s!"the {what} {name} failed: {why}"⟩]⟩ }
+  { reports := rels.map fun rel => ⟨name, rel, [], .tool, [⟨none, none, s!"the {what} {name} failed: {why}", none⟩]⟩ }
 
 private def place (s : String) : Place :=
   match s.splitOn ":" with
@@ -82,10 +92,15 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut calls := #[]
   let mut names := #[]
   let mut spans := #[]
+  let mut homes : Std.HashMap String String := {}
+  let mut groups : Std.HashMap String (Std.HashSet String) := {}
   for l in lines text do
     let j ← Lean.Json.parse l
     if (j.getObjValAs? Bool "call").toOption == some true then
       calls := calls.push j
+      continue
+    if let .ok g := j.getObjValAs? String "group" then
+      groups := groups.insert g (.ofList (← j.getObjValAs? (Array String) "in").toList)
       continue
     let get (k : String) := (j.getObjValAs? String k).toOption
     let some unit := get "unit" | throw s!"a line has no unit: {l}"
@@ -93,10 +108,11 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     unless rels.contains rel do throw s!"a line has an unknown relation: {l}"
     if let some n := get "name" then
       names := names.push (rel, n)
+      if let some file := get "in" then homes := homes.insert n file
       if let (some file, some of, .ok first, .ok last) := (get "file", get "of", j.getObjValAs? Nat "first", j.getObjValAs? Nat "last") then
         spans := spans.push ⟨n, file, first, last, of⟩
     else if let some why := get "hole" then
-      holes := holes.insert (unit, rel) (⟨(get "from").map ([·]), (get "to").map ([·]), why⟩ :: holes.getD (unit, rel) [])
+      holes := holes.insert (unit, rel) (⟨(get "from").map ([·]), (get "to").map ([·]), why, get "among"⟩ :: holes.getD (unit, rel) [])
     else if (j.getObjValAs? Bool "read").toOption == some true then read := read.push (unit, rel, (get "reader").getD name)
     else match get "from", get "to" with
       | some a, some b => links := links.push ⟨unit, rel, [a], [b], place ((get "at").getD ""), name⟩
@@ -104,7 +120,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let reports := read.toList.map fun (u, rel, who) => ⟨u, rel, [who], .tool, (holes.getD (u, rel) []).reverse⟩
   for l in links do
     unless read.any fun (u, rel, _) => u == l.unit && rel == l.rel do throw s!"no line says that {l.rel} was read in {l.unit}"
-  return ⟨links.toList, reports, calls.toList, names.toList, spans.toList⟩
+  return ⟨links.toList, reports, calls.toList, names.toList, spans.toList, homes, groups⟩
 
 private def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "XDG_CACHE_HOME" then return d

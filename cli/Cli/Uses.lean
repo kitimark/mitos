@@ -33,6 +33,9 @@ def textHash (text : String) : String :=
   let digits := String.ofList (Nat.toDigits 16 h.toNat)
   "".pushn '0' (16 - digits.length) ++ digits
 
+/-- A name as the source writes it is the end of the whole one, or of one with its file in front. -/
+def Span.called (s : Span) (n : String) : Bool := s.name == n || s.name.endsWith ("." ++ n) || s.name.endsWith ("/" ++ n)
+
 /-- Lines that differ: the first and how many, before and after. -/
 structure Hunk where
   old : Nat × Nat
@@ -77,7 +80,7 @@ def touched (spans : List Span) (built other : List String) (hunks : List ((Nat 
     for l in (if there.2 == 0 then [] else part other there).filter margin do
       let n ← declares l
       -- On the built side the name is known, or nothing could use it yet.
-      guard (spans.any (fun s => s.name == n || s.name.endsWith ("." ++ n)) || here.2 == 0)
+      guard (spans.any (·.called n) || here.2 == 0)
     if here.2 == 0 then
       -- Lines were only added or removed after this one.
       if let some s := spans.find? fun s => s.first ≤ here.1 && here.1 < s.last then out := s.name :: out
@@ -114,7 +117,7 @@ private def changedIn (root base : String) (spans : List Span) (f : String) : IO
   return if s.of == textHash now then
       -- A name that was removed is in no compiled file, so `touched` sees it on the other side.
       if (hunks.all fun h => ((before'.drop (h.old.1 - 1)).take h.old.2).all fun l => !margin l || (declares l).any fun n =>
-        spans.any fun s => s.name == n || s.name.endsWith ("." ++ n))
+        spans.any (·.called n))
       then touched spans now' before' (hunks.map fun h => (h.new, h.old)) else none
     else if s.of == textHash before then touched spans before' now' (hunks.map fun h => (h.old, h.new)) else none
 
@@ -157,13 +160,18 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   let (seen, using_) := usersOf read.links names.eraseDups
   let mut unsure : Std.HashSet String := {}
   let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
+  -- A changed file that is not built has names that nobody knows.
+  let known := changed.all byFile.contains
+  let from_ := Std.HashSet.ofList (seen.toList.filterMap (read.homes[·]?))
   for h in read.reports.flatMap (·.holes) do
     let src := (h.src.bind (·.head?)).getD ""
     match h.dst.bind (·.head?), places[src]? with
     -- A use of one name that leaves no trace.
     | some d, some f => if seen.contains d then unsure := unsure.insert f
     -- A file built before a change above it still has its own uses, because its own text is the same.
-    | _, none => if src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
+    | _, none =>
+      let near := !known || (h.among.bind (read.groups[·]?)).all fun files => from_.any files.contains
+      if near && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
     | _, _ => pure ()
   return { using_, unsure }
 
