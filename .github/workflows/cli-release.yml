@@ -1,6 +1,8 @@
 name: cli-release
 run-name: ${{ github.event_name == 'pull_request' && 'Try to build the mitos downloads' || 'Publish the mitos downloads' }}
-# The program of cli/ for people who do not want to build it. A pull request builds and tries it. Only main publishes.
+# The program of cli/ for people who do not want to build it. It is built and published on main, after a merge.
+# A pull request runs this only if it changes how the program is packed, and publishes nothing. For the others the suite Get
+# of `lake --dir cli test` packs the program on Linux and runs it.
 # A Land merges with GITHUB_TOKEN, which starts no push run. Its end starts main-cache.yml, and the end of that starts this
 # workflow on main, as it does for unit-ledger.yml.
 on:
@@ -12,7 +14,8 @@ on:
       - '.github/scripts/install-elan.sh'
   pull_request:
     paths:
-      - 'cli/**'
+      - 'cli/pack.sh'
+      - 'cli/lean-toolchain'
       - '.github/workflows/cli-release.yml'
       - '.github/scripts/install-elan.sh'
   workflow_run:
