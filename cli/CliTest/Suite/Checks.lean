@@ -49,8 +49,8 @@ private def without (table : Project) : CheckM Unit := do
     let r ← p.run ["checks", "a/A/Base.lean"]
     r.says ["OPEN"]; r.silent "NO PULL REQUEST"
   p.case "setup" do
-    let skill := ".claude/skills/mitos/SKILL.md"
-    let r ← p.run ["setup"]; r.code? 0; r.says ["written  mitos.toml", s!"written  {skill}"]
+    let skill := ".claude/skills/mitos-checks/SKILL.md"
+    let r ← p.run ["setup"]; r.code? 0; r.says ["written  mitos.toml", s!"written  {skill}", "mitos-ask/SKILL.md", "How to repair mitos.toml: .claude/skills/mitos-setup/SKILL.md"]
     let written ← p.read skill
     p.append skill "mine\n"
     let r ← p.run ["setup"]; r.code? 0 "again"; r.says ["kept     mitos.toml", "it differs"]
