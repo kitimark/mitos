@@ -96,8 +96,6 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := 
              ((fs.filter u.using_.contains).length, (fs.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
            first := u.first }
 
-private def many (n : Nat) (one : String) : String := s!"{n} {one}{if n == 1 then "" else "s"}"
-
 private def cut (limit : Nat) (xs : List String) : List String :=
   xs.take limit ++ if xs.length > limit then [s!"  … and {xs.length - limit} more (--all)"] else []
 

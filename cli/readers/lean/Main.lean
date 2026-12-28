@@ -72,10 +72,14 @@ def Project.file (p : Project) (r : Read) (i : Nat) : File where
   named := r.mod.constNames.foldl (init := ∅) fun s n => s.insert (p.known.owner n)
   lines := (r.text.splitOn "\n").toArray
 
-/-- A name that several files have is told apart by its file. -/
+/-- A name that several files have is told apart by its file, and a private name by its module if another name looks like it. -/
 def Project.shown (p : Project) (u : File) (n : Name) : String :=
   match p.homes[n]? with
-  | some hs => if hs.size < 2 then _root_.shown n else
+  | some hs => if hs.size < 2 then
+      match privateToUserName? n with
+      | some u => if p.alike[u]? == some 1 then toString u else _root_.shown n
+      | none => toString n
+    else
     let h := if hs.contains u.i then u.i else (hs.find? u.below.contains).getD hs[0]!
     s!"{p.nodes[h]!.1}/{(privateToUserName? n).getD n}"
   | none => _root_.shown n
