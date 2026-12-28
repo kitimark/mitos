@@ -16,7 +16,7 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos run '<command>'
       Run a check from the root of the repository, and remember if it passed on these exact files.
   mitos setup [--force]
-      Draft mitos.toml from CI and install the skill for agents. It never replaces a mitos.toml.
+      Draft mitos.toml from CI and install the skills for agents. It never replaces a mitos.toml.
   mitos doctor
       What the tool cannot read here, and which Lean files no check builds.
 

@@ -19,14 +19,14 @@ path = "readers"
 name = "wiring"
 path = "wiring"
 
-[[input_file]]
-name = "skill"
-path = "skill/SKILL.md"
+[[input_dir]]
+name = "skills"
+path = "skills"
 
 [[lean_lib]]
 name = "Cli"
 globs = ["Cli.+"]
-needs = ["readers", "wiring", "skill"]
+needs = ["readers", "wiring", "skills"]
 
 [[lean_exe]]
 name = "mitos"
