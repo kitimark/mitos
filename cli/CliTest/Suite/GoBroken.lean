@@ -115,6 +115,12 @@ def allUnder (whole broken : Output) (deleted : Option String := none) : CheckM 
   let bare := (lost whole broken deleted).filter fun l => !broken.holes.any (·.has l)
   expect "each missing link is under a hole" bare.isEmpty (("\n".intercalate (bare.take 20 |>.map (s!"{·}"))) ++ "\nholes:\n" ++ "\n".intercalate (broken.holes.map (·.show)))
 
+/-- The program reads the same holes as this suite. It refuses a group that is not written as `readers/README.md` says. -/
+def understood (o : Output) : CheckM Unit := do
+  match Cli.Found.parse "go" ["uses", "can-be", "sends", "serves"] o.text with
+  | .ok f => expectEq "the program finds each hole" f.holes.length o.holes.length
+  | .error e => expect "the program understands each line" false e
+
 /-! ### A small module -/
 
 def grpc := "package grpc
@@ -180,12 +186,21 @@ def files : List (String × String) := [
   ("other/go.mod", "module example.test/other\ngo 1.25\nrequire (\n\texample.test/m v0.0.0\n\tgoogle.golang.org/grpc v1.0.0\n)\n" ++
     "replace (\n\texample.test/m => ../\n\tgoogle.golang.org/grpc => ../grpc\n)\n"),
   ("other/other.go", "package other\nimport \"example.test/m/pb\"\nvar Other = pb.Unimplemented{}\n"),
+  -- `fill` puts functions into places of `keep`, which is whole, and `ask` calls what it gets from `fill`.
+  ("keep/keep.go", "package keep\ntype Box struct { F func() }\nfunc (b Box) Run() { b.F() }\nfunc Each(f func()) { f() }\nvar Hook func()\n" ++
+    "func Hooked() { Hook() }\nfunc Any(x any) { x.(func())() }\nvar Make func() func()\nfunc Made() { Make()() }\ntype Kind func()\nfunc (k Kind) Go() { k() }\nfunc Goes(g interface{ Go() }) { g.Go() }\n"),
+  ("legs/legs.go", "package legs\nfunc Kick() {}\nfunc Jump() {}\nfunc Bend() {}\nfunc Lift() {}\nfunc Turn() {}\nfunc Ask() {}\nfunc Made() func() { return Late }\nfunc Late() {}\nfunc Lone() {}\nfunc Calls() { Lone() }\n"),
+  ("fill/get.go", "package fill\nvar kept func()\nfunc Get() func() { return kept }\nfunc Put(f func()) { kept = f }\n"),
+  ("fill/fill.go", "package fill\nimport (\n\t\"example.test/m/keep\"\n\t\"example.test/m/legs\"\n)\n// break\n" ++
+    "func Fill() keep.Box { keep.Hook = legs.Jump; keep.Make = legs.Made; keep.Any(legs.Lift); keep.Goes(keep.Kind(legs.Turn)); kept = legs.Ask; return keep.Box{legs.Kick} }\n" ++
+    "func Give() { keep.Each(func() { legs.Bend() }) }\n"),
+  ("ask/ask.go", "package ask\nimport \"example.test/m/fill\"\nfunc Ask() { fill.Get()() }\n"),
   -- Nothing here has to do with any of them.
   ("well/well.go", "package well\nimport \"google.golang.org/grpc\"\ntype quiet interface { Rest() }\ntype Bed struct{}\nfunc (Bed) Rest() { sleep() }\n" ++
     "func sleep() {}\nfunc Well(q quiet) { q.Rest(); sleep() }\nfunc Tell(c *grpc.ClientConn) { c.Invoke(nil, \"/m.Other/Hear\") }\n")]
 
 def well : List Link := [("uses", "well.Well", "well.sleep"), ("uses", "well.Bed.Rest", "well.sleep"), ("uses", "well.Well", "well.quiet.Rest"),
-  ("can-be", "well.quiet.Rest", "well.Bed.Rest"), ("sends", "well.Tell", "m.Other/Hear")]
+  ("can-be", "well.quiet.Rest", "well.Bed.Rest"), ("uses", "legs.Calls", "legs.Lone"), ("sends", "well.Tell", "m.Other/Hear")]
 
 /-- What follows is the text of a string that does not end. -/
 def unread := "var _ = `"
@@ -200,6 +215,11 @@ structure Case where
   open_ : Bool := false
   /-- It can send or serve an operation that nobody knows, so an answer about `well` can be open too. -/
   wide : Bool := false
+  /-- The links are those of functions as values, which have holes of their own. -/
+  functions : Bool := false
+
+/-- A hole for functions that are kept somewhere. It is wider than the others, so it must not be the only one for their links. -/
+def Hole.ofFunctions (h : Hole) : Bool := CliTest.has h.why "a function that is kept somewhere can be missing"
 
 def cases : List Case := [
   { name := "a method of a package that is imported through another one"
@@ -231,8 +251,7 @@ def cases : List Case := [
     want := [(("serves", "handler.Status.Check", "m.Status/Check"), "that example.test/m/wrap in Go module . can register")] },
   { name := "a server that has the method of an interface"
     edit := (·.edit "iface/iface.go" "(s, x)" "(s, nowhere)")
-    want := [(("serves", "tap.Writer.Write", "m.Log/Write"), "that example.test/m/iface in Go module . can register"),
-      (("can-be", "tap.Writer.Write", "log.Log.Write"), "that example.test/m/iface in Go module . can register")] },
+    want := [(("serves", "tap.Writer.Write", "m.Log/Write"), "that example.test/m/iface in Go module . can register")] },
   { name := "the description of a service"
     wide := true
     edit := (·.edit "pb/pb.go" "// break" unread)
@@ -248,6 +267,11 @@ def cases : List Case := [
     wide := true
     edit := (·.edit "send/send.go" "// break" unread)
     want := [(("sends", "send.Ask", "m.Status/Check"), "package example.test/m/send ")] },
+  { name := "a package that puts functions into another one"
+    edit := (·.edit "fill/fill.go" "// break" unread)
+    want := [(("can-be", "keep.Box.F", "legs.Kick"), "in Go module ."), (("can-be", "keep.Each(f)", "fill.Give.func1"), "in Go module ."), (("can-be", "keep.Hook", "legs.Jump"), "in Go module ."),
+      (("uses", "keep.Made", "legs.Late"), "in Go module ."), (("can-be", "any.(func())", "legs.Lift"), "in Go module ."), (("can-be", "any.(keep.Kind)", "legs.Turn"), "in Go module ."), (("can-be", "fill.kept", "legs.Ask"), "in Go module .")]
+    functions := true },
   { name := "a C header that is not there"
     edit := (·.remove "native/native.h")
     want := [(("uses", "native.Native", "native._Cfunc_one"), "package example.test/m/native ")] },
@@ -299,6 +323,7 @@ def real (c : Context) (reader : FilePath) (clone : String) : CheckM Unit := do
       let broken ← readAt reader dir
       expect "the break is seen" (!broken.holes.isEmpty)
       allUnder whole broken deleted
+      understood broken
       if let some out ← IO.getEnv "MITOS_GO_OUT" then
         IO.FS.createDirAll out
         let gone := lost whole broken deleted
@@ -336,7 +361,7 @@ def goBroken : Suite where
         for (l, part) in k.want do
           -- Without this, the case would show nothing.
           expect s!"{l} goes missing" (gone.contains l) s!"{gone}"
-          let by_ := (broken.holes.filter (·.has l)).map (·.show)
+          let by_ := (broken.holes.filter fun h => h.has l && h.ofFunctions == k.functions).map (·.show)
           expect s!"{l} is under a hole of {part}, and of nothing else" (!by_.isEmpty && by_.all (has · part)) ("\n".intercalate by_)
           -- The same through the program, from both ends of the link. An operation leads to what serves it.
           let (rel, a, b) := l
@@ -353,8 +378,6 @@ def goBroken : Suite where
         unless k.wide do
           for args in [["well.Well"], ["well.Tell"], ["well.sleep", "--back"], ["well.Bed.Rest", "--back"], ["m.Other/Hear", "--back"]] do
             (← p.run (["ask", "--use", "grpc"] ++ args)).code? 0 s!"{args} is complete"
-        match Cli.Found.parse "go" ["uses", "can-be", "sends", "serves"] broken.text with
-        | .ok f => expectEq "the program finds each hole" f.holes.length broken.holes.length
-        | .error e => expect "the program understands each line" false e
+        understood broken
 
 end CliTest.Suite

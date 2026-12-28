@@ -64,6 +64,9 @@ type line struct {
 	Words     []string `json:"words,omitempty"`
 }
 
+// storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.
+const storable = "functions that are kept as values"
+
 // arg is a constant text, the name of a function or a variable, or neither.
 type arg struct {
 	Text *string `json:"text,omitempty"`
@@ -88,6 +91,18 @@ type reader struct {
 	// each service that is read, and those that a function registers for its caller, by the name of the function
 	descs  map[types.Object]*service
 	passes map[string]map[*service]bool
+	all    []*packages.Package // with those that are not read
+	lits   map[*ast.FuncLit]literal
+	kept   map[*ast.FuncLit]bool // those whose uses are printed
+	count  map[string]int
+	stored map[string]bool // functions that are named and not called, in any module
+}
+
+// literal is a function without a name.
+type literal struct {
+	pkg   *packages.Package
+	owner types.Object
+	name  string
 }
 
 type body struct {
@@ -233,6 +248,7 @@ func (r *reader) module(dir string) error {
 				r.modules[m.Path] = filepath.ToSlash(rel)
 			}
 		}
+		r.all = append(r.all, p)
 		inside := false
 		if len(p.GoFiles) > 0 {
 			if rel, err := filepath.Rel(r.root, filepath.Dir(p.GoFiles[0])); err == nil && !strings.HasPrefix(rel, "..") {
@@ -255,7 +271,7 @@ func (r *reader) module(dir string) error {
 	r.each(r.code)
 	r.descs = r.services()
 	r.registrations(r.descs)
-	r.implementations()
+	r.functions()
 	r.brokenHoles()
 	return nil
 }
@@ -729,41 +745,73 @@ func (r *reader) embedded() map[*types.Package]bool {
 	return from
 }
 
+// embeddedInterfaces gives the folders of the interfaces that a struct embeds, and the names of their methods.
+func (r *reader) embeddedInterfaces() ([]string, set) {
+	in, names := set{}, set{}
+	for _, p := range r.pkgs {
+		for _, o := range p.TypesInfo.Defs {
+			if f, ok := o.(*types.Var); ok && f.Embedded() && types.IsInterface(f.Type()) {
+				if n := named(f.Type()); n != nil && n.Obj().Pkg() != nil {
+					for m := range n.Underlying().(*types.Interface).Methods() {
+						in[folderOf(r.name(m))] = true
+						names[m.Name()] = true
+					}
+				}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(in)), names
+}
+
+// brokenHere gives the broken packages that a link comes from or needs, and says which packages have links of their own.
+func (r *reader) brokenHere() (counts []*packages.Package, mine map[*packages.Package]bool) {
+	mine = map[*packages.Package]bool{}
+	if len(r.broken) == 0 {
+		return
+	}
+	for _, p := range r.pkgs {
+		mine[p] = true
+	}
+	embedded := r.embedded()
+	served := map[*types.Package]bool{} // packages that describe a service
+	for o := range r.descs {
+		if o != nil {
+			served[o.Pkg()] = true
+		}
+	}
+	for _, p := range slices.SortedFunc(maps.Keys(r.broken), func(a, b *packages.Package) int { return strings.Compare(a.PkgPath, b.PkgPath) }) {
+		// It can be generated gRPC code that is too broken to be known as such, or that nobody made yet.
+		if missing(p) || !mine[p] && p.Imports[grpc] != nil && hasAny(spelled(p), "ServiceName") {
+			mine[p] = true
+		}
+		all, _ := r.reach(p)
+		describes := slices.ContainsFunc(all, func(q *packages.Package) bool { return served[q.Types] })
+		if mine[p] || r.broken[p].types && (p.Types != nil && embedded[p.Types] || describes) {
+			counts = append(counts, p)
+		}
+	}
+	return
+}
+
 // brokenHoles says for each package that is not read whole where its links can be missing.
 func (r *reader) brokenHoles() {
 	if len(r.broken) == 0 {
 		return
 	}
-	mine := map[*packages.Package]bool{}
-	for _, p := range r.pkgs {
-		mine[p] = true
-	}
-	embedded := r.embedded()
+	counts, mine := r.brokenHere()
 	own, ofInterface := once(ownMethods), once(interfaceMethods)
-	served := map[*types.Package]bool{} // packages that describe a service
-	methodsServed := set{}              // the methods of all services
-	for o, s := range r.descs {
-		if o != nil {
-			served[o.Pkg()] = true
-		}
+	methodsServed := set{} // the methods of all services
+	for _, s := range r.descs {
 		for _, m := range s.ops {
 			if m != nil {
 				methodsServed[m.Name()] = true
 			}
 		}
 	}
-	for _, p := range slices.SortedFunc(maps.Keys(r.broken), func(a, b *packages.Package) int { return strings.Compare(a.PkgPath, b.PkgPath) }) {
+	for _, p := range counts {
 		b := r.broken[p]
 		all, known := r.reach(p)
 		words := spelled(p)
-		// It can be generated gRPC code that is too broken to be known as such, or that nobody made yet.
-		if missing(p) || !mine[p] && p.Imports[grpc] != nil && hasAny(words, "ServiceName") {
-			mine[p] = true
-		}
-		describes := slices.ContainsFunc(all, func(q *packages.Package) bool { return served[q.Types] })
-		if !mine[p] && !(b.types && (p.Types != nil && embedded[p.Types] || describes)) {
-			continue // no link comes from it or needs it
-		}
 		id := p.PkgPath + " in " + r.unit
 		var under []string
 		if known {
@@ -805,6 +853,22 @@ func (r *reader) brokenHoles() {
 			}
 			if calls == nil || len(calls) > 0 {
 				hole("can-be", r.group("interfaces that "+id+" can use", under, calls), r.group("methods that "+id+" can call", nil, calls))
+			}
+			// The type that is called can have the method from an interface that is embedded in it, and that leads on.
+			inner := calls
+			if b.types && calls != nil {
+				if inner = its; its != nil {
+					inner = maps.Clone(calls)
+					maps.Copy(inner, its)
+				}
+			}
+			if folders, names := r.embeddedInterfaces(); len(folders) > 0 {
+				if inner != nil {
+					maps.DeleteFunc(names, func(m string, _ bool) bool { return !inner[m] })
+				}
+				if len(names) > 0 {
+					hole("can-be", r.group("embedded interfaces that "+id+" can use", folders, names), r.group("methods that "+id+" can call through them", nil, names))
+				}
 			}
 			r.brokenRegistrations(id, words, its, methodsServed, hole)
 		}
@@ -892,16 +956,29 @@ func main() {
 	// Modules of one repository read each other, and a link is the same fact in each. So it is printed once. Each module
 	// still has its own holes, and says itself what it has read.
 	printed := map[link]bool{}
+	const kept, called = "kept", "only called"
+	write := func(l any) {
+		if err := enc.Encode(l); err != nil {
+			panic(err)
+		}
+	}
+	stored, plain, narrow := map[string]bool{}, map[string]string{}, false
 	for _, m := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		if m == "" || strings.Contains("/"+m, "/testdata/") {
 			continue
 		}
 		dir := path.Dir(m)
 		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
-			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: map[string]string{}, passes: map[string]map[*service]bool{}}
+			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: map[string]string{}, passes: map[string]map[*service]bool{},
+			lits: map[*ast.FuncLit]literal{}, kept: map[*ast.FuncLit]bool{}, count: map[string]int{}, stored: stored}
 		if err := r.module(dir); err != nil {
 			for _, rel := range relations {
 				r.hole(rel, "", "", m+" could not be loaded: "+err.Error())
+			}
+		}
+		for f := range r.bodies {
+			if f.Signature().Recv() == nil {
+				plain[r.name(f)] = r.unit
 			}
 		}
 		for _, rel := range relations {
@@ -911,6 +988,10 @@ func main() {
 			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 		})
 		for _, l := range r.lines {
+			if l.Among == storable && !narrow {
+				narrow = true
+				write(map[string]any{"group": storable, "in": []string{kept}})
+			}
 			if !l.Call && !l.Read && l.Hole == "" && l.Group == "" {
 				key := link{rel: l.Rel, from: l.From, to: l.To, name: l.Name}
 				if printed[key] {
@@ -920,6 +1001,13 @@ func main() {
 			}
 			if err := enc.Encode(l); err != nil {
 				panic(err)
+			}
+		}
+	}
+	if narrow {
+		for _, n := range slices.Sorted(maps.Keys(plain)) {
+			if !stored[n] {
+				write(map[string]string{"unit": plain[n], "rel": "uses", "name": n, "in": called})
 			}
 		}
 	}

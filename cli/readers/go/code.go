@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 
@@ -33,13 +35,18 @@ func (r *reader) name(o types.Object) string {
 		return pkg + f.Name()
 	}
 	if n := named(recv.Type()); n != nil {
-		owner := n.Obj().Name()
-		if n.Obj().Parent() != nil && n.Obj().Pkg() != nil && n.Obj().Parent() != n.Obj().Pkg().Scope() {
-			owner += "@" + r.at(n.Obj().Pos()) // two functions can declare types with one name
-		}
-		return pkg + owner + "." + f.Name()
+		return r.owner(n.Obj()) + "." + f.Name()
 	}
 	return pkg + "interface@" + r.at(f.Pos()) + "." + f.Name()
+}
+
+// owner gives the name of a type.
+func (r *reader) owner(t *types.TypeName) string {
+	n := r.name(t)
+	if t.Parent() != nil && t.Pkg() != nil && t.Parent() != t.Pkg().Scope() {
+		n += "@" + r.at(t.Pos()) // two functions can declare types with one name
+	}
+	return n
 }
 
 func named(t types.Type) *types.Named {
@@ -119,7 +126,31 @@ var methodArg = map[string]int{"Invoke": 1, "NewStream": 2, "NewClientStream": 3
 
 // code reads one declaration: what it names, and what it sends.
 func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
-	from := r.name(owner)
+	r.names(p, node, owner, r.name(owner))
+	// A function without a name is a part of the one around it. It also has a name of its own, for when it is kept
+	// somewhere: what calls it there does not run the rest.
+	ast.Inspect(node, func(x ast.Node) bool {
+		if l, ok := x.(*ast.FuncLit); ok && r.lits[l].name == "" {
+			from := r.name(owner)
+			r.count[from]++
+			r.lits[l] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.count[from])}
+		}
+		return true
+	})
+}
+
+// keep prints what a function without a name uses, under its own name.
+func (r *reader) keep(l *ast.FuncLit) bool {
+	x := r.lits[l]
+	if x.name == r.name(x.owner) || r.kept[l] {
+		return false
+	}
+	r.kept[l] = true
+	r.names(x.pkg, l, x.owner, x.name)
+	return true
+}
+
+func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, from string) {
 	r.emit(line{Rel: "uses", Name: from})
 	called := map[*ast.Ident]bool{}
 	ast.Inspect(node, func(x ast.Node) bool {
@@ -134,8 +165,11 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 				if recv := v.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 					r.dynamic[v.Origin()] = true
 				}
-				if !called[x] && r.wanted(r.name(v)) {
-					r.call(p.TypesInfo, from, v, x.Pos(), nil)
+				if !called[x] {
+					r.stored[r.name(v)] = true
+					if r.wanted(r.name(v)) {
+						r.call(p.TypesInfo, from, v, x.Pos(), nil)
+					}
 				}
 			case *types.Var:
 				if v.IsField() || v.Pkg() == nil || v.Parent() != v.Pkg().Scope() {
@@ -147,14 +181,16 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 			r.emit(line{Rel: "uses", From: from, To: r.name(o), At: r.at(x.Pos())})
 		case *ast.CallExpr:
 			f := function(p.TypesInfo, x.Fun)
-			if f != nil && r.wanted(r.name(f)) {
+			if f != nil {
 				ast.Inspect(x.Fun, func(y ast.Node) bool {
 					if id, ok := y.(*ast.Ident); ok && p.TypesInfo.Uses[id] == f {
 						called[id] = true
 					}
 					return true
 				})
-				r.call(p.TypesInfo, from, f, x.Pos(), x.Args)
+				if r.wanted(r.name(f)) {
+					r.call(p.TypesInfo, from, f, x.Pos(), x.Args)
+				}
 			}
 			if f == nil || f.Pkg() == nil || f.Pkg().Path() != grpc {
 				return true
@@ -175,7 +211,7 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 }
 
 // implementations links each interface method that the code uses to the methods that it can be.
-func (r *reader) implementations() {
+func (r *reader) implementations(v *values) {
 	// The types that have a method, by its name. A large repository has thousands of types and of methods, so each set
 	// of methods is made once.
 	type candidate struct {
@@ -196,7 +232,17 @@ func (r *reader) implementations() {
 			}
 		}
 	}
-	for m := range r.dynamic {
+	for n := range v.others {
+		c := candidate{n, types.NewMethodSet(types.NewPointer(n))}
+		for i := range c.set.Len() {
+			f := c.set.At(i).Obj()
+			having[types.Id(f.Pkg(), f.Name())] = append(having[types.Id(f.Pkg(), f.Name())], c)
+		}
+	}
+	todo := slices.Collect(maps.Keys(r.dynamic))
+	for len(todo) > 0 {
+		m := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
 		it, _ := m.Signature().Recv().Type().Underlying().(*types.Interface)
 		if it == nil {
 			continue
@@ -204,6 +250,12 @@ func (r *reader) implementations() {
 		for _, c := range having[types.Id(m.Pkg(), m.Name())] {
 			if impl := method(c.t, c.set, it, m); impl != nil && impl.Origin() != m {
 				r.emit(line{Rel: "can-be", From: r.name(m), To: r.name(impl), At: r.at(impl.Pos())})
+				v.methods(m, impl)
+				// A struct can have the method from an interface that is embedded in it.
+				if impl = impl.Origin(); types.IsInterface(impl.Signature().Recv().Type()) && !r.dynamic[impl] {
+					r.dynamic[impl] = true
+					todo = append(todo, impl)
+				}
 			}
 		}
 	}
