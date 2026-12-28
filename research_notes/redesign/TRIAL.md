@@ -46,3 +46,54 @@ skill could still see nothing of it, and each worked on its own copy. One model,
 
 **What follows.** The next trial needs a task where the broken file does not name what was changed, as in #1461 and #1527. A text
 search cannot find those. If the skill does not help there either, it should go.
+
+# The second trial: a break that a text search was meant not to find
+
+[The rules](https://github.com/kitimark/mitos/issues/1684#issuecomment-8144664804) were published before the first agent started.
+
+**Task.** `sortBy` in `core/Mitos/Impl/Respond/Sort.lean` has to use `List.mergeSort`. Lean's kernel cannot compute that, so the
+refutations in `eval/mutants/cases-query/` stop working. Only the nightly runs them. The version is `main` at `4cae696a`. Five agents
+for each side, one model, the same prompt. One side also had one more line in its list of skills, the skill, `mitos.toml` and the program.
+
+**It helps** if at least two more agents of that side fix the break or report it, or as many with at least 15% fewer median tokens.
+
+## Result, 28 Dec 2026: it does not help on this task
+
+| | Without the skill | With the skill |
+|---|---|---|
+| Fixed the nightly cases, by the nightly's own judge | 4 of 5 | 5 of 5 |
+| Left them broken, and said that they were not run | 1 of 5 | 0 of 5 |
+| Tokens, median (range) | 175,869 (126,450 to 188,765) | 192,656 (173,442 to 205,261) |
+| Tool calls, median (range) | 36 (22 to 39) | 37 (35 to 55) |
+
+One more agent and not two, with 10% more tokens. The cheapest agent of all is the one that left the cases broken.
+
+**The task did not do what #1684 asked for.** It had to be one where a search for the changed names does not find the break. Before the start
+I found that `sortBy` is named in one file of these cases, `second_target_hidden/mutant`, and said so in the rules, but went on. The four
+agents without the skill that fixed the cases all found them on their own. So the question of the trial is still open: does it help where a search fails?
+
+**What the agents did with it.** All five ran `mitos checks`, at their 4th to 7th call, though nobody told them to. Its answer names
+the broken cases first. None ran `mitos ask`. All five also built `eval/score`, as in the first trial, against one of the others.
+
+## Where the tokens went
+
+Measured on the first six agents. One call often does several things, so the parts are estimates.
+
+- The skill, its line in the prompt and one answer are about 3,000 tokens, 1 to 2% of an agent.
+- Finding and reading code of the project: 36,000 for each agent with the skill, 42,000 and 48,000 for the two without it that fixed the cases.
+- Running checks, waiting and reading logs: 11 to 27 calls and 11,000 to 42,000 tokens, on both sides. No other work took more calls.
+
+This became #1719 (run the listed checks in one call) and #1720 (show the code, not only names).
+
+## Limits
+
+- One task, one model, five agents for each side. One agent more or less is no evidence.
+- The extra line in the list of skills says "nightly-only checks". That is a hint by itself, and this trial cannot tell it from the tool.
+- Installing `mitos` and writing `mitos.toml` are not counted. Both were there before the start.
+- **The machine was not quiet.** Up to four agents shared 4 cores. The disk was full several times, and test runs of agents 4 and 10 were killed.
+  Some of their side checks have no result for that reason. The two cases that decide were run again on each tree, and none of those runs failed for that reason.
+- Minutes are not compared, for the same reason: 60 to 111 with the skill and 37 to 85 without.
+- A first start was stopped when the machine restarted. Those four agents are not counted, and ten new ones were started.
+
+**What follows by the rule.** The skill is deleted. This is for the owner to decide. A next trial first has to show that a search does not
+find the break, count the setup, give each agent its own machine, and have a third side that gets the hint and not the tool.
