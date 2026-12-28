@@ -14,6 +14,7 @@ import CliTest.Suite.Names
 import CliTest.Suite.Reader
 import CliTest.Suite.Scripts
 import CliTest.Suite.Swaps
+import CliTest.Suite.Uses
 import CliTest.Suite.Written
 
 /-!
@@ -32,7 +33,7 @@ set_option autoImplicit false
 namespace CliTest
 
 def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.grpc, Suite.holes,
-  Suite.imports, Suite.kit, Suite.lean, Suite.names, Suite.reader, Suite.scripts, Suite.swaps, Suite.written]
+  Suite.imports, Suite.kit, Suite.lean, Suite.names, Suite.reader, Suite.scripts, Suite.swaps, Suite.uses, Suite.written]
 
 structure Options where
   names : List String := []

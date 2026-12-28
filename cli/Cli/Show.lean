@@ -1,6 +1,7 @@
 module
 
 public import Cli.Facts
+public import Cli.Uses
 public import Std.Data.HashSet
 public import Lean.Data.Json
 
@@ -21,9 +22,12 @@ structure Need where
   when_ : String
   pr : Bool
   passed : Bool
-  /-- Affected files that it compiles, those of its own package first and then the nearest to the change. The
-  changed files are left out. -/
+  /-- Affected files that it compiles, without the changed ones. Those that use a change or may use it come first, then
+  those of its own package, then the nearest to the change. -/
   compiles : List String
+  /-- Those of them that use what changed, and those of which that is not known. -/
+  using_ : List String
+  unsure : List String
   /-- Changed files that it compiles or reads by itself. -/
   direct : List String
   /-- Whether it compiles one of the changed files itself. -/
@@ -56,8 +60,10 @@ structure Reply where
   needs : List Need
   stuck : List String
   told : List (String × Spot)
+  /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
+  uses : Nat × Nat × Option String
 
-def reply (f : Facts) (passed : List String) : Option Reply := do
+def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
   let q := checksQuestion
   let a ← ask f.ledger q.steps start
   let ends := (a.states.filter fun s => q.ends.contains s.point).eraseDups
@@ -71,7 +77,11 @@ def reply (f : Facts) (passed : List String) : Option Reply := do
     let home := row.package
     let files := ((leading a.hops order check).filter (·.point == "file")).filterMap (·.vars.head?) |>.filter (!changed.contains ·)
     let (own, other) := files.partition (home != "" && below home ·)
-    { run, when_ := s.vars.getD 1 "", pr := row.pr, passed := passed.contains run, compiles := own ++ other
+    -- In its own package, what may use a change comes before what does so elsewhere: nobody else compiles it.
+    let (using_, unsure) := (u.using_.contains, fun f => u.unsure.contains f && !u.using_.contains f)
+    let first := own.filter using_ ++ own.filter unsure ++ other.filter using_ ++ other.filter unsure
+    { run, when_ := s.vars.getD 1 "", pr := row.pr, passed := passed.contains run, compiles := first ++ (own ++ other).filter fun f => !using_ f && !unsure f
+      using_ := first.filter using_, unsure := first.filter unsure
       direct := (a.hops.filter fun h => h.after == check && h.before.point == "changed").filterMap (·.before.vars.head?) |>.eraseDups
       own := a.hops.any fun h => h.after == check && h.before.point == "changed" && h.link.rel == "builds"
       roots := ((a.hops.filter fun h => h.after == check && h.link.rel == "builds").map (·.before)).eraseDups }
@@ -81,7 +91,9 @@ def reply (f : Facts) (passed : List String) : Option Reply := do
            reached := ((a.states.filter (·.point == "file")).map (·.vars)).eraseDups.length, needs
            -- Files that a check may read come before those that only import one.
            stuck := (a.stuck q).flatMap (·.vars) |>.eraseDups
-           told := f.told }
+           told := f.told
+           uses := let fs := ((a.states.filter (·.point == "file")).filterMap (·.vars.head?)).eraseDups.filter (!changed.contains ·)
+             ((fs.filter u.using_.contains).length, (fs.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed) }
 
 private def many (n : Nat) (one : String) : String := s!"{n} {one}{if n == 1 then "" else "s"}"
 
@@ -114,7 +126,8 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
   let some_ (n : Nat) (xs : List String) := ", ".intercalate (xs.take n) ++ if xs.length > n then s!" and {xs.length - n} more" else ""
   let mark (n : Need) := if n.passed then "[passed]" else "[to run]"
   let full (n : Need) := [s!"{mark n} {n.run}", s!"    {n.when_}",
-    if n.compiles.isEmpty then s!"    compiles or reads {some_ 3 n.direct}" else s!"    look first at {some_ 3 n.compiles}"]
+    let first := if r.uses.2.2.isSome || n.direct.isEmpty then n.compiles else n.compiles.take (n.using_.length + n.unsure.length)
+    if first.isEmpty then s!"    compiles or reads {some_ 3 n.direct}" else s!"    look first at {some_ 3 first}"]
   let group (title : String) (show_ : Need → List String) (ns : List Need) :=
     if ns.isEmpty then [] else title :: ns.flatMap show_
   let (less, needs) := (covered r.needs).partition (·.2.isSome)
@@ -123,22 +136,32 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
     [s!"Left out, because a check above compiles the same files: {", ".intercalate (less.map fun (n, _) => s!"{mark n} {n.run}")}"]
   let late := needs.filter (!·.pr)
   let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
+  -- A check that compiles no change itself, and no file that uses one or may, can wait.
+  let (last, builds) := builds.partition fun n => r.uses.2.2.isNone && !n.own && n.direct.isEmpty && n.using_.isEmpty && n.unsure.isEmpty
   let needs := group "NO PULL REQUEST RUNS THESE. Run them yourself, or tell the user:" full late ++
     group "These compile a changed file, or a file that imports one:" full builds ++
+    group "These compile files that import a change, and none was found to use it. Run them last:" (fun n => [s!"{mark n} {n.run}"]) last ++
     group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) reads
   let stuck := if r.stuck.isEmpty then [] else
     s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" :: cut limit (r.stuck.map ("  ! " ++ ·))
   let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
-  "\n".intercalate (verdict :: doubts ++ size :: stuck ++ needs ++ less ++ told ++
+  let (yes, maybe, failed) := r.uses
+  let uses := match failed with
+    | some why => if r.reached == 0 then [] else [s!"Who uses what changed is not known, so this follows imports alone: {why}."]
+    | none => if r.reached == 0 then [] else if yes + maybe == 0 then ["None of them was found to use what changed."] else
+      [s!"{yes} of them use what changed" ++ if maybe == 0 then "." else s!", and of {maybe} more it is not known (not built, or a use that leaves no trace)."]
+  "\n".intercalate (verdict :: doubts ++ size :: uses ++ stuck ++ needs ++ less ++ told ++
     ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
 
 def Reply.json (r : Reply) : Lean.Json := .mkObj [
   ("complete", r.complete), ("open_because", .arr (r.doubts.map Lean.Json.str).toArray),
   ("given", .arr (r.given.map Lean.Json.str).toArray),
   ("changed", r.changed), ("skipped", r.skipped), ("importing_files", r.reached),
+  ("uses_not_known_because", (r.uses.2.2.map Lean.Json.str).getD .null),
   ("no_check", .arr (r.stuck.map Lean.Json.str).toArray),
   ("documents", .arr (r.told.map fun (f, s) => .mkObj [("names", f), ("at", s.text)]).toArray),
   ("checks", .arr (r.needs.map fun n => .mkObj [("run", n.run), ("when", n.when_), ("on_pull_request", n.pr), ("passed", n.passed),
+    ("uses", .arr (n.using_.map Lean.Json.str).toArray), ("may_use", .arr (n.unsure.map Lean.Json.str).toArray),
     ("compiles", .arr (n.compiles.map Lean.Json.str).toArray), ("direct", .arr (n.direct.map Lean.Json.str).toArray)]).toArray)]
 
 end Cli

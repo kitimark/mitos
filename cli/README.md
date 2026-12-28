@@ -117,6 +117,11 @@ right. The lakefile is not checked further than the file that the program is mad
 | Which Lean declaration uses which | The compiled files and the index of Lean, by [the reader for Lean](readers/lean/Main.lean) | The answer is open |
 | Links of a project's own | Its extension, or `[[link]]`. A function that they name has to be one that the reader for Go has seen | The answer is open |
 
+**Which files come first.** After a build, `checks` asks the compiled Lean files who uses the declarations that changed since the main
+branch, and names those files first. A use in a proof goes no further, because what the theorem says stays the same. All of a file
+counts when it was not edited yet, when a name is gone, or when the change acts without being named, such as an instance or a `simp`
+theorem. This changes the order only. Every check that an import leads to stays in the answer, because a use can leave no trace.
+
 It runs your own project's `lake` and `lean`, like any build. Run it on other people's code only where you would build that code.
 
 ## What is proved
