@@ -11,9 +11,10 @@ public section
 Another process runs the checks, one at a time, and this one only watches it. So nothing is lost when the caller is cut
 off, and the next call goes on watching the same run. All that is known of a run is in its folder under `.git`:
 
-- `job`: the tree of the files, then one line for each command
+- `job`: the tree of the files, then each command
 - `<n>.start` and `<n>.end`: when command `n` started, and how it ended
 - `<n>.log`: all that it printed
+- `pid`: the process that runs it, or waits for its turn
 - `stopped`: the files changed, so the rest was not run
 - `told`: somebody has read the result
 -/
@@ -67,7 +68,7 @@ private def Job.load (dir : FilePath) : IO (Option Job) := do
   let some (.arr all) := (Lean.Json.parse text).toOption | return none
   match all.toList.filterMap (·.getStr?.toOption) with
   | tree :: commands => return some ⟨dir, tree, commands⟩
-  | [] => return none
+  | _ => return none
 
 private def Job.save (j : Job) : IO Unit := do
   IO.FS.createDirAll j.dir
@@ -75,6 +76,11 @@ private def Job.save (j : Job) : IO Unit := do
 
 private def Job.ended (j : Job) (i : Nat) : IO (Option Ended) := return (← read? (j.dir / s!"{i}.end")).bind Ended.parse
 private def Job.log (j : Job) (i : Nat) : FilePath := j.dir / s!"{i}.log"
+
+/-- Whether nothing of it is left to run. -/
+private def Job.over (j : Job) : IO Bool := do
+  if ← (j.dir / "stopped").pathExists then return true
+  (List.range j.commands.length).allM fun i => return (← j.ended i).isSome
 
 private def lockOf (runs : FilePath) : IO IO.FS.Handle := IO.FS.Handle.mk (runs / "lock") .append
 
@@ -84,11 +90,10 @@ def work (root : String) (dir : String) : IO UInt32 := do
   let lock ← lockOf runs
   lock.lock
   -- Lean closes a file after its last use, and that frees the lock. So the last use has to come at the end.
-  try steps runs finally lock.unlock
+  try steps finally lock.unlock
 where
-  steps (runs : FilePath) : IO UInt32 := do
+  steps : IO UInt32 := do
     let some j ← Job.load dir | return 1
-    put (runs / "holder") s!"{← IO.Process.getPID}\n{dir}"
     for (c, i) in j.commands.zipIdx do
       if (← j.ended i).isSome then continue
       if (← treeOf root) != j.tree then
@@ -103,27 +108,35 @@ where
       put (j.dir / s!"{i}.end") (Ended.text ⟨code.toNat, ((← IO.monoMsNow) - start + 500) / 1000, same⟩)
     return 0
 
-/-- The runner that holds the lock, if one does. A number that another program has by now is not taken for it. -/
-private def holder (runs : FilePath) : IO (Option (String × FilePath)) := do
-  let some text ← read? (runs / "holder") | return none
-  let [pid, dir] := lines text | return none
-  let ps ← IO.Process.output { cmd := "ps", args := #["-o", "command=", "-p", pid] }
-  return if (ps.stdout.splitOn "run-worker").length > 1 then some (pid, dir) else none
-
-/-- Stop the runner and what it started. -/
-def stopRun (root : String) : IO Bool := do
-  let runs ← runsDir root
-  let some (pid, _) ← holder runs | return false
-  discard <| IO.Process.output { cmd := "kill", args := #["-TERM", "--", s!"-{pid}"] }
-  let lock ← lockOf runs
-  for _ in [0:50] do
-    if ← lock.tryLock then lock.unlock; return true
-    IO.sleep 100
-  throw (.userError s!"the run {pid} does not stop")
+/-- The process of a job, if it lives. A number that another program has by now is not taken for it. -/
+private def runner (dir : FilePath) : IO (Option String) := do
+  let some pid ← read? (dir / "pid") | return none
+  let ps ← IO.Process.output { cmd := "ps", args := #["-ww", "-o", "command=", "-p", pid] }
+  return if (ps.stdout.splitOn s!"run-worker {dir}").length > 1 then some pid else none
 
 private def Job.launch (root : String) (j : Job) : IO Unit := do
-  discard <| IO.Process.spawn
+  let child ← IO.Process.spawn
     { cmd := (← IO.appPath).toString, args := #["run-worker", j.dir.toString], cwd := some root, stdin := .null, stdout := .null, stderr := .null, setsid := true }
+  put (j.dir / "pid") s!"{child.pid}"
+
+/-- Stop the runs that `which` picks, with all that they started, and say how many there were. -/
+def stopRuns (root : String) (which : Job → IO Bool := fun _ => return true) : IO Nat := do
+  let runs ← runsDir root
+  unless ← runs.pathExists do return 0
+  let mut found := #[]
+  for e in ← runs.readDir do
+    let some pid ← runner e.path | continue
+    let some j ← Job.load e.path | continue
+    if ← which j then found := found.push (pid, e.path)
+  if found.isEmpty then return 0
+  -- All with one signal. If they ended one after the other, the next in line would start.
+  discard <| IO.Process.output { cmd := "kill", args := #["-TERM", "--"] ++ found.map (s!"-{·.1}") }
+  for (pid, dir) in found do
+    for _ in [0:50] do
+      if (← runner dir).isNone then break
+      IO.sleep 100
+    if (← runner dir).isSome then throw (.userError s!"the run {pid} does not stop")
+  return found.size
 
 /-! ### The short result -/
 
@@ -193,11 +206,10 @@ inductive Verdict where
   deriving BEq
 
 /-- Watch a job until it ends or until `wait` milliseconds are over, and say each result once. -/
-private def Job.watch (root : String) (runs : FilePath) (j : Job) (wait : Nat) : IO Verdict := do
-  let lock ← lockOf runs
+private def Job.watch (root : String) (j : Job) (wait : Nat) : IO Verdict := do
   let begun ← IO.monoMsNow
   let mut ends : Array Ended := #[]
-  let mut idle := 0
+  let mut looks := 0
   let mut again := false
   let mut over := false
   for _ in [0:wait / 200 + 100000000] do
@@ -205,22 +217,18 @@ private def Job.watch (root : String) (runs : FilePath) (j : Job) (wait : Nat) :
       let some e ← j.ended ends.size | break
       j.show root ends.size (j.commands.getD ends.size "") e
       ends := ends.push e
-      idle := 0
     if ends.size == j.commands.length then over := true; break
     if ← (j.dir / "stopped").pathExists then
       -- The last result can be written between the two looks.
       if (← j.ended ends.size).isSome then continue
       over := true; break
     if (← IO.monoMsNow) - begun ≥ wait then break
-    -- Nobody holds the lock, and the job is not done: its process was killed, for example with the machine.
-    if ← lock.tryLock then
-      lock.unlock
-      idle := idle + 1
-      if idle > 15 then
-        if again then throw (.userError s!"the process that runs the checks ends too early. Its folder is {j.dir}")
-        again := true; idle := 0
-        j.launch root
-    else idle := 0
+    looks := looks + 1
+    -- The job is not done and nobody works on it: its process was killed, for example with the machine.
+    if looks % 5 == 0 && (← runner j.dir).isNone && !(← j.over) then
+      if again then throw (.userError s!"the process that runs the checks ends too early. Its folder is {j.dir}")
+      again := true
+      j.launch root
     IO.sleep 200
   let failed := ends.any (·.code != 0)
   let rest := j.commands.drop ends.size
@@ -245,26 +253,20 @@ def runChecks (root : String) (commands : List String) (wait : Nat) : IO Verdict
   let j ← match ← Job.load dir with
     | some j => pure j
     | none =>
-      let old ← passed root
+      let old ← passed root tree
       let j : Job := ⟨dir, tree, commands.filter (!old.contains ·)⟩
       j.save
       pure j
   for c in commands do unless j.commands.contains c do IO.println s!"[passed] {c}  (before, on these files)"
-  if let some (_, other) ← holder runs then
-    -- A run on other files tells nothing about these.
-    if other != dir then if let some o ← Job.load other then if o.tree != tree then
-      if ← stopRun root then IO.println "Stopped an earlier run, because the files changed since it began."
-  let lock ← lockOf runs
-  -- The runner skips what has a result, so one too many does no harm.
-  if (← lock.tryLock) then
-    lock.unlock
-    unless j.commands.isEmpty do j.launch root
-  else if (← holder runs).all (·.2 != dir) then j.launch root
+  -- A run on files that are not there any more tells nothing.
+  if (← stopRuns root fun o => return o.tree != tree) > 0 then
+    IO.println "Stopped an earlier run, because the files changed since it began."
+  unless ← j.over do if (← runner dir).isNone then j.launch root
   -- The logs of a few runs are enough.
   let mut others := #[]
   for e in ← runs.readDir do
     if e.path != dir && (← (e.path / "told").pathExists) then others := others.push (e.path, (← (e.path / "told").metadata).modified)
   for (p, _) in (others.qsort fun a b => compare a.2 b.2 == .gt).toList.drop 4 do IO.FS.removeDirAll p
-  j.watch root runs wait
+  j.watch root wait
 
 end Cli

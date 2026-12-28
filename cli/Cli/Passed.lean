@@ -26,10 +26,10 @@ def treeOf (root : String) : IO String := IO.FS.withTempDir fun tmp => do
 def passedFile (root : String) : IO String :=
   return (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-passed"] root).trimAscii.copy
 
-def passed (root : String) : IO (List String) := do
+/-- The commands that passed on this tree. -/
+def passed (root tree : String) : IO (List String) := do
   let file ← passedFile root
   if !(← System.FilePath.pathExists file) then return []
-  let tree ← treeOf root
   return (lines (← IO.FS.readFile file)).filterMap fun l => match l.splitOn "\t" with
     | [t, c] => if t == tree then some c else none
     | _ => none

@@ -47,7 +47,7 @@ def fromRoot (root path : String) : IO String := do
 
 def answer (root base : String) (fs : List String) : IO Reply := do
   let facts ← gather root fs
-  let some r := reply facts (← passed root) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
+  let some r := reply facts (← passed root (← treeOf root)) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
   return r
 
 partial def checks (args : List String) : IO UInt32 := do
@@ -133,7 +133,7 @@ def run (args : List String) : IO UInt32 := do
   let o ← options ["--base", "--wait", "--stop"] args {}
   let root ← root
   if o.stop then
-    IO.println (if ← stopRun root then "Stopped." else "Nothing runs.")
+    IO.println (if (← stopRuns root) > 0 then "Stopped." else "Nothing runs.")
     return 0
   let (commands, reply) ← if o.names.isEmpty then do
       let base ← o.base.getDM (defaultBase root)

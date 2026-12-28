@@ -87,11 +87,20 @@ def runs : Suite where
     case_ p "the process that runs the checks is killed" do
       (← p.run ["run", "./slow.sh", "--wait", "0"]).code? 3
       until_ "it runs" (return (← ran p) == ["slow"])
-      let pid := ((← p.read ".git/mitos-run/holder").splitOn "\n").headD ""
+      let [job] ← (← (p.dir / ".git/mitos-run").readDir).toList.filterM fun e => (e.path / "pid").pathExists | throw (.userError "not one run")
+      let pid ← IO.FS.readFile (job.path / "pid")
       discard <| must p.dir "kill" #["-KILL", "--", s!"-{pid}"]
       p.write ".git/go" ""
       (← p.run ["run", "./slow.sh"]).code? 0
       expectEq "the check ran again" (← ran p) ["slow", "slow"]
+    case_ p "it is killed while a call watches" do
+      let c ← IO.Process.spawn { cmd := p.mitos.toString, args := #["run", "./slow.sh"], cwd := some p.dir, stdout := .null }
+      until_ "it runs" (return (← ran p) == ["slow"])
+      let [job] ← (← (p.dir / ".git/mitos-run").readDir).toList.filterM fun e => (e.path / "pid").pathExists | throw (.userError "not one run")
+      discard <| must p.dir "kill" #["-KILL", "--", s!"-{← IO.FS.readFile (job.path / "pid")}"]
+      until_ "it runs again" (return (← ran p) == ["slow", "slow"])
+      p.write ".git/go" ""
+      expectEq "the call gets the result" (← c.wait) 0
     case_ p "files that change while a check runs" do
       (← p.run ["run", "./slow.sh", "./one.sh", "--wait", "0"]).code? 3
       until_ "it runs" (return (← ran p) == ["slow"])
@@ -100,6 +109,8 @@ def runs : Suite where
       p.write "a.txt" "a\n"
       let r ← p.run ["run", "./slow.sh", "./one.sh"]; r.code? 3
       r.says ["[does not count] ./slow.sh", "[not run] ./one.sh"]; r.silent "PASSED"
+      IO.sleep 700
+      expectEq "the rest did not start" (← ran p) ["slow"]
       expectEq "no pass is kept" (← (p.dir / ".git/mitos-passed").pathExists) false
       (← p.run ["run", "./slow.sh", "./one.sh"]).code? 0 "a new run"
     case_ p "a run on older files is stopped" do
@@ -119,6 +130,13 @@ def runs : Suite where
       until_ "it runs" (return (← ran p) == ["slow"])
       (← p.run ["run", "--stop"]).says ["Stopped."]
       (← p.run ["run", "--stop"]).says ["Nothing runs."]
+    case_ p "stop at once, and one that waits for its turn" do
+      (← p.run ["run", "./slow.sh", "--wait", "0"]).code? 3
+      (← p.run ["run", "./one.sh", "--wait", "0"]).code? 3
+      (← p.run ["run", "--stop"]).says ["Stopped."]
+      p.write ".git/go" ""
+      IO.sleep 1000
+      expect "nothing starts after it" (!(← ran p).contains "one") s!"{← ran p}"
     case_ p "all pass, and the list of checks is open" do
       p.write "mitos.toml" ("draft = true\n" ++ toml)
       let r ← p.run ["run"]; r.code? 3; r.says ["OPEN: there can be more checks than these."]
