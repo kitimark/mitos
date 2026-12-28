@@ -101,4 +101,15 @@ def defaultBase (root : String) : IO String := do
       return b
   return "HEAD"
 
+/-- A count with its word. A kind of thing can have a name of your own, such as `service` or `proxy`. -/
+def many (n : Nat) (one : String) : String :=
+  let ends (es : List String) := es.any fun e => one.endsWith e
+  let more := if ends ["s", "x", "ch", "sh"] then one ++ "es"
+    else if ends ["y"] && !ends ["ay", "ey", "oy", "uy"] then (one.dropEnd 1).copy ++ "ies" else one ++ "s"
+  s!"{n} {if n == 1 then one else more}"
+
+#guard many 1 "proxy" == "1 proxy"
+#guard many 2 "declaration" == "2 declarations"
+#guard [many 0 "proxy", many 2 "key", many 2 "batch"] == ["0 proxies", "2 keys", "2 batches"]
+
 end Cli

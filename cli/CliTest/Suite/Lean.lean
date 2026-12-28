@@ -94,16 +94,18 @@ def lean : Suite where
     p.case "a private name" do
       let j ← p.answer 0 ["ask", "Toy.hidden", "--back"]
       reaches j "declaration:Toy.shown"
+      (← p.run ["ask", "Toy.hidden", "--back"]).says ["declaration Toy.hidden is reached by 1 declaration."]
     p.case "two programs that both have a main" do
       for (d, n) in [("one", "1"), ("two", "2")] do
         p.write s!"{d}/lakefile.toml" s!"name = \"{d}\"\ndefaultTargets = [\"{d}\"]\n[[lean_exe]]\nname = \"{d}\"\nroot = \"Main\"\n"
-        p.write s!"{d}/Main.lean" s!"def only_{d} : Nat := {n}\n\nprivate def help : Nat := only_{d}\n\ndef main : IO Unit := IO.println help\n"
+        p.write s!"{d}/Main.lean" s!"def only_{d} : Nat := {n}\n\nprivate def help : Nat := only_{d}\n\ndef main : IO Unit := IO.println help\n\nprivate def mine_{d} : Nat := 0\n"
         discard <| must (p.dir / d) "lake" #["build"]
       for (d, other) in [("one", "two"), ("two", "one")] do
         let j ← p.answer 0 ["ask", s!"only_{d}", "--back"]
         reaches j s!"declaration:{d}/Main.lean/main"; reaches j s!"declaration:{d}/Main.lean/help"
         noReach j s!"declaration:{other}/Main.lean/main"
         (← p.run ["ask", s!"only_{d}", "--back"]).says [s!"{d}/Main.lean/main  {d}/Main.lean:5"]
+        (← p.run ["ask", s!"mine_{d}"]).says [s!"declaration mine_{d} reaches nothing."]
       let r ← p.run ["ask", "main"]
       r.code? 1; r.says ["2 things are named main. Which one?", "declaration:one/Main.lean/main", "declaration:two/Main.lean/main"]
     p.case "nothing uses it" do
@@ -111,7 +113,7 @@ def lean : Suite where
     p.case "a file that is not built" do
       p.write "cases/Late.lean" "import Toy.Base\nexample : Toy.alone = 7 := rfl\n"
       p.write "cases/Later.lean" "import cases.Late\n#guard Toy.alone == 7\n"
-      p.write "cases/Quiet.lean" "import cases.Late\n-- It does not say `alone`.\ndef quiet := \"alone\"\n"
+      p.write "cases/Quiet.lean" "import cases.Late\n-- It does not say `alone`.\ndef hushed := \"alone\"\n"
       p.write "cases/Other.lean" "import Init\ndef x := 1\n"
       let j ← p.answer 3 ["ask", "Toy.alone", "--back"]
       openFor j "cases/Late.lean is not built"; openFor j "cases/Later.lean is not built"
@@ -119,6 +121,10 @@ def lean : Suite where
       r.says ["is not built [1 more like this]", "This is not proved:\n  cases/Late.lean:2  example : Toy.alone = 7 := rfl"]
       let r ← p.run ["ask", "Toy.near", "--back"]
       r.code? 3 "no text does not close an answer"; r.says ["OPEN", "No file that opens the answer has the word `near`"]
+      let r ← p.run ["ask", "Toy.near.missing"]
+      r.code? 1; r.says ["nothing is named Toy.near.missing"]; r.silent "is not built"
+      let r ← p.run ["ask", "hushed"]
+      r.code? 1; r.says ["nothing is named hushed", "cases/Quiet.lean is not built"]; r.silent "Late"
       expectEq "both are in the full answer" (((← p.run ["ask", "Toy.alone", "--back", "--all"]).out.splitOn "is not built").length) 3
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       expectEq "one that does not write it does not matter" ((← texts j "open_because").filter (has · "Quiet")) []
@@ -158,6 +164,7 @@ def lean : Suite where
     p.case "an example can use a name that it does not write" do
       p.write "pkg/src/Toy/Side.lean" "import Lean\nopen Lean Elab Command\n
 def aside : Nat := 1\n
+private def twin : Nat := 1\n
 def written : Nat := 2\n
 def spied : Nat := 3\n
 def luck : Nat := 7\n
@@ -178,6 +185,7 @@ theorem small_two : small 2 := by unfold small; decide\n
 attribute [simp] small_two\n
 /-- No example is here, but this file can be imported by one. -/\ntheorem lone : small 3 := by unfold small; decide\n"
       p.write "pkg/src/Toy/Forget.lean" "import Toy.Side\n
+private def twin : Nat := 2\n
 example : Nat := written\n
 #peek !spied⟩\n
 example : lucky = 7 := rfl\n
@@ -195,6 +203,9 @@ example : small 2 := by simp\n"
       reaches (← p.answer 0 ["ask", "written", "--back"]) "declaration:pkg/src/Toy/Forget.lean"
       for n in ["aside", "lone"] do (← p.run ["ask", n, "--back"]).says ["COMPLETE", "is reached by nothing"]
       (← p.run ["ask", "unquoted", "--back"]).says ["COMPLETE", "  finds  "]
+      -- Two private names that look alike keep what tells them apart.
+      let r ← p.run ["ask", "twin"]
+      r.code? 1; r.says ["2 things are named twin. Which one?", "declaration:Toy.Forget/twin", "declaration:Toy.Side/twin"]
       -- The file itself is a user, and it leads to what is not known.
       openFor (← p.answer 3 ["ask", "pkg/src/Toy/Forget.lean"]) by_
       -- It cannot import this one.

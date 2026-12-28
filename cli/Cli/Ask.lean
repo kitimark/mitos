@@ -11,8 +11,6 @@ public section
 namespace Cli
 open Mitos
 
-private def many (n : Nat) (one : String) : String := s!"{n} {one}{if n == 1 then "" else "s"}"
-
 /-- The first hop into each state. The search goes breadth first, so these make shortest ways. -/
 def Walked.into (w : Walked) : Std.HashMap State Hop :=
   w.answer.hops.foldl (init := ∅) fun m h => if m.contains h.after then m else m.insert h.after h
@@ -53,7 +51,7 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let own := whole start
   let (shown, rest) := w.reached.partition fun s => main.contains s.point
   let head := if w.answer.complete then s!"COMPLETE, given {", ".intercalate w.given}." else "OPEN: there can be more than this."
-  let count (ss : List State) := ", ".intercalate <| (ss.map (·.point)).eraseDups.map fun p => s!"{(ss.filter (·.point == p)).length} {p}"
+  let count (ss : List State) := ", ".intercalate <| (ss.map (·.point)).eraseDups.map fun p => many (ss.filter (·.point == p)).length p
   let rest := (rest.map whole).eraseDups.filter fun s => s != own && s != start
   let size := s!"{w.start.1} {w.start.2} " ++ (if w.back then "is reached by " else "reaches ") ++
     (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ "."

@@ -292,6 +292,8 @@ structure Project where
   own : Std.HashSet Name
   /-- Two programs both have a `main`, and two packages can have more names in common. -/
   homes : Std.HashMap Name (Array Nat)
+  /-- How many names look like this one in a source. Each file can have a private name of its own. -/
+  alike : Std.HashMap Name Nat
   /-- What each part that declarations share uses itself. -/
   shared : Std.HashMap Name (List Name)
   /-- The written names by their last part. -/
@@ -371,7 +373,10 @@ def Project.load (root : String) : IO Project := do
     match ← (IO.FS.readFile s!"{root}/{f}").toBaseIO with
     | .ok t => return m.insert f t
     | .error _ => return m
-  return { reads, bad, texts, nodes, compiledImports, own, homes, shared, byLast, registered, known
+  let alike := homes.fold (init := (∅ : Std.HashMap Name Nat)) fun m n _ =>
+    let u := (privateToUserName? n).getD n
+    m.insert u (m.getD u 0 + 1)
+  return { reads, bad, texts, nodes, compiledImports, own, homes, alike, shared, byLast, registered, known
            imports := importsOf nodes, old := oldOf reads compiledImports }
 
 /-- Every file after what it imports. -/

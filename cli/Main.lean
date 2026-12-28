@@ -115,8 +115,16 @@ def askNamed (args : List String) : IO UInt32 := do
   let w ← wired root o.use
   match w.find name with
   | [] =>
-    let doubts := (w.ledger.reports.flatMap (·.holes)).map (·.why) |>.eraseDups
-    throw (.userError ("\n".intercalate (s!"nothing is named {name}" :: (doubts.take 5).map ("  ? " ++ ·))))
+    -- A file that cannot be read can only have it if its text has each part of the name.
+    let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
+    let mut doubts := []
+    for h in w.ledger.reports.flatMap (·.holes) do
+      let file := (h.src.bind (·.head?)).getD ""
+      if doubts.length < 5 && !doubts.contains h.why then
+        let text ← (IO.FS.readFile (root / file)).toBaseIO
+        if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.isNone) then
+          doubts := doubts ++ [h.why]
+    throw (.userError ("\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·))))
   | [s] =>
     let a ← w.walk s o.back
     let code ← if o.json then pure {} else w.code root a
