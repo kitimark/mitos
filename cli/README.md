@@ -36,6 +36,11 @@ drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos
 `mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
 when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
 again. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
+If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
+
+A build is left out if another check builds the same files at least as strictly. `lake build --wfail` stays next to `lake test`,
+because the tests pass with a warning. `-K` and `-R` have to be the same on both, and an option that `mitos` does not know, or a
+facet such as `Lib:docs`, keeps both.
 
 `--before` runs a command on the files from where the change began, in a Git worktree under `~/.cache/mitos` that is deleted
 afterwards. What Lake built is copied there. The packages of `.lake` are shared, if both sides want the same versions and the same Lean.

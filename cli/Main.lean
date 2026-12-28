@@ -37,7 +37,8 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos rules [--use grpc] [--all]
       Whether the [[rule]] rows of mitos.toml hold.
 
-`run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet or more checks can be needed.
+`run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet, when more checks can be needed, or when no
+check builds or reads what changed.
 `checks` and `ask` exit 0 when the answer is complete, 3 when it is open, and 1 on an error.
 `rules` exits 0 when all hold, 3 when one is not known, and 1 when one is broken or on an error."
 
@@ -192,6 +193,11 @@ def run (args : List String) : IO UInt32 := do
       pure (r.plan.all.map (·.run), some r)
     else pure (o.names, none)
   let more := reply.elim [] fun r => (if r.complete then [] else r.verdict 5) ++ r.unchecked 5
+  if commands.isEmpty then
+    let stuck := reply.any (!·.stuck.isEmpty)
+    IO.println (if stuck then "NOTHING RAN, so nothing is known about these files." else "Nothing ran, because no check of mitos.toml needs these files.")
+    for l in more do IO.println l
+    return if !stuck && reply.all (·.complete) then 0 else 3
   let v ← runChecks root commands.eraseDups (o.wait * 60000)
   if v == .passed then IO.println s!"PASSED on exactly these files: {commands.eraseDups.length} of {commands.eraseDups.length}."
   for l in more do IO.println l

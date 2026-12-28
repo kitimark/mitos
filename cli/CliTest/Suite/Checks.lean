@@ -99,6 +99,40 @@ private def reach (p : Project) : CheckM Unit := do
     expectEq "the same files" said.mergeSort unbuilt.mergeSort
     expect "and there are some" (!unbuilt.isEmpty)
 
+/-- Two builds of the same files. -/
+private def two (a b : String) : String :=
+  String.join ([a, b].map fun r => s!"[[check]]\nrun = \"{r}\"\nwhen = \"often\"\n\n")
+
+private def options (p : Project) : CheckM Unit := do
+  let base := "lake --dir a build"
+  p.case "a build is left out only next to one that is as strict" do
+    let left (a b : String) : IO String := do
+      p.write "mitos.toml" (two a b)
+      let r ← p.run ["checks", "a/A/Base.lean"]
+      return ((r.out.splitOn "Left out, because a check above compiles the same files: [to run] ").getD 1 "").splitOn "\n" |>.headD ""
+    let wide := s!"{base} A Extra"
+    for (a, b, out) in [
+      (wide, base, base), (wide, s!"{base} -q --log-level=info", s!"{base} -q --log-level=info"),
+      -- The wider one does not fail on a warning.
+      (wide, s!"{base} --wfail", ""), (s!"{wide} --wfail", s!"{base} --iofail", ""),
+      (s!"{wide} --wfail", base, base), (s!"{wide} --iofail", s!"{base} --wfail", s!"{base} --wfail"),
+      -- Of two that build the same, the stricter one stays, in each order.
+      (base, s!"{base} --wfail", base), (s!"{base} --wfail", base, base),
+      -- These build something else.
+      (s!"{wide} -Kenv=dev", base, ""), (wide, s!"{base} -Kenv=dev", ""), (s!"{wide} -Kenv=dev", s!"{base} -K env=dev", s!"{base} -K env=dev"),
+      (wide, s!"{base} -R", ""), (wide, s!"{base} A:docs", ""),
+      -- An option that nobody knows here.
+      (wide, s!"{base} --new", ""), (s!"{wide} --new", base, "")] do
+      expectEq s!"{a} | {b}" (← left a b) out
+  p.case "a stricter build is run, and its failure is no pass" do
+    p.write "a/A/Base.lean" "theorem a : 1 = 2 := sorry\n"
+    p.write "mitos.toml" (two s!"{base} A Extra" s!"{base} --wfail")
+    let r ← p.run ["run"]; r.code? 1
+    r.says [s!"[passed] {base} A Extra", s!"[FAILED] {base} --wfail"]; r.silent "PASSED"
+    -- What is remembered is the whole command.
+    (← p.run ["run", base]).says [s!"[passed] {base}  ("]
+    (← p.run ["run", s!"{base} --wfail"]).code? 1
+
 private def table (p : Project) : CheckM Unit := do
   p.case "a check can compile and read files that no lakefile names" do
     p.append "mitos.toml" "\n[[check]]\nrun = \"./cases.sh\"\nwhen = \"nightly only\"\npr = false\nbuilds = [\"cases/**\"]\nreads = [\"data/*.txt\"]\n"
@@ -166,6 +200,6 @@ def checks : Suite where
       p.append "docs/x.md" "more\n"
       let r ← p.run ["checks"]; r.code? 0; r.says ["COMPLETE.\n"]
       discard <| must p.dir "git" #["checkout", "docs/x.md"]
-    reach p; table p; passes p
+    reach p; options p; table p; passes p
 
 end CliTest.Suite
