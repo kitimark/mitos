@@ -1,7 +1,7 @@
 module
 
 public import Cli.Config
-public import Cli.Reader
+public import Cli.Extension
 public import Std.Data.HashSet
 meta import Cli.Repo
 
