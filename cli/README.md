@@ -92,14 +92,14 @@ source does.
 |---|---|
 | A file that is not built and can import the name, also through other files | Nobody knows what it uses |
 | A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
-| A file that can import the name and has an `example`, a `#guard` or another command | Lean checks it and forgets what it used |
+| A file that can import the name and has an `example`, a `#guard` or another command, if Lean can use the name there without its text: an instance, a field, a name with an attribute, a name that a macro writes | Lean checks the command and forgets what it used |
 | A `simp` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
 
 Two files can have one name, such as the `main` of two programs. Then each is shown with its file: `cli/Main.lean/main`.
 A file with an error in its imports does not count, because Lean does not compile it.
 
-**Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, and a
-simp set with another name than `simp`. Names of Lean and of libraries are left out.
+**Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, a
+simp set with another name than `simp`, and a name that a tactic makes from a text while it runs. Names of Lean and of libraries are left out.
 
 On this repository (288 built files, 139,000 links) reading takes 3 seconds and a question 1 to 4. For 797 definitions with
 9,416 users the reader and Lean's own environment agree. The reader counts what Lean makes for a type, such as `rec_1`, as a part of it.

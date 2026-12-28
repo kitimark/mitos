@@ -38,13 +38,15 @@ structure Found where
   spans : List Span := []
   /-- The file that has each name. -/
   homes : Std.HashMap String String := {}
-  /-- The files that each group of names comes from. -/
-  groups : Std.HashMap String (Std.HashSet String) := {}
+  /-- Names that a source can use without writing them. -/
+  registered : Std.HashSet String := {}
+  /-- The files that each group of names comes from, and whether it has only the registered names of them. -/
+  groups : Std.HashMap String (Std.HashSet String × Bool) := {}
 
 /-- A name that nobody listed could be in any group. -/
 def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   match f.groups[group]?, f.homes[n.headD ""]? with
-  | some files, some home => files.contains home
+  | some (files, only), some home => files.contains home && (!only || f.registered.contains (n.headD ""))
   | _, _ => true
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
@@ -65,14 +67,15 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut names := #[]
   let mut spans := #[]
   let mut homes : Std.HashMap String String := {}
-  let mut groups : Std.HashMap String (Std.HashSet String) := {}
+  let mut groups : Std.HashMap String (Std.HashSet String × Bool) := {}
+  let mut registered : Std.HashSet String := {}
   for l in lines text do
     let j ← Lean.Json.parse l
     if (j.getObjValAs? Bool "call").toOption == some true then
       calls := calls.push j
       continue
     if let .ok g := j.getObjValAs? String "group" then
-      groups := groups.insert g (.ofList (← j.getObjValAs? (Array String) "in").toList)
+      groups := groups.insert g (.ofList (← j.getObjValAs? (Array String) "in").toList, (j.getObjValAs? Bool "registered").toOption == some true)
       continue
     let get (k : String) := (j.getObjValAs? String k).toOption
     let some unit := get "unit" | throw s!"a line has no unit: {l}"
@@ -81,6 +84,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     if let some n := get "name" then
       names := names.push (rel, n)
       if let some file := get "in" then homes := homes.insert n file
+      if (j.getObjValAs? Bool "registered").toOption == some true then registered := registered.insert n
       if let (some file, some of, .ok first, .ok last) := (get "file", get "of", j.getObjValAs? Nat "first", j.getObjValAs? Nat "last") then
         spans := spans.push ⟨n, file, first, last, of⟩
     else if let some why := get "hole" then
@@ -92,6 +96,6 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let reports := read.toList.map fun (u, rel, who) => ⟨u, rel, [who], .tool, (holes.getD (u, rel) []).reverse⟩
   for l in links do
     unless read.any fun (u, rel, _) => u == l.unit && rel == l.rel do throw s!"no line says that {l.rel} was read in {l.unit}"
-  return ⟨links.toList, reports, calls.toList, names.toList, spans.toList, homes, groups⟩
+  return ⟨links.toList, reports, calls.toList, names.toList, spans.toList, homes, registered, groups⟩
 
 end Cli

@@ -150,16 +150,52 @@ def lean : Suite where
       let r ← p.run ["ask", "Toy.alone", "--back"]
       r.silent "    @[expose] def alone"; r.says ["This is not proved:\n  pkg/src/Toy/Base.lean:25  @[expose] def alone : Nat := 7"]
       openFor (← p.answer 3 ["ask", "Toy.big"]) "pkg/src/Toy/Use.lean was built before pkg/src/Toy/Base.lean changed"
-    p.case "an example keeps no name for what it uses" do
-      p.write "pkg/src/Toy/Side.lean" "def aside : Nat := 1\n"
-      p.append "pkg/src/Toy/Use.lean" "\nexample : Toy.alone = 7 := rfl\n"
+    p.case "an example can use a name that it does not write" do
+      p.write "pkg/src/Toy/Side.lean" "import Lean\nopen Lean Elab Command\n
+def aside : Nat := 1\n
+def written : Nat := 2\n
+def spied : Nat := 3\n
+def luck : Nat := 7\n
+/-- `luck` is what this writes. -/\nnotation \"lucky\" => luck\n
+def told : Nat := 8\n
+macro \"tell\" : term => `(s!\"{told}\")\n
+elab \"#peek \" \"!\" x:ident \"⟩\" : command => do\n  logInfo m!\"{← liftCoreM (realizeGlobalConstNoOverload x)}\"\n
+structure Tag where\n  id : Nat\n  mark : Nat\n
+def tagNat (t : Tag) : Nat := t.id\n
+instance : Coe Tag Nat := ⟨tagNat⟩\n
+def fallback : Tag := ⟨1, 2⟩\n
+instance someTag : Inhabited Tag := ⟨fallback⟩\n
+def quoted : Nat := 4\n
+def unquoted : Nat := 5\n
+def finds : Lean.Name × Nat := (``quoted, unquoted)\n
+def small (n : Nat) : Prop := n < 9\n
+theorem small_two : small 2 := by unfold small; decide\n
+attribute [simp] small_two\n
+/-- No example is here, but this file can be imported by one. -/\ntheorem lone : small 3 := by unfold small; decide\n"
+      p.write "pkg/src/Toy/Forget.lean" "import Toy.Side\n
+example : Nat := written\n
+#peek !spied⟩\n
+example : lucky = 7 := rfl\n
+example : String := tell\n
+example (t : Tag) : Nat := t\n
+example : Tag := default\n
+example (t : Tag) : Tag := { t with id := 1 }\n
+example : small 2 := by simp\n"
       discard <| must (p.dir / "pkg") "lake" #["build"]
-      let j ← p.answer 3 ["ask", "Toy.alone", "--back"]
-      reaches j "declaration:pkg/src/Toy/Use.lean"
-      openFor j "pkg/src/Toy/Use.lean has an example or a command"
-      -- The file itself is a user, and it leads to what is not known. A name that it cannot import is not touched.
-      openFor (← p.answer 3 ["ask", "pkg/src/Toy/Use.lean"]) "pkg/src/Toy/Use.lean has an example or a command"
-      discard <| p.answer 0 ["ask", "aside", "--back"]
+      let by_ := "pkg/src/Toy/Forget.lean has an example or a command, and it can use this without a name"
+      for n in ["quoted", "luck", "told", "tagNat", "fallback", "Tag.mark", "small_two"] do
+        openFor (← p.answer 3 ["ask", n, "--back"]) by_
+      openFor (← p.answer 3 ["ask", "spied", "--back"]) "pkg/src/Toy/Forget.lean has the word spied in an example or a command"
+      -- What it can only use by its name is known: it writes one of these and not the others.
+      reaches (← p.answer 0 ["ask", "written", "--back"]) "declaration:pkg/src/Toy/Forget.lean"
+      for n in ["aside", "lone"] do (← p.run ["ask", n, "--back"]).says ["COMPLETE", "is reached by nothing"]
+      (← p.run ["ask", "unquoted", "--back"]).says ["COMPLETE", "  finds  "]
+      -- The file itself is a user, and it leads to what is not known.
+      openFor (← p.answer 3 ["ask", "pkg/src/Toy/Forget.lean"]) by_
+      -- It cannot import this one.
+      p.append "pkg/src/Toy/Use.lean" "\ninstance crates : Inhabited Toy.Crate := ⟨⟨⟨1⟩⟩⟩\n"
+      discard <| must (p.dir / "pkg") "lake" #["build"]
+      discard <| p.answer 0 ["ask", "crates", "--back"]
     discard <| must (p.dir / "pkg") "lake" #["build"]
     p.case "with the index and without the compiled files" do
       let built := p.dir / "pkg/.lake/build/lib/lean/Toy"
