@@ -50,6 +50,8 @@ structure Found where
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
   groups : Std.HashMap String Group := {}
+  /-- Why it read nothing at all. -/
+  failed : Option String := none
 
 /-- The end of a name, as a source writes it. -/
 def lastPart (name : String) : String := (((name.splitOn "/").getLastD "").splitOn ".").getLastD ""
@@ -64,7 +66,8 @@ def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
-  { reports := rels.map fun rel => ⟨name, rel, [], .tool, [⟨none, none, s!"the {what} {name} failed: {why}", none⟩]⟩ }
+  let why := s!"the {what} {name} failed: {why}"
+  { reports := rels.map fun rel => ⟨name, rel, [], .tool, [⟨none, none, why, none⟩]⟩, failed := some why }
 
 private def place (s : String) : Place :=
   match s.splitOn ":" with
@@ -114,6 +117,6 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let reports := read.toList.map fun (u, rel, who) => ⟨u, rel, [who], .tool, (holes.getD (u, rel) []).reverse⟩
   for l in links do
     unless read.any fun (u, rel, _) => u == l.unit && rel == l.rel do throw s!"no line says that {l.rel} was read in {l.unit}"
-  return ⟨links.toList, reports, calls.toList, names.toList, spans.toList, homes, registered, groups⟩
+  return { links := links.toList, reports, calls := calls.toList, names := names.toList, spans := spans.toList, homes, registered, groups }
 
 end Cli

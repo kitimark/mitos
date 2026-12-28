@@ -13,10 +13,12 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
@@ -26,6 +28,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -59,6 +62,8 @@ type arg struct {
 
 type reader struct {
 	root, unit string
+	deps       []string  // the folders of dependencies
+	folders    *sync.Map // whether the package in a folder names gRPC
 	fset       *token.FileSet
 	dirs       map[*types.Package]string
 	pkgs       []*packages.Package // those that are read
@@ -146,8 +151,58 @@ func generated(p *packages.Package) bool {
 	return false
 }
 
+// parse leaves out the bodies of the functions of dependencies, which are most of the memory. Only code of the repository
+// and packages with gRPC code of their own are read. Such a package keeps all of its bodies: with half of them, its
+// imports would look unused, as in a package that does not compile.
+func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
+	// What cgo makes of a package is in another folder, so being outside of the repository is not enough.
+	if f == nil || !slices.ContainsFunc(r.deps, func(d string) bool { return strings.HasPrefix(name, d) }) || r.speaksGrpc(filepath.Dir(name)) {
+		return f, err
+	}
+	for _, d := range f.Decls {
+		if d, ok := d.(*ast.FuncDecl); ok {
+			d.Body = nil
+		}
+	}
+	return f, err
+}
+
+// speaksGrpc says whether some file in the folder of a package names the gRPC library.
+func (r *reader) speaksGrpc(dir string) bool {
+	speaks, _ := r.folders.LoadOrStore(dir, sync.OnceValue(func() bool {
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			return true
+		}
+		return slices.ContainsFunc(files, func(f os.DirEntry) bool {
+			if !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
+				return false
+			}
+			src, err := os.ReadFile(filepath.Join(dir, f.Name()))
+			return err != nil || bytes.Contains(src, []byte(`"`+grpc+`"`))
+		})
+	}))
+	return speaks.(func() bool)()
+}
+
+// dependencies gives the folders in which Go keeps code that is not of the repository.
+func dependencies(root string) ([]string, error) {
+	out, err := exec.Command("go", "-C", root, "env", "GOROOT", "GOMODCACHE").Output()
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, d := range strings.Fields(string(out)) {
+		if d, err := filepath.EvalSymlinks(d); err == nil {
+			dirs = append(dirs, d+string(filepath.Separator))
+		}
+	}
+	return dirs, nil
+}
+
 func (r *reader) module(dir string) error {
-	cfg := &packages.Config{Dir: filepath.Join(r.root, dir), Fset: r.fset, Mode: packages.LoadAllSyntax | packages.NeedModule}
+	cfg := &packages.Config{Dir: filepath.Join(r.root, dir), Fset: r.fset, Mode: packages.LoadAllSyntax | packages.NeedModule, ParseFile: r.parse}
 	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {
 		return err
@@ -195,6 +250,11 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	deps, err := dependencies(root)
+	if err != nil {
+		panic(err)
+	}
+	folders := &sync.Map{}
 	w := bufio.NewWriter(os.Stdout)
 	defer w.Flush()
 	enc := json.NewEncoder(w)
@@ -208,7 +268,7 @@ func main() {
 			continue
 		}
 		dir := path.Dir(m)
-		r := &reader{root: root, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
 			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}}
 		if err := r.module(dir); err != nil {
 			for _, rel := range relations {

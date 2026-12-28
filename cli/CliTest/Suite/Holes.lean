@@ -44,5 +44,11 @@ def holes : Suite where
     p.case "code that does not compile" do
       p.append "status/internal/handler/status.go" "func\n"
       openFor (← p.answer 3 client) "does not compile"
+    -- The reader leaves out the bodies of functions in dependencies, and that must not look like a fault in them.
+    p.case "a dependency with gRPC code of its own" do
+      p.append "status/cmd/north/main.go" "\nvar _ = healthpb.NewHealthClient\n"
+      p.edit "status/cmd/north/main.go" "import (" "import (\n\thealthpb \"google.golang.org/grpc/health/grpc_health_v1\""
+      let j ← p.answer 0 ["ask", "Health/Check", "--back", "--use", "grpc"]
+      reaches j "code:google.golang.org/grpc/health/grpc_health_v1.healthClient.Check"
 
 end CliTest.Suite

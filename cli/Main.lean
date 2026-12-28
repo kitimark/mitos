@@ -115,6 +115,8 @@ def askNamed (args : List String) : IO UInt32 := do
   let w ← wired root o.use
   match w.find name with
   | [] =>
+    -- With a reader that read nothing, nobody knows what is there.
+    unless w.failed.isEmpty do throw (.userError s!"it is not known if anything is named {name}: {"; ".intercalate w.failed}")
     -- A file that cannot be read can only have it if its text has each part of the name.
     let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
     let mut doubts := []
