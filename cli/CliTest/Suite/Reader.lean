@@ -84,6 +84,7 @@ def reader : Suite where
       expect "to a file that is not listed in the group" (!covers "a/p.F" "b.G")
       expect "a name whose file nobody knows" (covers "a/p.F" "b.New")
       expectEq "a group of a group" (["b.T.Get", "b.F", "c.T.Get"].map (f.inside "go: w")) [true, false, false]
+      expectEq "a name whose file nobody knows still needs the word" (["b.New.Get", "b.New.Put"].map (f.inside "go: w")) [true, false]
       expect "a group that nobody described has every name" (f.inside "go: other" "x")
     refused "a group with two meanings" (group "p" "\"in\":[]" ++ group "p" "\"in\":[]") "described twice"
     for f in ["", ".", "a/"] do
