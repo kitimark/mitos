@@ -56,6 +56,7 @@ type spot struct {
 	has       map[*spot]bool // the functions that it can be
 	calls     []*call
 	byLibrary bool   // a method that code outside of the repository can call
+	sent      []line // a method of a client of Connect that is kept: what it sends
 	strange   bool   // code that does not compile can call it
 	given     string // code outside of the repository, by its package or module, that can call it
 }
@@ -68,6 +69,7 @@ type from struct {
 // call is a call of a value. An argument or a result that holds no function is nil.
 type call struct {
 	args, results []*spot
+	site          *site // where a value is called
 	at            token.Pos
 	done          map[*spot]bool
 }
@@ -79,7 +81,20 @@ type use struct {
 	at token.Pos
 }
 
+// site is a call whose function is not named there: it is in a variable, or behind an interface.
+type site struct {
+	info *types.Info
+	by   []string
+	fun  []*spot
+	call *ast.CallExpr // nil for a loop over a function, and for one that code outside of the repository gets
+	sig  *types.Signature
+	at   token.Pos
+}
+
 type values struct {
+	sites   []*site
+	clients map[ast.Expr]*spot
+	impls   map[*types.Func][]*types.Func // for a method of an interface, those that it can be
 	r       *reader
 	info    *types.Info
 	read    map[*types.Package]bool
@@ -236,6 +251,15 @@ func (v *values) join(c *call, f *spot) {
 			v.pass(v.variable(recv), args[0], recv.Type(), c.at)
 		}
 		args = args[1:]
+	}
+	if c.site != nil && f.fn != nil && v.r.wanted(v.r.name(f.fn)) {
+		// An extension gets this call with its arguments, as one that names the function. See `call`.
+		for _, a := range args {
+			if a != nil {
+				v.uses = append(v.uses, use{c.site.by, a, c.at})
+			}
+		}
+		args = nil
 	}
 	params, results := f.sig.Params(), f.sig.Results()
 	for i := range min(params.Len(), len(args)) {
@@ -734,6 +758,9 @@ func (v *values) of(e ast.Expr) []*spot {
 		case *types.Func:
 			if sel.Kind() == types.MethodVal {
 				v.receiver(o, e)
+				if len(v.r.sent[e]) > 0 {
+					return []*spot{v.client(o, e)}
+				}
 			}
 			return []*spot{v.function(o, sel.Kind() == types.MethodExpr)}
 		}
@@ -933,6 +960,10 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 	if f == nil {
 		v.run(fun)
 	}
+	if f == nil || types.IsInterface(receiverType(f)) {
+		k.site = &site{info: v.info, by: v.around, fun: v.of(fun), call: c, sig: sig, at: c.Pos()}
+		v.sites = append(v.sites, k.site)
+	}
 	if f != nil && v.outer(f) && !types.IsInterface(receiverType(f)) {
 		v.hand(f, sig, k)
 	} else {
@@ -963,6 +994,10 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 				v.lib.becomes(t, src, f.Pkg(), a.Pos())
 			}
 			v.run(a)
+			// One that is named here is known already as a function that is named and not called.
+			if g := function(v.info, a); signature(v.typeOf(a)) != nil && (g == nil || types.IsInterface(receiverType(g)) || g.Pkg() != nil && g.Pkg().Path() == grpc) {
+				v.sites = append(v.sites, &site{info: v.info, by: v.around, fun: v.of(a), at: a.Pos()}) // called there, with arguments that nobody sees
+			}
 			for _, res := range k.results {
 				if res != nil {
 					for _, s := range v.of(a) {
@@ -1293,6 +1328,7 @@ func (v *values) ranges(x *ast.RangeStmt) {
 			v.called(s, &call{args: []*spot{arg}, at: x.Pos(), done: map[*spot]bool{}})
 		}
 		v.run(x.X)
+		v.sites = append(v.sites, &site{info: v.info, by: v.around, fun: v.of(x.X), at: x.Pos()})
 		for i, e := range []ast.Expr{x.Key, x.Value} {
 			if e != nil && body.sig != nil && i < body.sig.Params().Len() {
 				if p := body.sig.Params().At(i); v.holds(p.Type()) {
@@ -1390,6 +1426,13 @@ func (v *values) links() {
 			}
 			v.r.emit(line{Rel: rel, From: by, To: to.name, At: where})
 		}
+		for _, l := range to.sent {
+			l.From = to.name
+			v.r.emit(l)
+		}
+		if to.sent != nil {
+			v.r.emit(line{Rel: "uses", From: to.name, To: v.r.name(to.fn), At: v.r.at(at)})
+		}
 		if to.lit != nil && v.r.keep(to.lit) {
 			parts = append(parts, to.name)
 		}
@@ -1423,6 +1466,9 @@ func (v *values) links() {
 				parts = append(parts, x.name)
 			}
 		}
+		for _, s := range v.clients {
+			print("uses", s.name, s, token.NoPos)
+		}
 		for _, s := range v.places() {
 			if !seen[s] {
 				seen[s] = true
@@ -1447,9 +1493,122 @@ func (v *values) links() {
 		todo = todo[:len(todo)-1]
 		through(s, func(f *spot, at token.Pos) { print("can-be", s.name, f, at) })
 	}
+	v.calls()
 	if v.lost != nil {
 		v.lostHoles(from)
 	}
+}
+
+// client gives a method of a client of Connect that is kept. It has a name of its own, because only the value knows for
+// which operation it is: `New.(CallUnary)`.
+func (v *values) client(f *types.Func, e *ast.SelectorExpr) *spot {
+	s := v.clients[e]
+	if s == nil {
+		s = single(&spot{name: v.around[0] + ".(" + f.Name() + ")", fn: f.Origin(), sig: f.Origin().Signature(), sent: v.r.sent[e]})
+		v.clients[e] = s
+	}
+	return s
+}
+
+// calls looks at each call that does not name its function. If that can be one that an extension asked for, or one that
+// sends with gRPC, the call is where the arguments are.
+func (v *values) calls() {
+	kept := map[string]bool{}
+	for l := range v.r.kept {
+		kept[v.r.lits[l].name] = true
+	}
+	for _, s := range v.sites {
+		by := []string{}
+		for i, b := range s.by {
+			if i == 0 || kept[b] {
+				by = append(by, b)
+			}
+		}
+		done := map[string]bool{}
+		var call func(f *spot, fn *types.Func, seen map[*types.Func]bool)
+		call = func(f *spot, fn *types.Func, seen map[*types.Func]bool) {
+			if fn == nil || seen[fn] {
+				return
+			}
+			seen[fn] = true
+			for _, i := range v.impls[fn] {
+				call(f, i, seen)
+			}
+			args, known := v.arguments(s, f)
+			if n := v.r.name(fn); v.r.wanted(n) && !done[n] && !(s.call != nil && function(s.info, s.call.Fun) == fn) {
+				done[n] = true
+				if !known {
+					args = nil
+				}
+				for _, b := range by {
+					v.r.call(s.info, b, fn, s.at, args)
+				}
+			}
+			if i, ok := methodArg[fn.Name()]; ok && fn.Pkg() != nil && fn.Pkg().Path() == grpc && (s.call == nil || function(s.info, s.call.Fun) == nil) && !done["sends"] {
+				done["sends"] = true
+				op := ""
+				if known && i < len(args) {
+					op, _ = text(s.info, args[i])
+				}
+				for _, b := range by {
+					if op != "" {
+						v.r.emit(line{Rel: "sends", From: b, To: strings.TrimPrefix(op, "/"), At: v.r.at(s.at)})
+					} else {
+						v.r.hole("sends", b, "", v.r.at(s.at)+" sends an operation whose name is computed")
+					}
+				}
+			}
+		}
+		for _, p := range s.fun {
+			for f := range p.has {
+				if f.unknown == "" {
+					call(f, f.fn, map[*types.Func]bool{})
+					continue
+				}
+				why := v.r.at(s.at) + " calls a function that is not known"
+				for _, w := range v.r.wants {
+					if v.r.storedWanted(w) {
+						v.r.lostCall(w, why)
+					}
+				}
+				if s.sig != nil && s.sig.Variadic() && isType(s.sig.Params().At(s.sig.Params().Len()-1).Type().Underlying().(*types.Slice).Elem(), grpc, "CallOption") {
+					for _, b := range by {
+						v.r.hole("sends", b, "", why)
+					}
+				}
+			}
+		}
+	}
+}
+
+// arguments gives those of a call of f, without the receiver. It is false if the call does not write each of them.
+func (v *values) arguments(s *site, f *spot) ([]ast.Expr, bool) {
+	if s.call == nil || s.call.Ellipsis.IsValid() {
+		return nil, false
+	}
+	args := s.call.Args
+	if len(args) == 1 {
+		if _, ok := s.info.TypeOf(args[0]).(*types.Tuple); ok {
+			return nil, false
+		}
+	}
+	if f.expr {
+		if len(args) == 0 {
+			return nil, false
+		}
+		args = args[1:]
+	}
+	return args, true
+}
+
+// storedWanted says whether a function that an extension asked for is kept as a value somewhere.
+func (r *reader) storedWanted(w string) bool {
+	for n := range r.stored {
+		if isNamed(n, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // empty says that nothing is put into a place. If some code does not compile, that is not known.
@@ -1610,6 +1769,9 @@ func (v *values) lostHoles(from map[string]map[string]bool) {
 	for _, l := range r.lits {
 		kept[last(l.name)] = true
 	}
+	for _, s := range v.clients {
+		kept[last(s.name)] = true
+	}
 	var own []string
 	for _, p := range v.broken {
 		own = append(own, r.folder(p)...)
@@ -1661,6 +1823,7 @@ func (r *reader) functions() {
 		lits: map[*ast.FuncLit]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
 		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]bool{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
 		made: map[*ast.CompositeLit]*spot{}, full: map[*types.TypeParam]bool{}}
+	v.clients, v.impls = map[ast.Expr]*spot{}, map[*types.Func][]*types.Func{}
 	v.broken, _ = r.brokenHere()
 	if len(v.broken) > 0 {
 		v.lost = single(&spot{unknown: "code that does not compile"})

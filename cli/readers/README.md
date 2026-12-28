@@ -131,8 +131,8 @@ Print one for each place where a link can be that you did not print. These are t
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say
 it. Today these are:
 
-- **Go:** a call through a field or a parameter that holds a function (#1769). A server or a client of `connectrpc.com/connect`, so its operations look as if nobody serves them. A method that is called by
-  a name through `reflect`, tests, and code for another system.
+- **Go:** when a library calls what it was given, such as a handler. A library that looks for an interface of another library. What the
+  library of protobuf does with a message. A method that is called by a name through `reflect`, tests, and code for another system.
 - **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
@@ -147,7 +147,9 @@ with one after a `.` or a `/`, print one line, so that an extension parses no so
      "args": [{"text": "order.paid"}, {"name": "web.handle"}, {}]}
 
 `text` is a constant text, `name` is a function or a variable of a package, and `{}` is anything else. A function that is named and
-not called has no `args`. A reader without such calls ignores these names, as the one for Lean does.
+not called has no `args`. If it is kept and called from somewhere else, print that call too, from where it is and with its
+arguments: `s.publish("order.created", …)` is a call of `bus.Client.Publish` if the field `publish` can be that function.
+A reader without such calls ignores these names, as the one for Lean does.
 
 ## How Mitos runs a reader
 

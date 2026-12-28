@@ -55,6 +55,25 @@ def grpc : Suite where
       let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", "grpc"]; r.code? 0
       r.says ["YES: code checkout/cmd/checkout.main leads to operation mitos.status.v1.Status/Check in ", "checkout/cmd/checkout/main.go:26\n      "]
       let r ← p.run ["ask", "Status/Check", "--to", "checkout.main", "--use", "grpc"]; r.code? 0; r.says ["NO, given Go's type checker"]
+    -- A function that sends and is kept, asked from the code that calls it and from the operation.
+    let kept (name code : String) (act : CheckM Unit) : CheckM Unit := p.case name do
+      p.write "checkout/cmd/checkout/kept.go" ("package main\nimport (\n\t\"context\"\n\t\"example.test/contracts/gen/statusv1\"\n\t\"google.golang.org/grpc\"\n)\n" ++
+        "var _ context.Context\nvar _ statusv1.StatusClient\nvar _ grpc.CallOption\n" ++ code)
+      act
+    let sends : CheckM Unit := do
+      reaches (← p.answer 0 ["ask", "checkout.V.Run", "--use", "grpc"]) "operation:mitos.status.v1.Status/Check"
+      reaches (← p.answer 0 ["ask", "Status/Check", "--back", "--use", "grpc"]) "code:checkout/cmd/checkout.V.Run"
+    let invoke := "type V struct { f func(context.Context, string, any, any, ...grpc.CallOption) error }\nfunc New(c *grpc.ClientConn) V { return V{c.Invoke} }\n"
+    kept "a kept function that calls a client" ("type V struct { f func() }\nfunc New(c statusv1.StatusClient) V { return V{func() { c.Check(nil, nil) }} }\n" ++
+      "func (v V) Run() { v.f() }\n") sends
+    kept "a kept method of a client" ("type V struct { f func(context.Context, *statusv1.CheckRequest, ...grpc.CallOption) (*statusv1.CheckResponse, error) }\n" ++
+      "func New(c statusv1.StatusClient) V { return V{c.Check} }\nfunc (v V) Run() { v.f(nil, nil) }\n") sends
+    kept "a kept Invoke" (invoke ++ "func (v V) Run() { v.f(nil, \"/mitos.status.v1.Status/Check\", nil, nil) }\n") sends
+    kept "a kept NewStream" ("type V struct { f func(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) }\n" ++
+      "func New(c grpc.ClientConnInterface) V { return V{c.NewStream} }\nfunc (v V) Run() { v.f(nil, nil, \"/mitos.status.v1.Status/Check\") }\n") sends
+    kept "a kept Invoke for a computed operation" (invoke ++ "func (v V) Run(to string) { v.f(nil, to, nil, nil) }\n") do
+      let j ← p.answer 3 ["ask", "checkout.V.Run", "--use", "grpc"]
+      expect "it says why" ((← texts j "open_because").any (has · "sends an operation whose name is computed"))
     p.case "names" do
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
       r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]
