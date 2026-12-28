@@ -1,6 +1,6 @@
 module
 
-public import Cli.Ci
+public import Cli.Scripts
 public import Cli.Config
 
 public section
@@ -72,19 +72,35 @@ def Table.missing (t : Table) (uses : List Use) : List Use :=
   uses.foldl (init := []) (fun out u =>
     if t.covers u.command || out.any (·.command == u.command) then out else u :: out) |>.reverse
 
-/-- One check for each command of CI, and a build for each package that CI does not name. -/
-def Table.drafted (ps : List Package) (uses : List Use) : Table :=
+/-- The scripts that a check starts: those that its command names, and those that `reads` names without a pattern. -/
+def Check.scripts (fs : Files) (c : Check) : List String :=
+  ((c.run :: c.also).flatMap fun s => (pathsIn s).filterMap fun (p, part) => fs.find "" p part) ++ c.reads |>.filter fun f =>
+    scriptFile f && fs.all.contains f
+
+/-- The scripts of CI that no check knows, each with the first place that names it. `reach` is what the scripts of the
+checks name. -/
+def Table.unknown (t : Table) (s : Scripts) (reach : Std.HashSet String) : List (String × Spot) :=
+  s.found.filter fun (f, _) => !reach.contains f && !(t.ignore ++ t.checks.flatMap fun c => c.reads ++ c.builds).any (globMatch · f)
+
+/-- Commands that cannot be read, without those that the table says to ignore, by how they begin. -/
+def Table.unread (t : Table) (s : Scripts) : List (Spot × String) :=
+  s.unread.filter fun (_, c) => !t.ignore.any fun i => c == i || c.startsWith (i ++ " ")
+
+/-- One check for each command of CI, one for each script that a workflow runs, and a build for each package that CI does not name. -/
+def Table.drafted (ps : List Package) (uses : List Use) (s : Scripts) : Table :=
   let fromCi := (({} : Table).missing uses).map fun u =>
     let where_ := ((uses.filter (·.command == u.command)).map fun u => (u.file.splitOn "/").getLast!).eraseDups
     { run := u.command.show, when_ := "CI: " ++ ", ".intercalate where_
       package := u.command.dir, targets := u.command.targets : Check }
+  let scripts := (s.found.filter fun (_, at_) => ofCi at_.file).map fun (f, at_) =>
+    { run := f, when_ := s!"CI: {(at_.file.splitOn "/").getLast!}, with its own arguments" : Check }
   let others := ps.flatMap fun p =>
     let make (verb : String) : List Check :=
       let c : Command := ⟨p.dir, verb, []⟩
       if fromCi.any (·.run == c.show) then [] else
         [{ run := c.show, when_ := "no lake command in .github/ runs it", package := p.dir, targets := c.targets }]
     make "build" ++ if p.testDriver.isSome then make "test" else []
-  { checks := fromCi ++ others, draft := true }
+  { checks := fromCi ++ scripts ++ others, draft := true }
 
 def Table.toToml (t : Table) : String :=
   let q (s : String) := Lake.Toml.ppString s
@@ -95,9 +111,9 @@ def Table.toToml (t : Table) : String :=
     "# when     when CI runs it, in your words\n" ++
     "# pr       `pr = false` if no pull request runs it, such as a nightly check. It is then shown first\n" ++
     "# builds   patterns of Lean files that it compiles though no Lake target names them\n" ++
-    "# reads    patterns of other files that it reads, such as scripts and test data\n" ++
+    "# reads    patterns of other files that it reads, such as test data. A script in `run`, and what it names, is known\n" ++
     "# also     other CI commands that this check stands for\n\n" ++
-    "# Files that need no check, and CI commands that check nothing.\n" ++
+    "# Files that need no check, and CI commands and scripts that check nothing.\n" ++
     (if t.draft then "draft = true  # delete this line when a person has read the list. Until then no answer is complete.\n" else "") ++
     s!"skip = {list t.skip}\nignore = {list t.ignore}\n"
   head ++ String.join (t.checks.map fun c =>

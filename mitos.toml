@@ -7,6 +7,18 @@ skip = ["research_notes/", "LICENSE", ".gitignore", "**/.gitignore", ".gitattrib
 ignore = [
   "lake build LintLibraries",
   "lake --dir eval/score build acme/Models acme/Plugins",
+  # Programs that a script has just downloaded or built, and that check nothing of this repository by themselves.
+  "$tmp/elan-init",
+  "$prefix/bin/lean",
+  "$dest/go/bin/go",
+  "$tmp/actionlint",
+  "$work/oracle",
+  # The gate, under a name that `unit-runs.sh` sets. Its commands are listed below.
+  "$gate units ledger",
+  "$gate units shadow",
+  # The tests of the agent scripts, which `agent-tests.sh` finds by a pattern.
+  "python3 ${tests[i]}",
+  "bash ${tests[i]}",
 ]
 
 [[check]]
@@ -75,7 +87,7 @@ run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh lean-imports"
 when = "every pull request that changes Lean"
 package = "eval/score"
 targets = ["lean-imports"]
-reads = ["eval/oracle/leanimport/**", "eval/oracle/leanimpact/**", ".github/scripts/oracles.sh"]
+reads = ["eval/oracle/leanimport/**", "eval/oracle/leanimpact/**"]
 also = ["lake --dir eval/score exe lean-imports"]
 
 [[check]]
@@ -83,7 +95,7 @@ run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh trace-labels"
 when = "every pull request that changes Lean"
 package = "eval/score"
 targets = ["trace-labels"]
-reads = ["eval/oracle/trace/**", "run/*.tsv", ".github/scripts/oracles.sh"]
+reads = ["eval/oracle/trace/**", "run/*.tsv"]
 also = ["lake --dir eval/score exe trace-labels"]
 
 [[check]]
@@ -91,7 +103,7 @@ run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh diff"
 when = "every pull request that changes eval/diff or examples"
 package = "eval/diff"
 targets = ["@default", "@test"]
-reads = ["eval/diff/**", "examples/acme/Models/GoMod/**", "eval/oracle/testdata/upstream/GoMod/**", ".github/scripts/oracles.sh"]
+reads = ["eval/diff/**", "examples/acme/Models/GoMod/**", "eval/oracle/testdata/upstream/GoMod/**"]
 also = ["lake --dir eval/diff build", "lake --dir eval/diff test", "lake --dir eval/diff exe mitos-diff"]
 
 [[check]]
@@ -100,7 +112,7 @@ when = "every pull request that changes eval, gate or examples"
 package = "."
 targets = ["L4YAML"]
 builds = ["eval/oracle/*.lean", "eval/oracle/leandecl/*.lean", "eval/oracle/leanimport/*.lean"]
-reads = ["eval/oracle/**", "examples/acme/Models/**", ".github/scripts/oracles.sh"]
+reads = ["eval/oracle/**", "examples/acme/Models/**"]
 
 [[check]]
 run = "lake --dir eval/mutants test --wfail"
@@ -155,7 +167,7 @@ pr = false
 package = "eval/score"
 targets = ["scan-report"]
 builds = ["run/Product.lean"]
-reads = ["run/check-evidence.sh", "run/*.tsv", "examples/acme/**"]
+reads = ["run/*.tsv", "examples/acme/**"]
 also = ["lake --dir run exe mitos", "lake --dir eval/score exe scan-report"]
 
 [[check]]

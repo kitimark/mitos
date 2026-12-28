@@ -84,6 +84,7 @@ what Lean proved. `@[implemented_by]` and `@[extern]` can break the last one, an
 | Which file imports which | Lean (`lean --deps-json`), with no build | The answer is open |
 | What a build starts from | Lake's parser. A `lakefile.lean` is translated by `lake`, which runs it | The answer is open |
 | When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
+| Which scripts CI runs, and which files they name | A search of each `run:` step and of the scripts that it names, one after the other | A command whose name is in a variable, or a script that the table lacks, opens the answer |
 | What changed | Git | Error |
 | Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
 | Links of a project's own | Its extension, or `[[link]]`. A function that they name has to be one that the reader for Go has seen | The answer is open |
@@ -113,6 +114,7 @@ stored. Tests are not read, nor code for another system than the one it runs on,
 
 ## What it does not do
 
-- Follow a path that is only named in text. Use `rg`.
+- Follow a folder or a pattern that a script names, such as `cases/*`. A whole path is followed. One in a Markdown file is
+  shown apart, since no check follows from it.
 - Say that something is broken. It says what can be.
-- See a CI command of another kind, such as a script, unless the table has it. So `COMPLETE` is only as good as the table.
+- Read a script in another language than the shell. It is searched for paths, and one that starts Lake opens the answer.

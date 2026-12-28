@@ -53,6 +53,7 @@ structure Reply where
   reached : Nat
   needs : List Need
   stuck : List String
+  told : List (String × Spot)
 
 def reply (f : Facts) (passed : List String) : Option Reply := do
   let q := checksQuestion
@@ -76,7 +77,8 @@ def reply (f : Facts) (passed : List String) : Option Reply := do
   return { complete := a.complete, doubts, given, changed := f.changed.length, skipped := f.skipped
            reached := ((a.states.filter (·.point == "file")).map (·.vars)).eraseDups.length, needs
            -- Files that a check may read come before those that only import one.
-           stuck := (a.stuck q).flatMap (·.vars) |>.eraseDups }
+           stuck := (a.stuck q).flatMap (·.vars) |>.eraseDups
+           told := f.told }
 
 private def many (n : Nat) (one : String) : String := s!"{n} {one}{if n == 1 then "" else "s"}"
 
@@ -103,14 +105,16 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
     group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) reads
   let stuck := if r.stuck.isEmpty then [] else
     s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" :: cut limit (r.stuck.map ("  ! " ++ ·))
-  "\n".intercalate (verdict :: doubts ++ size :: stuck ++ needs ++
-    ["Follows imports, Lake targets and mitos.toml. It does not follow a path that is only named in text."])
+  let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
+  "\n".intercalate (verdict :: doubts ++ size :: stuck ++ needs ++ told ++
+    ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
 
 def Reply.json (r : Reply) : Lean.Json := .mkObj [
   ("complete", r.complete), ("open_because", .arr (r.doubts.map Lean.Json.str).toArray),
   ("given", .arr (r.given.map Lean.Json.str).toArray),
   ("changed", r.changed), ("skipped", r.skipped), ("importing_files", r.reached),
   ("no_check", .arr (r.stuck.map Lean.Json.str).toArray),
+  ("documents", .arr (r.told.map fun (f, s) => .mkObj [("names", f), ("at", s.text)]).toArray),
   ("checks", .arr (r.needs.map fun n => .mkObj [("run", n.run), ("when", n.when_), ("on_pull_request", n.pr), ("passed", n.passed),
     ("compiles", .arr (n.compiles.map Lean.Json.str).toArray), ("direct", .arr (n.direct.map Lean.Json.str).toArray)]).toArray)]
 

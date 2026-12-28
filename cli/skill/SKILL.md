@@ -27,8 +27,8 @@ Run the narrow checks first. If nearly every check is listed, build the changed 
 
 ## What it does not know
 
-- A CI script that is neither `lake` nor a program built by it, if `mitos.toml` does not list it. When a check matters, look at the nightly workflow too.
-- A file that only names a path in text, such as a script or a document. Use `rg` for those.
+- What a script does with a folder or a pattern, such as `cases/*`. Shell scripts that CI runs are followed, and a whole path in them counts. Documents that name a file are listed apart.
+- What a Python script runs. When a check matters, look at the nightly workflow too.
 - Whether the break is real. It says what can be affected. The build says what is.
 
 ## Who reaches what
@@ -49,11 +49,12 @@ mitos setup    # drafts mitos.toml from CI and installs this skill
 mitos doctor   # says what is not read, and which Lean files no check builds
 ```
 
-The draft lists each `lake` command of CI. Answers stay `OPEN` until you have read it and deleted `draft = true`. Improve it with what no tool can see:
+The draft lists each `lake` command and each script of CI. Answers stay `OPEN` until you have read it and deleted `draft = true`. Improve it with what no tool can see:
 
 - `when` and `pr`: say when CI runs it, and set `pr = false` if no pull request does.
 - `builds`: Lean files that a test compiles by itself, such as `tests/cases/**`.
-- `reads`: scripts and test data that a check reads.
+- `reads`: test data and other files that a check reads. A script in `run`, and each file that it names, is known.
+- `ignore`: commands and scripts of CI that check nothing. A command whose name is in a variable stays open until it is listed here.
 - `skip`: files that need no check, such as `docs/`.
 
 Run `mitos doctor` until it lists nothing that surprises you.
