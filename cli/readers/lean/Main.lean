@@ -26,6 +26,8 @@ structure Read where
   /-- Why it is not to be trusted. -/
   old : Option String
   text : String
+  /-- The hash of the text that it was built from. -/
+  of : String
 
 def rels : List String := ["states", "computes", "proves", "names"]
 
@@ -89,7 +91,7 @@ def load (root : String) (packages : List String) (path : String) : IO (Except S
     let some mod := mods.back? | return .error "is not built"
     let index ← Server.Ilean.load (base ++ ".ilean")
     let text ← IO.FS.readFile s!"{root}/{path}"
-    return .ok ⟨path, mod.1, index, if textHash text == h then none else some "changed since it was built", text⟩
+    return .ok ⟨path, mod.1, index, if textHash text == h then none else some "changed since it was built", text, h⟩
   catch e => return .error s!"cannot be read: {((toString e).take 200).copy}"
 
 /-- A command that Lean checks and forgets, such as `example` or `#guard`, by the line that it starts at. A name in
@@ -204,7 +206,11 @@ def main (args : List String) : IO Unit := do
       | none, some (p, l) => s!"{p}:{l}"
       | none, none => r.path
     let named := r.mod.constNames.foldl (init := (∅ : Std.HashSet Name)) fun s n => s.insert (known.owner n)
-    for n in named do say [("rel", "states"), ("name", shown n)]
+    let spans := Std.HashMap.ofList (ranges r.mod).toList
+    for n in named do
+      say ([("rel", ("states" : Json)), ("name", (shown n : Json))] ++ match spans[n]? with
+        | some d => [("file", (r.path : Json)), ("of", (r.of : Json)), ("first", (d.range.pos.line : Json)), ("last", (d.range.endPos.line : Json))]
+        | none => [])
     if let some o := old[r.index.module]? then
       let why := if o == r.path then s!"{o} changed since it was built" else s!"{r.path} was built before {o} changed"
       for rel in rels do

@@ -56,10 +56,11 @@ partial def checks (args : List String) : IO UInt32 := do
       for f in fs do
         unless known.contains f || !(← lines <$> sh "git" #["log", "-1", "--format=%h", "--", f] root).isEmpty do
           throw (.userError s!"{f} is not a file of this repository")
-      let fs ← if fs.isEmpty then changed root (← base.getDM (defaultBase root)) else pure fs
+      let base ← base.getDM (defaultBase root)
+      let fs ← if fs.isEmpty then changed root base else pure fs
       if fs.isEmpty then IO.println "Nothing changed."; return 0
       let facts ← gather root fs
-      let some r := reply facts (← passed root) | throw (.userError "the search did not pass its check")
+      let some r := reply facts (← passed root) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
       IO.println (if json then r.json.pretty else r.text (if all then 100000 else 10))
       return if r.complete then 0 else 3
   go args [] none false false

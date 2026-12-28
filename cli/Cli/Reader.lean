@@ -47,6 +47,14 @@ def readers : List Reader := [
 /-- Whether this file turns the reader on. -/
 def named (r : Reader) (f : String) : Bool := (f.splitOn "/").getLast! == r.file
 
+/-- The lines of a declaration, in the text with the hash `of` that the compiled file was made from. -/
+structure Span where
+  name : String
+  file : String
+  first : Nat
+  last : Nat
+  of : String
+
 /-- What a reader printed, in the terms of the ledger. -/
 structure Found where
   links : List Link := []
@@ -55,6 +63,7 @@ structure Found where
   calls : List Lean.Json := []
   /-- Each name that the reader has read, by a relation that has such names at its `from` end. -/
   names : List (String × String) := []
+  spans : List Span := []
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
@@ -72,6 +81,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut read := #[]
   let mut calls := #[]
   let mut names := #[]
+  let mut spans := #[]
   for l in lines text do
     let j ← Lean.Json.parse l
     if (j.getObjValAs? Bool "call").toOption == some true then
@@ -81,7 +91,10 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     let some unit := get "unit" | throw s!"a line has no unit: {l}"
     let some rel := get "rel" | throw s!"a line has no relation: {l}"
     unless rels.contains rel do throw s!"a line has an unknown relation: {l}"
-    if let some n := get "name" then names := names.push (rel, n)
+    if let some n := get "name" then
+      names := names.push (rel, n)
+      if let (some file, some of, .ok first, .ok last) := (get "file", get "of", j.getObjValAs? Nat "first", j.getObjValAs? Nat "last") then
+        spans := spans.push ⟨n, file, first, last, of⟩
     else if let some why := get "hole" then
       holes := holes.insert (unit, rel) (⟨(get "from").map ([·]), (get "to").map ([·]), why⟩ :: holes.getD (unit, rel) [])
     else if (j.getObjValAs? Bool "read").toOption == some true then read := read.push (unit, rel, (get "reader").getD name)
@@ -91,7 +104,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let reports := read.toList.map fun (u, rel, who) => ⟨u, rel, [who], .tool, (holes.getD (u, rel) []).reverse⟩
   for l in links do
     unless read.any fun (u, rel, _) => u == l.unit && rel == l.rel do throw s!"no line says that {l.rel} was read in {l.unit}"
-  return ⟨links.toList, reports, calls.toList, names.toList⟩
+  return ⟨links.toList, reports, calls.toList, names.toList, spans.toList⟩
 
 private def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "XDG_CACHE_HOME" then return d

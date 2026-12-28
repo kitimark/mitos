@@ -19,7 +19,7 @@ mitos run 'lake --dir eval/score build'   # run a check and remember that it pas
 
 1. **The first line is the verdict.** `COMPLETE` means that no check is missing, if the tools that it names are right. `OPEN` lists what is not known. Do not report an open answer as complete.
 2. **`NO PULL REQUEST RUNS THESE`** comes first because CI will not catch such a break before the merge. Run them, or tell the user that you did not.
-3. **`look first at`** names the affected files that a check compiles, those of its own package first. A break most likely shows there.
+3. **`look first at`** names files that use what changed, or may use it. A break most likely shows there. This needs a build. Without one, the answer says so and names all files that import a change. `Run them last` lists checks where no use was found. They can still break.
 4. **`[to run]`** has not passed on these exact files. `[passed]` has, through `mitos run`. Any edit makes a pass old.
 5. **`NO CHECK BUILDS OR READS`** lists changed files, and files that import them, that nothing would catch. Tell the user, or add the file to a check in `mitos.toml`.
 
