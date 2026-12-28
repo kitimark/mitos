@@ -13,6 +13,9 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Read | `rel`, `"read": true`, and if useful `reader` | "in this unit, each link of `rel` is above or under one of my holes" |
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
 
+The program is strict, since a line that it does not understand could be a lost link. These are errors: a link or a hole in a relation
+without its `read` line for that unit, a group that is described twice, and `of` with a group that no line before it describes.
+
 Without the line `read`, a relation counts as not read in that unit, and that opens the answer.
 
 ## Where a hole is
@@ -91,7 +94,11 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `names` | – | – | – | – | the source writes `two`, and the compiled file does not keep it |
 
 - **`uses`** says that one names the other. It does not say that a call happens. A function that is stored here and called
-  there is found here. Lean splits it, because a change to a proof goes no further than the proof.
+  there is found here, and the next point says how it is found there. Lean splits it, because a change to a proof goes no further than the proof.
+- **A call through a value** is the easy one to lose: `b.sync()` where `sync` is a field, or `f()` where `f` is a parameter. A reader that says
+  `read` for `uses` has to lead to each function that can be there, or give a hole ([#1769](https://github.com/kitimark/mitos/issues/1769)).
+  The one for TypeScript follows the place: `can-be` leads from the field, the property or the function with the parameter to what is put
+  there. What was in a list, or comes from a function that is itself handed on, is a hole that leads to each function that is used as a value.
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.
@@ -116,9 +123,10 @@ Print one for each place where a link can be that you did not print. These are t
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say
 it. Today these are:
 
-- **Go:** a server or a client of `connectrpc.com/connect`, so its operations look as if nobody serves them. A method that is called by
+- **Go:** a call through a field or a parameter that holds a function (#1769). A server or a client of `connectrpc.com/connect`, so its operations look as if nobody serves them. A method that is called by
   a name through `reflect`, tests, and code for another system.
-- **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A plain value that is taken from an
+- **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A function that a library returns and that the
+  library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name. A package in node_modules that was edited by hand. Tests are read like all other code.
 - **Lean:** a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 

@@ -104,7 +104,9 @@ export class Program {
       const o = this.names.of(node)[0];
       for (const p of node.properties) {
         const m = this.names.of(p)[0];
-        if (m !== o) this.out.link("uses", o, m, this.at(p));
+        if (m === o) continue;
+        this.out.link("uses", o, m, this.at(p));
+        this.out.loose.add(m);
       }
     }
     ts.forEachChild(node, (c) => this.contained(c));
@@ -117,7 +119,10 @@ export class Program {
     if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) return;
     if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) this.identifier(node, from);
     else if (ts.isElementAccessExpression(node)) this.element(node, from);
+    else if (isFunction(node) && node === bare(node)) this.literal(node, from);
     else if (ts.isObjectBindingPattern(node)) this.pattern(node, from);
+    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) this.assigned(node, from);
+    else if (ts.isJsxAttribute(node)) this.attribute(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
     ts.forEachChild(node, (c) => this.walk(c, from));
   }
@@ -164,6 +169,9 @@ export class Program {
         return;
       }
       this.refer(from, symbol, id);
+      // A parameter that is handed on is called by somebody too.
+      if (this.called(id) || ts.isJsxOpeningLikeElement(p) || symbol.declarations.some(ts.isParameter)) this.through(id, from);
+      else this.taken(symbol, id);
       if (this.called(id) && !local?.getSourceFile().isDeclarationFile && this.isAny(this.checker.getTypeAtLocation(id))) {
         this.unknown(from, [id.text], `${this.at(id)} calls ${id.text}, whose type is any`, true);
       }
@@ -187,6 +195,10 @@ export class Program {
     const s = this.checker.getSymbolAtLocation(node.name);
     if (s?.declarations?.length && !this.isImpl(node.expression)) this.refer(from, s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s, node.name);
     const calls = this.called(node);
+    // `f.call(x)` calls `f`.
+    if (calls && /^(call|apply|bind)$/.test(node.name.text) && this.callable(this.checker.getTypeAtLocation(node.expression))) this.through(node.expression, from);
+    if (calls) this.through(node, from);
+    else if (s) this.taken(s, node);
     if (s?.declarations?.length && !(calls && this.isAny(this.checker.getTypeAtLocation(node)))) return;
     const t = this.checker.getTypeAtLocation(node.expression);
     if (!s && !this.isAny(t) && !calls && this.checker.getStringIndexType?.(t)) return; // a value that somebody stored
@@ -202,6 +214,7 @@ export class Program {
   }
 
   computed(node, from, t, k, result, calls) {
+    if (calls && ts.isElementAccessExpression(node) && !this.isAny(t)) this.through(node, from);
     const keys = k.isUnion() ? k.types : [k];
     if (keys.every((x) => x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.Never))) {
       if (!this.isAny(t) || !calls) return;
@@ -251,6 +264,8 @@ export class Program {
     } else if (!ts.isIdentifier(f) && !ts.isPropertyAccessExpression(f) && !ts.isElementAccessExpression(f) && this.isAny(this.checker.getTypeAtLocation(f)) && f.kind !== ts.SyntaxKind.SuperKeyword) {
       this.unknown(from, undefined, `${this.at(node)} calls a value whose type is any`, true);
     }
+    if (ts.isCallExpression(node) || ts.isNewExpression(node)) this.passed(node, from);
+    if (!ts.isIdentifier(f) && !ts.isPropertyAccessExpression(f) && !ts.isElementAccessExpression(f)) this.through(f, from);
     if (ts.isCallExpression(node)) {
       servedBy(this, node, f, from);
       const t = this.checker.getTypeAtLocation(node);
@@ -267,6 +282,7 @@ export class Program {
   /** Whether running this declaration runs code: a function, a class, a variable of a module, or a member that holds a function. */
   isCode(d, s) {
     if (ts.isFunctionDeclaration(d) || ts.isClassLike(d) || ts.isMethodDeclaration(d) || ts.isMethodSignature(d) || ts.isAccessor(d) || ts.isEnumDeclaration(d) || ts.isExportAssignment(d)) return true;
+    if (ts.isParameter(d)) return ts.isParameterPropertyDeclaration(d, d.parent) && this.callable(this.checker.getTypeOfSymbol(s));
     if (ts.isVariableDeclaration(d) || ts.isBindingElement(d)) return this.names.of(d) !== this.names.of(d.parent);
     if (ts.isPropertyDeclaration(d) || ts.isPropertySignature(d) || ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d)) return this.callable(this.checker.getTypeOfSymbol(s));
     return false;
@@ -294,6 +310,155 @@ export class Program {
         if (sf.isDeclarationFile) this.madeFrom(to, d, symbol);
       }
     }
+  }
+
+  // A function that is a value. It is followed to where it is called by the place that it is put in: a field, a property of a
+  // type, or a parameter. Such a place has the name of the thing that it is in, and leads to each function that is put there.
+
+  /** The functions that an expression can be. If that is not plain, all that is named around it can be meant. */
+  functions(e, from) {
+    e = bare(e);
+    if (isFunction(e)) return this.names.of(e);
+    if (ts.isIdentifier(e) || ts.isPropertyAccessExpression(e)) {
+      const { symbol } = this.symbol(ts.isIdentifier(e) ? e : e.name);
+      const at = (symbol?.declarations ?? []).filter((d) => this.isCode(d, symbol));
+      if (at.length) return at.flatMap((d) => this.names.of(d));
+    }
+    return from;
+  }
+
+  /** A function without a name can be called wherever values are. One that goes right into a library stays there. */
+  literal(node, from) {
+    if (this.isOwn(node)) return;
+    const c = node.parent;
+    if (ts.isCallExpression(c) && c.expression !== node) {
+      const d = this.checker.getResolvedSignature(c)?.declaration;
+      if (d && this.names.inside(d.getSourceFile().fileName) === undefined) return;
+    }
+    for (const f of from) this.out.loose.add(f);
+  }
+
+  put(place, value, from) {
+    if (this.names.inside(place.getSourceFile().fileName) === undefined) return;
+    for (const a of this.names.of(place)) for (const b of this.functions(value, from)) if (a !== b) this.out.link("can-be", a, b, this.at(value));
+  }
+
+  /** `f(g)`: what `f` does with its parameter, it can do with `g`. */
+  passed(node, from) {
+    const d = this.checker.getResolvedSignature(node)?.declaration;
+    if (!d || ts.isJSDocSignature(d)) return;
+    for (const a of node.arguments ?? []) {
+      if (ts.isSpreadElement(a) || this.callable(this.checker.getTypeAtLocation(a))) this.put(d, a, from);
+    }
+  }
+
+  assigned(node, from) {
+    const l = bare(node.left);
+    if (!ts.isIdentifier(l) && !ts.isPropertyAccessExpression(l)) return;
+    if (!this.callable(this.checker.getTypeAtLocation(node.right))) return;
+    const { symbol } = this.symbol(ts.isIdentifier(l) ? l : l.name);
+    for (const d of symbol?.declarations ?? []) if (this.isCode(d, symbol)) this.put(d, node.right, from);
+  }
+
+  attribute(node, from) {
+    const value = node.initializer && ts.isJsxExpression(node.initializer) && node.initializer.expression;
+    if (!value || !this.callable(this.checker.getTypeAtLocation(value))) return;
+    const want = this.checker.getContextualType(node.parent);
+    const s = want && this.checker.getPropertyOfType(this.checker.getNonNullableType(want), node.name.getText());
+    for (const d of s?.declarations ?? []) this.put(d, value, from);
+  }
+
+  /** A function that is taken and not called here. Somebody else gives it its parameters. */
+  taken(symbol, node) {
+    if (ts.isJsxClosingElement(node.parent) || ts.isExportAssignment(node.parent)) return;
+    for (const op of operationOf(symbol)) this.out.taken.add(op);
+    for (const d of symbol.declarations ?? []) if (this.isCode(d, symbol)) for (const n of this.names.of(d)) this.out.taken.add(n);
+  }
+
+  /** A call through a value. It is followed, or it is a hole. */
+  through(e, from) {
+    const why = this.unfollowed(e, from, 8);
+    if (why) this.unknownValue(from, `${this.at(e)} calls ${bare(e).getText().replace(/\s+/g, " ").slice(0, 40)}, ${why}`);
+  }
+
+  unknownValue(from, why) { for (const f of from) this.out.value(f, why); }
+
+  /** Why nothing here says which function this is. */
+  unfollowed(e, from, depth) {
+    e = bare(e);
+    if (!e || !depth) return "and it is not followed so far";
+    if (isFunction(e) || ts.isClassExpression(e) || e.kind === ts.SyntaxKind.SuperKeyword || e.kind === ts.SyntaxKind.ImportKeyword || e.kind === ts.SyntaxKind.ThisKeyword) return undefined;
+    const t = this.checker.getTypeAtLocation(e);
+    if (this.isAny(t) || !this.callable(t)) return undefined; // the holes for `any` say it, or it is not called
+    const next = (x) => this.unfollowed(x, from, depth - 1);
+    if (ts.isConditionalExpression(e)) return next(e.whenTrue) ?? next(e.whenFalse);
+    if (ts.isBinaryExpression(e)) return next(e.left) ?? next(e.right);
+    if (ts.isAwaitExpression(e)) return next(e.expression);
+    if (ts.isCallExpression(e)) {
+      // The function that is called names what it returns.
+      const d = this.checker.getResolvedSignature(e)?.declaration;
+      if (d && this.names.inside(d.getSourceFile().fileName) !== undefined) return next(e.expression);
+      return this.foreign(t, from) ? undefined : "which a library returned";
+    }
+    if (ts.isPropertyAccessExpression(e)) {
+      const s = this.checker.getSymbolAtLocation(e.name);
+      return s?.declarations?.length || this.foreign(t, from) ? undefined : "and nothing declares it";
+    }
+    if (ts.isElementAccessExpression(e)) {
+      const s = this.checker.getSymbolAtLocation(e.argumentExpression);
+      return s?.declarations?.length || this.foreign(t, from) ? undefined : "which was stored under a key";
+    }
+    if (!ts.isIdentifier(e)) return this.foreign(t, from) ? undefined : "whose value is not followed";
+    const { symbol } = this.symbol(e);
+    for (const d of symbol?.declarations ?? []) {
+      const why = this.declared(d, symbol, t, from, next);
+      if (why) return why;
+    }
+    return undefined;
+  }
+
+  declared(d, symbol, t, from, next) {
+    if (ts.isParameter(d)) {
+      // Each call of a named function gives its parameters, if nobody else can call it.
+      const f = d.parent;
+      if (this.isOwn(f) && this.names.inside(f.getSourceFile().fileName) !== undefined) {
+        this.out.given.push({ unit: this.out.unit, names: this.names.of(f), why: `${this.at(d)} has the parameter ${symbol.name}, and its function is handed on, so nobody knows what it gets` });
+        return undefined;
+      }
+      return this.foreign(t, from) ? undefined : "a parameter of a function without a name";
+    }
+    if (ts.isBindingElement(d)) {
+      // `{ get }` names a property, and that is followed by itself.
+      if (ts.isObjectBindingPattern(d.parent) && !d.dotDotDotToken) return undefined;
+      return this.foreign(t, from) ? undefined : "which was taken out of a list";
+    }
+    if (!ts.isVariableDeclaration(d)) return undefined;
+    if (d.initializer) return next(d.initializer);
+    // What is put into a variable of a function is named in that function, unless a loop gives it.
+    return (ts.isForOfStatement(d.parent.parent) || ts.isForInStatement(d.parent.parent)) && !this.foreign(t, from) ? "which was taken out of a list" : undefined;
+  }
+
+  /** The function that a name stands for, and not one inside of it. */
+  isOwn(f) {
+    if (ts.isConstructorDeclaration(f)) return this.names.of(f.parent) !== this.names.of(f.parent.parent);
+    if (ts.isMethodDeclaration(f) || ts.isAccessor(f) || ts.isFunctionDeclaration(f)) return this.names.of(f) !== this.names.of(f.parent);
+    let p = f.parent;
+    while (bare(p) !== p) p = p.parent;
+    return isFunction(f) && (ts.isVariableDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p) || ts.isExportAssignment(p)) && this.names.of(p) !== this.names.of(p.parent);
+  }
+
+  /** The type itself says what is called: a function that a library made, or the very function of which this is the type. */
+  foreign(t, from) {
+    t = this.checker.getNonNullableType(t);
+    const parts = t.isUnionOrIntersection() ? t.types : [t];
+    return parts.every((x) => [...x.getCallSignatures(), ...x.getConstructSignatures()].every((s) => {
+      const d = s.declaration;
+      if (!d) return false;
+      if (this.names.inside(d.getSourceFile().fileName) === undefined) return true;
+      if (!d.body) return false;
+      for (const to of this.names.of(d)) this.link(from, "uses", to, d);
+      return true;
+    }));
   }
 
   /** `router.rpc(Service.method.get, f)` serves the operation that is described. */
@@ -366,13 +531,20 @@ export class Program {
           const code = ts.isMethodDeclaration(m) || ts.isMethodSignature(m) || ts.isAccessor(m) || (m.symbol && this.callable(this.checker.getTypeOfSymbol(m.symbol)));
           if (!code || ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static) continue;
           push(seen, name, { m, box });
-          if (ts.isClassDeclaration(n) && (m.body || isFunction(m.initializer))) push(having, name, { m, box });
+          if (ts.isClassDeclaration(n)) push(having, name, { m, box, to: this.names.of(m) });
+        }
+        for (const c of ts.isClassDeclaration(n) ? n.members.filter(ts.isConstructorDeclaration) : []) {
+          for (const m of c.parameters) {
+            if (ts.isParameterPropertyDeclaration(m, c) && ts.isIdentifier(m.name) && this.isCode(m, this.checker.getSymbolAtLocation(m.name))) push(having, m.name.text, { m, box, to: this.names.of(m) });
+          }
         }
       } else if (ts.isObjectLiteralExpression(n)) {
         const box = { node: n, literal: true };
         for (const m of n.properties) {
           const name = memberName(m.name);
-          if (name && (ts.isMethodDeclaration(m) || ts.isAccessor(m) || (ts.isPropertyAssignment(m) && isFunction(m.initializer)))) push(having, name, { m, box });
+          if (!name) continue;
+          if (ts.isMethodDeclaration(m) || ts.isAccessor(m)) push(having, name, { m, box, to: this.names.of(m) });
+          else if (this.callable(this.checker.getTypeOfSymbol(m.symbol))) push(having, name, { m, box, to: this.functions(m.initializer ?? m.name, this.names.of(m)) });
         }
       }
       ts.forEachChild(n, visit);
@@ -386,7 +558,11 @@ export class Program {
       for (const s of seen.get(name) ?? []) {
         for (const c of to) {
           if (c.box.node === s.box.node || !this.fits(c, s, name)) continue;
-          for (const a of this.names.of(s.m)) for (const b of this.names.of(c.m)) if (a !== b) this.out.link("can-be", a, b, this.at(c.m));
+          for (const a of this.names.of(s.m)) for (const b of c.to) {
+            if (a === b) continue;
+            this.out.link("can-be", a, b, this.at(c.m));
+            this.out.taken.add(b);
+          }
         }
       }
     }

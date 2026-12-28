@@ -90,6 +90,34 @@ export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport
       openFor j "imports @connectrpc/connect, which is not found. There is no node_modules, so install the packages first"
       discard <| must (p.dir / "web") "npm" #["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
       discard <| p.answer 0 opens
+    p.case "a function that is called through a value" do
+      p.write "web/src/value.ts" "export function sync() {}
+export function sent() {}
+export function shown() {}
+export function kept() {}
+export function listed() {}
+export class Disk { constructor(private go: () => void) {} flush() { this.go(); } }
+export const disk = () => new Disk(sync);
+export function each(f: () => void) { [1].forEach(f); }
+export const run = () => each(sent);
+type Props = { on: () => void };
+export function view(p: Props) { p.on(); }
+export const page = () => view({ on: shown });
+const pick = () => kept;
+export function chosen() { const f = pick(); f.call(null); }
+export function loop(all: Props[\"on\"][]) { for (const f of all) f(); }
+export const start = () => loop([listed]);
+export function loose(f: () => void) { f(); }
+export const table = [loose];\n"
+      -- A field, a parameter, a property and a result, from the caller and back.
+      for (caller, f) in [("Disk.flush", "sync"), ("value.each", "sent"), ("value.view", "shown"), ("value.chosen", "kept")] do
+        reaches (← p.answer 0 ["ask", caller]) s!"code:web/src/value.{f}"
+        reaches (← p.run ["ask", s!"value.{f}", "--back", "--json"] >>= fun r => IO.ofExcept (Lean.Json.parse r.out)) s!"code:web/src/{if caller == "Disk.flush" then "value." else ""}{caller}"
+      -- What nobody follows opens the answer at both ends, and no others.
+      openFor (← p.answer 3 ["ask", "value.loop"]) "web/src/value.ts:15 calls f, which was taken out of a list"
+      openFor (← p.answer 3 ["ask", "value.listed", "--back"]) "web/src/value.ts:15 calls f, which was taken out of a list"
+      openFor (← p.answer 3 ["ask", "value.loose"]) "web/src/value.ts:17 has the parameter f, and its function is handed on"
+      discard <| p.answer 0 ["ask", "OrderPage.heading", "--back"]
     p.case "the calls that an extension asks for" do
       p.write "web/src/track.ts" "export function send(topic: string, by: unknown, more?: unknown) {}\n"
       p.edit page "\nexport class" "import * as track from \"./track\";\nconst topic = \"seen\";\nexport function look() { track.send(topic, look, 1 + 1); }\n\nexport class"

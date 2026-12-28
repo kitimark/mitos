@@ -12,6 +12,7 @@ import { Names, memberName, posix } from "./names.mjs";
 import { Program } from "./code.mjs";
 
 const relations = ["uses", "can-be", "sends", "serves"];
+const sorted = (folders) => [...folders].filter(Boolean).sort();
 const lastPart = (name) => name.split("/").at(-1).split(".").at(-1);
 
 /** The lines of all units. Holes wait until every name is known, because they say which names they can lead to. */
@@ -24,6 +25,10 @@ class Out {
     this.outside = new Set(); // names of code that is not of the repository
     this.also = new Map(); // under which other names an export goes
     this.open = [];
+    this.taken = new Set(); // functions that are handed on, so that others call them
+    this.given = []; // parameters that are called
+    this.values = []; // calls of a value that is not followed
+    this.loose = new Set(); // whose code has functions without a name that go around as values
     this.operations = new Set();
   }
 
@@ -53,8 +58,15 @@ class Out {
   /** `outside` is the package that the name is from. */
   unknown(from, words, why, always, known, outside) { this.open.push({ unit: this.unit, from, words, why, always, known, outside }); }
 
+  /** A call of a value. It can be each function that is used as one. */
+  value(from, why) { this.values.push({ unit: this.unit, from, why }); }
+
   /** The holes that name a word, now that all names are there. */
   close() {
+    for (const { unit, names, why } of this.given) {
+      this.unit = unit;
+      for (const n of names) if (this.taken.has(n)) this.value(n, why);
+    }
     const last = new Map(); // names by their last part, and by the other names of an export
     const put = (word, name) => (last.get(word) ?? last.set(word, new Set()).get(word)).add(name);
     for (const n of this.names.keys()) put(lastPart(n), n);
@@ -68,9 +80,19 @@ class Out {
     const groups = new Map();
     const group = (words) => {
       const key = words ? words.join(" ") : "";
-      if (!groups.has(key)) groups.set(key, { group: words ? `TypeScript that is named ${words.length > 4 ? "one of " + words.length + " words, " + groups.size : words.join(" or ")}` : "TypeScript", under: [...folders].filter(Boolean).sort(), ...(words && { words }) });
+      if (!groups.has(key)) groups.set(key, { group: words ? `TypeScript that is named ${words.length > 4 ? "one of " + words.length + " words, " + groups.size : words.join(" or ")}` : "TypeScript", under: sorted(folders), ...(words && { words }) });
       return groups.get(key).group;
     };
+    const values = [...this.taken, ...this.loose];
+    const ops = values.filter((n) => this.operations.has(n));
+    if (this.values.length && values.length > ops.length) {
+      groups.set("values", { group: "functions that are used as values", under: sorted(folders), words: [...new Set(values.filter((n) => !this.operations.has(n)).map(lastPart))].sort() });
+    }
+    for (const { unit, from, why } of this.values) {
+      this.unit = unit;
+      this.hole("uses", from, why, { among: groups.has("values") ? "functions that are used as values" : group(undefined) });
+      for (const op of ops) this.hole("sends", from, why, { to: op });
+    }
     for (const { unit, from, words, why, always, known, outside } of this.open) {
       this.unit = unit;
       if (outside) {
