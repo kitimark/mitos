@@ -183,6 +183,32 @@ export const table = [loose];\n"
       let q ← c.project "plain" [("package.json", "{}\n"), ("lib/a.js", "exports.f = () => g();\nfunction g() {}\n")]
       let r ← q.run ["setup"]; r.code? 0; r.says ["1 file of JavaScript, ", "All of the TypeScript and JavaScript code could be read"]
       let r ← q.run ["ask", "a.g", "--back"]; r.code? 0 "a question without --use"; r.says ["lib/a.f"]
+    -- `sends` and `serves` of code that nobody knows count only where a client can be.
+    p.case "a word that is no library" do
+      let q ← c.project "word" [("mitos.toml", "use = [\"grpc\"]\n\n[[link]]\nrel = \"sends\"\nfrom = \"src/a.f\"\nto = \"p.S/M\"\nat = \"src/a.ts:3\"\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [] }, \"include\": [\"src\"] }\n"),
+        ("src/a.ts", "import { m } from \"./gone\";\nexport const kinds = [\"GRPCRoute\"];\nexport function f(): void { m(); }\n"),
+        ("docs/report.html", "<p>google.golang.org/grpc: a <script> tag was not escaped</p>\n")]
+      let sends := ["ask", "p.S/M", "--back"]
+      let r ← q.run sends; r.code? 0; r.says ["COMPLETE", "a.f"]
+      q.write "docs/report.html" "<p>google.golang.org/grpc</p><script>send()</script>\n"
+      let r ← q.run sends; r.code? 3 "a page with a script"; r.says ["OPEN", "gone"]
+      q.write "docs/report.html" "<p>nothing</p>\n"; q.write "package.json" "{ \"dependencies\": { \"nice-grpc\": \"2\" } }\n"
+      let r ← q.run sends; r.code? 3 "a package"; r.says ["OPEN", "gone"]
+
+    -- Go has a folder `util` too. Nothing in TypeScript leads there, and each name of TypeScript stays open.
+    p.case "a folder with Go and TypeScript" do
+      let q ← c.project "both" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.24\n"),
+        ("util/u.go", "package util\n\nfunc F() { G() }\n\nfunc G() {}\n"), ("web/embed.go", "package web\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" }, \"include\": [\"web\", \"util\"] }\n"),
+        ("util/b.ts", "export function g(): void {}\nexport const kept = [g];\n"),
+        ("web/top.ts", "export function t(): void {}\n"), ("web/src/low.ts", "export function l(): void {}\n"),
+        ("web/a.ts", "import \"gone-package\";\nimport { inspect } from \"util\";\ninspect(1);\nexport function f(x: any, k: string): void { x[k](); }\n")]
+      let back (n : String) := q.run ["ask", n, "--back"]
+      let r ← back "util.G"; r.code? 0 "Go"; r.says ["COMPLETE", "util.F"]
+      for n in ["util/b.g", "web/top.t", "web/src/low.l", "util.inspect"] do
+        let r ← back n; r.code? 3 n; r.says ["OPEN", "web/a.ts:4"]
+
     p.case "no Node" do
       let bin := c.tmp / "bin"
       IO.FS.createDirAll bin
@@ -199,6 +225,11 @@ export const table = [loose];\n"
       let r ← exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "doctor"]; r.code? 0 "doctor"
       r.says ["`node` does not run here", "No other answer depends on it", "All of the Go code could be read"]
       let r ← ask "app.show"; r.code? 1; r.says ["it is not known if anything is named app.show", "this needs `node`"]
+      q.write "docs/a.html" "<p>GRPC and grpc</p>\n"
+      let r ← ask "x.G"; r.code? 0 "a page without a script"
+      q.write "docs/a.html" "<p>grpc</p>\n<SCRIPT src=\"a.js\"></SCRIPT>\n"
+      let r ← ask "x.G"; r.code? 3 "a page with a script"
+      q.write "docs/a.html" ""
       q.write "package.json" "{ \"dependencies\": { \"@connectrpc/connect\": \"2\" } }\n"
       let r ← ask "x.G"; r.code? 3; r.says ["OPEN", "this needs `node`"]
 

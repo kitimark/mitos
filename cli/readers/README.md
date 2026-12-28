@@ -170,7 +170,7 @@ another function. A value of a package without types counts as code of that pack
 `Dog.prototype = Object.create(Animal.prototype)` give `can-be`. Mixins such as `Object.assign(X.prototype, …)` do not: the call is a hole.
 
 **When it runs.** If the repository has a `tsconfig.json` or a file of JavaScript, but not for one in `node_modules` or `testdata`. A program in Go can have a few such
-files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc` or `connectrpc`, the failure opens no answer: that code
+files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc` or `connectrpc` in small letters, the failure opens no answer: that code
 cannot lead to Go or come from it. `mitos doctor` says so, and how many files it read as JavaScript. Only a question about a name that is not found says that the reader failed. In the same case the reader prints no holes for
 `sends` and `serves`. A client that a private package hides, without one of the two words in a lock file, is not seen.
 

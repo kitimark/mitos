@@ -68,10 +68,15 @@ function readAsText(out: Out, root: string, files: readonly string[]): void {
   }
 }
 
-/** Whether a package, a lock file or a source names gRPC or Connect. `../../Cli/Reader.lean` asks the same. */
+/** Whether a package, a lock file or a source names gRPC or Connect. Packages have names in small letters, and `GRPCRoute` is none.
+ * A page runs only a script that has an end, so a report about other software counts for nothing. `../../Cli/Reader.lean` asks the same. */
 function carries(root: string, files: readonly string[]): boolean {
+  const names = (f: string): boolean => {
+    const text = fs.readFileSync(`${root}/${f}`, "utf8");
+    return /grpc|connectrpc/.test(text) && (!f.endsWith(".html") || /<\/script/i.test(text));
+  };
   return files.some((f) => /(\.([cm]?[jt]sx?|vue|svelte|astro|mdx|html)|(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock))$/.test(f) &&
-    fs.existsSync(`${root}/${f}`) && /grpc|connectrpc/i.test(fs.readFileSync(`${root}/${f}`, "utf8")));
+    fs.existsSync(`${root}/${f}`) && names(f));
 }
 
 function read(root: string, wants: string[]): Line[] {
@@ -83,6 +88,7 @@ function read(root: string, wants: string[]): Line[] {
   const inProject = new Set(projects.flatMap((p) => p.files));
   const out = new Out(wants);
   out.carries = carries(root, listed);
+  for (const f of listed) if (f.endsWith(".go")) for (let i = f.indexOf("/"); i >= 0; i = f.indexOf("/", i + 1)) out.withGo.add(f.slice(0, i));
   const done = new Set<string>();
   const built: { unit: string; file: Built }[] = [];
   /** Folders of projects whose templates can use the code. */
