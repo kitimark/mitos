@@ -15,6 +15,7 @@ mitos rules                             # whether the project's own rules hold
 The end of a name is enough. Leave out `--use` if `mitos.toml` has a `use` line.
 
 - Build a Lean project first. A file that is not built, or that changed since, opens the answer.
-- `OPEN` means that there can be more. Say so, and search the text for the rest.
+- It shows the definition and the line of each direct use, so do not open or search files for that.
+- `OPEN` means that there can be more. Say so. What is `found as text` is not proved: read those lines.
 - A line under another one is the next step. `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
 - For what `Further away` or `more` counts, ask about that step, or add `--all`.

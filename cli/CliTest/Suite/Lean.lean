@@ -30,7 +30,9 @@ theorem by_tactic (n : Nat) (h : n = 3) : n ≠ two := by simp [-two_eq, h]\n
 theorem by_rfl : two + 0 = 2 := by simp\n
 theorem says (b : Box) : b.size ≤ b.size := Nat.le_refl _\n
 theorem unfolds : two < 3 := by\n  simp only [sourced, two]\n  first | done | decide\n
-def big : Nat := two * 2\n
+/-- It is large.\nAnd two. -/\ndef big : Nat :=\n  two * 2\n
+def sized (b : Box) : Nat := b.size\n
+def bigger : Nat := big + 1\n\n/-- Its text does not name it. -/\ntheorem quiet : True :=\n  (fun _ => trivial) unfolds\n
 theorem parts (x : Option Nat) : near x = x.getD 0 := by unfold near; split <;> rfl\n\nend Toy\n")]
 
 /-- The relations of the links between two names. -/
@@ -64,6 +66,19 @@ def lean : Suite where
       let j ← p.answer 0 ["ask", "Toy.Box", "--back"]
       reaches j "declaration:Toy.box_eta"; reaches j "declaration:Toy.instReprBox"
       for made in ["Toy.Box.casesOn", "Toy.Box.rec", "Toy.instReprBox.repr"] do noReach j made
+    p.case "the code of an answer" do
+      let r ← p.run ["ask", "Toy.big", "--back"]
+      r.says ["pkg/src/Toy/Use.lean:21\n    def big : Nat :=\n      two * 2\ndeclaration Toy.big is reached by 1",
+        "  Toy.bigger  pkg/src/Toy/Use.lean:26\n      def bigger : Nat := big + 1"]
+      r.silent "It is large"
+      (← p.run ["ask", "Toy.two", "--back"]).says ["  Toy.big  pkg/src/Toy/Use.lean:22\n      two * 2", "Through them, ", "  Toy.bigger  pkg/src/Toy/Use.lean:26\n"]
+      -- Lean keeps no place for a use that is not written. Then it is the head, and not the comment above it.
+      (← p.run ["ask", "Toy.two", "--back"]).says ["  Toy.quiet  pkg/src/Toy/Use.lean:29\n      theorem quiet : True :="]
+      -- Only what a theorem says.
+      let r ← p.run ["ask", "Toy.unfolds"]
+      r.says ["    theorem unfolds : two < 3 := by\ndeclaration"]
+      let r ← p.run ["ask", "Toy.Box", "--back"]
+      r.says ["    structure Box where\n      size : Nat", "  Toy.sized  "]; r.silent "Toy.Box.size"; r.silent "Toy.Box.mk"
     p.case "with the wiring of another language beside it" do
       discard <| p.answer 0 ["ask", "Toy.big", "--use", "grpc"]
     p.case "a private name" do
@@ -90,7 +105,9 @@ def lean : Suite where
       let j ← p.answer 3 ["ask", "Toy.alone", "--back"]
       openFor j "cases/Late.lean is not built"; openFor j "cases/Later.lean is not built"
       let r ← p.run ["ask", "Toy.alone", "--back"]
-      r.says ["is not built [1 more like this]"]
+      r.says ["is not built [1 more like this]", "This is not proved:\n  cases/Late.lean:2  example : Toy.alone = 7 := rfl"]
+      let r ← p.run ["ask", "Toy.near", "--back"]
+      r.code? 3 "no text does not close an answer"; r.says ["OPEN", "No file that opens the answer has the word `near`"]
       expectEq "both are in the full answer" (((← p.run ["ask", "Toy.alone", "--back", "--all"]).out.splitOn "is not built").length) 3
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       -- What a built declaration uses does not depend on files that were not built.
@@ -119,6 +136,9 @@ def lean : Suite where
     p.case "a file that changed" do
       p.append "pkg/src/Toy/Base.lean" "\n-- later\n"
       openFor (← p.answer 3 ["ask", "Toy.alone", "--back"]) "pkg/src/Toy/Base.lean changed since it was built"
+      -- The compiled places are not those of the new text, so only the search in the text shows a line.
+      let r ← p.run ["ask", "Toy.alone", "--back"]
+      r.silent "    @[expose] def alone"; r.says ["This is not proved:\n  pkg/src/Toy/Base.lean:25  @[expose] def alone : Nat := 7"]
       openFor (← p.answer 3 ["ask", "Toy.big"]) "pkg/src/Toy/Use.lean was built before pkg/src/Toy/Base.lean changed"
     p.case "an example keeps no name for what it uses" do
       p.write "pkg/src/Toy/Side.lean" "def aside : Nat := 1\n"

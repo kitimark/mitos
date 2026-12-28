@@ -78,6 +78,11 @@ relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[n
 mitos ask Toy.two_eq --back --use lean   # each theorem and definition that rests on it, in every package
 ```
 
+The answer shows the definition, the line of each direct use, and the names of those that use it through others. If the
+source does not write the name, as with an instance or an inferred type, it is the head of the user. A part of a structure
+counts as the structure. If a file could not be followed, its lines with the same word are listed too, as text and
+not as proof. They never make an answer `COMPLETE`.
+
 The project has to be built. [The reader](readers/lean/Main.lean) takes the names from the compiled files, so a lemma that only a
 tactic used is there too. It is built once with the Lean of your project, since another Lean cannot read its files. In the JSON
 `rel` says how one uses the other: `states` in its type, `computes` in its value, `proves` in its proof, and `names` if only the

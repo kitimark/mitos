@@ -59,7 +59,7 @@ def uses : Suite where
       p.edit base "two : Nat := 2" "two : Nat := 1 + 1"
       expectEq "uses" (← using_ p) (some ["Top.lean", "Use.lean"])
       let r ← p.run ["checks"]
-      r.says ["2 of them use what changed.", "look first at pkg/Toy/Use.lean", "Run them last:\n[to run] ./Far.sh"]
+      r.says ["2 of them use what changed.\n  pkg/Toy/Top.lean:3  theorem top : True := (fun _ => trivial) less\n  pkg/Toy/Use.lean:3  theorem less", "look first at pkg/Toy/Use.lean", "Run them last:\n[to run] ./Far.sh"]
     p.case "a use in a proof goes no further" do
       p.edit base "  decide" "  exact Nat.lt_succ_self 2"
       expectEq "uses" (← using_ p) (some ["Use.lean"])

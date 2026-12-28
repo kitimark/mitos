@@ -62,6 +62,8 @@ structure Reply where
   told : List (String × Spot)
   /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
   uses : Nat × Nat × Option String
+  /-- The nearest uses, each with its line. -/
+  first : List String
 
 def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
   let q := checksQuestion
@@ -93,7 +95,8 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := 
            stuck := (a.stuck q).flatMap (·.vars) |>.eraseDups
            told := f.told
            uses := let fs := ((a.states.filter (·.point == "file")).filterMap (·.vars.head?)).eraseDups.filter (!changed.contains ·)
-             ((fs.filter u.using_.contains).length, (fs.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed) }
+             ((fs.filter u.using_.contains).length, (fs.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
+           first := u.first }
 
 private def many (n : Nat) (one : String) : String := s!"{n} {one}{if n == 1 then "" else "s"}"
 
@@ -167,7 +170,8 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
   let uses := match failed with
     | some why => if r.reached == 0 then [] else [s!"Who uses what changed is not known, so this follows imports alone: {why}."]
     | none => if r.reached == 0 then [] else if yes + maybe == 0 then ["None of them was found to use what changed."] else
-      [s!"{yes} of them use what changed" ++ if maybe == 0 then "." else s!", and of {maybe} more it is not known (not built, or a use that leaves no trace)."]
+      [s!"{yes} of them use what changed" ++ if maybe == 0 then "." else s!", and of {maybe} more it is not known (not built, or a use that leaves no trace)."] ++
+        r.first.map ("  " ++ ·)
   "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++
     ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
 

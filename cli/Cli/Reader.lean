@@ -55,6 +55,12 @@ structure Span where
   last : Nat
   of : String
 
+/-- As Lake makes it: line ends do not count. The reader for Lean has the same. -/
+def textHash (text : String) : String :=
+  let h := mixHash 1723 (hash (text.replace "\r\n" "\n"))
+  let digits := String.ofList (Nat.toDigits 16 h.toNat)
+  "".pushn '0' (16 - digits.length) ++ digits
+
 /-- What a reader printed, in the terms of the ledger. -/
 structure Found where
   links : List Link := []

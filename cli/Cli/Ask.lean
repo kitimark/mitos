@@ -1,6 +1,6 @@
 module
 
-public import Cli.Wired
+public import Cli.Code
 
 public section
 
@@ -47,13 +47,16 @@ private def nearest (ways : List (State × List State)) (room : Nat) : List Stat
     rest := rest.tail
   return (near.toList, rest.map (·.1))
 
-def Walked.text (w : Walked) (c : Config) (limit : Nat) : String :=
+def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :=
   let start := w.answer.start
   let into := w.into
   let main := (c.points.filter (·.main)).map (·.name)
+  let whole (s : State) : State := match s.vars with | [n] => { s with vars := [code.whole n] } | _ => s
+  let own := whole start
   let (shown, rest) := w.reached.partition fun s => main.contains s.point
   let head := if w.answer.complete then s!"COMPLETE, given {", ".intercalate w.given}." else "OPEN: there can be more than this."
   let count (ss : List State) := ", ".intercalate <| (ss.map (·.point)).eraseDups.map fun p => s!"{(ss.filter (·.point == p)).length} {p}"
+  let rest := (rest.map whole).eraseDups.filter fun s => s != own && s != start
   let size := s!"{w.start.1} {w.start.2} " ++ (if w.back then "is reached by " else "reaches ") ++
     (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ "."
   let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n then [s!"  … and {xs.length - n} more (--all)"] else []
@@ -82,13 +85,30 @@ def Walked.text (w : Walked) (c : Config) (limit : Nat) : String :=
   let gates := cut 4 (gates.map fun (s, n) => s!"  {n} through {(into[s]?).elim (s.vars.headD "") seen}")
   let further := if far.isEmpty then [] else s!"Further away, not shown (--all): {count far}. The first steps to them:" :: gates
   let rest := rest.filter (!nodes.contains ·)
+  -- Who uses a field of a structure uses the structure.
+  let first := w.answer.hops.foldl (init := (∅ : Std.HashMap State Hop)) fun m h =>
+    let to := whole h.after
+    if (h.before == start || whole h.before == start) && !m.contains to then m.insert to h else m
+  let (direct, through) := rest.partition first.contains
   let kinds := (rest.map (·.point)).eraseDups
   let stuck := if w.stuck.isEmpty then [] else
     s!"DEAD END, nothing here {if w.back then "leads to" else "follows"}:" :: cut limit (w.stuck.map fun (p, n) => s!"  ! {p} {n}")
-  "\n".intercalate <| head :: cut limit ((if limit > 1000 then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ size :: stuck ++
-    tree (nodes.size + 1) "  " start ++ further ++
-    (if shown.isEmpty || w.back || limit > 1000 then
-      cut limit (rest.map fun s => s!"  {if kinds.length > 1 then s.point ++ " " else ""}{(into[s]?).elim (s.vars.headD "") seen}") else [])
+  let kind (s : State) := if kinds.length > 1 then s.point ++ " " else ""
+  let all := limit > 1000
+  let list := if shown.isEmpty || w.back || all then
+      let left := limit - min limit direct.length
+      cut limit (direct.map fun s => s!"  {kind s}{s.vars.headD ""}  " ++
+        (first[s]?).elim "" fun h => code.use w.start.2 (h.after.vars.headD "") h.link.place) ++
+      if through.isEmpty then [] else if left == 0 then [s!"Through them, {through.length} more (--all)."] else
+        s!"Through them, {through.length} more:" :: cut left (through.map fun s => s!"  {kind s}{(into[s]?).elim (s.vars.headD "") seen}")
+    else []
+  let text := match code.text with
+    | none => []
+    | some [] => [s!"No file that opens the answer has the word `{lastPart w.start.2}` in another place of its text."]
+    | some ps => s!"Found as text in files that open the answer. This is not proved:" ::
+        cut (min limit 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
+  "\n".intercalate <| head :: cut limit ((if all then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ code.head w.start.2 ++ size :: stuck ++
+    tree (nodes.size + 1) "  " start ++ further ++ list ++ text
 
 def Walked.json (w : Walked) : Lean.Json :=
   let s (p : String × String) : Lean.Json := .mkObj [("kind", p.1), ("name", p.2)]
