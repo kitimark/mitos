@@ -143,8 +143,19 @@ export class Code {
     const isAny = this.p.isAny(this.checker.getTypeAtLocation(node));
     if (declared && !(calls && isAny)) return;
     if (!s && !isAny && !this.p.isAny(this.checker.getTypeAtLocation(expression))) return; // a value that somebody stored
-    this.p.unknown(from, { kind: "named", words: [name.text], how: calls ? "runs" : "takes" },
+    this.p.unknown(from, { kind: "named", words: [name.text], how: calls ? "runs" : this.isHandedOn(node) ? "hands on" : "takes" },
       `${this.p.at(name)} ${calls ? "calls" : "takes"} ${name.text} of a value whose type is any`);
+  }
+
+  /** Whether this value goes to somebody who can call it. Where a plain value is asked for, nobody can. */
+  private isHandedOn(node: ts.Expression): boolean {
+    const n = whole(node);
+    const p = n.parent;
+    const goes = ts.isCallExpression(p) || ts.isNewExpression(p) || ts.isReturnStatement(p) || ts.isArrowFunction(p) || ts.isPropertyAssignment(p) ||
+      ts.isArrayLiteralExpression(p) || ts.isJsxExpression(p) || (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.right === n);
+    if (!goes) return false;
+    const want = this.checker.getContextualType(node);
+    return want === undefined || (want.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0 || this.p.callable(want);
   }
 
   /** `x[key]` */

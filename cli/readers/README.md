@@ -43,6 +43,7 @@ A group says who is in it in one or more of these ways. A name has to pass all t
 | `in` | its file is one of these |
 | `words` | its last part is one of these |
 | `registered` | it was listed with `"registered": true`. With `words`, one of the two is enough |
+| `loosely` | with `"loosely": true`, `words` are compared without case, `_` and `$`. An operation needs that: for `ListAPIKeys` one generator of clients writes `listAPIKeys`, another one `listApiKeys` |
 | `of` | it is in this other group too |
 
 **If you are not sure, say more and not less.** A name that a group may have has to be in it. A name whose file nobody
@@ -127,7 +128,7 @@ it. Today these are:
   a name through `reflect`, tests, and code for another system.
 - **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
-  `any`, if no function has its name. A package in node_modules that was edited by hand. Tests are read like all other code.
+  `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
 - **Lean:** a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## The calls that an extension wants

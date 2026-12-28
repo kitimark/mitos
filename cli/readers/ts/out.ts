@@ -3,8 +3,6 @@ import type { Call, End, Group, Line, Relation, Unknown } from "./lines.js";
 
 export const lastPart = (name: string): string => name.split("/").at(-1)?.split(".").at(-1) ?? name;
 
-const upper = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
-const lower = (w: string): string => w.charAt(0).toLowerCase() + w.slice(1);
 const sorted = (xs: Iterable<string>): string[] => [...new Set(xs)].sort();
 
 /** The set that a map has for a key, made if it is not there. */
@@ -89,9 +87,9 @@ export class Out {
       groups.set(key, { group: label, under, words });
       return label;
     };
-    const operationsNamed = (words: string[]): string => {
-      const label = "operations: " + words.join(" ");
-      if (!groups.has(label)) groups.set(label, { group: label, words });
+    // Each generator of clients spells an operation in its own way: `ListAPIKeys` can be `listAPIKeys` or `listApiKeys`.
+    const operationsNamed = (label: string, words: string[]): string => {
+      if (!groups.has(label)) groups.set(label, { group: label, words, loosely: true });
       return label;
     };
 
@@ -121,8 +119,7 @@ export class Out {
           break;
         }
         case "operation in text": {
-          const group = "operations in the text of " + what.file;
-          groups.set(group, { group, words: this.operationWords(sorted(what.words)) });
+          const group = operationsNamed("operations in the text of " + what.file, sorted(what.words));
           for (const rel of ["sends", "serves"] as const) this.hole(rel, from, why, { among: group });
           break;
         }
@@ -134,26 +131,20 @@ export class Out {
         case "code named": {
           const words = sorted(what.words);
           if (!words.length) break;
-          if (what.kind === "named" && what.how === "takes" && !words.some((w) => byWord.has(w))) break;
+          const operations = (): string => operationsNamed("operations: " + words.join(" "), words);
+          if (what.kind === "named" && what.how !== "runs" && !words.some((w) => byWord.has(w))) {
+            if (what.how === "hands on") this.hole("sends", from, why, { among: operations() });
+            break;
+          }
           this.hole("uses", from, why, { among: named(words) });
           // An export can have another name where it is used.
           for (const w of words) for (const to of byWord.get(w) ?? []) if (lastPart(to) !== w) this.hole("uses", from, why, { to });
-          if (what.kind === "named") this.hole("sends", from, why, { among: operationsNamed(this.operationWords(words)) });
+          if (what.kind === "named") this.hole("sends", from, why, { among: operations() });
           break;
         }
       }
     }
     return [...groups.values()];
-  }
-
-  /** The last parts of the operations that a client has under one of these names: `getUser` for `GetUser`. */
-  private operationWords(words: string[]): string[] {
-    const all = words.flatMap((w) => [w, upper(w)]);
-    for (const op of this.operations) {
-      const member = lastPart(op).replace(/_+(\w)/g, (_, c: string) => c.toUpperCase());
-      if (words.includes(lower(member))) all.push(lastPart(op));
-    }
-    return sorted(all);
   }
 
   /** What all names start with. No link leads from TypeScript to the code of another language, but by an operation. */

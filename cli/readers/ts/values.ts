@@ -2,7 +2,7 @@
 // type, or a parameter. Such a place has the name of the thing that it is in, and leads to each function that is put there.
 // A call of a value that is not followed is a hole.
 import ts from "typescript";
-import { bare, isFunctionValue, type FunctionValue } from "./names.js";
+import { bare, isFunctionValue, memberName, type FunctionValue } from "./names.js";
 import type { Owner, Program } from "./program.js";
 import { operationsOf } from "./rpc.js";
 
@@ -58,10 +58,26 @@ export class Values {
 
   /** A call of a value. It is followed, or it is a hole. */
   called(value: ts.Expression, from: Owner): void {
+    for (const name of this.takenFrom(value)) this.p.unknown(from, { kind: "named", words: [name], how: "runs" }, `${this.p.at(value)} calls ${name} of a value whose type is any`);
     const why = this.unfollowed(value, from, 8);
     if (why === undefined) return;
     const text = bare(value).getText().replace(/\s+/g, " ").slice(0, 40);
     this.p.unknown(from, { kind: "value" }, `${this.p.at(value)} calls ${text}, ${why}`);
+  }
+
+  /** The members of an `any` that a variable holds: `f()` after `const f = client.get` or `const { get: f } = client`. */
+  private takenFrom(value: ts.Expression, depth = 8): string[] {
+    const e = bare(value);
+    const { checker } = this.p;
+    if (depth === 0 || !this.p.isAny(checker.getTypeAtLocation(e))) return [];
+    if (depth < 8 && ts.isPropertyAccessExpression(e)) return checker.getSymbolAtLocation(e.name)?.declarations?.length ? [] : [e.name.text];
+    if (ts.isConditionalExpression(e)) return [...this.takenFrom(e.whenTrue, depth - 1), ...this.takenFrom(e.whenFalse, depth - 1)];
+    if (ts.isBinaryExpression(e)) return [...this.takenFrom(e.left, depth - 1), ...this.takenFrom(e.right, depth - 1)];
+    if (!ts.isIdentifier(e)) return [];
+    return (this.p.meaning(e).symbol?.declarations ?? []).flatMap((d) => {
+      if (ts.isBindingElement(d)) return ts.isObjectBindingPattern(d.parent) && !d.dotDotDotToken ? (memberName(d.propertyName ?? d.name) ?? []) : [];
+      return ts.isVariableDeclaration(d) && d.initializer ? this.takenFrom(d.initializer, depth - 1) : [];
+    });
   }
 
   /** Why nothing says which function this is, or nothing if it is followed. */

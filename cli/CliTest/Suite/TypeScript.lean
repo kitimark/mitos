@@ -74,6 +74,33 @@ export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport
       openFor (← p.answer 3 heading) "web/src/page.ts:18 calls heading of a value whose type is any"
       -- It can only be something with this name.
       expectEq "another name is not touched" ((← texts (← p.answer 0 ["ask", "clientFor", "--back"]) "open_because")) []
+    p.case "an operation that a client calls by another spelling" do
+      -- No `.proto` file is read here, so only the row knows the operation. `@grpc/proto-loader` names it with lodash's camelCase.
+      p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"server/store.Find\"\nto = \"k.Keys/ListAPIKeys\"\n
+[[link]]\nrel = \"serves\"\nfrom = \"server/store.Find\"\nto = \"k.Keys/get_user\"\n
+[[link]]\nrel = \"serves\"\nfrom = \"server/store.Find\"\nto = \"k.Keys/toString\"\n"
+      p.write "web/src/keys.ts" "declare function load(p: string): any;
+const client = load(\"keys.proto\");
+export function listKeys() { return client.listApiKeys({}); }
+export function user() { const { getUser } = client; return getUser({}); }
+export function later() { const f = client.listApiKeys; return f({}); }
+export function text() { return client.toString$({}); }
+export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n"
+      let why (line name : String) := s!"web/src/keys.ts:{line} calls {name} of a value whose type is any"
+      let j ← p.answer 3 ["ask", "ListAPIKeys", "--back"]
+      openFor j (why "3" "listApiKeys"); openFor j (why "5" "listApiKeys")
+      openFor j "web/src/keys.ts:7 takes listApiKeys of a value whose type is any"
+      openFor (← p.answer 3 ["ask", "k.Keys/get_user", "--back"]) (why "4" "getUser")
+      openFor (← p.answer 3 ["ask", "k.Keys/toString", "--back"]) (why "6" "toString$")
+      openFor (← p.answer 3 ["ask", "keys.listKeys"]) (why "3" "listApiKeys")
+      let r ← p.run ["ask", "keys.listKeys", "--to", "ListAPIKeys"]
+      r.silent "NO"
+      -- Another operation is not meant.
+      discard <| p.answer 0 ["ask", "Orders/Get", "--back"]
+    p.case "a text that spells an operation in another way" do
+      p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"server/store.Find\"\nto = \"k.Keys/ListAPIKeys\"\n"
+      p.write "web/keys.vue" "<script>client.listApiKeys({})</script>\n"
+      openFor (← p.answer 3 ["ask", "ListAPIKeys", "--back"]) "web/keys.vue is not read, and its text has the name"
     p.case "an import that is not there" do
       p.edit page "\nexport class" "import { heading } from \"./gone\";\n\nexport class"
       p.edit page returned "return heading(title);"

@@ -18,8 +18,9 @@ export type Hole = { unit: string; rel: Relation; from?: string; hole: string } 
 /** In this unit, each link of this relation is printed or is under a hole. */
 export interface Read { unit: string; rel: Relation; reader: string; read: true }
 
-/** A set of names, for holes. A name has to be under one of the folders, and to end with one of the words. */
-export interface Group { group: string; under?: string[]; words?: string[] }
+/** A set of names, for holes. A name has to be under one of the folders, and to end with one of the words. `loosely` compares
+ * them without case, `_` and `$`. */
+export interface Group { group: string; under?: string[]; words?: string[]; loosely?: true }
 
 /** An argument of a call: a constant text, a function or a variable by its name, or neither. */
 export type Argument = { text: string } | { name: string } | Record<never, never>;
@@ -33,9 +34,9 @@ export type Line = Link | Name | Hole | Read | Group | Call;
 export type Unknown =
   /** Anything at all, such as `x[key]` of an `any`. */
   | { kind: "anything" }
-  /** Something with one of these names. `x.get()` runs it. `x.get` alone can be a plain value, so that one only
-   * matters if there is code with the name. */
-  | { kind: "named"; words: string[]; how: "runs" | "takes" }
+  /** Something with one of these names. `x.get()` runs it, and `f(x.get)` hands it on. `x.get` alone can be a plain value, so
+   * these two only matter if there is code with the name. An operation that is handed on is not known here, so it always matters. */
+  | { kind: "named"; words: string[]; how: "runs" | "hands on" | "takes" }
   /** Code of this repository with one of these names, as when the text of a file has them. It is no operation. */
   | { kind: "code named"; words: string[] }
   /** An operation that a client or a server in this file can mean, because its text has these words. */
