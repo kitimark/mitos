@@ -66,7 +66,7 @@ def Table.covers (t : Table) (c : Command) : Bool :=
   (t.ignore ++ t.checks.flatMap fun k => k.run :: k.also).any fun s => (commandsOf s).contains c
 
 /-- The CI commands that the table does not know, each with the first place that runs it. -/
-def Table.missing (t : Table) (uses : List Use) : List Use :=
+def Table.missing (t : Table) (uses : List Call) : List Call :=
   uses.foldl (init := []) (fun out u =>
     if t.covers u.command || out.any (·.command == u.command) then out else u :: out) |>.reverse
 
@@ -84,18 +84,22 @@ def Table.unknown (t : Table) (s : Scripts) (reach : Std.HashSet String) : List 
 def Table.unread (t : Table) (s : Scripts) : List (Spot × String) :=
   s.unread.filter fun (_, c) => !t.ignore.any fun i => c == i || c.startsWith (i ++ " ")
 
-/-- One check for each command of CI, one for each script that a workflow runs, and a build for each package that CI does not name. -/
-def Table.drafted (ps : List Package) (uses : List Use) (s : Scripts) : Table :=
-  let fromCi := (({} : Table).missing uses).map fun u =>
-    let where_ := ((uses.filter (·.command == u.command)).map fun u => (u.file.splitOn "/").getLast!).eraseDups
-    { run := u.command.show, when_ := "CI: " ++ ", ".intercalate where_
-      package := u.command.dir, targets := u.command.targets : Check }
-  let scripts := (s.found.filter fun (_, at_) => ofCi at_.file).map fun (f, at_) =>
-    { run := f, when_ := s!"CI: {(at_.file.splitOn "/").getLast!}, with its own arguments" : Check }
+/-- One check for each command of CI with its options and arguments, one for each start of a script by a workflow, and a build
+for each package that CI does not name. A command that is not whole is left out, and `missing` and `unknown` then name it. -/
+def Table.drafted (ps : List Package) (uses : List Call) (s : Scripts) : Table :=
+  let base (f : String) := (f.splitOn "/").getLast!
+  let rows (xs : List (String × String × Check)) : List Check :=
+    (unique (xs.map (·.1))).filterMap fun run => do
+      let mine := xs.filter (·.1 == run)
+      let (_, _, c) ← mine.head?
+      return { c with run, when_ := "CI: " ++ ", ".intercalate (unique (mine.map (·.2.1))) }
+  let fromCi := rows <| uses.filterMap fun u => u.text.map fun t =>
+    (t, base u.file, { run := t, package := u.command.dir, targets := u.command.targets })
+  let scripts := rows <| s.starts.map fun (_, at_, t) => (t, base at_.file, { run := t })
   let others := ps.flatMap fun p =>
     let make (verb : String) : List Check :=
       let c : Command := ⟨p.dir, verb, []⟩
-      if fromCi.any (·.run == c.show) then [] else
+      if uses.any (·.command == c) then [] else
         [{ run := c.show, when_ := "no lake command in .github/ runs it", package := p.dir, targets := c.targets }]
     make "build" ++ if p.testDriver.isSome then make "test" else []
   { checks := fromCi ++ scripts ++ others, draft := true }
@@ -115,6 +119,8 @@ def Table.toToml (t : Table) : String :=
     (if t.draft then "draft = true  # delete this line when a person has read the list. Until then no answer is complete.\n" else "") ++
     s!"skip = {list t.skip}\nignore = {list t.ignore}\n"
   head ++ String.join (t.checks.map fun c =>
-    s!"\n[[check]]\nrun = {q c.run}\nwhen = {q c.when_}\n{if c.pr then "" else "pr = false\n"}")
+    -- What the command says by itself is not written.
+    let package := if c.package == (((commandsOf c.run).head?.map (·.dir)).getD "") then "" else s!"package = {q c.package}\n"
+    s!"\n[[check]]\nrun = {q c.run}\nwhen = {q c.when_}\n{if c.pr then "" else "pr = false\n"}{package}")
 
 end Cli

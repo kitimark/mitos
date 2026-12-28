@@ -38,6 +38,11 @@ when the call ends or is cut off, and the same command again waits for them. Wha
 again. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
 If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
 
+`mitos setup` drafts each command of CI with its options, its arguments and the folder of its step (`working-directory` or `cd`),
+and what the inputs of `leanprover/lean-action` make it run. It never drafts a program without one of its arguments, since
+`lake exe mk_all` writes files and `lake exe mk_all --check` does not. If only CI knows an argument, as in `lake exe scan $MODE`,
+the command is no row of the draft, and `mitos doctor` names it.
+
 A build is left out if another check builds the same files at least as strictly. `lake build --wfail` stays next to `lake test`,
 because the tests pass with a warning. `-K` and `-R` have to be the same on both, and an option that `mitos` does not know, or a
 facet such as `Lib:docs`, keeps both.
@@ -219,5 +224,7 @@ stored. Tests are not read, nor code for another system than the one it runs on,
 
 - Follow a folder or a pattern that a script names, such as `cases/*`. A whole path is followed. One in a Markdown file is
   shown apart, since no check follows from it.
+- Draft a check that is no command of Lake and no script, such as `lake env lean a.lean` or a `grep` in a workflow. It does not name
+  them either, so compare the draft with the workflows. Variables that a step sets with `env:` are not in the draft.
 - Say that something is broken. It says what can be.
 - Read a script in another language than the shell. It is searched for paths, and one that starts Lake opens the answer.

@@ -33,7 +33,7 @@ structure Facts where
   headers : List Header
   /-- Whether the project has a `mitos.toml`. -/
   written : Bool
-  missing : List Use
+  missing : List Call
   /-- Changed files that a document names, with the place. No check follows from that. -/
   told : List (String × Spot)
   /-- Changed files that need a check. -/
@@ -63,7 +63,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let all := (onDisk ++ asked).eraseDupsBy (· == ·)
   let has : FileSet := Std.HashSet.ofList all
   let packages ← readPackages root onDisk
-  let uses ← scanCi root onDisk packages
+  let uses ← callsOfCi root onDisk packages
   let tracked := Files.of onDisk
   let workflows := onDisk.filter ofCi
   let ci ← follow root tracked [] workflows
@@ -114,6 +114,9 @@ def gather (root : String) (asked : List String) : IO Facts := do
     packages.filterMap (fun p => p.bad.map fun e => hole s!"Lake could not read {p.label}: {e}") ++
     work.flatMap (fun (c, b) => b.unknown.map fun n => holeOf c.run s!"`{c.run}` names {n}, which no lakefile defines") ++
     missing.map (fun u => holeOf u.command.show s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list") ++
+    -- A person who reads the draft has to see what it lacks.
+    (if table.draft then (({} : Table).missing (uses.filter (·.text.isNone))).filter (fun u => !missing.any (·.command == u.command)) else []).map (fun u =>
+      holeOf u.command.show s!"{u.file}:{u.line} runs `{u.command.show}` in a way that `mitos setup` cannot draft") ++
     (table.unknown ci known).map (fun (f, at_) => holeOf f s!"{at_.text} names the script {f}, which no check in mitos.toml runs or reads") ++
     (table.unread ci).map fun (at_, c) => hole s!"{at_.text} runs `{(c.take 60).copy}`, which cannot be read"
   let parts : List Part := units.flatMap fun u =>

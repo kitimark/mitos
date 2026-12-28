@@ -66,10 +66,10 @@ private def reach (p : Project) : CheckM Unit := do
     let r ← exec p.dir "env" #["PATH=/usr/bin:/bin", p.mitos.toString, "checks", "a/A/Base.lean"]
     r.code? 1; r.says ["this needs `lean`", "Install Lean"]
   p.case "a build that another check contains is named once" do
-    let row (pr : String) := s!"\n[[check]]\nrun = \"lake --dir a build A Extra\"\nwhen = \"often\"\n{pr}"
+    let row (pr : String) := s!"\n[[check]]\nrun = \"lake --dir a build A Extra --wfail\"\nwhen = \"often\"\n{pr}"
     p.append "mitos.toml" (row "")
     let r ← p.run ["checks", "a/A/Base.lean"]
-    r.says ["[to run] lake --dir a build A Extra\n", "Left out, because a check above compiles the same files: [to run] lake --dir a build"]
+    r.says ["[to run] lake --dir a build A Extra --wfail\n", "Left out, because a check above compiles the same files: [to run] lake --dir a build"]
     let rs ← runs (← p.answer 0 ["checks", "a/A/Base.lean"])
     expectEq "the JSON has both" (rs.filter (·.startsWith "lake --dir a build")).length 2
     p.edit "mitos.toml" (row "") (row "pr = false\n")
@@ -77,7 +77,7 @@ private def reach (p : Project) : CheckM Unit := do
   p.case "a package without default targets builds nothing" do
     p.edit "a/lakefile.toml" "defaultTargets = [\"A\"]\n" ""
     let rs ← runs (← p.answer 0 ["checks", "a/A.lean"])
-    expect "no build of a" (!rs.contains "lake --dir a build") s!"{rs}"
+    expect "no build of a" (!rs.any (·.startsWith "lake --dir a build")) s!"{rs}"
   p.case "a file that no check builds" do
     let j ← p.answer 0 ["checks", "a/A/Lost.lean", "cases/one/Case.lean", "docs/x.md"]
     expectEq "named" ((← texts j "no_check").mergeSort) ["a/A/Lost.lean", "cases/one/Case.lean"]
@@ -165,7 +165,6 @@ private def passes (p : Project) : CheckM Unit := do
   p.case "a pass counts only for the same files" do
     let build := "lake --dir a build --wfail"
     let passed := do return ← flag (← check (← p.answer 0 ["checks", "a/A/Base.lean"]) build) "passed"
-    p.edit "mitos.toml" "run = \"lake --dir a build\"" s!"run = \"{build}\""
     expect "nothing passed yet" (!(← passed))
     (← p.run ["run", build]).code? 0 "a run"
     expect "a pass" (← passed)
