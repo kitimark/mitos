@@ -147,6 +147,12 @@ def reachOf (imports : Array (Array Nat)) (start : Nat) : Std.HashSet Nat := Id.
         todo := j :: todo
   return seen
 
+/-- Lean keeps a `match`, a case split or a proof as a definition of its own, named after the first declaration that needs
+it. Another one with the same `match` uses it again, and that is no use of the first. -/
+def isShared : Name → Bool
+  | .str _ s => ["match_", "_sparseCasesOn_", "_proof_"].any fun k => s.startsWith k && (s.drop k.length).all fun c => c.isDigit || c == '_'
+  | _ => false
+
 /-- All that was read, and which name is where. Each file has a number, and those that were read come first. -/
 structure Project where
   reads : Array Read
@@ -163,6 +169,8 @@ structure Project where
   own : Std.HashSet Name
   /-- Two programs both have a `main`, and two packages can have more names in common. -/
   homes : Std.HashMap Name (Array Nat)
+  /-- What each part that declarations share uses itself. -/
+  shared : Std.HashMap Name (List Name)
 
 /-- A build is as old as the oldest one that it rests on. -/
 def oldOf (reads : Array Read) (compiledImports : Array (Array Nat)) : Std.HashMap Nat String := Id.run do
@@ -215,7 +223,10 @@ def Project.load (root : String) : IO Project := do
   for (r, i) in reads.zipIdx do
     own := own.insertMany r.mod.constNames
     for n in r.mod.constNames do homes := homes.insert n ((homes.getD n #[]).push i)
-  return { reads, bad, nodes, compiledImports, own, homes
+  let shared := reads.foldl (init := (∅ : Std.HashMap Name (List Name))) fun m r => r.mod.constants.foldl (init := m) fun m c =>
+    if !isShared c.name then m else
+      m.insert c.name (c.type.getUsedConstants ++ ((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]).toList
+  return { reads, bad, nodes, compiledImports, own, homes, shared
            imports := importsOf nodes, old := oldOf reads compiledImports, known := writtenIn reads }
 
 /-- Every file after what it imports. -/
