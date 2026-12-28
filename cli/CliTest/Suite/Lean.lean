@@ -30,7 +30,11 @@ theorem says (b : Box) : b.size ≤ b.size := Nat.le_refl _\n
 theorem unfolds : two < 3 := by\n  simp only [sourced, two]\n  first | done | decide\n
 /-- It is large.\nAnd two. -/\ndef big : Nat :=\n  two * 2\n
 def sized (b : Box) : Nat := b.size\n
-def bigger : Nat := big + 1\n\n/-- Its text does not name it. -/\ntheorem quiet : True :=\n  (fun _ => trivial) unfolds\n
+def bigger : Nat := big + 1\n\n/-- Its text does not name it. -/\ntheorem quiet : True :=\n  (fun _ => trivial) unfolds\n\ndef pick : Option Box → Nat\n  | some b => b.size\n  | none => 0\n
+def chosen (o : Option Box) : Nat := match o with\n  | some b => b.size + 1\n  | none => 1\n
+def picks : Nat := pick none\n\nstructure Crate where\n  box : Box\n
+def opened (c : Crate) : Nat := match c with\n  | ⟨⟨k⟩⟩ => k\n
+def openedToo (c : Crate) : Nat := match c with\n  | ⟨⟨k⟩⟩ => k + 1\n
 theorem parts (x : Option Nat) : near x = x.getD 0 := by unfold near; split <;> rfl\n\nend Toy\n")]
 
 /-- The relations of the links between two names. -/
@@ -77,6 +81,14 @@ def lean : Suite where
       r.says ["    theorem unfolds : two < 3 := by\ndeclaration"]
       let r ← p.run ["ask", "Toy.Box", "--back"]
       r.says ["    structure Box where\n      size : Nat", "  Toy.sized  "]; r.silent "Toy.Box.size"; r.silent "Toy.Box.mk"
+    p.case "a match that two declarations share" do
+      let r ← p.run ["ask", "Toy.pick", "--back"]
+      r.says ["is reached by 1", "  Toy.picks  "]; r.silent "Toy.chosen"
+      (← p.run ["ask", "Toy.Box", "--back"]).says ["  Toy.chosen  "]
+      -- Only the shared part looks into the box.
+      let j ← p.answer 0 ["ask", "Toy.openedToo"]
+      expect "the inner type" ((← ways j "Toy.openedToo" "Toy.Box") != [])
+      (← p.run ["ask", "Toy.opened", "--back"]).says ["is reached by nothing"]
     p.case "with the wiring of another language beside it" do
       discard <| p.answer 0 ["ask", "Toy.big", "--use", "grpc"]
     p.case "a private name" do

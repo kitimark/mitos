@@ -166,19 +166,35 @@ def Project.sayQuiet (p : Project) (u : File) (loose : Array (String × Nat)) (q
           ("hole", s!"{p.shown u n} is a simp theorem that holds by rfl, and simp leaves no trace of it")]
   return { byRfl, hushed }
 
+/-- What `c` uses, by relation. For a shared part of another declaration it is what that part uses. -/
+def Project.usesOf (p : Project) (c : ConstantInfo) : List (String × Name) := Id.run do
+  let value := match c with
+    | .thmInfo v => v.value.getUsedConstants.toList.map ("proves", ·)
+    | .defnInfo v => v.value.getUsedConstants.toList.map ("computes", ·)
+    | .opaqueInfo v => v.value.getUsedConstants.toList.map ("computes", ·)
+    | .inductInfo v => v.ctors.map ("states", ·)
+    | _ => []
+  let src := p.known.owner c.name
+  let mut out := #[]
+  let mut seen : Std.HashSet (String × Name) := {}
+  let mut todo := c.type.getUsedConstants.toList.map ("states", ·) ++ value
+  while !todo.isEmpty do
+    let (rel, d) :: rest := todo | break
+    todo := rest
+    if seen.contains (rel, d) then continue
+    seen := seen.insert (rel, d)
+    match p.shared[d]? with
+    | some parts => if p.known.owner d == src then out := out.push (rel, d) else todo := parts.map (rel, ·) ++ todo
+    | none => out := out.push (rel, d)
+  return out.toList
+
 /-- Who uses what: first what the compiled files say, then what only the source names. -/
 def Project.sayLinks (p : Project) (u : File) (w : Usages) : IO Unit := do
   let mut seen : Std.HashSet (Name × Name) := {}
   let mut linked : Std.HashSet (Name × Name × String) := {}
   for c in u.r.mod.constants do
     let src := p.known.owner c.name
-    let uses := (c.type.getUsedConstants.toList.map ("states", ·)) ++ match c with
-      | .thmInfo v => v.value.getUsedConstants.toList.map ("proves", ·)
-      | .defnInfo v => v.value.getUsedConstants.toList.map ("computes", ·)
-      | .opaqueInfo v => v.value.getUsedConstants.toList.map ("computes", ·)
-      | .inductInfo v => v.ctors.map ("states", ·)
-      | _ => []
-    for (rel, d) in uses do
+    for (rel, d) in p.usesOf c do
       if p.own.contains d then
         let dst := p.known.owner d
         if dst != src && !linked.contains (src, dst, rel) then
