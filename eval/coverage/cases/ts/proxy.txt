@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const p: { a: number } = new Proxy({ a: 1 }, { get() { target(); return 1 } })
+function start() { return p.a }
+start()
+== case
+form: a trap of a Proxy
+true: yes

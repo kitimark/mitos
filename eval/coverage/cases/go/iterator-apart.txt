@@ -1,0 +1,30 @@
+== a.go
+package main
+
+import (
+	"iter"
+)
+
+func all() iter.Seq[int] { return func(y func(int) bool) { y(1) } }
+
+func start() {
+	for range all() {
+		other()
+	}
+}
+
+func start2() {
+	for range all() {
+		target()
+	}
+}
+
+func other() {}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: two loops over one iterator that is given back
+true: no
+issue: #1942

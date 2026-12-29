@@ -1,0 +1,20 @@
+== a.go
+package main
+
+func do(f func()) { f() }
+
+func g(f func()) { do(func() { f() }) }
+
+func start() { g(other) }
+
+func start2() { g(target) }
+
+func other() {}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: two callers through a second helper
+true: no
+issue: #1942

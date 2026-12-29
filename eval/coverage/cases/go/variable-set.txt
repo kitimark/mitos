@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var f = func() {}
+
+func setup() { f = target }
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a variable that is set later
+true: yes

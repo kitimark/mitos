@@ -1,0 +1,20 @@
+== a.go
+package main
+
+import (
+	"iter"
+)
+
+func all() iter.Seq[int] { return func(y func(int) bool) { target(); y(1) } }
+
+func start() {
+	for range all() {
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a loop over an iterator that gets there
+true: yes

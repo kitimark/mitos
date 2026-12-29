@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import (
+	"reflect"
+)
+
+type S struct{}
+
+func (S) F() { target() }
+
+func start() { reflect.ValueOf(S{}).MethodByName("F").Call(nil) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method called by its name in a text
+true: yes

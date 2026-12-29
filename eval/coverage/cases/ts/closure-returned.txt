@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { mk()() }
+function mk() { return () => target() }
+start()
+== case
+form: a function that gives back a function
+true: yes

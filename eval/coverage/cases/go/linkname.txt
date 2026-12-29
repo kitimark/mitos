@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import _ "unsafe"
+
+//go:linkname g main.target
+func g()
+
+func start() { g() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== e.s
+== case
+form: go:linkname
+true: yes

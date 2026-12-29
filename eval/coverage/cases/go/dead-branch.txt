@@ -1,0 +1,15 @@
+== a.go
+package main
+
+func start() {
+	if false {
+		target()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: if false
+true: no

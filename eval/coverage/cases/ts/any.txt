@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+interface S { run(): void }
+let cur: S | undefined
+function setup() { const o: any = target; cur = { run: o } }
+function start() { cur?.run() }
+setup()
+start()
+== case
+form: a function through any
+true: yes
+issue: #1944

@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type S struct{}
+
+func (S) F() { target() }
+
+func start() { f := S{}.F; f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method as a value
+true: yes

@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import (
+	"fmt"
+)
+
+type S struct{}
+
+func (S) String() string { target(); return "" }
+
+func start() { _ = fmt.Sprint(S{}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: fmt calls String
+true: yes

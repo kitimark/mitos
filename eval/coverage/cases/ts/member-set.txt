@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+const o = { a: { f: () => {} } }
+function setup() { o.a = { f: target } }
+const s = { run: () => { o.a.f() } }
+function start() { s.run() }
+setup()
+start()
+== case
+form: a member that is set, one level down
+true: yes
+issue: #1944

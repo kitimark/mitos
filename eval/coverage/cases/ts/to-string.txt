@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { toString() { target(); return "" } }
+function start() { return `${new K()}` }
+start()
+== case
+form: a text of a value
+true: yes

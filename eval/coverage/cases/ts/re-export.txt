@@ -1,0 +1,12 @@
+== a.ts
+import { g } from "./b.ts"
+function target() { console.log("HIT") }
+function start() { g(target) }
+start()
+== b.ts
+export { h as g } from "./c.ts"
+== c.ts
+export function h(f: () => void) { f() }
+== case
+form: an export through another file
+true: yes

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { g(other) }
+export function start2() { g(target) }
+function other() {}
+function g(f: () => void) { f() }
+start()
+== case
+form: two callers of one helper
+true: no

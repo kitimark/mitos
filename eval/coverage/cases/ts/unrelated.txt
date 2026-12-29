@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() {}
+export function other() { target() }
+start()
+== case
+form: no call at all
+true: no

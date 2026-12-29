@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function start() { new S().f() }
+start()
+== case
+form: a method of a class
+true: yes

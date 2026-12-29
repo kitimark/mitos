@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { f() { target() } }
+class S extends B { f() {} }
+function start() { new S().f() }
+start()
+== case
+form: an override without super
+true: no
