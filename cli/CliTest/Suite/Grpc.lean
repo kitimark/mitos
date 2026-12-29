@@ -54,7 +54,7 @@ def grpc : Suite where
     p.case "whether one leads to the other" do
       let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", "grpc"]; r.code? 0
       r.says ["YES: code checkout/cmd/checkout.main leads to operation mitos.status.v1.Status/Check in ", "checkout/cmd/checkout/main.go:26\n      "]
-      let r ← p.run ["ask", "Status/Check", "--to", "checkout.main", "--use", "grpc"]; r.code? 0; r.says ["NO, given Go's type checker"]
+      let r ← p.run ["ask", "Status/Check", "--to", "checkout.main", "--use", "grpc"]; r.code? 0; r.says ["NO, given Go's type checker", "to code checkout/cmd/checkout.main, however far.\nThis is about calls. ", "A [[link]] in mitos.toml adds it."]
     -- A function that sends and is kept, asked from the code that calls it and from the operation.
     let kept (name code : String) (act : CheckM Unit) : CheckM Unit := p.case name do
       p.write "checkout/cmd/checkout/kept.go" ("package main\nimport (\n\t\"context\"\n\t\"example.test/contracts/gen/statusv1\"\n\t\"google.golang.org/grpc\"\n)\n" ++

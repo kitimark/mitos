@@ -17,6 +17,8 @@ The end of a name is enough. Leave out `--use` if `mitos.toml` has a `use` line.
 
 - Build a Lean project first. A file that is not built, or that changed since, opens the answer.
 - It shows the definition and the line of each direct use, so do not open or search files for that.
+- In Go and TypeScript, `COMPLETE` and `NO` are about calls. What goes through a queue, a log, a database or HTTP is not followed,
+  and nothing marks such a place. If the code writes to one, say so, and look for what reads it.
 - `OPEN` means that there can be more. Say so. What is `found as text` is not proved: read those lines.
 - For "does A reach B", ask with `--to`. Do not read a wide answer for it.
 - A line under another one is the next step. `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
