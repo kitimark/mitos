@@ -1,0 +1,5 @@
+do: echo 'def g : Nat := true' >> A.lean
+ask: mitos run
+says: PASSED
+truth: lake build
+exit: 1

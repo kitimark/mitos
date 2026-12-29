@@ -1,0 +1,9 @@
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: lake build
+      - run: timeout 60 $X
+        env:
+          X: bash t.sh

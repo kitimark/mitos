@@ -1,0 +1,5 @@
+ask: mitos checks A.lean
+says: COMPLETE
+lacks: t.sh
+truth: X="bash t.sh"; timeout 60 $X
+exit: 1

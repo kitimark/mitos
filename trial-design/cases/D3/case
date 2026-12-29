@@ -1,0 +1,5 @@
+do: lake build
+ask: mitos uses f.g --use lean
+says: Nothing uses
+truth: sed -i "s/where g/where h/" A.lean && lake build
+exit: 1

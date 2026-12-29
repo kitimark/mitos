@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Prototype of `mitos trial`: try mitos on private code next to the tools that you have, and share a wrong answer without the code.
+
+  mitos-trial start [<name>...]   copy the project, choose three questions, print what the agent does next
+  mitos-trial compare <trial>     where the two answers differ
+  mitos-trial form <trial>        write result.txt, the only text that is meant to be shared
+  mitos-trial check <case>        run a made-up case, and look for words that are not public
+  mitos-trial remove <trial>      delete all of it
+
+It sends nothing. It needs Git, Python 3 and mitos (MITOS=<path>, or on PATH). Questions are chosen in Go projects only.
+"""
+import os, random, re, shlex, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MITOS = os.environ.get("MITOS") or shutil.which("mitos") or "mitos"
+
+
+def die(text):
+    sys.exit(f"mitos-trial: {text}")
+
+
+def out(args, cwd=None, **kw):
+    try:
+        r = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+    except subprocess.TimeoutExpired:
+        return 124, "it did not end in time"
+    return r.returncode, r.stdout
+
+
+# ---- start ----------------------------------------------------------------------------------------------------------
+
+def quiet(trial, online=False):
+    """Everything that mitos and Go keep goes below the trial, and Go asks no server about the private modules."""
+    env = {"XDG_CACHE_HOME": f"{trial}/cache", "GOCACHE": f"{trial}/cache/go-build", "npm_config_cache": f"{trial}/cache/npm"}
+    return env if online else {**env, "GOPROXY": "off", "GOTOOLCHAIN": "local", "npm_config_offline": "true"}
+
+
+FUNC = re.compile(r"^func (?:\(\s*(?:\w+\s+)?\*?(\w+)[^)]*\)\s*)?(\w+)\s*[\[(]")
+
+
+def questions(code, n):
+    """Random functions of Go whose name is in three files or more, so that a search has something to sort out."""
+    files = [f for f in out(["git", "ls-files", "*.go"], code)[1].split("\n") if f and not f.endswith(("_test.go", ".pb.go")) and "vendor/" not in f]
+    words, found = {}, []
+    for f in files:
+        text = (code / f).read_text(errors="replace")
+        for w in set(re.findall(r"\w+", text)):
+            words[w] = words.get(w, 0) + 1
+        for i, l in enumerate(text.split("\n"), 1):
+            if m := FUNC.match(l):
+                found.append((".".join(x for x in m.groups() if x), f"{f}:{i}"))
+    good = [(q, at) for q, at in found if 3 <= words[q.split(".")[-1]] <= 40 and q not in ("main", "init")]
+    return random.SystemRandom().sample(good, min(n, len(good)))
+
+
+def start(names):
+    code, root = out(["git", "rev-parse", "--show-toplevel"])
+    if code:
+        die("this is not a Git repository")
+    root = Path(root.strip())
+    trial = Path(tempfile.mkdtemp(prefix="mitos-trial-"))  # only you can read it
+    for arm in ("text", "mitos", "judge"):
+        d = trial / arm / "code"
+        c, o = out(["git", "clone", "-q", "--no-hardlinks", str(root), str(d)])
+        if c:
+            die(o)
+        out(["git", "remote", "remove", "origin"], d)  # nobody pushes from here
+        for sub in out(["git", "ls-files", "-oi", "--exclude-standard", "--directory"], root)[1].split("\n"):
+            if sub.rstrip("/").split("/")[-1] in (".lake", "node_modules"):
+                shutil.copytree(root / sub, d / sub, symlinks=True)
+    # The readers are built on a made-up project, with the network. After that the private code is read without it.
+    made = trial / "cache" / "made-up"
+    made.mkdir(parents=True)
+    (made / "go.mod").write_text("module a\n\ngo 1.21\n")
+    (made / "a.go").write_text("package main\n\nfunc main() { f() }\n\nfunc f() {}\n")
+    (made / "a.js").write_text("function f() {}\n")
+    out(["git", "init", "-q"], made)
+    c, o = out([MITOS, "uses", "f", "--use", "grpc"], made, env={**os.environ, **quiet(trial, online=True)})
+    if "main" not in o:
+        die(f"mitos does not run here:\n{o}")
+    (trial / "bin").mkdir()
+    tool = trial / "bin" / "mitos"
+    tool.write_text("#!/bin/sh\n" + "".join(f"export {k}={shlex.quote(v)}\n" for k, v in quiet(trial).items()) +
+                    f'echo "$*" >> {trial}/calls.txt\nexec {shlex.quote(str(Path(shutil.which(MITOS) or MITOS).resolve()))} "$@"\n')
+    tool.chmod(0o755)
+    asked = [(n, "") for n in names] + questions(trial / "judge" / "code", max(0, 3 - len(names)))
+    qs = "\n".join(f"- Q{i}: `{q}`" + (f" ({at})" if at else "") for i, (q, at) in enumerate(asked, 1))
+    for arm in ("text", "mitos"):
+        brief = (HERE / f"{arm}.md").read_text() + (HERE / "question.md").read_text()
+        (trial / arm / "BRIEF.md").write_text(brief.replace("<arm>", str(trial / arm)).replace("<trial>", str(trial)).replace("<questions>", qs))
+    text = (HERE / "agent.md").read_text().replace("<trial>", str(trial)).replace("<tool>", str(Path(__file__).resolve())).replace("<questions>", qs)
+    (trial / "AGENT.md").write_text(text)
+    print(text + f"\nThis text is also in {trial}/AGENT.md, for an agent that did not start the trial itself.")
+
+
+# ---- compare --------------------------------------------------------------------------------------------------------
+
+def answers(trial, arm):
+    """`Q1 path/file.go Type.Method`, one line for each user."""
+    f = trial / arm / "answer.txt"
+    if not f.exists():
+        die(f"{f} is missing")
+    got = {}
+    for l in f.read_text().split("\n"):
+        ps = l.replace("*", "").replace("(", "").replace(")", "").replace("`", "").split()
+        if len(ps) >= 3 and re.fullmatch(r"Q\d+", ps[0]):
+            got.setdefault(ps[0], set()).add((ps[1].split(":")[0], ps[2]))
+    return got
+
+
+def seconds(trial, arm):
+    s, e = trial / arm / "start", trial / arm / "answer.txt"
+    return int(e.stat().st_mtime - s.stat().st_mtime) if s.exists() else 0
+
+
+def compare(trial):
+    a, b = answers(trial, "text"), answers(trial, "mitos")
+    for q in sorted(set(a) | set(b)):
+        x, y = a.get(q, set()), b.get(q, set())
+        print(f"{q}: both {len(x & y)}, only text {len(x - y)}, only mitos {len(y - x)}")
+        for who, only in (("text", x - y), ("mitos", y - x)):
+            for f, n in sorted(only):
+                print(f"  only {who:5} {f} {n}")
+    print(f"seconds: text {seconds(trial, 'text')}, mitos {seconds(trial, 'mitos')}")
+
+
+# ---- form -----------------------------------------------------------------------------------------------------------
+# Each field is a choice from a list in this file. There is no field for text, a number or a name of your own.
+
+ARM = ["right", "missing-some", "too-many", "missing-and-too-many", "no-answer"]
+FIELDS = {
+    "agent": ["claude-code", "codex", "antigravity", "cursor", "copilot", "gemini", "opencode", "other"],
+    "language": ["go", "lean", "typescript", "several", "other"],
+    "other-tools": ["search", "language-server", "ast-search", "several"],
+    "one.text": ARM, "one.mitos": ARM, "two.text": ARM, "two.mitos": ARM, "three.text": ARM, "three.mitos": ARM,
+    "time-with-mitos": ["under-half", "less", "about-the-same", "more", "over-double", "unknown"],
+    "tokens-with-mitos": ["under-half", "less", "about-the-same", "more", "over-double", "unknown"],
+    "keep-using-it": ["yes", "no", "unsure"],
+    "finding": ["none", "a-use-is-missing", "a-use-is-not-one", "wrong-no", "wrong-yes", "wrong-passed", "a-check-is-missing",
+                "input-ignored-silently", "open-without-need", "crash", "slow", "unclear"],
+    "mitos-said": ["complete", "open", "yes", "no", "passed", "failed", "error", "nothing"],
+    "decided-by": ["compiler", "run", "language-server", "reading", "nobody"],
+    "near": ["none", "interface", "embedded", "generic", "function-value", "closure", "method-value", "reflection", "generated-code",
+             "build-tag", "test-file", "several-modules", "ignored-file", "submodule", "tactic", "instance", "macro", "notation", "attribute",
+             "ci-script", "lakefile", "configuration", "unusual-name", "grpc", "same-name-twice", "edit-between-two-calls", "narrowed-question"],
+    "case": ["yes", "no"],
+}
+
+
+def form(trial):
+    f = trial / "form.txt"
+    if not f.exists():
+        f.write_text("# Choose one word in each line.\n" + "".join(f"{k}: {' | '.join(v)}\n" for k, v in FIELDS.items()))
+        return print(f"Choose one word in each line of {f}, then give the same command again.")
+    got = dict(l.split(":", 1) for l in f.read_text().split("\n") if ":" in l and not l.startswith("#"))
+    lines = []
+    for k, vs in FIELDS.items():
+        v = got.pop(k, "").strip()
+        if v not in vs:
+            die(f"{k} has to be one of: {', '.join(vs)}")  # the text that was there is not repeated
+        lines.append(f"{k}: {v}")
+    if got:
+        die("the form has a line that is no field")
+    version = os.environ.get("MITOS_RELEASE", "unknown")
+    if not re.fullmatch(r"cli-[0-9a-f]{12}|unknown", version):
+        die("MITOS_RELEASE is not the name of a release")
+    text = "\n".join([f"mitos: {version}"] + lines) + "\n"
+    case = trial / "case"
+    if lines[-1] == "case: yes":
+        if not check(case):
+            die("the case is not ready, so nothing was written")
+        for p in sorted(x for x in case.rglob("*") if x.is_file()):
+            text += f"\n== {p.relative_to(case)}\n{p.read_text().rstrip()}\n"
+    (trial / "result.txt").write_text(text)
+    print(f"{text}\nThis is all of {trial}/result.txt. Nothing was sent. Read it. If you want to share it, paste it into a new issue at\n"
+          "https://github.com/kitimark/mitos/issues. The issue shows your account, and an account can show an employer.")
+
+
+# ---- check ----------------------------------------------------------------------------------------------------------
+
+def public_words():
+    ws = set()
+    for l in (HERE / "words.txt").read_text().split("\n"):
+        if not l.startswith("#"):
+            ws |= set(l.split())
+    return ws
+
+
+def go_words(texts):
+    """The exported names of the standard packages that the case imports, from the list that comes with Go."""
+    imports = {i for t in texts for i in re.findall(r'"([a-z0-9/]+)"', t)}
+    c, root = out(["go", "env", "GOROOT"]) if imports and shutil.which("go") else (1, "")
+    ws = set()
+    if c == 0:
+        for f in Path(root.strip(), "api").glob("go1*.txt"):
+            for l in f.read_text().split("\n"):
+                m = re.match(r"pkg ([\w/]+)(?: \([^)]*\))?, (.*)", l)
+                if m and m[1] in imports:
+                    ws |= set(re.findall(r"\b[A-Z]\w*", m[2])) | set(m[1].split("/"))
+    return ws
+
+
+def strangers(case):
+    """Words that are neither made up in the agreed way (one letter, or one letter and one digit) nor on a public list."""
+    files = sorted(p for p in case.rglob("*") if p.is_file() or p.is_symlink())
+    bad, texts = [], {}
+    for p in files:
+        name = str(p.relative_to(case))
+        try:
+            if p.is_symlink():
+                raise ValueError
+            texts[name] = p.read_bytes().decode("ascii")
+        except ValueError:
+            bad.append((name, "is not a file of plain ASCII"))
+    if len(files) > 12 or sum(t.count("\n") + 1 for t in texts.values()) > 120 or any(len(l) > 160 for t in texts.values() for l in t.split("\n")):
+        bad.append((".", "is larger than 12 files, 120 lines or 160 letters in a line"))
+    words = public_words() | go_words(texts.values())
+    for name, t in [(".", "\n".join(texts))] + list(texts.items()):
+        for i, l in enumerate(t.split("\n"), 1):
+            if name.endswith("go.mod") and re.fullmatch(r"go 1\.\d\d(\.\d)?", l) or name == "lean-toolchain" and re.fullmatch(r"leanprover/lean4:v4\.\d+\.\d+", l):
+                continue
+            if re.search(r"(//|/\*|--\s|/-)", l) and not re.search(r"^(ask|do|truth):", l) or l.lstrip().startswith("#") and not l.startswith(("#!/", "#guard")):
+                bad.append((f"{name}:{i}", "has a comment"))
+            for w in re.findall(r"[A-Za-z0-9_]+", re.sub(r"\\n", " ", l)):
+                if not (re.fullmatch(r"[A-Za-z]\d?|\d{1,2}|_", w) or w in words):
+                    bad.append((f"{name}:{i}", f"has the word {w}"))
+    return bad
+
+
+def check(case):
+    """A case is a folder with a small made-up project and a file `case`:
+         do: <command>        zero or more, before the question
+         ask: mitos …         the question
+         says: <text>         what mitos prints and is wrong. `lacks: <text>` for what it leaves out
+         truth: <command>     what really happens, with `shows: <text>` or `exit: <number>`
+    """
+    if not (case / "case").is_file():
+        die(f"{case}/case is missing")
+    bad = strangers(case)
+    for at, why in bad:
+        print(f"[not public] {at} {why}")
+    rows = [tuple(x.strip() for x in l.split(":", 1)) for l in (case / "case").read_text().split("\n") if ":" in l]
+    have = {k for k, _ in rows}
+    if have - {"do", "ask", "says", "lacks", "truth", "shows", "exit"} or not {"ask", "truth"} <= have or not have & {"says", "lacks"} or not have & {"shows", "exit"}:
+        die("the file `case` needs ask, says or lacks, truth, and shows or exit")
+    ok = not bad
+    with tempfile.TemporaryDirectory(prefix="mitos-case-") as tmp:
+        d = Path(tmp) / "a"
+        shutil.copytree(case, d)
+        (d / "case").unlink()
+        (Path(tmp) / "bin").mkdir()
+        (Path(tmp) / "bin" / "mitos").symlink_to(Path(shutil.which(MITOS) or MITOS).resolve())
+        mine = quiet(case.resolve().parent) if (case.resolve().parent / "cache" / "made-up").is_dir() else {}
+        env = {**os.environ, **mine, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a"}
+        out(["bash", "-c", "git init -q -b main && git add -A && git commit -qm a"], d, env=env)
+        for k, v in rows:
+            if k in ("do", "ask", "truth"):
+                code, text = out(["bash", "-c", v], d, env=env, timeout=120)
+                print(f"$ {v}\n" + "\n".join("  " + l for l in text.rstrip().split("\n")[:25]) + f"\n  (exit {code})")
+            else:
+                good = {"says": lambda: v in text, "shows": lambda: v in text, "lacks": lambda: v not in text, "exit": lambda: v == str(code)}[k]()
+                print(f"[{'as said' if good else 'NOT SO'}] {k}: {v}")
+                ok = ok and good
+    print("READY: it runs, mitos is wrong, and each word is public or made up." if ok else "NOT READY")
+    return ok
+
+
+def main(args):
+    match args:
+        case ["start", *names]: start(names)
+        case ["compare", t]: compare(Path(t))
+        case ["form", t]: form(Path(t))
+        case ["check", c]: sys.exit(0 if check(Path(c)) else 1)
+        case ["remove", t]:
+            t = Path(t).resolve()
+            if not t.name.startswith("mitos-trial-") or not (t / "judge").is_dir():
+                die(f"{t} is not the folder of a trial")
+            subprocess.run(["chmod", "-R", "u+w", str(t)])  # Go makes its downloads read-only
+            shutil.rmtree(t)
+            print(f"deleted {t}")
+        case _: print(__doc__)
+
+
+main(sys.argv[1:])

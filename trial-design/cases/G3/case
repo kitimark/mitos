@@ -1,0 +1,5 @@
+ask: mitos ask a.S/F --use grpc
+says: COMPLETE
+lacks: T.F
+truth: go run .
+shows: main.T.F

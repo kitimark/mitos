@@ -1,0 +1,8 @@
+name = "a"
+defaultTargets = ["A"]
+lintDriver = "l"
+[[lean_lib]]
+name = "A"
+[[lean_exe]]
+name = "l"
+root = "L"

@@ -1,0 +1,5 @@
+do: lake build
+ask: mitos ask f --to t --use lean
+says: NO
+truth: sed -i s/3/4/ A.lean && lake build
+exit: 1

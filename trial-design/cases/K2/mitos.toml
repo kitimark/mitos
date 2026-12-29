@@ -1,0 +1,6 @@
+[[check]]
+run = "lake build"
+when = "push"
+[[check]]
+run = "lake build A; ./t.sh"
+when = "push"

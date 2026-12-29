@@ -1,0 +1,4 @@
+ask: mitos uses C.get
+says: failed
+truth: node a/a.ts
+exit: 0

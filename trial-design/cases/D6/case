@@ -1,0 +1,4 @@
+ask: mitos uses f --in b.go --use grpc
+says: in b.go:
+truth: git grep -c f b.go; sed s/func/x/ b.go | grep f
+exit: 1

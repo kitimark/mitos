@@ -1,0 +1,3 @@
+[[check]]
+run = "lake build"
+when = "push"

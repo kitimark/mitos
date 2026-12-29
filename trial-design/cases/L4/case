@@ -1,0 +1,5 @@
+do: lake build
+ask: mitos uses S --in B.lean --use lean
+says: OPEN
+truth: sed -i /import/d B.lean && lean B.lean
+exit: 0
