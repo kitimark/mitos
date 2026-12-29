@@ -1,0 +1,69 @@
+module
+
+public import Cli.Code
+public import Mitos.Leads
+
+public section
+
+/-!
+# `mitos ask A --to B`: whether one thing leads to another, and how
+-/
+
+namespace Cli
+open Mitos
+
+structure Led where
+  asked : String
+  goal : String
+  result : Leads
+  start : State
+  back : Bool
+
+/-- How one of `A` leads to one of `B`. A name with a `*` stands for all that it fits, also for names that nobody listed. -/
+def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : IO Led := do
+  let q : Query := { wires := w.config.wires }
+  let q := if back then q.flip else q
+  let more (name : String) (q : Query) : List Hole := if name.contains '*' then w.unlisted q else []
+  let (nearMore, farMore) := (more asked q, more goal q.flip)
+  let some r := leads w.graph q A B nearMore.isEmpty farMore.isEmpty | throw (.userError "the search did not pass its check")
+  let r := match r with | .unknown near far => .unknown (near ++ nearMore) (far ++ farMore) | r => r
+  -- The first step says where the way begins.
+  let start := match r with
+    | .way t steps => match steps.head? with
+      | some (u, l) => (A.find? fun s => q.wires.any fun x =>
+          x.rel == l.rel && x.source == s.point && x.target == u.point && l.near (if x.back then .dst else .src) == s.name).getD t
+      | none => t
+    | _ => A.headD ⟨"", asked⟩
+  -- The end of a name is enough in a question, so the answer says what it was.
+  let whole (name : String) : List State → String
+    | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
+    | _ => name
+  return { asked := whole asked A, goal := whole goal B, result := r, start, back }
+
+def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result with
+  | .way _ steps => codeOf root w.spans (steps.map (·.2.place.path))
+  | _ => pure {}
+
+def Led.exit (l : Led) : UInt32 := match l.result with | .unknown .. => 3 | _ => 0
+
+def Led.text (l : Led) (c : Code) (limit : Nat) : String :=
+  let cut (hs : List Hole) := let ls := alike (unique (hs.map (·.why))); (ls.take limit).map ("  ? " ++ ·) ++
+    if ls.length > limit then [s!"  … and {ls.length - limit} more (--all)"] else []
+  let backwards := if l.back then "backwards " else ""
+  "\n".intercalate <| match l.result with
+    | .way t steps => s!"YES: {l.start.point} {l.start.name} leads to {t.point} {t.name} in {many steps.length "step"}{if l.back then ", backwards" else ""}." ::
+        steps.map fun (s, k) => s!"  {s.name}  {k.place.text}" ++ (c.line k.place).elim "" ("\n      " ++ ·)
+    | .no given => ["NO" ++ givenText (unique (given.flatMap (·.who))), s!"No link leads {backwards}from {l.asked} to {l.goal}, however far."]
+    | .unknown near far => s!"OPEN: no way {backwards}from {l.asked} to {l.goal} is known, and there can be one." ::
+        "Not known after the start:" :: cut near ++ "Not known before the end:" :: cut far
+
+def Led.json (l : Led) : Lean.Json :=
+  let s (s : State) : Lean.Json := .mkObj [("kind", s.point), ("name", s.name)]
+  let strs (xs : List String) : Lean.Json := .arr ((unique xs).map Lean.Json.str).toArray
+  .mkObj <| ("complete", l.exit == 0) :: match l.result with
+    | .way t steps => [("leads", "yes"), ("start", s l.start), ("end", s t),
+        ("way", .arr (steps.map fun (u, k) => .mkObj [("rel", k.rel), ("to", s u), ("at", k.at_)]).toArray)]
+    | .no given => [("leads", "no"), ("given", strs (given.flatMap (·.who)))]
+    | .unknown near far => [("leads", "unknown"), ("open_because", strs ((near ++ far).map (·.why)))]
+
+end Cli

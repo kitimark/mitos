@@ -46,6 +46,25 @@ def written : Suite where
       expectEq "--all shows each" ((all.out.splitOn "\n").filter fun l => has l "mail " && has l " here").length 34
       all.silent "Further away"
       expectEq "the JSON has each" (((← reached (← p.answer 0 ["ask", "nightly"])).filter (has · "mail:")).length) 34
+    p.case "whether one thing leads to another" do
+      let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"{b} here\"\n"
+      p.append "mitos.toml" (link "backup" "far1" ++ link "nightly" "side" ++ link "side" "far2" ++ link "far2" "far3" ++ link "alone" "nightly")
+      let r ← p.run ["ask", "nightly", "--to", "far3"]; r.code? 0
+      r.says ["YES: job nightly leads to job far3 in 3 steps.\n  side  side here\n  far2  far2 here\n  far3  far3 here\n"]
+      let r ← p.run ["ask", "far3", "--to", "alone"]; r.code? 0; r.says ["NO, given mitos.toml.\nNo link leads from job far3 to job alone"]
+      let r ← p.run ["ask", "nightly", "--to", "far3", "--back"]; r.code? 0; r.says ["No link leads backwards from job nightly to job far3"]
+      let r ← p.run ["ask", "far3", "--to", "alone", "--back"]; r.code? 0; r.says ["YES: job far3 leads to job alone in 4 steps, backwards."]
+      let r ← p.run ["ask", "a*", "--to", "far*"]; r.code? 0; r.says ["YES: job alone leads to job far1 in 3 steps."]
+      let r ← p.run ["ask", "side", "--to", "side"]; r.code? 1; r.says ["the same thing"]
+      -- A pattern stands for the others, and one name cannot be at both ends of a question about many.
+      let r ← p.run ["ask", "far*", "--to", "far3"]; r.code? 0; r.says ["YES: job far2 leads to job far3 in 1 step."]
+      let r ← p.run ["ask", "far2", "--to", "far*"]; r.code? 0; r.says ["YES: job far2 leads to job far3 in 1 step."]
+      let r ← p.run ["ask", "far3", "--to", "far*"]; r.code? 0; r.says ["No link leads from job far3 to far*"]
+      let r ← p.run ["ask", "far*", "--to", "f*"]; r.code? 1; r.says ["far* and f* both have far"]
+      let r ← p.run ["ask", "side", "--to", "gone"]; r.code? 1; r.says ["nothing is named gone"]
+      let j ← p.answer 0 ["ask", "nightly", "--to", "far3"]
+      expectEq "leads" (← text j "leads") "yes"; expectEq "steps" (← items j "way").length 3
+      expectEq "leads not" (← text (← p.answer 0 ["ask", "far3", "--to", "alone"]) "leads") "no"
     p.case "a wrong key" do
       p.edit "mitos.toml" "\nat = " "\natt = "
       let r ← p.run ["ask", "nightly"]; r.code? 1; r.says ["unknown key att in a link"]

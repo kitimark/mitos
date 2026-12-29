@@ -111,7 +111,11 @@ def Project.sayNames (p : Project) (u : File) : IO Unit := do
   say [("rel", "states"), ("name", r.path), ("in", r.path)]
   if let some o := p.old[u.i]? then
     let why := if o == r.path then s!"{o} changed since it was built" else s!"{r.path} was built before {o} changed"
+    -- It can also have a name that it did not have when it was built.
+    let g := s!"names of {r.path}"
+    say [("group", g), ("in", .arr #[(r.path : Json)])]
     for rel in rels do
+      say [("rel", rel), ("from-among", g), ("hole", why)]
       say [("rel", rel), ("from", r.path), ("hole", why)]
       for n in u.named do say [("rel", rel), ("from", p.shown u n), ("hole", why)]
 

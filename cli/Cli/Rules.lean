@@ -40,7 +40,14 @@ def Wired.judge (w : Wired) (r : Rule) : IO Judged := do
         for x in a.reached.filter test do
           notes := notes.push (s.name ++ String.join ((a.answer.way x).map fun (t, l) => s!"\n      -> {t.name}  {l.at_}"))
       else notes := notes.push s!"{s.name} does not reach it"
-  return ⟨r, verdict, notes.toList⟩
+  -- A start with a `*` also stands for names that nobody listed. They do not lead to a target if all that does is known.
+  let q : Query := { wires := w.config.wires }
+  let more := if verdict == .holds && r.start.contains '*' then w.unlisted q else []
+  if more.isEmpty then return ⟨r, verdict, notes.toList⟩
+  if r.must.isEmpty && !targets.any (·.contains '*') then
+    let some b := ask w.graph q.flip goal.toList | throw (.userError "the search did not pass its check")
+    if b.complete then return ⟨r, .holds, []⟩
+  return ⟨r, .unknown, (unique (more.map (·.why))).map fun d => s!"not known if there are more of {r.start}: {d}"⟩
 
 def Judged.text (j : Judged) (limit : Nat) : String :=
   let mark := match j.verdict with | .holds => "[holds]" | .broken => "[BROKEN]" | .unknown => "[not known]"

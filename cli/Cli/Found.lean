@@ -85,14 +85,13 @@ def unique {α : Type} [BEq α] [Hashable α] (xs : List α) : List α :=
   (xs.foldl (init := ((∅ : Std.HashSet α), #[])) fun (seen, out) x =>
     if seen.contains x then (seen, out) else (seen.insert x, out.push x)).2.toList
 
-/-- A name whose file nobody listed could be in any group of files. -/
+/-- A name whose file nobody listed could be in any file, and be registered. It has the word that a text needs, or not. -/
 def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   match f.groups[group]? with
   | none => true
-  | some g => g.under.all (·.any (inFolder n)) && match f.homes[n]? with
-    | none => true
-    | some home => g.files.all (·.contains home) &&
-      (g.words.isNone && !g.registered || g.registered && f.registered.contains n || g.words.any (·.contains (lastPart n)))
+  | some g => let home := f.homes[n]?
+    g.under.all (·.any (inFolder n)) && home.all (fun h => g.files.all (·.contains h)) &&
+      (g.words.isNone && !g.registered || g.registered && (home.isNone || f.registered.contains n) || g.words.any (·.contains (lastPart n)))
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
@@ -132,7 +131,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       let under ← list "under"
       -- No name starts with one of these and then `.` or `/`, so the hole would open nothing.
       for f in under.getD [] do
-        if f == "" || f == "." || f.endsWith "/" then throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
+        if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' then throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
       groups := groups.insert (whole g) {
         under := under.toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
         registered := (j.getObjValAs? Bool "registered").toOption == some true, words := (← list "words").map Std.HashSet.ofList }
