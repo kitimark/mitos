@@ -47,7 +47,8 @@ A group says who is in it in one or more of these ways. A name has to pass all t
 | `under` | it starts with one of these folders and then `.` or `/`. An empty folder, `.` or one with a `/` at its end is an error |
 | `in` | its file is one of these |
 | `words` | its last part is one of these. An empty list has nobody |
-| `registered` | it was listed with `"registered": true`. With `words`, one of the two is enough |
+| `registered` | it was listed with `"registered": true`. With `words` or `names`, one of them is enough |
+| `names` | it is one of these. A name whose file nobody listed counts too |
 | `loosely` | with `"loosely": true`, `words` are compared without case, `_` and `$`. An operation needs that: for `ListAPIKeys` one generator of clients writes `listAPIKeys`, another one `listApiKeys` |
 | `of` | it is in this other group too |
 

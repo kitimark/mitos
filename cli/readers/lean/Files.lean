@@ -23,6 +23,8 @@ structure Read where
   /-- Why it is not to be trusted. -/
   old : Option String
   text : String
+  /-- The text without its comments. -/
+  code : String
   /-- The hash of the text that it was built from. -/
   of : String
 
@@ -78,50 +80,6 @@ unsafe def silentUnsafe (mod : ModuleData) : Array Name :=
 def packageOf (packages : List String) (path : String) : Option String :=
   packages.find? fun p => p == "" || path.startsWith (p ++ "/")
 
-def load (root : String) (packages : List String) (path : String) : IO (Except String Read) := do
-  let some package := packageOf packages path | return .error "is not built"
-  let (dir, rel) := if package == "" then (root, path) else (s!"{root}/{package}", (path.drop (package.length + 1)).copy)
-  let some (base, h) ← compiled dir rel | return .error "is not built"
-  try
-    let parts ← [".olean", ".olean.server", ".olean.private"].filterMapM fun e => do
-      let f := System.FilePath.mk (base ++ e)
-      return if ← f.pathExists then some f else none
-    let mods ← readModuleDataParts parts.toArray
-    let some mod := mods.back? | return .error "is not built"
-    let index ← Server.Ilean.load (base ++ ".ilean")
-    let text ← IO.FS.readFile s!"{root}/{path}"
-    return .ok ⟨path, package, mod.1, index, if textHash text == h then none else some "changed since it was built", text, h⟩
-  catch e => return .error s!"cannot be read: {((toString e).take 200).copy}"
-
-/-- The names that a source writes down, with file and line. The rest is made by Lean. -/
-abbrev Written := Std.HashMap Name (String × Nat)
-
-/-- A name that Lean made belongs to the written one that it is under: `f.match_1` is a part of `f`. Lean can make such a
-part private, also when `f` is not. -/
-def Written.owner (k : Written) (n : Name) : Name :=
-  ((up n).orElse fun _ => (privateToUserName? n).bind up).getD n
-where
-  up (m : Name) : Option Name :=
-    if k.contains m then some m else match m with
-      | .str p _ | .num p _ => up p
-      | .anonymous => none
-
-/-- What a file imports now, or `none` if that is not known. Lean does not compile a file with an error in its imports,
-so such a file uses nothing. It does compile one with a byte in a comment that is no UTF-8. -/
-def headerOf (file : String) : IO (Option (Array Name)) := do
-  let some bytes ← (some <$> IO.FS.readBinFile file) <|> pure none | return none
-  let text := (String.fromUTF8? bytes).getD (String.ofList (bytes.toList.map fun b => if b < 128 then Char.ofNat b.toNat else '?'))
-  if let some h ← (some <$> parseImports' text file) <|> pure none then return some (h.imports.map (·.module))
-  let (_, _, log) ← Parser.parseHeader (Parser.mkInputContext text file)
-  return if log.hasErrors then some #[] else none
-
-/-- A path from the folder `dir` of the repository, or `none` if it leaves the repository. -/
-def inRepo (root dir path : String) : Option String := do
-  let (dir, path) ← if path.startsWith "/" then (if path.startsWith (root ++ "/") then some ("", (path.drop root.length).copy) else none) else some (dir, path)
-  let parts ← ((dir ++ "/" ++ path).splitOn "/").foldlM (init := []) fun (up : List String) x =>
-    if x == "" || x == "." then some up else if x == ".." then (if up.isEmpty then none else some up.tail) else some (x :: up)
-  return "/".intercalate parts.reverse
-
 /-- A source without its comments, in the same lines. A comment leaves a space, and each `"` that is left starts or ends a
 text. A name in `«»` can have any of these signs in it. -/
 def bare (text : String) : String := Id.run do
@@ -175,6 +133,50 @@ def bare (text : String) : String := Id.run do
             quoted := some (if raw then some n else none)
     i := i + step
   return String.ofList out.toList
+
+def load (root : String) (packages : List String) (path : String) : IO (Except String Read) := do
+  let some package := packageOf packages path | return .error "is not built"
+  let (dir, rel) := if package == "" then (root, path) else (s!"{root}/{package}", (path.drop (package.length + 1)).copy)
+  let some (base, h) ← compiled dir rel | return .error "is not built"
+  try
+    let parts ← [".olean", ".olean.server", ".olean.private"].filterMapM fun e => do
+      let f := System.FilePath.mk (base ++ e)
+      return if ← f.pathExists then some f else none
+    let mods ← readModuleDataParts parts.toArray
+    let some mod := mods.back? | return .error "is not built"
+    let index ← Server.Ilean.load (base ++ ".ilean")
+    let text ← IO.FS.readFile s!"{root}/{path}"
+    return .ok ⟨path, package, mod.1, index, if textHash text == h then none else some "changed since it was built", text, bare text, h⟩
+  catch e => return .error s!"cannot be read: {((toString e).take 200).copy}"
+
+/-- The names that a source writes down, with file and line. The rest is made by Lean. -/
+abbrev Written := Std.HashMap Name (String × Nat)
+
+/-- A name that Lean made belongs to the written one that it is under: `f.match_1` is a part of `f`. Lean can make such a
+part private, also when `f` is not. -/
+def Written.owner (k : Written) (n : Name) : Name :=
+  ((up n).orElse fun _ => (privateToUserName? n).bind up).getD n
+where
+  up (m : Name) : Option Name :=
+    if k.contains m then some m else match m with
+      | .str p _ | .num p _ => up p
+      | .anonymous => none
+
+/-- What a file imports now, or `none` if that is not known. Lean does not compile a file with an error in its imports,
+so such a file uses nothing. It does compile one with a byte in a comment that is no UTF-8. -/
+def headerOf (file : String) : IO (Option (Array Name)) := do
+  let some bytes ← (some <$> IO.FS.readBinFile file) <|> pure none | return none
+  let text := (String.fromUTF8? bytes).getD (String.ofList (bytes.toList.map fun b => if b < 128 then Char.ofNat b.toNat else '?'))
+  if let some h ← (some <$> parseImports' text file) <|> pure none then return some (h.imports.map (·.module))
+  let (_, _, log) ← Parser.parseHeader (Parser.mkInputContext text file)
+  return if log.hasErrors then some #[] else none
+
+/-- A path from the folder `dir` of the repository, or `none` if it leaves the repository. -/
+def inRepo (root dir path : String) : Option String := do
+  let (dir, path) ← if path.startsWith "/" then (if path.startsWith (root ++ "/") then some ("", (path.drop root.length).copy) else none) else some (dir, path)
+  let parts ← ((dir ++ "/" ++ path).splitOn "/").foldlM (init := []) fun (up : List String) x =>
+    if x == "" || x == "." then some up else if x == ".." then (if up.isEmpty then none else some up.tail) else some (x :: up)
+  return "/".intercalate parts.reverse
 
 /-- What a package says about where its modules come from: whether it has a manifest, and folders of packages of this
 repository. `none` if one thing in it is not understood. -/
@@ -283,12 +285,15 @@ def reachOf (imports : Array (Array Nat)) (start : Nat) : Std.HashSet Nat := Id.
         todo := j :: todo
   return seen
 
-/-- The parts of each name in a command, without the dots. A text counts if one in the command has a `{`, because it can
-have code in it, as in `s!"{x}"`. -/
-def wordsOf (command : String) : List String :=
+/-- A command without its texts. If one of them has a `{`, all count, because it can have code in it, as in `s!"{x}"`. -/
+def codeOf (command : String) : String :=
   let parts := (command.splitOn "\"").zipIdx
   let code := parts.any fun (t, i) => i % 2 == 1 && t.contains '{'
-  let text := " ".intercalate ((parts.filter fun (_, i) => code || i % 2 == 0).map (·.1))
+  " ".intercalate ((parts.filter fun (_, i) => code || i % 2 == 0).map (·.1))
+
+/-- The parts of each name in a command, without the dots. -/
+def wordsOf (command : String) : List String :=
+  let text := codeOf command
   -- `!` and `'` can be in a name and cannot start one: `!done` is `done` after a sign.
   ((text.split fun c => !isIdRest c).toList.map fun w => (w.dropWhile fun c => !isIdFirst c && !c.isDigit).copy).filter (· != "")
 
@@ -314,54 +319,87 @@ def commandsOf (lines : Array String) : Array (Nat × String) := Id.run do
     if (l.splitOn "\"").length % 2 == 0 then quoted := !quoted
   return out
 
-/-- What a declaration quotes: a name such as `` `f ``, or each word if it quotes a syntax, which can be anything. -/
-def quotedIn (command : String) : List String :=
-  let parts := command.splitOn "`"
-  if (parts.drop 1).any (·.startsWith "(") || (command.splitOn "q(").length > 1 then wordsOf command
-  else (parts.drop 1).flatMap fun t => wordsOf (t.takeWhile fun c => isIdRest c || c == '.').copy
+/-- What a declaration quotes: a name such as `` `f ``, or each word of a syntax, which can be anything. -/
+def quotedIn (command : String) : List String := Id.run do
+  if !command.contains '`' && (command.splitOn "q(").length == 1 then return []
+  let parts := (((codeOf command).replace "q(" "`(").splitOn "`").drop 1
+  let mut out := []
+  -- The brackets that are still open in a quoted syntax. It can have others in it.
+  let mut depth := 0
+  for part in parts do
+    if depth == 0 && !part.startsWith "(" then out := wordsOf (part.takeWhile fun c => isIdRest c || c == '.').copy ++ out
+    else
+      let mut inside := ""
+      for c in part.toList do
+        if c == '(' then depth := depth + 1
+        if c == ')' then depth := depth - 1
+        inside := inside.push c
+        if depth == 0 then break
+      out := wordsOf inside ++ out
+  return out
 
 /-- The words of the commands of a source. -/
 def wordsIn (text : String) (which : String → Bool := fun _ => true) : List String :=
   (((commandsOf ((bare text).splitOn "\n").toArray).toList.map (·.2)).filter which).flatMap wordsOf
 
-/-- The name that a line at the margin declares, if it does nothing for a source that does not name it. An instance and
-a declaration with an attribute such as `simp` are not of this kind. -/
-def quietly (line : String) : Option String :=
-  match (line.splitOn " ").dropWhile ["private", "protected", "public", "noncomputable", "partial", "@[expose]", "@[inline]"].contains with
-  | kind :: name :: _ => if ["def", "abbrev", "theorem", "lemma", "structure", "inductive"].contains kind
-      then some (String.ofList (name.toList.takeWhile fun c => ![':', '(', '{', '['].contains c)) else none
-  | _ => none
+/-- The first word of a declaration behind its attributes and modifiers, such as `theorem`. -/
+def keywordOf (text : String) : String := Id.run do
+  let mut out := ""
+  let mut depth := 0
+  let mut before := ' '
+  for c in text.toList do
+    if depth > 0 then depth := if c == '[' then depth + 1 else if c == ']' then depth - 1 else depth
+    else if c == '[' && before == '@' then (depth, out) := (1, (out.dropEnd 1).copy)
+    else out := out.push c
+    before := c
+  let words := (out.split Char.isWhitespace).toList.map (·.copy)
+  return (words.dropWhile ["", "private", "protected", "public", "meta", "noncomputable", "partial", "unsafe", "nonrec"].contains).headD ""
 
-/-- Names that a source can use without writing them. The elaborator finds a name in three ways: the source writes it, it is
-in the type or the value of a name that it has already found, or something was registered for it. This gives the third:
+/-- The attributes in a list such as `simp, scoped grind =`, each with whether it is only for its own file. The ones in
+`to_additive (attr := simp)` count too. -/
+partial def attributesIn (list : String) : List (String × Bool) := Id.run do
+  let mut items := []
+  let mut item := ""
+  let mut depth := 0
+  for c in list.toList do
+    if "([{".contains c then depth := depth + 1
+    if ")]}".contains c then
+      if depth == 0 then break
+      depth := depth - 1
+    if c == ',' && depth == 0 then (items, item) := (item :: items, "") else item := item.push c
+  return (item :: items).flatMap fun a =>
+    let inner := ((a.splitOn "attr").drop 1).flatMap fun t =>
+      let t := t.trimAsciiStart.copy
+      if t.startsWith ":=" then attributesIn (t.drop 2).copy else []
+    let words := ((a.split Char.isWhitespace).toList.map (·.copy)).filter (· != "")
+    let name := (words.dropWhile ["local", "scoped"].contains).headD ""
+    -- `simp↓` and `grind!` are `simp` and `grind`.
+    if name == "" then inner else (String.ofList (name.toList.takeWhile fun c => !['!', '?', '↓', '↑', '←'].contains c), words.head? == some "local") :: inner
 
-- an instance, a declaration with an attribute, and one that an `attribute` command names,
-- what a macro, a notation or another command writes, and what is quoted for a tactic,
-- a part of a declaration, such as a field. `{ s with x := 1 }` uses the other fields.
+/-- Attributes for which the compiled files say when they act. `Project.patterns` reads that. -/
+def recorded : List String := ["simp", "grind", "instance", "ext", "refl", "csimp"]
 
-Each doubt counts as registered. -/
-def registeredIn (r : Read) (all : Array (Name × DeclarationRanges)) : List Name × List String := Id.run do
-  let lines := ((bare r.text).splitOn "\n").toArray
-  let mut names := []
-  let mut declares : Std.HashSet Nat := {}
-  for (n, d) in all do
-    let first := (List.range' d.range.pos.line (d.range.endPos.line + 1 - d.range.pos.line)).find? fun l => !(lines.getD (l - 1) "").trimAscii.isEmpty
-    let line := lines.getD (first.getD 1 - 1) ""
-    if let some l := first then declares := declares.insert l
-    match quietly line with
-    | some x =>
-      let u := toString ((privateToUserName? n).getD n)
-      unless u == x || u.endsWith ("." ++ x) do names := n :: names
-    | none => names := n :: names
-  -- What the other commands write, and what a declaration quotes.
-  let mut words := []
-  for (start, text) in commandsOf lines do
+/-- Attributes that do nothing for a source that does not name the declaration. What `simps` and others make has a place inside
+of the declaration, and an entry of its own if it is a `simp` theorem. -/
+def idle : List String := ["inline", "always_inline", "macro_inline", "noinline", "specialize", "nospecialize", "inherit_doc", "deprecated",
+  "expose", "no_expose", "reducible", "irreducible", "semireducible", "implicit_reducible", "instance_reducible", "nolint", "extern", "export",
+  "implemented_by", "never_extract", "pp_nodot", "coe", "simps", "to_additive", "mk_iff", "wikidata", "stacks"]
+
+/-- Attributes of `idle` that make other declarations. -/
+def makes : List String := ["simps", "to_additive"]
+
+/-- The words of commands that can register a name for Lean, such as `attribute` or `notation`. A command that starts inside of a
+declaration is a part of it. -/
+def loudWords (lines : Array String) (declares : Std.HashSet Nat) : List String :=
+  (commandsOf lines).toList.flatMap fun (start, text) =>
     let word := (((text.splitOn "\n").headD "").splitOn " ").headD ""
-    if declares.contains start then words := quotedIn text ++ words
-    else unless ["", "example", "instance", "open", "namespace", "section", "end", "variable", "universe", "import", "module",
-        "public", "set_option", "export", "#guard", "#eval", "#check", "#print", "#reduce", "#synth", "#guard_msgs"].contains word do
-      words := wordsOf text ++ words
-  return (names, words)
+    -- It can stand behind `open A in`, or inside of a namespace.
+    let attributes := ((text.splitOn "attribute").drop 1).filterMap fun t => (t.trimAsciiStart.dropPrefix? "[").map fun t => attributesIn t.copy
+    let quiet := (["", "attribute", "example", "instance", "open", "namespace", "section", "end", "variable", "universe", "import", "module", "public",
+      "set_option", "export", "omit", "include", "mutual", "termination_by", "decreasing_by", "grind_pattern", "#guard", "#eval", "#check", "#print",
+      "#reduce", "#synth", "#guard_msgs", "#lint", "#lint-", "#grind_lint", "#adaptation_note"].contains word) &&
+      attributes.flatten.all fun (a, own) => own || a.startsWith "-" || recorded.contains a || idle.contains a && !makes.contains a
+    if quiet || declares.contains start then [] else wordsOf text
 
 /-- Lean keeps a `match`, a case split or a proof as a definition of its own, named after the first declaration that needs
 it. Another one with the same `match` uses it again, and that is no use of the first. -/
@@ -393,8 +431,8 @@ structure Project where
   shared : Std.HashMap Name (List Name)
   /-- The written names by their last part. -/
   byLast : Std.HashMap String (List Name)
-  /-- Names that a source can use without writing them. -/
-  registered : Std.HashSet Name
+  /-- Names that a command which is no declaration writes, so that it could register them. -/
+  loud : Std.HashSet Name
 
 /-- A build is as old as the oldest one that it rests on. -/
 def oldOf (reads : Array Read) (compiledImports : Array (Array Nat)) : Std.HashMap Nat String := Id.run do
@@ -456,15 +494,15 @@ def Project.load (root : String) : IO Project := do
     let x := ((n.components.getLast?.map toString).getD "")
     m.insert x (n :: m.getD x [])
   -- `wordsOf` cannot find a name in `«»`.
-  let mut registered := Std.HashSet.ofList (known.toList.filterMap fun (n, _) => if (toString n).contains '«' then some n else none)
+  let mut loud := Std.HashSet.ofList (known.toList.filterMap fun (n, _) => if (toString n).contains '«' then some n else none)
   for (r, i) in reads.zipIdx do
-    let (names, words) := registeredIn r (ranges r.mod)
-    registered := registered.insertMany names
+    let lines := (r.code.splitOn "\n").toArray
+    let words := loudWords lines (.ofList ((ranges r.mod).toList.flatMap fun (_, d) => List.range' d.range.pos.line (d.range.endPos.line + 1 - d.range.pos.line)))
     -- A command can only write what its file can import.
     let below := reachOf compiledImports i
     for w in Std.HashSet.ofList words do
       for n in byLast.getD w [] do
-        if (homes.getD n #[]).any below.contains then registered := registered.insert n
+        if (homes.getD n #[]).any below.contains then loud := loud.insert n
   let texts ← bad.foldlM (init := (∅ : Std.HashMap String String)) fun m (f, _) => do
     match ← (IO.FS.readFile s!"{root}/{f}").toBaseIO with
     | .ok t => return m.insert f t
@@ -472,7 +510,7 @@ def Project.load (root : String) : IO Project := do
   let alike := homes.fold (init := (∅ : Std.HashMap Name Nat)) fun m n _ =>
     let u := (privateToUserName? n).getD n
     m.insert u (m.getD u 0 + 1)
-  return { reads, bad, texts, nodes, compiledImports, own, homes, alike, shared, byLast, registered, known
+  return { reads, bad, texts, nodes, compiledImports, own, homes, alike, shared, byLast, loud, known
            imports := importsOf needs nodes, old := oldOf reads compiledImports }
 
 /-- Every file after what it imports. -/
@@ -488,3 +526,263 @@ def Project.ordered (p : Project) : Array (Read × Nat) := Id.run do
     done := done.insertMany (now.map (·.2))
     waiting := later
   return order
+
+/-! ## When a name acts in a source that does not write it
+
+The elaborator finds a name in three ways: the source writes it, it is in the type or the value of a name that it has already
+found, or something was registered for it. The links have the first two. This is about the third. An instance `BEq Foo` can act
+only in a source that gets to `Foo`, and a `simp` theorem about `f` only in one that gets to `f`. Each doubt counts as "it can
+always act". -/
+
+unsafe def entriesUnsafe {α β σ : Type} (ext : PersistentEnvExtension α β σ) (mod : ModuleData) : Array α :=
+  match mod.entries.find? (·.1 == ext.name) with
+  | some (_, xs) => unsafeCast xs
+  | none => #[]
+
+/-- What a file has registered with `ext`. The type of the entries is the one of the extension. -/
+@[implemented_by entriesUnsafe] opaque entries {α β σ : Type} (ext : PersistentEnvExtension α β σ) (mod : ModuleData) : Array α
+
+def scopedEntries {α β σ : Type} (ext : ScopedEnvExtension α β σ) (mod : ModuleData) : Array α :=
+  (entries ext.ext mod).map fun | .global e | .scoped _ e => e
+
+/-- The arguments of a class that a goal has to give. Lean looks for an instance also if another one is not known. -/
+def inputsOf (type : Expr) (outs : Array Nat) : List Nat := Id.run do
+  let mut t := type
+  let mut i := 0
+  let mut out := []
+  while t.isForall do
+    unless outs.contains i || t.bindingDomain!.isOutParam || t.bindingDomain!.isSemiOutParam || t.bindingInfo!.isInstImplicit do out := i :: out
+    (t, i) := (t.bindingBody!, i + 1)
+  return out
+
+/-- The classes of Lean itself with these arguments, taken from the Lean that builds the reader. -/
+elab "classesOfLean" : term => do
+  let env ← getEnv
+  let lines := env.constants.fold (init := []) fun out n c =>
+    if isClass env n then s!"{n} {" ".intercalate ((inputsOf c.type ((getOutParamPositions? env n).getD #[])).map toString)}" :: out else out
+  return mkStrLit ("\n".intercalate lines)
+
+def classesOfLeanText : String := classesOfLean
+
+/-- The constants in a key of Lean's search tree, one list for each argument at its top, and what stands behind it. -/
+partial def argumentsIn (keys : List Meta.DiscrTree.Key) : Option (List (List Name) × List Meta.DiscrTree.Key) := do
+  let k :: rest := keys | none
+  let mut rest := rest
+  let mut out := #[]
+  for _ in [0:k.arity] do
+    let (args, more) ← argumentsIn rest
+    out := out.push (constantsIn (rest.take (rest.length - more.length)) ++ args.flatten)
+    rest := more
+  return (out.toList, rest)
+where
+  constantsIn (keys : List Meta.DiscrTree.Key) : List Name := keys.filterMap fun
+    | .const n _ | .proj n _ _ => some n
+    | _ => none
+
+structure Acts where
+  /-- What a source has to get to before the name acts. One of the lists is enough. -/
+  needs : Std.HashMap Name (List (List Name)) := {}
+  /-- Those that can always act, and the others by the first name that they need. This is `needs` in another order. -/
+  always : List Name := []
+  first : Std.HashMap Name (List (Name × List Name)) := {}
+  /-- Those that only act in their own file. -/
+  local_ : Std.HashSet Name := {}
+  /-- What a name has in its type and its value. -/
+  has : Std.HashMap Name (List Name) := {}
+  /-- The names that it quotes. If Lean runs it, a source can get these. -/
+  quotes : Std.HashMap Name (List Name) := {}
+  /-- The names that it only writes, such as the right side of a `notation`. This works as `quotes` does. -/
+  writes : Std.HashMap Name (List Name) := {}
+  /-- The theorems for `grind`. -/
+  grind : List Name := []
+  /-- What Lean runs and never puts into a term, such as a macro. -/
+  runs : Std.HashSet Name := {}
+
+/-- What the compiled files say of `simp` theorems, instances and others: the names of this project in the pattern that has to
+be there before Lean takes one. -/
+def Project.patterns (p : Project) : Std.HashMap Name (List (List Name)) := Id.run do
+  let mine (ns : List Name) : List Name := ((ns.filter p.own.contains).map p.known.owner).eraseDups
+  let names := argumentsIn.constantsIn
+  let heads (hs : List HeadIndex) : List Name := hs.filterMap fun | .const n | .proj n _ => some n | _ => none
+  let mut inputs := Std.HashMap.ofList ((classesOfLeanText.splitOn "\n").map fun l =>
+    let words := l.splitOn " "
+    ((words.headD "").toName, words.tail.filterMap (·.toNat?)))
+  for r in p.reads do
+    for c in entries classExtension r.mod do
+      if let some x := r.mod.constants.find? (·.name == c.name) then inputs := inputs.insert c.name (inputsOf x.type c.outParams)
+  let mut found := #[]
+  for r in p.reads do
+    for e in scopedEntries Meta.instanceExtension r.mod do
+      if let some n := e.globalName? then
+        let key := e.keys.toList
+        found := found ++ match (argumentsIn.constantsIn (key.take 1)).head?, argumentsIn key with
+          | some c, some (args, []) => match inputs[c]? with
+            | some is => #[(n, c :: is.flatMap fun i => args.getD i [])]
+            -- The class is of a library. One of its arguments is an input, and this does not know which.
+            | none => if args.isEmpty then #[(n, [])] else (args.map fun ns => (n, ns)).toArray
+          | _, _ => #[(n, [])]
+    -- It can give a type to a number or another term that has none.
+    for e in entries Meta.defaultInstanceExtension r.mod do found := found.push (e.instanceName, [])
+    for e in scopedEntries Meta.simpExtension r.mod do
+      match e with
+      | .thm t => if let .decl n .. := t.origin then found := found.push (n, names t.keys.toList)
+      | .toUnfold n | .toUnfoldThms n _ => found := found.push (n, [n])
+    for e in scopedEntries Meta.Grind.grindExt r.mod do
+      match e with
+      | .ematch t => if let .decl n := t.origin then found := found.push (n, heads t.symbols)
+      | .inj t => if let .decl n := t.origin then found := found.push (n, heads t.symbols)
+      | .cases n _ => found := found.push (n, [n])
+      | .ext n | .funCC n => found := found.push (n, [])
+    for e in scopedEntries Compiler.CSimp.ext r.mod do found := found.push (e.thmName, [e.fromDeclName])
+    for e in scopedEntries Meta.Ext.extExtension r.mod do found := found.push (e.declName, names e.keys.toList)
+    for (n, keys) in scopedEntries Meta.Rfl.reflExt r.mod do found := found.push (n, names keys.toList)
+  return found.foldl (init := {}) fun m (n, ns) => let n := p.known.owner n; m.insert n (mine ns :: m.getD n [])
+
+/-- A name that Lean makes for itself, such as `f.match_1`. Nobody writes one. -/
+def isInternal (n : Name) : Bool :=
+  n.hasMacroScopes || ((toString n).splitOn "_@").length > 1 || up n
+where
+  up : Name → Bool
+    | .str p s => (Name.str p s).isInternalDetail || up p
+    | .num p i => (Name.num p i).isInternalDetail || up p
+    | .anonymous => false
+
+/-- What a name is under: `a.b` and `a` for `a.b.c`. -/
+def above : Name → List Name
+  | .str p _ | .num p _ => if p == .anonymous then [] else p :: above p
+  | .anonymous => []
+
+/-- What Lean runs. A value of one of these types is in a term only if something names it. -/
+def isRun (type : Expr) : Bool := Id.run do
+  let mut t := type
+  while t.isForall do t := t.bindingBody!
+  let .const n _ := t.getAppFn | return false
+  return [``Macro, ``MacroM, ``ParserDescr, ``TrailingParserDescr, ``Parser.Parser, ``Parser.TrailingParser, ``Elab.Command.CommandElab,
+    ``Elab.Command.CommandElabM, ``Elab.Term.TermElab, ``Elab.Term.TermElabM, ``Elab.Tactic.Tactic, ``Elab.Tactic.TacticM, ``MetaM, ``CoreM,
+    ``AttrM, ``IO, ``EIO, ``BaseIO].contains n
+
+def Project.acts (p : Project) : Acts := Id.run do
+  let patterns := p.patterns
+  let plain (n : Name) : Name := (privateToUserName? n).getD n
+  let mut a : Acts := { needs := patterns }
+  for r in p.reads do
+    for e in scopedEntries Meta.Grind.grindExt r.mod do
+      match e with
+      | .ematch t => if let .decl n := t.origin then a := { a with grind := p.known.owner n :: a.grind }
+      | .inj t => if let .decl n := t.origin then a := { a with grind := p.known.owner n :: a.grind }
+      | .cases n _ | .ext n | .funCC n => a := { a with grind := p.known.owner n :: a.grind }
+  for (r, i) in p.reads.zipIdx do
+    let below := reachOf p.compiledImports i
+    let lines := (r.code.splitOn "\n").toArray
+    let spans := (ranges r.mod).filter fun (n, _) => p.known.contains n
+    let types := r.mod.constants.foldl (init := (∅ : Std.HashSet Name)) fun s c => if c matches .inductInfo _ then s.insert c.name else s
+    let mut defaults : Std.HashSet Name := {}
+    for c in r.mod.constants do
+      let n := p.known.owner c.name
+      let value := match c with
+        -- Nothing looks into a proof.
+        | .thmInfo _ => #[]
+        | .inductInfo v => v.ctors.toArray
+        | c => ((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+      a := { a with has := a.has.insert n ((((c.type.getUsedConstants ++ value).toList.filter p.own.contains).map p.known.owner).foldl (fun l x => if x == n || l.contains x then l else x :: l) (a.has.getD n [])) }
+      if isRun c.type then a := { a with runs := a.runs.insert c.name }
+      -- The tactic in `(h : a = b := by simp [f])` runs where the argument is left out.
+      if (c.name.components.getLast?.map toString).any (·.startsWith "_auto") then defaults := defaults.insert n
+      -- It has no place, so nothing says what it is. What Lean makes for itself, such as `f.match_1`, acts only with `f`, but the
+      -- first file that needs `f.eq_1` of a library has it for all.
+      unless p.known.contains n || isInternal c.name && (above n).any p.own.contains do a := { a with needs := a.needs.insert n [[]] }
+    let texts := spans.map fun (n, d) =>
+      let text := "\n".intercalate (lines.extract (d.range.pos.line - 1) d.range.endPos.line).toList
+      (n, d.range, text, (text.splitOn "@[").tail.flatMap attributesIn)
+    for (n, range, text, attributes) in texts do
+      let isPart := types.contains n.getPrefix && texts.any fun (m, outer, _) => m == n.getPrefix && !range.pos.lt outer.pos && !outer.endPos.lt range.endPos
+      let around := (texts.filter fun (m, outer, _) => outer.pos.lt range.pos && !outer.endPos.lt range.endPos && m != n).toList
+      let outer := if isPart then [n.getPrefix] else around.filterMap fun (m, _, _, as) =>
+        if (plain m).isPrefixOf (plain n) || as.any fun (x, _) => makes.contains x then some m else none
+      -- What `to_additive (attr := simp)` makes has these attributes too, and its place has only a part of the text.
+      let attributes := attributes ++ around.flatMap fun (_, _, _, as) => if as.any fun (x, _) => makes.contains x then as else []
+      let unknown := attributes.any fun (x, _) => !recorded.contains x && !idle.contains x
+      let isPlain := ["def", "abbrev", "theorem", "lemma", "structure", "class", "inductive", "coinductive", "axiom", "opaque", "alias", "deriving", "let"].contains (keywordOf text)
+      let always := p.loud.contains n || unknown ||
+        -- An attribute that should have an entry, and one that is only for its own file has none.
+        !patterns.contains n && !isPart && (attributes.any fun (x, _) => recorded.contains x && x != "ext") ||
+        !patterns.contains n && outer.isEmpty && attributes.isEmpty && !isPlain
+      -- Nothing but what stands behind `local` makes it act.
+      if !patterns.contains n && !p.loud.contains n && outer.isEmpty && (attributes.any (·.2) || text.startsWith "local ") &&
+        attributes.all fun (x, own) => own || idle.contains x then a := { a with local_ := a.local_.insert n }
+      -- A field, a constructor and a helper such as `f.go` act where the declaration around them is.
+      let more := if always then [[]] else outer.map ([·])
+      unless more.isEmpty do a := { a with needs := a.needs.insert n (more ++ a.needs.getD n []) }
+      let words := if defaults.contains n then wordsOf text else quotedIn text ++ (if attributes.any (·.1 == "to_additive") then (text.splitOn "@[").tail.flatMap fun t => wordsOf (t.takeWhile (· != ']')).copy else [])
+      let quotes := (Std.HashSet.ofList words).toList.flatMap fun w => (p.byLast.getD w []).filter fun m => (p.homes.getD m #[]).any below.contains
+      unless quotes.isEmpty do a := { a with quotes := a.quotes.insert n (quotes ++ a.quotes.getD n []) }
+    -- What a declaration only writes, such as the right side of a `notation`, is in the index and not in the compiled files.
+    let strings := r.mod.constNames.foldl (init := (∅ : Std.HashMap String Name)) fun m n => m.insert (toString n) n
+    for (c, info) in r.index.references do
+      if let .const _ x := c then
+        let x := x.toName
+        if p.own.contains x then for use in info.usages do
+          if let some d := use.parentDecl?.bind (strings[·]?) then
+            let (n, x) := (p.known.owner d, p.known.owner x)
+            unless n == x || (a.has.getD n []).contains x || (a.writes.getD n []).contains x do
+              a := { a with writes := a.writes.insert n (x :: a.writes.getD n []) }
+  for n in p.loud do a := { a with needs := a.needs.insert n [[]] }
+  for (n, needs) in a.needs do
+    if needs.contains [] then a := { a with always := n :: a.always }
+    else for need in needs.eraseDups do if let x :: xs := need then a := { a with first := a.first.insert x ((n, xs) :: a.first.getD x []) }
+  return a
+
+/-- Names that some source can use without writing them. -/
+def Acts.registered (a : Acts) : Std.HashSet Name :=
+  let s := a.quotes.fold (init := .ofList (a.needs.toList.map (·.1))) fun s _ ns => s.insertMany ns
+  a.writes.fold (init := s) fun s n ns => if a.runs.contains n then s.insertMany ns else s
+
+/-- What a command uses that looks at many declarations: `#grind_lint` tries each theorem for `grind`, and `#lint` looks at its
+own file, or at more with `in`. The second part says that it can be each registered name. -/
+def Project.lints (p : Project) (a : Acts) (i : Nat) (commands : List String) : List Name × Bool := Id.run do
+  let mut names := []
+  let mut all := false
+  for c in commands do
+    let words := wordsOf c
+    if words.contains "grind_lint" then names := a.grind ++ names
+    if words.contains "lint" then
+      if words.contains "in" then all := true
+      names := (a.needs.toList.map (·.1)).filter (fun n => (p.homes.getD n #[]).contains i) ++ names
+  return (names, all)
+
+/-- The names that act in a source which writes the names `start` and uses `more`, in the file `i`. It `can` only use what it imports. -/
+def Project.acting (p : Project) (a : Acts) (i : Nat) (can : Name → Bool) (start : List Name) (more : List Name := []) : List Name := Id.run do
+  let here (n : Name) : Bool := can n && (!a.local_.contains n || (p.homes.getD n #[]).contains i)
+  let mut acting : Std.HashSet Name := .ofList (more.filter can)
+  -- What can be in a term of the source, and what can run while Lean reads it.
+  let mut terms : Std.HashSet Name := {}
+  let mut ran : Std.HashSet Name := {}
+  -- Those that have one of their names, by the next one that they need.
+  let mut later : Std.HashMap Name (List (Name × List Name)) := {}
+  let mut todo := (start ++ more).map (·, true)
+  for n in a.always do
+    if here n then
+      acting := acting.insert n
+      todo := (n, !a.runs.contains n) :: todo
+  while !todo.isEmpty do
+    let (n, isTerm) :: rest := todo | break
+    todo := rest
+    if ran.contains n && (!isTerm || terms.contains n) || !can n then continue
+    unless ran.contains n do
+      ran := ran.insert n
+      for q in a.quotes.getD n [] ++ a.writes.getD n [] do
+        if can q then
+          acting := acting.insert q
+          todo := (q, true) :: todo
+      unless isTerm do todo := (a.has.getD n []).foldl (fun t x => (x, false) :: t) todo
+    if isTerm then
+      terms := terms.insert n
+      todo := (a.has.getD n []).foldl (fun t x => (x, true) :: t) todo
+      for (m, others) in later.getD n [] ++ a.first.getD n [] do
+        match others.dropWhile terms.contains with
+        | [] =>
+          if !acting.contains m && here m then
+            acting := acting.insert m
+            todo := (m, true) :: todo
+        | x :: xs => later := later.insert x ((m, xs) :: later.getD x [])
+  return acting.toList

@@ -44,14 +44,14 @@ def say (fields : List (String × Json)) : IO Unit := do
 
 /-- A file can use no more than it can import, so what is not known of it matters to no other name. This gives the field
 that says so, and prints each group of files once. -/
-def Project.among (p : Project) (groups : IO.Ref (Std.HashMap (List Nat × Bool) String)) (i : Nat) (registered := false) : IO (List (String × Json)) := do
+def Project.among (p : Project) (groups : IO.Ref (Std.HashMap (List Nat) String)) (i : Nat) : IO (List (String × Json)) := do
   let reached := (reachOf p.imports i).toList
   if reached.any fun j => p.nodes[j]!.2.2.2.isNone then return []
-  let key := ((reached.filter (· < p.reads.size)).mergeSort, registered)
+  let key := (reached.filter (· < p.reads.size)).mergeSort
   if let some g := (← groups.get)[key]? then return [("among", g)]
   let g := s!"imports {(← groups.get).size}"
   groups.modify (·.insert key g)
-  say [("group", g), ("in", .arr (key.1.map fun j => (p.nodes[j]!.1 : Json)).toArray), ("registered", registered)]
+  say [("group", g), ("in", .arr (key.map fun j => (p.nodes[j]!.1 : Json)).toArray)]
   return [("among", g)]
 
 /-- One file that was read, with what the steps below need of it. -/
@@ -85,6 +85,10 @@ def Project.shown (p : Project) (u : File) (n : Name) : String :=
     s!"{p.nodes[h]!.1}/{(privateToUserName? n).getD n}"
   | none => _root_.shown n
 
+/-- The same for a name without the file that uses it. If several files have it, this gives the one for each. -/
+def Project.called (p : Project) (n : Name) : List String :=
+  (p.homes.getD n #[]).toList.filterMap fun i => p.reads[i]?.map fun r => p.shown { r, i, below := {}, spans := {}, named := {}, lines := #[] } n
+
 def Project.place (p : Project) (u : File) (src : Name) (line : Option Nat) : String :=
   match line, u.spans[src]?, p.known[src]? with
   | some l, _, _ => s!"{u.r.path}:{l}"
@@ -100,12 +104,12 @@ def File.textOf (u : File) (n : Name) : String :=
 def has (s part : String) : Bool := (s.splitOn part).length > 1
 
 /-- The names of a file, and that none of them can be trusted if its build is old. -/
-def Project.sayNames (p : Project) (u : File) : IO Unit := do
+def Project.sayNames (p : Project) (u : File) (registered : Std.HashSet Name) : IO Unit := do
   let r := u.r
   for n in u.named do
     -- Lean can put a part of `f`, such as `f.match_1`, into another file than `f`.
     let home := if (p.homes[n]?.any (·.contains u.i)) then [("in", (r.path : Json))] else []
-    say ([("rel", ("states" : Json)), ("name", (p.shown u n : Json)), ("registered", (p.registered.contains n || !u.spans.contains n : Bool))] ++ home ++ match u.spans[n]? with
+    say ([("rel", ("states" : Json)), ("name", (p.shown u n : Json)), ("registered", (registered.contains n || !u.spans.contains n : Bool))] ++ home ++ match u.spans[n]? with
       | some d => [("file", (r.path : Json)), ("of", (r.of : Json)), ("first", (d.range.pos.line : Json)), ("last", (d.range.endPos.line : Json))]
       | none => [])
   -- What the source names outside of a declaration is used by the file itself.
@@ -134,7 +138,7 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
   let mut inside : Std.HashMap (Name × String) Nat := {}
   let mut loose := #[]
   let whole := (ranges u.r.mod).map fun (_, d) => (d.range.pos.line, d.range.endPos.line)
-  let mut hidden := checksOnly (bare u.r.text)
+  let mut hidden := checksOnly u.r.code
   for (i, info) in u.r.index.references do
     if let .const _ n := i then
       for use in info.usages do
@@ -153,16 +157,38 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
           loose := loose.push (n, line)
   return { inside, loose, hidden }
 
-/-- Known names in a command that Lean forgets, if the index does not have them there. A tactic of a project can take a
+/-- The known names of some words that the index does not have in a command that Lean forgets. A tactic of a project can take a
 name that it does not tell to the index. -/
-def Project.untold (p : Project) (u : File) (w : Usages) : List Name := Id.run do
+def Project.untold (p : Project) (u : File) (w : Usages) (words : List String) : List Name := Id.run do
   let told := Std.HashSet.ofList (w.loose.toList.filterMap fun (n, _) => n.toName.components.getLast?.map toString)
-  let words := wordsIn u.r.text checksOnly
   let mut out := []
   for x in Std.HashSet.ofList words do
     unless told.contains x do
       out := (p.byLast.getD x []).filter (fun n => (p.homes.getD n #[]).any u.below.contains) ++ out
   return out
+
+/-- The commands of a file that are no part of a declaration. -/
+def File.commands (u : File) : List String :=
+  let inDeclaration := Std.HashSet.ofList (u.spans.toList.flatMap fun (_, d) => List.range' d.range.pos.line (d.range.endPos.line + 1 - d.range.pos.line))
+  (commandsOf (u.r.code.splitOn "\n").toArray).toList.flatMap fun (l, text) =>
+    if inDeclaration.contains l && !checksOnly text then [] else [text]
+
+/-- The group of the names that can act in the file `i` without being written there, by the names that it writes. If an import of it
+is not known, or one of its `commands` goes through all declarations, each registered name can. -/
+def Project.acted (p : Project) (a : Acts) (groups : IO.Ref (Std.HashMap (List Nat) String)) (i : Nat) (start : List Name) (commands : List String) (words : Option (List String) := none) : IO (List (String × Json)) := do
+  let path := p.nodes[i]!.1
+  let g := s!"acting in {path}"
+  let words := (words.map fun ws => [("words", Json.arr (ws.map Json.str).toArray)]).getD []
+  let near ← p.among groups i
+  let (more, all) := p.lints a i commands
+  if near.isEmpty || all then
+    say ([("group", (g : Json)), ("registered", true)] ++ words ++ near.map fun (_, of) => ("of", of))
+  else
+    let below := reachOf p.imports i
+    let can (n : Name) : Bool := (p.homes[n]?).all (·.any below.contains)
+    let names := (p.acting a i can start more).flatMap fun n => (p.called n).map Json.str
+    say ([("group", (g : Json)), ("names", .arr names.toArray)] ++ words ++ near.map fun (_, of) => ("of", of))
+  return [("among", g)]
 
 /-- Theorems that hold by `rfl`, and those of them that `simp` can use, by the file that says so. -/
 structure Quiet where
@@ -263,7 +289,7 @@ def Project.sayCopies (p : Project) (u : File) (w : Usages) (seen : Std.HashSet 
     let dst := p.known.owner d.toName
     if p.own.contains d.toName then
       for (n, a, b) in placed do if a.line ≤ l && l ≤ b.line && dst != n && !(plain n).isPrefixOf (plain dst) then link n dst
-  let lines := (bare u.r.text).splitOn "\n"
+  let lines := u.r.code.splitOn "\n"
   let indent (l : String) : Nat := l.length - l.trimAsciiStart.copy.length
   for (line, i) in lines.zipIdx do
     if (line.splitOn "attribute").length > 1 then
@@ -299,28 +325,31 @@ def main (args : List String) : IO Unit := do
   let p ← Project.load (args.headD ".")
   for rel in rels do say [("rel", rel), ("read", true)]
   let groups ← IO.mkRef ∅
+  let acts := p.acts
   for ((f, e), i) in p.bad.zipIdx p.reads.size do
-    let near ← p.among groups i
-    -- It can use the names that its text has, and the registered ones. A file without a text can use every name.
+    -- It can use the names that its text has, and those that act there. A file without a text can use every name.
     let near ← match p.texts[f]? with
       | some text =>
-        let g := s!"text of {f}"
         let words := (Std.HashSet.ofList (wordsIn text)).toList.filter p.byLast.contains
-        say ([("group", (g : Json)), ("registered", true), ("words", .arr (words.map Json.str).toArray)] ++ near.map fun (_, of) => ("of", of))
-        pure [("among", (g : Json))]
-      | none => pure near
+        -- It also gets to what the other files write that are not built, and it can import some of them.
+        let others := (reachOf p.imports i).toList.filterMap fun j => (p.nodes[j]?).bind fun n => p.texts[n.1]?
+        let start := (Std.HashSet.ofList (words ++ others.flatMap wordsIn)).toList.flatMap fun w => p.byLast.getD w []
+        p.acted acts groups i start ((commandsOf ((bare text).splitOn "\n").toArray).toList.map (·.2)) words
+      | none => p.among groups i
     for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
+  let registered := acts.registered
   let mut quiet : Quiet := {}
   for (r, i) in p.ordered do
     let u := p.file r i
-    p.sayNames u
+    p.sayNames u registered
     let w := p.usages u
     quiet ← p.sayQuiet u w.loose quiet
     if w.hidden then
-      let near ← p.among groups i (registered := true)
+      let commands := u.commands
+      let near ← p.acted acts groups i (w.loose.toList.map (fun (n, _) => p.known.owner n.toName) ++ p.untold u w (commands.flatMap wordsOf)) commands
       for rel in rels do
         say ([("rel", (rel : Json)), ("from", (r.path : Json)),
           ("hole", s!"{r.path} has an example or a command, and it can use this without a name")] ++ near)
-      for n in p.untold u w do
+      for n in p.untold u w (wordsIn r.text checksOnly) do
         say [("rel", "names"), ("from", r.path), ("to", p.shown u n), ("hole", s!"{r.path} has the word {(n.components.getLast?.map toString).getD ""} in an example or a command, and Lean does not say what it is")]
     p.sayCopies u w (← p.sayLinks u w)
