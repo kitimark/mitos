@@ -268,6 +268,7 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Accounted`](Mitos/Accounted.lean) | From sources that tell the truth to a ledger without a gap | If each source tells the truth about its part, each link of the code is there or under a hole (`Ledger.accounted`) |
 | [`Reach`](Mitos/Reach.lean) | Facts about walks | `--back` is the same question from the other end (`Reach.back_iff`) |
 | [`Graph`](Mitos/Graph.lean) | The links at each name | The index has each link of the ledger, and no other (`mem_next`) |
+| [`Regions`](Mitos/Regions.lean) | Whether one of many names is in a group, without a look at each | The fast way finds what the plain one does (`anyIn_eq`) |
 | [`Answer`](Mitos/Answer.lean) | The check of what the search found, and the holes that open an answer | The fast way to the holes is the plain one (`holes_eq_once`) |
 | [`Find`](Mitos/Find.lean) | The search | Nothing, because no answer rests on it |
 | [`Search`](Mitos/Search.lean) | Why the search always finds an answer | What it finds passes the check, for each ledger and each question (`ask_isSome`) |

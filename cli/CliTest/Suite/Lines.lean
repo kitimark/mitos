@@ -79,5 +79,20 @@ def lines : Suite where
     opened "a name in both files, the other way round" (← ask c "both-files-2" (main :: name "b.go" :: name "a.go" :: hole ++ base)) "a.go is not built"
     let r ← ask c "same-name" base (some (reads "go" ["publishes"])) "go"
     group "an extension with the name of a reader" do r.code? 1; r.says ["the extension go has the name of a reader"]
+    -- Teleport has 5,000 groups and 27,000 names in one answer. To ask of each name if it is in each group took minutes (#1916).
+    let many := (List.range 20000).map fun i => line [("unit", "u"), ("rel", "uses"), ("from", "p.main"), ("to", s!"p.f{i}"), ("at", "a.go:1")]
+    let groups := (List.range 3000).flatMap fun i =>
+      let g := s!"g{i}"
+      -- Only the last one has a name that is there: `under` and `words` both have to fit.
+      let word := if i == 2999 then "f7" else s!"h{i}"
+      [line [("group", g), ("under", .arr #["p", "q"]), ("words", .arr #[.str word, "f8x"])],
+        line [("unit", "u"), ("rel", "uses"), ("from-among", g), ("hole", s!"nobody read {g}.")]]
+    let start ← IO.monoMsNow
+    let r ← ask c "many" (many ++ groups ++ base)
+    let took := (← IO.monoMsNow) - start
+    opened "a group that has one of many names" r "nobody read g2999."
+    group "groups that have none of them" do
+      r.silent "nobody read g0."
+      expect "takes less than 15 s" (took < 15000) s!"it took {took} ms"
 
 end CliTest.Suite
