@@ -1,0 +1,15 @@
+WRONG  register-through-interface: ask m.S/Check: COMPLETE without T.Check
+WRONG  methods-in-a-variable: ask m.S/Check: COMPLETE without T.Check
+WRONG  stored-RegisterService: ask m.S/Check: COMPLETE without T.Check
+WRONG  wrapped-connection: ask v.Ask: COMPLETE without operation m.S/Check
+WRONG  own-interface-of-a-connection: ask v.Ask: COMPLETE without operation m.S/Check
+WRONG  struct-without-a-name: ask v.Use: COMPLETE without got
+WRONG  constraint-with-types: ask v.Show: COMPLETE without Meters
+WRONG  embedded-function-type: ask v.W.Go: COMPLETE without served
+WRONG  embedded-function-type-behind-interface: ask v.Take: COMPLETE without served
+WRONG  new-of-a-function: ask v.Box.Run: COMPLETE without created
+WRONG  panic-with-a-function: ask v.Catch: COMPLETE without thrown
+WRONG  struct-type-in-any: ask v.Un: COMPLETE without kept
+WRONG  keeps-itself: ask v.Tick --back: COMPLETE without Sched
+right  keeps-another-control: OPEN: there can be more than this.
+WRONG  init-of-an-import: ask v.main: COMPLETE without inited
