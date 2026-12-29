@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+const l = [() => {}]
+function setup() { l[0] = target }
+const s = { run: () => { l[0]() } }
+function start() { s.run() }
+setup()
+start()
+== case
+form: an element of a list that is set
+true: yes
+issue: #1944

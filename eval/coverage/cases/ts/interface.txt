@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class S implements I { f() { target() } }
+function start() { const i: I = new S(); i.f() }
+start()
+== case
+form: a call through an interface
+true: yes

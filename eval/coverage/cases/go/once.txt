@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import (
+	"sync"
+)
+
+var o sync.Once
+
+func start() { o.Do(target) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: sync.Once
+true: yes

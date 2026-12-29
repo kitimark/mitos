@@ -56,20 +56,35 @@ where
       fs := ⟨name, ls⟩ :: fs
     return fs
 
-/-- Run a command, and stop it with all that it started after `seconds`. -/
-private def runFor (seconds : Nat) (dir log : FilePath) (command : String) (env : Array (String × Option String)) : IO Outcome := do
-  let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -c \"$1\"", log.toString, command]
+/-- Run a program with its output in the files `out` and `err`, which can be the same one. It is stopped with all that it started after `seconds`,
+and then there is no exit code. -/
+def runFor (seconds : Nat) (dir out err : FilePath) (cmd : String) (args : Array String) (env : Array (String × Option String)) : IO (Option UInt32) := do
+  let child ← IO.Process.spawn { cmd := "bash", args := #["-c", ": >\"$0\" >\"$1\"; exec >>\"$0\" 2>>\"$1\"; shift; exec \"$@\"", out.toString, err.toString, cmd] ++ args
                                  cwd := some dir, env, stdin := .null, setsid := true }
-  let mut code := none
   for _ in [0:seconds * 20] do
-    code ← child.tryWait
-    if code.isSome then break
+    if let some code ← child.tryWait then return code
     IO.sleep 50
-  if code.isNone then child.kill; discard <| child.wait
-  let text := (String.fromUTF8? (← IO.FS.readBinFile log)).getD "(it printed something that is no text)"
+  child.kill; discard <| child.wait
+  return none
+
+/-- What a program wrote to a file. -/
+def readLog (log : FilePath) : IO String := return (String.fromUTF8? (← IO.FS.readBinFile log)).getD "(it printed something that is no text)"
+
+private def runStep (seconds : Nat) (dir log : FilePath) (command : String) (env : Array (String × Option String)) : IO Outcome := do
+  let code ← runFor seconds dir log log "bash" #["-c", command] env
+  let text ← readLog log
   return match code with
     | some c => ⟨c.toNat, text⟩
     | none => ⟨124, text ++ s!"\nstopped after {seconds} seconds"⟩
+
+/-- For a repository of a case's own, whatever the user has set. -/
+def gitEnv : Array (String × Option String) := #[
+  -- With one of these Git would work on another repository.
+  ("GIT_DIR", none), ("GIT_WORK_TREE", none), ("GIT_INDEX_FILE", none), ("GIT_COMMON_DIR", none), ("GIT_OBJECT_DIRECTORY", none),
+  ("GIT_ALTERNATE_OBJECT_DIRECTORIES", none), ("GIT_NAMESPACE", none),
+  -- The user's own settings of Git, such as a hook or a signature, are not in the text.
+  ("GIT_CONFIG_GLOBAL", some "/dev/null"), ("GIT_CONFIG_SYSTEM", some "/dev/null"),
+  ("GIT_AUTHOR_NAME", some "a"), ("GIT_AUTHOR_EMAIL", some "a"), ("GIT_COMMITTER_NAME", some "a"), ("GIT_COMMITTER_EMAIL", some "a")]
 
 /-- Run each step in a new folder, and give `each` what came out. -/
 def runSteps (fs : List File) (steps : List Step) (each : Step → Outcome → IO Unit) : IO Unit := IO.FS.withTempDir fun tmp => do
@@ -83,15 +98,9 @@ def runSteps (fs : List File) (steps : List Step) (each : Step → Outcome → I
     if f.lines.head?.any (·.startsWith "#!") then discard <| sh "chmod" #["+x", (dir / f.path).toString]
   -- The same program that runs now, whatever else is on PATH.
   discard <| sh "ln" #["-s", (← IO.appPath).toString, (bin / "mitos").toString]
-  let env := #[("PATH", some s!"{bin}:{(← IO.getEnv "PATH").getD ""}"), ("ELAN_TOOLCHAIN", none),
-    -- With one of these Git would work on another repository.
-    ("GIT_DIR", none), ("GIT_WORK_TREE", none), ("GIT_INDEX_FILE", none), ("GIT_COMMON_DIR", none), ("GIT_OBJECT_DIRECTORY", none),
-    ("GIT_ALTERNATE_OBJECT_DIRECTORIES", none), ("GIT_NAMESPACE", none),
-    -- The user's own settings of Git, such as a hook or a signature, are not in the text.
-    ("GIT_CONFIG_GLOBAL", some "/dev/null"), ("GIT_CONFIG_SYSTEM", some "/dev/null"),
-    ("GIT_AUTHOR_NAME", some "a"), ("GIT_AUTHOR_EMAIL", some "a"), ("GIT_COMMITTER_NAME", some "a"), ("GIT_COMMITTER_EMAIL", some "a")]
-  let start ← runFor 60 dir (tmp / "log") "git init -q -b main && git add -A && git commit -q --allow-empty -m a" env
+  let env := #[("PATH", some s!"{bin}:{(← IO.getEnv "PATH").getD ""}"), ("ELAN_TOOLCHAIN", none)] ++ gitEnv
+  let start ← runStep 60 dir (tmp / "log") "git init -q -b main && git add -A && git commit -q --allow-empty -m a" env
   if start.code != 0 then throw (.userError s!"no repository could be made for the case: {start.text}")
-  for s in steps do each s (← runFor 120 dir (tmp / "log") s.command env)
+  for s in steps do each s (← runStep 120 dir (tmp / "log") s.command env)
 
 end Cli.Case

@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { toJSON() { target(); return 1 } }
+function start() { return JSON.stringify(new K()) }
+start()
+== case
+form: JSON.stringify calls toJSON
+true: yes

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: { readonly v: number } = { get v() { target(); return 1 } }
+function start() { return { ...x } }
+start()
+== case
+form: a getter that a spread runs
+true: yes
+issue: #1945

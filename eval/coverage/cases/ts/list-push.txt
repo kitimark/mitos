@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+const l: (() => void)[] = []
+function setup() { l.push(() => { target() }) }
+function start() { l[0]() }
+setup()
+start()
+== case
+form: a function added to a list
+true: yes
+issue: #1944

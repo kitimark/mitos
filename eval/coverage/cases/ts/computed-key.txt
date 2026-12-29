@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const k = "f" as string
+const o: Record<string, () => void> = { f: target }
+function start() { o[k]() }
+start()
+== case
+form: a method with a computed key
+true: yes

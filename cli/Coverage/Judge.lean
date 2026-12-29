@@ -1,0 +1,100 @@
+module
+
+public section
+
+/-!
+# How good an answer is
+
+A case is asked in two directions, and each answer is judged by what the program really did.
+-/
+
+namespace Coverage
+
+/-- What `mitos` said about the way from `start` to `target`. -/
+inductive Said where
+  | yes | no | unknown | error
+  deriving DecidableEq, Repr
+
+inductive Result where
+  /-- There is a way, and `mitos` says so. -/
+  | reached
+  /-- There is none, and `mitos` says so. -/
+  | apart
+  /-- `mitos` says that it does not know. -/
+  | open_
+  /-- `mitos` has a way that is not there. -/
+  | tooWide
+  /-- `mitos` says that there is no way, and there is one. The worst result. -/
+  | missed
+  /-- `mitos` said nothing that can be used. -/
+  | error
+  deriving DecidableEq, Repr
+
+def Result.all : List Result := [.reached, .apart, .open_, .tooWide, .missed, .error]
+
+def Result.word : Result → String
+  | .reached => "reached" | .apart => "apart" | .open_ => "open" | .tooWide => "too-wide" | .missed => "missed" | .error => "error"
+
+def Result.ofWord? (w : String) : Option Result := all.find? (·.word == w)
+
+#guard Result.all.all fun r => Result.ofWord? r.word == some r
+
+/-- `gets` is what the program did. -/
+def judge (gets : Bool) : Said → Result
+  | .yes => if gets then .reached else .tooWide
+  | .no => if gets then .missed else .apart
+  | .unknown => .open_
+  | .error => .error
+
+def Result.right : Result → Bool
+  | .reached | .apart => true
+  | _ => false
+
+/-- A lower number is a worse result. -/
+def Result.rank : Result → Nat
+  | .error | .missed => 0
+  | .tooWide => 1
+  | .open_ => 2
+  | .apart | .reached => 3
+
+/-- `missed` is said exactly when the program gets there and `mitos` says that it cannot. -/
+theorem judge_missed (gets : Bool) (s : Said) : judge gets s = .missed ↔ gets = true ∧ s = .no := by
+  cases gets <;> cases s <;> simp [judge]
+
+/-- An answer is right only with the right word. `open` never is. -/
+theorem judge_right (gets : Bool) (s : Said) : (judge gets s).right = true ↔ s = if gets then .yes else .no := by
+  cases gets <;> cases s <;> simp [judge, Result.right]
+
+/-- The results of `ask start --to target` and of `ask target --back`. -/
+structure Results where
+  to : Result
+  back : Result
+  deriving DecidableEq, Repr
+
+inductive Change where
+  | new | same | better | worse
+  /-- Another result that is as good or as bad, such as `error` in place of `missed`. -/
+  | other
+  deriving DecidableEq, Repr
+
+def change (before : Option Results) (now : Results) : Change := match before with
+  | none => .new
+  | some old =>
+    if now = old then .same
+    else if now.to.rank < old.to.rank ∨ now.back.rank < old.back.rank then .worse
+    else if old.to.rank < now.to.rank ∨ old.back.rank < now.back.rank then .better
+    else .other
+
+/-- A loss in one direction is never hidden by a gain in the other. -/
+theorem change_worse (old now : Results) :
+    change (some old) now = .worse ↔ now.to.rank < old.to.rank ∨ now.back.rank < old.back.rank := by
+  unfold change
+  by_cases h : now = old
+  · simp [h]
+  · grind
+
+/-- `same` is said only of the stored results, so each other word is a difference. -/
+theorem change_same (before : Option Results) (now : Results) : change before now = .same ↔ before = some now := by
+  cases before <;> grind [change]
+
+end Coverage

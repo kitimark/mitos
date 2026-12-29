@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const e = new EventTarget()
+function setup() { e.addEventListener("a", () => target()) }
+function start() { e.dispatchEvent(new Event("a")) }
+setup()
+start()
+== case
+form: an event of Node
+true: yes

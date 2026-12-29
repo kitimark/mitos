@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import (
+	"encoding/json"
+)
+
+type S struct{}
+
+func (S) MarshalJSON() ([]byte, error) { target(); return []byte("1"), nil }
+
+func start() { json.Marshal(S{}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: encoding/json calls MarshalJSON
+true: yes

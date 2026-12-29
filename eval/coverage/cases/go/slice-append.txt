@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var l []func()
+
+func setup() { l = append(l, target) }
+
+func start() { l[0]() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function added to a list
+true: yes

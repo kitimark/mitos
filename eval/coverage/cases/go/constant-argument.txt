@@ -1,0 +1,18 @@
+== a.go
+package main
+
+func g(b bool) {
+	if b {
+		target()
+	}
+}
+
+func start() { g(false) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a branch that a fixed argument closes
+true: no
+issue: #1938

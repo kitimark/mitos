@@ -1,0 +1,10 @@
+== a.ts
+import b from "./b.ts"
+function target() { console.log("HIT") }
+function start() { b(target) }
+start()
+== b.ts
+export default function (f: () => void) { f() }
+== case
+form: a default export
+true: yes

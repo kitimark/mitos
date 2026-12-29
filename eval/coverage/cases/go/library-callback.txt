@@ -1,0 +1,15 @@
+== a.go
+package main
+
+import (
+	"sort"
+)
+
+func start() { sort.Slice([]int{2, 1}, func(i, j int) bool { target(); return i < j }) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a library calls the function that it gets
+true: yes

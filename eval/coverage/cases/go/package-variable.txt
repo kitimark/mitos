@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var _ = g()
+
+func g() int { target(); return 1 }
+
+func main() {}
+
+func target() { println("HIT") }
+== case
+form: a package variable that calls when it is made
+true: yes
+start: main
+issue: #1862

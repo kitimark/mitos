@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import (
+	"a/b"
+)
+
+func start() { b.F(target) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== b/b.go
+package b
+
+func F(f func()) { f() }
+== case
+form: a call into another package
+true: yes

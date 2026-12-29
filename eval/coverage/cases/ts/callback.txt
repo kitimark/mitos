@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { g(target) }
+function g(f: () => void) { f() }
+start()
+== case
+form: a function handed over as an argument
+true: yes

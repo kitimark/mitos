@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { then(r: (n: number) => void) { target(); r(1) } }
+async function start() { await new K() }
+await start()
+== case
+form: await calls then
+true: yes

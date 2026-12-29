@@ -1,0 +1,9 @@
+== a.ts
+async function start() { await import("./b.ts") }
+await start()
+== b.ts
+export function target() { console.log("HIT") }
+target()
+== case
+form: import() runs the code at the top of a file
+true: yes

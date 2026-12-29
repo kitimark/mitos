@@ -1,0 +1,22 @@
+== a.go
+package main
+
+type S struct{}
+
+func (S) F() { target() }
+
+func start() { g(S{}) }
+
+func g(x any) {
+	switch y := x.(type) {
+	case S:
+		y.F()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a type switch
+true: yes
