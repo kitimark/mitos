@@ -3,7 +3,7 @@
 // A call of a value that is not followed is a hole.
 import ts from "typescript";
 import { bare, isAssignment, isFunctionValue, memberName, type FunctionValue } from "./names.js";
-import { isFunctionType, type Owner, type Program } from "./program.js";
+import { isFunctionType, thisOf, type Owner, type Program } from "./program.js";
 import { operationsOf } from "./rpc.js";
 
 const hasBody = (d: ts.Node): boolean =>
@@ -71,6 +71,91 @@ export class Values {
     for (const d of s?.declarations ?? []) this.put(d, value);
   }
 
+  /** `<View>{f}</View>` gives `f` as `children`. */
+  children(node: ts.JsxElement): void {
+    const { checker } = this.p;
+    const want = checker.getContextualType(node.openingElement.attributes);
+    const s = want && checker.getPropertyOfType(checker.getNonNullableType(want), "children");
+    for (const c of node.children) {
+      if (ts.isJsxExpression(c) && c.expression && this.p.isCallable(c.expression)) for (const d of s?.declarations ?? []) this.put(d, c.expression);
+    }
+  }
+
+  /** What a library puts somewhere for the code: `Object.defineProperty(x, "f", { value: g })`, `Object.assign(x, { f: g })`,
+   * `new Proxy(x, { get })`, and `f.call(x, g)`. */
+  defined(node: ts.CallExpression | ts.NewExpression | ts.TaggedTemplateExpression): void {
+    if (ts.isTaggedTemplateExpression(node)) return;
+    const f = bare(node.expression);
+    const [first, second, third] = node.arguments ?? [];
+    if (ts.isNewExpression(node)) {
+      if (ts.isIdentifier(f) && f.text === "Proxy" && first && second) this.proxy(first, second);
+      return;
+    }
+    if (!ts.isPropertyAccessExpression(f)) return;
+    const of = ts.isIdentifier(f.expression) ? f.expression.text : "";
+    const name = f.name.text;
+    if ((of === "Object" || of === "Reflect") && name === "defineProperty" && first && second && third) {
+      const how = bare(third);
+      for (const m of ts.isObjectLiteralExpression(how) ? how.properties : []) if (memberName(m.name) === "value") this.member(first, second, m);
+    } else if (of === "Reflect" && name === "set" && first && second && third) {
+      if (this.p.isCallable(third)) for (const d of this.slots(first, second)) this.put(d, third);
+    } else if (of === "Object" && name === "assign" && first) {
+      const t = this.p.checker.getTypeAtLocation(first);
+      for (const a of node.arguments.slice(1)) {
+        for (const s of this.p.checker.getPropertiesOfType(this.p.checker.getTypeAtLocation(a))) {
+          const to = this.p.checker.getPropertyOfType(t, s.name);
+          for (const m of s.declarations ?? []) for (const d of this.p.code(to)) this.fill(d, m, s);
+        }
+      }
+    } else if (/^(call|apply|bind)$/.test(name)) {
+      this.byName(node, f, name);
+    }
+  }
+
+  /** `run.call(x, g)`: `x` is `this` in `run`, and `g` its first parameter. */
+  private byName(node: ts.CallExpression, f: ts.PropertyAccessExpression, name: string): void {
+    const [first, ...rest] = node.arguments;
+    for (const d of this.p.code(this.p.named(bare(f.expression)))) {
+      if (!ts.isFunctionLike(d) || !this.p.names.isInside(d)) continue;
+      const own = thisOf(d);
+      if (first && own) {
+        if (this.p.isCallable(first)) this.put(d, first);
+        const e = bare(first);
+        // A member of a type without a name counts as the function.
+        for (const s of this.p.checker.getPropertiesOfType(this.p.checker.getTypeAtLocation(own))) {
+          const has = this.p.checker.getPropertyOfType(this.p.checker.getTypeAtLocation(e), s.name);
+          for (const m of has?.declarations ?? []) for (const to of this.p.code(s)) this.fill(to, m, has!);
+        }
+      }
+      for (const a of rest) if (name !== "apply" ? this.p.isCallable(a) : this.p.canHoldCode(a)) this.put(d, a);
+    }
+  }
+
+  /** The members that `x` and a key name. */
+  private slots(x: ts.Expression, key: ts.Expression): ts.Declaration[] {
+    const { checker } = this.p;
+    const k = checker.getTypeAtLocation(key);
+    return k.isStringLiteral() ? this.p.code(checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(x)), k.value)) : [];
+  }
+
+  private member(x: ts.Expression, key: ts.Expression, m: ts.ObjectLiteralElementLike): void {
+    const s = m.name && this.p.checker.getSymbolAtLocation(m.name);
+    if (s) for (const d of this.slots(x, key)) this.fill(d, m, s);
+  }
+
+  /** What the member `m` holds is put into `place`. */
+  private fill(place: ts.Declaration, m: ts.Declaration, s: ts.Symbol): void {
+    if (place === m || !this.p.names.isInside(place) || !this.p.callable(this.p.checker.getTypeOfSymbol(s))) return;
+    const values = ts.isPropertyAssignment(m) ? this.p.functions(m.initializer) : ts.isShorthandPropertyAssignment(m) ? this.p.functions(m.name) : this.p.code(s).includes(m) ? this.p.declared(m) : [];
+    if (values.length) this.p.canBe(place, values, m);
+  }
+
+  /** Each member of a proxy can be what its handler gives. */
+  private proxy(x: ts.Expression, handler: ts.Expression): void {
+    const { checker } = this.p;
+    for (const s of checker.getPropertiesOfType(checker.getTypeAtLocation(x))) for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.canBe(d, [this.p.value(handler)], handler);
+  }
+
   /** A function that is taken and not called here. Somebody else gives it its parameters. */
   taken(s: ts.Symbol, node: ts.Node): void {
     if (ts.isJsxClosingElement(node.parent) || ts.isExportAssignment(node.parent)) return;
@@ -116,6 +201,8 @@ export class Values {
     const { checker } = this.p;
     const t = checker.getTypeAtLocation(e);
     const any = this.p.isAny(t);
+    // `(x as () => void)()`, where nobody knows what `x` is.
+    if (this.p.isCalled(value) && !any && !this.p.callable(t) && (t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0) return "whose type says nothing";
     if (any ? this.isLibrary(e) : !this.p.callable(t)) return undefined;
     const next = (x: ts.Expression): string | undefined => this.unfollowed(x, from, depth - 1);
     const unless = (why: string): string | undefined => (this.typeTells(t, from) ? undefined : why);

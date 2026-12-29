@@ -486,6 +486,13 @@ export class Program {
     return ts.isExpression(whole(e)) && other(this.checker.getContextualType(whole(e) as ts.Expression));
   }
 
+  /** `() => this.go()` has the `this` of the function around it. If that is no method, who calls it says what `this` is. */
+  capturedThis(node: ts.Node, from: Owner): void {
+    let f: ts.Node = node;
+    while (!ts.isSourceFile(f) && (!ts.isFunctionLike(f) || ts.isArrowFunction(f)) && !ts.isClassLike(f)) f = f.parent;
+    if (this.reading && !within(f, this.reading) && thisOf(f)) this.fromAround(from, node);
+  }
+
   /** Whether no function inside of the value that is read now has these `arguments`. */
   isAroundArrow(n: ts.Node): boolean {
     if (!this.reading) return false;
@@ -584,6 +591,10 @@ function isExact(name: ts.Node): boolean {
   while (!ts.isSourceFile(up) && (!ts.isFunctionLike(up) || ts.isArrowFunction(up)) && !ts.isPropertyDeclaration(up)) up = up.parent;
   return ts.isClassLike(up.parent) && !(ts.isFunctionLike(up) && up.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === "this"));
 }
+
+/** The parameter `this` of a function, which only says its type. */
+export const thisOf = (f: ts.Node): ts.ParameterDeclaration | undefined =>
+  (ts.isFunctionLike(f) ? f.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this") : undefined);
 
 /** The function that a variable is in, or the file. */
 function scopeOf(d: ts.Node): ts.Node {

@@ -1,12 +1,18 @@
 // From each member that a caller sees to the members of classes and objects that can stand behind it.
 import ts from "typescript";
-import { bare, isAssignment, memberName } from "./names.js";
+import { bare, isAssignment, memberName, whole } from "./names.js";
 import { setOf } from "./out.js";
 import type { Owner, Program } from "./program.js";
 import { operationsOf } from "./rpc.js";
 
 /** An interface, a class or a type with members. */
-interface Shape { node: ts.Node; type: ts.Type; generic: boolean }
+interface Shape {
+  node: ts.Node;
+  type: ts.Type;
+  generic: boolean;
+  /** What `new` gives, if this is the class itself with its static members. */
+  made?: ts.Type;
+}
 interface Seen { member: ts.Declaration; shape: Shape }
 /** `to` is the code that the member holds. A function without a name gets one only if it is asked for. A literal has no declared type, and its type is only asked for if a name fits. */
 interface Held { member: ts.Declaration; to: () => Owner; in: { node: ts.ClassLikeDeclaration; shape: Shape } | { node: ts.ObjectLiteralExpression } }
@@ -35,7 +41,7 @@ export function implementations(p: Program): void {
   const members = (n: ts.Node, shape: Shape, list: readonly (ts.ClassElement | ts.TypeElement)[]): void => {
     for (const m of list) {
       const name = memberName(m.name);
-      if (name === undefined || ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static || !holds(m)) continue;
+      if (name === undefined || ((ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static) !== 0) !== (shape.made !== undefined) || !holds(m)) continue;
       push(seen, name, { member: m, shape });
       if (ts.isClassLike(n)) push(held, name, { member: m, to: () => p.declared(m), in: { node: n, shape } });
     }
@@ -45,6 +51,9 @@ export function implementations(p: Program): void {
       const shape = shapeOf(n);
       if (shape) members(n, shape, n.members);
       if (shape && ts.isClassLike(n)) {
+        // `use(k: typeof K)` can get another class with the same static members.
+        const s = n.name && checker.getSymbolAtLocation(n.name);
+        members(n, { node: n, type: s ? checker.getTypeOfSymbol(s) : checker.getTypeAtLocation(n), generic: shape.generic, made: shape.type }, n.members);
         for (const c of n.members.filter(ts.isConstructorDeclaration)) {
           for (const m of c.parameters) {
             if (ts.isParameterPropertyDeclaration(m, c) && ts.isIdentifier(m.name) && p.isCode(m, checker.getSymbolAtLocation(m.name))) push(held, m.name.text, { member: m, to: () => p.names.of(m), in: { node: n, shape } });
@@ -54,6 +63,9 @@ export function implementations(p: Program): void {
     } else if (ts.isTypeAliasDeclaration(n) && ts.isTypeLiteralNode(n.type)) {
       const shape = shapeOf(n);
       if (shape) members(n, shape, n.type.members);
+    } else if (ts.isTypeLiteralNode(n) && (ts.isAsExpression(n.parent) || ts.isTypeAssertionExpression(n.parent))) {
+      // `(x as { get(): void }).get()`: only the type says what `x` can be.
+      members(n, { node: n, type: checker.getTypeFromTypeNode(n), generic: false }, n.members);
     } else if (ts.isObjectLiteralExpression(n)) {
       for (const m of n.properties) {
         const name = memberName(m.name);
@@ -77,9 +89,7 @@ export function implementations(p: Program): void {
   for (const [name, all] of held) {
     for (const h of all) {
       if ("shape" in h.in) continue;
-      const want = checker.getContextualType(h.in.node);
-      const s = want && checker.getPropertyOfType(checker.getNonNullableType(want), name);
-      for (const d of s?.declarations ?? []) {
+      for (const [d, s] of wants(p, h.in.node).flatMap((t) => { const s = checker.getPropertyOfType(t, name); return s?.declarations?.map((d) => [d, s] as const) ?? []; })) {
         if (d === h.member || !p.names.isInside(d) || p.names.hasOwn(d) || !ts.isTypeElement(d) || !p.isCode(d, s)) continue;
         const to = h.to();
         p.canBe(d, to, h.member);
@@ -102,7 +112,7 @@ export function implementations(p: Program): void {
         // The code of `Own.get` is not that of `Base.get`, which it replaces, and not that of another class below `Base`. But to the type
         // checker a `Base` can stand where an `Own` is asked for, so who calls `get` of an `Own` can run each of them. A field with
         // `declare` replaces nothing.
-        if ("shape" in h.in && !(ts.getCombinedModifierFlags(s.member) & ts.ModifierFlags.Ambient) && p.names.hasOwn(s.member) && p.names.hasOwn(h.member) && isBeside(h.in.shape.type, s.shape.type)) {
+        if ("shape" in h.in && !(ts.getCombinedModifierFlags(s.member) & ts.ModifierFlags.Ambient) && p.names.hasOwn(s.member) && p.names.hasOwn(h.member) && isBeside(h.in.shape.made ?? h.in.shape.type, s.shape.made ?? s.shape.type)) {
           for (const a of p.names.of(s.member)) for (const b of p.names.of(h.member)) setOf(p.out.beside, a).add(b);
           for (const b of p.names.of(h.member)) p.out.taken.add(b);
           continue;
@@ -135,6 +145,22 @@ function lineage(p: Program, t: ts.Type, all = new Set<ts.Symbol>()): Set<ts.Sym
   if (c.symbol.flags & ts.SymbolFlags.Class) all.add(c.symbol);
   for (const b of p.checker.getBaseTypes(c)) lineage(p, b, all);
   return all;
+}
+
+/** The types that are asked for where an object stands. For a type parameter, `T extends { on(): void }`, this is what it has to be. */
+function wants(p: Program, e: ts.ObjectLiteralExpression): ts.Type[] {
+  const { checker } = p;
+  const want = checker.getContextualType(e);
+  const all = want ? [want] : [];
+  const n = whole(e);
+  const call = n.parent;
+  if (ts.isCallExpression(call) || ts.isNewExpression(call)) {
+    const d = checker.getResolvedSignature(call)?.declaration;
+    const to = d && !ts.isJSDocSignature(d) ? p.parametersOf(d)[call.arguments?.findIndex((a) => a === n) ?? -1] : undefined;
+    const t = to && checker.getTypeAtLocation(to);
+    if (t && t.flags & ts.TypeFlags.TypeParameter) all.push(t);
+  }
+  return all.map((t) => checker.getApparentType(checker.getNonNullableType(t)));
 }
 
 /** Before there were classes, `inherits(Dog, Animal)` or `Dog.prototype = Object.create(Animal.prototype)` said this. */

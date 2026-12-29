@@ -100,6 +100,8 @@ export class Code {
     else if (ts.isObjectBindingPattern(node)) this.pattern(node, from);
     else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) this.values.assigned(node);
     else if (ts.isJsxAttribute(node)) this.values.attribute(node);
+    else if (ts.isJsxElement(node)) this.values.children(node);
+    else if (node.kind === ts.SyntaxKind.ThisKeyword) this.p.capturedThis(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
     this.implicit.read(node, from);
     ts.forEachChild(node, (c) => this.walk(c, only));
@@ -237,6 +239,8 @@ export class Code {
     if (!all.length) return this.p.unknown(from, any ? { kind: "anything" } : { kind: "value" }, why);
     const members = all.filter((s) => this.p.callable(this.checker.getTypeOfSymbol(s)));
     for (const s of members) for (const to of operationsOf(this.p, s)) this.p.hole(from, "sends", why, { to });
+    // `(x as Orders)[key]()` runs something, also if the type has no function.
+    if (!members.length && calls) return this.p.unknown(from, { kind: "value" }, why);
     if (members.length) this.p.unknown(from, { kind: "code named", words: members.map((s) => s.name) }, why);
   }
 
@@ -307,6 +311,7 @@ export class Code {
     const f = callee(node);
     this.special(node, f, from);
     this.values.passed(node);
+    this.values.defined(node);
     if (!isNamed(f)) this.values.called(f, from);
     if (ts.isCallExpression(node)) {
       register(this.p, node);
