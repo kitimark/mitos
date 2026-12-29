@@ -7,6 +7,7 @@ public import Cli.Setup
 public import Cli.Show
 public import Cli.Lead
 public import Cli.Direct
+public import Cli.Trial
 
 public section
 
@@ -43,10 +44,16 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos rules [--use grpc] [--all]
       Whether the [[rule]] rows of mitos.toml hold.
 
+  mitos trial check <folder> [--run]
+      Whether a small made-up project shows a wrong answer of mitos, with no private name in it. The README says how to write one.
+      It shows the files and the commands, and runs nothing without --run. With it, the commands run in a copy with its own
+      Git repository. A copy is no sandbox: they can do all that you can, so read a case of somebody else first.
+
 `run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet, when more checks can be needed, or when no
 check builds or reads what changed.
 `checks`, `uses` and `ask` exit 0 when the answer is complete, 3 when it is open, and 1 on an error.
-`rules` exits 0 when all hold, 3 when one is not known, and 1 when one is broken or on an error."
+`rules` exits 0 when all hold, 3 when one is not known, and 1 when one is broken or on an error.
+`trial check` exits 0 when it says READY, and 1 when it says NOT READY or on an error."
 
 /-- A path as the user wrote it, from the root of the repository. -/
 def fromRoot (root path : String) : IO String := do
@@ -235,6 +242,7 @@ def main (args : List String) : IO UInt32 := do
     | "uses" :: as => askNamed ("--back" :: "--direct" :: as)
     | "rules" :: as => rules as
     | "run" :: as => run as
+    | "trial" :: as => Trial.main as
     | ["run-worker", dir] => work (← root) dir
     | ["setup"] => setup (← root) false; discard <| doctor (← root); return 0
     | ["setup", "--force"] => setup (← root) true; discard <| doctor (← root); return 0

@@ -234,6 +234,28 @@ follows all that the program runs, up to the code of Lean and of Mitos.
 **What the proof does not say:** that `Means` is what you meant, that the calls and files are right, or that Lean's compiler is
 right. The lakefile is not checked further than the file that the program is made from, so it can still link other code.
 
+## Report a wrong answer without showing your code
+
+Write a small project from nothing on which `mitos` is wrong too. Do not cut it down from your code. Each word is made up in one way, a letter
+(`f`), a letter and a digit (`f1`) or a number of up to two digits, or it is on [a public list](Cli/PublicWords.lean). At most 12 files and 120 lines.
+Next to its files goes one with the name `case`:
+
+```
+do: lake build                     # none or more commands before the question
+ask: mitos uses f.g --use lean
+says: Nothing uses                 # what mitos prints and is wrong. `lacks:` for what it leaves out
+truth: sed -i "s/where g/where h/" A.lean && lake build
+exit: 1                            # what really happens, or `shows:` for what the command prints
+```
+
+The text after each `#` is only for this page. `mitos trial check <folder>` shows the files and the commands. With `--run` it runs them in a copy with
+its own Git repository and says `READY`, with the text to put into [an issue](https://github.com/kitimark/mitos/issues), or `NOT READY` and why. It sends nothing.
+
+- **The check is against accidents,** and not against someone who hides data on purpose, such as a name in single letters.
+- **The shape of the made-up code can still tell something,** and so can the packages that it imports. Your account can show where you work.
+- **So a person reads the text before it is shared.**
+- **A copy is no sandbox.** The commands of a case can do all that you can. Read one that somebody else wrote before you give it `--run`. It has no time limit.
+
 ## Where each fact comes from
 
 | Fact | Read by | If it cannot be read |
@@ -272,7 +294,9 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
 
-`Cli/` holds the readers and the printing. They are tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.
+`Cli/` holds the readers and the printing. They are tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved. One part is:
+[`Words`](Cli/Words.lean) proves that each word of a made-up project that `mitos trial check` accepts, file names included, is made up in the
+agreed way or on the public list (`accepted`).
 [`readers/README.md`](readers/README.md) says what a reader prints.
 
 [`proofs/`](proofs/MitosProofs/Lts.lean) goes on with Mathlib and CSLib. A question is one of CSLib's labelled transition systems,
