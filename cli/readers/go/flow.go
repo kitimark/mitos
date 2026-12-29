@@ -71,10 +71,16 @@ type call struct {
 }
 
 func (v *values) add(to, s *spot, at token.Pos) {
-	if to == nil || s == nil || to == s || to.has[to] || v.edges[[2]*spot{to, s}] {
+	if to == nil || s == nil || to == s || to.has[to] {
 		return
 	}
-	v.edges[[2]*spot{to, s}] = true
+	if i, ok := v.edges[[2]*spot{to, s}]; ok {
+		if v.r.before(at, to.in[i].at) {
+			to.in[i].at = at
+		}
+		return
+	}
+	v.edges[[2]*spot{to, s}] = len(to.in)
 	to.in = append(to.in, from{s, at})
 	s.out = append(s.out, to)
 	for f := range s.has {

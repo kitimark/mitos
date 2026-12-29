@@ -20,7 +20,7 @@ type reader struct {
 	fset       *token.FileSet
 	dirs       map[*types.Package]string
 	pkgs       []*packages.Package // those that are read
-	out        map[link]bool
+	out        map[link]int        // where each one is in `lines`
 	lines      []line
 	wants      []string
 	// uses of interface methods and the bodies of functions, for the later steps
