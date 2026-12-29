@@ -5,6 +5,7 @@ import CliTest.Suite.Acme
 import CliTest.Suite.Cheats
 import CliTest.Suite.Checks
 import CliTest.Suite.Config
+import CliTest.Suite.Contract
 import CliTest.Suite.First
 import CliTest.Suite.Get
 import CliTest.Suite.Grpc
@@ -34,7 +35,7 @@ It needs Lean, Git and Go. A tool that is missing is a failure, never a skip.
 
 namespace CliTest
 
-def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.first, Suite.get, Suite.grpc, Suite.holes,
+def suites : List Suite := [Suite.acme, Suite.cheats, Suite.checks, Suite.config, Suite.contract, Suite.first, Suite.get, Suite.grpc, Suite.holes,
   Suite.imports, Suite.kit, Suite.lean, Suite.names, Suite.reader, Suite.runs, Suite.scripts, Suite.skills, Suite.swaps, Suite.uses, Suite.written]
 
 structure Options where
