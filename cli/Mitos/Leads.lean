@@ -1,6 +1,7 @@
 module
 
-public import Mitos.Views
+public import Mitos.Find
+public import Mitos.Ways
 
 @[expose] public section
 

@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Answer
+public import Mitos.Sound
 
 @[expose] public section
 

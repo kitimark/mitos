@@ -2,7 +2,9 @@ module
 
 public import Cli.Config
 public import Cli.Extension
-public import Mitos.Views
+public import Mitos.Find
+public import Mitos.Verdict
+public import Mitos.Ways
 public import Std.Data.HashSet
 meta import Cli.Repo
 
