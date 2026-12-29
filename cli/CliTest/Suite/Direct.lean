@@ -144,6 +144,17 @@ private def goCases (c : Context) : CheckM Unit := do
     discard <| p.answer 0 ["uses", "disk.small", "--in", "disk"]
     openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "mem"]) "does not compile"
 
+/-- The names of a package at the root start with the end of the module path, and that can have a dot itself. -/
+private def rootCases (c : Context) : CheckM Unit := do
+  let p ← c.project "nats" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module example.test/nats\n\ngo 1.25\n"),
+    ("a.go", "package nats\n\ntype Conn struct{}\n\nfunc (Conn) Close() {}\n\ntype Closer interface{ Close() }\n\nfunc Stop(c Closer) { c.Close() }\n\nfunc Run() { Stop(Conn{}) }\n")]
+  for (line, top) in [("module example.test/nats", "nats"), ("module example.test/nats.go", "nats.go"), ("module\texample.test/nats", "nats"), ("module \"example.test/nats.go\" // it", "nats.go")] do
+    p.case s!"a caller through an interface, with {repr line}" do
+      p.write "go.mod" s!"{line}\n\ngo 1.25\n"
+      let j ← p.answer 0 ["uses", "Conn.Close"]
+      expectEq "who calls it" (← users j) [s!"{top}.Stop"]
+      expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) [s!"{top}.Closer.Close"]
+
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
   let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"ci/{a}.yml:3\"\n"
@@ -171,6 +182,6 @@ private def tsCases (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; handCases c; tsCases c
+  run c := do leanCases c; goCases c; rootCases c; handCases c; tsCases c
 
 end CliTest.Suite

@@ -57,7 +57,7 @@ private def folderOf (f : String) : String := "/".intercalate (f.splitOn "/").dr
 def Wired.homes (w : Wired) (root : String) : IO Homes := do
   let top ← if w.files.contains "go.mod" then do
       let rows := lines (← IO.FS.readFile s!"{root}/go.mod")
-      pure <| (rows.find? (·.startsWith "module ")).map fun l =>
+      pure <| ((rows.map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l =>
         let path := ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
         (path.splitOn "/").getLastD ""
     else pure none
@@ -80,7 +80,7 @@ def Homes.of (h : Homes) (n : String) : List Home :=
   | [] =>
     let parts := n.splitOn "."
     let starts := (List.range parts.length).map fun i => ".".intercalate (parts.take (i + 1))
-    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.isSome && parts.length > 1 && h.top == parts.head? then [.folder ""] else []
+    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.any fun t => n.startsWith (t ++ ".") then [.folder ""] else []
 
 /-- Nobody knows a file for it: code of a library, or a thing that is no code. -/
 def Homes.unknown (h : Homes) (n : String) : Bool := (h.of n).isEmpty
