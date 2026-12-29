@@ -90,7 +90,8 @@ def str (j : Json) (k : String) : Except String String := j.getObjValAs? String 
 def Input.ofJson (j : Json) : Except String Input := do
   let files ← (← j.getObjValAs? (Array Json) "files").mapM fun f => return ⟨← str f "path", ← str f "text"⟩
   let calls ← (← j.getObjValAs? (Array Json) "calls").mapM fun c => do
-    let args ← (← c.getObjValAs? (Array Json) "args").mapM fun a =>
+    -- A function that is named and not called has no arguments.
+    let args ← (← match c.getObjVal? "args" with | .ok _ => c.getObjValAs? (Array Json) "args" | .error _ => pure #[]).mapM fun a =>
       return match a.getObjValAs? String "text", a.getObjValAs? String "name" with
         | .ok t, _ => Arg.text t | _, .ok n => .name n | _, _ => .other
     return ⟨← str c "unit", ← str c "from", ← str c "to", args.toList, s!"{← str c "path"}:{← c.getObjValAs? Nat "line"}"⟩

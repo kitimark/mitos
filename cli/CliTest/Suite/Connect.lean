@@ -62,6 +62,19 @@ def connect : Suite where
         "\tc := t.a\n\tif first { c = t.b }\n\tc.CallUnary(nil, nil)\n}\n")
       let j ← p.answer 0 (ask "buy.Pay"); reaches j "code:hand.open"; reaches j "code:hand.help"
       let j ← p.answer 0 (ask "hand.Send"); reaches j "operation:x.A/One"; reaches j "operation:x.B/Two"
+    -- What sends is the function that is kept, so it is asked from the code that calls it, and back from the operation.
+    let keeps (name code : String) (op : String := "x.A/One") : CheckM Unit := p.case name do
+      hand p code
+      reaches (← p.answer 0 (ask "hand.V.Run")) s!"operation:{op}"
+      let j ← p.answer 0 (ask op ["--back"]); reaches j "code:hand.V.Run"; reaches j "code:hand.New"
+    keeps "a kept function that sends" ("type V struct { f func() }\nfunc New() V { c := connect.NewClient[M, M](nil, \"/x.A/One\"); return V{func() { c.CallUnary(nil, nil) }} }\n" ++
+      "func (v V) Run() { v.f() }\n")
+    keeps "a kept method of a client" (s!"type V struct \{ f {unary} }\nfunc New() V \{ return V\{connect.NewClient[M, M](nil, \"/x.A/One\").CallUnary} }\n" ++
+      "func (v V) Run() { v.f(nil, nil) }\n")
+    p.case "two kept methods, and each has its own operation" do
+      hand p (s!"type V struct \{ f {unary} }\nfunc New() V \{ return V\{connect.NewClient[M, M](nil, \"/x.A/One\").CallUnary} }\nfunc (v V) Run() \{ v.f(nil, nil) }\n" ++
+        s!"type U struct \{ f {unary} }\nfunc Other() U \{ return U\{connect.NewClient[M, M](nil, \"/x.A/Two\").CallUnary} }\nfunc (u U) Run() \{ u.f(nil, nil) }\n")
+      let j ← p.answer 0 (ask "hand.V.Run"); reaches j "operation:x.A/One"; noReach j "x.A/Two"
     -- What cannot be followed is said, and never left out.
     let opens (name what why : String) (question : List String) (imports : List String := []) : CheckM Unit := p.case name do
       hand p what imports; openFor (← p.answer 3 question) why
@@ -74,6 +87,10 @@ def connect : Suite where
     opens "a client behind an interface" ("type caller interface { CallUnary(context.Context, *connect.Request[M]) (*connect.Response[M], error) }\n" ++
       "func Send(c caller) { c.CallUnary(nil, nil) }\n") sent (ask "hand.Send")
     opens "a call that is stored" "func Send() { f := connect.NewClient[M, M](nil, \"/\"+string(rune(65))).CallUnary; f(nil, nil) }\n" sent (ask "hand.Send")
+    opens "a kept method of a client for a computed operation" (s!"type V struct \{ f {unary} }\n" ++
+      "func New(url string) V { return V{connect.NewClient[M, M](nil, url).CallUnary} }\nfunc (v V) Run() { v.f(nil, nil) }\n") sent (ask "hand.V.Run")
+    opens "version 2, a kept function" ("type V struct { f func() }\nfunc New(c *connect2.Client, s connect2.Spec) V { return V{func() { c.CallUnary(nil, s, nil, nil) }} }\n" ++
+      "func (v V) Run() { v.f() }\n") sent (ask "hand.V.Run")
     opens "a spec that is computed" "func Send(c *connect2.Client, s connect2.Spec) { c.CallUnary(nil, s, nil, nil) }\n" sent (ask "hand.Send")
     opens "a spec that is changed" ("func Send(c *connect2.Client, to string) { s := connect2.Spec{Procedure: \"/x.A/One\"}; s.Procedure = to; c.CallUnary(nil, s, nil, nil) }\n")
       sent (ask "hand.Send")

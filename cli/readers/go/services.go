@@ -639,32 +639,50 @@ func (h *held) operations(info *types.Info, e ast.Expr, seen map[*types.Var]bool
 func (r *reader) connectSends(h *held) {
 	r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
 		info, from := p.TypesInfo, r.name(owner)
-		sends := func(at token.Pos, ops []operation) {
+		var around []ast.Node
+		calls := map[ast.Expr]bool{} // what is called where it stands
+		sends := func(e ast.Expr, at token.Pos, ops []operation) {
 			for _, o := range ops {
-				if o.name != "" {
-					r.emit(line{Rel: "sends", From: from, To: o.name, At: r.at(at)})
-				} else {
-					r.emit(line{Rel: "sends", From: from, Among: r.end(o), Hole: r.at(at) + " sends with a client of Connect, and it is not known for which operation"})
+				l := line{Rel: "sends", From: from, To: o.name, At: r.at(at)}
+				if o.name == "" {
+					l = line{Rel: "sends", From: from, Among: r.end(o), Hole: r.at(at) + " sends with a client of Connect, and it is not known for which operation"}
+				}
+				r.emit(l)
+				for _, x := range around {
+					if _, ok := x.(*ast.FuncLit); ok {
+						r.sent[x] = append(r.sent[x], l)
+					}
+				}
+				if !calls[e] {
+					r.sent[e] = append(r.sent[e], l)
 				}
 			}
 		}
 		called := map[*ast.Ident]bool{}
 		ast.Inspect(node, func(x ast.Node) bool {
+			if x == nil {
+				around = around[:len(around)-1]
+				return true
+			}
+			around = append(around, x)
+			if c, ok := x.(*ast.CallExpr); ok {
+				calls[ast.Unparen(c.Fun)] = true
+			}
 			switch x := x.(type) {
 			case *ast.CallExpr:
 				if isFunc(function(info, x.Fun), connect2, connectCalls...) && len(x.Args) >= 2 {
 					called[callee(x.Fun)] = true
-					sends(callee(x.Fun).Pos(), h.operations(info, x.Args[1], map[*types.Var]bool{}))
+					sends(ast.Unparen(x.Fun), callee(x.Fun).Pos(), h.operations(info, x.Args[1], map[*types.Var]bool{}))
 				}
 			case *ast.SelectorExpr:
 				f, _ := info.Uses[x.Sel].(*types.Func)
 				switch {
 				case called[x.Sel] || f == nil || !slices.Contains(connectCalls, f.Name()):
 				case isFunc(f, connect, connectCalls...):
-					sends(x.Sel.Pos(), h.operations(info, x.X, map[*types.Var]bool{}))
+					sends(x, x.Sel.Pos(), h.operations(info, x.X, map[*types.Var]bool{}))
 				case isFunc(f, connect2, connectCalls...), f.Signature().Recv() != nil && types.IsInterface(f.Signature().Recv().Type()):
 					// It is stored, or the client is behind an interface of the project.
-					sends(x.Sel.Pos(), []operation{{}})
+					sends(x, x.Sel.Pos(), []operation{{}})
 				}
 			}
 			return true

@@ -46,6 +46,42 @@ def acme : Suite where
       -- It has the word, and nothing that it imports has the function.
       p.write "well/well.go" "package well\nfunc Subscribe() { gone() }\n"
       discard <| p.answer 0 ["ask", "topic:order.created"]
+    -- The call is where the arguments are, and not where the function was kept.
+    let kept (name code : String) (act : CheckM Unit) : CheckM Unit := p.case name do
+      p.write "kept/kept.go" ("package kept\nimport \"acme.example/shop/bus\"\n" ++ code)
+      act
+    let field := "type V struct { pub func(t, b string) }\nfunc New(b *bus.Client) V { return V{b.Publish} }\n"
+    kept "a function of the bus that is kept in a field" (field ++ "func (v V) Send() { v.pub(\"order.created\", \"1\") }\n") do
+      let j ← p.answer 0 ["ask", "kept.V.Send"]; reaches j "topic:order.created"; reaches j "code:billing.Service.Charge"
+      -- `New` names it and does not call it, and nobody knows with what it is called.
+      openFor (← p.answer 3 ["ask", "kept.New"]) "publishes to a topic that is computed"
+      reaches (← p.answer 3 ["ask", "topic:order.created", "--back"]) "code:kept.V.Send"
+    kept "a kept function of the bus, with a computed topic" (field ++ "func (v V) Send(to string) { v.pub(to, \"1\") }\n") do
+      openFor (← p.answer 3 ["ask", "kept.V.Send"]) "kept/kept.go:5 publishes to a topic that is computed"
+    kept "a kept function without a name that publishes" ("type V struct { pub func() }\n" ++
+        "func New(b *bus.Client) V { return V{func() { b.Publish(\"order.created\", \"1\") }} }\nfunc (v V) Send() { v.pub() }\n") do
+      reaches (← p.answer 0 ["ask", "kept.V.Send"]) "topic:order.created"
+      reaches (← p.answer 3 ["ask", "topic:order.created", "--back"]) "code:kept.V.Send"
+    kept "a method expression of the bus" ("type V struct { pub func(*bus.Client, string, string) }\nfunc New() V { return V{(*bus.Client).Publish} }\n" ++
+        "func (v V) Send(b *bus.Client) { v.pub(b, \"order.created\", \"1\") }\n") do
+      reaches (← p.answer 0 ["ask", "kept.V.Send"]) "topic:order.created"
+    kept "the bus behind an interface" "var _ *bus.Client\ntype P interface { Publish(t, b string) }\nfunc Send(p P) { p.Publish(\"order.created\", \"1\") }\n" do
+      reaches (← p.answer 0 ["ask", "kept.Send"]) "topic:order.created"
+      reaches (← p.answer 3 ["ask", "topic:order.created", "--back"]) "code:kept.Send"
+    kept "a handler that is subscribed through a field" ("type V struct { on func(string, bus.Handler) }\nfunc New(b *bus.Client) V { return V{b.Subscribe} }\n" ++
+        "func (v V) Start() { v.on(\"order.created\", handle) }\nfunc handle(string) {}\n") do
+      reaches (← p.answer 3 ["ask", "topic:order.created"]) "code:kept.handle"
+      reaches (← p.answer 3 ["ask", "kept.handle", "--back"]) "topic:order.created"
+    kept "a kept function that a library calls" ("type V struct { pub func(t, b string) }\nfunc New(b *bus.Client) V { return V{b.Publish} }\n" ++
+        "func (v V) Send() { fmt.Println(v.pub) }\n") do
+      p.edit "kept/kept.go" "import \"acme.example/shop/bus\"" "import (\n\t\"acme.example/shop/bus\"\n\t\"fmt\"\n)"
+      openFor (← p.answer 3 ["ask", "kept.V.Send"]) "publishes to a topic that is computed"
+    p.case "a broken package that keeps a function of the bus" do
+      p.write "kept/kept.go" "package kept\ntype V struct { Pub func(t, b string) }\nfunc (v V) Send() { v.Pub(\"order.created\", \"1\") }\n"
+      p.write "fill/fill.go" "package fill\nimport (\n\t\"acme.example/shop/bus\"\n\t\"acme.example/shop/kept\"\n)\n// break\nfunc New(b *bus.Client) kept.V { return kept.V{b.Publish} }\n"
+      reaches (← p.answer 0 ["ask", "kept.V.Send"]) "topic:order.created"
+      p.edit "fill/fill.go" "// break" "var _ = `"
+      openFor (← p.answer 3 ["ask", "kept.V.Send"]) "does not compile"
     p.case "a module that cannot be loaded" do
       p.edit "go.mod" "module" "nothing\nmodule"
       -- Without its calls nobody knows the topic, and it says why.
