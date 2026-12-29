@@ -50,16 +50,23 @@ theorem mem_look {ls : List Link} {x : Link} {r : String} {e : End} {n : Name} :
 structure Graph where
   ledger : Ledger
   idx : Index
-  set : HashSet Link
   idx_ok : idx = index ledger.links
-  set_ok : set = HashSet.ofList ledger.links
   /-- What a name can be looked up by, such as its last word. It is only there to find the names of a group faster. -/
   keyOf : Name → List String := fun _ => []
   /-- Keys of which each name in the group has one, or `none` if nobody knows any. -/
   keysOf : String → Option (List String) := fun _ => none
   keys_ok : ∀ g ks n, keysOf g = some ks → ledger.inGroup g n = true → ∃ k ∈ keyOf n, k ∈ ks := by simp
 
-def Graph.of (L : Ledger) : Graph := { ledger := L, idx := index L.links, set := HashSet.ofList L.links, idx_ok := rfl, set_ok := rfl }
+def Graph.of (L : Ledger) : Graph := { ledger := L, idx := index L.links, idx_ok := rfl }
+
+/-- Whether a source gave this link. It is looked for among the links at `n`. The check asks once for each state,
+about the link that leads there, so a name with many links is looked through once and not once for each of them. -/
+def Graph.gives (G : Graph) (n : Name) (l : Link) : Bool :=
+  let e := if l.src == n then End.src else .dst
+  (G.idx.look (l.rel, e, l.near e)).contains l
+
+theorem Graph.gives_iff {G : Graph} {n : Name} {l : Link} : G.gives n l = true ↔ l ∈ G.ledger.links := by
+  simp [gives, G.idx_ok, mem_look]
 
 def Graph.next (G : Graph) (q : Query) (s : State) : List (Link × State) :=
   (q.wires.filter (·.source == s.point)).flatMap fun w =>

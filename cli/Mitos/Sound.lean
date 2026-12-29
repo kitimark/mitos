@@ -44,8 +44,7 @@ theorem mark {t : State} {k : Mark} (h : a.marks[t]? = some k) : (k.depth = 0 �
   split at this
   · simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at this; exact .inl this
   · next s l hp =>
-    simp only [Bool.and_eq_true, Option.any_eq_true, beq_iff_eq, decide_eq_true_eq, G.set_ok, HashSet.contains_ofList,
-      List.contains_iff_mem] at this
+    simp only [Bool.and_eq_true, Option.any_eq_true, beq_iff_eq, decide_eq_true_eq, Graph.gives_iff] at this
     obtain ⟨⟨hl, ht⟩, ks, hs, hd⟩ := this
     exact .inr ⟨s, l, hp, hl, ht, ks, hs, hd⟩
 
@@ -53,7 +52,7 @@ theorem mark {t : State} {k : Mark} (h : a.marks[t]? = some k) : (k.depth = 0 �
 theorem parent_mem {t s : State} {k : Mark} {l : Link} (h : a.marks[t]? = some k) (hp : k.parent = some (s, l)) :
     l ∈ G.ledger.links := by
   have := List.all_eq_true.1 a.parts.2.1 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h)
-  simp only [hp, Bool.and_eq_true, G.set_ok, HashSet.contains_ofList, List.contains_iff_mem] at this
+  simp only [hp, Bool.and_eq_true, Graph.gives_iff] at this
   exact this.1.1
 
 /-- **Sound.** What is marked is reached, in as many links as the mark says, as soon as those links are true. -/

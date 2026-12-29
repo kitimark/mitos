@@ -27,7 +27,7 @@ def rooted (starts : List State) (m : Marks) : Bool := starts.all fun s => m[s]?
 def grounded (G : Graph) (q : Query) (starts : List State) (m : Marks) : Bool :=
   m.toList.all fun (t, k) => match k.parent with
     | none => k.depth == 0 && starts.contains t
-    | some (s, l) => G.set.contains l && decide (Takes q s t l) && m[s]?.any (·.depth + 1 == k.depth)
+    | some (s, l) => G.gives t.name l && decide (Takes q s t l) && m[s]?.any (·.depth + 1 == k.depth)
 
 /-- Each hop from a mark ends at a mark that is at most one further. -/
 def closed (G : Graph) (q : Query) (m : Marks) : Bool :=

@@ -19,7 +19,6 @@ def Graph.more (G : Graph) (p : Part) (h : p.links = []) : Graph :=
   { G with
     ledger := { G.ledger with parts := p :: G.ledger.parts }
     idx_ok := by simp [Ledger.links, h, G.idx_ok]
-    set_ok := by simp [Ledger.links, h, G.set_ok]
     keys_ok := G.keys_ok }
 
 namespace Answer
