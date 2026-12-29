@@ -22,7 +22,8 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos run --before '<command>' [--base <branch>] [--wait <minutes>]
       Whether a check also fails without the change. It runs in a copy of the files from where the change began.
   mitos setup [--force]
-      Draft mitos.toml from CI and install the skills for agents. It never replaces a mitos.toml.
+      Draft mitos.toml for the languages that are here, for Lean also with the checks of CI, and install the skills for
+      agents. It never replaces a mitos.toml.
   mitos doctor
       What the tool cannot read here, which programs it misses, and which Lean files no check builds.
 

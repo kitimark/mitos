@@ -39,10 +39,53 @@ private def doctor (c : Context) (p : Project) : CheckM Unit := do
     p.write "mitos.toml" "use = [\"grpc\"]\n"
     let r ← Project.only p c ["git"] ["doctor"]; r.code? 1 "both are missing"; r.says ["`go` does not run", "`lean` does not run"]
 
+/-- The lines that say something to `mitos`. -/
+private def rows (p : Project) : IO (List String) := return ((← p.read "mitos.toml").splitOn "\n").filter fun l => l != "" && !l.startsWith "#"
+
+private def setup (c : Context) (p : Project) : CheckM Unit := do
+  p.case "after setup in a Go project a question needs no --use" do
+    -- A script of CI that checks nothing, as in etcd.
+    p.write "scripts/flaky.sh" "echo 1\n"
+    p.write ".github/workflows/ci.yml" "jobs:\n  t:\n    steps:\n      - run: ./scripts/flaky.sh\n"
+    let r ← Project.only p c ["git", "go"] ["setup"]; r.code? 0; r.says ["written  mitos.toml", "All of the Go code could be read"]
+    let toml ← p.read "mitos.toml"
+    expect "it turns gRPC on" ((← rows p).contains "use = [\"grpc\"]") toml
+    expect "it has no list that looks useful" (!(← rows p).contains "[[check]]" && !has toml "flaky") toml
+    expect "it says why" (has toml "`mitos checks` does not follow the build of Go") toml
+    for part in ["Lake", "Lean", "lake"] do expect s!"no word of {part}" (!has toml part) toml
+    let r ← Project.only p c ["git", "go"] ["ask", "Status/Check", "--back"]; r.code? 0 "a question"
+    r.says ["COMPLETE", "checkout/cmd/checkout.main"]
+    let r ← Project.only p c ["git", "go"] ["doctor"]; r.code? 0 "doctor"
+    r.says ["mitos.toml lists no check"]
+    -- The row of the comment works as it stands.
+    let _ :: row := ((toml.splitOn "\n").dropWhile (· != "#   [[check]]")).take 4 | throw (.userError s!"no example in {toml}")
+    p.write "mitos.toml" ((toml.replace "draft = true\n" "").replace "ignore = []" "ignore = [\"scripts/flaky.sh\"]" ++
+      "[[check]]\n" ++ "\n".intercalate (row.map fun l => (l.drop 4).copy) ++ "\n")
+    let j ← p.answer 0 ["checks", "status/internal/handler/status.go"]
+    expectEq "the check of the comment" (← (← items j "checks").mapM (text · "run")) ["go test ./..."]
+  p.case "setup sees which languages and protocols are there" do
+    let using_ (files : List (String × String)) : IO String := do
+      for f in (← p.git #["ls-files"]).splitOn "\n" do if f != "" && (← (p.dir / f).pathExists) then p.remove f
+      for f in ["mitos.toml", "go.mod", "lean-toolchain", "lakefile.toml"] do if ← (p.dir / f).pathExists then p.remove f
+      for (f, t) in files do p.write f t
+      discard <| p.run ["setup"]
+      return ((← rows p).find? (·.startsWith "use")).getD "none"
+    let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), ("lakefile.toml", "name = \"a\"\n")]
+    let mod (line : String) := ("go.mod", s!"module x\n\nrequire (\n\t{line}\n)\n")
+    expectEq "Go without gRPC" (← using_ [("go.mod", "module x\n")]) "use = [\"grpc\"]"
+    expectEq "Lean" (← using_ lean) "use = [\"lean\"]"
+    expect "Lean has its list" ((← rows p).contains "[[check]]")
+    expectEq "Lean with a small Go program" (← using_ (mod "google.golang.org/grpc v1.0.0 // indirect" :: lean)) "use = [\"lean\"]"
+    expectEq "Lean with Go and gRPC" (← using_ (mod "google.golang.org/grpc v1.0.0" :: lean)) "use = [\"lean\", \"grpc\"]"
+    expect "it says which build is not followed" (has (← p.read "mitos.toml") "follows Lake and not the build of Go")
+    expectEq "neither" (← using_ [("a.txt", "")]) "none"
+    expect "and says so" (has (← p.read "mitos.toml") "Mitos reads Go and Lean, and there is neither here")
+
 def first : Suite where
   name := "First"
   run c := do
     let p ← c.shop
     doctor c p
+    setup c p
 
 end CliTest.Suite
