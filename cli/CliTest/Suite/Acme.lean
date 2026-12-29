@@ -76,6 +76,11 @@ def acme : Suite where
         "func (v V) Send() { fmt.Println(v.pub) }\n") do
       p.edit "kept/kept.go" "import \"acme.example/shop/bus\"" "import (\n\t\"acme.example/shop/bus\"\n\t\"fmt\"\n)"
       openFor (← p.answer 3 ["ask", "kept.V.Send"]) "publishes to a topic that is computed"
+    -- The extension says that the topic leads to `On`, and nobody who hands something to `On` is on that way.
+    kept "a handler that calls what its function was given" ("func On(b *bus.Client, f func()) { b.Subscribe(\"order.created\", func(string) { f() }) }\n" ++
+        "func Start(b *bus.Client) { On(b, handle) }\nfunc handle() {}\n") do
+      reaches (← p.answer 0 ["ask", "topic:order.created"]) "code:kept.handle"
+      reaches (← p.answer 3 ["ask", "kept.handle", "--back"]) "topic:order.created"
     p.case "a broken package that keeps a function of the bus" do
       p.write "kept/kept.go" "package kept\ntype V struct { Pub func(t, b string) }\nfunc (v V) Send() { v.Pub(\"order.created\", \"1\") }\n"
       p.write "fill/fill.go" "package fill\nimport (\n\t\"acme.example/shop/bus\"\n\t\"acme.example/shop/kept\"\n)\n// break\nfunc New(b *bus.Client) kept.V { return kept.V{b.Publish} }\n"

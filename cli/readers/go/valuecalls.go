@@ -82,6 +82,9 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 		if f != nil && v.r.wanted(v.r.name(f)) {
 			// An extension reads this call, with each function that is an argument. It knows more than the code shows, such as
 			// which topic leads to which function. So the arguments go no further, and the caller runs what it hands over.
+			for _, a := range k.args {
+				v.told[a] = true
+			}
 			k = &call{results: k.results, at: k.at, done: k.done}
 			for _, a := range c.Args {
 				v.run(a)
@@ -129,7 +132,7 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 // was given in another call can come back from it.
 func (v *values) hand(f *types.Func, sig *types.Signature, k *call) {
 	who := v.who(f.Pkg())
-	if who == "sync" {
+	if who == "sync" || f.Pkg() != nil && f.Pkg().Path() == "golang.org/x/sync/errgroup" {
 		return // it gives back only what the same call gave it, or an interface
 	}
 	for i, a := range k.args {
