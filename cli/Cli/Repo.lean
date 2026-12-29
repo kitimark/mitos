@@ -59,7 +59,7 @@ def below (dir path : String) : Bool := dir == "" || path.startsWith (dir ++ "/"
 
 /-- `*` stands for a part of one name and `**` for any number of folders. A pattern ending in `/` means
 everything below. -/
-partial def globMatch (pattern path : String) : Bool :=
+def globMatch (pattern path : String) : Bool :=
   let pattern := if pattern.endsWith "/" then pattern ++ "**" else pattern
   go (pattern.splitOn "/") (path.splitOn "/")
 where
@@ -70,12 +70,14 @@ where
     | "**" :: ps, x :: xs => go ps (x :: xs) || go ("**" :: ps) xs
     | p :: ps, x :: xs => name p.toList x.toList && go ps xs
     | _, _ => false
+  termination_by ps xs => ps.length + xs.length
   name : List Char → List Char → Bool
     | [], [] => true
     | '*' :: ps, [] => name ps []
     | '*' :: ps, x :: xs => name ps (x :: xs) || name ('*' :: ps) xs
     | p :: ps, x :: xs => p == x && name ps xs
     | _, _ => false
+  termination_by ps xs => ps.length + xs.length
 
 #guard globMatch "eval/mutants/cases*/**" "eval/mutants/cases-json/a/Refute.lean"
 #guard globMatch "docs/" "docs/a/b.md"
