@@ -1,7 +1,7 @@
 module
 
 public import Cslib.Foundations.Semantics.LTS.Bisimulation
-public import Mitos.Views
+public import Mitos.Exact
 
 @[expose] public section
 

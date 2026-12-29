@@ -1,7 +1,7 @@
 module
 
-public import Mitos.Answer
-meta import Mitos.Answer
+public import Mitos.Find
+meta import Mitos.Find
 
 @[expose] public section
 

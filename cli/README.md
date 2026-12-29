@@ -263,14 +263,22 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 
 | File | What it has | What is proved |
 |---|---|---|
-| [`Ledger`](Mitos/Ledger.lean) | Links, holes, and who read what | If each source tells the truth about its part, each link of the code is there or under a hole (`Ledger.accounted`) |
-| [`Walk`](Mitos/Walk.lean) | A question, and what it means | `--back` is the same question from the other end (`Reach.back_iff`) |
-| [`Answer`](Mitos/Answer.lean) | The search, and the check of what it found | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`), and an answer is `COMPLETE` exactly when nothing can be missing (`complete_iff`) |
-| [`Direct`](Mitos/Direct.lean) | One step, from one part of the code | A `COMPLETE` answer for a folder has each direct use of the code from there, whatever nobody read elsewhere (`steps_of_given`) |
+| [`Ledger`](Mitos/Ledger.lean) | Links, holes, who read what, and the sentence that is trusted (`Part.True`) | Nothing. This file and the next one say what an answer means |
+| [`Walk`](Mitos/Walk.lean) | A question, and what it means (`Reach`) | Nothing |
+| [`Accounted`](Mitos/Accounted.lean) | From sources that tell the truth to a ledger without a gap | If each source tells the truth about its part, each link of the code is there or under a hole (`Ledger.accounted`) |
+| [`Reach`](Mitos/Reach.lean) | Facts about walks | `--back` is the same question from the other end (`Reach.back_iff`) |
+| [`Graph`](Mitos/Graph.lean) | The links at each name | The index has each link of the ledger, and no other (`mem_next`) |
+| [`Answer`](Mitos/Answer.lean) | The check of what the search found, and the holes that open an answer | The fast way to the holes is the plain one (`holes_eq_once`) |
+| [`Find`](Mitos/Find.lean) | The search | Nothing, because no answer rests on it |
 | [`Search`](Mitos/Search.lean) | Why the search always finds an answer | What it finds passes the check, for each ledger and each question (`ask_isSome`) |
-| [`Views`](Mitos/Views.lean) | Ways, dead ends and rules | No known way is shorter than the one that is shown (`way_shortest`). `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
+| [`Sound`](Mitos/Sound.lean) | What an answer says is so | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`) |
+| [`Exact`](Mitos/Exact.lean) | When an answer is complete | Exactly when nothing can be missing (`complete_iff`) |
+| [`Direct`](Mitos/Direct.lean) | One step, from one part of the code | A `COMPLETE` answer for a folder has each direct use of the code from there, whatever nobody read elsewhere (`steps_of_given`) |
+| [`Ways`](Mitos/Ways.lean) | Ways, hops and dead ends | No known way is shorter than the one that is shown (`way_shortest`) |
+| [`Verdict`](Mitos/Verdict.lean) | Rules | `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
 | [`Leads`](Mitos/Leads.lean) | Whether one thing leads to another | A `NO` is one in the code (`leads_no`), and each step of a `YES` is a link that a source gave (`leads_way`) |
-| [`Extension`](Mitos/Extension.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
+| [`Extension/Basic`](Mitos/Extension/Basic.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
+| [`Extension`](Mitos/Extension.lean) | How `mitos` talks to the program of an extension | Nothing |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
