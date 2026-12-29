@@ -4,6 +4,7 @@ public import Cli.Ask
 public import Mitos.Direct
 meta import Cli.Repo
 meta import Cli.Found
+meta import Cli.Reader
 
 public section
 
@@ -128,6 +129,12 @@ private def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
 
 #guard word "a/b.T.Get" == "Get" && word "a/b.Run(f)" == "Run"
 
+/-- How the files of each reader end. -/
+private def sources : List (String × List String) :=
+  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"])]
+
+#guard readers.all fun r => sources.any (·.1 == r.name)
+
 /-- Files that look like those that were read, and of which no reader says anything: tests, and code for another system. -/
 private def Wired.unread (w : Wired) (c : Scope) : List String :=
   let ending (f : String) := (((f.splitOn "/").getLastD "").splitOn ".").getLastD ""
@@ -137,6 +144,9 @@ private def Wired.unread (w : Wired) (c : Scope) : List String :=
     f.homes.fold (fun s _ file => s.insert file) s
   let files := w.files.filter told.contains
   let endings := Std.HashSet.ofList (files.map ending)
+  -- Code without a single link has no file that a reader names. Then each file of its language is one of which nobody says anything.
+  let ran := sources.filter fun (r, es) => w.config.readers.contains r && (readers.filter (·.name == r)).any (w.files.any <| named ·) && !es.any endings.contains
+  let endings := endings.insertMany (ran.flatMap (·.2))
   w.files.filter fun f => c.hasFile f && !told.contains f && endings.contains (ending f)
 
 def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scope : Scope) : IO Direct := do

@@ -163,6 +163,14 @@ private def rootCases (c : Context) : CheckM Unit := do
       expectEq "who calls it" (← users j) [s!"{top}.Stop"]
       expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) [s!"{top}.Closer.Close"]
 
+/-- No Go code that was read has a link, so no link says which files were read. -/
+private def testOnly (c : Context) : CheckM Unit := do
+  let p ← c.project "only" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module only\n\ngo 1.25\n"), ("f.go", "package only\n\nfunc F() int { return 1 }\n"),
+    ("f_test.go", "package only\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n")]
+  p.case "a test is the only user" do
+    openFor (← p.answer 3 ["uses", "F"]) "f_test.go has the word F, and no reader says anything of it"
+    (← p.run ["uses", "F"]).says ["f_test.go:5  func TestF(t *testing.T) { F() }"]
+
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
   let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"ci/{a}.yml:3\"\n"
@@ -190,6 +198,6 @@ private def tsCases (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; handCases c; tsCases c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; handCases c; tsCases c
 
 end CliTest.Suite
