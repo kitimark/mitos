@@ -42,13 +42,15 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
     group "These compile files that import a change, and none was found to use it. Run them last:" (fun n => [s!"{mark n} {n.run}"]) p.last ++
     group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) p.reads
   let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
+  let others := if r.others.isEmpty then [] else
+    [s!"CI also runs {many r.others.length "command"} for other tools that mitos.toml does not list, and this answer does not cover: {some_ 3 (r.others.map fun (c, s) => s!"`{c}` ({s.text})")}"]
   let (yes, maybe, failed) := r.uses
   let uses := match failed with
     | some why => if r.reached == 0 then [] else [s!"Who uses what changed is not known, so this follows imports alone: {why}."]
     | none => if r.reached == 0 then [] else if yes + maybe == 0 then ["None of them was found to use what changed."] else
       [s!"{yes} of them use what changed" ++ if maybe == 0 then "." else s!", and of {maybe} more it is not known (not built, or a use that leaves no trace)."] ++
         r.first.map ("  " ++ ·)
-  "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++
+  "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++ others ++
     ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
 
 def Reply.json (r : Reply) : Lean.Json := .mkObj [
@@ -59,6 +61,7 @@ def Reply.json (r : Reply) : Lean.Json := .mkObj [
   ("no_check", .arr (r.stuck.map Lean.Json.str).toArray),
   ("only_read", .arr (r.onlyRead.map Lean.Json.str).toArray),
   ("documents", .arr (r.told.map fun (f, s) => .mkObj [("names", f), ("at", s.text)]).toArray),
+  ("not_about", .arr (r.others.map fun (c, s) => .mkObj [("run", c), ("at", s.text)]).toArray),
   ("checks", .arr (r.needs.map fun n => .mkObj [("run", n.run), ("when", n.when_), ("on_pull_request", n.pr), ("passed", n.passed),
     ("uses", .arr (n.using_.map Lean.Json.str).toArray), ("may_use", .arr (n.unsure.map Lean.Json.str).toArray),
     ("compiles", .arr (n.compiles.map Lean.Json.str).toArray), ("direct", .arr (n.direct.map Lean.Json.str).toArray)]).toArray)]

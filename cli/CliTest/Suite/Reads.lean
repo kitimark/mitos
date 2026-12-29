@@ -38,6 +38,13 @@ def reads_ : Suite where
       expectEq "it is said" (← texts (← p.answer 0 ["checks", "checks/A/Other.lean", "checks/A/Base.lean", "checks/lakefile.toml"]) "only_read") ["checks/A/Other.lean"]
       (← p.run ["checks", "checks/A/Other.lean"]).says ["CHECKS ONLY READ 1 Lean file", "  ! checks/A/Other.lean"]
       (← p.run ["checks", "checks/A/Base.lean"]).silent "ONLY READ"
+    p.case "a command of CI for another tool" do
+      p.write ".github/workflows/ci.yml" "jobs:\n  a:\n    steps:\n    - run: npm ci\n    - run: |\n        go test ./...\n        make lint\n"
+      let note := "CI also runs 2 commands for other tools that mitos.toml does not list, and this answer does not cover: `go test ./...` (.github/workflows/ci.yml:6), `make lint` (.github/workflows/ci.yml:7)"
+      (← p.run ["checks", "checks/A.lean"]).says ["COMPLETE", note]
+      p.append "mitos.toml" "[[check]]\nrun = \"go test ./...\"\n"
+      p.write "mitos.toml" ("ignore = [\"make\"]\n" ++ (← p.read "mitos.toml"))
+      (← p.run ["checks", "checks/A.lean"]).silent "CI also runs"
     p.case "a lakefile.lean next to a lakefile.toml" do
       p.write "checks/lakefile.lean" "import Lake\nopen Lake DSL\npackage a\n@[default_target] lean_lib X\nlean_lib A\n"
       p.write "mitos.toml" "[[check]]\nrun = \"lake --dir checks build\"\n"

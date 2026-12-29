@@ -91,6 +91,30 @@ def Table.unknown (t : Table) (s : Scripts) (reach : Std.HashSet String) : List 
 def Table.unread (t : Table) (s : Scripts) : List (Spot × String) :=
   s.unread.filter fun (_, c) => !t.ignore.any fun i => c == i || c.startsWith (i ++ " ")
 
+/-- Tools that build or test code of any language. One that is not here loses a line of an answer, and never makes one wrong. -/
+private def tools : List String := ["go", "cargo", "npm", "npx", "pnpm", "yarn", "bun", "deno", "node", "make", "just", "cmake", "ctest", "ninja", "bazel", "bazelisk", "pytest",
+  "tox", "nox", "uv", "mypy", "ruff", "mvn", "gradle", "./mvnw", "./gradlew", "dotnet", "swift", "bundle", "rake", "buf", "golangci-lint", "shellcheck", "actionlint"]
+
+/-- What such a tool is asked for when it only prepares something. -/
+private def prepares : List String := ["install", "ci", "i", "add", "get", "mod", "download", "fetch", "env", "version", "cache", "clean", "login", "publish"]
+
+/-- Whether a command of CI builds or tests something with a tool that `mitos checks` does not follow. -/
+def otherTool : List String → Bool
+  | w :: ws => tools.contains w && !((ws.find? (!·.startsWith "-")).elim (ws.any ["-v", "-V", "--version"].contains) prepares.contains)
+  | [] => false
+
+#guard otherTool ["go", "test", "./..."] && otherTool ["make"] && otherTool ["shellcheck", "a.sh"]
+#guard !otherTool ["go", "mod", "download"] && !otherTool ["npm", "ci"] && !otherTool ["node", "--version"] && !otherTool ["echo", "go", "test"]
+
+/-- The commands of such tools in the steps of CI that no row has, each once with its first place. They do not open an
+answer. It says that it is not about them. -/
+def Table.others (t : Table) (s : Scripts) : List (String × Spot) :=
+  let known := (t.checks.flatMap fun c => c.run :: c.also).flatMap fun r => (shell r).map (started ·.words)
+  let all := s.steps.filterMap fun (at_, ws) =>
+    let c := ((" ".intercalate ws).splitOn "\n").headD ""
+    if !otherTool ws || known.contains ws || t.ignore.any (fun i => c == i || c.startsWith (i ++ " ")) then none else some (c, at_)
+  all.eraseDupsBy (·.1 == ·.1)
+
 /-- One check for each command of CI with its options and arguments, one for each start of a script by a workflow, and a build
 for each package that CI does not name. A command that is not whole is left out, and `missing` and `unknown` then name it. -/
 def Table.drafted (ps : List Package) (uses : List Call) (s : Scripts) : Table :=

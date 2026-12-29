@@ -26,6 +26,8 @@ structure Scripts where
   uses : List Call := []
   /-- The commands with which a workflow starts a script, whole, to run from the root of the repository. -/
   starts : List (String × Spot × String) := []
+  /-- The commands of the steps themselves, by their words. -/
+  steps : List (Spot × List String) := []
 
 /-- Variables that the script sets to a program of Lake. That line is read where it stands. -/
 private def ofLake (text : String) : List String :=
@@ -105,7 +107,8 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
     out := { out with unread := out.unread ++ (es.filter (·.closed)).map fun e => (⟨w, e.line⟩, e.value) }
     for step in runsOf es do
       let (o, more) := look w (step.line - 1) step.dir step.run out
-      out := { o with starts := o.starts ++ fs.starts w step }
+      out := { o with starts := o.starts ++ fs.starts w step
+                      steps := o.steps ++ (shell step.run).map fun c => (⟨w, c.line + step.line - 1⟩, started c.words) }
       todo := todo ++ more
   let rec go (todo : List (String × Spot)) (seen : Std.HashSet String) (out : Scripts) : IO Scripts := do
     match todo with
