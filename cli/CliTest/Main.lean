@@ -1,5 +1,7 @@
 module
 
+-- Only so that a build of the tests checks the proofs about the program.
+import Cli.Proofs.Assemble
 import CliTest.Kit
 import CliTest.Suite.Acme
 import CliTest.Suite.Callers

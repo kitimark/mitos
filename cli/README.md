@@ -283,9 +283,15 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
 
-`Cli/` holds the readers and the printing. They are tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved, but for one part of
-the reader for Lean: a registered name acts in a file as soon as the file gets to all that the name needs (`acts_of_needs` in
+`Cli/` holds the readers and the printing, and what joins them to the core. All of it is tested by [`lake --dir cli test`](CliTest/Main.lean).
+[`Cli/Proofs/`](Cli/Proofs) has proofs about functions that the program runs:
+
+- [`Assemble`](Cli/Proofs/Assemble.lean): each link, hole and unit that a source gave is in the ledger (`kept_part`, `kept_unit`), and a relation
+  that all sources left out opens the answer (`left_out`).
+
+One part of the reader for Lean is proved as well: a registered name acts in a file as soon as the file gets to all that the name needs (`acts_of_needs` in
 [`Registered`](Cli/Registered/NeedsProofs.lean)). What a name needs, and what a file gets to at first, is read from the compiled files without a proof.
+
 [`readers/README.md`](readers/README.md) says what a reader prints.
 
 [`proofs/`](proofs/MitosProofs/Lts.lean) goes on with Mathlib and CSLib. A question is one of CSLib's labelled transition systems,
