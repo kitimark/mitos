@@ -8,7 +8,7 @@ import all Init.Data.List.SplitOn.Basic
 
 /-!
 `core/MitosTable.lean`: the reader of the tab-separated table files that gate 7 (`MitosGate.Corpus`)
-and `eval/score` both read, in one place (#1118). It is a library of its own, because the gate imports
+reads (#1118). It is a library of its own, because the gate imports
 no `Mitos.*` module (`MitosGate.Imports`).
 
 `table_eq_ok_iff` says what the reader accepts: a file is read as `rows` exactly when it is

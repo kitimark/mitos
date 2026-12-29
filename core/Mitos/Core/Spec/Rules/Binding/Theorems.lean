@@ -410,7 +410,7 @@ theorem table_grpc {I : Inputs} {S : Scan} {q : Question} {s : Placed} (hq : ∀
   rw [h1, h3, h4]
 
 /-- What the question of a target reads. All the types that name an environment are here, unsupported
-forms too. A view with this table has to need them all (`Mitos.Respond.View.Ok`), so it refuses a scan that
+forms too. Who answers with this table has to need them all, and refuse a scan that
 nothing searched for one of them, and such a scan does not look like one without deployments. -/
 def reads : List String :=
   ["grpc.client-call", "grpc.raw-call", "grpc.connection", "grpc.connection-gap", "go.main", "go.module",

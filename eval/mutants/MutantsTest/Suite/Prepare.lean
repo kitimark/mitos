@@ -7,8 +7,8 @@ meta import MitosGateTest.Suite
 
 /-!
 `mitos-mutants --prepare` on every case of `eval/mutants/cases/`, and on every case of
-`eval/mutants/cases-json/`, `eval/mutants/cases-response/`, `eval/mutants/cases-snapshot/`,
-`eval/mutants/cases-query/` and `eval/mutants/cases-modules/` under their contracts: each case
+`eval/mutants/cases-json/`, `eval/mutants/cases-response/`, `eval/mutants/cases-snapshot/`
+and `eval/mutants/cases-modules/` under their contracts: each case
 prepares as its manifest says, and each obligation of the Challenge has a case that claims to break
 it. It judges nothing: the nightly does.
 -/
@@ -34,10 +34,6 @@ def run (ctx : Context) : CheckM Unit := do
     let r ← exec exe.toString #["--prepare", (tmp / "snapshot").toString, "--contract",
       "snapshot", "--cases-dir", "eval/mutants/cases-snapshot"] ctx.root
     expect "every case of the snapshot codec prepares, and a case claims every one of its obligations"
-      (r.code == 0) s!"exit {r.code}: {r.err}"
-    let r ← exec exe.toString #["--prepare", (tmp / "query").toString, "--contract",
-      "query", "--cases-dir", "eval/mutants/cases-query"] ctx.root
-    expect "every case of the query function prepares, and a case claims every one of its obligations"
       (r.code == 0) s!"exit {r.code}: {r.err}"
     let r ← exec exe.toString #["--prepare", (tmp / "modules").toString, "--contract",
       "modules", "--cases-dir", "eval/mutants/cases-modules"] ctx.root

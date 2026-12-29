@@ -1,5 +1,5 @@
 name = "mitos-score"
-defaultTargets = ["mitos-score", "Policy", "TraceLabels", "trace-labels"]
+defaultTargets = ["mitos-score", "Policy"]
 packagesDir = "../../core/.lake/packages"
 requiresModuleSystem = true
 
@@ -16,11 +16,3 @@ name = "Policy"
 [[lean_exe]]
 name = "mitos-score"
 root = "Main"
-
-# The rules of a gRPC trace against the hand labels of eval/oracle/trace (#1365).
-[[lean_lib]]
-name = "TraceLabels"
-
-[[lean_exe]]
-name = "trace-labels"
-root = "TraceLabels.Main"

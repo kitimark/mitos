@@ -220,8 +220,7 @@ def checks : List Entry :=
       .text "gate/workflow_tree.py", .text "gate/workflow-tree-check.py",
       .text "gate/workflow-fixtures/"]⟩,
     ⟨"check/kernel", 161000, [.follow "core/"]⟩,
-    ⟨"check/oracles", 140000, [.text "eval/oracle/", .follow "eval/diff/", .text "eval/score/",
-      .follow "eval/score/TraceLabels/", .text "gate/vendor/l4yaml/",
+    ⟨"check/oracles", 140000, [.text "eval/oracle/", .follow "eval/diff/", .text "gate/vendor/l4yaml/",
       .follow "gate/vendor/l4yaml/", .text "examples/acme/", .text "run/repos.tsv",
       .text ".github/scripts/install-go.sh",
       .text ".github/scripts/oracles.sh"]⟩ ]

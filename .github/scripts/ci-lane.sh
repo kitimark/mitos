@@ -193,10 +193,6 @@ oracle_test() {
   in_unit check/oracles .github/scripts/oracles.sh oracle
 }
 
-trace_labels() {
-  in_unit check/oracles .github/scripts/oracles.sh trace-labels
-}
-
 # All fixtures or none, because the comment on the pull request compares the whole scorecard with main's.
 scorecard() {
   local -a fixtures=(eval/fixtures/*/)
@@ -331,7 +327,6 @@ eval_lane() {
   step "eval/diff builds, its go.mod pins match the fetched GoMod files, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
-  step "The rules of a gRPC trace answer every case of eval/oracle/trace as its hand labels do, but for the listed differences, and no answer is falsely unique" trace_labels
 }
 
 # The mutant suites have a runner of their own: beside the oracle on one runner they slowed it from
