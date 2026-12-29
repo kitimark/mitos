@@ -76,9 +76,16 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 			if sel := v.info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal {
 				v.receiver(sel.Obj().(*types.Func), x)
 			}
+		case *ast.TypeAssertExpr:
+			if x.Type != nil {
+				v.shape(v.typeOf(x.Type))
+			}
 		case *ast.TypeSwitchStmt:
 			for _, c := range x.Body.List {
 				c := c.(*ast.CaseClause)
+				for _, t := range c.List {
+					v.shape(v.typeOf(t))
+				}
 				if o, ok := v.info.Implicits[c].(*types.Var); ok && len(c.List) == 1 && v.holds(o.Type()) {
 					v.both(v.variable(o), v.hub("any", o.Type(), true), c.Pos())
 				}

@@ -60,6 +60,10 @@ func (l *library) becomes(t, src types.Type, giving *types.Package, at token.Pos
 	set := types.NewMethodSet(src)
 	for m := range it.Methods() {
 		if s := set.Lookup(m.Pkg(), m.Name()); s != nil {
+			l.v.embedded(s)
+			if f := l.v.promoted(s); f != nil && l.v.outer(s.Obj().(*types.Func)) { // nobody reads the method, and it calls this
+				l.v.uses = append(l.v.uses, use{l.v.around, l.v.variable(f), at})
+			}
 			l.use(s.Obj().(*types.Func).Origin(), src, at)
 		}
 	}
