@@ -31,12 +31,12 @@ structure Seen where
   never : (State → Bool) → Verdict
   must : (State → Bool) → Verdict
 
-private def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : Seen :=
+private def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) (holes : List Hole) : Seen :=
   -- If a walk came to both points, only the plain one leads on.
   let shown (s : State) := s == shownState s || !a.marks.contains (shownState s)
   let marks := a.marks.fold (init := (∅ : Marks)) fun m s k =>
     if shown s then m.insert (shownState s) { k with parent := k.parent.map fun (p, l) => (shownState p, l) } else m
-  { marks, holes := a.holes, complete := a.complete
+  { marks, holes, complete := holes.isEmpty
     nearest := a.nearest.filterMap fun (s, d) => if shown s then some (shownState s, d) else none
     way := fun s => (a.way (if a.marks.contains s then s else { s with point := s.point ++ mark })).map fun (t, l) => (shownState t, l)
     never := fun p => a.never (p ∘ shownState), must := fun p => a.must (p ∘ shownState) }
@@ -71,7 +71,9 @@ def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   let some a := ask w.graph (w.query back) (w.config.begin [start]) | throw (.userError "the search did not pass its check")
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
-  return { start, back, answer := a.seen, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (a.holes.map (·.why)), given := givenOf a
-           stuck := a.stuck fun s => must.contains s.point, note := w.note start back a.complete }
+  -- A project can have half a million holes, so they are looked through once.
+  let holes := a.holes
+  return { start, back, answer := a.seen holes, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (holes.map (·.why)), given := givenOf a
+           stuck := a.stuck fun s => must.contains s.point, note := w.note start back holes.isEmpty }
 
 end Cli
