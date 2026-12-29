@@ -140,6 +140,55 @@ def holes : List Hole :=
   (G.ledger.holes a.rels).filter fun h => q.wires.any fun w => w.rel == h.rel &&
     ss.any fun s => w.source == s.point && (h.side w.given).has G.ledger.inGroup s.name
 
+/-! A real project has 28,000 holes and 900 states, but only 1,100 groups. So the program looks at each group once. -/
+
+/-- `f` at each of `ks`, worked out once. -/
+def memo {α β : Type} [BEq α] [Hashable α] (f : α → β) (ks : List α) : HashMap α β :=
+  ks.foldl (fun m k => if m.contains k then m else m.insert k (f k)) ∅
+
+/-- `f k`, from the table if it is there. -/
+def fromTable {α β : Type} [BEq α] [Hashable α] (f : α → β) (m : HashMap α β) (k : α) : β :=
+  match m[k]? with
+  | some v => v
+  | none => f k
+
+theorem fromTable_memo {α β : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] (f : α → β) (ks : List α) :
+    fromTable f (memo f ks) = f := by
+  suffices h : ∀ m : HashMap α β, (∀ (k : α) (v : β), m[k]? = some v → v = f k) → ∀ (k : α) (v : β),
+      (ks.foldl (fun m k => if m.contains k then m else m.insert k (f k)) m)[k]? = some v → v = f k by
+    funext k; unfold fromTable; split
+    · next v hv => exact h ∅ (by simp) k v hv
+    · rfl
+  induction ks with
+  | nil => exact fun m hm => hm
+  | cons x xs ih =>
+    intro m hm
+    refine ih _ fun k v hk => ?_
+    dsimp only at hk
+    split at hk
+    · exact hm k v hk
+    · rw [HashMap.getElem?_insert] at hk; split at hk
+      · next e => cases eq_of_beq e; cases hk; rfl
+      · exact hm k v hk
+
+/-- `holes`, with a table of the regions for each wire. -/
+def holesOnce : List Hole :=
+  let hs := G.ledger.holes a.rels
+  let names := fun p : String => (a.states.filter (p == ·.point)).map (·.name)
+  let tables := q.wires.map fun w =>
+    let ns := names w.source
+    let f := fun r : Region => ns.any (r.has G.ledger.inGroup)
+    (w, fromTable f (memo f ((hs.filter (w.rel == ·.rel)).map (·.side w.given))))
+  hs.filter fun h => tables.any fun (w, f) => w.rel == h.rel && f (h.side w.given)
+
+/-- The program runs `holesOnce`, and what is proved of `holes` holds for it. -/
+@[csimp] theorem holes_eq_once : @holes = @holesOnce := by
+  funext G q starts a
+  simp only [holes, holesOnce, fromTable_memo, List.any_map, List.any_filter, Function.comp_def]
+
+/-- info: 'Mitos.Answer.holes_eq_once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms holes_eq_once
+
 def complete : Bool := a.holes.isEmpty
 
 /-- What a complete answer has to trust. -/
