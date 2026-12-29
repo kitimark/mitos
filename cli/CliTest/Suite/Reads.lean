@@ -38,6 +38,13 @@ def reads_ : Suite where
       expectEq "it is said" (← texts (← p.answer 0 ["checks", "checks/A/Other.lean", "checks/A/Base.lean", "checks/lakefile.toml"]) "only_read") ["checks/A/Other.lean"]
       (← p.run ["checks", "checks/A/Other.lean"]).says ["CHECKS ONLY READ 1 Lean file", "  ! checks/A/Other.lean"]
       (← p.run ["checks", "checks/A/Base.lean"]).silent "ONLY READ"
+    p.case "a command of CI for another tool" do
+      p.write ".github/workflows/ci.yml" "jobs:\n  a:\n    steps:\n    - run: npm ci\n    - run: |\n        go test ./...\n        make lint\n"
+      let note := "CI also runs 2 commands for other tools that mitos.toml does not list, and this answer does not cover: `go test ./...` (.github/workflows/ci.yml:6), `make lint` (.github/workflows/ci.yml:7)"
+      (← p.run ["checks", "checks/A.lean"]).says ["COMPLETE", note]
+      p.append "mitos.toml" "[[check]]\nrun = \"go test ./...\"\n"
+      p.write "mitos.toml" ("ignore = [\"make\"]\n" ++ (← p.read "mitos.toml"))
+      (← p.run ["checks", "checks/A.lean"]).silent "CI also runs"
     for (text, says) in [("[[check]]\nrun = \"a\"\nreads = [\"**\", 5]\n", "each value of `reads` has to be a text in quotes"), ("[[check]]\nrun = \"a\"\npr = \"false\"\n", "`pr` has to be true or false"),
         ("skip = [{ path = \"b/B.lean\" }]\n", "each value of `skip` has to be a text in quotes"), ("[check]\nrun = \"a\"\n", "`check` has to be a list of tables, as in [[check]]"), ("draft = \"true\"\n", "`draft` has to be true or false")] do
       p.case s!"a value of the wrong kind: {says}" do

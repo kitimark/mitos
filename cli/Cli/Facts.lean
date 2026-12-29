@@ -24,6 +24,8 @@ structure Facts where
   missing : List Call
   /-- Changed files that a document names, with the place. No check follows from that. -/
   told : List (String × Spot)
+  /-- Commands of CI for other tools that no row has, with the place. -/
+  others : List (String × Spot)
   /-- Changed files that need a check. -/
   changed : List String
   skipped : Nat
@@ -108,7 +110,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
                        buildHoles
                        -- What nobody knows here can also read a changed file.
                        readHoles := buildHoles.map ({ · with rel := "reads" }) }
-  return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, changed, skipped := asked.length - changed.length
+  return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, others := table.others ci, changed, skipped := asked.length - changed.length
            ledger := read.ledger }
 
 end Cli
