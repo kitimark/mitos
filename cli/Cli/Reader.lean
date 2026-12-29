@@ -19,6 +19,11 @@ structure Reader where
   name : String
   /-- It runs only if the repository has a file with this name. -/
   file : String
+  /-- It also runs if a file ends like this. -/
+  endings : List String := []
+  /-- If it fails and no text of a package, a lock file or a source has this pattern, it could not have found anything about
+  the code of another language. Then only questions about names are not known. -/
+  meets : Option String := none
   rels : List String
   source : List (String × String)
   /-- Commands whose output changes when the result can. -/
@@ -42,6 +47,7 @@ def readers : List Reader := [
     build := ("sh", ["-c", "lean -o Files.olean -c files.c Files.lean && LEAN_PATH=. lean -c reader.c Main.lean && leanc -O3 -o reader files.c reader.c && rm files.c reader.c Files.olean"]) },
   -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "sends", "serves"]
+    endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc"
     source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
       ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
       ("projects.ts", include_str ".." / "readers" / "ts" / "projects.ts"), ("program.ts", include_str ".." / "readers" / "ts" / "program.ts"),
@@ -51,11 +57,17 @@ def readers : List Reader := [
       ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
     -- Git ignores packages and most generated code. Each installer leaves a file in node_modules that says what is there.
     env := [("node", ["--version"]), ("sh", ["-c", "find . -name .git -prune -o -path '*/node_modules/.*' -type f -exec cksum {} + -o " ++
-      "-path '*/node_modules/*' -prune -print -o -type f \\( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \\) -exec cksum {} + | sort"])]
+      "-path '*/node_modules/*' -prune -print -o -type f \\( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.jsx' \\) -exec cksum {} + | sort"])]
     build := ("npm", ["run", "--silent", "build"]) }]
 
 /-- Whether this file turns the reader on. -/
-def named (r : Reader) (f : String) : Bool := (f.splitOn "/").getLast! == r.file
+def named (r : Reader) (f : String) : Bool :=
+  let parts := f.splitOn "/"
+  parts.getLast! == r.file || r.endings.any (f.endsWith ·) && !parts.contains "node_modules" && !parts.contains "testdata"
+
+#guard readers.all fun r => named r r.file
+#guard (readers.filter (named · "web/app.mjs")).map (·.name) == ["ts"]
+#guard (readers.filter (named · "web/node_modules/x/app.mjs")).isEmpty
 
 /-- Where a user keeps what can be made again. -/
 def home : IO System.FilePath := do
@@ -124,13 +136,22 @@ def kept (root name : String) (key : UInt64) (make : IO String) : IO String := d
     catch e => IO.eprintln s!"mitos: what {name} read could not be kept, so the next question reads it again: {e}"
     return text
 
+/-- What it means that a reader did not run. A few files of JavaScript next to a program in Go must not need Node. -/
+private def Reader.failed (r : Reader) (root why : String) : IO Found := do
+  let all := Found.fail "reader" r.name r.rels why
+  let some pattern := r.meets | return all
+  let out ← IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "-qIiE", pattern, "--", "*package.json", "*package-lock.json",
+    "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"] ++ [".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".mdx", ".html"].toArray.map ("*" ++ ·) }
+  -- Git ends with 1 if it found nothing.
+  return if out.exitCode == 1 then { failed := all.failed } else all
+
 def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) : IO Found := do
   try
     let env ← r.env.mapM fun (c, as) => sh c as.toArray root
     let text ← kept root r.name (hash (tree, env, r.source, calls)) do sh (← built r root onDisk).toString (root :: calls).toArray root
     match Found.parse r.name r.rels text with
     | .ok f => return f
-    | .error e => return .fail "reader" r.name r.rels e
-  catch e => return .fail "reader" r.name r.rels (((toString e).take 600).copy)
+    | .error e => r.failed root e
+  catch e => r.failed root (((toString e).take 600).copy)
 
 end Cli

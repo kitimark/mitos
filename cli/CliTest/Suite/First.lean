@@ -79,7 +79,7 @@ private def setup (c : Context) (p : Project) : CheckM Unit := do
     expectEq "Lean with Go and gRPC" (← using_ (mod "google.golang.org/grpc v1.0.0" :: lean)) "use = [\"lean\", \"grpc\"]"
     expect "it says which build is not followed" (has (← p.read "mitos.toml") "follows Lake and not the build of Go")
     expectEq "neither" (← using_ [("a.txt", "")]) "none"
-    expect "and says so" (has (← p.read "mitos.toml") "Mitos reads Go and Lean, and there is neither here")
+    expect "and says so" (has (← p.read "mitos.toml") "Mitos reads Go, Lean, TypeScript and JavaScript, and none of them is here")
 
 def first : Suite where
   name := "First"

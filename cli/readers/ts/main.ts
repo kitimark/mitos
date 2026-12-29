@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import ts from "typescript";
 import { Code } from "./code.js";
-import { implementations } from "./implementations.js";
+import { implementations, inheritance } from "./implementations.js";
 import { relations, type Line, type Read } from "./lines.js";
 import { Names, memberName, posix } from "./names.js";
 import { Out, lastPart, setOf } from "./out.js";
@@ -68,6 +68,12 @@ function readAsText(out: Out, root: string, files: readonly string[]): void {
   }
 }
 
+/** Whether a package, a lock file or a source names gRPC or Connect. `../../Cli/Reader.lean` asks the same. */
+function carries(root: string, files: readonly string[]): boolean {
+  return files.some((f) => /(\.([cm]?[jt]sx?|vue|svelte|astro|mdx|html)|(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock))$/.test(f) &&
+    fs.existsSync(`${root}/${f}`) && /grpc|connectrpc/i.test(fs.readFileSync(`${root}/${f}`, "utf8")));
+}
+
 function read(root: string, wants: string[]): Line[] {
   const listed = execFileSync("git", ["-C", root, "ls-files", "-z", "-co", "--exclude-standard"], { maxBuffer: 2 ** 30, encoding: "utf8" }).split("\0").filter(Boolean);
   const projects = projectsOf(root, listed);
@@ -76,6 +82,7 @@ function read(root: string, wants: string[]): Line[] {
   const clash = clashes(root, projects);
   const inProject = new Set(projects.flatMap((p) => p.files));
   const out = new Out(wants);
+  out.carries = carries(root, listed);
   const done = new Set<string>();
   const built: { unit: string; file: Built }[] = [];
   /** Folders of projects whose templates can use the code. */
@@ -96,12 +103,14 @@ function read(root: string, wants: string[]): Line[] {
       if (file === undefined || done.has(file) || (!mine.has(sf.fileName) && inProject.has(sf.fileName))) continue;
       done.add(file);
       code.read(sf, file);
+      inheritance(p, sf);
       for (const e of otherExports(sf)) setOf(out.exportedAs, e.as).add(`${names.module(sf)}.${e.name}`);
     }
     implementations(p);
     for (const file of p.built.values()) built.push({ unit: project.unit, file });
     if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
   }
+  out.linkSubclasses();
   for (const b of built) {
     out.unit = b.unit;
     linkBuilt(out, repository.files, b.file);

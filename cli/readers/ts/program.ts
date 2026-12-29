@@ -2,7 +2,7 @@
 import path from "node:path";
 import ts from "typescript";
 import type { End, Relation, Unknown } from "./lines.js";
-import { bare, isFunctionValue, whole, type Names } from "./names.js";
+import { bare, isAssignment, isFunctionValue, whole, type Names } from "./names.js";
 import type { Out } from "./out.js";
 
 /** The repository, as far as each program needs it. */
@@ -29,6 +29,9 @@ export interface Meaning {
 
 /** The names that a piece of code belongs to. */
 export type Owner = readonly string[];
+
+/** `require("x")` */
+export const isRequire = (n: ts.Node): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "require" && n.arguments.length === 1;
 
 export class Program {
   readonly checker: ts.TypeChecker;
@@ -80,6 +83,21 @@ export class Program {
 
   // ### Names in expressions
 
+  /** Whether a value of type `any` comes out of a package that has no types. Then it is code of that package, as it is with types. */
+  fromLibrary(value: ts.Expression, imported: (local: ts.Node | undefined) => boolean, depth = 8): boolean {
+    const e = bare(value);
+    if (depth === 0) return false;
+    const next = (x: ts.Expression): boolean => this.fromLibrary(x, imported, depth - 1);
+    if (ts.isCallExpression(e) && isRequire(e)) return imported(e);
+    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) || ts.isCallExpression(e) || ts.isNewExpression(e) || ts.isAwaitExpression(e)) return next(e.expression);
+    if (!ts.isIdentifier(e)) return false;
+    const { local } = this.meaning(e);
+    if (imported(local)) return true;
+    let d: ts.Node | undefined = local;
+    while (d && (ts.isBindingElement(d) || ts.isObjectBindingPattern(d) || ts.isArrayBindingPattern(d))) d = d.parent;
+    return d !== undefined && ts.isVariableDeclaration(d) && d.initializer !== undefined && next(d.initializer);
+  }
+
   /** Whether this expression is called where it stands. */
   isCalled(node: ts.Node): boolean {
     const n = whole(node);
@@ -107,10 +125,14 @@ export class Program {
   isCode(d: ts.Node, s: ts.Symbol | undefined): boolean {
     if (ts.isFunctionDeclaration(d) || ts.isClassLike(d) || ts.isMethodDeclaration(d) || ts.isMethodSignature(d)) return true;
     if (ts.isAccessor(d) || ts.isEnumDeclaration(d) || ts.isExportAssignment(d)) return true;
+    if (isFunctionValue(d)) return true;
     if (ts.isVariableDeclaration(d) || ts.isBindingElement(d)) return this.names.hasOwn(d);
+    // In JavaScript an assignment declares: `exports.get = …`, `X.prototype.get = …`, `this.get = …`.
+    const assigns = ts.isPropertyAccessExpression(d) || ts.isElementAccessExpression(d) ? d.parent : d;
+    if (isAssignment(assigns) && this.names.hasOwn(assigns)) return true;
     const holds = ts.isParameter(d)
       ? ts.isParameterPropertyDeclaration(d, d.parent)
-      : ts.isPropertyDeclaration(d) || ts.isPropertySignature(d) || ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d);
+      : isAssignment(assigns) || ts.isPropertyDeclaration(d) || ts.isPropertySignature(d) || ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d);
     return holds && s !== undefined && this.callable(this.checker.getTypeOfSymbol(s));
   }
 
@@ -127,11 +149,9 @@ export class Program {
 
   /** The function that a name stands for, and not one inside of it. */
   isNamedFunction(f: ts.Node): boolean {
-    if (ts.isConstructorDeclaration(f)) return this.names.hasOwn(f.parent);
+    if (ts.isConstructorDeclaration(f)) return this.names.hasOwn(f.parent) || this.names.isHeld(f.parent);
     if (ts.isMethodDeclaration(f) || ts.isAccessor(f) || ts.isFunctionDeclaration(f)) return this.names.hasOwn(f);
-    const p = whole(f).parent;
-    return isFunctionValue(f) && this.names.hasOwn(p) &&
-      (ts.isVariableDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p) || ts.isExportAssignment(p));
+    return isFunctionValue(f) && this.names.isHeld(f);
   }
 
   // ### Files

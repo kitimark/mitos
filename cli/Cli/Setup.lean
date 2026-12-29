@@ -48,15 +48,15 @@ def needsGrpc (goMod : String) : Bool :=
 def usesFor (root : String) (onDisk : List String) : IO (List String) := do
   let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").mapM fun f => IO.FS.readFile s!"{root}/{f}"
   -- `grpc` also follows Go code without gRPC. In a Lean project a small Go program is no reason for each question to need Go.
-  let grpc := reads onDisk "go" && (!hasLean onDisk || mods.any needsGrpc)
+  let grpc := reads onDisk "go" && (!hasLean onDisk || mods.any needsGrpc) || reads onDisk "ts" && !hasLean onDisk
   return (if reads onDisk "lean" then ["lean"] else []) ++ if grpc then ["grpc"] else []
 
 /-- The first `mitos.toml`. A list of checks is drafted only where Lake says what each of them builds. -/
 def draft (f : Facts) (uses : List String) (go : Bool) : String :=
-  let ask := if uses.isEmpty then "# Mitos reads Go and Lean, and there is neither here. `mitos ask` needs a [[wire]] and an extension of your own.\n" else
+  let ask := if uses.isEmpty then "# Mitos reads Go, Lean, TypeScript and JavaScript, and none of them is here. `mitos ask` needs a [[wire]] and an extension of your own.\n" else
     "# What `mitos ask` follows, so that no question needs `--use`:\n" ++
     (if uses.contains "lean" then "# lean     which Lean declaration uses which. Build the project first\n" else "") ++
-    (if uses.contains "grpc" then "# grpc     which Go function uses which, and gRPC from a call to the code that serves it\n" else "") ++
+    (if uses.contains "grpc" then "# grpc     which function of Go, TypeScript or JavaScript uses which, and gRPC from a call to the code that serves it\n" else "") ++
     s!"use = [{", ".intercalate (uses.map fun u => s!"\"{u}\"")}]\n"
   let build := if go then "the build of Go" else "the build of this project"
   if !f.packages.isEmpty then
@@ -93,6 +93,7 @@ structure Tool where
 
 def leanTool : Tool := ⟨"lean", "--version", "`mitos checks` and `mitos ask --use lean`", ""⟩
 def goTool : Tool := ⟨"go", "version", "`mitos ask --use grpc`", "Install Go (https://go.dev/dl), or add it to PATH."⟩
+def nodeTool : Tool := ⟨"node", "--version", "`mitos ask --use grpc` about TypeScript and JavaScript", "Install Node.js 20 or newer (https://nodejs.org), or add it to PATH."⟩
 
 /-- Print the version, or what stays without an answer. -/
 def Tool.found (t : Tool) (root : String) : IO Bool := do
@@ -102,20 +103,29 @@ def Tool.found (t : Tool) (root : String) : IO Bool := do
     if t.install != "" then IO.println s!"  {t.install}"
     return false
 
-/-- What the reader for Go could and could not read. The answer is kept, so the first question after it is fast. -/
-def doctorGo (root : String) (onDisk : List String) : IO Bool := do
-  let some r := readers.find? (·.name == "go") | return true
-  unless ← goTool.found root do return false
+/-- How many files of each language a reader of TypeScript read. -/
+def filesRead (f : Found) : String :=
+  let files := (Std.HashSet.ofList (f.homes.toList.map (·.2))).toList
+  let (js, others) := files.partition fun x => [".js", ".mjs", ".cjs", ".jsx"].any (x.endsWith ·)
+  let ts := others.filter fun x => [".ts", ".mts", ".cts", ".tsx"].any (x.endsWith ·)
+  " and ".intercalate <| (if ts.isEmpty then [] else [many ts.length "file" ++ " of TypeScript"]) ++ if js.isEmpty then [] else [many js.length "file" ++ " of JavaScript"]
+
+/-- What the reader of a language could and could not read. The answer is kept, so the first question after it is fast. -/
+def doctorCode (root : String) (onDisk : List String) (reader language without : String) (tool : Tool) (read : Found → String) : IO Bool := do
+  let some r := readers.find? (·.name == reader) | return true
+  let there ← tool.found root
   let f ← r.read root (← treeOf root) onDisk []
   if let some why := f.failed then
-    IO.println s!"Go could not be read, so {goTool.stops} cannot answer:\n  ? {why}"
-    return false
+    if there then IO.println s!"{language} could not be read, so {tool.stops} cannot answer:\n  ? {why}"
+    -- A few files of JavaScript next to a program in Go. Nothing of that program depends on them.
+    if f.parts.isEmpty then IO.println "No other answer depends on it, because nothing there has to do with gRPC."
+    return f.parts.isEmpty
   let size (xs : List String) := (Std.HashSet.ofList xs).size
   let operations := (f.links.filter fun l => l.rel == "sends" || l.rel == "serves").map (·.dst)
-  IO.println s!"{many (size (f.parts.map (·.unit))) "Go module"}, {size (f.names.map (·.2))} functions and variables, {many (size operations) "gRPC operation"}"
+  IO.println s!"{read f}, {size (f.names.map (·.2))} functions and variables, {many (size operations) "gRPC operation"}"
   let holes := alike (f.holes.map (·.why)).eraseDups
-  if holes.isEmpty then IO.println "All of the Go code could be read, without its tests." else
-    IO.println "This Go code could not be read. An answer that can depend on it is open:"
+  if holes.isEmpty then IO.println s!"All of the {language} code could be read{without}." else
+    IO.println s!"This {language} code could not be read. An answer that can depend on it is open:"
     for h in holes.take 20 do IO.println s!"  ? {h}"
     if holes.length > 20 then IO.println s!"  … and {holes.length - 20} more"
   return true
@@ -128,12 +138,16 @@ def doctor (root : String) : IO UInt32 := do
   let config ← if ← System.FilePath.pathExists file then Config.load "mitos.toml" (← IO.FS.readFile file) else pure {}
   -- A Lean project can have a small Go program that nobody asks about.
   let go := reads onDisk "go" && (!lean || config.readers.contains "go")
-  let goRead ← if go then doctorGo root onDisk else pure true
+  let modules (f : Found) := many (f.parts.map (·.unit)).eraseDups.length "Go module"
+  let goRead ← if go then doctorCode root onDisk "go" "Go" ", without its tests" goTool modules else pure true
+  let ts := reads onDisk "ts" && (!lean || config.readers.contains "ts")
+  let tsRead ← if ts then doctorCode root onDisk "ts" "TypeScript and JavaScript" "" nodeTool filesRead else pure true
+  let codeRead := goRead && tsRead
   if lean then unless ← leanTool.found root do return 1
   let f ← gather root []
   if f.written && f.packages.isEmpty && f.table.checks.isEmpty then
     IO.println "`mitos checks` does not follow the build of this project, and mitos.toml lists no check, so its answers stay open."
-    return if goRead then 0 else 1
+    return if codeRead then 0 else 1
   let sizes := if lean then s!"{many f.packages.length "Lake package"}, {many f.headers.length "Lean file"}, " else ""
   IO.println s!"{sizes}{many f.table.checks.length "check"}{if f.written then "" else " (no mitos.toml, so they are drafted from CI)"}"
   let holes := (f.ledger.parts.flatMap (·.holes)).map (·.why)
@@ -143,7 +157,7 @@ def doctor (root : String) : IO UInt32 := do
     -- An agent does not see this skill by itself.
     let how := ".claude/skills/mitos-setup/SKILL.md"
     if ← System.FilePath.pathExists s!"{root}/{how}" then IO.println s!"How to repair mitos.toml: {how}"
-  let code : UInt32 := if holes.isEmpty && goRead then 0 else 1
+  let code : UInt32 := if holes.isEmpty && codeRead then 0 else 1
   if !lean then return code
   -- Everything that a check compiles, from its roots down.
   let down := (f.ledger.links.filter (·.rel == "imports")).foldl (init := (∅ : Std.HashMap String (List String)))

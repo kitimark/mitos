@@ -108,17 +108,30 @@ export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n
     p.case "a client that is not read" do
       p.edit page "\nexport class" "import { createChannel } from \"nice-grpc\";\n\nexport class"
       openFor (← p.answer 3 opens) "web/src/page.ts:3 uses nice-grpc, and this client of gRPC is not read"
-    p.case "a call that is only in a file beside TypeScript" do
-      p.write "web/old.js" "import { ordersClient } from './src/client'; ordersClient();\n"
-      openFor (← p.answer 3 ["ask", "client.ordersClient", "--back"]) "web/old.js is not read, and its text has the name"
-    p.case "a client and a server that are only in a file beside TypeScript" do
-      p.write "web/old.js" "import { createClient } from \"@connectrpc/connect\";
+    p.case "a file that is not read" do
+      p.write "web/old.vue" "<script>
+import { createClient } from \"@connectrpc/connect\";
 import { Orders } from \"./gen/orders/v1/orders_pb.js\";
-export const drop = (transport, id) => createClient(Orders, transport).cancel({ id });\n"
-      openFor (← p.answer 3 ["ask", "Orders/Cancel", "--back"]) "web/old.js is not read, and its text has the name"
-      openFor (← p.answer 3 ["ask", "Orders/Cancel"]) "web/old.js is not read, and its text has the name"
+import { ordersClient } from './src/client'; ordersClient();
+export const drop = (transport, id) => createClient(Orders, transport).cancel({ id });
+</script>\n"
+      let why := "web/old.vue is not read, and its text has the name"
+      openFor (← p.answer 3 ["ask", "client.ordersClient", "--back"]) why
+      openFor (← p.answer 3 ["ask", "Orders/Cancel", "--back"]) why
+      openFor (← p.answer 3 ["ask", "Orders/Cancel"]) why
       -- Its text has no `get`.
       discard <| p.answer 0 ["ask", "Orders/Get", "--back"]
+    p.case "a client and a server in JavaScript" do
+      p.write "web/old.js" "const { createClient } = require('@connectrpc/connect');
+const { Orders } = require('./gen/orders/v1/orders_pb');
+exports.drop = (transport, id) => createClient(Orders, transport).cancel({ id });
+exports.routes = (/** @type {import('@connectrpc/connect').ConnectRouter} */ r) => r.service(Orders, { get });
+function get() { return {}; }\n"
+      step (← p.answer 0 ["ask", "Orders/Cancel", "--back"]) "web/old.drop" "web/old.js:3"
+      step (← p.answer 0 ["ask", "Orders/Get"]) "web/old.get" "web/old.js:5"
+      -- Without the type, only the name of the member tells.
+      p.edit "web/old.js" "/** @type {import('@connectrpc/connect').ConnectRouter} */ " ""
+      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value whose type is any, and that can register a service"
     p.case "without the packages" do
       IO.FS.removeDirAll (p.dir / "web/node_modules")
       let j ← p.answer 3 opens
@@ -151,7 +164,7 @@ export const table = [loose];\n"
       -- What nobody follows opens the answer at both ends, and no others.
       openFor (← p.answer 3 ["ask", "value.loop"]) "web/src/value.ts:15 calls f, which was taken out of a list"
       openFor (← p.answer 3 ["ask", "value.listed", "--back"]) "web/src/value.ts:15 calls f, which was taken out of a list"
-      openFor (← p.answer 3 ["ask", "value.loose"]) "web/src/value.ts:17 has the parameter f, and its function is handed on"
+      openFor (← p.answer 3 ["ask", "value.loose"]) "web/src/value.ts:17 has the parameter f, and nobody knows all that its function gets"
       discard <| p.answer 0 ["ask", "OrderPage.heading", "--back"]
     p.case "the calls that an extension asks for" do
       p.write "web/src/track.ts" "export function send(topic: string, by: unknown, more?: unknown) {}\n"
@@ -162,6 +175,14 @@ export const table = [loose];\n"
       -- The same form as from Go. The last argument is known only when the program runs.
       expectEq "one call, with what its arguments are" calls ["{\"unit\":\"TypeScript project web\",\"call\":true,\"from\":\"web/src/page.look\"," ++
         "\"to\":\"web/src/track.send\",\"path\":\"web/src/page.ts\",\"line\":5,\"args\":[{\"text\":\"seen\"},{\"name\":\"web/src/page.look\"},{}]}"]
+    p.case "doctor and setup" do
+      p.write "web/old.js" "export function old() {}\n"
+      p.edit page returned "return (title as any).heading();"
+      let r ← p.run ["doctor"]; r.code? 0
+      r.says ["3 files of TypeScript and 1 file of JavaScript, ", "This TypeScript and JavaScript code could not be read", "web/src/page.ts:18 calls heading of a value whose type is any"]
+      let q ← c.project "plain" [("package.json", "{}\n"), ("lib/a.js", "exports.f = () => g();\nfunction g() {}\n")]
+      let r ← q.run ["setup"]; r.code? 0; r.says ["1 file of JavaScript, ", "All of the TypeScript and JavaScript code could be read"]
+      let r ← q.run ["ask", "a.g", "--back"]; r.code? 0 "a question without --use"; r.says ["lib/a.f"]
     p.case "no Node" do
       let bin := c.tmp / "bin"
       IO.FS.createDirAll bin
@@ -169,5 +190,16 @@ export const table = [loose];\n"
         discard <| must c.tmp "ln" #["-s", (← must c.tmp "which" #[t]).trimAscii.copy, (bin / t).toString]
       let r ← exec p.dir "env" (#[s!"PATH={bin}", p.mitos.toString] ++ opens.toArray)
       r.code? 1; r.says ["the reader ts failed: this needs `node`, and no program with that name was found"]; r.silent "nothing is named"
+      -- A few files of JavaScript do not make a program in Go need Node, unless one of them can have a client.
+      let q ← c.project "stray" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.24\n"), ("a.go", "package a\n\nfunc F() { G() }\n\nfunc G() {}\n"),
+        ("static/app.js", "function show() {}\nshow();\n")]
+      discard <| must bin "ln" #["-s", (← must c.tmp "which" #["go"]).trimAscii.copy, "go"]
+      let ask (n : String) := exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "ask", n, "--back"]
+      let r ← ask "x.G"; r.code? 0; r.says ["COMPLETE, given Go"]
+      let r ← exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "doctor"]; r.code? 0 "doctor"
+      r.says ["`node` does not run here", "No other answer depends on it", "All of the Go code could be read"]
+      let r ← ask "app.show"; r.code? 1; r.says ["it is not known if anything is named app.show", "this needs `node`"]
+      q.write "package.json" "{ \"dependencies\": { \"@connectrpc/connect\": \"2\" } }\n"
+      let r ← ask "x.G"; r.code? 3; r.says ["OPEN", "this needs `node`"]
 
 end CliTest.Suite

@@ -1,6 +1,7 @@
 // From each member that a caller sees to the members of classes and objects that can stand behind it.
 import ts from "typescript";
-import { memberName } from "./names.js";
+import { bare, isAssignment, memberName } from "./names.js";
+import { setOf } from "./out.js";
 import type { Owner, Program } from "./program.js";
 import { operationsOf } from "./rpc.js";
 
@@ -8,7 +9,7 @@ import { operationsOf } from "./rpc.js";
 interface Shape { node: ts.Node; type: ts.Type; generic: boolean }
 interface Seen { member: ts.Declaration; shape: Shape }
 /** `to` is the code that the member holds. A literal has no declared type, and its type is only asked for if a name fits. */
-interface Held { member: ts.Declaration; to: Owner; in: { node: ts.ClassDeclaration; shape: Shape } | { node: ts.ObjectLiteralExpression } }
+interface Held { member: ts.Declaration; to: Owner; in: { node: ts.ClassLikeDeclaration; shape: Shape } | { node: ts.ObjectLiteralExpression } }
 
 function push<V>(map: Map<string, V[]>, key: string, value: V): void {
   const list = map.get(key);
@@ -27,21 +28,23 @@ export function implementations(p: Program): void {
   };
   const shapeOf = (n: ts.InterfaceDeclaration | ts.TypeAliasDeclaration | ts.ClassLikeDeclaration): Shape | undefined => {
     const s = n.name && checker.getSymbolAtLocation(n.name);
-    return s && { node: n, type: checker.getDeclaredTypeOfSymbol(s), generic: (n.typeParameters?.length ?? 0) > 0 };
+    // `module.exports = class { … }` has no name. What `new` gives is its type.
+    const type = s ? checker.getDeclaredTypeOfSymbol(s) : checker.getTypeAtLocation(n).getConstructSignatures()[0]?.getReturnType();
+    return type && { node: n, type, generic: (n.typeParameters?.length ?? 0) > 0 };
   };
   const members = (n: ts.Node, shape: Shape, list: readonly (ts.ClassElement | ts.TypeElement)[]): void => {
     for (const m of list) {
       const name = memberName(m.name);
       if (name === undefined || ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static || !holds(m)) continue;
       push(seen, name, { member: m, shape });
-      if (ts.isClassDeclaration(n)) push(held, name, { member: m, to: p.names.of(m), in: { node: n, shape } });
+      if (ts.isClassLike(n)) push(held, name, { member: m, to: p.names.of(m), in: { node: n, shape } });
     }
   };
   const visit = (n: ts.Node): void => {
-    if (ts.isInterfaceDeclaration(n) || ts.isClassDeclaration(n)) {
+    if (ts.isInterfaceDeclaration(n) || ts.isClassLike(n)) {
       const shape = shapeOf(n);
       if (shape) members(n, shape, n.members);
-      if (shape && ts.isClassDeclaration(n)) {
+      if (shape && ts.isClassLike(n)) {
         for (const c of n.members.filter(ts.isConstructorDeclaration)) {
           for (const m of c.parameters) {
             if (ts.isParameterPropertyDeclaration(m, c) && ts.isIdentifier(m.name) && p.isCode(m, checker.getSymbolAtLocation(m.name))) push(held, m.name.text, { member: m, to: p.names.of(m), in: { node: n, shape } });
@@ -94,6 +97,36 @@ export function implementations(p: Program): void {
       }
     }
   }
+}
+
+/** Before there were classes, `inherits(Dog, Animal)` or `Dog.prototype = Object.create(Animal.prototype)` said this. */
+export function inheritance(p: Program, sf: ts.SourceFile): void {
+  const isPrototype = (e: ts.Expression | undefined): ts.Expression | undefined => {
+    const b = e && bare(e);
+    return b && ts.isPropertyAccessExpression(b) && b.name.text === "prototype" ? b.expression : undefined;
+  };
+  const pair = (sub: ts.Expression | undefined, base: ts.Expression | undefined): void => {
+    if (!sub || !base) return;
+    for (const a of p.code(p.named(bare(base)))) for (const b of p.code(p.named(bare(sub)))) for (const x of p.names.of(a)) for (const y of p.names.of(b)) setOf(p.out.subclasses, x).add(y);
+  };
+  const visit = (n: ts.Node): void => {
+    if (ts.isCallExpression(n)) {
+      const f = bare(n.expression);
+      const name = ts.isIdentifier(f) ? f.text : ts.isPropertyAccessExpression(f) ? f.name.text : "";
+      const [a, b] = n.arguments;
+      if (/^_?inherits?(Loose)?$/i.test(name)) pair(a, b);
+      if (name === "setPrototypeOf") pair(isPrototype(a), isPrototype(b));
+    } else if (isAssignment(n)) {
+      const left = bare(n.left);
+      const right = bare(n.right);
+      if (ts.isPropertyAccessExpression(left) && left.name.text === "__proto__") pair(isPrototype(left.expression), isPrototype(right));
+      const sub = isPrototype(left);
+      if (sub && ts.isNewExpression(right)) pair(sub, right.expression);
+      if (sub && ts.isCallExpression(right)) pair(sub, isPrototype(right.arguments[0]));
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
 }
 
 /** Whether the class or the object can be where the type is asked for. */

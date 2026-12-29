@@ -23,6 +23,8 @@ structure Turn where
 structure Sample where
   /-- The name in `Cli.readers`. -/
   reader : String
+  /-- One reader can have more than one language. -/
+  name : String := reader
   files : List (String × String)
   /-- What the language needs before it can be read, such as a build. It runs again after an edit that has to be read. -/
   prepare : Project → IO Unit := fun _ => pure ()
@@ -79,7 +81,7 @@ private def Context.apart (c : Context) (p : Project) (name : String) (first : S
 
 /-- The same project, asked through a reader that leaves out each line with a hole. `honest` has the cache of the real one. -/
 private def Context.muted (c : Context) (s : Sample) (p : Project) (honest : String) : IO Project := do
-  let name := s!"{s.reader}-muted"
+  let name := s!"{s.name}-muted"
   for e in ← (c.tmp / honest / "mitos").readDir do
     let fake := c.tmp / name / "mitos" / e.fileName / "reader"
     IO.FS.createDirAll (c.tmp / name / "mitos" / e.fileName)
@@ -181,7 +183,40 @@ def tsSample : Sample where
   later := { ask := ["shape.price", "--back"], want := "code:web/shape.later"
              edit := (·.append "web/shape.ts" "\nexport function later() { return price(); }\n") }
 
-def samples (c : Context) : IO (List Sample) := return [goSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain")), tsSample]
+private def jsShape := "'use strict'
+
+function Shape() {}
+Shape.prototype.area = function () { return 0; };
+
+function Square(side) { this.side = side; }
+inherits(Square, Shape);
+Square.prototype.area = function () { return this.side * this.side; };
+
+function inherits(sub, base) { sub.prototype = Object.create(base.prototype); }
+
+const price = () => 2;
+
+exports.total = (n) => n * price();
+exports.named = function (s, name) { return s; };
+module.exports.Square = Square;
+exports.price = price;
+"
+
+/-- JavaScript as it was written before there were classes and modules, without a tsconfig.json. -/
+def jsSample : Sample where
+  reader := "ts"
+  name := "js"
+  files := [("mitos.toml", "use = [\"grpc\"]\n"), ("package.json", "{ \"name\": \"toy\" }\n"), ("lib/shape.js", jsShape)]
+  use := { ask := ["shape.price", "--back"], want := "code:lib/shape.total" }
+  implementation := { ask := ["Shape.area"], want := "code:lib/shape.Square.area" }
+  computed := { ask := ["shape.named"], want := "takes a member whose name is computed: name"
+                edit := (·.edit "lib/shape.js" "{ return s; }" "{ return s[name](); }") }
+  broken := { ask := ["shape.price", "--back"], want := "does not compile"
+              edit := (·.append "lib/shape.js" "\nfunction broken( { return 1; }\n") }
+  later := { ask := ["shape.price", "--back"], want := "code:lib/later.later"
+             edit := (·.write "lib/later.js" "const { price } = require('./shape');\nmodule.exports = { later() { return price(); } };\n") }
+
+def samples (c : Context) : IO (List Sample) := return [goSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain")), tsSample, jsSample]
 
 namespace Suite
 
@@ -189,14 +224,14 @@ def contract : Suite where
   name := "Contract"
   run c := do
     let all ← samples c
-    expectEq "each reader has a sample" (all.map (·.reader)) (Cli.readers.map (·.name))
+    expectEq "each reader has a sample" (all.map (·.reader)).eraseDups (Cli.readers.map (·.name))
     -- Each language works in a project of its own, so they run side by side.
-    let tasks ← all.mapM fun s => IO.asTask (prio := .dedicated) <| (·.2) <$> (group s.reader do
-      let plain ← c.project s.reader s.files
-      let p ← c.apart plain s!"{s.reader}-cache"
+    let tasks ← all.mapM fun s => IO.asTask (prio := .dedicated) <| (·.2) <$> (group s.name do
+      let plain ← c.project s.name s.files
+      let p ← c.apart plain s!"{s.name}-cache"
       s.contract p
       -- The same checks have to fail for a reader that says nothing of its holes.
-      let (_, bad) ← (c.muted s plain s!"{s.reader}-cache" >>= fun p => s.holes p : CheckM Unit).run #[]
+      let (_, bad) ← (c.muted s plain s!"{s.name}-cache" >>= fun p => s.holes p : CheckM Unit).run #[]
       let missed := (bad.filter fun x => !x.ok && has x.name "open because").map (·.name)
       expectEq "a reader that hides a hole fails" missed
         #[s!"a name that is computed: open because {s.computed.want}", s!"a file that does not compile: open because {s.broken.want}"] : CheckM Unit).run #[]

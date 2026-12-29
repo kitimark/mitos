@@ -18,13 +18,16 @@ export interface Project {
 const isVendored = (f: string): boolean => /(^|\/)(node_modules|testdata)\//.test(f);
 export const isOurs = (f: string): boolean => !isVendored(f);
 
+/** A file that a tool wrote, such as a bundle or a minified library. It is no source, and its text says enough. */
+export const isBundle = (file: string, text: string): boolean => /\.min\.[cm]?js$/.test(file) || (text.length > 20_000 && text.length / text.split("\n").length > 200);
+
 /** Settings with which the program only reads. */
 const reading = (o: ts.CompilerOptions): ts.CompilerOptions => {
   const { tsBuildInfoFile: _, ...rest } = o;
   return { ...rest, noEmit: true, incremental: false, composite: false, skipLibCheck: true, ignoreDeprecations: "6.0", types: o.types ?? ["*"], plugins: [] };
 };
 
-/** Each tsconfig.json with those that it refers to, and then the TypeScript that is in none of them. */
+/** Each tsconfig.json with those that it refers to, and then the TypeScript and the JavaScript that is in none of them. */
 export function projectsOf(root: string, files: readonly string[]): Project[] {
   const all = new Map<string, Project>();
   const add = (at: string): void => {
@@ -47,11 +50,15 @@ export function projectsOf(root: string, files: readonly string[]): Project[] {
   for (const f of files) if (path.basename(f) === "tsconfig.json" && isOurs(f)) add(`${root}/${f}`);
 
   const known = new Set([...all.values()].flatMap((p) => p.files));
-  const rest = files.filter((f) => /\.[cm]?tsx?$/.test(f) && isOurs(f)).map((f) => `${root}/${f}`).filter((f) => !known.has(f) && fs.existsSync(f));
+  const left = files.filter((f) => /\.[cm]?[jt]sx?$/.test(f) && isOurs(f)).map((f) => `${root}/${f}`).filter((f) => !known.has(f) && fs.existsSync(f));
+  const isJs = (f: string): boolean => /\.[cm]?jsx?$/.test(f);
+  const rest = left.filter((f) => !isJs(f) || !isBundle(f, fs.readFileSync(f, "utf8")));
+  const unit = rest.every(isJs) ? "JavaScript" : rest.some(isJs) ? "TypeScript and JavaScript without a tsconfig.json" : "TypeScript without a tsconfig.json";
   const plain: ts.CompilerOptions = {
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve,
+    allowJs: true, checkJs: false, maxNodeModuleJsDepth: 0,
   };
-  return [...all.values(), ...(rest.length ? [{ unit: "TypeScript without a tsconfig.json", folder: ".", files: rest, options: reading(plain), error: undefined }] : [])];
+  return [...all.values(), ...(rest.length ? [{ unit, folder: ".", files: rest, options: reading(plain), error: undefined }] : [])];
 }
 
 /** The packages of the repository, by their name. */
