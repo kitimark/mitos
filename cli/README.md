@@ -344,6 +344,11 @@ says how many operations have no other way, as in `644 operations of these only 
 `apart`. They stay in the list: some of them can be real, namely those of the services on that server. A `YES` of `--to` says
 so if its way goes through one, and a rule does not say it.
 
+**So is what only code for tests leads to.** A mock in a file without `_test` is read like all other code, and product code leads to it through the
+interface. `23 operations of these only through code that nothing but a test of this repository imports` counts those with no other way. It is decided
+from each `import` that is written in the repository, in every module and for every system. Nothing is left out, because a program elsewhere can import
+such a package, as with a driver for a library. In a module that no program of the repository imports, nothing is counted apart.
+
 **A function that is kept somewhere and called there is followed.** A field (`backend.backend.fsyncDir`), a variable of a package and a
 parameter (`cli.RetryUntilSucceed(action)`) have a name in the answer, and `can-be` leads from it to each function that is put there
 anywhere in the repository. A function without a name has the name of the one around it with a number: `New.func1`. The values of one

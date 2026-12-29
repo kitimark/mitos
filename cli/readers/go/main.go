@@ -70,7 +70,7 @@ func main() {
 			panic(err)
 		}
 	}
-	stored, plain, narrow, general := map[string]bool{}, map[string]string{}, false, set{}
+	stored, plain, narrow, general := map[string]bool{}, map[string]string{}, false, map[string]set{throughInterceptor: {}, onlyTests: {}}
 	mods := slices.DeleteFunc(strings.Split(string(out), "\x00"), func(m string) bool {
 		_, err := os.Stat(filepath.Join(root, m)) // Git lists one too that was deleted and not yet committed
 		return m == "" || strings.Contains("/"+m, "/testdata/") || os.IsNotExist(err)
@@ -79,11 +79,12 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	tests := repo.testOnly()
 	for _, m := range mods {
 		dir := path.Dir(m)
 		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
 			out: map[link]int{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
-			lits: map[ast.Node]literal{}, kept: map[ast.Node]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, general: general, sent: map[ast.Node][]line{}}
+			lits: map[ast.Node]literal{}, kept: map[ast.Node]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, general: general, tests: tests, sent: map[ast.Node][]line{}}
 		repair := sync.OnceValue(func() repair { return repo.repair(dir) })
 		// Without a go.sum, or outside of the go.work around it, Go gives no error for the module. A package that is not
 		// in a folder where Go looks for it is another case, since nothing can find that one.
@@ -119,8 +120,10 @@ func main() {
 			}
 		}
 	}
-	if len(general) > 0 {
-		write(map[string]any{"apart": throughInterceptor, "names": slices.Sorted(maps.Keys(general))})
+	for _, why := range []string{throughInterceptor, onlyTests} {
+		if len(general[why]) > 0 {
+			write(map[string]any{"apart": why, "names": slices.Sorted(maps.Keys(general[why]))})
+		}
 	}
 	if narrow {
 		for _, n := range slices.Sorted(maps.Keys(plain)) {

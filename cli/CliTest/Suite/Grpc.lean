@@ -164,6 +164,37 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let j ← p.answer 0 args; reaches j "operation:p.Proxy/Open"
       expectEq "nothing is apart" (← key j "apart").compress "null"
       (← p.run args).silent "interceptor"
+    -- A mock in a package that only tests import. It gets a function out of an `any`, and so it leads to `write`.
+    let mock (name : String) (is : Bool) (more : List (String × String)) : CheckM Unit := p.case name do
+      p.write "checkout/mocked/mocked.go" ("package mocked\ntype Client interface{ Close() error; On(func() error) }\nfunc List(c Client) { _ = c.Close() }\n" ++
+        "func Update() any { return func() error { write(); return nil } }\nfunc write() {}\n" ++
+        "func Watch(c Client) { c.On(func() error { watched(); return nil }) }\nfunc watched() {}\nfunc Runs(x any) { x.(func() error)() }\n")
+      p.write "checkout/mocks/mocks.go" "package mocks\ntype Mock struct{ Ret any }\nfunc (m Mock) Close() error { return m.Ret.(func() error)() }\nfunc (Mock) On(f func() error) { keep(f) }\nfunc keep(any) {}\n"
+      p.write "checkout/mocked/mocked_test.go" "package mocked_test\nimport \"example.test/checkout/mocks\"\nvar _ = mocks.Mock{}\n"
+      p.write "checkout/cmd/checkout/lists.go" "package main\nimport \"example.test/checkout/mocked\"\nfunc lists() { mocked.List(nil) }\n"
+      for (f, t) in more do p.write f t
+      -- It is never left out, since nobody knows who else imports the package.
+      reaches (← p.answer 0 ["ask", "mocked.List", "--use", "grpc"]) "code:checkout/mocked.write"
+      let words := "This way goes through code that nothing but a test of this repository imports"
+      for (a, b) in [("mocked.List", "mocked.write"), ("mocked.Runs", "mocked.watched")] do
+        let r ← p.run ["ask", a, "--to", b, "--use", "grpc"]; r.code? 0
+        if is then r.says ["YES", words] else r.says ["YES"]; r.silent words
+    let uses (package : String) := s!"package {package}\nimport _ \"example.test/checkout/mocks\"\n"
+    mock "a mock that only a test imports" true []
+    mock "one that a helper of tests imports" true [("checkout/help/help.go", uses "help"), ("checkout/mocked/more_test.go", "package mocked_test\nimport _ \"example.test/checkout/help\"\n")]
+    mock "one that a program imports" false [("checkout/cmd/checkout/uses.go", uses "main")]
+    mock "one that a program for another system imports" false [("checkout/cmd/checkout/uses_plan9.go", uses "main")]
+    mock "one that a file with a build tag imports" false [("checkout/other/other.go", "//go:build special\n\n" ++ uses "other")]
+    mock "one that another module imports" false [("status/cmd/status/uses.go", uses "main"),
+      ("status/go.mod", (← p.read "status/go.mod") ++ "\nrequire example.test/checkout v0.0.0\nreplace example.test/checkout => ../checkout\n")]
+    mock "one that no test imports" false [("checkout/mocked/mocked_test.go", "package mocked_test\n")]
+    p.case "one in a library that no program imports" do
+      p.write "lib/go.mod" "module example.test/lib\n\ngo 1.24\n"
+      p.write "lib/lib.go" "package lib\ntype Client interface{ Close() }\nfunc List(c Client) { c.Close() }\n"
+      p.write "lib/driver/driver.go" "package driver\ntype Driver struct{}\nfunc (Driver) Close() { opened() }\nfunc opened() {}\n"
+      p.write "lib/lib_test.go" "package lib_test\nimport _ \"example.test/lib/driver\"\n"
+      let r ← p.run ["ask", "lib.List", "--to", "driver.opened", "--use", "grpc"]; r.code? 0
+      r.says ["YES"]; r.silent "This way goes through"
     p.case "names" do
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
       r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]

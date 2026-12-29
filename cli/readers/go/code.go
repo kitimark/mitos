@@ -55,6 +55,7 @@ func (r *reader) keep(l ast.Node) bool {
 
 func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, from string) {
 	r.emit(line{Rel: "uses", Name: from})
+	r.forTests(from, node.Pos())
 	called := map[*ast.Ident]bool{}
 	shapes := map[*ast.Ident]bool{} // descriptions of a service that say only how a stream looks
 	ast.Inspect(node, func(x ast.Node) bool {

@@ -125,11 +125,11 @@ const throughInterceptor = "an interceptor of gRPC, which can get the handler of
 // them, which names the handler itself: for one call that is the function around the one that the interceptor gets, and for a
 // stream it is the function in the description.
 func (r *reader) intercepted(h *types.Func) {
-	r.general[grpc+".StreamDesc.Handler"] = true
+	r.general[throughInterceptor][grpc+".StreamDesc.Handler"] = true
 	if b, ok := r.bodies[h]; ok {
 		ast.Inspect(b.decl, func(x ast.Node) bool {
 			if l, ok := x.(*ast.FuncLit); ok {
-				r.general[r.lits[l].name] = true
+				r.general[throughInterceptor][r.lits[l].name] = true
 			}
 			return true
 		})

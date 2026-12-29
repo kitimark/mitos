@@ -132,6 +132,11 @@ func (v *values) links() {
 		todo = todo[:len(todo)-1]
 		through(s, func(f *spot, at token.Pos) { print("can-be", s.name, f, at) })
 	}
+	for o, s := range v.vars { // a mock can keep what it is given, and a way goes through its parameter then
+		if s.name != "" {
+			v.r.forTests(s.name, o.Pos())
+		}
+	}
 	v.calls()
 	if v.lost != nil {
 		v.lostHoles(from)
