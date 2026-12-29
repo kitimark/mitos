@@ -3,6 +3,7 @@ import { isBuiltin } from "node:module";
 import path from "node:path";
 import ts from "typescript";
 import { memberName } from "./names.js";
+import { isReadImport } from "./rpc.js";
 import { isRequire, type Owner, type Program } from "./program.js";
 
 const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|json|html|md|txt|wasm|graphql|sql)(\?.*)?$/;
@@ -81,7 +82,7 @@ export class Imports {
     const p = this.p;
     const spec = specifier.text;
     const found = this.resolve(sf, spec);
-    if (this.isOtherClient(spec, found)) {
+    if (this.isOtherClient(s, spec, found)) {
       const why = `${p.at(s)} uses ${spec}, and this client of gRPC is not read`;
       p.hole(names, "sends", why);
       p.hole(names, "serves", why);
@@ -98,7 +99,8 @@ export class Imports {
     }
   }
 
-  private isOtherClient(spec: string, found: ts.ResolvedModuleFull | undefined): boolean {
+  private isOtherClient(s: ts.ImportDeclaration | ts.ExportDeclaration, spec: string, found: ts.ResolvedModuleFull | undefined): boolean {
+    if (spec.startsWith("@protobuf-ts/") && found && isReadImport(s)) return false;
     if (otherClients.test(spec)) return true;
     return /^@connectrpc\/connect($|\/)/.test(spec) && found !== undefined && /^[01]\./.test(this.p.names.version(found.resolvedFileName));
   }

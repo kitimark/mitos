@@ -99,7 +99,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in four parts, below |
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | – | not needed |
-| `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a Connect client | – |
+| `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method | – |
 | `serves` | code | operation | the method that a server registers for it | the function that `router.service` or `router.rpc` gets for it | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
@@ -138,7 +138,7 @@ Print one for each place where a link can be that you did not print. These are t
 | A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl` |
 | A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
-| Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `@protobuf-ts`, `grpc-web`, connect-query or Connect 1 | – |
+| Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `grpc-web`, connect-query or Connect 1, or an interceptor of `@protobuf-ts` | – |
 | Code in a file that is not read | – | a bundle or a minified `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
 | The tool itself is missing | end with an error. Mitos makes it a hole in each relation | the same, such as no `node` | the same |
 
@@ -180,15 +180,21 @@ with those that it refers to. TypeScript that none of them has is read too, with
 comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. So a wrapper around `createClient`,
 a client that is taken apart, and one behind an interface are followed.
 
+**A client of protobuf-ts** has the names in the generated code: `new ServiceType("shop.Orders", [{ name: "Get" }])`, with `localName` if the method has
+another name than the operation in lower camel case, or the list in the class (version 1). If neither can be read, as in a `.d.ts`, the comment
+`@generated from protobuf rpc: Get` says it. Who calls the method of the class, of its interface, or of a type that is made from one of them, such as
+`Remote<IOrdersClient>`, sends the operation. These are holes: a call of a transport or of `stackIntercept` by hand, `Orders` or `client.methods` where
+somebody gets it as a value, and a generated method whose name is not found. A server that protobuf-ts generates is not read.
+
 **JavaScript** is read by the same reader and the same checker. A file that no `tsconfig.json` has is read with `allowJs`, so a project needs none.
 Most parameters are `any` there, so an answer is more often `OPEN`: `x.get()` can be each `get`, also one that is stored in an object inside of
 another function. A value of a package without types counts as code of that package, as it would with types. `inherits(Dog, Animal)` and
 `Dog.prototype = Object.create(Animal.prototype)` give `can-be`. Mixins such as `Object.assign(X.prototype, …)` do not: the call is a hole.
 
 **When it runs.** If the repository has a `tsconfig.json` or a file of JavaScript, but not for one in `node_modules` or `testdata`. A program in Go can have a few such
-files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc` or `connectrpc` in small letters, the failure opens no answer: that code
+files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc`, `connectrpc` or `protobuf-ts` in small letters, the failure opens no answer: that code
 cannot lead to Go or come from it. `mitos doctor` says so, and how many files it read as JavaScript. Only a question about a name that is not found says that the reader failed. In the same case the reader prints no holes for
-`sends` and `serves`. A client that a private package hides, without one of the two words in a lock file, is not seen.
+`sends` and `serves`. A client that a private package hides, without one of these words in a lock file, is not seen.
 
 **The one for Go** loads each module with the `go` of the user. If Go refuses one, or does not find a library, the reader loads it once more with a
 `go.mod` of its own, which needs no network and changes no file. It replaces each module with the folder that has it: one of the repository if a

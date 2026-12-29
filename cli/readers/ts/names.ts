@@ -16,6 +16,21 @@ export function readJson(file: string): unknown {
   }
 }
 
+/** The texts that `{ name: "Get", localName: "get" }` has under these keys, or nothing if one of them is no plain text. */
+export function textsIn(e: ts.Expression, keys: readonly string[]): Record<string, string> | undefined {
+  if (!ts.isObjectLiteralExpression(e)) return undefined;
+  const all: Record<string, string> = {};
+  for (const m of e.properties) {
+    const key = memberName(m.name);
+    if (key === undefined) return undefined;
+    if (!keys.includes(key)) continue;
+    const value = ts.isPropertyAssignment(m) ? bare(m.initializer) : undefined;
+    if (!value || !ts.isStringLiteralLike(value)) return undefined;
+    all[key] = value.text;
+  }
+  return all;
+}
+
 type Wrapper = ts.ParenthesizedExpression | ts.AsExpression | ts.SatisfiesExpression | ts.NonNullExpression | ts.TypeAssertion;
 
 /** What only the types see: `x as T`, `x!`, `x satisfies T`, `(x)`. */

@@ -5,7 +5,7 @@ import { relations, type Argument, type Unknown } from "./lines.js";
 import { bare, isAssignment, isFunctionValue, memberName, storedName, whole } from "./names.js";
 import { lastPart, setOf } from "./out.js";
 import { isRequire, type Owner, type Program } from "./program.js";
-import { operationsOf, register } from "./rpc.js";
+import { handsOn, inClient, operationAt, operationsOf, register, sendsAny, sentBy } from "./rpc.js";
 import { Values } from "./values.js";
 
 /** What Node gives to each file. Its types are often not there. */
@@ -89,6 +89,8 @@ export class Code {
     if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) return;
     const from = only ?? this.p.names.of(node);
     this.stored(node, from);
+    const sends = sentBy(this.p, node);
+    if (sends !== undefined) this.p.link(from, "sends", sends, node);
     if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) this.identifier(node, from);
     else if (ts.isElementAccessExpression(node)) this.element(node, from);
     else if (isFunctionValue(node)) this.values.literal(node, from);
@@ -230,7 +232,7 @@ export class Code {
     // What an empty object got under a key is a function that somebody used as a value.
     if (!all.length) return this.p.unknown(from, any ? { kind: "anything" } : { kind: "value" }, why);
     const members = all.filter((s) => this.p.callable(this.checker.getTypeOfSymbol(s)));
-    for (const s of members) for (const to of operationsOf(s)) this.p.hole(from, "sends", why, { to });
+    for (const s of members) for (const to of operationsOf(this.p, s)) this.p.hole(from, "sends", why, { to });
     if (members.length) this.p.unknown(from, { kind: "code named", words: members.map((s) => s.name) }, why);
   }
 
@@ -254,15 +256,17 @@ export class Code {
 
   /** The code names what this symbol stands for. */
   private refer(symbol: ts.Symbol, node: ts.Node, from: Owner): void {
-    const operations = operationsOf(symbol);
+    const operations = operationsOf(this.p, symbol).filter(() => !isPut(node) || symbol.declarations?.some(operationAt));
     if (operations.length) {
       const calls = this.p.callable(this.checker.getTypeOfSymbolAtLocation(symbol, node));
       for (const op of operations) {
         if (calls) this.p.link(from, "sends", op, node);
         else if (!isRegistered(node)) this.p.hole(from, "sends", `${this.p.at(node)} hands on the description of ${op}, and that can send it`, { to: op });
       }
-      return;
+      // A generated client of protobuf-ts has code of its own.
+      if (symbol.declarations?.some(operationAt)) return;
     }
+    for (const d of symbol.declarations ?? []) this.described(d, node, from);
     for (const d of this.p.code(symbol)) {
       const sf = d.getSourceFile();
       // What every program has, such as `map` of an array, is left out.
@@ -270,6 +274,26 @@ export class Code {
       if ((ts.isClassElement(d) || ts.isTypeElement(d)) && !this.p.names.isInside(d)) this.p.dynamic.add(d);
       this.p.use(from, d, node);
       if (sf.isDeclarationFile) for (const to of this.p.names.of(d)) this.p.noteBuilt(to, d, symbol.name);
+    }
+  }
+
+  /** What protobuf-ts can send an operation with, outside of the clients that it generates. */
+  private described(d: ts.Declaration, node: ts.Node, from: Owner): void {
+    if (inClient(node)) {
+      // A method that does not show its operation is a hole.
+      let up = node;
+      while (!ts.isMethodDeclaration(up) && !ts.isSourceFile(up)) up = up.parent;
+      if (sendsAny(this.p, d) && !sentBy(this.p, up)) this.p.hole(from, "sends", `${this.p.at(node)} sends an operation whose name is not found`);
+      return;
+    }
+    if (sendsAny(this.p, d)) this.p.hole(from, "sends", `${this.p.at(node)} sends with ${node.getText()} of protobuf-ts, and it is not known for which operation`);
+    const has = handsOn(this.p, d);
+    const p = whole(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node).parent;
+    if (!has || (ts.isPropertyAccessExpression(p) && /^(typeName|options)$/.test(p.name.text))) return;
+    const why = `${this.p.at(node)} hands on the description of ${has.service}, and that can send or serve its operations`;
+    for (const rel of ["sends", "serves"] as const) {
+      for (const to of has.operations) this.p.hole(from, rel, why, { to });
+      if (!has.operations.length) this.p.hole(from, rel, why);
     }
   }
 
@@ -331,6 +355,12 @@ export class Code {
     const name = isFunctionValue(e) ? from[0] : this.p.code(this.p.named(e)).map((d) => this.p.names.one(d))[0];
     return name === undefined ? {} : { name };
   }
+}
+
+/** `x.get = f` puts something there, and calls nothing. */
+function isPut(node: ts.Node): boolean {
+  const n = whole(ts.isPropertyAccessExpression(node.parent) ? node.parent : node);
+  return isAssignment(n.parent) && n.parent.left === n;
 }
 
 /** A type does nothing when the code runs, but for the class in `extends A<B>`. */
