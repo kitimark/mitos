@@ -41,11 +41,11 @@ write_manifest() {
 seed() {
   local fx=$1 mathlib=$2 acme_rev=$3
   local ws
-  for ws in . examples/acme eval/score eval/mutants eval/diff run cli/proofs eval/extra eval/yaml-oracle .lake/packages/decoy core/.lake/packages/mathlib; do
+  for ws in . examples/acme eval/score eval/mutants eval/diff cli/proofs eval/extra eval/yaml-oracle .lake/packages/decoy core/.lake/packages/mathlib; do
     mkdir -p "$fx/$ws"
   done
   printf '%s\n' "$old" >"$fx/lean-toolchain"
-  for ws in examples/acme eval/score eval/mutants eval/diff run cli/proofs eval/extra; do
+  for ws in examples/acme eval/score eval/mutants eval/diff cli/proofs eval/extra; do
     printf '%s\n' "$old" >"$fx/$ws/lean-toolchain"
   done
   printf '%s\n' 'leanprover/lean4:v4.32.0' >"$fx/eval/yaml-oracle/lean-toolchain"
@@ -448,7 +448,7 @@ EOF
 # `stays` is a git pin on an older tag and `branch` tracks a branch, so neither of those follows.
 add_followers() {
   local fx=$1 ws
-  for ws in core . examples/acme eval/score eval/mutants run cli/proofs; do
+  for ws in core . examples/acme eval/score eval/mutants cli/proofs; do
     jq --arg rev "$rev_old" '.packages += [
       {name:"cslib", type:"git", inherited:false, url:"https://github.com/leanprover/cslib", rev:$rev, inputRev:"v4.35.0"},
       {name:"stays", type:"git", inherited:false, url:"https://example.invalid/stays", rev:$rev, inputRev:"v4.34.0"},
@@ -549,7 +549,7 @@ case_discovery() {
   cd "$fx"
   "$installer" --list >"$stubs/paths"
   tr '\0' '\n' <"$stubs/paths" | sort >"$stubs/got"
-  printf '%s\n' lean-toolchain {examples/acme,cli/proofs,eval/{score,mutants,diff,extra,yaml-oracle},run}/lean-toolchain |
+  printf '%s\n' lean-toolchain {examples/acme,cli/proofs,eval/{score,mutants,diff,extra,yaml-oracle}}/lean-toolchain |
     sort >"$stubs/want"
   cmp "$stubs/want" "$stubs/got"
   # The installer remains usable without a Lean compiler.
@@ -779,7 +779,6 @@ run_case "tag exists" case_tag_exists
 run_case "tag missing" case_tag_missing
 run_case "no mathlib require" case_no_mathlib
 run_case "example manifest disagrees" case_manifest_disagrees examples/acme
-run_case "runner manifest disagrees" case_manifest_disagrees run
 run_case "a shared workspace cannot drop core packages" case_manifest_disagrees eval/score empty
 run_case "eval/diff refuses a checked-in core manifest" case_diff_manifest lake-manifest.json git
 run_case "eval/diff refuses core's exact Git pins after update" case_diff_manifest next-manifest git

@@ -312,8 +312,7 @@ plugin's instance cannot change what an obligation means.
 
 `lake exe mitos-gate extract digest --workspace <dir>` prints each plugin's inputs digest: a
 SHA-256 of the plugin, each module that it reaches in `Plugins/`, every file under `Models/`, the core files a plugin reaches, core's manifest
-and the toolchain. A scan takes it at the start, writes it in the snapshot, uses it in the result cache
-key, and stops when a file changes before the scan ends. The digest names inputs. It does not show
+and the toolchain. The digest names inputs. It does not show
 that the plugin passed gates 2 to 7: only the `accept` lanes on the same commit do.
 
 ### The acceptance gate
