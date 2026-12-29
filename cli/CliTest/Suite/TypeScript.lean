@@ -209,6 +209,17 @@ export const table = [loose];\n"
       for n in ["util/b.g", "web/top.t", "web/src/low.l", "util.inspect"] do
         let r ← back n; r.code? 3 n; r.says ["OPEN", "web/a.ts:4"]
 
+    -- Each of these keys is one word, also next to a key with two of them.
+    p.case "a key that is no identifier" do
+      let q ← c.project "keys" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"types\": [] } }\n"),
+        ("a.ts", "export class Store { get() { return 1; } put() { return 2; } rest() { return 4; } }\n" ++
+          "export function one(x: any) { return x[\"KEY\"](); }\nexport function two(y: any, k: \"get\" | \"put\") { return y[k](); }\n")]
+      for key in ["get put", "get or put"] do
+        q.edit "a.ts" "KEY" key
+        for n in ["Store.get", "Store.put"] do openFor (← q.answer 3 ["ask", n, "--back"]) "a.ts:3 takes k of a value whose type is any"
+        discard <| q.answer 0 ["ask", "Store.rest", "--back"]
+        q.edit "a.ts" key "KEY"
+
     p.case "no Node" do
       let bin := c.tmp / "bin"
       IO.FS.createDirAll bin
