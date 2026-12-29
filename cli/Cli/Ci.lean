@@ -6,9 +6,9 @@ meta import Cli.Repo
 public section
 
 /-!
-# The commands of Lake, and the programs built by it, that CI runs
+# The commands of Lake, and the programs built by it, on one line
 
-This is a plain text scan of `.github/`. It is the second look at the table of checks: a command that the
+`Cli.Scripts` finds these lines in the files of CI. That is the second look at the table of checks: a command that the
 table lacks opens every answer.
 -/
 
@@ -81,22 +81,6 @@ structure Use where
   file : String
   line : Nat
   deriving Inhabited
-
-/-- Tests of the CI scripts are left out, since their commands are made up. The usual action for Lean projects,
-`leanprover/lean-action`, builds the root package and runs its tests without a `lake` command in the file. -/
-def scanCi (root : String) (files : List String) (packages : List Package) : IO (List Use) := do
-  let fs := files.filter fun f => f.startsWith ".github/" && (f.splitOn ".test.").length == 1 &&
-    [".yml", ".yaml", ".sh"].any fun (e : String) => f.endsWith e
-  let mut out := []
-  for f in fs do
-    let mut n := 0
-    for l in (← IO.FS.readFile s!"{root}/{f}").splitOn "\n" do
-      n := n + 1
-      out := out ++ (commandsOf l).map (⟨·, f, n⟩)
-      if (l.splitOn "leanprover/lean-action").length > 1 && !l.trimAsciiStart.startsWith "#" then
-        let tested := packages.any fun p => p.dir == "" && p.testDriver.isSome
-        out := out ++ (["build"] ++ if tested then ["test"] else []).map fun v => ⟨⟨"", v, []⟩, f, n⟩
-  return out
 
 /-- Which names of targets a command builds. -/
 def Command.targets (c : Command) : List String :=

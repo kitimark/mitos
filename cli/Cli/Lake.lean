@@ -36,6 +36,7 @@ structure Package where
   inputs : List (String × String) := []
   defaults : List String := []
   testDriver : Option String := none
+  lintDriver : Option String := none
   /-- Why the package could not be read. -/
   bad : Option String := none
   deriving Inhabited
@@ -82,7 +83,7 @@ def Package.ofToml (dir : String) (t : Table) : Package :=
     targets := (tables t `lean_lib).map (target true) ++ (tables t `lean_exe).map (target false)
     inputs := (tables t `input_file).map (input false) ++ (tables t `input_dir).map (input true)
     defaults := (strs? t `defaultTargets).getD []
-    testDriver := str? t `testDriver }
+    testDriver := str? t `testDriver, lintDriver := str? t `lintDriver }
 
 /-- Every package of the repository. A package that could not be read is kept, with the reason. -/
 def readPackages (root : String) (files : List String) : IO (List Package) := do
@@ -158,8 +159,9 @@ where
         match p.testDriver with
         | some d => go ((p, d) :: todo) seen
         | none => (Build.mk [] [] ["a test driver"]).add (go todo seen)
-      else if let some t := p.targets.find? (·.name == name) then
-        ({ roots := t.globs.flatMap (globFiles files has t.src) } : Build).add (go (t.needs.map (p, ·) ++ todo) seen)
+      -- Lake looks in the package first, and then in those that it requires.
+      else if let some (q, t) := (closure ps p.dir).findSome? fun q => (q.targets.find? (·.name == name)).map (q, ·) then
+        ({ roots := t.globs.flatMap (globFiles files has t.src) } : Build).add (go (t.needs.map (q, ·) ++ todo) seen)
       else if let some i := p.inputs.find? (·.1 == name) then
         ({ reads := [i.2] } : Build).add (go todo seen)
       else if name.startsWith "+" then

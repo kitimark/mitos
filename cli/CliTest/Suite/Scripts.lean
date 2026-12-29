@@ -22,6 +22,54 @@ private def files (toolchain : String) : List (String × String) := [
 
 private def runs (j : Json) : IO (List String) := do (← items j "checks").mapM (text · "run")
 
+/-- What `mitos setup` drafts for a workflow. -/
+private def drafts (p : Project) (steps : String) (before : String := "") : IO (List String) := do
+  p.write ".github/workflows/ci.yml" s!"{before}jobs:\n  t:\n    steps:\n{steps}"
+  if ← (p.dir / "mitos.toml").pathExists then p.remove "mitos.toml"
+  discard <| p.run ["setup"]
+  return ((← p.read "mitos.toml").splitOn "\n").filterMap fun l => (l.dropPrefix? "run = \"").map fun r => ((r.dropEnd 1).copy.replace "\\\"" "\"")
+
+private def draft (p : Project) : CheckM Unit := do
+  p.case "the draft keeps options and arguments" do
+    p.write "tools/inner.sh" "cat data/list.txt\n"
+    expectEq "in one line" (← drafts p "      - run: lake build --wfail\n      - run: lake exe scan --check > out.txt\n      - run: tools/check.sh --dry-run\n")
+      ["lake build --wfail", "lake exe scan --check", "tools/check.sh --dry-run"]
+    expectEq "in more lines" (← drafts p "      - run: >\n          lake exe scan\n          --check\n      - run: |\n          lake -R build \\\n            --log-level error P\n")
+      ["lake exe scan --check", "lake -R build --log-level=error P", "lake build"]
+    expectEq "the same command twice" (← drafts p "      - run: lake build\n      - run: lake build --wfail\n      - run: lake build\n") ["lake build", "lake build --wfail"]
+    -- The variable can be what keeps the program from writing.
+    let steps := "      - run: lake build\n      - run: lake exe scan $MODE\n      - run: tools/check.sh ${{ inputs.mode }}\n"
+    expectEq "a value that only CI knows" (← drafts p steps) ["lake build"]
+    let r ← p.run ["doctor"]; r.code? 1
+    r.says ["ci.yml:5 runs `lake exe scan`, which mitos.toml does not list", "ci.yml:6 names the script tools/check.sh"]
+    discard <| drafts p "      - run: lake exe scan --check\n      - run: lake exe scan $MODE\n"
+    (← p.run ["doctor"]).says ["ci.yml:5 runs `lake exe scan` in a way that `mitos setup` cannot draft"]
+  p.case "the draft keeps the folder of a step" do
+    p.write "docs/lakefile.toml" "name = \"docs\"\n[[require]]\nname = \"p\"\npath = \"..\"\n[[lean_exe]]\nname = \"page\"\n"; p.write "docs/page.lean" "import P\ndef main : IO Unit := pure ()\n"
+    p.write "docs/lean-toolchain" (← p.read "lean-toolchain"); p.write "docs/make.sh" "echo\n"
+    let inDocs := ["lake --dir docs build -q P:docs", "cd docs && lake exe page a.txt", "cd docs && ./make.sh --check"]
+    let all := inDocs ++ ["lake --dir docs build", "lake build"]
+    let step (run : String) := s!"      - run: {run}\n        working-directory: ./docs\n"
+    expectEq "of a step" (← drafts p (step "lake build -q P:docs" ++ step "lake exe page a.txt" ++ step "./make.sh --check")) all
+    expectEq "a target of a package that it requires is known" ((← p.run ["doctor"]).out.splitOn "which no lakefile defines").length 1
+    let plain := "      - run: lake build -q P:docs\n      - run: lake exe page a.txt\n      - run: ./make.sh --check\n"
+    expectEq "of a workflow" (← drafts p plain "defaults:\n  run:\n    working-directory: docs\n") all
+    expectEq "after cd" (← drafts p "      - run: |\n          cd docs\n          lake build -q P:docs\n          lake exe page a.txt\n          ./make.sh --check\n") all
+    let steps := "      - run: lake build\n        working-directory: ${{ matrix.dir }}\n      - run: lake build -R\n        working-directory: ${{ github.workspace }}/docs\n"
+    expectEq "a folder that only CI knows" ((← drafts p steps).filter (·.contains 'R')) ["lake --dir docs build -R"]
+    (← p.run ["doctor"]).says ["ci.yml:4 runs `lake --dir ${{ matrix.dir }} build`, which mitos.toml does not list"]
+    discard <| drafts p "      - run: |\n          cd docs\n          lake build -q P:docs\n          lake exe page a.txt\n          ./make.sh --check\n"
+    -- The second look at a table that a person wrote needs the folder too.
+    p.write "mitos.toml" "ignore = [\"docs/make.sh\"]\n[[check]]\nrun = \"lake --dir docs build P:docs\"\n[[check]]\nrun = \"lake --dir docs exe page\"\n"
+    discard <| p.answer 0 ["checks", "P.lean"]
+  p.case "what the action for Lean projects gets" do
+    p.edit "lakefile.toml" "defaultTargets" "testDriver = \"scan\"\nlintDriver = \"scan\"\ndefaultTargets"
+    let action (inputs : List String) := "      - uses: leanprover/lean-action@v1\n        with:\n" ++ String.join (inputs.map fun i => s!"          {i}\n")
+    expectEq "options" (← drafts p (action ["build-args: '--wfail'", "test-args: \"-- --all\"", "mk_all-check: true"]))
+      ["lake exe mk_all --check", "lake build --wfail", "lake test -- --all", "lake lint"]
+    expectEq "what it leaves out" (← drafts p (action ["test: false", "lint: 'false'"])) ["lake build", "lake test"]
+    expectEq "and that nobody else runs it" (has (← p.read "mitos.toml") "run = \"lake test\"\nwhen = \"no lake command in .github/ runs it\"") true
+
 def scripts : Suite where
   name := "Scripts"
   run c := do
@@ -55,6 +103,7 @@ def scripts : Suite where
       openFor (← p.answer 3 ["checks", "P.lean"]) "tools/x.py:2 runs"
     p.case "the draft has the scripts" do
       p.remove "mitos.toml"
-      expectEq "with what they read" (← runs (← p.answer 3 ["checks", "data/list.txt"])) ["tools/check.sh"]
+      expectEq "with their arguments and what they read" (← runs (← p.answer 3 ["checks", "data/list.txt"])) ["tools/check.sh --all"]
+    draft p
 
 end CliTest.Suite
