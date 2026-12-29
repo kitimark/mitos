@@ -50,6 +50,20 @@ def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "HOME" then return System.FilePath.mk d / ".cache"
   throw (.userError "HOME is not set")
 
+/-- Run `act` while no other call of `mitos` holds the lock with this name. The system takes a lock back when its process
+ends. Where a lock cannot be had, `act` runs without one, so it still has to stand another one next to it. -/
+private def alone {α : Type} (dir : System.FilePath) (name : String) (act : IO α) : IO α := do
+  let held ← try
+      IO.FS.createDirAll dir
+      let h ← IO.FS.Handle.mk (dir / s!"lock-{name}") .write
+      h.lock
+      pure (some h)
+    catch _ => pure none
+  try act finally if let some h := held then h.unlock
+
+/-- A name that no other call uses. -/
+private def ownName : IO String := return s!"{← IO.Process.getPID}-{← IO.monoNanosNow}"
+
 /-- Build the reader once for each version of its source. -/
 private def built (r : Reader) (root : String) (onDisk : List String) : IO System.FilePath := do
   -- The one nearest to the root speaks for the project.
@@ -59,26 +73,43 @@ private def built (r : Reader) (root : String) (onDisk : List String) : IO Syste
     | _, _ => pure r.source
   let dir := (← home) / "mitos" / s!"{r.name}-{hash source}"
   let exe := dir / "reader"
-  unless ← exe.pathExists do
-    IO.FS.createDirAll dir
-    for (f, text) in source do IO.FS.writeFile (dir / f) text
-    IO.eprintln s!"mitos: building the reader {r.name}, once"
-    -- Inside of `lake`, this variable names the Lean of another project.
-    discard <| sh r.build.1 r.build.2.toArray dir.toString #[("ELAN_TOOLCHAIN", none)]
-  return exe
+  if ← exe.pathExists then return exe
+  alone dir "build" do
+    if ← exe.pathExists then return exe
+    -- Another call must not start a program that is only half there, so it is built elsewhere and then renamed.
+    let own := dir / s!"build-{← ownName}"
+    IO.FS.createDirAll own
+    try
+      for (f, text) in source do IO.FS.writeFile (own / f) text
+      IO.eprintln s!"mitos: building the reader {r.name}, once"
+      -- Inside of `lake`, this variable names the Lean of another project.
+      discard <| sh r.build.1 r.build.2.toArray own.toString #[("ELAN_TOOLCHAIN", none)]
+      IO.FS.rename (own / "reader") exe
+    finally IO.FS.removeDirAll own
+    return exe
 
-/-- Keep the output of a reader for the exact files that it read. -/
+/-- Keep the output of a reader for the exact files that it read. Calls that start together wait for the first one, and
+take what it kept. -/
 def kept (root name : String) (key : UInt64) (make : IO String) : IO String := do
   let dir := System.FilePath.mk (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-read"] root).trimAscii.copy
-  let file := s!"{name.replace "/" "_"}-{key}"
-  if ← (dir / file).pathExists then return ← IO.FS.readFile (dir / file)
-  let text ← make
-  IO.FS.createDirAll dir
-  -- Only the newest is kept: it can be large, and an old one is of no use.
-  for e in ← dir.readDir do if e.fileName.startsWith s!"{name.replace "/" "_"}-" then IO.FS.removeFile e.path
-  IO.FS.writeFile (dir / s!"tmp-{file}") text
-  IO.FS.rename (dir / s!"tmp-{file}") (dir / file)
-  return text
+  let name := name.replace "/" "_"
+  let file := s!"{name}-{key}"
+  -- Another call can remove the file at any time.
+  let saved : IO (Option String) := try some <$> IO.FS.readFile (dir / file) catch _ => pure none
+  if let some text ← saved then return text
+  alone dir name do
+    if let some text ← saved then return text
+    let text ← make
+    try
+      IO.FS.createDirAll dir
+      -- Only the newest is kept: it can be large, and an old one is of no use. A call that was stopped leaves a `tmp-` file.
+      for e in ← dir.readDir do
+        if [s!"{name}-", s!"tmp-{name}-"].any (e.fileName.startsWith ·) then IO.FS.removeFile e.path
+      let own := dir / s!"tmp-{file}-{← ownName}"
+      IO.FS.writeFile own text
+      IO.FS.rename own (dir / file)
+    catch e => IO.eprintln s!"mitos: what {name} read could not be kept, so the next question reads it again: {e}"
+    return text
 
 def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) : IO Found := do
   try
