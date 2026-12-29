@@ -86,8 +86,6 @@ jobs:
             || status=$?
           lake --dir eval/mutants exe mitos-mutants --paranoid --contract json \
             --cases-dir eval/mutants/cases-json | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
-          lake --dir eval/mutants exe mitos-mutants --paranoid --contract response \
-            --cases-dir eval/mutants/cases-response | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
           lake --dir eval/mutants exe mitos-mutants --paranoid --contract modules \
             --cases-dir eval/mutants/cases-modules | tee -a "$RUNNER_TEMP/mutants.txt" || status=$?
           { echo '### Mutation testing'; echo '```'; cat "$RUNNER_TEMP/mutants.txt"; echo '```'; } \

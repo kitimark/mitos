@@ -1,1 +1,1 @@
-Proofs that Mitos.Impl meets the contracts in gate/MitosGate/CoreContract.lean, in Rules.lean for the rule-table resolver, in JsonText.lean for the JSON codec, in Query.lean for the codec of query responses and in Modules.lean for the programs behind `mitos impact` and `mitos path` (not locked).
+Proofs that Mitos.Impl meets the contracts in gate/MitosGate/CoreContract.lean, in Rules.lean for the rule-table resolver, in JsonText.lean for the JSON codec and in Modules.lean for the programs behind `mitos impact` and `mitos path` (not locked).

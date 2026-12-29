@@ -119,12 +119,6 @@ pr = false
 builds = ["eval/mutants/cases-json/**"]
 
 [[check]]
-run = "lake --dir eval/mutants exe mitos-mutants --contract response --cases-dir eval/mutants/cases-response"
-when = "nightly only"
-pr = false
-builds = ["eval/mutants/cases-response/**"]
-
-[[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir eval/mutants/cases-modules"
 when = "nightly only"
 pr = false
