@@ -97,6 +97,21 @@ def scripts : Suite where
     p.case "a step in a variable" do
       p.append ".github/workflows/ci.yml" "      - run: ${{ matrix.command }}\n"
       openFor (← p.answer 3 ["checks", "P.lean"]) "ci.yml:11 runs `${{ matrix.command }}`, which cannot be read"
+    for (step, why) in [("run: tools/$X.sh", "tools/$X.sh"), ("run: timeout -k 5 60 $X run", "$X run"), ("run: env -i A=1 $X run", "$X run"),
+        ("{ run: tools/other.sh }", "{ run: tools/other.sh }"), ("run: function f { $X run; }", "$X run")] do
+      p.case s!"a step that hides what it runs: {step}" do
+        p.append ".github/workflows/ci.yml" s!"      - {step}\n"
+        openFor (← p.answer 3 ["checks", "P.lean"]) s!"ci.yml:11 runs `{why}`, which cannot be read"
+    p.case "a step with its key in quotes" do
+      p.write "tools/other.sh" "echo\n"; p.append ".github/workflows/ci.yml" "      - \"run\": tools/other.sh\n"
+      openFor (← p.answer 3 ["checks", "P.lean"]) "ci.yml:11 names the script tools/other.sh"
+    p.case "a command that only looks for a program, and one with a value in its arguments" do
+      p.append ".github/workflows/ci.yml" "      - run: command -v \"$X\" && timeout 60 echo $X '$X'\n"
+      discard <| p.answer 0 ["checks", "P.lean"]
+    p.case "a script in another language that starts Lake in one text" do
+      p.write "tools/x.py" "import os\nos.system(\"lake test\")\n"
+      p.append "tools/inner.sh" "python3 tools/x.py\n"
+      openFor (← p.answer 3 ["checks", "P.lean"]) "tools/x.py:2 runs"
     p.case "a script in another language that starts Lake" do
       p.write "tools/x.py" "import subprocess\nsubprocess.run([\"lake\", \"build\"])\n"
       p.append "tools/inner.sh" "python3 tools/x.py\n"

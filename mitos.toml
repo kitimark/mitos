@@ -22,6 +22,10 @@ ignore = [
   # The gate, under a name that `unit-runs.sh` sets. Its commands are listed below.
   "$gate units ledger",
   "$gate units shadow",
+  "$gate units skip",
+  "$gate units report",
+  # `unit-shadow.sh` starts itself, with a time limit.
+  "$self one",
   # The tests of the agent scripts, which `agent-tests.sh` finds by a pattern.
   "python3 ${tests[i]}",
   "bash ${tests[i]}",
