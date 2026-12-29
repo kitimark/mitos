@@ -46,6 +46,17 @@ def reads_ : Suite where
     p.case "a value of the wrong kind in a lakefile" do
       p.edit "b/lakefile.toml" "[\"B\"]" "[\"B\", 5]"
       openFor (← p.answer 3 ["checks", "b/B.lean"]) "Lake could not read b: each value of `defaultTargets` has to be a text in quotes"
+    for (options, where_) in [("package a where\n  extraDepTargets := #[`f.o]", "of the package"), ("package a", "of a program")] do
+      p.case s!"a target in Lean code, {where_}" do
+        p.remove "checks/lakefile.toml"; p.write "checks/c/f.c" "int f(void) { return 0; }\n"; p.write "checks/Main.lean" "def main : IO Unit := pure ()\n"
+        p.write "checks/lakefile.lean" ("import Lake\nopen Lake DSL System\n" ++ options ++ "\ntarget f.o pkg : FilePath := do\n  buildO (pkg.buildDir / \"f.o\") (← inputTextFile (pkg.dir / \"c/f.c\"))\n" ++
+          "lean_lib A\n@[default_target] lean_exe m where\n  root := `Main\n" ++ if where_ == "of a program" then "  moreLinkObjs := #[f.o]\n" else "")
+        p.write "mitos.toml" "[[check]]\nrun = \"lake --dir checks build\"\n"
+        openFor (← p.answer 3 ["checks", "checks/c/f.c"]) "names f.o, which no lakefile defines, or only in Lean code"
+        discard <| must p.dir "lake" #["--dir", "checks", "build"]
+        expect "and Lake builds it" (← (p.dir / "checks/.lake/build/f.o").pathExists)
+        p.write "mitos.toml" ("ignore = [\"f.o\"]\n" ++ (← p.read "mitos.toml") ++ "reads = [\"checks/c/*\"]\n")
+        expectEq "a person can say what it reads" (← named "checks/c/f.c") ["lake --dir checks build"]
     p.case "a lakefile.lean next to a lakefile.toml" do
       p.write "checks/lakefile.lean" "import Lake\nopen Lake DSL\npackage a\n@[default_target] lean_lib X\nlean_lib A\n"
       p.write "mitos.toml" "[[check]]\nrun = \"lake --dir checks build\"\n"

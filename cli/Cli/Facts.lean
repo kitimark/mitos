@@ -97,7 +97,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
     (if table.draft then [hole <| "the list of checks is a draft that nobody has read. " ++
       if written then "Read mitos.toml, then delete `draft = true`" else "`mitos setup` writes it to mitos.toml"] else []) ++
     packages.filterMap (fun p => p.bad.map fun e => hole s!"Lake could not read {p.label}: {e}") ++
-    work.flatMap (fun (c, b) => b.unknown.map fun n => holeOf c.run s!"`{c.run}` names {n}, which no lakefile defines") ++
+    work.flatMap (fun (c, b) => (b.unknown.filter (!table.ignore.contains ·)).map fun n => holeOf c.run s!"`{c.run}` names {n}, which no lakefile defines, or only in Lean code") ++
     missing.map (fun u => holeOf u.command.show s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list") ++
     -- A person who reads the draft has to see what it lacks.
     (if table.draft then (({} : Table).missing (uses.filter (·.text.isNone))).filter (fun u => !missing.any (·.command == u.command)) else []).map (fun u =>
