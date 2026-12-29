@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const r: Record<string, new () => { f(): void }> = { a: S }
+function start(k: string) { new r[k]().f() }
+start("a")
+== case
+form: new of a class from a table
+true: yes

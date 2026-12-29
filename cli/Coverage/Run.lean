@@ -38,9 +38,9 @@ def saidTo (code : Option UInt32) (out : String) : Said := ended [0, 1, 3] code 
 /-- Whether `name` is the end of `full`: `A.target` of `b/a.A.target`, and not of `a.BA.target`. -/
 def endOf (name full : String) : Bool := full == name || full.endsWith s!".{name}" || full.endsWith s!"/{name}"
 
-/-- Whether a list has one of these names: `reached` of `mitos ask target --back --all --json`, or `uses` of one with `--direct`. -/
-def saidIn (list : String) (names : List String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
-  let listed ← (← j.getObjValAs? (Array Json) list).mapM (·.getObjValAs? String "name")
+/-- Whether one of the lists has one of these names: `reached` of `mitos ask target --back --all --json`, or `uses` of a question about direct uses. -/
+def saidIn (lists : List String) (names : List String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
+  let listed ← (← lists.toArray.flatMapM (j.getObjValAs? (Array Json) ·)).mapM (·.getObjValAs? String "name")
   let complete ← j.getObjValAs? Bool "complete"
   return if listed.any fun full => names.any (endOf · full) then .yes else if complete then .no else .unknown
 
@@ -126,9 +126,11 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
     let r ← call mitos (args.push "--json")
     let said := read r.code r.out
     return (judge c.gets said, if said == .error then [r.why] else [])
+  -- What needs the same signature has to be edited too, and `mitos` lists it apart.
+  let both := ["uses", "same_signature"]
   let ((to, why), (back, whyBack)) ← match c.language.judge with
-    | .run _ => pure (← ask #["ask", c.start, "--to", c.target] saidTo, ← ask #["ask", c.target, "--back", "--all"] (saidIn "reached" [c.start]))
-    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn "uses" (c.target :: c.same.toList)), ← ask #["uses", c.target] (saidIn "uses" [c.start]))
+    | .run _ => pure (← ask #["ask", c.start, "--to", c.target] saidTo, ← ask #["ask", c.target, "--back", "--all"] (saidIn ["reached"] [c.start]))
+    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn both (c.target :: c.same.toList)), ← ask #["uses", c.target] (saidIn both [c.start]))
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack }
 
 /-! ### All cases -/
@@ -169,10 +171,13 @@ def Folder.load (f : Folder) (name : String) : IO (Except String Case) := do
   let some text := String.fromUTF8? (← IO.FS.readBinFile (f.path / "cases" / s!"{name}.txt")) | return .error "it is not a text in UTF-8"
   return readCase name text
 
+/-- The language itself: `go` of `go-uses`. -/
+def baseOf (language : String) : String := (language.splitOn "-").headD ""
+
 /-- Without its tools no case can be judged. So a missing one is an error, and never a result. -/
 def needTools (mitos : String) (languages : List String) : IO Unit := do
   for (cmd, args) in [("git", #["--version"]), (mitos, #["--help"])] do discard <| Cli.sh cmd args
-  let has (l : String) := languages.contains l || languages.contains (l ++ "-uses")
+  let has (l : String) := languages.any (baseOf · == l)
   if has "go" then discard <| Cli.sh "go" #["version"]
   if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
   if languages.contains "ts-uses" then discard <| Cli.sh "npm" #["--version"]
@@ -206,7 +211,7 @@ def Folder.run (f : Folder) (mitos : String) (names : List String) (jobs : Nat :
   let languages := (names.map language).eraseDups
   needTools mitos languages
   -- The first question of a language builds its reader, and two at once would build it twice.
-  let first := languages.filterMap fun l => names.find? (language · == l)
+  let first := (languages.map baseOf).eraseDups.filterMap fun l => names.find? fun n => baseOf (language n) == l
   let ran := (← first.mapM one) ++ (← pool jobs (names.filter (!first.contains ·)) one)
   return ran.mergeSort fun a b => a.name ≤ b.name
 

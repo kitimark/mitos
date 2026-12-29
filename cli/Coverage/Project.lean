@@ -91,8 +91,9 @@ def judgeAnswer (q : Question) (code : Option UInt32) (out : String) : List (Str
   let answer : Except String (List String × Bool) := do
     unless code == some 0 || code == some 3 do throw ""
     let j ← Json.parse out
-    -- `--direct` lists uses, and the others what is reached.
-    let list ← j.getObjValAs? (Array Json) "reached" <|> j.getObjValAs? (Array Json) "uses"
+    -- With `--direct` these are the uses, and what needs the same signature.
+    let list ← j.getObjValAs? (Array Json) "reached" <|> do
+      return (← j.getObjValAs? (Array Json) "uses") ++ (← j.getObjValAs? (Array Json) "same_signature")
     return ((← list.mapM (·.getObjValAs? String "name")).toList, ← j.getObjValAs? Bool "complete")
   let said (name : String) : Said := match answer with
     | .error _ => .error

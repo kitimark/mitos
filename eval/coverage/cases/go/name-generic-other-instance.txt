@@ -1,0 +1,23 @@
+== a.go
+package main
+
+type I[T any] interface{ F(T) }
+
+type S struct{}
+
+func (S) F(int) { target() }
+
+type Q struct{}
+
+func (Q) F(string) {}
+
+func start() { var i I[string] = Q{}; i.F("") }
+
+func other() { var i I[int] = S{}; i.F(1) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a generic interface for another type argument
+true: no

@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type B struct{}
+
+func (B) F() { target() }
+
+type S struct{ B }
+
+func (S) F() {}
+
+func start() { S{}.F() }
+
+func other() { S{}.B.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method of its own hides the one of the embedded type
+true: no

@@ -1,0 +1,28 @@
+== a.go
+package main
+
+type I interface{ target(int) int }
+
+type A struct{}
+
+func (A) target(n int) int { return n } // target
+
+type B struct{}
+
+func (B) target(n int) int { return n + 1 }
+
+func pick(k int) I {
+	if k == 0 {
+		return A{}
+	}
+	return B{}
+}
+
+func main() { pick(1) }
+== case
+form: two types behind an interface whose method nobody calls: the other one needs the same signature
+true: yes
+truth: hand
+target: A.target
+start: B.target
+note: with one more parameter in A.target alone, pick does not compile until the interface and B.target have it too

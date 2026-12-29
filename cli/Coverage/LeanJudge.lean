@@ -24,13 +24,13 @@ partial def walk (env : Environment) (seen : NameSet) (n : Name) : NameSet := Id
   return (info.type.getUsedConstants ++ value.getD #[] ++ constructors).foldl (walk env) (seen.insert n)
 
 run_cmd
-  let some start ← IO.getEnv \"START\" | throwError \"no START\"
-  let some target ← IO.getEnv \"TARGET\" | throwError \"no TARGET\"
+  let some startText ← IO.getEnv \"START\" | throwError \"no START\"
+  let some targetText ← IO.getEnv \"TARGET\" | throwError \"no TARGET\"
   let env ← getEnv
   -- An `example` has no name, so there `start` is its file.
-  for n in if start.endsWith \".lean\" then [target.toName] else [target.toName, start.toName] do
+  for n in if startText.endsWith \".lean\" then [targetText.toName] else [targetText.toName, startText.toName] do
     unless env.contains n do throwError \"nothing is named {n}\"
-  if (walk env {} start.toName).contains target.toName then logInfo \"HIT\"
+  if (walk env {} startText.toName).contains targetText.toName then logInfo \"HIT\"
 "
 
 end Coverage

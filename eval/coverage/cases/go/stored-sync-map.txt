@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "sync"
+
+var m sync.Map
+
+func setup() { m.Store("a", target) }
+
+func start() { f, _ := m.Load("a"); f.(func())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: sync.Map with a function
+true: yes

@@ -68,3 +68,31 @@ truth = "hand"
 has = ["server/storage/mvcc.index.Get", "server/storage/mvcc.index.Put", "server/lease.Lessor.GetLease",
   "server/lease.Lessor.Attach", "server/lease.Lessor.Detach", "server/storage/backend.UnsafeWriter.UnsafeSeqPut"]
 lacks = ["server/storage/mvcc.storeTxnWrite.End"]
+
+[[question]]
+ask = "server/storage.BackendQuota.Cost --back --direct"
+why = "What has to change with the signature of Cost? Two types are behind one interface."
+truth = "compiler"
+has = ["server/etcdserver/apply.applierV3Capped.Txn", "server/storage.BackendQuota.Available", "server/storage.Quota.Cost",
+  "server/storage.passthroughQuota.Cost"]
+
+[[question]]
+ask = "tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct"
+why = "What has to change with this function? It is in a map with others."
+truth = "hand"
+has = ["tools/etcd-dump-logs.evaluateEntrytypeFlag", "tools/etcd-dump-logs.listEntriesType", "tools/etcd-dump-logs.passIRRPut",
+  "tools/etcd-dump-logs.passIRRTxn"]
+
+[[question]]
+ask = "client/pkg/types.URLs.String --back --direct"
+why = "Who calls String of a list of addresses?"
+truth = "compiler"
+has = ["server/etcdmain.startEtcdOrProxyV2"]
+lacks = ["server/config.ServerConfig.VerifyBootstrap", "server/config.ServerConfig.VerifyJoinExisting", "server/etcdserver/api/etcdhttp.serveVars",
+  "server/etcdserver.bootstrapNewClusterNoWAL"]
+
+[[question]]
+ask = "etcdutl.main --all"
+why = "Does etcdutl reach the parser of a key that panics on a bad one? The command is added in an init."
+truth = "run"
+has = ["server/storage/mvcc.BytesToBucketKey"]
