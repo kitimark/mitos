@@ -21,20 +21,34 @@ structure Scope where
   isFile : Bool := false
   deriving Repr
 
-def Scope.hasFile (c : Scope) (f : String) : Bool := f == c.at_ || below c.at_ f
+/-- A path as its names, so that a folder above another one is a prefix. -/
+abbrev Path := List String
 
-/-- Whether something right in this folder can be in the scope. In TypeScript the file without its ending is the folder. -/
+def pathOf (s : String) : Path := if s == "" then [] else s.splitOn "/"
+
+/-- The path without the ending of the file. A module of TypeScript has this name. -/
+def Path.stem (f : Path) : Path := match f.getLast? with
+  | none => []
+  | some n => f.dropLast ++ [match n.splitOn "." with | [] | [_] => n | ps => ".".intercalate ps.dropLast]
+
+def Scope.path (c : Scope) : Path := pathOf c.at_
+
+def Scope.hasFile (c : Scope) (f : String) : Bool := c.path.isPrefixOf (pathOf f)
+
+/-- Whether something right in this folder can be in the scope. In TypeScript the file without its ending is the folder, and `a.d.ts` can be `a`. -/
 def Scope.hasFolder (c : Scope) (d : String) : Bool :=
-  c.at_ == "" || d == c.at_ || below c.at_ d ||
-    c.isFile && (c.at_.startsWith (d ++ ".") || d == "/".intercalate (c.at_.splitOn "/").dropLast)
+  let (at_, d) := (c.path, pathOf d)
+  at_.isPrefixOf d || c.isFile && (d == at_.stem || d == at_.dropLast ||
+    d.dropLast == at_.dropLast && (at_.getLastD "").startsWith (d.getLastD "" ++ "."))
 
 /-- The same for something in the folder or below it. -/
-def Scope.meets (c : Scope) (d : String) : Bool := c.hasFolder d || d == "" || below d c.at_
+def Scope.meets (c : Scope) (d : String) : Bool := c.hasFolder d || (pathOf d).isPrefixOf c.path
 
 #guard (⟨"a/b", false⟩ : Scope).hasFile "a/b/c.go" && !(⟨"a/b", false⟩ : Scope).hasFile "a/bc/c.go"
 #guard (⟨"a/b", false⟩ : Scope).meets "a" && !(⟨"a/b", false⟩ : Scope).hasFolder "a" && !(⟨"a/b", false⟩ : Scope).meets "a/c"
 #guard (⟨"a/b.go", true⟩ : Scope).hasFolder "a" && !(⟨"a/b.go", true⟩ : Scope).hasFolder ""
 #guard (⟨"b.go", true⟩ : Scope).hasFolder "" && (⟨"a/b.ts", true⟩ : Scope).hasFolder "a/b"
+#guard (⟨"a/b.d.ts", true⟩ : Scope).hasFolder "a/b" && (⟨"", false⟩ : Scope).hasFile "a" && (⟨"", false⟩ : Scope).hasFolder "" && !(⟨"a/b.ts", true⟩ : Scope).hasFolder "c/b"
 
 /-- What says where a name is. -/
 structure Homes where
@@ -95,7 +109,7 @@ def Homes.region (h : Homes) (c : Scope) : Region → Bool
   | .name n => h.inScope c n
   | .group g => c.at_ == "" || match h.read.findSome? (·.groups[g]?) with
     | none => true
-    | some g => g.files.all (·.any c.hasFile) && g.under.all (·.any fun d =>
+    | some g => g.files.all (·.toList.any c.hasFile) && g.under.all (·.any fun d =>
         !(h.folders.contains d || h.files.any (below d)) || h.top == some d || c.meets d)
 
 end Cli
