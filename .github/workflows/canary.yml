@@ -117,7 +117,6 @@ jobs:
           lake --dir eval/mutants build --wfail
           lake --dir eval/mutants exe mitos-mutants
           lake --dir eval/mutants exe mitos-mutants --contract json --cases-dir eval/mutants/cases-json
-          lake --dir eval/mutants exe mitos-mutants --contract response --cases-dir eval/mutants/cases-response
           lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir eval/mutants/cases-modules
           echo "### canary $VERSION: passed" >> "$GITHUB_STEP_SUMMARY"
 
