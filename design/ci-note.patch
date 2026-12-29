@@ -1,0 +1,149 @@
+diff --git a/cli/Cli/Facts.lean b/cli/Cli/Facts.lean
+index 89289544..f01e6864 100644
+--- a/cli/Cli/Facts.lean
++++ b/cli/Cli/Facts.lean
+@@ -24,6 +24,8 @@ structure Facts where
+   missing : List Call
+   /-- Changed files that a document names, with the place. No check follows from that. -/
+   told : List (String × Spot)
++  /-- Commands of CI for other tools that no row has, with the place. -/
++  others : List (String × Spot)
+   /-- Changed files that need a check. -/
+   changed : List String
+   skipped : Nat
+@@ -108,7 +110,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
+                        buildHoles
+                        -- What nobody knows here can also read a changed file.
+                        readHoles := buildHoles.map ({ · with rel := "reads" }) }
+-  return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, changed, skipped := asked.length - changed.length
++  return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, others := table.others ci, changed, skipped := asked.length - changed.length
+            ledger := read.ledger }
+ 
+ end Cli
+diff --git a/cli/Cli/Reply.lean b/cli/Cli/Reply.lean
+index 7583e994..b80251bc 100644
+--- a/cli/Cli/Reply.lean
++++ b/cli/Cli/Reply.lean
+@@ -44,6 +44,8 @@ structure Reply where
+   /-- Changed Lean files that some check reads as text and none compiles. -/
+   onlyRead : List String
+   told : List (String × Spot)
++  /-- Commands of CI for other tools that no row has. The answer is not about them. -/
++  others : List (String × Spot)
+   /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
+   uses : Nat × Nat × Option String
+   /-- The nearest uses, each with its line. -/
+@@ -92,7 +94,7 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply :=
+            -- Files that a check may read come before those that only import one.
+            stuck, onlyRead := f.changed.filter fun x => x.endsWith ".lean" && (x.splitOn "/").getLast? != some "lakefile.lean" &&
+              !stuck.contains x && !compiled.contains ⟨"changed", x⟩
+-           told := f.told
++           told := f.told, others := f.others
+            uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
+            first := u.first }
+ 
+diff --git a/cli/Cli/Scripts.lean b/cli/Cli/Scripts.lean
+index 1259d73f..bae31c0a 100644
+--- a/cli/Cli/Scripts.lean
++++ b/cli/Cli/Scripts.lean
+@@ -26,6 +26,8 @@ structure Scripts where
+   uses : List Call := []
+   /-- The commands with which a workflow starts a script, whole, to run from the root of the repository. -/
+   starts : List (String × Spot × String) := []
++  /-- The commands of the steps themselves, by their words. -/
++  steps : List (Spot × List String) := []
+ 
+ /-- Variables that the script sets to a program of Lake. That line is read where it stands. -/
+ private def ofLake (text : String) : List String :=
+@@ -105,7 +107,8 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
+     out := { out with unread := out.unread ++ (es.filter (·.closed)).map fun e => (⟨w, e.line⟩, e.value) }
+     for step in runsOf es do
+       let (o, more) := look w (step.line - 1) step.dir step.run out
+-      out := { o with starts := o.starts ++ fs.starts w step }
++      out := { o with starts := o.starts ++ fs.starts w step
++                      steps := o.steps ++ (shell step.run).map fun c => (⟨w, c.line + step.line - 1⟩, started c.words) }
+       todo := todo ++ more
+   let rec go (todo : List (String × Spot)) (seen : Std.HashSet String) (out : Scripts) : IO Scripts := do
+     match todo with
+diff --git a/cli/Cli/Show.lean b/cli/Cli/Show.lean
+index ab642709..8a9e1a14 100644
+--- a/cli/Cli/Show.lean
++++ b/cli/Cli/Show.lean
+@@ -42,13 +42,15 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
+     group "These compile files that import a change, and none was found to use it. Run them last:" (fun n => [s!"{mark n} {n.run}"]) p.last ++
+     group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) p.reads
+   let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
++  let others := if r.others.isEmpty then [] else
++    [s!"CI also runs {many r.others.length "command"} for other tools that mitos.toml does not list, and this answer does not cover: {some_ 3 (r.others.map fun (c, s) => s!"`{c}` ({s.text})")}"]
+   let (yes, maybe, failed) := r.uses
+   let uses := match failed with
+     | some why => if r.reached == 0 then [] else [s!"Who uses what changed is not known, so this follows imports alone: {why}."]
+     | none => if r.reached == 0 then [] else if yes + maybe == 0 then ["None of them was found to use what changed."] else
+       [s!"{yes} of them use what changed" ++ if maybe == 0 then "." else s!", and of {maybe} more it is not known (not built, or a use that leaves no trace)."] ++
+         r.first.map ("  " ++ ·)
+-  "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++
++  "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++ others ++
+     ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
+ 
+ def Reply.json (r : Reply) : Lean.Json := .mkObj [
+@@ -59,6 +61,7 @@ def Reply.json (r : Reply) : Lean.Json := .mkObj [
+   ("no_check", .arr (r.stuck.map Lean.Json.str).toArray),
+   ("only_read", .arr (r.onlyRead.map Lean.Json.str).toArray),
+   ("documents", .arr (r.told.map fun (f, s) => .mkObj [("names", f), ("at", s.text)]).toArray),
++  ("not_about", .arr (r.others.map fun (c, s) => .mkObj [("run", c), ("at", s.text)]).toArray),
+   ("checks", .arr (r.needs.map fun n => .mkObj [("run", n.run), ("when", n.when_), ("on_pull_request", n.pr), ("passed", n.passed),
+     ("uses", .arr (n.using_.map Lean.Json.str).toArray), ("may_use", .arr (n.unsure.map Lean.Json.str).toArray),
+     ("compiles", .arr (n.compiles.map Lean.Json.str).toArray), ("direct", .arr (n.direct.map Lean.Json.str).toArray)]).toArray)]
+diff --git a/cli/Cli/Table.lean b/cli/Cli/Table.lean
+index b2da45f6..03a83e04 100644
+--- a/cli/Cli/Table.lean
++++ b/cli/Cli/Table.lean
+@@ -91,6 +91,30 @@ def Table.unknown (t : Table) (s : Scripts) (reach : Std.HashSet String) : List
+ def Table.unread (t : Table) (s : Scripts) : List (Spot × String) :=
+   s.unread.filter fun (_, c) => !t.ignore.any fun i => c == i || c.startsWith (i ++ " ")
+ 
++/-- Tools that build or test code of any language. One that is not here loses a line of an answer, and never makes one wrong. -/
++private def tools : List String := ["go", "cargo", "npm", "npx", "pnpm", "yarn", "bun", "deno", "node", "make", "just", "cmake", "ctest", "ninja", "bazel", "bazelisk", "pytest",
++  "tox", "nox", "uv", "mypy", "ruff", "mvn", "gradle", "./mvnw", "./gradlew", "dotnet", "swift", "bundle", "rake", "buf", "golangci-lint", "shellcheck", "actionlint"]
++
++/-- What such a tool is asked for when it only prepares something. -/
++private def prepares : List String := ["install", "ci", "i", "add", "get", "mod", "download", "fetch", "env", "version", "cache", "clean", "login", "publish"]
++
++/-- Whether a command of CI builds or tests something with a tool that `mitos checks` does not follow. -/
++def otherTool : List String → Bool
++  | w :: ws => tools.contains w && !((ws.find? (!·.startsWith "-")).elim (ws.any ["-v", "-V", "--version"].contains) prepares.contains)
++  | [] => false
++
++#guard otherTool ["go", "test", "./..."] && otherTool ["make"] && otherTool ["shellcheck", "a.sh"]
++#guard !otherTool ["go", "mod", "download"] && !otherTool ["npm", "ci"] && !otherTool ["node", "--version"] && !otherTool ["echo", "go", "test"]
++
++/-- The commands of such tools in the steps of CI that no row has, each once with its first place. They do not open an
++answer. It says that it is not about them. -/
++def Table.others (t : Table) (s : Scripts) : List (String × Spot) :=
++  let known := (t.checks.flatMap fun c => c.run :: c.also).flatMap fun r => (shell r).map (started ·.words)
++  let all := s.steps.filterMap fun (at_, ws) =>
++    let c := ((" ".intercalate ws).splitOn "\n").headD ""
++    if !otherTool ws || known.contains ws || t.ignore.any (fun i => c == i || c.startsWith (i ++ " ")) then none else some (c, at_)
++  all.eraseDupsBy (·.1 == ·.1)
++
+ /-- One check for each command of CI with its options and arguments, one for each start of a script by a workflow, and a build
+ for each package that CI does not name. A command that is not whole is left out, and `missing` and `unknown` then name it. -/
+ def Table.drafted (ps : List Package) (uses : List Call) (s : Scripts) : Table :=
+diff --git a/cli/CliTest/Suite/Reads.lean b/cli/CliTest/Suite/Reads.lean
+index db4615ce..56e2fa3d 100644
+--- a/cli/CliTest/Suite/Reads.lean
++++ b/cli/CliTest/Suite/Reads.lean
+@@ -38,6 +38,13 @@ def reads_ : Suite where
+       expectEq "it is said" (← texts (← p.answer 0 ["checks", "checks/A/Other.lean", "checks/A/Base.lean", "checks/lakefile.toml"]) "only_read") ["checks/A/Other.lean"]
+       (← p.run ["checks", "checks/A/Other.lean"]).says ["CHECKS ONLY READ 1 Lean file", "  ! checks/A/Other.lean"]
+       (← p.run ["checks", "checks/A/Base.lean"]).silent "ONLY READ"
++    p.case "a command of CI for another tool" do
++      p.write ".github/workflows/ci.yml" "jobs:\n  a:\n    steps:\n    - run: npm ci\n    - run: |\n        go test ./...\n        make lint\n"
++      let note := "CI also runs 2 commands for other tools that mitos.toml does not list, and this answer does not cover: `go test ./...` (.github/workflows/ci.yml:6), `make lint` (.github/workflows/ci.yml:7)"
++      (← p.run ["checks", "checks/A.lean"]).says ["COMPLETE", note]
++      p.append "mitos.toml" "[[check]]\nrun = \"go test ./...\"\n"
++      p.write "mitos.toml" ("ignore = [\"make\"]\n" ++ (← p.read "mitos.toml"))
++      (← p.run ["checks", "checks/A.lean"]).silent "CI also runs"
+     p.case "a lakefile.lean next to a lakefile.toml" do
+       p.write "checks/lakefile.lean" "import Lake\nopen Lake DSL\npackage a\n@[default_target] lean_lib X\nlean_lib A\n"
+       p.write "mitos.toml" "[[check]]\nrun = \"lake --dir checks build\"\n"
