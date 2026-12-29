@@ -36,7 +36,7 @@ A group says who is in it in one or more of these ways. A name has to pass all t
 
 | Field | A name is in the group if |
 |---|---|
-| `under` | it starts with one of these folders and then `.` or `/` |
+| `under` | it starts with one of these folders and then `.` or `/`. An empty folder, `.` or one with a `/` at its end is an error |
 | `in` | its file is one of these |
 | `words` | its last part is one of these |
 | `registered` | it was listed with `"registered": true`. With `words`, one of the two is enough |

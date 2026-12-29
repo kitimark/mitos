@@ -1,291 +1,299 @@
 module
 
-public import Mitos.Index
 public import Mitos.Walk
 
 @[expose] public section
 
 /-!
-# The checked answer, and what "complete" means
+# The answer: found by any search, accepted by a small check
 
-The search is not trusted. A small check accepts what it found, so a faster search needs no new proof.
+The check looks at one number per state. That proves that nothing is missing and that the ways are shortest.
 -/
 
 namespace Mitos
+open Std
 
-def expand (I : Index) (T : Steps) (s : State) : List Hop :=
-  (T.filter (·.source == s.point)).flatMap fun st =>
-    (I.look (st.ask s)).map fun l => ⟨s, l, st.next s l⟩
+/-- How far a state is, and the hop that leads there on a shortest way. -/
+structure Mark where
+  depth : Nat
+  parent : Option (State × Link) := none
 
-theorem mem_expand {T : Steps} {ls : List Link} {s : State} {h : Hop} :
-    h ∈ expand (index ls) T s ↔ h.before = s ∧ IsHop T (· ∈ ls) h := by
-  simp only [expand, List.mem_flatMap, List.mem_filter, List.mem_map, mem_look, IsHop, beq_iff_eq]
+abbrev Marks := HashMap State Mark
+abbrev Index := HashMap (String × End × Name) (List Link)
+
+def Index.look (I : Index) (k : String × End × Name) : List Link := I.getD k []
+
+def Index.put (e : End) (I : Index) (l : Link) : Index :=
+  let k := (l.rel, e, l.near e)
+  I.insert k (l :: I.look k)
+
+def index (ls : List Link) : Index := ls.foldr (fun l I => Index.put .dst (Index.put .src I l) l) ∅
+
+theorem mem_look_put {I : Index} {e : End} {l x : Link} {k} :
+    x ∈ (Index.put e I l).look k ↔ (x = l ∧ k = (l.rel, e, l.near e)) ∨ x ∈ I.look k := by
+  simp only [Index.put, Index.look, HashMap.getD_insert, beq_iff_eq]
+  split
+  · next h => subst h; simp
+  · next h => simp only [show ¬ k = _ from fun h' => h h'.symm, and_false, false_or]
+
+theorem mem_look {ls : List Link} {x : Link} {r : String} {e : End} {n : Name} :
+    x ∈ (index ls).look (r, e, n) ↔ x ∈ ls ∧ x.rel = r ∧ x.near e = n := by
+  induction ls with
+  | nil => simp [index, Index.look]
+  | cons l ls ih =>
+    simp only [index, List.foldr_cons] at ih ⊢
+    simp only [mem_look_put, ih, List.mem_cons, Prod.mk.injEq]
+    constructor
+    · rintro (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨h, h'⟩)
+      · exact ⟨.inl rfl, rfl, rfl⟩
+      · exact ⟨.inl rfl, rfl, rfl⟩
+      · exact ⟨.inr h, h'⟩
+    · rintro ⟨rfl | h, h₁, h₂⟩
+      · cases e
+        · exact .inr (.inl ⟨rfl, h₁.symm, rfl, h₂.symm⟩)
+        · exact .inl ⟨rfl, h₁.symm, rfl, h₂.symm⟩
+      · exact .inr (.inr ⟨h, h₁, h₂⟩)
+
+/-- A ledger made ready once, for any number of questions. -/
+structure Graph where
+  ledger : Ledger
+  idx : Index
+  set : HashSet Link
+  idx_ok : idx = index ledger.links
+  set_ok : set = HashSet.ofList ledger.links
+
+def Graph.of (L : Ledger) : Graph := ⟨L, index L.links, HashSet.ofList L.links, rfl, rfl⟩
+
+def Graph.next (G : Graph) (q : Query) (s : State) : List (Link × State) :=
+  (q.wires.filter (·.source == s.point)).flatMap fun w =>
+    (G.idx.look (w.rel, w.given, s.name)).filterMap fun l =>
+      let t : State := ⟨w.target, l.far w.given⟩
+      if q.skip t then none else some (l, t)
+
+theorem Graph.mem_next {G : Graph} {q s t l} :
+    (l, t) ∈ G.next q s ↔ l ∈ G.ledger.links ∧ Takes q s t l := by
+  simp only [Graph.next, G.idx_ok, List.mem_flatMap, List.mem_filter, List.mem_filterMap, mem_look, Takes, beq_iff_eq]
   constructor
-  · rintro ⟨st, ⟨hst, hp⟩, l, ⟨hl, hf⟩, rfl⟩
-    exact ⟨rfl, hl, st, hst, hp, hf, rfl⟩
-  · rintro ⟨rfl, hl, st, hst, hp, hf, ha⟩
-    exact ⟨st, ⟨hst, hp⟩, h.link, ⟨hl, hf⟩, by rw [← ha]⟩
+  · rintro ⟨w, ⟨hw, hp⟩, x, ⟨hl, hr, hn⟩, h⟩
+    split at h
+    · cases h
+    · next hk => cases h; exact ⟨hl, by simpa using hk, w, hw, hp, hr, hn, rfl⟩
+  · rintro ⟨hl, hk, w, hw, hp, hr, hn, rfl⟩
+    exact ⟨w, ⟨hw, hp⟩, l, ⟨hl, hr, hn⟩, by simp [hk]⟩
 
-/-- Breadth first, up to `fuel` states. Nothing is proved about it, on purpose. -/
-def search (I : Index) (T : Steps) : (fuel : Nat) → (todo seen : List State) → List Hop
-  | 0, _, _ | _, [], _ => []
-  | n + 1, s :: todo, seen =>
-    let hs := expand I T s
-    let new := ((hs.map (·.after)).eraseDups).filter (!seen.contains ·)
-    hs ++ search I T n (todo ++ new) (seen ++ new)
+/-- Each start is marked 0. -/
+def rooted (starts : List State) (m : Marks) : Bool := starts.all fun s => m[s]?.any (·.depth == 0)
 
-/-- Every hop is a real one from a state that is already reached. -/
-def grounded (I : Index) (T : Steps) : List State → List Hop → Bool
-  | _, [] => true
-  | seen, h :: hs => seen.contains h.before && (expand I T h.before).contains h &&
-      grounded I T (h.after :: seen) hs
+/-- Each mark is a start, or one true hop after a mark that is one nearer. -/
+def grounded (G : Graph) (q : Query) (starts : List State) (m : Marks) : Bool :=
+  m.toList.all fun (t, k) => match k.parent with
+    | none => k.depth == 0 && starts.contains t
+    | some (s, l) => G.set.contains l && decide (Takes q s t l) && m[s]?.any (·.depth + 1 == k.depth)
 
-/-- No hop is left to add. -/
-def closed (I : Index) (T : Steps) (states : List State) (hs : List Hop) : Bool :=
-  states.all fun s => (expand I T s).all hs.contains
+/-- Each hop from a mark ends at a mark that is at most one further. -/
+def closed (G : Graph) (q : Query) (m : Marks) : Bool :=
+  m.toList.all fun (s, k) => (G.next q s).all fun (_, t) => m[t]?.any (·.depth ≤ k.depth + 1)
 
-/-- Every way to every end, kept as one graph of hops. -/
-structure Answer where
-  start : State
-  hops : List Hop
-  /-- `false` when the search stopped at its limit. -/
-  whole : Bool
-  doubts : List Doubt
+/-- An answer is marks that passed the check. -/
+structure Answer (G : Graph) (q : Query) (starts : List State) where
+  marks : Marks
+  ok : (rooted starts marks && grounded G q starts marks && closed G q marks) = true
 
-def statesOf (start : State) (hs : List Hop) : List State := start :: hs.map (·.after)
+/-- One hop to a state. If it is new, it gets its mark and waits for the next round. -/
+def visit (d : Nat) (s : State) : Marks × Array State → Link × State → Marks × Array State
+  | (m, new), (l, t) => if m.contains t then (m, new) else (m.insert t ⟨d, some (s, l)⟩, new.push t)
 
-def Answer.states (a : Answer) : List State := statesOf a.start a.hops
+/-- One round: all hops from the states of `front`, which are the ones at depth `d`. -/
+def round (G : Graph) (q : Query) (d : Nat) (front : Array State) (m : Marks) : Marks × Array State :=
+  front.foldl (fun acc s => (G.next q s).foldl (visit (d + 1) s) acc) (m, #[])
 
-/-- The lookups that an answer rests on, the empty ones included. -/
-def asksOf (T : Steps) (states : List State) : List Ask :=
-  states.flatMap fun s => (T.filter (·.source == s.point)).map (·.ask s)
+/-- Round after round, until one finds nothing new. The first number is how many rounds are left. -/
+def rounds (G : Graph) (q : Query) : Nat → Nat → Array State → Marks → Marks
+  | 0, _, _, m => m
+  | n + 1, d, front, m => if front.isEmpty then m else
+    let (m, new) := round G q d front m
+    rounds G q n (d + 1) new m
 
-theorem mem_asksOf {T : Steps} {ss : List State} {a : Ask} :
-    a ∈ asksOf T ss ↔ ∃ s ∈ ss, ∃ st ∈ T, st.source = s.point ∧ st.ask s = a := by
-  simp [asksOf, and_assoc]
+/-- Breadth first. A state that is not a start is the target of a wire with the far end of a link, so there are at most
+`wires * links` of them, and each round but the last one finds one. -/
+def search (G : Graph) (q : Query) (starts : List State) : Marks :=
+  rounds G q (q.wires.length * G.ledger.links.length + 1) 0 starts.toArray (starts.foldl (fun m s => m.insert s ⟨0, none⟩) ∅)
 
-def ask (L : Ledger) (T : Steps) (start : State) (fuel : Nat := 10000) : Option Answer :=
-  let I := index L.links
-  let hs := search I T fuel [start] [start]
-  let ss := statesOf start hs
-  if grounded I T [start] hs then
-    some ⟨start, hs, closed I T ss hs, ((asksOf T ss).eraseDups.flatMap L.doubts).eraseDups⟩
-  else none
+/-- It is never `none`: see `ask_isSome` in `Mitos.Search`. The check runs all the same, so no answer rests on that proof. -/
+def ask (G : Graph) (q : Query) (starts : List State) : Option (Answer G q starts) :=
+  let m := search G q starts
+  if h : (rooted starts m && grounded G q starts m && closed G q m) = true then some ⟨m, h⟩ else none
 
-/-- `complete` is a claim about the code, under the reports that the answer names. -/
-def Answer.complete (a : Answer) : Bool := a.whole && a.doubts.isEmpty
+namespace Answer
+variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) {W : World}
 
-/-- The (unit, relation) pairs whose reports a complete answer leans on. -/
-def Answer.leansOn (a : Answer) (L : Ledger) (T : Steps) : List (String × String) :=
-  L.units.flatMap fun u => ((asksOf T a.states).map (·.rel)).eraseDups.map (u, ·)
+def states : List State := a.marks.toList.map (·.1)
 
-/-! ### What the proofs say -/
+/-- The relations that the walk followed. Only these have to be read. -/
+def rels : List String :=
+  let ss := a.states
+  ((q.wires.filter fun w => ss.any (·.point == w.source)).map (·.rel)).eraseDups
 
-/-- The trusted sentence of one report: each true link is in the ledger or under a hole. -/
-def Accounted (L : Ledger) (W : World) (x : String × String) : Prop :=
-  ∀ p, L.report? x.1 x.2 = some p → ∀ l, W l → l.unit = x.1 → l.rel = x.2 →
-    l ∈ L.links ∨ ∃ h ∈ p.holes, h.covers L.groups l = true
+/-- The holes that a lookup of this answer falls into. -/
+def holes : List Hole :=
+  let ss := a.states
+  (G.ledger.holes a.rels).filter fun h => q.wires.any fun w => w.rel == h.rel &&
+    ss.any fun s => w.source == s.point && (h.side w.given).has G.ledger.inGroup s.name
 
-def InScope (L : Ledger) (W : World) : Prop := ∀ l, W l → l.unit ∈ L.units
+def complete : Bool := a.holes.isEmpty
 
-/-- A world that fits all that the readers said. -/
-def Agrees (L : Ledger) (W : World) : Prop :=
-  (∀ l ∈ L.links, W l) ∧ InScope L W ∧ ∀ u ∈ L.units, ∀ r, Accounted L W (u, r)
+/-- What a complete answer has to trust. -/
+def given : List Part := G.ledger.given a.rels
 
-theorem grounded_sound {ls : List Link} {T : Steps} {W : World} {start : State} :
-    ∀ {hs : List Hop} {seen : List State}, grounded (index ls) T seen hs = true →
-      (∀ h ∈ hs, W h.link) → (∀ s ∈ seen, Reach T W start s) →
-      ∀ h ∈ hs, Reach T W start h.before ∧ IsHop T (· ∈ ls) h
-  | [], _, _, _, _ => by simp
-  | h :: hs, seen, hg, hW, hseen => by
-    simp only [grounded, Bool.and_eq_true, List.contains_iff_mem, mem_expand, true_and] at hg
-    obtain ⟨⟨hb, hh⟩, hg⟩ := hg
-    have hr := hseen _ hb
-    simp only [List.mem_cons, forall_eq_or_imp] at hW ⊢
-    refine ⟨⟨hr, hh⟩, grounded_sound hg hW.2 ?_⟩
-    simp only [List.mem_cons, forall_eq_or_imp]
-    exact ⟨.hop hr (hh.mono hW.1), hseen⟩
+private theorem parts : rooted starts a.marks = true ∧ grounded G q starts a.marks = true ∧ closed G q a.marks = true := by
+  have := a.ok; simp only [Bool.and_eq_true] at this; exact ⟨this.1.1, this.1.2, this.2⟩
 
-theorem ask_parts {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Answer}
-    (h : ask L T start n = some a) :
-    a.start = start ∧ grounded (index L.links) T [start] a.hops = true ∧
-      a.whole = closed (index L.links) T a.states a.hops ∧
-      a.doubts = ((asksOf T a.states).eraseDups.flatMap L.doubts).eraseDups := by
-  simp only [ask] at h
-  split at h
-  · next hg => cases h; exact ⟨rfl, hg, rfl, rfl⟩
-  · cases h
+theorem mem_states {s : State} : s ∈ a.states ↔ ∃ k, a.marks[s]? = some k := by
+  simp only [states, List.mem_map]
+  constructor
+  · rintro ⟨⟨t, k⟩, h, rfl⟩; exact ⟨k, HashMap.mem_toList_iff_getElem?_eq_some.1 h⟩
+  · rintro ⟨k, h⟩; exact ⟨(s, k), HashMap.mem_toList_iff_getElem?_eq_some.2 h, rfl⟩
 
-/-- **Sound.** An answer is true in the code as soon as the links on it are, whatever the holes. -/
-theorem ask_sound {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Answer} {W : World}
-    (h : ask L T start n = some a) (hW : ∀ x ∈ a.hops, W x.link) :
-    (∀ s ∈ a.states, Reach T W start s) ∧ ∀ x ∈ a.hops, IsHop T W x ∧ x.link ∈ L.links := by
-  obtain ⟨rfl, hg, -, -⟩ := ask_parts h
-  have key := grounded_sound (W := W) (start := a.start) hg hW (by simpa using .here)
-  refine ⟨?_, fun x hx => ⟨(key x hx).2.mono (hW x hx), (key x hx).2.1⟩⟩
-  simp only [Answer.states, statesOf, List.mem_cons, forall_eq_or_imp, List.mem_map,
-    forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
-  exact ⟨.here, fun x hx => .hop (key x hx).1 ((key x hx).2.mono (hW x hx))⟩
+theorem followed {s t : State} {l : Link} (hs : s ∈ a.states) (h : Takes q s t l) : l.rel ∈ a.rels := by
+  obtain ⟨-, w, hw, hp, hr, -⟩ := h
+  exact List.mem_eraseDups.2 (List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw, List.any_eq_true.2 ⟨s, hs, by simp [hp]⟩⟩, hr.symm⟩)
 
-/-- An ask with no doubt has every true link, given the reports on its relation. -/
-theorem no_doubt {L : Ledger} {W : World} {q : Ask} {l : Link} (hs : InScope L W)
-    (hd : L.doubts q = []) (ha : ∀ u ∈ L.units, Accounted L W (u, q.rel)) (hl : W l)
-    (hf : l.fits q = true) : l ∈ L.links := by
-  have hx := hs l hl
-  simp only [Link.fits, Bool.and_eq_true, beq_iff_eq] at hf
-  have h := List.flatMap_eq_nil_iff.1 hd _ hx
-  split at h
-  · cases h
-  · next p hp =>
-    simp only [List.map_eq_nil_iff, List.filter_eq_nil_iff] at h
-    refine (ha _ hx p hp l hl rfl hf.1).resolve_right ?_
-    rintro ⟨o, ho, hc⟩
-    refine h o ho ?_
-    simp only [Hole.covers, Bool.and_eq_true] at hc
-    rw [Hole.touches, ← hf.2]
-    cases q.given
-    · exact hc.1
-    · exact hc.2
+theorem rels_sub : ∀ r ∈ a.rels, r ∈ q.rels := by
+  intro r hr
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hr)
+  exact List.mem_eraseDups.2 (List.mem_map.2 ⟨w, (List.mem_filter.1 hw).1, rfl⟩)
 
-/-- **Complete.** Given only the reports that the answer names, nothing in the code is left out. -/
-theorem ask_complete {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Answer} {W : World}
-    (h : ask L T start n = some a) (hc : a.complete = true) (hs : InScope L W)
-    (ha : ∀ x ∈ a.leansOn L T, Accounted L W x) :
-    (∀ s, Reach T W start s → s ∈ a.states) ∧
-      ∀ x, Reach T W start x.before → IsHop T W x → x ∈ a.hops := by
-  obtain ⟨rfl, -, hw, hd⟩ := ask_parts h
-  simp only [Answer.complete, Bool.and_eq_true, List.isEmpty_iff] at hc
-  rw [hc.1] at hw
-  have hd' : ∀ q ∈ asksOf T a.states, L.doubts q = [] := by
-    intro q hq
-    rw [List.eq_nil_iff_forall_not_mem]
-    intro d hdq
-    have : d ∈ a.doubts := by
-      rw [hd, List.mem_eraseDups]; exact List.mem_flatMap.2 ⟨q, List.mem_eraseDups.2 hq, hdq⟩
-    simp [hc.2] at this
-  have step : ∀ x : Hop, x.before ∈ a.states → IsHop T W x → x ∈ a.hops := by
-    rintro x hx ⟨hl, st, hst, hp, hf, hn⟩
-    have hq : st.ask x.before ∈ asksOf T a.states := mem_asksOf.2 ⟨_, hx, st, hst, hp, rfl⟩
-    have hm := no_doubt hs (hd' _ hq) (fun u hu => ha _ (List.mem_flatMap.2 ⟨u, hu,
-      List.mem_map.2 ⟨_, List.mem_eraseDups.2 (List.mem_map.2 ⟨_, hq, rfl⟩), rfl⟩⟩)) hl hf
-    have hx' := List.all_eq_true.1 (List.all_eq_true.1 hw.symm _ hx) x
-      (mem_expand.2 ⟨rfl, hm, st, hst, hp, hf, hn⟩)
-    exact List.contains_iff_mem.1 hx'
-  have reach : ∀ s, Reach T W a.start s → s ∈ a.states := by
-    intro s hr
-    induction hr with
-    | here => exact List.mem_cons_self
-    | hop _ hh ih => exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨_, step _ ih hh, rfl⟩)
-  exact ⟨reach, fun x hx hh => step x (reach _ hx) hh⟩
+/-- What the check says about one mark. -/
+theorem mark {t : State} {k : Mark} (h : a.marks[t]? = some k) : (k.depth = 0 ∧ t ∈ starts) ∨
+    ∃ s l, k.parent = some (s, l) ∧ l ∈ G.ledger.links ∧ Takes q s t l ∧ ∃ ks, a.marks[s]? = some ks ∧ ks.depth + 1 = k.depth := by
+  have := List.all_eq_true.1 a.parts.2.1 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h)
+  dsimp only at this
+  split at this
+  · simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at this; exact .inl this
+  · next s l hp =>
+    simp only [Bool.and_eq_true, Option.any_eq_true, beq_iff_eq, decide_eq_true_eq, G.set_ok, HashSet.contains_ofList,
+      List.contains_iff_mem] at this
+    obtain ⟨⟨hl, ht⟩, ks, hs, hd⟩ := this
+    exact .inr ⟨s, l, hp, hl, ht, ks, hs, hd⟩
 
-theorem exists_later (ls : List Link) : ∃ n, ∀ l ∈ ls, l.place.line < n := by
+/-- The links on the ways of an answer are links of the ledger. -/
+theorem parent_mem {t s : State} {k : Mark} {l : Link} (h : a.marks[t]? = some k) (hp : k.parent = some (s, l)) :
+    l ∈ G.ledger.links := by
+  have := List.all_eq_true.1 a.parts.2.1 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h)
+  simp only [hp, Bool.and_eq_true, G.set_ok, HashSet.contains_ofList, List.contains_iff_mem] at this
+  exact this.1.1
+
+/-- **Sound.** What is marked is reached, in as many links as the mark says, as soon as those links are true. -/
+theorem sound (hW : ∀ (t : State) (k : Mark) s l, a.marks[t]? = some k → k.parent = some (s, l) → W l)
+    {t : State} {k : Mark} (h : a.marks[t]? = some k) : ReachIn q W starts k.depth t := by
+  obtain ⟨n, hn⟩ : ∃ n, k.depth = n := ⟨_, rfl⟩
+  induction n generalizing t k with
+  | zero =>
+    rcases a.mark h with ⟨-, hs⟩ | ⟨_, _, -, -, -, _, -, hd⟩
+    · rw [hn]; exact .here hs
+    · omega
+  | succ n ih =>
+    rcases a.mark h with ⟨h0, -⟩ | ⟨s, l, hp, -, ht, ks, hs, hd⟩
+    · omega
+    · rw [← hd]; exact .hop (ih hs (by omega)) (hW t k s l h hp) ht
+
+/-- A hole-free answer has each true link that a walk can take from its states. -/
+theorem has_link (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {s t : State} {l : Link}
+    (hs : s ∈ a.states) (hl : W l) (ht : Takes q s t l) : l ∈ G.ledger.links := by
+  refine (ha l hl (a.followed hs ht)).resolve_right ?_
+  rintro ⟨h, hh, hv⟩
+  obtain ⟨-, w, hw, hp, hr, hn, -⟩ := ht
+  simp only [complete, holes, List.isEmpty_iff, List.filter_eq_nil_iff] at hc
+  simp only [Hole.covers, Bool.and_eq_true, beq_iff_eq] at hv
+  refine hc h hh (List.any_eq_true.2 ⟨w, hw, ?_⟩)
+  simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true]
+  refine ⟨(hv.1.1.trans hr).symm, s, hs, hp, ?_⟩
+  cases hb : w.back <;> simp_all [Wire.given, Hole.side, Link.near]
+
+private theorem least' (hW : ∀ {s t l}, s ∈ a.states → W l → Takes q s t l → l ∈ G.ledger.links) {n : Nat} {t : State}
+    (r : ReachIn q W starts n t) : ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n := by
+  induction r with
+  | here hs =>
+    have := List.all_eq_true.1 a.parts.1 _ hs
+    simp only [Option.any_eq_true, beq_iff_eq] at this
+    obtain ⟨k, h, hd⟩ := this; exact ⟨k, h, by omega⟩
+  | @hop n s t l _ hl ht ih =>
+    obtain ⟨k, h, hd⟩ := ih
+    have hm := hW (a.mem_states.2 ⟨k, h⟩) hl ht
+    have := List.all_eq_true.1 (List.all_eq_true.1 a.parts.2.2 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h))
+      (l, t) (G.mem_next.2 ⟨hm, ht⟩)
+    simp only [Option.any_eq_true, decide_eq_true_eq] at this
+    obtain ⟨kt, h', hd'⟩ := this; exact ⟨kt, h', by omega⟩
+
+/-- **Nearest.** No known way to a state is shorter than its mark says, with holes or without. -/
+theorem least {n : Nat} {t : State} (r : ReachIn q (· ∈ G.ledger.links) starts n t) :
+    ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n := a.least' (fun _ h _ => h) r
+
+/-- **Complete.** Each way through the code ends at a mark that is not further than the way is long. -/
+theorem all (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {n : Nat} {t : State}
+    (r : ReachIn q W starts n t) : ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n :=
+  a.least' (fun hs hl ht => a.has_link hc ha hs hl ht) r
+
+/-- What a hole-free answer lacks, the code lacks. For "unused", "never" and "there is no way around". -/
+theorem not_reached (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {t : State} (h : t ∉ a.states) :
+    ¬ Reach q W starts t := fun ⟨_, r⟩ =>
+  h (a.mem_states.2 ((a.all hc ha r).imp fun _ x => x.1))
+
+/-- **From the readers to the answer.** If each part that the answer names tells the truth about its unit, then what a
+complete answer lacks, no unit of the code has. Nothing is asked about a part that is not named. -/
+theorem true_of_given (hc : a.complete = true) (W : String → World)
+    (ht : ∀ p ∈ a.given, p.True G.ledger.inGroup (W p.unit)) {t : State} (h : t ∉ a.states) :
+    ¬ Reach q (fun l => ∃ u ∈ G.ledger.units, W u l) starts t :=
+  a.not_reached hc (G.ledger.accounted _ W ht) h
+
+/-- A dead end of a hole-free answer is one in the code: "no check reads this file". -/
+theorem dead_end (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {s : State} (hs : s ∈ a.states)
+    (h : G.next q s = []) : ∀ t l, W l → ¬ Takes q s t l := fun t l hl ht => by
+  have := (G.mem_next (q := q)).2 ⟨a.has_link hc ha hs hl ht, ht⟩
+  simp [h] at this
+
+/-! ### `complete` is exact -/
+
+private theorem fresh (ls : List Link) : ∃ n, ∀ l ∈ ls, l.at_.length < n := by
   induction ls with
   | nil => exact ⟨0, by simp⟩
   | cons l ls ih =>
     obtain ⟨n, hn⟩ := ih
-    refine ⟨max n (l.place.line + 1), ?_⟩
+    refine ⟨max n (l.at_.length + 1), ?_⟩
     simp only [List.mem_cons, forall_eq_or_imp]
     exact ⟨by omega, fun x hx => by have := hn x hx; omega⟩
 
-/-- A hole that an answer names is a real one: some link that the readers did not deny would add a hop. -/
-theorem doubt_matters {L : Ledger} {q : Ask} {d : Doubt} (hs : ∀ l ∈ L.links, l.unit ∈ L.units) (ho : L.Open)
-    (hd : d ∈ L.doubts q) :
-    ∃ l, l ∉ L.links ∧ l.fits q = true ∧ Agrees L fun x => x ∈ L.links ∨ x = l := by
-  obtain ⟨n, hn⟩ := exists_later L.links
-  simp only [Ledger.doubts, List.mem_flatMap] at hd
-  obtain ⟨u, hx, hd⟩ := hd
-  obtain ⟨src, dst, hf, hc⟩ : ∃ src dst, (match q.given with | .src => src | .dst => dst) = q.name ∧
-      ∀ p, L.report? u q.rel = some p → ∃ h ∈ p.holes, h.src.all (· == src) = true ∧ h.allows L.groups dst = true := by
-    split at hd
-    · next hp => exact ⟨q.name, q.name, by cases q.given <;> rfl, by simp [hp]⟩
-    · next p hp =>
-      simp only [List.mem_map, List.mem_filter] at hd
-      obtain ⟨o, ⟨hm, ht⟩, -⟩ := hd
-      obtain ⟨m, hm'⟩ := ho p (List.mem_of_find?_eq_some hp) o hm
-      cases h : q.given <;> simp only [Hole.touches, h] at ht
-      · exact ⟨q.name, m, rfl, by rintro _ h; cases hp.symm.trans h; exact ⟨o, hm, ht, hm'⟩⟩
-      · refine ⟨o.src.getD [], q.name, rfl, ?_⟩
-        rintro _ h; cases hp.symm.trans h
-        exact ⟨o, hm, by cases o.src <;> simp, ht⟩
-  let l : Link := { unit := u, rel := q.rel, reader := "", src, dst, place := ⟨"", n⟩ }
-  refine ⟨l, fun h => absurd (hn l h) (by simp [l]), ?_, fun x => .inl, ?_, ?_⟩
-  · simp only [Link.fits, Bool.and_eq_true, beq_iff_eq]
-    refine ⟨rfl, ?_⟩
-    cases h : q.given <;> simp_all [l, Link.near]
-  · rintro x (h | rfl)
-    · exact hs x h
-    · exact hx
-  · rintro u' - r' p hp x (h | rfl) hu hr'
-    · exact .inl h
-    · simp only [l] at hp hu hr'
-      subst hu hr'
-      obtain ⟨o, hm, h1, h2⟩ := hc p hp
-      exact .inr ⟨o, hm, by simp [Hole.covers, l, h1, h2]⟩
+/-- Each side of each hole has a name. A hole without one hides nothing. -/
+def Solid (L : Ledger) (rels : List String) : Prop := ∀ h ∈ L.holes rels, ∀ e, ∃ n, (h.side e).has L.inGroup n = true
 
-/-- **`complete` is exact.** A whole answer says it when, and only when, no world that fits what the
-readers said has another hop. The other world may hold a link that no real program has, so a hole can still turn out
-to hide nothing. -/
-theorem complete_iff {L : Ledger} {T : Steps} {start : State} {n : Nat} {a : Answer}
-    (hs : ∀ l ∈ L.links, l.unit ∈ L.units) (ho : L.Open) (h : ask L T start n = some a)
-    (hw : a.whole = true) :
+/-- **A named hole matters.** For each one, the readers' words allow a link, not in the ledger, that the walk would
+take from a state of the answer. -/
+theorem hole_matters (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) {h : Hole} (hh : h ∈ a.holes) :
+    ∃ s ∈ a.states, ∃ t l, l ∉ G.ledger.links ∧ Takes q s t l ∧
+      Accounted G.ledger a.rels (fun x => x ∈ G.ledger.links ∨ x = l) := by
+  simp only [holes, List.mem_filter, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hh
+  obtain ⟨hh, w, hw, hr, s, hs, hp, hn⟩ := hh
+  obtain ⟨m, hm⟩ := hS h hh w.given.other
+  obtain ⟨n, hf⟩ := fresh G.ledger.links
+  let l : Link := ⟨w.rel, if w.back then m else s.name, if w.back then s.name else m, String.ofList (List.replicate n 'x')⟩
+  have hnear : l.near w.given = s.name := by cases hb : w.back <;> simp [l, Wire.given, Link.near, hb]
+  have hcov : h.covers G.ledger.inGroup l = true := by
+    cases hb : w.back <;> simp_all [l, Wire.given, End.other, Hole.side, Hole.covers]
+  refine ⟨s, hs, ⟨w.target, l.far w.given⟩, l, fun hm => ?_, ⟨hk _, w, hw, hp, rfl, hnear, rfl⟩, ?_⟩
+  · have := hf l hm; simp [l] at this
+  · rintro x (hx | rfl) -
+    · exact .inl hx
+    · exact .inr ⟨h, hh, hcov⟩
+
+/-- **Exact.** An answer is complete when, and only when, no code that fits the ledger has another link to take. -/
+theorem complete_iff (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) :
     a.complete = true ↔
-      ∀ W, Agrees L W → ∀ x, Reach T W start x.before → IsHop T W x → x ∈ a.hops := by
-  refine ⟨fun hc W hW => (ask_complete h hc hW.2.1
-    fun x hx => by
-      obtain ⟨u, hu, hx⟩ := List.mem_flatMap.1 hx
-      obtain ⟨r, -, rfl⟩ := List.mem_map.1 hx
-      exact hW.2.2 u hu r).2, fun H => ?_⟩
-  simp only [Answer.complete, hw, Bool.true_and, List.isEmpty_iff]
-  rw [List.eq_nil_iff_forall_not_mem]
-  intro d hd
-  rw [(ask_parts h).2.2.2, List.mem_eraseDups] at hd
-  obtain ⟨q, hq, hd⟩ := List.mem_flatMap.1 hd
-  obtain ⟨s, hsa, st, hst, hp, rfl⟩ := mem_asksOf.1 (List.mem_eraseDups.1 hq)
-  obtain ⟨l, hl, hf, hW⟩ := doubt_matters hs ho hd
-  have held : ∀ x ∈ a.hops, x.link ∈ L.links :=
-    fun x hx => ((ask_sound h (W := fun _ => True) fun _ _ => trivial).2 x hx).2
-  have hr := (ask_sound h (W := fun x => x ∈ L.links ∨ x = l) fun x hx => .inl (held x hx)).1 s hsa
-  exact hl (held _ (H _ hW ⟨s, l, st.next s l⟩ hr ⟨.inr rfl, st, hst, hp, hf, rfl⟩))
+      ∀ W, Accounted G.ledger a.rels W → ∀ s ∈ a.states, ∀ t l, W l → Takes q s t l → l ∈ G.ledger.links := by
+  refine ⟨fun hc W ha s hs t l hl ht => a.has_link hc ha hs hl ht, fun H => ?_⟩
+  simp only [complete, List.isEmpty_iff]
+  refine List.eq_nil_iff_forall_not_mem.2 fun h hh => ?_
+  obtain ⟨s, hs, t, l, hn, ht, ha⟩ := a.hole_matters hk hS hh
+  exact hn (H _ ha s hs t l (.inr rfl) ht)
 
-/-! ### The search always passes its own check -/
-
-theorem grounded_append {I : Index} {T : Steps} : ∀ (hs r : List Hop) (seen : List State),
-    grounded I T seen (hs ++ r) =
-      (grounded I T seen hs && grounded I T ((hs.map (·.after)).reverse ++ seen) r)
-  | [], _, _ => by simp [grounded]
-  | h :: hs, r, seen => by simp [grounded, grounded_append hs r, Bool.and_assoc]
-
-theorem expand_before {I : Index} {T : Steps} {s : State} {h : Hop} (hh : h ∈ expand I T s) :
-    h.before = s := by
-  simp only [expand, List.mem_flatMap, List.mem_map] at hh
-  obtain ⟨_, _, _, _, rfl⟩ := hh; rfl
-
-theorem grounded_expand {I : Index} {T : Steps} {s : State} : ∀ (hs : List Hop) (seen : List State),
-    s ∈ seen → (∀ h ∈ hs, h ∈ expand I T s) → grounded I T seen hs = true
-  | [], _, _, _ => rfl
-  | h :: hs, seen, hs', hh => by
-    have h1 := hh h (by simp)
-    have hb := expand_before h1
-    simp only [grounded, Bool.and_eq_true, List.contains_iff_mem, hb]
-    exact ⟨⟨hs', h1⟩, grounded_expand hs _ (by simp [hs']) fun x hx => hh x (by simp [hx])⟩
-
-theorem search_grounded {I : Index} {T : Steps} : ∀ (n : Nat) (todo seen got : List State),
-    (∀ s ∈ todo, s ∈ got) → grounded I T got (search I T n todo seen) = true
-  | 0, _, _, _, _ => rfl
-  | _ + 1, [], _, _, _ => rfl
-  | n + 1, s :: todo, seen, got, h => by
-    simp only [search, grounded_append, Bool.and_eq_true]
-    refine ⟨grounded_expand _ _ (h s (by simp)) fun _ hx => hx, search_grounded n _ _ _ ?_⟩
-    intro x hx
-    simp only [List.mem_append, List.mem_reverse] at hx ⊢
-    rcases hx with hx | hx
-    · exact .inr (h x (by simp [hx]))
-    · exact .inl (List.mem_eraseDups.1 (List.mem_filter.1 hx).1)
-
-/-- Every question gets an answer. -/
-theorem search_passes (L : Ledger) (T : Steps) (start : State) (fuel : Nat) :
-    (ask L T start fuel).isSome = true := by
-  have := search_grounded (I := index L.links) (T := T) fuel [start] [start] [start] fun _ h => h
-  simp [ask, this]
-
+end Answer
 end Mitos

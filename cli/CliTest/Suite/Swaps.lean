@@ -12,7 +12,7 @@ private def ext := "tools/acme/Extension.lean"
 private def ask := ["ask", "POST /checkout"]
 
 /-- It leaves every line out, and the proved `ofLine` does not. -/
-private def quietly := "def quietly (_ : File) (_ : String) (_ : Nat) : List Fact × List Gap := ([], [])\n\n"
+private def quietly := "def quietly (_ : File) (_ : String) (_ : Nat) : List Link × List Hole := ([], [])\n\n"
 
 def swaps : Suite where
   name := "Swaps"

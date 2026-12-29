@@ -1,7 +1,8 @@
 module
 
+public import Cli.Found
 public import Cli.Lake
-public import Mitos.Wiring
+public import Mitos.Walk
 
 public section
 

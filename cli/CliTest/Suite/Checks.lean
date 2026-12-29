@@ -162,6 +162,10 @@ def checks : Suite where
     p.write "mitos.toml" ("\n".intercalate ((toml.splitOn "\n").filterMap fun l =>
       if l.startsWith "draft" then none else if l.startsWith "skip = " then some "skip = [\"docs/\", \"mitos.toml\", \".claude/\"]" else some l))
     p.commit
+    p.case "a change that no check can see" do
+      p.append "docs/x.md" "more\n"
+      let r ← p.run ["checks"]; r.code? 0; r.says ["COMPLETE.\n"]
+      discard <| must p.dir "git" #["checkout", "docs/x.md"]
     reach p; table p; passes p
 
 end CliTest.Suite

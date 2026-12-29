@@ -119,11 +119,11 @@ private def Code.found (c : Code) (root word : String) (files : List String) (sh
 
 /-- Read what the answer to one question needs. -/
 def Wired.code (w : Wired) (root : String) (a : Walked) : IO Code := do
-  let places := a.answer.hops.map (·.link.place)
-  let own := (w.spans.find? (·.name == a.start.2)).map (·.file)
+  let places := a.hops.map (·.link.place)
+  let own := (w.spans.find? (·.name == a.start.name)).map (·.file)
   let c ← codeOf root w.spans (own.toList ++ places.map (·.path))
   if !a.back then return c
-  let blind := (a.answer.doubts.filterMap fun d => (d.hole.bind (·.src)).bind (·.head?)).eraseDups
-  c.found root (lastPart a.start.2) blind (.ofList places)
+  let blind := (a.answer.holes.filterMap (·.src.name?)).eraseDups
+  c.found root (lastPart a.start.name) blind (.ofList places)
 
 end Cli

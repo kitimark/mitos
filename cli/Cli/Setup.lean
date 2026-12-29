@@ -111,9 +111,9 @@ def doctorGo (root : String) (onDisk : List String) : IO Bool := do
     IO.println s!"Go could not be read, so {goTool.stops} cannot answer:\n  ? {why}"
     return false
   let size (xs : List String) := (Std.HashSet.ofList xs).size
-  let operations := (f.links.filter fun l => l.rel == "sends" || l.rel == "serves").map (·.dst.headD "")
-  IO.println s!"{many (size (f.reports.map (·.unit))) "Go module"}, {size (f.names.map (·.2))} functions and variables, {many (size operations) "gRPC operation"}"
-  let holes := alike ((f.reports.flatMap (·.holes)).map (·.why)).eraseDups
+  let operations := (f.links.filter fun l => l.rel == "sends" || l.rel == "serves").map (·.dst)
+  IO.println s!"{many (size (f.parts.map (·.unit))) "Go module"}, {size (f.names.map (·.2))} functions and variables, {many (size operations) "gRPC operation"}"
+  let holes := alike (f.holes.map (·.why)).eraseDups
   if holes.isEmpty then IO.println "All of the Go code could be read, without its tests." else
     IO.println "This Go code could not be read. An answer that can depend on it is open:"
     for h in holes.take 20 do IO.println s!"  ? {h}"
@@ -136,7 +136,7 @@ def doctor (root : String) : IO UInt32 := do
     return if goRead then 0 else 1
   let sizes := if lean then s!"{many f.packages.length "Lake package"}, {many f.headers.length "Lean file"}, " else ""
   IO.println s!"{sizes}{many f.table.checks.length "check"}{if f.written then "" else " (no mitos.toml, so they are drafted from CI)"}"
-  let holes := (f.ledger.reports.flatMap (·.holes)).map (·.why)
+  let holes := (f.ledger.parts.flatMap (·.holes)).map (·.why)
   unless holes.isEmpty do
     IO.println "Each of these opens every answer of `mitos checks`:"
     for h in holes do IO.println s!"  ? {h}"
@@ -147,9 +147,9 @@ def doctor (root : String) : IO UInt32 := do
   if !lean then return code
   -- Everything that a check compiles, from its roots down.
   let down := (f.ledger.links.filter (·.rel == "imports")).foldl (init := (∅ : Std.HashMap String (List String)))
-    fun m l => let k := l.src.headD ""; m.insert k (l.dst.headD "" :: m.getD k [])
+    fun m l => m.insert l.src (l.dst :: m.getD l.src [])
   let mut seen : FileSet := ∅
-  let mut todo := (f.ledger.links.filter (·.rel == "builds")).map (·.dst.headD "")
+  let mut todo := (f.ledger.links.filter (·.rel == "builds")).map (·.dst)
   while !todo.isEmpty do
     match todo with
     | [] => break

@@ -119,8 +119,7 @@ private def changedIn (root base : String) (spans : List Span) (f : String) : IO
 way: what it says stays the same, so its own users see no difference. -/
 def usersOf (links : List Link) (changed : List String) : Std.HashSet String × Array (String × String × Place) := Id.run do
   let back := links.foldl (init := (∅ : Std.HashMap String (List (String × String × Place)))) fun m l =>
-    let d := l.dst.headD ""
-    m.insert d ((l.src.headD "", l.rel, l.place) :: m.getD d [])
+    m.insert l.dst ((l.src, l.rel, l.place) :: m.getD l.dst [])
   let mut seen := Std.HashSet.ofList changed
   let mut files : Std.HashSet String := {}
   let mut found := #[]
@@ -148,7 +147,7 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   unless onDisk.any (named r) do return { failed := "there is no lean-toolchain" }
   let read ← r.read root (← treeOf root) onDisk []
   if read.spans.isEmpty then
-    let why := (read.reports.flatMap (·.holes)).find? fun h => h.src.isNone && h.dst.isNone
+    let why := read.holes.find? fun h => h.src == .any && h.dst == .any
     return { failed := (why.map (·.why)).getD "no Lean file is built" }
   let base ← try pure (← sh "git" #["merge-base", base, "HEAD"] root).trimAscii.copy catch _ => pure "HEAD"
   let byFile := read.spans.foldl (init := (∅ : Std.HashMap String (List Span))) fun m s => m.insert s.file (s :: m.getD s.file [])
@@ -161,14 +160,14 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
   -- A changed file that is not built has names that nobody knows.
   let known := changed.all byFile.contains
-  for h in read.reports.flatMap (·.holes) do
-    let src := (h.src.bind (·.head?)).getD ""
-    match h.dst.bind (·.head?), places[src]? with
+  for h in read.holes do
+    let src := h.src.name?.getD ""
+    match h.dst.name?, places[src]? with
     -- A use of one name that leaves no trace.
     | some d, f => if seen.contains d then unsure := unsure.insert (f.getD src)
     -- A file built before a change above it still has its own uses, because its own text is the same.
     | _, none =>
-      let near := !known || h.among.all fun g => seen.any fun n => read.inside g [n]
+      let near := !known || h.dst == .any || seen.any (h.dst.has read.inside)
       if near && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
     | _, _ => pure ()
   let first := (found.toList.filter (!changed.contains ·.2.2.path)).take 4

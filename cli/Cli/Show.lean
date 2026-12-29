@@ -33,21 +33,6 @@ structure Need where
   /-- The affected files that it starts to build from. It compiles what they import too. -/
   roots : List State
 
-/-- The files that lead to a check, nearest to the change first. The search goes breadth first, so the order
-of its hops is the order of distance. -/
-def leading (hops : List Hop) (order : List State) (check : State) : List State := Id.run do
-  let back := hops.foldl (init := (∅ : Std.HashMap State (List State))) fun m h => m.insert h.after (h.before :: m.getD h.after [])
-  let mut seen : Std.HashSet State := ∅
-  let mut todo := [check]
-  for _ in [0:hops.length + 1] do
-    match todo with
-    | [] => break
-    | s :: rest =>
-      let new := (back.getD s []).filter (!seen.contains ·)
-      seen := new.foldl (·.insert ·) seen
-      todo := new.eraseDups ++ rest
-  return order.filter seen.contains
-
 structure Reply where
   complete : Bool
   doubts : List String
@@ -64,36 +49,47 @@ structure Reply where
   first : List String
 
 def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
-  let q := checksQuestion
-  let a ← ask f.ledger q.steps start
-  let ends := unique (a.states.filter fun s => q.ends.contains s.point)
-  let given := ((a.leansOn f.ledger q.steps).filterMap fun x => (f.ledger.report? x.1 x.2).map (·.readers)).flatten.eraseDups
-  let order := unique a.states
-  let changed := f.changed
-  let needs := ends.map fun s =>
-    let run := s.vars.getD 0 ""
-    let check : State := ⟨"check", [run]⟩
+  let a ← ask (.of f.ledger) checksQuery (f.changed.map (⟨"changed", ·⟩))
+  let changed := Std.HashSet.ofList f.changed
+  let states := a.nearest.map (·.1)
+  let ofKind (k : String) := (states.filter (·.point == k)).map (·.name)
+  let hops := a.hops
+  let back := hops.foldl (init := (∅ : Std.HashMap State (List State))) fun m (s, _, t) => m.insert t (s :: m.getD t [])
+  -- All that leads to a check.
+  let before (check : State) : Std.HashSet State := Id.run do
+    let mut seen : Std.HashSet State := {}
+    let mut todo := [check]
+    for _ in [0:states.length + 1] do
+      let new := unique ((todo.flatMap (back.getD · [])).filter (!seen.contains ·))
+      if new.isEmpty then break
+      seen := seen.insertMany new
+      todo := new
+    return seen
+  let needs := (states.filter (·.point == "check")).map fun check =>
+    let run := check.name
     let row := (f.table.checks.find? (·.run == run)).getD { run }
     let home := row.package
-    let files := ((leading a.hops order check).filter (·.point == "file")).filterMap (·.vars.head?) |>.filter (!changed.contains ·)
+    let leading := before check
+    -- The nearest to the change first.
+    let files := (states.filter fun s => s.point == "file" && leading.contains s && !changed.contains s.name).map (·.name)
     let (own, other) := files.partition (home != "" && below home ·)
     -- In its own package, what may use a change comes before what does so elsewhere: nobody else compiles it.
     let (using_, unsure) := (u.using_.contains, fun f => u.unsure.contains f && !u.using_.contains f)
     let first := own.filter using_ ++ own.filter unsure ++ other.filter using_ ++ other.filter unsure
-    { run, when_ := s.vars.getD 1 "", pr := row.pr, passed := passed.contains run, compiles := first ++ (own ++ other).filter fun f => !using_ f && !unsure f
+    let into := hops.filter (·.2.2 == check)
+    { run, when_ := row.when_, pr := row.pr, passed := passed.contains run, compiles := first ++ (own ++ other).filter fun f => !using_ f && !unsure f
       using_ := first.filter using_, unsure := first.filter unsure
-      direct := (a.hops.filter fun h => h.after == check && h.before.point == "changed").filterMap (·.before.vars.head?) |>.eraseDups
-      own := a.hops.any fun h => h.after == check && h.before.point == "changed" && h.link.rel == "builds"
-      roots := ((a.hops.filter fun h => h.after == check && h.link.rel == "builds").map (·.before)).eraseDups }
-  let doubts := (if a.whole then [] else ["the search stopped at its limit"]) ++
-    (a.doubts.map fun d => (d.hole.map (·.why)).getD s!"nobody read {d.rel} in {d.unit}").eraseDups
-  return { complete := a.complete, doubts, given, changed := f.changed.length, skipped := f.skipped
-           reached := (unique ((a.states.filter (·.point == "file")).map (·.vars))).length, needs
+      direct := unique ((into.filter (·.1.point == "changed")).map (·.1.name))
+      own := into.any fun (s, l, _) => s.point == "changed" && l.rel == "builds"
+      roots := unique ((into.filter (·.2.1.rel == "builds")).map (·.1)) }
+  let files := ofKind "file"
+  let others := files.filter (!changed.contains ·)
+  return { complete := a.complete, doubts := unique (a.holes.map (·.why)), given := givenOf a
+           changed := f.changed.length, skipped := f.skipped, reached := files.length, needs
            -- Files that a check may read come before those that only import one.
-           stuck := (a.stuck q).flatMap (·.vars) |>.eraseDups
+           stuck := unique ((a.stuck fun s => s.point != "check").map (·.name))
            told := f.told
-           uses := let fs := (unique ((a.states.filter (·.point == "file")).filterMap (·.vars.head?))).filter (!changed.contains ·)
-             ((fs.filter u.using_.contains).length, (fs.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
+           uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
            first := u.first }
 
 private def cut (limit : Nat) (xs : List String) : List String :=
@@ -136,7 +132,7 @@ def Reply.plan (r : Reply) : Plan :=
   { late := needs.filter (!·.pr), builds, last, reads, less := less.map (·.1) }
 
 def Reply.verdict (r : Reply) (limit : Nat) : List String :=
-  (if r.complete then s!"COMPLETE, given {", ".intercalate r.given}." else "OPEN: there can be more checks than these.") ::
+  (if r.complete then "COMPLETE" ++ givenText r.given else "OPEN: there can be more checks than these.") ::
     cut limit (r.doubts.map ("  ? " ++ ·))
 
 def Reply.unchecked (r : Reply) (limit : Nat) : List String :=
