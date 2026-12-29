@@ -318,6 +318,10 @@ If `run` keeps `f` or such a function in a field, a variable of a package or a c
 another library, or if `run` is a value itself, then each caller of `run` leads to what all of them hand over, as before. So it does if `run` hands
 the function without a name to another function of yours, and if `f` is called in the body of a loop over a function of yours.
 
+**The body of a loop over a function is a function without a name.** With `for range all { x() }` the function `all` calls the body, and so the holder
+hands it over: `all` leads to `x`, and not to what the holder does after the loop. The number of such a body comes after those of the functions
+without a name around it. If `all` is kept or given back, as `slices.Values(s)` in code of your own, each loop over it leads to the bodies of all loops over it.
+
 | Where a function goes | What the answer has |
 |---|---|
 | A local variable, a result, a slice, a map, a channel, a pointer, a struct, generic code | What is put there |
