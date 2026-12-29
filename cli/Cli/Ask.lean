@@ -36,11 +36,11 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let into := w.into
   let main := (c.points.filter (·.main)).map (·.name)
   let whole (s : State) : State := { s with name := code.whole s.name }
-  let own := whole start
   let (shown, rest) := w.reached.partition fun s => main.contains s.point
   let head := if w.answer.complete then "COMPLETE" ++ givenText w.given else "OPEN: there can be more than this."
   let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length p
-  let rest := (unique (rest.map whole)).filter fun s => s != own && s != start
+  -- A part, such as a function after `where`, is used by the one around it.
+  let rest := (unique (rest.map whole)).filter (· != start)
   let size := s!"{start.point} {start.name} " ++ (if w.back then "is reached by " else "reaches ") ++
     (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ (if w.folder == "" then "." else s!" in {w.folder}.")
   let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n then [s!"  … and {xs.length - n} more (--all)"] else []
