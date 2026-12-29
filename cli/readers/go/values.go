@@ -61,6 +61,9 @@ type values struct {
 	params  map[*spot]*spot           // the named function or the method that a parameter belongs to
 	written map[*spot]bool            // places of what a call hands over
 	given   []*call                   // each call that hands something over
+	about   map[*spot][]string        // the names of the functions around a function without a name, and its own
+	loops   []loop
+	told    map[*spot]bool // arguments of a call that an extension reads
 }
 
 // typeOf gives the type of an expression, or the type that says that it is not known.
@@ -94,6 +97,7 @@ func (r *reader) functions() {
 		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]bool{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
 		made: map[*ast.CompositeLit]*spot{}, full: map[*types.TypeParam]bool{}}
 	v.params, v.written, v.unknown = map[*spot]*spot{}, map[*spot]bool{}, map[ast.Expr]*spot{}
+	v.about, v.told = map[*spot][]string{}, map[*spot]bool{}
 	v.clients, v.impls = map[ast.Expr]*spot{}, map[*types.Func][]*types.Func{}
 	v.broken, _ = r.brokenHere()
 	if len(v.broken) > 0 {

@@ -116,7 +116,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   `func A() { run(x) }` and `func B() { run(y) }`, `can-be` leads from the parameter `run(f)` to `x` and `y`. If `uses` led from `run` to
   `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands
   over**, also if that is a field or a result, and if nothing keeps what is in the parameter: no field, variable, result, closure that
-  outlives the call, or library. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
+  another function can call, or library. A closure that calls the parameter `takes` it too, since a question can start there. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
   interface `takes` the parameters of the methods that it can be. A reader that never prints `takes` is right too.
 - **`sends` and `serves`** both point at the operation, so that neither side has to know the other. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.

@@ -312,9 +312,11 @@ field are one set, whatever the struct and the order. So an answer can name a fu
 `func B() { run(y) }`, `A` leads to `x` and not to `y`. `ask run` shows both, by `run(f)`, and so does `ask run --to y`.
 `ask y --back` lists `B`, `run(f)` and `run`, and stops there. Nothing is lost by that: a caller that hands `y` over has a link to `y` itself,
 or to the field, the variable or the result that has it, so it is in the list without the way through `run`. This holds only
-if `run` calls `f` before it is left behind: a call, `defer`, `go`, or another function that does the same with it. If `run` keeps `f` in a
-field, a variable, a channel or a closure, returns it, changes it or gives it to a library, or if `run` is a value itself, then each caller of
-`run` leads to what all of them hand over, as before.
+if `run` calls `f` before it is left behind: a call, `defer`, `go`, or another function that does the same with it. It can also call `f` in a
+function without a name that stays inside: `run` calls that one, or gives it to `sync` or `errgroup`, as in `g.Go(func() error { return f() })`.
+If `run` keeps `f` or such a function in a field, a variable of a package or a channel of another function, returns it, changes `f` or gives it to
+another library, or if `run` is a value itself, then each caller of `run` leads to what all of them hand over, as before. So it does if `run` hands
+the function without a name to another function of yours, and if `f` is called in the body of a loop over a function of yours.
 
 | Where a function goes | What the answer has |
 |---|---|

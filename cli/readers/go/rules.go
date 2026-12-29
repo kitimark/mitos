@@ -51,6 +51,7 @@ func (v *values) join(c *call, f *spot) {
 		for _, a := range args {
 			if a != nil {
 				v.uses = append(v.uses, use{c.site.by, a, c.at})
+				v.told[a] = true
 			}
 		}
 		args = nil
