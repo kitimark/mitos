@@ -275,7 +275,9 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
 
-`Cli/` holds the readers and the printing. They are tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved.
+`Cli/` holds the readers and the printing. They are tested by [`lake --dir cli test`](CliTest/Main.lean), and not proved, but for one part of
+the reader for Lean: a registered name acts in a file as soon as the file gets to all that the name needs (`acts_of_needs` in
+[`Registered`](Cli/Registered/NeedsProofs.lean)). What a name needs, and what a file gets to at first, is read from the compiled files without a proof.
 [`readers/README.md`](readers/README.md) says what a reader prints.
 
 [`proofs/`](proofs/MitosProofs/Lts.lean) goes on with Mathlib and CSLib. A question is one of CSLib's labelled transition systems,

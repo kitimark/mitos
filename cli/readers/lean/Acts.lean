@@ -1,36 +1,16 @@
 import Patterns
+import Cli.Registered.Needs
 
 /-! ## When a name acts in a source that does not write it
 
 The elaborator finds a name in three ways: the source writes it, it is in the type or the value of a name that it has already
 found, or something was registered for it. The links have the first two. This is about the third. An instance `BEq Foo` can act
 only in a source that gets to `Foo`, and a `simp` theorem about `f` only in one that gets to `f`. Each doubt counts as "it can
-always act". -/
+always act". What follows from what is in `Cli/Registered/Needs.lean`, with a proof. -/
 
 set_option autoImplicit false
 
-open Lean
-
-structure Acts where
-  /-- What a source has to get to before the name acts. One of the lists is enough. -/
-  needs : Std.HashMap Name (List (List Name)) := {}
-  /-- Those that can always act, and the others by the first name that they need. This is `needs` in another order. -/
-  always : List Name := []
-  first : Std.HashMap Name (List (Name × List Name)) := {}
-  /-- Those that only act in their own file. -/
-  local_ : Std.HashSet Name := {}
-  /-- What a name has in its type and its value. -/
-  has : Std.HashMap Name (List Name) := {}
-  /-- The names that it quotes. If Lean runs it, a source can get these. -/
-  quotes : Std.HashMap Name (List Name) := {}
-  /-- The names that it only writes, such as the right side of a `notation`. This works as `quotes` does. -/
-  writes : Std.HashMap Name (List Name) := {}
-  /-- The theorems for `grind`. -/
-  grind : List Name := []
-  /-- Those that have an attribute or are an instance. -/
-  noted : Std.HashSet Name := {}
-  /-- What Lean runs and never puts into a term, such as a macro. -/
-  runs : Std.HashSet Name := {}
+open Lean Registered
 
 /-- A name that Lean makes for itself, such as `f.match_1`. Nobody writes one. -/
 def isInternal (n : Name) : Bool :=
@@ -150,12 +130,9 @@ def Project.acts (p : Project) : Acts := Id.run do
             unless n == x || (a.has.getD n []).contains x || (a.writes.getD n []).contains x do
               a := { a with writes := a.writes.insert n (x :: a.writes.getD n []) }
   for n in p.loud do a := { a with needs := a.needs.insert n [[]] }
-  for (n, needs) in a.needs do
-    if needs.contains [] then a := { a with always := n :: a.always }
-    else for need in needs.eraseDups do if let x :: xs := need then a := { a with first := a.first.insert x ((n, xs) :: a.first.getD x []) }
-  return a
+  return a.index
 
 /-- Names that some source can use without writing them. -/
-def Acts.registered (a : Acts) : Std.HashSet Name :=
+def Registered.Acts.registered (a : Acts) : Std.HashSet Name :=
   let s := a.quotes.fold (init := .ofList (a.needs.toList.map (·.1))) fun s _ ns => s.insertMany ns
   a.writes.fold (init := s) fun s n ns => if a.runs.contains n then s.insertMany ns else s
