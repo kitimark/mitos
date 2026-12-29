@@ -107,7 +107,8 @@ it myself outside of the three questions, so the trial did not find it alone.
   wrong. It could derive Go, the agent, the release, and that all three questions were answered right. It took `--use grpc` for a hint at gRPC, which was wrong.
 
 **Ten of the 57 known bugs,** drawn at random (K2 G3 T2 L4 L1 P5 K10 K1 D6 D3): **10 of 10** fit the form and reproduce with the release from a made-up
-case that passes the check. Two limits. I knew the causes, and a stranger has to find them. And bugs that need a certain machine or the CI of this repository
+case that passes the check. **One of them, L1, first asked the wrong way round:** the answer was right, and the check still said that it was wrong. I saw
+it only when a fix did not change the result. So the check cannot replace a reader who asks if question and truth belong together. Two more limits. I knew the causes, and a stranger has to find them. And bugs that need a certain machine or the CI of this repository
 (such as X2) were not drawn and would be harder.
 
 ## Not tested
