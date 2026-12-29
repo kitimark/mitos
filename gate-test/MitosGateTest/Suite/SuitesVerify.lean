@@ -10,7 +10,7 @@ public import MitosGateTest.Workspace
 /-!
 `mitos-gate suites verify` end to end, on the binary `lake test` built, for the `lean-tests`
 inventory that `prove` verifies the `lean-tests` lanes against: the Lean suites of
-the gate, benchmark and PR suite directories in Git `HEAD`. The `gate-tests` inventory has its own cases in
+the gate and PR suite directories in Git `HEAD`. The `gate-tests` inventory has its own cases in
 `Suite.SuitesVerifyGateTests`, and its executor's in `Suite.NativeDriver`; two cases
 here check that a `gate-tests` record still reads `gate/*-test.sh`.
 -/
@@ -22,20 +22,17 @@ open System (FilePath)
 
 def suiteDir : String := "gate-test/MitosGateTest/Suite"
 
-def bench := "tools/BenchTest/Suite/A.lean"
-
 def pr := "tools/PRTest/Suite/A.lean"
 
 def runId : String := "4242"
 
-/-- A scratch checkout with four Lean suites and one gate script, committed. -/
+/-- A scratch checkout with three Lean suites and one gate script, committed. -/
 def makeRepo (repo : FilePath) : IO Unit := do
   IO.FS.createDirAll repo
   discard <| Workspace.git repo #["init", "-q"]
   Workspace.writeFile repo s!"{suiteDir}/A.lean" "-- suite A\n"
   Workspace.writeFile repo s!"{suiteDir}/Vendor.lean" "-- vendor suite\n"
   Workspace.writeFile repo pr "-- PR suite A\n"
-  Workspace.writeFile repo bench "-- benchmark suite A\n"
   Workspace.writeFile repo "gate/x-test.sh" "#!/bin/sh\n"
   discard <| Workspace.runProc "chmod" #["755", (repo / "gate" / "x-test.sh").toString]
   discard <| Workspace.git repo #["add", "-A"]
@@ -80,14 +77,13 @@ def good : List Row := [{ path := s!"{suiteDir}/A.lean" }, { path := s!"{suiteDi
 /-- One case: a fresh checkout and record, an `edit` to either, and the expected exit code and
 message. -/
 def case (ctx : Context) (name : String) (rows : List Row) (code : UInt32) (part : String)
-    (edit : FilePath → IO Unit := fun _ => pure ()) (dirPrefix := "lean-tests") (lane := "success") (addBench := true) (addPR := true)
+    (edit : FilePath → IO Unit := fun _ => pure ()) (dirPrefix := "lean-tests") (lane := "success") (addPR := true)
     (skipped : List String := []) :
     CheckM Unit := do
   let out ← IO.FS.withTempDir fun tmp => do
     let repo := tmp / "repo"
     makeRepo repo
     let shard := tmp / "logs" / s!"{dirPrefix}-0"
-    let rows := if dirPrefix == "lean-tests" && addBench then rows ++ [{ path := bench }] else rows
     writeRecord repo shard (if dirPrefix == "lean-tests" && addPR then rows ++ [{ path := pr }] else rows)
     edit repo
     verify ctx repo shard dirPrefix lane skipped
@@ -99,12 +95,12 @@ def run (ctx : Context) : CheckM Unit := do
   expect "the gate binary that lake test builds first is there"
     (← (Workspace.gateBin ctx.root).pathExists) (Workspace.gateBin ctx.root).toString
   case ctx "a complete lean-tests record of the Lean suites in HEAD is accepted" good 0
-    "lean-tests: verified 4 suites across 1 shards"
+    "lean-tests: verified 3 suites across 1 shards"
   let vendor := s!"{suiteDir}/Vendor.lean"
   let first : List Row := [{ path := s!"{suiteDir}/A.lean" }]
   case ctx "a suite that is skipped by name needs no row" first 0 s!"lean-tests: skipped {vendor}" (skipped := [vendor])
-  case ctx "a skip hides no other suite" [] 1 "expected 3 suite rows, got 2" (skipped := [vendor])
-  case ctx "a suite that is skipped and has a row is refused" good 1 "expected 3 suite rows, got 4" (skipped := [vendor])
+  case ctx "a skip hides no other suite" [] 1 "expected 2 suite rows, got 1" (skipped := [vendor])
+  case ctx "a suite that is skipped and has a row is refused" good 1 "expected 2 suite rows, got 3" (skipped := [vendor])
   case ctx "a name that is no suite cannot be skipped" first 1 "a name that is skipped is no suite"
     (skipped := [vendor, s!"{suiteDir}/Gone.lean"])
   case ctx "a suite of another inventory cannot be skipped" first 1 "a name that is skipped is no suite"
@@ -112,48 +108,34 @@ def run (ctx : Context) : CheckM Unit := do
   case ctx "only the suites of lake test can be skipped" [{ path := "gate/x-test.sh" }] 2
     "--skip requires the lean-tests prefix" (dirPrefix := "gate-tests") (skipped := ["gate/x-test.sh"])
   case ctx "a record that omits the vendor suite is refused" [{ path := s!"{suiteDir}/A.lean" }] 1
-    "expected 4 suite rows, got 3"
+    "expected 3 suite rows, got 2"
   case ctx "a failed vendor log cannot pass under a successful row" good 1
     s!"invalid suite log for {suiteDir}/Vendor.lean"
     (edit := fun repo => IO.FS.writeFile (repo / ".." / "logs" / "lean-tests-0" / "001.log")
       s!"== {suiteDir}/Vendor.lean\nFAIL vendor check\n1 passed, 0 failed\n")
-  case ctx "passing gate suites cannot hide an omitted tool" good 1
-    "expected 4 suite rows, got 3" (addBench := false)
-  case ctx "a failed tool still fails a successful lane" (good ++ [{ path := bench, exit := 1 }]) 1
-    s!"suite {bench} exited 1" (addBench := false)
-  case ctx "a repeated tool is rejected" (good ++ [{ path := bench }]) 1
-    "expected 4 suite rows, got 5"
-  case ctx "a stale tool source is rejected" good 1 s!"suite differs from the checkout: {bench}"
-    (edit := fun repo => Workspace.writeFile repo bench "-- mutation\n")
-  case ctx "a missing benchmark log cannot pass" good 1 "extra or incomplete shard evidence files"
-    (edit := fun repo => IO.FS.removeFile (repo / ".." / "logs" / "lean-tests-0" / "002.log"))
-  case ctx "an unexpected benchmark row is rejected"
-    (good ++ [{ path := s!"{suiteDir}/A.lean" }]) 1 "suite row 2 does not match" (addBench := false)
-  case ctx "a missing tool directory cannot pass" good 1
-    "tools/BenchTest/Suite directory is not a regular directory"
-    (edit := fun repo => IO.FS.removeDirAll (repo / "tools/BenchTest/Suite"))
-  case ctx "a forged tool row is rejected"
-    (good ++ [{ path := bench, digestOf := some (String.ofList (List.replicate 64 '0')) }]) 1
-    "suite row 2 does not match" (addBench := false)
-  case ctx "passing gate and benchmark suites cannot hide an omitted PR suite" good 1
-    "expected 4 suite rows, got 3" (addPR := false)
-  let throughBench := good ++ [{ path := bench }]
+  case ctx "passing gate suites cannot hide an omitted PR suite" good 1
+    "expected 3 suite rows, got 2" (addPR := false)
+  case ctx "a repeated PR suite is rejected" (good ++ [{ path := pr }]) 1
+    "expected 3 suite rows, got 4"
+  case ctx "a missing PR directory cannot pass" good 1
+    "tools/PRTest/Suite directory is not a regular directory"
+    (edit := fun repo => IO.FS.removeDirAll (repo / "tools/PRTest/Suite"))
   let lastRow (name : String) (row : Row) (part : String) :=
-    case ctx name (throughBench ++ [row]) 1 part (addBench := false) (addPR := false)
+    case ctx name (good ++ [row]) 1 part (addPR := false)
   lastRow "a PR suite failed despite a successful lane" { path := pr, exit := 7 } s!"suite {pr} exited 7"
-  lastRow "repeating the same-named benchmark is no PR result" { path := bench } "suite row 3 does not match"
+  lastRow "repeating the same-named gate suite is no PR result" { path := s!"{suiteDir}/A.lean" } "suite row 2 does not match"
   lastRow "a forged PR digest is rejected"
-    { path := pr, digestOf := some (String.ofList (List.replicate 64 '0')) } "suite row 3 does not match"
+    { path := pr, digestOf := some (String.ofList (List.replicate 64 '0')) } "suite row 2 does not match"
   case ctx "a stale PR suite is rejected" good 1 s!"suite differs from the checkout: {pr}"
     (edit := fun repo => Workspace.writeFile repo pr "-- mutation\n")
   case ctx "a tool record from an earlier commit is rejected" good 1 "different run/checkout identity"
     (edit := fun repo => do discard <| Workspace.git repo #["commit", "--allow-empty", "-qm", "next"])
-  let log (repo : FilePath) := repo / ".." / "logs" / "lean-tests-0" / "003.log"
+  let log (repo : FilePath) := repo / ".." / "logs" / "lean-tests-0" / "002.log"
   case ctx "a missing PR log cannot pass" good 1 "extra or incomplete shard evidence files"
     (edit := fun repo => IO.FS.removeFile (log repo))
   for (name, text) in [
       ("empty", ""), ("missing check", s!"== {pr}\n0 passed, 0 failed\n"),
-      ("swapped", s!"== {bench}\nok   fixture\n1 passed, 0 failed\n"),
+      ("swapped", s!"== {suiteDir}/A.lean\nok   fixture\n1 passed, 0 failed\n"),
       ("failure hidden by exit zero", s!"== {pr}\nFAIL fixture\n1 passed, 0 failed\n"),
       ("wrong count", s!"== {pr}\nok   fixture\n2 passed, 0 failed\n")] do
     case ctx s!"a malformed PR log cannot pass: {name}" good 1 s!"invalid suite log for {pr}"

@@ -13,12 +13,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
+targets=(mitos-gate mitos-test MitosGateSuites PRSuites)
 gate_test_shards=1
 # Each shard needs a suite that always runs (`always` in gate/MitosGate/Workflow/Units.lean), or a run that skips
 # all others has an empty one, which fails.
 lean_test_shards=4
 cheat_shards=3
+# docs/accept-shards.md says what these two do.
 accept_shards=1
 accept_jobs=5
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2

@@ -95,7 +95,7 @@ public def domainsOf (type : Expr) : MetaM (List Expr) :=
 /-- The roots of the gate's modules: `gate/Main.lean`, `gate/MitosGate/` and
 `gate-test/MitosGateTest/` plus engineering tool modules loaded by the test driver. -/
 public def gateRoots : List Name := [`Main, `MitosGate, `MitosGateTest,
-  `BenchTest, `PRTest, `TestSupport, `Bench, `PR]
+  `PRTest, `TestSupport, `PR]
 
 @[expose] public def inRoots (roots : List Name) (m : Name) : Bool := roots.contains m.getRoot
 
@@ -313,7 +313,6 @@ theorem aSecondLineFails (fn : Name) :
   simp [judge]
 
 #guard !inRoots gateRoots `Lean.Elab.Command && !inRoots gateRoots `PlantedK1
-#guard inRoots gateRoots `BenchTest.Suite.Compare
 #guard inRoots gateRoots `PRTest.Suite.Land && inRoots gateRoots `TestSupport.Offline
 #guard inRoots gateRoots `MitosGateTest.Main && inRoots gateRoots `Main &&
   inRoots gateRoots `MitosGate.SuitesAudit

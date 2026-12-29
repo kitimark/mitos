@@ -10,8 +10,6 @@ skip = ["research_notes/", "LICENSE", ".gitignore", "**/.gitignore", ".gitattrib
 ignore = [
   "lake build LintLibraries",
   "lake --dir eval/score build acme/Models acme/Plugins",
-  # The benchmark (bench.yml) measured the old `mitos` of run/, which is gone. It fails until it is changed or deleted.
-  "lake --dir run build mitos",
   # Programs that a script has just downloaded or built, and that check nothing of this repository by themselves.
   "$tmp/elan-init",
   "$prefix/bin/lean",
@@ -47,7 +45,7 @@ also = ["lake exe mitos-gate"]
 [[check]]
 run = "lake build --wfail"
 when = "every pull request that changes Lean"
-also = ["lake build mitos-gate", "lake build mitos-gate mitos-bench"]
+also = ["lake build mitos-gate"]
 
 [[check]]
 run = "lake exe mitos-gate imports && lake exe mitos-gate manifests"
@@ -59,7 +57,7 @@ run = "lake test"
 when = "every pull request that changes the gate, tools, core or examples"
 builds = ["gate-test/**", "tools/**"]
 reads = ["gate/**", "core/Mitos/**", "examples/acme/**", "eval/cheats/**", "tests/contracts/**", ".github/**", "run/*.tsv"]
-also = ["lake exe mitos-test", "lake exe mitos-bench"]
+also = ["lake exe mitos-test"]
 
 [[check]]
 run = "lake exe mitos-gate accept --all --lint-only && lake exe mitos-gate accept --all --judge"

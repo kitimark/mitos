@@ -32,9 +32,9 @@ def roots : List Name := [`Main, `MitosGateTest.Main]
 /-- The module of the suite files' folder. -/
 def suiteDir : Name := `MitosGateTest.Suite
 
-def toolLibraries : List Name := [`BenchTest, `PRTest, `TestSupport, `Bench, `PR]
+def toolLibraries : List Name := [`PRTest, `TestSupport, `PR]
 
-def suiteDirs : List Name := [suiteDir, `BenchTest.Suite, `PRTest.Suite]
+def suiteDirs : List Name := [suiteDir, `PRTest.Suite]
 
 /-- `m` is a suite module, at any depth under one of `suiteDirs`. -/
 def isSuiteModule (m : Name) : Bool :=
@@ -76,10 +76,10 @@ def reach (gateDir testDir : FilePath) (starts : List Name) : IO (NameSet × Arr
 empty list means that every module there is compiled, every suite file is loaded, and
 `MitosGateTest.Main` imports every module that a suite reaches, other than a suite. -/
 def findings (gateDir testDir : FilePath) (discovered : List Name) : IO (List String) := do
-  let tools := sourceRoot testDir `BenchTest
+  let tools := sourceRoot testDir `PRTest
   let mut libs := [(gateDir, `MitosGate), (testDir, `MitosGateTest)]
   let mut suites := (← Manifests.sourceModules testDir suiteDir).toList.filter (· != suiteDir)
-  for lib in [`BenchTest, `PRTest, `TestSupport] do
+  for lib in [`PRTest, `TestSupport] do
     if ← (tools / lib.toString).isDir then
       libs := (tools, lib) :: libs
       let dir := lib ++ `Suite
@@ -137,15 +137,12 @@ def run (ctx : Context) : CheckM Unit := do
   expect "every module of gate/MitosGate and gate-test is compiled, every suite file is loaded, and every module a suite reaches is linked"
     fs.isEmpty (String.intercalate "; " fs)
   let x := [`MitosGateTest.Suite.X]
-  let trial := [("tools/BenchTest/Suite/X.lean", "import MitosGateTest.Suite\n")]
-  expectFindings "both suites with basename X are reached" trial (x ++ [`BenchTest.Suite.X]) 0 []
-  expectFindings "an omitted tool suite is reported" trial x 1 ["BenchTest.Suite.X", "did not load"]
   expectFindings "a tool suite cannot silently run an unlinked helper"
-    [("tools/BenchTest/Suite/X.lean", "import MitosGate.Other\n"), ("gate/MitosGate/Other.lean", "")]
-    (x ++ [`BenchTest.Suite.X]) 1 ["MitosGate.Other", "interpreted"]
+    [("tools/PRTest/Suite/X.lean", "import MitosGate.Other\n"), ("gate/MitosGate/Other.lean", "")]
+    (x ++ [`PRTest.Suite.X]) 1 ["MitosGate.Other", "interpreted"]
   let request := [("tools/PRTest/Suite/X.lean", "import MitosGateTest.Suite\n")]
-  expectFindings "all suites with the same basename are reached" (trial ++ request)
-    (x ++ [`BenchTest.Suite.X, `PRTest.Suite.X]) 0 []
+  expectFindings "both suites with basename X are reached" request
+    (x ++ [`PRTest.Suite.X]) 0 []
   expectFindings "an omitted PR suite is reported" request x 1 ["PRTest.Suite.X", "did not load"]
   expectFindings "a nested PR suite is refused"
     [("tools/PRTest/Suite/Nested/Y.lean", "")] x 1 ["tools/PRTest/Suite", "directly in"]

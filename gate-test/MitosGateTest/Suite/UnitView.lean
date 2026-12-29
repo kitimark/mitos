@@ -81,7 +81,7 @@ def planted (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
   let root ← IO.FS.realPath ctx.root
   let suite := "gate-test/MitosGateTest/Suite/LintRatchet.lean"
   -- The driver refuses a folder of suites that holds none.
-  let suites := [suite, "tools/BenchTest/Suite/Hosted.lean", "tools/PRTest/Suite/Land.lean"]
+  let suites := [suite, "tools/PRTest/Suite/Land.lean"]
   let folders := ["gate/", "gate-test/", "tools/", "core/", "eval/cheats/", ".github/", "lake"]
   for f in (← Workspace.git root #["ls-files"]).splitOn "\n" do
     if (suites.contains f || (f.splitOn "/Suite/").length == 1 && folders.any (·.isPrefixOf f)) &&

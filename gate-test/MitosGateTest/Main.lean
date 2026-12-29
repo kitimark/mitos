@@ -1,6 +1,5 @@
 module
 
-public import Bench.Compare
 public import MitosGate
 public import MitosGate.AcceptanceEvidence
 public import MitosGate.Parallel

@@ -69,8 +69,7 @@ def run (ctx : Context) : CheckM Unit := do
       expect name (out.exitCode == status && text.contains message &&
         !text.contains "private-detail" && (status == 0 || !text.contains "Posted "))
         s!"exit {out.exitCode}: {text}"
-    for (args, body) in [(["land", "42"], "/land"), (["hold", "42"], "/hold"),
-        (["bench", "42"], "/bench"), (["bench", "42", "--profile", "full"], "/bench full")] do
+    for (args, body) in [(["land", "42"], "/land"), (["hold", "42"], "/hold")] do
       check s!"preview {body}" args get 0
         s!"github.com/kitimark/mitos#42 at {sha}\nComment: {body}\nPreview only"
       check s!"post {body}" (args ++ ["--post"]) (post body) 0
@@ -78,7 +77,7 @@ def run (ctx : Context) : CheckM Unit := do
         "ok" pr (receipt body)
     let args := ["land", "42", "--post"]
     for bad in [args ++ ["--post"], ["hold", "42", "43", "--post"],
-        ["bench", "42", "--profile", "other"], ["land", "42", "--profile", "full"],
+        ["land", "42", "--profile", "full"],
         ["land", "0"], ["land", "042"], ["land", "owner/repo#42"], ["merge", "42"]] do
       expectEq s!"reject {bad}" (PR.parse bad) none
     check "duplicate flag" (args ++ ["--post"]) [] 2 "usage:"
@@ -95,7 +94,7 @@ def run (ctx : Context) : CheckM Unit := do
     check "moved head" args (get ++ get) 1 "Preview again" "stale"
     let retry := "Posting unconfirmed. Check the PR before retrying"
     check "failed POST" args (post "/land") 1 retry "post-error"
-    for (label, bad) in [("bad JSON", "{"), ("wrong command", receipt "/bench"),
+    for (label, bad) in [("bad JSON", "{"), ("wrong command", receipt "/hold"),
         ("wrong PR", (receipt "/land").replace "42" "43"), ("no receipt", "{}")] do
       check label args (post "/land") 1 retry "ok" pr bad
 

@@ -57,8 +57,8 @@ def Layer.own : Layer → List String
   | .vendor => ["Lean", vendorName]
   | .gate => ["Lean", "MitosGate", lakeToml, tableRoot, identifierRoot, pathListRoot,
     pathClassRoot, byteSplitRoot]
-  | .tool => ["Lean", "MitosGate", "Bench", "PR"]
-  | .gateTest => ["Lean", "MitosGate", testRoot, "Bench", "PR", "TestSupport"]
+  | .tool => ["Lean", "MitosGate", "PR"]
+  | .gateTest => ["Lean", "MitosGate", testRoot, "PR", "TestSupport"]
   | .plugin => ["Mitos.Core", "Models"]
   | .examples => ["Mitos.Core"]
   | .outside => []
@@ -157,11 +157,9 @@ def rows : List Row := [
   ⟨seamFile, .file, .seam⟩,
   ⟨"gate", .tree, .gate⟩,
   ⟨"gate-test", .tree, .gateTest⟩,
-  ⟨"tools/Bench", .tree, .tool⟩,
   ⟨"tools/PR", .tree, .tool⟩,
   ⟨"tools/PRTest", .tree, .gateTest⟩,
-  ⟨"tools/TestSupport", .tree, .gateTest⟩,
-  ⟨"tools/BenchTest", .tree, .gateTest⟩]
+  ⟨"tools/TestSupport", .tree, .gateTest⟩]
 
 def Row.matches (r : Row) (file : System.FilePath) : Bool :=
   match r.reach with
@@ -188,8 +186,8 @@ def Layer.place : Layer → String
   | .seam => seamFile.toString
   | .vendor => "gate/vendor/l4yaml"
   | .gate => "other gate/"
-  | .tool => "tools/Bench/ and tools/PR/"
-  | .gateTest => "gate-test/, tools/BenchTest/, tools/PRTest/ and tools/TestSupport/ (lake test)"
+  | .tool => "tools/PR/"
+  | .gateTest => "gate-test/, tools/PRTest/ and tools/TestSupport/ (lake test)"
   | .plugin => "a judged plugin or model module (a plugin's files also Plugins.<P> and Plugins.Shared, a shared module only Plugins.Shared)"
   | .examples => "a model's examples module"
   | .outside => "any other path"
@@ -234,17 +232,13 @@ def sayRoots : List String → String
 #guard allowedFor "eval/score/Score.lean" == libraryRoots
 #guard allowedFor "core/Mitos/CoreX.lean" == Layer.impl.allowed
 #guard allowedFor "gate-test/MitosGateTest/Main.lean" ==
-  libraryRoots ++ ["Lean", "MitosGate", "MitosGateTest", "Bench", "PR", "TestSupport"]
+  libraryRoots ++ ["Lean", "MitosGate", "MitosGateTest", "PR", "TestSupport"]
 #guard allowedFor "gate-tests/X.lean" == libraryRoots
 #guard allowedFor "gate/MitosGateTest/X.lean" == Layer.gate.allowed
 #guard (rows.filter (·.layer == .gateTest)).map (·.path.toString) ==
-  ["gate-test", "tools/PRTest", "tools/TestSupport", "tools/BenchTest"]
-#guard allowedFor "tools/Bench/Main.lean" == Layer.tool.allowed
-#guard allowedFor "tools/BenchTest/Suite/Compare.lean" == Layer.gateTest.allowed
-
-theorem no_bench_test_import (l : Layer) :
-    ∀ r ∈ l.allowed, rootHead r ≠ "BenchTest".toList := by
-  cases l <;> decide
+  ["gate-test", "tools/PRTest", "tools/TestSupport"]
+#guard allowedFor "tools/PR/Main.lean" == Layer.tool.allowed
+#guard allowedFor "tools/PRTest/Suite/Land.lean" == Layer.gateTest.allowed
 
 theorem no_pr_test_import (l : Layer) :
     ∀ r ∈ l.allowed, rootHead r ≠ "PRTest".toList := by

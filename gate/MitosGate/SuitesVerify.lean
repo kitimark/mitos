@@ -67,21 +67,19 @@ def gateScripts : InventorySpec := ⟨"gate", "-test.sh", true⟩
 
 def leanSuites : InventorySpec := ⟨"gate-test/MitosGateTest/Suite", ".lean", false⟩
 
-def benchSuites : InventorySpec := ⟨"tools/BenchTest/Suite", ".lean", false⟩
-
 def prSuites : InventorySpec := ⟨"tools/PRTest/Suite", ".lean", false⟩
 
 /-- The ordered suite roots of each prefix that `prove` verifies. Any other prefix has none, so
 `suites verify` refuses it before it reads a record. -/
 def inventoryFor (dirPrefix : String) : Option (List InventorySpec) :=
   if dirPrefix = "gate-tests" then some [gateScripts]
-  else if dirPrefix = "lean-tests" then some [leanSuites, benchSuites, prSuites]
+  else if dirPrefix = "lean-tests" then some [leanSuites, prSuites]
   else none
 
 theorem inventoryFor_eq_some_iff (dirPrefix : String) (spec : List InventorySpec) :
     inventoryFor dirPrefix = some spec ↔
       (dirPrefix = "gate-tests" ∧ spec = [gateScripts]) ∨
-        (dirPrefix = "lean-tests" ∧ spec = [leanSuites, benchSuites, prSuites]) := by
+        (dirPrefix = "lean-tests" ∧ spec = [leanSuites, prSuites]) := by
   unfold inventoryFor
   split
   · next h => subst h; simp [eq_comm]

@@ -271,7 +271,7 @@ mutate warnings-pass-in-diff wfail .github/scripts/oracles.sh 'eval/diff build -
 mutate warnings-pass-in-diff-test wfail .github/scripts/oracles.sh 'eval/diff test --wfail' 'eval/diff test'
 mutate warnings-pass-in-score wfail "$sh" 'eval/score build --wfail' 'eval/score build'
 mutate warnings-pass-in-mutants wfail "$sh" 'eval/mutants test --wfail -- ' 'eval/mutants test -- --wfail '
-nightly=.github/workflows/nightly.yml canary=.github/workflows/canary.yml bench=.github/workflows/bench.yml
+nightly=.github/workflows/nightly.yml canary=.github/workflows/canary.yml
 mutate warnings-pass-in-nightly-root wfail "$nightly" ' - run: lake build --wfail' ' - run: lake build'
 mutate warnings-pass-in-nightly-mutants wfail "$nightly" 'eval/mutants build --wfail' 'eval/mutants build'
 mutate warnings-pass-in-nightly-score wfail "$nightly" 'eval/score build --wfail' 'eval/score build'
@@ -280,8 +280,6 @@ mutate warnings-pass-in-nightly-diff-test wfail "$nightly" 'eval/diff test --wfa
 mutate warnings-pass-in-canary wfail "$canary" $'lake build --wfail\n          (cd core' $'lake build\n          (cd core'
 mutate warnings-pass-in-canary-lint wfail "$canary" 'lake build --wfail LintLibraries' 'lake build LintLibraries'
 mutate warnings-pass-in-canary-mutants wfail "$canary" $'eval/mutants build --wfail\n          lake' $'eval/mutants build\n          lake'
-mutate warnings-pass-in-bench-gate wfail "$bench" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
-mutate warnings-pass-in-bench-run wfail "$bench" 'lake -d run build --wfail' 'lake -d run build'
 mutate warnings-pass-in-mutants-warn wfail .github/scripts/mutants-warn.sh 'eval/mutants build --wfail' 'eval/mutants build'
 mutate warnings-pass-in-units-report wfail .github/scripts/units-report.sh 'lake build --wfail' 'lake build'
 settle
