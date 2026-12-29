@@ -1,5 +1,5 @@
 // The lines of all units. Holes wait until every name is known, because they say which names they can lead to.
-import type { Call, End, Group, Line, Relation, Unknown } from "./lines.js";
+import type { Call, End, Group, Line, Link, Relation, Unknown } from "./lines.js";
 
 export const lastPart = (name: string): string => name.split("/").at(-1)?.split(".").at(-1) ?? name;
 
@@ -47,6 +47,10 @@ export class Out {
   private readonly open: Open[] = [];
   /** Values without a name of their own that were put somewhere. */
   private readonly made = new Set<string>();
+  /** From a method to those of its base class and of other classes below that one, which can stand where it is asked for. */
+  readonly beside = new Map<string, Set<string>>();
+  /** Links to what stands somewhere, of which only the type is known. */
+  private readonly byType = new Set<Link>();
   /** What to print about such a value, if it is put somewhere. */
   private readonly waits = new Map<string, (() => void)[]>();
 
@@ -87,8 +91,10 @@ export class Out {
   }
 
   /** A link is one fact, also if it is seen in two places or by two units. */
-  link(rel: Relation, from: string, to: string, at: string): void {
-    this.say({ unit: this.unit, rel, from, to, at }, [rel, from, to].join("\n"));
+  link(rel: Relation, from: string, to: string, at: string, exact = false): void {
+    const line = { unit: this.unit, rel, from, to, at };
+    this.say(line, [rel, from, to].join("\n"));
+    if (!exact) this.byType.add(line);
     if (rel === "sends" || rel === "serves") this.operations.add(to);
     else this.outside.add(to);
   }
@@ -120,8 +126,18 @@ export class Out {
     }
   }
 
+  /** Who calls `own.get()` can run `Base.get`, and what is put into `Base.get` can be in `own`. */
+  private linkBeside(): void {
+    for (const { unit, rel, from, to, at } of [...this.byType]) {
+      this.unit = unit;
+      for (const b of this.beside.get(to) ?? []) if (b !== from) this.link(rel, from, b, at);
+      if (rel === "can-be") for (const [own, all] of this.beside) if (all.has(from) && own !== to) this.link(rel, own, to, at);
+    }
+  }
+
   /** Print the holes that waited, and give the groups that they name. */
   close(): Group[] {
+    this.linkBeside();
     const byWord = new Map<string, Set<string>>();
     for (const n of this.names.keys()) setOf(byWord, lastPart(n)).add(n);
     for (const [word, names] of this.exportedAs) for (const n of names) setOf(byWord, word).add(n);
