@@ -107,9 +107,10 @@ def parse (text : String) : IO Output := do
 def readAt (reader : FilePath) (root : FilePath) : IO Output := do
   parse (← must root reader.toString #[(← IO.FS.realPath root).toString])
 
-/-- The links that are gone, without those of code that is gone itself. -/
+/-- The links that are gone, without those of code that is gone itself. A link of `takes` can be one of `uses` now, which is
+followed from more places: next to code that does not compile, nobody knows that a parameter is only called. -/
 def lost (whole broken : Output) (deleted : Option String := none) : List Link :=
-  whole.links.toList.filter fun l => !broken.links.contains l && deleted.all fun d => !(starts l.2.1).contains d
+  whole.links.toList.filter fun l => !broken.links.contains l && !(l.1 == "takes" && broken.links.contains ("uses", l.2)) && deleted.all fun d => !(starts l.2.1).contains d
 
 def allUnder (whole broken : Output) (deleted : Option String := none) : CheckM Unit := do
   let bare := (lost whole broken deleted).filter fun l => !broken.holes.any (·.has l)
@@ -117,7 +118,7 @@ def allUnder (whole broken : Output) (deleted : Option String := none) : CheckM 
 
 /-- The program reads the same holes as this suite. It refuses a group that is not written as `readers/README.md` says. -/
 def understood (o : Output) : CheckM Unit := do
-  match Cli.Found.parse "go" ["uses", "can-be", "sends", "serves"] o.text with
+  match Cli.Found.parse "go" ["uses", "can-be", "takes", "sends", "serves"] o.text with
   | .ok f => expectEq "the program finds each hole" f.holes.length o.holes.length
   | .error e => expect "the program understands each line" false e
 

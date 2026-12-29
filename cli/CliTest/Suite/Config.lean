@@ -27,7 +27,7 @@ def config : Suite where
     expectEq "a link knows its own line" (c.links.map fun l => (l.place, l.row)) [(none, ⟨"mitos.toml", 11⟩)]
     expectEq "a rule" (c.rules.map fun r => (r.says, r.never, r.must)) [("s", ["y"], [])]
     let g ← load "use = [\"grpc\"]\n"
-    expectEq "gRPC brings its readers" g.readers ["go", "ts"]; expectEq "and its wires" (g.wires.map (·.rel)) ["uses", "can-be", "sends", "serves"]
+    expectEq "gRPC brings its readers" g.readers ["go", "ts"]; expectEq "and its wires" (g.wires.map (·.rel)) ["uses", "can-be", "takes", "sends", "serves"]
     let both ← Config.load "mitos.toml" "use = [\"grpc\"]\n" ["grpc"]
     expectEq "asked for twice, it counts once" both.wires.length g.wires.length
     -- The keys of `mitos checks` live in the same file.

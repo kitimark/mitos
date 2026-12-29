@@ -13,6 +13,11 @@ follow = "can-be"      # a method of an interface, and one that implements it
 to = "code"
 
 [[wire]]
+from = "code at the start"  # only from what the question is about, and not from code that the walk comes to
+follow = "takes"       # a function calls its own parameter. Each caller has its own link to what it hands over
+to = "code"
+
+[[wire]]
 from = "code"
 follow = "sends"
 to = "operation"

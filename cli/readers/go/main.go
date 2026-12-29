@@ -39,7 +39,7 @@ import (
 
 const grpc = "google.golang.org/grpc"
 
-var relations = []string{"uses", "can-be", "sends", "serves"}
+var relations = []string{"uses", "can-be", "takes", "sends", "serves"}
 
 // line is what `mitos` reads: a link, a hole, a group of names or "I read all of this relation".
 type line struct {

@@ -27,12 +27,13 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
   let q := if back then q.flip else q
   let more (name : String) (q : Query) : List Hole := if name.contains '*' then w.unlisted q else []
   let (nearMore, farMore) := (more asked q, more goal q.flip)
-  let some r := leads w.graph q A B nearMore.isEmpty farMore.isEmpty | throw (.userError "the search did not pass its check")
-  let r := match r with | .unknown near far => .unknown (near ++ nearMore) (far ++ farMore) | r => r
+  let starts : List State := w.config.begin A
+  let some r := leads w.graph q starts (w.config.begin B) nearMore.isEmpty farMore.isEmpty | throw (.userError "the search did not pass its check")
+  let r : Leads := match r with | .unknown near far => .unknown (near ++ nearMore) (far ++ farMore) | r => r
   -- The first step says where the way begins.
   let start := match r with
     | .way t steps => match steps.head? with
-      | some (u, l) => (A.find? fun s => q.wires.any fun x =>
+      | some (u, l) => (starts.find? fun s => q.wires.any fun x =>
           x.rel == l.rel && x.source == s.point && x.target == u.point && l.near (if x.back then .dst else .src) == s.name).getD t
       | none => t
     | _ => A.headD ⟨"", asked⟩
@@ -40,7 +41,8 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
   let whole (name : String) : List State → String
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
-  return { asked := whole asked A, goal := whole goal B, result := r, start, back, limit := w.config.notFollowed }
+  let r : Leads := match r with | .way t steps => .way (shownState t) (steps.map fun (s, l) => (shownState s, l)) | r => r
+  return { asked := whole asked A, goal := whole goal B, result := r, start := shownState start, back, limit := w.config.notFollowed }
 
 def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result with
   | .way _ steps => codeOf root w.spans (steps.map (·.2.place.path))

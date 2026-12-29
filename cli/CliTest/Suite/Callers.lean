@@ -1,0 +1,208 @@
+module
+
+public import CliTest.Suite.Grpc
+
+public section
+
+/-! A function that is handed to another one, which only calls it. Each caller leads to what it hands over itself, and not
+to what the others do. Where the function is kept, or that is not sure, each one still leads to all of them. -/
+
+namespace CliTest.Suite
+
+private structure Handed where
+  says : String
+  code : String
+  /-- Ways that are there. -/
+  yes : List (String × String)
+  no : List (String × String) := []
+
+/-- `A` and `B` hand `x` and `y` to `Run`, all with this in front. -/
+private def pair (n : String) : String :=
+  s!"\nfunc {n}A() \{ {n}Run({n}x) }\nfunc {n}B() \{ {n}Run({n}y) }\nfunc {n}x() \{}\nfunc {n}y() \{}\n"
+
+/-- `Run` only calls what it gets. -/
+private def called (n says code : String) (yes : List (String × String) := []) (no : List (String × String) := []) : Handed :=
+  { says, code := code ++ pair n
+    yes := [("A", "x"), ("B", "y"), ("Run", "x"), ("Run", "y")].map (fun (a, b) => (n ++ a, n ++ b)) ++ yes
+    no := [("A", "y"), ("B", "x")].map (fun (a, b) => (n ++ a, n ++ b)) ++ no }
+
+/-- `Run` calls what it gets, and more can happen to it. `A` leads to `y`, as each caller does. -/
+private def kept (n says code : String) (yes : List (String × String) := []) : Handed :=
+  { says, code := code ++ pair n
+    yes := [("A", "x"), ("A", "y"), ("B", "x"), ("B", "y"), ("Run", "x"), ("Run", "y")].map (fun (a, b) => (n ++ a, n ++ b)) ++ yes }
+
+private def cases : List Handed := [
+  called "one" "a call" "func oneRun(f func()) { if f != nil { f() } }",
+  called "two" "two parameters" "
+func twoRun(f func()) { twoBoth(f, twoz) }
+func twoBoth(f, g func()) { f(); g() }
+func twoz() {}" [("twoA", "twoz"), ("twoBoth", "twoy"), ("twoBoth", "twoz")],
+  called "far" "handed on through two functions" "
+func farRun(f func()) { farther(f) }
+func farther(f func()) { farthest(f) }
+func farthest(f func()) { f() }" [("farther", "farx"), ("farthest", "farx"), ("farthest", "fary")],
+  called "again" "recursion" "func againRun(f func()) { f(); againRun(f) }",
+  called "later" "defer and go, also in a function that runs at once" "
+func laterRun(f func()) { defer f(); go f(); defer func() { f() }(); go func() { f() }() }",
+  called "local" "a local variable" "func localRun(f func()) { g := f; g() }",
+  called "all" "a variadic parameter" "func allRun(fs ...func()) { for _, f := range fs { f() } }",
+  called "method" "a method" "
+type methodT struct{}
+func (methodT) Do(f func()) { f() }
+func methodRun(f func()) { methodT{}.Do(f) }
+type methodF struct{ g, f func() }
+func methodC(t methodF) { methodT.Do(methodT{}, t.f) }
+func methodSet() methodF { return methodF{f: methodz} }
+func methodz() {}" [("methodC", "methodz"), ("methodT.Do", "methodx"), ("methodT.Do", "methody")] [("methodA", "methodz"), ("methodC", "methodx")],
+  { says := "generic code", code := "
+func eachRun[X any](xs []X, f func(X)) { for _, x := range xs { f(x) } }
+func eachA() { eachRun([]int{1}, eachx) }
+func eachB() { eachRun([]string{\"\"}, eachy) }
+func eachx(int) {}
+func eachy(string) {}"
+    yes := [("eachA", "eachx"), ("eachB", "eachy"), ("eachRun", "eachx"), ("eachRun", "eachy")], no := [("eachA", "eachy"), ("eachB", "eachx")] },
+  { says := "an interface", code := "
+type Actor interface{ Act(f func()) }
+type Player struct{}
+func (Player) Act(f func()) { f() }
+func actA(a Actor) { a.Act(actx) }
+func actB(a Actor) { a.Act(acty) }
+func actx() {}
+func acty() {}"
+    yes := [("actA", "actx"), ("actB", "acty"), ("Actor.Act", "actx"), ("Actor.Act", "acty"), ("Player.Act", "actx"), ("Player.Act", "acty")]
+    no := [("actA", "acty"), ("actB", "actx")] },
+  { says := "functions without a name", code := "
+func litRun(f func()) { f() }
+func litA() { litRun(func() { litx() }) }
+func litB() { go func() { litRun(func() { lity() }) }() }
+func litx() {}
+func lity() {}"
+    yes := [("litA", "litx"), ("litB", "lity"), ("litRun", "litx"), ("litRun", "lity")], no := [("litA", "lity"), ("litB", "litx")] },
+  -- These callers do not write the name of what they hand over.
+  called "from" "what is handed over comes from a field, a variable, a result, a slice and an interface value" "
+func fromRun(f func()) { f() }
+type fromT struct{ f func() }
+var fromV func()
+func fromSet(t *fromT) []any { t.f = fromField; fromV = fromVar; return []any{fromAny} }
+func fromMake() func() { return fromResult }
+func fromTwo() (func(), error) { return fromPair, nil }
+func fromC(t fromT) { fromRun(t.f) }
+func fromD() { fromRun(fromV) }
+func fromE() { fromRun(fromMake()) }
+func fromF() { f, _ := fromTwo(); fs := []func(){f}; fromRun(fs[0]) }
+func fromG(x any) { fromRun(x.(func())) }
+func fromH(g func()) { func() { fromRun(g) }() }
+func fromI() { fromH(fromParam) }
+func fromField() {}
+func fromVar() {}
+func fromResult() {}
+func fromPair() {}
+func fromAny() {}
+func fromParam() {}" [("fromC", "fromField"), ("fromD", "fromVar"), ("fromE", "fromResult"), ("fromF", "fromPair"), ("fromG", "fromAny"),
+    ("fromI", "fromParam"), ("fromH", "fromParam"), ("fromRun", "fromField"), ("fromRun", "fromResult"), ("fromRun", "fromParam")]
+    [("fromA", "fromField"), ("fromC", "fromVar"), ("fromD", "fromResult"), ("fromE", "fromPair"), ("fromF", "fromParam"), ("fromI", "fromx")],
+  kept "field" "kept in a field" "
+type fieldT struct{ f func() }
+func (t *fieldT) Later() { t.f() }
+var fieldV fieldT
+func fieldRun(f func()) { f(); fieldV.f = f }" [("fieldT.Later", "fieldx"), ("fieldT.Later", "fieldy")],
+  kept "hook" "kept in a variable" "
+var hookV func()
+func hookRun(f func()) { f(); hookV = f }
+func hookLater() { hookV() }" [("hookLater", "hookx"), ("hookLater", "hooky")],
+  kept "back" "given back" "
+func backRun(f func()) func() { f(); return f }
+func backLater() { backRun(backx)() }" [("backLater", "backx")],
+  kept "wrap" "kept by a function that is given back" "
+func wrapRun(f func()) func() { return func() { f() } }
+func wrapLater() { wrapRun(wrapx)() }
+func wrapOther(g func()) { g() }
+func wrapGive() { wrapOther(wrapRun(wrapy)) }" [("wrapLater", "wrapx"), ("wrapGive", "wrapy"), ("wrapOther", "wrapy")],
+  kept "chan" "sent" "
+var chanC = make(chan func())
+func chanRun(f func()) { f(); chanC <- f }
+func chanLater() { (<-chanC)() }" [("chanLater", "chanx"), ("chanLater", "chany")],
+  kept "lib" "given to a library" "func libRun(f func()) { f(); time.AfterFunc(1, f) }",
+  kept "any" "kept as an interface value" "
+var anyV any
+func anyRun(f func()) { f(); anyV = f }
+func anyLater() { anyV.(func())() }" [("anyLater", "anyx"), ("anyLater", "anyy")],
+  kept "pass" "handed on to a function that keeps it" "
+var passV func()
+func passKeep(f func()) { passV = f }
+func passRun(f func()) { f(); passKeep(f) }
+func passLater() { passV() }" [("passLater", "passx"), ("passLater", "passy")],
+  kept "in" "handed on inside of another function" "
+func inDo(f func()) { f() }
+func inRun(f func()) { inDo(func() { f() }) }" [("inDo", "inx"), ("inDo", "iny")],
+  kept "set" "changed before it is called" "
+func setRun(f func()) { if f == nil { f = setOwn }; f() }
+func setOwn() {}" [("setA", "setOwn"), ("setRun", "setOwn")],
+  kept "value" "the function that calls it is a value itself" "
+var valueV = valueRun
+func valueRun(f func()) { f() }
+func valueLater() { valueV(valuez) }
+func valueStore() { valueV = valueRun }
+func valuez() {}" [("valueLater", "valuez"), ("valueStore", "valuez")],
+  kept "impl" "an interface with a method that keeps it" "
+type Keeper interface{ Keep(f func()) }
+type implT struct{ f func() }
+func (t *implT) Keep(f func()) { f(); t.f = f }
+func (t *implT) Later() { t.f() }
+func implRun(f func()) { f(); var k Keeper = &implT{}; k.Keep(f) }" [("implT.Later", "implx"), ("implT.Later", "imply")]]
+
+private def v (name : String) := "code:v." ++ name
+private def one := "package v\n\nfunc Run(f func()) { f() }\nfunc A() { Run(x) }\nfunc B() { Run(y) }\nfunc x() {}\nfunc y() {}\n"
+private def mod := ("go.mod", "module example.test/v\n\ngo 1.24\n")
+private def ask (args : List String) := ["ask", "--use", "grpc"] ++ args
+
+/-- All that a person or a program is shown. The second point of `Run` is in none of it. -/
+private def shown (p : Project) (args : List String) (code : UInt32 := 0) : CheckM Ran := do
+  let r ← p.run args; r.code? code; r.silent "at the start"; return r
+
+def callers : Suite where
+  name := "Callers"
+  run c := do
+    let p ← c.project "callers" [mod, ("v.go", "package v\n\nimport \"time\"\n" ++ "\n".intercalate (cases.map (·.code)))]
+    for k in cases do
+      p.case k.says do
+        for a in ((k.yes ++ k.no).map (·.1)).eraseDups do
+          let j ← p.answer 0 (ask [v a])
+          for (_, b) in k.yes.filter (·.1 == a) do reaches j (v b)
+          let all ← reached j
+          for (_, b) in k.no.filter (·.1 == a) do expect s!"{a} does not reach {b}" (!all.contains (v b)) s!"{all}"
+        for b in ((k.yes ++ k.no).map (·.2)).eraseDups do
+          let all ← reached (← p.answer 0 (ask [v b, "--back"]))
+          for (a, _) in k.yes.filter (·.2 == b) do expect s!"{b} is reached by {a}" (all.contains (v a)) s!"{all}"
+          for (a, _) in k.no.filter (·.2 == b) do expect s!"{b} is not reached by {a}" (!all.contains (v a)) s!"{all}"
+    let q ← c.project "one" [mod, ("v.go", one), ("mitos.toml", "use = [\"grpc\"]\n")]
+    q.case "the function has one name in each answer" do
+      (← shown q ["ask", "A", "--to", "y"]).says ["NO, given Go's type checker"]
+      (← shown q ["ask", "Run", "--to", "y"]).says ["YES: code v.Run leads to code v.y in 2 steps.", "v.Run(f)  v.go:3"]
+      (← shown q ["ask", "y", "--to", "Run", "--back"]).says ["YES: code v.y leads to code v.Run in 2 steps, backwards."]
+      (← shown q ["ask", "Run"]).says ["code v.Run reaches 3 codes.", "v.Run(f)  v.go:3"]
+      (← shown q ["ask", "code:Run", "--back"]).says ["code v.Run is reached by 2 codes."]
+      (← shown q ["ask", "y", "--back"]).says ["code v.y is reached by 3 codes.", "v.Run  v.go:3"]
+      expectEq "what leads to y" (← reached (← q.answer 0 ["ask", "y", "--back"])) ["code:v.B", "code:v.Run(f)", "code:v.Run"]
+      discard <| shown q ["ask", "y", "--back", "--json"]; discard <| shown q ["ask", "Run", "--json"]
+      q.append "v.go" "type T struct{}\nfunc (T) Run() {}\n"
+      (← shown q ["ask", "Run"] 1).says ["2 things are named Run. Which one?\n  code:v.Run\n  code:v.T.Run\n"]
+    q.case "rules, and what a project adds" do
+      let rule (says from_ : String) := s!"[[rule]]\nsays = \"{says}\"\nfrom = \"{from_}\"\nnever = [\"v.y\"]\n"
+      q.append "mitos.toml" (rule "first" "v.Run" ++ rule "second" "v.A")
+      (← shown q ["rules"] 1).says ["[BROKEN] first\n    v.Run\n      -> v.Run(f)  v.go:3\n      -> v.y  v.go:5", "[holds] second"]
+      -- A wire of the project starts where a question starts. Nobody knows what comes with a link that a person wrote.
+      q.write "mitos.toml" ("use = [\"grpc\"]\ncomplete = [\"tells\", \"wakes\"]\n[[wire]]\nfrom = \"code\"\nfollow = \"tells\"\nto = \"topic\"\n[[wire]]\nfrom = \"topic\"\nfollow = \"wakes\"\nto = \"code\"\n" ++
+        "[[link]]\nrel = \"tells\"\nfrom = \"v.Run\"\nto = \"sold\"\n[[link]]\nrel = \"wakes\"\nfrom = \"bought\"\nto = \"v.Run\"\n")
+      reaches (← q.answer 0 ["ask", "v.Run"]) "topic:sold"
+      reaches (← q.answer 0 ["ask", "v.A"]) "topic:sold"
+      reaches (← q.answer 0 ["ask", "bought"]) (v "y")
+      reaches (← q.answer 0 ["ask", v "y", "--back"]) "topic:bought"
+      noReach (← q.answer 0 ["ask", v "y", "--back"]) (v "A")
+    q.case "a module that cannot be loaded" do
+      -- What it hands over is not known, from both ends.
+      q.write "more/go.mod" "this is no go.mod\n"
+      for args in [["v.Run"], ["v.y", "--back"]] do
+        openFor (← q.answer 3 ("ask" :: args)) "more/go.mod could not be loaded"
+
+end CliTest.Suite
