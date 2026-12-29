@@ -1,7 +1,7 @@
 # The checks of Mitos, for `mitos checks`. docs/process.md, "What runs where", explains each of them.
 # `mitos setup` says what the keys mean.
 
-# `mitos ask Mitos.Impl.Snapshot.read --back` lists what uses a declaration. Build the packages first.
+# `mitos ask Mitos.Impl.Rules.resolve --back` lists what uses a declaration. Build the packages first.
 use = ["lean"]
 
 skip = ["research_notes/", "LICENSE", ".gitignore", "**/.gitignore", ".gitattributes"]
@@ -123,12 +123,6 @@ run = "lake --dir eval/mutants exe mitos-mutants --contract response --cases-dir
 when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases-response/**"]
-
-[[check]]
-run = "lake --dir eval/mutants exe mitos-mutants --contract snapshot --cases-dir eval/mutants/cases-snapshot"
-when = "nightly only. All of them take about 17 minutes. Name a case at the end to run only that one"
-pr = false
-builds = ["eval/mutants/cases-snapshot/**"]
 
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir eval/mutants/cases-modules"

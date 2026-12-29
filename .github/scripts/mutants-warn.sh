@@ -35,7 +35,6 @@ for f in "${files[@]}"; do
   case $f in
     core/Mitos/Impl/JsonText.lean | core/Mitos/Impl/JsonText/*) contract=json ;;
     core/Mitos/Impl/Query.lean) contract=response ;;
-    core/Mitos/Impl/Snapshot.lean) contract=snapshot ;;
     core/Mitos/Impl/Modules.lean | core/Mitos/Impl/Modules/*) contract=modules ;;
     *) contract=rules ;;
   esac

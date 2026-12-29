@@ -50,10 +50,3 @@ public import Mitos.Core.Query.ObligationExamples
 public import Mitos.Core.Snapshot.Record
 public import Mitos.Core.Snapshot.Check
 public import Mitos.Core.Snapshot.Scan
-public import Mitos.Core.Snapshot.Schema
-public import Mitos.Core.Snapshot.Injective
-public import Mitos.Core.Snapshot.Obligation
-public import Mitos.Core.Snapshot.Bound
-public import Mitos.Core.Snapshot.Version
-public import Mitos.Core.Snapshot.Examples
-public import Mitos.Core.Snapshot.ObligationExamples
