@@ -83,6 +83,13 @@ private def leanCases (c : Context) : CheckM Unit := do
     expectEq "the one around it has only the others" (← users (← p.answer 0 ["uses", "total"])) ["sum"]
     (← p.run ["ask", "total", "--back"]).says ["declaration total is reached by 1 declaration."]
     expectEq "a field" (← users (← p.answer 0 ["uses", "Box.size"])) ["sized"]
+  p.case "who imports a file is not followed" do
+    p.append "Toy/Inner/Other.lean" "\n#guard two == 2\n"
+    discard <| must p.dir "lake" #["build"]
+    let file := "Toy/Inner/Other.lean"
+    for args in [["uses", file], ["ask", file, "--back"], ["ask", "near", "--to", file], ["ask", file, "--to", "near", "--back"]] do
+      let r ← p.run args; r.code? 1; r.says [s!"{file} is a file, and who imports it is not followed here"]; r.silent "Nothing uses"
+    let r ← p.run ["ask", file]; r.says [s!"declaration {file} reaches 1 declaration."]
   p.case "what cannot be asked" do
     let r ← p.run ["uses", "two", "--in", "Toy/Gone"]; r.code? 1; r.says ["no file of this repository is in Toy/Gone"]
     let r ← p.run ["uses", "two", "--in", "../"]; r.code? 1; r.says ["is not in"]
@@ -196,8 +203,17 @@ private def tsCases (c : Context) : CheckM Unit := do
     discard <| p.answer 0 ["uses", "Square.area", "--in", "web/src/b"]
     openFor (← p.answer 3 ["uses", "Square.area", "--in", "web/src/c"]) "calls area of a value whose type is any"
 
+/-- Two files that differ only in the ending keep it in their names, and an import of one is a link. -/
+private def tsFile (c : Context) : CheckM Unit := do
+  let config := "{\"compilerOptions\":{\"module\":\"esnext\",\"moduleResolution\":\"bundler\",\"target\":\"es2022\",\"jsx\":\"preserve\"},\"include\":[\"src\"]}\n"
+  let p ← c.project "endings" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", config), ("src/x.ts", "export const a = 1;\n"),
+    ("src/x.tsx", "export function b() { return 2; }\n"), ("src/main.ts", "import { b } from \"./x.tsx\";\nimport \"./x.ts\";\nb();\n")]
+  p.case "TypeScript: who imports a file is followed" do
+    expectEq "uses" (← users (← p.answer 0 ["uses", "src/x.tsx"])) ["src/main"]
+    expectEq "ask --to" (← text (← p.answer 0 ["ask", "src/main", "--to", "src/x.tsx"]) "leads") "yes"
+
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; handCases c; tsCases c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite

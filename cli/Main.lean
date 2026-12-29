@@ -150,6 +150,13 @@ def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
     (found.take (if all then found.length else 20)).map (fun s => s!"  {s.point}:{s.name}") ++
     if found.length > 20 && !all then [s!"  … and {found.length - 20} more (--all)"] else []
 
+/-- The reader for Lean gives the name of a file to its commands, such as `#guard`. Nothing uses these, and who imports the
+file is no link. So "nothing uses it" would be true and would mislead. In TypeScript an import is a link. -/
+def refuseFile (w : Wired) (s : Mitos.State) : IO Unit := do
+  if s.name.endsWith ".lean" && w.files.contains s.name && w.read.any (·.names.any (·.2 == s.name)) then
+    throw (.userError s!"{s.name} is a file, and who imports it is not followed here. `mitos checks {s.name}` counts the files that import it. \
+      Or ask about a name in it")
+
 def askNamed (args : List String) : IO UInt32 := do
   let o ← options ["--use", "--back", "--to", "--direct", "--in", "--json", "--all"] args {}
   let [name] := o.names | throw (.userError "ask takes one name")
@@ -169,6 +176,7 @@ def askNamed (args : List String) : IO UInt32 := do
     -- Nobody asks if a thing leads to itself, so a pattern stands for the others.
     let (starts, goals) := if let [g] := goals then (starts.filter (· != g), goals)
       else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
+    if let [g] := if o.back then starts else goals then unless (if o.back then name else goal).contains '*' do refuseFile w g
     if starts.isEmpty || goals.isEmpty then throw (.userError s!"{name} and {goal} are the same thing")
     if let some s := starts.find? goals.contains then
       throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
@@ -177,6 +185,7 @@ def askNamed (args : List String) : IO UInt32 := do
     IO.println (if o.json then l.json.pretty else l.text code (if o.all then 100000 else 5))
     return l.exit
   let [s] ← find name false | return 1
+  if o.back then refuseFile w s
   if o.direct then
     let d ← w.direct root s o.back scope
     let code ← if o.json then pure {} else d.code w root
