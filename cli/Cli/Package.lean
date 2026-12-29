@@ -46,24 +46,23 @@ def Package.label (p : Package) : String := if p.dir == "" then "the root packag
 
 def plain (s : String) : String := (s.replace "«" "").replace "»" ""
 
-def Package.ofToml (dir : String) (t : Table) : Package :=
-  let src := join dir ((str? t `srcDir).getD "")
-  let target (lib : Bool) (x : Table) : Target :=
-    let name := plain ((str? x `name).getD "")
-    let roots := if lib then (strs? x `roots).getD [name] else [(str? x `root).getD name]
-    { name, src := join src ((str? x `srcDir).getD ""), needs := (strs? x `needs).getD []
-      globs := ((if lib then strs? x `globs else none).getD roots).map plain }
-  let input (dirs : Bool) (x : Table) : String × String :=
-    let path := join dir ((str? x `path).getD "")
-    ((str? x `name).getD "", if dirs then path ++ "/" else path)
-  { dir, name := plain ((str? t `name).getD "")
-    deps := (tables t `require).filterMap fun x => (str? x `path).map (join dir)
-    depNames := (tables t `require).filterMap fun x => return (plain (← str? x `name), join dir (← str? x `path))
-    outside := (tables t `require).any fun x => (str? x `path).isNone
-    targets := (tables t `lean_lib).map (target true) ++ (tables t `lean_exe).map (target false)
-    inputs := (tables t `input_file).map (input false) ++ (tables t `input_dir).map (input true)
-    defaults := (strs? t `defaultTargets).getD []
-    testDriver := str? t `testDriver, lintDriver := str? t `lintDriver }
+def Package.ofToml (dir : String) (t : Table) : Except String Package := do
+  let src := join dir ((← strictText? t `srcDir).getD "")
+  let target (lib : Bool) (x : Table) : Except String Target := do
+    let name := plain ((← strictText? x `name).getD "")
+    let roots ← if lib then (·.getD [name]) <$> strictTexts? x `roots else (fun r => [r.getD name]) <$> strictText? x `root
+    let globs ← if lib then strictTexts? x `globs else pure none
+    return { name, src := join src ((← strictText? x `srcDir).getD ""), needs := (← strictTexts? x `needs).getD [], globs := (globs.getD roots).map plain }
+  let input (dirs : Bool) (x : Table) : Except String (String × String) := do
+    let path := join dir ((← strictText? x `path).getD "")
+    return ((← strictText? x `name).getD "", if dirs then path ++ "/" else path)
+  let requires ← (← strictTables t `require).mapM fun x => return (plain ((← strictText? x `name).getD ""), (← strictText? x `path).map (join dir))
+  return { dir, name := plain ((← strictText? t `name).getD "")
+           deps := requires.filterMap (·.2), depNames := requires.filterMap fun (n, p) => p.map (n, ·), outside := requires.any (·.2.isNone)
+           targets := (← (← strictTables t `lean_lib).mapM (target true)) ++ (← (← strictTables t `lean_exe).mapM (target false))
+           inputs := (← (← strictTables t `input_file).mapM (input false)) ++ (← (← strictTables t `input_dir).mapM (input true))
+           defaults := (← strictTexts? t `defaultTargets).getD []
+           testDriver := ← strictText? t `testDriver, lintDriver := ← strictText? t `lintDriver }
 
 /-- Every package of the repository. A package that could not be read is kept, with the reason. -/
 def readPackages (root : String) (files : List String) : IO (List Package) := do
@@ -73,8 +72,8 @@ def readPackages (root : String) (files : List String) : IO (List Package) := do
   let leans := dirs "lakefile.lean"
   let tomls := (dirs "lakefile.toml").filter (!leans.contains ·)
   let one (dir text : String) : IO Package := do
-    match ← parseToml (join dir "lakefile.toml") text with
-    | .ok t => return Package.ofToml dir t
+    match (← parseToml (join dir "lakefile.toml") text) >>= Package.ofToml dir with
+    | .ok p => return p
     | .error e => return { dir, bad := some e }
   let ps ← tomls.mapM fun d => do one d (← IO.FS.readFile s!"{root}/{join d "lakefile.toml"}")
   let qs ← leans.mapM fun d => do

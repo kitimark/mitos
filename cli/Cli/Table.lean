@@ -51,19 +51,23 @@ def Table.parse (text : String) : IO Table := do
   | .ok t =>
     for k in t.keys do
       unless ([`check, `skip, `ignore, `draft] ++ Config.keys).contains k do throw (.userError s!"mitos.toml: unknown key {k}")
-    let checks ← (tables t `check).mapM fun x => do
+    let sure {α : Type} (x : Except String α) : IO α := match x with
+      | .ok a => pure a
+      | .error e => throw (.userError s!"mitos.toml: {e}")
+    let checks ← (← sure (strictTables t `check)).mapM fun x => do
       for k in x.keys do
         unless known.contains k do throw (.userError s!"mitos.toml: unknown key {k} in a check")
-      let some run := str? x `run | throw (.userError "mitos.toml: a check has no `run`")
-      let list k := (strs? x k).getD []
+      let some run ← sure (strictText? x `run) | throw (.userError "mitos.toml: a check has no `run`")
+      let list k := do return (← sure (strictTexts? x k)).getD []
       -- What the command itself says is the default.
       let commands := commandsOf run
       let own := commands.head?
-      let package := (str? x `package).map clean |>.getD ((own.map (·.dir)).getD "")
-      let targets := (strs? x `targets).getD ((own.map (·.targets)).getD [])
-      return { run, when_ := (str? x `when).getD "", pr := !(x.find? `pr matches some (.boolean _ false)), package, targets, more := commands.drop 1, builds := list `builds, reads := list `reads, also := list `also }
-    return { checks, skip := (strs? t `skip).getD [], ignore := (strs? t `ignore).getD []
-             draft := t.find? `draft matches some (.boolean _ true) }
+      let package := (← sure (strictText? x `package)).map clean |>.getD ((own.map (·.dir)).getD "")
+      let targets := (← sure (strictTexts? x `targets)).getD ((own.map (·.targets)).getD [])
+      return { run, when_ := (← sure (strictText? x `when)).getD "", pr := ← sure (strictFlag x `pr true), package, targets, more := commands.drop 1
+               builds := ← list `builds, reads := ← list `reads, also := ← list `also }
+    return { checks, skip := (← sure (strictTexts? t `skip)).getD [], ignore := (← sure (strictTexts? t `ignore)).getD []
+             draft := ← sure (strictFlag t `draft false) }
 
 /-- Each package that a check builds in, with the names of the targets. -/
 def Check.packages (c : Check) : List (String × List String) :=
