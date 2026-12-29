@@ -800,7 +800,7 @@ func (r *reader) brokenHoles() {
 		return
 	}
 	counts, mine := r.brokenHere()
-	own, ofInterface := once(ownMethods), once(interfaceMethods)
+	own, ofInterface, wantedIn := once(ownMethods), once(interfaceMethods), once(r.wantedIn)
 	methodsServed := set{} // the methods of all services
 	for _, s := range r.descs {
 		for _, m := range s.ops {
@@ -838,6 +838,7 @@ func (r *reader) brokenHoles() {
 			}
 		}
 		if mine[p] {
+			r.lostCalls(b, words, all, known, wantedIn)
 			from := r.group("package "+id, r.folder(p), nil)
 			uses := r.group("what "+id+" can use", under, words)
 			hole("uses", from, uses)
@@ -888,6 +889,47 @@ func (r *reader) brokenHoles() {
 			if len(ops) > 0 {
 				hole("serves", to, r.group("operations that types of "+id+" can serve", nil, ops))
 			}
+		}
+	}
+}
+
+// lostCall says that a call of a wanted function can be missing. Only an extension knows what it makes of a call, so the
+// line has no ends.
+func (r *reader) lostCall(wanted, why string) {
+	r.emit(line{Call: true, To: wanted, Hole: why})
+}
+
+// isNamed says whether a name ends with these parts, as wanted does for each of the wanted functions.
+func isNamed(name, end string) bool {
+	return name == end || strings.HasSuffix(name, "."+end) || strings.HasSuffix(name, "/"+end)
+}
+
+// wantedIn gives the wanted functions that a package declares.
+func (r *reader) wantedIn(p *packages.Package) set {
+	all := set{}
+	if p.TypesInfo == nil {
+		return all
+	}
+	for _, o := range p.TypesInfo.Defs {
+		if f, ok := o.(*types.Func); ok {
+			for _, w := range r.wants {
+				if last(w) == f.Name() && isNamed(r.name(f), w) {
+					all[w] = true
+				}
+			}
+		}
+	}
+	return all
+}
+
+// lostCalls says which wanted calls can be missing in a broken package: its text has the name of the function, and it can
+// use a package that has one, or that is not read whole itself.
+func (r *reader) lostCalls(b *broken, words set, reach []*packages.Package, known bool, wantedIn func(*packages.Package) set) {
+	for _, w := range r.wants {
+		if hasAny(words, last(w)) && (!known || slices.ContainsFunc(reach, func(q *packages.Package) bool {
+			return r.broken[q] != nil && r.broken[q].types || wantedIn(q)[w]
+		})) {
+			r.lostCall(w, b.why)
 		}
 	}
 }
@@ -973,8 +1015,12 @@ func main() {
 			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: map[string]string{}, passes: map[string]map[*service]bool{},
 			lits: map[*ast.FuncLit]literal{}, kept: map[*ast.FuncLit]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored}
 		if err := r.module(dir); err != nil {
+			why := m + " could not be loaded: " + err.Error()
 			for _, rel := range relations {
-				r.hole(rel, "", "", m+" could not be loaded: "+err.Error())
+				r.hole(rel, "", "", why)
+			}
+			for _, w := range r.wants {
+				r.lostCall(w, why)
 			}
 		}
 		for f := range r.bodies {

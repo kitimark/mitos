@@ -86,8 +86,14 @@ def wired (root : String) (use : List String) : IO Wired := do
     f.links.foldl (fun s l => let (a, b) := kinds.getD l.rel ([], [])
       b.foldl (fun s k => s.insert (k, l.dst)) (a.foldl (fun s k => s.insert (k, l.src)) s)) s
   let slipOf := slip c.wires listed known
-  let extended := wrote.map fun (_, f) => { f with parts := f.parts.map fun p =>
-    { p with holes := p.holes ++ p.links.filterMap (slipOf (·.place)) } }
+  -- An extension speaks about the calls that it was given, also if it is proved. It cannot know of one that is missing.
+  -- Which ends a link of that call has is the extension's to say, so the hole has none: `b.Subscribe("t", f)` starts at f.
+  let unseen (w : Wants) : List String := if w.calls.isEmpty then [] else
+    read.filterMap (·.failed) ++ (read.flatMap (·.lostCalls)).filterMap fun (to, why) => if w.calls.contains to then some why else none
+  let extended := wrote.map fun (w, f) =>
+    let whys := unique (unseen w)
+    { f with parts := f.parts.map fun p => { p with
+      holes := p.holes ++ p.links.filterMap (slipOf (·.place)) ++ p.read.flatMap fun rel => whys.map fun why => { rel, why } } }
   found := found ++ extended
   let units := ((found.flatMap (·.parts)).map (·.unit)).eraseDups
   let hand := c.links.map fun l => (⟨l.rel, l.src, l.dst, l.place.getD l.row.text⟩ : Link)

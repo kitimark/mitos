@@ -91,6 +91,10 @@ def reader : Suite where
       refused s!"a group under the folder `{f}`" (group "p" s!"\"under\":[\"{f}\"]") "Leave `under` out for every name"
     refused "a group of nothing" (group "p" "\"of\":\"q\"") "is not described before it"
     refused "a hole in a relation that was not read" hole "no line says that r was read in u"
+    match parse ("{\"call\":true,\"hole\":\"why\",\"to\":\"b.F\"}\n" ++ done) with
+    | .error e => expect "a lost call" false e
+    | .ok f => expectEq "a lost call is no call, and no hole of the reader" (f.calls.length, f.lostCalls, f.holes.length) (0, [("b.F", "why")], 0)
+    refused "a lost call that does not say of what" "{\"call\":true,\"hole\":\"why\"}\n" "has no `to`"
     refused "a link in a relation that was not read" link "no line says that r was read in u"
     refused "an unknown relation" "{\"unit\":\"u\",\"rel\":\"q\",\"read\":true}\n" "unknown relation"
     refused "no unit" "{\"rel\":\"r\",\"read\":true}\n" "no unit"
