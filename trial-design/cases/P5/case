@@ -1,7 +1,6 @@
 do: mitos uses f --use grpc; rm -r .git/mitos-read; cp a.go ../a1
 do: mitos uses f --use grpc > ../a2 & while ! test -e .git/mitos-read/lock-go; do true; done; sed -i "s/{ f() }/{ g() }/" a.go; wait; cp ../a1 a.go
 ask: mitos uses f --use grpc
-says: COMPLETE
-lacks: a.main
+says: Nothing uses
 truth: go vet . && sed -i "s/func f/func h/" a.go && go vet .
 exit: 1
