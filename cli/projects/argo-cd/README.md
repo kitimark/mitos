@@ -1,0 +1,34 @@
+# Argo CD (commit `bc08f6ee4`, Go 1.27.5, one run each, no Lean on PATH)
+
+**Verdict:** all six questions are `COMPLETE` with every expected name, and `--to` prints short real ways for two of them.
+The Kubernetes API and calls of the web UI over HTTP carry much of the work here, and they are in no answer.
+
+## What a person has to do
+- `mitos setup`. It writes `use = ["grpc"]` and needs no Lean. `doctor` lists 4 Go modules, 187 operations, and about
+  600 lines on TypeScript that it cannot read, many for want of `node_modules`. Installing them was not tried.
+- No `[[link]]` was needed. The UI in TypeScript no longer opens questions about Go (#1803).
+
+## Six questions, chosen before the tool was first tried
+Lines / bytes printed, first trial then now. A first question takes 17 to 31 s and 2.2 GB, then about 1 s.
+
+| Question | Text search | Mitos then → now | Status | Missing | Wrong names |
+|---|---|---|---|---|---|
+| does `GenerateManifest` reach `lsLargeFiles` | 84 / 6.5k | `--all` 1520 / 110k → 2335 / 180k; `--to` 15 | COMPLETE | none | 4 operations, not judged |
+| who sets up the TLS secret handler | 3 / 0.3k | 29 / 2.1k → 29 / 2.3k | COMPLETE | none | not judged, 87 → 116 operations |
+| who calls `ApplicationService/List` | 4 / 0.5k | 15 / 1.2k → the same | COMPLETE | none | not judged, 150 → 370 codes |
+| which operations does `app diff` reach | 18 / 2.1k | 20 / 1.9k → the same | COMPLETE | none | all but 8: 124 → 131 |
+| does `ListResourceActions` run Lua discovery | 42 / 1.8k | `--all` 2032 → 2805 lines; `--to` 9 | COMPLETE | none | 7 operations, not judged |
+| who reaches `GitlabProvider.RepoHasPath` | 7 / 0.8k | 28 / 2.9k → the same | COMPLETE | none | none |
+
+Text search for `app diff` missed `ProjectService/GetDetailedProject`, which Mitos finds behind `getProject`.
+
+## Wrong under `COMPLETE` or `YES` (about 15 answers read against the code)
+- `ListResourceActions --to RepoServerService/GenerateManifest` says `YES`: `queryRepoServer(action)` gets the
+  function of every caller (#1804). `Get`, on that way, passes one that only fetches app details.
+- `app diff`: 131 of 139 operations come from `headless`, which can run the whole server in the process of the command
+  (`--core`). There is no way to ask for the calls to a remote server only.
+- `ApplicationService/Sync --to appStateManager.SyncAppState` cannot be found: the server writes the request into the
+  Application, and the controller reads it from Kubernetes (#1805).
+- No direct call was missing from a `COMPLETE` answer that was read. #1807 removed two wrong ways that were here before.
+
+Check: `MITOS_PROJECT=<argo-cd checkout> MITOS_PROJECT_NAME=argo-cd lake --dir cli test -- Projects`
