@@ -91,6 +91,30 @@ namespace More
   attribute [odd_one] nested
 end More
 
+def documented : Nat := 7
+@[inherit_doc documented] scoped notation \"doc!\" => (id documented)
+
+namespace Inside
+  elab \"mark \" n:ident : command => do Elab.Command.elabCommand (← `(attribute [odd_one] $n))
+  def markedInside : Nat := 11
+  mark markedInside
+  def markedBehind : Nat := 12
+end Inside
+open Inside in mark Inside.markedBehind
+
+structure Value where
+  size : Nat
+  deriving BEq, ToExpr
+elab \"value!\" : term => return toExpr (Value.mk 3)
+
+@[export acts_real] def real (n : Nat) : Nat := n + 1
+
+theorem heldBy (n : Nat) : n = n := rfl
+section
+variable (m : Nat) (h : m = m := by apply Acts.heldBy)
+def viaVariable : Nat := (fun _ => m) h
+end
+
 @[odd_one] def marked : Nat := 5
 @[to_additive (attr := odd_one)] def inner : Nat := 6
 @[to_additive (attr:=odd_one)] def close : Nat := 6
@@ -123,6 +147,8 @@ private def commands : List (String × String × List String) := [
   ("Quoted", "#guard it! == 1", ["Acts.hiddenOne"]),
   ("Notation", "open Acts in\n#guard noted! == 7", ["Acts.noted"]),
   ("Through", "open Acts in\n#guard far! == far!", ["Acts.instBEqFar"]),
+  ("Value", "#guard value! == value!", ["Acts.instBEqValue"]),
+  ("Variable", "example := Acts.viaVariable 3", ["Acts.heldBy"]),
   ("Compiled", "#guard Acts.slow 3 == 3", ["Acts.slow_fast"]),
   ("Field", "example : Acts.Sure := { sureOf := 3 }", ["Acts.held"]),
   ("Partly", "example : Acts.big 400 := by simp", ["Acts.big_four"]),
@@ -134,7 +160,8 @@ private def still : List String := ["Acts.instBEqFoo", "Acts.Foo.two", "Acts.Foo
   "Acts.slow_fast", "Acts.gauge_low", "Acts.self", "Acts.held", "Acts.big_four", "near"]
 
 /-- Names that could act in each file, as far as the reader can tell. -/
-private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd", "Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne"]
+private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd", "Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne", "Acts.documented", "Acts.Inside.markedInside",
+  "Acts.Inside.markedBehind", "Acts.real"]
 
 def leanActs : Suite where
   name := "LeanActs"
@@ -174,6 +201,25 @@ def leanActs : Suite where
       -- Only `First` has `made`, and only `Second` has `big`. The theorem needs both.
       let why ← opens "Acts.big_made"
       expectEq "the one that has both" (why.filter (·.startsWith "notes/")) ["notes/Second.lean is not built"]
+    p.case "one package keeps a name for its own file, and another one does not" do
+      for (d, how) in [("one", "local simp"), ("two", "simp")] do
+        p.write s!"{d}/lakefile.toml" s!"name = \"{d}\"\ndefaultTargets = [\"K\"]\n[[lean_lib]]\nname = \"K\"\nglobs = [\"K.+\"]\n"
+        p.write s!"{d}/K/A.lean" s!"def far (n : Nat) : Prop := n > 100\n@[{how}] theorem far_two : far 200 := by unfold far; decide\n"
+      p.write "two/K/B.lean" "import K.A\nexample : far 200 := by simp\n"
+      for d in ["one", "two"] do discard <| must (p.dir / d) "lake" #["build"]
+      expect "the one for all" ((← opens "two/K/A.lean/far_two").any (·.startsWith "two/K/B.lean has an example"))
+    p.case "an instance that Lean may ask for before its type is known" do
+      p.write "Acts/Order.lean" ("namespace Order\nstructure Foo where\n  one : Nat\nclass Conv (α β : Type) where\n  conv : α → β\nclass Base (α : Type) where\n  base : α → Nat\n" ++
+        "class Both (α : Type) where\n  both : α → Nat\ninstance natConv : Conv Nat Foo := ⟨Foo.mk⟩\ninstance fooBase : Base Foo := ⟨Foo.one⟩\n" ++
+        "set_option synthInstance.checkSynthOrder false in\ninstance mid {α β : Type} [Conv α β] [Base β] : Both α := ⟨fun a => Base.base (Conv.conv a : β)⟩\nend Order\n")
+      p.write "Acts/Ask.lean" "import Acts.Order\n#guard Order.Both.both 3 == 3\n"
+      discard <| must p.dir "lake" #["build"]
+      for n in ["Order.natConv", "Order.fooBase"] do expect n ((← opens n).any (·.startsWith "Acts/Ask.lean has an example"))
+    p.case "a name that Lean made, and that has a short name by `export`" do
+      p.write "Acts/Short.lean" "structure Wide where\n  one : Nat\n  two : Nat\nexport Wide.mk (injEq)\n"
+      p.write "notes/Short.lean" "import Acts.Short\nexample := @injEq\n"
+      discard <| must p.dir "lake" #["build"]
+      expect "Wide" ((← opens "Wide").contains "notes/Short.lean is not built")
     p.case "a file that is not built gets to a type through what it writes" do
       for n in ["Acts.instBEqFoo", "Acts.Foo.two"] do expect n ((← opens n).contains "notes/Bare.lean is not built")
 

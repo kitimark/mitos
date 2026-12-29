@@ -172,8 +172,8 @@ what these names have in their types and values:
 | A theorem for `simp`, `grind`, `ext`, `rfl` or `csimp` | each name of the project in its pattern, as Lean keeps it |
 | A default instance, a pattern without a name of the project, any other attribute, what a macro writes | nothing, so it always can |
 
-This was measured in two ways, on this repository, Batteries and CSLib. First, 9,157 commands were elaborated again, and all that is
-in their terms was compared with the rule: of 25,126 uses of a name of the project, 0 are missed. Then the 1,248 built files were
+This was measured in two ways, on this repository, Batteries and CSLib. First, 9,143 commands were elaborated again, and all that is
+in their terms was compared with the rule: of 25,093 uses of a name of the project, 0 are missed. Then the 1,248 built files were
 taken as if they were not built: of 34,997 uses of a name of another file, 10,544 are not in the text, and the rule has all but 3.
 These are lemmas such as `guard.congr_simp`, which Lean makes about a function of its own, in a file that the user does not import.
 

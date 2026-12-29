@@ -382,24 +382,34 @@ def recorded : List String := ["simp", "grind", "instance", "ext", "refl", "csim
 /-- Attributes that do nothing for a source that does not name the declaration. What `simps` and others make has a place inside
 of the declaration, and an entry of its own if it is a `simp` theorem. -/
 def idle : List String := ["inline", "always_inline", "macro_inline", "noinline", "specialize", "nospecialize", "inherit_doc", "deprecated",
-  "expose", "no_expose", "reducible", "irreducible", "semireducible", "implicit_reducible", "instance_reducible", "nolint", "extern", "export",
+  "expose", "no_expose", "reducible", "irreducible", "semireducible", "implicit_reducible", "instance_reducible", "nolint", "extern",
   "implemented_by", "never_extract", "pp_nodot", "coe", "simps", "to_additive", "mk_iff", "wikidata", "stacks"]
 
 /-- Attributes of `idle` that make other declarations. -/
 def makes : List String := ["simps", "to_additive"]
 
-/-- The words of commands that can register a name for Lean, such as `attribute` or `notation`. A command that starts inside of a
+/-- The first words of commands that register no name. -/
+def quietWords : List String := ["", "attribute", "example", "instance", "open", "namespace", "section", "end", "variable", "universe", "import",
+  "module", "public", "noncomputable", "set_option", "omit", "include", "mutual", "termination_by", "decreasing_by", "grind_pattern", "#guard", "#eval",
+  "#check", "#print", "#reduce", "#synth", "#guard_msgs", "#lint", "#lint-", "#grind_lint", "#adaptation_note"]
+
+/-- The words of commands that can register a name for Lean, such as `attribute` or `notation`. What stands in the lines of a
 declaration is a part of it. -/
 def loudWords (lines : Array String) (declares : Std.HashSet Nat) : List String :=
+  let first (text : String) : String := (text.trimAscii.copy.split Char.isWhitespace).toList.head?.elim "" (·.copy)
+  -- What stands behind `open A in` is a command too.
+  let isQuiet (text : String) : Bool :=
+    quietWords.contains (first text) && (!["open", "set_option", "omit", "include"].contains (first text) ||
+      ((text.splitOn " in ").drop 1).all fun t => quietWords.contains (first t))
   (commandsOf lines).toList.flatMap fun (start, text) =>
-    let word := (((text.splitOn "\n").headD "").splitOn " ").headD ""
-    -- It can stand behind `open A in`, or inside of a namespace.
     let attributes := ((text.splitOn "attribute").drop 1).filterMap fun t => (t.trimAsciiStart.dropPrefix? "[").map fun t => attributesIn t.copy
-    let quiet := (["", "attribute", "example", "instance", "open", "namespace", "section", "end", "variable", "universe", "import", "module", "public",
-      "set_option", "export", "omit", "include", "mutual", "termination_by", "decreasing_by", "grind_pattern", "#guard", "#eval", "#check", "#print",
-      "#reduce", "#synth", "#guard_msgs", "#lint", "#lint-", "#grind_lint", "#adaptation_note"].contains word) &&
-      attributes.flatten.all fun (a, own) => own || a.startsWith "-" || recorded.contains a || idle.contains a && !makes.contains a
-    if quiet || declares.contains start then [] else wordsOf text
+    let silent := attributes.flatten.all fun (a, own) => own || a.startsWith "-" || recorded.contains a || idle.contains a && !makes.contains a
+    let declared := declares.contains start
+    if !declared && !(isQuiet text && silent) then wordsOf text
+    else if declared || ["namespace", "section", "end", "public", "noncomputable", "mutual"].contains (first text) then
+      -- The commands in it that are not at the margin.
+      ((text.splitOn "\n").zipIdx start).flatMap fun (l, i) => if declares.contains i || isQuiet l then [] else wordsOf l
+    else []
 
 /-- Lean keeps a `match`, a case split or a proof as a definition of its own, named after the first declaration that needs
 it. Another one with the same `match` uses it again, and that is no use of the first. -/
@@ -611,11 +621,13 @@ def Project.patterns (p : Project) : Std.HashMap Name (List (List Name)) := Id.r
     for c in entries classExtension r.mod do
       if let some x := r.mod.constants.find? (·.name == c.name) then inputs := inputs.insert c.name (inputsOf x.type c.outParams)
   let mut found := #[]
+  -- Without this check of Lean, an instance can ask for another one before its type is known.
+  let anyOrder := p.reads.any fun r => (r.code.splitOn "checkSynthOrder").length > 1
   for r in p.reads do
     for e in scopedEntries Meta.instanceExtension r.mod do
       if let some n := e.globalName? then
         let key := e.keys.toList
-        found := found ++ match (argumentsIn.constantsIn (key.take 1)).head?, argumentsIn key with
+        found := if anyOrder then found.push (n, []) else found ++ match (argumentsIn.constantsIn (key.take 1)).head?, argumentsIn key with
           | some c, some (args, []) => match inputs[c]? with
             | some is => #[(n, c :: is.flatMap fun i => args.getD i [])]
             -- The class is of a library. One of its arguments is an input, and this does not know which.
@@ -661,6 +673,18 @@ def isRun (type : Expr) : Bool := Id.run do
     ``Elab.Command.CommandElabM, ``Elab.Term.TermElab, ``Elab.Term.TermElabM, ``Elab.Tactic.Tactic, ``Elab.Tactic.TacticM, ``MetaM, ``CoreM,
     ``AttrM, ``IO, ``EIO, ``BaseIO].contains n
 
+/-- The tactic of a default, such as `f._auto_1`. -/
+def isDefault : Name → Bool
+  | .str p x => x.startsWith "_auto" || isDefault p
+  | .num p _ => isDefault p
+  | .anonymous => false
+
+/-- An instance of `ToExpr` or `Quote`. -/
+def gives (type : Expr) : Bool := Id.run do
+  let mut t := type
+  while t.isForall do t := t.bindingBody!
+  return t.getAppFn.isConstOf ``ToExpr || t.getAppFn.isConstOf ``Quote
+
 def Project.acts (p : Project) : Acts := Id.run do
   let patterns := p.patterns
   let plain (n : Name) : Name := (privateToUserName? n).getD n
@@ -677,6 +701,8 @@ def Project.acts (p : Project) : Acts := Id.run do
     let spans := (ranges r.mod).filter fun (n, _) => p.known.contains n
     let types := r.mod.constants.foldl (init := (∅ : Std.HashSet Name)) fun s c => if c matches .inductInfo _ then s.insert c.name else s
     let mut defaults : Std.HashSet Name := {}
+    -- An argument with a default can stand there too.
+    let variables := ((commandsOf lines).toList.map (·.2)).filter fun t => (t.splitOn "variable").length > 1
     for c in r.mod.constants do
       let n := p.known.owner c.name
       let value := match c with
@@ -686,8 +712,10 @@ def Project.acts (p : Project) : Acts := Id.run do
         | c => ((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
       a := { a with has := a.has.insert n ((((c.type.getUsedConstants ++ value).toList.filter p.own.contains).map p.known.owner).foldl (fun l x => if x == n || l.contains x then l else x :: l) (a.has.getD n [])) }
       if isRun c.type then a := { a with runs := a.runs.insert c.name }
+      -- `toExpr` of a value gives a term with its type, and `quote` a syntax.
+      if gives c.type then a := { a with quotes := a.quotes.insert n (((c.type.getUsedConstants.toList.filter p.own.contains).map p.known.owner) ++ a.quotes.getD n []) }
       -- The tactic in `(h : a = b := by simp [f])` runs where the argument is left out.
-      if (c.name.components.getLast?.map toString).any (·.startsWith "_auto") then defaults := defaults.insert n
+      if (c.name :: c.type.getUsedConstants.toList).any isDefault then defaults := defaults.insert n
       -- It has no place, so nothing says what it is. What Lean makes for itself, such as `f.match_1`, acts only with `f`, but the
       -- first file that needs `f.eq_1` of a library has it for all.
       unless p.known.contains n || isInternal c.name && (above n).any p.own.contains do a := { a with needs := a.needs.insert n [[]] }
@@ -702,18 +730,20 @@ def Project.acts (p : Project) : Acts := Id.run do
       -- What `to_additive (attr := simp)` makes has these attributes too, and its place has only a part of the text.
       let attributes := attributes ++ around.flatMap fun (_, _, _, as) => if as.any fun (x, _) => makes.contains x then as else []
       let unknown := attributes.any fun (x, _) => !recorded.contains x && !idle.contains x
-      let isPlain := ["def", "abbrev", "theorem", "lemma", "structure", "class", "inductive", "coinductive", "axiom", "opaque", "alias", "deriving", "let"].contains (keywordOf text)
+      let isPlain := ["def", "abbrev", "theorem", "lemma", "structure", "class", "inductive", "coinductive", "axiom", "opaque", "alias", "deriving", "let"].contains (keywordOf text) ||
+        -- An attribute has made it, and its place is the one of the attribute.
+        !attributes.isEmpty && keywordOf text == ""
       let always := p.loud.contains n || unknown ||
         -- An attribute that should have an entry, and one that is only for its own file has none.
         !patterns.contains n && !isPart && (attributes.any fun (x, _) => recorded.contains x && x != "ext") ||
-        !patterns.contains n && outer.isEmpty && attributes.isEmpty && !isPlain
+        !patterns.contains n && outer.isEmpty && !isPlain
       -- Nothing but what stands behind `local` makes it act.
-      if !patterns.contains n && !p.loud.contains n && outer.isEmpty && (attributes.any (·.2) || text.startsWith "local ") &&
+      if !patterns.contains n && !p.loud.contains n && outer.isEmpty && (p.homes.getD n #[]).size == 1 && (attributes.any (·.2) || text.startsWith "local ") &&
         attributes.all fun (x, own) => own || idle.contains x then a := { a with local_ := a.local_.insert n }
       -- A field, a constructor and a helper such as `f.go` act where the declaration around them is.
       let more := if always then [[]] else outer.map ([·])
       unless more.isEmpty do a := { a with needs := a.needs.insert n (more ++ a.needs.getD n []) }
-      let words := if defaults.contains n then wordsOf text else quotedIn text ++ (if attributes.any (·.1 == "to_additive") then (text.splitOn "@[").tail.flatMap fun t => wordsOf (t.takeWhile (· != ']')).copy else [])
+      let words := if defaults.contains n then wordsOf text ++ variables.flatMap wordsOf else quotedIn text ++ (if attributes.any (·.1 == "to_additive") then (text.splitOn "@[").tail.flatMap fun t => wordsOf (t.takeWhile (· != ']')).copy else [])
       let quotes := (Std.HashSet.ofList words).toList.flatMap fun w => (p.byLast.getD w []).filter fun m => (p.homes.getD m #[]).any below.contains
       unless quotes.isEmpty do a := { a with quotes := a.quotes.insert n (quotes ++ a.quotes.getD n []) }
     -- What a declaration only writes, such as the right side of a `notation`, is in the index and not in the compiled files.
