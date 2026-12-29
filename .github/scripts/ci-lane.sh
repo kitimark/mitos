@@ -25,7 +25,7 @@ accept_shards=1
 accept_jobs=5
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 
-lanes() { printf '%s\n' core kernel eval eval-1 gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core kernel eval eval-1 cli gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -360,12 +360,14 @@ eval_lane() {
 eval_mutants() {
   local -a suites=(eval/mutants/MutantsTest/Suite/*.lean) skip
   step "Judged files pass gate 1 before any build" lake exe mitos-gate accept --all --lint-only
-  # Here and not in a lane of its own, because this lane is short, and it runs for each change that can break cli/.
-  step "mitos passes its suites (lake --dir cli test), and its proofs on Mathlib and CSLib build, when a file that they read changed" cli_tests
   if skipped "${suites[@]}"; then not_run "each mutant suite"; return; fi
   mapfile -t skip < <(skips eval/mutants/)
   step "The folder of this lane's evidence exists before the suites write to it" mkdir -p "$out"
   step "The mutant suites: every case prepares as its manifest says and a case claims every Challenge theorem, the runner reuses core's packages without changing or fetching them and stops when one is missing, and its generator, aggregate and refuter do and refuse what they must (lake test)" lake --dir eval/mutants test --wfail -- --jobs 2 "${skip[@]}" --record-dir "$out/mutants"
+}
+
+cli() {
+  step "mitos passes its suites (lake --dir cli test), and its proofs on Mathlib and CSLib build, when a file that they read changed" cli_tests
 }
 
 gate_tests() {
@@ -440,6 +442,7 @@ case $lane in
       kernel) kernel ;;
       eval) eval_lane ;;
       eval-1) eval_mutants ;;
+      cli) cli ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       run-tests-0) MITOS_UNIT_COMMANDS=extract run_tests ;;

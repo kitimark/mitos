@@ -72,7 +72,8 @@ def lanes (ctx : Context) (paths : List String) : CheckM Unit := do
     let lost := (units paths).filter fun u => !(LaneResults.lanes u.name).any there.contains
     expectEq s!"each unit has a lane of {flag}" (lost.map (·.name)) []
     let used := (units paths).flatMap (LaneResults.lanes ·.name)
-    expectEq s!"each lane of {flag} runs a unit" ((there.filter (· != "")).filter (!used.contains ·)) []
+    -- `cli` is no unit: `cli_tests` of `ci-lane.sh` asks the diff whether it has to run.
+    expectEq s!"each lane of {flag} but cli runs a unit" ((there.filter (· != "")).filter (!used.contains ·)) ["cli"]
 
 /-- `units ledger` on this checkout: a green run, the same run red, and an old ledger that was cut. -/
 def ledger (ctx : Context) : CheckM Unit := IO.FS.withTempDir fun dir => do
