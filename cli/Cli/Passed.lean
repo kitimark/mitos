@@ -39,16 +39,18 @@ def addPass (text : String) (p : String × String) : String :=
 #guard readPasses (addPass (addPass "" ("T", "a")) ("T", "b c")) == [("T", "a"), ("T", "b c")]
 #guard readPasses (addPass "" ("T", "./bad.sh\ntrue")) == []
 
-private def readFile (file : String) : IO String := do
+/-- The text of the file of passes, or nothing if there is none. -/
+def passesOf (root : String) : IO String := do
+  let file ← passedFile root
   if ← System.FilePath.pathExists file then IO.FS.readFile file else return ""
 
 /-- The commands that passed on this tree. -/
 def passed (root tree : String) : IO (List String) := do
-  return (readPasses (← readFile (← passedFile root))).filterMap fun (t, c) => if t == tree then some c else none
+  return (readPasses (← passesOf root)).filterMap fun (t, c) => if t == tree then some c else none
 
-/-- Keep that a check passed on this tree. -/
-def keepPass (root tree command : String) : IO Unit := do
-  let file ← passedFile root
-  IO.FS.writeFile file (addPass (← readFile file) (tree, command))
+def changePasses (root : String) (f : String → String) : IO Unit := do
+  let old ← passesOf root
+  let new := f old
+  if new != old then IO.FS.writeFile (← passedFile root) new
 
 end Cli

@@ -289,6 +289,7 @@ And of `mitos checks` and `mitos run`, on the functions that they run:
 | [`Kept`](Cli/Kept.lean) | A build is left out only if one that is run says as much (`Reply.plan_covers`). In a `COMPLETE` answer each check that a change can reach is run or has such a stand-in (`reply_all`), if the ledger has all links. Who uses what changed never takes a check away (`reply_uses`) |
 | [`Built`](Cli/Built.lean) | A build has each file that one of its targets names, also through others, or the answer is open (`buildOf_roots`). Each package that is required by path is looked at (`closure_all`) |
 | [`Accounted`](Cli/Accounted.lean) | What the readers found gets into the ledger, or an answer is open (`Read.accounted`). `Read.Honest` says what the readers have to get right. An import counts for each file that it can mean (`resolver_near`) |
+| [`Run/Truth`](Cli/Run/Truth.lean) | `PASSED` is said only if each check that was asked for ended with 0 on exactly these files, whatever calls, edits and killed processes came before (`passed_true`). That the name of the files tells two states apart is not proved |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
