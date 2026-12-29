@@ -161,7 +161,12 @@ func (l *library) fits(t types.Type) []fitting {
 				continue
 			}
 			for m := range x.it.Methods() {
-				if f := set.Lookup(m.Pkg(), m.Name()).Obj().(*types.Func).Origin(); l.here(f) {
+				// Go says that a type made from one that is not there fits every interface. The type has a hole.
+				sel := set.Lookup(m.Pkg(), m.Name())
+				if sel == nil {
+					continue
+				}
+				if f := sel.Obj().(*types.Func).Origin(); l.here(f) {
 					out = append(out, fitting{x.who, f})
 				}
 			}
