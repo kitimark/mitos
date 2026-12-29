@@ -53,8 +53,13 @@ structure Graph where
   set : HashSet Link
   idx_ok : idx = index ledger.links
   set_ok : set = HashSet.ofList ledger.links
+  /-- What a name can be looked up by, such as its last word. It is only there to find the names of a group faster. -/
+  keyOf : Name → List String := fun _ => []
+  /-- Keys of which each name in the group has one, or `none` if nobody knows any. -/
+  keysOf : String → Option (List String) := fun _ => none
+  keys_ok : ∀ g ks n, keysOf g = some ks → ledger.inGroup g n = true → ∃ k ∈ keyOf n, k ∈ ks := by simp
 
-def Graph.of (L : Ledger) : Graph := ⟨L, index L.links, HashSet.ofList L.links, rfl, rfl⟩
+def Graph.of (L : Ledger) : Graph := { ledger := L, idx := index L.links, set := HashSet.ofList L.links, idx_ok := rfl, set_ok := rfl }
 
 def Graph.next (G : Graph) (q : Query) (s : State) : List (Link × State) :=
   (q.wires.filter (·.source == s.point)).flatMap fun w =>

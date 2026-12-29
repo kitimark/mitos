@@ -1,6 +1,7 @@
 module
 
 public import Cli.Start
+public import Cli.Found.Keys
 public import Cli.Extension
 public import Mitos.Accounted
 public import Mitos.Graph
@@ -182,7 +183,8 @@ def ledger : Ledger where
 
 def assemble : Wired :=
   let L := G.ledger
-  { config := G.config, graph := .of L, spots := spotsOf G.known.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
+  let graph : Graph := { Graph.of L with keyOf := nameKeys, keysOf := groupKeys G.founds, keys_ok := fun _ _ _ => groupKeys_ok }
+  { config := G.config, graph, spots := spotsOf G.known.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
     failed := G.all.filterMap (·.failed), read := G.founds, files := G.files }
 
 end Gathered

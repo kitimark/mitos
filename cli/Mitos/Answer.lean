@@ -1,6 +1,6 @@
 module
 
-public import Mitos.Graph
+public import Mitos.Regions
 
 @[expose] public section
 
@@ -54,7 +54,7 @@ def holes : List Hole :=
   (G.ledger.holes a.rels).filter fun h => q.wires.any fun w => w.rel == h.rel &&
     ss.any fun s => w.source == s.point && (h.side w.given).has G.ledger.inGroup s.name
 
-/-! A real project has 28,000 holes and 900 states, but only 1,100 groups. So the program looks at each group once. -/
+/-! A real project has 500,000 holes, but only 5,000 groups. So the program looks at each group once. -/
 
 /-- `f` at each of `ks`, worked out once. -/
 def memo {α β : Type} [BEq α] [Hashable α] (f : α → β) (ks : List α) : HashMap α β :=
@@ -91,14 +91,14 @@ def holesOnce : List Hole :=
   let names := fun p : String => (a.states.filter (p == ·.point)).map (·.name)
   let tables := q.wires.map fun w =>
     let ns := names w.source
-    let f := fun r : Region => ns.any (r.has G.ledger.inGroup)
+    let f := G.anyIn ns (.ofList ns) (G.byKey ns)
     (w, fromTable f (memo f ((hs.filter (w.rel == ·.rel)).map (·.side w.given))))
   hs.filter fun h => tables.any fun (w, f) => w.rel == h.rel && f (h.side w.given)
 
 /-- The program runs `holesOnce`, and what is proved of `holes` holds for it. -/
 @[csimp] theorem holes_eq_once : @holes = @holesOnce := by
   funext G q starts a
-  simp only [holes, holesOnce, fromTable_memo, List.any_map, List.any_filter, Function.comp_def]
+  simp only [holes, holesOnce, G.anyIn_eq, fromTable_memo, List.any_map, List.any_filter, Function.comp_def]
 
 /-- info: 'Mitos.Answer.holes_eq_once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms holes_eq_once
