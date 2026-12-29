@@ -42,7 +42,7 @@ export class Values {
       const known = spread < 0 || i < spread;
       // After a spread argument nobody knows which parameter gets what.
       const own = (known ? parameters.slice(i, i + 1) : parameters.slice(spread)).flatMap((p) => this.p.parameter(p) ?? []);
-      if (ts.isSpreadElement(a) || this.p.isCallable(a)) {
+      if (ts.isSpreadElement(a) ? this.p.canHoldCode(a.expression) : this.p.isCallable(a)) {
         if (own.length) this.p.link(own, "can-be", this.p.functions(a), a);
         if (!known || !own.length) this.put(d, a);
       }

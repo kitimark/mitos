@@ -303,6 +303,9 @@ export class Program {
   /** The functions that an expression can be. If that is not plain, it is a value of its own. */
   functions(value: ts.Expression, depth = 8): Owner {
     const e = bare(value);
+    // `f(...all)`: what comes in as the parameter `all` goes on to `f`.
+    const list = ts.isSpreadElement(e) ? this.meaning(bare(e.expression)).symbol?.declarations?.find(ts.isParameter) : undefined;
+    if (list && this.isNamedFunction(list.parent)) return [this.value(e), ...this.names.of(list)];
     if (isBody(e)) return this.names.isNamed(e) ? this.names.of(e) : [this.value(e)];
     if (depth > 0) {
       const parts = ts.isConditionalExpression(e) ? [e.whenTrue, e.whenFalse] : ts.isBinaryExpression(e) ? results(e) : [];
@@ -515,6 +518,9 @@ export class Program {
   private hasUnnamed(t: ts.Type): boolean {
     return this.checker.getPropertiesOfType(this.checker.getNonNullableType(t)).some((s) => s.declarations?.some((d) => this.names.isInside(d) && !this.names.hasOwn(d) && this.isCode(d, s)));
   }
+
+  /** Whether something in this list can be a function, or have one. */
+  canHoldCode(list: ts.Expression): boolean { return this.holdsCode(this.checker.getTypeAtLocation(list)); }
 
   /** Whether a value of this type can have code in it. Only plain data has none. */
   private holdsCode(t: ts.Type): boolean {
