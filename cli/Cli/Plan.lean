@@ -13,7 +13,7 @@ namespace Cli
 
 /-- Whether a pass of `m` also is one of `n`: it builds at least the same, reads at least the same changed files, such as a
 lakefile, is at least as strict, and runs on each pull request that runs `n`. -/
-private def Need.covers (m n : Need) : Bool :=
+def Need.covers (m n : Need) : Bool :=
   (m.pr || !n.pr) && n.roots.all m.roots.contains && n.direct.all m.direct.contains && (strictOf m.run).covers (strictOf n.run)
 
 /-- Each check, or the one that already does all of it. A nightly check does not stand in for one of a pull request. -/
