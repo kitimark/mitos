@@ -1,30 +1,17 @@
 module
 
-public import Mitos.Views
-public import Cli.Imports
+public import Cli.Links
 public import Cli.Table
 meta import Cli.Package
 
 public section
 
 /-!
-# The question "what do I have to check?", and its ledger
-
-What a reader could not read opens the answer.
+# Read all that an answer needs
 -/
 
 namespace Cli
 open Mitos
-
-/-- "I changed these files. What has to build or run?" A changed file can be read as text by a check. A file that only
-imports it is compiled again, and its text is the same. -/
-def checksQuery : Query where
-  wires := [
-    { source := "changed", rel := "reads", back := true, target := "check" },
-    { source := "changed", rel := "builds", back := true, target := "check" },
-    { source := "changed", rel := "imports", back := true, target := "file" },
-    { source := "file", rel := "builds", back := true, target := "check" },
-    { source := "file", rel := "imports", back := true, target := "file" }]
 
 /-- What the readers found, before the question. -/
 structure Facts where
@@ -41,12 +28,6 @@ structure Facts where
   changed : List String
   skipped : Nat
   ledger : Ledger
-
-def unitOf (p : Package) : String := if p.dir == "" then "." else p.dir
-
--- The parts of the code that are no package. No folder of the repository has a name that starts like these.
-def noPackage : String := "/no package"
-def theChecks : String := "/checks"
 
 /-- The files that say how Lake builds a package. `elan` takes the `lean-toolchain` of the folder that a command runs in, or the
 next one above it. -/
@@ -104,20 +85,12 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let lean := onDisk.filter fun f => f.endsWith ".lean" && (f.splitOn "/").getLast? != some "lakefile.lean" &&
     (srcs.any (below · f) || extra.contains f || changed.contains f)
   let headers ← readHeaders root lean
-  let resolve := resolver packages has
-  let unit (f : String) := ((owner? packages f).map unitOf).getD noPackage
-  let imports := headers.foldl (init := (∅ : Std.HashMap String (Array Link))) fun m h =>
-    let ls := (h.imports.flatMap (resolve h.file)).eraseDups.map fun d => (⟨"imports", h.file, d, h.file⟩ : Link)
-    m.alter (unit h.file) fun o => some (o.getD #[] ++ ls)
   let builds := work.flatMap fun (c, b) => b.roots.map fun f => (⟨"builds", c.run, f, "mitos.toml"⟩ : Link)
   let reads := work.flatMap fun (c, b) => (changed.filter fun f => b.reads.any (globMatch · f)).map fun f =>
     (⟨"reads", c.run, f, "mitos.toml"⟩ : Link)
   let mentions := (table.checks.zip reach).flatMap fun (c, fs) => (fs.filter fun (f, _) => changed.contains f).map fun (f, at_) =>
     (⟨"reads", c.run, f, at_.text⟩ : Link)
-  let units := (packages.map unitOf ++ [noPackage, theChecks]).eraseDups
   let written := onDisk.contains "mitos.toml"
-  let importHoles (u : String) : List Hole := headers.filterMap fun h => if unit h.file == u then
-    h.bad.map fun e => { rel := "imports", src := .name h.file, why := s!"Lean could not read the imports of {h.file}: {e}" } else none
   let hole (why : String) : Hole := { rel := "builds", why }
   let holeOf (check why : String) : Hole := { rel := "builds", src := .name check, why }
   let buildHoles : List Hole :=
@@ -131,15 +104,11 @@ def gather (root : String) (asked : List String) : IO Facts := do
       holeOf u.command.show s!"{u.file}:{u.line} runs `{u.command.show}` in a way that `mitos setup` cannot draft") ++
     (table.unknown ci known).map (fun (f, at_) => holeOf f s!"{at_.text} names the script {f}, which no check in mitos.toml runs or reads") ++
     (table.unread ci).map fun (at_, c) => hole s!"{at_.text} runs `{(c.take 60).copy}`, which cannot be read"
-  let parts : List Part := units.flatMap fun u =>
-    if u == theChecks then [
-      { unit := u, who := ["Lake", "mitos.toml"], read := ["builds"], links := builds, holes := buildHoles },
-      { unit := u, who := ["mitos.toml", "scripts"], read := ["reads"], links := reads ++ mentions },
-      { unit := u, read := ["imports"] }]
-    else [
-      { unit := u, who := ["Lean"], read := ["imports"], links := (imports.getD u #[]).toList, holes := importHoles u },
-      { unit := u, read := ["builds", "reads"] }]
+  let read : Read := { packages, resolve := resolver packages has, headers, builds, reads := reads ++ mentions
+                       buildHoles
+                       -- What nobody knows here can also read a changed file.
+                       readHoles := buildHoles.map ({ · with rel := "reads" }) }
   return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, changed, skipped := asked.length - changed.length
-           ledger := { units, parts } }
+           ledger := read.ledger }
 
 end Cli

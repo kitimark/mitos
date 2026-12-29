@@ -150,7 +150,7 @@ def doctor (root : String) : IO UInt32 := do
     return if codeRead then 0 else 1
   let sizes := if lean then s!"{many f.packages.length "Lake package"}, {many f.headers.length "Lean file"}, " else ""
   IO.println s!"{sizes}{many f.table.checks.length "check"}{if f.written then "" else " (no mitos.toml, so they are drafted from CI)"}"
-  let holes := (f.ledger.parts.flatMap (·.holes)).map (·.why)
+  let holes := ((f.ledger.parts.flatMap (·.holes)).map (·.why)).eraseDups
   unless holes.isEmpty do
     IO.println "Each of these opens every answer of `mitos checks`:"
     for h in holes do IO.println s!"  ? {h}"
