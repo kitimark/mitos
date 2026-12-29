@@ -29,6 +29,8 @@ export class Out {
   readonly subclasses = new Map<string, Set<string>>();
   /** Whether something of the repository can have to do with gRPC. If not, no code can send an operation. */
   carries = true;
+  /** Folders that have code in Go, themselves or below. */
+  readonly withGo = new Set<string>();
   /** Functions that get a value of type `any`, which can be a function. */
   readonly vague = new Set<string>();
   /** Functions and operations that are handed on, so that others call them. */
@@ -99,7 +101,12 @@ export class Out {
     for (const n of this.names.keys()) setOf(byWord, lastPart(n)).add(n);
     for (const [word, names] of this.exportedAs) for (const n of names) setOf(byWord, word).add(n);
 
-    const under = this.folders();
+    const { under, apart } = this.folders();
+    // A name that no folder can stand for has a hole of its own.
+    const uses = (from: string, why: string, group: string, words?: readonly string[]): void => {
+      this.hole("uses", from, why, { among: group });
+      for (const to of apart) if (!words || words.includes(lastPart(to))) this.hole("uses", from, why, { to });
+    };
     const groups = new Map<string, Group>();
     const typescript = (): string => {
       if (!groups.has("")) groups.set("", { group: "TypeScript", under });
@@ -137,7 +144,7 @@ export class Out {
       this.unit = unit;
       switch (what.kind) {
         case "anything":
-          this.hole("uses", from, why, { among: typescript() });
+          uses(from, why, typescript());
           this.hole("sends", from, why);
           break;
         case "of package": {
@@ -152,7 +159,8 @@ export class Out {
           break;
         }
         case "value":
-          this.hole("uses", from, why, { among: groups.has(valueGroup) ? valueGroup : typescript() });
+          if (groups.has(valueGroup)) uses(from, why, valueGroup, functions.map(lastPart));
+          else uses(from, why, typescript());
           for (const to of takenOperations) this.hole("sends", from, why, { to });
           break;
         case "named":
@@ -164,7 +172,7 @@ export class Out {
             if (what.how === "hands on") this.hole("sends", from, why, { among: operations() });
             break;
           }
-          this.hole("uses", from, why, { among: named(words) });
+          uses(from, why, named(words), words);
           // An export can have another name where it is used.
           for (const w of words) {
             const held = what.kind === "named" && what.how !== "takes" ? this.mayHold.get(w) : undefined;
@@ -178,16 +186,29 @@ export class Out {
     return [...groups.values()];
   }
 
-  /** What all names start with. No link leads from TypeScript to the code of another language, but by an operation. */
-  private folders(): string[] {
+  /** What the names start with. No link leads from TypeScript to the code of another language, but by an operation. So a
+   * folder that also has code in Go does not stand for its TypeScript, and what is below it does. `apart` are
+   * the names that are under no such folder: a file next to Go, and names of a package such as Node's `util`, if Go has a
+   * folder with this name. */
+  private folders(): { under: string[]; apart: string[] } {
     const all = new Set<string>();
-    for (const [n, file] of this.names) all.add(n.split(file.includes("/") ? "/" : ".")[0] ?? "");
+    const apart = new Set<string>();
+    const starts = (n: string, folder: string): boolean => n.startsWith(folder + ".") || n.startsWith(folder + "/");
+    for (const [n, file] of this.names) {
+      let end = file.indexOf("/");
+      while (end >= 0 && this.withGo.has(file.slice(0, end))) end = file.indexOf("/", end + 1);
+      const own = end >= 0 ? file.slice(0, end) : file.replace(/\.[^/]*$/, "");
+      if (n === own) apart.add(n);
+      else all.add(starts(n, own) ? own : (n.split(file.includes("/") ? "/" : ".")[0] ?? ""));
+    }
     for (const n of this.outside) {
       if (this.names.has(n)) continue;
       const [first = "", second = ""] = n.split("/");
-      all.add(n.startsWith("@") ? `${first}/${second.split(".")[0] ?? ""}` : (first.split(".")[0] ?? ""));
+      const top = n.startsWith("@") ? `${first}/${second.split(".")[0] ?? ""}` : (first.split(".")[0] ?? "");
+      if (this.withGo.has(top)) apart.add(n);
+      else all.add(top);
     }
     all.delete("");
-    return sorted(all);
+    return { under: sorted(all), apart: sorted(apart) };
   }
 }

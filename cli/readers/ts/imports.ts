@@ -92,7 +92,10 @@ export class Imports {
     if (to && !onlyTypes(s) && p.names.isInside(to)) p.out.link("uses", p.names.one(sf), p.names.one(to), p.at(s));
     if (module || (isAsset(spec) && !found) || ts.isExportDeclaration(s)) return;
     if (s.importClause) this.lose(s, s.importClause, spec, found);
-    else if (!found) p.out.hole("uses", p.names.one(sf), this.notFound(s, spec));
+    else if (!found) {
+      const outside = this.outside(spec);
+      p.unknown([p.names.one(sf)], outside === undefined ? { kind: "anything" } : { kind: "of package", name: outside }, this.notFound(s, spec));
+    }
   }
 
   private isOtherClient(spec: string, found: ts.ResolvedModuleFull | undefined): boolean {

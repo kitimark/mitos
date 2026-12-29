@@ -142,10 +142,13 @@ def kept (root name : String) (key : UInt64) (make : IO String) : IO String := d
 private def Reader.failed (r : Reader) (root why : String) : IO Found := do
   let all := Found.fail "reader" r.name r.rels why
   let some pattern := r.meets | return all
-  let out ← IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "-qIiE", pattern, "--", "*package.json", "*package-lock.json",
-    "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"] ++ [".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".mdx", ".html"].toArray.map ("*" ++ ·) }
+  let grep (args : Array String) := IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "-qIE"] ++ args }
+  let code ← grep (#[pattern, "--", "*package.json", "*package-lock.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"] ++
+    [".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".mdx"].toArray.map ("*" ++ ·))
+  -- A page runs only a script that has an end.
+  let page ← grep #["--all-match", "-e", pattern, "-e", "</[sS][cC][rR][iI][pP][tT]", "--", "*.html"]
   -- Git ends with 1 if it found nothing.
-  return if out.exitCode == 1 then { failed := all.failed } else all
+  return if code.exitCode == 1 && page.exitCode == 1 then { failed := all.failed } else all
 
 def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) : IO Found := do
   try
