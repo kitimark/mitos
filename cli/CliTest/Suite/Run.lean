@@ -63,6 +63,17 @@ private def before (p : Project) : CheckM Unit := do
     -- Only what is not committed.
     (← p.run ["run", "--before", "./one.sh", "--base", "HEAD"]).code? 1
     discard <| p.git #["switch", "-q", "main"]
+  case_ p "before: a base that does not exist" do
+    p.write "a.txt" "changed\n"
+    let r ← p.run ["run", "--before", "./one.sh", "--base", "mian"]; r.code? 1
+    r.says ["mian is no commit that shares its history with this one"]; r.silent "Before the change"
+    clean p
+  case_ p "before: an earlier command changed the copy" do
+    p.write "a.txt" "changed\n"
+    (← p.run ["run", "--before", "echo broken > a.txt; touch new.txt", "--wait", "0"]).code? 3
+    until_ "it ends" (return (← (← (p.dir / ".git/mitos-run").readDir).anyM fun e => (e.path / "0.end").pathExists))
+    (← p.run ["run", "--before", "grep -q '^a$' a.txt && test ! -e new.txt"]).code? 0
+    clean p
   case_ p "before: a call that ends early, and a run on the user's files meanwhile" do
     p.write "a.txt" "changed\n"
     let slow := s!"until [ -e {p.dir}/.git/go ]; do sleep 0.05; done; grep -q '^a$' a.txt"
