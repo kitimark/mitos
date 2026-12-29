@@ -37,8 +37,10 @@ export class Out {
   readonly taken = new Set<string>();
   /** Whose code has functions without a name that go around as values. */
   readonly loose = new Set<string>();
-  /** Parameters that are called, with the functions that have them. */
-  readonly parameters: { unit: string; names: string[]; why: string }[] = [];
+  /** Parameters that are called, with the functions that have them. `own` is the name of the parameter, if it has one. */
+  readonly parameters: { unit: string; names: string[]; own: string | undefined; why: string }[] = [];
+  /** Functions with the name of a parameter that they only call. */
+  readonly called: { unit: string; from: string; to: string; at: string }[] = [];
   private readonly printed = new Set<string>();
   private readonly outside = new Set<string>();
   private readonly operations = new Set<string>();
@@ -152,9 +154,18 @@ export class Out {
     // Each call of a function gives its parameters, unless somebody else can call it too.
     const anybody = this.open.some((o) => o.what.kind === "anything");
     const byName = new Set(this.open.flatMap((o) => (o.what.kind === "named" && o.what.how === "runs" ? o.what.words : [])).flatMap((w) => [...(byWord.get(w) ?? [])]));
-    for (const { unit, names, why } of this.parameters) {
+    for (const { unit, names, own, why } of this.parameters) {
       this.unit = unit;
-      for (const n of names) if (anybody || this.taken.has(n) || this.vague.has(n) || byName.has(n)) this.unknown(n, { kind: "value" }, why);
+      for (const n of names) {
+        if (!(anybody || this.taken.has(n) || this.vague.has(n) || byName.has(n))) continue;
+        this.unknown(n, { kind: "value" }, why);
+        if (own !== undefined) this.unknown(own, { kind: "value" }, why);
+      }
+    }
+    // Who is called through a value may not be named by who hands something over.
+    for (const { unit, from, to, at } of this.called) {
+      this.unit = unit;
+      this.link(this.taken.has(from) ? "uses" : "takes", from, to, at);
     }
     const values = [...this.taken, ...this.loose];
     const takenOperations = values.filter((v) => this.operations.has(v));

@@ -98,7 +98,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 |---|---|---|---|---|---|
 | `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in four parts, below |
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
-| `takes` | code | code | a function to its own parameter, if it only calls what is there | – | not needed |
+| `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
 | `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method | – |
 | `serves` | code | operation | the method that a server registers for it | the function that `router.service` or `router.rpc` gets for it | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
@@ -124,6 +124,9 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   over**, also if that is a field or a result, and if nothing keeps what is in the parameter: no field, variable, result, closure that
   outlives the call, or library. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
   interface `takes` the parameters of the methods that it can be. A reader that never prints `takes` is right too.
+  The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
+  uses `run` as a value. In any other case `run` stands for its parameter. `run` also `takes` a function without a name in it, since `run` has the
+  same links itself, but for what its callers hand over.
 - **`sends` and `serves`** both point at the operation, so that neither side has to know the other. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.
 

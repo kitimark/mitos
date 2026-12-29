@@ -35,8 +35,17 @@ export class Values {
     const d = this.p.checker.getResolvedSignature(node)?.declaration;
     if (!d || ts.isJSDocSignature(d)) return;
     const given = !ts.isTaggedTemplateExpression(node) ? node.arguments ?? [] : ts.isTemplateExpression(node.template) ? node.template.templateSpans.map((x) => x.expression) : [];
-    for (const a of given) {
-      if (ts.isSpreadElement(a) || this.p.isCallable(a)) this.put(d, a);
+    // The first parameter of a template gets its text.
+    const parameters = this.p.parametersOf(d).slice(ts.isTaggedTemplateExpression(node) ? 1 : 0);
+    const spread = given.findIndex(ts.isSpreadElement);
+    for (const [i, a] of given.entries()) {
+      const known = spread < 0 || i < spread;
+      // After a spread argument nobody knows which parameter gets what.
+      const own = (known ? parameters.slice(i, i + 1) : parameters.slice(spread)).flatMap((p) => this.p.parameter(p) ?? []);
+      if (ts.isSpreadElement(a) || this.p.isCallable(a)) {
+        if (own.length) this.p.link(own, "can-be", this.p.functions(a), a);
+        if (!known || !own.length) this.put(d, a);
+      }
       else if (this.p.isAny(this.p.checker.getTypeAtLocation(a)) && this.p.names.isInside(d)) for (const n of this.p.names.of(d)) this.p.out.vague.add(n);
     }
   }
@@ -141,7 +150,7 @@ export class Values {
       const f = d.parent;
       if (!this.p.isNamedFunction(f) || !this.p.names.isInside(f)) return unless("a parameter of a function without a name");
       const why = `${this.p.at(d)} has the parameter ${d.name.getText()}, and nobody knows all that its function gets`;
-      this.p.out.parameters.push({ unit: this.p.out.unit, names: [...this.p.names.of(f)], why });
+      this.p.out.parameters.push({ unit: this.p.out.unit, names: [...this.p.names.of(f)], own: this.p.parameter(d), why });
       return undefined;
     }
     if (ts.isBindingElement(d)) {
