@@ -21,15 +21,20 @@ structure Led where
   /-- What a `NO` is not about. -/
   limit : Option String
 
+/-- The holes that can have a link of a name that fits a pattern and that nobody listed. -/
+def Wired.more (w : Wired) (asked : String) (q : Query) : List Hole := if asked.contains '*' then w.unlisted q else []
+
+/-- What is said, before it has its words. `Cli/Proofs/Lead.lean` proves that a `NO` is one in the code. -/
+def Wired.decide (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : Option Leads :=
+  let q := w.query back
+  leads w.graph q (w.config.begin A) (w.config.begin B) (w.more asked q).isEmpty (w.more goal q.flip).isEmpty
+
 /-- How one of `A` leads to one of `B`. A name with a `*` stands for all that it fits, also for names that nobody listed. -/
 def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : IO Led := do
-  let q : Query := { wires := w.config.wires }
-  let q := if back then q.flip else q
-  let more (name : String) (q : Query) : List Hole := if name.contains '*' then w.unlisted q else []
-  let (nearMore, farMore) := (more asked q, more goal q.flip)
+  let q := w.query back
   let starts : List State := w.config.begin A
-  let some r := leads w.graph q starts (w.config.begin B) nearMore.isEmpty farMore.isEmpty | throw (.userError "the search did not pass its check")
-  let r : Leads := match r with | .unknown near far => .unknown (near ++ nearMore) (far ++ farMore) | r => r
+  let some r := w.decide asked goal A B back | throw (.userError "the search did not pass its check")
+  let r : Leads := match r with | .unknown near far => .unknown (near ++ w.more asked q) (far ++ w.more goal q.flip) | r => r
   -- The first step says where the way begins.
   let start := match r with
     | .way t steps => match steps.head? with

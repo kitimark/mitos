@@ -69,9 +69,7 @@ def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
   if back && complete then w.read.findSome? (·.notes[s.name]?) else none
 
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
-  let q : Query := { wires := w.config.wires }
-  let q := if back then q.flip else q
-  let some a := ask w.graph q (w.config.begin [start]) | throw (.userError "the search did not pass its check")
+  let some a := ask w.graph (w.query back) (w.config.begin [start]) | throw (.userError "the search did not pass its check")
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
   return { start, back, answer := a.seen, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (a.holes.map (·.why)), given := givenOf a
            stuck := a.stuck fun s => must.contains s.point, note := w.note start back a.complete }
