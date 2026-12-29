@@ -74,10 +74,11 @@ def wired (root : String) (use : List String) : IO Wired := do
       unless rels.contains r do throw (.userError s!"the extension {w.name} reports `{r}`, which no wire follows")
     pure w
   let calls := (own.flatMap (·.calls)).eraseDups
-  let mut found : List Found := []
+  let mut told : List (Reader × Found) := []
   for name in c.readers do
     let some r := readers.find? (·.name == name) | throw (.userError s!"no reader is named {name}")
-    if onDisk.any (named r) then found := (← r.read root tree onDisk calls) :: found
+    if onDisk.any (named r) then told := (r, ← r.read root tree onDisk calls) :: told
+  let found := told.map (·.2)
   let units := ((found.flatMap (·.parts)).map (·.unit)).eraseDups
   let given := found.flatMap (·.calls)
   let wrote ← own.mapM fun w => do return (w, ← w.read root tree onDisk given (hash (given.map (·.compress))))
@@ -88,14 +89,16 @@ def wired (root : String) (use : List String) : IO Wired := do
   let about (w : Wants) (f : Found) : List Part :=
     let who := (f.parts.flatMap (·.who)).eraseDups
     let has (u r : String) := found.any fun g => g.parts.any fun p => p.unit == u && p.read.contains r
-    units.map (fun u => { unit := u, who, read := w.rels.filter (!has u ·) }) ++
+    -- What it does not say that it read stays open.
+    let read := w.rels.filter fun r => f.parts.any (·.read.contains r)
+    units.map (fun u => { unit := u, who, read := read.filter (!has u ·) }) ++
       [{ unit := w.name, read := rels.filter fun r => !w.rels.contains r && (!w.newCode || atStart r) }]
   let filled := wrote.flatMap fun (w, f) => about w f
-  -- A reader knows one language. What it read has no links of another one.
+  -- A reader knows one language. What it read has no links of another one. Of its own relations it has to say itself that it read them.
   let foreign := c.readers.flatMap fun a => (readers.filter (·.name == a)).flatMap fun r => r.rels
-  let apart := found.flatMap fun f =>
+  let apart := told.flatMap fun (r, f) =>
     let has := (f.parts.flatMap (·.read)).eraseDups
-    (f.parts.map (·.unit)).eraseDups.map fun u => ({ unit := u, read := foreign.filter (!has.contains ·) } : Part)
+    (f.parts.map (·.unit)).eraseDups.map fun u => ({ unit := u, read := foreign.filter fun x => !has.contains x && !r.rels.contains x } : Part)
   -- The names that readers of code know. What they lead to themselves is there, also outside of the repository.
   let kinds := c.wires.foldl (init := (∅ : Std.HashMap String (List String × List String))) fun m w =>
     m.insert w.rel (kindsAt c.wires w.rel .src, kindsAt c.wires w.rel .dst)
@@ -115,8 +118,9 @@ def wired (root : String) (use : List String) : IO Wired := do
     let whys := unique (unseen w)
     { f with parts := f.parts.map fun p => { p with
       holes := p.holes ++ p.links.filterMap (slipOf (·.place)) ++ p.read.flatMap fun rel => whys.map fun why => { rel, why } } }
-  found := found ++ extended
-  let units := ((found.flatMap (·.parts)).map (·.unit)).eraseDups
+  let found := found ++ extended
+  -- An extension that says nothing is there too, so that what it did not read is not known.
+  let units := ((found.flatMap (·.parts)).map (·.unit) ++ own.map (·.name)).eraseDups
   let hand := c.links.map fun l => (⟨l.rel, l.src, l.dst, l.place.getD l.row.text⟩ : Link)
   -- A question can also start at a name that is not there. Nobody knows what it leads to.
   let lost := (hand ++ wrote.flatMap (·.2.links)).flatMap fun l => [End.src, .dst].flatMap fun e =>
