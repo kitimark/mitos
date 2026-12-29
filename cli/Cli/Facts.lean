@@ -78,12 +78,11 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let changed := asked.filter fun f => !table.skip.any (globMatch · f)
   -- What each check starts from.
   let work := table.checks.map fun c =>
-    let p? := packages.find? (·.dir == c.package)
-    let b : Build := match p? with
-      | some p => buildOf packages all has p c.targets
-      | none => if c.targets.isEmpty then {} else ⟨[], [], [s!"a Lake package in {c.package}"]⟩
+    let b : Build := c.packages.foldl (init := {}) fun b (dir, targets) => b.add <| match packages.find? (·.dir == dir) with
+      | some p => buildOf packages all has p targets
+      | none => if targets.isEmpty then {} else ⟨[], [], [s!"a Lake package in {dir}"]⟩
     let extra := all.filter fun f => f.endsWith ".lean" && c.builds.any (globMatch · f)
-    let configs := if c.targets.isEmpty then [] else (closure packages c.package).flatMap fun p =>
+    let configs := (c.packages.filter (!·.2.isEmpty)).flatMap fun (dir, _) => (closure packages dir).flatMap fun p =>
       ["lakefile.toml", "lakefile.lean", "lake-manifest.json", "lean-toolchain"].map (join p.dir)
     (c, { b with roots := (b.roots ++ extra).eraseDups, reads := b.reads ++ configs ++ c.reads ++ c.builds })
   -- Lean reads each file that some build could compile.
