@@ -5,7 +5,7 @@ import Unfolds
 
 set_option autoImplicit false
 
-open Lean
+open Lean Registered
 
 /-- An instance that Lean unfolds while it reads a declaration leaves nothing in it. It can be missing in each declaration that gets to
 what the instance needs, in a file that Lean says has taken something of that module, or in its own file. -/

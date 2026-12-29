@@ -2,6 +2,8 @@ module
 
 public import Cli.Found
 public import Cli.Passed
+-- The reader for Lean has the text of this one, so a change of it has to build this file again.
+import Cli.Registered.Needs
 
 public section
 
@@ -86,7 +88,9 @@ def readers : List Reader := [
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names"], fits := true
-    source := [("Text.lean", include_str ".." / "readers" / "lean" / "Text.lean"),
+    source := [("Cli/Registered/Derive.lean", include_str "Registered" / "Derive.lean"),
+      ("Cli/Registered/Needs.lean", include_str "Registered" / "Needs.lean"),
+      ("Text.lean", include_str ".." / "readers" / "lean" / "Text.lean"),
       ("Commands.lean", include_str ".." / "readers" / "lean" / "Commands.lean"),
       ("Entries.lean", include_str ".." / "readers" / "lean" / "Entries.lean"),
       ("Built.lean", include_str ".." / "readers" / "lean" / "Built.lean"),
@@ -107,8 +111,8 @@ def readers : List Reader := [
     -- Git ignores what Lake builds, and it can ignore a manifest, what overrides it and generated code. A trace has the hash of each file that it made.
     env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name '*.lean' -not -path '*/.lake/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
     -- Each file after the ones that it imports.
-    build := ("sh", ["-ec", "for m in Text Commands Entries Built Packages Imports Project Patterns Acts " ++
-      "Acting Unfolds Names Usages Links Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c; rm *.c *.olean"]) },
+    build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Text Commands Entries Built Packages Imports Project Patterns Acts " ++
+      "Acting Unfolds Names Usages Links Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
   -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "sends", "serves"]
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc"
@@ -169,7 +173,9 @@ private def built (r : Reader) (root : String) (onDisk : List String) : IO Syste
     let own := dir / s!"build-{← ownName}"
     IO.FS.createDirAll own
     try
-      for (f, text) in source do IO.FS.writeFile (own / f) text
+      for (f, text) in source do
+        if let some folder := (own / f).parent then IO.FS.createDirAll folder
+        IO.FS.writeFile (own / f) text
       IO.eprintln s!"mitos: building the reader {r.name}, once"
       -- Inside of `lake`, this variable names the Lean of another project.
       discard <| sh r.build.1 r.build.2.toArray own.toString #[("ELAN_TOOLCHAIN", none)]
