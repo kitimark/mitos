@@ -1,0 +1,29 @@
+== .gitignore
+.lake/
+lake-manifest.json
+== A.lean
+def f : Nat := 1
+== case
+do: chmod +x t.sh && git add -A && git commit -q -m a
+do: echo 'def g : Nat := 1' >> A.lean
+ask: mitos run
+says: PASSED
+truth: lake build A; ./t.sh
+exit: 1
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+[[lean_lib]]
+name = "A"
+== lean-toolchain
+leanprover/lean4:v4.37.1
+== mitos.toml
+[[check]]
+run = "lake build"
+when = "push"
+[[check]]
+run = "lake build A; ./t.sh"
+when = "push"
+== t.sh
+#!/bin/sh
+exit 1

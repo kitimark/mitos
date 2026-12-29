@@ -1,0 +1,25 @@
+== .gitignore
+.lake/
+lake-manifest.json
+== A.lean
+structure S where
+  n : Nat
+== B.lean
+import A
+variable (n : Nat)
+example : n = n := rfl
+== case
+do: lake build
+ask: mitos uses S --in B.lean --use lean
+says: OPEN
+truth: sed -i /import/d B.lean && lean B.lean
+exit: 0
+== lakefile.toml
+name = "a"
+defaultTargets = ["A", "B"]
+[[lean_lib]]
+name = "A"
+[[lean_lib]]
+name = "B"
+== lean-toolchain
+leanprover/lean4:v4.37.1
