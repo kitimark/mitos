@@ -122,6 +122,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 		}
 	})
 	r.findBroken(pkgs)
+	r.forget()
 	r.each(func(p *packages.Package, node ast.Node, o types.Object) {
 		if d, ok := node.(*ast.FuncDecl); ok {
 			r.bodies[o.(*types.Func)] = body{p, d}
