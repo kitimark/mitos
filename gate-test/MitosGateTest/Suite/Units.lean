@@ -156,13 +156,6 @@ def effects (c : Checkout) : CheckM Unit := do
       shared.map (·, us.map fun _ => false) do
     expect s!"{path} is tracked" (c.paths.contains path)
     expectEq s!"which units keep their key after a change of {path}" (← changed c path us) want
-  expectEq "the run/ suites run after a change of the code that checks their record"
-    (← changed c "gate/MitosGate/SuitesRecord.lean" ["check/run", "check/gate-tests"]) [false, false]
-  for u in (units c.paths).filter (·.name == "check/run") do
-    let some i := input c.nodes.size (c.nodes[·]?) (unitName u.name) | expect "check/run has a key" false; continue
-    let held := (plan c.paths i).filterMap (·.path?)
-    expectEq "they depend on every file of run/ but this one"
-      (c.paths.filter fun p => p.startsWith "run/" && !held.contains p) ["run/README.md"]
 
 /-- Which changes make a suite run that `main`'s ledger holds a pass of. `Yaml.lean` is four imports below it. -/
 def skipping (ctx : Context) (c : Checkout) : CheckM Unit := do
@@ -247,12 +240,8 @@ def suite : Suite where
     ledger ctx
     endlessLink ctx
     cases ctx c
-    let run := ((units c.paths).find? (·.name == "check/run")).toList.flatMap (·.needs) |>.filterMap
-      fun | .command n => some n | _ => none
     let lanes ← IO.FS.readFile (ctx.root / ".github/scripts/ci-lane.sh")
     for u in building do expectContains s!"a lane runs {u} with only its files" lanes s!" in_unit {u} "
-    expectContains "the runner lane may run the commands of its row" lanes
-      s!"run-tests-0) {UnitView.commandsVar}={" ".intercalate run} run_tests ;;"
     effects c
     skipping ctx c
     let out ← Workspace.runGate ctx.root #["units", "report", ctx.root.toString, ctx.root.toString]

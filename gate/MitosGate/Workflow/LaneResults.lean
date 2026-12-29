@@ -36,11 +36,10 @@ structure Run where
 /-- The lanes of `ci.yml` that run the unit called `name`: one lane, or the shards of one family. -/
 def lanes (name : String) : List String :=
   match name with
-  | "check/core-contract" | "check/run-boundary" => ["core"]
+  | "check/core-contract" => ["core"]
   | "check/kernel" => ["kernel"]
   | "check/oracles" => ["eval"]
   | "check/gate-tests" => ["gate-tests-0"]
-  | "check/run" => ["run-tests-0"]
   | _ => match segments name with
     | "eval" :: "mutants" :: _ => ["eval-1"]
     | "eval" :: "fixtures" :: _ => ["eval"]

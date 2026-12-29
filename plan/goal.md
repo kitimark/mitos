@@ -14,7 +14,7 @@ This file keeps the project's end goal and tracks how far Mitos is from it. Each
 - **[Owner]** Design and implement [client-to-server tracing](#client-to-server-tracing)
   independently in Mitos. Keep the formal guarantees. Do not reuse CodeGraph code, indexes,
   hints or test fixtures.
-- **[Owner]** Adopt the [evidence snapshot architecture](../docs/architecture.md).
+- **[Owner]** Adopt the [evidence snapshot architecture](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md).
   Keep existing capabilities and formal guarantees. Backward compatibility is unnecessary.
 - **[Owner]** Deliver the [shared query contract, CLI and JSON](#application-interfaces)
   in Phase 4. Add MCP next and a local web explorer later.
@@ -50,23 +50,23 @@ Every answer names the repository, commit, path and byte span of each fact it re
 
 | Order | Interface | Outcome |
 |---|---|---|
-| [Phase 4](phase-4.md#shared-query-contract-cli-and-json) | [Shared query contract](../docs/architecture.md#shared-query-contract), CLI and JSON | Read a trace or dependency query at the terminal or consume its versioned result with `--json`. Both expose the same evidence and uncertainty. |
+| [Phase 4](phase-4.md#shared-query-contract-cli-and-json) | [Shared query contract](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#shared-query-contract), CLI and JSON | Read a trace or dependency query at the terminal or consume its versioned result with `--json`. Both expose the same evidence and uncertainty. |
 | Next | Model Context Protocol (MCP) | Let agents query the same snapshot and follow evidence through structured tool results. Reuse Phase 4's semantics and test cases. |
 | Later | Local web explorer | Browse repositories, follow a trace and inspect the source spans, assumptions and gaps behind each relationship using the same contract. |
 
 ## Where each piece stands
 
 The baseline is [5b4bcb62](https://github.com/kitimark/mitos/tree/5b4bcb6217ac9a82fdfb0c3626667870ec097433),
-before [Phase 4](phase-4.md). The last column is what `main` has with its work. The
+before [Phase 4](phase-4.md). The last column is what `main` had with its work. The commands that it names went with the old `mitos` (#1686). The
 [results](../reports/phase-4-results.md) measure it.
 
 | Capability | Baseline | With Phase 4 |
 |---|---|---|
-| Pinned scan and offline queries | `scan`, `providers`, `consumers`, `explain` and `verify` on saved graphs | The same questions, `graph` and the check against Git over one [evidence snapshot](../run/README.md#the-snapshot-format), each as text or JSON |
+| Pinned scan and offline queries | `scan`, `providers`, `consumers`, `explain` and `verify` on saved graphs | The same questions, `graph` and the check against Git over one [evidence snapshot](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/README.md#the-snapshot-format), each as text or JSON |
 | GoMod, GoImport, GoEnv and GhaUses | [Accepted plugins](../examples/acme/Plugins) | All four proved again on typed observations. They [match independent readers](../reports/phase-4-extractors.md) on every file of the 13 pins |
 | Go import links | Exact matches to module declarations | Exact matches stay, and a package has a kind of key of its own. An import below a module root is unresolved (#1318) |
-| File role and coverage | File selection and recorded skips | Each file has a [role](../run/README.md#file-roles-and-exclusions), test code answers no trace, and each answer names the gaps that reach it |
-| Call, contract, registration and definition | No end-to-end query | [`mitos trace`](../run/README.md#where-does-a-grpc-call-go) follows a client that is made and used in one block of one function. That is 17 of the 481 calls in production code of the pins. At each of the others the answer warns that a call may stand there, and at most of them it names the clients that the file imports (#1674) |
+| File role and coverage | File selection and recorded skips | Each file has a [role](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/README.md#file-roles-and-exclusions), test code answers no trace, and each answer names the gaps that reach it |
+| Call, contract, registration and definition | No end-to-end query | [`mitos trace`](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/README.md#where-does-a-grpc-call-go) follows a client that is made and used in one block of one function. That is 17 of the 481 calls in production code of the pins. At each of the others the answer warns that a call may stand there, and at most of them it names the clients that the file imports (#1674) |
 | Deployment | No extracted service bindings | One scoped YAML form with both ends anchored. No pinned repository has it |
 | Reverse impact | `ImpactCorrect` in the [core](../core/Mitos/Core/Spec/Rules.lean) | The same guarantee. `mitos impact` asks it of Lean imports alone. A command for the other relations and PR checks remain future work |
 | Lean source analysis | None | [LeanImport](../examples/acme/Plugins/LeanImport.lean) reads the imports of a file, and `mitos imports` says which files can provide each one in each Lake build context. `mitos impact` and `mitos path` follow them. Declarations and proofs are open (#1392) |
@@ -79,20 +79,20 @@ contract explains a resolver edit, a library upgrade and a change to an extracto
 obligation. Show the source behind each step and distinguish possible impact from
 a demonstrated failure.
 
-**[Repo]** The [architecture](../docs/architecture.md#lean-source-analysis) keeps
+**[Repo]** The [architecture](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#lean-source-analysis) keeps
 compiler diagnostics separate from admitted evidence. Use CLI text and JSON first.
 After Phase 4, test the same questions through MCP and compare agents with and
 without Mitos. Measure answer quality before claiming a productivity gain.
 
 ## Client-to-server tracing
 
-**[Repo]** The [trace design](../docs/architecture.md) starts at a call site. Show the operation, compatible handlers, the selected
+**[Repo]** The [trace design](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md) starts at a call site. Show the operation, compatible handlers, the selected
 environment's configured target and the source that supports each answer. Keep the
 candidates visible when the destination is unknown. Configuration cannot prove what ran.
 
 ### Phase 4
 
-**[Repo]** The [architecture](../docs/architecture.md) explains why two registrations,
+**[Repo]** The [architecture](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md) explains why two registrations,
 one shared definition and two conflicting targets must remain distinguishable.
 The [exit criteria](phase-4.md#exit-criteria) cover the first complete trace, missing
 evidence, conflicting bindings, occurrence coverage and exact retraction.

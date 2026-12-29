@@ -13,8 +13,7 @@ out, and nothing is `null`. A value with cases is an object whose first field is
 when no case carries data. Only the response itself tells its cases by the field `result` or `error`.
 Offsets and lengths count UTF-8 bytes.
 
-No proof can tell two names that are swapped everywhere, so the names here are to be read. The files
-in `run/RunTest/Query/` show them, but for the value `file`, which no answer has yet.
+No proof can tell two names that are swapped everywhere, so the names here are to be read.
 -/
 
 namespace Mitos.Query

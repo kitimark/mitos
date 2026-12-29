@@ -1,6 +1,6 @@
 # The query output on the 13 pinned repositories
 
-[#1366](https://github.com/kitimark/mitos/issues/1366) · [#1314](https://github.com/kitimark/mitos/issues/1314) · [#1375](https://github.com/kitimark/mitos/issues/1375) · [Architecture](../docs/architecture.md#shared-query-contract) · [#1379](https://github.com/kitimark/mitos/issues/1379) · [The queries](../run/README.md)
+[#1366](https://github.com/kitimark/mitos/issues/1366) · [#1314](https://github.com/kitimark/mitos/issues/1314) · [#1375](https://github.com/kitimark/mitos/issues/1375) · [Architecture](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#shared-query-contract) · [#1379](https://github.com/kitimark/mitos/issues/1379) · [The queries](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/README.md)
 
 A single comparison on 25 December 2026, with the build that retires `mitos-run`. It reads what `mitos` prints, as text
 and as JSON, with two Python scripts that share no code with Mitos, and compares both with the report of the evaluation, a join

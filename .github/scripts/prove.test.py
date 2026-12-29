@@ -177,7 +177,7 @@ class ProveTests(unittest.TestCase):
         gates = ["gate-tests-0"]
         cheats = ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"]
         for lanes in (["gate-tests-1"], gates * 2, gates + ["gate-tests-10"], cheats[:-1],
-                      ["run-tests-0"], ["lean-tests-0", "run-tests-0"], ["core-0"], ["other"]):
+                      ["run-tests-0"], ["lean-tests-0"], ["core-0"], ["other"]):
             with self.subTest(lanes=lanes):
                 self.bad(self.run_prove(f, {**ok, "SELECTED": json.dumps(lanes)}))
                 self.assertFalse(calls.exists())

@@ -6,7 +6,7 @@ public import Mitos.Impl.Rules.Resolve
 @[expose] public section
 
 /-! `Impl.Rules.edges` on the readings of the spec's examples. They sit apart from
-`Mitos.Proofs.Rules` so that `run/` does not load the examples (#595). -/
+`Mitos.Proofs.Rules` so that a program does not load the examples (#595). -/
 
 namespace Mitos.Proofs.Rules
 

@@ -1,6 +1,6 @@
 # Investigating Mitos with its own Lean sources
 
-[Goal](../plan/goal.md#lean-source-investigations) · [Pilot](../plan/phase-4.md#lean-source-pilot) · [Evidence rules](../docs/architecture.md#lean-source-analysis)
+[Goal](../plan/goal.md#lean-source-investigations) · [Pilot](../plan/phase-4.md#lean-source-pilot) · [Evidence rules](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#lean-source-analysis)
 
 The first study used [Mitos at d2a89df9](https://github.com/kitimark/mitos/tree/d2a89df941815ccc16dc913198a3c23cbed9bf1f),
 Lean 4.37.1 and the [runner's package pins](https://github.com/kitimark/mitos/blob/d2a89df941815ccc16dc913198a3c23cbed9bf1f/run/lake-manifest.json).

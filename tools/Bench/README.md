@@ -140,7 +140,7 @@ wrong result that both revisions give alike, with the reference
 counts, is therefore not detected here. The gate's own checks and the
 paired and pinned corpora cover correctness.
 
-The full counts follow the [file role policy](../../run/README.md#file-roles-and-exclusions).
+The full counts follow the [file role policy](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/README.md#file-roles-and-exclusions).
 A separate script, with its own copy of the policy, projected them from the reports of
 `d7f125b` and the pinned Git trees before the first scan with roles (#1315).
 The 359 `replace` lines in the `go.mod` files of those trees joined the facts

@@ -95,7 +95,7 @@ def cases : List (String × Edit × Option String) :=
     ("a lane is conditional", ed laneRun ("        if: false\n" ++ laneRun), scriptsMsg),
     ("a lane ignores the exit code", ed laneRun "        run: .github/scripts/ci-lane.sh \"$LANE\" || true\n", scriptsMsg),
     ("rules does nothing", ed "        run: .github/scripts/ci-lane.sh rules\n" "        run: true\n", scriptsMsg),
-    ("a step goes on after a failure", ed "      - name: Unpack runner inputs\n" "      - name: Unpack runner inputs\n        continue-on-error: true\n", hiddenMsg),
+    ("a step goes on after a failure", ed "      - name: Restore matching example build outputs from main\n" "      - name: Restore matching example build outputs from main\n        continue-on-error: true\n", hiddenMsg),
     ("a job goes on after a failure", inJob "scorecard-comment" "Continue-On-Error : true", hiddenMsg),
     ("a hook runs before each shell", after "\n  lane:\n" "      LAKE_NO_CACHE: '1'\n" "      LAKE_NO_CACHE: '1'\n      BASH_ENV: /tmp/hook\n", hiddenMsg),
     ("a job replaces the shell", inJob "lane" "defaults:\n      run:\n        shell: true {0}", hiddenMsg),

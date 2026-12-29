@@ -1,6 +1,6 @@
 module
 
-public import MitosGate.RunBoundary
+public import MitosGate.LakeToml
 public import MitosGateTest.Suite
 meta import MitosGateTest.Suite
 public import MitosGateTest.Workspace
@@ -17,7 +17,7 @@ deletes the key deletes the warning too. Each file is read with Lake's own TOML 
 
 namespace MitosGateTest.Suite.ModuleSystem
 
-open MitosGate.RunBoundary (Table Value lookup loadTable)
+open MitosGate.LakeToml (Table Value lookup loadTable)
 
 /-- The keys of a value that is a table, or of the tables in a value that is an array. -/
 def innerKeys : Value → List String
@@ -59,7 +59,7 @@ def fileProblem (path : System.FilePath) : IO (Option String) := do
 
 /-- The packages that must be among the tracked ones, so that an empty listing cannot pass. -/
 def known : List String :=
-  ["lakefile.toml", "core/lakefile.toml", "run/lakefile.toml", "examples/acme/lakefile.toml",
+  ["lakefile.toml", "core/lakefile.toml", "examples/acme/lakefile.toml",
     "eval/diff/lakefile.toml", "eval/mutants/lakefile.toml", "eval/score/lakefile.toml", "cli/lakefile.toml",
     "cli/proofs/lakefile.toml"]
 

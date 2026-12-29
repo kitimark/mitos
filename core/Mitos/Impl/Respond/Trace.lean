@@ -5,8 +5,7 @@ public import Mitos.Impl.Rules.Grpc
 
 @[expose] public section
 
-/-! The view of a trace that looks up the `go.mod` lines, for a snapshot with many. It is the view of the
-spec (`quick_eq` in `run/MitosRun/Answer.lean`). -/
+/-! The view of a trace that looks up the `go.mod` lines, for a snapshot with many. `trace-labels` answers with it. -/
 
 namespace Mitos.Impl.Respond
 

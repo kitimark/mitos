@@ -167,7 +167,7 @@ packages of the root `lake-manifest.json`, and every layer of the import table t
 definition or lemma to a new one.
 
 Libraries are for correctness of shipped code first and proof length second (the owner, 11 Dec 2026).
-Where a module in `core/`, `gate/`, `run/`, `eval/mutants/` or `examples/*/Models` decides something
+Where a module in `core/`, `gate/`, `eval/mutants/` or `examples/*/Models` decides something
 (a verdict, a plan, a schedule, a partition, a merge, a parse), the decision is a pure Lean function with a
 theorem that states its behaviour, proved against a library's model where one fits: `List` and
 `Multiset` lemmas for order and partition, `List.Pairwise` and `Relation` for chains and
@@ -227,7 +227,6 @@ in `lake build --wfail`.
 |---|---|---|
 | `lake build` | the gate and the core spec compile | any Lean file |
 | `lake test`, or one suite with `lake test -- --suite <Name>` | the suites in `gate-test/MitosGateTest/Suite/` and `tools/`; a new one needs a row in `gate/MitosGate/Workflow/Units.lean` | `gate/`, `gate-test/`, `tools/` |
-| `lake --dir run test` | the suites in `run/RunTest/` | `run/`, the JSON codec, the query or snapshot contract |
 | `lake exe mitos-gate imports` | each layer imports only what its row allows (`--policy` prints the table) | an import |
 | `lake exe mitos-gate manifests` | every workspace holds core's pins, and `Mitos.Core.Spec` reaches every spec module | `core/`, a pin, a `lake-manifest.json` |
 | `cd core && lake check` | no `sorry`, and only `propext`, `Quot.sound` and `Classical.choice` | `core/` |
@@ -248,9 +247,7 @@ The table is not the full list of what CI runs: `.github/scripts/ci-lane.sh`, th
 lane that `build` selected verifies, but for the units that the run skipped (Skipped units, below); `gate`, the only required check, reads `prove`. The nightly
 (`.github/workflows/nightly.yml`) adds the scorecard trend; the differential run, which refreshes
 each model corpus with its oracle (but `ProtoRpc` and `ToyRequire`, `eval/oracle/README.md`) and fails
-on any change, checks the go.mod pins online, runs
-`mitos scan` on the 13 pinned repositories, checks the 20 designated pairs with `scan-report`, scans
-again with `mitos verify --rescan` and re-reads every span with `run/check-evidence.sh`; mutation testing on the external kernels;
+on any change, and checks the go.mod pins online; mutation testing on the external kernels;
 and runs every lane on main, and ends red when that run does. Its `full` job starts with no built tree.
 The toolchain canary (`.github/workflows/canary.yml`) tries the next Lean once a day, so its failure
 does not turn the nightly red. After each merge and each nightly, `.github/workflows/unit-ledger.yml` records
@@ -276,7 +273,7 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
 - **What projection misses.** On a pull request a lane deletes the tracked files it does not read,
   so a new read of one fails. A read through Git's objects fails in a unit's view (below). In lane code
   outside a view it still succeeds, and no check on the pull request looks for one.
-- **Views.** Every lane but `run-tests-0` lists what each CI unit declares (`mitos-gate units plan`)
+- **Views.** Every lane lists what each CI unit declares (`mitos-gate units plan`)
   and runs each unit with only those files, and none of the checkout's Git objects
   (`gate/MitosGate/UnitView.lean`). Four suites ask about every tracked file and run in the whole
   checkout (`always` in `gate/MitosGate/Workflow/Units.lean`).
@@ -284,14 +281,11 @@ theorems and fixtures, and `.github/scripts/ci-lane.sh` runs it.
   `gate/MitosGate/Workflow/Units.lean`. To run the same way here, first run
   `.lake/build/bin/mitos-gate units plan`. To stop, remove `.lake/units`. A view separates local inputs.
   It does not prevent network access or reads outside the checkout.
-- **What the runner lane does not isolate.** `run-tests-0` has no checkout, only the files that
-  `.github/scripts/runner-inputs.sh` packs. That separates local inputs. It does not prevent
-  network access or replace the plugin sandbox.
 - **A change to the table** is a change under `gate/`: every lane but `kernel` runs, and the owner
   merges it.
 - **Skipped units.** On a pull request a CI unit does not run when `main` has a receipt for it. A unit is a suite of
-  `lake test`, the judging of a plugin, a cheat case, a mutant suite, a scorecard fixture, or as one each the `run/` suites, the
-  kernel replay, the core contract, the oracles, the `run/` boundary and the native gate tests. A receipt is a pass of the last 7 days with the same key, so nothing that
+  `lake test`, the judging of a plugin, a cheat case, a mutant suite, a scorecard fixture, or as one each the
+  kernel replay, the core contract, the oracles and the native gate tests. A receipt is a pass of the last 7 days with the same key, so nothing that
   it depends on changed (`plan/ci-cache.md`). Every plugin is still linted, and each
   cheat shard runs at least one case. The merged `cheat-logs` hold only the cases that ran, and `prove` lists the
   others. The
@@ -318,8 +312,7 @@ plugin's instance cannot change what an obligation means.
 
 `lake exe mitos-gate extract digest --workspace <dir>` prints each plugin's inputs digest: a
 SHA-256 of the plugin, each module that it reaches in `Plugins/`, every file under `Models/`, the core files a plugin reaches, core's manifest
-and the toolchain. A scan takes it at the start, writes it in the snapshot, uses it in the result cache
-key, and stops when a file changes before the scan ends. The digest names inputs. It does not show
+and the toolchain. The digest names inputs. It does not show
 that the plugin passed gates 2 to 7: only the `accept` lanes on the same commit do.
 
 ### The acceptance gate

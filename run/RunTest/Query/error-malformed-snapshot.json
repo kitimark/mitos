@@ -1,4 +1,0 @@
-{
-  "version": 1,
-  "error": {"code": "malformed_snapshot", "message": "The snapshot ends too early."}
-}

@@ -40,13 +40,13 @@ def runVerb (tmp : FilePath) (verb : String) (input : String) (rest : List Strin
   let result ← if ← outFile.pathExists then some <$> IO.FS.readFile outFile else pure none
   return (code, out, err, result)
 
-/-- The real pull-request projection runs before build packs the runner inputs.
+/-- The real pull-request projection runs before build.
 Project a scratch Git tree so this probe never deletes a file of the checkout. -/
 def projectBuild (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let tree := tmp / "source"
     let keep := ["tests/contracts/extract.json", "tests/contracts/run.jsonl",
-      "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod", "run/RunTest/mkfixtures.sh",
+      "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod",
       "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathClass.lean",
       "core/MitosProtocol/PathList.lean", "core/MitosProtocol/ByteSplit.lean",
       "tools/BenchTest/Suite/Compare.lean", "tools/PRTest/Suite/Land.lean",
@@ -73,12 +73,12 @@ def run (ctx : Context) : CheckM Unit := do
   projectBuild ctx
   IO.FS.withTempDir fun tmp => do
     let paths (ps : List String) : String := String.join (ps.map (· ++ "\x00"))
-    let shards := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]
+    let shards := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3"]
     for input in ["tools/TestSupport/Offline.lean"] do
       let (code, out, err, result) ← runVerb tmp "select" (paths [input]) shards
       expect s!"changing {input} reaches every test shard"
         (code == 0 && out.isEmpty && err.isEmpty &&
-          result == some "[\"lean-tests-0\",\"lean-tests-1\",\"lean-tests-2\",\"lean-tests-3\",\"run-tests-0\"]\n")
+          result == some "[\"lean-tests-0\",\"lean-tests-1\",\"lean-tests-2\",\"lean-tests-3\"]\n")
         s!"exit {code}, stdout {repr out}, stderr {repr err}, result {repr result}"
     let (code, out, err, result) ← runVerb tmp "select"
       (paths ["docs/process.md", "plan/phase-3.md"]) ["core", "eval", "gate-tests-0"]

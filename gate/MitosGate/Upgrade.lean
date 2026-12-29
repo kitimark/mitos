@@ -18,7 +18,7 @@ namespace MitosGate.Upgrade
 open Lean Lake.Toml
 open System (FilePath)
 
-def workspaces := ["core", ".", "examples/acme", "eval/score", "eval/mutants", "eval/diff", "run", "cli/proofs"]
+def workspaces := ["core", ".", "examples/acme", "eval/score", "eval/mutants", "eval/diff", "cli/proofs"]
 
 def file (ws name : String) := if ws == "." then name else ws ++ "/" ++ name
 

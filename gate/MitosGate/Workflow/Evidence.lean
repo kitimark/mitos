@@ -23,30 +23,27 @@ structure Jobs where
   matrix : String
   acceptShards : Nat
 
-/-- The two inventories are verified separately but selected together. -/
-def group (f : String) : String := if f == "run-tests" then "lean-tests" else f
-
 /-- A plan can use either layout, never a mix. The lane dispatcher checks the
 event-specific inventory before any job runs. -/
 def inventory (n : Nat) (xs : List String) : List String :=
   if xs.contains "accept" then ciLanes else prLanes n
 
-/-- Each selected name must exist and bring every member of its group with it. -/
+/-- Each selected name must exist and bring every member of its family with it. -/
 def valid (n : Nat) (xs : List String) : Bool :=
   decide xs.Nodup && xs.all fun x =>
     (inventory n xs).contains x && (inventory n xs).all fun y =>
-      group (family x) != group (family y) || xs.contains y
+      family x != family y || xs.contains y
 
 theorem valid_iff (n : Nat) (xs : List String) :
     valid n xs = true ↔ xs.Nodup ∧ ∀ x ∈ xs, x ∈ inventory n xs ∧
-      ∀ y ∈ inventory n xs, group (family x) = group (family y) → y ∈ xs := by
+      ∀ y ∈ inventory n xs, family x = family y → y ∈ xs := by
   simp [valid, List.all_eq_true, Classical.or_iff_not_imp_left]
 
 /-- An empty selection is explicit. A missing or invalid JSON value never becomes []. -/
 def decode (text : String) : Except String (List String) :=
   Lean.Json.parse text >>= Lean.fromJson?
 
-def families : List String := ["gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept"]
+def families : List String := ["gate-tests", "lean-tests", "cheat-shard", "accept"]
 
 /-- Serial acceptance (push and manual dispatch) still judges every plugin directly.
 Only PR acceptance has an additional receipt. -/
@@ -63,7 +60,7 @@ def plan (jobs : Jobs) (xs : List String) : Option (List String) :=
     some (required xs)
   else none
 
-/-- A receipt is a family name appended only after that verifier exits successfully, or, for `run-tests`,
+/-- A receipt is a family name appended only after that verifier exits successfully, or, for `gate-tests`,
 when the run skipped that unit by the base commit's choice.
 These are local outcomes, never input read out of the uploaded artifacts. -/
 def confirm (jobs : Jobs) (xs done : List String) : Bool :=
@@ -74,7 +71,7 @@ theorem confirm_iff (jobs : Jobs) (xs done : List String) :
       jobs.rules = "success" ∧ jobs.build = "success" ∧
       jobs.matrix = (if xs = [] then "skipped" else "success") ∧
       xs.Nodup ∧ (∀ x ∈ xs, x ∈ inventory jobs.acceptShards xs ∧
-        ∀ y ∈ inventory jobs.acceptShards xs, group (family x) = group (family y) → y ∈ xs) ∧
+        ∀ y ∈ inventory jobs.acceptShards xs, family x = family y → y ∈ xs) ∧
       required xs = done := by
   simp only [confirm, beq_iff_eq, plan]
   split <;> simp_all [valid_iff, and_assoc]

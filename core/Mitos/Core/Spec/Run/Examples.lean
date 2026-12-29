@@ -7,7 +7,7 @@ public import Mitos.Core.Spec.Observation.Examples
 
 /-! The examples of `Mitos.Core.Spec.Run`: readings, refused marks, and forged and moved observations.
 Those of a chain are in `Mitos.Core.Spec.Rules.Evidence.Examples`. They sit in their own modules so that
-what imports the run spec, such as `run/`, does not load them (#595). -/
+what imports the run spec does not load them (#595). -/
 
 namespace Mitos.Run.Examples
 

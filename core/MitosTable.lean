@@ -8,9 +8,8 @@ import all Init.Data.List.SplitOn.Basic
 
 /-!
 `core/MitosTable.lean`: the reader of the tab-separated table files that gate 7 (`MitosGate.Corpus`)
-and the runner (`MitosRun.Tables`) both read, in one place (#1118). It sits in core's package, as
-its own library outside the spec, because `run/` requires only `mitos-core`
-(`MitosGate.RunBoundary`) and the gate imports no `Mitos.*` module (`MitosGate.Imports`).
+and `eval/score` both read, in one place (#1118). It is a library of its own, because the gate imports
+no `Mitos.*` module (`MitosGate.Imports`).
 
 `table_eq_ok_iff` says what the reader accepts: a file is read as `rows` exactly when it is
 `render header rows`, byte for byte, with no row twice and every row `n` cells free of tabs and

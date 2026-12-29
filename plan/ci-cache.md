@@ -146,11 +146,10 @@ So the separate `mitos-judge` program of the first design is no longer needed.
 - **Files.** A unit runs in a view (`gate/MitosGate/UnitView.lean`): a folder with only its declared files,
   mounted over the checkout. It has a fresh Git history of those files, none of the checkout's Git objects,
   and what Lake built from only the modules it builds on. A read that nobody declared fails in the PR that
-  adds it. The four suites with no unit run in the whole checkout. `check/run` has no view: its lane has
-  no checkout, only the files that `runner-inputs.sh` packs and the build of this run.
+  adds it. The four suites with no unit run in the whole checkout.
 - **Imports.** The selector reads headers with Lean's own parser, not a pattern match.
 - **Order.** The base commit's code computes the keys, before any code of the PR runs.
-- **Proof of coverage.** `prove` requires, for every suite of `lake test`, every plugin, every cheat case, the native gate tests and the `run/` suites, a pass in this
+- **Proof of coverage.** `prove` requires, for every suite of `lake test`, every plugin, every cheat case and the native gate tests, a pass in this
   run or its name in the list that `units-report` chose by the receipts. For the other units it requires that their lane
   succeeded, which skips by the same list (Skipping).
 - **Any error** means that the unit runs.
@@ -200,9 +199,8 @@ receipt of a unit that failed since. A failure on `main` counts once an update o
   refuses it when it skipped another set.
 - **The cheat shards** split the cases that are left, by the same function in the runner and in `prove`. When fewer
   than three are left, some that could be skipped run too, so no shard is empty.
-- **The runner lane** still checks its inputs. The `run/` suites have one key, so they all run or none does.
 - **The lanes with no record.** `prove` knows the mutant suites, the fixtures, the kernel replay, the core contract,
-  the oracles and the `run/` boundary only by the result of their lane. The lane skips a unit by the same list that `prove` gets, and
+  and the oracles only by the result of their lane. The lane skips a unit by the same list that `prove` gets, and
   its log names each one. The native gate tests have a record, which `prove` does not ask for when they are skipped.
 - **The scorecard** scores every fixture or none, because the comment on the pull request compares it with `main`'s. With
   none scored, no comment is posted.
@@ -237,11 +235,10 @@ changed.
 |---|---|---|---|
 | Kernel replay (`lake check`) | 161 s | 28% | It exports core with the library code it uses and replays that as one file. Replaying single modules works, but it would trust the libraries and skip the sandbox, which is a weaker check |
 | `Packages` mutant suite | 283 s | 38% | One scenario on a copy of all of core |
-| `run/` suites | 150 s | 52% | They run the whole program end to end |
 | Go and Lean oracles | 140 s | 29% | Mostly Go, and one script |
 | `Gen` and `Refute` mutant suites | 57 s | 38% | They work on the whole proof set |
 | `Audits` and `Reachability` suites | 50 s | 62% | They ask about every module, so every module is an input |
-| `run-boundary`, native gate tests | 52 s | 38% | Each checks a whole folder |
+| Native gate tests | 22 s | 38% | They check a whole folder |
 
 Three kinds of check always run, and are cheap: `rules`, `build` and `prove`. So does the check that `prove` has a
 pass or a skip for each suite of `lake test`, plugin and cheat case. "Some mutant breaks every obligation" is a check of the mutant suite
@@ -321,7 +318,7 @@ Each is one PR or a few. All touch paths the owner merges.
    because it finds hidden dependencies.
 4. **Receipts in shadow mode.** Write the ledger on `main`, and compare runs with it. Built. The comparison goes on, and is
    counted at 100 PR runs and 7 nightlies, but stage 5 does not wait for it (Decisions, 5).
-5. **Skip on receipts,** suites first, then plugins, the `run/` suites and cheat cases, then
+5. **Skip on receipts,** suites first, then plugins and cheat cases, then
    mutants, scorecard fixtures and the other whole checks. Built. Then split `Extract`.
 
 Tests for stage 5, each of which must make the unit run or `prove` fail: one changed byte in an import

@@ -16,8 +16,6 @@ Two things keep an answer from being confirmed. A context that is not `closed` i
 `Incomplete` question (`incomplete`). An import that `Context.reasons` has something to say about is
 an open item (`unsettled`), because a chain that ends at the one known file does not show that
 another library maps the module to a file that is missing.
-
-`MitosRun.leanView` asks these questions of a snapshot's build contexts with the proved resolver (#1390).
 -/
 
 namespace Mitos.Rules.LeanImport

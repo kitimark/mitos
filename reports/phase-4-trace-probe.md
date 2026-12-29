@@ -1,6 +1,6 @@
 # The health probe of Kubernetes, traced
 
-[#1364](https://github.com/kitimark/mitos/issues/1364) · [Hand labels](../eval/oracle/trace/README.md#the-kubernetes-probe) · [`mitos trace`](../run/README.md#where-does-a-grpc-call-go)
+[#1364](https://github.com/kitimark/mitos/issues/1364) · [Hand labels](../eval/oracle/trace/README.md#the-kubernetes-probe) · [`mitos trace`](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/README.md#where-does-a-grpc-call-go)
 
 Kubernetes checks a pod over gRPC with one call: `client.Check` at `pkg/probe/grpc/grpc.go:103`. This follows that call with
 `mitos trace` and compares each answer with a reader of our own, which uses Go's type checker and shares no code with Mitos.
@@ -17,7 +17,7 @@ requires v1.82.1.
 | Repository | Commit |
 |---|---|
 | `kubernetes` | `c50e5395f1ae2d4a2c05f28fdcc38c0916cc1a32`, as in `run/repos.tsv` |
-| `grpc` | `ebd8f06a09426fbece97157c95c3917abff28f4e`, which [`releases-reviewed.tsv`](../run/releases-reviewed.tsv) gives as v1.82.1 |
+| `grpc` | `ebd8f06a09426fbece97157c95c3917abff28f4e`, which [`releases-reviewed.tsv`](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/releases-reviewed.tsv) gives as v1.82.1 |
 
 ## What the call gets
 

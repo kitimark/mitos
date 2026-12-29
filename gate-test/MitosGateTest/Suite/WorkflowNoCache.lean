@@ -240,8 +240,7 @@ def run (ctx : Context) : CheckM Unit := do
         ("accept-judge", ".lake/build/bin/mitos-gate accept --all --judge"),
         ("accept-ci-run", ".lake/build/bin/mitos-gate accept-ci run --shard 0/1 --jobs 5 out"),
         ("accept-lint-only", ".lake/build/bin/mitos-gate accept --all --lint-only"),
-        ("run-boundary", ".github/scripts/run-boundary.sh"),
-        ("test-run", "lake --dir run test -- --record-dir out"),
+        ("test-in-a-folder", "lake --dir cli test -- --record-dir out"),
         ("lane-script", ".github/scripts/ci-lane.sh core")] do
       mutate root tmp live name "extra.yml" (pure' fun _ => extraJob command)
         (.lines ["extra.yml/b/steps[0]: LAKE_NO_CACHE is None, want '1'"])

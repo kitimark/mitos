@@ -13,9 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# The last one is the one module of the pinned packages that run/ needs and nothing else here builds. The run-boundary
-# step sees the packages read-only.
-targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites +Cli.Basic:c.o)
+targets=(mitos-gate mitos-test MitosGateSuites BenchSuites PRSuites)
 gate_test_shards=1
 # Each shard needs a suite that always runs (`always` in gate/MitosGate/Workflow/Units.lean), or a run that skips
 # all others has an empty one, which fails.
@@ -25,7 +23,7 @@ accept_shards=1
 accept_jobs=5
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 
-lanes() { printf '%s\n' core kernel eval eval-1 cli gate-tests-0 lean-tests-{0..3} run-tests-0 cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core kernel eval eval-1 cli gate-tests-0 lean-tests-{0..3} cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -68,9 +66,6 @@ pack_tree() {
   tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/lake-tree.tar.zst" \
     --exclude=.lake/cheats --exclude=.lake/mutants .lake core/.lake
   ls -l "$RUNNER_TEMP/lake-tree.tar.zst"
-  if [ -f "$RUNNER_TEMP/selected-lanes.json" ] && jq -e 'index("run-tests-0") != null' "$RUNNER_TEMP/selected-lanes.json" >/dev/null; then
-    .github/scripts/runner-inputs.sh pack
-  fi
 }
 
 handover_is_complete() { lake build --no-build "${targets[@]}"; }
@@ -125,8 +120,8 @@ selected_lanes() {
     select(length == ([.[]] | unique | length) and
       (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ([range($n) | "accept-\(.)"] | sort)) and
       (map(select(test("^eval(-|$)"))) | sort | . == [] or . == ["eval", "eval-1"]) and
-      (map(select(test("^(lean|run)-tests(-|$)"))) | sort |
-        . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]))'
+      (map(select(test("^lean-tests(-|$)"))) | sort |
+        . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3"]))'
 }
 
 # Independent preflight. A failed or missing job must stop prove before it unpacks a binary.
@@ -155,7 +150,7 @@ shard_dirs() {
   done
 }
 
-# Only a successful verifier call produces a receipt, or the skip of check/gate-tests or check/run. The gate checks their exact order and set.
+# Only a successful verifier call produces a receipt, or the skip of check/gate-tests. The gate checks their exact order and set.
 verify_selected() {
   local fams dirs skip
   local -a jobs=("$RULES" "$BUILD" "$LANES" "$SELECTED" --accept-shards "$accept_shards") verified=()
@@ -174,14 +169,6 @@ verify_selected() {
     mapfile -t skip < <(skips gate-test/ tools/)
     gate-bin/mitos-gate suites verify --prefix lean-tests --job "lane=$LANES" --shards "$lean_test_shards" "${skip[@]}" "${dirs[@]}"
     verified+=(lean-tests)
-  fi
-  if grep -qxF run-tests <<< "$fams"; then
-    if skipped check/run; then
-      not_run check/run
-    else
-      gate-bin/mitos-gate suites verify --prefix run-tests --job "lane=$LANES" --shards 1 run-test-logs/run-tests-0
-    fi
-    verified+=(run-tests)
   fi
   if grep -qxF cheat-shard <<< "$fams"; then
     mapfile -t dirs < <(shard_dirs shards cheat-shard "$cheat_shards")
@@ -204,10 +191,6 @@ diff_runner() {
 
 oracle_test() {
   in_unit check/oracles .github/scripts/oracles.sh oracle
-}
-
-lean_imports() {
-  in_unit check/oracles .github/scripts/oracles.sh lean-imports
 }
 
 trace_labels() {
@@ -301,7 +284,6 @@ rules() {
   step "Every lane is listed, runs its checks and fails when one of them fails" .github/scripts/ci-lane.test.sh
   step "No tracked file lies under a .lake directory" .github/scripts/no-tracked-lake.sh
   step "A force-added file under .lake fails that check" .github/scripts/no-tracked-lake.test.sh
-  step "shellcheck over the shell scripts under run/" .github/scripts/run-shellcheck.sh
   step "actionlint over the workflow files" .github/scripts/actionlint.sh
 }
 
@@ -323,7 +305,6 @@ core() {
   step "The Lean bump replays every fixture on the gate's planner, when an upgrade file changed" .github/scripts/bump-lean.test.sh --planner --if-changed
   step "Core builds with no warning" lake --dir core build --wfail
   step "Core implementation proves the approved Challenge" in_unit check/core-contract .lake/build/bin/mitos-gate core --paranoid
-  step "run/ requires only core, it builds with examples/ moved aside, and each executable root has a public main" in_unit check/run-boundary .github/scripts/run-boundary.sh
 }
 
 # Its own lane, so that a pull request that leaves core, the pins and .github/ alone skips it: the
@@ -350,7 +331,6 @@ eval_lane() {
   step "eval/diff builds, its go.mod pins match the fetched GoMod files, and its lake test passes, with mitos-diff --refresh on the pinned Go" diff_runner
   step "The Go and Lean oracles pass eval/oracle/test.sh with the pinned Go and the vendored L4YAML: refresh.sh writes and checks a corpus, and every planted mutant is caught" oracle_test
   step "Scorecard on every fixture (precision and recall per edge type against hand labels)" scorecard
-  step "The Lean import reader, its Lake provider rule and the admitted relation match the hand labels of eval/oracle/leanimport, and mitos impact and mitos path those of eval/oracle/leanimpact" lean_imports
   step "The rules of a gRPC trace answer every case of eval/oracle/trace as its hand labels do, but for the listed differences, and no answer is falsely unique" trace_labels
 }
 
@@ -379,11 +359,6 @@ lean_tests() {
   local -a skip
   mapfile -t skip < <(skips gate-test/ tools/)
   step "Lean test shard $1 of $lean_test_shards (lake test)" lake test -- --jobs 4 --shard "$1/$lean_test_shards" "${skip[@]}" --record-dir "$out"
-}
-
-run_tests() {
-  if skipped check/run; then not_run check/run; return; fi
-  step "The run/ suites (lake --dir run test)" lake --dir run test -- --record-dir "$out"
 }
 
 cheat_shard() {
@@ -423,20 +398,15 @@ case $lane in
   *)
     grep -qxF -- "$lane" <<<"$(event_lanes)" || usage
     out=${RUNNER_TEMP:?}/out
-    if [ "$lane" = run-tests-0 ]; then
-      step "Check the runner inputs and absence of a source checkout" .github/scripts/runner-inputs.sh check
-    elif [ "$lane" = kernel ]; then
+    if [ "$lane" = kernel ]; then
       step "On a pull request, delete the files this lane does not read" project "$lane"
     else
       step "On a pull request, delete the files this lane does not read" project "$lane"
       step "The handed-over tree is complete, so this lane compiles none of it" handover_is_complete
     fi
     # The runners of the suites, the cheat cases and the plugins give each unit only its files once this
-    # list is there. The runner lane has no checkout, only the inputs of runner-inputs.sh, and names the
-    # command of the gate that its unit declares.
-    if [ "$lane" != run-tests-0 ]; then
-      step "List the files that each CI unit declares" .lake/build/bin/mitos-gate units plan
-    fi
+    # list is there.
+    step "List the files that each CI unit declares" .lake/build/bin/mitos-gate units plan
     case $lane in
       core) core ;;
       kernel) kernel ;;
@@ -445,7 +415,6 @@ case $lane in
       cli) cli ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
-      run-tests-0) MITOS_UNIT_COMMANDS=extract run_tests ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;
       accept) accept ;;
       accept-*) accept_pr "${lane#accept-}" ;;

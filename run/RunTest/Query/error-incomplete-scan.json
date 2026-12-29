@@ -1,4 +1,0 @@
-{
-  "version": 1,
-  "error": {"code": "incomplete_scan", "message": "No extractor looked for go.env-read."}
-}

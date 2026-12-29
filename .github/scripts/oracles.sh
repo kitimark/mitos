@@ -18,16 +18,9 @@ case ${1:-} in
     .github/scripts/install-go.sh
     PATH="$go_bin:$PATH" eval/oracle/test.sh
     ;;
-  lean-imports)
-    eval/oracle/trace/fetch-pins.sh "$PWD"/eval/oracle/{leanimport,leanimpact}/testdata/mitos
-    lake --dir eval/score exe lean-imports compare eval/oracle/leanimport/testdata/{headers,workspace,mitos}
-    lake --dir eval/score exe lean-imports admitted eval/oracle/leanimport/testdata/{headers,workspace,mitos}
-    lake --dir eval/score exe lean-imports impact eval/oracle/leanimpact/testdata/{workspace,mitos}
-    lake --dir eval/score exe lean-imports differential
-    ;;
   trace-labels)
     eval/oracle/trace/fetch-pins.sh
     lake --dir eval/score exe trace-labels
     ;;
-  *) echo "usage: oracles.sh diff | oracle | lean-imports | trace-labels" >&2; exit 2 ;;
+  *) echo "usage: oracles.sh diff | oracle | trace-labels" >&2; exit 2 ;;
 esac

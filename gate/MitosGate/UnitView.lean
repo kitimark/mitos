@@ -66,8 +66,8 @@ theorem Item.parse_render (i : Item) : parse i.render = some i := by
 /-- The Lake packages here, each with the source folders of its own libraries. -/
 def packages : List (String × List String) :=
   [ (".", ["gate", "gate/vendor/l4yaml", "gate-test", "tools"]), ("core", ["core"]),
-    ("examples/acme", ["examples/acme"]), ("run", ["run"]), ("eval/mutants", ["eval/mutants"]),
-    ("eval/score", ["eval/score", "run"]), ("eval/diff", ["eval/diff"]) ]
+    ("examples/acme", ["examples/acme"]), ("eval/mutants", ["eval/mutants"]),
+    ("eval/score", ["eval/score"]), ("eval/diff", ["eval/diff"]) ]
 
 /-- Where Lake may have put what it built from the module at `path`: a package, and the module's file
 below each of `buildDirs` of the package, without its extension. -/
@@ -80,7 +80,7 @@ def outputs (path : String) : List (String × String) :=
 def buildDirs : List String := [".lake/build/lib/lean", ".lake/build/ir"]
 
 #guard outputs "gate/MitosGate/Util.lean" == [(".", "MitosGate/Util")]
-#guard outputs "run/MitosRun.lean" == [("run", "MitosRun"), ("eval/score", "MitosRun")]
+#guard outputs "eval/score/Score/Chain.lean" == [("eval/score", "Score/Chain")]
 #guard outputs "gate/Main.lean" == [(".", "Main")]
 #guard outputs "core/lakefile.toml" == []
 
@@ -98,9 +98,9 @@ def permits (allowed : Option String) (args : List String) : Bool :=
 #guard !permits (some "accept lint") ["core"] && !permits (some "") ["core"]
 
 /-- What a view shows of the checkout beside its own files, read-only: the pinned packages and the
-programs that Lake linked. No unit with a view runs the programs of `run/`, and `check/run-boundary` removes them. -/
+programs that Lake linked. -/
 def shown : List String :=
-  "core/.lake/packages" :: (packages.filter (·.1 != "run")).map (·.1 ++ "/.lake/build/bin")
+  "core/.lake/packages" :: packages.map (·.1 ++ "/.lake/build/bin")
 
 /-- What a view shares with the checkout and may write: the builds of core for judging, each stored
 under the digest of what it was built from. -/

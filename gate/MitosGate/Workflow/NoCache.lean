@@ -90,7 +90,7 @@ def cheatsCall (cs : List Char) : Bool :=
 
 /-- The alternatives of `LAKE_STEP_RE` that name a script. -/
 def stepScripts : List String :=
-  ["bump-lean.sh", "run-boundary.sh", "app-token.test.sh", "ci-lane.sh"]
+  ["bump-lean.sh", "app-token.test.sh", "ci-lane.sh"]
 
 /-- The old `LAKE_STEP_RE`: the text of a step that runs Lake. -/
 def isLakeStep (s : String) : Bool :=

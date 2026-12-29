@@ -204,10 +204,9 @@ def standalone : String := "eval/diff"
 
 /-- The workspaces whose manifests `manifests` compares with core's. They come from the upgrade
 planner's list, which `bump-lean.sh` holds to the tracked manifests, so a workspace added there is
-compared here too. `manifestStatus` compares the root, and `mitos-gate run-boundary` compares `run`,
-with every other field of its entries. -/
+compared here too. `manifestStatus` compares the root. -/
 def dependents : List String :=
-  Upgrade.workspaces.filter (!["core", ".", "run", standalone].contains ·)
+  Upgrade.workspaces.filter (!["core", ".", standalone].contains ·)
 
 /-- How the manifest called `which` differs from core's Git pins and from the checkout's folders. -/
 def manifestProblems (which : String) (core : List GitPin) (pins : Pins) : List String :=

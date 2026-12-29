@@ -17,12 +17,12 @@ namespace MitosGateTest.Suite.WorkflowEvidence
 open MitosGate.Workflow.Evidence
 
 def gates := ["gate-tests-0"]
-def tests := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0"]
+def tests := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3"]
 def cheats := ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"]
 
 def groups : List (List String × List String) := [
   (["core"], []), (["kernel"], []), (["eval", "eval-1"], []), (["cli"], []), (gates, ["gate-tests"]),
-  (tests, ["lean-tests", "run-tests"]), (cheats, ["cheat-shard"]), (["accept"], [])]
+  (tests, ["lean-tests"]), (cheats, ["cheat-shard"]), (["accept"], [])]
 
 def combinations := groups.foldr (fun g rest =>
   rest ++ rest.map fun p => (g.1 ++ p.1, g.2 ++ p.2)) [([], [])]
@@ -78,18 +78,18 @@ def run (ctx : Context) : CheckM Unit := do
            shards.all fun x => !confirm jobs (prJobs.erase x) (fs ++ ["accept"]))
   let all := (Lean.toJson inventory).compress
   let request := ["success", "success", "success", all, "--accept-shards", "1"]
-  let results := ["gate-tests", "lean-tests", "run-tests", "cheat-shard"]
+  let results := ["gate-tests", "lean-tests", "cheat-shard"]
   checkCli ctx "every family, in order" ("plan" :: request) 0
-    "gate-tests\nlean-tests\nrun-tests\ncheat-shard\n"
+    "gate-tests\nlean-tests\ncheat-shard\n"
   let prRequest := ["success", "success", "success", (Lean.toJson pr).compress, "--accept-shards", toString count]
   checkCli ctx "full PR receipts" ("plan" :: prRequest) 0
-    "gate-tests\nlean-tests\nrun-tests\ncheat-shard\naccept\n"
+    "gate-tests\nlean-tests\ncheat-shard\naccept\n"
   checkCli ctx "missing acceptance verification" ("confirm" :: prRequest ++ results) 1
   checkCli ctx "full inventory verified" ("confirm" :: prRequest ++ results ++ ["accept"]) 0
-  checkCli ctx "four successful calls" ("confirm" :: request ++ results) 0
+  checkCli ctx "three successful calls" ("confirm" :: request ++ results) 0
   checkCli ctx "wrong order" ("confirm" :: request ++ results.reverse) 1
   checkCli ctx "extra verification" ("confirm" :: request ++ results ++ ["eval"]) 1
-  checkCli ctx "missing runner verification" ("confirm" :: request ++ results.erase "run-tests") 1
+  checkCli ctx "missing suite verification" ("confirm" :: request ++ results.erase "lean-tests") 1
   for n in ["0", "01", "-1", "257"] do
     checkCli ctx s!"invalid shard count {n}"
       ["plan", "success", "success", "success", all, "--accept-shards", n] 2
@@ -101,7 +101,7 @@ def run (ctx : Context) : CheckM Unit := do
   for bad in ["", "[]", "[] []", "null", "{}", "[42]", "[[\"core\"]]", "[\"core\"] null",
               "[\"accept-0\",\"accept-1\"]", "[\"accept-1\"]", "[\"accept-0\",\"accept-1\",\"accept\"]",
               "[\"core\",\"core\"]", "[\"core-0\"]", "[\"gate-tests-10\"]",
-              "[\"gate-tests-1\"]", "[\"cheat-shard-0\"]", "[\"lean-tests-0\",\"run-tests-0\"]",
+              "[\"gate-tests-1\"]", "[\"cheat-shard-0\"]", "[\"lean-tests-0\"]", "[\"run-tests-0\"]",
               "[\"eval\"]", "[\"eval-1\"]", "[\"eval-1\",\"eval-2\"]", "[\"eval\",\"eval-1\",\"eval-2\"]", "[\"eval\",\"eval\"]",
               "[\"core\\n::error::x\"]", "[\"new-lane-0\"]"] do
     checkCli ctx s!"refuse {repr bad}" ["plan", "success", "success", "success", bad, "--accept-shards", "1"] 1

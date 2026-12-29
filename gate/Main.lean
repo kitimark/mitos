@@ -53,15 +53,6 @@ def usage : String := s!"usage:
   mitos-gate built-scan <module>                 gate 2's built check reader: import <module> from
                                                  LEAN_PATH and print what its build holds as one
                                                  JSON line (the gate runs it in a sandbox)
-  mitos-gate run-boundary [--built]              from the root of the tree: run/ holds no link and no
-                                                 lakefile.lean, keeps the root toolchain, Git tracks no
-                                                 file under run/.lake, run/lakefile.toml (read as Lake
-                                                 reads it) fits the closed schema and requires only
-                                                 core, and run/lake-manifest.json lists only core and
-                                                 core's git pins; with --built, after lake --dir run
-                                                 build, each lean_exe root's C file defines _lean_main.
-                                                 .github/scripts/run-boundary.sh runs both around the
-                                                 build with examples/ moved aside
   mitos-gate sandbox author [--scratch <dir>] accept --workspace <dir> [accept options...]
                                                  run accept under the sandbox's author policy, as
                                                  lake exe mitos-gate sandbox author ... from the
@@ -201,7 +192,6 @@ def cli (args : List String) : IO UInt32 := do
         return 2
       Accept.runAccept c BuiltScan.check Corpus.gate
   | "built-scan" :: rest => BuiltScan.readerMain rest
-  | "run-boundary" :: rest => RunBoundary.cli rest usage
   | "sandbox" :: rest => SandboxCli.run rest
   | "extract" :: rest => Worker.cli rest usage
   | "cheats" :: rest => CheatsRun.cli rest usage

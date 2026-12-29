@@ -130,7 +130,7 @@ theorem small_findings {fs : List Finding} (h : Low (fs.flatMap Finding.refs))
   small_map fun f hf => small_finding (fun i hi => h i (List.mem_flatMap.2 ⟨f, hf, hi⟩))
     fun i hi => hg i (List.mem_flatMap.2 ⟨f, hf, hi⟩)
 
-/-- `respond` gives no answer about imports, and `MitosRun.Answer` prints one only when it fits. -/
+/-- `respond` gives no answer about imports. -/
 theorem small_body {b : Body} (hi : ∀ x, b ≠ .imports x) (h : Low b.refs) (hg : Low (positions b))
     (hu : unlisted b ≤ maxNumber) : Small (jBody b) := by
   have deps {d : Dependencies} (h : Low d.refs) (hg : Low (d.findings.flatMap (·.gaps))) :

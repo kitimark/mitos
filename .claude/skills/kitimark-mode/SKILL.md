@@ -94,7 +94,7 @@ This section is in `references/stacks.md`.
 ## Lean first
 
 - A new decision (a verdict, a plan, a schedule, a partition, a merge, a parse) in `core/`, `gate/`,
-  `run/`, `eval/mutants/` or a model is a pure Lean function with a theorem or a property test, proved
+  `eval/mutants/` or a model is a pure Lean function with a theorem or a property test, proved
   against a library's model where one fits (`docs/process.md`, Libraries). The IO driver around it
   stays thin. Elsewhere, such as `tools/`, `eval/score/` and scripts, an ordinary test is enough.
 - When you are stuck on a proof, follow the escalation order in `docs/process.md`. If the statement
