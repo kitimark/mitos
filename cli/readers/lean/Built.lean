@@ -40,15 +40,27 @@ def traced (trace : Json) : Option (String × String) := do
     let .arr #[.str p, .str h] := i | none
     if p.endsWith ".lean" then some (p, h) else none
 
+/-- The file that a trace is about. It has the whole path, and the build can come from a folder of another place. So this is the file
+with this path, or else the one with the longest path that `path` ends with. -/
+def builtFrom (root path : String) (files : List String) : Option String :=
+  (files.find? fun f => s!"{root}/{f}" == path).orElse fun _ =>
+    (files.filter fun f => path.endsWith s!"/{f}").foldl (init := none) fun best f => if best.any (·.length ≥ f.length) then best else some f
+
+#guard builtFrom "/r" "/r/sub/Lone.lean" ["Lone.lean", "sub/Lone.lean"] == some "sub/Lone.lean"
+#guard builtFrom "/r" "/r/sub/Lone.lean" ["Lone.lean"] == some "Lone.lean"
+#guard builtFrom "/x/sub" "/x/sub/Lone.lean" ["sub/Lone.lean", "Lone.lean"] == some "Lone.lean"
+#guard builtFrom "/r" "/ci/sub/Lone.lean" ["Lone.lean", "sub/Lone.lean"] == some "sub/Lone.lean"
+
 /-- The compiled files that Lake made from `rel`, a path below its package. The source folder of a library is not
-known, so each end of the path is tried, and the trace says whether it is the right one. -/
-def compiled (package rel : String) : IO (Option (String × String)) := do
+known, so each end of the path is tried, and the trace says whether it is the right one. `files` are all of the project. -/
+def compiled (root package rel : String) (files : List String) : IO (Option (String × String)) := do
+  let full := if package == "" then rel else s!"{package}/{rel}"
   let mut parts := rel.splitOn "/"
   while !parts.isEmpty do
-    let base := s!"{package}/.lake/build/lib/lean/{((("/".intercalate parts).dropEnd 5).copy)}"
+    let base := s!"{root}/{if package == "" then "" else package ++ "/"}.lake/build/lib/lean/{((("/".intercalate parts).dropEnd 5).copy)}"
     if ← System.FilePath.pathExists (base ++ ".trace") then
       if let some (p, h) := (Json.parse (← IO.FS.readFile (base ++ ".trace"))).toOption.bind traced then
-        if p.endsWith ("/" ++ rel) then return some (base, h)
+        if builtFrom root p files == some full then return some (base, h)
     parts := parts.tail
   return none
 
@@ -62,10 +74,10 @@ def textHash (text : String) : String :=
 def packageOf (packages : List String) (path : String) : Option String :=
   packages.find? fun p => p == "" || path.startsWith (p ++ "/")
 
-def load (root : String) (packages : List String) (path : String) : IO (Except String Read) := do
+def load (root : String) (packages files : List String) (path : String) : IO (Except String Read) := do
   let some package := packageOf packages path | return .error "is not built"
-  let (dir, rel) := if package == "" then (root, path) else (s!"{root}/{package}", (path.drop (package.length + 1)).copy)
-  let some (base, h) ← compiled dir rel | return .error "is not built"
+  let rel := if package == "" then path else (path.drop (package.length + 1)).copy
+  let some (base, h) ← compiled root package rel files | return .error "is not built"
   try
     let parts ← [".olean", ".olean.server", ".olean.private"].filterMapM fun e => do
       let f := System.FilePath.mk (base ++ e)

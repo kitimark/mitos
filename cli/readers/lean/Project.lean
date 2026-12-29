@@ -22,10 +22,14 @@ where
       | .anonymous => none
 
 /-- Lean keeps a `match`, a case split or a proof as a definition of its own, named after the first declaration that needs
-it. Another one with the same `match` uses it again, and that is no use of the first. -/
+it. Another one with the same `match` uses it again, and that is no use of the first. The same holds for what Lean proves about such a
+part, as `f.match_1.eq_1`. -/
 def isShared : Name → Bool
-  | .str _ s => ["match_", "_sparseCasesOn_", "_proof_"].any fun k => s.startsWith k && (s.drop k.length).all fun c => c.isDigit || c == '_'
-  | _ => false
+  | .str p s => (["match_", "_sparseCasesOn_", "_proof_"].any fun k => s.startsWith k && (s.drop k.length).all fun c => c.isDigit || c == '_') || isShared p
+  | .num p _ => isShared p
+  | .anonymous => false
+
+#guard isShared `f._sparseCasesOn_1.else_eq && isShared `f.match_1.eq_1 && isShared `f.match_1 && !isShared `f.eq_1 && !isShared `f.matched
 
 /-- All that was read, and which name is where. Each file has a number, and those that were read come first. -/
 structure Project where
@@ -68,16 +72,18 @@ def writtenIn (reads : Array Read) : Written := Id.run do
 def Project.load (root : String) : IO Project := do
   let list ← run root "git" #["ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.lean", "lakefile.toml", "*/lakefile.toml"]
   let files := ((list.splitOn "\x00").filter (· != "")).eraseDups
-  let files := files ++ (← ignored root files)
+  -- Git lists one too that was deleted and not yet committed.
+  let files ← (files ++ (← ignored root files)).filterM fun f => System.FilePath.pathExists s!"{root}/{f}"
   let isLake (f : String) := f == "lakefile.toml" || f == "lakefile.lean" || f.endsWith "/lakefile.toml" || f.endsWith "/lakefile.lean"
   let folder (f : String) := "/".intercalate (f.splitOn "/").dropLast
   -- The nearest package comes first.
   let packages := ((files.filter isLake).map folder).eraseDups.mergeSort fun a b => a.length ≥ b.length
+  let whole := (← IO.FS.realPath root).toString
   let mut reads := #[]
   let mut bad := #[]
   for f in files do
     unless isLake f do
-      match ← (_root_.load root packages f : IO _) with
+      match ← (_root_.load whole packages files f : IO _) with
       | .ok r => reads := reads.push r
       | .error e => bad := bad.push (f, e)
   let header (f : String) := headerOf s!"{root}/{f}"
