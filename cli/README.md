@@ -218,8 +218,30 @@ start the whole server in its own process. So the text shows the nearest operati
 first step to them, and `--all` shows them too. In grpc-go some of the width comes from interfaces that many types fit, such as
 `error`: a call through one leads to each of them.
 
-`uses` means that one function names another. A function that is stored in one place and called in another is found where it is
-stored. Tests are not read, nor code for another system than the one it runs on, nor the inside of dependencies.
+**A function that is kept somewhere and called there is followed.** A field (`backend.backend.fsyncDir`), a variable of a package and a
+parameter (`cli.RetryUntilSucceed(action)`) have a name in the answer, and `can-be` leads from it to each function that is put there
+anywhere in the repository. A function without a name has the name of the one around it with a number: `New.func1`. The values of one
+field are one set, whatever the struct and the order. So an answer can name a function that is never there at that moment.
+
+| Where a function goes | What the answer has |
+|---|---|
+| A local variable, a result, a slice, a map, a channel, a pointer, a struct, generic code | What is put there |
+| An interface value: `x.(func())` | Each function of that type that becomes an interface value: `any.(func())` |
+| Code outside of the repository, and back: `atomic.Pointer`, a field of `http.Server` | Each function of that type that the same module, or package of Go, was given: `given/net/http.(func(net.Conn, net/http.ConnState))` |
+| A function of your own whose calls an extension reads | Nothing more than the caller. The extension says where it goes, as with a handler of a topic |
+| `reflect.Value.Call`, or a pointer from `unsafe` | The answer is open. `--back` is open too, but not for a function that is only ever called by its name |
+
+It was compared with VTA on the server, etcdctl and the test tools of etcd and on Argo CD: 4,300 pairs of a caller and a function
+that it calls through a value. The links lack 190 of them. There VTA takes all slices, or all results, of one type for one, and the
+code puts the function somewhere else. No question about 99 operations became open. Half of them reach at least 1.3 times as much as
+before in etcd, and 1.4 times in Argo CD. The widest reach 3,123 and 6,478 names, because an interceptor of gRPC can call every handler.
+
+If a package does not compile, a function that it keeps in a field of another package can be missing. Then each place that it can fill
+has a hole, and each function that calls what is there.
+
+**Not seen, and the answer does not say so:** what code outside of the repository calls later. `mux.HandleFunc("/", f)` leads to `f` from
+the function that has this line, and not from the one that starts the server. The inside of dependencies is not read, nor are tests,
+nor code for another system than the one it runs on.
 
 ## What it does not do
 
