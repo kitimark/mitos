@@ -103,11 +103,34 @@ def runs : Suite where
       r.says ["[passed] ./night.sh", "[passed] ./one.sh", "[passed] ./two.sh", "PASSED on exactly these files: 3 of 3."]
       expectEq "one at a time, in this order" (← ran p) ["night", "one", "two"]
       expect "a pass is one line" ((r.out.splitOn "\n").length ≤ 5) r.show
-      let r ← p.run ["run"]; r.code? 0 "again"; r.says ["[passed] ./one.sh  (before, on these files)"]
+      let r ← p.run ["run"]; r.code? 0 "again"; r.says ["[passed] ./one.sh  (before, on these files, apart from what Git ignores)"]
       expectEq "nothing ran twice" (← ran p) ["night", "one", "two"]
       p.write "b.txt" "changed too\n"
       (← p.run ["run"]).code? 0 "after an edit"
       expectEq "an edit makes each pass old" (← ran p).length 6
+    case_ p "an edit of the same size in the second of the last `git add`" do
+      p.write "same.sh" "exit 0\n"; p.commit
+      -- Until the index is older than this second, so that the pass is kept with a tree that Git is sure of.
+      IO.sleep 1100
+      (← p.run ["run", "bash same.sh"]).code? 0
+      -- Both writes and the `git add` between them have to be in one second.
+      discard <| must p.dir "bash" #["-c", "while :; do a=$(date +%s); touch same.sh; git add -A; echo 'exit 1' > same.sh; [ $(date +%s) = $a ] && break; echo 'exit 0' > same.sh; done"]
+      IO.sleep 1100
+      let r ← p.run ["run", "bash same.sh"]; r.code? 1; r.silent "PASSED"
+      expectEq "the real index is as it was" (← p.git #["diff", "--name-only"]) "same.sh\n"
+      expectEq "nothing is left next to it" ((← (p.dir / ".git").readDir).toList.map (·.fileName) |>.filter (·.startsWith "index")) ["index"]
+    case_ p "a command of two lines is no pass of the first one" do
+      (← p.run ["run", "./bad.sh\ntrue"]).code? 0
+      let r ← p.run ["run", "./bad.sh"]; r.code? 1; r.silent "PASSED"
+    case_ p "a change in a submodule" do
+      let lib := s!"{p.dir}/.git/lib"
+      discard <| must p.dir "bash" #["-c", s!"git init -q '{lib}' && cd '{lib}' && echo 1 > x && git add x && git -c user.name=t -c user.email=t@example.invalid commit -qm x"]
+      discard <| p.git #["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub"]
+      (← p.run ["run", "grep -q 1 sub/x"]).code? 0
+      (← p.run ["run", "grep -q 1 sub/x"]).says ["(before, on these files"]
+      p.write "sub/x" "2\n"
+      let r ← p.run ["run", "grep -q 1 sub/x"]; r.code? 1; r.silent "PASSED"
+      discard <| p.git #["rm", "-qf", "sub"]
     case_ p "only what the change needs" do
       p.write "b.txt" "changed\n"
       (← p.run ["run"]).code? 0

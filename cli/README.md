@@ -37,7 +37,7 @@ drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos
 
 `mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
 when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
-again. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
+again. A change in a submodule counts too, and one in a file that Git ignores does not. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
 If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
 
 `mitos setup` drafts each command of CI with its options, its arguments and the folder of its step (`working-directory` or `cd`),

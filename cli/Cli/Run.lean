@@ -257,7 +257,7 @@ def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : Strin
       let j : Job := ⟨dir, tree, at_, commands.filter (!old.contains ·)⟩
       j.save
       pure j
-  for c in commands do unless j.commands.contains c do IO.println s!"[passed] {c}  (before, on these files)"
+  for c in commands do unless j.commands.contains c do IO.println s!"[passed] {c}  (before, on these files, apart from what Git ignores)"
   -- A run on files that are not there any more tells nothing.
   if (← stopRuns root fun o => return o.tree != (← try treeOf o.at_ catch _ => pure "")) > 0 then
     IO.println "Stopped an earlier run, because the files changed since it began."
