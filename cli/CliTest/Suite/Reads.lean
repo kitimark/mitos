@@ -38,6 +38,14 @@ def reads_ : Suite where
       expectEq "it is said" (← texts (← p.answer 0 ["checks", "checks/A/Other.lean", "checks/A/Base.lean", "checks/lakefile.toml"]) "only_read") ["checks/A/Other.lean"]
       (← p.run ["checks", "checks/A/Other.lean"]).says ["CHECKS ONLY READ 1 Lean file", "  ! checks/A/Other.lean"]
       (← p.run ["checks", "checks/A/Base.lean"]).silent "ONLY READ"
+    for (text, says) in [("[[check]]\nrun = \"a\"\nreads = [\"**\", 5]\n", "each value of `reads` has to be a text in quotes"), ("[[check]]\nrun = \"a\"\npr = \"false\"\n", "`pr` has to be true or false"),
+        ("skip = [{ path = \"b/B.lean\" }]\n", "each value of `skip` has to be a text in quotes"), ("[check]\nrun = \"a\"\n", "`check` has to be a list of tables, as in [[check]]"), ("draft = \"true\"\n", "`draft` has to be true or false")] do
+      p.case s!"a value of the wrong kind: {says}" do
+        p.write "mitos.toml" text
+        let r ← p.run ["checks", "b/B.lean"]; r.code? 1; r.says [s!"mitos.toml: {says}"]; r.silent "COMPLETE"
+    p.case "a value of the wrong kind in a lakefile" do
+      p.edit "b/lakefile.toml" "[\"B\"]" "[\"B\", 5]"
+      openFor (← p.answer 3 ["checks", "b/B.lean"]) "Lake could not read b: each value of `defaultTargets` has to be a text in quotes"
     p.case "a lakefile.lean next to a lakefile.toml" do
       p.write "checks/lakefile.lean" "import Lake\nopen Lake DSL\npackage a\n@[default_target] lean_lib X\nlean_lib A\n"
       p.write "mitos.toml" "[[check]]\nrun = \"lake --dir checks build\"\n"
