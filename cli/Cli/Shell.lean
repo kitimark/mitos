@@ -1,14 +1,15 @@
 module
 
-public import Init.Data.String
+public import Cli.Lex
+meta import Cli.Lex
 
 public section
 
 /-!
 # The commands of a shell script
 
-Only as much of the language as it takes to see where a command starts: quotes, `$( )`, here-documents, tests and
-`case`. A command whose name is in a variable is a place that nobody can read without running it.
+`Cli.Lex` cuts the text into signs, and here they become commands. What nobody can read without running it is given too, so that
+an answer can open: a sign with no end, and what comes after a `case` in a `$( )`.
 -/
 
 namespace Cli
@@ -21,19 +22,21 @@ structure ShellCommand where
 
 /-- A command list that is open: the script itself, a `( )`, a `$( )` or the elements of an array. -/
 private structure Frame where
-  subst : Bool := false
   list : Bool := false
   words : Array String := #[]
   word : String := ""
   /-- Whether a word has begun. An empty one in quotes is a word too. -/
   begun : Bool := false
-  quoted : Bool := false
   test : Bool := false
   drop : Bool := false
   line : Nat := 0
+  /-- How many `case` have no `esac` yet. -/
+  cases : Nat := 0
+  /-- What it stands for in the word around it. None if it is no part of a word, as in `( )`. -/
+  shows : Option String := none
   deriving Inhabited
 
-private def keywords : List String := ["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "esac", "time"]
+private def keywords : List String := ["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "time"]
 
 private def assigns (w : String) : Bool :=
   match w.splitOn "=" with
@@ -47,6 +50,7 @@ private def Frame.push (f : Frame) (line : Nat) : Frame :=
   else if f.test then { g with test := f.word != "]]" }
   else if f.words.isEmpty then
     if f.word == "[[" then { g with test := true }
+    else if f.word == "esac" then { g with cases := f.cases - 1 }
     -- The next word is the name of what it defines.
     else if f.word == "function" then { g with drop := true }
     else if keywords.contains f.word || assigns f.word then g
@@ -83,156 +87,115 @@ where
 #guard started ["env", "-i", "-u", "X", "A=1", "nice", "$X", "run"] == ["$X", "run"]
 #guard started ["command", "-v", "$x"] == [] && started ["exec"] == [] && started ["lake", "build"] == ["lake", "build"]
 
-def shell (text : String) : List ShellCommand := Id.run do
-  let cs := text.toList.toArray
-  let at_ (i : Nat) : Char := cs.getD i '\n'
-  let mut out : Array ShellCommand := #[]
-  let mut stack : List Frame := []
-  let mut f : Frame := {}
-  let mut i := 0
-  let mut line := 1
-  let mut here : List String := []
-  for _ in [0:cs.size] do
-    if i ≥ cs.size then break
-    let c := at_ i
-    let next := at_ (i + 1)
-    if c == '\\' then
-      if next == '\n' then line := line + 1 else f := f.add (String.singleton next)
-      i := i + 2
-    else if c == '$' && next == '(' && at_ (i + 2) == '(' then
-      -- Arithmetic runs nothing.
-      let mut j := i + 3
-      for _ in [j:cs.size] do
-        if at_ j == ')' && at_ (j + 1) == ')' then break
-        if at_ j == '\n' then line := line + 1
-        j := j + 1
-      f := f.add "$0"
-      i := j + 2
-    else if c == '$' && next == '(' then
-      stack := f :: stack
-      f := { subst := true }
-      i := i + 2
-    else if c == '$' && next == '{' then
-      let mut j := i + 2
-      let mut depth := 1
-      let mut s := "${"
-      for _ in [j:cs.size] do
-        if depth == 0 then break
-        let d := at_ j
-        if d == '{' then depth := depth + 1
-        if d == '}' then depth := depth - 1
-        if d == '\n' then line := line + 1
-        s := s.push d
-        j := j + 1
-      f := f.add s
-      i := j
-    else if c == '"' then
-      f := { f with quoted := !f.quoted, begun := true }
-      i := i + 1
-    else if f.quoted then
-      if c == '\n' then line := line + 1
-      f := f.add (String.singleton c)
-      i := i + 1
-    else if c == '\'' then
-      let mut j := i + 1
-      let mut s := "'"
-      for _ in [j:cs.size] do
-        if at_ j == '\'' then break
-        if at_ j == '\n' then line := line + 1
-        s := s.push (at_ j)
-        j := j + 1
-      f := f.add s
-      i := j + 1
-    else if c == '#' && !f.begun then
-      let mut j := i
-      for _ in [j:cs.size] do
-        if at_ j == '\n' then break
-        j := j + 1
-      i := j
-    else if c == '(' && f.word.endsWith "=" then
-      stack := { f with word := f.word ++ "()" } :: stack
-      f := { list := true }
-      i := i + 1
-    else if c == '(' && next == '(' then
-      let mut j := i + 2
-      for _ in [j:cs.size] do
-        if at_ j == ')' && at_ (j + 1) == ')' then break
-        if at_ j == '\n' then line := line + 1
-        j := j + 1
-      i := j + 2
-    else if c == '(' && !f.test then
-      stack := { (f.push line) with words := #[], drop := false } :: stack
-      f := {}
-      i := i + 1
-    else if c == ')' && !f.test then
-      match stack with
-      | up :: rest =>
-        f := f.push line
-        if !f.words.isEmpty then out := out.push ⟨f.line, f.words.toList⟩
-        stack := rest
-        f := if f.subst then up.add "$()" else up
-      | [] => f := {} -- the end of a pattern of `case`
-      i := i + 1
-    else if c == '\n' || c == ';' || c == '|' || (c == '&' && at_ (i - 1) != '>' && next != '>') then
-      f := f.push line
-      if !f.test then
-        if !f.words.isEmpty then out := out.push ⟨f.line, f.words.toList⟩
-        f := { f with words := #[] }
-      i := i + 1
-      f := { f with drop := false }
-      if c == '\n' then
-        line := line + 1
-        for stop in here do
-          for _ in [i:cs.size] do
-            let mut j := i
-            let mut l := ""
-            for _ in [j:cs.size] do
-              if at_ j == '\n' then break
-              l := l.push (at_ j)
-              j := j + 1
-            i := j + 1
-            line := line + 1
-            if l.trimAscii == stop || i ≥ cs.size then break
-        here := []
-    else if c == '<' && next == '<' && at_ (i + 2) != '<' && !f.test then
-      let mut j := i + 2
-      let mut s := ""
-      for _ in [j:cs.size] do
-        if at_ j == '-' || at_ j == ' ' then j := j + 1 else break
-      for _ in [j:cs.size] do
-        let d := at_ j
-        if d.isWhitespace || ";|&)<>".contains d then break
-        unless "'\"\\".contains d do s := s.push d
-        j := j + 1
-      f := f.push line
-      here := here ++ [s]
-      i := j
-    else if (c == '<' || c == '>') && !f.test then
+private structure Reading where
+  line : Nat := 1
+  f : Frame := {}
+  /-- What is around it, with the line where each began. -/
+  up : List (Frame × Nat) := []
+  out : Array ShellCommand := #[]
+  /-- What nobody can read, with its line. -/
+  lost : Array (Nat × String) := #[]
+  /-- The last command, if it is a shell that gets its script from a here-document. -/
+  script : Bool := false
+
+private def firstLine (s : String) : String := (((s.splitOn "\n").find? (!·.trimAscii.isEmpty)).getD "").trimAscii.copy
+
+/-- The command that is open ends here. -/
+private def Reading.flush (r : Reading) : Reading :=
+  let f := r.f.push r.line
+  if f.test then { r with f } else
+  if f.words.isEmpty then { r with f := { f with drop := false } } else
+  let words := f.words.toList
+  let script := match started words with
+    | w :: ws => ["bash", "sh"].contains w && ws.all fun a => a.startsWith "-" && a != "-c"
+    | [] => false
+  { r with out := r.out.push ⟨f.line, words⟩, script, f := { f with words := #[], drop := false, cases := if words.head? == some "case" then f.cases + 1 else f.cases } }
+
+private def Reading.enter (r : Reading) (f up : Frame) : Reading := { r with f, up := (up, r.line) :: r.up }
+
+private def Reading.leave (r : Reading) : Reading :=
+  match r.up with
+  | [] => { r with f := { cases := r.f.cases } } -- the end of a pattern of `case`
+  | (up, line) :: rest =>
+    let r := r.flush
+    -- The `)` was the end of a pattern, and what comes after it is read as if it were behind the `( )`.
+    let lost := if r.f.cases > 0 then r.lost.push (line, "case … in ( )") else r.lost
+    { r with lost, up := rest, f := match r.f.shows with | some s => up.add s | none => up }
+
+/-- One sign. `inner` reads a text of its own, from this line on. -/
+private def Reading.step (inner : Lex.State → Nat → String → Array ShellCommand × Array (Nat × String)) (r : Reading) (t : Lex.Token) : Reading :=
+  let raw := String.ofList t.raw
+  let within := t.inside.head?
+  let r' : Reading := match t.kind with
+    | .text => if raw == "\\\n" then r else { r with f := r.f.add (if raw.startsWith "\\" then (raw.drop 1).copy else raw) }
+    | .single => { r with f := r.f.add ((if raw.startsWith "$" then (raw.drop 1).copy else raw).dropEnd 1).copy }
+    | .comment => r
+    | .blank => { r with f := r.f.push r.line }
+    | .sep => r.flush
+    | .opens .quote => { r with f := { r.f with begun := true } }
+    | .opens .brace => { r with f := r.f.add "${" }
+    | .opens .subst | .opens .tick => r.enter { shows := some "$()" } r.f
+    -- Its words are nothing to run, but a `$( )` in it is.
+    | .opens .arith => r.enter { list := true, shows := if raw.startsWith "$" then some "$0" else none } r.f
+    | .opens .group | .opens .body => r
+    | .opens .paren =>
+      if r.f.test then { r with f := r.f.add "(" }
+      else if r.f.word.endsWith "=" then r.enter { list := true, shows := some "()" } r.f
+      -- `<( )` stands for the name of a file.
+      else if r.f.drop then r.enter { shows := some "" } r.f
+      else r.enter {} { r.f.push r.line with words := #[], drop := false }
+    | .closes => match within with
+      | some .quote | some .group | some .body => r
+      | some .brace => { r with f := r.f.add "}" }
+      | _ => if r.f.test then { r with f := r.f.add ")" } else r.leave
+    | .redirect =>
+      if r.f.test then { r with f := r.f.add raw } else
       -- A number before it is the number of a stream.
-      f := if f.word.all Char.isDigit then { f with word := "", begun := false } else f.push line
-      f := { f with drop := true }
-      let mut j := i + 1
-      for _ in [j:cs.size] do
-        if ">&<|".contains (at_ j) then j := j + 1 else break
-      i := j
-    else if c.isWhitespace then
-      f := f.push line
-      i := i + 1
-    else
-      f := f.add (String.singleton c)
-      i := i + 1
-  f := f.push line
-  if !f.words.isEmpty then out := out.push ⟨f.line, f.words.toList⟩
-  return out.toList
+      let f := if r.f.word.all Char.isDigit then { r.f with word := "", begun := false } else r.f.push r.line
+      -- The name of a here-document is a part of the sign.
+      { r with f := { f with drop := !(raw.startsWith "<<" && !raw.startsWith "<<<") } }
+    | .here h =>
+      let r := r.flush
+      let body := (raw.drop 1).copy
+      let (out, lost) := if r.script then inner {} (r.line + 1) body
+        else if h.expands then inner { opened := [.body] } (r.line + 1) body else (#[], #[])
+      { r with out := r.out ++ out, lost := r.lost ++ lost }
+    | .lost => { r with lost := r.lost.push (r.line, firstLine raw) }
+  { r' with line := r.line + t.raw.count '\n' }
+
+/-- `depth` is how many here-documents can be in each other. -/
+private def readShell (depth : Nat) (s : Lex.State) (line : Nat) (text : String) : Array ShellCommand × Array (Nat × String) :=
+  match depth with
+  | 0 => (#[], #[(line, firstLine text)])
+  | depth + 1 =>
+    let (ts, e) := Lex.lex s false #[] text.toList
+    -- The text of a here-document is no command itself.
+    let r : Reading := { line, f := { list := !s.opened.isEmpty } }
+    let r := (ts.foldl (Reading.step (readShell depth)) r).flush
+    let open_ := if e.opened == s.opened then [] else [(((r.up.head?.map (·.2)).getD line), "what has no end")]
+    (r.out, r.lost ++ open_.toArray ++ (e.waits.map fun h => (r.line, s!"<<{h.stop}")).toArray)
+
+/-- The commands of a script, and what nobody can read in it, with its line. -/
+def shellAll (text : String) : List ShellCommand × List (Nat × String) :=
+  let (out, lost) := readShell 8 {} 1 text
+  (out.toList, lost.toList)
+
+def shell (text : String) : List ShellCommand := (shellAll text).1
 
 #guard shell "a b; c \"d e\" # f\nX=1 g $(h i) > j 2>&1" == [⟨1, ["a", "b"]⟩, ⟨1, ["c", "d e"]⟩, ⟨2, ["h", "i"]⟩, ⟨2, ["g", "$()"]⟩]
 #guard shell "if [[ $a == \"$b\" && $c ]]; then \"$d/e\" f; fi" == [⟨1, ["$d/e", "f"]⟩]
 #guard shell "cat <<'E' | a\n$x y\nE\n$z" == [⟨1, ["cat"]⟩, ⟨1, ["a"]⟩, ⟨4, ["$z"]⟩]
-#guard shell "read x < <(a b)\nc d" == [⟨1, ["a", "b"]⟩, ⟨2, ["c", "d"]⟩]
+#guard shell "read x < <(a b)\nc d" == [⟨1, ["a", "b"]⟩, ⟨1, ["read", "x"]⟩, ⟨2, ["c", "d"]⟩]
 #guard shell "case $a in\n  \"$b\") c ;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["c"]⟩]
 #guard shell "x=(\"$a\" b)\nf() { g \\\n  h; }\ni" == [⟨2, ["g", "h"]⟩, ⟨4, ["i"]⟩]
 #guard shell "awk '$1 { print }' f\necho $((a + 1)) ${b:-c d}" == [⟨1, ["awk", "'$1 { print }", "f"]⟩, ⟨2, ["echo", "$0", "${b:-c d}"]⟩]
 #guard shell "function f { $X run; }" == [⟨1, ["$X", "run"]⟩]
 #guard shell "echo \"$(a \"$b\")\" && ${c}" == [⟨1, ["a", "$b"]⟩, ⟨1, ["echo", "$()"]⟩, ⟨1, ["${c}"]⟩]
+-- Each of these once hid the command that comes last.
+#guard ["a=${b#\"{\"}\n$X run", "a=$'it\\'s'\n$X run", "`$X run`", "a \"${b:-$($X run)}\"", "a $(( $($X run) + (1 + 2) ))", "cat <<E\n'$($X run)\"\nE",
+  "bash -s <<'E'\n$X run\nE", "cat <<-E\n\tx\n\tE\n$X run", "a \"${b:-it's}\"\n$X run", "a &> b\n$X run"].all fun t =>
+    (shell t).any (·.words == ["$X", "run"]) && (shellAll t).2 == []
+-- And here nobody knows.
+#guard ["a=$((b; c) | d)\n$X run", "a $(case b in b) $X run ;; esac)", "a 'b", "a \"b", "cat <<E\nx", "a $(b"].all fun t => !(shellAll t).2.isEmpty
 
 end Cli

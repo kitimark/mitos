@@ -90,7 +90,9 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
     if !file.startsWith ".github/" && shellFile file then out := { out with uses := out.uses ++ callsOfText file false 1 "" text }
     if !file.endsWith ".py" then
       let vars := ofLake text
-      for c in shell text do
+      let (commands, lost) := shellAll text
+      out := { out with unread := out.unread ++ lost.map fun (n, t) => (⟨file, n + offset⟩, t) }
+      for c in commands do
         if let some t := hidden fs file vars c then out := { out with unread := out.unread ++ [(⟨file, c.line + offset⟩, t)] }
     else
       for (n, l) in scriptLines text do
