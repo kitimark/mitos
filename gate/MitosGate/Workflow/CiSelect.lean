@@ -28,7 +28,8 @@ namespace MitosGate.Workflow.CiSelect
 inductive Area where
   /-- Read by no lane. The rules, prove and gate jobs, which run on every pull request, read some. -/
   | noLane
-  /-- `eval/{diff,mutants,score,fixtures,oracle}/`: read by the eval family only. -/
+  /-- `eval/{diff,mutants,score,fixtures,oracle}/`: read by the eval family and `cli` only. `cli` takes
+  the Go version of `diff/` and test data of `oracle/`. -/
   | evalWork
   /-- The non-Lean files of `gate/`: the helper scripts directly below it and the folders
   of `fixtureDirs`. Read by `core`, `gate-tests`, `lean-tests` and `run-tests` only. -/
@@ -121,9 +122,12 @@ def family (lane : String) : String :=
 /-- The families that read the `gate/` scripts and fixtures. -/
 def scriptReaders : List String := ["core", "gate-tests", "lean-tests", "run-tests"]
 
+/-- The families that read the folders of `evalWorkDirs`. -/
+def evalReaders : List String := ["eval", "cli"]
+
 /-- The jobs the table names. A family it does not name reads everything. -/
 def namedJobs : List String :=
-  ["eval", "core", "gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept", "build", "kernel"]
+  ["eval", "cli", "core", "gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept", "build", "kernel"]
 
 /-- Whether a job of the family reads files of the area. `build` is the build job: every lane
 takes its tree, so it reads only what every lane reads but `kernel`, which takes only core's
@@ -131,7 +135,7 @@ packages and the gate binary that makes its view from it. A family no row names 
 def reads (f : String) : Area → Bool
   | .shared => true
   | .notKernel => f != "kernel"
-  | .evalWork => f == "eval" || !namedJobs.contains f
+  | .evalWork => evalReaders.contains f || !namedJobs.contains f
   | .gateScript => scriptReaders.contains f || !namedJobs.contains f
   | .noLane => !namedJobs.contains f
 
@@ -158,12 +162,12 @@ theorem select_nil : select lanes [] = lanes := by simp [select, needed]
 theorem reads_shared : reads f .shared = true := by simp [reads]
 
 /-- Which areas a job reads, on every input: the shared area always, the area of the gate, tests,
-examples, tools, runner and cheat corpus for every job but `kernel`, the eval family's own area, the
-`gate/` scripts for the four families that read them, and everything for a family the table does
+examples, tools, runner and cheat corpus for every job but `kernel`, the evaluation's folders
+for the two families that read them, the `gate/` scripts for the four that do, and everything for a family the table does
 not name. -/
 theorem reads_iff : reads f a = true ↔ a = .shared ∨ (f ≠ "kernel" ∧ a = .notKernel) ∨
-    (f = "eval" ∧ a = .evalWork) ∨ (f ∈ scriptReaders ∧ a = .gateScript) ∨ f ∉ namedJobs := by
-  cases a <;> by_cases hk : f = "kernel" <;> simp_all [reads, namedJobs, scriptReaders]
+    (f ∈ evalReaders ∧ a = .evalWork) ∨ (f ∈ scriptReaders ∧ a = .gateScript) ∨ f ∉ namedJobs := by
+  cases a <;> by_cases hk : f = "kernel" <;> simp_all [reads, namedJobs, evalReaders, scriptReaders]
 
 /-- The files a job deletes are exactly the tracked files of areas it does not read. -/
 theorem mem_drop : f ∈ drop job files ↔ f ∈ files ∧ reads (family job) (areaOf f) = false := by
@@ -323,7 +327,7 @@ theorem cheats_wide (hs : segments path = "eval" :: "cheats" :: rest) :
   cases rest <;> simp [narrow]
 
 def knownFamilies : List String :=
-  ["core", "eval", "gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept", "kernel"]
+  ["core", "eval", "cli", "gate-tests", "lean-tests", "run-tests", "cheat-shard", "accept", "kernel"]
 
 /-- A change of only `noLane` paths starts no lane of a known family. -/
 theorem noLane_selects_none (hk : ∀ l ∈ lanes, family l ∈ knownFamilies)
@@ -336,19 +340,19 @@ theorem noLane_selects_none (hk : ∀ l ∈ lanes, family l ∈ knownFamilies)
   refine ⟨hne, fun p hp => ?_⟩
   rw [h p hp]
   simp only [knownFamilies, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with hf | hf | hf | hf | hf | hf | hf | hf <;> simp [hf, reads, namedJobs]
+  rcases hf with hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp [hf, reads, namedJobs]
 
-/-- A change of only eval-tooling paths starts no lane of a known family but `eval`. -/
-theorem evalWork_selects_only_eval (hk : ∀ l ∈ lanes, family l ∈ knownFamilies)
+/-- A change of only eval-tooling paths starts no lane of a known family but `eval` and `cli`. -/
+theorem evalWork_selects_only_readers (hk : ∀ l ∈ lanes, family l ∈ knownFamilies)
     (h : ∀ p ∈ paths, areaOf p = .evalWork) (hne : paths ≠ []) (hl : l ∈ select lanes paths) :
-    family l = "eval" := by
+    family l ∈ evalReaders := by
   obtain ⟨hlane, hp⟩ := mem_select.mp hl
   rcases hp with hp | ⟨p, hp, hr⟩
   · exact absurd hp hne
   · have hf := hk l hlane
     rw [h p hp] at hr
     simp only [knownFamilies, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with hf | hf | hf | hf | hf | hf | hf | hf <;> simp_all [reads, namedJobs]
+    rcases hf with hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp_all [reads, namedJobs, evalReaders]
 
 /-- A change of only `gate/` script and fixture paths starts no lane of a known family but the four
 that read them: `core`, `gate-tests`, `lean-tests` and `run-tests`. -/
@@ -361,7 +365,7 @@ theorem gateScript_selects_only_readers (hk : ∀ l ∈ lanes, family l ∈ know
   · have hf := hk l hlane
     rw [h p hp] at hr
     simp only [knownFamilies, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with hf | hf | hf | hf | hf | hf | hf | hf <;> simp_all [reads, namedJobs, scriptReaders]
+    rcases hf with hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp_all [reads, namedJobs, scriptReaders]
 
 /-- A change of a path that only `kernel` leaves out starts every lane but `kernel`. -/
 theorem notKernel_selects_all_but_kernel (h : ∃ p ∈ paths, areaOf p = .notKernel)
@@ -378,12 +382,12 @@ theorem kernel_needs_shared (hl : l ∈ select lanes paths) (hf : family l = "ke
   · exact Or.inl hp
   · refine Or.inr ⟨p, hp, ?_⟩
     rw [hf] at hr
-    cases ha : areaOf p <;> simp_all [reads, namedJobs, scriptReaders]
+    cases ha : areaOf p <;> simp_all [reads, namedJobs, evalReaders, scriptReaders]
 
 /-! ## Fixtures, from real pull requests -/
 
 def ciLanes : List String :=
-  ["core", "kernel", "eval", "eval-1", "gate-tests-0",
+  ["core", "kernel", "eval", "eval-1", "cli", "gate-tests-0",
    "lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "run-tests-0", "cheat-shard-0", "cheat-shard-1", "cheat-shard-2",
    "accept"]
 
@@ -464,10 +468,10 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
     "gate/vendor-test.sh", "gate/workflow-fixtures/cases.json"].all fun path =>
   (select ciLanes [path]).contains "gate-tests-0" && drop "gate-tests-0" [path] == []
 
-/- #311 and #547: mutants and scorecard work runs the eval lane only. -/
+/- #311 and #547: mutants and scorecard work runs the eval lanes and `cli` only. -/
 #guard select ciLanes ["eval/mutants/Mutants/Output.lean", "eval/score/Score/Nightly.lean",
   "eval/diff/cases/x/module.json", "eval/fixtures/a/labels.tsv", "eval/oracle/refresh.sh",
-  "docs/process.md"] == ["eval", "eval-1"]
+  "docs/process.md"] == ["eval", "eval-1", "cli"]
 /- #1000, #858, #848: gate helper scripts and fixtures: the four families that read them. -/
 #guard select ciLanes ["gate/workflow-tree-check.py", "plan/phase-3.md"] ==
   ["core", "gate-tests-0", "lean-tests-0", "lean-tests-1",
@@ -533,7 +537,7 @@ workspace and every file no lane reads. -/
   ["eval/score/S.lean", "tasks/x.md", "README.md", "gate/land_capture.py"]
 #guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
   ["gate-tests", "cheat-shard", "core", "lean-tests-"]
-#guard ciLanes.map family == ["core", "kernel", "eval", "eval", "gate-tests", "lean-tests",
+#guard ciLanes.map family == ["core", "kernel", "eval", "eval", "cli", "gate-tests", "lean-tests",
   "lean-tests", "lean-tests", "lean-tests", "run-tests", "cheat-shard", "cheat-shard", "cheat-shard", "accept"]
 
 /-! ## The command line that ci-lane.sh calls -/
