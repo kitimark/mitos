@@ -25,6 +25,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,11 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: go run . <root of the repository> [<function>...]")
 		os.Exit(2)
+	}
+	// By default Go lets its memory grow to twice of what is in use, which was 8 GB for Teleport. Near this limit it collects more
+	// often. A smaller repository never comes there.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(6 << 30)
 	}
 	root, err := filepath.EvalSymlinks(os.Args[1])
 	if err != nil {
