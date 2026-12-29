@@ -291,6 +291,8 @@ numbers, and the theorems are about what passes the check. If the check failed, 
 - [`Names`](Cli/Proofs/Names.lean): both ends of each known link are among the names that a question can mean (`listed_assemble`), and if no hole is
   left, a name that nobody listed has no link (`listed_of_link`).
 - [`Lead`](Cli/Proofs/Lead.lean): a `NO` of `mitos ask A --to B` is one in the code, also for each name that a pattern fits and nobody listed (`decide_no`).
+- [`Walk`](Cli/Proofs/Walk.lean): `mitos ask` never stops at its own check, and what a `COMPLETE` answer does not list, the code does not reach, if each
+  source that the answer names tells the truth (`walk_sound`).
 
 One part of the reader for Lean is proved as well: a registered name acts in a file as soon as the file gets to all that the name needs (`acts_of_needs` in
 [`Registered`](Cli/Registered/NeedsProofs.lean)). What a name needs, and what a file gets to at first, is read from the compiled files without a proof.
