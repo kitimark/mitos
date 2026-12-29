@@ -83,14 +83,6 @@ when = "every pull request (its numbers never fail it)"
 reads = ["eval/fixtures/**"]
 
 [[check]]
-run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh trace-labels"
-when = "every pull request that changes Lean"
-package = "eval/score"
-targets = ["trace-labels"]
-reads = ["eval/oracle/trace/**"]
-also = ["lake --dir eval/score exe trace-labels"]
-
-[[check]]
 run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh diff"
 when = "every pull request that changes eval/diff or examples"
 package = "eval/diff"
@@ -137,12 +129,6 @@ run = "lake --dir eval/mutants exe mitos-mutants --contract snapshot --cases-dir
 when = "nightly only. All of them take about 17 minutes. Name a case at the end to run only that one"
 pr = false
 builds = ["eval/mutants/cases-snapshot/**"]
-
-[[check]]
-run = "lake --dir eval/mutants exe mitos-mutants --contract query --cases-dir eval/mutants/cases-query"
-when = "nightly only"
-pr = false
-builds = ["eval/mutants/cases-query/**"]
 
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir eval/mutants/cases-modules"

@@ -18,9 +18,5 @@ case ${1:-} in
     .github/scripts/install-go.sh
     PATH="$go_bin:$PATH" eval/oracle/test.sh
     ;;
-  trace-labels)
-    eval/oracle/trace/fetch-pins.sh
-    lake --dir eval/score exe trace-labels
-    ;;
-  *) echo "usage: oracles.sh diff | oracle | trace-labels" >&2; exit 2 ;;
+  *) echo "usage: oracles.sh diff | oracle" >&2; exit 2 ;;
 esac

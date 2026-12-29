@@ -17,7 +17,7 @@ def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 root: `Lake.Load` and the rest, which can elaborate a `lakefile.lean`, stay out of `gate/`. -/
 def lakeToml : String := "Lake.Toml"
 
-/-- The table reader that the gate and `eval/score` share (`core/MitosTable.lean`, its own library in
+/-- The table reader of the gate (`core/MitosTable.lean`, its own library in
 core's package). The gate imports no `Mitos.*` module, so it has a root that is not `Mitos`. -/
 def tableRoot : String := "MitosTable"
 

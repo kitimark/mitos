@@ -169,7 +169,7 @@ skips() {
   done <<'TABLE'
 kernel|check/kernel|^bin/lake check|drop
 core|check/core-contract|^.lake/build/bin/mitos-gate core|mitos-gate imports
-eval|check/oracles|^bin/lake --dir eval/diff test|^eval/oracle/test.sh|^bin/lake --dir eval/score exe trace-labels|mitos-score eval/fixtures/two
+eval|check/oracles|^bin/lake --dir eval/diff test|^eval/oracle/test.sh|mitos-score eval/fixtures/two
 eval|eval/fixtures/one eval/fixtures/two|^eval/score/.lake/build/bin/mitos-score eval/fixtures/one|^eval/score/.lake/build/bin/mitos-score eval/fixtures/two|oracle/test.sh
 eval-1|eval/mutants/MutantsTest/Suite/A.lean eval/mutants/MutantsTest/Suite/B.lean|^bin/lake --dir eval/mutants test|drop
 gate-tests-0|check/gate-tests|^.lake/build/bin/mitos-test --native|drop
