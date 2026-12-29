@@ -40,24 +40,43 @@ func text(info *types.Info, e ast.Expr) (string, bool) {
 }
 
 // method gives the method of t that a call of m can reach, or nil if t is no such interface. set has the methods of *t.
-func method(t *types.Named, set *types.MethodSet, it *types.Interface, m *types.Func) *types.Func {
+func method(t types.Type, set *types.MethodSet, it *types.Interface, m *types.Func) *types.Func {
 	sel := set.Lookup(m.Pkg(), m.Name())
 	if sel == nil {
 		return nil
 	}
-	recv := named(m.Signature().Recv().Type())
-	if t.TypeParams().Len() > 0 || recv != nil && recv.TypeParams().Len() > 0 {
+	recv, n := named(receiverType(m)), named(t)
+	if n != nil && n.TypeParams().Len() > 0 || recv != nil && recv.TypeParams().Len() > 0 || vague(it) {
 		// Before it is known what the parameters are, the names of the methods have to do.
 		for i := range it.NumMethods() {
 			if set.Lookup(it.Method(i).Pkg(), it.Method(i).Name()) == nil {
 				return nil
 			}
 		}
-	} else if !types.Implements(types.NewPointer(t), it) {
-		return nil
+	} else if !types.Implements(types.NewPointer(t), it) && (it.IsMethodSet() || !types.Implements(t, it)) {
+		return nil // a constraint such as `interface{ ~int; Get() }` has T and not *T
 	}
 	f, _ := sel.Obj().(*types.Func)
 	return f
+}
+
+// vague says that the types of a constraint depend on a type parameter, as in `interface{ *T; Set() }`.
+func vague(it *types.Interface) bool {
+	for t := range it.EmbeddedTypes() {
+		switch t := t.(type) {
+		case *types.Union:
+			for x := range t.Terms() {
+				if open(x.Type()) {
+					return true
+				}
+			}
+		default:
+			if open(t) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func fields(l *ast.CompositeLit) map[string]ast.Expr {
