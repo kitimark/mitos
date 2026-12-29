@@ -195,6 +195,12 @@ def runs : Suite where
     case_ p "a file that no check reads" do
       p.write "c.txt" "new\n"; p.write "a.txt" "changed\n"
       (← p.run ["run"]).says ["NO CHECK BUILDS OR READS 1 file:"]
+    case_ p "a run of nothing is no pass" do
+      p.write "c.txt" "new\n"
+      let r ← p.run ["run"]; r.code? 3
+      r.says ["NOTHING RAN", "NO CHECK BUILDS OR READS 1 file:", "c.txt"]; r.silent "PASSED"
+      p.write "mitos.toml" ("skip = [\"c.txt\", \"mitos.toml\"]\n" ++ toml)
+      let r ← p.run ["run"]; r.code? 0 "a file that needs no check"; r.says ["Nothing ran"]; r.silent "PASSED"
     before p
     case_ p "nothing changed" do
       let r ← p.run ["run"]; r.code? 0; r.says ["Nothing changed."]
