@@ -45,6 +45,9 @@ and what the inputs of `leanprover/lean-action` make it run. It never drafts a p
 `lake exe mk_all` writes files and `lake exe mk_all --check` does not. If only CI knows an argument, as in `lake exe scan $MODE`,
 the command is no row of the draft, and `mitos doctor` names it.
 
+If a workflow runs a tool that `mitos checks` does not follow, such as `go test ./...`, and no row has that command, one line of the
+answer names it. The answer stays `COMPLETE` and is not about that command. A row or `ignore` takes it off the line.
+
 A target that only a `lakefile.lean` can say, such as `f.o` in `extraDepTargets` or `moreLinkObjs`, opens the answer of a check that
 builds it. Put its name under `ignore`, and its files under `reads` of that check.
 
