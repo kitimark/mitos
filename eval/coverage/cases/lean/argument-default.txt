@@ -1,0 +1,9 @@
+== A.lean
+def target : Nat := 3
+
+def f (n : Nat := target) : Nat := n
+
+def start : Nat := f
+== case
+form: the default of an argument
+true: yes

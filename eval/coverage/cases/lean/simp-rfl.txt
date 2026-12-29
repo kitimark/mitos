@@ -1,0 +1,11 @@
+== A.lean
+def f (_ : Nat) : Nat := 0
+
+@[simp] theorem target (n : Nat) : f n = 0 := rfl
+
+theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp [h]
+== case
+form: a simp lemma that holds by rfl
+true: yes
+truth: hand
+note: without target the proof fails, and the finished proof does not name it

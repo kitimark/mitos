@@ -1,0 +1,9 @@
+== A.lean
+def f (n : Nat) : Nat := n - n
+
+@[simp] theorem target (n : Nat) : f n = 0 := Nat.sub_self n
+
+theorem start (n : Nat) : n + 0 = n := by simp
+== case
+form: a simp lemma that this proof does not need
+true: no

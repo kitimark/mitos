@@ -1,0 +1,16 @@
+== A.lean
+structure Foo where
+  n : Nat
+
+def target (a b : Foo) : Bool := a.n == b.n
+
+instance : BEq Foo := ⟨target⟩
+
+structure Box where
+  foo : Foo
+  deriving BEq
+
+def start (a b : Box) : Bool := a == b
+== case
+form: an instance that deriving makes
+true: yes

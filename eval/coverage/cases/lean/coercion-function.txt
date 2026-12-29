@@ -1,0 +1,12 @@
+== A.lean
+structure Foo where
+  n : Nat
+
+def target (a : Foo) : Nat := a.n
+
+instance : Coe Foo Nat := ⟨target⟩
+
+def start (a : Foo) : Nat := a
+== case
+form: a function that a coercion calls
+true: yes

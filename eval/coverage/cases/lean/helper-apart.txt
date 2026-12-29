@@ -1,0 +1,11 @@
+== A.lean
+def target : Nat := 3
+
+def f (n : Nat) : Nat := n
+
+def g : Nat := f target
+
+def start : Nat := f 1
+== case
+form: two uses of one helper
+true: no

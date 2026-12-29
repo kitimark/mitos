@@ -1,0 +1,12 @@
+== A.lean
+structure Foo where
+  n : Nat
+
+instance target : Coe Foo Nat := ⟨Foo.n⟩
+
+def start (a : Foo) : Nat := a
+== case
+form: a coercion
+true: yes
+truth: hand
+note: without target the definition fails. Lean unfolds it

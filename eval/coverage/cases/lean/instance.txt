@@ -1,0 +1,12 @@
+== A.lean
+def target (a b : Nat) : Nat := a * b
+
+structure Foo where
+  n : Nat
+
+instance : Mul Foo := ⟨fun a b => ⟨target a.n b.n⟩⟩
+
+def start (a : Foo) : Foo := a * a
+== case
+form: a function behind an instance
+true: yes

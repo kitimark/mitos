@@ -1,0 +1,11 @@
+== A.lean
+def target (n : Nat) : Nat := n + 1
+
+@[implemented_by target] def f (n : Nat) : Nat := 1 + n
+
+def start : Nat := f 1
+== case
+form: other code for the compiled program
+true: yes
+truth: hand
+note: the kernel sees f, and the compiled program runs target

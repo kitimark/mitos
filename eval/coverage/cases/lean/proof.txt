@@ -1,0 +1,7 @@
+== A.lean
+theorem target (a b : Nat) : a + b = b + a := Nat.add_comm a b
+
+theorem start (a b : Nat) : a + b + 0 = b + a := by rw [Nat.add_zero, target]
+== case
+form: a lemma in a proof
+true: yes

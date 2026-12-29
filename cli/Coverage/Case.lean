@@ -1,6 +1,7 @@
 module
 
 public import Cli.Case.Words
+public import Coverage.LeanJudge
 import all Cli.Case.Words
 
 public section
@@ -12,6 +13,7 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
 
     form: <text>        what kind of code it is
     true: yes           the program gets to `target`, or `no`
+    truth: hand         a person decided that, because the program cannot show it. It can be left out
     start: <name>       another function than `start`. It can be left out
     issue: #<number>    can be left out
     note: <text>        can be left out
@@ -25,15 +27,18 @@ structure Language where
   name : String
   /-- The files that a case gets if it has none with this name. -/
   common : List File
-  /-- The program that shows what is true, with its arguments. -/
-  run : String × Array String
+  /-- The program that shows what is true, with its arguments. It gets the row `start`. -/
+  run : String → String × Array String
 
 def languages : List Language := [
-  { name := "go", run := ("go", #["run", "."])
+  { name := "go", run := fun _ => ("go", #["run", "."])
     common := [⟨"go.mod", ["module a", "", "go 1.23"]⟩, ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩] },
-  { name := "ts", run := ("node", #["--no-warnings", "a.ts"])
+  { name := "ts", run := fun _ => ("node", #["--no-warnings", "a.ts"])
     common := [⟨"package.json", ["{\"type\": \"module\"}"]⟩, ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩,
-      ⟨"tsconfig.json", ["{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true, \"allowImportingTsExtensions\": true}}"]⟩] }]
+      ⟨"tsconfig.json", ["{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true, \"allowImportingTsExtensions\": true}}"]⟩] },
+  { name := "lean", run := fun start => ("bash", #["-c", "lake build && printf %s \"$0\" | START=\"$1\" lake env lean --stdin", leanJudge, start])
+    common := [⟨"lakefile.toml", ["name = \"a\"", "defaultTargets = [\"A\"]", "", "[[lean_lib]]", "name = \"A\""]⟩, ⟨"lean-toolchain", [Lean.toolchain]⟩,
+      ⟨".gitignore", [".lake/"]⟩, ⟨"mitos.toml", ["use = [\"lean\"]"]⟩] }]
 
 structure Case where
   /-- The folder and the file, such as `go/closure`. -/
@@ -42,6 +47,8 @@ structure Case where
   form : String
   /-- Whether the program gets to `target`. -/
   gets : Bool
+  /-- A person says so, and the program shows nothing. -/
+  hand : Bool
   start : String
   issue : Option String
   files : List File
@@ -75,7 +82,7 @@ theorem Case.stays (c : Case) {f : File} (hf : f ∈ c.files) (folder : List Str
     simp only [List.all_cons, Bool.and_eq_true] at fits
     simp [step_fits fits.1, ih _ fits.2]
 
-private def known := ["form", "true", "start", "issue", "note"]
+private def known := ["form", "true", "truth", "start", "issue", "note"]
 
 /-- The rows of the file `case`. A row that is misspelled or there twice is an error, since it would change the case without a word. -/
 def rowsOf (lines : List String) : Except String (List (String × String)) :=
@@ -103,10 +110,14 @@ def readCase (name text : String) : Except String Case := do
     | "yes" => pure true
     | "no" => pure false
     | v => throw s!"`true: {v}` is neither yes nor no"
+  let hand ← match rows.lookup "truth" with
+    | none => pure false
+    | some "hand" => pure true
+    | some v => throw s!"`truth: {v}` can only be hand. Without this row the program decides"
   let own := fs.filter (·.path != "case")
   let files := own ++ language.common.filter fun f => own.all (·.path != f.path)
   if h : files.all (Cli.Case.pathFits ·.path) then
-    return { name, language, form := ← need "form", gets, start := (rows.lookup "start").getD "start", issue := rows.lookup "issue", files
+    return { name, language, form := ← need "form", gets, hand, start := (rows.lookup "start").getD "start", issue := rows.lookup "issue", files
              inside := List.all_eq_true.1 h }
   else throw s!"a file is not below the folder of the case: {", ".intercalate ((files.filter (!Cli.Case.pathFits ·.path)).map (·.path))}"
 

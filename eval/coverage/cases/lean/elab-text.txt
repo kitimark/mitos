@@ -1,0 +1,16 @@
+== A.lean
+import Lean
+
+def target : Nat := 3
+
+open Lean Elab Term Meta in
+elab "value_of " s:str : term => do
+  let some v := (← getConstInfo (.mkSimple s.getString)).value? | throwError "no value"
+  return v
+
+def start : Nat := value_of "target"
+== case
+form: an elaborator that looks up a name in a text
+true: yes
+truth: hand
+note: start gets the value of target, and not its name

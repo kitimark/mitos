@@ -1,0 +1,10 @@
+== A.lean
+structure Foo where
+  n : Nat
+
+@[default_instance] instance target : HAdd Foo Nat Foo := ⟨fun a n => ⟨a.n + n⟩⟩
+
+def start (a : Foo) := a + 1
+== case
+form: a default instance
+true: yes
