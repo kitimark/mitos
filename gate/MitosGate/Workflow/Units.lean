@@ -69,7 +69,6 @@ def commands : List (String × List Need) :=
     ("imports", [.follow "gate/MitosGate/ImportsCli.lean"]),
     ("lint", [.follow "gate/MitosGate/Accept.lean"]),
     ("manifests", [.follow "gate/MitosGate/Manifests.lean"]),
-    ("run-boundary", [.follow "gate/MitosGate/RunBoundary.lean"]),
     ("sandbox", [.follow "gate/MitosGate/SandboxCli.lean", .command "accept"]),
     ("suites", [.follow "gate/MitosGate/SuitesCli.lean"]),
     ("units", [.follow "gate/MitosGate/UnitsCli.lean"]),
@@ -82,7 +81,7 @@ def driver : List Need :=
 
 /-- The manifests of the other Lake workspaces. -/
 def manifests : List Need :=
-  ["cli/proofs", "eval/diff", "eval/mutants", "eval/score", "examples/acme", "run"].map
+  ["cli/proofs", "eval/diff", "eval/mutants", "eval/score", "examples/acme"].map
     fun d => .text (d ++ "/lake-manifest.json")
 
 def gateSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
@@ -160,9 +159,6 @@ def suites : List Entry :=
     gateSuite "OutcomeKernels" 0 [],
     gateSuite "Parallel" 900 [],
     gateSuite "Reachability" 400 [.follow "gate/", .follow "gate-test/", .follow "tools/"],
-    gateSuite "RunBoundary" 58000 [.command "run-boundary",
-      .text ".github/scripts/run-boundary.sh", .text "run/", .text "core/",
-      .text "examples/acme/"],
     gateSuite "SandboxArgv" 700 [],
     gateSuite "SandboxAuthor" 58800 [.command "sandbox", .text "examples/acme/",
       .text "core/Mitos/", .follow "core/Mitos/Core.lean", .text ".gitignore"],
@@ -215,12 +211,6 @@ def judged (p : String) : List Need :=
     .text "examples/acme/lakefile.toml", .text "examples/acme/lean-toolchain",
     .text "examples/acme/lake-manifest.json", .follow "core/Mitos/Core.lean"]
 
-/-- What the `run/` suites read of `run/`: all but its `README.md`. -/
-def runner : List Need :=
-  ["Product.lean", "MitosRun.lean", "MitosRun/", "RunTest.lean", "RunTest/", "check-evidence.sh", "lakefile.toml",
-    "lake-manifest.json", "lean-toolchain", "lakefile-reviewed.tsv", "pinned-pairs.tsv", "releases-reviewed.tsv",
-    "repos.tsv", "test-files-reviewed.tsv"].map (.text s!"run/{·}")
-
 /-- The checks of a whole folder, which have one key each. -/
 def checks : List Entry :=
   [ ⟨"check/core-contract", 55000, [.command "core", .follow "core/"]⟩,
@@ -231,18 +221,10 @@ def checks : List Entry :=
       .text "gate/workflow-fixtures/"]⟩,
     ⟨"check/kernel", 161000, [.follow "core/"]⟩,
     ⟨"check/oracles", 140000, [.text "eval/oracle/", .follow "eval/diff/", .text "eval/score/",
-      .follow "eval/score/LeanImports/", .follow "eval/score/TraceLabels/", .text "gate/vendor/l4yaml/",
+      .follow "eval/score/TraceLabels/", .text "gate/vendor/l4yaml/",
       .follow "gate/vendor/l4yaml/", .text "examples/acme/", .text "run/repos.tsv",
-      .text "run/pinned-pairs.tsv", .text "run/lakefile-reviewed.tsv",
       .text ".github/scripts/install-go.sh",
-      .text ".github/scripts/oracles.sh"]⟩,
-    -- Its pass includes that `suites verify` took its record, whose format `run/` has a copy of. That is no
-    -- command here, because the runner lane may not run it. `Suite.Units` finds a file of `run/` that is missing.
-    ⟨"check/run", 150000, [.command "extract", .follow "gate/MitosGate/SuitesCli.lean"] ++ runner ++
-      [.text "core/", .text "examples/acme/",
-      .text "tests/contracts/", .text ".github/scripts/runner-inputs.sh"]⟩,
-    ⟨"check/run-boundary", 30000, [.command "run-boundary", .text "run/", .follow "core/",
-      .text ".github/scripts/run-boundary.sh", .text "examples/acme/lakefile.toml"]⟩ ]
+      .text ".github/scripts/oracles.sh"]⟩ ]
 
 /-- The suites that are no unit and run every time, in the whole checkout: they ask about every tracked
 file. -/
@@ -253,7 +235,7 @@ def always : List String :=
 /-- The units that build in the checkout, and not in a folder of their own, so a view gives them copies
 of Lake's output that they may write. -/
 def building : List String :=
-  ["check/core-contract", "check/kernel", "check/oracles", "check/run-boundary"]
+  ["check/core-contract", "check/kernel", "check/oracles"]
 
 inductive Kind where
   | suite | cheat | plugin | fixture

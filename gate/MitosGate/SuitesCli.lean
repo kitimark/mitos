@@ -391,7 +391,7 @@ def verifyCli (args : List String) (usage : String) : IO UInt32 := do
       IO.eprintln "--skip requires the lean-tests prefix"
       return 2
     let some specs := inventoryFor dirPrefix
-      | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests, lean-tests and run-tests")
+      | IO.eprintln (ciLine s!"suites verify has no inventory for --prefix {dirPrefix}: it knows gate-tests and lean-tests")
         return 2
     let cwd ← IO.currentDir
     let root := match flags.rootDir with

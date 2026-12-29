@@ -89,15 +89,6 @@ name = "mitos-core"
 path = "../../core"
 EOF
   done
-  cat >"$fx/run/lakefile.toml" <<'EOF'
-name = "mitos-run"
-
-[[require]]
-name = "mitos-core"
-path = "../core"
-EOF
-  write_manifest "$fx/run/lake-manifest.json" "$rev_old" true "../core/.lake/packages" \
-    '{"type":"path","name":"mitos-core","dir":"../core"}'
   write_manifest "$fx/core/lake-manifest.json" "$rev_old" false ".lake/packages" ""
   write_manifest "$fx/lake-manifest.json" "$rev_old" true "core/.lake/packages" \
     '{"type":"path","name":"mitos-core","dir":"core"}'
@@ -224,7 +215,7 @@ prepare() {
 assert_toolchains() {
   local fx=$1 ws
   for ws in lean-toolchain examples/acme/lean-toolchain eval/score/lean-toolchain \
-      eval/mutants/lean-toolchain eval/diff/lean-toolchain run/lean-toolchain cli/proofs/lean-toolchain eval/extra/lean-toolchain \
+      eval/mutants/lean-toolchain eval/diff/lean-toolchain cli/proofs/lean-toolchain eval/extra/lean-toolchain \
       eval/yaml-oracle/lean-toolchain; do
     [ "$(cat "$fx/$ws")" = "$candidate" ] || { printf 'toolchain not rewritten: %s\n' "$ws" >&2; return 1; }
   done
@@ -247,7 +238,6 @@ assert_update_order() {
     "$fx/eval/score update" \
     "$fx/eval/mutants update" \
     "$fx/eval/diff update" \
-    "$fx/run update" \
     "$fx/cli/proofs update" >"$log.want"
   cmp -s "$log.want" "$log.order"
 }

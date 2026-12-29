@@ -13,7 +13,7 @@ compares the labels with Lean's own parsers. `eval/oracle/test.sh` runs all of i
 mutants, and in CI it fails without `lean`.
 
 **Authorship.** Whoever writes the extractor or the provider rule does not edit this folder, and
-nothing under `Plugins/`, `Models/`, `core/` or `run/` may import or copy its code. A plugin that
+nothing under `Plugins/`, `Models/` or `core/` may import or copy its code. A plugin that
 disagrees with a label opens an issue. A label changes only with the source line, or the line of
 Lean or Lake, that shows it was wrong. The labels are diagnostic: they admit no relation.
 

@@ -14,7 +14,7 @@ compares every header with Lean's own parser. `eval/oracle/test.sh` runs all of 
 mutants.
 
 **Authorship.** Whoever writes the path, impact or query code does not edit this folder, and nothing
-under `Plugins/`, `Models/`, `core/` or `run/` may import or copy its code. Code that disagrees with a
+under `Plugins/`, `Models/` or `core/` may import or copy its code. Code that disagrees with a
 label opens an issue. A label changes only with the source line that shows it was wrong. The labels
 are diagnostic: they admit no relation. The counts in the [study](../../../reports/lean-source-study.md)
 come from another sample and are no labels.

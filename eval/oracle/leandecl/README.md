@@ -14,7 +14,7 @@ builds the `cases` fixture and compares its labels with what Lean records. `eval
 all of it with the planted mutants, and in CI it fails without `lean`.
 
 **Authorship.** Whoever writes the collector or the query does not edit this folder, and nothing under
-`Plugins/`, `Models/`, `core/` or `run/` may import or copy its code. A tool that disagrees with a
+`Plugins/`, `Models/` or `core/` may import or copy its code. A tool that disagrees with a
 label opens an issue. A label changes only with the source line, or the recorded Lean data, that shows
 it was wrong. The labels are diagnostic: they admit no relation and close no coverage gap. The totals
 of the [study](../../../reports/lean-source-study.md) are not labels, and no label was made from them.

@@ -71,44 +71,24 @@ def benchSuites : InventorySpec := ⟨"tools/BenchTest/Suite", ".lean", false⟩
 
 def prSuites : InventorySpec := ⟨"tools/PRTest/Suite", ".lean", false⟩
 
-def runSuites : InventorySpec := ⟨"run/RunTest/Suite", ".lean", false⟩
-
 /-- The ordered suite roots of each prefix that `prove` verifies. Any other prefix has none, so
 `suites verify` refuses it before it reads a record. -/
 def inventoryFor (dirPrefix : String) : Option (List InventorySpec) :=
   if dirPrefix = "gate-tests" then some [gateScripts]
   else if dirPrefix = "lean-tests" then some [leanSuites, benchSuites, prSuites]
-  else if dirPrefix = "run-tests" then some [runSuites]
   else none
 
 theorem inventoryFor_eq_some_iff (dirPrefix : String) (spec : List InventorySpec) :
     inventoryFor dirPrefix = some spec ↔
       (dirPrefix = "gate-tests" ∧ spec = [gateScripts]) ∨
-        (dirPrefix = "lean-tests" ∧ spec = [leanSuites, benchSuites, prSuites]) ∨
-          (dirPrefix = "run-tests" ∧ spec = [runSuites]) := by
+        (dirPrefix = "lean-tests" ∧ spec = [leanSuites, benchSuites, prSuites]) := by
   unfold inventoryFor
-  by_cases h1 : dirPrefix = "gate-tests"
-  · subst h1
-    simp only [↓reduceIte, Option.some.injEq, true_and]
-    constructor
-    · exact fun h => .inl h.symm
-    · rintro (h | ⟨h, _⟩ | ⟨h, _⟩)
-      · exact h.symm
-      · exact absurd h (by decide)
-      · exact absurd h (by decide)
-  · by_cases h2 : dirPrefix = "lean-tests"
-    · subst h2
-      simp only [h1, ↓reduceIte, Option.some.injEq, false_and, true_and, false_or]
-      constructor
-      · exact fun h => .inl h.symm
-      · rintro (h | ⟨h, _⟩)
-        · exact h.symm
-        · exact absurd h (by decide)
-    · by_cases h3 : dirPrefix = "run-tests"
-      · subst h3
-        simp only [h1, h2, ↓reduceIte, Option.some.injEq, false_and, true_and, false_or]
-        exact ⟨fun h => h.symm, fun h => h.symm⟩
-      · simp [h1, h2, h3]
+  split
+  · next h => subst h; simp [eq_comm]
+  · next h1 =>
+    split
+    · next h => subst h; simp [eq_comm]
+    · next h2 => simp [h1, h2]
 
 def expectedDirName (dirPrefix : String) (k : Nat) : String :=
   dirPrefix ++ "-" ++ Nat.repr k

@@ -100,8 +100,8 @@ The call is `client.Check` in `pkg/probe/grpc/grpc.go`.
 - **Not fetched.** `vendor/` is outside the production view. It holds the v1.82.1 stub, with the
   same blob, and etcd's server, which also registers the health service.
 
-`probe-repos.tsv` pins the two whole repositories for `mitos scan`. The
-[report](../../../reports/phase-4-trace-probe.md) compares a trace of that scan with these labels.
+`probe-repos.tsv` pins the two whole repositories. The
+[report](../../../reports/phase-4-trace-probe.md) compares the old `mitos trace` on them with these labels.
 
 `fetch-pins.sh` makes a shallow fetch of each pinned commit and downloads only the files that
 `pins.tsv` lists. Given several fixtures, it fetches each commit once for all of them, and the

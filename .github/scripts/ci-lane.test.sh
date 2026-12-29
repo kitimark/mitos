@@ -14,7 +14,7 @@
 # - Every Lake build passes --wfail.
 #
 # With an argument (a copy of the repository root) it checks that copy. With none it checks this
-# repository, the runner's input archive, and then that each change below is refused.
+# repository, and then that each change below is refused.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
@@ -33,7 +33,6 @@ eval-1|--jobs 2 --skip eval/mutants/MutantsTest/Suite/A.lean --record-dir
 lean-tests-0|--shard 0/4 --skip gate-test/A.lean --skip tools/B.lean --record-dir
 accept-0|accept-ci run --skip examples/acme/Plugins/C.lean --shard
 cheat-shard-0|--shard 0/3 --skip eval/cheats/d
-run-tests-0|lake --dir run test
 accept-0|mitos-gate accept-ci run
 accept|mitos-gate accept --all --judge'
 
@@ -86,10 +85,9 @@ lane() {
   cp --remove-destination "$1"/.github/scripts/{ci-lane,oracles}.sh "$tree/.github/scripts/"
   dry "$tree" "$event" "$name" 0 || fail "$2 fails when all its commands pass: $(tail -n 3 "$tree.log")"
   mapfile -t all < "$tree.calls"
-  # The runner's lane has no checkout, only the files that it declares.
-  [ "$name" = run-tests-0 ] || [ "$event" != pull_request ] || [[ ${all[0]:-} == "bin/lean "*" drop "*" $name" ]] \
+  [ "$event" != pull_request ] || [[ ${all[0]:-} == "bin/lean "*" drop "*" $name" ]] \
     || fail "$2 does not first delete the files that it does not read"
-  printf '%s\n' "${all[@]}" | grep -vE '^(bin/lean .*|bin/lake build --no-build mitos-gate .*|.*/mitos-gate units plan|.*/runner-inputs\.sh check|)$' \
+  printf '%s\n' "${all[@]}" | grep -vE '^(bin/lean .*|bin/lake build --no-build mitos-gate .*|.*/mitos-gate units plan|)$' \
     > "$work/$2" || fail "$2 runs no check"
   for ((i = 1; i <= ${#all[@]}; i++)); do
     if dry "$tree" "$event" "$name" "$i"; then fail "$2 passes when this fails: ${all[i - 1]}"; fi
@@ -141,7 +139,7 @@ check() {
 }
 
 # A plain `lake build` exits 0 on a warning. `warningAsError` misses Lake's own, such as a missing
-# `module` header. The programs of `lake test` for the root and run/ come from builds checked here.
+# `module` header. The programs of `lake test` for the root come from builds checked here.
 wfail() {
   local root=$1 file got
   for file in "$root"/.github/scripts/{ci-lane,mutants-warn,oracles,units-report}.sh "$root"/.github/workflows/*.yml; do
@@ -150,8 +148,6 @@ wfail() {
       | grep -vE ' (build|test) --wfail$| build --no-build$' || true)
     [ -z "$got" ] || fail "${file##*/} runs $(head -1 <<<"$got") without --wfail right after the command, so a warning passes"
   done
-  [ "$(grep -cFx 'lake --dir run build --wfail || status=$?' "$root/.github/scripts/run-boundary.sh")" = 1 ] \
-    || fail "run-boundary.sh does not build run/ with --wfail, so a warning passes"
 }
 
 # skips <root>: a lane starts none of the commands of a unit that is skipped, and still runs its other checks. It
@@ -171,11 +167,9 @@ skips() {
     SKIP="$some" dry "$tree" pull_request "$lane" 0 || fail "$lane fails when it skips $some"
     [ "$(grep -cE -- "$cmd" "$tree.calls")" = "$(tr -cd '^' <<< "$cmd" | wc -c)" ] || fail "$lane does not run all of $units when it skips $some"
   done <<'TABLE'
-run-tests-0|check/run|^bin/lake --dir run test|runner-inputs.sh check
 kernel|check/kernel|^bin/lake check|drop
-core|check/core-contract|^.lake/build/bin/mitos-gate core|run-boundary.sh
-core|check/run-boundary|^.github/scripts/run-boundary.sh|mitos-gate core
-eval|check/oracles|^bin/lake --dir eval/diff test|^eval/oracle/test.sh|^bin/lake --dir eval/score exe trace-labels|^bin/lake --dir eval/score exe lean-imports impact|mitos-score eval/fixtures/two
+core|check/core-contract|^.lake/build/bin/mitos-gate core|mitos-gate imports
+eval|check/oracles|^bin/lake --dir eval/diff test|^eval/oracle/test.sh|^bin/lake --dir eval/score exe trace-labels|mitos-score eval/fixtures/two
 eval|eval/fixtures/one eval/fixtures/two|^eval/score/.lake/build/bin/mitos-score eval/fixtures/one|^eval/score/.lake/build/bin/mitos-score eval/fixtures/two|oracle/test.sh
 eval-1|eval/mutants/MutantsTest/Suite/A.lean eval/mutants/MutantsTest/Suite/B.lean|^bin/lake --dir eval/mutants test|drop
 gate-tests-0|check/gate-tests|^.lake/build/bin/mitos-test --native|drop
@@ -210,101 +204,6 @@ events "$here"
 skips "$here"
 wfail "$here"
 printf 'ok   every lane is listed, runs its checks and fails when one of them fails\n'
-
-(
-  cd "$here"
-  GITHUB_SHA=$(git rev-parse HEAD)
-  export GITHUB_SHA RUNNER_TEMP="$scratch"
-  .github/scripts/runner-inputs.sh pack
-  # Independent of the packer's lists. The whole protocol and the executable
-  # sources are required. No gate sources, checkout, docs or unrelated tests.
-  {
-    git ls-files -z -- .github/actions/setup/action.yml \
-      .github/scripts/{ci-lane,runner-inputs,background,install-elan,install-bubblewrap,install-toolchains}.sh \
-      lean-toolchain lake-manifest.json core/{lakefile.toml,lake-manifest.json,MitosTable.lean,Mitos,MitosProtocol} \
-      examples/acme tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod} run ':!run/README.md'
-    printf '%s\0' runner-revision runner-digests
-  } | LC_ALL=C sort -z > "$scratch/expected"
-  mkdir "$scratch/work"
-  cd "$scratch/work"
-  tar xf "$scratch/runner-inputs.tar"
-  find . ! -type d -printf '%P\0' | LC_ALL=C sort -z | cmp - "$scratch/expected" \
-    || fail 'runner archive differs from the reviewed input contract'
-  # Exercise source drift in an isolated copy. The packer must refuse the
-  # same edit both before and after staging, even though it is a tracked path.
-  (
-    cp -R . "$scratch/pack"
-    cd "$scratch/pack"
-    export RUNNER_TEMP="$scratch/repack"
-    mkdir "$RUNNER_TEMP"
-    git init -q
-    git add -A
-    git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false \
-      -c core.hooksPath=/dev/null commit -qm fixture
-    .github/scripts/runner-inputs.sh pack
-    reject_drift() {
-      if .github/scripts/runner-inputs.sh pack > "$scratch/rejected" 2>&1; then fail "packed $1 contract drift"; fi
-      grep -qF 'contract fixtures differ from the revision' "$scratch/rejected" || fail "wrong refusal for $1 drift"
-    }
-    printf ' ' >> tests/contracts/extract.json
-    reject_drift unstaged
-    git add tests/contracts/extract.json
-    reject_drift staged
-  )
-  mkdir -p .lake/build/bin core/.lake/packages
-  cp /bin/true .lake/build/bin/mitos-gate
-  inputs=.github/scripts/runner-inputs.sh
-  "$inputs" check
-  bash run/RunTest/mkfixtures.sh "$scratch/fixtures" >/dev/null
-  grep -q 'module example.com/web' "$scratch/fixtures/web/go.mod"
-  reject() {
-    if "$inputs" check 2>/dev/null; then fail "runner accepted $1"; fi
-  }
-  GITHUB_SHA=wrong reject 'another commit'
-  for file in tests/contracts/{extract.json,run.jsonl,web/go.mod,sdk/go.mod} run/Product.lean run/RunTest/Suite/Graph.lean; do
-    mv "$file" "$scratch/omitted"
-    reject "an omitted $file"
-    mv "$scratch/omitted" "$file"
-  done
-  cp tests/contracts/run.jsonl "$scratch/replies"
-  printf ' ' >> tests/contracts/run.jsonl
-  reject 'stale worker replies'
-  mv "$scratch/replies" tests/contracts/run.jsonl
-  mv run/MitosRun/Git.lean "$scratch/nested"
-  ln -s "$scratch/nested" run/MitosRun/Git.lean
-  reject 'a symlink to identical bytes inside a source tree'
-  mv -Tf "$scratch/nested" run/MitosRun/Git.lean
-  touch tests/contracts/unreviewed
-  reject 'an undeclared fixture'
-  mv tests/contracts/unreviewed "$scratch/extra-fixture"
-  mv core/MitosProtocol/Identifier.lean "$scratch/identifier"
-  reject 'a missing shared identifier module'
-  mv "$scratch/identifier" core/MitosProtocol/Identifier.lean
-  mv core/MitosProtocol/PathList.lean "$scratch/path-list"
-  reject 'a missing shared path-list module'
-  mv "$scratch/path-list" core/MitosProtocol/PathList.lean
-  mv core/MitosProtocol/PathClass.lean "$scratch/path-class"
-  reject 'a missing shared path-class module'
-  mv "$scratch/path-class" core/MitosProtocol/PathClass.lean
-  mv core/MitosProtocol/ByteSplit.lean "$scratch/byte-split"
-  reject 'a missing shared byte-split module'
-  mv "$scratch/byte-split" core/MitosProtocol/ByteSplit.lean
-  mv run/RunTest/mkfixtures.sh "$scratch/fixture"
-  reject 'a missing fixture script'
-  ln -s "$scratch/fixture" run/RunTest/mkfixtures.sh
-  reject 'a symlink in place of the fixture script'
-  mv -Tf "$scratch/fixture" run/RunTest/mkfixtures.sh
-  mkdir docs
-  touch docs/process.md
-  reject 'an omitted input'
-  mv docs/process.md "$scratch/extra"
-  "$inputs" check
-  git init -q "$scratch"
-  reject 'history in a parent directory'
-  git init -q
-  reject 'a checkout'
-)
-printf 'ok   the runner takes its declared inputs and nothing else\n'
 
 # mutate <name> <lanes> <file> <old> <new>: the check of these lanes refuses a copy with this change. They run
 # side by side, and `settle` waits for them.
@@ -360,7 +259,7 @@ mutate worker-lists $pr.accept-0 "$sh" 'mitos-gate accept-ci run' 'mitos-gate ac
 mutate cheats-not-run $pr.cheat-shard-0 "$sh" 'mitos-gate cheats --jobs' 'mitos-gate units --jobs'
 mutate lint-last push.accept "$sh" $'\naccept() {\n' $'\naccept() {\n  step "Build" lake --dir examples/acme build --wfail\n'
 mutate plugins-built-on-the-runner $pr.eval "$sh" 'eval/score build --no-build acme/Models' 'eval/score build --wfail acme/Models'
-mutate files-kept $pr.kernel "$sh" $'    elif [ "$lane" = kernel ]; then\n      step "On a pull request, delete the files this lane does not read" project "$lane"\n' $'    elif [ "$lane" = kernel ]; then\n      true\n'
+mutate files-kept $pr.kernel "$sh" $'    if [ "$lane" = kernel ]; then\n      step "On a pull request, delete the files this lane does not read" project "$lane"\n' $'    if [ "$lane" = kernel ]; then\n      true\n'
 mutate files-of-another-lane $pr.eval-1 "$sh" 'project "$lane"
       step "The handed' 'project eval
       step "The handed'
@@ -378,8 +277,6 @@ mutate warnings-pass-in-nightly-mutants wfail "$nightly" 'eval/mutants build --w
 mutate warnings-pass-in-nightly-score wfail "$nightly" 'eval/score build --wfail' 'eval/score build'
 mutate warnings-pass-in-nightly-diff wfail "$nightly" 'eval/diff build --wfail' 'eval/diff build'
 mutate warnings-pass-in-nightly-diff-test wfail "$nightly" 'eval/diff test --wfail' 'eval/diff test'
-mutate warnings-pass-in-nightly-gate wfail "$nightly" 'lake build --wfail mitos-gate' 'lake build mitos-gate'
-mutate warnings-pass-in-nightly-run wfail "$nightly" 'run build --wfail mitos' 'run build mitos'
 mutate warnings-pass-in-canary wfail "$canary" $'lake build --wfail\n          (cd core' $'lake build\n          (cd core'
 mutate warnings-pass-in-canary-lint wfail "$canary" 'lake build --wfail LintLibraries' 'lake build LintLibraries'
 mutate warnings-pass-in-canary-mutants wfail "$canary" $'eval/mutants build --wfail\n          lake' $'eval/mutants build\n          lake'
@@ -387,5 +284,4 @@ mutate warnings-pass-in-bench-gate wfail "$bench" 'lake build --wfail mitos-gate
 mutate warnings-pass-in-bench-run wfail "$bench" 'lake -d run build --wfail' 'lake -d run build'
 mutate warnings-pass-in-mutants-warn wfail .github/scripts/mutants-warn.sh 'eval/mutants build --wfail' 'eval/mutants build'
 mutate warnings-pass-in-units-report wfail .github/scripts/units-report.sh 'lake build --wfail' 'lake build'
-mutate warnings-pass-in-run wfail .github/scripts/run-boundary.sh 'run build --wfail' 'run build'
 settle

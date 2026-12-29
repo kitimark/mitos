@@ -6,10 +6,9 @@ public import Mitos.Core.Query.Examples
 @[expose] public section
 
 /-!
-# The responses behind the example files
+# Example responses
 
-`files` gives the response of each `run/RunTest/Query/<name>.json`. A suite of `run/` reads the files
-and compares them with `encode`. Together they show each name of the schema, but for the value that no
+`files` gives each response with a name. Together they show each name of the schema, but for the value that no
 answer has yet.
 -/
 

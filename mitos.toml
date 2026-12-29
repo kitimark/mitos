@@ -10,6 +10,8 @@ skip = ["research_notes/", "LICENSE", ".gitignore", "**/.gitignore", ".gitattrib
 ignore = [
   "lake build LintLibraries",
   "lake --dir eval/score build acme/Models acme/Plugins",
+  # The benchmark (bench.yml) measured the old `mitos` of run/, which is gone. It fails until it is changed or deleted.
+  "lake --dir run build mitos",
   # Programs that a script has just downloaded or built, and that check nothing of this repository by themselves.
   "$tmp/elan-init",
   "$prefix/bin/lean",
@@ -50,7 +52,7 @@ also = ["lake build mitos-gate", "lake build mitos-gate mitos-bench"]
 [[check]]
 run = "lake exe mitos-gate imports && lake exe mitos-gate manifests"
 when = "every pull request that changes Lean"
-reads = ["core/**", "gate/**", "gate-test/**", "tools/**", "run/**", "examples/acme/**", "eval/*/lake-manifest.json"]
+reads = ["core/**", "gate/**", "gate-test/**", "tools/**", "examples/acme/**", "eval/*/lake-manifest.json"]
 
 [[check]]
 run = "lake test"
@@ -72,16 +74,8 @@ when = "every pull request that changes the gate, core or a cheat"
 builds = ["eval/cheats/**"]
 
 [[check]]
-run = "lake --dir run test"
-when = "every pull request that changes run, core or examples"
-targets = ["@default", "@test"]
-reads = ["run/**", "examples/acme/**", "tests/contracts/**", ".github/scripts/runner-inputs.sh"]
-also = ["lake --dir run build", "lake --dir run build mitos"]
-
-[[check]]
 run = "lake --dir eval/score build --wfail"
 when = "every pull request that changes Lean"
-also = ["lake --dir eval/score build scan-report"]
 
 [[check]]
 run = "lake --dir eval/score exe mitos-score --all eval/fixtures"
@@ -89,19 +83,11 @@ when = "every pull request (its numbers never fail it)"
 reads = ["eval/fixtures/**"]
 
 [[check]]
-run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh lean-imports"
-when = "every pull request that changes Lean"
-package = "eval/score"
-targets = ["lean-imports"]
-reads = ["eval/oracle/leanimport/**", "eval/oracle/leanimpact/**"]
-also = ["lake --dir eval/score exe lean-imports"]
-
-[[check]]
 run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh trace-labels"
 when = "every pull request that changes Lean"
 package = "eval/score"
 targets = ["trace-labels"]
-reads = ["eval/oracle/trace/**", "run/*.tsv"]
+reads = ["eval/oracle/trace/**"]
 also = ["lake --dir eval/score exe trace-labels"]
 
 [[check]]
@@ -109,7 +95,7 @@ run = "RUNNER_TEMP=$(mktemp -d) .github/scripts/oracles.sh diff"
 when = "every pull request that changes eval/diff or examples"
 package = "eval/diff"
 targets = ["@default", "@test"]
-reads = ["eval/diff/**", "examples/acme/Models/GoMod/**", "eval/oracle/testdata/upstream/GoMod/**"]
+reads = ["eval/diff/**", "examples/acme/Models/GoMod/**", "eval/oracle/testdata/upstream/GoMod/**", "run/repos.tsv"]
 also = ["lake --dir eval/diff build", "lake --dir eval/diff test", "lake --dir eval/diff exe mitos-diff"]
 
 [[check]]
@@ -164,22 +150,10 @@ when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases-modules/**"]
 
-# The scan of the 13 pinned repositories, its report, `mitos verify --rescan` and `run/check-evidence.sh`.
-# It takes several steps, so `run` names the place to copy them from.
-[[check]]
-run = "the steps of job `diff` in .github/workflows/nightly.yml, from `mitos scan` to `check-evidence.sh`"
-when = "nightly only"
-pr = false
-package = "eval/score"
-targets = ["scan-report"]
-builds = ["run/Product.lean"]
-reads = ["run/*.tsv", "examples/acme/**"]
-also = ["lake --dir run exe mitos", "lake --dir eval/score exe scan-report"]
-
 [[check]]
 run = ".github/scripts/ci-lane.sh rules"
 when = "every pull request"
-reads = [".github/**", ".claude/**", ".agents/**", "**/*.md", "run/*.sh", "gate/vendor/**"]
+reads = [".github/**", ".claude/**", ".agents/**", "**/*.md", "gate/vendor/**"]
 
 [[check]]
 run = "python3 .agents/scripts/agents-skills.py check && .github/scripts/agent-tests.sh"

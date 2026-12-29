@@ -272,7 +272,7 @@ def Each (R : Responder) (P : View → Snapshot → Request → Result → Prop)
   ∀ v s req, s.Ok → v.Ok s → ∀ r, R v s req = .result r → P v s req r
 
 /-- A well-formed request about the rules of a view. The rules of imports are those of `Mitos.Modules`, so a
-query about them is none of these, and `MitosRun.Answer` answers it. -/
+query about them is none of these. -/
 def Takes (req : Request) : Prop := req.Ok ∧ req.query.aboutImports = false
 
 instance (req : Request) : Decidable (Takes req) := by unfold Takes; infer_instance

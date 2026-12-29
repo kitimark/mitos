@@ -13,13 +13,12 @@ def vendorName : String := "L4" ++ "YAML"
 def seamFile : System.FilePath := "gate/MitosGate/Yaml.lean"
 
 /-- The TOML reader of the pinned toolchain's Lake, the one `lake` reads a `lakefile.toml` with.
-The gate reads `run/lakefile.toml` with it (`MitosGate.RunBoundary`). Only this part of Lake is a
+`MitosGate.LakeToml` reads the lakefiles of this repository with it. Only this part of Lake is a
 root: `Lake.Load` and the rest, which can elaborate a `lakefile.lean`, stay out of `gate/`. -/
 def lakeToml : String := "Lake.Toml"
 
-/-- The table reader the gate and the runner share (`core/MitosTable.lean`, its own library in
-core's package). `run/` requires only `mitos-core`, and the gate imports no `Mitos.*` module, so it
-lives in core's package under a root that is not `Mitos`. -/
+/-- The table reader that the gate and `eval/score` share (`core/MitosTable.lean`, its own library in
+core's package). The gate imports no `Mitos.*` module, so it has a root that is not `Mitos`. -/
 def tableRoot : String := "MitosTable"
 
 /-- The modules the gate imports from the neutral protocol library. -/

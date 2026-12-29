@@ -20,13 +20,13 @@ globs = ["Mitos.Core", "Mitos.Core.+"]
 name = "MitosImpl"
 globs = ["Mitos.Impl.+", "Mitos.Proofs.+"]
 
-# The table reader that the gate (`MitosGate.Corpus`) and the runner (`MitosRun.Tables`) share. Not
+# The table reader that the gate (`MitosGate.Corpus`) and `eval/score` share. Not
 # spec: no `Mitos.*` module imports it, and it imports only the libraries.
 [[lean_lib]]
 name = "MitosTable"
 roots = ["MitosTable"]
 
-# Shared by the gate and runner, outside the locked spec.
+# What the gate says of paths and names, outside the locked spec.
 [[lean_lib]]
 name = "MitosProtocol"
 globs = ["MitosProtocol.+"]

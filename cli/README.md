@@ -7,8 +7,8 @@
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
   gRPC between Go services comes with it, and so does Lean itself.
 
-This is an experiment: steps 1 and 3 of [the redesign](../research_notes/redesign/README.md). It is the new `mitos`. The
-old one in `run/` goes away as its questions move here. Nobody uses either yet, so names and files can change without notice. The open work is in
+This is an experiment: steps 1 and 3 of [the redesign](../research_notes/redesign/README.md). Nobody uses it yet, so names and
+files can change without notice. The open work is in
 [its milestone](https://github.com/kitimark/mitos/milestone/23).
 
 ## Use it

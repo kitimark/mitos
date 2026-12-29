@@ -38,8 +38,7 @@ glue: what decides is in the rules, and each result is checked again with the sp
 * The labels leave out `go.main` and `grpc.stub-service`.
 
 **What a person would read, and is written here** (`scan`): that `../<repository>` in a `replace` is the
-repository next to it, as in the fixture, and which release the pin of grpc is, as its README says. A real
-scan takes both from `run/releases-reviewed.tsv`.
+repository next to it, as in the fixture, and which release the pin of grpc is, as its README says.
 -/
 
 namespace TraceLabels

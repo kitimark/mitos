@@ -12,8 +12,7 @@ public import MitosGateTest.Workspace
 inventory that `prove` verifies the `lean-tests` lanes against: the Lean suites of
 the gate, benchmark and PR suite directories in Git `HEAD`. The `gate-tests` inventory has its own cases in
 `Suite.SuitesVerifyGateTests`, and its executor's in `Suite.NativeDriver`; two cases
-here check that a `gate-tests` record still reads `gate/*-test.sh`, and others that a `run-tests`
-record, the one `lake --dir run test` writes and `prove` verifies, reads `run/RunTest/Suite/`.
+here check that a `gate-tests` record still reads `gate/*-test.sh`.
 -/
 
 namespace MitosGateTest.Suite.SuitesVerify
@@ -27,11 +26,9 @@ def bench := "tools/BenchTest/Suite/A.lean"
 
 def pr := "tools/PRTest/Suite/A.lean"
 
-def runSuiteDir : String := "run/RunTest/Suite"
-
 def runId : String := "4242"
 
-/-- A scratch checkout with four Lean suites, one `run/` suite and one gate script, committed. -/
+/-- A scratch checkout with four Lean suites and one gate script, committed. -/
 def makeRepo (repo : FilePath) : IO Unit := do
   IO.FS.createDirAll repo
   discard <| Workspace.git repo #["init", "-q"]
@@ -39,7 +36,6 @@ def makeRepo (repo : FilePath) : IO Unit := do
   Workspace.writeFile repo s!"{suiteDir}/Vendor.lean" "-- vendor suite\n"
   Workspace.writeFile repo pr "-- PR suite A\n"
   Workspace.writeFile repo bench "-- benchmark suite A\n"
-  Workspace.writeFile repo s!"{runSuiteDir}/R.lean" "-- run suite R\n"
   Workspace.writeFile repo "gate/x-test.sh" "#!/bin/sh\n"
   discard <| Workspace.runProc "chmod" #["755", (repo / "gate" / "x-test.sh").toString]
   discard <| Workspace.git repo #["add", "-A"]
@@ -112,9 +108,9 @@ def run (ctx : Context) : CheckM Unit := do
   case ctx "a name that is no suite cannot be skipped" first 1 "a name that is skipped is no suite"
     (skipped := [vendor, s!"{suiteDir}/Gone.lean"])
   case ctx "a suite of another inventory cannot be skipped" first 1 "a name that is skipped is no suite"
-    (skipped := [vendor, s!"{runSuiteDir}/R.lean"])
-  case ctx "only the suites of lake test can be skipped" [{ path := s!"{runSuiteDir}/R.lean" }] 2
-    "--skip requires the lean-tests prefix" (dirPrefix := "run-tests") (skipped := [s!"{runSuiteDir}/R.lean"])
+    (skipped := [vendor, "gate/x-test.sh"])
+  case ctx "only the suites of lake test can be skipped" [{ path := "gate/x-test.sh" }] 2
+    "--skip requires the lean-tests prefix" (dirPrefix := "gate-tests") (skipped := ["gate/x-test.sh"])
   case ctx "a record that omits the vendor suite is refused" [{ path := s!"{suiteDir}/A.lean" }] 1
     "expected 4 suite rows, got 3"
   case ctx "a failed vendor log cannot pass under a successful row" good 1
@@ -206,19 +202,6 @@ def run (ctx : Context) : CheckM Unit := do
     "gate-tests: verified 1 suites across 1 shards" (dirPrefix := "gate-tests")
   case ctx "a gate-tests record of the Lean suites is refused" good 1 "expected 1 suite rows, got 2"
     (dirPrefix := "gate-tests")
-  let runner : Row := { path := s!"{runSuiteDir}/R.lean" }
-  case ctx "a run-tests record of the run/ suites in HEAD is accepted" [runner] 0
-    "run-tests: verified 1 suites across 1 shards" (dirPrefix := "run-tests")
-  case ctx "the runner row is missing" [] 1 "expected 1 suite rows, got 0" (dirPrefix := "run-tests")
-  case ctx "the runner row appears twice" [runner, runner] 1 "expected 1 suite rows, got 2"
-    (dirPrefix := "run-tests")
-  case ctx "the runner failed" [{ runner with exit := 1 }] 1 s!"suite {runner.path} exited 1"
-    (dirPrefix := "run-tests")
-  case ctx "a runner record from a previous commit is refused" [runner] 1 "different run/checkout identity"
-    (dirPrefix := "run-tests") (edit := fun repo => do
-      discard <| Workspace.git repo #["commit", "--allow-empty", "-qm", "next"])
-  case ctx "a run-tests record of the gate-test Lean suites is refused" good 1 "expected 1 suite rows, got 2"
-    (dirPrefix := "run-tests")
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }
 

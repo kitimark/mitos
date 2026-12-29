@@ -1,4 +1,0 @@
-{
-  "version": 1,
-  "error": {"code": "invalid_request", "message": "The byte offset is not a number."}
-}

@@ -202,7 +202,7 @@ Each criterion of the [plan](../plan/phase-4.md#exit-criteria) was held against 
 
 | Part | State | What shows it |
 |---|---|---|
-| Shared query contract, CLI and JSON | Met | The theorems `answer_right`, `answer_error` and `document_reads_back` in `run/MitosRun/Answer.lean`, the [examples of version 1](../run/RunTest/Query/README.md), and the comparisons of text and JSON above |
+| Shared query contract, CLI and JSON | Met | The theorems `answer_right`, `answer_error` and `document_reads_back` in `run/MitosRun/Answer.lean`, the [examples of version 1](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/RunTest/Query/README.md), and the comparisons of text and JSON above |
 | JSON codec | Met | The contracts `json` and `response`, their 19 broken codecs, which are all refuted, and the 318 files that the suite `JsonText` reads |
 | Existing capabilities | Met | [The four extractors](phase-4-extractors.md) against other readers. The nightly scans the 13 pins, finds the 20 pairs, reads everything again and checks each span against Git |
 | Tracing | **In part** | The [labelled cases](#the-trace-against-the-hand-labels) and the [Kubernetes probe](phase-4-trace-probe.md), but for the two points below |

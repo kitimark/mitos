@@ -6,12 +6,12 @@ environment's configuration and reach the selected source when the evidence perm
 The same snapshot answers today's repository dependency questions. One shared query
 contract serves both the human-readable CLI and machine-readable JSON.
 
-The [architecture](../docs/architecture.md) defines the evidence and answer contracts.
+The [architecture](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md) defines the evidence and answer contracts.
 This plan replaces the defaults in [the original draft](https://github.com/kitimark/mitos/issues/1310).
 The [Phase 4 milestone](https://github.com/kitimark/mitos/milestone/20) tracks work and status.
 The release criteria below cover the Go trace and existing capabilities. The
 [Lean source pilot](#lean-source-pilot) runs in parallel. The planned work is in `main`:
-the [runner guide](../run/README.md) describes the commands, and the
+the [guide of the old `mitos`](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/README.md) describes the commands, and the
 [results](../reports/phase-4-results.md#against-the-exit-criteria) say where each criterion stands.
 
 ## Scope
@@ -37,7 +37,7 @@ production view and account for exclusions. Distinguish generated clients from r
 implementations. Keep same-repository links and repeated occurrences. Preserve imports
 with dotless first components. Such a name alone cannot establish standard-library status.
 
-**Reuse first.** Follow the [library boundaries](../docs/architecture.md#library-boundaries).
+**Reuse first.** Follow the [library boundaries](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#library-boundaries).
 Begin with the current pins and Mitos's occurrence, admission and replay proofs.
 Use a new dependency only for a demonstrated gap. The [Phase 4 audit](../reports/phase-4-libraries.md)
 records what the existing proofs cover and what must still be established.
@@ -58,7 +58,7 @@ counts describe one revision and sample. They are unsuitable as acceptance label
 [#1392](https://github.com/kitimark/mitos/issues/1392), and only their
 [hand labels](../eval/oracle/leandecl/README.md) are in `main`.
 
-Use the [same query contract](../docs/architecture.md#shared-query-contract) for CLI text
+Use the [same query contract](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#shared-query-contract) for CLI text
 and versioned JSON. Compare scope, witness IDs, evidence, verification state and gaps
 in both outputs. Apply the [formal guarantees](#formal-guarantees) to every relation before accepting it.
 Keep the pilot results separate from the Go oracle and dependency regression totals.
@@ -67,7 +67,7 @@ Keep the pilot results separate from the Go oracle and dependency regression tot
 
 ### Shared query contract, CLI and JSON
 
-Define the [request and result types](../docs/architecture.md#shared-query-contract)
+Define the [request and result types](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#shared-query-contract)
 in Lean before implementing either renderer. Keep resolution, assumptions, status,
 coverage and verification claims in the shared result. Preserve the distinction
 between a full snapshot and a response to one query.
@@ -88,14 +88,14 @@ between a full snapshot and a response to one query.
 
 ### Mitos-owned JSON codec
 
-Implement the [response codec](../docs/architecture.md#mitos-owned-json-codec)
+Implement the [response codec](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#mitos-owned-json-codec)
 independently using the existing pins. Scope it to versioned query responses.
 
 - Prove the full typed and byte round trips for successes and errors, valid
   JSON output and all bounds using the actual Mitos functions. Review the grammar
   against RFC 8259. Compare CLI output against independent labels. Check Unicode,
   exact large offsets, empty and conflicting answers, multiple supports and
-  malformed input. Keep the [decoder requirements](../docs/architecture.md#mitos-owned-json-codec)
+  malformed input. Keep the [decoder requirements](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/docs/architecture.md#mitos-owned-json-codec)
   independent of round-trip tests.
 - Check stdout framing and exit codes with an independent reader. Reject a
   mutant that drops one witness even if the surviving answer stays the same.

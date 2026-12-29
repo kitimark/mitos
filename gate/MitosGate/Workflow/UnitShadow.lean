@@ -69,14 +69,14 @@ namespace Fixture
 
 def kernel : String × String := ("check/kernel", "k1")
 def contract : String × String := ("check/core-contract", "k2")
-def boundary : String × String := ("check/run-boundary", "k3")
+def admit : String × String := ("eval/cheats/admit", "k3")
 def plugin : String × String := ("examples/acme/Plugins/A.lean", "k4")
-def table : List (String × String) := [kernel, contract, boundary, plugin]
+def table : List (String × String) := [kernel, contract, admit, plugin]
 
 def run : Run := ⟨7, 100, "failure",
   [("lane (kernel)", "failure"), ("lane (core)", "success"), ("lane (accept-0)", "timed_out"), ("rules", "failure")]⟩
 
-#guard suspects run [kernel] == [("lane (kernel)", "failure")] && suspects run [contract, boundary] == []
+#guard suspects run [kernel] == [("lane (kernel)", "failure")] && suspects run [contract, admit] == []
 #guard suspects run [plugin] == [("lane (accept-0)", "timed_out")] && suspects run [] == []
 #guard line run table [kernel, contract] table == "7\tfailure\t4\t2\tlane (kernel)"
 -- A unit that the run itself skipped is no suspect.

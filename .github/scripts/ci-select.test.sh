@@ -52,8 +52,8 @@ expect "the two eval lanes are kept" "$(select_with pull_request '["eval","eval-
 for bad in '["eval"]' '["eval-1"]' '["eval-1","eval-2"]' '["eval","eval-1","eval-2"]' '["eval","eval"]' '["eval","eval-1","eval-1"]'; do
   expect "a partial, retired or repeated eval lane selects every lane" "$(select_with pull_request "$bad" '' 0)" "$pr"
 done
-expect "the whole test set is kept, in any order" "$(select_with pull_request '["run-tests-0","lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]' '' 0)" \
-  '["run-tests-0","lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]'
+expect "the whole test set is kept, in any order" "$(select_with pull_request '["lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]' '' 0)" \
+  '["lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]'
 expect "the selector runs under the base commit's toolchain, outside the checkout" "$(cat "$work/seen")" base-tc
 expect "and it is the base commit's table, not the one the pull request edits" "$(cat "$work/seen-table")" '-- selector of the base'
 expect "the changed paths are NUL-terminated (a path may hold a newline)" \
@@ -63,10 +63,10 @@ expect "a rename lists the old path and the new one, not only the new one" \
 expect "no changed path reaches the log or the output (a path may be spelled as a workflow command)" \
   "$(select_with pull_request '[]' '' 0 >/dev/null; grep -c 'boom' "$work/log" "$work/out" | tr '\n' ' ')" \
   "$work/log:0 $work/out:0 "
-for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","run-tests-0"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0","run-tests-0"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","lean-tests-4","run-tests-0"]'; do
+for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","lean-tests-1","lean-tests-2"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","lean-tests-3"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","lean-tests-4"]'; do
   expect "an incomplete or repeated test set selects every lane" "$(select_with pull_request "$bad" '' 0)" "$pr"
 done
 impl_with() { select_with "$@" > /dev/null; sed -n 's/^impl_changed=//p' "$work/out"; }
@@ -188,10 +188,10 @@ if [ "$1" = workflow ]; then
     [ "$6" = "$LANES" ] && [ "$7" = "$SELECTED" ] || exit 1
   [ "$3" != "${STUB_FAIL:-}" ] || exit 1
   case "$SELECTED" in
-    "$PR_FIXTURE") want='gate-tests lean-tests run-tests cheat-shard accept' ;;
+    "$PR_FIXTURE") want='gate-tests lean-tests cheat-shard accept' ;;
     "$ACCEPT_FIXTURE") want=accept ;;
-    "$ALL_FIXTURE") want='gate-tests lean-tests run-tests cheat-shard' ;;
-    '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]') want='lean-tests run-tests' ;;
+    "$ALL_FIXTURE") want='gate-tests lean-tests cheat-shard' ;;
+    '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3"]') want=lean-tests ;;
     '["gate-tests-0"]') want=gate-tests ;;
     '["cheat-shard-0","cheat-shard-1","cheat-shard-2"]') want=cheat-shard ;;
     '["core"]'|'["eval","eval-1"]'|'[]'|'[ ]') want='' ;;
@@ -222,11 +222,10 @@ STUB
 verifies() {
   local build=$1 lane=$2 f
   shift 2
-  for f in ${*:-gate-tests lean-tests run-tests cheat-shard}; do
+  for f in ${*:-gate-tests lean-tests cheat-shard}; do
     case $f in
       gate-tests) echo "suites verify --native --job lane=$lane --shards 1 gate-test-logs/gate-tests-0" ;;
       lean-tests) echo "suites verify --prefix lean-tests --job lane=$lane --shards 4$([ -z "${SKIP:-}" ] || printf " --skip %s" $SKIP)$(printf ' lean-test-logs/lean-tests-%s' 0 1 2 3)" ;;
-      run-tests) echo "suites verify --prefix run-tests --job lane=$lane --shards 1 run-test-logs/run-tests-0" ;;
       cheat-shard) echo "cheats aggregate --checks $build --shards $lane --merged merged$(printf ' shards/cheat-shard-%s' 0 1 2)" ;;
     esac
   done
@@ -255,36 +254,27 @@ expect "jobs_succeeded refuses an unset selection before unpacking the gate" \
 expect "no lane selected and none ran" "$(prove_with skipped '[]')" "pass 0"
 expect "no lane selected but the lane job ran" "$(prove_with success '[]')" "fail"
 expect "a selected lane was skipped" "$(prove_with skipped '["core"]')" "fail"
-expect "every lane: gate-tests, lean-tests, run-tests and cheats are verified" "$(prove_with success "$all")" "pass 4"
+expect "every lane: gate-tests, lean-tests and cheats are verified" "$(prove_with success "$all")" "pass 3"
 expect "the suite records are verified over every shard before cheat aggregation" "$(cat calls)" "$(verifies success success)"
 skip='eval/cheats/d gate-test/A.lean examples/acme/Plugins/C.lean tools/B.lean'
 expect "the units that the run skipped are handed over, each to the verifier of its family" \
   "$(SKIP=$skip RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory" > /dev/null && grep -E 'prefix|aggregate|accept-ci' calls)" \
-  "$(SKIP='gate-test/A.lean tools/B.lean' verifies success success lean-tests run-tests)"$'\n'"$(verifies success success cheat-shard | sed 's|aggregate|& --skip eval/cheats/d|')"$'\n'"accept-ci verify --skip examples/acme/Plugins/C.lean --shards $ACCEPT_COUNT success /tmp/ci/accept-logs"
-expect "the run/ suites need no record when their unit is skipped" \
-  "$(SKIP='check/run' prove_with success '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]' && cat calls)" \
-  "pass 1"$'\n'"$(verifies success success lean-tests)"
-expect "nor do the native suites" "$(SKIP='check/gate-tests' prove_with success "$all" && ! grep native calls)" "pass 3"
-expect "their record is still required when the lane failed, too" "$(SKIP='check/gate-tests' prove_with failure "$all")" fail
+  "$(SKIP='gate-test/A.lean tools/B.lean' verifies success success lean-tests)"$'\n'"$(verifies success success cheat-shard | sed 's|aggregate|& --skip eval/cheats/d|')"$'\n'"accept-ci verify --skip examples/acme/Plugins/C.lean --shards $ACCEPT_COUNT success /tmp/ci/accept-logs"
+expect "the native suites need no record when their unit is skipped" "$(SKIP='check/gate-tests' prove_with success "$all" && ! grep native calls)" "pass 2"
+expect "their record is still required when the lane failed" "$(SKIP='check/gate-tests' prove_with failure "$all")" fail
 expect "a unit with a longer name does not stand for them" \
-  "$(SKIP='check/run-boundary' prove_with success '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]')" "pass 2"
-expect "their record is still required when the lane failed" \
-  "$(SKIP='check/run' prove_with failure '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]')" fail
-pair='["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]'
-expect "complete PR verifies every family including acceptance" "$(RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" "pass 5"
+  "$(SKIP='check/gate-tests-2' prove_with success "$all")" "pass 3"
+tests='["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3"]'
+expect "complete PR verifies every family including acceptance" "$(RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" "pass 4"
 expect "acceptance checks the real job result and reads the downloaded manifest" "$(tail -1 calls)" "accept-ci verify --shards $ACCEPT_COUNT success /tmp/ci/accept-logs"
 expect "failed acceptance verification stops prove" "$(STUB_FAIL=accept-ci RUNNER_TEMP=/tmp/ci prove_with success "$pr_inventory")" fail
-expect "both inventories are required together" "$(prove_with success "$pair")" "pass 2"
-for prefix in lean-tests run-tests; do
-  expect "a failed $prefix verification fails prove" "$(FAIL_PREFIX=$prefix prove_with success "$pair")" fail
-done
-for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","run-tests-0"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","run-tests-0"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0","run-tests-0"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-1"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0","run-tests-1"]' \
-  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-4","run-tests-0"]'; do
-  expect "prove rejects a partial or repeated test pair" "$(prove_with success "$bad")" fail
+expect "the test shards alone are verified" "$(prove_with success "$tests")" "pass 1"
+expect "a failed lean-tests verification fails prove" "$(FAIL_PREFIX=lean-tests prove_with success "$tests")" fail
+for bad in '["core","core"]' '["lean-tests-0"]' '["run-tests-0"]' '["lean-tests-0","lean-tests-1","lean-tests-2"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","lean-tests-3"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-3","run-tests-0"]' \
+  '["lean-tests-0","lean-tests-1","lean-tests-2","lean-tests-4"]'; do
+  expect "prove rejects a partial, repeated or retired test set" "$(prove_with success "$bad")" fail
 done
 expect "the eval lanes need matrix success only" "$(prove_with success '["eval","eval-1"]')" "pass 0"
 expect "a failed eval job blocks prove" "$(prove_with failure '["eval","eval-1"]')" fail
