@@ -105,18 +105,11 @@ targets = ["@default", "@test", "MutantsTest", "MutantsSuites"]
 reads = ["eval/mutants/**"]
 also = ["lake --dir eval/mutants build"]
 
-# One row for each contract, because the command without `--contract` runs only the first folder.
 [[check]]
 run = "lake --dir eval/mutants exe mitos-mutants"
 when = "nightly only"
 pr = false
 builds = ["eval/mutants/cases/**"]
-
-[[check]]
-run = "lake --dir eval/mutants exe mitos-mutants --contract json --cases-dir eval/mutants/cases-json"
-when = "nightly only"
-pr = false
-builds = ["eval/mutants/cases-json/**"]
 
 [[check]]
 run = ".github/scripts/ci-lane.sh rules"

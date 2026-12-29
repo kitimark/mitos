@@ -6,8 +6,7 @@ meta import MitosGateTest.Suite
 @[expose] public section
 
 /-!
-`mitos-mutants --prepare` on every case of `eval/mutants/cases/`, and on every case of
-`eval/mutants/cases-json/` under its contract: each case
+`mitos-mutants --prepare` on every case of `eval/mutants/cases/`: each case
 prepares as its manifest says, and each obligation of the Challenge has a case that claims to break
 it. It judges nothing: the nightly does.
 -/
@@ -21,10 +20,6 @@ def run (ctx : Context) : CheckM Unit := do
   IO.FS.withTempDir fun tmp => do
     let r ← exec exe.toString #["--prepare", (tmp / "out").toString] ctx.root
     expect "every mutant case prepares as its manifest says, and a case claims every obligation"
-      (r.code == 0) s!"exit {r.code}: {r.err}"
-    let r ← exec exe.toString #["--prepare", (tmp / "json").toString, "--contract",
-      "json", "--cases-dir", "eval/mutants/cases-json"] ctx.root
-    expect "every case of the JSON codec prepares, and a case claims every one of its obligations"
       (r.code == 0) s!"exit {r.code}: {r.err}"
 
 @[mitos_suite] def suite : Suite := { module := this_module%, run }

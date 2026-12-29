@@ -49,8 +49,7 @@ def usage : String := "usage: mitos-mutants [--paranoid] [--keep] [--jobs N] [--
   you do: a whole-folder run also wants every obligation broken by a refuted case, so a folder
   of generated candidates exits 1. A candidate the comparator still accepts prints as a known gap.
   --contract <name> judges the cases against that contract of MitosGate.CoreContract.named in place of
-  rules. Give the folder of its cases with it: --contract json --cases-dir eval/mutants/cases-json
-  judges the JSON codec.
+  rules, which is the only one now. Give the folder of its cases with it.
   Its logs and shard record go to .lake/mutants/<name>/.
   --prepare writes the workspaces of every case, or of the named ones, to <dir>/<case>/
   (approved run, and refutation run for breaks=) and <dir>/<case>.holes/ (hole run), and judges
@@ -119,8 +118,8 @@ def parseArgs : List String → Config → Except String Config
   | a :: rest, c =>
     if a.startsWith "-" then .error s!"unknown option {a}" else parseArgs rest { c with cases := c.cases ++ [a] }
 
-#guard match parseArgs ["--contract", "json"] {} with
-  | .ok c => c.contractName == "json" && c.contract.challenge == "Challenge.JsonText"
+#guard match parseArgs ["--contract", "rules"] {} with
+  | .ok c => c.contractName == "rules" && c.contract.challenge == "Challenge.Rules"
   | .error _ => false
 #guard (parseArgs ["--contract", "other"] {}).toOption.isNone
 

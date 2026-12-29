@@ -6,9 +6,6 @@ public import Mitos.Core.Spec.Run
 public import Mitos.Core.Spec.Run.Examples
 public import Mitos.Core.Spec.Observation
 public import Mitos.Core.Spec.Observation.Examples
-public import Mitos.Core.Spec.JsonText
-public import Mitos.Core.Spec.JsonText.Obligation
-public import Mitos.Core.Spec.JsonText.Examples
 public import Mitos.Core.Spec.LeanProvider
 public import Mitos.Core.Spec.Rules
 public import Mitos.Core.Spec.Rules.Obligation
