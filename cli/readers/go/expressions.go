@@ -38,8 +38,12 @@ func (v *values) of(e ast.Expr) []*spot {
 				if len(v.r.sent[e]) > 0 {
 					return []*spot{v.client(o, e)}
 				}
+				return []*spot{v.function(o, false)}
 			}
-			return []*spot{v.function(o, sel.Kind() == types.MethodExpr)}
+			if f := v.promoted(sel); f != nil { // `T.Method`: any value of T can be the first argument
+				v.pass(v.variable(o.Origin().Signature().Recv()), v.variable(f), f.Type(), e.Pos())
+			}
+			return []*spot{v.function(o, true)}
 		}
 	case *ast.IndexExpr:
 		return v.of(e.X)
@@ -75,8 +79,29 @@ func (v *values) of(e ast.Expr) []*spot {
 		if rs := v.call(e); len(rs) > 0 && rs[0] != nil {
 			return rs[:1]
 		}
+		if v.nothing(e) {
+			return nil
+		}
 	}
-	return nil
+	return []*spot{v.unfollowed(e)}
+}
+
+// nothing says that a call gives a value without a function in it: `make`, `new` of a type, and a conversion of nil.
+func (v *values) nothing(c *ast.CallExpr) bool {
+	fun := ast.Unparen(c.Fun)
+	tv := v.info.Types[fun]
+	if id, ok := fun.(*ast.Ident); ok && tv.IsBuiltin() {
+		return id.Name == "make" || id.Name == "new" && v.info.Types[first(c.Args)].IsType()
+	}
+	return tv.IsType()
+}
+
+// unfollowed is for an expression that holds a function and that nothing here knows. It is a hole, and never nothing.
+func (v *values) unfollowed(e ast.Expr) *spot {
+	if v.unknown[e] == nil {
+		v.unknown[e] = single(&spot{unknown: v.r.at(e.Pos()) + " has a function in a way that is not followed"})
+	}
+	return v.unknown[e]
 }
 
 func (v *values) elem(l *ast.CompositeLit, key bool) types.Type {
@@ -101,9 +126,64 @@ func (v *values) elem(l *ast.CompositeLit, key bool) types.Type {
 // receiver passes the value on which a method is called, if it is a function itself.
 func (v *values) receiver(f *types.Func, e *ast.SelectorExpr) {
 	if recv := f.Origin().Signature().Recv(); recv != nil && v.holds(recv.Type()) && !types.IsInterface(recv.Type()) {
+		if f2 := v.promoted(v.info.Selections[e]); f2 != nil {
+			v.pass(v.variable(recv), v.variable(f2), f2.Type(), e.Pos())
+			if v.outer(f) {
+				v.uses = append(v.uses, use{v.around, v.variable(f2), e.Pos()})
+			}
+			return
+		}
 		v.flow(v.variable(recv), recv.Type(), e.X)
 		if v.outer(f) {
 			v.run(e.X)
+		}
+	}
+}
+
+// promoted gives the field that holds the function, for a method that a struct has because it embeds a type of functions, as
+// `struct{ http.HandlerFunc }` does. It is nil for any other method.
+func (v *values) promoted(sel *types.Selection) *types.Var {
+	f, ok := sel.Obj().(*types.Func)
+	if !ok || types.IsInterface(receiverType(f)) || !v.holds(receiverType(f.Origin())) {
+		return nil
+	}
+	t, field := sel.Recv(), (*types.Var)(nil)
+	for _, i := range sel.Index()[:len(sel.Index())-1] {
+		st := structOf(t)
+		if st == nil {
+			return nil
+		}
+		field = st.Field(i)
+		t = field.Type()
+	}
+	return field
+}
+
+// embedded is for a method that is called through an interface: what it is called on became an interface with the struct.
+func (v *values) embedded(sel *types.Selection) {
+	if f := v.promoted(sel); f != nil {
+		v.add(v.hub("any", f.Type(), false), v.variable(f), f.Pos())
+	}
+}
+
+// shape joins the fields of a struct type without a name that becomes an interface, or that an interface is asked for, with
+// those of the same type at other places. For Go they are one type, and each place where it is written has its own fields.
+func (v *values) shape(t types.Type) {
+	for range 20 {
+		switch u := types.Unalias(t).(type) {
+		case *types.Struct:
+			if old, ok := v.shapes.At(u).(*types.Struct); ok {
+				v.align(old, u, token.NoPos)
+			} else {
+				v.shapes.Set(u, u)
+			}
+			return
+		case *types.Named, *types.TypeParam:
+			return
+		case interface{ Elem() types.Type }:
+			t = u.Elem()
+		default:
+			return
 		}
 	}
 }
@@ -121,6 +201,7 @@ func (v *values) flows(to *spot, t types.Type, vals []*spot, src types.Type, at 
 	_, param := types.Unalias(t).(*types.TypeParam)
 	if types.IsInterface(t) && !param {
 		if !v.holds(src) {
+			v.shape(src)
 			return
 		}
 		to = v.hub("any", src, false)
@@ -214,6 +295,14 @@ func (v *values) builtin(c *ast.CallExpr, fun ast.Expr) []*spot {
 				v.flow(s, elem, a)
 			}
 		}
+	case "new":
+		if !v.info.Types[c.Args[0]].IsType() { // `new(f)` of Go 1.26
+			s := place("")
+			v.results[c] = []*spot{s}
+			v.flow(s, v.typeOf(c.Args[0]), c.Args[0])
+		}
+	case "panic": // `recover` gives it back as an interface
+		v.flow(nil, types.Universe.Lookup("any").Type(), c.Args[0])
 	case "copy":
 		v.assign(c.Args[0], v.of(c.Args[1]), v.typeOf(c.Args[1]), c.Pos())
 	}
@@ -248,6 +337,10 @@ func (v *values) ofFirst(e ast.Expr) []*spot {
 		if t := v.typeOf(e.Type); v.holds(t) {
 			return []*spot{v.hub("any", t, true)}
 		}
+		return nil
+	}
+	if t, ok := v.typeOf(e).(*types.Tuple); ok && t.Len() > 0 && v.holds(t.At(0).Type()) {
+		return []*spot{v.unfollowed(e)}
 	}
 	return nil
 }
