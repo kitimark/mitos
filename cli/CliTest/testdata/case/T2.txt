@@ -1,0 +1,13 @@
+== a/a.ts
+export class C { get() { return 1; } set() { return 2; } }
+export function f(x: any) { return x["get or set"](); }
+export function g(y: any, k: "get" | "set") { return y[k](); }
+== a/tsconfig.json
+{ "compilerOptions": { "strict": true, "target": "es2022", "types": [] } }
+== case
+ask: mitos uses C.get
+says: failed
+truth: node a/a.ts
+exit: 0
+== mitos.toml
+use = ["grpc"]

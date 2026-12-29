@@ -1,0 +1,64 @@
+== a.go
+package main
+
+import "google.golang.org/grpc"
+
+type S interface{ F() }
+
+type T struct{}
+
+func (T) F() { panic(1) }
+
+func h(x any) { x.(S).F() }
+
+var d = grpc.ServiceDesc{ServiceName: "a.S", HandlerType: (*S)(nil), Methods: []grpc.MethodDesc{{MethodName: "F", Handler: h}}}
+
+func main() {
+	s := &grpc.Server{}
+	r := s.RegisterService
+	r(&d, T{})
+	s.R()
+}
+
+func k(c *grpc.ClientConn) { c.Invoke(nil, "/a.S/F", nil, nil) }
+== b/b.go
+package grpc
+
+type MethodDesc struct {
+	MethodName string
+	Handler    func(x any)
+}
+
+type ServiceDesc struct {
+	ServiceName string
+	HandlerType any
+	Methods     []MethodDesc
+}
+
+type Server struct{ f func() }
+
+func (s *Server) RegisterService(d *ServiceDesc, x any) { s.f = func() { d.Methods[0].Handler(x) } }
+
+func (s *Server) R() { s.f() }
+
+type ClientConn struct{}
+
+func (c *ClientConn) Invoke(x any, y string, z, w any) error { return nil }
+== b/go.mod
+module google.golang.org/grpc
+
+go 1.21
+== case
+ask: mitos ask a.S/F --use grpc
+says: COMPLETE
+lacks: T.F
+truth: go run .
+shows: main.T.F
+== go.mod
+module a
+
+go 1.21
+
+require google.golang.org/grpc v1.0.0
+
+replace google.golang.org/grpc => ./b

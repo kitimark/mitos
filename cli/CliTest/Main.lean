@@ -2,11 +2,13 @@ module
 
 -- Only so that a build of the tests checks the proofs about the program.
 import Cli.Claims
+import Cli.Proofs.CaseWords
 import CliTest.Kit
 import CliTest.Suite.Acme
 import CliTest.Suite.Before
 import CliTest.Suite.Callers
 import CliTest.Suite.Cheats
+import CliTest.Suite.Case
 import CliTest.Suite.Checks
 import CliTest.Suite.Config
 import CliTest.Suite.Connect
@@ -55,7 +57,7 @@ It needs Lean, Git, Go, Node with npm, and Python with PyYAML. A tool that is mi
 namespace CliTest
 
 def suites : List Suite := [
-  Suite.acme, Suite.before, Suite.callers, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.first, Suite.get,
+  Suite.acme, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.first, Suite.get,
   Suite.goBroken, Suite.grpc, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
   Suite.lines, Suite.names, Suite.projects, Suite.reader, Suite.reads_, Suite.runs, Suite.scripts, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets,
   Suite.typescript, Suite.uses, Suite.values, Suite.written, Suite.yaml_]

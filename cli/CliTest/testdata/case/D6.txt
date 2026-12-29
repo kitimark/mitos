@@ -1,0 +1,19 @@
+== a.go
+package main
+
+func main() { f() }
+
+func f() {}
+== b.go
+package main
+
+func g() {}
+== case
+ask: mitos uses f --in b.go --use grpc
+says: in b.go:
+truth: git grep -c f b.go; sed s/func/x/ b.go | grep f
+exit: 1
+== go.mod
+module a
+
+go 1.21

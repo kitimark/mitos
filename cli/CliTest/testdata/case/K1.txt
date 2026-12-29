@@ -1,0 +1,31 @@
+== .gitignore
+.lake/
+lake-manifest.json
+== A.lean
+def f : Nat := 1
+== L.lean
+def main : IO Unit := pure ()
+== case
+do: echo 'def g : Nat := true' >> A.lean
+ask: mitos run
+says: PASSED
+truth: lake build
+exit: 1
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+lintDriver = "l"
+[[lean_lib]]
+name = "A"
+[[lean_exe]]
+name = "l"
+root = "L"
+== lean-toolchain
+leanprover/lean4:v4.37.1
+== mitos.toml
+[[check]]
+run = "lake build"
+when = "push"
+[[check]]
+run = "lake lint"
+when = "push"
