@@ -107,7 +107,7 @@ independently using the existing pins. Scope it to versioned query responses.
 
 | Capability | Required regression |
 |---|---|
-| GoMod | Recover module declarations and requirements. The designated manifests on the [13 pins](../run/repos.tsv) yield exactly the [20 directed pairs](../run/pinned-pairs.tsv). Keep the independent Go oracle. |
+| GoMod | Recover module declarations and requirements. The designated manifests on the [13 pins](../run/repos.tsv) yield exactly the [20 directed pairs](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/pinned-pairs.tsv). Keep the independent Go oracle. |
 | GoImport | Retain import occurrences, grouped and escaped-path cases, spans, existing exact module matches and unresolved imports under the declared file policy. Keep package and module identities distinct. |
 | GoEnv | Retain supported reads, including repeated reads. With no binding they remain visible and unresolved. A same-named key in another workload cannot satisfy a read. |
 | GhaUses | Retain supported workflow references, source spans, unmatched references and reviewed exceptions. |

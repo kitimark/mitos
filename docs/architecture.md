@@ -41,7 +41,7 @@ axioms are used, and the plugin gives the expected rows on its corpus. [The acce
 each step, and `eval/cheats/` the attacks that it must reject.
 
 `core/Mitos/Core.lean` and the six modules that it loads are what a plugin is stated with. The other modules of `core/Mitos/` are
-the rules and the file formats of the old `mitos`, with their proofs. Only `mitos-score` in
+the rules of the old `mitos`, with their proofs. Only `mitos-score` in
 `eval/score/` still runs some of them, to compare the plugins with labels.
 
 ## The labels

@@ -25,7 +25,7 @@ One scan of the [13 pins](../run/repos.tsv) with the plugins of `b6858fb`: 120,8
   assumptions. The text has the same ones, the same declarations and the same unresolved references.
 - **The rest of the answer.** Both forms name the SHA-256 of the file and say that it is unverified. The files read and left out and all 1,609 gaps are
   those of the report.
-- **The labels.** Between the 13 designated `go.mod` files, `graph` has exactly the 20 pairs of [pinned-pairs.tsv](../run/pinned-pairs.tsv).
+- **The labels.** Between the 13 designated `go.mod` files, `graph` has exactly the 20 pairs of [pinned-pairs.tsv](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/pinned-pairs.tsv).
 - **Git.** All 236,726 fields that `graph --json` cites, in 21,318 files, have the bytes that Git holds at their positions.
 - **Errors.** `unreadable_snapshot` exits 1. `malformed_snapshot`, `unsupported_snapshot_version` and `invalid_request` exit 2. With `--json` each prints one document with its code.
 - **Repeats.** Three more runs of each command gave the same bytes.

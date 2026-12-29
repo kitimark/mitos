@@ -62,7 +62,7 @@ policy (#1409, #1438) explains the whole difference:
 |---|---|
 | `graph` | 124 declarations, 2,512 edges in 49 pairs, 11 of them a repository with itself, 182,261 references without an answer |
 | `providers` | The same 124 declarations. 65 have no consumer |
-| `explain` for the 20 [designated pairs](../run/pinned-pairs.tsv) | Each has the edge between its two root `go.mod` files. 15 have imports too, as in the pilot |
+| `explain` for the 20 [designated pairs](https://github.com/kitimark/mitos/blob/ab4599a426faf61a95c8ead25517a8cfb4500dd0/run/pinned-pairs.tsv) | Each has the edge between its two root `go.mod` files. 15 have imports too, as in the pilot |
 | `explain` of etcd, grpc, kubernetes, tailscale and traefik with itself | Evidence inside one repository stays, such as 253 references in etcd |
 | `explain grpc argo-cd` | No answer for the turned pair, and 10,327 references counted |
 | `consumers` of a module that two files declare (`github.com/cli/cli/v2`) | Both declarations, no consumer |

@@ -10,7 +10,7 @@ public import Mitos.Core.Spec.Rules.Source
 # The version of the rules
 
 A new rule can ask for a kind of observation that an older scan never collected, and nothing in that
-scan would say so. So a snapshot names the version it was made for, and a reader refuses another.
+scan would say so. So who saves a scan has to save this number with it. Nothing here saves one now.
 
 **Raise `version` with every change to a rule.** The lists below are a reminder, and no proof that a
 change was seen. They hold the rows of each table for the questions of `questions` and the contexts of
