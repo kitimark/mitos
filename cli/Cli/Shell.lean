@@ -33,8 +33,7 @@ private structure Frame where
   line : Nat := 0
   deriving Inhabited
 
-private def keywords : List String := ["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "esac", "time",
-  "exec", "command", "builtin", "nohup", "sudo", "env"]
+private def keywords : List String := ["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "esac", "time"]
 
 private def assigns (w : String) : Bool :=
   match w.splitOn "=" with
@@ -48,11 +47,41 @@ private def Frame.push (f : Frame) (line : Nat) : Frame :=
   else if f.test then { g with test := f.word != "]]" }
   else if f.words.isEmpty then
     if f.word == "[[" then { g with test := true }
+    -- The next word is the name of what it defines.
+    else if f.word == "function" then { g with drop := true }
     else if keywords.contains f.word || assigns f.word then g
     else { g with words := #[f.word], line }
   else { g with words := f.words.push f.word }
 
 private def Frame.add (f : Frame) (s : String) : Frame := { f with word := f.word ++ s, begun := true }
+
+/-- Programs that start the command after them, with their options that take a value. -/
+private def starters : List (String × List String) := [("exec", ["-a"]), ("command", []), ("builtin", []), ("nohup", []), ("setsid", []),
+  ("env", ["-u", "-C"]), ("sudo", ["-u", "-g"]), ("nice", ["-n"]), ("stdbuf", ["-i", "-o", "-e"]), ("timeout", ["-k", "-s"]),
+  ("xargs", ["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"])]
+
+/-- The words of the command that really runs, without `timeout 60` or `env -i A=1` before it. `command -v` runs none. -/
+def started (words : List String) : List String :=
+  go words.length words
+where
+  go : Nat → List String → List String
+    | n + 1, w :: ws => match starters.lookup w with
+      | none => w :: ws
+      | some valued =>
+        if w == "command" && (ws.head? == some "-v" || ws.head? == some "-V") then [] else
+        let rest := options valued ws
+        go n (if w == "timeout" then rest.drop 1 else rest)
+    | _, ws => ws
+  options (valued : List String) : List String → List String
+    | [] => []
+    | [w] => if w.startsWith "-" || assigns w then [] else [w]
+    | w :: v :: ws =>
+      if valued.contains w then options valued ws
+      else if w.startsWith "-" || assigns w then options valued (v :: ws) else w :: v :: ws
+
+#guard started ["timeout", "-k", "5", "$limit", "$self", "one"] == ["$self", "one"]
+#guard started ["env", "-i", "-u", "X", "A=1", "nice", "$X", "run"] == ["$X", "run"]
+#guard started ["command", "-v", "$x"] == [] && started ["exec"] == [] && started ["lake", "build"] == ["lake", "build"]
 
 def shell (text : String) : List ShellCommand := Id.run do
   let cs := text.toList.toArray
@@ -203,6 +232,7 @@ def shell (text : String) : List ShellCommand := Id.run do
 #guard shell "case $a in\n  \"$b\") c ;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["c"]⟩]
 #guard shell "x=(\"$a\" b)\nf() { g \\\n  h; }\ni" == [⟨2, ["g", "h"]⟩, ⟨4, ["i"]⟩]
 #guard shell "awk '$1 { print }' f\necho $((a + 1)) ${b:-c d}" == [⟨1, ["awk", "'$1 { print }", "f"]⟩, ⟨2, ["echo", "$0", "${b:-c d}"]⟩]
+#guard shell "function f { $X run; }" == [⟨1, ["$X", "run"]⟩]
 #guard shell "echo \"$(a \"$b\")\" && ${c}" == [⟨1, ["a", "$b"]⟩, ⟨1, ["echo", "$()"]⟩, ⟨1, ["${c}"]⟩]
 
 end Cli

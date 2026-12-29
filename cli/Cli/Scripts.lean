@@ -119,6 +119,7 @@ def yaml (text : String) : List Entry := Id.run do
       i := i + 1 + (more.length - rest.length)
     let isKey (k : String) := k != "" && k.all fun (c : Char) => c.isAlphanum || "_-./".contains c
     if let k :: more := rest.splitOn ":" then
+      let k := unquote k.trimAscii.copy
       let after := ":".intercalate more
       if !more.isEmpty && isKey k && (after == "" || after.startsWith " ") then
         keys := (i, k) :: keys
@@ -168,6 +169,13 @@ def runsOf (es : List Entry) : List Step := es.filterMap fun e => do
 #guard runsOf (yaml "o:\n  run: w\nsteps:\n  - run: x\n  - name: y\n    run: |\n      p\n\n      q\n  - z: 1") == [⟨4, "", "x"⟩, ⟨7, "", "      p\n\n      q"⟩]
 #guard runsOf (yaml "defaults:\n  run:\n    working-directory: a\njobs:\n  j:\n    steps:\n    - run: x\n    - run: >\n        y\n        z\n      working-directory: ./b/") ==
   [⟨7, "a", "x"⟩, ⟨9, "b", "y z"⟩]
+
+/-- A list or a map in brackets that can have a step in it. `yaml` does not look inside, so nobody knows what it runs. -/
+def Entry.closed (e : Entry) : Bool :=
+  (e.value.startsWith "{" || e.value.startsWith "[") && ["run:", "run\":", "run':"].any fun k => (e.value.splitOn k).length > 1
+
+#guard (yaml "steps:\n- { run: x }\n- \"run\" : y").map (fun e => (e.path.headD "", e.closed)) == [("-2", true), ("run", false)]
+#guard ((yaml "a: ${{ x }}\nb: [run, y]").any (·.closed)) == false
 
 /-! ### The commands of a line, as they are written -/
 
@@ -440,20 +448,25 @@ private def ofLake (text : String) : List String :=
     | v :: _ :: _ => if (commandsOf l).isEmpty then none else some ("$" ++ v)
     | _ => none
 
-/-- What a command is called, if that is in a variable and does not end in the name of a script. -/
+/-- What a command is called, if a part of that is in a variable and it does not end in the name of a script. -/
 private def hidden (fs : Files) (file : String) (vars : List String) (c : ShellCommand) : Option String :=
-  let loose (w : String) := w.startsWith "$" && !vars.contains w &&
+  let loose (w : String) (anywhere : Bool := true) :=
+    -- The shell reads no variable in single quotes, and `shell` leaves the first of them in the word.
+    let open_ := (w.takeWhile (· != '\'')).copy
+    (open_.startsWith "$" || anywhere && open_.contains '$') && !vars.contains w &&
     -- The script itself, or what its caller gives it, which is written where it is called.
     !(w.startsWith "$@" || w.startsWith "$*" || (w.length == 2 && (w.drop 1).all Char.isDigit)) &&
     !(pathsIn w).any fun (p, part) => (fs.find file p part).any scriptFile
-  let given := c.words.tail.any fun a => a == "-" || a == "-c"
-  let args := c.words.tail.filter (!·.startsWith "-")
-  let show_ := some (((" ".intercalate c.words).splitOn "\n").headD "")
-  match c.words.head? with
-  | none => none
-  | some w =>
+  match started c.words with
+  | [] => none
+  | w :: ws =>
+    let show_ := some (((" ".intercalate (w :: ws)).splitOn "\n").headD "")
+    let given := ws.any fun a => a == "-" || a == "-c"
+    let args := ws.filter (!·.startsWith "-")
     if loose w then show_
-    else if ["bash", "sh", "eval", "source", ".", "python3", "lake"].contains w && !(w == "python3" && given) && args.head?.any loose then show_
+    else if ["bash", "sh", "eval", "source", ".", "python3", "lake"].contains w && !(w == "python3" && given) &&
+      -- The text of a command can have a variable in it. Only its beginning says what runs.
+      args.head?.any (loose · (anywhere := !given && w != "eval")) then show_
     else none
 
 /-- The same for a command that runs in the folder `dir`. -/
@@ -496,12 +509,14 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
         if let some t := hidden fs file vars c then out := { out with unread := out.unread ++ [(⟨file, c.line + offset⟩, t)] }
     else
       for (n, l) in scriptLines text do
-        if ["\"lake\"", "'lake'"].any fun q => (l.splitOn q).length > 1 then
+        if ["\"lake\"", "'lake'", "\"lake ", "'lake "].any fun q => (l.splitOn q).length > 1 then
           out := { out with unread := out.unread ++ [(⟨file, n⟩, l.trimAscii.copy)] }
     out := { out with names := out.names.insert file (out.names.getD file [] ++ named.toList) }
     return (out, (named.toList.filter fun (f, _) => scriptFile f).map fun (f, n) => (f, ⟨file, n⟩))
   for w in workflows do
-    for step in runsOf (yaml (← IO.FS.readFile s!"{root}/{w}")) do
+    let es := yaml (← IO.FS.readFile s!"{root}/{w}")
+    out := { out with unread := out.unread ++ (es.filter (·.closed)).map fun e => (⟨w, e.line⟩, e.value) }
+    for step in runsOf es do
       let (o, more) := look w (step.line - 1) step.dir step.run out
       out := { o with starts := o.starts ++ fs.starts w step }
       todo := todo ++ more
