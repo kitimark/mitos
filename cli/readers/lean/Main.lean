@@ -193,7 +193,7 @@ def Project.sayQuiet (p : Project) (u : File) (loose : Array (String × Nat)) (q
   let mine := silent u.r.mod
   let byRfl := q.byRfl.insertMany mine
   -- `attribute [simp]` can also name one from another file.
-  let quiet := (mine.filter fun n => p.known.contains n && has (u.textOf n) "simp") ++
+  let quiet := (mine.filter fun n => p.known.contains n && ["simp", "norm_cast", "push_cast"].any (has (u.textOf n))) ++
     ((loose.map (·.1.toName)).filter fun n => p.known.contains n && byRfl.contains n)
   let hushed := if quiet.isEmpty then q.hushed else q.hushed.push (u.i, quiet)
   let proofs := u.r.mod.constants.foldl (init := (∅ : Std.HashSet Name)) fun s c =>
@@ -314,6 +314,42 @@ where
     | .str p _ | .num p _ => p :: prefixes p
     | .anonymous => []
 
+/-- An instance that Lean unfolds while it reads a declaration leaves nothing in it. It can be missing in each declaration that gets to
+what the instance needs, in a file that Lean says has taken something of that module, or in its own file. -/
+def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : Usages) : IO Unit := do
+  let taken := (unfoldedFrom u.r.mod).foldl (init := (∅ : Std.HashSet String)) fun s m => s.insert (toString m)
+  let can (n : Name) : Bool := (p.homes[n]?).all (·.any u.below.contains)
+  let here (n : Name) : Bool := (p.homes.getD n #[]).any fun i => i == u.i || u.below.contains i && ((p.nodes[i]?).bind (·.2.2.1)).any fun m => taken.contains (toString m)
+  let hints := f.hints.filter can
+  let coercions := f.coercions.toList.filter here ++ hints
+  let instances := f.instances.toList.filter here ++ coercions
+  -- Lean says nothing of what `deriving` copies.
+  let copied := f.instances.toList.filter can ++ coercions
+  if copied.isEmpty then return
+  let mut starts : Std.HashMap Name (List Name) := {}
+  for c in u.r.mod.constants do
+    let n := p.known.owner c.name
+    starts := starts.insert n ((p.usesOf c).map (fun (_, d) => p.known.owner d) ++ starts.getD n [])
+  for ((d, n), _) in w.inside do starts := starts.insert d (p.known.owner n.toName :: starts.getD d [])
+  let types := u.r.mod.constants.filterMap fun c => if c matches .inductInfo _ then u.spans[c.name]? else none
+  let place (n : Name) := (u.spans[n]?).map (·.range.pos)
+  for d in u.named do
+    let text := u.textOf d
+    -- An instance that a type derives has all that it uses.
+    let ofType := u.spans[d]?.any fun s => types.any fun t => t.range.pos.lt s.range.pos && !t.range.endPos.lt s.range.endPos
+    let these := if f.instances.contains d && has text "deriving" && !ofType then copied
+      else if f.instances.contains d || has text "inferInstance" then instances else coercions
+    if these.isEmpty then continue
+    let acting := Std.HashSet.ofList (p.acting a u.i can (starts.getD d []))
+    -- Nothing uses what stands below it.
+    let isLater (n : Name) : Bool := match place n, place d with | some x, some y => y.lt x | _, _ => false
+    let names := these.filter fun n => n != d && acting.contains n && !isLater n
+    unless names.isEmpty do
+      let g := s!"unfolded in {p.shown u d}"
+      say [("group", g), ("names", .arr (names.map fun n => (p.shown u n : Json)).toArray)]
+      for rel in ["states", "computes", "proves"] do
+        say [("rel", rel), ("from", p.shown u d), ("among", g), ("hole", s!"{p.shown u d} can have an instance that Lean unfolds, and then nothing says so")]
+
 def main (args : List String) : IO Unit := do
   let p ← Project.load (args.headD ".")
   for rel in rels do say [("rel", rel), ("read", true)]
@@ -333,6 +369,7 @@ def main (args : List String) : IO Unit := do
       | none => p.among groups i
     for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
   let registered := acts.registered
+  let unfolds := p.unfolds
   let mut quiet : Quiet := {}
   for (r, i) in p.ordered do
     let u := p.file r i
@@ -347,4 +384,5 @@ def main (args : List String) : IO Unit := do
           ("hole", s!"{r.path} has an example or a command, and it can use this without a name")] ++ near)
       for n in p.untold u w (wordsIn r.text checksOnly) do
         say [("rel", "names"), ("from", r.path), ("to", p.shown u n), ("hole", s!"{r.path} has the word {(n.components.getLast?.map toString).getD ""} in an example or a command, and Lean does not say what it is")]
+    p.sayUnfolded acts unfolds u w
     p.sayCopies u w (← p.sayLinks u w)

@@ -158,7 +158,8 @@ source does.
 | A file that is not built and can import the name, also through other files, if its text has the name or if the name can act there without its text, as below | Nobody knows what it uses |
 | A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
 | A file that can import the name and has an `example`, a `#guard` or another command, if the name can act there without its text, as below | Lean checks the command and forgets what it used |
-| A `simp` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
+| A `simp` or `norm_cast` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
+| A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count. It does not for a `deriving` and a `unif_hint` |
 | A declaration that an attribute made from another one, without a place in the source | Lean does not say what it was made from. With a place, as `@[to_additive]` gives it, the copy depends on the original |
 
 A file can use a name that it does not write in two ways: through a name that it does write, which the links show, or because
@@ -191,9 +192,8 @@ A file with an error in its imports does not count, because Lean does not compil
 
 **Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, a
 simp set with another name than `simp`, a name that a tactic makes from a text while it runs, and a command that goes through all
-declarations by itself, such as a `run_cmd` with `getEnv`. `#lint` and `#grind_lint` are known. Also an instance that Lean unfolds in a
-declaration, such as a coercion ([#1826](https://github.com/kitimark/mitos/issues/1826)), and a `macro_rules` for a syntax. Names of Lean and
-of libraries are left out.
+declarations by itself, such as a `run_cmd` with `getEnv`. `#lint` and `#grind_lint` are known. Also a
+`macro_rules` for a syntax. Names of Lean and of libraries are left out.
 
 On this repository (543 built files, 243,000 lines from the reader) reading takes 10 seconds, once for each build, and a question 1 to 4. For 797 definitions with
 9,416 users the reader and Lean's own environment agree. The reader counts what Lean makes for a type, such as `rec_1`, as a part of it.

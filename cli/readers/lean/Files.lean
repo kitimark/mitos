@@ -942,3 +942,55 @@ def Project.acting (p : Project) (a : Acts) (i : Nat) (can : Name → Bool) (sta
             todo := (m, true) :: todo
         | x :: xs => later := later.insert x ((m, xs) :: later.getD x [])
   return acting.toList
+
+/-! ## What Lean unfolds in a declaration
+
+Lean takes an instance and then unfolds it, so nothing in the compiled declaration names it. That is so for a coercion, and for an
+instance that is copied to another type. But for its command `shake`, Lean writes down the module of each one that it unfolds. -/
+
+unsafe def unfoldedFromUnsafe (mod : ModuleData) : Array Name :=
+  match mod.entries.find? fun e => e.1.components.getLast? == some `extraModUses with
+  | some (_, xs) => (unsafeCast xs : Array ExtraModUse).map (·.module)
+  | none => #[]
+
+/-- The other modules that a file has taken something from that can be missing in it. -/
+@[implemented_by unfoldedFromUnsafe] opaque unfoldedFrom (mod : ModuleData) : Array Name
+
+/-- The classes whose instances Lean always unfolds. -/
+def coercions : List Name := [``Coe, ``CoeTC, ``CoeOut, ``CoeOTC, ``CoeHead, ``CoeHTC, ``CoeTail, ``CoeHTCT, ``CoeDep, ``CoeT, ``CoeFun, ``CoeSort,
+  ``MonadLift, ``MonadLiftT]
+
+/-- The names of a project that Lean can take without a trace in the term. -/
+structure Unfolds where
+  /-- Coercions, also those of a class that has one as its parent. -/
+  coercions : Std.HashSet Name := {}
+  /-- All instances. `deriving` and `inferInstanceAs` can copy each of them. -/
+  instances : Std.HashSet Name := {}
+  /-- Each `unif_hint`. Lean does not write down that it took one. -/
+  hints : List Name := []
+
+def Project.unfolds (p : Project) : Unfolds := Id.run do
+  let mut classes : Std.HashSet Name := .ofList _root_.coercions
+  let mut all : Array (Name × Name) := #[]
+  for r in p.reads do
+    for e in scopedEntries Meta.instanceExtension r.mod do
+      if let some n := e.globalName? then
+        if let some c := (argumentsIn.constantsIn (e.keys.toList.take 1)).head? then all := all.push (n, c)
+        else all := all.push (n, .anonymous)
+  -- `class A extends Coe B C` has the coercion in its instances.
+  let mut more := true
+  while more do
+    more := false
+    for (n, c) in all do
+      if classes.contains c && !classes.contains n.getPrefix && all.any (·.2 == n.getPrefix) then
+        classes := classes.insert n.getPrefix
+        more := true
+  let hints := p.reads.toList.flatMap fun r =>
+    if (r.code.splitOn "unif").length == 1 then [] else
+      let lines := (r.code.splitOn "\n").toArray
+      (ranges r.mod).toList.filterMap fun (n, d) =>
+        let text := "\n".intercalate (lines.extract (d.range.pos.line - 1) d.range.endPos.line).toList
+        if (text.splitOn "unif_hint").length > 1 || (text.splitOn "unification_hint").length > 1 then some n else none
+  -- Lean makes some for each type, such as `Foo._sizeOf_inst`. Those are a part of the type.
+  let own := all.filter fun (n, _) => p.known.owner n == n
+  return { hints, coercions := .ofArray ((own.filter fun (_, c) => classes.contains c || c == .anonymous).map (·.1)), instances := .ofArray (own.map (·.1)) }
