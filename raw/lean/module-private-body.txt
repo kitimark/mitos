@@ -1,0 +1,12 @@
+== A.lean
+module
+import B
+theorem start : f = f := rfl
+== B.lean
+module
+private def target := 1
+public def f := target
+== case
+form: a body that the module system hides
+true: yes
+note: environment

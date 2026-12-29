@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function mk(): { f(): void } { return new S() }
+function start() { mk().f() }
+start()
+== case
+form: a result with a type without a name, and a class
+true: yes

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+type I = { f(): void }
+function g(x: I) { x.f() }
+function start() { g(new S()) }
+start()
+== case
+form: an alias of a type without a name, and a class
+true: yes

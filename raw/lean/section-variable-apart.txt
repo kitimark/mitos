@@ -1,0 +1,10 @@
+== A.lean
+def target := 1
+section
+variable (h : 0 < target)
+theorem start : True := trivial
+end
+== case
+form: a variable of a section that is not included
+true: no
+note: environment

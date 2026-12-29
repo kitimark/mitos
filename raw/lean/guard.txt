@@ -1,0 +1,11 @@
+== A.lean
+import B
+#guard f == 1
+== B.lean
+def target := 1
+def f := target
+== case
+form: a #guard through another definition
+true: yes
+start: A.lean
+note: read, the check gets to target through f. start is the file A

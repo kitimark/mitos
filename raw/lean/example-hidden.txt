@@ -1,0 +1,12 @@
+== A.lean
+import B
+example : toString (K.mk 1) = "K" := rfl
+== B.lean
+structure K where
+  n : Nat
+instance target : ToString K := ⟨fun _ => "K"⟩
+== case
+form: an example that uses an instance without the name
+true: yes
+start: A.lean
+note: read, without target the example fails. start is the file A

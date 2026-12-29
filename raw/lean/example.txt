@@ -1,0 +1,11 @@
+== A.lean
+import B
+example : f = 1 := by simp only [f, target]
+== B.lean
+def target := 1
+def f := target
+== case
+form: an example that writes the name
+true: yes
+start: A.lean
+note: read, the example writes the name. It has no name, so start is the file A

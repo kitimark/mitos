@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+async function f() { target() }
+async function start() { await Promise.race([f()]) }
+await start()
+== case
+form: Promise.race
+true: yes

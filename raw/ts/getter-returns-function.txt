@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class W { get f() { return target } }
+const w = new W()
+function start() { w.f() }
+start()
+== case
+form: a getter that gives a function
+true: yes

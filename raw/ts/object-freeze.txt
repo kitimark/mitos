@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const o = Object.freeze({ f: target })
+function start() { o.f() }
+start()
+== case
+form: an object in Object.freeze
+true: yes

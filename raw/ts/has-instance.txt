@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { static [Symbol.hasInstance](_: unknown) { target(); return true } }
+function start() { return ({}) instanceof S }
+start()
+== case
+form: instanceof
+true: yes

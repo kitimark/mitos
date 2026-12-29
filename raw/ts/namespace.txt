@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+namespace A { export namespace B { export function f() { target() } } }
+function start() { A.B.f() }
+start()
+== case
+form: a function in a namespace
+true: yes
+note: needs tsc or --experimental-transform-types to run

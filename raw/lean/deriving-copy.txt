@@ -1,0 +1,11 @@
+== A.lean
+structure K where
+  n : Nat
+instance target : Inhabited K := ⟨⟨1⟩⟩
+def T := K
+deriving Inhabited
+def start : T := default
+== case
+form: deriving of a def copies an instance
+true: yes
+note: read, without target the file does not compile. Lean unfolds it, so nothing is left in the compiled file. OPEN is right here

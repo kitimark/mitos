@@ -1,0 +1,14 @@
+== a.ts
+import { S, run } from "./b.js"
+function start() { run(new S()) }
+start()
+== b.js
+function target() { console.log("HIT") }
+export class S { f() { target() } }
+/** @param {S} s */
+export function run(s) { s.f() }
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "allowJs": true, "checkJs": true}}
+== case
+form: JavaScript with a type in JSDoc
+true: yes

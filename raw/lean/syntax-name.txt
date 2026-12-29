@@ -1,0 +1,10 @@
+== A.lean
+import B
+def start := mm
+== B.lean
+syntax (name := target) "mm" : term
+macro_rules | `(mm) => `(1)
+== case
+form: the syntax that a definition is written with
+true: yes
+note: read, start is written with the syntax of target

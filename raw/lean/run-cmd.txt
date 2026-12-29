@@ -1,0 +1,9 @@
+== A.lean
+import Lean
+open Lean Elab Command
+def target := 1
+run_cmd elabCommand (← `(def $(mkIdent `start) := $(mkIdent `target)))
+== case
+form: a declaration that run_cmd makes
+true: yes
+note: environment

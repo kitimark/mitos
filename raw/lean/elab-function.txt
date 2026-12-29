@@ -1,0 +1,12 @@
+== A.lean
+import B
+def start := mm
+== B.lean
+import Lean
+open Lean
+def target := 2
+elab "mm" : term => return mkNatLit target
+== case
+form: a function that an elaborator calls
+true: yes
+note: read, the number in start comes from target, while Lean makes the code

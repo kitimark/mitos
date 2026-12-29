@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S extends Map<string, number> { get(k: string) { target(); return super.get(k) } }
+const m: Map<string, number> = new S()
+function start() { return m.get("a") }
+start()
+== case
+form: a class that extends Map
+true: yes

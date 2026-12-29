@@ -1,0 +1,10 @@
+== A.lean
+namespace N
+def target := 1
+end N
+export N (target)
+def start := target
+== case
+form: a name that export makes (ask for N.target)
+true: yes
+note: environment

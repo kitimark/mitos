@@ -1,0 +1,15 @@
+== A.lean
+module
+meta import B
+import B
+def start := mm
+== B.lean
+module
+public meta import Lean
+public section
+meta def target := "a"
+macro "mm" : term => return Lean.Syntax.mkStrLit target
+== case
+form: a meta import for a macro
+true: yes
+note: read, the text in start comes from target, while Lean makes the code

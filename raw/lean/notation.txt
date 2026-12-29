@@ -1,0 +1,8 @@
+== A.lean
+def target (a b : Nat) := a + b
+infixl:65 " +++ " => target
+def start := 1 +++ 2
+== case
+form: a notation
+true: yes
+note: environment

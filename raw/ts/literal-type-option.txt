@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function g({ x }: { x: { f(): void } }) { x.f() }
+function start() { g({ x: new S() }) }
+start()
+== case
+form: an option that is taken apart, with a type without a name, and a class
+true: yes

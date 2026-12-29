@@ -1,0 +1,15 @@
+== A.lean
+import B
+theorem start : f 1 = 2 := by simp
+== B.lean
+import Lean
+open Lean Meta Simp
+def f (n : Nat) := n + 1
+def target (n : Nat) : Expr := toExpr (n + 1)
+simproc sp (f _) := fun e => do
+  let some n ← Nat.fromExpr? e.appArg! | return .continue
+  return .done { expr := target n, proof? := none }
+== case
+form: a function that a simproc calls
+true: yes
+note: read, without target the proof of start fails

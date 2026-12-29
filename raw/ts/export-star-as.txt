@@ -1,0 +1,11 @@
+== a.ts
+import { n } from "./b.ts"
+function start() { n.target() }
+start()
+== b.ts
+export * as n from "./c.ts"
+== c.ts
+export function target() { console.log("HIT") }
+== case
+form: export * as
+true: yes

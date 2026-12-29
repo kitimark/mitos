@@ -1,0 +1,11 @@
+== A.lean
+import B
+def start := mm
+== B.lean
+import Lean
+def target := "a"
+macro "mm" : term => return Lean.Syntax.mkStrLit target
+== case
+form: a function that a macro calls while it makes code
+true: yes
+note: read, the text in start comes from target, while Lean makes the code

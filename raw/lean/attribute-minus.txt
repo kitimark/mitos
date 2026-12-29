@@ -1,0 +1,11 @@
+== A.lean
+import B
+attribute [-simp] target in
+theorem start : f = f := by simp
+== B.lean
+def f := 1
+@[simp] theorem target : f = 1 := rfl
+== case
+form: attribute [-simp] before a theorem
+true: yes
+note: read, the line writes the name, and Lean refuses a name that is not there

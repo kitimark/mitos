@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { f() { target() } }
+class S {}
+interface S extends A {}
+for (const k of Object.getOwnPropertyNames(A.prototype)) Object.defineProperty(S.prototype, k, Object.getOwnPropertyDescriptor(A.prototype, k)!)
+function start() { new S().f() }
+start()
+== case
+form: methods that are copied to a prototype
+true: yes

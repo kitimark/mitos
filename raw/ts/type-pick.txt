@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void; g(): void }
+class S implements I { f() { target() } g() {} }
+const x: Pick<I, "f"> = new S()
+function start() { x.f() }
+start()
+== case
+form: a call through Pick
+true: yes

@@ -1,0 +1,11 @@
+== A.lean
+import B
+def start (n : Nat) := g n
+== B.lean
+@[noinline] def g (n : Nat) := n
+@[noinline] def g2 (n : Nat) := n + 0
+@[csimp] theorem target : @g = @g2 := rfl
+== case
+form: a csimp theorem that a compiled program uses
+true: yes
+note: read, the code of start calls g2 because of target. The README admits it

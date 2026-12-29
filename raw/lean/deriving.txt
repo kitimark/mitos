@@ -1,0 +1,12 @@
+== A.lean
+structure K where
+  n : Nat
+instance target : BEq K := ⟨fun _ _ => true⟩
+structure T where
+  k : K
+deriving BEq
+def start (a b : T) := a == b
+== case
+form: deriving uses an instance of a field
+true: yes
+note: environment

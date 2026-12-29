@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const o = { a: target }
+function start() { (Reflect.get(o, "a") as () => void)() }
+start()
+== case
+form: Reflect.get
+true: yes

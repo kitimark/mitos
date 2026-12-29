@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class W { f?: () => void; set() { this.f ??= target } run() { this.f?.() } }
+const w = new W()
+function start() { w.run() }
+w.set()
+start()
+== case
+form: a field that ??= sets
+true: yes

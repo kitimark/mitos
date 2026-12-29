@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+type A = { t: "a"; n: number } | { t: "b" }
+type H = { [K in A["t"]]: (a: Extract<A, { t: K }>) => void }
+const h: H = { a: () => {}, b: () => target() }
+function g(a: A) { (h[a.t] as (a: A) => void)(a) }
+function start() { g({ t: "b" }) }
+start()
+== case
+form: a table of handlers by a mapped type
+true: yes

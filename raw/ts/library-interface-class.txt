@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S implements PromiseLike<number> { then(): any { target() } }
+const p: PromiseLike<number> = new S()
+function start() { p.then() }
+start()
+== case
+form: a class that implements an interface of the library
+true: yes

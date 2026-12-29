@@ -1,0 +1,13 @@
+== A.lean
+import B
+def start := f
+== B.lean
+def target := 1
+def f := 1
+== after/B.lean
+def target := 1
+def f := target
+== case
+form: a file below that changed after the build
+true: yes
+note: read, the files under after/ are written over the others when the build is done. OPEN is right here

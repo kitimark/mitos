@@ -1,0 +1,470 @@
+[
+ {
+  "ask": "raft.NewRaft",
+  "truth": [
+   "fuzzy.newRaftNode",
+   "raft-compat/testcluster.InitUITWithStore",
+   "raft.GetConfiguration",
+   "raft.makeCluster"
+  ],
+  "has": [
+   "fuzzy.newRaftNode",
+   "raft-compat/testcluster.InitUITWithStore",
+   "raft.GetConfiguration",
+   "raft.makeCluster"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "function, three modules. InitPreviousWithStore calls NewRaft of another module and must not be listed"
+ },
+ {
+  "ask": "raft.raftState.getLastIndex",
+  "truth": [
+   "raft.Raft.LastIndex",
+   "raft.Raft.appendEntries",
+   "raft.Raft.dispatchLogs",
+   "raft.Raft.leadershipTransfer",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.setupLeaderState",
+   "raft.Raft.startStopReplication"
+  ],
+  "has": [
+   "raft.Raft.LastIndex",
+   "raft.Raft.appendEntries",
+   "raft.Raft.dispatchLogs",
+   "raft.Raft.leadershipTransfer",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.setupLeaderState",
+   "raft.Raft.startStopReplication"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "method of an embedded type. GAP, known: the name Raft.getLastIndex is not found"
+ },
+ {
+  "ask": "raft.ValidateConfig",
+  "truth": [
+   "raft.BootstrapCluster",
+   "raft.NewRaft",
+   "raft.Raft.ReloadConfig",
+   "raft.RecoverCluster"
+  ],
+  "has": [
+   "raft.BootstrapCluster",
+   "raft.NewRaft",
+   "raft.Raft.ReloadConfig",
+   "raft.RecoverCluster"
+  ],
+  "lacks": [],
+  "verdict": "COMPLETE",
+  "note": "plain function"
+ },
+ {
+  "ask": "raft-compat/testcluster.NewRaftCluster",
+  "truth": [
+   "raft-compat/testcluster.NewPreviousRaftCluster",
+   "raft-compat/testcluster.NewUITRaftCluster"
+  ],
+  "has": [
+   "raft-compat/testcluster.NewPreviousRaftCluster",
+   "raft-compat/testcluster.NewUITRaftCluster"
+  ],
+  "lacks": [],
+  "verdict": "COMPLETE",
+  "note": "function in a nested module"
+ },
+ {
+  "ask": "raft.MakeClusterCustom",
+  "truth": [],
+  "has": [],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "product code, used only in raft_test.go"
+ },
+ {
+  "ask": "raft.sendRPC",
+  "truth": [
+   "raft.NetworkTransport.InstallSnapshot",
+   "raft.NetworkTransport.genericRPC",
+   "raft.netPipeline.AppendEntries"
+  ],
+  "has": [
+   "raft.NetworkTransport.InstallSnapshot",
+   "raft.NetworkTransport.genericRPC",
+   "raft.netPipeline.AppendEntries"
+  ],
+  "lacks": [],
+  "verdict": "COMPLETE",
+  "note": "function with the same name as the method fuzzy.transport.sendRPC"
+ },
+ {
+  "ask": "raft.Raft.setLastContact",
+  "truth": [
+   "raft.Raft.appendEntries",
+   "raft.Raft.installSnapshot",
+   "raft.Raft.requestVote",
+   "raft.Raft.runLeader"
+  ],
+  "has": [
+   "raft.Raft.appendEntries",
+   "raft.Raft.installSnapshot",
+   "raft.Raft.requestVote",
+   "raft.Raft.runLeader"
+  ],
+  "lacks": [],
+  "verdict": "COMPLETE",
+  "note": "same name on followerReplication, with 4 other calls"
+ },
+ {
+  "ask": "raft.inmemPipeline.decodeResponses",
+  "truth": [
+   "raft.newInmemPipeline"
+  ],
+  "has": [
+   "raft.newInmemPipeline"
+  ],
+  "lacks": [],
+  "verdict": "COMPLETE",
+  "note": "started with go; same name on netPipeline"
+ },
+ {
+  "ask": "raft.Raft.LastContact",
+  "truth": [
+   "raft.Raft.Stats",
+   "raft.Raft.runFollower"
+  ],
+  "has": [
+   "raft.Raft.Stats",
+   "raft.Raft.runFollower"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "same name on followerReplication; used in raft_test.go"
+ },
+ {
+  "ask": "raft.Raft.RemoveServer",
+  "truth": [],
+  "has": [],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "public method, used only in tests of two modules"
+ },
+ {
+  "ask": "fuzzy.transports.AddNode",
+  "truth": [
+   "fuzzy.newRaftNode"
+  ],
+  "has": [
+   "fuzzy.newRaftNode"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "GAP, OPEN without need: tests of raft-compat call another AddNode"
+ },
+ {
+  "ask": "fuzzy.appendEntry.Respond",
+  "truth": [
+   "fuzzy.pipeline.run"
+  ],
+  "has": [
+   "fuzzy.pipeline.run"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "GAP, OPEN without need: tests use RPC.Respond. GAP: a reason names transport.go, which was read"
+ },
+ {
+  "ask": "raft.RaftState.String",
+  "truth": [
+   "raft.Raft.Stats"
+  ],
+  "has": [
+   "raft.Raft.Stats"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "GAP, listed and no direct user: raft.Raft.String, raft.Raft.setState, raft.cluster.GetInState (the value goes to fmt or any)"
+ },
+ {
+  "ask": "raft.NetworkTransport.Close",
+  "truth": [
+   "raft.shutdownFuture.Error"
+  ],
+  "has": [
+   "raft.shutdownFuture.Error"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "through a type assertion to WithClose, which the compiler does not check. Not wrong, only the same shape: raft.InmemTransport.Disconnect, raft.InmemTransport.DisconnectAll, raft.Raft.pipelineReplicate. GAP, listed and no user: raft.RecoverCluster, raft.FileSnapshotStore.Open, raft.fsmRestoreAndMeasure, raft.Raft.installSnapshot, raft.Raft.restoreUserSnapshot"
+ },
+ {
+  "ask": "raft.RequestPreVoteRequest.GetRPCHeader",
+  "truth": [
+   "raft.Raft.checkRPCHeader",
+   "raft.Raft.requestPreVote"
+  ],
+  "has": [
+   "raft.Raft.checkRPCHeader",
+   "raft.Raft.requestPreVote"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "checkRPCHeader goes through a type assertion on any"
+ },
+ {
+  "ask": "raft.SnapshotStore.Create",
+  "truth": [
+   "raft.Raft.installSnapshot",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.takeSnapshot",
+   "raft.RecoverCluster"
+  ],
+  "has": [
+   "raft.Raft.installSnapshot",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.takeSnapshot",
+   "raft.RecoverCluster"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "asked by the interface. os.Create must not be listed"
+ },
+ {
+  "ask": "raft.FileSnapshotSink.Cancel",
+  "truth": [
+   "raft.MockSnapshot.Persist",
+   "raft.Raft.installSnapshot",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.takeSnapshot"
+  ],
+  "has": [
+   "raft.MockSnapshot.Persist",
+   "raft.Raft.installSnapshot",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.takeSnapshot"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "asked by one implementation, called only through the interface in product code"
+ },
+ {
+  "ask": "fuzzy.transport.LocalAddr",
+  "truth": [
+   "raft-compat/testcluster.RaftUIT.GetLocalAddr",
+   "raft.NetworkTransport.listen",
+   "raft.NewRaft",
+   "raft.cluster.Disconnect",
+   "raft.cluster.FullyConnect",
+   "raft.cluster.Partition"
+  ],
+  "has": [
+   "raft-compat/testcluster.RaftUIT.GetLocalAddr",
+   "raft.NetworkTransport.listen",
+   "raft.NewRaft",
+   "raft.cluster.Disconnect",
+   "raft.cluster.FullyConnect",
+   "raft.cluster.Partition"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "implementation in one module, all users in others. gopls finds none of them. GAP: a reason names transport.go, which was read"
+ },
+ {
+  "ask": "raft.InmemStore.LastIndex",
+  "truth": [
+   "bench.LastIndex",
+   "raft-compat/testcluster.convertInMemStoreToPrevious",
+   "raft.HasExistingState",
+   "raft.LogCache.LastIndex",
+   "raft.MockMonotonicLogStore.LastIndex",
+   "raft.NewRaft",
+   "raft.Raft.removeOldLogs",
+   "raft.Raft.restoreFromCommittedLogs",
+   "raft.Raft.shouldSnapshot",
+   "raft.RecoverCluster"
+  ],
+  "has": [
+   "bench.LastIndex",
+   "raft-compat/testcluster.convertInMemStoreToPrevious",
+   "raft.HasExistingState",
+   "raft.LogCache.LastIndex",
+   "raft.MockMonotonicLogStore.LastIndex",
+   "raft.NewRaft",
+   "raft.Raft.removeOldLogs",
+   "raft.Raft.restoreFromCommittedLogs",
+   "raft.Raft.shouldSnapshot",
+   "raft.RecoverCluster"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "interface with wrappers. A library type also implements it, so not proved by a rename"
+ },
+ {
+  "ask": "raft.Future.Error",
+  "truth": [
+   "fuzzy.cluster.CreateAndAddNode",
+   "fuzzy.cluster.RemoveNode",
+   "fuzzy.cluster.checkApplyFutures",
+   "raft-compat/utils.WaitFuture",
+   "raft.GetConfiguration",
+   "raft.Raft.Restore",
+   "raft.Raft.Stats",
+   "raft.Raft.installSnapshot",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.takeSnapshot",
+   "raft.cluster.Close",
+   "raft.cluster.getConfiguration"
+  ],
+  "has": [
+   "fuzzy.cluster.CreateAndAddNode",
+   "fuzzy.cluster.RemoveNode",
+   "fuzzy.cluster.checkApplyFutures",
+   "raft-compat/utils.WaitFuture",
+   "raft.GetConfiguration",
+   "raft.Raft.Restore",
+   "raft.Raft.Stats",
+   "raft.Raft.installSnapshot",
+   "raft.Raft.restoreUserSnapshot",
+   "raft.Raft.takeSnapshot",
+   "raft.cluster.Close",
+   "raft.cluster.getConfiguration"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "very common name, embedded interfaces, three modules. Not proved by a rename. GAP: a reason names transport.go, which was read"
+ },
+ {
+  "ask": "fuzzy.appendEntriesVerifier.PreRequestVote",
+  "truth": [
+   "fuzzy.transport.sendRPC"
+  ],
+  "has": [
+   "fuzzy.transport.sendRPC"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "OPEN is right: three test files declare further implementations"
+ },
+ {
+  "ask": "raft.FSMSnapshot.Release",
+  "truth": [
+   "raft.Raft.takeSnapshot"
+  ],
+  "has": [
+   "raft.Raft.takeSnapshot"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "GAP, OPEN without need: integ_test.go has another Release"
+ },
+ {
+  "ask": "raft.NetworkTransport.TimeoutNow",
+  "truth": [
+   "raft.Raft.leadershipTransfer"
+  ],
+  "has": [
+   "raft.Raft.leadershipTransfer"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "GAP, OPEN without need: the word is in a string of raft_test.go, and in transport.go, which was read"
+ },
+ {
+  "ask": "raft.AppendFuture.Start",
+  "truth": [
+   "raft.Raft.pipelineDecode"
+  ],
+  "has": [
+   "raft.Raft.pipelineDecode"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "GAP, should be COMPLETE: the only reason is transport.go, a product file that was read"
+ },
+ {
+  "ask": "raft.StableStore.Get",
+  "truth": [
+   "bench.Get",
+   "raft-compat/testcluster.convertInMemStoreToUIT",
+   "raft.Raft.requestVote"
+  ],
+  "has": [
+   "bench.Get",
+   "raft-compat/testcluster.convertInMemStoreToUIT",
+   "raft.Raft.requestVote"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "GAP, should be COMPLETE: the only reason is stable.go, a product file that was read"
+ },
+ {
+  "ask": "raft.SnapshotFuture.Open",
+  "truth": [],
+  "has": [],
+  "lacks": [],
+  "verdict": "ERROR",
+  "note": "GAP: nothing is named, on a valid interface method that raft_test.go uses. Expected: no product user, OPEN"
+ },
+ {
+  "ask": "testcluster.RaftNode.NumLogs",
+  "truth": [],
+  "has": [],
+  "lacks": [],
+  "verdict": "ERROR",
+  "note": "GAP: nothing is named, on a valid interface method that prevote_test.go and rolling_upgrade_test.go use. Expected: no product user, OPEN"
+ },
+ {
+  "ask": "raft.Raft.processHeartbeat",
+  "truth": [
+   "raft.NetworkTransport.handleCommand",
+   "raft.NewRaft"
+  ],
+  "has": [
+   "raft.NetworkTransport.handleCommand",
+   "raft.NewRaft"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "method value, through an interface method into a field, called there"
+ },
+ {
+  "ask": "raft.Raft.run",
+  "truth": [
+   "raft.NewRaft",
+   "raft.Raft.electSelf",
+   "raft.Raft.pipelineReplicate",
+   "raft.Raft.preElectSelf",
+   "raft.Raft.replicate",
+   "raft.Raft.startStopReplication",
+   "raft.raftState.goFunc"
+  ],
+  "has": [
+   "raft.NewRaft",
+   "raft.Raft.electSelf",
+   "raft.Raft.pipelineReplicate",
+   "raft.Raft.preElectSelf",
+   "raft.Raft.replicate",
+   "raft.Raft.startStopReplication",
+   "raft.raftState.goFunc"
+  ],
+  "lacks": [],
+  "verdict": "COMPLETE",
+  "note": "method value given to a parameter. All but NewRaft come through goFunc(f), also function literals given to it"
+ },
+ {
+  "ask": "raft-compat/testcluster.InitUIT",
+  "truth": [
+   "raft-compat/testcluster.NewPreviousRaftCluster",
+   "raft-compat/testcluster.NewRaftCluster",
+   "raft-compat/testcluster.NewUITRaftCluster"
+  ],
+  "has": [
+   "raft-compat/testcluster.NewPreviousRaftCluster",
+   "raft-compat/testcluster.NewRaftCluster",
+   "raft-compat/testcluster.NewUITRaftCluster"
+  ],
+  "lacks": [],
+  "verdict": "OPEN",
+  "note": "function as an argument. NewPreviousRaftCluster is there because it gives InitPrevious to the same parameter"
+ }
+]

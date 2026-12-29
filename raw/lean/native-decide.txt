@@ -1,0 +1,8 @@
+== A.lean
+unsafe def target (_ : Nat) : Bool := true
+@[implemented_by target] def f (n : Nat) : Bool := n == 1
+theorem start : f 1 = true := by native_decide
+== case
+form: the compiled code that native_decide runs
+true: yes
+note: environment, with implemented_by, init and _unsafe_rec

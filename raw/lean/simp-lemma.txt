@@ -1,0 +1,10 @@
+== A.lean
+import B
+theorem start : f 1 = 2 := by simp
+== B.lean
+def f (n : Nat) := n + 1
+@[simp] theorem target (n : Nat) : f n = n + 1 := by cases n <;> simp [f]
+== case
+form: a simp theorem that nobody names
+true: yes
+note: environment

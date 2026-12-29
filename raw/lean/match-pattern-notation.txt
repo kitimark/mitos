@@ -1,0 +1,12 @@
+== A.lean
+import B
+def start : Option Nat → Nat
+  | nn => 0
+  | _ => 1
+== B.lean
+@[match_pattern] def target : Option Nat := none
+notation "nn" => target
+== case
+form: a pattern that a notation writes
+true: yes
+note: read, the notation writes the pattern target, and Lean unfolds it. If target is gone, B does not compile, and then start does not

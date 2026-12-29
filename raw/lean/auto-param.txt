@@ -1,0 +1,9 @@
+== A.lean
+def P (n : Nat) := 0 < n
+theorem target : P 1 := Nat.one_pos
+def f (n : Nat) (_h : P n := by exact target) := n
+def start := f 1
+== case
+form: a tactic as default of an argument
+true: yes
+note: environment

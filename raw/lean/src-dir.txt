@@ -1,0 +1,18 @@
+== A.lean
+def a := 1
+== src/Q/X.lean
+import Q.B
+def start := target
+== src/Q/B.lean
+def target := 1
+== lakefile.toml
+name = "a"
+defaultTargets = ["Q"]
+[[lean_lib]]
+name = "Q"
+srcDir = "src"
+globs = ["Q.+"]
+== case
+form: a library with srcDir and globs
+true: yes
+note: read, the text

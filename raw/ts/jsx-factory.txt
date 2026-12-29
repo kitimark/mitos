@@ -1,0 +1,16 @@
+== a.ts
+import { start } from "./b.tsx"
+start()
+== h.ts
+declare global { namespace JSX { type Element = string; type ElementType = string | ((p: any) => string); interface IntrinsicElements { [k: string]: any } } }
+function target() { console.log("HIT") }
+export function h(t: string | ((p: any) => string), p: any, ...c: any[]): string { target(); return typeof t === "string" ? t + c.join("") : t({ ...p, children: c }) }
+== b.tsx
+import { h } from "./h.ts"
+export function start() { return <div /> }
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "jsx": "react", "jsxFactory": "h"}}
+== case
+form: the factory of JSX is a function of the project
+true: yes
+note: needs tsc to run

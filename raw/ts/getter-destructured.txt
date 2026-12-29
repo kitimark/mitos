@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class W { get v() { target(); return 1 } }
+function start() { const { v } = new W(); return v }
+start()
+== case
+form: a getter that a destructuring reads
+true: yes

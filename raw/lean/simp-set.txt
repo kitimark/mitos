@@ -1,0 +1,14 @@
+== A.lean
+import B
+theorem start : f 1 = 2 := by simp only [myset]
+== C.lean
+import Lean
+register_simp_attr myset
+== B.lean
+import C
+def f (n : Nat) := n + 1
+@[myset] theorem target (n : Nat) : f n = n + 1 := by cases n <;> simp [f]
+== case
+form: a simp set of the project
+true: yes
+note: environment

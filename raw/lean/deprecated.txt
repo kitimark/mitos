@@ -1,0 +1,7 @@
+== A.lean
+def target := 1
+@[deprecated target (since := "2026-01-01")] def start := 1
+== case
+form: the new name in @[deprecated]
+true: yes
+note: read, the attribute writes the name, and Lean refuses a name that is not there

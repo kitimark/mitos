@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+let x: { f(): void } | null = null
+function setup() { x = new S() }
+setup()
+function start() { x?.f() }
+start()
+== case
+form: a type without a name or null, and a class
+true: yes

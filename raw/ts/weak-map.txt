@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const m = new WeakMap<object, { f: () => void }>(), k = {}
+function setup() { m.set(k, { f: () => { target() } }) }
+function start() { m.get(k)!.f() }
+setup()
+start()
+== case
+form: a WeakMap with functions
+true: yes

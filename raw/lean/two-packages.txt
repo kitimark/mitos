@@ -1,0 +1,22 @@
+== A.lean
+import B
+def start := f
+== b/B.lean
+def target := 1
+def f := target
+== b/lakefile.toml
+name = "b"
+[[lean_lib]]
+name = "B"
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+[[require]]
+name = "b"
+path = "b"
+[[lean_lib]]
+name = "A"
+== case
+form: a package that another needs by path
+true: yes
+note: environment

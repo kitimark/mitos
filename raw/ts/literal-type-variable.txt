@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const x: { f(): void } = new S()
+function start() { x.f() }
+start()
+== case
+form: a variable with a type without a name, and a class
+true: yes

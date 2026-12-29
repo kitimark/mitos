@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(n: number): void; f(s: string): void }
+class S implements I { f(n: number): void; f(s: string): void; f(_: unknown) { target() } }
+const i: I = new S()
+function start() { i.f("a") }
+start()
+== case
+form: a method with overloads behind an interface
+true: yes

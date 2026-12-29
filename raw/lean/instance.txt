@@ -1,0 +1,11 @@
+== A.lean
+import B
+def start := toString (K.mk 1)
+== B.lean
+structure K where
+  n : Nat
+instance target : ToString K := ⟨fun _ => "K"⟩
+== case
+form: an instance that nobody names
+true: yes
+note: environment

@@ -1,0 +1,11 @@
+== A.lean
+import B
+def start : Option Nat → Nat
+  | target => 0
+  | _ => 1
+== B.lean
+@[match_pattern] def target : Option Nat := none
+== case
+form: a definition as a pattern
+true: yes
+note: read, the pattern writes the name, and Lean unfolds it

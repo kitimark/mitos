@@ -1,0 +1,14 @@
+== A.lean
+import B
+theorem start : f 1 = 2 := by dsimp
+== B.lean
+import Lean
+open Lean Meta Simp
+def f (n : Nat) := n + 1
+dsimproc target (f _) := fun e => do
+  let some n ← Nat.fromExpr? e.appArg! | return .continue
+  return .done (toExpr (n + 1))
+== case
+form: a dsimproc in the default set
+true: yes
+note: read, without target the proof of start fails

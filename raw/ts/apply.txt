@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function g(f: () => void) { f() }
+function start() { g.apply(null, [target]) }
+start()
+== case
+form: apply with a list of arguments
+true: yes

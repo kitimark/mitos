@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f: () => void }
+class S { constructor(private i: I) {} run() { this.i.f() } }
+const s = new S({ f: () => target() })
+function start() { s.run() }
+start()
+== case
+form: a parameter property
+true: yes
+note: needs tsc or --experimental-transform-types to run

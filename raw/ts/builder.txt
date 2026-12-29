@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class Z<X> { l: ((x: X) => X)[] = []; to(f: (x: X) => X) { const z = new Z<X>(); z.l = [...this.l, f]; return z } parse(x: X) { return this.l.reduce((a, f) => f(a), x) } }
+const z = new Z<number>().to(n => { target(); return n })
+function start() { return z.parse(1) }
+start()
+== case
+form: a schema that is built by a chain
+true: yes

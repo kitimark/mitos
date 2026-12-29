@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+enum K { a, b }
+const m: Record<K, () => void> = { [K.a]: () => {}, [K.b]: target }
+function start(k: K) { m[k]() }
+start(K.b)
+== case
+form: a table of functions with an enum as key
+true: yes
+note: needs tsc or --experimental-transform-types to run

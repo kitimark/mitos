@@ -1,0 +1,20 @@
+== a.ts
+function target() { console.log("HIT") }
+import { EventEmitter } from "node:events"
+class S extends EventEmitter { run() { this.emit("a") } }
+const s = new S()
+function setup() { s.on("a", () => { target() }) }
+function start() { s.run() }
+setup()
+start()
+== node_modules/@types/node/index.d.ts
+declare module "node:events" {
+  export class EventEmitter { on(n: string, f: (...a: any[]) => void): this; once(n: string, f: (...a: any[]) => void): this; emit(n: string, ...a: any[]): boolean }
+}
+== node_modules/@types/node/package.json
+{"name": "@types/node", "version": "22.0.0", "types": "index.d.ts"}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"]}}
+== case
+form: this.emit in a class that extends EventEmitter
+true: yes

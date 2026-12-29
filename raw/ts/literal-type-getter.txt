@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { get v() { target(); return 1 } }
+function g(x: { v: number }) { return x.v }
+function start() { return g(new S()) }
+start()
+== case
+form: a getter of a class, for a type without a name
+true: yes

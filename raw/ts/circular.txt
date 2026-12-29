@@ -1,0 +1,11 @@
+== a.ts
+import { f } from "./b.ts"
+export function target() { console.log("HIT") }
+export function start() { f() }
+start()
+== b.ts
+import { target } from "./a.ts"
+export function f() { target() }
+== case
+form: a circular import
+true: yes

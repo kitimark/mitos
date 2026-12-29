@@ -1,0 +1,7 @@
+== a.ts
+function target() { console.log("HIT") }
+async function start() { await Promise.resolve().finally(target) }
+await start()
+== case
+form: finally of a promise
+true: yes

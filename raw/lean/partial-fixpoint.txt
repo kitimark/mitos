@@ -1,0 +1,8 @@
+== A.lean
+def target := 1
+def start (n : Nat) : Option Nat := if n > target then some n else start (n + 1)
+partial_fixpoint
+== case
+form: partial_fixpoint
+true: yes
+note: environment

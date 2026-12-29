@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { static f() {} run() { (this.constructor as typeof B).f() } }
+class W extends B { static f() { target() } }
+function start() { new W().run() }
+start()
+== case
+form: a static method through this.constructor
+true: yes

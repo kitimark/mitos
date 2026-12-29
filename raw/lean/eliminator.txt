@@ -1,0 +1,11 @@
+== A.lean
+import B
+theorem start (k : K) : k = k := by induction k; rfl
+== B.lean
+inductive K
+  | a (n : Nat)
+@[induction_eliminator] theorem target {P : K → Prop} (a : ∀ n, P (.a n)) (k : K) : P k := by cases k; exact a _
+== case
+form: an induction_eliminator
+true: yes
+note: environment

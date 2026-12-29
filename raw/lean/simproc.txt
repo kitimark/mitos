@@ -1,0 +1,14 @@
+== A.lean
+import B
+theorem start : f 1 = 2 := by simp only [target]
+== B.lean
+import Lean
+open Lean Meta Simp
+def f (n : Nat) := n + 1
+simproc_decl target (f _) := fun e => do
+  let some n ← Nat.fromExpr? e.appArg! | return .continue
+  return .done { expr := toExpr (n + 1), proof? := none }
+== case
+form: a simproc
+true: yes
+note: read, start writes the name target

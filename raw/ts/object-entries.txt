@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const o: Record<string, () => void> = { a: () => { target() } }
+function start() { Object.entries(o).forEach(([, f]) => f()) }
+start()
+== case
+form: Object.entries of a table of functions
+true: yes

@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class W { f() { target() } run() { [1].forEach(this.f, this) } }
+function start() { new W().run() }
+start()
+== case
+form: a method that is handed over with this
+true: yes

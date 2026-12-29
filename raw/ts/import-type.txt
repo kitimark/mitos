@@ -1,0 +1,14 @@
+== a.ts
+import type { S } from "./b.ts"
+import { mk } from "./c.ts"
+function start(s: S) { s.f() }
+start(mk())
+== b.ts
+export function target() { console.log("HIT") }
+export class S { f() { target() } }
+== c.ts
+import { S } from "./b.ts"
+export const mk = () => new S()
+== case
+form: import type, and the object comes from elsewhere
+true: yes

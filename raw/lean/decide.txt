@@ -1,0 +1,10 @@
+== A.lean
+import B
+theorem start : P 1 := by decide
+== B.lean
+def P (n : Nat) := n = 1
+instance target (n : Nat) : Decidable (P n) := inferInstanceAs (Decidable (n = 1))
+== case
+form: an instance of Decidable that decide runs
+true: yes
+note: environment

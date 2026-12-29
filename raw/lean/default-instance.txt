@@ -1,0 +1,10 @@
+== A.lean
+class C (α : Type) where
+  f : α → Nat
+  z : α
+@[default_instance] instance target : C Nat := ⟨id, 0⟩
+def start := C.f C.z
+== case
+form: a default instance
+true: yes
+note: environment

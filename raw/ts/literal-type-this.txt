@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function g(x: { f(): void }) { x.f() }
+class S { f() { target() } run() { g(this) } }
+function start() { new S().run() }
+start()
+== case
+form: this for a type without a name
+true: yes

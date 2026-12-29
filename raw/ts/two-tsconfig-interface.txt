@@ -1,0 +1,21 @@
+== a.ts
+import { run } from "./b/c.ts"
+import { S } from "./d/e.ts"
+function start() { run(new S()) }
+start()
+== b/c.ts
+export interface I { f(): void }
+export function run(i: I) { i.f() }
+== d/e.ts
+import type { I } from "../b/c.ts"
+export function target() { console.log("HIT") }
+export class S implements I { f() { target() } }
+== b/tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== d/tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}, "files": ["a.ts"]}
+== case
+form: an interface in one project, the class in another
+true: yes

@@ -1,0 +1,14 @@
+== A.lean
+import B
+theorem start (a b : K) (h : (a + b : K).n = 3) : a.n + b.n = 3 := by exact_mod_cast h
+== B.lean
+structure K where
+  n : Nat
+instance : Add K := ⟨fun a b => ⟨a.n + b.n⟩⟩
+instance : Coe K Nat := ⟨K.n⟩
+attribute [coe] K.n
+@[norm_cast] theorem target (a b : K) : ((a + b : K) : Nat) = (a : Nat) + (b : Nat) := rfl
+== case
+form: a norm_cast theorem by rfl
+true: yes
+note: read, not checked whether the proof also works without target. OPEN is right in both cases

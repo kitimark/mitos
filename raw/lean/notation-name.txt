@@ -1,0 +1,9 @@
+== A.lean
+import B
+def start := 1 +++ 2
+== B.lean
+infixl:65 (name := target) " +++ " => Nat.add
+== case
+form: the notation that a definition is written with
+true: yes
+note: read, start is written with the notation target

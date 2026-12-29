@@ -1,0 +1,9 @@
+== A.lean
+structure K where
+  n : Nat
+instance target : Coe K Nat := ⟨K.n⟩
+def start (k : K) : Nat := k
+== case
+form: a coercion
+true: yes
+note: read, without target the file does not compile. Lean unfolds it, so nothing is left in the compiled file. OPEN is right here

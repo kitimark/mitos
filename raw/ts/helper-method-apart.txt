@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { g(f: () => void) { f() } }
+function start() { new S().g(() => {}) }
+export function other() { new S().g(target) }
+start()
+== case
+form: two callers of one method that calls its argument
+true: no

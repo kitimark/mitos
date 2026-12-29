@@ -1,0 +1,7 @@
+== A.lean
+def target := 1
+partial def start (n : Nat) : Nat := if n > target then n else start (n + 1)
+== case
+form: the body of a partial def
+true: yes
+note: environment, with implemented_by, init and _unsafe_rec

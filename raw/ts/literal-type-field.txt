@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+class W { x: { f(): void }; constructor(x: { f(): void }) { this.x = x } run() { this.x.f() } }
+const w = new W(new S())
+function start() { w.run() }
+start()
+== case
+form: a field with a type without a name, and a class
+true: yes

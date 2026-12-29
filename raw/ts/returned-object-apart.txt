@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void; g(): void }
+function mk(): I { return { f() { target() }, g() {} } }
+const x = mk()
+export function other() { x.f() }
+function start() { x.g() }
+start()
+== case
+form: an object of a function: only its other method gets there
+true: no

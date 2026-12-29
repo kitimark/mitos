@@ -1,0 +1,13 @@
+== a.ts
+import { target } from "./b.ts"
+function start() { target() }
+start()
+== b.ts
+export * from "./c.ts"
+== c.ts
+export * from "./d.ts"
+== d.ts
+export function target() { console.log("HIT") }
+== case
+form: export * through two files
+true: yes

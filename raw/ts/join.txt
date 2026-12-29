@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class W { toString() { target(); return "" } }
+const l = [new W()]
+function start() { return l.join() }
+start()
+== case
+form: join makes a text of each
+true: yes

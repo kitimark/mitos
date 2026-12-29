@@ -1,0 +1,14 @@
+== a.ts
+import { target } from "@w/b"
+function start() { target() }
+start()
+== package.json
+{"type": "module", "workspaces": ["p/*"], "dependencies": {"@w/b": "*"}}
+== p/b/package.json
+{"name": "@w/b", "type": "module", "exports": "./b.ts"}
+== p/b/b.ts
+export function target() { console.log("HIT") }
+== case
+form: a package of a workspace by its name
+true: yes
+note: needs a link node_modules/@w/b to p/b, as `npm install` makes it

@@ -1,0 +1,19 @@
+== A.lean
+import B
+structure K where
+  n : Nat
+deriving C
+def start := C.c K
+== B.lean
+import Lean
+open Lean Elab Command
+class C (α : Type) where
+  c : Nat
+def target := 2
+initialize registerDerivingHandler ``C fun ns => do
+  for n in ns do elabCommand (← `(instance : C $(mkIdent n) := ⟨$(quote target)⟩))
+  return true
+== case
+form: a deriving handler of the project
+true: yes
+note: read, the number in the instance comes from target, while Lean makes the code

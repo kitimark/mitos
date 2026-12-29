@@ -1,0 +1,29 @@
+== a.ts
+import { start } from "./b.tsx"
+start()
+== b.tsx
+import { h, Component, render, useEffect } from "r"
+function target() { console.log("HIT") }
+class C extends Component { render() { target(); return <p /> } }
+export function start() { return render(<C />) }
+void useEffect
+== node_modules/r/package.json
+{"name": "r", "version": "1.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/r/index.js
+export class Component { constructor(p) { this.props = p } }
+export function h(t, p, ...c) { return { t, p: { ...p, children: c } } }
+export function render(e) { if (typeof e.t === "string") return e.t; const x = e.t.prototype instanceof Component ? new e.t(e.p).render() : e.t(e.p); return typeof x === "string" ? x : render(x) }
+export function useEffect(f) { f() }
+== node_modules/r/index.d.ts
+export interface E { t: unknown }
+export class Component<P = {}> { constructor(p: P); props: P; render(): E }
+export function h(t: any, p: any, ...c: any[]): E
+export function render(e: E): string
+export function useEffect(f: () => void): void
+declare global { namespace JSX { type Element = E; interface ElementClass { render(): E } interface IntrinsicElements { [k: string]: any } } }
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "jsx": "react", "jsxFactory": "h"}}
+== case
+form: render of a class component, by a library
+true: yes
+note: needs tsc to run

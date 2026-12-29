@@ -1,0 +1,19 @@
+== A.lean
+import B
+theorem start : f 1 = 2 := by simp only [myset]
+== C.lean
+import Lean
+register_simp_attr myset
+== B.lean
+import C
+import Lean
+open Lean Meta Simp
+def f (n : Nat) := n + 1
+simproc_decl target (f _) := fun e => do
+  let some n ← Nat.fromExpr? e.appArg! | return .continue
+  return .done { expr := toExpr (n + 1), proof? := none }
+attribute [myset] target
+== case
+form: a simproc in a simp set of the project
+true: yes
+note: read, without target the proof of start fails

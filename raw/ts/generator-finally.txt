@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function* a() { try { yield 1 } finally { target() } }
+function start() { for (const _ of a()) break }
+start()
+== case
+form: return of a generator runs finally
+true: yes

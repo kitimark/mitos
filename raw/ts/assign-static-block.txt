@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class W { static f: () => void; static { W.f = target } }
+function start() { W.f() }
+start()
+== case
+form: a static field that a static block sets
+true: yes

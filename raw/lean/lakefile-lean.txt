@@ -1,0 +1,15 @@
+== A.lean
+import B
+def start := target
+== B.lean
+def target := 1
+== lakefile.lean
+import Lake
+open Lake DSL
+package a
+lean_lib B
+@[default_target] lean_lib A
+== case
+form: a lakefile.lean
+true: yes
+note: environment

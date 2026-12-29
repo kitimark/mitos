@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = { f() { target() } }
+const o = { __proto__: p } as unknown as typeof p
+function start() { o.f() }
+start()
+== case
+form: __proto__ in an object
+true: yes

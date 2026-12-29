@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const s = new Set<() => void>()
+function on(f: () => void) { s.add(f) }
+function start() { for (const f of s) f() }
+on(() => { target() })
+start()
+== case
+form: a loop over a Set of functions
+true: yes

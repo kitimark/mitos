@@ -1,0 +1,14 @@
+== a.ts
+import b = require("./b.cts")
+function start() { b.f() }
+start()
+== b.cts
+function target() { console.log("HIT") }
+const o = { f() { target() } }
+export = o
+== package.json
+{"type": "commonjs"}
+== case
+form: export = and import = require
+true: yes
+note: needs tsc to run

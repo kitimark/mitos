@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+function d(g: () => void) { return (f: () => void) => function (this: unknown) { g(); f.call(this) } }
+class S { @d(target) f() {} }
+const s = new S()
+function start() { s.f() }
+start()
+== case
+form: a decorator with an argument that wraps a method
+true: yes
+note: needs tsc to run

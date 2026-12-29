@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const k: unique symbol = Symbol()
+interface I { [k](): void }
+function mk(): I { return { [k]: target } }
+function start() { mk()[k]() }
+start()
+== case
+form: a symbol key of an object behind an interface
+true: yes

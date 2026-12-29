@@ -1,0 +1,13 @@
+== a.ts
+import { S } from "./b.ts"
+import { g } from "./c.ts"
+function start() { g(new S()) }
+start()
+== b.ts
+function target() { console.log("HIT") }
+export class S { f() { target() } }
+== c.ts
+export function g(x: { f(): void }) { x.f() }
+== case
+form: a type without a name in one file, and the class in another
+true: yes

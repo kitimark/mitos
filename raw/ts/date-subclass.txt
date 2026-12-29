@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S extends Date { getTime() { target(); return 1 } }
+function g(d: Date) { return d.getTime() }
+function start() { return g(new S()) }
+start()
+== case
+form: a method of Date that a class replaces
+true: yes

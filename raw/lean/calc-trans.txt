@@ -1,0 +1,11 @@
+== A.lean
+opaque R : Nat → Nat → Prop
+axiom r (a b : Nat) : R a b
+instance target : Trans R R R := ⟨fun _ _ => r _ _⟩
+theorem start : R 1 3 := calc
+  R 1 2 := r _ _
+  R 2 3 := r _ _
+== case
+form: the Trans instance behind calc
+true: yes
+note: environment

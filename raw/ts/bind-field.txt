@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class W { h = this.f.bind(this); f() { target() } }
+const w = new W()
+function start() { w.h() }
+start()
+== case
+form: a field with a bound method
+true: yes

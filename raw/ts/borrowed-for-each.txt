@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const l = [1]
+function start() { Array.prototype.forEach.call(l, () => target()) }
+start()
+== case
+form: forEach of a list that is called by call
+true: yes

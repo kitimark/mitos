@@ -1,0 +1,18 @@
+== A.lean
+def a := 1
+== X.lean
+import B
+def start := target
+== B.lean
+def target := 1
+== lakefile.toml
+name = "a"
+defaultTargets = ["A", "B"]
+[[lean_lib]]
+name = "A"
+[[lean_lib]]
+name = "B"
+== case
+form: a file that no file imports
+true: yes
+note: read, the text. X is in no target, so OPEN is right here

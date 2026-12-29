@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function* g() { yield 1 }
+function start() { return g().map(n => { target(); return n }).toArray() }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "esnext", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: map of an iterator
+true: yes

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+let f = () => {}
+function setup() { [f] = [target] }
+setup()
+function start() { f() }
+start()
+== case
+form: a variable that a destructuring sets
+true: yes

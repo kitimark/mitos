@@ -1,0 +1,12 @@
+== A.lean
+import B
+theorem start : 1 = 1 := by mt
+== B.lean
+import Lean
+open Lean Elab Tactic
+def target : TacticM Unit := do evalTactic (← `(tactic| rfl))
+elab "mt" : tactic => target
+== case
+form: a function that a tactic of the project calls
+true: yes
+note: read, the tactic mt runs target to make the proof of start

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = { f() { target() } }
+const o: typeof p = Object.create(p)
+function start() { o.f() }
+start()
+== case
+form: an object with another as prototype
+true: yes

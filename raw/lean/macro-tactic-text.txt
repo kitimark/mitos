@@ -1,0 +1,10 @@
+== A.lean
+import B
+theorem start (n : Nat) (h : n = 3) : n = 3 := by mt; exact h
+== B.lean
+def target := 3
+macro "mt" : tactic => `(tactic| show _ = target)
+== case
+form: a tactic macro that unfolds a definition
+true: yes
+note: read, the tactic writes the name target. If target is gone, start does not compile

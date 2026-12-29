@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function mk(): AsyncIterable<number> { return { [Symbol.asyncIterator]: () => ({ next: async () => { target(); return { done: true, value: 1 } } }) } }
+async function start() { for await (const _ of mk()); }
+await start()
+== case
+form: next of an async iterator that is written by hand
+true: yes

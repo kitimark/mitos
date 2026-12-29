@@ -1,0 +1,7 @@
+== A.lean
+macro (name := target) "mm" : term => `(1)
+def start := mm
+== case
+form: the macro itself, that a definition is written with
+true: yes
+note: read, start is written with the syntax of target. The README admits only that a macro_rules is not listed

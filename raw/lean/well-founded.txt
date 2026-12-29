@@ -1,0 +1,9 @@
+== A.lean
+theorem target (n : Nat) (h : ¬n = 0) : n / 2 < n := by omega
+def start (n : Nat) : Nat := if h : n = 0 then 0 else start (n / 2)
+termination_by n
+decreasing_by exact target n h
+== case
+form: a lemma that shows that a recursion ends
+true: yes
+note: environment

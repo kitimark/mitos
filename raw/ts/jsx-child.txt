@@ -1,0 +1,17 @@
+== a.ts
+import { start } from "./b.tsx"
+start()
+== h.ts
+declare global { namespace JSX { type Element = string; type ElementType = string | ((p: any) => string); interface IntrinsicElements { [k: string]: any } } }
+export function h(t: string | ((p: any) => string), p: any, ...c: any[]): string { return typeof t === "string" ? t + c.join("") : t({ ...p, children: c }) }
+== b.tsx
+import { h } from "./h.ts"
+function target() { console.log("HIT") }
+function C(p: { children?: (() => void)[] }) { p.children?.[0](); return "c" }
+export function start() { return <C>{() => target()}{() => {}}</C> }
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "jsx": "react", "jsxFactory": "h"}}
+== case
+form: a function as a child of a component
+true: yes
+note: needs tsc to run

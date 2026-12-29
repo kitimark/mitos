@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function g(this: { f(): void }) { this.f() }
+function start() { g.call({ f: target }) }
+start()
+== case
+form: call of a function parameter
+true: yes

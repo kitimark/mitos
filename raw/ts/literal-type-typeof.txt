@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const o = { f() {} }
+const x: typeof o = new S()
+function start() { x.f() }
+start()
+== case
+form: the type of another object, and a class
+true: yes

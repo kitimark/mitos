@@ -1,0 +1,14 @@
+== A.lean
+import B
+open Std.Do
+set_option mvcgen.warning false
+theorem start : ⦃⌜True⌝⦄ (f : Id Nat) ⦃⇓ r => ⌜r = 1⌝⦄ := by mvcgen
+== B.lean
+import Std.Tactic.Do
+open Std.Do
+def f : Id Nat := pure 1
+@[spec] theorem target : ⦃⌜True⌝⦄ (f : Id Nat) ⦃⇓ r => ⌜r = 1⌝⦄ := by mvcgen [f]
+== case
+form: a theorem with a spec attribute that mvcgen finds
+true: yes
+note: environment

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { f() { target() } }
+class S extends B {}
+function g(x: { f(): void }) { x.f() }
+function start() { g(new S()) }
+start()
+== case
+form: a class that inherits the method, for a type without a name
+true: yes

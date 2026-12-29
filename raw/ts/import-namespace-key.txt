@@ -1,0 +1,9 @@
+== a.ts
+import * as n from "./b.ts"
+function start(k: keyof typeof n) { n[k]() }
+start("target")
+== b.ts
+export function target() { console.log("HIT") }
+== case
+form: a namespace import with a computed name
+true: yes

@@ -1,0 +1,10 @@
+== A.lean
+import B
+#eval target
+== B.lean
+def target := 1
+== case
+form: an #eval that writes the name
+true: yes
+start: A.lean
+note: read, start is the file A

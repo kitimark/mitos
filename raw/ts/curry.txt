@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const g = (f: () => void) => (_: number) => (_2: number) => f()
+const h = g(target)(1)
+function start() { h(2) }
+start()
+== case
+form: a curried function
+true: yes

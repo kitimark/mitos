@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { return Object.groupBy([1], n => { target(); return n }) }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "esnext", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: a callback of Object.groupBy
+true: yes
+note: needs lib esnext, see tsconfig

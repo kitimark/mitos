@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { async [Symbol.asyncDispose]() { target() } }
+async function start() { await using s = new S(); void s }
+await start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "lib": ["esnext", "dom"]}}
+== case
+form: await using
+true: yes
+note: needs tsc to run

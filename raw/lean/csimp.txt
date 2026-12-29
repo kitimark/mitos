@@ -1,0 +1,9 @@
+== A.lean
+@[noinline] def g (n : Nat) := n
+@[noinline] def target (n : Nat) := n + 0
+@[csimp] theorem h : @g = @target := rfl
+def start (n : Nat) := g n
+== case
+form: a csimp theorem changes what a compiled program runs
+true: yes
+note: read, the code that Lean compiles for start calls target, as trace.Compiler.result shows. The README admits this limit

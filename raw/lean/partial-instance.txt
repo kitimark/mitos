@@ -1,0 +1,11 @@
+== A.lean
+import B
+partial def start (n : Nat) : String := if n > 3 then toString (K.mk n) else start (n + 1)
+== B.lean
+structure K where
+  n : Nat
+instance target : ToString K := ⟨fun k => toString k.n⟩
+== case
+form: an instance that only the body of a partial def needs
+true: yes
+note: environment, with implemented_by, init and _unsafe_rec

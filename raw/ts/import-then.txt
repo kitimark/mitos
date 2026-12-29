@@ -1,0 +1,9 @@
+== a.ts
+function start() { return import("./b.ts").then(m => m.f()) }
+start()
+== b.ts
+export function target() { console.log("HIT") }
+export function f() { target() }
+== case
+form: import().then
+true: yes

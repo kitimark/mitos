@@ -1,0 +1,9 @@
+== A.lean
+def target (n : Nat) := n
+def start (n : Nat) : Nat := if h : n = 0 then 0 else start (n - 1)
+termination_by target n
+decreasing_by simp only [target]; omega
+== case
+form: a measure that only termination_by names
+true: yes
+note: environment

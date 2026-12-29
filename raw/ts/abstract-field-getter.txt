@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+abstract class B { abstract readonly v: number; run() { return this.v } }
+class S extends B { get v() { target(); return 1 } }
+function start() { return new S().run() }
+start()
+== case
+form: an abstract field that a getter fills
+true: yes

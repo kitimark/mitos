@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const m = new Map<string, () => void>()
+m.set("a", target)
+function start() { m.get("a")?.() }
+start()
+== case
+form: a named function that is set in a Map at the top of the file
+true: yes

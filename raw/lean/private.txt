@@ -1,0 +1,11 @@
+== A.lean
+import B
+def start := f
+== B.lean
+def target := 1
+private def g := target
+def f := g
+== case
+form: through a private definition of another file
+true: yes
+note: environment

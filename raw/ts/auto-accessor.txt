@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+function d(_: unknown, c: ClassAccessorDecoratorContext) { void c; return { get(): number { target(); return 1 } } }
+class S { @d accessor v = 1 }
+const s = new S()
+function start() { return s.v }
+start()
+== case
+form: accessor with a decorator
+true: yes
+note: needs tsc to run

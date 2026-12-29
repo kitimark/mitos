@@ -1,0 +1,8 @@
+== A.lean
+def target := 1
+unsafe def g (_ : Nat) : Nat := target
+@[implemented_by g] def start (_ : Nat) : Nat := 1
+== case
+form: an unsafe definition behind implemented_by
+true: yes
+note: environment, with implemented_by, init and _unsafe_rec

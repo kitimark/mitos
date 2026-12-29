@@ -1,0 +1,9 @@
+== A.lean
+structure K where
+  n : Nat
+instance target : ToString K := ⟨fun _ => "K"⟩
+def start := toString 1
+== case
+form: an instance of the same class for another type
+true: no
+note: environment

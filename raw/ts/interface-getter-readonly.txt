@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { readonly v: number }
+class S implements I { get v() { target(); return 1 } }
+function g(x: I) { return x.v }
+function start() { return g(new S()) }
+start()
+== case
+form: a getter behind a readonly member
+true: yes

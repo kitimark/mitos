@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const f = Function.prototype.call.bind(S.prototype.f) as (s: S) => void
+function start() { f(new S()) }
+start()
+== case
+form: call that is bound: uncurry this
+true: yes

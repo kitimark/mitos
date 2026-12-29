@@ -1,0 +1,8 @@
+== A.lean
+theorem target (l : Array Nat) (h : l.size = 3) : 1 < l.size := by omega
+macro_rules | `(tactic| get_elem_tactic_extensible) => `(tactic| exact target _ ‹_›)
+def start (l : Array Nat) (_h : l.size = 3) := l[1]
+== case
+form: a macro_rules for the tactic of a[i]
+true: yes
+note: environment

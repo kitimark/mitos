@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+async function mk(): Promise<{ f(): void }> { return new S() }
+function start() { return mk().then(x => x.f()) }
+start()
+== case
+form: a promise of a type without a name, and a class
+true: yes

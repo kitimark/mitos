@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function d(_: unknown, c: ClassMethodDecoratorContext) { c.addInitializer(() => target()) }
+class S { @d f() {} }
+function start() { return new S() }
+start()
+== case
+form: addInitializer in a decorator
+true: yes
+note: needs tsc to run

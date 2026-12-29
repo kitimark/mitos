@@ -1,0 +1,9 @@
+== A.lean
+structure K where
+  n : Nat
+instance target : Inhabited K := ⟨⟨1⟩⟩
+opaque start : K
+== case
+form: an opaque constant without a value: the instance that shows that there is one
+true: yes
+note: environment

@@ -1,0 +1,12 @@
+== A.lean
+module
+public import B
+public theorem start : 0 < 2 := h
+== B.lean
+module
+theorem target : 1 < 2 := by decide
+public theorem h : 0 < 2 := Nat.lt_of_succ_lt target
+== case
+form: a private theorem in a proof of the module system
+true: yes
+note: environment
