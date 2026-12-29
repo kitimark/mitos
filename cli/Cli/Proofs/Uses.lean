@@ -2,7 +2,7 @@ module
 
 public import Cli.DirectText
 public import Cli.Proofs.Homes
-import all Cli.Found
+import all Cli.Found.Basic
 import all Cli.Homes
 import all Cli.Direct
 import all Cli.DirectText

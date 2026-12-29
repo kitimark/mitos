@@ -2,7 +2,7 @@ module
 
 public import Cli.Ask
 public import Mitos.Search
-import all Cli.Found
+import all Cli.Found.Basic
 import all Cli.Start
 import all Cli.Names
 import all Cli.Walked
