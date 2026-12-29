@@ -39,7 +39,7 @@ type values struct {
 	scanned map[*types.Package]bool
 	funcs   map[*types.Func]*spot
 	exprs   map[*types.Func]*spot
-	lits    map[*ast.FuncLit]*spot
+	lits    map[ast.Node]*spot
 	results map[*ast.CallExpr][]*spot
 	hubs    map[string]*hub
 	holding typeutil.Map
@@ -49,8 +49,7 @@ type values struct {
 	lib     *library
 	todo    [][2]*spot // a function that is news for a spot
 	uses    []use
-	within  *ast.FuncLit // the innermost one around the place that is read now
-	around  []string     // the names of the functions around the place that is read now
+	around  []string // the names of the functions around the place that is read now
 	outside map[*spot]bool
 	others  map[*types.Named]bool // types of functions outside of the repository whose values are kept in an interface
 	made    map[*ast.CompositeLit]*spot
@@ -62,8 +61,7 @@ type values struct {
 	written map[*spot]bool            // places of what a call hands over
 	given   []*call                   // each call that hands something over
 	about   map[*spot][]string        // the names of the functions around a function without a name, and its own
-	loops   []loop
-	told    map[*spot]bool // arguments of a call that an extension reads
+	told    map[*spot]bool            // arguments of a call that an extension reads
 }
 
 // typeOf gives the type of an expression, or the type that says that it is not known.
@@ -93,7 +91,7 @@ func (v *values) who(p *types.Package) string {
 func (r *reader) functions() {
 	v := &values{r: r, read: map[*types.Package]bool{}, modules: map[*types.Package]string{}, vars: map[*types.Var]*spot{},
 		names: map[*types.Var]string{}, scanned: map[*types.Package]bool{}, funcs: map[*types.Func]*spot{}, exprs: map[*types.Func]*spot{},
-		lits: map[*ast.FuncLit]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
+		lits: map[ast.Node]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
 		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]bool{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
 		made: map[*ast.CompositeLit]*spot{}, full: map[*types.TypeParam]bool{}}
 	v.params, v.written, v.unknown = map[*spot]*spot{}, map[*spot]bool{}, map[ast.Expr]*spot{}

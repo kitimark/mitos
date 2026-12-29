@@ -14,10 +14,9 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 		node ast.Node
 		by   []string
 		sig  *types.Signature
-		lit  *ast.FuncLit
 	}
-	levels := []level{{node, []string{owner}, sig, nil}}
-	v.around, v.within = levels[0].by, nil
+	levels := []level{{node, []string{owner}, sig}}
+	v.around = levels[0].by
 	var stack []ast.Node
 	ast.Inspect(node, func(x ast.Node) bool {
 		if x == nil {
@@ -25,7 +24,7 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 			stack = stack[:len(stack)-1]
 			if len(levels) > 1 && levels[len(levels)-1].node == top {
 				levels = levels[:len(levels)-1]
-				v.around, v.within = levels[len(levels)-1].by, levels[len(levels)-1].lit
+				v.around = levels[len(levels)-1].by
 			}
 			return true
 		}
@@ -37,9 +36,17 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 			if s.name != owner {
 				by = append(slices.Clone(by), s.name)
 			}
-			levels = append(levels, level{x, by, s.sig, x})
+			levels = append(levels, level{x, by, s.sig})
 			v.about[s] = by
-			v.around, v.within = by, x
+			v.around = by
+		case *ast.BlockStmt:
+			if s := v.lits[x]; s != nil { // see ranges
+				top := levels[len(levels)-1]
+				by := append(slices.Clone(top.by), s.name)
+				levels = append(levels, level{x, by, top.sig}) // a return in it is one of the function around it
+				v.about[s] = by
+				v.around = by
+			}
 		case *ast.AssignStmt:
 			v.assignment(x.Lhs, x.Rhs)
 		case *ast.ValueSpec:
@@ -180,15 +187,18 @@ func (v *values) ranges(x *ast.RangeStmt) {
 	t := v.typeOf(x.X)
 	if sig := signature(t); sig != nil {
 		// The loop calls it with its body as the argument.
-		body := single(&spot{name: v.around[len(v.around)-1], lit: v.within})
+		body := single(&spot{name: v.r.lits[x.Body].name, lit: x.Body})
+		v.lits[x.Body] = body
 		if sig.Params().Len() == 1 {
 			body.sig = signature(sig.Params().At(0).Type())
 		}
 		arg := place("")
+		v.written[arg] = true
 		v.add(arg, body, x.Pos())
-		v.loops = append(v.loops, loop{body, v.around, x})
+		k := &call{args: []*spot{arg}, vals: [][]*spot{{body}}, by: v.around, at: x.Pos(), done: map[*spot]bool{}}
+		v.given = append(v.given, k)
 		for _, s := range v.of(x.X) {
-			v.called(s, &call{args: []*spot{arg}, at: x.Pos(), done: map[*spot]bool{}})
+			v.called(s, k)
 		}
 		v.run(x.X)
 		v.sites = append(v.sites, &site{info: v.info, by: v.around, fun: v.of(x.X), at: x.Pos()})

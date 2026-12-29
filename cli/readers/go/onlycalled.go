@@ -1,16 +1,8 @@
 package main
 
 import (
-	"go/ast"
 	"slices"
 )
-
-// loop is a loop over a function. Its body is a function too, and the one that is looped over calls it.
-type loop struct {
-	body *spot
-	by   []string
-	at   *ast.RangeStmt
-}
 
 // onlyCalled gives the parameters that nothing keeps: their function calls them, or hands them on to such a parameter. Then
 // each caller that hands a function over is known, and it gets a link to it here. So who comes to the function from a
@@ -62,12 +54,6 @@ func (v *values) onlyCalled() map[*spot]bool {
 	for _, l := range v.lits {
 		inside[l.name] = stays(l, v.about[l])
 	}
-	var kept []loop
-	for _, l := range v.loops {
-		if !stays(l.body, l.by) {
-			kept = append(kept, l)
-		}
-	}
 	for p, f := range v.params {
 		// Where nothing names the function, it can be called by a value, or by code that does not compile.
 		if !v.r.stored[f.name] && v.lost == nil {
@@ -88,8 +74,7 @@ func (v *values) onlyCalled() map[*spot]bool {
 			s := todo[len(todo)-1]
 			todo = todo[:len(todo)-1]
 			for _, u := range uses[s] {
-				if u.by[0] != owner || slices.ContainsFunc(u.by[1:], func(l string) bool { return !inside[l] }) ||
-					slices.ContainsFunc(kept, func(l loop) bool { return l.at.Pos() <= u.at && u.at < l.at.End() }) {
+				if u.by[0] != owner || slices.ContainsFunc(u.by[1:], func(l string) bool { return !inside[l] }) {
 					return false
 				}
 			}

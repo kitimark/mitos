@@ -25,8 +25,21 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 	})
 }
 
+// loops names the body of each loop over a function, since that function calls it. Go counts these in another way, so they
+// come after all functions without a name.
+func (r *reader) loops(p *packages.Package, node ast.Node, owner types.Object) {
+	ast.Inspect(node, func(x ast.Node) bool {
+		if l, ok := x.(*ast.RangeStmt); ok && signature(p.TypesInfo.TypeOf(l.X)) != nil && r.lits[l.Body].name == "" {
+			from := r.name(owner)
+			r.count[from]++
+			r.lits[l.Body] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.count[from])}
+		}
+		return true
+	})
+}
+
 // keep prints what a function without a name uses, under its own name.
-func (r *reader) keep(l *ast.FuncLit) bool {
+func (r *reader) keep(l ast.Node) bool {
 	x := r.lits[l]
 	if x.name == r.name(x.owner) || r.kept[l] {
 		return false
@@ -46,6 +59,10 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 	shapes := map[*ast.Ident]bool{} // descriptions of a service that say only how a stream looks
 	ast.Inspect(node, func(x ast.Node) bool {
 		switch x := x.(type) {
+		case *ast.RangeStmt: // a loop over a function calls it
+			if f := function(p.TypesInfo, x.X); f != nil && !r.wanted(r.name(f)) {
+				called[callee(x.X)] = true
+			}
 		case *ast.Ident:
 			o := p.TypesInfo.Uses[x]
 			if o == nil || shapes[x] {
