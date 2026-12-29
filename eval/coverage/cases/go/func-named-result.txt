@@ -1,0 +1,16 @@
+== a.go
+package main
+
+func g() (f func()) {
+	defer func() { f = target }()
+	return func() {}
+}
+
+func start() { g()() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a named result that defer sets
+true: yes

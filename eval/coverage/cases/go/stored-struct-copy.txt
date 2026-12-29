@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+var a, b S
+
+func setup() { a.f = target; p := &b; *p = a }
+
+func start() { b.f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a whole struct is copied through a pointer
+true: yes

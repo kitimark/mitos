@@ -1,0 +1,9 @@
+== a.go
+package main
+import ("flag")
+func start() { f := flag.NewFlagSet("a", flag.PanicOnError); f.Func("x", "", func(string) error { target(); return nil }); f.Parse([]string{"-x", "1"}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: flag.Func
+true: yes

@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("encoding/xml")
+type T struct{}
+func (*T) UnmarshalXML(d *xml.Decoder, s xml.StartElement) error { target(); return d.Skip() }
+type S struct{ X []T }
+func start() { var s S; xml.Unmarshal([]byte(`<S><X/></S>`), &s) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: UnmarshalXML of the elements of a list
+true: yes

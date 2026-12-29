@@ -1,0 +1,30 @@
+== a.go
+package main
+
+import (
+	"maps"
+	"slices"
+)
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+var m = map[string]I{}
+
+func setup() { m["a"] = S{} }
+
+func start() {
+	for _, i := range slices.Collect(maps.Values(m)) {
+		i.F()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: values of an interface that go through slices.Collect
+true: yes

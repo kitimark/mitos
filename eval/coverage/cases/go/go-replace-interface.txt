@@ -1,0 +1,29 @@
+== go.mod
+module a
+
+go 1.23
+
+require b v0.0.0
+
+replace b => ./b
+== main.go
+package main
+import ("b")
+type T struct{}
+func (T) Do() { target() }
+func start() { b.Set(T{}); b.Run() }
+func target() { println("HIT") }
+func main() { start() }
+== b/go.mod
+module b
+
+go 1.23
+== b/b.go
+package b
+type I interface{ Do() }
+var it I
+func Set(i I) { it = i }
+func Run() { it.Do() }
+== case
+form: another module calls an interface of its own
+true: yes

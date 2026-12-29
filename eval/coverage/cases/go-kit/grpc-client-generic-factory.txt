@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); start(open(g)) }
+func with[C any](c *grpc.ClientConn, mk func(grpc.ClientConnInterface) C, f func(C)) { f(mk(c)) }
+func start(c *grpc.ClientConn) { with(c, s.NewOneClient, func(o s.OneClient) { o.Do(ctx, &str{}) }) }
+func target() { println("HIT") }
+== case
+form: a client from a generic factory
+true: yes

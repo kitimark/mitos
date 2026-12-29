@@ -1,0 +1,12 @@
+== kit dig
+== main.go
+package main
+import ("go.uber.org/dig")
+type T struct{}
+func mk() *T { target(); return &T{} }
+func start() { c := dig.New(); c.Provide(mk); c.Invoke(func(*T) {}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: dig calls a function that it gets as any
+true: yes

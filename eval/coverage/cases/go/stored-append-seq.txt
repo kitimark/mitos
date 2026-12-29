@@ -1,0 +1,24 @@
+== a.go
+package main
+
+import (
+	"maps"
+	"slices"
+)
+
+var m = map[string]func(){}
+
+func setup() { m["a"] = target }
+
+func start() {
+	var fs []func()
+	fs = slices.AppendSeq(fs, maps.Values(m))
+	fs[0]()
+}
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: slices.AppendSeq puts the values of a map into a slice
+true: yes

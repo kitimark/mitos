@@ -1,0 +1,12 @@
+== kit gocmp
+== main.go
+package main
+import ("github.com/google/go-cmp/cmp")
+type T struct{ n int }
+func (T) Equal(T) bool { target(); return true }
+func start() { cmp.Equal(T{1}, T{2}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: go-cmp calls Equal, which it finds by its name
+true: yes

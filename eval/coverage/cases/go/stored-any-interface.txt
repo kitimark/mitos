@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type S struct{}
+
+func (S) F() { target() }
+
+var x any
+
+func setup() { x = S{} }
+
+func start() { x.(interface{ F() }).F() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a value in an `any` that is asserted to an interface
+true: yes

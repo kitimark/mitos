@@ -1,0 +1,12 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; healthpb "google.golang.org/grpc/health/grpc_health_v1")
+type T struct{ healthpb.UnimplementedHealthServer }
+func (T) Check(context.Context, *healthpb.HealthCheckRequest) (*healthpb.HealthCheckResponse, error) { target(); return nil, nil }
+func start(c *grpc.ClientConn) { healthpb.NewHealthClient(c).Check(ctx, &healthpb.HealthCheckRequest{}) }
+func main() { g := grpc.NewServer(); healthpb.RegisterHealthServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: the health service of the library, with a server of the project
+true: yes

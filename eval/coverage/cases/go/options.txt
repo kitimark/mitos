@@ -1,0 +1,25 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+type O func(*S)
+
+func with(f func()) O { return func(s *S) { s.f = f } }
+
+func New(os ...O) *S {
+	s := &S{}
+	for _, o := range os {
+		o(s)
+	}
+	return s
+}
+
+func start() { New(with(target)).f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the pattern of options
+true: yes

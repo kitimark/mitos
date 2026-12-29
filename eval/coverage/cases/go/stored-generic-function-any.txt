@@ -1,0 +1,17 @@
+== a.go
+package main
+
+var m = map[string]any{}
+
+func get[T any](n string) T { return m[n].(T) }
+
+func setup() { m["a"] = target }
+
+func start() { get[func()]("a")() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a generic function takes a function out of an `any`
+true: yes

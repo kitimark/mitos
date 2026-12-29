@@ -1,0 +1,25 @@
+== go.mod
+module a
+
+go 1.23
+
+require b.org/b v1.0.0
+== vendor/modules.txt
+# b.org/b v1.0.0
+## explicit; go 1.23
+b.org/b
+== vendor/b.org/b/b.go
+package b
+type I interface{ Do() }
+func Run[T I](v T) { v.Do() }
+== main.go
+package main
+import ("b.org/b")
+type T struct{}
+func (T) Do() { target() }
+func start() { b.Run(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic function of a vendored module calls a method of its constraint
+true: yes

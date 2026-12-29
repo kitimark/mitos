@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("io/fs")
+type F struct{}
+func (F) Open(string) (fs.File, error) { return nil, fs.ErrNotExist }
+func (F) ReadFile(string) ([]byte, error) { target(); return nil, nil }
+func start() { fs.ReadFile(F{}, "a") }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: fs.ReadFile calls ReadFile, which fs.FS does not name
+true: yes

@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("sync")
+var m sync.Map
+func start() { m.Store(1, target); m.Range(func(_, v any) bool { v.(func())(); return true }) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function in a sync.Map, found with Range
+true: yes

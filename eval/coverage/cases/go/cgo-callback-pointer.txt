@@ -1,0 +1,21 @@
+== a.go
+package main
+
+// typedef void (*fn)(void);
+// extern void hello(void);
+// static void call(fn f) { f(); }
+import "C"
+
+func start() { C.call(C.fn(C.hello)) }
+func target() { println("HIT") }
+func main() { start() }
+== b.go
+package main
+
+import "C"
+
+//export hello
+func hello() { target() }
+== case
+form: C gets an exported Go function as a pointer
+true: yes

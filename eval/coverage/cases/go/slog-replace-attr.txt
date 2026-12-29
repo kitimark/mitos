@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("io"; "log/slog")
+func rep(_ []string, a slog.Attr) slog.Attr { target(); return a }
+func start() { slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{ReplaceAttr: rep})).Info("a") }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: ReplaceAttr of slog.HandlerOptions
+true: yes

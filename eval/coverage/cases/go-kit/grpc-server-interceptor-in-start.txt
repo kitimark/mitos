@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { return &str{}, nil }
+func hook(c context.Context, r any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { target(); return h(c, r) }
+func start() { g := grpc.NewServer(grpc.UnaryInterceptor(hook)); s.RegisterOneServer(g, T{}); s.NewOneClient(open(g)).Do(ctx, &str{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: start makes the server, with an interceptor that gets there
+true: yes

@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+func start() {
+	m := map[string]*S{"a": {}}
+	m["a"].f = target
+	for _, s := range m {
+		s.f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function set through a pointer that a map holds
+true: yes

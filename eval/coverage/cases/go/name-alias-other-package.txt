@@ -1,0 +1,21 @@
+== q/q.go
+package q
+
+type S struct{}
+
+func (S) F() { target() }
+
+func target() { println("HIT") }
+== a.go
+package main
+
+import "a/q"
+
+type A = q.S
+
+func start() { A{}.F() }
+
+func main() { start() }
+== case
+form: an alias for a type of another package
+true: yes

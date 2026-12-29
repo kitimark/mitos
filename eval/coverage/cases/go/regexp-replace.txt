@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("regexp")
+func up(s string) string { target(); return s }
+func start() { regexp.MustCompile("a").ReplaceAllStringFunc("a", up) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: ReplaceAllStringFunc
+true: yes

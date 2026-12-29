@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type S struct{}
+
+func (*S) F() { target() }
+
+func (*S) G() {}
+
+func start() {
+	for _, f := range []func(*S){(*S).G, (*S).F} {
+		f(&S{})
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: method expressions in a table
+true: yes

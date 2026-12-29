@@ -1,0 +1,15 @@
+== kit grpc-stream
+== main.go
+package main
+import ("google.golang.org/grpc"; "a/pb")
+type T struct{ pb.UnimplementedOneServer }
+func (T) Down(_ *str, o grpc.ServerStreamingServer[str]) error { return o.Send(&str{}) }
+type W struct{ grpc.ServerStream }
+func (w W) SendMsg(m any) error { target(); return w.ServerStream.SendMsg(m) }
+func hook(v any, x grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error { return h(v, W{x}) }
+func start(c *grpc.ClientConn) { r, _ := pb.NewOneClient(c).Down(ctx, &str{}); r.Recv() }
+func main() { g := grpc.NewServer(grpc.StreamInterceptor(hook)); pb.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: an interceptor wraps the stream that the handler sends on
+true: yes

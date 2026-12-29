@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func g() func() func() { return func() func() { return target } }
+
+func start() { g()()() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function that gives back a function twice
+true: yes

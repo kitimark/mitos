@@ -1,0 +1,19 @@
+== a_amd64.s
+#include "textflag.h"
+
+TEXT ·f(SB), NOSPLIT, $8-0
+	CALL ·target(SB)
+	RET
+== a.go
+package main
+
+func f()
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function in assembly calls a function of Go
+true: yes

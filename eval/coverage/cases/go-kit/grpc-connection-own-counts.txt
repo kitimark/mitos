@@ -1,0 +1,14 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { return &str{}, nil }
+type C struct{ *grpc.ClientConn }
+func (c C) Invoke(x context.Context, m string, a, b any, o ...grpc.CallOption) error { target(); return c.ClientConn.Invoke(x, m, a, b, o...) }
+func start(c *grpc.ClientConn) { s.NewOneClient(C{c}).Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: a connection of the project gets there before it sends
+true: yes

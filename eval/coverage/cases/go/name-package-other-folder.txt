@@ -1,0 +1,17 @@
+== q/q.go
+package zz
+
+func F() { target() }
+
+func target() { println("HIT") }
+== a.go
+package main
+
+import zz "a/q"
+
+func start() { zz.F() }
+
+func main() { start() }
+== case
+form: a package whose name is not the one of its folder
+true: yes

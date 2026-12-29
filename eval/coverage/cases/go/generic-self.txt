@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type I[T any] interface{ F(T) }
+
+type S struct{}
+
+func (S) F(S) { target() }
+
+func g[T I[T]](x T) { x.F(x) }
+
+func start() { g(S{}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a constraint that names itself
+true: yes

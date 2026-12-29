@@ -1,0 +1,17 @@
+== internal/q/q.go
+package q
+
+func F() { target() }
+
+func target() { println("HIT") }
+== a.go
+package main
+
+import "a/internal/q"
+
+func start() { q.F() }
+
+func main() { start() }
+== case
+form: a package under internal
+true: yes

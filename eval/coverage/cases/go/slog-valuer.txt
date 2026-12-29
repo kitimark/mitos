@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("io"; "log/slog")
+type T struct{}
+func (T) LogValue() slog.Value { target(); return slog.IntValue(1) }
+func start() { slog.New(slog.NewTextHandler(io.Discard, nil)).Info("a", "k", T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: slog calls LogValue
+true: yes

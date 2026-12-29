@@ -1,0 +1,13 @@
+== a.go
+package main
+type P interface{ Run() }
+var all = map[string]func() P{}
+type X struct{}
+func (X) Run() { target() }
+func init() { all["x"] = func() P { return X{} } }
+func start() { if f, ok := all["x"]; ok { f().Run() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a registry of factories for an interface
+true: yes

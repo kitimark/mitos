@@ -1,0 +1,14 @@
+== kit cobra
+== main.go
+package main
+import ("github.com/spf13/cobra")
+var root = &cobra.Command{Use: "a"}
+var leaf = &cobra.Command{Use: "x", Run: func(*cobra.Command, []string) { target() }}
+func init() { root.AddCommand(leaf); root.SetArgs([]string{"x"}) }
+func start() { root.Execute() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a command of cobra in a package variable, and init adds it
+true: yes
+note: admitted in cli/README.md, a library is followed from where the value is given

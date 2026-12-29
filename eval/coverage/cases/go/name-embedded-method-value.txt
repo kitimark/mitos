@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type B struct{}
+
+func (B) F() { target() }
+
+type S struct{ B }
+
+func start() { f := S{}.F; f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a promoted method is kept as a value
+true: yes

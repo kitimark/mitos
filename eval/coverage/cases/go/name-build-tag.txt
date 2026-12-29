@@ -1,0 +1,23 @@
+== b.go
+//go:build linux || darwin
+
+package main
+
+func f() { target() }
+== c.go
+//go:build !linux && !darwin
+
+package main
+
+func f() {}
+== a.go
+package main
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function in a file for this system only
+true: yes

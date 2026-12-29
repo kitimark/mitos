@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("testing/quick")
+func p(int) bool { target(); return true }
+func start() { quick.Check(p, nil) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: testing/quick calls a function that it gets as any
+true: yes

@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var x any
+
+func setup() { x = target }
+
+func start() { x.(func())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function stored in an `any` by one function and asserted by another
+true: yes

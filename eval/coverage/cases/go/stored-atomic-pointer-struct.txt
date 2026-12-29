@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import "sync/atomic"
+
+type S struct{ f func() }
+
+var p atomic.Pointer[S]
+
+func setup() { p.Store(&S{target}) }
+
+func start() { p.Load().f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: atomic.Pointer to a struct with a function
+true: yes

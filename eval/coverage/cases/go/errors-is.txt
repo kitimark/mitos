@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("errors")
+type E struct{}
+func (E) Error() string { return "e" }
+func (E) Is(error) bool { target(); return true }
+func start() { _ = errors.Is(E{}, errors.New("x")) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: errors.Is calls the method Is
+true: yes

@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import "context"
+
+type k struct{}
+
+func setup() context.Context { return context.WithValue(context.Background(), k{}, target) }
+
+func start() { use(setup()) }
+
+func use(c context.Context) { c.Value(k{}).(func())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function in a context
+true: yes

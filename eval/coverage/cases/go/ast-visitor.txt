@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("go/ast")
+type V struct{}
+func (V) Visit(ast.Node) ast.Visitor { target(); return nil }
+func start() { ast.Walk(V{}, &ast.Ident{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: ast.Walk calls Visit
+true: yes

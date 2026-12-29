@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("encoding/json")
+type T struct{ n int }
+func (t *T) UnmarshalJSON([]byte) error { target(); return nil }
+type S struct{ X []T }
+func start() { s := &S{X: []T{{1}}}; json.NewDecoder(rd{}).Decode(s) }
+type rd struct{}
+func (rd) Read(b []byte) (int, error) { return copy(b, `{"X":[1]}`), nil }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the element is made by hand elsewhere too, and json still finds it in a list
+true: yes

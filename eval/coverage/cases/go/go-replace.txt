@@ -1,0 +1,24 @@
+== go.mod
+module a
+
+go 1.23
+
+require b v0.0.0
+
+replace b => ./b
+== main.go
+package main
+import ("b")
+func start() { b.Run(target) }
+func target() { println("HIT") }
+func main() { start() }
+== b/go.mod
+module b
+
+go 1.23
+== b/b.go
+package b
+func Run(f func()) { f() }
+== case
+form: two modules with replace
+true: yes

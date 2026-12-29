@@ -1,0 +1,26 @@
+== p/p.go
+package p
+
+func F() {}
+== q/q.go
+package q
+
+func F() { target() }
+
+func target() { println("HIT") }
+== a.go
+package main
+
+import (
+	"a/p"
+	"a/q"
+)
+
+func start() { p.F() }
+
+func other() { q.F() }
+
+func main() { start() }
+== case
+form: the same function name in two packages
+true: no

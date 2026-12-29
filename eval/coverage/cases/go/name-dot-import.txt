@@ -1,0 +1,17 @@
+== q/q.go
+package q
+
+func F() { target() }
+
+func target() { println("HIT") }
+== a.go
+package main
+
+import . "a/q"
+
+func start() { F() }
+
+func main() { start() }
+== case
+form: a dot import
+true: yes

@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("net"; "net/rpc")
+type T struct{}
+func (T) Do(int, *int) error { target(); return nil }
+func start() { s := rpc.NewServer(); s.Register(T{}); a, b := net.Pipe(); go s.ServeConn(a); var r int; rpc.NewClient(b).Call("T.Do", 1, &r) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: net/rpc calls the exported methods of what is registered
+true: yes

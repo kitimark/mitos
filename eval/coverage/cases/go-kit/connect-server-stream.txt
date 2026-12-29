@@ -1,0 +1,13 @@
+== kit connect-stream
+== main.go
+package main
+import ("context"; "net/http"; "net/http/httptest"; "a/pb/pbconnect"; "connectrpc.com/connect"; "google.golang.org/protobuf/types/known/wrapperspb")
+type str = wrapperspb.StringValue
+type T struct{ pbconnect.UnimplementedOneHandler }
+func (T) Down(context.Context, *str, *connect.ServerStream[str]) error { target(); return nil }
+func start(u string) { r, _ := pbconnect.NewOneClient(http.DefaultClient, u).Down(context.Background(), &str{}); r.Receive() }
+func main() { m := http.NewServeMux(); m.Handle(pbconnect.NewOneHandler(T{})); h := httptest.NewServer(m); defer h.Close(); start(h.URL) }
+func target() { println("HIT") }
+== case
+form: a stream from the server with Connect
+true: yes

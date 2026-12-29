@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func g[F ~func()](f F) { f() }
+
+func start() { g(target) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a type set whose core is a function
+true: yes

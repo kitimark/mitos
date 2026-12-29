@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func g[T any](T) { target() }
+
+func start() { f := g[int]; f(1) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: an instance of a generic function kept as a value
+true: yes

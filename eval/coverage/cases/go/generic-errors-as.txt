@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("errors")
+type E struct{}
+func (E) Error() string { return "e" }
+func (E) As(any) bool { target(); return false }
+type F struct{ error }
+func is[V error](err error) bool { var v V; return errors.As(err, &v) }
+func start() { is[F](E{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic function around errors.As
+true: yes

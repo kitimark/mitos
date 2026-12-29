@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("slices")
+type T struct{ n int }
+func (a T) Compare(b T) int { target(); return a.n - b.n }
+func start() { slices.SortFunc([]T{{2}, {1}}, T.Compare) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: slices.SortFunc with a method of a type
+true: yes

@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("reflect")
+type S struct{ F func() }
+func start() { reflect.ValueOf(S{target}).Field(0).Call(nil) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function in a field that reflect calls
+true: yes

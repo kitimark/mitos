@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+var s S
+
+func set(p *func()) { *p = target }
+
+func setup() { set(&s.f) }
+
+func start() { s.f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function set through a pointer to a field
+true: yes

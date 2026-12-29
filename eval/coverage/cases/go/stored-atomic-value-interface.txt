@@ -1,0 +1,23 @@
+== a.go
+package main
+
+import "sync/atomic"
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+var p atomic.Value
+
+func setup() { p.Store(S{}) }
+
+func start() { p.Load().(I).F() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: atomic.Value with a value that is asserted to an interface
+true: yes

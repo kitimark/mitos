@@ -1,0 +1,27 @@
+== vendor/modules.txt
+# example.com/b v1.0.0
+## explicit; go 1.23
+example.com/b
+== vendor/example.com/b/b.go
+package b
+
+func Run(f func()) { f() }
+== go.mod
+module a
+
+go 1.23
+
+require example.com/b v1.0.0
+== a.go
+package main
+
+import "example.com/b"
+
+func start() { b.Run(target) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a package under vendor calls what it is given
+true: yes

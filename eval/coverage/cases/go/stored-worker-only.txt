@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var c = make(chan func(), 1)
+
+func setup() { c <- target }
+
+func start() { (<-c)() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a worker runs what another function has sent
+true: yes

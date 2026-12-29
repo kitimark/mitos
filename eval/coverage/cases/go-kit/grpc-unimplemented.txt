@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+type U struct{ s.UnimplementedOneServer }
+func (U) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); start(open(g)); _ = U{} }
+func target() { println("HIT") }
+== case
+form: the server does not have the method, and gRPC answers for it
+true: no

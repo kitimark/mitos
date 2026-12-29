@@ -1,0 +1,12 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); start(open(g)) }
+func start(c *grpc.ClientConn) { c.Invoke(ctx, "s.One/Do", &str{}, &str{}) }
+func target() { println("HIT") }
+== case
+form: conn.Invoke with a name without the first slash, which the server refuses
+true: no

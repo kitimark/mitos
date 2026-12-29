@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("encoding/json")
+type T struct{}
+func (T) MarshalJSON() ([]byte, error) { target(); return []byte("1"), nil }
+type Box[V any] struct{ v V }
+func (b Box[V]) save() { json.Marshal(b.v) }
+func start() { Box[T]{}.save() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method of a generic type encodes its field
+true: yes

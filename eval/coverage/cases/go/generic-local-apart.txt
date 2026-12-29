@@ -1,0 +1,16 @@
+== a.go
+package main
+import ("encoding/json")
+type T struct{}
+func (T) MarshalJSON() ([]byte, error) { target(); return []byte("1"), nil }
+type U struct{}
+func (U) MarshalJSON() ([]byte, error) { return []byte("1"), nil }
+func encode[V any](v V) { json.Marshal(v) }
+func start() { encode(U{}) }
+func other() { encode(T{}) }
+func main() { start(); _ = other }
+func target() { println("HIT") }
+== case
+form: a generic function that encodes, and only the other caller gets there
+true: no
+note: right only because bug 1 misses both callers. It guards a fix of that bug

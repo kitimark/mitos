@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); start(open(g)) }
+func retry[A, B any](f func(context.Context, A, ...grpc.CallOption) (B, error), a A) { f(ctx, a) }
+func start(c *grpc.ClientConn) { retry(s.NewOneClient(c).Do, &str{}) }
+func target() { println("HIT") }
+== case
+form: a method of a client as a value, in a generic function
+true: yes

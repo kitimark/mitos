@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("io"; "net/http")
+type B struct{}
+func (B) Read([]byte) (int, error) { target(); return 0, io.EOF }
+func (B) Close() error { return nil }
+type T struct{}
+func (T) RoundTrip(r *http.Request) (*http.Response, error) { return &http.Response{StatusCode: 200, Body: B{}, Request: r}, nil }
+func start() { r, _ := (&http.Client{Transport: T{}}).Get("http://a"); io.ReadAll(r.Body) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: io.ReadAll reads a body that a transport of the project made
+true: yes

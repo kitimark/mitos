@@ -1,0 +1,23 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+type W struct{ I }
+
+var f func()
+
+func setup() { f = W{S{}}.F }
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a method value of an interface that is embedded in a struct
+true: yes

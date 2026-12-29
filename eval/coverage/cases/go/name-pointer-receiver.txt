@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type S struct{}
+
+func (*S) F() { target() }
+
+func start() { var s S; s.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a pointer receiver called on a variable
+true: yes

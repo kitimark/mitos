@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("encoding/json"; "io"; "strings")
+type T struct{}
+func (*T) UnmarshalJSON([]byte) error { target(); return nil }
+func read(r io.Reader, v any) error { return json.NewDecoder(r).Decode(v) }
+func start() { var t T; read(strings.NewReader(`{}`), &t) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: json.Decoder, and the value goes through a helper as any
+true: yes

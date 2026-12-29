@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type B[T any] struct{ v T }
+
+var b B[func()]
+
+func setup() { b.v = target }
+
+func start() { b.v() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function in a field whose type is a type parameter
+true: yes

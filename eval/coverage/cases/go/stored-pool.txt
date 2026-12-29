@@ -1,0 +1,16 @@
+== a.go
+package main
+
+import "sync"
+
+var p = sync.Pool{New: func() any { target(); return 1 }}
+
+func start() { p.Get() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: sync.Pool with a function New
+true: yes
+note: The reader for Go says that who hands it over has the link. The answer does not

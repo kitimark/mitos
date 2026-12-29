@@ -1,0 +1,9 @@
+== a.go
+package main
+func start() { c := make(chan int, 1); c <- 1
+loop: for { select { case <-c: target(); default: break loop } } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: select in a labelled loop
+true: yes

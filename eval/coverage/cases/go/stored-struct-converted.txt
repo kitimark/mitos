@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+type T struct{ f func() }
+
+var t T
+
+func setup() { t = T(S{target}) }
+
+func start() { t.f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a struct is stored after a conversion to another type
+true: yes

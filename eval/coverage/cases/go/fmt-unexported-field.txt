@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("fmt")
+type T struct{}
+func (T) String() string { target(); return "" }
+type S struct{ x T }
+func start() { _ = fmt.Sprint(S{}) }
+func main() { start(); _ = T.String }
+func target() { println("HIT") }
+== case
+form: fmt does not call String of a field with a small letter
+true: no

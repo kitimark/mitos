@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var f, g = func() {}, func() {}
+
+func setup() { g = target; f, g = g, f }
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a tuple assignment
+true: yes

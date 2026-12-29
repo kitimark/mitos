@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("flag")
+type V struct{}
+func (V) String() string { return "" }
+func (V) Set(string) error { target(); return nil }
+func start() { f := flag.NewFlagSet("a", flag.PanicOnError); f.Var(V{}, "x", ""); f.Parse([]string{"-x", "1"}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: flag.Var calls Set
+true: yes

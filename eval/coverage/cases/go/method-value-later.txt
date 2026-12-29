@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type S struct{}
+
+func (S) F() { target() }
+
+type Q struct{ f func() }
+
+func (q *Q) run() { q.f() }
+
+func start() { q := &Q{}; q.f = S{}.F; q.run() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method value is kept in a field and called later
+true: yes

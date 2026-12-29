@@ -1,0 +1,11 @@
+== a.go
+package main
+
+func start() { var x any = target; x.(func())() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function in an `any`, with a type assertion
+true: yes

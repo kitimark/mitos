@@ -1,0 +1,32 @@
+== a.go
+package main
+
+type V interface {
+	A(*A)
+	B(*B)
+}
+
+type N interface{ Accept(V) }
+
+type A struct{ n N }
+
+func (a *A) Accept(v V) { v.A(a); a.n.Accept(v) }
+
+type B struct{}
+
+func (b *B) Accept(v V) { v.B(b) }
+
+type P struct{}
+
+func (P) A(*A) {}
+
+func (P) B(*B) { target() }
+
+func start() { (&A{&B{}}).Accept(P{}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a visitor that calls back by type
+true: yes

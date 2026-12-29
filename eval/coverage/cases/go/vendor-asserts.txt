@@ -1,0 +1,24 @@
+== go.mod
+module a
+
+go 1.23
+
+require b.org/b v1.0.0
+== vendor/modules.txt
+# b.org/b v1.0.0
+## explicit; go 1.23
+b.org/b
+== vendor/b.org/b/b.go
+package b
+func Run(v any) { if d, ok := v.(interface{ Do() }); ok { d.Do() } }
+== main.go
+package main
+import ("b.org/b")
+type T struct{}
+func (T) Do() { target() }
+func start() { b.Run(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a vendored module asks a value for an interface without a name
+true: yes

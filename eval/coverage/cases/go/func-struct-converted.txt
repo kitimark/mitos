@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+type T struct{ f func() }
+
+func start() { T(S{target}).f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a struct with a function is converted to another struct type
+true: yes

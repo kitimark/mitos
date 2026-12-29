@@ -1,0 +1,35 @@
+== b/go.mod
+module example.com/b
+
+go 1.23
+== b/b.go
+package b
+
+type I interface{ F() }
+
+func Run(i I) { i.F() }
+== go.mod
+module a
+
+go 1.23
+
+require example.com/b v0.0.0
+
+replace example.com/b => ./b
+== a.go
+package main
+
+import "example.com/b"
+
+type S struct{}
+
+func (S) F() { target() }
+
+func start() { b.Run(S{}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a second module in a folder calls back through an interface
+true: yes

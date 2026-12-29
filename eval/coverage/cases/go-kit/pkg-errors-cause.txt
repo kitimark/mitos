@@ -1,0 +1,13 @@
+== kit pkgerrors
+== main.go
+package main
+import (errors "github.com/pkg/errors")
+type E struct{}
+func (E) Error() string { return "e" }
+func (E) Cause() error { target(); return nil }
+func start() { errors.Cause(E{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: errors.Cause of a library asks for a method with an interface inside of a function
+true: yes

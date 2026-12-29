@@ -1,0 +1,33 @@
+== a.go
+package main
+
+import "reflect"
+
+type H interface{ handle(any) }
+
+type hf[E any] func(E)
+
+func (h hf[E]) handle(e any) { h(e.(E)) }
+
+var hs = map[reflect.Type][]H{}
+
+func on[E any](f func(E)) { t := reflect.TypeFor[E](); hs[t] = append(hs[t], hf[E](f)) }
+
+func emit(e any) {
+	for _, h := range hs[reflect.TypeOf(e)] {
+		h.handle(e)
+	}
+}
+
+type A struct{}
+
+func setup() { on(func(A) { target() }) }
+
+func start() { emit(A{}) }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: an event bus with a type parameter and reflect.Type as key
+true: yes

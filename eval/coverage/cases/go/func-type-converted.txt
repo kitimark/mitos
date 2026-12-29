@@ -1,0 +1,13 @@
+== a.go
+package main
+
+type F func()
+
+func start() { F(target)() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function converted to a type of its own
+true: yes

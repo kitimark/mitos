@@ -1,0 +1,15 @@
+== a.go
+package main
+
+func start() {
+	fs := make([]func(), 1)
+	copy(fs, []func(){target})
+	fs[0]()
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: copy puts functions into another slice
+true: yes

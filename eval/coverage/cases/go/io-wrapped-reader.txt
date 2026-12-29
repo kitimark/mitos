@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("io"; "strings")
+type R struct{ in io.Reader }
+func (r R) Read(b []byte) (int, error) { n, err := r.in.Read(b); if err == io.EOF { target() }; return n, err }
+func start() { io.ReadAll(io.LimitReader(R{strings.NewReader("a")}, 9)) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a reader around a reader of the library
+true: yes

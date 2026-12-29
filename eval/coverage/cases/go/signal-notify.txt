@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("os"; "os/signal"; "syscall")
+func start() { c := make(chan os.Signal, 1); d := make(chan bool); signal.Notify(c, syscall.SIGUSR1); go wait(c, d); syscall.Kill(syscall.Getpid(), syscall.SIGUSR1); <-d }
+func wait(c chan os.Signal, d chan bool) { <-c; target(); close(d) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a goroutine that waits for a signal
+true: yes

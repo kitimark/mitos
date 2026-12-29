@@ -1,0 +1,23 @@
+== a_amd64.s
+#include "textflag.h"
+
+TEXT ·f(SB), 0, $8-0
+	MOVQ ·v(SB), DX
+	MOVQ (DX), AX
+	CALL AX
+	RET
+== a.go
+package main
+
+var v = target
+
+func f()
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function in assembly gets there through a variable with a function
+true: yes

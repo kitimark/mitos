@@ -1,0 +1,34 @@
+== a.go
+package main
+
+import "container/heap"
+
+type T struct {
+	n int
+	f func()
+}
+
+type Q []T
+
+func (q Q) Len() int { return len(q) }
+
+func (q Q) Less(i, j int) bool { return q[i].n < q[j].n }
+
+func (q Q) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+
+func (q *Q) Push(x any) { *q = append(*q, x.(T)) }
+
+func (q *Q) Pop() any { o := *q; x := o[len(o)-1]; *q = o[:len(o)-1]; return x }
+
+var q Q
+
+func setup() { heap.Push(&q, T{1, target}) }
+
+func start() { heap.Pop(&q).(T).f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: container/heap with functions in a queue of its own
+true: yes

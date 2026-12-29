@@ -1,0 +1,19 @@
+== main.go
+package main
+import ("a/api")
+func start() { api.New().Do() }
+func main() { start() }
+== api/api.go
+package api
+import "a/api/internal/impl"
+type I interface{ Do() }
+func New() I { return impl.New() }
+== api/internal/impl/impl.go
+package impl
+type t struct{}
+func New() *t { return &t{} }
+func (*t) Do() { target() }
+func target() { println("HIT") }
+== case
+form: a type of an internal package behind an interface
+true: yes

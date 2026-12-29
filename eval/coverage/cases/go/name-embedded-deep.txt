@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type C struct{}
+
+func (C) F() { target() }
+
+type B struct{ C }
+
+type S struct{ B }
+
+func start() { S{}.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method from a type embedded two levels down
+true: yes

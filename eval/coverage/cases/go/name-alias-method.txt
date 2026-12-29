@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type S struct{}
+
+type A = S
+
+func (A) F() { target() }
+
+func start() { S{}.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method declared on an alias
+true: yes

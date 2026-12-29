@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt")
+type T struct{}
+func (T) Format(fmt.State, rune) { target() }
+func start() { _ = fmt.Sprintf("%v", T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: fmt calls Format
+true: yes

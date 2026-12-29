@@ -1,0 +1,12 @@
+== a.go
+package main
+type I interface{ Do() }
+type T struct{}
+func (*T) Do() { target() }
+func run[V any]() { var v V; if d, ok := any(&v).(I); ok { d.Do() } }
+func start() { run[T]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic function asks a pointer to its value for an interface
+true: yes

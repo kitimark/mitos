@@ -1,0 +1,30 @@
+== r/r.go
+package r
+
+var m = map[string]func(){}
+
+func Register(n string, f func()) { m[n] = f }
+
+func Get(n string) func() { return m[n] }
+== q/q.go
+package q
+
+import "a/r"
+
+func init() { r.Register("a", target) }
+
+func target() { println("HIT") }
+== a.go
+package main
+
+import (
+	_ "a/q"
+	"a/r"
+)
+
+func start() { r.Get("a")() }
+
+func main() { start() }
+== case
+form: a registry that a package fills when it is imported for its effect
+true: yes

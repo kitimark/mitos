@@ -1,0 +1,20 @@
+== a.go
+package main
+
+type N interface{ ~int | ~string }
+
+func g[T N](x T) {
+	switch any(x).(type) {
+	case string:
+		target()
+	}
+}
+
+func start() { g("") }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a type set and a switch on the type
+true: yes

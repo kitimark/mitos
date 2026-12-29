@@ -1,0 +1,15 @@
+== a.go
+package main
+
+import "sync"
+
+var f = sync.OnceValue(func() int { target(); return 1 })
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: sync.OnceValue in a package variable
+true: yes

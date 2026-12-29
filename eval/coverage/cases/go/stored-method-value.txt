@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type S struct{}
+
+func (S) F() { target() }
+
+var f func()
+
+func setup() { f = S{}.F }
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a method value that another function calls
+true: yes

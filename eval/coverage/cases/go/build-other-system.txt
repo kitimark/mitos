@@ -1,0 +1,15 @@
+== main.go
+package main
+func start() { do() }
+func target() { println("HIT") }
+func main() { start() }
+== do_linux.go
+package main
+func do() {}
+== do_windows.go
+package main
+func do() { target() }
+== case
+form: code for another system
+true: no
+note: only on Linux

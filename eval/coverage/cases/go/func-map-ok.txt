@@ -1,0 +1,16 @@
+== a.go
+package main
+
+func start() {
+	m := map[string]func(){"a": target}
+	if f, ok := m["a"]; ok {
+		f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function from a map with the second result
+true: yes

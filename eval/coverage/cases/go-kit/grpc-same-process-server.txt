@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start() { run(T{}) }
+func run(v s.OneServer) { v.Do(ctx, &str{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: start calls a server as an interface, without a connection
+true: yes

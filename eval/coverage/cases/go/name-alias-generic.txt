@@ -1,0 +1,21 @@
+== go.mod
+module a
+
+go 1.24
+== a.go
+package main
+
+type G[T any] struct{ v T }
+
+func (G[T]) F() { target() }
+
+type A[T any] = G[T]
+
+func start() { A[int]{}.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: an alias with a type parameter
+true: yes

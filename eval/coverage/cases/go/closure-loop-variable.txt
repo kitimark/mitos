@@ -1,0 +1,19 @@
+== a.go
+package main
+
+func start() {
+	var fs []func()
+	for _, f := range []func(){func() {}, target} {
+		fs = append(fs, func() { f() })
+	}
+	for _, f := range fs {
+		f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: closures over a loop variable that holds functions
+true: yes

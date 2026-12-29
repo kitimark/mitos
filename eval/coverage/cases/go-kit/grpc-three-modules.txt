@@ -1,0 +1,30 @@
+== kit grpc
+== go.work
+go 1.27.5
+
+use (
+	.
+	./gen
+	./server
+)
+== gen/go.mod
+(module b.org/gen, and the rest as in go.mod of the kit)
+== gen/v/v_grpc.pb.go
+(s/s_grpc.pb.go of the kit, with `package v` in place of `package s`)
+== server/go.mod
+(module b.org/server, and the rest as in go.mod of the kit)
+== server/server.go
+package server
+import ("context"; "b.org/gen/v"; "google.golang.org/grpc"; "google.golang.org/protobuf/types/known/wrapperspb")
+type t struct{ v.UnimplementedOneServer }
+func (t) Do(context.Context, *wrapperspb.StringValue) (*wrapperspb.StringValue, error) { target(); return nil, nil }
+func target() { println("HIT") }
+func Add(g *grpc.Server) { v.RegisterOneServer(g, t{}) }
+== main.go
+package main
+import ("b.org/gen/v"; "b.org/server"; "google.golang.org/grpc")
+func start(c *grpc.ClientConn) { v.NewOneClient(c).Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); server.Add(g); start(open(g)) }
+== case
+form: client, server and generated code in three modules with go.work
+true: yes

@@ -1,0 +1,30 @@
+== p/p.go
+package p
+
+type I interface{ f() }
+
+type Q struct{}
+
+func (Q) f() {}
+
+func G(i I) { i.f() }
+== a.go
+package main
+
+import "a/p"
+
+type S struct{ p.Q }
+
+func (S) f() { target() }
+
+func start() { p.G(S{}) }
+
+func other() { S{}.f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: two packages with a private method of the same name
+true: no
+note: The private method f of p.I is another one than the f of main.S, so S does not fit it

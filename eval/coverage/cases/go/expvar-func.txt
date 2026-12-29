@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("expvar")
+func n() any { target(); return 1 }
+func start() { expvar.Publish("a", expvar.Func(n)); _ = expvar.Get("a").String() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: expvar.Func
+true: yes

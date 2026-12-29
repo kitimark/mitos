@@ -1,0 +1,12 @@
+== kit grpc-gateway
+== main.go
+package main
+import ("context"; "net/http/httptest"; "strings"; "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"; "a/g")
+type T struct{ g.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start() { m := runtime.NewServeMux(); g.RegisterOneHandlerServer(ctx, m, T{}); m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/do", strings.NewReader(`"a"`))) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: grpc-gateway around a server in the same process
+true: yes

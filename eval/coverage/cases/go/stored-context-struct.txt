@@ -1,0 +1,23 @@
+== a.go
+package main
+
+import "context"
+
+type k struct{}
+
+type S struct{}
+
+func (S) F() { target() }
+
+var c = context.Background()
+
+func setup() { c = context.WithValue(c, k{}, S{}) }
+
+func start() { c.Value(k{}).(interface{ F() }).F() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a value in a context that is asserted to an interface
+true: yes

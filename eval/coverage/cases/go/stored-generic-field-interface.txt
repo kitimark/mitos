@@ -1,0 +1,27 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+type B[T any] struct{ v T }
+
+func (b *B[T]) set(x T) { b.v = x }
+
+func (b *B[T]) get() T { return b.v }
+
+var b B[I]
+
+func setup() { b.set(S{}) }
+
+func start() { b.get().F() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a value in a generic box that is an interface
+true: yes

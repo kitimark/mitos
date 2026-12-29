@@ -1,0 +1,23 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+var m = map[string]any{}
+
+func get[T any](n string) T { return m[n].(T) }
+
+func setup() { m["a"] = S{} }
+
+func start() { get[I]("a").F() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a generic function takes an interface out of an `any`
+true: yes

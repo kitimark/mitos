@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("fmt")
+type T struct{}
+func (T) String() string { target(); return "" }
+func show(v any) string { return fmt.Sprint(v) }
+func start() { show(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the same function as in generic-fmt, with any in place of the type parameter
+true: yes

@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("io/fs")
+type F struct{}
+func (F) Open(string) (fs.File, error) { target(); return nil, fs.ErrNotExist }
+func start() { fs.WalkDir(F{}, ".", func(string, fs.DirEntry, error) error { return nil }) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: fs.WalkDir over a file system of the project
+true: yes

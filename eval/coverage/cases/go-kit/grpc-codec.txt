@@ -1,0 +1,16 @@
+== kit grpc
+== main.go
+package main
+import ("google.golang.org/grpc"; "a/s"; "errors"; "context")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { return &str{}, nil }
+type K struct{}
+func (K) Name() string { return "x" }
+func (K) Marshal(any) ([]byte, error) { target(); return nil, errors.New("x") }
+func (K) Unmarshal([]byte, any) error { return nil }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}, grpc.ForceCodec(K{})) }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: a codec that start sets for the call
+true: yes

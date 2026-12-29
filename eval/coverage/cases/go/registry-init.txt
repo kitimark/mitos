@@ -1,0 +1,17 @@
+== a.go
+package main
+
+var reg = map[string]func(){}
+
+func register(n string, f func()) { reg[n] = f }
+
+func init() { register("a", target) }
+
+func start() { reg["a"]() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a registry that init fills
+true: yes

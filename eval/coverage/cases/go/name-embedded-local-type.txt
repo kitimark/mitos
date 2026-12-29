@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type B struct{}
+
+func (B) F() { target() }
+
+func start() {
+	type L struct{ B }
+	var i I = L{}
+	i.F()
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a type declared inside a function gets a method from what it embeds
+true: yes

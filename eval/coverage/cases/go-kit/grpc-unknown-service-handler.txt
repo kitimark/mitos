@@ -1,0 +1,11 @@
+== kit grpc
+== main.go
+package main
+import ("google.golang.org/grpc"; "a/s")
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+func proxy(any, grpc.ServerStream) error { target(); return nil }
+func main() { start(open(grpc.NewServer(grpc.UnknownServiceHandler(proxy)))) }
+func target() { println("HIT") }
+== case
+form: the handler for each unknown operation
+true: yes

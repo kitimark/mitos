@@ -1,0 +1,13 @@
+== a.go
+package main
+
+type F func()
+
+func start() { var x any = F(target); x.(F)() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function of a named type in an `any`
+true: yes

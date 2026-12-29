@@ -1,0 +1,24 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type J interface {
+	I
+	G()
+}
+
+type S struct{}
+
+func (S) F() { target() }
+
+func (S) G() {}
+
+func start() { var j J = S{}; j.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method of an interface that is embedded in another one
+true: yes

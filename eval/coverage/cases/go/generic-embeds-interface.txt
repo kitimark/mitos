@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type S struct{}
+
+func (S) F() { target() }
+
+type W[T interface{ F() }] struct{}
+
+func (W[T]) G() { var x T; x.F() }
+
+func start() { W[S]{}.G() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a generic struct calls the zero value of its parameter
+true: yes

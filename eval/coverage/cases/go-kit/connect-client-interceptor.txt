@@ -1,0 +1,17 @@
+== kit connect
+== main.go
+package main
+import ("context"; "net/http"; "net/http/httptest"; "a/s/sconnect"; "google.golang.org/protobuf/types/known/wrapperspb"; "connectrpc.com/connect")
+type str = wrapperspb.StringValue
+type T struct{ sconnect.UnimplementedOneHandler }
+func (T) Do(context.Context, *str) (*str, error) { return &str{}, nil }
+type I struct{}
+func (I) WrapUnary(n connect.UnaryFunc) connect.UnaryFunc { return func(c context.Context, r connect.AnyRequest) (connect.AnyResponse, error) { target(); return n(c, r) } }
+func (I) WrapStreamingClient(n connect.StreamingClientFunc) connect.StreamingClientFunc { return n }
+func (I) WrapStreamingHandler(n connect.StreamingHandlerFunc) connect.StreamingHandlerFunc { return n }
+func start(u string) { sconnect.NewOneClient(http.DefaultClient, u, connect.WithInterceptors(I{})).Do(context.Background(), &str{}) }
+func main() { m := http.NewServeMux(); m.Handle(sconnect.NewOneHandler(T{})); h := httptest.NewServer(m); defer h.Close(); start(h.URL) }
+func target() { println("HIT") }
+== case
+form: an interceptor of a client of Connect that start sets
+true: yes

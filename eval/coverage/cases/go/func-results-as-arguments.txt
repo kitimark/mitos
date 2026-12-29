@@ -1,0 +1,15 @@
+== a.go
+package main
+
+func g() (int, func()) { return 1, target }
+
+func h(_ int, f func()) { f() }
+
+func start() { h(g()) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the results of one call are the arguments of another
+true: yes

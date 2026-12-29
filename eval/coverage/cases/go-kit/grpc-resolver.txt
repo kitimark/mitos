@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("google.golang.org/grpc"; "google.golang.org/grpc/resolver"; "google.golang.org/grpc/credentials/insecure"; "a/s"; "errors")
+type B struct{}
+func (B) Scheme() string { return "x" }
+func (B) Build(resolver.Target, resolver.ClientConn, resolver.BuildOptions) (resolver.Resolver, error) { target(); return nil, errors.New("x") }
+func start() { c, _ := grpc.NewClient("x:a", grpc.WithResolvers(B{}), grpc.WithTransportCredentials(insecure.NewCredentials())); s.NewOneClient(c).Do(ctx, &str{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a resolver of the project that start gives to the client
+true: yes

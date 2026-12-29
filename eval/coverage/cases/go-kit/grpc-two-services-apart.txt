@@ -1,0 +1,14 @@
+== kit grpc-two
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/t")
+type A struct{ t.UnimplementedOneServer }
+func (A) Do(context.Context, *str) (*str, error) { return &str{}, nil }
+type B struct{ t.UnimplementedTwoServer }
+func (B) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start(c *grpc.ClientConn) { t.NewOneClient(c).Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); t.RegisterOneServer(g, A{}); t.RegisterTwoServer(g, B{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: two services with one method name, and the other one gets there
+true: no

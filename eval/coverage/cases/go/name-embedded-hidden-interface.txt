@@ -1,0 +1,23 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type B struct{}
+
+func (B) F() { target() }
+
+type S struct{ B }
+
+func (S) F() {}
+
+func start() { var i I = S{}; i.F() }
+
+func other() { S{}.B.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the same, and the call goes through an interface
+true: no

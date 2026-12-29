@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type S struct{ m map[string][]int }
+
+func f() int { target(); return 0 }
+
+func start() { _ = S{map[string][]int{"a": {f()}}} }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the call is in a nested literal
+true: yes

@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+type e struct { d *grpc.ServiceDesc; v any }
+func main() { g := grpc.NewServer(); for _, x := range []e{{&s.One_ServiceDesc, T{}}} { g.RegisterService(x.d, x.v) }; start(open(g)) }
+func target() { println("HIT") }
+== case
+form: a list with descriptions and servers
+true: yes

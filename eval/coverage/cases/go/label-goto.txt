@@ -1,0 +1,27 @@
+== a.go
+package main
+
+func start() {
+	n := 0
+outer:
+	for i := 0; i < 3; i++ {
+		for {
+			if i < 2 {
+				continue outer
+			}
+			goto end
+		}
+	}
+	n++
+end:
+	if n == 0 {
+		target()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: labels, continue and goto
+true: yes

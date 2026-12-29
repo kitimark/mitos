@@ -1,0 +1,14 @@
+== a.go
+package main
+
+func start() {
+	defer func() { recover().(func())() }()
+	panic(target)
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function that is given to panic and comes back from recover
+true: yes

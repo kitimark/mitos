@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("encoding/json")
+type T struct{}
+func (*T) UnmarshalJSON([]byte) error { target(); return nil }
+func start() { var t T; json.Unmarshal([]byte(`{}`), &t) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: json.Unmarshal calls UnmarshalJSON
+true: yes

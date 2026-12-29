@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type base struct{}
+func (base) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+type T struct { base; s.UnsafeOneServer }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: the handler is a method of an embedded type
+true: yes

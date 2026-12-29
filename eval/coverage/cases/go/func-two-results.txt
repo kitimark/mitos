@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func g() (func(), error) { return target, nil }
+
+func start() { f, _ := g(); f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function that comes back as one of two results
+true: yes

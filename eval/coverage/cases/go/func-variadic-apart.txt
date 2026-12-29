@@ -1,0 +1,19 @@
+== a.go
+package main
+
+func g(fs ...func()) {
+	for _, f := range fs {
+		f()
+	}
+}
+
+func start() { g(func() {}) }
+
+func other() { g(target) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: two callers of a variadic helper
+true: no

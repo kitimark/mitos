@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("google.golang.org/grpc/status"; "google.golang.org/grpc/codes")
+type E struct{}
+func (E) Error() string { return "e" }
+func (E) GRPCStatus() *status.Status { target(); return status.New(codes.NotFound, "") }
+func start() { status.FromError(E{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: status.FromError of gRPC asks for GRPCStatus with an interface that has no name
+true: yes

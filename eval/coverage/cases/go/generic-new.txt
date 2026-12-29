@@ -1,0 +1,12 @@
+== a.go
+package main
+type P interface{ Run() }
+type X struct{}
+func (*X) Run() { target() }
+func mk[T any]() any { return new(T) }
+func start() { mk[X]().(P).Run() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: new of a type parameter, and then an interface
+true: yes

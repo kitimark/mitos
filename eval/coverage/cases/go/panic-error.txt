@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("os"; "os/exec")
+type E struct{}
+func (E) Error() string { target(); return "" }
+func start() { panic(E{}) }
+func main() { if len(os.Args) > 1 { start() }; c := exec.Command(os.Args[0], "x"); c.Stderr = os.Stderr; c.Run() }
+func target() { println("HIT") }
+== case
+form: a panic that nobody catches prints Error
+true: yes

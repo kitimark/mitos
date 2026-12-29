@@ -1,0 +1,12 @@
+== kit zap
+== main.go
+package main
+import ("go.uber.org/zap"; "go.uber.org/zap/zapcore"; "io")
+type T struct{}
+func (T) MarshalLogObject(zapcore.ObjectEncoder) error { target(); return nil }
+func start() { zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zapcore.EncoderConfig{}), zapcore.AddSync(io.Discard), zapcore.DebugLevel)).Info("a", zap.Any("k", T{})) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: zap calls MarshalLogObject of a value that it gets as any
+true: yes

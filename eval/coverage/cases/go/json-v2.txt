@@ -1,0 +1,15 @@
+== a.go
+package main
+import ("encoding/json/jsontext"; "encoding/json/v2")
+type T struct{}
+func (T) MarshalJSONTo(e *jsontext.Encoder) error { target(); return e.WriteToken(jsontext.Null) }
+func start() { json.Marshal(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== go.mod
+module a
+
+go 1.27
+== case
+form: encoding/json/v2 calls MarshalJSONTo
+true: yes

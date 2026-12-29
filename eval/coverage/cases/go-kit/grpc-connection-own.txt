@@ -1,0 +1,15 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+type local struct{ v s.OneServer }
+func (l local) Invoke(c context.Context, m string, a, b any, _ ...grpc.CallOption) error { _, err := l.v.Do(c, a.(*str)); return err }
+func (local) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) { return nil, nil }
+func start() { s.NewOneClient(local{T{}}).Do(ctx, &str{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a connection of the project that calls the server in the same process
+true: yes

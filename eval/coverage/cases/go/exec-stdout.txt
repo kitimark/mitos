@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("os"; "os/exec")
+type W struct{}
+func (W) Write(b []byte) (int, error) { target(); return len(b), nil }
+func start() { c := exec.Command(os.Args[0], "x"); c.Stdout = W{}; c.Run() }
+func main() { if len(os.Args) > 1 { os.Stdout.WriteString("a"); return }; start() }
+func target() { println("HIT") }
+== case
+form: exec.Cmd copies to a writer of the project
+true: yes

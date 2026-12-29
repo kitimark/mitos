@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type B struct{ F func() }
+
+type S struct{ B }
+
+func start() { s := S{B{target}}; s.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function in a field of an embedded struct
+true: yes

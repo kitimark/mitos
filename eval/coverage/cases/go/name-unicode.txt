@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type É struct{}
+
+func (É) Ñandú() { target() }
+
+func start() { É{}.Ñandú() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: names that are not ASCII
+true: yes

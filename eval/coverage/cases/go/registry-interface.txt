@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+var reg = map[string]func() I{}
+
+func init() { reg["a"] = func() I { return S{} } }
+
+func start() { reg["a"]().F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a registry of factories that make an interface
+true: yes

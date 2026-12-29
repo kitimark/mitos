@@ -1,0 +1,25 @@
+== go.mod
+module a
+
+go 1.23
+
+require b.org/b v1.0.0
+== vendor/modules.txt
+# b.org/b v1.0.0
+## explicit; go 1.23
+b.org/b
+== vendor/b.org/b/b.go
+package b
+var all []func()
+func Add(f func()) { all = append(all, f) }
+func Run() { for _, f := range all { f() } }
+== main.go
+package main
+import ("b.org/b")
+func init() { b.Add(target) }
+func start() { b.Run() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a vendored module keeps the function, and start only runs it
+true: yes

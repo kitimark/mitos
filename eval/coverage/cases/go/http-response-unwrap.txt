@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("net/http"; "net/http/httptest")
+type W struct{ http.ResponseWriter }
+func (w W) Unwrap() http.ResponseWriter { target(); return w.ResponseWriter }
+func start() { http.NewResponseController(W{httptest.NewRecorder()}).Flush() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: http.ResponseController calls Unwrap
+true: yes

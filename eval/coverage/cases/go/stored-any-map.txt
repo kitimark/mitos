@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var m = map[string]any{}
+
+func setup() { m["a"] = target }
+
+func start() { m["a"].(func())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: the same in a map of `any`
+true: yes

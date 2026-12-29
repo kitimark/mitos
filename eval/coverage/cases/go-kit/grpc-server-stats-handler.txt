@@ -1,0 +1,17 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "google.golang.org/grpc/stats"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { return &str{}, nil }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+type W struct{ stats.Handler }
+func (W) TagRPC(c context.Context, _ *stats.RPCTagInfo) context.Context { target(); return c }
+func (W) HandleRPC(context.Context, stats.RPCStats) {}
+func (W) TagConn(c context.Context, _ *stats.ConnTagInfo) context.Context { return c }
+func (W) HandleConn(context.Context, stats.ConnStats) {}
+func main() { g := grpc.NewServer(grpc.StatsHandler(W{})); s.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: a stats handler of the server gets there
+true: yes

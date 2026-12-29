@@ -1,0 +1,26 @@
+== a.go
+package main
+
+type H func(int)
+
+type M func(H) H
+
+func chain(h H, ms ...M) H {
+	for i := len(ms) - 1; i >= 0; i-- {
+		h = ms[i](h)
+	}
+	return h
+}
+
+func log(h H) H { return func(n int) { h(n) } }
+
+func auth(h H) H { return func(n int) { target(); h(n) } }
+
+func start() { chain(func(int) {}, log, auth)(1) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a chain of middleware of its own
+true: yes

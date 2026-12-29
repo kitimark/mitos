@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "unsafe"
+
+func start() {
+	f := target
+	g := *(*func())(unsafe.Pointer(&f))
+	g()
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function read through unsafe.Pointer
+true: yes

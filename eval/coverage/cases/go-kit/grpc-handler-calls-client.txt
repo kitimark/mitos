@@ -1,0 +1,14 @@
+== kit grpc-two
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/t")
+type A struct{ t.UnimplementedOneServer; next t.TwoClient }
+func (a *A) Do(c context.Context, r *str) (*str, error) { return a.next.Do(c, r) }
+type B struct{ t.UnimplementedTwoServer }
+func (B) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start(c *grpc.ClientConn) { t.NewOneClient(c).Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); a := &A{}; t.RegisterOneServer(g, a); t.RegisterTwoServer(g, B{}); c := open(g); a.next = t.NewTwoClient(c); start(c) }
+func target() { println("HIT") }
+== case
+form: a handler that calls another service
+true: yes

@@ -1,0 +1,13 @@
+== kit connect
+== main.go
+package main
+import ("context"; "net/http"; "net/http/httptest"; "a/s/sconnect"; "google.golang.org/protobuf/types/known/wrapperspb"; "connectrpc.com/connect")
+type str = wrapperspb.StringValue
+type T struct{ sconnect.UnimplementedOneHandler }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start(u string) { connect.NewClient[str, str](http.DefaultClient, u+sconnect.OneDoProcedure).CallUnary(context.Background(), connect.NewRequest(&str{})) }
+func main() { m := http.NewServeMux(); m.Handle(sconnect.NewOneHandler(T{})); h := httptest.NewServer(m); defer h.Close(); start(h.URL) }
+func target() { println("HIT") }
+== case
+form: connect.NewClient by hand
+true: yes

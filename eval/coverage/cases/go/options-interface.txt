@@ -1,0 +1,27 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+type O interface{ apply(*S) }
+
+type of func(*S)
+
+func (o of) apply(s *S) { o(s) }
+
+func with(f func()) O { return of(func(s *S) { s.f = f }) }
+
+func start() {
+	s := &S{}
+	for _, o := range []O{with(target)} {
+		o.apply(s)
+	}
+	s.f()
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: options as an interface with a private method
+true: yes

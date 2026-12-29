@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+var m = map[string]S{"a": {f: target}}
+
+func start() { m["a"].f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function in a struct in a map
+true: yes

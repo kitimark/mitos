@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "slices"
+
+var fs, gs []func()
+
+func setup() { fs = []func(){target}; gs = slices.Clone(fs) }
+
+func start() { gs[0]() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: functions copied by slices.Clone
+true: yes

@@ -1,0 +1,9 @@
+== a.go
+package main
+import ("maps")
+func start() { maps.DeleteFunc(map[int]int{1: 1}, func(int, int) bool { target(); return true }) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: maps.DeleteFunc
+true: yes

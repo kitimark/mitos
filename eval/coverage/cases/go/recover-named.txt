@@ -1,0 +1,17 @@
+== a.go
+package main
+
+func fix() {
+	if recover() != nil {
+		target()
+	}
+}
+
+func start() { defer fix(); var m map[int]int; m[1] = 1 }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the deferred function has a name
+true: yes

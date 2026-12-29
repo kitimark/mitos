@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("fmt")
+type T struct{}
+func (T) String() string { target(); return "" }
+type Cache[K comparable, V any] struct{ m map[K]V }
+func (c *Cache[K, V]) Put(k K, v V) { c.m[k] = v }
+func (c *Cache[K, V]) String() string { return fmt.Sprint(c.m) }
+func start() { c := &Cache[int, T]{m: map[int]T{}}; c.Put(1, T{}); _ = c.String() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic type that keeps values and prints them
+true: yes

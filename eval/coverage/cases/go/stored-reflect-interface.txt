@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "reflect"
+
+var v reflect.Value
+
+func setup() { v = reflect.ValueOf(target) }
+
+func start() { v.Interface().(func())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function that comes back from reflect.Value.Interface
+true: yes

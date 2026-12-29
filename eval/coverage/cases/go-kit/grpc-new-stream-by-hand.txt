@@ -1,0 +1,12 @@
+== kit grpc-stream
+== main.go
+package main
+import ("google.golang.org/grpc"; "a/pb")
+type T struct{ pb.UnimplementedOneServer }
+func (T) Down(_ *str, o grpc.ServerStreamingServer[str]) error { target(); return nil }
+func start(c *grpc.ClientConn) { x, _ := c.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, "/p.One/Down"); x.SendMsg(&str{}); x.CloseSend(); x.RecvMsg(&str{}) }
+func main() { g := grpc.NewServer(); pb.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: conn.NewStream by hand with a description of the client
+true: yes

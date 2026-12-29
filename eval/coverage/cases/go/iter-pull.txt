@@ -1,0 +1,15 @@
+== a.go
+package main
+
+import "iter"
+
+func all(y func(int) bool) { target(); y(1) }
+
+func start() { next, stop := iter.Pull(all); next(); stop() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: iter.Pull runs an iterator
+true: yes

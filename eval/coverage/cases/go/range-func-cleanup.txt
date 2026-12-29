@@ -1,0 +1,21 @@
+== a.go
+package main
+
+func all(y func(int) bool) {
+	defer target()
+	for i := 0; y(i); i++ {
+	}
+}
+
+func start() {
+	for range all {
+		break
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: an iterator with a cleanup that runs after the loop is left
+true: yes

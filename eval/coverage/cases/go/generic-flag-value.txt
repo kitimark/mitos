@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("flag")
+type V[A any] struct{ parse func(string) (A, error); to *A }
+func (v V[A]) String() string { return "" }
+func (v V[A]) Set(s string) (err error) { *v.to, err = v.parse(s); return }
+func num(string) (int, error) { target(); return 1, nil }
+func start() { f := flag.NewFlagSet("a", flag.PanicOnError); var n int; f.Var(V[int]{num, &n}, "x", ""); f.Parse([]string{"-x", "1"}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic flag.Value with a function
+true: yes

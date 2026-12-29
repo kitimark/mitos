@@ -1,0 +1,16 @@
+== a.go
+package main
+
+func start() {
+	var f func()
+	g := func() { f() }
+	f = target
+	g()
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a closure calls a variable that is set after it
+true: yes

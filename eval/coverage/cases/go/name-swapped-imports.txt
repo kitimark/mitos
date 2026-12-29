@@ -1,0 +1,26 @@
+== p/p.go
+package p
+
+func F() {}
+== q/q.go
+package q
+
+func F() { target() }
+
+func target() { println("HIT") }
+== a.go
+package main
+
+import (
+	q "a/p"
+	p "a/q"
+)
+
+func start() { q.F() }
+
+func other() { p.F() }
+
+func main() { start() }
+== case
+form: two imports with the names of each other
+true: no

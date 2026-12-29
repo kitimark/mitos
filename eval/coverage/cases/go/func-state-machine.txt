@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type F func() F
+
+func a() F { return b }
+
+func b() F { target(); return nil }
+
+func start() {
+	for f := F(a); f != nil; {
+		f = f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: each state gives back the next one
+true: yes

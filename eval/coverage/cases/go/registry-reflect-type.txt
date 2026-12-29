@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("reflect")
+type P interface{ Run() }
+var all = map[string]reflect.Type{"x": reflect.TypeOf(X{})}
+type X struct{}
+func (*X) Run() { target() }
+func start() { reflect.New(all["x"]).Interface().(P).Run() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a registry of types, and reflect.New makes the value
+true: yes

@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "sync/atomic"
+
+var p atomic.Pointer[func()]
+
+func setup() { f := target; p.Store(&f) }
+
+func start() { (*p.Load())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: atomic.Pointer to a function
+true: yes

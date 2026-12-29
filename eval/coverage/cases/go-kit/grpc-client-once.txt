@@ -1,0 +1,14 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s"; "sync")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+var conn *grpc.ClientConn
+var cl = sync.OnceValue(func() s.OneClient { return s.NewOneClient(conn) })
+func start() { cl().Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, T{}); conn = open(g); start() }
+func target() { println("HIT") }
+== case
+form: a client that is made once, when it is needed
+true: yes

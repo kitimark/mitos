@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("io"; "net/http")
+type B struct{}
+func (B) Read([]byte) (int, error) { return 0, io.EOF }
+func (B) Close() error { target(); return nil }
+type T struct{}
+func (T) RoundTrip(r *http.Request) (*http.Response, error) { r.Body.Close(); return nil, io.EOF }
+func start() { r, _ := http.NewRequest("POST", "http://a", B{}); (&http.Client{Transport: T{}}).Do(r) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the body of a request is closed through http.Request
+true: yes

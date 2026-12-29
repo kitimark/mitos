@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type F func()
+
+var x any
+
+func setup() { x = F(target) }
+
+func start() {
+	if f, ok := x.(func()); ok {
+		f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: an `any` with a function of a named type, and an assertion to the plain type
+true: no

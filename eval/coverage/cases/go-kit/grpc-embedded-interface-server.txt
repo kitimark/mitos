@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+type W struct{ s.OneServer }
+func main() { g := grpc.NewServer(); s.RegisterOneServer(g, W{T{}}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: a server embeds the interface, with another server in it
+true: yes

@@ -1,0 +1,18 @@
+== a.go
+package main
+
+func start() {
+	defer func() {
+		if recover() != nil {
+			target()
+		}
+	}()
+	panic(1)
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a deferred function that recovers
+true: yes

@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var x any
+
+func setup() { x = []func(){target} }
+
+func start() { x.([]func())[0]() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a slice of functions in an `any`
+true: yes

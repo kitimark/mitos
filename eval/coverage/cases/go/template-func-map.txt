@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("io"; "text/template")
+func f() string { target(); return "" }
+func start() { template.Must(template.New("a").Funcs(template.FuncMap{"f": f}).Parse("{{f}}")).Execute(io.Discard, nil) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function in a template.FuncMap
+true: yes

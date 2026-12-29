@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+func start() { var i I = S{}; f := i.F; f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method value of an interface
+true: yes

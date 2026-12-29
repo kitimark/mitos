@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{}
+func (T) Do() { target() }
+func start() { defer func() { recover().(interface{ Do() }).Do() }(); panic(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the value of a panic has a method
+true: yes

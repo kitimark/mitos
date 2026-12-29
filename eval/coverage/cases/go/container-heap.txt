@@ -1,0 +1,15 @@
+== a.go
+package main
+import ("container/heap")
+type H []int
+func (h H) Len() int { return len(h) }
+func (h H) Less(i, j int) bool { return h[i] < h[j] }
+func (h H) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h *H) Push(x any) { target(); *h = append(*h, x.(int)) }
+func (h *H) Pop() any { return nil }
+func start() { heap.Push(&H{}, 1) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: container/heap calls Push
+true: yes

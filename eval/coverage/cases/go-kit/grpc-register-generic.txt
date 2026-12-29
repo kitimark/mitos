@@ -1,0 +1,13 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (*T) Do(context.Context, *str) (*str, error) { target(); return &str{}, nil }
+func add[V any, P interface { *V; s.OneServer }](g *grpc.Server) { s.RegisterOneServer(g, P(new(V))) }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+func main() { g := grpc.NewServer(); add[T](g); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: a generic helper registers what it makes
+true: yes

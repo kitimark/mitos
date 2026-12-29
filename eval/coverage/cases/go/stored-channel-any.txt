@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var c = make(chan any, 1)
+
+func setup() { c <- target }
+
+func start() { (<-c).(func())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: an `any` that goes through a channel
+true: yes

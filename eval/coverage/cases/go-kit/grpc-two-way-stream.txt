@@ -1,0 +1,12 @@
+== kit grpc-stream
+== main.go
+package main
+import ("google.golang.org/grpc"; "a/pb")
+type T struct{ pb.UnimplementedOneServer }
+func (T) Both(i grpc.BidiStreamingServer[str, str]) error { target(); return nil }
+func start(c *grpc.ClientConn) { r, _ := pb.NewOneClient(c).Both(ctx); r.Recv() }
+func main() { g := grpc.NewServer(); pb.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: a stream in both directions
+true: yes

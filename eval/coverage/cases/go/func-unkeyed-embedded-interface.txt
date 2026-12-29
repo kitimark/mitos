@@ -1,0 +1,22 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type B struct{}
+
+func (B) F() { target() }
+
+type S struct {
+	n int
+	i I
+}
+
+func start() { s := S{1, B{}}; s.i.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a struct literal without keys has the interface at another place
+true: yes

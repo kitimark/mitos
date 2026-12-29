@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+func start() {
+	c := make(chan S, 1)
+	c <- S{target}
+	(<-c).f()
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function in a struct that goes through a channel
+true: yes

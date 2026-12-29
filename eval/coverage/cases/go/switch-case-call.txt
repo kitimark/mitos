@@ -1,0 +1,17 @@
+== a.go
+package main
+
+func f() bool { target(); return true }
+
+func start() {
+	switch {
+	case f():
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the call is in the expression of a case
+true: yes

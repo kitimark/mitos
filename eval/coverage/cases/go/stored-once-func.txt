@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "sync"
+
+var f func()
+
+func setup() { f = sync.OnceFunc(target) }
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: sync.OnceFunc made by one function and called by another
+true: yes

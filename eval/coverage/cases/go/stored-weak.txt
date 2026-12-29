@@ -1,0 +1,25 @@
+== go.mod
+module a
+
+go 1.24
+== a.go
+package main
+
+import "weak"
+
+type S struct{ f func() }
+
+var s *S
+
+var w weak.Pointer[S]
+
+func setup() { s = &S{target}; w = weak.Make(s) }
+
+func start() { w.Value().f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a struct behind a weak pointer
+true: yes

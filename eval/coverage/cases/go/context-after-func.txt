@@ -1,0 +1,9 @@
+== a.go
+package main
+import ("context")
+func start() { c, cancel := context.WithCancel(context.Background()); d := make(chan bool); context.AfterFunc(c, func() { target(); close(d) }); cancel(); <-d }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: context.AfterFunc
+true: yes

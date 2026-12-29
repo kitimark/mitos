@@ -1,0 +1,13 @@
+== kit grpc-stream
+== main.go
+package main
+import ("google.golang.org/grpc"; "a/pb")
+type T struct{ pb.UnimplementedOneServer }
+func (T) Both(i grpc.BidiStreamingServer[str, str]) error { target(); return nil }
+func (T) Down(_ *str, o grpc.ServerStreamingServer[str]) error { return nil }
+func start(c *grpc.ClientConn) { r, _ := pb.NewOneClient(c).Down(ctx, &str{}); r.Recv() }
+func main() { g := grpc.NewServer(); pb.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: another stream of the same service gets there
+true: no

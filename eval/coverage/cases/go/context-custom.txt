@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("context")
+type C struct{ context.Context }
+func (C) Value(any) any { target(); return nil }
+func start() { c, cancel := context.WithCancel(C{context.Background()}); defer cancel(); c.Value(1) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the library calls Value of a context of the project
+true: yes

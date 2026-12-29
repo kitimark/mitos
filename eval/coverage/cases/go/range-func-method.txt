@@ -1,0 +1,30 @@
+== a.go
+package main
+
+import "iter"
+
+type L[T any] struct{ xs []T }
+
+func (l *L[T]) All() iter.Seq2[int, T] {
+	return func(y func(int, T) bool) {
+		for i, x := range l.xs {
+			if !y(i, x) {
+				return
+			}
+		}
+	}
+}
+
+func start() {
+	l := &L[func()]{xs: []func(){target}}
+	for _, f := range l.All() {
+		f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a loop over a method of a generic list
+true: yes

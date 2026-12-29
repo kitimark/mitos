@@ -1,0 +1,14 @@
+== a.go
+package main
+type Cmd struct { name string; run func([]string) error; sub []*Cmd }
+func (c *Cmd) Add(s ...*Cmd) { c.sub = append(c.sub, s...) }
+func (c *Cmd) Execute(a []string) error { for _, s := range c.sub { if len(a) > 0 && s.name == a[0] { return s.Execute(a[1:]) } }; return c.run(a) }
+func leaf() *Cmd { return &Cmd{name: "x", run: func([]string) error { target(); return nil }} }
+var root = &Cmd{name: "root"}
+func init() { root.Add(leaf()) }
+func start() { root.Execute([]string{"x"}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a tree of commands with a function in a field
+true: yes

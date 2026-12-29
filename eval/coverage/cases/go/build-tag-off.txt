@@ -1,0 +1,14 @@
+== main.go
+package main
+var hook = func() {}
+func start() { hook() }
+func target() { println("HIT") }
+func main() { start() }
+== x.go
+//go:build extra
+
+package main
+func init() { hook = target }
+== case
+form: a file with a build tag that is not set
+true: no

@@ -1,0 +1,13 @@
+== kit yaml
+== main.go
+package main
+import ("gopkg.in/yaml.v3")
+type T struct{}
+func (*T) UnmarshalYAML(*yaml.Node) error { target(); return nil }
+type S struct{ X []T }
+func start() { var s S; yaml.Unmarshal([]byte("x: [1]"), &s) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: yaml.v3 calls UnmarshalYAML of the elements of a list
+true: yes

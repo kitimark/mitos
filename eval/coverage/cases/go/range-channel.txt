@@ -1,0 +1,18 @@
+== a.go
+package main
+
+func start() {
+	c := make(chan func(), 1)
+	c <- target
+	close(c)
+	for f := range c {
+		f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a loop over a channel of functions
+true: yes

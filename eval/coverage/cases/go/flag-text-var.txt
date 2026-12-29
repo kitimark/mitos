@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("flag")
+type V struct{}
+func (V) MarshalText() ([]byte, error) { return nil, nil }
+func (*V) UnmarshalText([]byte) error { target(); return nil }
+func start() { f := flag.NewFlagSet("a", flag.PanicOnError); var v V; f.TextVar(&v, "x", V{}, ""); f.Parse([]string{"-x", "1"}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: flag.TextVar calls UnmarshalText
+true: yes

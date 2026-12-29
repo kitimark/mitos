@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("net/http")
+type T struct{ http.RoundTripper }
+func (T) CloseIdleConnections() { target() }
+func start() { c := &http.Client{Transport: T{}}; c.CloseIdleConnections() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: http.Client calls a method of its transport that http.RoundTripper does not name
+true: yes

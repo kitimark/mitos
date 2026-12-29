@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("runtime"; "time")
+type T struct{ b [64]byte }
+var done = make(chan bool)
+func gone(*T) { target(); close(done) }
+func start() { runtime.SetFinalizer(&T{}, gone); for { runtime.GC(); select { case <-done: return; case <-time.After(time.Millisecond): } } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: runtime.SetFinalizer
+true: yes

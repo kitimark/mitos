@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("bufio"; "strings")
+func cut(b []byte, end bool) (int, []byte, error) { target(); return bufio.ScanWords(b, end) }
+func start() { s := bufio.NewScanner(strings.NewReader("a b")); s.Split(cut); s.Scan() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the split function of a bufio.Scanner
+true: yes

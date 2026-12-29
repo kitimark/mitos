@@ -1,0 +1,18 @@
+== main.go
+package main
+func start() { do() }
+func target() { println("HIT") }
+func main() { start() }
+== on.go
+//go:build extra
+
+package main
+func do() {}
+== off.go
+//go:build !extra
+
+package main
+func do() { target() }
+== case
+form: a file for each value of a build tag
+true: yes

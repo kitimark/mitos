@@ -1,0 +1,13 @@
+== a.go
+package main
+
+var t = [...]func(){1: target}
+
+func start() { t[1]() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: an array of functions
+true: yes

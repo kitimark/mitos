@@ -1,0 +1,23 @@
+== a.go
+package main
+
+import "reflect"
+
+type I interface{ F() }
+
+type S struct{}
+
+func (*S) F() { target() }
+
+var t = map[string]reflect.Type{}
+
+func setup() { t["a"] = reflect.TypeFor[S]() }
+
+func start() { reflect.New(t["a"]).Interface().(I).F() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a type made by reflect.New and asserted to an interface
+true: yes

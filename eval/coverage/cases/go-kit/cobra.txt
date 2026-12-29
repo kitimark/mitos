@@ -1,0 +1,10 @@
+== kit cobra
+== main.go
+package main
+import ("github.com/spf13/cobra")
+func start() { root := &cobra.Command{Use: "a"}; root.AddCommand(&cobra.Command{Use: "x", RunE: func(*cobra.Command, []string) error { target(); return nil }}); root.SetArgs([]string{"x"}); root.Execute() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a command of cobra
+true: yes

@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type G[T any] struct{ v T }
+
+func (G[T]) F() { target() }
+
+type S struct{ G[int] }
+
+func start() { S{}.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method from an embedded generic type
+true: yes

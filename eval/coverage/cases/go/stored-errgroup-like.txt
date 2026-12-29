@@ -1,0 +1,25 @@
+== a.go
+package main
+
+type G struct{ fs []func() error }
+
+func (g *G) Go(f func() error) { g.fs = append(g.fs, f) }
+
+func (g *G) Wait() {
+	for _, f := range g.fs {
+		f()
+	}
+}
+
+var g G
+
+func setup() { g.Go(func() error { target(); return nil }) }
+
+func start() { g.Wait() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a group of its own that collects functions and runs them
+true: yes

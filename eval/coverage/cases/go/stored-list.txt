@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "container/list"
+
+var l = list.New()
+
+func setup() { l.PushBack(target) }
+
+func start() { l.Front().Value.(func())() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: container/list with a function
+true: yes

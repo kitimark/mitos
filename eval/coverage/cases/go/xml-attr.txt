@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("encoding/xml")
+type A struct{}
+func (A) MarshalXMLAttr(n xml.Name) (xml.Attr, error) { target(); return xml.Attr{Name: n, Value: "1"}, nil }
+type T struct { X A `xml:"x,attr"` }
+func start() { xml.Marshal(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: xml calls MarshalXMLAttr of a field
+true: yes

@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("encoding/json")
+type T struct{}
+func (*T) MarshalJSON() ([]byte, error) { target(); return []byte("1"), nil }
+type S struct{ X []T }
+func start() { json.Marshal(S{X: []T{{}}}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: MarshalJSON with a pointer, in a list in a field
+true: yes

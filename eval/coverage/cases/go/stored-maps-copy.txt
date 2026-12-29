@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "maps"
+
+var a, b = map[string]func(){}, map[string]func(){}
+
+func setup() { a["a"] = target; maps.Copy(b, a) }
+
+func start() { b["a"]() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: functions copied by maps.Copy
+true: yes

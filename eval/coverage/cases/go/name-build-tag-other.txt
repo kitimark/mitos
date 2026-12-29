@@ -1,0 +1,25 @@
+== b.go
+//go:build linux || darwin
+
+package main
+
+func f() {}
+== c.go
+//go:build !linux && !darwin
+
+package main
+
+func f() { target() }
+== a.go
+package main
+
+func start() { f() }
+
+func other() { target() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the version for this system does not get there
+true: no

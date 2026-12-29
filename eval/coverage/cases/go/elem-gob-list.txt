@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("bytes"; "encoding/gob")
+type T struct{}
+func (T) GobEncode() ([]byte, error) { return []byte("1"), nil }
+func (*T) GobDecode([]byte) error { target(); return nil }
+func start() { var b bytes.Buffer; gob.NewEncoder(&b).Encode([]T{{}}); var s []T; gob.NewDecoder(&b).Decode(&s) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: GobDecode of the elements of a list
+true: yes

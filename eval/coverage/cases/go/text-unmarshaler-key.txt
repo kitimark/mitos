@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("encoding/json")
+type K string
+func (k *K) UnmarshalText(b []byte) error { target(); *k = K(b); return nil }
+func start() { var m map[K]int; json.Unmarshal([]byte(`{"a":1}`), &m) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the key of a map that json reads
+true: yes

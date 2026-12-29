@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("encoding/json"; "net/http"; "net/http/httptest"; "strings")
+type T struct{}
+func (*T) UnmarshalJSON([]byte) error { target(); return nil }
+func on[V any](do func(V)) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { var v V; json.NewDecoder(r.Body).Decode(&v); do(v) } }
+func use(T) {}
+func start() { on(use)(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader("{}"))) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic http handler that decodes its request
+true: yes

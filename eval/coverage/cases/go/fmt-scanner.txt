@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt")
+type T struct{}
+func (*T) Scan(fmt.ScanState, rune) error { target(); return nil }
+func start() { var t T; fmt.Sscan("a", &t) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: fmt.Sscan calls Scan
+true: yes

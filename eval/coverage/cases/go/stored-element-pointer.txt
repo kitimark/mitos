@@ -1,0 +1,15 @@
+== a.go
+package main
+
+var fs = make([]func(), 1)
+
+func setup() { p := &fs[0]; *p = target }
+
+func start() { fs[0]() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function set through a pointer to an element
+true: yes

@@ -1,0 +1,14 @@
+== kit grpc
+== main.go
+package main
+import ("context"; "google.golang.org/grpc"; "a/s")
+type T struct{ s.UnimplementedOneServer }
+func (T) Do(context.Context, *str) (*str, error) { return &str{}, nil }
+func start(c *grpc.ClientConn) { s.NewOneClient(c).Do(ctx, &str{}) }
+var by = map[string]func(){s.One_Do_FullMethodName: target}
+func hook(c context.Context, r any, i *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { by[i.FullMethod](); return h(c, r) }
+func main() { g := grpc.NewServer(grpc.UnaryInterceptor(hook)); s.RegisterOneServer(g, T{}); start(open(g)) }
+func target() { println("HIT") }
+== case
+form: the interceptor reads the name of the operation and calls by a map
+true: yes

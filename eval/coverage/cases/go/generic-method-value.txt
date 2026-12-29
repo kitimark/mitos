@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type S[T any] struct{ x T }
+
+func (s S[T]) F() { target() }
+
+func start() { f := S[int]{}.F; f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a method value of a generic type
+true: yes

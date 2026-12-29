@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func f() int { target(); return 0 }
+
+func start() { x := []int{1}; x[f()]++ }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the call is in an index
+true: yes

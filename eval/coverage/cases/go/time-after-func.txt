@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("time")
+type T struct{ done chan bool }
+func (t T) end() { target(); close(t.done) }
+func start() { t := T{make(chan bool)}; time.AfterFunc(1, t.end); <-t.done }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: time.AfterFunc with a method as a value
+true: yes

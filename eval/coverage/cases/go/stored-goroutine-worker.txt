@@ -1,0 +1,19 @@
+== a.go
+package main
+
+var c = make(chan func())
+
+func setup() {}
+
+func work() { f := <-c; f(); close(done) }
+
+var done = make(chan int)
+
+func start() { go work(); c <- target; <-done }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a goroutine runs what another function sends
+true: yes

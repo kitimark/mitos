@@ -1,0 +1,10 @@
+== kit errgroup
+== a.go
+package main
+import ("golang.org/x/sync/errgroup")
+func start() { var g errgroup.Group; g.Go(func() error { target(); return nil }); g.Wait() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: errgroup.Group.Go
+true: yes

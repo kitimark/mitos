@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("io/fs"; "path/filepath")
+func visit(string, fs.DirEntry, error) error { target(); return filepath.SkipAll }
+func start() { filepath.WalkDir(".", visit) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: filepath.WalkDir
+true: yes

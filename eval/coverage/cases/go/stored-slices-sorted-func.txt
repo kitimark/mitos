@@ -1,0 +1,29 @@
+== a.go
+package main
+
+import (
+	"maps"
+	"slices"
+)
+
+type T struct {
+	n int
+	f func()
+}
+
+var m = map[string]T{}
+
+func setup() { m["a"] = T{1, target} }
+
+func start() {
+	for _, t := range slices.SortedFunc(maps.Values(m), func(a, b T) int { return a.n - b.n }) {
+		t.f()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: structs with a function that come back from slices.SortedFunc
+true: yes
