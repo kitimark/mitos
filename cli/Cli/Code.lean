@@ -47,12 +47,12 @@ def Code.line (c : Code) (p : Place) : Option String := do
   guard (p.line != 0 && l != "")
   return l
 
-private def wordChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '\'' || c == '!' || c == '?'
+private def wordChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '\''
 
-/-- Whether a line has the name as a whole word. -/
+/-- Whether a line has the name as a whole word. A name of Lean can end with `!` or `?`. Before a name they are never a part of it. -/
 def hasWord (word line : String) : Bool :=
   let rec go : List String → Bool
-    | a :: b :: rest => (!(a.toList.getLast?.any wordChar) && !(b.toList.head?.any wordChar)) || go (b :: rest)
+    | a :: b :: rest => (!(a.toList.getLast?.any wordChar) && !(b.toList.head?.any fun c => wordChar c || c == '!' || c == '?')) || go (b :: rest)
     | _ => false
   word != "" && go (line.splitOn word)
 
@@ -60,12 +60,16 @@ def hasWord (word line : String) : Bool :=
 #guard hasWord "cut" "Cli.cut"
 #guard !hasWord "cut" "shortcut cuts cut'"
 #guard hasWord "cut" "cuts cut"
+#guard hasWord "cut" "if !cut() {" && !hasWord "cut" "cut! xs"
 
-/-- Whether a line has one of the words, and is no comment to its end as Go and TypeScript write it. -/
-def mentions (words : List String) (line : String) : Bool :=
-  words.any (hasWord · line) && !(line.trimAscii.copy.startsWith "//" && !line.trimAscii.copy.startsWith "//go:")
+/-- Whether a line of this file has one of the words, and is no comment to its end as Go and TypeScript write it. Only in Lean can
+`!` or `?` end a name: `cut!()` and `cut?.()` of TypeScript call `cut`. -/
+def mentions (file : String) (words : List String) (line : String) : Bool :=
+  let text := if file.endsWith ".lean" then line else line.map fun c => if c == '!' || c == '?' then ' ' else c
+  words.any (hasWord · text) && !(line.trimAscii.copy.startsWith "//" && !line.trimAscii.copy.startsWith "//go:")
 
-#guard mentions ["cut"] "cut() // it" && !mentions ["cut"] "\t// cut" && mentions ["cut"] "//go:linkname cut x.y"
+#guard mentions "a.go" ["cut"] "cut() // it" && !mentions "a.go" ["cut"] "\t// cut" && mentions "a.go" ["cut"] "//go:linkname cut x.y"
+#guard mentions "a.ts" ["cut"] "cut?.()" && mentions "a.ts" ["cut"] "this.cut!()" && !mentions "a.lean" ["cut"] "cut! xs"
 
 /-- The lines of a declaration without its comment, and the number of the first. -/
 private def Code.lines (c : Code) (s : Span) : List (String × Nat) :=
@@ -132,7 +136,7 @@ def Code.found (c : Code) (root : String) (words : List String) (files : List St
     any := true
     let spans := (inside.getD f []).filter (·.of == textHash t)
     for (l, i) in (t.splitOn "\n").zipIdx 1 do
-      if mentions words l && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then
+      if mentions f words l && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then
         out := out.push (⟨f, i⟩, short l)
   return { c with text := if any then some out.toList else none }
 
