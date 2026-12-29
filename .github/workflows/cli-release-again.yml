@@ -1,19 +1,25 @@
 name: cli-release-again
-run-name: 'Get a machine for the mitos downloads, after attempt ${{ github.event.workflow_run.run_attempt }}'
+run-name: 'Get a machine for the mitos downloads, after attempt ${{ inputs.attempt }}'
 # GitHub often has no macOS machine free. After 15 minutes it cancels the job, which has then run no step. This starts such a
 # job again. A job that ran and failed is not started again, because the next time it fails too.
+# The last job of cli-release.yml starts this. GitHub sends no event when a run ends that GITHUB_TOKEN started, as after a Land.
 on:
-  workflow_run:
-    workflows: [cli-release]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        type: string
+        required: true
+      attempt:
+        type: string
+        required: true
 
 permissions: {}
 
 jobs:
   again:
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       actions: write
     steps:
@@ -21,10 +27,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.event.workflow_run.id }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN: ${{ inputs.run }}
+          ATTEMPT: ${{ inputs.attempt }}
         run: |
           set -euo pipefail
+          state() { gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '"\(.path) \(.run_attempt) \(.status) \(.conclusion)"'; }
+          # The job that started this is a part of that run, so the run ends some seconds later.
+          for _ in $(seq 20); do
+            now=$(state)
+            case "$now" in *" completed "*) break ;; esac
+            sleep 15
+          done
+          # A person who cancelled the run, or started it again, is right.
+          if [ "$now" != ".github/workflows/cli-release.yml $ATTEMPT completed failure" ]; then echo "nothing to do: $now"; exit 0; fi
           jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]
             | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
             | (if .conclusion == "cancelled" and (.steps | length) == 0 then "waited " else "failed " end) + .name')

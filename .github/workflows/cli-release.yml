@@ -77,3 +77,20 @@ jobs:
     with:
       runner: ${{ matrix.runner }}
       target: ${{ matrix.target }}
+
+  again:
+    needs: [target]
+    # A job that got no machine counts as cancelled, and `failure()` does not see it.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.run_attempt < 8 &&
+      (needs.target.result == 'failure' || needs.target.result == 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Ask for a machine again, if there was none
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run cli-release-again.yml --ref main -f run="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"
