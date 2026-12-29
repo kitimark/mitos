@@ -124,6 +124,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut calls := #[]
   let mut lostCalls := #[]
   let mut names := #[]
+  let mut named := #[]
   let mut spans := #[]
   let mut homes : Std.HashMap String String := {}
   let mut groups : Std.HashMap String Group := {}
@@ -164,6 +165,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     unless rels.contains rel do throw s!"a line has an unknown relation: {l}"
     if let some n := get "name" then
       names := names.push (rel, n)
+      named := named.push unit
       if let some file := get "in" then homes := homes.insert n file
       if let some note := get "note" then notes := notes.insert n note
       if (j.getObjValAs? Bool "registered").toOption == some true then registered := registered.insert n
@@ -183,6 +185,8 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     let rs := ((read.toList.filter fun (u, _, w) => u == unit && w == who).map (·.2.1)).eraseDups
     { unit, who := [who], read := rs, links := rs.flatMap fun r => (links.getD (unit, r) #[]).toList
       holes := rs.flatMap fun r => (holes.getD (unit, r) #[]).toList : Part }
-  return { parts, calls := calls.toList, lostCalls := lostCalls.toList, names := names.toList, spans := spans.toList, homes, notes, registered, groups }
+  -- Where a reader lists a name and says of no relation that it read it, nothing was read.
+  let unread := (named.toList.eraseDups.filter fun u => !whos.any (·.1 == u)).map fun u => ({ unit := u, read := [] } : Part)
+  return { parts := parts ++ unread, calls := calls.toList, lostCalls := lostCalls.toList, names := names.toList, spans := spans.toList, homes, notes, registered, groups }
 
 end Cli
