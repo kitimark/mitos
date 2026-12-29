@@ -1,0 +1,49 @@
+# The checks of this project, for `mitos checks`.
+#
+# run      the command, from the root of the repository. `lake --dir <package> build` already says
+#          which package and targets it builds. `package` and `targets` say it for other commands.
+# when     when CI runs it, in your words
+# pr       `pr = false` if no pull request runs it, such as a nightly check. It is then shown first
+# builds   patterns of Lean files that it compiles though no Lake target names them
+# reads    patterns of other files that it reads, such as test data. A script in `run`, and what it names, is known
+# also     other CI commands that this check stands for
+
+# Files that need no check, and CI commands and scripts that check nothing.
+skip = []
+ignore = []
+
+[[check]]
+# Added --wfail by hand: build.yml passes it to lean-action, so a warning fails CI.
+run = "lake build --wfail"
+when = "CI: build.yml, docs-deploy.yml, docs-release.yml"
+
+# --wfail added by hand, though CI does not pass it here: `mitos checks` leaves `lake build --wfail` out as
+# "a check above compiles the same files", and without it here a warning passes `mitos run` and fails CI.
+[[check]]
+run = "lake test --wfail"
+when = "CI: build.yml, docs-deploy.yml, docs-release.yml"
+
+# Added by hand: lean-action runs the lint driver, and no `run:` step names it.
+[[check]]
+run = "lake lint"
+when = "CI: build.yml, inside leanprover/lean-action"
+
+# Added by hand: CI runs this file with `lake env lean`, which the draft did not list.
+[[check]]
+run = "lake env lean scripts/check_imports.lean"
+when = "CI: build.yml"
+builds = ["scripts/check_imports.lean"]
+reads = ["Batteries/**"]  # added by hand: it looks for files that no module imports
+
+# CI runs `lake build Batteries:docs` in docs/ (working-directory). `run = "lake --dir docs build Batteries:docs"`
+# opens every answer ("names Batteries, which no lakefile defines"), so the default target of docs/ stands for it.
+[[check]]
+run = "lake --dir docs build"
+also = ["lake build Batteries:docs"]
+when = "CI: docs-deploy.yml, docs-release.yml"
+pr = false
+
+[[check]]
+run = "scripts/lintWhitespace.sh"
+when = "CI: build.yml, with its own arguments"
+reads = ["Batteries/**"]  # added by hand: the script finds its files with `find`

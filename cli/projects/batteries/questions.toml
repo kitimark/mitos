@@ -1,0 +1,32 @@
+repo = "https://github.com/leanprover-community/batteries"
+commit = "22e7ff97d04609a39a33522f3057e47acc38d8c7"
+
+[[question]]
+ask = "List.toChunks --back --use lean"
+why = "What breaks if the definition of List.toChunks changes?"
+status = "OPEN"
+has = ["List.toChunks_go", "List.toChunks_cons_eq", "List.toChunks_nil", "List.toChunks_zero", "List.toChunks_eq_take_cons", "List.toChunks_of_length_le", "List.flatten_toChunks_of_pos", "List.flatten_toChunks", "List.length_toChunks", "List.length_pos_of_mem_toChunks_of_pos", "List.length_pos_of_mem_toChunks", "List.length_le_of_mem_toChunks", "List.length_getElem_toChunks_of_pos", "List.length_getElem_toChunks"]
+
+[[question]]
+ask = "ByteArray.map --back --use lean"
+why = "What rests on ByteArray.map?"
+status = "OPEN"
+has = ["ByteArray.data_map", "ByteArray.mapM_pure", "ByteArray.size_map", "ByteArray.getElem_map", "ByteArray.map_empty", "ByteArray.map_id", "ByteArray.map_id'", "ByteArray.map_map", "ByteArray.map_push", "ByteArray.map_append", "ByteArray.map_ofFn"]
+
+[[question]]
+ask = "ByteArray.data_mapM --use lean"
+why = "What does the lemma ByteArray.data_mapM rest on?"
+status = "OPEN"
+has = ["ByteArray.mapM", "ByteArray.mapM_eq_mk_mapM", "ByteArray.forIn_range'_mapM", "ByteArray.getElem_eq_data_getElem"]
+
+[[question]]
+ask = "Batteries.HexFloat.parse --back --use lean"
+why = "What calls the parser of hexadecimal float literals?"
+status = "OPEN"
+has = ["Batteries.HexFloat.bits32", "Batteries.HexFloat.bits64"]
+
+[[question]]
+ask = "Nat.le_sqrt --back --use lean"
+why = "What uses Nat.le_sqrt?"
+status = "OPEN"
+has = ["Nat.sqrt_lt", "Nat.sqrt_eq_zero", "Nat.log2_sqrt"]
