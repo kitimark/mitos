@@ -43,3 +43,66 @@ why = "Who relies on RepoHasPath, which now reports more errors (2dafec84b)?"
 status = "COMPLETE"
 has = ["applicationset/services/scm_provider.matchFilter", "applicationset/services/scm_provider.ListRepos"]
 lacks = ["applicationset/services/scm_provider.GithubProvider.RepoHasPath"]
+
+[[question]]
+ask = "util/cache/appstate.Cache.GetAppResourcesTree --back --all"
+why = "Which operations of the API server can a change to the cached resource tree affect? Four only retry a conflict."
+status = "COMPLETE"
+has = ["application.ApplicationService/Create", "application.ApplicationService/DeleteResource",
+  "application.ApplicationService/Get", "application.ApplicationService/GetResource",
+  "application.ApplicationService/ListResourceActions", "application.ApplicationService/ListResourceEvents",
+  "application.ApplicationService/ListResourceLinks", "application.ApplicationService/ManagedResources",
+  "application.ApplicationService/Patch", "application.ApplicationService/PatchResource",
+  "application.ApplicationService/PodLogs", "application.ApplicationService/ResourceTree",
+  "application.ApplicationService/Rollback", "application.ApplicationService/RunResourceAction",
+  "application.ApplicationService/RunResourceActionV2", "application.ApplicationService/ServerSideDiff",
+  "application.ApplicationService/Sync", "application.ApplicationService/Update",
+  "application.ApplicationService/UpdateSpec", "application.ApplicationService/Watch",
+  "application.ApplicationService/WatchResourceTree"]
+lacks = ["application.ApplicationService/List", "application.ApplicationService/TerminateOperation"]
+
+[[question]]
+ask = "nativeHelmChart.loadRepoIndex --back --all"
+why = "Which operations can download the index of a Helm repository, here or in the repo-server?"
+status = "COMPLETE"
+has = ["application.ApplicationService/Create", "application.ApplicationService/Get",
+  "application.ApplicationService/GetManifests", "application.ApplicationService/Patch",
+  "application.ApplicationService/RevisionChartDetails", "application.ApplicationService/Sync",
+  "application.ApplicationService/Update", "application.ApplicationService/UpdateSpec",
+  "repository.RepositoryService/Create", "repository.RepositoryService/CreateRepository",
+  "repository.RepositoryService/CreateWriteRepository", "repository.RepositoryService/Delete",
+  "repository.RepositoryService/DeleteRepository", "repository.RepositoryService/DeleteWriteRepository",
+  "repository.RepositoryService/Get", "repository.RepositoryService/GetAppDetails",
+  "repository.RepositoryService/GetHelmCharts", "repository.RepositoryService/GetWrite",
+  "repository.RepositoryService/List", "repository.RepositoryService/ListRepositories",
+  "repository.RepositoryService/ListWriteRepositories", "repository.RepositoryService/ValidateAccess",
+  "repository.RepositoryService/ValidateWriteAccess"]
+lacks = ["application.ApplicationService/GetManifestsWithFiles", "application.ApplicationService/Rollback",
+  "repository.RepositoryService/UpdateRepository", "cluster.ClusterService/List"]
+
+[[question]]
+ask = "util/settings.ClusterInformer.GetClusterServersByName --back --all"
+why = "Which operations look up a cluster by its name?"
+status = "COMPLETE"
+has = ["application.ApplicationService/Create", "application.ApplicationService/DeleteResource",
+  "application.ApplicationService/GetManifests", "application.ApplicationService/GetManifestsWithFiles",
+  "application.ApplicationService/GetResource", "application.ApplicationService/ListLinks",
+  "application.ApplicationService/ListResourceActions", "application.ApplicationService/ListResourceEvents",
+  "application.ApplicationService/ListResourceLinks", "application.ApplicationService/Patch",
+  "application.ApplicationService/PatchResource", "application.ApplicationService/PodLogs",
+  "application.ApplicationService/RunResourceAction", "application.ApplicationService/RunResourceActionV2",
+  "application.ApplicationService/ServerSideDiff", "application.ApplicationService/Update",
+  "application.ApplicationService/UpdateSpec", "cluster.ClusterService/Delete", "cluster.ClusterService/RotateAuth",
+  "project.ProjectService/Update"]
+lacks = ["application.ApplicationService/ResourceTree", "application.ApplicationService/Sync",
+  "cluster.ClusterService/Get", "cluster.ClusterService/List", "repository.RepositoryService/Delete",
+  "repository.RepositoryService/DeleteRepository", "repository.RepositoryService/DeleteWriteRepository",
+  "repository.RepositoryService/Get", "repository.RepositoryService/GetWrite", "repository.RepositoryService/List",
+  "repository.RepositoryService/ListRepositories", "repository.RepositoryService/ListWriteRepositories"]
+
+[[question]]
+ask = "kubectlResourceOperations.runResourceCommand --back --all"
+why = "Which operations run kubectl in the API server, and not only in the controller?"
+status = "COMPLETE"
+has = ["application.ApplicationService/ServerSideDiff"]
+lacks = ["application.ApplicationService/RunResourceActionV2", "application.ApplicationService/PatchResource"]

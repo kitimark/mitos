@@ -1,6 +1,6 @@
 # Argo CD (commit `bc08f6ee4`, Go 1.27.5, one run each, no Lean on PATH)
 
-**Verdict:** all six questions are `COMPLETE` with every expected name, and `--to` prints short real ways for two of them.
+**Verdict:** all ten questions are `COMPLETE` with every expected name, and `--to` prints short real ways for two of the first six.
 The Kubernetes API and calls of the web UI over HTTP carry much of the work here, and they are in no answer.
 
 ## What a person has to do
@@ -21,6 +21,19 @@ Lines / bytes printed, first trial then now. A first question takes 17 to 31 s a
 | who reaches `GitlabProvider.RepoHasPath` | 7 / 0.8k | 28 / 2.9k → the same | COMPLETE | none | none |
 
 Text search for `app diff` missed `ProjectService/GetDetailedProject`, which Mitos finds behind `getProject`.
+
+## Four more questions: which API operations can a change affect?
+Asked for a test plan on 2026-12-29 at `afca940b9`, and again at the commit above, before and after #1917. The right
+operations were read out of the handlers by hand, not run. They are in `has`. "Too many" are operations of the API server.
+
+| `--back --all` from | Status | Right | Missing | Too many | Why too many |
+|---|---|---|---|---|---|
+| `Cache.GetAppResourcesTree` | COMPLETE | 21 | none | 9 | a way through a mock (#1914) |
+| `nativeHelmChart.loadRepoIndex` | COMPLETE | 23 | none | 13 → 12 | `Get` asks the repo-server only on a hard refresh, and these pass "normal" |
+| `ClusterInformer.GetClusterServersByName` | COMPLETE | 20 | none | 9 → none | `kube.RunAllAsync` mixed its callers (#1892) |
+| `kubectlResourceOperations.runResourceCommand` | COMPLETE | 1 | none | none | |
+
+`lacks` has only names that are absent now, with those that #1917 removed. Add the other names when they are gone.
 
 ## Wrong under `COMPLETE` or `YES` (about 15 answers read against the code)
 - `ListResourceActions --to RepoServerService/GenerateManifest` was `YES`, because `queryRepoServer(action)` got the
