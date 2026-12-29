@@ -284,12 +284,22 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
 
 `Cli/` holds the readers and the printing, and what joins them to the core. All of it is tested by [`lake --dir cli test`](CliTest/Main.lean).
-[`Cli/Proofs/`](Cli/Proofs) has proofs about functions that the program runs:
+
+**To review what is claimed, read [`Cli/Claims.lean`](Cli/Claims.lean).** It has what an answer rests on (`Honest`), what is not covered, and what is proved of the functions
+that each command runs, from the lines of the readers to the list that is printed:
+
+- `ask_complete`: what a `COMPLETE` answer of `mitos ask` does not list, the code does not reach. With `--in` the list is shorter, and the answer is
+  still about all of it.
+- `ask_no`: a `NO` of `ask A --to B` is one in the code, also for a name that a pattern fits and nobody listed.
+- `uses_complete`: a `COMPLETE` answer of `mitos uses` has each use from the folder, if the readers told the truth about places too.
+- `left_out_opens`: a relation that a reader can report and does not say it read opens an answer.
+
+`mitos rules` and `mitos checks` have no such theorem. [`Cli/Proofs/`](Cli/Proofs) has the steps:
 
 - [`Found`](Cli/Proofs/Found.lean): each line that a reader prints is a fact of what it found (`parse_lines`), none is lost (`keeps`), and lines that
   tell the truth give parts that do (`part_true`). What an extension writes is read back as what it was (`lines_read_back`).
 - [`Assemble`](Cli/Proofs/Assemble.lean): each link, hole and unit that a source gave is in the ledger (`kept_part`, `kept_unit`), and a relation
-  that all sources left out opens the answer (`left_out`).
+  that a reader can report and that all sources left out opens the answer (`left_out`).
 - [`Names`](Cli/Proofs/Names.lean): both ends of each known link are among the names that a question can mean (`listed_assemble`), and if no hole is
   left, a name that nobody listed has no link (`listed_of_link`).
 - [`Lead`](Cli/Proofs/Lead.lean): a `NO` of `mitos ask A --to B` is one in the code, also for each name that a pattern fits and nobody listed (`decide_no`).

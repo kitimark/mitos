@@ -1,11 +1,7 @@
 module
 
 -- Only so that a build of the tests checks the proofs about the program.
-import Cli.Proofs.Assemble
-import Cli.Proofs.Found
-import Cli.Proofs.Lead
-import Cli.Proofs.Uses
-import Cli.Proofs.Walk
+import Cli.Claims
 import CliTest.Kit
 import CliTest.Suite.Acme
 import CliTest.Suite.Callers
