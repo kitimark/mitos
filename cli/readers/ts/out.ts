@@ -12,6 +12,9 @@ export function setOf<K, V>(map: Map<K, Set<V>>, key: K): Set<V> {
   return set;
 }
 
+/** Words for the name of a group. A key such as `x["get or put"]` is one word, and two groups never get one name. */
+const quoted = (words: readonly string[]): string[] => words.map((w) => (/^[\w$]+$/.test(w) ? w : JSON.stringify(w)));
+
 interface Open { unit: string; from: string; what: Unknown; why: string }
 
 const valueGroup = "functions that are used as values";
@@ -154,10 +157,10 @@ export class Out {
       return "TypeScript";
     };
     const named = (words: string[]): string => {
-      const key = words.join(" ");
+      const key = JSON.stringify(words);
       const known = groups.get(key);
       if (known) return known.group;
-      const label = `TypeScript that is named ${words.length > 4 ? `one of ${words.length} words, ${groups.size}` : words.join(" or ")}`;
+      const label = `TypeScript that is named ${words.length > 4 ? `one of ${words.length} words, ${groups.size}` : quoted(words).join(" or ")}`;
       groups.set(key, { group: label, under, words });
       return label;
     };
@@ -217,7 +220,7 @@ export class Out {
         case "code named": {
           const words = sorted(what.words);
           if (!words.length) break;
-          const operations = (): string => operationsNamed("operations: " + words.join(" "), words);
+          const operations = (): string => operationsNamed("operations: " + quoted(words).join(" "), words);
           if (what.kind === "named" && what.how !== "runs" && !words.some((w) => byWord.has(w) || (what.how === "hands on" && this.mayHold.has(w)))) {
             if (what.how === "hands on") this.hole("sends", from, why, { among: operations() });
             break;
