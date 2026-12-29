@@ -179,6 +179,9 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
   let some a := ask G same starts | lost
   let region := homes.region scope
   let steps := a.steps q region
+  -- One line can use two of the names that count as one. Then it is a use of the one that was asked for.
+  let (asked, others) := steps.partition fun (s, _, _) => shownState s == start
+  let steps := asked ++ others
   let whole (s : State) : State := { s with name := code.whole s.name }
   let users := steps.foldl (init := ((∅ : Std.HashSet (State × String)), #[])) fun (seen, out) (s, l, t) =>
     let own := starts.contains (shownState t)

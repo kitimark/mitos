@@ -121,6 +121,12 @@ private def goCases (c : Context) : CheckM Unit := do
       -- By its name it can be in this folder too, so it counts there.
       ("store", ["store.Top"])] do
       expectEq f (← users (← p.answer 0 ["uses", "Disk.Save", "--in", f])) want
+  p.case "two of them in one line" do
+    p.append "hook/hook.go" "\nfunc Both() { one(\"\"); two(\"\") }\n"
+    for f in ["one", "two"] do
+      let j ← p.answer 0 ["uses", s!"hook.{f}"]
+      let rows ← (← items j "uses").mapM fun u => return (← text u "name", ← text u "of")
+      expectEq s!"it is a use of {f}" (rows.filter (·.1 == "hook.Both")) [("hook.Both", s!"hook.{f}")]
   p.case "one file of a folder with more" do
     p.write "disk/more.go" "package disk\n\nfunc More(d *Disk) { _ = d.Save(\"\") }\n"
     -- Nobody knows the file of a function, so none is left out.
