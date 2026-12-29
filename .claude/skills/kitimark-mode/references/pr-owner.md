@@ -61,8 +61,6 @@ times. This wins over the pstack files that say to open a PR ready (`playbooks/o
   turn none of its PRs back to a draft and add no draft to it, because Land stops on a draft. That
   holds while CI runs again after Land's own push. If you have to push, step 1 applies. Once the
   label is gone, the rules above apply again.
-- `/bench` refuses a draft too, and drops its result if the PR switches while it runs, so wait for
-  the run to end.
 
 `gh pr ready <n>` marks a PR ready and `gh pr ready <n> --undo` turns it back. A session that blocks
 GraphQL uses `gh api -X POST repos/{owner}/{repo}/pulls/<n>/ccr/ready_for_review` and

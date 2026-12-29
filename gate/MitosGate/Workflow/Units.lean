@@ -87,9 +87,6 @@ def manifests : List Need :=
 def gateSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
   ⟨s!"gate-test/MitosGateTest/Suite/{name}.lean", ms, driver ++ needs⟩
 
-def benchSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
-  ⟨s!"tools/BenchTest/Suite/{name}.lean", ms, driver ++ needs⟩
-
 def prSuite (name : String) (ms : Nat) (needs : List Need) : Entry :=
   ⟨s!"tools/PRTest/Suite/{name}.lean", ms, driver ++ needs⟩
 
@@ -131,8 +128,7 @@ def suites : List Entry :=
     gateSuite "CoreContract" 63500 [.follow "core/Mitos/Core.lean", .text "core/Mitos/Core/"],
     gateSuite "Corpus" 100 [.text "examples/acme/Models/"],
     gateSuite "Discover" 5300 [.follow "gate-test/MitosGateTest/Main.lean",
-      .text "gate-test/MitosGateTest/", .text "tools/BenchTest/Suite/",
-      .text "tools/PRTest/Suite/"],
+      .text "gate-test/MitosGateTest/", .text "tools/PRTest/Suite/"],
     gateSuite "Driver" 7100 [.command "suites"],
     gateSuite "Extract" 46700 extractNeeds,
     gateSuite "ExtractCache" 26800 extractNeeds,
@@ -171,7 +167,7 @@ def suites : List Entry :=
     gateSuite "UnitView" 9000 [.command "units", .command "lint",
       .follow "gate-test/MitosGateTest/Main.lean",
       .follow "gate-test/MitosGateTest/Suite/LintRatchet.lean", .text "eval/cheats/",
-      .follow "tools/BenchTest/Suite/Hosted.lean", .follow "tools/PRTest/Suite/Land.lean"],
+      .follow "tools/PRTest/Suite/Land.lean"],
     gateSuite "Upgrade" 100 [],
     gateSuite "Vendor" 25800 [.command "vendor", .text "gate/vendor/",
       .follow "gate/vendor/l4yaml/",
@@ -188,11 +184,6 @@ def suites : List Entry :=
       .text ".github/workflows/", .text ".github/scripts/cache-logs.test.sh"],
     gateSuite "WorkflowSelect" 6800 [.command "workflow"],
     gateSuite "YamlViewProperty" 2300 [],
-    benchSuite "Compare" 700 [.follow "tools/Bench/Main.lean", .text "tools/Bench/",
-      .text "tools/BenchTest/observer.py", .text "examples/acme/Plugins/", .text "run/repos.tsv"],
-    benchSuite "Dispatch" 16600 [.text ".github/scripts/bench/", .text "tools/Bench/",
-      .text "tools/PR/Commands.lean", .text "tools/PRTest/grammar.json"],
-    benchSuite "Hosted" 10500 [.follow "tools/Bench/Hosted.lean"],
     prSuite "Commands" 5100 [.follow "tools/PR/Main.lean"],
     prSuite "History" 1100 [.text ".github/scripts/land-command/", .text "gate/land_local_git.py",
       .text "tools/PRTest/", .text "tools/PR/"],
@@ -248,7 +239,7 @@ def owner : List String → Option (Kind × List String)
   | "eval" :: "cheats" :: c :: _ :: _ => some (.cheat, ["eval", "cheats", c])
   | "eval" :: "fixtures" :: c :: _ :: _ => some (.fixture, ["eval", "fixtures", c])
   | a :: b :: "Suite" :: f :: fs =>
-    if [("gate-test", "MitosGateTest"), ("tools", "BenchTest"), ("tools", "PRTest")].contains (a, b) &&
+    if [("gate-test", "MitosGateTest"), ("tools", "PRTest")].contains (a, b) &&
       isLean ((f :: fs).getLast (by simp)) then some (.suite, a :: b :: "Suite" :: f :: fs) else none
   | "eval" :: "mutants" :: "MutantsTest" :: "Suite" :: f :: fs =>
     if isLean ((f :: fs).getLast (by simp)) then

@@ -47,7 +47,6 @@ def suitePrefix : Name := `MitosGateTest.Suite
 def isSuiteFile (name : String) : Bool :=
   !name.startsWith "." && name.endsWith MitosGate.SuitesVerify.leanSuites.suffix
 
-def benchDir := MitosGate.SuitesVerify.benchSuites.dir
 def prDir := MitosGate.SuitesVerify.prSuites.dir
 def mutantsDir : String := "eval/mutants/MutantsTest/Suite"
 
@@ -61,8 +60,8 @@ structure Layout where
 
 /-- `lake test`, whose libraries the root `lakefile.toml` declares. -/
 def gate : Layout :=
-  { program := `MitosGateTest.Main, dirs := [suiteDir, benchDir, prDir],
-    build := #["build", "--wfail", "MitosGateSuites", "BenchSuites", "PRSuites"] }
+  { program := `MitosGateTest.Main, dirs := [suiteDir, prDir],
+    build := #["build", "--wfail", "MitosGateSuites", "PRSuites"] }
 
 /-- `lake --dir eval/mutants test`, run from the repository root. -/
 def mutants : Layout :=
@@ -74,8 +73,7 @@ example : [gate, mutants].all (·.build.contains "--wfail") = true := by decide 
 /-- The module of a suite file, named with its folder, so that identical basenames in two folders
 never collapse in the path ordering. -/
 def moduleOf (name : String) : Option Name :=
-  let pre := if name.startsWith (benchDir ++ "/") then `BenchTest.Suite
-    else if name.startsWith (prDir ++ "/") then `PRTest.Suite
+  let pre := if name.startsWith (prDir ++ "/") then `PRTest.Suite
     else if name.startsWith (mutantsDir ++ "/") then `MutantsTest.Suite else suitePrefix
   (FilePath.mk name).fileStem.map (.str pre ·)
 

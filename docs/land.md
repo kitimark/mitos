@@ -46,8 +46,6 @@ commands read the PR and show its current head and exact comment without posting
 |---|---|
 | `mitos-pr land 42` | `/land` |
 | `mitos-pr hold 42` | `/hold` |
-| `mitos-pr bench 42` | `/bench` (sample) |
-| `mitos-pr bench 42 --profile full` | `/bench full` |
 
 Append `--post` once to submit one new comment. Each invocation takes its own preview.
 Posting requires two matching reads of an open, non-draft PR within that invocation.
@@ -62,8 +60,8 @@ posting only. Check Actions for acceptance and completion. All authority, branch
 Git operations and merge decisions stay with trusted Land on `main`.
 
 You can always type the comment directly in GitHub. Use a new comment or review containing the
-exact command alone. Surrounding spaces, tabs, CR and LF are allowed. Benchmark requests
-neither start nor withdraw Land. Only the [sample benchmark](bench.md) can run on GitHub.
+exact command alone. Surrounding spaces, tabs, CR and LF are allowed. Any other
+comment neither starts nor withdraws Land.
 Land requires no Lean installation. Its offline reference in `tools/PR/Commands.lean`
 and the trusted Python adapter share the cases in `tools/PRTest/grammar.json`.
 

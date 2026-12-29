@@ -50,7 +50,7 @@ def read(argv, **kwargs):
     print('read', clock)
     if clock == 0:
         return subprocess.CompletedProcess(argv, 1, '', 'try again')
-    later = dict(first, id=2, body='/bench full')
+    later = dict(first, id=2, body='/other')
     return subprocess.CompletedProcess(argv, 0, json.dumps([[first], [later]]), '')
 
 with (patch.object(land, 'sleep', advance), patch.object(land, 'uniform', return_value=1.125),

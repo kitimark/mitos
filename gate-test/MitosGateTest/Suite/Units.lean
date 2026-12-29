@@ -44,7 +44,7 @@ def table (ctx : Context) (paths : List String) : CheckM Unit := do
       (ps.map (s!"examples/acme/Plugins/{·}.lean")).mergeSort
   expectEq "its commands are those of gate/Main.lean" (commands.map (·.1)).mergeSort
     (commandsOf (← IO.FS.readFile (ctx.root / "gate/Main.lean")))
-  for p in ["gate-test/MitosGateTest/Suite/New.lean", "tools/BenchTest/Suite/New.lean",
+  for p in ["gate-test/MitosGateTest/Suite/New.lean", "tools/PRTest/Suite/New.lean",
       "tools/PRTest/Suite/Sub/New.lean", "eval/mutants/MutantsTest/Suite/New.lean"] do
     expect s!"{p} without a row is a problem"
       (((problems (p :: paths)).head?.getD "").startsWith s!"{p} has no row")

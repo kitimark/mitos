@@ -40,11 +40,6 @@ globs = ["MitosGateTest.Suite.+"]
 
 # Test-only engineering suites, loaded by the same driver and recorded individually.
 [[lean_lib]]
-name = "BenchSuites"
-srcDir = "tools"
-globs = ["BenchTest.Suite.+"]
-
-[[lean_lib]]
 name = "PRSuites"
 srcDir = "tools"
 globs = ["PRTest.Suite.+"]
@@ -87,19 +82,3 @@ globs = ["PR.Commands", "PR.Client"]
 name = "mitos-pr"
 srcDir = "tools"
 root = "PR.Main"
-
-[[lean_lib]]
-name = "Bench"
-srcDir = "tools"
-globs = ["Bench.Compare"]
-
-[[lean_exe]]
-name = "mitos-bench"
-srcDir = "tools"
-root = "Bench.Main"
-needs = ["benchObserver"]
-
-# Main embeds the observer. Rebuild when its bytes change.
-[[input_file]]
-name = "benchObserver"
-path = "tools/Bench/observe.py"

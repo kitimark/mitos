@@ -61,8 +61,8 @@ gate/MitosGate/Base.lean and gate/MitosGate/Base/: Init, Std, Batteries, Mathlib
 gate/MitosGate/Yaml.lean: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, {vendor}
 gate/vendor/l4yaml: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, {vendor}
 other gate/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Lake.Toml, MitosTable, MitosProtocol.Identifier, MitosProtocol.PathList, MitosProtocol.PathClass, MitosProtocol.ByteSplit
-tools/Bench/ and tools/PR/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, Bench, PR
-gate-test/, tools/BenchTest/, tools/PRTest/ and tools/TestSupport/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest, Bench, PR, TestSupport
+tools/PR/: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, PR
+gate-test/, tools/PRTest/ and tools/TestSupport/ (lake test): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Lean, MitosGate, MitosGateTest, PR, TestSupport
 a judged plugin or model module (a plugin's files also Plugins.<P> and Plugins.Shared, a shared module only Plugins.Shared): Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core, Models
 a model's examples module: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli, Mitos.Core
 any other path: Init, Std, Batteries, Mathlib, Cslib, Aesop, Qq, Plausible, ProofWidgets, ImportGraph, LeanSearchClient, Cli
@@ -316,17 +316,15 @@ def run (ctx : Context) : CheckM Unit := do
       chk s!"the gate may not import {m}" 1 "c0b" "gate/MitosGate/Source.lean:1:" (some 1)
     rm "c0b/gate/MitosGate/Source.lean"
 
-    put "bench/tools/BenchTest/Suite/Compare.lean" "import MitosGateTest.Suite\n"
-    put "bench/tools/Bench/Main.lean" "import MitosGate.AcceptanceEvidence\n"
-    put "bench/tools/PRTest/Suite/Land.lean" "import PR.Client\nimport TestSupport.Offline\n"
-    put "bench/tools/TestSupport/Offline.lean" "import MitosGateTest.Workspace\n"
-    put "bench/tools/PR/Main.lean" "import PR.Client\n"
-    chk "benchmark and test dependencies" 0 "bench" zero (some 0)
-    for m in ["MitosGateTest.Suite", "BenchTest.Suite.Compare", "PRTest.Suite.Land", "TestSupport.Offline"] do
-      for p in ["tools/Bench/Main.lean", "tools/PR/Main.lean", "gate/MitosGate/Something.lean"] do
-        put s!"bench/{p}" s!"import {m}\n"
-        chk s!"{p} cannot import {m}" 1 "bench" s!"{p}:1:" (some 1)
-        rm s!"bench/{p}"
+    put "tool/tools/PRTest/Suite/Land.lean" "import MitosGateTest.Suite\nimport PR.Client\nimport TestSupport.Offline\n"
+    put "tool/tools/TestSupport/Offline.lean" "import MitosGateTest.Workspace\n"
+    put "tool/tools/PR/Main.lean" "import MitosGate.AcceptanceEvidence\nimport PR.Client\n"
+    chk "tool and test dependencies" 0 "tool" zero (some 0)
+    for m in ["MitosGateTest.Suite", "PRTest.Suite.Land", "TestSupport.Offline"] do
+      for p in ["tools/PR/Main.lean", "gate/MitosGate/Something.lean"] do
+        put s!"tool/{p}" s!"import {m}\n"
+        chk s!"{p} cannot import {m}" 1 "tool" s!"{p}:1:" (some 1)
+        rm s!"tool/{p}"
     let suiteA := "gate-test/gate-test/MitosGateTest/Suite/A.lean"
     for m in ["Init", "Std", "Lean.Elab.Command", "MitosGate.SuitesCli", "MitosGateTest.Suite",
         "Mathlib.Data.List.Nodup", "Batteries.Data.List.Perm"] do

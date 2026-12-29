@@ -49,7 +49,7 @@ def projectBuild (ctx : Context) : CheckM Unit := do
       "tests/contracts/web/go.mod", "tests/contracts/sdk/go.mod",
       "core/MitosProtocol/Identifier.lean", "core/MitosProtocol/PathClass.lean",
       "core/MitosProtocol/PathList.lean", "core/MitosProtocol/ByteSplit.lean",
-      "tools/BenchTest/Suite/Compare.lean", "tools/PRTest/Suite/Land.lean",
+      "tools/PRTest/Suite/Land.lean",
       "tools/TestSupport/Offline.lean"]
     for path in keep ++ ["lean-toolchain", ".github/scripts/ci-lane.sh",
         "gate/MitosGate/Workflow/CiSelect.lean"] do

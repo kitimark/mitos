@@ -11,7 +11,7 @@ open Lean (Json)
 
 def repo := "kitimark/mitos"
 
-def usage := "usage: mitos-pr (land|hold|bench) PR [--profile full (bench only)] [--post]\n" ++
+def usage := "usage: mitos-pr (land|hold) PR [--post]\n" ++
   "Use one positive decimal PR number for github.com/kitimark/mitos. Preview is the default."
 
 /-- A second read is a last client-side check against the preview. It cannot pin a

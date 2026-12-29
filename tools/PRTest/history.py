@@ -56,7 +56,7 @@ def check():
     refuses(lambda: land.visible(42, 8, stamp, [edited]), "missing or edited")
     hold = dict(first, id=9, body="/hold")
     retry = dict(first, id=10)
-    rows = [first, hold, retry, dict(first, id=11, body="/bench full")]
+    rows = [first, hold, retry, dict(first, id=11, body="/other")]
     refuses(lambda: land.visible(42, 8, stamp, rows), "withdrew or replaced")
     land.visible(42, 10, stamp, rows)
     land.visible(42, 8, stamp, [first, dict(hold, user=dict(owner, id=1)),
