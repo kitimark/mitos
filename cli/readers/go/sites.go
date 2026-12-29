@@ -40,7 +40,7 @@ func (v *values) calls() {
 					v.r.call(s.info, b, fn, s.at, args)
 				}
 			}
-			if i, ok := methodArg[fn.Name()]; ok && fn.Pkg() != nil && fn.Pkg().Path() == grpc && (s.call == nil || function(s.info, s.call.Fun) == nil) && !done["sends"] {
+			if i, ok := sender(fn); ok && (s.call == nil || function(s.info, s.call.Fun) == nil) && !done["sends"] {
 				done["sends"] = true
 				op := ""
 				if known && i < len(args) {

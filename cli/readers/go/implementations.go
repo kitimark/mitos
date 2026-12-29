@@ -6,34 +6,44 @@ import (
 	"slices"
 )
 
-// implementations links each interface method that the code uses to the methods that it can be.
-func (r *reader) implementations(v *values) {
-	// The types that have a method, by its name. A large repository has thousands of types and of methods, so each set
-	// of methods is made once.
-	type candidate struct {
-		t   *types.Named
-		set *types.MethodSet
+// candidate is a type with all of its methods, and with those of a pointer to it.
+type candidate struct {
+	t   *types.Named
+	set *types.MethodSet
+}
+
+// having gives the types that have a method, by its name. A large repository has thousands of types and of methods, so each
+// set of methods is made once.
+func (r *reader) having() map[string][]candidate {
+	if r.types != nil {
+		return r.types
 	}
-	having := map[string][]candidate{}
+	r.types = map[string][]candidate{}
 	for _, p := range r.pkgs {
 		for _, o := range p.TypesInfo.Defs {
 			if t, ok := o.(*types.TypeName); ok && !t.IsAlias() {
 				if n, ok := t.Type().(*types.Named); ok && !types.IsInterface(n) {
-					c := candidate{n, types.NewMethodSet(types.NewPointer(n))}
-					for i := range c.set.Len() {
-						f := c.set.At(i).Obj()
-						having[types.Id(f.Pkg(), f.Name())] = append(having[types.Id(f.Pkg(), f.Name())], c)
-					}
+					r.hasMethods(n)
 				}
 			}
 		}
 	}
+	return r.types
+}
+
+func (r *reader) hasMethods(n *types.Named) {
+	c := candidate{n, types.NewMethodSet(types.NewPointer(n))}
+	for m := range c.set.Methods() {
+		id := types.Id(m.Obj().Pkg(), m.Obj().Name())
+		r.types[id] = append(r.types[id], c)
+	}
+}
+
+// implementations links each interface method that the code uses to the methods that it can be.
+func (r *reader) implementations(v *values) {
+	having := r.having()
 	for n := range v.others {
-		c := candidate{n, types.NewMethodSet(types.NewPointer(n))}
-		for i := range c.set.Len() {
-			f := c.set.At(i).Obj()
-			having[types.Id(f.Pkg(), f.Name())] = append(having[types.Id(f.Pkg(), f.Name())], c)
-		}
+		r.hasMethods(n)
 	}
 	v.lib.late(func(it *types.Interface, m *types.Func) (all []*types.Func) {
 		for _, c := range having[types.Id(m.Pkg(), m.Name())] {

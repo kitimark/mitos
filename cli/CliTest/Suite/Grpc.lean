@@ -99,6 +99,32 @@ def grpc : Suite where
         reaches j "code:checkout/cmd/checkout.feedGet"; reaches j "code:checkout/cmd/checkout.feedWatch"; reaches j "code:checkout/cmd/checkout.got"
     feed "a description that goes somewhere else" "look(&feedDesc.Streams[0])" "func look(d *grpc.StreamDesc) { d.Handler(nil, nil) }\n" do
       reaches (← p.answer 0 open_) "code:checkout/cmd/checkout.feedWatch"
+    -- What is registered, and what sends, where the code does not name a function of gRPC.
+    let other := "type other struct{}\nfunc (other) Get(any) {}\nfunc (other) Watch(any) {}\n"
+    let serves (name code : String) : CheckM Unit := feed name "" (other ++ code) do
+      let j ← p.answer 0 ["ask", "f.Feed/Get", "--use", "grpc"]
+      reaches j "code:checkout/cmd/checkout.other.Get"; reaches j "code:checkout/cmd/checkout.feed.Get"
+    serves "a server that is registered through an interface" ("type App interface { Register(FeedServer) }\ntype app struct { s *grpc.Server }\n" ++
+      "func (a app) Register(x FeedServer) { a.s.RegisterService(&feedDesc, x) }\nfunc startApp(a App) { a.Register(other{}) }\n")
+    serves "a kept RegisterService" "func startKept(s *grpc.Server) { reg := s.RegisterService; reg(&feedDesc, other{}) }\n"
+    feed "a description whose methods are in a variable" "cc.Invoke(ctx, \"/l.Late/Get\", nil, nil)" (
+        "var lateMethods = []grpc.MethodDesc{{MethodName: \"Get\", Handler: feedGet}}\n" ++
+        "var lateDesc = grpc.ServiceDesc{ServiceName: \"l.Late\", HandlerType: (*FeedServer)(nil), Methods: lateMethods}\n" ++
+        "func serveLate(s grpc.ServiceRegistrar) { s.RegisterService(&lateDesc, feed{}) }\n") do
+      openFor (← p.answer 3 ["ask", "l.Late/Get", "--use", "grpc"]) "describes operations in a way that is not read"
+    let wrap (sig body : String) := s!"type Conn struct \{ cc *grpc.ClientConn }\nfunc (c Conn) Invoke(ctx context.Context, method string, a, r any{sig}) error \{ return c.cc.Invoke(ctx, {body}) }\n"
+    let options := ", o ...grpc.CallOption"
+    let asks (type_ : String) := s!"func asks(ctx context.Context, c {type_}) \{ c.Invoke(ctx, \"/f.Feed/Get\", nil, nil) }\n"
+    for (name, code) in [("a connection behind a type of the project", wrap options "method, a, r, o..." ++ asks "Conn"),
+        ("a connection behind an interface of the project", s!"type invoker interface \{ Invoke(ctx context.Context, method string, a, r any{options}) error }\n" ++ asks "invoker"),
+        ("a kept method of such a type", wrap options "method, a, r, o..." ++ "type Sends struct { f func(context.Context, string, any, any, ...grpc.CallOption) error }\n" ++
+          "func NewSends(c Conn) Sends { return Sends{c.Invoke} }\nfunc asks(s Sends) { s.f(nil, \"/f.Feed/Get\", nil, nil) }\n")] do
+      feed name "" code do
+        reaches (← p.answer 0 ["ask", "checkout.asks", "--use", "grpc"]) "operation:f.Feed/Get"
+        reaches (← p.answer 0 ["ask", "f.Feed/Get", "--back", "--use", "grpc"]) "code:checkout/cmd/checkout.asks"
+    for (name, code) in [("such a type that changes the name", wrap options "\"/f.\"+method, a, r, o..."), ("such a type with another shape", wrap "" "method, a, r")] do
+      feed name "" (code ++ asks "Conn") do
+        openFor (← p.answer 3 ["ask", "checkout.asks", "--use", "grpc"]) "sends an operation whose name is computed"
     p.case "names" do
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
       r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]

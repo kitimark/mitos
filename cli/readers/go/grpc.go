@@ -12,6 +12,32 @@ var methodArg = map[string]int{"Invoke": 1, "NewStream": 2, "NewClientStream": 3
 
 const grpc = "google.golang.org/grpc"
 
+// sender gives the place of the method name in a call of f, if f sends: a function of gRPC, or one of any other code that
+// has its name and its shape. That can be a type around a connection, or an interface that a connection fits.
+func sender(f *types.Func) (int, bool) {
+	i, ok := methodArg[f.Name()]
+	if !ok || f.Pkg() != nil && f.Pkg().Path() == grpc {
+		return i, ok
+	}
+	ps := f.Signature().Params()
+	if !f.Signature().Variadic() || i >= ps.Len()-1 || !isText(ps.At(i).Type()) {
+		return 0, false
+	}
+	return i, isType(ps.At(ps.Len()-1).Type().Underlying().(*types.Slice).Elem(), grpc, "CallOption")
+}
+
+// handsOn says that a function that sends gives its own parameter with the name to another one. Then each call of it has
+// the name already.
+func handsOn(info *types.Info, owner types.Object, name ast.Expr) bool {
+	f, ok := owner.(*types.Func)
+	if !ok {
+		return false
+	}
+	i, ok := sender(f)
+	id, isName := ast.Unparen(name).(*ast.Ident)
+	return ok && isName && i < f.Signature().Params().Len() && info.Uses[id] == f.Signature().Params().At(i)
+}
+
 // What a server offers, and what is registered for it.
 
 // service is one grpc.ServiceDesc: each operation, with the method of the server interface that it calls.
@@ -59,8 +85,12 @@ func (r *reader) service(p *packages.Package, l *ast.CompositeLit) *service {
 		s.handler, _ = pt.Elem().Underlying().(*types.Interface)
 	}
 	for list, key := range map[string]string{"Methods": "MethodName", "Streams": "StreamName"} {
-		ml, ok := fs[list].(*ast.CompositeLit)
+		if fs[list] == nil || p.TypesInfo.Types[fs[list]].IsNil() {
+			continue
+		}
+		ml, ok := ast.Unparen(fs[list]).(*ast.CompositeLit)
 		if !ok {
+			r.emit(line{Rel: "serves", Among: ofService(), Hole: r.at(fs[list].Pos()) + " describes operations in a way that is not read"})
 			continue
 		}
 		for _, e := range ml.Elts {
