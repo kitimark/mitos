@@ -1,0 +1,11 @@
+== a.ts
+function target() {} // target
+
+function f() { target(); }
+
+function start() { f(); }
+
+start();
+== case
+form: a call through a helper, which is not direct
+true: no

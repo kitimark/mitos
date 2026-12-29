@@ -1,5 +1,22 @@
 # cli-252c05b18ab7
 # case	ask start --to target	ask target --back
+go-uses/closure	reached	reached
+go-uses/direct	reached	reached
+go-uses/embedded	reached	reached
+go-uses/embedded-hides	reached	reached
+go-uses/embedded-hides-apart	apart	apart
+go-uses/field	reached	reached
+go-uses/function-value	reached	reached
+go-uses/generic	reached	reached
+go-uses/helper-apart	apart	apart
+go-uses/implementation	reached	reached
+go-uses/interface	reached	reached
+go-uses/method	reached	reached
+go-uses/method-expression	reached	reached
+go-uses/other-type-apart	apart	apart
+go-uses/package	reached	reached
+go-uses/package-variable	reached	reached
+go-uses/text-apart	apart	apart
 go/channel	reached	reached
 go/closure	reached	reached
 go/closure-returned	reached	reached
@@ -61,6 +78,22 @@ lean/simproc	missed	missed
 lean/tactic-macro	reached	reached
 lean/unrelated	apart	apart
 lean/where	reached	reached
+ts-uses/callback	reached	reached
+ts-uses/closure	reached	reached
+ts-uses/destructured	reached	reached
+ts-uses/direct	reached	reached
+ts-uses/helper-apart	apart	apart
+ts-uses/implementation	reached	reached
+ts-uses/import	reached	reached
+ts-uses/import-renamed	reached	reached
+ts-uses/inherited	reached	reached
+ts-uses/interface	reached	reached
+ts-uses/member	reached	reached
+ts-uses/method	reached	reached
+ts-uses/module-top	reached	reached
+ts-uses/other-class-apart	apart	too-wide
+ts-uses/text-apart	apart	apart
+ts-uses/type-only	missed	missed
 ts/any	missed	missed
 ts/array-map	reached	reached
 ts/await-then	reached	reached

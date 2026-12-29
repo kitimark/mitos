@@ -1,0 +1,13 @@
+== a.ts
+function target() {} // target
+
+function start() {
+  // It is not target.
+  console.log("target");
+}
+
+start();
+target();
+== case
+form: the name in a comment and in a text
+true: no

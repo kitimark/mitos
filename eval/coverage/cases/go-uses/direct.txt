@@ -1,0 +1,11 @@
+== a.go
+package main
+
+func target() {} // target
+
+func start() { target() }
+
+func main() { start() }
+== case
+form: a plain call
+true: yes

@@ -25,11 +25,12 @@ partial def walk (env : Environment) (seen : NameSet) (n : Name) : NameSet := Id
 
 run_cmd
   let some start ← IO.getEnv \"START\" | throwError \"no START\"
+  let some target ← IO.getEnv \"TARGET\" | throwError \"no TARGET\"
   let env ← getEnv
   -- An `example` has no name, so there `start` is its file.
-  for n in if start.endsWith \".lean\" then [`target] else [`target, start.toName] do
+  for n in if start.endsWith \".lean\" then [target.toName] else [target.toName, start.toName] do
     unless env.contains n do throwError \"nothing is named {n}\"
-  if (walk env {} start.toName).contains `target then logInfo \"HIT\"
+  if (walk env {} start.toName).contains target.toName then logInfo \"HIT\"
 "
 
 end Coverage

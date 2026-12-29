@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func target() {} // target
+
+func start() func() {
+	return func() { target() }
+}
+
+func main() { start()() }
+== case
+form: a call in a function without a name
+true: yes

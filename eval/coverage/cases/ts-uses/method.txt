@@ -1,0 +1,12 @@
+== a.ts
+class A {
+  target() {} // target
+}
+
+function start() { new A().target(); }
+
+start();
+== case
+form: a method
+true: yes
+target: A.target

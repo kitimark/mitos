@@ -1,0 +1,64 @@
+module
+
+public import Cli.Case.Words
+meta import Cli.Case.Words
+
+public section
+
+/-!
+# Who has to be edited when a function changes
+
+`mitos uses` lists what has to change with a function, so the compiler decides here. The function gets another name, and in a second try one more
+parameter, and `start` is a user if the compiler then finds an error in it. One of the two is not enough: with another name a call can mean the function
+of an embedded type, and a function that is only put somewhere can have any parameters.
+
+The lines that declare the function end with `// target`. That is each line that has to have the same signature, such as in an interface.
+-/
+
+namespace Coverage
+open Cli.Case (File words)
+
+private def mark := "// target"
+
+/-- Change the function on the lines that declare it. `with_` gets what stands after the first bracket. There is nothing if a line does not declare it. -/
+private def edited (name : String) (with_ : String → String) (fs : List File) : Option (List File) := do
+  guard (fs.any (·.lines.any (·.endsWith mark)))
+  fs.mapM fun f => return { f with lines := ← f.lines.mapM fun l => do
+    if !l.endsWith mark then return l
+    let front :: rest@(_ :: _) := l.splitOn (name ++ "(") | none
+    return front ++ with_ ((name ++ "(").intercalate rest) }
+
+/-- The two ways to change it. `parameter` is one that nobody uses, such as `_ int`. -/
+def edits (name parameter : String) (fs : List File) : Option (List (List File)) := do
+  let name := (name.splitOn ".").getLastD ""
+  return [← edited name (s!"{name}Renamed({·}") fs,
+    ← edited name (fun rest => s!"{name}({parameter}{if rest.startsWith ")" then "" else ", "}{rest}") fs]
+
+/-- Where something is declared at the left edge: the file, and its first and last line. -/
+def declared (name : String) (fs : List File) : Option (String × Nat × Nat) := fs.findSome? fun f => do
+  let declares (l : String) : Bool :=
+    let ws := (words l.toList).map String.ofList
+    !l.startsWith " " && !l.startsWith "\t" &&
+      (ws.zip (ws.drop 1)).any fun (a, b) => b == name && ["func", "function", "var", "const"].contains a
+  let first ← f.lines.findIdx? declares
+  let more := if ((f.lines.drop first).headD "").endsWith "{" then ((f.lines.drop first).findIdx? (·.startsWith "}")).getD 0 else 0
+  return (f.path, first + 1, first + 1 + more)
+
+/-- The places that a compiler names: `./a.go:5:3: …` or `a.ts(5,3): …`. -/
+def errorsIn (fs : List File) (out : String) : List (String × Nat) :=
+  (out.splitOn "\n").filterMap fun l => fs.findSome? fun f => do
+    let rest ← ((l.dropPrefix? "./").getD l.toSlice).dropPrefix? f.path
+    guard (rest.startsWith ":" || rest.startsWith "(")
+    return (f.path, ← ((rest.drop 1).takeWhile (·.isDigit)).toNat?)
+
+private meta def sample : List File := [⟨"a.go", ["func target() {} // target", "", "func (A) target(x int) {} // target", "func main() { start() }", "func start() {", "\ttarget()", "}"]⟩]
+
+#guard ((edits "A.target" "_ int" sample).getD []).map (fun fs => (fs.flatMap (·.lines)).filter (·.endsWith "// target")) ==
+  [["func targetRenamed() {} // target", "func (A) targetRenamed(x int) {} // target"], ["func target(_ int) {} // target", "func (A) target(_ int, x int) {} // target"]]
+#guard (edits "f" "_ int" sample).isNone && (edits "target" "_ int" [⟨"a.go", ["func target() {}"]⟩]).isNone
+#guard declared "start" sample == some ("a.go", 5, 7)
+#guard declared "start" [⟨"a.ts", ["export const start = target();", "}"]⟩] == some ("a.ts", 1, 1)
+#guard (declared "start" [⟨"a.go", ["start()", "\tvar start = 1"]⟩]).isNone
+#guard errorsIn [⟨"b/b.go", []⟩, ⟨"a.ts", []⟩] "# a\n./b/b.go:12:3: undefined: target\na.ts(5,3): error TS1\na.tsx(6,3): error\n\tb/b.go" == [("b/b.go", 12), ("a.ts", 5)]
+
+end Coverage

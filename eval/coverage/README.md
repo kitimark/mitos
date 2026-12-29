@@ -18,10 +18,13 @@ lake --dir cli exe mitos-coverage list --gaps            # what mitos cannot do,
 
 Without `--mitos` it is the first `mitos` on PATH. `lake exe` puts the one of this checkout there, if `lake --dir cli build mitos` has built it.
 
-It needs Lean, `mitos`, Go, Node 22.18 or later, and Git. A tool that is missing is an error and never a result. Nothing is changed outside of a
-temporary folder, except the readers that `mitos` builds under `~/.cache/mitos`. There is no sandbox, so read a case of somebody else before you run it.
+It needs Lean, `mitos`, Go, Node 22.18 or later with npm, and Git. A tool that is missing is an error and never a result. Nothing is changed outside of a
+temporary folder, except the readers that `mitos` builds under `~/.cache/mitos` and the TypeScript compiler that npm keeps in its cache.
+There is no sandbox, so read a case of somebody else before you run it.
 
-Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`.
+Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/` or `ts-uses/` is about direct uses. It
+is asked `mitos ask start --direct` and `mitos uses target`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
+try one more parameter, and `start` is a user if it then has an error.
 
 | Result | The program gets there | `mitos` says |
 |---|---|---|
@@ -51,7 +54,7 @@ lake --dir cli exe mitos-coverage run --save <version>
 
 ## Add a case
 
-Put a file in `cases/go/`, `cases/ts/` or `cases/lean/`, and run with `--save`:
+Put a file in a folder of `cases/`, and run with `--save`:
 
 ```text
 == a.go
@@ -68,6 +71,9 @@ true: yes
 ```
 
 - `true: no` is for a program that does not get there, so that an answer that is too wide shows too. Give `target` another caller.
+- In `go-uses/` and `ts-uses/` each line that declares the function ends with `// target`, also the one of an interface, and `start` is declared at the left
+  edge. Nothing prints `HIT`.
+- `target: A.target` is for a name that would fit two things. `same: I.target` names the method of an interface that counts as one with it.
 - `start: main` asks from another function. `issue: #1862` and `note: …` can be left out.
 - `truth: hand` is for a use that the program cannot show. Say in the `note` how you know it, such as "without target the proof fails". If the program prints
   `HIT` after all, the case is bad.
@@ -100,7 +106,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 
 ## Not covered
 
-- As cases: gRPC, `mitos uses`, `mitos checks` and tests in Go.
+- As cases: gRPC, `mitos checks`, `mitos uses` for Lean and with `--in`, and tests in Go.
 - `true: no` is shown by one run. That is enough only because these programs have no input.
 - `today.tsv` and CI say nothing about the projects. Somebody has to run them.
 - A pull request that changes only this folder does not run the suite, because CI runs it for a change of `cli/`. The run on `main` does.

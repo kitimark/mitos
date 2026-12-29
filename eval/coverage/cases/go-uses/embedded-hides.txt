@@ -1,0 +1,18 @@
+== a.go
+package main
+
+type A struct{}
+
+func (A) target() {}
+
+type B struct{ A }
+
+func (B) target() {} // target
+
+func start(b B) { b.target() }
+
+func main() { start(B{}) }
+== case
+form: a method that hides the one of an embedded type
+true: yes
+target: B.target

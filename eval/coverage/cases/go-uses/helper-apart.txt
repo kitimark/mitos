@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func target() {} // target
+
+func f() { target() }
+
+func start() { f() }
+
+func main() { start() }
+== case
+form: a call through a helper, which is not direct
+true: no

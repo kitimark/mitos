@@ -1,0 +1,15 @@
+== a.ts
+class A {
+  target() {} // target
+}
+
+function start(a: A) {
+  const { target: f } = a;
+  f();
+}
+
+start(new A());
+== case
+form: a method taken out of an object
+true: yes
+target: A.target

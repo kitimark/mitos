@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type A struct{}
+
+func (A) target() {} // target
+
+type B struct{}
+
+func (B) target() {}
+
+func start() { B{}.target() }
+
+func main() {
+	start()
+	A{}.target()
+}
+== case
+form: a method with the same name of another type
+true: no
+target: A.target

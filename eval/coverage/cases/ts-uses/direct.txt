@@ -1,0 +1,9 @@
+== a.ts
+function target() {} // target
+
+function start() { target(); }
+
+start();
+== case
+form: a plain call
+true: yes

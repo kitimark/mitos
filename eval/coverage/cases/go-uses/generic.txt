@@ -1,0 +1,18 @@
+== a.go
+package main
+
+type I interface {
+	target() // target
+}
+
+type A struct{}
+
+func (A) target() {} // target
+
+func start[T I](x T) { x.target() }
+
+func main() { start(A{}) }
+== case
+form: a method of a type parameter
+true: yes
+target: I.target

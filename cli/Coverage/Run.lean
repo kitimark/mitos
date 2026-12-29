@@ -35,13 +35,14 @@ def saidTo (code : Option UInt32) (out : String) : Said := ended [0, 1, 3] code 
   | "unknown" => return .unknown
   | w => throw w
 
-private def lastPart (name : String) : String := ((name.splitOn "/").getLast?.getD "" |>.splitOn ".").getLast?.getD ""
+/-- Whether `name` is the end of `full`: `A.target` of `b/a.A.target`, and not of `a.BA.target`. -/
+def endOf (name full : String) : Bool := full == name || full.endsWith s!".{name}" || full.endsWith s!"/{name}"
 
-/-- The answer of `mitos ask target --back --all --json`. -/
-def saidBack (start : String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
-  let names ← (← j.getObjValAs? (Array Json) "reached").mapM (·.getObjValAs? String "name")
+/-- Whether a list has one of these names: `reached` of `mitos ask target --back --all --json`, or `uses` of one with `--direct`. -/
+def saidIn (list : String) (names : List String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
+  let listed ← (← j.getObjValAs? (Array Json) list).mapM (·.getObjValAs? String "name")
   let complete ← j.getObjValAs? Bool "complete"
-  return if names.any fun n => n == start || lastPart n == start then .yes else if complete then .no else .unknown
+  return if listed.any fun full => names.any (endOf · full) then .yes else if complete then .no else .unknown
 
 /-! ### One case -/
 
@@ -80,27 +81,54 @@ def callIn (seconds : Nat) (tmp dir : FilePath) (cmd : String) (args : Array Str
   let code ← runFor seconds dir (tmp / "out") (tmp / "err") cmd args (gitEnv ++ (← ownLean))
   return ⟨code, ← readLog (tmp / "out"), ← readLog (tmp / "err")⟩
 
+private def write (dir : FilePath) (fs : List Cli.Case.File) : IO Unit := do
+  for f in fs do
+    if let some d := (dir / f.path).parent then IO.FS.createDirAll d
+    IO.FS.writeFile (dir / f.path) ("\n".intercalate f.lines ++ "\n")
+
+/-- What the program or the compiler shows about the case in `dir`, or why it shows nothing. -/
+private def shows (c : Case) (dir : FilePath) (call : String → Array String → IO Called) : IO (Except String Bool) := do
+  match c.language.judge with
+  | .run program =>
+    let ran ← call (program c.start c.target).1 (program c.start c.target).2
+    if ran.code != some 0 then return .error s!"the program failed: {ran.why}"
+    return .ok (((ran.out ++ ran.err).splitOn "HIT").length > 1)
+  | .edit (cmd, args) parameter =>
+    let some edits := edits c.target parameter c.files | return .error s!"it needs `// target` at the end of each line that declares {c.target}, and of no other"
+    let some (file, first, last) := declared c.start c.files | return .error s!"{c.start} is not declared at the left edge of a line"
+    let built ← call cmd args
+    if built.code != some 0 then return .error s!"it does not compile: {built.why}"
+    let mut hit := false
+    for fs in edits do
+      if hit then break
+      write dir fs
+      let ran ← call cmd args
+      let errors := errorsIn c.files (ran.out ++ ran.err)
+      if ran.code != some 0 && errors.isEmpty then return .error s!"the compiler failed: {ran.why}"
+      hit := errors.any fun (f, line) => f == file && first ≤ line && line ≤ last
+    write dir c.files
+    return .ok hit
+
 def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp => do
   let dir := tmp / "a"
   IO.FS.createDirAll dir
-  for f in c.files do
-    if let some d := (dir / f.path).parent then IO.FS.createDirAll d
-    IO.FS.writeFile (dir / f.path) ("\n".intercalate f.lines ++ "\n")
+  write dir c.files
   let call := callIn 120 tmp dir
   let bad (why : String) : Tried := { name := c.name, form := c.form, results := .error why }
   let made ← call "bash" #["-c", "git init -q && git add -A"]
   if made.code != some 0 then return bad s!"no repository could be made: {made.why}"
-  let ran ← call (c.language.run c.start).1 (c.language.run c.start).2
-  if ran.code != some 0 then return bad s!"the program failed: {ran.why}"
-  let hit := ((ran.out ++ ran.err).splitOn "HIT").length > 1
-  if c.hand && hit then return bad "it says `truth: hand`, but the program printed HIT, so it can decide by itself"
-  if !c.hand && hit != c.gets then return bad (if hit then "it says `true: no`, but the program printed HIT" else "it says `true: yes`, but the program did not print HIT")
+  let hit ← match ← shows c dir call with
+    | .ok hit => pure hit
+    | .error why => return bad why
+  if c.hand && hit then return bad "it says `truth: hand`, but the program shows the way, so it can decide by itself"
+  if !c.hand && hit != c.gets then return bad s!"it says `true: {if c.gets then "yes" else "no"}`, but the program shows {if hit then "a way" else "no way"}"
   let ask (args : Array String) (read : Option UInt32 → String → Said) : IO (Result × List String) := do
-    let r ← call mitos (#["ask"] ++ args ++ #["--json"])
+    let r ← call mitos (args.push "--json")
     let said := read r.code r.out
     return (judge c.gets said, if said == .error then [r.why] else [])
-  let (to, why) ← ask #[c.start, "--to", "target"] saidTo
-  let (back, whyBack) ← ask #["target", "--back", "--all"] (saidBack c.start)
+  let ((to, why), (back, whyBack)) ← match c.language.judge with
+    | .run _ => pure (← ask #["ask", c.start, "--to", c.target] saidTo, ← ask #["ask", c.target, "--back", "--all"] (saidIn "reached" [c.start]))
+    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn "uses" (c.target :: c.same.toList)), ← ask #["uses", c.target] (saidIn "uses" [c.start]))
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack }
 
 /-! ### All cases -/
@@ -144,10 +172,11 @@ def Folder.load (f : Folder) (name : String) : IO (Except String Case) := do
 /-- Without its tools no case can be judged. So a missing one is an error, and never a result. -/
 def needTools (mitos : String) (languages : List String) : IO Unit := do
   for (cmd, args) in [("git", #["--version"]), (mitos, #["--help"])] do discard <| Cli.sh cmd args
-  -- The reader for Go is a program in Go, and it is built for each language.
-  if languages.contains "go" then discard <| Cli.sh "go" #["version"]
-  if languages.contains "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
-  if languages.contains "ts" then
+  let has (l : String) := languages.contains l || languages.contains (l ++ "-uses")
+  if has "go" then discard <| Cli.sh "go" #["version"]
+  if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
+  if languages.contains "ts-uses" then discard <| Cli.sh "npm" #["--version"]
+  if has "ts" then
     let v := (← Cli.sh "node" #["--version"]).trimAscii.copy
     let ns := ((v.drop 1).copy.splitOn ".").map fun n => n.toNat?.getD 0
     unless ([22, 18] : List Nat) ≤ ns do throw (.userError s!"this needs Node 22.18 or later, which runs TypeScript, and `node` is {v}")

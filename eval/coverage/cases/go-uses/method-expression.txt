@@ -1,0 +1,14 @@
+== a.go
+package main
+
+type A struct{}
+
+func (A) target() {} // target
+
+func start() func(A) { return A.target }
+
+func main() { start()(A{}) }
+== case
+form: a method of a type as a function
+true: yes
+target: A.target

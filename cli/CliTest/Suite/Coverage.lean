@@ -76,9 +76,11 @@ def coverage : Suite where
       expectEq "to" [saidTo (some 0) "{\"leads\": \"yes\"}", saidTo (some 3) "{\"leads\": \"unknown\"}", saidTo (some 1) "", saidTo none "{\"leads\": \"no\"}",
         saidTo (some 137) "{\"leads\": \"no\"}", saidTo (some 0) "{\"leads\": \"maybe\"}"] [.yes, .unknown, .error, .error, .error, .error]
       let back (names : String) (complete : Bool) := s!"\{\"reached\": [{names}], \"complete\": {complete}}"
-      expectEq "a file" (saidBack "A.lean" (some 0) (back "{\"name\": \"A.lean\"}" true)) .yes
-      expectEq "back" [saidBack "start" (some 0) (back "{\"name\": \"a.start\"}" true), saidBack "start" (some 0) (back "{\"name\": \"a.start2\"}" true),
-        saidBack "start" (some 3) (back "" false), saidBack "start" (some 1) "", saidBack "start" (some 0) "{\"reached\": []}"] [.yes, .no, .unknown, .error, .error]
+      expectEq "a file" (saidIn "reached" ["A.lean"] (some 0) (back "{\"name\": \"A.lean\"}" true)) .yes
+      expectEq "back" [saidIn "reached" ["start"] (some 0) (back "{\"name\": \"a.start\"}" true), saidIn "reached" ["start"] (some 0) (back "{\"name\": \"a.start2\"}" true),
+        saidIn "reached" ["start"] (some 3) (back "" false), saidIn "reached" ["start"] (some 1) "", saidIn "reached" ["start"] (some 0) "{\"reached\": []}"] [.yes, .no, .unknown, .error, .error]
+    group "names" do
+      expectEq "an end" (["a.A.target", "b/A.target", "A.target", "a.BA.target", "a.B.target", "A.target.f"].map (endOf "A.target")) [true, true, true, false, false, false]
     -- The program itself, in a folder of its own.
     let own := c.tmp / "cases" / "go"
     IO.FS.createDirAll own
@@ -95,11 +97,24 @@ def coverage : Suite where
       write "outside" (direct.replace "a.go" "../../outside.go")
       IO.FS.writeBinFile (own / "latin.txt") ⟨#[0x3d, 0x3d, 0x20, 0xe9]⟩
       let r ← call ["run", "--mitos", mitos, "--save", "v"]; r.code? 1
-      r.says ["go/direct                          reached   reached   NEW", "BAD CASE: it is not a text in UTF-8", "BAD CASE: it says `true: no`, but the program printed HIT",
-        "BAD CASE: it says `truth: hand`, but the program printed HIT",
+      r.says ["go/direct                          reached   reached   NEW", "BAD CASE: it is not a text in UTF-8", "BAD CASE: it says `true: no`, but the program shows a way",
+        "BAD CASE: it says `truth: hand`, but the program shows the way",
         "BAD CASE: a file is not below", "WORSE or bad: go/by-hand, go/latin, go/liar, go/outside", "Not saved"]
       expect "nothing is saved" (!(← (c.tmp / "today.tsv").pathExists))
       for n in ["liar", "by-hand", "outside", "latin"] do IO.FS.removeFile (own / s!"{n}.txt")
+    group "a case of mitos uses that shows nothing" do
+      let uses := c.tmp / "cases" / "go-uses"
+      IO.FS.createDirAll uses
+      let text := direct.replace "HIT\") }" "\") } // target"
+      for (name, text) in [("good", text), ("no-mark", direct), ("other-line", text.replace "func main() { start() }" "func main() { start() } // target"),
+          ("no-start", text.replace "func start()" "func (T) start()"), ("broken", text.replace "start() }" "stat() }"), ("not-so", text.replace "true: yes" "true: no")] do
+        IO.FS.writeFile (uses / s!"{name}.txt") text
+      let r ← call ["run", "uses/", "--mitos", mitos]; r.code? 1
+      let line (name why : String) := s!"{name.pushn ' ' (34 - name.length)} {why}"
+      r.says [line "go-uses/good" "reached   reached", line "go-uses/no-mark" "BAD CASE: it needs `// target`", line "go-uses/other-line" "BAD CASE: it needs `// target`",
+        line "go-uses/no-start" "BAD CASE: start is not declared", line "go-uses/broken" "BAD CASE: it does not compile: exit 1: ", "undefined: stat",
+        line "go-uses/not-so" "BAD CASE: it says `true: no`, but the program shows a way"]
+      IO.FS.removeDirAll uses
     group "save, and compare" do
       let r ← call ["run", "--mitos", mitos, "--save", "v 1"]; r.code? 0
       let file := c.tmp / "today.tsv"

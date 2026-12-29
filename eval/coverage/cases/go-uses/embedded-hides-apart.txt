@@ -1,0 +1,18 @@
+== a.go
+package main
+
+type A struct{}
+
+func (A) target() {} // target
+
+type B struct{ A }
+
+func (B) target() {}
+
+func start(b B) { b.target() }
+
+func main() { start(B{}) }
+== case
+form: the method that is hidden
+true: no
+target: A.target
