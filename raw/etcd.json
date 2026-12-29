@@ -1,0 +1,212 @@
+[
+ {
+  "ask": "uses server/storage.BackendQuota.Cost",
+  "truth": "compiler: signature change breaks the interface",
+  "has": [
+   "server/etcdserver/apply.applierV3Capped.Txn",
+   "server/storage.BackendQuota.Available",
+   "server/storage.Quota.Cost",
+   "server/storage.passthroughQuota.Cost"
+  ],
+  "lacks": [],
+  "note": "GAP B1: COMPLETE without server/storage.Quota.Cost and server/storage.passthroughQuota.Cost"
+ },
+ {
+  "ask": "uses tools/etcd-dump-logs.passIRRLeaseCheckpoint",
+  "truth": "go/types, rename proved; siblings read in the code",
+  "has": [
+   "tools/etcd-dump-logs.evaluateEntrytypeFlag",
+   "tools/etcd-dump-logs.listEntriesType",
+   "tools/etcd-dump-logs.passIRRPut",
+   "tools/etcd-dump-logs.passIRRTxn"
+  ],
+  "lacks": [],
+  "note": "GAP B2: COMPLETE without passIRRPut, passIRRTxn and the other functions of the same local map"
+ },
+ {
+  "ask": "uses etcdutl/etcdutl.printPB",
+  "truth": "go/types, rename proved; holders read by hand",
+  "has": [
+   "etcdutl/etcdutl.newPBPrinter",
+   "etcdutl/etcdutl.newJSONPrinter",
+   "etcdutl/etcdutl.jsonPrinter.DBStatus",
+   "etcdutl/etcdutl.jsonPrinter.DBHashKV",
+   "etcdutl/etcdutl.printerUnsupported.DBStatus",
+   "etcdutl/etcdutl.printerUnsupported.DBHashKV",
+   "etcdutl/etcdutl.printJSON",
+   "etcdutl/etcdutl.printerRPC.p",
+   "etcdutl/etcdutl.newPrinterUnsupported.func1"
+  ],
+  "lacks": [],
+  "note": "no gap, COMPLETE"
+ },
+ {
+  "ask": "uses server/storage/backend.batchTx.commit",
+  "truth": "go/types, rename proved",
+  "has": [
+   "server/storage/backend.batchTx.Unlock",
+   "server/storage/backend.batchTx.Commit",
+   "server/storage/backend.batchTx.CommitAndStop",
+   "server/storage/backend.batchTxBuffered.unsafeCommit"
+  ],
+  "lacks": [],
+  "note": "no gap, COMPLETE. The bare name commit gives grep 30 wrong users"
+ },
+ {
+  "ask": "uses server/proxy/grpcproxy.withClientAuthToken",
+  "truth": "go/types, rename proved",
+  "has": [
+   "server/proxy/grpcproxy.maintenanceProxy.Snapshot",
+   "server/proxy/grpcproxy.newWatchBroadcast"
+  ],
+  "lacks": [],
+  "note": "no gap, COMPLETE"
+ },
+ {
+  "ask": "uses pkg/traceutil.Trace.StartSubTrace",
+  "truth": "go/types, rename proved",
+  "has": [
+   "server/etcdserver/txn.executeTxn"
+  ],
+  "lacks": [],
+  "note": "no gap, COMPLETE, the user is in another module"
+ },
+ {
+  "ask": "uses client/v3.WithCreatedNotify",
+  "truth": "go/types, rename proved",
+  "has": [
+   "cache.Cache.watchEvents",
+   "server/proxy/grpcproxy.checkProxyHealth",
+   "server/proxy/grpcproxy.leader.recvLoop",
+   "server/proxy/grpcproxy.newWatchBroadcast",
+   "tools/etcd-dump-metrics.write"
+  ],
+  "lacks": [],
+  "note": "no product gap. OPEN for a real reason: 10 users in tests, not read. All 5 product users are in other modules"
+ },
+ {
+  "ask": "uses server/embed.Etcd.Close",
+  "truth": "go/types, rename proved; holder read by hand",
+  "has": [
+   "server/embed.StartEtcd",
+   "server/etcdmain.startEtcd",
+   "tools/etcd-dump-metrics.main",
+   "pkg/osutil.RegisterInterruptHandler",
+   "pkg/osutil.HandleInterrupts"
+  ],
+  "lacks": [],
+  "note": "no product gap. OPEN for a real reason: 12 or more users in tests"
+ },
+ {
+  "ask": "uses tests/robustness/failpoint.memberDowngradeUpgrade.Name",
+  "truth": "go/types, rename proved",
+  "has": [
+   "tests/robustness/failpoint.Validate",
+   "tests/robustness/failpoint.Inject",
+   "tests/robustness/failpoint.goPanicFailpoint.Inject",
+   "tests/robustness/failpoint.killAndGofailSleep.Inject",
+   "tests/robustness/failpoint.gofailSleepAndDeactivate.Inject"
+  ],
+  "lacks": [],
+  "note": "no product gap. gopls lacks the last 3. OPEN: 1 user in a test"
+ },
+ {
+  "ask": "uses client/pkg/types.URLs.String",
+  "truth": "go/types, rename proved; extra users read by hand",
+  "has": [
+   "server/etcdmain.startEtcdOrProxyV2"
+  ],
+  "lacks": [
+   "server/config.ServerConfig.VerifyBootstrap",
+   "server/config.ServerConfig.VerifyJoinExisting",
+   "server/etcdserver/api/etcdhttp.serveVars",
+   "server/etcdserver.bootstrapNewClusterNoWAL"
+  ],
+  "note": "TOO WIDE (B5): the 4 names in lacks are listed. OPEN: 1 user in a test"
+ },
+ {
+  "ask": "ask etcdutl.main --to server/storage/mvcc.BytesToBucketKey",
+  "truth": "YES: etcdutl hashkv panics there, registered in etcdutl.init",
+  "has": [
+   "YES"
+  ],
+  "lacks": [
+   "NO"
+  ],
+  "note": "GAP B3, known cause #1862: mitos says NO"
+ },
+ {
+  "ask": "ask pkg/schedule.fifo.run --to server/etcdserver/txn.sortRangeResults",
+  "truth": "YES: real stack trace, 22 frames",
+  "has": [
+   "YES",
+   "pkg/schedule.fifo.executeJob",
+   "server/etcdserver.EtcdServer.applyAll"
+  ],
+  "lacks": [
+   "client/v3/concurrency.lockerMutex.Lock"
+  ],
+  "note": "B4: YES is right, but the way goes through client/v3/concurrency.lockerMutex.Lock and not through applyAll"
+ },
+ {
+  "ask": "ask pkg/schedule.fifo.WaitFinish --to server/etcdserver/txn.Range",
+  "truth": "NO: it only locks a sync.Mutex and waits (code)",
+  "has": [
+   "NO"
+  ],
+  "lacks": [
+   "YES"
+  ],
+  "note": "B4, TOO WIDE: mitos says YES in 13 steps"
+ },
+ {
+  "ask": "ask client/v3.lessor.KeepAlive --to server/lease/leasehttp.RenewHTTP",
+  "truth": "YES: read in the code, stream over gRPC",
+  "has": [
+   "YES",
+   "client/v3.lessor.resetRecv",
+   "server/etcdserver/api/v3rpc.LeaseServer.leaseKeepAlive",
+   "server/etcdserver.EtcdServer.LeaseRenew"
+  ],
+  "lacks": [],
+  "note": "no gap"
+ },
+ {
+  "ask": "ask client/v3.authClient.UserAdd --to server/auth.authStore.CheckPassword",
+  "truth": "NO: read in the code, only Authenticate checks a password",
+  "has": [
+   "NO"
+  ],
+  "lacks": [
+   "YES"
+  ],
+  "note": "no gap. The near miss client/v3.authClient.Authenticate is YES"
+ },
+ {
+  "ask": "ask client/v3.lessor.Grant --to server/lease.lessor.Grant",
+  "truth": "a run gets there through the raft log, no chain of calls does",
+  "has": [
+   "NO"
+  ],
+  "lacks": [],
+  "note": "documented limit: a log is not followed. The answer says so in its third line"
+ },
+ {
+  "ask": "ask server/lease/leasehttp.RenewHTTP --back --all",
+  "truth": "sample read in the code",
+  "has": [
+   "server/etcdserver.EtcdServer.LeaseRenew",
+   "server/etcdserver/api/v3rpc.LeaseServer.leaseKeepAlive",
+   "client/v3.lessor.KeepAlive",
+   "client/v3.lessor.KeepAliveOnce",
+   "etcdctl/ctlv3/command.leaseKeepAliveCommandFunc",
+   "client/v3/concurrency.NewSession",
+   "etcdctl.main"
+  ],
+  "lacks": [
+   "client/v3.lessor.Revoke",
+   "server/etcdserver.EtcdServer.LeaseRevoke"
+  ],
+  "note": "GAP B3 (#1862): COMPLETE without etcdctl.main, the list ends at etcdctl/ctlv3.init. The rest of the sample is there, 374 names"
+ }
+]

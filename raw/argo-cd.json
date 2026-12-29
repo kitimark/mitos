@@ -1,0 +1,259 @@
+[
+ {
+  "ask": "mitos uses gitops-engine/pkg/health.getAPIServiceHealth",
+  "truth": [
+   "gitops-engine/pkg/health.GetHealthCheckFunc",
+   "gitops-engine/pkg/health.GetResourceHealth",
+   "gitops-engine/pkg/health.getArgoWorkflowHealth",
+   "gitops-engine/pkg/health.getDaemonSetHealth",
+   "gitops-engine/pkg/health.getDeploymentHealth",
+   "gitops-engine/pkg/health.getHPAHealth",
+   "gitops-engine/pkg/health.getIngressHealth",
+   "gitops-engine/pkg/health.getJobHealth",
+   "gitops-engine/pkg/health.getPVCHealth",
+   "gitops-engine/pkg/health.getPodHealth",
+   "gitops-engine/pkg/health.getReplicaSetHealth",
+   "gitops-engine/pkg/health.getServiceHealth",
+   "gitops-engine/pkg/health.getStatefulSetHealth"
+  ],
+  "has": [
+   "gitops-engine/pkg/health.GetHealthCheckFunc",
+   "gitops-engine/pkg/health.GetResourceHealth"
+  ],
+  "lacks": [
+   "gitops-engine/pkg/health.getArgoWorkflowHealth",
+   "gitops-engine/pkg/health.getDaemonSetHealth",
+   "gitops-engine/pkg/health.getDeploymentHealth",
+   "gitops-engine/pkg/health.getHPAHealth",
+   "gitops-engine/pkg/health.getIngressHealth",
+   "gitops-engine/pkg/health.getJobHealth",
+   "gitops-engine/pkg/health.getPVCHealth",
+   "gitops-engine/pkg/health.getPodHealth",
+   "gitops-engine/pkg/health.getReplicaSetHealth",
+   "gitops-engine/pkg/health.getServiceHealth",
+   "gitops-engine/pkg/health.getStatefulSetHealth",
+   "gitops-engine/pkg/health/health_test.go:TestGetArgoWorkflowHealth"
+  ],
+  "note": "CRITICAL: mitos says COMPLETE. 12 functions are returned by GetHealthCheckFunc"
+ },
+ {
+  "ask": "mitos uses reposerver/repository.directoryPermissionInitializer",
+  "truth": [
+   "reposerver/repository.NewService",
+   "reposerver/repository.Service.Init",
+   "reposerver/repository.Service.checkoutRevision",
+   "reposerver/repository.Service.gitRepoInitializer"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "reposerver/repository/repository_test.go:TestDirectoryPermissionInitializer",
+   "reposerver/repository/repository_test.go:TestFindCommitWithTrailer",
+   "reposerver/repository/repository_test.go:TestHasPathChanges",
+   "reposerver/repository/repository_test.go:TestUpdateRevisionForPaths_ConcurrentColdCache",
+   "reposerver/repository/repository_test.go:TestUpdateRevisionForPaths_UnfetchableSyncedRevision",
+   "reposerver/repository/repository_test.go:newServiceWithOpt"
+  ],
+  "note": "through the field gitRepoInitializer; OPEN is right"
+ },
+ {
+  "ask": "mitos uses util/rbac.globMatchFunc",
+  "truth": [
+   "util/rbac.Enforcer.tryGetCasbinEnforcer",
+   "util/rbac.ValidatePolicy",
+   "util/rbac.newEnforcerSafe",
+   "util/rbac.newEnforcerSafe(matchFunction)"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "util/rbac/rbac_test.go:TestCaseInsensitiveSubjects",
+   "util/rbac/rbac_test.go:TestGlobMatchFunc"
+  ],
+  "note": "through a parameter; OPEN is right"
+ },
+ {
+  "ask": "mitos uses util/git.NewClientExt",
+  "truth": [
+   "commitserver/commit.repoClientFactory.NewClient",
+   "reposerver/repository.NewService",
+   "reposerver/repository.Service.newClient",
+   "reposerver/repository.Service.newGitClient",
+   "util/git.TestRepo"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "103 test places: 99 direct, 4 through the field, such as commitserver/commit/addnote_race_test.go:getClientForClone and reposerver/repository/repository_test.go:newServiceWithOpt"
+  ],
+  "note": "OPEN is right. This entry gives the test gaps as a count, not name by name"
+ },
+ {
+  "ask": "mitos uses pkg/apis/application/v1alpha1.Cluster.RawRestConfig",
+  "truth": [
+   "cmd/argocd/commands/admin.NewClusterConfig",
+   "controller.appStateManager.SyncAppState",
+   "controller.appStateManager.getServerSideDiffDryRunApplier",
+   "server/application.Server.ServerSideDiff",
+   "server/application.terminalHandler.getApplicationClusterRawConfig"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "pkg/apis/application/v1alpha1/cluster_ca_test.go:TestCluster_DefaultCABundle_CATrust",
+   "pkg/apis/application/v1alpha1/cluster_ca_test.go:TestCluster_RawRestConfig_ExecProviderClusterInfoWithSystemRoots",
+   "pkg/apis/application/v1alpha1/cluster_ca_test.go:TestCluster_RESTConfig_SharesDefaultCABundlePool",
+   "pkg/apis/application/v1alpha1/types_test.go:TestClusterRESTConfigsApplyK8sRequestTimeoutWithTransportWrapper",
+   "pkg/apis/application/v1alpha1/types_test.go:TestClusterRawRestConfigFakeInClusterKubeconfig",
+   "pkg/apis/application/v1alpha1/types_test.go:TestClusterRawRestConfigFakeInClusterMissingKubeconfig",
+   "pkg/apis/application/v1alpha1/types_test.go:TestCluster_RESTConfig_DefaultCABundle",
+   "pkg/apis/application/v1alpha1/types_test.go:TestCluster_RESTConfig_QPSAndBurst",
+   "util/db/cluster_test.go:TestGetCluster_DefaultCABundle"
+  ],
+  "note": "OPEN is right. A map in cluster_ca_test.go:131 joins it with RESTConfig, so 7 product callers of RESTConfig follow only through that test"
+ },
+ {
+  "ask": "mitos uses gitops-engine/pkg/cache.jsonSerializer.unmarshal",
+  "truth": [
+   "gitops-engine/pkg/cache.deserializeManifestObject",
+   "gitops-engine/pkg/cache.jsoniterSerializer.unmarshal",
+   "gitops-engine/pkg/cache.manifestSerializer.unmarshal",
+   "gitops-engine/pkg/cache.msgpackSerializer.unmarshal"
+  ],
+  "has": "=truth",
+  "lacks": [],
+  "note": "needless OPEN: only assets/swagger.json has the word"
+ },
+ {
+  "ask": "mitos uses gitops-engine/pkg/utils/tracing.LoggingTracer.StartSpan",
+  "truth": [
+   "gitops-engine/pkg/utils/kube.KubectlCmd.ConvertToVersion",
+   "gitops-engine/pkg/utils/kube.KubectlCmd.CreateResource",
+   "gitops-engine/pkg/utils/kube.KubectlCmd.DeleteResource",
+   "gitops-engine/pkg/utils/kube.KubectlCmd.GetAPIResources",
+   "gitops-engine/pkg/utils/kube.KubectlCmd.GetResource",
+   "gitops-engine/pkg/utils/kube.KubectlCmd.GetServerVersion",
+   "gitops-engine/pkg/utils/kube.KubectlCmd.PatchResource",
+   "gitops-engine/pkg/utils/kube.kubectlResourceOperations.ApplyResource",
+   "gitops-engine/pkg/utils/kube.kubectlResourceOperations.CreateResource",
+   "gitops-engine/pkg/utils/kube.kubectlResourceOperations.ReplaceResource",
+   "gitops-engine/pkg/utils/kube.kubectlResourceOperations.UpdateResource",
+   "gitops-engine/pkg/utils/kube.kubectlResourceOperations.rbacReconcile",
+   "gitops-engine/pkg/utils/tracing.NopTracer.StartSpan",
+   "gitops-engine/pkg/utils/tracing.Tracer.StartSpan",
+   "util/exec.RunWithExecRunOpts"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "gitops-engine/pkg/utils/tracing/logging_test.go:TestLoggingTracer"
+  ],
+  "note": "gopls misses util/exec.RunWithExecRunOpts (other module)"
+ },
+ {
+  "ask": "mitos uses server/broadcast.Broadcaster.Subscribe",
+  "truth": [
+   "server/application.Server.Get",
+   "server/application.Server.Watch",
+   "server/applicationset.Server.Watch",
+   "server/broadcast.Handler.Subscribe",
+   "server/broadcast/mocks.Broadcaster.Subscribe"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "server/broadcast/broadcaster_test.go:TestBroadcasterHandler_ReceiveEvents",
+   "server/broadcast/broadcaster_test.go:TestBroadcasterHandler_SubscribeUnsubscribe"
+  ],
+  "note": "OPEN is right. mitos also lists server/broadcast/mocks.Broadcaster_Expecter.Subscribe as same signature, which is not needed (bug 5)"
+ },
+ {
+  "ask": "mitos uses util/helm.Creds.GetCAPath",
+  "truth": [
+   "util/helm.AzureWorkloadIdentityCreds.GetCAPath",
+   "util/helm.Cmd.Fetch",
+   "util/helm.Cmd.PullOCI",
+   "util/helm.Cmd.RegistryLogin",
+   "util/helm.Cmd.RepoAdd",
+   "util/helm.HelmCreds.GetCAPath",
+   "util/helm.newTLSConfig"
+  ],
+  "has": "=truth",
+  "lacks": [],
+  "note": "COMPLETE and right; an interface with 2 types"
+ },
+ {
+  "ask": "mitos uses server/certificate.Server.DeleteCertificate",
+  "truth": [
+   "certificate.CertificateService/DeleteCertificate",
+   "pkg/apiclient/certificate.CertificateServiceServer.DeleteCertificate",
+   "pkg/apiclient/certificate.UnimplementedCertificateServiceServer.DeleteCertificate",
+   "pkg/apiclient/certificate._CertificateService_DeleteCertificate_Handler",
+   "pkg/apiclient/certificate._CertificateService_DeleteCertificate_Handler.func1",
+   "pkg/apiclient/certificate.local_request_CertificateService_DeleteCertificate_0"
+  ],
+  "has": "=truth",
+  "lacks": [],
+  "note": "COMPLETE and right; the gRPC operation is listed as a user"
+ },
+ {
+  "ask": "mitos uses gitops-engine/pkg/utils/kube/kubemeta.GetResourceKey",
+  "truth": [
+   "controller.ApplicationController.getResourceTree",
+   "gitops-engine/pkg/sync.groupDiffResults"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "gitops-engine/pkg/utils/kube/kubemeta/kube_test.go:TestKube",
+   "gitops-engine/pkg/utils/kube/kubemeta/kube_test.go:TestKube_toleratesWhatV1Tolerated"
+  ],
+  "note": "OPEN is right. gopls misses getResourceTree (other module); grep lists 23 wrong users"
+ },
+ {
+  "ask": "mitos uses reposerver/apiclient.RepoServerAppDetailsQuery.GetValuesFileSchemes",
+  "truth": [
+   "reposerver/repository.Service.populateHelmAppDetails"
+  ],
+  "has": "=truth",
+  "lacks": [],
+  "note": "needless OPEN: the method's own file counts as unread (bug 4)"
+ },
+ {
+  "ask": "mitos uses gitops-engine/pkg/diff.WithServerSideDiff",
+  "truth": [
+   "util/argo/diff.StateDiffs"
+  ],
+  "has": "=truth",
+  "lacks": [
+   "gitops-engine/pkg/diff/diff_test.go:TestDiffServerSideApplyAnnotation"
+  ],
+  "note": "OPEN is right. gopls finds no product user (other module)"
+ },
+ {
+  "ask": "mitos uses util/cache.redisCache.marshal",
+  "truth": [
+   "util/cache.redisCache.Set"
+  ],
+  "has": "=truth",
+  "lacks": [],
+  "note": "needless OPEN: only assets/swagger.json has the word"
+ },
+ {
+  "ask": "mitos uses util/cache.CacheClient.Delete",
+  "truth": [
+   "cmd/argocd/commands/headless.forwardCacheClient.Delete",
+   "util/cache.InMemoryCache.Delete",
+   "util/cache.redisCache.Delete",
+   "util/cache.twoLevelClient.Delete",
+   "util/cache/mocks.MockCacheClient.Delete",
+   "util/cache.Cache.SetItem",
+   "util/cache.twoLevelClient.Set",
+   "util/cache.twoLevelClient.InvalidateLocal",
+   "util/oidc.ClientApp.HandleCallback"
+  ],
+  "has": "=truth",
+  "lacks": [],
+  "note": "not from the sample. OPEN, since 48 other files have the word Delete. Its tests were not checked"
+ },
+ {
+  "ask": "mitos ask controller/hydrator.Hydrator.advanceHydratorNote --to commitserver/commit.IsHydrated --use grpc",
+  "truth": "YES",
+  "has": "YES in 5 steps, through CommitService/AdvanceHydratorNote",
+  "lacks": [],
+  "note": "near miss: --to commitserver/commit.WriteForPaths is NO in truth and in mitos"
+ }
+]
