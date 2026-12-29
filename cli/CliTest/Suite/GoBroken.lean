@@ -206,6 +206,10 @@ def files : List (String × String) := [
   ("lend/lend.go", "package lend\nimport (\n\t\"example.test/m/goods\"\n\t\"fmt\"\n\t\"net/http\"\n\t\"sort\"\n)\n// break\n" ++
     "func (Loan) Error() string { return \"\" }\nfunc Lend(h http.Handler) { sort.Sort(goods.List{}); fmt.Sprint(goods.Text{}); http.ListenAndServe(\"\", h) }\n"),
   ("take/take.go", "package take\nimport (\n\t\"example.test/m/lend\"\n\t\"fmt\"\n)\nfunc Take() { fmt.Sprint(lend.Loan{}) }\n"),
+  -- Without `mold`, Go says that `Shut` fits every interface, also those with methods that it does not have.
+  ("mold/mold.go", "package mold\ntype Mold struct{}\nfunc Cast() {}\n"),
+  ("shut/shut.go", "package shut\nimport (\n\t\"example.test/m/mold\"\n\t\"fmt\"\n)\ntype Shut mold.Mold\nfunc (*Shut) Close() error { return nil }\n" ++
+    "func Show(s *Shut) { mold.Cast(); fmt.Sprint(s) }\n"),
   -- Nothing here has to do with any of them.
   ("well/well.go", "package well\nimport \"google.golang.org/grpc\"\ntype quiet interface { Rest() }\ntype Bed struct{}\nfunc (Bed) Rest() { sleep() }\n" ++
     "func sleep() {}\nfunc Well(q quiet) { q.Rest(); sleep() }\nfunc Tell(c *grpc.ClientConn) { c.Invoke(nil, \"/m.Other/Hear\") }\n")]
@@ -299,6 +303,10 @@ def cases : List Case := [
       (("uses", "both.Both", "old.Old.Stop"), "what example.test/m/both "),
       (("can-be", "api.Runner.Run", "old.Old.Run"), "every name -> every name")]
     deleted := some "old", open_ := true, wide := true },
+  { name := "a type that is made from one that is not there"
+    edit := (·.remove "mold")
+    want := [(("uses", "shut.Show", "mold.Cast"), "what example.test/m/shut ")]
+    deleted := some "mold", open_ := true, wide := true },
   { name := "generated code that nobody has made yet"
     edit := (·.remove "pb")
     want := [(("serves", "handler.Status.Check", "m.Status/Check"), "every name -> every name")]
