@@ -118,6 +118,10 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   The code of a method that replaces one is not the same: `Own.get` leads to `Base.get` only by `super.get()`. But to the type checker of
   TypeScript a `Base` can stand where an `Own` is asked for, if both have the same members. So who calls `own.get()` gets a link to both, unless
   the value is known, as in `new Own().get()` and `this.get()`.
+- **What the language calls** has no name in the code. The reader for TypeScript leads from `for … of`, `...list`, `[a] = list` and `yield*` to
+  `[Symbol.iterator]` and `next`, and from a template, `+`, `<` and the like to `toString`, `valueOf` and `[Symbol.toPrimitive]`. So it does for `then`,
+  `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, and for what a library gets. Only such members of the repository count. Where nothing is
+  known of the value, it is a hole to them.
 - **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
   `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
   object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
@@ -153,7 +157,7 @@ it. Today these are:
 
 - **Go:** when a library calls what it was given, such as a handler. A library that looks for an interface of another library. What the
   library of protobuf does with a message. A method that is called by a name through `reflect`, tests, and code for another system.
-- **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A function that a library returns and that the
+- **TypeScript:** a function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
 - **Lean:** a changed option in a lakefile, and a name that a tactic puts together from parts of words.

@@ -118,7 +118,8 @@ export class Program {
   behind(s: ts.Symbol): ts.Symbol { return s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s; }
 
   meaning(id: ts.Node): Meaning {
-    const here = ts.isShorthandPropertyAssignment(id.parent)
+    // In `({ f = g } = x)` only `f` is the short name, and `g` is an expression.
+    const here = ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id
       ? this.checker.getShorthandAssignmentValueSymbol(id.parent)
       : this.checker.getSymbolAtLocation(id);
     const symbol = here && this.behind(here);
