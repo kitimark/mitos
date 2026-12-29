@@ -16,7 +16,8 @@ def Walked.into (w : Walked) : Std.HashMap State Hop :=
   w.answer.marks.fold (init := ∅) fun m t k => (k.parent.map fun (s, l) => (⟨s, l, t⟩ : Hop)).elim m (m.insert t)
 
 /-- Reached states without the start, nearest first. -/
-def Walked.reached (w : Walked) : List State := (w.answer.nearest.map (·.1)).filter (· != w.start)
+def Walked.reached (w : Walked) : List State :=
+  (w.answer.nearest.map (·.1)).filter fun s => s != w.start && w.within s.name
 
 /-- The nearest of `shown` whose ways fit into `room` lines, at least one, and the others. -/
 private def nearest (ways : List (State × List State)) (room : Nat) : List State × List State := Id.run do
@@ -41,7 +42,7 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length p
   let rest := (unique (rest.map whole)).filter fun s => s != own && s != start
   let size := s!"{start.point} {start.name} " ++ (if w.back then "is reached by " else "reaches ") ++
-    (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ "."
+    (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ (if w.folder == "" then "." else s!" in {w.folder}.")
   let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n then [s!"  … and {xs.length - n} more (--all)"] else []
   let seen (h : Hop) := s!"{h.after.name}  {h.link.at_}"
   -- The ways to what is shown have most of their steps in common, so they are printed as one tree.
@@ -79,9 +80,14 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let kind (s : State) := if kinds.length > 1 then s.point ++ " " else ""
   let all := limit > 1000
   let list := if shown.isEmpty || w.back || all then
-      let left := limit - min limit direct.length
-      cut limit (direct.map fun s => s!"  {kind s}{s.name}  " ++
-        (first[s]?).elim "" fun h => code.use start.name h.after.name h.link.place) ++
+      let left := if all then limit else if direct.length ≥ limit then 0 else max 3 (5 - direct.length)
+      -- Each direct use is there. After the first ones it is its name and its line. If there are many, a line of code is only
+      -- worth its place if the use is in it.
+      let line (h : Hop) := let p := code.place start.name h.after.name h.link.place
+        if direct.length > limit && !all && code.spans.contains h.after.name && !(code.line p).any (hasWord (lastPart start.name)) then p.text
+        else code.use start.name h.after.name h.link.place
+      ((direct.take limit).map fun s => s!"  {kind s}{s.name}  " ++ (first[s]?).elim "" line) ++
+      cut 100 (perFile ((direct.drop limit).map fun s => (kind s ++ s.name, (first[s]?).elim ⟨"", 0⟩ fun h => code.place start.name h.after.name h.link.place))) ++
       if through.isEmpty then [] else if left == 0 then [s!"Through them, {through.length} more (--all)."] else
         s!"Through them, {through.length} more:" :: cut left (through.map fun s => s!"  {kind s}{(into[s]?).elim s.name seen}")
     else []

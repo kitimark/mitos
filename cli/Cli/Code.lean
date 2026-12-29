@@ -1,6 +1,7 @@
 module
 
 public import Cli.Wired
+meta import Cli.Found
 
 public section
 
@@ -37,9 +38,9 @@ def Code.whole (c : Code) (name : String) : String := Id.run do
     n := o
   return n
 
-def short (line : String) : String :=
+def short (line : String) (most : Nat := 140) : String :=
   let l := line.trimAscii.copy
-  if l.length > 140 then (l.take 140).copy ++ " …" else l
+  if l.length > most then (l.take most).copy ++ " …" else l
 
 def Code.line (c : Code) (p : Place) : Option String := do
   let l := short (← (← c.files[p.path]?)[p.line - 1]?)
@@ -60,6 +61,12 @@ def hasWord (word line : String) : Bool :=
 #guard !hasWord "cut" "shortcut cuts cut'"
 #guard hasWord "cut" "cuts cut"
 
+/-- Whether a line has one of the words, and is no comment to its end as Go and TypeScript write it. -/
+def mentions (words : List String) (line : String) : Bool :=
+  words.any (hasWord · line) && !(line.trimAscii.copy.startsWith "//" && !line.trimAscii.copy.startsWith "//go:")
+
+#guard mentions ["cut"] "cut() // it" && !mentions ["cut"] "\t// cut" && mentions ["cut"] "//go:linkname cut x.y"
+
 /-- The lines of a declaration without its comment, and the number of the first. -/
 private def Code.lines (c : Code) (s : Span) : List (String × Nat) :=
   let all := (((c.files[s.file]?).getD #[]).extract (s.first - 1) s.last).toList.zipIdx s.first
@@ -78,17 +85,29 @@ def Code.head (c : Code) (name : String) (room : Nat := 8) : List String := Id.r
     if says && (l.trimAscii.copy.endsWith ":= by" || l.trimAscii.copy.endsWith ":=") then return out.toList
   return out.toList ++ if lines.length ≥ out.size then [s!"    … {lines.length + 1 - out.size} more lines"] else []
 
-/-- Where `user` uses `name`, with the line. The compiled files do not always say more than the declaration. Then it is
-the first line of it that has the word, or its head. -/
-def Code.use (c : Code) (name user : String) (p : Place) (gap : String := "\n      ") : String :=
+/-- Where `user` uses `name`. The compiled files do not always say more than the declaration. Then it is the first line of
+it that has the word, or its head. -/
+def Code.place (c : Code) (name user : String) (p : Place) : Place :=
   let better := do
     let s ← c.spans[user]?
     guard (s.file == p.path && s.first == p.line)
     let lines := c.lines s
     let (_, n) ← (lines.find? fun (l : String × Nat) => hasWord (lastPart name) l.1) <|> lines.head?
     return ({ p with line := n } : Place)
-  let p := better.getD p
+  better.getD p
+
+/-- The same with the line of code. -/
+def Code.use (c : Code) (name user : String) (p : Place) (gap : String := "\n      ") : String :=
+  let p := c.place name user p
   p.text ++ (c.line p).elim "" (gap ++ ·)
+
+/-- Uses with less text: each file once, with the names and the lines in it. -/
+def perFile (rows : List (String × Place)) : List String :=
+  (unique (rows.map (·.2.path))).map fun f =>
+    let own := (rows.filter (·.2.path == f)).mergeSort fun a b => a.2.line ≤ b.2.line
+    s!"  {if f == "" then "(no file)" else f}: " ++ ", ".intercalate (own.map fun (n, p) => if n == f || n == "" then toString p.line else if p.line == 0 then n else s!"{n}:{p.line}")
+
+#guard perFile [("A.b", ⟨"x", 7⟩), ("c", ⟨"y", 0⟩), ("A.a", ⟨"x", 3⟩), ("x", ⟨"x", 9⟩)] == ["  x: A.a:3, A.b:7, 9", "  y: c"]
 
 private def text? (root file : String) : IO (Option String) := (some <$> IO.FS.readFile s!"{root}/{file}") <|> pure none
 
@@ -101,9 +120,9 @@ def codeOf (root : String) (spans : List Span) (files : List String) : IO Code :
       if built[f]?.all (· == textHash t) then out := out.insert f (t.splitOn "\n").toArray
   return { files := out, spans := .ofList (spans.map fun s => (s.name, s)) }
 
-/-- Lines that have the word, in the files that open the answer. Of a declaration that Lean compiled it is known what it
+/-- Lines that have one of the words, in the files that open the answer. Of a declaration that Lean compiled it is known what it
 uses, so in such a file only the lines between the declarations count. -/
-private def Code.found (c : Code) (root word : String) (files : List String) (shown : Std.HashSet Place) : IO Code := do
+def Code.found (c : Code) (root : String) (words : List String) (files : List String) (shown : Std.HashSet Place) : IO Code := do
   let inside := c.spans.fold (init := (∅ : Std.HashMap String (List Span))) fun m _ s => m.insert s.file (s :: m.getD s.file [])
   let mut out := #[]
   let mut any := false
@@ -113,7 +132,7 @@ private def Code.found (c : Code) (root word : String) (files : List String) (sh
     any := true
     let spans := (inside.getD f []).filter (·.of == textHash t)
     for (l, i) in (t.splitOn "\n").zipIdx 1 do
-      if hasWord word l && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then
+      if mentions words l && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then
         out := out.push (⟨f, i⟩, short l)
   return { c with text := if any then some out.toList else none }
 
@@ -124,6 +143,6 @@ def Wired.code (w : Wired) (root : String) (a : Walked) : IO Code := do
   let c ← codeOf root w.spans (own.toList ++ places.map (·.path))
   if !a.back then return c
   let blind := (a.answer.holes.filterMap (·.src.name?)).eraseDups
-  c.found root (lastPart a.start.name) blind (.ofList places)
+  c.found root [lastPart a.start.name] blind (.ofList places)
 
 end Cli
