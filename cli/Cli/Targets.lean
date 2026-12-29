@@ -109,6 +109,8 @@ def target (ps : List Package) (files : List String) (has : FileSet) (g : Goal) 
       -- Lake looks in the package first, and then in those that it requires.
       let qs := closure ps p.dir
       let foreign := qs.any (·.outside)
+      -- What comes before each module, also before one of another package that is imported.
+      let extra := qs.flatMap fun q => q.extra.map (q.dir, ·)
       let package (q name : String) : Build × List Goal := match named? qs p q with
         | some q => ({}, [(q.dir, if name == "" then "@default" else name)])
         -- A package from outside the repository has no file here that can change.
@@ -119,25 +121,25 @@ def target (ps : List Package) (files : List String) (has : FileSet) (g : Goal) 
         | [q, rest] => package q rest
         | _ => ({ unknown := [raw] }, [])
       else if let some (q, t) := qs.findSome? fun q => (q.targets.find? (·.name == name)).map (q, ·) then
-        ({ roots := t.globs.flatMap (globFiles files has t.src) }, t.needs.map (q.dir, ·))
+        ({ roots := t.globs.flatMap (globFiles files has t.src) }, t.needs.map (q.dir, ·) ++ extra)
       else if let some i := (qs.flatMap (·.inputs)).find? (·.1 == name) then ({ reads := [i.2] }, [])
       else if name.startsWith "+" then
         let fs := modulesOf qs has (name.drop 1).copy
-        ({ roots := fs, unknown := if fs.isEmpty && !foreign then [raw] else [] }, [])
+        ({ roots := fs, unknown := if fs.isEmpty && !foreign then [raw] else [] }, extra)
       -- The path of a source, from the root or, after a `cd`, from the package.
       else if let fs@(_ :: _) := if name.endsWith ".lean" then ([join p.dir name, clean name].eraseDups).filter has.contains else [] then
-        ({ roots := fs }, [])
+        ({ roots := fs }, extra)
       else match name.splitOn "/" with
         | [q, rest] => package q rest
         | _ =>
           if name != "" && (named? qs p name).isSome then package name "" else
           -- `lake build Some.Module` names a module without a sign.
           let fs := modulesOf qs has name
-          (if fs.isEmpty then { unknown := [name] } else { roots := fs }, [])
+          (if fs.isEmpty then { unknown := [name] } else { roots := fs }, extra)
 
 /-- Follow the names of targets. -/
 def buildOf (ps : List Package) (files : List String) (has : FileSet) (p : Package) (names : List String) : Build :=
-  let size := (ps.map fun p => 4 + p.defaults.length + (p.targets.map fun t => 1 + t.needs.length).sum).sum
+  let size := (ps.map fun p => 4 + p.defaults.length + p.extra.length * (1 + ps.length) + (p.targets.map fun t => 1 + t.needs.length).sum).sum
   match reachAll (fun g => (target ps files has g).2) (names.length + 8 * size * (1 + ps.length)) (names.map (p.dir, ·)) [] with
   | some gs => gs.foldl (init := {}) fun b g => b.add (target ps files has g).1
   | none => { unknown := ["more targets than can be followed"] }

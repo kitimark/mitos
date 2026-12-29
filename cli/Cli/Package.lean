@@ -35,6 +35,8 @@ structure Package where
   targets : List Target := []
   /-- Names of input files and folders, with the pattern of the files that they stand for. -/
   inputs : List (String × String) := []
+  /-- `extraDepTargets`: what Lake builds before any module of it. -/
+  extra : List String := []
   defaults : List String := []
   testDriver : Option String := none
   lintDriver : Option String := none
@@ -48,11 +50,16 @@ def plain (s : String) : String := (s.replace "«" "").replace "»" ""
 
 def Package.ofToml (dir : String) (t : Table) : Except String Package := do
   let src := join dir ((← strictText? t `srcDir).getD "")
+  let lists (x : Table) (ks : List Lean.Name) : Except String (List String) := return (← ks.mapM fun k => return (← strictTexts? x k).getD []).flatten
+  -- Lake builds these for a program. A plain build of a library does not link.
+  let linked := [`moreLinkObjs, `moreLinkLibs]
+  let links ← lists t linked
   let target (lib : Bool) (x : Table) : Except String Target := do
     let name := plain ((← strictText? x `name).getD "")
     let roots ← if lib then (·.getD [name]) <$> strictTexts? x `roots else (fun r => [r.getD name]) <$> strictText? x `root
     let globs ← if lib then strictTexts? x `globs else pure none
-    return { name, src := join src ((← strictText? x `srcDir).getD ""), needs := (← strictTexts? x `needs).getD [], globs := (globs.getD roots).map plain }
+    let own ← lists x linked
+    return { name, src := join src ((← strictText? x `srcDir).getD ""), needs := (← lists x [`needs, `extraDepTargets]) ++ (if lib then [] else links ++ own), globs := (globs.getD roots).map plain }
   let input (dirs : Bool) (x : Table) : Except String (String × String) := do
     let path := join dir ((← strictText? x `path).getD "")
     return ((← strictText? x `name).getD "", if dirs then path ++ "/" else path)
@@ -61,6 +68,7 @@ def Package.ofToml (dir : String) (t : Table) : Except String Package := do
            deps := requires.filterMap (·.2), depNames := requires.filterMap fun (n, p) => p.map (n, ·), outside := requires.any (·.2.isNone)
            targets := (← (← strictTables t `lean_lib).mapM (target true)) ++ (← (← strictTables t `lean_exe).mapM (target false))
            inputs := (← (← strictTables t `input_file).mapM (input false)) ++ (← (← strictTables t `input_dir).mapM (input true))
+           extra := ← lists t [`extraDepTargets]
            defaults := (← strictTexts? t `defaultTargets).getD []
            testDriver := ← strictText? t `testDriver, lintDriver := ← strictText? t `lintDriver }
 

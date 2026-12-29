@@ -45,6 +45,9 @@ and what the inputs of `leanprover/lean-action` make it run. It never drafts a p
 `lake exe mk_all` writes files and `lake exe mk_all --check` does not. If only CI knows an argument, as in `lake exe scan $MODE`,
 the command is no row of the draft, and `mitos doctor` names it.
 
+A target that only a `lakefile.lean` can say, such as `f.o` in `extraDepTargets` or `moreLinkObjs`, opens the answer of a check that
+builds it. Put its name under `ignore`, and its files under `reads` of that check.
+
 A build is left out if another check builds the same files at least as strictly. That one also has to read the same changed files, and to
 fail if the build fails: `lake build || true` and `lake lint` stand in for nothing. `lake build --wfail` stays next to `lake test`,
 because the tests pass with a warning. `-K` and `-R` have to be the same on both, and an option that `mitos` does not know, or a
