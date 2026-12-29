@@ -102,12 +102,13 @@ def readers : List Reader := [
       ("Links.lean", include_str ".." / "readers" / "lean" / "Links.lean"),
       ("Copies.lean", include_str ".." / "readers" / "lean" / "Copies.lean"),
       ("Unfolded.lean", include_str ".." / "readers" / "lean" / "Unfolded.lean"),
+      ("Ran.lean", include_str ".." / "readers" / "lean" / "Ran.lean"),
       ("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean")]
     -- Git ignores what Lake builds, and it can ignore a manifest, what overrides it and generated code. A trace has the hash of each file that it made.
     env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name '*.lean' -not -path '*/.lake/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
     -- Each file after the ones that it imports.
     build := ("sh", ["-ec", "for m in Text Commands Entries Built Packages Imports Project Patterns Acts " ++
-      "Acting Unfolds Names Usages Links Copies Unfolded Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c; rm *.c *.olean"]) },
+      "Acting Unfolds Names Usages Links Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c; rm *.c *.olean"]) },
   -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
