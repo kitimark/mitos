@@ -52,6 +52,13 @@ structure Group where
   registered : Bool := false
   /-- It has the names that end with one of these words. With neither of the two, it has every name of these files. -/
   words : Option (Std.HashSet String) := none
+  /-- The words are compared by their `spelling`. -/
+  loosely : Bool := false
+
+/-- A name without what a generator of code changes in it: `ListAPIKeys`, `listApiKeys` and `list_api_keys` are one. -/
+def spelling (name : String) : String := String.ofList ((name.toList.filter fun c => c != '_' && c != '$').map Char.toLower)
+
+#guard ["ListAPIKeys", "listApiKeys", "list_api_keys", "listApiKeys$"].all (spelling · == "listapikeys")
 
 /-- What a reader printed, in the terms of the ledger. -/
 structure Found where
@@ -91,7 +98,7 @@ def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   | none => true
   | some g => let home := f.homes[n]?
     g.under.all (·.any (inFolder n)) && home.all (fun h => g.files.all (·.contains h)) &&
-      (g.words.isNone && !g.registered || g.registered && (home.isNone || f.registered.contains n) || g.words.any (·.contains (lastPart n)))
+      (g.words.isNone && !g.registered || g.registered && (home.isNone || f.registered.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
@@ -132,9 +139,11 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       -- No name starts with one of these and then `.` or `/`, so the hole would open nothing.
       for f in under.getD [] do
         if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' then throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
+      let loosely := (j.getObjValAs? Bool "loosely").toOption == some true
       groups := groups.insert (whole g) {
         under := under.toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
-        registered := (j.getObjValAs? Bool "registered").toOption == some true, words := (← list "words").map Std.HashSet.ofList }
+        registered := (j.getObjValAs? Bool "registered").toOption == some true, loosely
+        words := (← list "words").map fun ws => .ofList (if loosely then ws.map spelling else ws) }
       continue
     let get (k : String) := (j.getObjValAs? String k).toOption
     let some unit := get "unit" | throw s!"a line has no unit: {l}"

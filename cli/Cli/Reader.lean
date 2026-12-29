@@ -39,7 +39,20 @@ def readers : List Reader := [
     source := [("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean"), ("Files.lean", include_str ".." / "readers" / "lean" / "Files.lean")]
     -- Git ignores what Lake builds, and it can ignore a manifest and what overrides it. A trace has the hash of each file that it made.
     env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
-    build := ("sh", ["-c", "lean -o Files.olean -c files.c Files.lean && LEAN_PATH=. lean -c reader.c Main.lean && leanc -O3 -o reader files.c reader.c && rm files.c reader.c Files.olean"]) }]
+    build := ("sh", ["-c", "lean -o Files.olean -c files.c Files.lean && LEAN_PATH=. lean -c reader.c Main.lean && leanc -O3 -o reader files.c reader.c && rm files.c reader.c Files.olean"]) },
+  -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
+  { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "sends", "serves"]
+    source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
+      ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
+      ("projects.ts", include_str ".." / "readers" / "ts" / "projects.ts"), ("program.ts", include_str ".." / "readers" / "ts" / "program.ts"),
+      ("imports.ts", include_str ".." / "readers" / "ts" / "imports.ts"), ("code.ts", include_str ".." / "readers" / "ts" / "code.ts"),
+      ("values.ts", include_str ".." / "readers" / "ts" / "values.ts"), ("implementations.ts", include_str ".." / "readers" / "ts" / "implementations.ts"),
+      ("rpc.ts", include_str ".." / "readers" / "ts" / "rpc.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
+      ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
+    -- Git ignores packages and most generated code. Each installer leaves a file in node_modules that says what is there.
+    env := [("node", ["--version"]), ("sh", ["-c", "find . -name .git -prune -o -path '*/node_modules/.*' -type f -exec cksum {} + -o " ++
+      "-path '*/node_modules/*' -prune -print -o -type f \\( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \\) -exec cksum {} + | sort"])]
+    build := ("npm", ["run", "--silent", "build"]) }]
 
 /-- Whether this file turns the reader on. -/
 def named (r : Reader) (f : String) : Bool := (f.splitOn "/").getLast! == r.file

@@ -153,7 +153,35 @@ def leanSample (toolchain : String) : Sample where
                 if (← exec p.dir "lake" #["build"]).code == 0 then throw (.userError "the broken file compiles") }
   later := { ask := ["price", "--back"], want := "declaration:later", edit := (·.append "Toy/Shape.lean" "\ndef later : Nat := price\n") }
 
-def samples (c : Context) : IO (List Sample) := return [goSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain"))]
+private def tsShape := "export interface Shape { area(): number }
+
+export class Square implements Shape {
+  constructor(private side: number) {}
+  area() { return this.side * this.side; }
+}
+
+export function price() { return 2; }
+
+export const total = (s: Shape) => s.area() * price();
+
+export function named(s: Square, name: string) { return s.area(); }
+"
+
+/-- It imports nothing, so it needs no packages. -/
+def tsSample : Sample where
+  reader := "ts"
+  files := [("mitos.toml", "use = [\"grpc\"]\n"), ("web/tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"target\": \"es2022\" } }\n"),
+    ("web/shape.ts", tsShape)]
+  use := { ask := ["shape.price", "--back"], want := "code:web/shape.total" }
+  implementation := { ask := ["Shape.area"], want := "code:web/shape.Square.area" }
+  computed := { ask := ["shape.named"], want := "takes a member whose name is computed: name"
+                edit := (·.edit "web/shape.ts" "{ return s.area(); }" "{ return s[name](); }") }
+  broken := { ask := ["shape.price", "--back"], want := "does not compile"
+              edit := (·.append "web/shape.ts" "\nexport function broken( { return 1; }\n") }
+  later := { ask := ["shape.price", "--back"], want := "code:web/shape.later"
+             edit := (·.append "web/shape.ts" "\nexport function later() { return price(); }\n") }
+
+def samples (c : Context) : IO (List Sample) := return [goSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain")), tsSample]
 
 namespace Suite
 

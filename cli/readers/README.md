@@ -13,6 +13,9 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Read | `rel`, `"read": true`, and if useful `reader` | "in this unit, each link of `rel` is above or under one of my holes" |
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
 
+The program is strict, since a line that it does not understand could be a lost link. These are errors: a link or a hole in a relation
+without its `read` line for that unit, a group that is described twice, and `of` with a group that no line before it describes.
+
 Without the line `read`, a relation counts as not read in that unit, and that opens the answer.
 
 ## Where a hole is
@@ -40,6 +43,7 @@ A group says who is in it in one or more of these ways. A name has to pass all t
 | `in` | its file is one of these |
 | `words` | its last part is one of these |
 | `registered` | it was listed with `"registered": true`. With `words`, one of the two is enough |
+| `loosely` | with `"loosely": true`, `words` are compared without case, `_` and `$`. An operation needs that: for `ListAPIKeys` one generator of clients writes `listAPIKeys`, another one `listApiKeys` |
 | `of` | it is in this other group too |
 
 **If you are not sure, say more and not less.** A name that a group may have has to be in it. A name whose file nobody
@@ -56,6 +60,22 @@ makes an answer wrong.
 - A function without a name belongs to the named one around it. Two things that would get one name are told apart by their
   place, such as `server/app.box@server/app/box.go:12.Get` for a type inside of a function.
 
+### Names in TypeScript
+
+- The folder is the path of the file from the root without its ending, then the symbol: `web/src/orders.OrderPage.submit`. If two
+  files differ only in the ending, both keep it: `web/src/orders.tsx.OrderPage`.
+- **Not exported:** the same name. A module cannot have two things with one name at its top, so nothing tells them apart.
+- **No name:** `export default () => …` is `web/src/orders.default`. `export default function Page()` is `Page`. A callback, a
+  function inside of a function, or one in an object that has no name, belongs to the named thing around it.
+- **Members with a name of their own:** methods, accessors and fields with a function in them, of a class at the top of a file, and
+  functions in a constant object, such as `web/src/server.orders.get`. A constructor and the fields of a class belong to the
+  class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
+- **The code at the top of a file** has the name of the file, `web/src/main`. Who imports the file runs it, and that is a link.
+- **From a package:** the package and the symbol, `@connectrpc/connect.createClient`. What each program has is `js.fetch`. The methods of
+  its values, such as `map` of an array, are left out.
+- **From a package of the repository itself** that has to be built: the source, `src/v2.ts` for `./dist/v2.d.ts`. So it needs no build.
+- A type and a field with a plain value have no name here, because nobody says who uses them.
+
 A line of a name can also say `"registered": true`, if code can use the name without writing it, and where its text is:
 `file`, `first` and `last` (lines), and `of`, the hash of the text that was read. Only the reader for Lean does this today.
 
@@ -63,19 +83,23 @@ A line of a name can also say `"registered": true`, if code can use the name wit
 
 A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../wiring) follow these:
 
-| `rel` | From | To | In Go (`grpc.toml`) | In Lean (`lean.toml`) |
-|---|---|---|---|---|
-| `uses` | code | code | a body calls, stores or passes the function | in four parts, below |
-| `can-be` | code | code | a method of an interface can be the method of this type | not needed, below |
-| `sends` | code | operation | the client method that calls it | – |
-| `serves` | code | operation | the method that a server registers for it | – |
-| `states` | – | – | – | `theorem small : two < 3` states `two`: its type has it |
-| `computes` | – | – | – | `def big := two * 2` computes with `two`: its value has it |
-| `proves` | – | – | – | a proof that needs `two`, also if only a tactic took it |
-| `names` | – | – | – | the source writes `two`, and the compiled file does not keep it |
+| `rel` | From | To | In Go (`grpc.toml`) | In TypeScript (`grpc.toml`) | In Lean (`lean.toml`) |
+|---|---|---|---|---|---|
+| `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in four parts, below |
+| `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
+| `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a Connect client | – |
+| `serves` | code | operation | the method that a server registers for it | the function that `router.service` or `router.rpc` gets for it | – |
+| `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
+| `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
+| `proves` | – | – | – | – | a proof that needs `two`, also if only a tactic took it |
+| `names` | – | – | – | – | the source writes `two`, and the compiled file does not keep it |
 
 - **`uses`** says that one names the other. It does not say that a call happens. A function that is stored here and called
-  there is found here. Lean splits it, because a change to a proof goes no further than the proof.
+  there is found here, and the next point says how it is found there. Lean splits it, because a change to a proof goes no further than the proof.
+- **A call through a value** is the easy one to lose: `b.sync()` where `sync` is a field, or `f()` where `f` is a parameter. A reader that says
+  `read` for `uses` has to lead to each function that can be there, or give a hole ([#1769](https://github.com/kitimark/mitos/issues/1769)).
+  The one for TypeScript follows the place: `can-be` leads from the field, the property or the function with the parameter to what is put
+  there. What was in a list, or comes from a function that is itself handed on, is a hole that leads to each function that is used as a value.
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.
@@ -86,17 +110,26 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 
 Print one for each place where a link can be that you did not print. These are the usual ones:
 
-| What the reader meets | In Go | In Lean |
-|---|---|---|
-| Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole from the file, to what its text names |
-| A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `#eval` that makes a name from a text: a hole from the file |
-| A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | – |
-| Something that leaves no trace | – | a `simp` theorem that holds by `rfl` |
-| A tool, a file or a library that is missing | end with an error. Mitos makes it a hole in each relation | the same |
+| What the reader meets | In Go | In TypeScript | In Lean |
+|---|---|---|---|
+| Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole in each relation, from each name of the file. An error of types only is no hole, but a name that is not found is one | a hole from the file, to what its text names |
+| A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known and to everything if not | `#eval` that makes a name from a text: a hole from the file |
+| A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
+| Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl` |
+| A library that is missing | the module does not compile | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
+| Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `@protobuf-ts`, `grpc-web`, connect-query or Connect 1 | – |
+| Code in a file that is not read | – | `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
+| The tool itself is missing | end with an error. Mitos makes it a hole in each relation | the same, such as no `node` | the same |
 
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say
-it. Today these are: in Go, a method that is called by a name through `reflect`, tests, and code for another system. In Lean,
-a changed option in a lakefile, and a name that a tactic puts together from parts of words.
+it. Today these are:
+
+- **Go:** a call through a field or a parameter that holds a function (#1769). A server or a client of `connectrpc.com/connect`, so its operations look as if nobody serves them. A method that is called by
+  a name through `reflect`, tests, and code for another system.
+- **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A function that a library returns and that the
+  library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
+  `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
+- **Lean:** a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## The calls that an extension wants
 
@@ -112,9 +145,17 @@ not called has no `args`. A reader without such calls ignores these names, as th
 ## How Mitos runs a reader
 
 An entry in `readers` of [`Cli/Reader.lean`](../Cli/Reader.lean) has the file that turns the reader on, its sources, the command
-that builds it, and commands whose output changes when the result can. It is built once for a user, in `~/.cache/mitos`. Its output
+that builds it, and commands whose output changes when the result can. It is built once for a user, in `~/.cache/mitos`. Of the
+folder that it is built in, only the program `reader` stays, so a build that needs more puts that one folder up. Its output
 is kept under `.git` for exactly the files that it read. A reader changes nothing in the project. It exits with an error if it could
 not read, and never with half of an output.
+
+**The one for TypeScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
+installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. It is version 6 because
+TypeScript 7 has no type checker that a program can ask. So the version of the project does not matter. Each `tsconfig.json` is a unit,
+with those that it refers to. TypeScript that none of them has is read too, with common settings. The operation of a call is in the
+comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. So a wrapper around `createClient`,
+a client that is taken apart, and one behind an interface are followed.
 
 ## The test that every reader passes
 

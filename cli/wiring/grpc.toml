@@ -1,6 +1,6 @@
 # gRPC between services. A project turns it on with `use = ["grpc"]` in its mitos.toml.
 # These rows are all that Mitos knows about gRPC. A project writes its own rows in the same way.
-readers = ["go"]
+readers = ["go", "ts"]
 
 [[wire]]
 from = "code"
