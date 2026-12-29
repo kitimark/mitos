@@ -32,9 +32,12 @@ func generated(p *packages.Package) bool {
 // and packages with gRPC code of their own are read. Such a package keeps all of its bodies: with half of them, its
 // imports would look unused, as in a package that does not compile.
 func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
-	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
 	// What cgo makes of a package is in another folder, so being outside of the repository is not enough.
-	if f == nil || !slices.ContainsFunc(r.deps, func(d string) bool { return strings.HasPrefix(name, d) }) || r.speaksGrpc(filepath.Dir(name)) {
+	if !slices.ContainsFunc(r.deps, func(d string) bool { return strings.HasPrefix(name, d) }) || r.speaksGrpc(filepath.Dir(name)) {
+		return parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
+	}
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+	if f == nil {
 		return f, err
 	}
 	for _, d := range f.Decls {
@@ -43,6 +46,23 @@ func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File,
 		}
 	}
 	return f, err
+}
+
+// forget drops the text of the packages that are not read, and what Go knows of each expression in it. For Teleport this is a
+// gigabyte. Their types stay. If a package does not compile, its holes need the text of others.
+func (r *reader) forget() {
+	if len(r.broken) > 0 {
+		return
+	}
+	read := map[*packages.Package]bool{}
+	for _, p := range r.pkgs {
+		read[p] = true
+	}
+	for _, p := range r.all {
+		if !read[p] {
+			p.Syntax, p.TypesInfo = nil, nil
+		}
+	}
 }
 
 // speaksGrpc says whether some file in the folder of a package names the library of gRPC or of Connect.
