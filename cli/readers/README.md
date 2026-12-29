@@ -3,7 +3,7 @@
 A reader is a program that turns code into links for `mitos ask`. Mitos runs it with the root of the repository, and
 reads one JSON object per line from its output. The core knows no language: a new language is a new reader.
 
-Every line has `unit`, the thing that was read as one, such as one Go module, except a group.
+Every line has `unit`, the thing that was read as one, such as one Go module, except a group and `apart`.
 
 | Line | Fields | It says |
 |---|---|---|
@@ -12,6 +12,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Hole | `rel`, `hole` (why, in words), and the ends below | links can be missing here |
 | Read | `rel`, `"read": true`, and if useful `reader` | "in this unit, each link of `rel` is above or under one of my holes" |
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
+| Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
 | Lost call | `"call": true`, `hole` (why), and `to`, as the extension asked for it | a call of `to` can be missing here |
 

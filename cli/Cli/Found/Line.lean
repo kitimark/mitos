@@ -25,6 +25,8 @@ inductive Fact where
   | read (unit rel who : String)
   | name (unit rel name : String) (file : Option String) (note : Option String) (registered : Bool) (span : Option Span)
   | group (g : GroupLine)
+  /-- Something general leads to these names. No answer rests on it. -/
+  | apart (why : String) (names : List String)
   | call (j : Lean.Json)
   | lostCall (to why : String)
 
@@ -33,6 +35,7 @@ def fields : List (String × List String) := [
   ("call", ["unit", "call", "from", "to", "at", "args", "path", "line"]),
   ("lost call", ["unit", "call", "hole", "to"]),
   ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
+  ("list apart", ["apart", "names"]),
   ("name", ["unit", "rel", "name", "in", "note", "registered", "file", "of", "first", "last"]),
   ("hole", ["unit", "rel", "hole", "from", "from-among", "to", "among"]),
   ("read", ["unit", "rel", "read", "reader"]),
@@ -79,6 +82,10 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
     let some to := Line.get j "to" | throw s!"a call that can be missing has no `to`: {j.compress}"
     return .lostCall to (← j.getObjValAs? String "hole")
   if let some g := Line.get j "group" then return .group (← GroupLine.ofJson whole g j)
+  if let some why := Line.get j "apart" then
+    Line.only j "list apart"
+    let .ok names := j.getObjValAs? (Array String) "names" | throw s!"a list apart has no names: {j.compress}"
+    return .apart why names.toList
   let some unit := Line.get j "unit" | throw s!"a line has no unit: {j.compress}"
   let some rel := Line.get j "rel" | throw s!"a line has no relation: {j.compress}"
   unless rels.contains rel do throw s!"a line has an unknown relation: {j.compress}"

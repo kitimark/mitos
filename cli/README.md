@@ -338,6 +338,12 @@ start the whole server in its own process. So the text shows the nearest operati
 first step to them, and `--all` shows them too. In grpc-go some of the width comes from interfaces that many types fit, such as
 `error`: a call through one leads to each of them.
 
+**What only an interceptor leads to is counted apart.** An interceptor of a gRPC server gets the handler of each call. Which services are on
+that server is not read, so in an answer it leads to the handlers of all services, and with them so does all code that starts a server. The answer
+says how many operations have no other way, as in `644 operations of these only through an interceptor of gRPC, …`, and the JSON has them under
+`apart`. They stay in the list: some of them can be real, namely those of the services on that server. A `YES` of `--to` says
+so if its way goes through one, and a rule does not say it.
+
 **A function that is kept somewhere and called there is followed.** A field (`backend.backend.fsyncDir`), a variable of a package and a
 parameter (`cli.RetryUntilSucceed(action)`) have a name in the answer, and `can-be` leads from it to each function that is put there
 anywhere in the repository. A function without a name has the name of the one around it with a number: `New.func1`. The values of one
