@@ -76,7 +76,7 @@ inductive Home where
 
 def Homes.of (h : Homes) (n : String) : List Home :=
   if h.files.contains n then [.file n] else
-  match h.read.filterMap (·.homes[n]?) with
+  match h.read.flatMap (·.homesOf n) with
   | f :: fs => (f :: fs).map .file
   | [] =>
     let parts := n.splitOn "."

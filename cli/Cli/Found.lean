@@ -74,6 +74,8 @@ structure Found where
   spans : List Span := []
   /-- The file that has each name. -/
   homes : Std.HashMap String String := {}
+  /-- The other files of a name that was listed with more than one. -/
+  also : Std.HashMap String (List String) := {}
   /-- What a reader says of a name. An answer about who uses it has this line, if it is complete. -/
   notes : Std.HashMap String String := {}
   /-- Names that a source can use without writing them. -/
@@ -98,14 +100,17 @@ def unique {α : Type} [BEq α] [Hashable α] (xs : List α) : List α :=
   (xs.foldl (init := ((∅ : Std.HashSet α), #[])) fun (seen, out) x =>
     if seen.contains x then (seen, out) else (seen.insert x, out.push x)).2.toList
 
+/-- Each file that a name was listed with. -/
+def Found.homesOf (f : Found) (n : String) : List String := (f.homes[n]?).toList ++ f.also.getD n []
+
 /-- A name whose file nobody listed could be in any file, and be registered. It has the word that a text needs, or not. -/
 def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   match f.groups[group]? with
   | none => true
-  | some g => let home := f.homes[n]?
-    g.under.all (·.any (inFolder n)) && home.all (fun h => g.files.all (·.contains h)) &&
-      (g.words.isNone && !g.registered && g.names.isNone || g.registered && (home.isNone || f.registered.contains n) ||
-        g.names.any (fun ns => home.isNone || ns.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
+  | some g => let homes := f.homesOf n
+    g.under.all (·.any (inFolder n)) && (homes.isEmpty || homes.any fun h => g.files.all (·.contains h)) &&
+      (g.words.isNone && !g.registered && g.names.isNone || g.registered && (homes.isEmpty || f.registered.contains n) ||
+        g.names.any (fun ns => homes.isEmpty || ns.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
@@ -114,6 +119,16 @@ def Found.fail (what name : String) (rels : List String) (why : String) : Found 
 
 def Found.links (f : Found) : List Link := f.parts.flatMap (·.links)
 def Found.holes (f : Found) : List Hole := f.parts.flatMap (·.holes)
+
+/-- The fields of each kind of line. A line with one that its kind does not have could mean two things, and one of them would be lost. -/
+private def fields : List (String × List String) := [
+  ("call", ["unit", "call", "from", "to", "at", "args", "path", "line"]),
+  ("lost call", ["unit", "call", "hole", "to"]),
+  ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
+  ("name", ["unit", "rel", "name", "in", "note", "registered", "file", "of", "first", "last"]),
+  ("hole", ["unit", "rel", "hole", "from", "from-among", "to", "among"]),
+  ("read", ["unit", "rel", "read", "reader"]),
+  ("link", ["unit", "rel", "from", "to", "at"])]
 
 /-- Every line is a link, a hole, a name, a group or "I read this relation". A line that is none of them is an error.
 `readers/README.md` says how each is written. -/
@@ -127,6 +142,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut named := #[]
   let mut spans := #[]
   let mut homes : Std.HashMap String String := {}
+  let mut also : Std.HashMap String (List String) := {}
   let mut groups : Std.HashMap String Group := {}
   let mut registered : Std.HashSet String := {}
   let mut notes : Std.HashMap String String := {}
@@ -134,13 +150,20 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let whole (g : String) := s!"{name}: {g}"
   for l in lines text do
     let j ← Lean.Json.parse l
-    if (j.getObjValAs? Bool "call").toOption == some true then
-      if let .ok why := j.getObjValAs? String "hole" then
+    let keys := match j with | .obj kvs => kvs.foldr (init := []) fun k _ ks => k :: ks | _ => []
+    let only (kind : String) : Except String Unit := do
+      if let some k := keys.find? fun k => !((fields.lookup kind).getD []).contains k then throw s!"a line is a {kind} and has `{k}`: {l}"
+    let yes (k : String) : Except String Bool := if keys.contains k then j.getObjValAs? Bool k else pure false
+    if ← yes "call" then
+      let lost := keys.contains "hole"
+      only (if lost then "lost call" else "call")
+      if lost then
         let .ok to := j.getObjValAs? String "to" | throw s!"a call that can be missing has no `to`: {l}"
-        lostCalls := lostCalls.push (to, why)
+        lostCalls := lostCalls.push (to, ← j.getObjValAs? String "hole")
       else calls := calls.push j
       continue
     if let .ok g := j.getObjValAs? String "group" then
+      only "group"
       if groups.contains (whole g) then throw s!"the group {g} is described twice"
       let list (k : String) : Except String (Option (List String)) := match j.getObjVal? k with
         | .ok v => return some (← Lean.fromJson? (α := Array String) v).toList
@@ -152,10 +175,10 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       -- No name starts with one of these and then `.` or `/`, so the hole would open nothing.
       for f in under.getD [] do
         if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' then throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
-      let loosely := (j.getObjValAs? Bool "loosely").toOption == some true
+      let loosely ← yes "loosely"
       groups := groups.insert (whole g) {
         under := under.toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
-        registered := (j.getObjValAs? Bool "registered").toOption == some true, loosely
+        registered := ← yes "registered", loosely
         names := (← list "names").map .ofList
         words := (← list "words").map fun ws => .ofList (if loosely then ws.map spelling else ws) }
       continue
@@ -164,19 +187,29 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     let some rel := get "rel" | throw s!"a line has no relation: {l}"
     unless rels.contains rel do throw s!"a line has an unknown relation: {l}"
     if let some n := get "name" then
+      only "name"
       names := names.push (rel, n)
       named := named.push unit
-      if let some file := get "in" then homes := homes.insert n file
+      if let some file := get "in" then match homes[n]? with
+        | none => homes := homes.insert n file
+        | some other => unless other == file || (also.getD n []).contains file do also := also.insert n (file :: also.getD n [])
       if let some note := get "note" then notes := notes.insert n note
-      if (j.getObjValAs? Bool "registered").toOption == some true then registered := registered.insert n
+      if ← yes "registered" then registered := registered.insert n
       if let (some file, some of, .ok first, .ok last) := (get "file", get "of", j.getObjValAs? Nat "first", j.getObjValAs? Nat "last") then
         spans := spans.push ⟨n, file, first, last, of⟩
     else if let some why := get "hole" then
+      only "hole"
+      for (a, b) in [("from", "from-among"), ("to", "among")] do
+        if keys.contains a && keys.contains b then throw s!"a hole has both `{a}` and `{b}`: {l}"
       let side (one among : String) : Region := match get one, get among with | some n, _ => .name n | _, some g => .group (whole g) | _, _ => .any
       holes := holes.alter (unit, rel) fun hs => some ((hs.getD #[]).push ⟨rel, side "from" "from-among", side "to" "among", why⟩)
-    else if (j.getObjValAs? Bool "read").toOption == some true then read := read.push (unit, rel, (get "reader").getD name)
+    else if ← yes "read" then
+      only "read"
+      read := read.push (unit, rel, (get "reader").getD name)
     else match get "from", get "to" with
-      | some a, some b => links := links.alter (unit, rel) fun ls => some ((ls.getD #[]).push ⟨rel, a, b, (get "at").getD ""⟩)
+      | some a, some b =>
+        only "link"
+        links := links.alter (unit, rel) fun ls => some ((ls.getD #[]).push ⟨rel, a, b, (get "at").getD ""⟩)
       | _, _ => throw s!"a link has no end: {l}"
   for k in links.keys ++ holes.keys do
     unless read.any fun (u, rel, _) => (u, rel) == k do throw s!"no line says that {k.2} was read in {k.1}"
@@ -187,6 +220,6 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       holes := rs.flatMap fun r => (holes.getD (unit, r) #[]).toList : Part }
   -- Where a reader lists a name and says of no relation that it read it, nothing was read.
   let unread := (named.toList.eraseDups.filter fun u => !whos.any (·.1 == u)).map fun u => ({ unit := u, read := [] } : Part)
-  return { parts := parts ++ unread, calls := calls.toList, lostCalls := lostCalls.toList, names := names.toList, spans := spans.toList, homes, notes, registered, groups }
+  return { parts := parts ++ unread, calls := calls.toList, lostCalls := lostCalls.toList, names := names.toList, spans := spans.toList, homes, also, notes, registered, groups }
 
 end Cli
