@@ -208,7 +208,7 @@ theorem search_passes (G : Graph) (q : Query) (starts : List State) :
   · rcases h.mark t k (HashMap.mem_toList_iff_getElem?_eq_some.1 ht) with ⟨hp, h0, hs⟩ | ⟨s, l, hp, hn, ks, hs, hd⟩
     · simp [hp, h0, hs]
     · obtain ⟨hl, hT⟩ := G.mem_next.1 hn
-      simp [hp, G.set_ok, hl, hT, hs, hd]
+      simp [hp, Graph.gives_iff, hl, hT, hs, hd]
   · obtain ⟨kt, hkt, hd⟩ := ((h.left s k (HashMap.mem_toList_iff_getElem?_eq_some.1 hs)).2.resolve_left (by simp)) l t ht
     simp [hkt, hd]
 
