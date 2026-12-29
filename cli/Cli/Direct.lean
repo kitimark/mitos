@@ -120,6 +120,8 @@ structure Direct where
   /-- Files that open the answer. -/
   blind : List String
   given : List String
+  /-- What a reader says of the start, if the answer is complete. -/
+  note : Option String := none
 
 /-- The word that a source has to write to use this. For a parameter, `pkg.Run(f)`, it is the function. -/
 private def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
@@ -187,7 +189,7 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
            same := ((a.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
            doubts := unique (missing.map (·.why)), blind := unique (missing.filterMap (·.src.name?))
-           given := unique ((G.ledger.given (same.rels ++ q.rels)).flatMap (·.who)) }
+           given := unique ((G.ledger.given (same.rels ++ q.rels)).flatMap (·.who)), note := w.note start back missing.isEmpty }
 
 def Direct.complete (d : Direct) : Bool := d.doubts.isEmpty
 
@@ -246,13 +248,13 @@ def Direct.text (d : Direct) (c : Code) (limit : Nat) : String :=
     | some [] => []
     | some ps => s!"Text in files that open the answer. It is not proved:" :: (ps.take (min limit 5)).map (fun (p, line) => s!"  {p.text}  {line}") ++
         cut 8 (perFile ((ps.drop (min limit 5)).map fun (p, _) => ("", p)))
-  "\n".intercalate <| head :: cut 5 ((if all then d.doubts else together d.doubts).map ("  ? " ++ ·)) ++ same ++ beyond ++
+  "\n".intercalate <| head :: d.note.toList ++ cut 5 ((if all then d.doubts else together d.doubts).map ("  ? " ++ ·)) ++ same ++ beyond ++
     [size ++ (if here == "" then "" else here) ++ if n == 0 then "." else ":"] ++ first.1.toList ++ cut 100 (perFile (every.filter fun r => !(rows.take limit).any fun x => x.1 == r.1 && x.2.path == r.2.path)) ++ anywhere ++ text
 
 def Direct.json (d : Direct) : Lean.Json :=
   let s (s : State) : List (String × Lean.Json) := [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  .mkObj [("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("start", .mkObj (s d.start)), ("back", d.back),
+  .mkObj [("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
     ("direct", true), ("in", d.scope.at_), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
     ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),
     ("uses", .arr ((d.hops ++ d.anywhere).map fun h => .mkObj (s h.after ++ [("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str h.link.at_)])).toArray)]

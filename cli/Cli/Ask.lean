@@ -96,13 +96,13 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
     | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer. This is not proved:" ::
         cut (min limit 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
-  "\n".intercalate <| head :: cut limit ((if all then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ code.head start.name ++ size :: stuck ++
+  "\n".intercalate <| head :: w.note.toList ++ cut limit ((if all then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ code.head start.name ++ size :: stuck ++
     tree (nodes.size + 1) "  " start ++ further ++ list ++ text
 
 def Walked.json (w : Walked) : Lean.Json :=
   let s (s : State) : Lean.Json := .mkObj [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  .mkObj [("complete", w.answer.complete), ("open_because", strs w.doubts), ("given", strs w.given),
+  .mkObj [("complete", w.answer.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
     ("start", s w.start), ("back", w.back), ("dead_ends", .arr (w.stuck.map s).toArray),
     ("reached", .arr (w.reached.map s).toArray),
     ("hops", .arr (w.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_)]).toArray)]
