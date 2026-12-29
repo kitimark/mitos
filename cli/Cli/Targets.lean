@@ -1,6 +1,7 @@
 module
 
 public import Std.Data.HashSet
+public import Cli.Closure
 public import Cli.Package
 meta import Cli.Package
 meta import Cli.Repo
@@ -13,17 +14,49 @@ public section
 
 namespace Cli
 
+/-- How many packages are still to come. -/
+private def left (ps out : List Package) : Nat := ps.countP fun p => !out.any (·.dir == p.dir)
+
+private theorem left_lt {ps out : List Package} {p : Package} (hp : p ∈ ps) (h : ¬ out.any (·.dir == p.dir) = true) :
+    left ps (p :: out) < left ps out := by
+  have key : ∀ l : List Package, (left l (p :: out) ≤ left l out) ∧ (p ∈ l → left l (p :: out) < left l out) := by
+    intro l
+    induction l with
+    | nil => simp [left]
+    | cons q l ih =>
+      have e (o : List Package) : left (q :: l) o = left l o + if (!o.any (·.dir == q.dir)) = true then 1 else 0 := by
+        simp only [left, List.countP_cons]
+      rw [e, e]
+      have a : (!(p :: out).any (·.dir == q.dir)) = true → (!out.any (·.dir == q.dir)) = true := by
+        simp only [List.any_cons, Bool.not_eq_true', Bool.or_eq_false_iff]; exact And.right
+      refine ⟨by split <;> split <;> simp_all <;> omega, fun hq => ?_⟩
+      rcases List.mem_cons.1 hq with rfl | hq
+      · have h1 : (!(p :: out).any (·.dir == p.dir)) = false := by simp
+        have h2 : (!out.any (·.dir == p.dir)) = true := by simpa using h
+        rw [h1, h2]; have := ih.1; simp; omega
+      · have := ih.2 hq; split <;> split <;> simp_all <;> omega
+  exact (key ps).2 hp
+
+/-- A package after the other, with what is done in `out`. -/
+def closureGo (ps : List Package) (todo : List String) (out : List Package) : List Package :=
+  match todo with
+  | [] => out.reverse
+  | d :: ds =>
+    if _h : out.any (·.dir == d) then closureGo ps ds out else
+    match _hf : ps.find? (·.dir == d) with
+    | none => closureGo ps ds out
+    | some p => closureGo ps (ds ++ p.deps) (p :: out)
+termination_by (left ps out, todo.length)
+decreasing_by
+  · exact Prod.Lex.right _ (by simp)
+  · exact Prod.Lex.right _ (by simp)
+  · refine Prod.Lex.left _ _ (left_lt (List.mem_of_find?_eq_some _hf) ?_)
+    have := List.find?_some _hf
+    simp only [beq_iff_eq] at this
+    rwa [this]
+
 /-- A package and all that it requires by path. -/
-partial def closure (ps : List Package) (dir : String) : List Package :=
-  go [dir] []
-where
-  go : List String → List Package → List Package
-    | [], out => out.reverse
-    | d :: ds, out =>
-      if out.any (·.dir == d) then go ds out else
-      match ps.find? (·.dir == d) with
-      | none => go ds out
-      | some p => go (ds ++ p.deps) (p :: out)
+def closure (ps : List Package) (dir : String) : List Package := closureGo ps [dir] []
 
 abbrev FileSet := Std.HashSet String
 
@@ -56,56 +89,58 @@ private def named? (qs : List Package) (p : Package) (name : String) : Option Pa
   if name == "" then some p else
     (qs.find? (·.name == name)).or (qs.find? fun q => qs.any fun r => r.depNames.contains (name, q.dir))
 
-/-- Follow the names of targets. `lake help build` has the forms. `@default` and `@test` are what `lake build` and `lake test` build. -/
-partial def buildOf (ps : List Package) (files : List String) (has : FileSet) (p : Package)
-    (names : List String) : Build :=
-  go (names.map (p, ·)) []
-where
-  go : List (Package × String) → List (String × String) → Build
-    | [], _ => {}
-    | (p, raw) :: todo, seen =>
-      let name := plain ((raw.splitOn ":").headD "")
-      let key := (p.dir, name)
-      if seen.contains key then go todo seen else
-      let seen := key :: seen
-      if name == "@default" then
-        -- Without default targets, `lake build` builds nothing and still exits with 0.
-        let ds := p.defaults
-        go (ds.map (p, ·) ++ todo) seen
-      else if name == "@test" then
-        match p.testDriver with
-        | some d => go ((p, d) :: todo) seen
-        | none => (Build.mk [] [] ["a test driver"]).add (go todo seen)
+/-- A name of a target, with the folder of the package in which it is looked up. -/
+abbrev Goal := String × String
+
+/-- What one name says by itself, and the names that it leads to. `lake help build` has the forms. `@default` and `@test` are
+what `lake build` and `lake test` build. -/
+def target (ps : List Package) (files : List String) (has : FileSet) (g : Goal) : Build × List Goal :=
+  match ps.find? (·.dir == g.1) with
+  | none => ({ unknown := [g.2] }, [])
+  | some p =>
+    let raw := g.2
+    let name := plain ((raw.splitOn ":").headD "")
+    -- Without default targets, `lake build` builds nothing and still exits with 0.
+    if name == "@default" then ({}, p.defaults.map (p.dir, ·))
+    else if name == "@test" then match p.testDriver with
+      | some d => ({}, [(p.dir, d)])
+      | none => ({ unknown := ["a test driver"] }, [])
+    else
       -- Lake looks in the package first, and then in those that it requires.
-      else
-        let qs := closure ps p.dir
-        let foreign := qs.any (·.outside)
-        let build (b : Build) := b.add (go todo seen)
-        let package (q name : String) := match named? qs p q with
-          | some q => go ((q, if name == "" then "@default" else name) :: todo) seen
-          -- A package from outside the repository has no file here that can change.
-          | none => build (if foreign then {} else { unknown := [raw] })
-        -- With a sign it is a package, as in `@a/A`.
-        if name.startsWith "@" then match (name.drop 1).copy.splitOn "/" with
-          | [q] => package q ""
-          | [q, rest] => package q rest
-          | _ => build { unknown := [raw] }
-        else if let some (q, t) := qs.findSome? fun q => (q.targets.find? (·.name == name)).map (q, ·) then
-          ({ roots := t.globs.flatMap (globFiles files has t.src) } : Build).add (go (t.needs.map (q, ·) ++ todo) seen)
-        else if let some i := (qs.flatMap (·.inputs)).find? (·.1 == name) then build { reads := [i.2] }
-        else if name.startsWith "+" then
-          let fs := modulesOf qs has (name.drop 1).copy
-          build { roots := fs, unknown := if fs.isEmpty && !foreign then [raw] else [] }
-        -- The path of a source, from the root or, after a `cd`, from the package.
-        else if let fs@(_ :: _) := if name.endsWith ".lean" then ([join p.dir name, clean name].eraseDups).filter has.contains else [] then
-          build { roots := fs }
-        else match name.splitOn "/" with
-          | [q, rest] => package q rest
-          | _ =>
-            if name != "" && (named? qs p name).isSome then package name "" else
-            -- `lake build Some.Module` names a module without a sign.
-            let fs := modulesOf qs has name
-            build (if fs.isEmpty then { unknown := [name] } else { roots := fs })
+      let qs := closure ps p.dir
+      let foreign := qs.any (·.outside)
+      let package (q name : String) : Build × List Goal := match named? qs p q with
+        | some q => ({}, [(q.dir, if name == "" then "@default" else name)])
+        -- A package from outside the repository has no file here that can change.
+        | none => (if foreign then {} else { unknown := [raw] }, [])
+      -- With a sign it is a package, as in `@a/A`.
+      if name.startsWith "@" then match (name.drop 1).copy.splitOn "/" with
+        | [q] => package q ""
+        | [q, rest] => package q rest
+        | _ => ({ unknown := [raw] }, [])
+      else if let some (q, t) := qs.findSome? fun q => (q.targets.find? (·.name == name)).map (q, ·) then
+        ({ roots := t.globs.flatMap (globFiles files has t.src) }, t.needs.map (q.dir, ·))
+      else if let some i := (qs.flatMap (·.inputs)).find? (·.1 == name) then ({ reads := [i.2] }, [])
+      else if name.startsWith "+" then
+        let fs := modulesOf qs has (name.drop 1).copy
+        ({ roots := fs, unknown := if fs.isEmpty && !foreign then [raw] else [] }, [])
+      -- The path of a source, from the root or, after a `cd`, from the package.
+      else if let fs@(_ :: _) := if name.endsWith ".lean" then ([join p.dir name, clean name].eraseDups).filter has.contains else [] then
+        ({ roots := fs }, [])
+      else match name.splitOn "/" with
+        | [q, rest] => package q rest
+        | _ =>
+          if name != "" && (named? qs p name).isSome then package name "" else
+          -- `lake build Some.Module` names a module without a sign.
+          let fs := modulesOf qs has name
+          (if fs.isEmpty then { unknown := [name] } else { roots := fs }, [])
+
+/-- Follow the names of targets. -/
+def buildOf (ps : List Package) (files : List String) (has : FileSet) (p : Package) (names : List String) : Build :=
+  let size := (ps.map fun p => 4 + p.defaults.length + (p.targets.map fun t => 1 + t.needs.length).sum).sum
+  match reachAll (fun g => (target ps files has g).2) (names.length + 8 * size * (1 + ps.length)) (names.map (p.dir, ·)) [] with
+  | some gs => gs.foldl (init := {}) fun b g => b.add (target ps files has g).1
+  | none => { unknown := ["more targets than can be followed"] }
 
 section
 private def lib (name : String) (globs : List String) (needs : List String := []) : Target := { name, src := "a", globs, needs }
