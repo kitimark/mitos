@@ -74,7 +74,38 @@ def Config.keys : List Lean.Name := [`use, `extensions, `wire, `point, `link, `c
 def builtIn : List (String × String) := [
   ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("lean", include_str ".." / "wiring" / "lean.toml")]
 
-private def flag (t : Lake.Toml.Table) (k : Lean.Name) : Bool := t.find? k matches some (.boolean _ true)
+/-! Each of these reads one key, and a value of another kind is an error. `Lake.lean` leaves such a value out, which is right for a
+file that Lake has checked. Here a link would be lost without a word. -/
+
+section Read
+variable (file : String) (t : Lake.Toml.Table) (k : Lean.Name)
+
+private def text? : Except String (Option String) := match t.find? k with
+  | none => pure none
+  | some (.string _ s) => pure (some s)
+  | some _ => throw s!"{file}: `{k}` has to be a text in quotes"
+
+private def flag : Except String Bool := match t.find? k with
+  | none => pure false
+  | some (.boolean _ b) => pure b
+  | some _ => throw s!"{file}: `{k}` has to be true or false, without quotes"
+
+private def texts : Except String (List String) := match t.find? k with
+  | none => pure []
+  | some (.string _ s) => pure [s]
+  | some (.array _ xs) => xs.toList.mapM fun
+    | .string _ s => pure s
+    | _ => throw s!"{file}: `{k}` has something that is no text in quotes"
+  | some _ => throw s!"{file}: `{k}` has to be a list of texts"
+
+private def rows : Except String (List Lake.Toml.Table) := match t.find? k with
+  | none => pure []
+  | some (.array _ xs) => xs.toList.mapM fun
+    | .table _ x => pure x
+    | _ => throw s!"{file}: `{k}` has a row that is no table"
+  | some _ => throw s!"{file}: `{k}` is a list, so each row starts with [[{k}]]"
+
+end Read
 
 /-- Read one file. `more` is the keys that belong to others. -/
 def Config.ofToml (file text : String) (more : List Lean.Name) (t : Lake.Toml.Table) : Except String Config := do
@@ -82,24 +113,25 @@ def Config.ofToml (file text : String) (more : List Lean.Name) (t : Lake.Toml.Ta
     for k in t.keys do unless ks.contains k do throw s!"{file}: unknown key {k}{what}"
   only "" (keys ++ more) t
   let need (what : String) (t : Lake.Toml.Table) (k : Lean.Name) : Except String String :=
-    match str? t k with
+    do match ← text? file t k with
     | some "" | none => throw s!"{file}: {what} has no `{k}`"
     | some s => pure s
-  let wires ← (tables t `wire).mapM fun x => do
+  let wires ← (← rows file t `wire).mapM fun x => do
     only " in a wire" [`from, `follow, `to, `back] x
-    pure ({ source := ← need "a wire" x `from, rel := ← need "a wire" x `follow, target := ← need "a wire" x `to, back := flag x `back } : Wire)
-  let points ← (tables t `point).mapM fun x => do
+    pure ({ source := ← need "a wire" x `from, rel := ← need "a wire" x `follow, target := ← need "a wire" x `to, back := ← flag file x `back } : Wire)
+  let points ← (← rows file t `point).mapM fun x => do
     only " in a point" [`name, `show, `must_lead] x
-    pure ({ name := ← need "a point" x `name, main := flag x `show, mustLead := flag x `must_lead } : Point)
-  let links ← (tables t `link).mapM fun x => do
+    pure ({ name := ← need "a point" x `name, main := ← flag file x `show, mustLead := ← flag file x `must_lead } : Point)
+  let links ← (← rows file t `link).mapM fun x => do
     only " in a link" [`rel, `from, `to, `at] x
-    pure ({ rel := ← need "a link" x `rel, src := ← need "a link" x `from, dst := ← need "a link" x `to, place := str? x `at, row := ⟨file, lineOf text x `from⟩ } : Written)
-  let rules ← (tables t `rule).mapM fun x => do
+    pure ({ rel := ← need "a link" x `rel, src := ← need "a link" x `from, dst := ← need "a link" x `to, place := ← text? file x `at, row := ⟨file, lineOf text x `from⟩ } : Written)
+  let rules ← (← rows file t `rule).mapM fun x => do
     only " in a rule" [`says, `from, `never, `must] x
-    let r : Rule := { says := ← need "a rule" x `says, start := ← need "a rule" x `from, never := (strs? x `never).getD [], must := (strs? x `must).getD [] }
+    let r : Rule := { says := ← need "a rule" x `says, start := ← need "a rule" x `from, never := ← texts file x `never, must := ← texts file x `must }
     if r.never.isEmpty == r.must.isEmpty then throw s!"{file}: the rule \"{r.says}\" needs `never` or `must`, and not both"
     pure r
-  return { uses := (strs? t `use).getD [], readers := (strs? t `readers).getD [], extensions := ((strs? t `extensions).getD []).map clean, wires, points, links, complete := (strs? t `complete).getD [], rules }
+  return { uses := ← texts file t `use, readers := ← texts file t `readers, extensions := (← texts file t `extensions).map clean, wires, points, links
+           complete := ← texts file t `complete, rules }
 
 /-- The file, with the wirings that it uses. -/
 def Config.load (file text : String) (extra : List String := []) : IO Config := do
