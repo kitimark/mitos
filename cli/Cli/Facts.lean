@@ -3,6 +3,7 @@ module
 public import Mitos.Views
 public import Cli.Imports
 public import Cli.Table
+meta import Cli.Lake
 
 public section
 
@@ -43,6 +44,19 @@ structure Facts where
 
 def unitOf (p : Package) : String := if p.dir == "" then "." else p.dir
 
+-- The parts of the code that are no package. No folder of the repository has a name that starts like these.
+def noPackage : String := "/no package"
+def theChecks : String := "/checks"
+
+/-- The files that say how Lake builds a package. `elan` takes the `lean-toolchain` of the folder that a command runs in, or the
+next one above it. -/
+def configsOf (p : Package) : List String :=
+  let up := (p.dir.splitOn "/").foldl (init := [""]) fun out d => join (out.headD "") d :: out
+  ["lakefile.toml", "lakefile.lean", "lake-manifest.json"].map (join p.dir) ++ (unique up).map (join · "lean-toolchain")
+
+#guard (configsOf { dir := "a/b" }).drop 3 == ["a/b/lean-toolchain", "a/lean-toolchain", "lean-toolchain"]
+#guard (configsOf { dir := "" }).drop 2 == ["lake-manifest.json", "lean-toolchain"]
+
 /-- Where documents name these files. -/
 def toldOf (root : String) (skip fs : List String) : IO (List (String × Spot)) := do
   if fs.isEmpty then return []
@@ -82,8 +96,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
       | some p => buildOf packages all has p targets
       | none => if targets.isEmpty then {} else ⟨[], [], [s!"a Lake package in {dir}"]⟩
     let extra := all.filter fun f => f.endsWith ".lean" && c.builds.any (globMatch · f)
-    let configs := (c.packages.filter (!·.2.isEmpty)).flatMap fun (dir, _) => (closure packages dir).flatMap fun p =>
-      ["lakefile.toml", "lakefile.lean", "lake-manifest.json", "lean-toolchain"].map (join p.dir)
+    let configs := (c.packages.filter (!·.2.isEmpty)).flatMap fun (dir, _) => (closure packages dir).flatMap configsOf
     (c, { b with roots := (b.roots ++ extra).eraseDups, reads := b.reads ++ configs ++ c.reads ++ c.builds })
   -- Lean reads each file that some build could compile.
   let srcs := sources packages
@@ -92,7 +105,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
     (srcs.any (below · f) || extra.contains f || changed.contains f)
   let headers ← readHeaders root lean
   let resolve := resolver packages has
-  let unit (f : String) := ((owner? packages f).map unitOf).getD "no package"
+  let unit (f : String) := ((owner? packages f).map unitOf).getD noPackage
   let imports := headers.foldl (init := (∅ : Std.HashMap String (Array Link))) fun m h =>
     let ls := (h.imports.flatMap (resolve h.file)).eraseDups.map fun d => (⟨"imports", h.file, d, h.file⟩ : Link)
     m.alter (unit h.file) fun o => some (o.getD #[] ++ ls)
@@ -101,7 +114,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
     (⟨"reads", c.run, f, "mitos.toml"⟩ : Link)
   let mentions := (table.checks.zip reach).flatMap fun (c, fs) => (fs.filter fun (f, _) => changed.contains f).map fun (f, at_) =>
     (⟨"reads", c.run, f, at_.text⟩ : Link)
-  let units := (packages.map unitOf ++ ["no package", "checks"]).eraseDups
+  let units := (packages.map unitOf ++ [noPackage, theChecks]).eraseDups
   let written := onDisk.contains "mitos.toml"
   let importHoles (u : String) : List Hole := headers.filterMap fun h => if unit h.file == u then
     h.bad.map fun e => { rel := "imports", src := .name h.file, why := s!"Lean could not read the imports of {h.file}: {e}" } else none
@@ -119,7 +132,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
     (table.unknown ci known).map (fun (f, at_) => holeOf f s!"{at_.text} names the script {f}, which no check in mitos.toml runs or reads") ++
     (table.unread ci).map fun (at_, c) => hole s!"{at_.text} runs `{(c.take 60).copy}`, which cannot be read"
   let parts : List Part := units.flatMap fun u =>
-    if u == "checks" then [
+    if u == theChecks then [
       { unit := u, who := ["Lake", "mitos.toml"], read := ["builds"], links := builds, holes := buildHoles },
       { unit := u, who := ["mitos.toml", "scripts"], read := ["reads"], links := reads ++ mentions },
       { unit := u, read := ["imports"] }]

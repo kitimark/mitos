@@ -97,13 +97,15 @@ def Package.ofToml (dir : String) (t : Table) : Package :=
 def readPackages (root : String) (files : List String) : IO (List Package) := do
   let dirs (name : String) := files.filterMap fun f =>
     if f == name then some "" else if f.endsWith ("/" ++ name) then some (f.dropEnd (name.length + 1)).copy else none
-  let tomls := dirs "lakefile.toml"
+  -- Next to a `lakefile.lean`, Lake does not read a `lakefile.toml`.
+  let leans := dirs "lakefile.lean"
+  let tomls := (dirs "lakefile.toml").filter (!leans.contains ·)
   let one (dir text : String) : IO Package := do
     match ← parseToml (join dir "lakefile.toml") text with
     | .ok t => return Package.ofToml dir t
     | .error e => return { dir, bad := some e }
   let ps ← tomls.mapM fun d => do one d (← IO.FS.readFile s!"{root}/{join d "lakefile.toml"}")
-  let qs ← ((dirs "lakefile.lean").filter (!tomls.contains ·)).mapM fun d => do
+  let qs ← leans.mapM fun d => do
     try
       let text ← IO.FS.withTempDir fun tmp => do
         let out := (tmp / "lakefile.toml").toString
