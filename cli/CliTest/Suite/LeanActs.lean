@@ -115,6 +115,20 @@ variable (m : Nat) (h : m = m := by apply Acts.heldBy)
 def viaVariable : Nat := (fun _ => m) h
 end
 
+def turned (n : Nat) : Nat := n + 1
+def turnedToo (n : Nat) : Nat := n + 1
+theorem turned_eq (n : Nat) : turned n = turnedToo n := rfl
+attribute [grind norm] turned_eq
+@[simp, grind norm] theorem turned_both (n : Nat) : turned (n + 0) = turnedToo n := rfl
+
+def hidA : Nat := 7
+def pad1 : Nat := 1 macro \"hid1!\" : term => `((id hidA : Nat))
+def pad2 : Nat := 1 notation \"hid2!\" => (id hidA)
+def hidB : String := \"b\"
+macro \"hid3!\" x:term : term => `(s!\"{$x})\" ++ hidB)
+def pad3 : Nat := 1
+  attribute [odd_one] pad3
+
 @[odd_one] def marked : Nat := 5
 @[to_additive (attr := odd_one)] def inner : Nat := 6
 @[to_additive (attr:=odd_one)] def close : Nat := 6
@@ -160,7 +174,7 @@ private def still : List String := ["Acts.instBEqFoo", "Acts.Foo.two", "Acts.Foo
   "Acts.slow_fast", "Acts.gauge_low", "Acts.self", "Acts.held", "Acts.big_four", "near"]
 
 /-- Names that could act in each file, as far as the reader can tell. -/
-private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd", "Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne", "Acts.documented", "Acts.Inside.markedInside",
+private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd", "Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne", "Acts.turned_eq", "Acts.turned_both", "Acts.hidA", "Acts.hidB", "Acts.pad3", "Acts.documented", "Acts.Inside.markedInside",
   "Acts.Inside.markedBehind", "Acts.real"]
 
 def leanActs : Suite where
@@ -171,12 +185,13 @@ def leanActs : Suite where
       ("Acts/Marks.lean", marks), ("Acts/Kit.lean", "import Acts.Marks\n" ++ kit),
       -- It imports each of the others.
       ("Acts/Plain.lean", "import Acts.Kit\nimport Acts.Local\n\n#guard 1 + 1 == 2\n\nexample : 3 < 4 := by decide\n"),
-      ("notes/Bare.lean", "import Acts.Kit\n#guard Acts.made.one == 1\n"), ("notes/First.lean", "import Acts.Kit\ndef start := Acts.made\n"),
+      ("notes/Bare.lean", "import Acts.Kit\n#guard Acts.made.one == 1\n"), ("Acts/Quiet.lean", "def quietly : Nat := 1\n"), ("notes/First.lean", "import Acts.Kit\ndef start := Acts.made\n"),
       ("notes/Second.lean", "import notes.First\nexample : Acts.big start.two = False := by simp [start]\n"), ("notes/None.lean", "import Acts.Kit\nimport Acts.Local\n#guard 1 + 1 == 2\n")] ++
       commands.map fun (f, text, _) => (s!"Acts/{f}.lean", s!"import Acts.Kit\n\n{text}\n"))
     discard <| must p.dir "lake" #["build"]
     let opens (n : String) : CheckM (List String) := do
       let r ← p.run ["ask", n, "--back", "--json"]
+      if r.out == "" then throw (.userError r.show)
       texts (← IO.ofExcept (Lean.Json.parse r.out)) "open_because"
     p.case "a name that can act in a file without being written there" do
       for (f, _, names) in commands do for n in names do
@@ -201,6 +216,46 @@ def leanActs : Suite where
       -- Only `First` has `made`, and only `Second` has `big`. The theorem needs both.
       let why ← opens "Acts.big_made"
       expectEq "the one that has both" (why.filter (·.startsWith "notes/")) ["notes/Second.lean is not built"]
+    p.case "code behind a text that looks like a comment" do
+      p.write "notes/Flag.lean" "import Acts.Kit\ndef line (v : Bool) := s!\"{if v then \"--verbose\" else \"\"} {Acts.pad1}\"\n"
+      p.write "notes/Open.lean" "import Acts.Kit\ndef line (v : Bool) := s!\"{if v then \"/-\" else \"\"}\"\ndef next := Acts.pad2\n"
+      p.write "notes/Plain.lean" "import Acts.Kit\nexample (v : Bool) : MetaM Unit := throwError \"{if v then \"--x\" else \"\"} {Acts.hidB}\"\n"
+      p.write "notes/Said.lean" "import Acts.Kit\n-- \"{pad3}\" and pad3\ndef said := \"a\" -- pad3\n"
+      for (n, f) in [("Acts.pad1", "Flag"), ("Acts.pad2", "Open"), ("Acts.hidB", "Plain")] do
+        expect s!"{n} in {f}" ((← opens n).contains s!"notes/{f}.lean is not built")
+      -- A comment stays a comment.
+      p.write "notes/Said.lean" "import Acts.Quiet\n-- \"{x}\" and quietly\ndef said := \"a\" -- quietly\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "a comment" (← opens "quietly") []
+    p.case "an import through a file that Git ignores" do
+      p.append ".gitignore" "made/\n"
+      p.write "made/Step.lean" "import Acts.Quiet\n"
+      p.write "made/Else.lean" "import Acts.Quiet\n#guard quietly == 1\n"
+      p.write "notes/Far.lean" "import made.Step\n#guard quietly == 1\n"
+      -- Nothing imports `made/Else.lean`.
+      expectEq "what opens it" (← opens "quietly") ["notes/Far.lean is not built"]
+      p.write "made/Step.lean" "\n"
+      expectEq "without the import" (← opens "quietly") []
+      p.remove "notes/Far.lean"
+    p.case "a tactic that tries each theorem" do
+      for t in ["exact?", "apply?", "simp +suggestions"] do
+        p.write "notes/Search.lean" s!"import Acts.Quiet\nexample : 1 = 1 := by {t}\n"
+        expect t ((← opens "quietly").contains "notes/Search.lean is not built")
+      p.remove "notes/Search.lean"
+      p.write "Acts/Search.lean" "import Acts.Quiet\ntheorem lonely (a b : Nat) (h : a = b + 1) : b + 1 = a := h.symm\nexample (a b : Nat) (h : a = b + 1) : b + 1 = a := by exact?\n"
+      discard <| must p.dir "lake" #["build"]
+      expect "in a built file" ((← opens "quietly").any (·.startsWith "Acts/Search.lean has an example"))
+      p.remove "Acts/Search.lean"
+    p.case "a command that is not at the margin" do
+      p.write "Acts/Place.lean" "structure Spot where\n  at_ : Nat\ninstance spotAdd : Add Spot := ⟨fun a _ => a⟩\n"
+      for (what, text) in [("below a section", "noncomputable section\n  variable (x : Spot) (h : x + x = x)\nend\n"), ("behind a section", "section variable (x : Spot) (h : x + x = x)\nend\n"),
+          ("behind an open", "open Lean run_meta do let _ := fun (x : Spot) => x + x\n"), ("below an open", "open Lean\n  variable (x : Spot) (h : x + x = x)\n")] do
+        p.write "Acts/Placed.lean" ("import Lean\nimport Acts.Place\n" ++ text)
+        discard <| must p.dir "lake" #["build"]
+        expect what ((← opens "spotAdd").any (·.startsWith "Acts/Placed.lean has an example"))
+      p.write "Acts/Placed.lean" "import Lean\nimport Acts.Place\nopen Lean\nnoncomputable section\n  def one (x : Spot) := x + x\nend\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "nothing but a declaration" (← opens "spotAdd") []
     p.case "one package keeps a name for its own file, and another one does not" do
       for (d, how) in [("one", "local simp"), ("two", "simp")] do
         p.write s!"{d}/lakefile.toml" s!"name = \"{d}\"\ndefaultTargets = [\"K\"]\n[[lean_lib]]\nname = \"K\"\nglobs = [\"K.+\"]\n"

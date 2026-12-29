@@ -172,10 +172,14 @@ what these names have in their types and values:
 | A theorem for `simp`, `grind`, `ext`, `rfl` or `csimp` | each name of the project in its pattern, as Lean keeps it |
 | A default instance, a pattern without a name of the project, any other attribute, what a macro writes | nothing, so it always can |
 
+A file with `exact?`, `apply?`, `rw?`, `try?`, `hint` or `+suggestions` in a command, or one that is not built and has one of them, can
+use every name that it imports.
+
 This was measured in two ways, on this repository, Batteries and CSLib. First, 9,143 commands were elaborated again, and all that is
-in their terms was compared with the rule: of 25,093 uses of a name of the project, 0 are missed. Then the 1,248 built files were
-taken as if they were not built: of 34,997 uses of a name of another file, 10,544 are not in the text, and the rule has all but 3.
+left in their terms was compared with the rule: of 25,093 uses of a name of the project, 0 are missed. Then the 1,250 built files were
+taken as if they were not built: of 35,076 uses of a name of another file, 10,572 are not in the text, and the rule has all but 3.
 These are lemmas such as `guard.congr_simp`, which Lean makes about a function of its own, in a file that the user does not import.
+Neither can see a name that Lean takes and that leaves nothing in a term, or a way to write code that these projects do not have.
 
 A module can come from the package itself, from one that its `lake-manifest.json` or its `lakefile` names, and from the packages that
 need this one or are around it. If one of these has a file for it, no other one counts. So test data with a `Main.lean` of its own does
@@ -187,9 +191,11 @@ A file with an error in its imports does not count, because Lean does not compil
 
 **Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, a
 simp set with another name than `simp`, a name that a tactic makes from a text while it runs, and a command that goes through all
-declarations by itself, such as a `run_cmd` with `getEnv`. `#lint` and `#grind_lint` are known. Names of Lean and of libraries are left out.
+declarations by itself, such as a `run_cmd` with `getEnv`. `#lint` and `#grind_lint` are known. Also an instance that Lean unfolds in a
+declaration, such as a coercion ([#1826](https://github.com/kitimark/mitos/issues/1826)), and a `macro_rules` for a syntax. Names of Lean and
+of libraries are left out.
 
-On this repository (288 built files, 139,000 links) reading takes 3 seconds and a question 1 to 4. For 797 definitions with
+On this repository (543 built files, 243,000 lines from the reader) reading takes 10 seconds, once for each build, and a question 1 to 4. For 797 definitions with
 9,416 users the reader and Lean's own environment agree. The reader counts what Lean makes for a type, such as `rec_1`, as a part of it.
 
 ## Write an extension in Lean

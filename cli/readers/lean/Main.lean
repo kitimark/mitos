@@ -18,15 +18,6 @@ open Lean
 
 def rels : List String := ["states", "computes", "proves", "names"]
 
-/-- A command that Lean checks and forgets, such as `example` or `#guard`, by the line that it starts at. A name in
-one of the others is all that it uses, or it makes a declaration that is kept. `variable` is not one of them: a type in it
-can use an instance. -/
-def forgets (line : String) : Bool :=
-  let word := ((line.splitOn " ").headD "")
-  (line.splitOn " in").length > 1 ||
-    !["open", "attribute", "export", "universe", "namespace", "section", "end", "deriving", "include", "omit",
-      "import", "public", "private", "meta", "noncomputable", "module", "set_option"].contains word
-
 /-- A private name is only unique together with its module. -/
 def shown (n : Name) : String :=
   match privateToUserName? n, privatePrefix? n with
@@ -124,6 +115,10 @@ def Project.sayNames (p : Project) (u : File) (registered : Std.HashSet Name) : 
       say [("rel", rel), ("from", r.path), ("hole", why)]
       for n in u.named do say [("rel", rel), ("from", p.shown u n), ("hole", why)]
 
+/-- The commands of a file that are no part of a declaration, by their first lines. -/
+def File.commands (u : File) : List (Nat × String) :=
+  otherCommands (u.r.code.splitOn "\n").toArray (u.spans.toList.map (·.2.range))
+
 /-- Where a source writes names. -/
 structure Usages where
   /-- By the declaration that it is in, the first line of each name. -/
@@ -137,8 +132,16 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
   let strings := u.r.mod.constNames.foldl (init := (∅ : Std.HashMap String Name)) fun m n => m.insert (toString n) n
   let mut inside : Std.HashMap (Name × String) Nat := {}
   let mut loose := #[]
-  let whole := (ranges u.r.mod).map fun (_, d) => (d.range.pos.line, d.range.endPos.line)
-  let mut hidden := checksOnly u.r.code
+  -- Commands of these kinds count also if they write no name of this project.
+  let commands := u.commands
+  let mut hidden := checksOnly u.r.code || commands.any fun (_, t) => (wordsOf t).any ["run_cmd", "run_meta", "run_elab"].contains
+  -- A command of the project that makes a declaration, as in `clone a b`, says by its links what it uses.
+  let makes_ (start : Nat) (t : String) : Bool :=
+    let first := firstWord t
+    let indent := (t.toList.takeWhile (· == ' ')).length
+    !quietWords.contains first && !first.startsWith "#" && !first.startsWith "run_" && u.spans.toList.any fun (_, d) =>
+      start ≤ d.range.pos.line && d.range.pos.line < start + (t.splitOn "\n").length && (start < d.range.pos.line || indent < d.range.pos.column)
+  let forgotten := (commands.filter fun (start, t) => forgets t && !makes_ start t).map fun (start, t) => (start, start + (t.splitOn "\n").length)
   for (i, info) in u.r.index.references do
     if let .const _ n := i then
       for use in info.usages do
@@ -148,12 +151,7 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
           let k := (p.known.owner d, n)
           unless inside.contains k do inside := inside.insert k line
         | none =>
-          unless hidden || whole.any fun (a, b) => a ≤ line && line ≤ b do
-            let mut i := use.startPosLine
-            while i > 0 && (u.lines[i]!.isEmpty || u.lines[i]!.startsWith " ") do i := i - 1
-            -- These end with their line, so what stands below one is another command.
-            if ["namespace", "section", "end"].any (u.lines[i]!.startsWith ·) then i := use.startPosLine
-            hidden := forgets u.lines[i]!.trimAsciiStart.copy
+          unless hidden do hidden := forgotten.any fun (a, b) => a ≤ line && line < b
           loose := loose.push (n, line)
   return { inside, loose, hidden }
 
@@ -167,12 +165,6 @@ def Project.untold (p : Project) (u : File) (w : Usages) (words : List String) :
       out := (p.byLast.getD x []).filter (fun n => (p.homes.getD n #[]).any u.below.contains) ++ out
   return out
 
-/-- The commands of a file that are no part of a declaration. -/
-def File.commands (u : File) : List String :=
-  let inDeclaration := Std.HashSet.ofList (u.spans.toList.flatMap fun (_, d) => List.range' d.range.pos.line (d.range.endPos.line + 1 - d.range.pos.line))
-  (commandsOf (u.r.code.splitOn "\n").toArray).toList.flatMap fun (l, text) =>
-    if inDeclaration.contains l && !checksOnly text then [] else [text]
-
 /-- The group of the names that can act in the file `i` without being written there, by the names that it writes. If an import of it
 is not known, or one of its `commands` goes through all declarations, each registered name can. -/
 def Project.acted (p : Project) (a : Acts) (groups : IO.Ref (Std.HashMap (List Nat) String)) (i : Nat) (start : List Name) (commands : List String) (words : Option (List String) := none) : IO (List (String × Json)) := do
@@ -180,6 +172,7 @@ def Project.acted (p : Project) (a : Acts) (groups : IO.Ref (Std.HashMap (List N
   let g := s!"acting in {path}"
   let words := (words.map fun ws => [("words", Json.arr (ws.map Json.str).toArray)]).getD []
   let near ← p.among groups i
+  if commands.any searches then return near
   let (more, all) := p.lints a i commands
   if near.isEmpty || all then
     say ([("group", (g : Json)), ("registered", true)] ++ words ++ near.map fun (_, of) => ("of", of))
@@ -326,14 +319,16 @@ def main (args : List String) : IO Unit := do
   for rel in rels do say [("rel", rel), ("read", true)]
   let groups ← IO.mkRef ∅
   let acts := p.acts
+  -- The known words of each file that is not built.
+  let written := p.texts.map fun _ text => (Std.HashSet.ofList (wordsIn text)).toList.filter p.byLast.contains
   for ((f, e), i) in p.bad.zipIdx p.reads.size do
     -- It can use the names that its text has, and those that act there. A file without a text can use every name.
     let near ← match p.texts[f]? with
       | some text =>
-        let words := (Std.HashSet.ofList (wordsIn text)).toList.filter p.byLast.contains
+        let words := written.getD f []
         -- It also gets to what the other files write that are not built, and it can import some of them.
-        let others := (reachOf p.imports i).toList.filterMap fun j => (p.nodes[j]?).bind fun n => p.texts[n.1]?
-        let start := (Std.HashSet.ofList (words ++ others.flatMap wordsIn)).toList.flatMap fun w => p.byLast.getD w []
+        let others := (reachOf p.imports i).toList.filterMap fun j => (p.nodes[j]?).bind fun n => written[n.1]?
+        let start := (Std.HashSet.ofList (words ++ others.flatten)).toList.flatMap fun w => p.byLast.getD w []
         p.acted acts groups i start ((commandsOf ((bare text).splitOn "\n").toArray).toList.map (·.2)) words
       | none => p.among groups i
     for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
@@ -345,7 +340,7 @@ def main (args : List String) : IO Unit := do
     let w := p.usages u
     quiet ← p.sayQuiet u w.loose quiet
     if w.hidden then
-      let commands := u.commands
+      let commands := u.commands.map (·.2)
       let near ← p.acted acts groups i (w.loose.toList.map (fun (n, _) => p.known.owner n.toName) ++ p.untold u w (commands.flatMap wordsOf)) commands
       for rel in rels do
         say ([("rel", (rel : Json)), ("from", (r.path : Json)),
