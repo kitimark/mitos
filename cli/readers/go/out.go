@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"go/token"
 	"maps"
@@ -46,15 +47,41 @@ type arg struct {
 
 type link struct{ rel, from, to, hole, name, fromAmong, among, group string }
 
+func (l line) key() link {
+	return link{l.Rel, l.From, l.To, l.Hole, l.Name, l.FromAmong, l.Among, l.Group}
+}
+
 func (r *reader) emit(l line) {
 	if l.Group == "" {
 		l.Unit = r.unit
 	}
-	key := link{l.Rel, l.From, l.To, l.Hole, l.Name, l.FromAmong, l.Among, l.Group}
-	if !r.out[key] {
-		r.out[key] = true
+	key := l.key()
+	if i, ok := r.out[key]; !ok {
+		r.out[key] = len(r.lines)
 		r.lines = append(r.lines, l)
+	} else if l.At != "" && comparePlaces(l.At, r.lines[i].At) < 0 {
+		r.lines[i].At = l.At
 	}
+}
+
+// comparePlaces is by file and line, and one that is not known comes last.
+func comparePlaces(a, b string) int {
+	i, j := strings.LastIndexByte(a, ':'), strings.LastIndexByte(b, ':')
+	if i < 0 || j < 0 {
+		return cmp.Compare(j, i)
+	}
+	return cmp.Or(strings.Compare(a[:i], b[:j]), cmp.Compare(len(a)-i, len(b)-j), strings.Compare(a[i:], b[j:]))
+}
+
+// before says that a place comes before another one, by the name of its file. What is read first changes from run to run.
+func (r *reader) before(a, b token.Pos) bool {
+	if !a.IsValid() || !b.IsValid() {
+		return a.IsValid()
+	}
+	if f, g := r.fset.File(a), r.fset.File(b); f != g {
+		return f.Name() < g.Name()
+	}
+	return a < b
 }
 
 func (r *reader) at(p token.Pos) string {

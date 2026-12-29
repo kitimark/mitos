@@ -82,7 +82,7 @@ func main() {
 	for _, m := range mods {
 		dir := path.Dir(m)
 		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
-			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
+			out: map[link]int{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
 			lits: map[ast.Node]literal{}, kept: map[ast.Node]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, sent: map[ast.Node][]line{}}
 		repair := sync.OnceValue(func() repair { return repo.repair(dir) })
 		// Without a go.sum, or outside of the go.work around it, Go gives no error for the module. A package that is not

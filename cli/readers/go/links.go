@@ -3,6 +3,8 @@ package main
 import (
 	"go/token"
 	"go/types"
+	"slices"
+	"strings"
 )
 
 // links prints each place that some code runs, and what it can be.
@@ -15,6 +17,15 @@ func (v *values) links() {
 		old := map[*spot]bool{s: true}
 		var walk func(*spot, token.Pos)
 		walk = func(s *spot, at token.Pos) {
+			// The way that comes first gives the place, so it has to be the same one in each run.
+			slices.SortFunc(s.in, func(a, b from) int {
+				if v.r.before(a.at, b.at) {
+					return -1
+				} else if v.r.before(b.at, a.at) {
+					return 1
+				}
+				return strings.Compare(a.s.name, b.s.name)
+			})
 			for _, f := range s.in {
 				if old[f.s] || v.empty(f.s) {
 					continue
