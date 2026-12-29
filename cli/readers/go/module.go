@@ -36,8 +36,9 @@ type reader struct {
 	led    map[*types.Func]bool  // methods of interfaces that some type here has
 	kept   map[*ast.FuncLit]bool // those whose uses are printed
 	count  map[string]int
-	sent   map[ast.Node][]line // what a function without a name sends with Connect, or a method that is kept
-	stored map[string]bool     // functions that are named and not called, in any module
+	sent   map[ast.Node][]line    // what a function without a name sends with Connect, or a method that is kept
+	stored map[string]bool        // functions that are named and not called, in any module
+	types  map[string][]candidate // see having
 }
 
 // literal is a function without a name.

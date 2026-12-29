@@ -90,10 +90,10 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 					r.call(p.TypesInfo, from, f, x.Pos(), x.Args)
 				}
 			}
-			if f == nil || f.Pkg() == nil || f.Pkg().Path() != grpc {
+			if f == nil {
 				return true
 			}
-			i, ok := methodArg[f.Name()]
+			i, ok := sender(f)
 			if !ok || i >= len(x.Args) {
 				return true
 			}
@@ -102,8 +102,7 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 			}
 			if op, ok := text(p.TypesInfo, x.Args[i]); ok {
 				r.emit(line{Rel: "sends", From: from, To: strings.TrimPrefix(op, "/"), At: r.at(x.Pos())})
-			} else if _, passesOn := methodArg[owner.Name()]; !passesOn {
-				// A connection that wraps another one passes on a name that its caller has sent already.
+			} else if !handsOn(p.TypesInfo, owner, x.Args[i]) {
 				r.hole("sends", from, "", r.at(x.Pos())+" sends an operation whose name is computed")
 			}
 		}
