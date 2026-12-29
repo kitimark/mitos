@@ -41,8 +41,8 @@ type spot struct {
 	name string // none for a result and a local variable
 	// Only a function has these.
 	fn        *types.Func
-	expr      bool // written as T.Method, so that the first argument is the receiver
-	lit       *ast.FuncLit
+	expr      bool     // written as T.Method, so that the first argument is the receiver
+	lit       ast.Node // its text, if it has no name: a function, or the body of a loop over one
 	sig       *types.Signature
 	unknown   string // why nobody knows what it is
 	in        []from

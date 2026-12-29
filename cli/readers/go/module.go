@@ -32,16 +32,16 @@ type reader struct {
 	descs  map[types.Object]*service
 	passes map[string]map[*service]bool
 	all    []*packages.Package // with those that are not read
-	lits   map[*ast.FuncLit]literal
-	led    map[*types.Func]bool  // methods of interfaces that some type here has
-	kept   map[*ast.FuncLit]bool // those whose uses are printed
+	lits   map[ast.Node]literal
+	led    map[*types.Func]bool // methods of interfaces that some type here has
+	kept   map[ast.Node]bool    // those whose uses are printed
 	count  map[string]int
 	sent   map[ast.Node][]line    // what a function without a name sends with Connect, or a method that is kept
 	stored map[string]bool        // functions that are named and not called, in any module
 	types  map[string][]candidate // see having
 }
 
-// literal is a function without a name.
+// literal is a function without a name, or the body of a loop over a function.
 type literal struct {
 	pkg   *packages.Package
 	owner types.Object
@@ -129,6 +129,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 		}
 	})
 	r.each(r.code)
+	r.each(r.loops)
 	r.descs = r.services()
 	r.registrations(r.descs)
 	r.functions()

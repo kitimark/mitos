@@ -162,6 +162,58 @@ func genz() {}" [("genC", "genz"), ("genOf", "genz"), ("genOf", "genx")] [("genA
   kept "loop" "called in the body of a loop over a function" "
 func loopItems(yield func(int) bool) { yield(1) }
 func loopRun(f func()) { for range loopItems { f() } }" [("loopItems", "loopx"), ("loopItems", "loopy")],
+  -- The body of a loop over a function is a function that the holder hands over, as `x` and `y` are above.
+  { says := "loops over one function", code := "
+func lapAll(yield func(int) bool) { yield(1) }
+func lapBig() { for range lapAll { lapBody() }; lapAfter() }
+func lapSmall() { for range lapAll {} }
+func lapEnd() int { for range lapAll { defer lapDefer(); if lapIf() { return lapReturn() }; for range lapAll { lapInner(); break } }; return 0 }
+func lapOne() { for range lapAll { lapLit := func() { lapInLit() }; lapLit(); continue } }
+func lapBody() {}
+func lapAfter() {}
+func lapDefer() {}
+func lapIf() bool { return true }
+func lapReturn() int { return 1 }
+func lapInner() {}
+func lapInLit() {}"
+    yes := [("lapBig", "lapBody"), ("lapBig", "lapAfter"), ("lapAll", "lapBody"), ("lapEnd", "lapDefer"), ("lapEnd", "lapIf"), ("lapEnd", "lapReturn"),
+      ("lapEnd", "lapInner"), ("lapEnd.func1", "lapInner"), ("lapEnd.func2", "lapInner"), ("lapAll", "lapReturn"), ("lapAll", "lapInner"), ("lapAll", "lapInLit"),
+      ("lapOne", "lapInLit"), ("lapBig.func1", "lapBody")]
+    no := [("lapSmall", "lapBody"), ("lapSmall", "lapAfter"), ("lapSmall", "lapInner"), ("lapAll", "lapAfter"), ("lapBig", "lapInner"), ("lapBig.func1", "lapAfter"), ("lapEnd", "lapBody")] },
+  { says := "loops over a method, over generic code and through an interface", code := "
+type gotT struct{}
+func (gotT) Each(yield func(int) bool) { yield(1) }
+func gotA() { for range (gotT{}).Each { gotx() } }
+func gotB() { for range (gotT{}).Each { got2() } }
+func gotOf[X any](yield func(X) bool) { var x X; yield(x) }
+func gotC() { for range gotOf[int] { gotx() } }
+func gotD() { for range gotOf[string] { got2() } }
+type gotI interface{ Each(yield func(int) bool) }
+func gotE(i gotI) { for range i.Each { got3() } }
+func gotx() {}
+func got2() {}
+func got3() {}"
+    yes := [("gotA", "gotx"), ("gotB", "got2"), ("gotC", "gotx"), ("gotD", "got2"), ("gotT.Each", "gotx"), ("gotT.Each", "got2"), ("gotT.Each", "got3"),
+      ("gotI.Each", "got3"), ("gotOf", "gotx"), ("gotOf", "got2"), ("gotE", "got3")]
+    no := [("gotA", "got2"), ("gotB", "gotx"), ("gotC", "got2"), ("gotD", "gotx"), ("gotE", "gotx")] },
+  -- These iterators are values too, so each loop over one leads to the bodies of all, and not to what comes after a loop.
+  { says := "loops over a function that is kept, given back or pulled", code := "
+func heldAll(yield func(int) bool) { yield(1) }
+type heldT struct{ all iter.Seq[int] }
+func heldSet() heldT { return heldT{heldAll} }
+func (t heldT) Run() { for range t.all { heldx() }; heldz() }
+func heldPull() { next, stop := iter.Pull(iter.Seq[int](heldAll)); defer stop(); next(); heldz() }
+func heldMake() iter.Seq[int] { return func(yield func(int) bool) { heldMade(); yield(1) } }
+func heldA() { for range heldMake() { heldx() }; heldz() }
+func heldB() { for range heldMake() { held2() } }
+func heldLib() { for range maps.Keys(map[int]int{}) { heldx() }; for range slices.Values([]int{1}) { held2() } }
+func heldMade() {}
+func heldx() {}
+func held2() {}
+func heldz() {}"
+    yes := [("heldAll", "heldx"), ("heldT.Run", "heldx"), ("heldT.Run", "heldAll"), ("heldPull", "heldAll"), ("heldA", "heldMade"), ("heldA", "heldx"), ("heldB", "held2"), ("heldB", "heldMade"),
+      ("heldA", "held2"), ("heldLib", "heldx"), ("heldLib", "held2"), ("heldMake", "heldx")]
+    no := [("heldAll", "heldz"), ("heldB", "heldz"), ("heldMake", "heldz"), ("heldLib", "heldz")] },
   kept "inset" "changed in a function without a name" "
 func insetRun(f func()) { g := func() { f = insetOwn }; g(); f() }
 func insetOwn() {}" [("insetA", "insetOwn"), ("insetRun", "insetOwn")],
@@ -222,7 +274,7 @@ private def shown (p : Project) (args : List String) (code : UInt32 := 0) : Chec
 def callers : Suite where
   name := "Callers"
   run c := do
-    let p ← c.project "callers" (withSync ++ [("v.go", "package v\n\nimport (\n\t\"golang.org/x/sync/errgroup\"\n\t\"sync\"\n\t\"time\"\n)\n" ++ "\n".intercalate (cases.map (·.code)))])
+    let p ← c.project "callers" (withSync ++ [("v.go", "package v\n\nimport (\n\t\"golang.org/x/sync/errgroup\"\n\t\"iter\"\n\t\"maps\"\n\t\"slices\"\n\t\"sync\"\n\t\"time\"\n)\n" ++ "\n".intercalate (cases.map (·.code)))])
     for k in cases do
       p.case k.says do
         for a in ((k.yes ++ k.no).map (·.1)).eraseDups do

@@ -48,7 +48,7 @@ func (r *reader) connectSends(h *held) {
 				}
 				r.emit(l)
 				for _, x := range around {
-					if _, ok := x.(*ast.FuncLit); ok {
+					if _, ok := r.lits[x]; ok {
 						r.sent[x] = append(r.sent[x], l)
 					}
 				}
@@ -126,7 +126,7 @@ func (r *reader) connectServes(h *held) []registered {
 				}
 				if f != nil {
 					from = r.name(f)
-				} else if _, ok := by.(*ast.FuncLit); ok {
+				} else if _, ok := r.lits[by]; ok {
 					from = r.name(owner) // what its body names belongs to the function around it
 				}
 			}
