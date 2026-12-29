@@ -1,0 +1,103 @@
+module
+
+public import Cli.Found.Basic
+
+public section
+
+/-!
+# What one line of a reader says
+
+A line is one fact, or an error. `readers/README.md` says how each is written.
+-/
+
+namespace Cli
+open Mitos
+
+/-- What a line says of a group, before `of` is looked up. -/
+structure GroupLine where
+  name : String
+  own : Group
+  of : Option String
+
+inductive Fact where
+  | link (unit : String) (l : Link)
+  | hole (unit : String) (h : Hole)
+  | read (unit rel who : String)
+  | name (unit rel name : String) (file : Option String) (note : Option String) (registered : Bool) (span : Option Span)
+  | group (g : GroupLine)
+  | call (j : Lean.Json)
+  | lostCall (to why : String)
+
+/-- The fields of each kind of line. A line with one that its kind does not have could mean two things, and one of them would be lost. -/
+def fields : List (String × List String) := [
+  ("call", ["unit", "call", "from", "to", "at", "args", "path", "line"]),
+  ("lost call", ["unit", "call", "hole", "to"]),
+  ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
+  ("name", ["unit", "rel", "name", "in", "note", "registered", "file", "of", "first", "last"]),
+  ("hole", ["unit", "rel", "hole", "from", "from-among", "to", "among"]),
+  ("read", ["unit", "rel", "read", "reader"]),
+  ("link", ["unit", "rel", "from", "to", "at"])]
+
+/-- The names of the fields of a line. -/
+def Line.keys : Lean.Json → List String
+  | .obj kvs => kvs.toList.map fun (k, _) => k
+  | _ => []
+
+/-- A field that this kind of line does not have is an error. -/
+def Line.only (j : Lean.Json) (kind : String) : Except String Unit :=
+  match (Line.keys j).find? fun k => !((fields.lookup kind).getD []).contains k with
+  | some k => throw s!"a line is a {kind} and has `{k}`: {j.compress}"
+  | none => pure ()
+
+def Line.get (j : Lean.Json) (k : String) : Option String := (j.getObjValAs? String k).toOption
+def Line.yes (j : Lean.Json) (k : String) : Except String Bool := if (Line.keys j).contains k then j.getObjValAs? Bool k else pure false
+
+private def GroupLine.ofJson (whole : String → String) (g : String) (j : Lean.Json) : Except String GroupLine := do
+  Line.only j "group"
+  let list (k : String) : Except String (Option (List String)) := match j.getObjVal? k with
+    | .ok v => return some (← Lean.fromJson? (α := Array String) v).toList
+    | .error _ => return none
+  let under ← list "under"
+  -- No name starts with one of these and then `.` or `/`, so the hole would open nothing.
+  for f in under.getD [] do
+    if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' then
+      throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
+  let loosely ← Line.yes j "loosely"
+  return { name := whole g, of := (Line.get j "of").map whole
+           own := { under := under.toList, files := (← list "in").map Std.HashSet.ofList, registered := ← Line.yes j "registered", loosely, names := (← list "names").map .ofList
+                    words := (← list "words").map fun ws => .ofList (if loosely then ws.map spelling else ws) } }
+
+/-- One line. `name` is the reader, whose name is in front of each of its groups. -/
+def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except String Fact := do
+  let whole (g : String) := s!"{name}: {g}"
+  let has (k : String) := (Line.keys j).contains k
+  if ← Line.yes j "call" then
+    unless has "hole" do
+      Line.only j "call"
+      return .call j
+    Line.only j "lost call"
+    let some to := Line.get j "to" | throw s!"a call that can be missing has no `to`: {j.compress}"
+    return .lostCall to (← j.getObjValAs? String "hole")
+  if let some g := Line.get j "group" then return .group (← GroupLine.ofJson whole g j)
+  let some unit := Line.get j "unit" | throw s!"a line has no unit: {j.compress}"
+  let some rel := Line.get j "rel" | throw s!"a line has no relation: {j.compress}"
+  unless rels.contains rel do throw s!"a line has an unknown relation: {j.compress}"
+  if let some n := Line.get j "name" then
+    Line.only j "name"
+    return .name unit rel n (Line.get j "in") (Line.get j "note") (← Line.yes j "registered") <| do
+      return ⟨n, ← Line.get j "file", ← (j.getObjValAs? Nat "first").toOption, ← (j.getObjValAs? Nat "last").toOption, ← Line.get j "of"⟩
+  if let some why := Line.get j "hole" then
+    Line.only j "hole"
+    if has "from" && has "from-among" || has "to" && has "among" then
+      let (a, b) := if has "from" && has "from-among" then ("from", "from-among") else ("to", "among")
+      throw s!"a hole has both `{a}` and `{b}`: {j.compress}"
+    let side (one among : String) : Region := match Line.get j one, Line.get j among with | some n, _ => .name n | _, some g => .group (whole g) | _, _ => .any
+    return .hole unit ⟨rel, side "from" "from-among", side "to" "among", why⟩
+  if ← Line.yes j "read" then
+    Line.only j "read"
+    return .read unit rel ((Line.get j "reader").getD name)
+  let (some a, some b) := (Line.get j "from", Line.get j "to") | throw s!"a link has no end: {j.compress}"
+  Line.only j "link"
+  return .link unit ⟨rel, a, b, (Line.get j "at").getD ""⟩
+
+end Cli

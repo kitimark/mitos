@@ -2,11 +2,12 @@ module
 
 public import Cli.DirectText
 public import Cli.Proofs.Homes
+public import Cli.Proofs.Unique
 import all Cli.Found.Basic
+import all Cli.Start
 import all Cli.Homes
 import all Cli.Direct
 import all Cli.DirectText
-import all Cli.Proofs.Walk
 
 public section
 
