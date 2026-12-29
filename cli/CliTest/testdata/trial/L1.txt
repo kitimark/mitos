@@ -1,0 +1,27 @@
+== .gitignore
+.lake/
+lake-manifest.json
+== A.lean
+import Lean
+open Lean
+def f : Nat := 3
+elab "h" : term => return mkNatLit f
+== B.lean
+import A
+def g : Nat := h
+theorem t : g = 3 := rfl
+== case
+do: lake build
+ask: mitos ask f --to t --use lean
+says: NO
+truth: sed -i s/3/4/ A.lean && lake build
+exit: 1
+== lakefile.toml
+name = "a"
+defaultTargets = ["A", "B"]
+[[lean_lib]]
+name = "A"
+[[lean_lib]]
+name = "B"
+== lean-toolchain
+leanprover/lean4:v4.37.1

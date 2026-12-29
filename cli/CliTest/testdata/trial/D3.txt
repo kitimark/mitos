@@ -1,0 +1,19 @@
+== .gitignore
+.lake/
+lake-manifest.json
+== A.lean
+def f (n : Nat) : Nat := g n
+where g (n : Nat) : Nat := n
+== case
+do: lake build
+ask: mitos uses f.g --use lean
+says: Nothing uses
+truth: sed -i "s/where g/where h/" A.lean && lake build
+exit: 1
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+[[lean_lib]]
+name = "A"
+== lean-toolchain
+leanprover/lean4:v4.37.1
