@@ -33,6 +33,11 @@ def reads_ : Suite where
       expectEq "above the packages" (← named "lean-toolchain") [b, a]
       p.write "b/lean-toolchain" (← p.read "lean-toolchain")
       expectEq "of one of them" (← named "b/lean-toolchain") [b]
+    p.case "a Lean file that a check reads and none compiles" do
+      p.append "mitos.toml" "reads = [\"checks/**\"]\n"
+      expectEq "it is said" (← texts (← p.answer 0 ["checks", "checks/A/Other.lean", "checks/A/Base.lean", "checks/lakefile.toml"]) "only_read") ["checks/A/Other.lean"]
+      (← p.run ["checks", "checks/A/Other.lean"]).says ["CHECKS ONLY READ 1 Lean file", "  ! checks/A/Other.lean"]
+      (← p.run ["checks", "checks/A/Base.lean"]).silent "ONLY READ"
     p.case "a lakefile.lean next to a lakefile.toml" do
       p.write "checks/lakefile.lean" "import Lake\nopen Lake DSL\npackage a\n@[default_target] lean_lib X\nlean_lib A\n"
       p.write "mitos.toml" "[[check]]\nrun = \"lake --dir checks build\"\n"
