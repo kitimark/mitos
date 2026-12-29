@@ -41,4 +41,4 @@ globs = ["CliTest.+"]
 [[lean_exe]]
 name = "mitos-cli-test"
 root = "CliTest.Main"
-needs = ["mitos"]
+needs = ["mitos", "Mitos", "Cli"]
