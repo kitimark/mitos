@@ -44,7 +44,7 @@ type values struct {
 	hubs    map[string]*hub
 	holding typeutil.Map
 	aligned map[[2]types.Type]bool
-	edges   map[[2]*spot]bool
+	edges   map[[2]*spot]int    // where each one is in `in`
 	broken  []*packages.Package // those that do not compile and matter here
 	lib     *library
 	todo    [][2]*spot // a function that is news for a spot
@@ -92,7 +92,7 @@ func (r *reader) functions() {
 	v := &values{r: r, read: map[*types.Package]bool{}, modules: map[*types.Package]string{}, vars: map[*types.Var]*spot{},
 		names: map[*types.Var]string{}, scanned: map[*types.Package]bool{}, funcs: map[*types.Func]*spot{}, exprs: map[*types.Func]*spot{},
 		lits: map[ast.Node]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
-		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]bool{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
+		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]int{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
 		made: map[*ast.CompositeLit]*spot{}, full: map[*types.TypeParam]bool{}}
 	v.params, v.written, v.unknown = map[*spot]*spot{}, map[*spot]bool{}, map[ast.Expr]*spot{}
 	v.about, v.told = map[*spot][]string{}, map[*spot]bool{}

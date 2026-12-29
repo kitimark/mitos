@@ -29,6 +29,12 @@ func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
 		}
 	}
 	r.lines = slices.DeleteFunc(r.lines, func(l line) bool { return l.Hole != "" || l.Group != "" })
+	clear(r.out)
+	for i, l := range r.lines {
+		if !l.Call {
+			r.out[l.key()] = i
+		}
+	}
 	for _, rel := range relations {
 		r.hole(rel, "", "", why)
 	}

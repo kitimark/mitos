@@ -112,6 +112,16 @@ private def refused (name text why : String) : CheckM Unit :=
   | .ok _ => expect name false "it was accepted"
   | .error e => expect name (has e why) s!"no \"{why}\" in: {e}"
 
+/-- Two methods of interfaces that can be each other have two places for one link. Go keeps them in no order. -/
+private def samePlace (c : Context) : CheckM Unit := do
+  let code := (List.range 20).map fun i => s!"type A{i} interface \{ M{i}(fs ...func()) }\ntype B{i} interface \{ M{i}(fs ...func()) }\n" ++
+    s!"type C{i} struct \{ A{i} }\ntype D{i} struct \{ B{i} }\nfunc Run{i}(a A{i}, b B{i}) \{ a.M{i}(f); b.M{i}(f) }\n"
+  let mut outs := #[]
+  for i in [0, 1] do
+    let p ← c.project s!"place{i}" [("go.mod", "module example.test/v\n\ngo 1.24\n"), ("v.go", "package v\n\nfunc f() {}\n" ++ String.join code)]
+    outs := outs.push (← (List.range 20).mapM fun i => return (← p.answer 0 ["ask", s!"code:v.A{i}.M{i}", "--use", "grpc"]).compress)
+  expectEq "two runs give the same answer, with the same places" outs[0]! outs[1]!
+
 def reader : Suite where
   name := "Reader"
   run c := do
@@ -169,6 +179,7 @@ def reader : Suite where
       r.code? 1; r.says ["it is not known if anything is named main", "the reader go failed", "was stopped by signal 9", "memory runs out"]
       r.silent "nothing is named"; r.silent "half of a line"
     atOnce c
+    samePlace c
     notInTheTree c
     editedWhileItReads c
 
