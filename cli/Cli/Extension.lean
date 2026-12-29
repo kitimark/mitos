@@ -2,6 +2,9 @@ module
 
 public import Cli.Lake
 public import Cli.Reader
+import Mitos.Extension
+public meta import Lean.Elab.Command
+public meta import Lean.Elab.Term
 
 public section
 
@@ -11,6 +14,22 @@ public section
 
 namespace Cli
 open Mitos
+
+/-- Each module of Mitos that an extension gets with `Mitos.Extension`, with its text as this program was made from it. -/
+syntax "mitos_sources%" : term
+
+open Lean Elab Term in
+elab_rules : term
+  | `(mitos_sources%) => do
+    let some cli := (System.FilePath.mk (← getFileName)).parent >>= (·.parent) | throwError "this file is in no folder"
+    let mut out : Array Expr := #[]
+    for m in (← getEnv).header.moduleNames do
+      if m.getRoot == `Mitos then
+        let text ← IO.FS.readFile (modToFilePath cli m "lean")
+        out := out.push (← Meta.mkAppM ``Prod.mk #[mkStrLit m.toString, mkStrLit text])
+    Meta.mkListLit (← Meta.mkAppM ``Prod #[mkConst ``String, mkConst ``String]) out.toList
+
+private def mitosSources : List (String × String) := mitos_sources%
 
 /-- What an extension says about itself. -/
 structure Wants where
@@ -44,7 +63,12 @@ private def refused (root dir : String) (onDisk : List String) : IO (List String
   IO.FS.writeFile file (include_str ".." / "readers" / "proof" / "Check.lean")
   let out := lines (← sh "lake" #["env", "lean", file] s!"{root}/{dir}")
   unless out.contains "checked" do throw (.userError s!"its proof could not be checked: {out}")
-  return out.filterMap fun l => (l.dropPrefix? "no: ").map (·.copy)
+  -- What the proof says is about this Mitos. Another one can print something else than what was proved.
+  let others := (out.filterMap fun l => (l.dropPrefix? "mitos: ").map (·.copy.splitOn " ")).filterMap fun
+    | [m, of] => if (mitosSources.lookup m).any (textHash · == of) then none else some m
+    | _ => some "Mitos"
+  let other := if others.isEmpty then [] else [s!"its Mitos is not the one of this program: {", ".intercalate others}"]
+  return other ++ out.filterMap fun l => (l.dropPrefix? "no: ").map (·.copy)
 
 def Wants.read (w : Wants) (root tree : String) (onDisk : List String) (calls : List Lean.Json) (salt : UInt64) : IO Found := do
   try

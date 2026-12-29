@@ -13,10 +13,11 @@ set_option autoImplicit false
 
 open Lean
 
-/-- Code of Lean itself and of `Mitos` is trusted. A module below this folder is the author's, whatever its name. -/
+/-- Code of Lean itself and of `Mitos` is trusted. A module below this folder is the author's, whatever its name. `mitos` compares
+the text of the other modules of `Mitos` with its own: see `texts`. -/
 def trusted (here sysroot : String) (m : Name) : IO Bool := do
   let file := (← IO.FS.realPath (← findOLean m)).toString
-  return file.startsWith sysroot || (m.getRoot == `Mitos && !file.startsWith here)
+  return file.startsWith s!"{sysroot}/" || (m.getRoot == `Mitos && !file.startsWith here)
 
 def reasons : CoreM (Array String) := do
   let env ← getEnv
@@ -57,5 +58,15 @@ def reasons : CoreM (Array String) := do
       if let some v := c.value? (allowOpaque := true) then todo := v.getUsedConstants.toList ++ todo
   return out
 
+/-- Each module of `Mitos` with the hash of the text that Lake built it from. -/
+def texts : CoreM (List (Name × String)) := do
+  (← getEnv).header.moduleNames.toList.filter (·.getRoot == `Mitos) |>.mapM fun m => do
+    let trace ← try IO.FS.readFile ((← findOLean m).withExtension "trace") catch _ => pure ""
+    let inputs := ((Json.parse trace).bind (·.getObjValAs? (Array Json) "inputs")).toOption.getD #[]
+    return (m, (inputs.findSome? fun
+      | .arr #[.str p, .str h] => if p.endsWith ".lean" then some h else none
+      | _ => none).getD "unknown")
+
+#eval show CoreM Unit from do for (m, h) in ← texts do IO.println s!"mitos: {m} {h}"
 #eval show CoreM Unit from do for r in ← reasons do IO.println s!"no: {r}"
 #eval IO.println "checked"
