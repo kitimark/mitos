@@ -16,6 +16,7 @@ func (r *reader) registrations(all map[types.Object]*service) {
 		i int
 	}
 	passes := map[param]map[*service]bool{}
+	registers := set{} // the names of the functions in it
 	type reg struct {
 		s  *service
 		at token.Pos
@@ -36,6 +37,7 @@ func (r *reader) registrations(all map[types.Object]*service) {
 							passes[k] = map[*service]bool{}
 						}
 						passes[k][s] = true
+						registers[f.Name()] = true
 						return true
 					}
 				}
@@ -62,6 +64,20 @@ func (r *reader) registrations(all map[types.Object]*service) {
 	for _, c := range r.connectServes(held) {
 		note(c.pkg, c.owner, c.service, c.server)
 	}
+	// given is what a call of f registers its argument i for. If f is a method of an interface, it can be each one that fits.
+	given := func(f *types.Func, i int) map[*service]bool {
+		if !types.IsInterface(receiverType(f)) {
+			return passes[param{f.Origin(), i}]
+		}
+		all := map[*service]bool{}
+		it, _ := receiverType(f).Underlying().(*types.Interface)
+		for _, c := range r.having()[types.Id(f.Pkg(), f.Name())] {
+			if impl := method(c.t, c.set, it, f); impl != nil {
+				maps.Copy(all, passes[param{impl.Origin(), i}])
+			}
+		}
+		return all
+	}
 	for news := true; news; {
 		news = false
 		r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
@@ -70,11 +86,9 @@ func (r *reader) registrations(all map[types.Object]*service) {
 				if !ok {
 					return true
 				}
+				// RegisterService can be kept in a variable, and then nothing names it here.
 				f := function(p.TypesInfo, c.Fun)
-				if f == nil {
-					return true
-				}
-				if f.Name() == "RegisterService" && len(c.Args) == 2 && isDesc(p.TypesInfo.TypeOf(c.Args[0])) {
+				if (f == nil || f.Name() == "RegisterService") && len(c.Args) == 2 && isDesc(p.TypesInfo.TypeOf(c.Args[0])) {
 					s := all[object(p.TypesInfo, c.Args[0])]
 					if s == nil {
 						if o, ok := owner.(*types.Func); !ok || o.Name() != "RegisterService" { // a wrapper passes it on
@@ -84,8 +98,11 @@ func (r *reader) registrations(all map[types.Object]*service) {
 					}
 					news = note(p, owner, s, c.Args[1]) || news
 				}
+				if f == nil || !registers[f.Name()] {
+					return true
+				}
 				for i, a := range c.Args {
-					for s := range passes[param{f.Origin(), i}] {
+					for s := range given(f, i) {
 						news = note(p, owner, s, a) || news
 					}
 				}
@@ -106,11 +123,11 @@ func (r *reader) registrations(all map[types.Object]*service) {
 				}
 			case *ast.Ident:
 				f, ok := p.TypesInfo.Uses[x].(*types.Func)
-				if !ok || calls[x] {
+				if !ok || calls[x] || !registers[f.Name()] {
 					return true
 				}
 				for i := range f.Signature().Params().Len() {
-					for s := range passes[param{f.Origin(), i}] {
+					for s := range given(f, i) {
 						for op, m := range s.ops {
 							r.holeFromMethod(op, m, r.at(x.Pos())+" passes "+f.Name()+" on, so what it registers is not read")
 						}
