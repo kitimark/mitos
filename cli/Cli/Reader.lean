@@ -28,9 +28,16 @@ structure Reader where
   source : List (String × String)
   /-- Commands whose output changes when the result can. -/
   env : List (String × List String)
+  /-- Files that can name folders outside of the repository whose code is read too. -/
+  leads : List String := []
   build : String × List String
   /-- The build also needs the text of `file`, because the reader has to fit the project. -/
   fits : Bool := false
+
+/-- The files that Go reads in some folders, with a checksum of each. The Git tree of a repository lacks those that Git
+ignores, as generated code often is, and those of a submodule. -/
+private def goFiles : String := "find \"$@\" -name .git -prune -o '(' -name '*.go' -o -name '*.[chs]' -o -name go.mod -o -name go.sum -o " ++
+  "-name go.work -o -name go.work.sum -o -name modules.txt ')' '(' -type f -o -type l ')' -exec cksum {} + 2>&1 | sort"
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves"]
@@ -71,7 +78,8 @@ def readers : List Reader := [
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
-    env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"])]
+    env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"]), ("sh", ["-c", goFiles, "sh", "."])]
+    leads := ["go.mod", "go.work"]
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names"], fits := true
@@ -165,9 +173,36 @@ private def built (r : Reader) (root : String) (onDisk : List String) : IO Syste
     finally IO.FS.removeDirAll own
     return exe
 
+/-- Folders that a `go.mod` or a `go.work` names: each word outside of a comment that is written like a path. -/
+def foldersIn (text : String) : List String :=
+  let words (l : String) := ((l.splitOn "//").head!.split fun c => c.isWhitespace || ['"', '`', '(', ')'].contains c).toList.map (·.copy)
+  ((text.splitOn "\n").flatMap words).filter fun w => ["/", "./", "../"].any (w.startsWith ·) || w == "." || w == ".."
+
+#guard foldersIn "module x // ../no\nreplace (\n\ta => ../a\n\tb => \"/my/b\"\n)\nrequire c/../d v1.0.0\nuse ..\n" == ["../a", "/my/b", ".."]
+
+/-- The folders outside of `root` that the files of these names lead to, also through a file that is outside itself. -/
+private def outside (root : String) (leads start : List String) : IO (List String) := do
+  let root ← IO.FS.realPath root
+  let mut todo : List System.FilePath := start.map fun (f : String) => root / (f : System.FilePath)
+  let mut seen : Std.HashSet String := {}
+  let mut out := #[]
+  while true do
+    let file :: rest := todo | break
+    todo := rest
+    let text ← try IO.FS.readFile file catch _ => pure ""
+    for f in foldersIn text do
+      let path := System.FilePath.mk f
+      -- Nothing is there, or it is no folder. If that changes, the folder is found then.
+      let some dir ← (try some <$> IO.FS.realPath (if path.isAbsolute then path else file.parent.getD root / path) catch _ => pure none) | continue
+      if dir == root || dir.toString.startsWith s!"{root}/" || seen.contains dir.toString || !(← dir.isDir) then continue
+      seen := seen.insert dir.toString
+      out := out.push dir.toString
+      todo := todo ++ leads.map fun (f : String) => dir / (f : System.FilePath)
+  return out.toList
+
 /-- Keep the output of a reader for the exact files that it read. Calls that start together wait for the first one, and
-take what it kept. -/
-def kept (root name : String) (key : UInt64) (make : IO String) : IO String := do
+take what it kept. `now` gives the key again: if a file changed while it was read, nobody knows which text was read. -/
+def kept (root name : String) (key : UInt64) (now : IO UInt64) (make : IO String) : IO String := do
   let dir := System.FilePath.mk (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-read"] root).trimAscii.copy
   let name := name.replace "/" "_"
   let file := s!"{name}-{key}"
@@ -177,6 +212,7 @@ def kept (root name : String) (key : UInt64) (make : IO String) : IO String := d
   alone dir name do
     if let some text ← saved then return text
     let text ← make
+    unless (← now) == key do return text
     try
       IO.FS.createDirAll dir
       -- Only the newest is kept: it can be large, and an old one is of no use. A call that was stopped leaves a `tmp-` file.
@@ -202,8 +238,14 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
 
 def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) : IO Found := do
   try
-    let env ← r.env.mapM fun (c, as) => sh c as.toArray root
-    let text ← kept root r.name (hash (tree, env, r.source, calls)) do sh (← built r root onDisk).toString (root :: calls).toArray root
+    -- A `go.work` can be in a folder above, and Go says where.
+    let key (tree : String) (onDisk : List String) : IO UInt64 := do
+      let env ← r.env.mapM fun (c, as) => sh c as.toArray root
+      let work := (env.flatMap lines).filterMap fun l => if l.endsWith "/go.work" then some l else none
+      let far ← outside root r.leads (onDisk.filter (fun f => r.leads.contains (f.splitOn "/").getLast!) ++ work)
+      let texts ← if far.isEmpty && work.isEmpty then pure "" else sh "sh" (#["-c", goFiles, "sh"] ++ (far ++ work)) root
+      return hash (tree, env, texts, r.source, calls)
+    let text ← kept root r.name (← key tree onDisk) (do key (← treeOf root) (← files root)) do sh (← built r root onDisk).toString (root :: calls).toArray root
     match Found.parse r.name r.rels text with
     | .ok f => return f
     | .error e => r.failed root e
