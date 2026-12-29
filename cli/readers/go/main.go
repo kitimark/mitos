@@ -1557,7 +1557,8 @@ func main() {
 		// Without a go.sum, or outside of the go.work around it, Go gives no error for the module. A package that is not
 		// in a folder where Go looks for it is another case, since nothing can find that one.
 		if err := r.module(dir, packages.Config{}, func(name string) bool { return !repair().looks(repo, name) }); err != nil {
-			r.unloaded(repo, repair(), dir, m+" could not be loaded: "+strings.TrimSpace(err.Error()))
+			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
+			r.unloaded(repo, repair(), dir, m+" could not be loaded: "+strings.TrimSpace(why))
 		}
 		for f := range r.bodies {
 			if f.Signature().Recv() == nil {
