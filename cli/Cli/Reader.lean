@@ -77,6 +77,7 @@ def readers : List Reader := [
       ("sites.go", include_str ".." / "readers" / "go" / "sites.go"),
       ("statements.go", include_str ".." / "readers" / "go" / "statements.go"),
       ("syntax.go", include_str ".." / "readers" / "go" / "syntax.go"),
+      ("testonly.go", include_str ".." / "readers" / "go" / "testonly.go"),
       ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
       ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
