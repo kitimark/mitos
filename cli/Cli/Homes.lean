@@ -1,0 +1,101 @@
+module
+
+public import Cli.Wired
+meta import Cli.Repo
+meta import Cli.Found
+
+public section
+
+/-!
+# Which names are in a folder
+
+`Mitos/Direct.lean` asks that no name of the folder is left out. So a name that nobody can place counts as one of it.
+-/
+
+namespace Cli
+open Mitos
+
+/-- A folder or a file, from the root of the repository. The empty name is all of it. -/
+structure Scope where
+  at_ : String := ""
+  isFile : Bool := false
+  deriving Repr
+
+def Scope.hasFile (c : Scope) (f : String) : Bool := f == c.at_ || below c.at_ f
+
+/-- Whether something right in this folder can be in the scope. In TypeScript the file without its ending is the folder. -/
+def Scope.hasFolder (c : Scope) (d : String) : Bool :=
+  c.at_ == "" || d == c.at_ || below c.at_ d ||
+    c.isFile && (c.at_.startsWith (d ++ ".") || d == "/".intercalate (c.at_.splitOn "/").dropLast)
+
+/-- The same for something in the folder or below it. -/
+def Scope.meets (c : Scope) (d : String) : Bool := c.hasFolder d || d == "" || below d c.at_
+
+#guard (⟨"a/b", false⟩ : Scope).hasFile "a/b/c.go" && !(⟨"a/b", false⟩ : Scope).hasFile "a/bc/c.go"
+#guard (⟨"a/b", false⟩ : Scope).meets "a" && !(⟨"a/b", false⟩ : Scope).hasFolder "a" && !(⟨"a/b", false⟩ : Scope).meets "a/c"
+#guard (⟨"a/b.go", true⟩ : Scope).hasFolder "a" && !(⟨"a/b.go", true⟩ : Scope).hasFolder ""
+#guard (⟨"b.go", true⟩ : Scope).hasFolder "" && (⟨"a/b.ts", true⟩ : Scope).hasFolder "a/b"
+
+/-- What says where a name is. -/
+structure Homes where
+  read : List Found
+  files : Std.HashSet String
+  /-- Folders with a file right in them, and files without their ending. -/
+  folders : Std.HashSet String
+  /-- What the names of a Go package at the root start with: the end of its path. -/
+  top : Option String
+
+def stem (f : String) : String :=
+  let parts := f.splitOn "/"
+  let name := ((parts.getLastD "").splitOn ".")
+  "/".intercalate (parts.dropLast ++ [if name.length > 1 then ".".intercalate name.dropLast else name.headD ""])
+
+def folderOf (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
+
+def Wired.homes (w : Wired) (root : String) : IO Homes := do
+  let top ← if w.files.contains "go.mod" then do
+      let rows := lines (← IO.FS.readFile s!"{root}/go.mod")
+      pure <| ((rows.map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l =>
+        let path := ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
+        (path.splitOn "/").getLastD ""
+    else pure none
+  -- Git can ignore code that was made here. The readers read it all the same.
+  let known := Std.HashSet.ofList (w.files.flatMap fun f => [folderOf f, stem f])
+  let seen := w.read.foldl (init := (∅ : Std.HashSet String)) fun s f => f.links.foldl (fun s l => s.insert l.place.path) s
+  let made ← (unique (seen.toList.map folderOf)).filterM fun d =>
+    if d == "" || d.startsWith "/" || known.contains d then pure false else System.FilePath.isDir s!"{root}/{d}"
+  return { read := w.read, files := .ofList w.files, folders := known.insertMany made, top }
+
+/-- The files or folders that can have a name. Two names can look alike, so it can be more than one, and none if nobody knows. -/
+inductive Home where
+  | file (f : String)
+  | folder (d : String)
+
+def Homes.of (h : Homes) (n : String) : List Home :=
+  if h.files.contains n then [.file n] else
+  match h.read.flatMap (·.homesOf n) with
+  | f :: fs => (f :: fs).map .file
+  | [] =>
+    let parts := n.splitOn "."
+    let starts := (List.range parts.length).map fun i => ".".intercalate (parts.take (i + 1))
+    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.any fun t => n.startsWith (t ++ ".") then [.folder ""] else []
+
+/-- Nobody knows a file for it: code of a library, or a thing that is no code. -/
+def Homes.unknown (h : Homes) (n : String) : Bool := (h.of n).isEmpty
+
+/-- Whether a name can be in the scope. One whose file nobody knows can. -/
+def Homes.inScope (h : Homes) (c : Scope) (n : String) : Bool :=
+  c.at_ == "" || match h.of n with
+    | [] => true
+    | hs => hs.any fun | .file f => c.hasFile f | .folder d => c.hasFolder d
+
+/-- Whether a region can have a name of the scope. For a group the program knows its files or its folders. -/
+def Homes.region (h : Homes) (c : Scope) : Region → Bool
+  | .any => true
+  | .name n => h.inScope c n
+  | .group g => c.at_ == "" || match h.read.findSome? (·.groups[g]?) with
+    | none => true
+    | some g => g.files.all (·.any c.hasFile) && g.under.all (·.any fun d =>
+        !(h.folders.contains d || h.files.any (below d)) || h.top == some d || c.meets d)
+
+end Cli
