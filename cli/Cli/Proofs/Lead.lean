@@ -2,6 +2,7 @@ module
 
 public import Cli.Lead
 public import Cli.Proofs.Names
+public import Mitos.Search
 import all Cli.Start
 import all Cli.Names
 import all Cli.Lead
@@ -83,6 +84,16 @@ theorem Wired.decide_no {w : Wired} {fits : String → State → Bool} {asked go
     · exact Query.flip_rels { wires := w.config.wires } ▸ ha
   · rintro rfl
     exact hne ((w.config.shown_begin hms.1 hs').symm.trans (w.config.shown_begin hmt.1 ht'))
+
+/-- There is always a decision. -/
+theorem Wired.decide_isSome (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : ∃ r, w.decide asked goal A B back = some r := by
+  unfold Wired.decide leads
+  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph (w.query back) (w.config.begin A))
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph (w.query back).flip (w.config.begin B))
+  simp only [ha, hb, Option.bind_eq_bind, Option.bind_some]
+  split
+  · exact ⟨_, rfl⟩
+  · split <;> exact ⟨_, rfl⟩
 
 /-- The command prints that decision. Nothing else in it can make or lose a `NO`. -/
 theorem Wired.lead_eq {w : Wired} {asked goal : String} {A B : List State} {back : Bool} {r : Leads}

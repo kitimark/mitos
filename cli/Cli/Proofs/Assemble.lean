@@ -34,6 +34,15 @@ theorem kept_part {p : Part} (hp : p ∈ G.sources) : ∃ p' ∈ G.all.flatMap (
     refine ⟨_, List.mem_flatMap.2 ⟨_, List.mem_append_right _ (List.mem_map.2 ⟨_, hw, rfl⟩), List.mem_map.2 ⟨p, hp, rfl⟩⟩, rfl, rfl, rfl, rfl, ?_⟩
     intro h hh; simp [hh]
 
+/-- And each part there that looks like one of a source is one. -/
+theorem from_source {p' : Part} (hp : p' ∈ G.all.flatMap (·.parts)) : ∃ p ∈ G.sources, Keeps p p' := by
+  obtain ⟨f, hf, hp⟩ := List.mem_flatMap.1 hp
+  rcases List.mem_append.1 hf with hf | hf
+  · exact ⟨p', List.mem_flatMap.2 ⟨f, List.mem_append_left _ hf, hp⟩, rfl, rfl, rfl, rfl, fun _ h => h⟩
+  · obtain ⟨⟨w, f⟩, hw, rfl⟩ := List.mem_map.1 hf
+    obtain ⟨p, hq, rfl⟩ := List.mem_map.1 hp
+    exact ⟨p, List.mem_flatMap.2 ⟨f, List.mem_append_right _ (List.mem_map.2 ⟨_, hw, rfl⟩), hq⟩, rfl, rfl, rfl, rfl, fun h hh => by simp [hh]⟩
+
 /-- What a source says stays true, so a proof about an extension (`Proved.part_true`) is one about the ledger. -/
 theorem Keeps.part_true {p p' : Part} {g W} (h : Keeps p p') (ht : p.True g W) : p'.True g W := by
   obtain ⟨-, -, h1, h2, h3⟩ := h
