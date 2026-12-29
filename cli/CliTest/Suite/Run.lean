@@ -1,113 +1,18 @@
 module
 
-public import CliTest.Kit
+public import CliTest.Running
 
 public section
 
 /-! `mitos run`: a short result, a run that goes on without its caller, and no failure that looks like a pass. -/
 
 namespace CliTest.Suite
-
-private def toml := "[[check]]\nrun = \"./one.sh\"\nwhen = \"every pull request\"\nreads = [\"a.txt\"]\n
-[[check]]\nrun = \"./two.sh\"\nwhen = \"every pull request\"\nreads = [\"a.txt\", \"b.txt\"]\n
-[[check]]\nrun = \"./night.sh\"\nwhen = \"nightly\"\npr = false\nreads = [\"a.txt\"]\n"
-
-/-- Each script writes its name down, so a test can see what really ran. -/
-private def script (name body : String) : String × String :=
-  (s!"{name}.sh", s!"#!/bin/bash\necho {name} >> .git/ran\n{body}\n")
-
-private def files : List (String × String) := [("mitos.toml", toml), ("a.txt", "a\n"), ("b.txt", "b\n"),
-  script "one" "echo fine", script "two" "echo fine", script "night" "echo fine",
-  -- It waits for the test.
-  script "slow" "until [ -e .git/go ]; do sleep 0.05; done",
-  script "bad" "echo start; echo 'x.lean:1:2: error: it is wrong'; echo '  because'; echo 'error: build failed'; exit 7"]
-
-private def ran (p : Project) : IO (List String) := do
-  try return ((← p.read ".git/ran").splitOn "\n").filter (· != "") catch _ => return []
-
-/-- Until something is there, and not longer than ten seconds. -/
-private def until_ (what : String) (test : IO Bool) : CheckM Unit := do
-  for _ in [0:200] do
-    if ← test then return
-    IO.sleep 50
-  expect s!"{what} in time" false
-
-private def case_ (p : Project) (name : String) (act : CheckM Unit) : CheckM Unit := p.case name do
-  for f in [".git/ran", ".git/go", ".git/mitos-passed"] do if ← (p.dir / f).pathExists then IO.FS.removeFile (p.dir / f)
-  if ← (p.dir / ".git/mitos-run").pathExists then IO.FS.removeDirAll (p.dir / ".git/mitos-run")
-  try act finally discard <| p.run ["run", "--stop"]
-
-/-- The copy is gone, and what the user has is as it was. -/
-private def clean (p : Project) : CheckM Unit := do
-  expectEq "no copy is left" ((← p.git #["worktree", "list"]).trimAscii.copy.splitOn "\n").length 1
-
-private def before (p : Project) : CheckM Unit := do
-  case_ p "before: the change breaks it" do
-    p.write "one.sh" "#!/bin/bash\necho 'error: new'\nexit 1\n"; p.write "new.txt" "mine\n"
-    (← p.run ["run", "./one.sh"]).code? 1
-    let r ← p.run ["run", "--before", "./one.sh"]; r.code? 0
-    r.says ["Before the change, at ", "[passed] ./one.sh", "It passes without your change. If it fails with it, then the change breaks it."]
-    expect "the user's files stay" (has (← p.read "one.sh") "new" && (← p.read "new.txt") == "mine\n")
-    clean p
-    (← p.run ["run", "./two.sh"]).code? 0
-    (← p.run ["run", "--before", "./two.sh"]).says ["It passes without your change, and with it."]
-  case_ p "before: it was broken already" do
-    p.write "a.txt" "changed\n"
-    let r ← p.run ["run", "--before", "./bad.sh"]; r.code? 1
-    r.says ["[FAILED] ./bad.sh  (exit 7", "It fails without your change too."]; r.silent "the change breaks it"
-    clean p
-  case_ p "before: a commit on a branch is a part of the change" do
-    discard <| p.git #["switch", "-qc", "work"]
-    p.write "one.sh" "exit 1\n"; p.commit
-    (← p.run ["run", "--before", "./one.sh"]).code? 0
-    -- Only what is not committed.
-    (← p.run ["run", "--before", "./one.sh", "--base", "HEAD"]).code? 1
-    discard <| p.git #["switch", "-q", "main"]
-  case_ p "before: a base that does not exist" do
-    p.write "a.txt" "changed\n"
-    let r ← p.run ["run", "--before", "./one.sh", "--base", "mian"]; r.code? 1
-    r.says ["mian is no commit that shares its history with this one"]; r.silent "Before the change"
-    clean p
-  case_ p "before: an earlier command changed the copy" do
-    p.write "a.txt" "changed\n"
-    (← p.run ["run", "--before", "echo broken > a.txt; touch new.txt", "--wait", "0"]).code? 3
-    until_ "it ends" (return (← (← (p.dir / ".git/mitos-run").readDir).anyM fun e => (e.path / "0.end").pathExists))
-    (← p.run ["run", "--before", "grep -q '^a$' a.txt && test ! -e new.txt"]).code? 0
-    clean p
-  case_ p "before: a call that ends early, and a run on the user's files meanwhile" do
-    p.write "a.txt" "changed\n"
-    let slow := s!"until [ -e {p.dir}/.git/go ]; do sleep 0.05; done; grep -q '^a$' a.txt"
-    let r ← p.run ["run", "--before", slow, "--wait", "0"]; r.code? 3; r.says ["NOT DONE"]; r.silent "It passes"
-    let r ← p.run ["run", "./one.sh", "--wait", "0"]; r.code? 3; r.silent "Stopped"
-    p.write ".git/go" ""
-    (← p.run ["run", "--before", slow]).code? 0
-    (← p.run ["run", "./one.sh"]).code? 0
-    clean p
-  case_ p "before: what Lake built is there, and the packages stay with the user" do
-    p.write ".gitignore" ".lake/\n"; p.write "lake-manifest.json" "1\n"; p.write "lean-toolchain" "v1\n"; p.commit
-    p.write ".lake/packages/dep/file" "dep\n"; p.write ".lake/build/out" "built\n"
-    let shared := "test -L .lake/packages && test -f .lake/packages/dep/file && test -f .lake/build/out && echo more >> .lake/build/out"
-    (← p.run ["run", "--before", shared]).code? 0 "shared"
-    expectEq "the packages are there" (← p.read ".lake/packages/dep/file") "dep\n"
-    expectEq "the build is a copy" (← p.read ".lake/build/out") "built\n"
-    let apart := "test ! -e .lake/packages"
-    p.write "lake-manifest.json" "2\n"
-    (← p.run ["run", "--before", apart]).code? 0 "another version of a package"
-    p.write "lake-manifest.json" "1\n"; p.write "lean-toolchain" "v2\n"
-    (← p.run ["run", "--before", apart]).code? 0 "another Lean"
-    clean p
-    IO.FS.removeDirAll (p.dir / ".lake")
-  case_ p "before: stop leaves nothing" do
-    (← p.run ["run", "--before", "sleep 60", "--wait", "0"]).code? 3
-    (← p.run ["run", "--stop"]).says ["Stopped."]
-    clean p
+open Running
 
 def runs : Suite where
   name := "Run"
   run c := do
-    let p ← c.project "run" files
-    discard <| must p.dir "bash" #["-c", "chmod +x *.sh"]
-    p.commit
+    let p ← Running.project c
     case_ p "all that `checks` lists, and the nightly first" do
       p.write "a.txt" "changed\n"
       let r ← p.run ["run"]; r.code? 0
@@ -235,7 +140,6 @@ def runs : Suite where
       r.says ["NOTHING RAN", "NO CHECK BUILDS OR READS 1 file:", "c.txt"]; r.silent "PASSED"
       p.write "mitos.toml" ("skip = [\"c.txt\", \"mitos.toml\"]\n" ++ toml)
       let r ← p.run ["run"]; r.code? 0 "a file that needs no check"; r.says ["Nothing ran"]; r.silent "PASSED"
-    before p
     case_ p "nothing changed" do
       let r ← p.run ["run"]; r.code? 0; r.says ["Nothing changed."]
 
