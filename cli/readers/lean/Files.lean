@@ -115,39 +115,15 @@ def headerOf (file : String) : IO (Option (Array Name)) := do
   let (_, _, log) ← Parser.parseHeader (Parser.mkInputContext text file)
   return if log.hasErrors then some #[] else none
 
-/-- Which files each file imports, by their numbers. Two packages can have a module with one name, so its own package
-comes first. If that does not settle it, each of them counts. `known` is the module of a file that was read. The module
-of another file is some end of its path. -/
-def importsOf (files : Array (String × String × Option Name × Option (Array Name))) : Array (Array Nat) := Id.run do
-  let mut byModule : Std.HashMap String (Array Nat) := {}
-  for ((path, _, known, _), i) in files.zipIdx do
-    match known with
-    | some m => byModule := byModule.insert (toString m) ((byModule.getD (toString m) #[]).push i)
-    | none =>
-      let mut parts := ((path.dropEnd 5).copy).splitOn "/"
-      while !parts.isEmpty do
-        let m := ".".intercalate parts
-        byModule := byModule.insert m ((byModule.getD m #[]).push i)
-        parts := parts.tail
-  return files.map fun (_, package, _, imports) => (imports.getD #[]).flatMap fun m =>
-    let all := byModule.getD (toString m) #[]
-    let near := all.filter fun i => files[i]!.2.1 == package
-    if near.any fun i => files[i]!.2.2.1.isSome then near else all
+/-- A path from the folder `dir` of the repository, or `none` if it leaves the repository. -/
+def inRepo (root dir path : String) : Option String := do
+  let (dir, path) ← if path.startsWith "/" then (if path.startsWith (root ++ "/") then some ("", (path.drop root.length).copy) else none) else some (dir, path)
+  let parts ← ((dir ++ "/" ++ path).splitOn "/").foldlM (init := []) fun (up : List String) x =>
+    if x == "" || x == "." then some up else if x == ".." then (if up.isEmpty then none else some up.tail) else some (x :: up)
+  return "/".intercalate parts.reverse
 
-/-- What a file can reach through imports, itself included. -/
-def reachOf (imports : Array (Array Nat)) (start : Nat) : Std.HashSet Nat := Id.run do
-  let mut seen := (∅ : Std.HashSet Nat).insert start
-  let mut todo := [start]
-  for _ in [0:imports.size] do
-    let i :: rest := todo | break
-    todo := rest
-    for j in imports[i]! do
-      unless seen.contains j do
-        seen := seen.insert j
-        todo := j :: todo
-  return seen
-
-/-- A source without its comments, in the same lines. Each `"` that is left starts or ends a text. -/
+/-- A source without its comments, in the same lines. A comment leaves a space, and each `"` that is left starts or ends a
+text. A name in `«»` can have any of these signs in it. -/
 def bare (text : String) : String := Id.run do
   let cs := text.toList.toArray
   let at_ (i : Nat) := cs.getD i ' '
@@ -180,7 +156,12 @@ def bare (text : String) : String := Id.run do
             step := n + 1
         else out := out.push c
       | none =>
-        if c == '/' && next == '-' then (depth, step) := (1, 2)
+        if c == '«' then
+          while i + step < cs.size && at_ (i + step) != '»' && at_ (i + step) != '\n' do step := step + 1
+          out := out ++ (cs.extract i (i + step)).map fun c => if c == '"' then ' ' else c
+        else if c == '/' && next == '-' then
+          out := out.push ' '
+          (depth, step) := (1, 2)
         else if c == '-' && next == '-' then
           while i + step < cs.size && at_ (i + step) != '\n' do step := step + 1
         else if c == '\'' && next == '"' && at_ (i + 2) == '\'' then step := 3
@@ -195,6 +176,113 @@ def bare (text : String) : String := Id.run do
     i := i + step
   return String.ofList out.toList
 
+/-- What a package says about where its modules come from: whether it has a manifest, and folders of packages of this
+repository. `none` if one thing in it is not understood. -/
+def saysNeeds (root : String) (packages : List String) (p : String) : IO (Option (Bool × List String)) := do
+  let dir := if p == "" then root else s!"{root}/{p}"
+  let read (f : String) : IO (Option String) := do return (← (IO.FS.readFile s!"{dir}/{f}").toBaseIO).toOption
+  -- A link can lead to another folder than its name says.
+  let real (d : String) : IO Bool := do
+    let f := if d == "" then root else s!"{root}/{d}"
+    return ((← (IO.FS.realPath f).toBaseIO).toOption.map toString) == some f
+  if ← System.FilePath.pathExists s!"{dir}/.lake/package-overrides.json" then return none
+  let toml ← read "lakefile.toml"
+  let lean := (← read "lakefile.lean").map bare
+  if toml.isNone && lean.isNone then return none
+  let text := toml.getD "" ++ "\n" ++ lean.getD ""
+  let manifest ← read "lake-manifest.json"
+  let mut out := []
+  match manifest with
+  | none =>
+    -- Lake then goes by the lakefile, and only a path can be followed here.
+    let count (t : String) := (text.splitOn t).length
+    if lean.any (fun l => (l.splitOn "require").length > 1) || count "git" > 1 || count "path = \"" < count "[[require]]" then return none
+  | some m =>
+    let some entries := (Json.parse m).toOption.bind fun j => (j.getObjValAs? (Array Json) "packages").toOption | return none
+    for e in entries do
+      match (e.getObjValAs? String "type").toOption, (e.getObjValAs? String "dir").toOption with
+      | some "path", some d =>
+        let some d := inRepo root p d | return none
+        unless packages.contains d && (← real d) do return none
+        out := d :: out
+      -- A folder in a clone, and the clone can be of this repository.
+      | some "git", _ => if (e.getObjValAs? String "subDir").toOption.isSome then return none
+      | _, _ => return none
+  -- A manifest can be out of date, and `srcDir` can lead into another package. A path that is put together, such as
+  -- `".." / "one"`, is not understood.
+  if ((lean.getD "").splitOn "\"").zipIdx.any fun (t, i) => if i % 2 == 0 then t.contains '/' else t == ".." || t.contains '{' then return none
+  if toml.any fun t => t.contains '\\' || (t.splitOn "\"\"\"").length > 1 || (t.splitOn "'''").length > 1 then return none
+  for t in (text.split fun c => c == '"' || c == '\'').toList do
+    let t := t.copy
+    match inRepo root p t with
+    | none => if t.startsWith "/" || t.startsWith ".." then return none
+    | some d =>
+      -- What Lake fetched is not of this repository.
+      if t != "" && d != p && !(d.splitOn "/").contains ".lake" && (← System.FilePath.isDir (if d == "" then root else s!"{root}/{d}")) then
+        unless ← real d do return none
+        let some q := packageOf packages (d ++ "/") | return none
+        out := q :: packages.filter (·.startsWith (d ++ "/")) ++ out
+  return some (manifest.isSome, out)
+
+/-- The packages of this repository that each package can import from, itself included. A package that needs it counts
+with all that it needs, and so does one around it, because Lake then goes by their manifest. A package without an entry
+could import from each one. That is so if it has no manifest, and if any package is not understood, which could be the one
+that needs it. -/
+def neededBy (root : String) (packages : List String) : IO (Std.HashMap String (List String)) := do
+  let mut says : Std.HashMap String (Bool × List String) := {}
+  for p in packages do
+    let some x ← saysNeeds root packages p | return {}
+    says := says.insert p x
+  let needs (p : String) : List String := (says.getD p (false, [])).2
+  let all (next : String → List String) (start : List String) : List String := Id.run do
+    let mut out := start
+    let mut todo := start
+    while !todo.isEmpty do
+      todo := (todo.flatMap next).eraseDups.filter (!out.contains ·)
+      out := out ++ todo
+    return out
+  return .ofList <| (packages.filter fun p => (says.getD p (false, [])).1).map fun p =>
+    (p, all needs (all (fun p => packages.filter fun q => q == "" || p.startsWith (q ++ "/") || (needs q).contains p) [p]))
+
+/-- Which files each file imports, by their numbers. Two packages can have a module with one name, so its own package
+comes first, and then the ones that it `needs`. If that does not settle it, each of them counts. `known` is the module of
+a file that was read. The module of another file is some end of its path. -/
+def importsOf (needs : Std.HashMap String (List String)) (files : Array (String × String × Option Name × Option (Array Name))) : Array (Array Nat) := Id.run do
+  let mut byModule : Std.HashMap String (Array Nat) := {}
+  for ((path, _, known, _), i) in files.zipIdx do
+    match known with
+    | some m => byModule := byModule.insert (toString m) ((byModule.getD (toString m) #[]).push i)
+    | none => pure ()
+    do
+      let mut parts := ((path.dropEnd 5).copy).splitOn "/"
+      while !parts.isEmpty do
+        let m := ".".intercalate parts
+        -- Another package can know a file by another name, if its `srcDir` is another folder.
+        unless known.map toString == some m do byModule := byModule.insert m ((byModule.getD m #[]).push i)
+        parts := parts.tail
+  return files.map fun (_, package, _, imports) => (imports.getD #[]).flatMap fun m =>
+    let all := byModule.getD (toString m) #[]
+    let near := all.filter fun i => files[i]!.2.1 == package
+    if near.any fun i => files[i]!.2.2.1 == some m then near else
+      -- A folder of a package can be a package too, and the module is still found by its path.
+      let path := "/".intercalate ((toString m).splitOn ".") ++ ".lean"
+      let near := all.filter fun i => (needs[package]?).any fun ps => ps.contains files[i]!.2.1 ||
+        ps.any fun p => files[i]!.1 == (if p == "" then path else s!"{p}/{path}")
+      if near.isEmpty then all else near
+
+/-- What a file can reach through imports, itself included. -/
+def reachOf (imports : Array (Array Nat)) (start : Nat) : Std.HashSet Nat := Id.run do
+  let mut seen := (∅ : Std.HashSet Nat).insert start
+  let mut todo := [start]
+  for _ in [0:imports.size] do
+    let i :: rest := todo | break
+    todo := rest
+    for j in imports[i]! do
+      unless seen.contains j do
+        seen := seen.insert j
+        todo := j :: todo
+  return seen
+
 /-- The parts of each name in a command, without the dots. A text counts if one in the command has a `{`, because it can
 have code in it, as in `s!"{x}"`. -/
 def wordsOf (command : String) : List String :=
@@ -203,6 +291,13 @@ def wordsOf (command : String) : List String :=
   let text := " ".intercalate ((parts.filter fun (_, i) => code || i % 2 == 0).map (·.1))
   -- `!` and `'` can be in a name and cannot start one: `!done` is `done` after a sign.
   ((text.split fun c => !isIdRest c).toList.map fun w => (w.dropWhile fun c => !isIdFirst c && !c.isDigit).copy).filter (· != "")
+
+/-- Whether a source without its comments has an `example`, or a command such as `#guard`, at any place outside of a text.
+`#[1]` is an array. -/
+def checksOnly (source : String) : Bool :=
+  let code := " ".intercalate (((source.splitOn "\"").zipIdx.filter (·.2 % 2 == 0)).map (·.1))
+  (code.split fun c => !isIdRest c && c != '.').toList.any (·.copy == "example") ||
+    ((code.splitOn "#").drop 1).any fun t => (t.take 1).copy.any Char.isAlpha
 
 /-- Each command with the number of its first line. A line at the margin starts one. -/
 def commandsOf (lines : Array String) : Array (Nat × String) := Id.run do
@@ -346,7 +441,8 @@ def Project.load (root : String) : IO Project := do
       let now ← if r.old.isNone then pure (some (r.mod.imports.map (·.module))) else header r.path
       return (r.path, r.package, some r.index.module, now)) ++
     (← bad.mapM fun (f, _) => return (f, package f, none, ← header f))
-  let compiledImports := importsOf (reads.map fun r => (r.path, r.package, some r.index.module, some (r.mod.imports.map (·.module))))
+  let needs ← neededBy root packages
+  let compiledImports := importsOf needs (reads.map fun r => (r.path, r.package, some r.index.module, some (r.mod.imports.map (·.module))))
   let mut own : Std.HashSet Name := {}
   let mut homes : Std.HashMap Name (Array Nat) := {}
   for (r, i) in reads.zipIdx do
@@ -377,7 +473,7 @@ def Project.load (root : String) : IO Project := do
     let u := (privateToUserName? n).getD n
     m.insert u (m.getD u 0 + 1)
   return { reads, bad, texts, nodes, compiledImports, own, homes, alike, shared, byLast, registered, known
-           imports := importsOf nodes, old := oldOf reads compiledImports }
+           imports := importsOf needs nodes, old := oldOf reads compiledImports }
 
 /-- Every file after what it imports. -/
 def Project.ordered (p : Project) : Array (Read × Nat) := Id.run do

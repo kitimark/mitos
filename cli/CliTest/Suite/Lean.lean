@@ -108,6 +108,60 @@ def lean : Suite where
         (← p.run ["ask", s!"mine_{d}"]).says [s!"declaration mine_{d} reaches nothing."]
       let r ← p.run ["ask", "main"]
       r.code? 1; r.says ["2 things are named main. Which one?", "declaration:one/Main.lean/main", "declaration:two/Main.lean/main"]
+      -- Test data with modules of the same name. Its package cannot import the ones above, if a manifest says so.
+      let needs (dirs : List String) := "{\"packages\":[" ++ ",".intercalate (dirs.map fun d => s!"\{\"type\":\"path\",\"dir\":\"{d}\"}") ++ "]}"
+      p.write "data/lakefile.toml" "name = \"data\"\n"
+      p.write "data/Main.lean" "def other := 1\n"
+      p.write "data/Exe.lean" "import Main\n#guard only_one == 1\n"
+      openFor (← p.answer 3 ["ask", "only_one", "--back"]) "data/Exe.lean is not built"
+      p.write "data/lake-manifest.json" (needs [])
+      discard <| p.answer 0 ["ask", "only_one", "--back"]
+      p.write "data/.lake/package-overrides.json" "{}"
+      openFor (← p.answer 3 ["ask", "only_one", "--back"]) "data/Exe.lean is not built"
+      p.remove "data/.lake/package-overrides.json"
+      p.write "data/lake-manifest.json" (needs ["../two"])
+      discard <| p.answer 0 ["ask", "only_one", "--back"]
+      p.write "data/lake-manifest.json" (needs ["../two", ".././one"])
+      openFor (← p.answer 3 ["ask", "only_one", "--back"]) "data/Exe.lean is not built"
+      p.write "data/lake-manifest.json" (needs [])
+      p.write "data/Exe.lean" "import Toy.Base\n#guard Toy.alone == 7\n"
+      openFor (← p.answer 3 ["ask", "Toy.alone", "--back"]) "data/Exe.lean is not built"
+      for f in ["lakefile.toml", "Main.lean", "Exe.lean", "lake-manifest.json"] do p.remove s!"data/{f}"
+      -- A module that Lake finds, and that the manifest does not show.
+      let none_ := "{\"packages\":[]}"
+      let require (path : String) := s!"name = \"data\"\n[[require]]\nname = \"one\"\npath = \"{path}\"\n"
+      -- `data/old/Main.lean` has the right end, and no library has it.
+      let try_ (what lakefile manifest : String) (more : List (String × String) := []) : CheckM Unit := do
+        for (f, t) in [("data/lakefile.toml", lakefile), ("data/lake-manifest.json", manifest), ("data/old/Main.lean", "def other := 1\n"), ("data/Exe.lean", "import Main\n#guard only_one == 1\n")] ++ more do p.write f t
+        let j ← p.answer 3 ["ask", "only_one", "--back"]
+        expect what ((← texts j "open_because").contains "data/Exe.lean is not built")
+        for f in ["data/lakefile.toml", "data/lake-manifest.json", "data/old/Main.lean", "data/Exe.lean"] ++ more.map (·.1) do p.remove f
+      try_ "a path from the root of the disk" "name = \"data\"\n" s!"\{\"packages\":[\{\"type\":\"path\",\"dir\":\"{p.dir}/one\"}]}"
+      try_ "an override" "name = \"data\"\n" none_ [("data/.lake/package-overrides.json", "{}")]
+      try_ "a manifest that is out of date" (require "../one") none_
+      try_ "one that is out of date through another package" (require "../via") "{\"packages\":[{\"type\":\"path\",\"dir\":\"../via\"}]}"
+        [("via/lakefile.toml", require "../one"), ("via/lake-manifest.json", none_)]
+      let lib (srcDir : String) := s!"name = \"data\"\n[[lean_lib]]\nname = \"Main\"\nsrcDir = \"{srcDir}\"\n"
+      try_ "a path in parts" "" none_ [("data/lakefile.lean", "import Lake\nopen Lake DSL\npackage data\nlean_lib Main where srcDir := \"..\" / \"one\"\n")]
+      let lean (dir : String) := [("data/lakefile.lean", s!"import Lake\nopen Lake DSL\ndef up := \"..\"\npackage data\nlean_lib Main where srcDir := {dir}\n"), ("lakefile.toml", "name = \"root\"\n"), ("lake-manifest.json", none_)]
+      try_ "a path in a text with code" "" none_ (lean "s!\"{up}/one\"")
+      try_ "a path that is joined" "" none_ (lean "System.FilePath.join \"..\" \"one\"")
+      try_ "a sign that is written as a number" (lib "..\\u002fone") none_ [("lakefile.toml", "name = \"root\"\n"), ("lake-manifest.json", none_)]
+      discard <| must p.dir "ln" #["-s", "one", "same"]
+      try_ "a link in the manifest" "name = \"data\"\n" "{\"packages\":[{\"type\":\"path\",\"dir\":\"../same\"}]}"
+      try_ "a link in the lakefile" (lib "../same") none_
+      IO.FS.removeFile (p.dir / "same")
+      try_ "a folder that is no package" (lib "../shared") none_ [("shared/Main.lean", "import Main\n")]
+      try_ "a folder in a clone" "name = \"data\"\n" "{\"packages\":[{\"type\":\"git\",\"url\":\"https://example.com/this\",\"subDir\":\"one\"}]}"
+      try_ "a package that needs both" "name = \"data\"\n" none_
+        [("both/lakefile.toml", require "../one" ++ "[[require]]\nname = \"data\"\npath = \"../data\"\n"), ("both/lake-manifest.json", none_)]
+      -- The folder of a library is a package too, and only the package around it needs `one`.
+      try_ "a package in a package" (require "../one" ++ "[[lean_lib]]\nname = \"X\"\nsrcDir = \"core\"\n") none_
+      p.write "app/lakefile.toml" (require "../one"); p.write "app/lake-manifest.json" none_
+      p.write "app/core/lakefile.toml" "name = \"core\"\n"; p.write "app/core/lake-manifest.json" none_
+      p.write "app/core/old/Main.lean" "def other := 1\n"; p.write "app/core/Exe.lean" "import Main\n#guard only_one == 1\n"
+      openFor (← p.answer 3 ["ask", "only_one", "--back"]) "app/core/Exe.lean is not built"
+      for f in ["app/lakefile.toml", "app/lake-manifest.json", "app/core/lakefile.toml", "app/core/lake-manifest.json", "app/core/old/Main.lean", "app/core/Exe.lean"] do p.remove f
     p.case "nothing uses it" do
       (← p.run ["ask", "Toy.alone", "--back"]).says ["COMPLETE", "is reached by nothing"]
     p.case "a file that is not built" do
@@ -217,11 +271,24 @@ example (t : Tag) : Nat := t\n
 example : Tag := default\n
 example (t : Tag) : Tag := { t with id := 1 }\n
 example : small 2 := by simp\n"
+      p.write "pkg/src/Toy/Titled.lean" "import Toy.Side\n\n/-!\n# A title\n\n## A part\n-/\n
+def page : String := \"\n# In a text\n#guard nothing\nexample of a text\n\"\n"
       discard <| must (p.dir / "pkg") "lake" #["build"]
       let by_ := "pkg/src/Toy/Forget.lean has an example or a command, and it can use this without a name"
       for n in ["quoted", "luck", "told", "tagNat", "fallback", "Tag.mark", "small_two"] do
         openFor (← p.answer 3 ["ask", n, "--back"]) by_
       openFor (← p.answer 3 ["ask", "spied", "--back"]) "pkg/src/Toy/Forget.lean has the word spied in an example or a command"
+      expectEq "a heading and a text are no command" ((← texts (← p.answer 3 ["ask", "fallback", "--back"]) "open_because").filter (has · "Titled")) []
+      for (what, text) in [("with a sign behind it", "example: Tag := default\n"), ("between brackets", "def q := (1)example : Tag := default\n"),
+          ("behind a comment", "def q := 1/- c -/#guard (default : Tag).id == 1\n"), ("behind a name with signs", "def «/-\"» := 1\n #guard (default : Tag).id == 1\n"),
+          ("in a namespace, by another word", "namespace Q\n  run_cmd let _ : Tag := default\nend Q\n"), ("in a variable", "variable (h : (default : Tag).id = 1)\n"),
+          ("in a namespace, not at the margin", "namespace Q\n  example : Tag := default\nend Q\n"), ("after a modifier", "noncomputable example : Tag := default\n"),
+          ("in the line of another one", "def q := 1 #guard (default : Tag).id == 1\n"),
+          ("in a macro of the project", "macro \"two!\" n:ident c:command : command => do\n  let d ← `(def $n := 1)\n  return ⟨Lean.mkNullNode #[d, c]⟩\ntwo! zz\n#guard (default : Tag).id == 1\n")] do
+        p.write "pkg/src/Toy/Titled.lean" ("import Toy.Side\nopen Lean\n\n" ++ text)
+        discard <| must (p.dir / "pkg") "lake" #["build"]
+        let j ← p.answer 3 ["ask", "fallback", "--back"]
+        expect s!"a command {what}" ((← texts j "open_because").any (has · "Toy/Titled.lean has an example or a command"))
       -- What it can only use by its name is known: it writes one of these and not the others.
       reaches (← p.answer 0 ["ask", "written", "--back"]) "declaration:pkg/src/Toy/Forget.lean"
       for n in ["aside", "lone"] do (← p.run ["ask", n, "--back"]).says ["COMPLETE", "is reached by nothing"]

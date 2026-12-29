@@ -19,11 +19,12 @@ open Lean
 def rels : List String := ["states", "computes", "proves", "names"]
 
 /-- A command that Lean checks and forgets, such as `example` or `#guard`, by the line that it starts at. A name in
-one of the others is all that it uses, or it makes a declaration that is kept. -/
+one of the others is all that it uses, or it makes a declaration that is kept. `variable` is not one of them: a type in it
+can use an instance. -/
 def forgets (line : String) : Bool :=
   let word := ((line.splitOn " ").headD "")
   (line.splitOn " in").length > 1 ||
-    !["open", "variable", "attribute", "export", "universe", "namespace", "section", "end", "deriving", "include", "omit",
+    !["open", "attribute", "export", "universe", "namespace", "section", "end", "deriving", "include", "omit",
       "import", "public", "private", "meta", "noncomputable", "module", "set_option"].contains word
 
 /-- A private name is only unique together with its module. -/
@@ -132,8 +133,8 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
   let strings := u.r.mod.constNames.foldl (init := (∅ : Std.HashMap String Name)) fun m n => m.insert (toString n) n
   let mut inside : Std.HashMap (Name × String) Nat := {}
   let mut loose := #[]
-  let mut hidden := u.lines.any fun l => l.startsWith "example" || l.startsWith "#"
   let whole := (ranges u.r.mod).map fun (_, d) => (d.range.pos.line, d.range.endPos.line)
+  let mut hidden := checksOnly (bare u.r.text)
   for (i, info) in u.r.index.references do
     if let .const _ n := i then
       for use in info.usages do
@@ -146,7 +147,9 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
           unless hidden || whole.any fun (a, b) => a ≤ line && line ≤ b do
             let mut i := use.startPosLine
             while i > 0 && (u.lines[i]!.isEmpty || u.lines[i]!.startsWith " ") do i := i - 1
-            hidden := forgets u.lines[i]!
+            -- These end with their line, so what stands below one is another command.
+            if ["namespace", "section", "end"].any (u.lines[i]!.startsWith ·) then i := use.startPosLine
+            hidden := forgets u.lines[i]!.trimAsciiStart.copy
           loose := loose.push (n, line)
   return { inside, loose, hidden }
 
@@ -154,7 +157,7 @@ def Project.usages (p : Project) (u : File) : Usages := Id.run do
 name that it does not tell to the index. -/
 def Project.untold (p : Project) (u : File) (w : Usages) : List Name := Id.run do
   let told := Std.HashSet.ofList (w.loose.toList.filterMap fun (n, _) => n.toName.components.getLast?.map toString)
-  let words := wordsIn u.r.text fun t => t.startsWith "example" || t.startsWith "#"
+  let words := wordsIn u.r.text checksOnly
   let mut out := []
   for x in Std.HashSet.ofList words do
     unless told.contains x do
