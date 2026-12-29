@@ -1,0 +1,52 @@
+module
+
+public import Cli.Yaml
+meta import Cli.Yaml
+meta import Cli.Word
+meta import Cli.Repo
+
+public section
+
+/-!
+# The steps of a workflow
+-/
+
+namespace Cli
+
+/-- What a step runs. -/
+structure Step where
+  line : Nat
+  /-- The folder that it runs in. -/
+  dir : String
+  run : String
+  deriving BEq, Repr, Inhabited
+
+/-- Whether this is the key of a step. `run` is also the name of an output of a job. -/
+def Entry.ofStep (e : Entry) (key : String) : Option (List String) := match e.path with
+  | k :: item :: "steps" :: job => if k == key && item.startsWith "-" then some (item :: "steps" :: job) else none
+  | _ => none
+
+def valueAt (es : List Entry) (path : List String) : Option String := (es.find? (·.path == path)).map (·.value)
+
+/-- The scripts in the `run:` keys of a workflow or an action. -/
+def runsOf (es : List Entry) : List Step := es.filterMap fun e => do
+  let step ← e.ofStep "run"
+  let key := "working-directory"
+  let dir := (valueAt es (key :: step)).or ((valueAt es ([key, "run", "defaults"] ++ step.drop 2)).or (valueAt es [key, "run", "defaults"]))
+  return ⟨e.line, folder "" (dir.getD ""), e.value⟩
+
+#guard runsOf (yaml "steps:\n- run: x") == [⟨2, "", "x"⟩]
+#guard runsOf (yaml "o:\n  run: w\nsteps:\n  - run: x\n  - name: y\n    run: |\n      p\n\n      q\n  - z: 1") == [⟨4, "", "x"⟩, ⟨7, "", "      p\n\n      q"⟩]
+#guard runsOf (yaml "defaults:\n  run:\n    working-directory: a\njobs:\n  j:\n    steps:\n    - run: x\n    - run: >\n        y\n        z\n      working-directory: ./b/") ==
+  [⟨7, "a", "x"⟩, ⟨9, "b", "y z"⟩]
+
+/-- A list or a map in brackets that can have a step in it. `yaml` does not look inside, so nobody knows what it runs. -/
+def Entry.closed (e : Entry) : Bool :=
+  (e.value.startsWith "{" || e.value.startsWith "[") && ["run:", "run\":", "run':"].any fun k => (e.value.splitOn k).length > 1
+
+#guard (yaml "steps:\n- { run: x }\n- \"run\" : y").map (fun e => (e.path.headD "", e.closed)) == [("-2", true), ("run", false)]
+#guard ((yaml "a: ${{ x }}\nb: [run, y]").any (·.closed)) == false
+
+def ofCi (f : String) : Bool := f.startsWith ".github/" && (f.endsWith ".yml" || f.endsWith ".yaml")
+
+end Cli
