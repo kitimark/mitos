@@ -18,6 +18,8 @@ structure Led where
   result : Leads
   start : State
   back : Bool
+  /-- What a `NO` is not about. -/
+  limit : Option String
 
 /-- How one of `A` leads to one of `B`. A name with a `*` stands for all that it fits, also for names that nobody listed. -/
 def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : IO Led := do
@@ -38,7 +40,7 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
   let whole (name : String) : List State → String
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
-  return { asked := whole asked A, goal := whole goal B, result := r, start, back }
+  return { asked := whole asked A, goal := whole goal B, result := r, start, back, limit := w.config.notFollowed }
 
 def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result with
   | .way _ steps => codeOf root w.spans (steps.map (·.2.place.path))
@@ -53,7 +55,7 @@ def Led.text (l : Led) (c : Code) (limit : Nat) : String :=
   "\n".intercalate <| match l.result with
     | .way t steps => s!"YES: {l.start.point} {l.start.name} leads to {t.point} {t.name} in {many steps.length "step"}{if l.back then ", backwards" else ""}." ::
         steps.map fun (s, k) => s!"  {s.name}  {k.place.text}" ++ (c.line k.place).elim "" ("\n      " ++ ·)
-    | .no given => ["NO" ++ givenText (unique (given.flatMap (·.who))), s!"No link leads {backwards}from {l.asked} to {l.goal}, however far."]
+    | .no given => ["NO" ++ givenText (unique (given.flatMap (·.who))), s!"No link leads {backwards}from {l.asked} to {l.goal}, however far."] ++ l.limit.toList
     | .unknown near far => s!"OPEN: no way {backwards}from {l.asked} to {l.goal} is known, and there can be one." ::
         "Not known after the start:" :: cut near ++ "Not known before the end:" :: cut far
 
@@ -63,7 +65,7 @@ def Led.json (l : Led) : Lean.Json :=
   .mkObj <| ("complete", l.exit == 0) :: match l.result with
     | .way t steps => [("leads", "yes"), ("start", s l.start), ("end", s t),
         ("way", .arr (steps.map fun (u, k) => .mkObj [("rel", k.rel), ("to", s u), ("at", k.at_)]).toArray)]
-    | .no given => [("leads", "no"), ("given", strs (given.flatMap (·.who)))]
+    | .no given => [("leads", "no"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limit.toList)]
     | .unknown near far => [("leads", "unknown"), ("open_because", strs ((near ++ far).map (·.why)))]
 
 end Cli

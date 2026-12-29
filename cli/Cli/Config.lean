@@ -61,6 +61,13 @@ def Config.append (a b : Config) : Config :=
   ⟨a.uses ++ b.uses, (a.readers ++ b.readers).eraseDups, a.extensions ++ b.extensions, (a.wires ++ b.wires).eraseDups, a.points ++ b.points,
     a.links ++ b.links, a.complete ++ b.complete, a.rules ++ b.rules⟩
 
+/-- What a `NO` about Go or TypeScript is not about, or nothing. There a value can lead on without a call: one goroutine
+sends it, and another one acts on it. Which one, no type says. Lean has no such thing. -/
+def Config.notFollowed (c : Config) : Option String :=
+  if c.readers.any (· != "lean") then
+    some "This is about calls. What goes through a queue, a log, a database or HTTP is not followed. A [[link]] in mitos.toml adds it."
+  else none
+
 def Config.keys : List Lean.Name := [`use, `extensions, `wire, `point, `link, `complete, `rule]
 
 /-- The wirings that come with Mitos. They are written as a project would write them. -/

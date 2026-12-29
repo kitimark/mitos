@@ -205,7 +205,7 @@ def lean : Suite where
       expectEq "one that does not write it does not matter" ((← texts j "open_because").filter (has · "Quiet")) []
       -- A name with a `*` also stands for those of a file that nobody read.
       let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.code? 3; r.says ["OPEN", "cases/Late.lean is not built"]
-      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.pick"]; r.code? 0; r.says ["NO, given"]
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.pick"]; r.code? 0; r.says ["NO, given"]; r.silent "This is about calls"
       discard <| p.answer 3 ["ask", "Toy.big*", "--to", "Toy.pick*"]
       discard <| p.answer 0 ["ask", "Toy.big", "--to", "Toy.pick*"]
       let toml ← p.read "mitos.toml"

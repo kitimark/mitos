@@ -51,7 +51,7 @@ def written : Suite where
       p.append "mitos.toml" (link "backup" "far1" ++ link "nightly" "side" ++ link "side" "far2" ++ link "far2" "far3" ++ link "alone" "nightly")
       let r ← p.run ["ask", "nightly", "--to", "far3"]; r.code? 0
       r.says ["YES: job nightly leads to job far3 in 3 steps.\n  side  side here\n  far2  far2 here\n  far3  far3 here\n"]
-      let r ← p.run ["ask", "far3", "--to", "alone"]; r.code? 0; r.says ["NO, given mitos.toml.\nNo link leads from job far3 to job alone"]
+      let r ← p.run ["ask", "far3", "--to", "alone"]; r.code? 0; r.says ["NO, given mitos.toml.\nNo link leads from job far3 to job alone"]; r.silent "This is about calls"
       let r ← p.run ["ask", "nightly", "--to", "far3", "--back"]; r.code? 0; r.says ["No link leads backwards from job nightly to job far3"]
       let r ← p.run ["ask", "far3", "--to", "alone", "--back"]; r.code? 0; r.says ["YES: job far3 leads to job alone in 4 steps, backwards."]
       let r ← p.run ["ask", "a*", "--to", "far*"]; r.code? 0; r.says ["YES: job alone leads to job far1 in 3 steps."]

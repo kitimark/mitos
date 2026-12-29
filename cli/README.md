@@ -63,7 +63,8 @@ mitos rules                                                  # whether the proje
 `--to` answers `YES` with each step of a shortest way and its line of code, `NO` if no link can be missing, or `OPEN`. One end that
 was read whole is enough for a `NO`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
 be the other end. This goes for a rule too. `YES` says that the code names each next step, and not that a run takes them: a function
-can come to the next one only for some inputs, and a call through an interface leads to each type that fits.
+can come to the next one only for some inputs, and a call through an interface leads to each type that fits. In Go and TypeScript
+only calls count. What goes through a queue, a log, a database or HTTP is not followed, and a `NO` says so. A `[[link]]` adds it.
 
 The configuration is `mitos.toml` and nothing else. gRPC is [four rows](wiring/grpc.toml) in the same form that a project uses:
 

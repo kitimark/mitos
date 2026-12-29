@@ -20,6 +20,8 @@ mitos doctor   # which programs are missing, what cannot be read, and which Lean
    - `reads`: test data and other files that it reads.
    - `ignore`: commands of CI that check nothing.
    - `skip`: files that need no check, such as `docs/`.
+   - A `[[link]]` for work that is handed over as data, such as by a queue. Read both sides first.
+     `rel = "uses"`, `from = "app.Server.Put"`, `to = "app.apply.Put"`, `at = "app/apply.go:136"`
 4. Run `mitos doctor`. For each line, fix it, or tell the user why it stays.
 5. Ask the user to read the list of checks. Delete `draft = true` only after that, and never without a list.
 

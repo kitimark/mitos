@@ -91,7 +91,7 @@ def acme : Suite where
       let r ← p.run ["rules"]; r.code? 3; r.says ["[holds] a checkout is charged", "[not known] a refund never charges"]
     p.case "rules that hold" do
       p.edit "web/web.go" "\"refund.\"+name" "\"refund.asked\""
-      let r ← p.run ["rules"]; r.code? 0; r.says ["[holds] a refund never charges"]
+      let r ← p.run ["rules"]; r.code? 0; r.says ["[holds] a refund never charges", "This is about calls. "]
     p.case "a broken rule" do
       p.edit "web/web.go" "\"refund.\"+name" "orders.Created"
       let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] a refund never charges", "-> order.created  web/web.go:9"]
