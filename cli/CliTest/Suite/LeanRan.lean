@@ -1,0 +1,67 @@
+module
+
+public import CliTest.Suite.Grpc
+
+public section
+
+/-! What an elaborator or a macro of the project computes with. The compiled declaration has only what it gave back. -/
+
+namespace CliTest.Suite
+
+private def syntaxes : String := "import Lean
+open Lean Elab
+def size : Nat := 3
+elab \"sizeText\" : term => return mkStrLit (toString size)
+def width : Nat := 3
+macro \"widthText\" : term => return Syntax.mkStrLit (toString width)
+macro \"wrapped\" : term => `(sizeText)
+def depth : Nat := 3
+syntax withPosition(\"deep\" (\"er\")?) : tactic
+elab_rules : tactic | `(tactic| deep) => do if depth == 3 then Tactic.evalTactic (← `(tactic| rfl))
+def count : Nat := 3
+elab \"make \" n:ident : command => do Command.elabCommand (← `(def $n : Nat := $(quote count)))
+@[term_parser] def hand := leading_parser \"byHand\"
+def height : Nat := 3
+@[term_elab hand] def elabHand : Term.TermElab := fun _ _ => return mkNatLit height
+def plainly : Nat := 3
+notation \"plain\" => plainly
+"
+
+private def uses : String := "import K.Syntax
+def text : String := sizeText
+theorem text_eq : text = \"3\" := rfl
+def textWide : String := widthText
+def textWrapped : String := wrapped
+theorem deepest : 1 = 1 := by
+  -- behind a comment
+  deep
+make made
+def handed : Nat := byHand
+def noted : Nat := plain
+/-- It says sizeText in a comment. -/
+def apart (mysizeText : Nat) : Nat := mysizeText
+"
+
+def leanRan : Suite where
+  name := "LeanRan"
+  run c := do
+    let p ← c.project "ran" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"),
+      ("mitos.toml", "use = [\"lean\"]\n"), ("lakefile.toml", "name = \"k\"\ndefaultTargets = [\"K\"]\n[[lean_lib]]\nname = \"K\"\nglobs = [\"K.+\"]\n"),
+      ("K/Syntax.lean", syntaxes), ("K/Use.lean", uses)]
+    discard <| must p.dir "lake" #["build"]
+    for (name, value, user) in [("an elaborator of a term", "size", "text"), ("a theorem about what it gave back", "size", "text_eq"), ("a macro that computes", "width", "textWide"),
+        ("a macro that writes the syntax of an elaborator", "size", "textWrapped"), ("a tactic with a part that is optional", "depth", "deepest"),
+        ("a command", "count", "made"), ("a parser that is written by hand", "height", "handed")] do
+      p.case name do
+        let j ← p.answer 3 ["ask", user, "--to", value]
+        openFor j "can run an elaborator or a macro of the project"
+        openFor (← p.answer 3 ["ask", value, "--back"]) s!"{if user == "text_eq" then "text" else user} can run"
+        openFor (← p.answer 3 ["ask", user]) "can run an elaborator"
+    p.case "a notation, and a word that only looks like the syntax" do
+      reaches (← p.answer 0 ["ask", "noted"]) "declaration:plainly"
+      discard <| p.answer 0 ["ask", "apart"]
+      for n in ["noted", "apart"] do
+        let j ← p.answer 3 ["ask", "size", "--back"]
+        expect s!"{n} has no hole" ((← texts j "open_because").all (!has · s!"{n} can run"))
+
+end CliTest.Suite
