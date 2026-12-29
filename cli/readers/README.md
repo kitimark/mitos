@@ -118,6 +118,12 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   The code of a method that replaces one is not the same: `Own.get` leads to `Base.get` only by `super.get()`. But to the type checker of
   TypeScript a `Base` can stand where an `Own` is asked for, if both have the same members. So who calls `own.get()` gets a link to both, unless
   the value is known, as in `new Own().get()` and `this.get()`.
+- **What the language calls** has no name in the code. The reader for TypeScript leads from `for … of`, `...list`, `[a] = list` and `yield*` to
+  `[Symbol.iterator]` and `next`, and from a template, `+`, `<` and the like to `toString`, `valueOf` and `[Symbol.toPrimitive]`. So it does for `then`,
+  `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, and for what a library gets. Only such members of the repository count. Where nothing is
+  known of the value, it is a hole to them.
+- **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
+  member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`.
 - **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
   `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
   object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
@@ -140,7 +146,7 @@ Print one for each place where a link can be that you did not print. These are t
 | What the reader meets | In Go | In TypeScript | In Lean |
 |---|---|---|---|
 | Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole in each relation, from each name of the file. An error of types only is no hole, but a name that is not found is one | a hole from the file, to what its text names |
-| A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known and to everything if not | `#eval` that makes a name from a text: a hole from the file |
+| A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known, to each function that is used as a value if the type has none, and to everything if the type is not known | `#eval` that makes a name from a text: a hole from the file |
 | A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl` |
 | A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
@@ -153,7 +159,7 @@ it. Today these are:
 
 - **Go:** when a library calls what it was given, such as a handler. A library that looks for an interface of another library. What the
   library of protobuf does with a message. A method that is called by a name through `reflect`, tests, and code for another system.
-- **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A function that a library returns and that the
+- **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
 - **Lean:** a changed option in a lakefile, and a name that a tactic puts together from parts of words.

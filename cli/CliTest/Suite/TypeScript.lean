@@ -103,6 +103,44 @@ private def keeps : List (String × String) := [
   ("the rest of the parameters", "function run#(...fs: (() => void)[]) { fs[0](); }"),
   ("a list", "function run#(f: () => void) { for (const g of [f]) g(); }")]
 
+/-- `call#` runs `to#`, and the language makes the call. `not#` is a member with the same name of something else. -/
+private def language : List (String × String) := [
+  ("a loop", "class I# { *[Symbol.iterator]() { to#(); yield 1 } }\nexport function call#() { for (const _ of new I#()); }"),
+  ("a loop over an interface", "class I# implements Iterable<number> { *[Symbol.iterator]() { to#(); yield 1 } }\nfunction all#(i: Iterable<number>) { for (const _ of i); }\nexport function call#() { all#(new I#()) }"),
+  ("a loop that waits", "class I# { async *[Symbol.asyncIterator]() { to#(); yield 1 } }\nexport async function call#() { for await (const _ of new I#()); }"),
+  ("the next value", "class N# { next() { to#(); return { done: true as const, value: 1 } } }\nclass I# { [Symbol.iterator]() { return new N#() } }\nexport function call#() { for (const _ of new I#()); }"),
+  ("a list of all", "class I# { *[Symbol.iterator]() { to#(); yield 1 } }\nexport function call#() { return [...new I#()] }"),
+  ("arguments", "class I# { *[Symbol.iterator]() { to#(); yield 1 } }\nfunction f#(..._n: number[]) {}\nexport function call#() { f#(...new I#()) }"),
+  ("the first of a list", "class I# { *[Symbol.iterator]() { to#(); yield 1 } }\nexport function call#() { const [a] = new I#(); return a }"),
+  ("yield*", "class I# { *[Symbol.iterator]() { to#(); yield 1 } }\nfunction* g#() { yield* new I#() }\nexport function call#() { g#().next() }"),
+  ("Array.from", "class I# { *[Symbol.iterator]() { to#(); yield 1 } }\nexport function call#() { return Array.from(new I#()) }"),
+  ("a template", "class X# { toString() { to#(); return 'x' } }\nexport function call#() { return `${new X#()}` }"),
+  ("a sum with a text", "class X# { toString() { to#(); return 'x' } }\nexport function call#() { return 'a' + new X#() }"),
+  ("String", "class X# { toString() { to#(); return 'x' } }\nexport function call#() { return String(new X#()) }"),
+  ("a list as a text", "class X# { toString() { to#(); return 'x' } }\nexport function call#() { return [new X#()].join() }"),
+  ("a number", "class X# { valueOf() { to#(); return 1 } }\nexport function call#() { return +new X#() }"),
+  ("what is less", "class X# { valueOf() { to#(); return 1 } }\nexport function call#() { return new X#() < new X#() }"),
+  ("Symbol.toPrimitive", "class X# { [Symbol.toPrimitive]() { to#(); return 1 } }\nexport function call#() { return `${new X#()}` }"),
+  ("a text of an interface", "interface T# { a#: number }\nclass X# implements T# { a# = 1; toString() { to#(); return 'x' } }\nfunction show#(t: T#) { return t.toString() }\nexport function call#() { return show#(new X#()) }"),
+  ("JSON", "class X# { toJSON() { to#(); return 1 } }\nexport function call#() { return JSON.stringify({ x: new X#() }) }"),
+  ("await", "class P# { then(f: (n: number) => void) { to#(); f(1) } }\nexport async function call#() { await new P#() }"),
+  ("instanceof", "class K# { static [Symbol.hasInstance](_x: unknown) { to#(); return true } }\nexport function call#() { return {} instanceof K# }"),
+  ("using", "class D# { [Symbol.dispose]() { to#() } }\nexport function call#() { using d = new D#(); void d }"),
+  ("a value of its own in a pattern", "export function call#() { let f: () => void; ({ f = to# } = {} as { f?: () => void }); f() }")]
+
+/-- `set#` hands `to#` over in a way that no type names, and `call#` runs it. -/
+private def otherWays : List (String × String) := [
+  ("Object.defineProperty", "interface S# { run#(): void }\nconst s#: S# = { run#() {} };\nexport function set#() { Object.defineProperty(s#, 'run#', { value: () => to#() }) }\nexport function call#() { s#.run#() }"),
+  ("Object.assign", "interface S# { run#(): void; b#: number }\nconst s#: S# = { run#() {}, b#: 1 };\nexport function set#() { Object.assign(s#, { run#: to# }) }\nexport function call#() { s#.run#() }"),
+  ("Reflect.set", "interface S# { run#(): void }\nconst s#: S# = { run#() {} };\nexport function set#() { Reflect.set(s#, 'run#', to#) }\nexport function call#() { s#.run#() }"),
+  ("a proxy", "interface S# { run#(): void }\nlet s#: S# = { run#() {} };\nexport function set#() { s# = new Proxy(s#, { get: () => to# }) }\nexport function call#() { s#.run#() }"),
+  ("a member of `this`", "let g# = () => {};\nfunction f#(this: { go#(): void }) { g# = () => this.go#() }\nexport function set#() { f#.call({ go#: to# }) }\nexport function call#() { g#() }"),
+  ("`this` as a function", "let g# = () => {};\nfunction f#(this: () => void) { g# = () => this() }\nexport function set#() { f#.call(to#) }\nexport function call#() { g#() }"),
+  ("a class for another one", "class K# { static m#() { to#() } }\nclass L# { static m#() {} }\nlet k#: typeof L# = L#;\nexport function set#() { k# = K# }\nexport function call#() { k#.m#() }"),
+  ("a class below", "class K# { static m#() {} }\nclass L# extends K# { static m#() { to#() } }\nlet k#: typeof K# = K#;\nexport function set#() { k# = L# }\nexport function call#() { k#.m#() }"),
+  ("a type parameter", "let g# = () => {};\nfunction put#<T extends { f#: () => void }>(t: T) { g# = () => t.f#() }\nexport function set#() { put#({ f#: to# }) }\nexport function call#() { g#() }"),
+  ("any object", "let g# = () => {};\nfunction put#(t: object) { g# = () => (t as { f#(): void }).f#() }\nexport function set#() { put#({ f#: to# }) }\nexport function call#() { g#() }")]
+
 def typescript : Suite where
   name := "TypeScript"
   run c := do
@@ -394,6 +432,58 @@ export function giveSet() { runAll(...new Set([d])) }\n")]
       -- Functions that are handed over like this are still found.
       for (f, n) in [("runAll", "a"), ("runTwo", "b"), ("runAny", "c"), ("runAll", "d")] do
         reaches (← IO.ofExcept (Lean.Json.parse (← q.run ["ask", s!"b.{f}", "--json"]).out)) s!"code:b.{n}"
+    p.case "a call that the language makes" do
+      let q ← c.project "language" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"lib\": [\"esnext\"], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("v.ts", String.join (language.mapIdx fun i (_, code) => ("export function to#() {}\n" ++ code ++ "\n").replace "#" s!"{i}") ++
+          "export function data() { const o = { next: 'a', toString: undefined }; return [o].length }
+export function plain() { for (const x of [1, 2]) void `${x}` }\n")]
+      for ((says, _), i) in language.zipIdx do
+        group says do
+          reaches (← q.answer 0 ["ask", s!"v.call{i}"]) s!"code:v.to{i}"
+          reaches (← q.answer 0 ["ask", s!"v.to{i}", "--back"]) s!"code:v.call{i}"
+      -- A list of numbers has nothing of the repository, and a field is no method.
+      for n in ["plain", "data"] do (← q.run ["ask", s!"v.{n}"]).says ["COMPLETE", "reaches nothing"]
+      -- Of `unknown` nobody knows it.
+      q.append "v.ts" "export function any(x: unknown) { return `${x}` }\n"
+      openFor (← q.answer 3 ["ask", "v.any"]) "makes a text of x, and nobody knows what that is"
+      discard <| q.answer 0 ["ask", "v.call0"]
+    p.case "a function that gets somewhere in another way" do
+      let tsconfig := "{ \"compilerOptions\": { \"strict\": true, \"noImplicitAny\": false, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"jsx\": \"preserve\" } }\n"
+      let q ← c.project "ways" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
+        ("v.ts", String.join (otherWays.mapIdx fun i (_, code) => ("export function to#() {}\n" ++ code ++ "\n").replace "#" s!"{i}"))]
+      for ((says, _), i) in otherWays.zipIdx do
+        group says do
+          reaches (← q.answer 0 ["ask", s!"v.call{i}"]) s!"code:v.to{i}"
+          reaches (← q.answer 0 ["ask", s!"v.to{i}", "--back"]) s!"code:v.call{i}"
+      let q ← c.project "jsx" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
+        ("jsx.d.ts", "declare namespace JSX { interface Element {} interface ElementChildrenAttribute { children: {} } }\n"),
+        ("v.tsx", "type P = { children: () => void };
+export function View(p: P) { p.children(); return null! as JSX.Element }
+export function Plain(p: { children: () => void }) { p.children(); return null! as JSX.Element }
+export function a() {}\nexport function b() {}
+export const one = () => <View>{a}</View>;
+export const two = () => <Plain>{() => b()}</Plain>;\n")]
+      reaches (← q.answer 0 ["ask", "v.View"]) "code:v.a"; reaches (← q.answer 0 ["ask", "v.Plain"]) "code:v.b"
+      let q ← c.project "call" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
+        ("v.ts", "let g = () => {};\nfunction f(a: () => void) { g = a }\nexport function to() {}\nexport function set() { f.call(null, to) }\nexport function call() { g() }\n")]
+      reaches (← q.answer 3 ["ask", "v.call"]) "code:v.to"
+      -- What only runs under a computed name or behind `unknown` is a hole.
+      let q ← c.project "open" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
+        ("v.ts", "export interface Named { name: string }
+export function key(o: Named, k: string) { return o[k]() }
+export function read(o: Named, k: string) { return o[k] }
+export function cast(o: { [k: string]: unknown }) { return (o.f as () => void)() }
+export function each(all: Set<unknown>) { all.forEach((x) => (x as () => void)()) }
+export function to() {}\nexport const kept = [to];\n")]
+      openFor (← q.answer 3 ["ask", "v.key"]) "v.ts:2 takes a member whose name is computed: k"
+      openFor (← q.answer 3 ["ask", "v.cast"]) "whose type says nothing"
+      openFor (← q.answer 3 ["ask", "v.each"]) "whose type says nothing"
+      openFor (← q.answer 3 ["ask", "v.to", "--back"]) "v.ts:2 takes a member whose name is computed: k"
+      discard <| q.answer 0 ["ask", "v.read"]
+      -- A value of which nobody knows the type, and that nobody calls here, is no hole.
+      q.append "v.ts" "export function pass(x: unknown) { return [x] }\n"
+      discard <| q.answer 0 ["ask", "v.pass"]
     p.case "what nobody can know about such a function" do
       let q ← c.project "unknown" [("mitos.toml", "use = [\"grpc\"]\n"),
         ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
