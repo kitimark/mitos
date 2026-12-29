@@ -1,12 +1,10 @@
 module
 
-public import Cli.Config
+public import Cli.Start
 public import Cli.Extension
-public import Mitos.Find
-public import Mitos.Verdict
-public import Mitos.Ways
+public import Mitos.Accounted
+public import Mitos.Graph
 public import Std.Data.HashSet
-meta import Cli.Repo
 
 public section
 
@@ -33,21 +31,6 @@ structure Wired where
 
 /-- The unit of the links that a person wrote. -/
 private def byHand := "mitos.toml"
-
-/-! A wire from `code at the start` is followed only from the `code` that a question is about, and not from code that the walk
-came to. So a question starts at both points, and `--back` can end at the second one. It is one thing with one name, so
-nobody sees the second point. -/
-
-private def mark := " at the start"
-
-def onePoint (point : String) : String := ((point.dropSuffix? mark).map (·.copy)).getD point
-
-def shownState (s : State) : State := { s with point := onePoint s.point }
-
-/-- Each point where a question about these things starts. -/
-def Config.begin (c : Config) (ss : List State) : List State :=
-  let marked := (c.wires.map (·.source)).filter fun p => p != onePoint p
-  ss ++ (ss.map fun s => { s with point := s.point ++ mark }).filter (marked.contains ·.point)
 
 /-- The kinds of thing at one end of a relation. -/
 private def kindsAt (wires : List Wire) (rel : String) (e : End) : List String :=
@@ -160,96 +143,5 @@ def wired (root : String) (use : List String) : IO Wired := do
            spans := read.flatMap (·.spans)
            failed := found.filterMap (·.failed), read, files := onDisk
            spots := spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2 }
-
-/-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/
-def names (asked name : String) : Bool :=
-  if asked.contains '*' then globMatch asked name || globMatch ("**/" ++ asked) name
-  else name == asked || name.endsWith ("." ++ asked) || name.endsWith ("/" ++ asked)
-
-#guard names "Server.Get" "server/app.Server.Get"
-#guard !names "Server.Get" "server/app.BigServer.Get"
-#guard names "app.v1.*/Get" "app.v1.Apps/Get"
-
-/-- `operation:x` asks for one kind of thing. An exact name wins over the ends of longer ones. -/
-def Wired.find (w : Wired) (asked : String) : List State :=
-  let kinds := w.config.wires.flatMap fun x => [x.source, x.target]
-  let (kind, asked) := match asked.splitOn ":" with
-    | k :: rest => if rest != [] && kinds.contains k then (some k, ":".intercalate rest) else (none, asked)
-    | [] => (none, asked)
-  let ok := w.spots.filter fun (p, n) => kind.all (· == p) && names asked n
-  let exact := ok.filter (·.2 == asked)
-  (if exact.isEmpty then ok else exact).map fun (p, n) => ⟨p, n⟩
-
-/-- One step of a walk. -/
-structure Hop where
-  before : State
-  link : Link
-  after : State
-
-/-- What people see of an answer: `code at the start` is `code`. -/
-structure Seen where
-  marks : Marks
-  /-- Nearest first. -/
-  nearest : List (State × Nat)
-  way : State → List (State × Link)
-  holes : List Hole
-  complete : Bool
-  never : (State → Bool) → Verdict
-  must : (State → Bool) → Verdict
-
-private def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : Seen :=
-  -- If a walk came to both points, only the plain one leads on.
-  let shown (s : State) := s == shownState s || !a.marks.contains (shownState s)
-  let marks := a.marks.fold (init := (∅ : Marks)) fun m s k =>
-    if shown s then m.insert (shownState s) { k with parent := k.parent.map fun (p, l) => (shownState p, l) } else m
-  { marks, holes := a.holes, complete := a.complete
-    nearest := a.nearest.filterMap fun (s, d) => if shown s then some (shownState s, d) else none
-    way := fun s => (a.way (if a.marks.contains s then s else { s with point := s.point ++ mark })).map fun (t, l) => (shownState t, l)
-    never := fun p => a.never (p ∘ shownState), must := fun p => a.must (p ∘ shownState) }
-
-structure Walked where
-  start : State
-  back : Bool
-  answer : Seen
-  hops : List Hop
-  doubts : List String
-  given : List String
-  /-- Points that had to lead on and do not. -/
-  stuck : List State
-  /-- What a reader says of the start, if the answer is complete. -/
-  note : Option String := none
-  /-- An answer can show only what is in one folder. It is complete only if all of the walk is, because a way can leave the
-  folder and come back. -/
-  folder : String := ""
-  within : String → Bool := fun _ => true
-
-/-- The holes that can have the start of a link with a name that nobody listed, also where nobody read. Without one, a name with a `*` stands for
-what is listed and for nothing else, as far as links go. -/
-def Wired.unlisted (w : Wired) (q : Query) : List Hole :=
-  let wires := q.wires.foldl (init := (∅ : Std.HashMap String (List Wire))) fun m x => m.insert x.rel (x :: m.getD x.rel [])
-  let listed := Std.HashSet.ofList w.spots
-  (w.graph.ledger.holes q.rels).filter fun h => (wires.getD h.rel []).any fun x =>
-    match (if x.back then h.dst else h.src) with
-    | .name n => !listed.contains (onePoint x.source, n)
-    | _ => true
-
-/-- Who an answer trusts. -/
-def givenOf {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : List String :=
-  unique (a.given.flatMap (·.who))
-
-/-- The end of the first line of an answer. An answer that needs no source names none. -/
-def givenText (who : List String) : String := if who.isEmpty then "." else s!", given {", ".intercalate who}."
-
-/-- What a reader says of a name, for a complete answer about who uses it. -/
-def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
-  if back && complete then w.read.findSome? (·.notes[s.name]?) else none
-
-def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
-  let q : Query := { wires := w.config.wires }
-  let q := if back then q.flip else q
-  let some a := ask w.graph q (w.config.begin [start]) | throw (.userError "the search did not pass its check")
-  let must := (w.config.points.filter (·.mustLead)).map (·.name)
-  return { start, back, answer := a.seen, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (a.holes.map (·.why)), given := givenOf a
-           stuck := a.stuck fun s => must.contains s.point, note := w.note start back a.complete }
 
 end Cli

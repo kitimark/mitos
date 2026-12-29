@@ -1,6 +1,6 @@
 module
 
-public import Cli.Wired
+public import Cli.Walked
 meta import Cli.Found
 
 public section
