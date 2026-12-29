@@ -86,6 +86,14 @@ def scripts : Suite where
       let j ← p.answer 3 ["checks", "P.lean"]
       openFor j "ci.yml:10 names the script tools/check.sh, which no check in mitos.toml runs or reads"
       openFor j "tools/check.sh:3 names the script tools/inner.sh"
+    p.case "a name that two scripts have" do
+      p.write "x/go.sh" "echo\n"; p.write "tools/inner.sh" "cd \"$1\"\nbash go.sh\n"
+      expectEq "one of them" (← runs (← p.answer 0 ["checks", "x/go.sh"])) ["tools/check.sh --all"]
+      p.write "y/go.sh" "echo\n"
+      for f in ["x/go.sh", "y/go.sh"] do expectEq s!"{f} can be the one" (← runs (← p.answer 0 ["checks", f])) ["tools/check.sh --all"]
+      p.append ".github/workflows/ci.yml" "      - run: cd $X && bash go.sh\n"; p.edit "mitos.toml" "tools/check.sh --all" "lake exe scan"
+      let j ← p.answer 3 ["checks", "P.lean"]
+      for f in ["x/go.sh", "y/go.sh"] do openFor j s!"names the script {f}"
     p.case "a program that a script of a script runs" do
       p.edit "mitos.toml" "also = [\"lake exe scan\"]\n" ""
       openFor (← p.answer 3 ["checks", "P.lean"]) "tools/inner.sh:2 runs `lake exe scan`, which mitos.toml does not list"
@@ -97,7 +105,7 @@ def scripts : Suite where
     p.case "a step in a variable" do
       p.append ".github/workflows/ci.yml" "      - run: ${{ matrix.command }}\n"
       openFor (← p.answer 3 ["checks", "P.lean"]) "ci.yml:11 runs `${{ matrix.command }}`, which cannot be read"
-    for (step, why) in [("run: tools/$X.sh", "tools/$X.sh"), ("run: timeout -k 5 60 $X run", "$X run"), ("run: env -i A=1 $X run", "$X run"),
+    for (step, why) in [("run: tools/$X.sh", "tools/$X.sh"), ("run: timeout -k 5 60 $X run", "$X run"), ("run: env -i A=1 $X run", "$X run"), ("run: eval \"$X\"", "eval $X"),
         ("{ run: tools/other.sh }", "{ run: tools/other.sh }"), ("run: function f { $X run; }", "$X run")] do
       p.case s!"a step that hides what it runs: {step}" do
         p.append ".github/workflows/ci.yml" s!"      - {step}\n"
