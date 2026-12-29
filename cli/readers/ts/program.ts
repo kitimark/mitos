@@ -2,7 +2,7 @@
 import path from "node:path";
 import ts from "typescript";
 import type { End, Relation, Unknown } from "./lines.js";
-import { bare, isAssignment, isFunctionValue, whole, type Names } from "./names.js";
+import { bare, isAssignment, isBody, isFunctionValue, memberName, whole, type Body, type Names } from "./names.js";
 import type { Out } from "./out.js";
 
 /** The repository, as far as each program needs it. */
@@ -41,6 +41,14 @@ export class Program {
   /** The types of the clients of Connect that the code makes. */
   readonly clients = new Set<ts.Type>();
   readonly built = new Map<string, Built>();
+  /** Values without a name of their own that were put somewhere. Their code is read once more, for them alone. */
+  readonly toRead: { node: ts.Node; name: string }[] = [];
+  /** The one that is read now. */
+  reading: ts.Node | undefined;
+  private readonly holding = new Map<ts.Type, boolean>();
+  private readonly leaving = new Map<ts.Node, Map<ts.Symbol, boolean>>();
+  /** Variables whose values are looked for now. */
+  private readonly following = new Set<ts.Declaration>();
 
   constructor(readonly out: Out, readonly names: Names, readonly program: ts.Program, readonly repository: Repository) {
     this.checker = program.getTypeChecker();
@@ -74,7 +82,7 @@ export class Program {
   callable(t: ts.Type): boolean {
     // The parts are not asked for their own type without null: for a type parameter that is an intersection with itself.
     const calls = (x: ts.Type): boolean =>
-      x.isUnionOrIntersection() ? x.types.some(calls) : x.getCallSignatures().length + x.getConstructSignatures().length > 0;
+      x.isUnionOrIntersection() ? x.types.some(calls) : x.getCallSignatures().length + x.getConstructSignatures().length > 0 || isFunctionType(x);
     return calls(this.checker.getNonNullableType(t)) || calls(this.checker.getApparentType(t));
   }
 
@@ -93,8 +101,7 @@ export class Program {
     if (!ts.isIdentifier(e)) return false;
     const { local } = this.meaning(e);
     if (imported(local)) return true;
-    let d: ts.Node | undefined = local;
-    while (d && (ts.isBindingElement(d) || ts.isObjectBindingPattern(d) || ts.isArrayBindingPattern(d))) d = d.parent;
+    const d = local && rootOf(local);
     return d !== undefined && ts.isVariableDeclaration(d) && d.initializer !== undefined && next(d.initializer);
   }
 
@@ -139,12 +146,303 @@ export class Program {
   /** The declarations of a symbol that are code. */
   code(s: ts.Symbol | undefined): ts.Declaration[] { return (s?.declarations ?? []).filter((d) => this.isCode(d, s)); }
 
-  /** The functions that an expression can be. If that is not plain, all that is named around it can be meant. */
-  functions(value: ts.Expression, from: Owner): Owner {
+  // ### Values without a name
+  //
+  // The code around such a function has all of its links, and is no value itself. So a function that is put somewhere gets a name,
+  // `Story.func1`, and the links of its own code. What it takes from the code around it has to be among them.
+
+  /** The code of this declaration, if it has no name of its own. */
+  unnamed(d: ts.Node): Body | undefined {
+    if (!this.names.isInside(d)) return undefined;
+    let b: ts.Node = d;
+    if (ts.isPropertyAssignment(d) || ts.isPropertyDeclaration(d) || ts.isVariableDeclaration(d)) {
+      if (!d.initializer) return undefined;
+      b = bare(d.initializer);
+    } else if ((ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d)) && !d.body && d.name) {
+      b = this.checker.getSymbolAtLocation(d.name)?.declarations?.find(isBody) ?? d;
+    }
+    return isBody(b) && !this.names.isNamed(b) ? b : undefined;
+  }
+
+  /** The name of a value that has none and is put somewhere. */
+  value(n: ts.Node): string {
+    const name = this.names.value(n);
+    const file = this.names.inside(n.getSourceFile().fileName);
+    if (file === undefined || !this.out.make(name, file)) return name;
+    this.link(this.names.of(n), "uses", name, n);
+    for (let up = n.parent; !ts.isSourceFile(up); up = up.parent) {
+      if (!isBody(up) || this.names.isNamed(up)) continue;
+      const around = this.names.value(up);
+      this.out.whenMade(around, () => this.link([around], "uses", name, n));
+    }
+    this.toRead.push({ node: n, name });
+    return name;
+  }
+
+  /** What a value can be that is declared here. A slot without a name of its own, such as a parameter, is the function that has it. */
+  declared(d: ts.Node): Owner {
+    const b = this.unnamed(d);
+    return b ? [this.value(b)] : this.names.of(d);
+  }
+
+  /** The code names what is declared here. */
+  use(from: Owner, d: ts.Declaration, node: ts.Node): void {
+    const b = this.unnamed(d);
+    if (b && this.reading) {
+      if (!within(b, this.reading)) this.link(from, "uses", this.value(b), node);
+      // Somebody who got the object can have put another function there.
+      if (!ts.isFunctionDeclaration(d) && !ts.isClassLike(d)) for (const to of this.around(d)) this.link(from, "uses", to, node);
+      return;
+    }
+    for (const to of this.names.of(d)) this.link(from, "uses", to, node);
+    const name = b && this.names.value(b);
+    if (name !== undefined) this.out.whenMade(name, () => this.link(from, "uses", name, node));
+  }
+
+  /** What is put here can be one of these. */
+  canBe(place: ts.Node, values: Owner, node: ts.Node): void {
+    for (const to of values) this.link(this.names.of(place), "can-be", to, node);
+    const b = this.unnamed(place);
+    const name = b && this.names.value(b);
+    if (name !== undefined) this.out.whenMade(name, () => { for (const to of values) this.link([name], "can-be", to, node); });
+  }
+
+  /** The functions that an expression can be. If that is not plain, it is a value of its own. */
+  functions(value: ts.Expression, depth = 8): Owner {
     const e = bare(value);
-    if (isFunctionValue(e)) return this.names.of(e);
-    const at = this.code(this.named(e));
-    return at.length ? at.flatMap((d) => this.names.of(d)) : from;
+    if (isBody(e)) return this.names.isNamed(e) ? this.names.of(e) : [this.value(e)];
+    if (depth > 0) {
+      const parts = ts.isConditionalExpression(e) ? [e.whenTrue, e.whenFalse] : ts.isBinaryExpression(e) ? results(e) : [];
+      const each = parts.filter((x) => this.isAny(this.checker.getTypeAtLocation(x)) || this.isCallable(x)).flatMap((x) => this.functions(x, depth - 1));
+      if (each.length) return [...new Set(each)];
+      const of = this.code(this.named(e));
+      // A member of an object without a name can also be what somebody else put there.
+      const more = of.some((d) => this.unnamed(d) && !ts.isFunctionDeclaration(d) && !ts.isClassLike(d)) ? [this.value(e)] : [];
+      if (of.length) return [...new Set([...of.flatMap((d) => this.declared(d)), ...more])];
+      // `useCallback(f, [])` gives back what it got, as far as anybody can see.
+      const same = ts.isCallExpression(e) ? this.sameAs(e).flatMap((x) => this.functions(x, depth - 1)) : [];
+      if (same.length) return [...new Set([this.value(e), ...same])];
+      const local = ts.isIdentifier(e) ? this.meaning(e).symbol?.declarations?.map((d) => this.local(d, depth)) : undefined;
+      if (local?.length && local.every((x) => x !== undefined) && (local.flat().length || depth < 8)) return [...new Set(local.flat())];
+    }
+    return [this.value(e)];
+  }
+
+  /** The arguments of a call of a library that have the type of its result. */
+  private sameAs(call: ts.CallExpression): ts.Expression[] {
+    const d = this.checker.getResolvedSignature(call)?.declaration;
+    const f = bare(call.expression);
+    if (!d || this.names.isInside(d) || (ts.isPropertyAccessExpression(f) && /^(bind|call|apply)$/.test(f.name.text))) return [];
+    const t = this.checker.getTypeAtLocation(call);
+    return call.arguments.filter((a) => {
+      const own = this.checker.getTypeAtLocation(a);
+      return !this.isAny(own) && this.callable(own) && this.checker.isTypeAssignableTo(own, t) && this.checker.isTypeAssignableTo(t, own);
+    });
+  }
+
+  /** What is put into a variable of a function, if each place says it plainly. */
+  private stored(d: ts.VariableDeclaration): ts.Expression[] | undefined {
+    if (!ts.isIdentifier(d.name) || ts.isForOfStatement(d.parent.parent) || ts.isForInStatement(d.parent.parent)) return undefined;
+    const all = d.initializer ? [d.initializer] : [];
+    if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) return all;
+    const s = this.checker.getSymbolAtLocation(d.name);
+    const { text } = d.name;
+    let plain = true;
+    const visit = (n: ts.Node): void => {
+      // In `({ f } = x)` the checker gives the property, so the name has to do.
+      if (ts.isShorthandPropertyAssignment(n) && n.name.text === text) plain = false;
+      if (ts.isIdentifier(n) && n.text === text && n !== d.name && this.checker.getSymbolAtLocation(n) === s) {
+        const p = whole(n).parent;
+        if (isAssignment(p) && bare(p.left) === n) all.push(p.right);
+        else if (ts.isArrayLiteralExpression(p) || ts.isPropertyAssignment(p) || ts.isSpreadElement(p) || ts.isForOfStatement(p) || ts.isForInStatement(p) || (ts.isBinaryExpression(p) && bare(p.left) === n)) plain = false;
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(scopeOf(d));
+    return plain && all.length ? all : undefined;
+  }
+
+  /** The functions that a variable or a parameter without a name of its own can be, if its declaration says it. */
+  private local(d: ts.Declaration, depth: number): Owner | undefined {
+    if (ts.isParameter(d) && ts.isIdentifier(d.name)) {
+      // Nobody follows what a function without a name gets.
+      return this.isNamedFunction(d.parent) ? this.names.of(d) : undefined;
+    }
+    if (ts.isVariableDeclaration(d)) {
+      if (this.following.has(d)) return []; // `f = f ?? g`
+      this.following.add(d);
+      const all = this.stored(d)?.flatMap((x) => (this.isAny(this.checker.getTypeAtLocation(x)) || this.isCallable(x) ? this.functions(x, depth - 1) : []));
+      this.following.delete(d);
+      return all;
+    }
+    if (!ts.isBindingElement(d) || d.dotDotDotToken || !ts.isObjectBindingPattern(d.parent)) return undefined;
+    // `{ onClose }` is that property, whatever it is taken from.
+    const root = rootOf(d);
+    if (ts.isVariableDeclaration(root) && !(ts.getCombinedNodeFlags(root) & ts.NodeFlags.Const)) return undefined;
+    const name = memberName(d.propertyName ?? d.name);
+    const s = name === undefined ? undefined : this.checker.getPropertyOfType(this.checker.getNonNullableType(this.checker.getTypeAtLocation(d.parent)), name);
+    const at = this.code(s && this.behind(s)).flatMap((x) => this.declared(x));
+    return at.length ? [...at, ...(d.initializer ? this.functions(d.initializer, depth - 1) : [])] : undefined;
+  }
+
+  /** The innermost function that has this declaration in it. */
+  private around(d: ts.Node): Owner {
+    for (let up = d.parent; !ts.isSourceFile(up); up = up.parent) {
+      if (!isBody(up)) continue;
+      return this.names.isNamed(up) ? this.names.of(up) : [this.value(up)];
+    }
+    return this.names.of(d);
+  }
+
+  /** The value that is read now takes a variable from the code around it. What that holds has to be found from here. Only a variable
+   * that plainly holds a function leads to that function. In any other case the function around it can have the answer. */
+  captured(id: ts.Identifier, symbol: ts.Symbol, from: Owner): void {
+    const root = this.reading;
+    if (!root) return;
+    for (const d of symbol.declarations ?? []) {
+      if (!(ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isParameter(d)) || within(d, root)) continue;
+      const go = (to: Owner): void => { for (const x of to) this.link(from, "uses", x, id); };
+      if (this.names.hasOwn(d)) {
+        // The name leads to it. The code around the value can have put more into it.
+        let scope = root;
+        while (!ts.isSourceFile(scope) && this.names.of(scope.parent) === this.names.of(root)) scope = scope.parent;
+        if (this.leaves(symbol, id.text, scope)) go(this.names.of(root));
+        continue;
+      }
+      const t = this.checker.getTypeAtLocation(id);
+      if (!this.holdsCode(t)) continue;
+      const first = rootOf(d);
+      const calls = !this.isAny(t) && this.callable(t);
+      if (calls) {
+        const made = ts.isVariableDeclaration(first) ? first.initializer : undefined;
+        // `const [state, setState] = useState(0)`: a library made it, and got no code for it.
+        const by = made && bare(made);
+        if (d !== first && by && ts.isCallExpression(by) && this.isOfLibrary(t) && !by.arguments.some((a) => this.holdsCode(this.checker.getTypeAtLocation(a)))) continue;
+        const to = this.local(d, 8);
+        if (to) go(to);
+        if (to && d !== first && made) go(this.functions(made));
+        if (to) continue;
+      } else if (this.isNamedAccess(id) && !this.leaves(symbol, id.text, scopeOf(d))) continue;
+      // Who gives a parameter names what is in it, if that is no function. A member without a name of its own counts as the function.
+      const { flags } = this.checker.getNonNullableType(t);
+      const isRest = ts.isParameter(first) && first.dotDotDotToken !== undefined;
+      if (ts.isParameter(first) && !calls && !isRest && flags & ts.TypeFlags.Object && !this.isAny(t) && !(t.flags & ts.TypeFlags.Unknown) && !this.hasUnnamed(t) && !this.leaves(symbol, id.text, scopeOf(d))) continue;
+      go(this.around(d));
+      if (ts.isParameter(first)) go(this.givenBy(first) ?? this.names.of(d));
+    }
+  }
+
+  /** What gives a parameter to `[a, b].map((f) => …)`: all that is in the call of the library, and nothing else. */
+  private givenBy(p: ts.ParameterDeclaration): Owner | undefined {
+    const f = whole(p.parent);
+    if (!isFunctionValue(p.parent) || this.names.isNamed(p.parent) || !ts.isCallExpression(f.parent) || f.parent.expression === f) return undefined;
+    const d = this.checker.getResolvedSignature(f.parent)?.declaration;
+    return d && !this.names.isInside(d) ? [this.value(f.parent)] : undefined;
+  }
+
+  /** `x.y.get()`, where something of the repository declares `get` or `y`, or where `x.y` is plain data. */
+  private isNamedAccess(id: ts.Identifier): boolean {
+    let e: ts.Node = whole(id);
+    while (ts.isPropertyAccessExpression(e.parent) && e.parent.expression === e) {
+      const s = this.checker.getSymbolAtLocation(e.parent.name);
+      if (this.code(s).some((d) => this.names.isInside(d))) return true;
+      e = whole(e.parent);
+      if (!this.holdsCode(this.checker.getTypeAtLocation(e))) return true;
+      if (s?.declarations?.some((d) => !this.names.isInside(d))) return false;
+    }
+    return false;
+  }
+
+  /** Whether this object goes somewhere under another type, as in `Object.assign(x, { get })` or `const y: Other = x`. What is put into it
+   * there has the name of the other type. */
+  private leaves(s: ts.Symbol, text: string, scope: ts.Node): boolean {
+    let known = this.leaving.get(scope);
+    if (!known) this.leaving.set(scope, (known = new Map()));
+    let is = known.get(s);
+    if (is === undefined) known.set(s, (is = this.leavesIn(s, text, scope)));
+    return is;
+  }
+
+  private leavesIn(s: ts.Symbol, text: string, scope: ts.Node): boolean {
+    const visit = (n: ts.Node): boolean =>
+      (ts.isIdentifier(n) && n.text === text && !ts.isImportSpecifier(n.parent) && this.meaning(n).symbol === s && this.goesAs(n)) || (ts.forEachChild(n, visit) ?? false);
+    return visit(scope);
+  }
+
+  /** Whether this object, or one inside of it, gets another type here. */
+  private goesAs(id: ts.Identifier): boolean {
+    let e: ts.Expression = id;
+    while (ts.isPropertyAccessExpression(e.parent) && e.parent.expression === e) e = e.parent;
+    if (ts.isElementAccessExpression(e.parent) && e.parent.expression === e) return isAssignment(whole(e.parent).parent) && (whole(e.parent).parent as ts.BinaryExpression).left === whole(e.parent);
+    const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(e));
+    if (!this.isAny(t) && (this.callable(t) || !this.holdsCode(t))) return false;
+    const other = (x: ts.Type | undefined): boolean => x !== undefined && this.checker.getNonNullableType(x) !== t;
+    if (whole(e) !== e && other(this.checker.getTypeAtLocation(whole(e)))) return true;
+    const p = whole(e).parent;
+    if ((ts.isCallExpression(p) || ts.isNewExpression(p)) && p.expression !== whole(e)) {
+      const f = this.checker.getResolvedSignature(p)?.declaration;
+      if (!f || ts.isJSDocSignature(f) || !this.names.isInside(f)) return true;
+      const last = f.parameters.length - 1;
+      const to = f.parameters[Math.min(p.arguments?.findIndex((x) => x === whole(e)) ?? last, last)];
+      return to === undefined || other(this.checker.getTypeAtLocation(to));
+    }
+    return ts.isExpression(whole(e)) && other(this.checker.getContextualType(whole(e) as ts.Expression));
+  }
+
+  /** Whether no function inside of the value that is read now has these `arguments`. */
+  isAroundArrow(n: ts.Node): boolean {
+    if (!this.reading) return false;
+    for (let up = n; ; up = up.parent) {
+      if (ts.isFunctionLike(up) && !ts.isArrowFunction(up)) return false;
+      if (up === this.reading) return true;
+      if (ts.isSourceFile(up)) return false;
+    }
+  }
+
+  isUnknown(t: ts.Type): boolean { return this.isAny(t) || (t.flags & ts.TypeFlags.Unknown) !== 0; }
+
+  /** The code around the value that is read now has this in hand, and nothing says what it is. */
+  fromAround(from: Owner, node: ts.Node): void {
+    if (this.reading) for (const to of this.names.of(this.reading)) this.link(from, "uses", to, node);
+  }
+
+  /** Whether all calls of this type run code of a library. */
+  private isOfLibrary(t: ts.Type): boolean {
+    const x = this.checker.getNonNullableType(t);
+    const parts = x.isUnionOrIntersection() ? x.types : [x];
+    return parts.every((p) => !isFunctionType(p) && [...p.getCallSignatures(), ...p.getConstructSignatures()].every(({ declaration: d }) => d !== undefined && !this.names.isInside(d)));
+  }
+
+  /** `Own` of `Promise<Own>`. Only such a type can be asked for them. */
+  typeArguments(t: ts.Type): readonly ts.Type[] {
+    return t.flags & ts.TypeFlags.Object && (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? this.checker.getTypeArguments(t as ts.TypeReference) : [];
+  }
+
+  /** Whether a function without a name of its own is a member of this type. */
+  private hasUnnamed(t: ts.Type): boolean {
+    return this.checker.getPropertiesOfType(this.checker.getNonNullableType(t)).some((s) => s.declarations?.some((d) => this.names.isInside(d) && !this.names.hasOwn(d) && this.isCode(d, s)));
+  }
+
+  /** Whether a value of this type can have code in it. Only plain data has none. */
+  private holdsCode(t: ts.Type): boolean {
+    const known = this.holding.get(t);
+    if (known !== undefined) return known;
+    const seen = new Set<ts.Type>();
+    const visit = (x: ts.Type): boolean => {
+      if (seen.has(x)) return false;
+      seen.add(x);
+      if (seen.size > 200 || x.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Instantiable | ts.TypeFlags.NonPrimitive)) return true;
+      if (x.isUnionOrIntersection()) return x.types.some(visit);
+      if (!(x.flags & ts.TypeFlags.Object)) return false;
+      if (x.getCallSignatures().length + x.getConstructSignatures().length > 0 || isFunctionType(x)) return true;
+      if (this.typeArguments(x).some(visit)) return true;
+      if (x.symbol && x.symbol.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface) && x.symbol.declarations?.some((d) => !this.names.isInside(d))) return /^(IArguments|Object)$/.test(x.symbol.name);
+      return this.checker.getIndexInfosOfType(x).some((i) => visit(i.type)) || this.checker.getPropertiesOfType(x).some((s) => visit(this.checker.getTypeOfSymbol(s)));
+    };
+    // Without null, `unknown` is an object that has nothing.
+    const is = visit(t);
+    this.holding.set(t, is);
+    return is;
   }
 
   /** The function that a name stands for, and not one inside of it. */
@@ -167,3 +465,29 @@ export class Program {
   }
 }
 
+/** The variable or the parameter that a pattern such as `{ get }` takes a name from. */
+function rootOf(d: ts.Node): ts.Node {
+  while (ts.isBindingElement(d) || ts.isObjectBindingPattern(d) || ts.isArrayBindingPattern(d)) d = d.parent;
+  return d;
+}
+
+/** The type `Function` says that it can be called, and not how. */
+export const isFunctionType = (t: ts.Type): boolean =>
+  t.symbol?.name === "Function" && (t.symbol.flags & ts.SymbolFlags.Interface) !== 0 && (t.symbol.declarations?.every((d) => /\/lib\.[\w.]*d\.ts$/.test(d.getSourceFile().fileName)) ?? false);
+
+/** The function that a variable is in, or the file. */
+function scopeOf(d: ts.Node): ts.Node {
+  while (!ts.isSourceFile(d) && !ts.isFunctionLike(d)) d = d.parent;
+  return d;
+}
+
+const within = (n: ts.Node, root: ts.Node): boolean => n.getSourceFile() === root.getSourceFile() && n.pos >= root.pos && n.end <= root.end;
+
+/** What `a || b`, `a && b`, `a = b` or `a, b` gives. */
+function results(e: ts.BinaryExpression): ts.Expression[] {
+  switch (e.operatorToken.kind) {
+    case ts.SyntaxKind.BarBarToken: case ts.SyntaxKind.QuestionQuestionToken: return [e.left, e.right];
+    case ts.SyntaxKind.AmpersandAmpersandToken: case ts.SyntaxKind.EqualsToken: case ts.SyntaxKind.CommaToken: return [e.right];
+    default: return [];
+  }
+}

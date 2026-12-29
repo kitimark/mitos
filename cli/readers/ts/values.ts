@@ -2,8 +2,8 @@
 // type, or a parameter. Such a place has the name of the thing that it is in, and leads to each function that is put there.
 // A call of a value that is not followed is a hole.
 import ts from "typescript";
-import { bare, isFunctionValue, memberName, type FunctionValue } from "./names.js";
-import type { Owner, Program } from "./program.js";
+import { bare, isAssignment, isFunctionValue, memberName, type FunctionValue } from "./names.js";
+import { isFunctionType, type Owner, type Program } from "./program.js";
 import { operationsOf } from "./rpc.js";
 
 const hasBody = (d: ts.Node): boolean =>
@@ -22,43 +22,56 @@ export class Values {
       if (d && !this.p.names.isInside(d)) return;
     }
     for (const x of from) this.p.out.loose.add(x);
+    const own = this.p.names.value(f);
+    this.p.out.whenMade(own, () => this.p.out.loose.add(own));
   }
 
-  private put(place: ts.Node, value: ts.Expression, from: Owner): void {
-    if (this.p.names.isInside(place)) for (const to of this.p.functions(value, from)) this.p.link(this.p.names.of(place), "can-be", to, value);
+  private put(place: ts.Node, value: ts.Expression): void {
+    if (this.p.names.isInside(place)) this.p.canBe(place, this.p.functions(value), value);
   }
 
   /** `f(g)`: what `f` does with its parameter, it can do with `g`. */
-  passed(node: ts.CallExpression | ts.NewExpression, from: Owner): void {
+  passed(node: ts.CallExpression | ts.NewExpression | ts.TaggedTemplateExpression): void {
     const d = this.p.checker.getResolvedSignature(node)?.declaration;
     if (!d || ts.isJSDocSignature(d)) return;
-    for (const a of node.arguments ?? []) {
-      if (ts.isSpreadElement(a) || this.p.isCallable(a)) this.put(d, a, from);
+    const given = !ts.isTaggedTemplateExpression(node) ? node.arguments ?? [] : ts.isTemplateExpression(node.template) ? node.template.templateSpans.map((x) => x.expression) : [];
+    for (const a of given) {
+      if (ts.isSpreadElement(a) || this.p.isCallable(a)) this.put(d, a);
       else if (this.p.isAny(this.p.checker.getTypeAtLocation(a)) && this.p.names.isInside(d)) for (const n of this.p.names.of(d)) this.p.out.vague.add(n);
     }
   }
 
   /** `x.f = g` */
-  assigned(node: ts.BinaryExpression, from: Owner): void {
+  assigned(node: ts.BinaryExpression): void {
+    // `({ f: x.f } = y)` and `[x.f] = y`
+    if (ts.isObjectLiteralExpression(node.left) || ts.isArrayLiteralExpression(node.left)) {
+      for (const e of targets(node.left)) for (const d of this.p.code(this.p.named(e))) this.put(d, node);
+      return;
+    }
     const place = this.p.named(bare(node.left));
-    if (place && this.p.isCallable(node.right)) for (const d of this.p.code(place)) this.put(d, node.right, from);
+    if (place && this.p.isCallable(node.right)) for (const d of this.p.code(place)) this.put(d, node.right);
   }
 
   /** `<View onClose={g} />` */
-  attribute(node: ts.JsxAttribute, from: Owner): void {
+  attribute(node: ts.JsxAttribute): void {
     const value = node.initializer && ts.isJsxExpression(node.initializer) ? node.initializer.expression : undefined;
     if (!value || !this.p.isCallable(value)) return;
     const { checker } = this.p;
     const want = checker.getContextualType(node.parent);
     const s = want && checker.getPropertyOfType(checker.getNonNullableType(want), node.name.getText());
-    for (const d of s?.declarations ?? []) this.put(d, value, from);
+    for (const d of s?.declarations ?? []) this.put(d, value);
   }
 
   /** A function that is taken and not called here. Somebody else gives it its parameters. */
   taken(s: ts.Symbol, node: ts.Node): void {
     if (ts.isJsxClosingElement(node.parent) || ts.isExportAssignment(node.parent)) return;
     for (const op of operationsOf(s)) this.p.out.taken.add(op);
-    for (const d of this.p.code(s)) for (const n of this.p.names.of(d)) this.p.out.taken.add(n);
+    for (const d of this.p.code(s)) {
+      for (const n of this.p.names.of(d)) this.p.out.taken.add(n);
+      const b = this.p.unnamed(d);
+      const own = b && this.p.names.value(b);
+      if (own !== undefined) this.p.out.whenMade(own, () => this.p.out.taken.add(own));
+    }
   }
 
   /** A call of a value. It is followed, or it is a hole. */
@@ -148,12 +161,21 @@ export class Values {
     if (this.p.isAny(type)) return false;
     const t = this.p.checker.getNonNullableType(type);
     const parts = t.isUnionOrIntersection() ? t.types : [t];
-    return parts.every((x) => [...x.getCallSignatures(), ...x.getConstructSignatures()].every(({ declaration: d }) => {
+    return parts.every((x) => !isFunctionType(x) && [...x.getCallSignatures(), ...x.getConstructSignatures()].every(({ declaration: d }) => {
       if (!d) return false;
       if (!this.p.names.isInside(d)) return true;
       if (!hasBody(d)) return false;
-      for (const to of this.p.names.of(d)) this.p.link(from, "uses", to, d);
+      this.p.use(from, d, d);
       return true;
     }));
   }
+}
+
+/** What a pattern on the left of `=` puts something into. */
+function targets(e: ts.Expression): ts.Expression[] {
+  const x = bare(e);
+  if (ts.isArrayLiteralExpression(x)) return x.elements.flatMap(targets);
+  if (ts.isObjectLiteralExpression(x)) return x.properties.flatMap((m) => (ts.isPropertyAssignment(m) ? targets(m.initializer) : ts.isShorthandPropertyAssignment(m) ? [m.name] : ts.isSpreadAssignment(m) ? targets(m.expression) : []));
+  if (ts.isSpreadElement(x)) return targets(x.expression);
+  return isAssignment(x) ? targets(x.left) : [x];
 }

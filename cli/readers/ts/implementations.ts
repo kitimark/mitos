@@ -8,8 +8,8 @@ import { operationsOf } from "./rpc.js";
 /** An interface, a class or a type with members. */
 interface Shape { node: ts.Node; type: ts.Type; generic: boolean }
 interface Seen { member: ts.Declaration; shape: Shape }
-/** `to` is the code that the member holds. A literal has no declared type, and its type is only asked for if a name fits. */
-interface Held { member: ts.Declaration; to: Owner; in: { node: ts.ClassLikeDeclaration; shape: Shape } | { node: ts.ObjectLiteralExpression } }
+/** `to` is the code that the member holds. A function without a name gets one only if it is asked for. A literal has no declared type, and its type is only asked for if a name fits. */
+interface Held { member: ts.Declaration; to: () => Owner; in: { node: ts.ClassLikeDeclaration; shape: Shape } | { node: ts.ObjectLiteralExpression } }
 
 function push<V>(map: Map<string, V[]>, key: string, value: V): void {
   const list = map.get(key);
@@ -37,7 +37,7 @@ export function implementations(p: Program): void {
       const name = memberName(m.name);
       if (name === undefined || ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static || !holds(m)) continue;
       push(seen, name, { member: m, shape });
-      if (ts.isClassLike(n)) push(held, name, { member: m, to: p.names.of(m), in: { node: n, shape } });
+      if (ts.isClassLike(n)) push(held, name, { member: m, to: () => p.declared(m), in: { node: n, shape } });
     }
   };
   const visit = (n: ts.Node): void => {
@@ -47,7 +47,7 @@ export function implementations(p: Program): void {
       if (shape && ts.isClassLike(n)) {
         for (const c of n.members.filter(ts.isConstructorDeclaration)) {
           for (const m of c.parameters) {
-            if (ts.isParameterPropertyDeclaration(m, c) && ts.isIdentifier(m.name) && p.isCode(m, checker.getSymbolAtLocation(m.name))) push(held, m.name.text, { member: m, to: p.names.of(m), in: { node: n, shape } });
+            if (ts.isParameterPropertyDeclaration(m, c) && ts.isIdentifier(m.name) && p.isCode(m, checker.getSymbolAtLocation(m.name))) push(held, m.name.text, { member: m, to: () => p.names.of(m), in: { node: n, shape } });
           }
         }
       }
@@ -58,8 +58,7 @@ export function implementations(p: Program): void {
       for (const m of n.properties) {
         const name = memberName(m.name);
         if (name === undefined || !holds(m)) continue;
-        const own = p.names.of(m);
-        const to = ts.isPropertyAssignment(m) ? p.functions(m.initializer, own) : ts.isShorthandPropertyAssignment(m) ? p.functions(m.name, own) : own;
+        const to = (): Owner => (ts.isPropertyAssignment(m) ? p.functions(m.initializer) : ts.isShorthandPropertyAssignment(m) ? p.functions(m.name) : p.declared(m));
         push(held, name, { member: m, to, in: { node: n } });
       }
     }
@@ -74,17 +73,27 @@ export function implementations(p: Program): void {
     if (shape && name !== undefined) push(seen, name, { member: m, shape });
   }
 
+  // `view({ on: f })` with `view(p: { on(): void })`: the member has no name of its own, so nobody looks for what fits it.
+  for (const [name, all] of held) {
+    for (const h of all) {
+      if ("shape" in h.in) continue;
+      const want = checker.getContextualType(h.in.node);
+      const s = want && checker.getPropertyOfType(checker.getNonNullableType(want), name);
+      for (const d of s?.declarations ?? []) {
+        if (d === h.member || !p.names.isInside(d) || p.names.hasOwn(d) || !ts.isTypeElement(d) || !p.isCode(d, s)) continue;
+        const to = h.to();
+        p.canBe(d, to, h.member);
+        for (const b of to) p.out.taken.add(b);
+      }
+    }
+  }
   for (const [name, all] of held) {
     for (const s of seen.get(name) ?? []) {
       for (const h of all) {
         if (h.in.node === s.shape.node || !fits(checker, h, s, name)) continue;
-        for (const a of p.names.of(s.member)) {
-          for (const b of h.to) {
-            if (a === b) continue;
-            p.out.link("can-be", a, b, p.at(h.member));
-            p.out.taken.add(b);
-          }
-        }
+        const to = h.to();
+        p.canBe(s.member, to, h.member);
+        for (const b of to) if (p.names.of(s.member).some((a) => a !== b)) p.out.taken.add(b);
       }
     }
   }

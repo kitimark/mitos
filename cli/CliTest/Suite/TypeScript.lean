@@ -23,6 +23,61 @@ private def returned := "return `Order: ${title}`;"
 /-- What reaches the function that `returned` stands in. -/
 private def heading := ["ask", "OrderPage.heading", "--back"]
 
+private def slotTypes := "export function run(f: () => void) { f(); }
+export function given(f: () => void): () => void { return () => f(); }
+export function same(f: () => void): () => void { return f; }
+export declare function outside<T>(f: T): T;\n"
+
+/-- What is put into `s#.i`, where `set#` does it. Then `to#` runs when somebody calls the slot, and `not#` does not. -/
+private def slots : List (String × String) := [
+  ("an arrow in an object", "export function set#() { not#(); s#.i = { m#: () => to#() }; }"),
+  ("a method in an object", "export function set#() { not#(); s#.i = { m#() { to#(); } }; }"),
+  ("a getter", "export function set#() { not#(); s#.i = { get m#() { return () => to#(); } }; }"),
+  ("a function in a variable", "export function set#() { not#(); const f = () => to#(); s#.i = { m#: f }; }"),
+  ("a short property", "export function set#() { not#(); const m# = () => to#(); s#.i = { m# }; }"),
+  ("a variable that is set again", "export function set#(b: boolean) { not#(); let f = () => {}; if (b) f = () => to#(); s#.i.m# = f; }"),
+  ("a slot that is set again", "export function set#() { not#(); s#.i.m# = () => {}; s#.i.m# = () => to#(); }"),
+  ("one of two", "export function set#(b: boolean) { not#(); s#.i.m# = b ? () => {} : () => to#(); }"),
+  ("a function inside of a function", "export function set#() { not#(); function f() { g(); } function g() { to#(); } s#.i.m# = f; }"),
+  ("a variable from around", "export function set#() { not#(); const f = () => to#(); s#.i.m# = () => f(); }"),
+  ("a pattern", "export function set#() { not#(); const { f } = { f: () => to#() }; s#.i.m# = () => f(); }"),
+  ("a class inside of a function", "export function set#() { not#(); class C { f = () => to#(); m#() { this.f(); } } s#.i = new C(); }"),
+  ("a class without a name", "export function set#() { not#(); s#.i = new (class { m#() { to#(); } })(); }"),
+  ("a loop of a library around it", "export function set#() { not#(); [1].forEach((n: any) => { s#.i.m# = () => { to#(); String(n); }; }); }"),
+  ("a function that returns one", "function make#() { return () => to#(); }\nexport function set#() { not#(); s#.i.m# = make#(); }"),
+  ("one that is called at once", "export function set#() { not#(); s#.i.m# = (() => () => to#())(); }"),
+  ("a default parameter", "export function set#() { not#(); s#.i.m# = (f = () => to#()) => f(); }"),
+  ("a parameter from around", "export function set#(f: () => void) { s#.i.m# = () => f(); }\nexport function start#() { not#(); set#(() => to#()); }"),
+  ("a parameter in a pattern", "type P# = { f: () => void };\nexport function set#({ f }: P#) { s#.i.m# = () => f(); }\nexport function start#() { not#(); set#({ f: () => to#() }); }"),
+  ("a function of the repository around it", "export function set#() { not#(); s#.i.m# = given(() => to#()); }"),
+  ("a function of a library around it", "export function set#() { not#(); s#.i.m# = outside(() => to#()); }"),
+  ("a function in a function in a function", "export function set#() { not#(); run(() => run(() => { s#.i.m# = () => run(() => to#()); })); }"),
+  ("a field of a class", "class K# { f = () => {}; m#() { this.f(); } }\nexport function set#() { not#(); const k = new K#(); k.f = () => to#(); s#.i = k; }")]
+
+/-- The same, where only the function around it says what is taken from it. So all of `set#` counts. -/
+private def around : List (String × String) := [
+  ("an object from around", "export function set#() { const o = { f: () => to#() }; s#.i.m# = () => o.f(); }"),
+  ("a member that is set again", "export function set#() { const o = { f: () => {} }; o.f = to#; s#.i.m# = o.f; }"),
+  ("a pattern that puts something into a variable", "export function set#() { let f = () => {}; ({ f } = { f: to# }); s#.i.m# = () => f(); }"),
+  ("a loop that does", "export function set#() { let f = () => {}; for ({ f } of [{ f: to# }]); s#.i.m# = () => f(); }"),
+  ("what was thrown", "export function set#() { try { throw to# } catch (e) { s#.i.m# = () => (e as () => void)(); } }"),
+  ("arguments", "function set#(_f: () => void) { s#.i.m# = () => { arguments[0](); }; }\nexport function start#() { set#(to#); }"),
+  ("the rest of the parameters", "function set#(...f: any[]) { s#.i.m# = () => { f[0](); }; }\nexport function start#() { set#(to#); }"),
+  ("a parameter of type Function", "function set#(f: Function) { s#.i.m# = () => { f(); }; }\nexport function start#() { set#(to#); }"),
+  ("a parameter of type unknown", "function set#(f: unknown) { s#.i.m# = () => { (f as () => void)(); }; }\nexport function start#() { set#(to#); }"),
+  ("a field of type unknown", "class K# { f: unknown; constructor(g: unknown) { this.f = g; s#.i = { m#: () => { (this.f as () => void)(); } }; } }\nexport function start#() { new K#(to#); }"),
+  ("a map", "export function set#() { const h = new Map([[\"a\", to#]]); s#.i = { m#: h.get(\"a\")! }; }"),
+  ("a list that is filled later", "export function set#() { const l: Function[] = []; l.push(to#); s#.i.m# = () => l.forEach((f) => f()); }"),
+  ("a parameter that a library gives", "export function set#() { const l: any[] = [to#]; l.forEach((f) => { s#.i.m# = () => f(); }); }"),
+  ("a promise", "export function set#() { const p = Promise.resolve(to#); s#.i.m# = async () => { (await p)(); }; }"),
+  ("an object that another function fills", "function fill#(o: { f: () => void }) { o.f = to#; }\nexport function set#() { const o = { f: () => {} }; fill#(o); s#.i.m# = () => o.f(); }"),
+  ("an object that a library fills", "export function set#() { const o = { f() {} }; Object.assign(o, { f: to# }); s#.i.m# = () => o.f(); }"),
+  ("an object that is filled under another type", "const o# = { f() {} };\nexport function set#() { const p: { f: () => void } = o#; p.f = to#; s#.i.m# = () => o#.f(); }"),
+  ("an instance that another function fills", "class K# { f = () => {}; }\nfunction fill#(o: { f: () => void }) { o.f = to#; }\nexport function set#() { const o = new K#(); fill#(o); s#.i.m# = () => o.f(); }"),
+  ("an object that is filled under a key", "interface O# { f#: () => void }\nexport function set#() { const o: O# = { f#() {} }; const k: keyof O# = \"f#\"; o[k] = to#; s#.i.m# = () => o.f#(); }"),
+  ("a template", "function set#(_s: TemplateStringsArray, f: any) { s#.i.m# = () => { f(); }; }\nexport function start#() { set#`a${to#}`; }"),
+  ("a member of a type without a name", "function set#(p: { f: () => void }) { s#.i.m# = () => p.f(); }\nexport function start#() { set#({ f: to# }); }")]
+
 def typescript : Suite where
   name := "TypeScript"
   run c := do
@@ -183,6 +238,63 @@ export const table = [loose];\n"
       let q ← c.project "plain" [("package.json", "{}\n"), ("lib/a.js", "exports.f = () => g();\nfunction g() {}\n")]
       let r ← q.run ["setup"]; r.code? 0; r.says ["1 file of JavaScript, ", "All of the TypeScript and JavaScript code could be read"]
       let r ← q.run ["ask", "a.g", "--back"]; r.code? 0 "a question without --use"; r.says ["lib/a.f"]
+    -- `Story` puts a function into `getApp`. It is no `getApp` itself, so who uses `Story` or what stands where it does is not asked for.
+    p.case "a function without a name that is put somewhere" do
+      let q ← c.project "double" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("client.ts", "export interface IClient { getApp(): number }
+export class Client implements IClient { getApp() { return 1 } }
+export function realCaller(c: IClient) { return c.getApp() }\n"),
+        ("ui.ts", "export function show(component: () => unknown) { return component() }
+export function Button() { return 1 }
+export function Page() { return show(Button) }
+export function Other() { return Button() }\n"),
+        ("story.ts", "import type { IClient } from \"./client\";
+import { show } from \"./ui\";
+export function Story(ctx: { tshd: IClient }) { ctx.tshd.getApp = () => 2; return 1 }
+export const meta = { component: Story };
+export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) }\n")]
+      let users (n : String) : CheckM (List String) := do return (← (← items (← q.answer 0 ["uses", n]) "uses").mapM (text · "name")).eraseDups.mergeSort
+      expectEq "who uses it" (← users "Client.getApp") ["client.realCaller", "story.Story", "story.run"]
+      expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["story.run", "ui.Other", "ui.Page"]
+      let r ← q.run ["uses", "Client.getApp"]
+      r.says ["COMPLETE", "  story.Story.func1  story.ts:3\n", "3 use client.Client.getApp directly:"]; r.silent "ui."
+    -- Here the whole test file is around the function. The code that it tests does not lead to what the file uses.
+    p.case "a function without a name at the top of a file" do
+      let q ← c.project "top" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("a.ts", "export interface Api { less(): boolean }\nexport function run(api: Api) { return api.less() }\n"),
+        ("reg.ts", "export function secret() { return 1 }\nexport const start = secret()\n"),
+        ("a.spec.ts", "import { run } from \"./a\";\nimport { start } from \"./reg\";\nrun({ less: () => true })\nif (start) run({ less() { return false } })\n")]
+      (← q.run ["ask", "a.run", "--to", "reg.secret"]).says ["NO"]
+      let j ← q.answer 0 ["ask", "a.run"]; reaches j "code:a.spec.func1"; reaches j "code:a.spec.func2"; noReach j "reg.start"
+    -- What such a function calls is found through the place that it is in, also if it takes that from the code around it.
+    p.case "what a function without a name calls" do
+      let q ← c.project "slots" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("v.ts", slotTypes ++ String.join ((slots ++ around).mapIdx fun i (_, code) => ("interface S# { m#(): void }\nexport const s# = {} as { i: S# };
+export function to#() {}\nexport function not#() {}\nexport function call#() { s#.i.m#(); }\n" ++ code ++ "\n").replace "#" s!"{i}"))]
+      -- Some of these are open for another reason, and the link is there all the same.
+      let reached (args : List String) : CheckM Lean.Json := do IO.ofExcept (Lean.Json.parse (← q.run (args ++ ["--json"])).out)
+      for ((says, _), i) in (slots ++ around).zipIdx do
+        group says do
+          let j ← reached ["ask", s!"v.call{i}"]
+          reaches j s!"code:v.to{i}"
+          if i < slots.length then expect "complete" (← flag j "complete") j.compress; noReach j s!"v.not{i}"
+          reaches (← reached ["ask", s!"v.to{i}", "--back"]) s!"code:v.call{i}"
+    p.case "what nobody can know about such a function" do
+      let q ← c.project "unknown" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("v.ts", "export interface I { m(): void; n(): void }
+export const s = {} as { i: I };
+export function kept() {}
+export function set(x: any, all: (() => void)[]) { all.push(kept); s.i = { m: () => x.kept(), n: () => { for (const f of all) f(); } }; }
+export function callM() { s.i.m(); }
+export function callN() { s.i.n(); }\n")]
+      openFor (← q.answer 3 ["ask", "v.callM"]) "v.ts:4 calls kept of a value whose type is any"
+      openFor (← q.answer 3 ["ask", "v.callN"]) "v.ts:4 calls f, which was taken out of a list"
+      openFor (← q.answer 3 ["ask", "v.kept", "--back"]) "v.ts:4 calls f, which was taken out of a list"
+
     -- `sends` and `serves` of code that nobody knows count only where a client can be.
     p.case "a word that is no library" do
       let q ← c.project "word" [("mitos.toml", "use = [\"grpc\"]\n\n[[link]]\nrel = \"sends\"\nfrom = \"src/a.f\"\nto = \"p.S/M\"\nat = \"src/a.ts:3\"\n"),
