@@ -5,7 +5,7 @@ import Acting
 
 set_option autoImplicit false
 
-open Lean
+open Lean Registered
 
 /-- Where a source writes names. -/
 structure Usages where
