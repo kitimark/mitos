@@ -65,7 +65,7 @@ export class Values {
   /** A function that is taken and not called here. Somebody else gives it its parameters. */
   taken(s: ts.Symbol, node: ts.Node): void {
     if (ts.isJsxClosingElement(node.parent) || ts.isExportAssignment(node.parent)) return;
-    for (const op of operationsOf(s)) this.p.out.taken.add(op);
+    for (const op of operationsOf(this.p, s)) this.p.out.taken.add(op);
     for (const d of this.p.code(s)) {
       for (const n of this.p.names.of(d)) this.p.out.taken.add(n);
       const b = this.p.unnamed(d);

@@ -68,12 +68,12 @@ function readAsText(out: Out, root: string, files: readonly string[]): void {
   }
 }
 
-/** Whether a package, a lock file or a source names gRPC or Connect. Packages have names in small letters, and `GRPCRoute` is none.
+/** Whether a package, a lock file or a source names gRPC, Connect or protobuf-ts. Packages have names in small letters, and `GRPCRoute` is none.
  * A page runs only a script that has an end, so a report about other software counts for nothing. `../../Cli/Reader.lean` asks the same. */
 function carries(root: string, files: readonly string[]): boolean {
   const names = (f: string): boolean => {
     const text = fs.readFileSync(`${root}/${f}`, "utf8");
-    return /grpc|connectrpc/.test(text) && (!f.endsWith(".html") || /<\/script/i.test(text));
+    return /grpc|connectrpc|protobuf-ts/.test(text) && (!f.endsWith(".html") || /<\/script/i.test(text));
   };
   return files.some((f) => /(\.([cm]?[jt]sx?|vue|svelte|astro|mdx|html)|(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock))$/.test(f) &&
     fs.existsSync(`${root}/${f}`) && names(f));

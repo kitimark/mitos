@@ -102,7 +102,7 @@ export function implementations(p: Program): void {
     for (const m of checker.getPropertiesOfType(client)) {
       for (const s of seen.get(m.name) ?? []) {
         if (s.shape.generic || !checker.isTypeAssignableTo(client, s.shape.type)) continue;
-        for (const op of operationsOf(m)) p.link(p.names.of(s.member), "sends", op, s.member);
+        for (const op of operationsOf(p, m)) p.link(p.names.of(s.member), "sends", op, s.member);
       }
     }
   }
@@ -145,6 +145,9 @@ function fits(checker: ts.TypeChecker, h: Held, s: Seen, name: string): boolean 
     const want = checker.getContextualType(literal);
     if (want && checker.getPropertyOfType(checker.getNonNullableType(want), name)?.declarations?.includes(s.member)) return true;
   }
+  // A class can implement a type that is made from the interface, such as `Partial<Api>`.
+  if ("shape" in h.in && h.in.node.heritageClauses?.some((c) => c.token === ts.SyntaxKind.ImplementsKeyword && c.types.some((t) =>
+    checker.getPropertyOfType(checker.getTypeAtLocation(t), name)?.declarations?.includes(s.member)))) return true;
   const type = "shape" in h.in ? h.in.shape.type : checker.getTypeAtLocation(h.in.node);
   const generic = s.shape.generic || ("shape" in h.in && h.in.shape.generic);
   if (!generic) {
