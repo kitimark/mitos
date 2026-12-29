@@ -121,6 +121,15 @@ private def goCases (c : Context) : CheckM Unit := do
       -- By its name it can be in this folder too, so it counts there.
       ("store", ["store.Top"])] do
       expectEq f (← users (← p.answer 0 ["uses", "Disk.Save", "--in", f])) want
+  p.case "one file of a folder with more" do
+    p.write "disk/more.go" "package disk\n\nfunc More(d *Disk) { _ = d.Save(\"\") }\n"
+    -- Nobody knows the file of a function, so none is left out.
+    expectEq "each of the folder" (← users (← p.answer 0 ["uses", "Disk.Save", "--in", "disk/more.go"])) ["disk.Calls", "disk.More"]
+    (← p.run ["uses", "Disk.Save", "--in", "disk/more.go"]).says ["2 use disk.Disk.Save directly in disk/more.go:\nThe line of 1 is in another file."]
+    (← p.run ["uses", "Disk.Save", "--in", "disk"]).silent "is in another file"
+  p.case "a link by hand whose place is not in its user" do
+    p.append "mitos.toml" "complete = [\"publishes\"]\n[[wire]]\nfrom = \"code\"\nfollow = \"publishes\"\nto = \"topic\"\n[[link]]\nrel = \"publishes\"\nfrom = \"mem.Fill\"\nto = \"paid\"\nat = \"api/api.go:3\"\n"
+    expectEq "it is there" (← users (← p.answer 0 ["uses", "paid", "--in", "mem/mem.go"])) ["mem.Fill"]
   p.case "a function and the variable that it is put into" do
     let j ← p.answer 0 ["uses", "hook.one"]
     expectEq "who calls it, and who puts one there" (← users j) ["hook.Run", "hook.Set"]

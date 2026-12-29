@@ -248,6 +248,10 @@ def Direct.text (d : Direct) (c : Code) (limit : Nat) : String :=
   let n := rows.length
   let size := if d.back then (if n == 0 then s!"Nothing uses {d.start.name}{place} directly" else s!"{n} use {d.start.name}{place} directly")
     else (if n == 0 then s!"{d.start.name}{place} uses nothing directly" else s!"{d.start.name}{place} uses {n} directly")
+  -- A name of Go has its folder and not its file, and the place of a link need not be in its user. So such a row stays, and it says so.
+  let away := if d.back && d.scope.isFile then (rows.filter fun (_, p) => p.path.endsWith ".go" && !d.scope.hasFile p.path).length else 0
+  let notHere := if away == 0 then [] else
+    [s!"The line of {if away == n then "each" else toString away} is in another file. The name of a function of Go has its folder and not its file, so these may not be in this one."]
   let first := (rows.take limit).foldl (init := (#[], "")) fun (out, f) (n, p) =>
     let out := if p.path == f then out else out.push s!"  {p.path}"
     (out.push (s!"    {p.line} {n}{also n p}" ++ if unwritten.contains (n, p) then "" else (c.line p).elim "" ("   " ++ short · 100)), p.path)
@@ -260,7 +264,7 @@ def Direct.text (d : Direct) (c : Code) (limit : Nat) : String :=
     | some ps => s!"Text in files that open the answer. It is not proved:" :: (ps.take (min limit 5)).map (fun (p, line) => s!"  {p.text}  {line}") ++
         cut 8 (perFile ((ps.drop (min limit 5)).map fun (p, _) => ("", p)))
   "\n".intercalate <| head :: d.note.toList ++ cut 5 ((if all then d.doubts else together d.doubts).map ("  ? " ++ ·)) ++ same ++ beyond ++
-    [size ++ (if here == "" then "" else here) ++ if n == 0 then "." else ":"] ++ first.1.toList ++ cut 100 (perFile (every.filter fun r => !(rows.take limit).any fun x => x.1 == r.1 && x.2.path == r.2.path)) ++ anywhere ++ text
+    [size ++ (if here == "" then "" else here) ++ if n == 0 then "." else ":"] ++ notHere ++ first.1.toList ++ cut 100 (perFile (every.filter fun r => !(rows.take limit).any fun x => x.1 == r.1 && x.2.path == r.2.path)) ++ anywhere ++ text
 
 def Direct.json (d : Direct) : Lean.Json :=
   let s (s : State) : List (String × Lean.Json) := [("kind", s.point), ("name", s.name)]
