@@ -35,7 +35,10 @@ def chosen (o : Option Box) : Nat := match o with\n  | some b => b.size + 1\n  |
 def picks : Nat := pick none\n\nstructure Crate where\n  box : Box\n
 def opened (c : Crate) : Nat := match c with\n  | ⟨⟨k⟩⟩ => k\n
 def openedToo (c : Crate) : Nat := match c with\n  | ⟨⟨k⟩⟩ => k + 1\n
-theorem parts (x : Option Nat) : near x = x.getD 0 := by unfold near; split <;> rfl\n\nend Toy\n")]
+theorem parts (x : Option Nat) : near x = x.getD 0 := by unfold near; split <;> rfl\n
+def builds : List String → Bool\n  | \"lake\" :: \"build\" :: _ => true\n  | _ => false\n
+def flags : List String → Nat\n  | \"exe\" :: _ => 0\n  | \"--dir\" :: _ :: ws => flags ws\n  | _ :: ws => flags ws\n  | [] => 1\ntermination_by ws => ws.length\n
+theorem flags_exe (ws : List String) : flags (\"exe\" :: ws) = 0 := by unfold flags; split <;> simp_all\n\nend Toy\n")]
 
 /-- The relations of the links between two names. -/
 private def ways (j : Lean.Json) (a b : String) : IO (List String) := do
@@ -89,6 +92,18 @@ def lean : Suite where
       let j ← p.answer 0 ["ask", "Toy.openedToo"]
       expect "the inner type" ((← ways j "Toy.openedToo" "Toy.Box") != [])
       (← p.run ["ask", "Toy.opened", "--back"]).says ["is reached by nothing"]
+    p.case "what Lean proves about a case split that two declarations share" do
+      (← p.run ["ask", "Toy.builds", "--back"]).says ["is reached by nothing"]
+    p.case "a file that was deleted and is still in the index of Git" do
+      p.write "pkg/src/Toy/Gone.lean" "import Toy.Base\n#guard Toy.alone == 7\n"
+      discard <| p.git #["add", "-A"]
+      openFor (← p.answer 3 ["ask", "Toy.alone", "--back"]) "pkg/src/Toy/Gone.lean is not built"
+      p.remove "pkg/src/Toy/Gone.lean"
+      discard <| p.answer 0 ["ask", "Toy.alone", "--back"]
+    p.case "a file whose path is the end of the path of a built one" do
+      p.write "pkg/Toy/Base.lean" "import Toy.Use\n#guard Toy.big == 4\n"
+      let r ← p.run ["ask", "Toy.alone"]; r.code? 0; r.silent "2 things"
+      openFor (← p.answer 3 ["ask", "Toy.big", "--back"]) "pkg/Toy/Base.lean is not built"
     p.case "with the wiring of another language beside it" do
       discard <| p.answer 0 ["ask", "Toy.big", "--use", "grpc"]
     p.case "a private name" do
