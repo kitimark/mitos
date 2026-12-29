@@ -171,9 +171,10 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
   let steps := a.steps q region
   let whole (s : State) : State := { s with name := code.whole s.name }
   let users := steps.foldl (init := ((∅ : Std.HashSet (State × String)), #[])) fun (seen, out) (s, l, t) =>
+    let own := starts.contains (shownState t)
     let (s, t) := (shownState s, whole (shownState t))
-    -- What a declaration does with its own parts is no use of it.
-    if seen.contains (t, l.at_) || t == whole start && starts.contains s then (seen, out) else (seen.insert (t, l.at_), out.push (⟨s, l, t⟩ : Hop))
+    -- What a declaration does with its own parts is no use of it. For a part, such as a function after `where`, the one around it is a user.
+    if seen.contains (t, l.at_) || (own || t == start) && starts.contains s then (seen, out) else (seen.insert (t, l.at_), out.push (⟨s, l, t⟩ : Hop))
   let hops := users.2.toList
   -- A function without a name is a part of the one around it, which has the same line.
   let lines := Std.HashSet.ofList (hops.map fun h => (h.after.name, h.link.at_))

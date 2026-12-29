@@ -75,6 +75,14 @@ private def leanCases (c : Context) : CheckM Unit := do
       let r ← p.run args
       r.says ((List.range 40).map fun i => s!"use{i}"); expect "all are there" (!(r.out.splitOn "\n").any fun l => has l "… and") r.show
       expect "it stays small" (r.out.utf8ByteSize < 2500) s!"{r.out.utf8ByteSize} bytes\n{r.show}"
+  p.case "a function after `where` is used by the one around it" do
+    p.append "Toy/In/Deep/Far.lean" "\ndef total (xs : List Nat) : Nat := go xs 0\nwhere\n  go : List Nat → Nat → Nat\n    | [], n => n\n    | x :: xs, n => go xs (n + x)\n\ndef sum (xs : List Nat) : Nat := total xs\n"
+    discard <| must p.dir "lake" #["build"]
+    expectEq "its own call is no use" (← users (← p.answer 0 ["uses", "total.go"])) ["total"]
+    (← p.run ["ask", "total.go", "--back"]).says ["declaration total.go is reached by 2 declarations.\n  total  Toy/In/Deep/Far.lean:5"]
+    expectEq "the one around it has only the others" (← users (← p.answer 0 ["uses", "total"])) ["sum"]
+    (← p.run ["ask", "total", "--back"]).says ["declaration total is reached by 1 declaration."]
+    expectEq "a field" (← users (← p.answer 0 ["uses", "Box.size"])) ["sized"]
   p.case "what cannot be asked" do
     let r ← p.run ["uses", "two", "--in", "Toy/Gone"]; r.code? 1; r.says ["no file of this repository is in Toy/Gone"]
     let r ← p.run ["uses", "two", "--in", "../"]; r.code? 1; r.says ["is not in"]
