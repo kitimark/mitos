@@ -46,6 +46,61 @@ private def atOnce (c : Context) : CheckM Unit := do
     let r ← ask "p.main" "once-cache"
     r.code? 0; r.says ["COMPLETE", "could not be kept"]
 
+/-- Code that is not in the Git tree of the repository. An edit there has to count too. -/
+private def notInTheTree (c : Context) : CheckM Unit := do
+  let one := "package lib\n\nfunc Run(v interface{ A() }) { v.A() }\n"
+  let two := "package lib\n\nfunc Run(v interface{ A(); B() }) { v.A(); v.B() }\n"
+  let mod := "module x\ngo 1.24\nrequire lib v0.0.0\nreplace lib => "
+  let main := "package main\n\nimport \"lib\"\n\ntype V struct{}\n\nfunc (V) A() {}\nfunc (V) B() {}\n\nfunc main() { lib.Run(V{}) }\n"
+  -- `edit` changes the library. Then it calls `B` too.
+  let sees (p : Project) (name : String) (edit : IO Unit) : CheckM Unit := do
+    let reaches (r : Ran) (b : Bool) := do
+      r.code? 0; r.says ["COMPLETE", "x.V.A"]
+      expect s!"{if b then "leads" else "does not lead"} to B" (has r.out "x.V.B" == b) r.show
+    group name do
+      reaches (← p.run ["ask", "x.main", "--use", "grpc"]) false
+      edit
+      reaches (← p.run ["ask", "x.main", "--use", "grpc"]) true
+  let p ← c.project "ignored" [(".gitignore", "gen/\n"), ("go.mod", mod ++ "./gen\n"), ("main.go", main)]
+  p.write "gen/go.mod" "module lib\ngo 1.24\n"
+  p.write "gen/lib.go" one
+  sees p "an ignored file" (p.write "gen/lib.go" two)
+  let far ← c.project "far" [("go.mod", "module lib\ngo 1.24\n"), ("lib.go", one)]
+  let p ← c.project "near" [("go.mod", mod ++ "../far // beside it\n"), ("main.go", main)]
+  sees p "a folder outside" (far.write "lib.go" two)
+  far.write "lib.go" one
+  let p ← c.project "above" [("go.mod", mod ++ "./sub\n"), ("main.go", main)]
+  discard <| p.git #["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", (c.tmp / "far").toString, "sub"]
+  p.commit
+  sees p "a submodule" (p.write "sub/lib.go" two)
+  -- The `go.work` is in the folder above the repository, and only it says where the library is.
+  let work := c.tmp / "work"
+  let p ← c.project "work/app" [("go.mod", "module x\ngo 1.24\nrequire lib v0.0.0\n"), ("main.go", main)]
+  let beside ← c.project "work/one" [("go.mod", "module lib\ngo 1.24\n"), ("lib.go", one)]
+  IO.FS.writeFile (work / "go.work") "go 1.24\nuse (\n\t./app\n\t./one\n)\n"
+  sees p "a folder of a go.work above" (beside.write "lib.go" two)
+
+/-- The reader reads a file that then goes back to what it was. What it printed is not kept for that. -/
+private def editedWhileItReads (c : Context) : CheckM Unit := do
+  let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}\n"
+  let read := String.join (["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true")
+  let names := line "\"rel\":\"uses\",\"name\":\"p.main\"" ++ line "\"rel\":\"uses\",\"name\":\"p.other\""
+  let whole := names ++ line "\"rel\":\"uses\",\"from\":\"p.main\",\"to\":\"p.other\",\"at\":\"a.go:1\"" ++ read
+  let p ← c.project "race" [("go.mod", "module x\n"), ("lines", whole)]
+  p.write ".git/less" (names ++ read)
+  let bin := c.tmp / "race-bin"
+  IO.FS.createDirAll bin
+  -- The first time, somebody saves another text right before the reader opens the file.
+  IO.FS.writeFile (bin / "go") ("#!/bin/sh\n[ \"$1\" = build ] || exit 0\ncat > reader <<'END'\n#!/bin/sh\n" ++
+    "[ -e \"$1/.git/less\" ] && mv \"$1/.git/less\" \"$1/lines\"\ncat \"$1/lines\"\nEND\nchmod +x reader\n")
+  discard <| must bin "chmod" #["+x", "go"]
+  let path := (← IO.getEnv "PATH").getD ""
+  let ask := exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "race-cache"}", p.mitos.toString, "ask", "p.main", "--use", "grpc"]
+  group "an edit while the reader runs" do
+    let r ← ask; r.code? 0; r.says ["reaches nothing"]
+    p.write "lines" whole
+    let r ← ask; r.code? 0; r.says ["p.other"]; r.silent "reaches nothing"
+
 private def link := "{\"unit\":\"u\",\"rel\":\"r\",\"from\":\"a\",\"to\":\"b\",\"at\":\"f.go:7\"}\n"
 private def hole := "{\"unit\":\"u\",\"rel\":\"r\",\"hole\":\"why\",\"from\":\"a\"}\n"
 private def done := "{\"unit\":\"u\",\"rel\":\"r\",\"reader\":\"tool 1\",\"read\":true}\n"
@@ -114,5 +169,7 @@ def reader : Suite where
       r.code? 1; r.says ["it is not known if anything is named main", "the reader go failed", "was stopped by signal 9", "memory runs out"]
       r.silent "nothing is named"; r.silent "half of a line"
     atOnce c
+    notInTheTree c
+    editedWhileItReads c
 
 end CliTest.Suite
