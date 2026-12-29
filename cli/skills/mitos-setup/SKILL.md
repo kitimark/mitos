@@ -20,18 +20,9 @@ mitos doctor   # which programs are missing, what cannot be read, and which Lean
    - `reads`: test data and other files that it reads.
    - `ignore`: commands of CI that check nothing.
    - `skip`: files that need no check, such as `docs/`.
-4. Where work is handed over as data, `mitos ask` stops. If the user asks about what happens after that, add one row for each place:
-
-   ```toml
-   [[link]]     # a put goes through the raft log, and is applied later
-   rel = "uses"
-   from = "server/etcdserver.EtcdServer.Put"
-   to = "server/etcdserver/apply.applierV3.Put"
-   at = "server/etcdserver/apply/uber_applier.go:136"
-   ```
-
-   Read the code on both sides first. An answer names `mitos.toml` as its source for it.
-5. Run `mitos doctor`. For each line, fix it, or tell the user why it stays.
-6. Ask the user to read the list of checks. Delete `draft = true` only after that, and never without a list.
+   - A `[[link]]` for work that is handed over as data, such as by a queue. Read both sides first.
+     `rel = "uses"`, `from = "app.Server.Put"`, `to = "app.apply.Put"`, `at = "app/apply.go:136"`
+4. Run `mitos doctor`. For each line, fix it, or tell the user why it stays.
+5. Ask the user to read the list of checks. Delete `draft = true` only after that, and never without a list.
 
 **Reply:** what you added that the draft did not have, and what `mitos doctor` still lists.
