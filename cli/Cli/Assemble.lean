@@ -133,34 +133,36 @@ def unseen (w : Wants) : List String :=
     G.founds.filterMap (·.failed) ++ (if G.calls.all fun j => (j.getObjValAs? String "to").isOk then [] else ["a reader gives a call and does not say of what"]) ++
       (G.founds.flatMap (·.lostCalls)).filterMap fun (to, why) => if asked to then some why else none
 
+/-! With 1.6 million links `known` takes a second, so `assemble` makes it once and hands it on as `K`. -/
+
 /-- What an extension said, with a hole for each name that is not there and for each call that it was not given. -/
-def extended : List Found :=
-  let (listed, known) := G.known
+def extended (K := G.known) : List Found :=
+  let (listed, known) := K
   G.wrote.map fun (w, f) =>
     let whys := unique (G.unseen w)
     { f with parts := f.parts.map fun p => { p with
       holes := p.holes ++ p.links.filterMap (slip G.config.wires listed known (·.place)) ++ p.read.flatMap fun rel => whys.map fun why => { rel, why } } }
 
 /-- What each source found. -/
-def all : List Found := G.founds ++ G.extended
+def all (K := G.known) : List Found := G.founds ++ G.extended K
 /-- An extension that says nothing is there too, so that what it did not read is not known. -/
-def units : List String := ((G.all.flatMap (·.parts)).map (·.unit) ++ G.wrote.map (·.1.name)).eraseDups
+def units (K := G.known) : List String := (((G.all K).flatMap (·.parts)).map (·.unit) ++ G.wrote.map (·.1.name)).eraseDups
 
 /-- The links that a person wrote. -/
 def hand : List Link := G.config.links.map fun l => ⟨l.rel, l.src, l.dst, l.place.getD l.row.text⟩
 
 /-- The reader of code did not see who comes over a link of a person or an extension, so it is not known what that one hands over.
 It gets what a question that starts there gets. -/
-def further : List Link :=
-  let first := G.all.foldl (init := (∅ : HashMap String (List Link))) fun m f => f.parts.foldl (init := m) fun m p =>
+def further (K := G.known) : List Link :=
+  let first := (G.all K).foldl (init := (∅ : HashMap String (List Link))) fun m f => f.parts.foldl (init := m) fun m p =>
     if p.read.any G.atStart then p.links.foldl (fun m l => if G.atStart l.rel then m.insert l.src (l :: m.getD l.src []) else m) m else m
   (G.hand ++ G.wrote.flatMap (·.2.links)).flatMap fun l => (G.config.wires.filter (·.rel == l.rel)).flatMap fun x =>
     (first.getD (l.far x.given) []).map fun t => if x.back then { l with src := t.dst } else { l with dst := t.dst }
 
 /-- The file speaks for its own links. For a relation that is complete, it speaks for every unit. -/
-def mine : List Part :=
+def mine (K := G.known) : List Part :=
   let c := G.config
-  let (listed, known) := G.known
+  let (listed, known) := K
   -- A question can also start at a name that is not there. Nobody knows what it leads to.
   let lost := (G.hand ++ G.wrote.flatMap (·.2.links)).flatMap fun l => [End.src, .dst].flatMap fun e =>
     ((kindsAt c.wires l.rel e).map (·, l.near e)).filter fun x => listed.contains x.1 && !known.contains x
@@ -169,23 +171,24 @@ def mine : List Part :=
     (if w.back then { rel := w.rel, dst := .name n, why } else { rel := w.rel, src := .name n, why } : Hole)
   let slips := (c.links.zip G.hand).filterMap fun (l, h) => slip c.wires listed known (fun _ => l.row) h
   let (used, silent) := G.rels.partition fun r => c.complete.contains r || c.links.any (·.rel == r)
-  [{ unit := byHand, who := ["mitos.toml"], read := used, links := G.hand ++ G.further, holes := slips ++ lostHoles }, { unit := byHand, read := silent }]
+  [{ unit := byHand, who := ["mitos.toml"], read := used, links := G.hand ++ G.further K, holes := slips ++ lostHoles }, { unit := byHand, read := silent }]
 
-def vouched : List Part :=
-  let reads := G.all.foldl (init := (∅ : Known)) fun s f => f.parts.foldl (fun s p => s.insertMany (p.read.map (p.unit, ·))) s
-  G.units.map fun u => { unit := u, who := ["mitos.toml"], read := G.config.complete.filter fun r => !reads.contains (u, r) }
+def vouched (K := G.known) : List Part :=
+  let reads := (G.all K).foldl (init := (∅ : Known)) fun s f => f.parts.foldl (fun s p => s.insertMany (p.read.map (p.unit, ·))) s
+  (G.units K).map fun u => { unit := u, who := ["mitos.toml"], read := G.config.complete.filter fun r => !reads.contains (u, r) }
 
 /-- What all sources say, as one ledger. -/
-def ledger : Ledger where
-  units := G.units ++ [byHand]
-  parts := G.all.flatMap (·.parts) ++ G.filled ++ G.apart ++ G.vouched ++ G.mine
+def ledger (K := G.known) : Ledger where
+  units := G.units K ++ [byHand]
+  parts := (G.all K).flatMap (·.parts) ++ G.filled ++ G.apart ++ G.vouched K ++ G.mine K
   inGroup g n := G.founds.all (·.inside g n)
 
 def assemble : Wired :=
-  let L := G.ledger
+  let K := G.known
+  let L := G.ledger K
   let graph : Graph := { Graph.of L with keyOf := nameKeys, keysOf := groupKeys G.founds, keys_ok := fun _ _ _ => groupKeys_ok }
-  { config := G.config, graph, spots := spotsOf G.known.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
-    failed := G.all.filterMap (·.failed), read := G.founds, files := G.files }
+  { config := G.config, graph, spots := spotsOf K.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
+    failed := (G.all K).filterMap (·.failed), read := G.founds, files := G.files }
 
 end Gathered
 
