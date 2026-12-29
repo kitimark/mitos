@@ -132,6 +132,10 @@ private def goCases (c : Context) : CheckM Unit := do
     discard <| p.answer 0 ["uses", "Disk.Save", "--in", "api"]
     discard <| p.answer 0 ["uses", "disk.small", "--in", "api"]
     openFor (← p.answer 3 ["uses", "disk.small"]) "disk/disk_test.go has the word small"
+  p.case "a test with a mark before the name" do
+    p.write "disk/disk_test.go" "package disk\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tif !ready() {\n\t\tt.Fail()\n\t}\n}\n"
+    p.append "disk/disk.go" "\nfunc ready() bool { return true }\n"
+    openFor (← p.answer 3 ["uses", "disk.ready"]) "disk/disk_test.go has the word ready"
   p.case "code for another system" do
     p.write "disk/disk_plan9.go" "package disk\n\nfunc init() { _ = (&Disk{}).Save(\"\") }\n"
     openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "disk"]) "disk/disk_plan9.go has the word Save"

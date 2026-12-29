@@ -162,7 +162,7 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
     for f in w.unread scope do
       if let some text ← (try some <$> IO.FS.readFile s!"{root}/{f}" catch _ => pure none) then
         let words := unique ((a.states.filter fun s => usable s.name f text).map (word ·.name))
-        if let some x := words.find? fun x => hasWord x text && (text.splitOn "\n").any (mentions [x]) then
+        if let some x := words.find? fun x => (text.splitOn x).length > 1 && (text.splitOn "\n").any (mentions f [x]) then
           holes := holes.push fun rel => ({ rel, src := .name f, why := s!"{f} has the word {x}, and no reader says anything of it" } : Hole)
   let more : Part := { unit := "files that were not read", holes := holes.toList.flatMap fun h => q.rels.map h }
   let G := w.graph.more more rfl
