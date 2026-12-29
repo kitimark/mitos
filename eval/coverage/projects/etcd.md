@@ -5,7 +5,7 @@ can be a way that a run does not take. Read each step before you believe it.
 
 ## What a person has to do
 - `mitos setup`. It writes `use = ["grpc"]`, needs no Lean, and reads 14 modules and 97 operations. `doctor` agrees.
-- Add the three `[[link]]` rows of `mitos.toml` for what Raft applies. The row for `fsyncDBDir` is gone: #1787.
+- Add the three `[[link]]` rows in the `config` of `etcd.toml` for what Raft applies. The row for `fsyncDBDir` is gone: #1787.
 
 ## Six questions, chosen before the tool was first tried
 Lines / bytes printed, first trial then now. A first question takes 12 to 18 s (was 27), then 0.3 s.
@@ -31,4 +31,4 @@ All six are `COMPLETE`, and every check of the real run passes.
 **Is one way enough?** For `Defragment` and `LeaseKeepAlive`, yes. `KV/DeleteRange --to mkGteRange` shows the server's own
 way through Raft, 19 lines, and not the one through the gRPC proxy. One way cannot tell you that there is no other.
 
-Check: `MITOS_PROJECT=<etcd checkout> MITOS_PROJECT_NAME=etcd lake --dir cli test -- Projects`
+Check: `lake --dir cli exe mitos-coverage project etcd --checkout <checkout>`

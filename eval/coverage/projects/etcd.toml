@@ -2,11 +2,35 @@
 # after `mitos ask`, `has` names that the answer must reach, and `lacks` names that it must not.
 repo = "https://github.com/etcd-io/etcd"
 commit = "f85a0b355cd1fc7a80dd6bc58e0ecde7e41262c1"
+config = '''
+use = ["grpc"]
+
+# Each [[link]] is a person's row: what Raft applies later is not a call in Go. Without a row `ask --to` answers NO.
+# Only these three requests have one.
+
+[[link]]     # a put goes through the raft log and is applied later
+rel = "uses"
+from = "server/etcdserver.EtcdServer.Put"
+to = "server/etcdserver/apply.applierV3.Put"
+at = "server/etcdserver/apply/uber_applier.go:136"
+
+[[link]]     # the same for a delete
+rel = "uses"
+from = "server/etcdserver.EtcdServer.DeleteRange"
+to = "server/etcdserver/apply.applierV3.DeleteRange"
+at = "server/etcdserver/apply/uber_applier.go:139"
+
+[[link]]     # the same for a transaction
+rel = "uses"
+from = "server/etcdserver.EtcdServer.Txn"
+to = "server/etcdserver/apply.applierV3.Txn"
+at = "server/etcdserver/apply/uber_applier.go:142"
+'''
 
 [[question]]
 ask = "ensureLeadership --back"
 why = "Who is affected if ensureLeadership returns early (ea8799077)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["server/etcdserver.EtcdServer.LeaseRenew", "server/etcdserver.EtcdServer.revokeExpiredLeases",
   "server/etcdserver.NewServer", "etcdserverpb.Lease/LeaseKeepAlive"]
 lacks = ["etcdserverpb.KV/Range"]
@@ -14,33 +38,33 @@ lacks = ["etcdserverpb.KV/Range"]
 [[question]]
 ask = "Lease/LeaseKeepAlive --all"
 why = "Does a lease keepalive reach ensureLeadership (ea8799077)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["server/etcdserver.EtcdServer.ensureLeadership"]
 
 [[question]]
 ask = "Maintenance/Defragment --all"
 why = "Does a defrag over gRPC reach the new sync of the directory (780ec6178)? It is called through a field."
-status = "COMPLETE"
+truth = "hand"
 has = ["server/storage/backend.backend.finishDefrag", "server/storage/backend.fsyncDBDir"]
 
 [[question]]
 ask = "mkGteRange --back"
 why = "Which operations can give mkGteRange a range end (ec7e8c371)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["server/etcdserver/txn.executeRange", "server/etcdserver/txn.applyCompare", "server/etcdserver/txn.deleteRange",
   "etcdserverpb.KV/Range", "etcdserverpb.KV/RangeStream", "etcdserverpb.KV/DeleteRange", "etcdserverpb.KV/Txn"]
 
 [[question]]
 ask = "NewTimeoutTransport --back"
 why = "Who gets the read and write timeouts that now apply (109fb7586)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["server/etcdserver/api/rafthttp.NewRoundTripper", "server/etcdserver/api/rafthttp.newStreamRoundTripper",
   "tests/framework/integration.Member.Metric", "tools/etcd-dump-metrics.fetchMetrics"]
 
 [[question]]
 ask = "storeTxnWrite.put"
 why = "What does a put in the store touch (7549de5d4)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["server/storage/mvcc.index.Get", "server/storage/mvcc.index.Put", "server/lease.Lessor.GetLease",
   "server/lease.Lessor.Attach", "server/lease.Lessor.Detach", "server/storage/backend.UnsafeWriter.UnsafeSeqPut"]
 lacks = ["server/storage/mvcc.storeTxnWrite.End"]

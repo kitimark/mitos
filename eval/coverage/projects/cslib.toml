@@ -1,32 +1,83 @@
 repo = "https://github.com/leanprover/cslib"
 commit = "9d63f629c8129f3b49ff88e8a5c4facebc90add8"
+prepare = "lake exe cache get && lake build && lake build CslibTests"
+config = '''
+# The checks of this project, for `mitos checks`.
+#
+# run      the command, from the root of the repository. `lake --dir <package> build` already says
+#          which package and targets it builds. `package` and `targets` say it for other commands.
+# when     when CI runs it, in your words
+# pr       `pr = false` if no pull request runs it, such as a nightly check. It is then shown first
+# builds   patterns of Lean files that it compiles though no Lake target names them
+# reads    patterns of other files that it reads, such as test data. A script in `run`, and what it names, is known
+# also     other CI commands that this check stands for
+
+# Files that need no check, and CI commands and scripts that check nothing.
+skip = []
+# Added by hand: weekly-lints.yml posts its report to a chat. The draft could not read the line.
+ignore = ["${CI_SCRIPTS_DIR}/reporting/zulip_build_report.sh"]
+
+# Added --wfail --iofail by hand: lean_action_ci.yml passes them, so a warning or output fails CI.
+[[check]]
+run = "lake build --wfail --iofail"
+when = "CI: docs.yml, lean_action_ci.yml, weekly-lints.yml"
+
+[[check]]
+run = "lake test --wfail --iofail"
+when = "CI: docs.yml, lean_action_ci.yml, weekly-lints.yml"
+
+# Added by hand: lean-action runs the lint driver, and no `run:` step names it.
+[[check]]
+run = "lake lint"
+when = "CI: lean_action_ci.yml, inside leanprover/lean-action"
+
+# Corrected by hand: the draft had `lake exe mk_all` without `--check`, which rewrites Cslib.lean. `targets` is
+# needed because mk_all is a program of a dependency ("names mk_all, which no lakefile defines").
+[[check]]
+run = "lake exe mk_all --check"
+package = "."
+targets = ["Cslib", "CslibTests"]
+reads = ["Cslib/**", "CslibTests/**"]  # added by hand: a new file that nothing imports must reach this check
+when = "CI: lean_action_ci.yml"
+
+[[check]]
+run = "lake exe checkInitImports"
+when = "CI: lean_action_ci.yml"
+reads = ["Cslib/**"]  # added by hand: it reads which files import what
+
+# Added by hand: an optional step of CI that the draft did not list.
+[[check]]
+run = "lake shake --add-public --keep-implied --keep-prefix --add-public-downstream Cslib.Init Cslib"
+when = "CI: lean_action_ci.yml, optional"
+reads = ["Cslib/**", "Cslib.lean"]  # added by hand: it reads which files import what
+'''
 
 [[question]]
 ask = "Cslib.RelationAlgebra.IsIntegral --back --use lean"
 why = "What breaks if the definition of IsIntegral changes?"
-status = "OPEN"
+truth = "compiler"
 has = ["Cslib.RelationAlgebra.isIntegral_iff_isAtom_one", "Cslib.RelationAlgebra.identityAtoms_eq_of_isIntegral", "Cslib.RelationAlgebra.ncard_setOf_isAtom_of_isIntegral", "Cslib.RelationAlgebra.IsIntegral.nontrivial", "Cslib.RelationAlgebra.IsIntegral.isSimple", "Cslib.RelationAlgebra.IsIntegral.one_ne_bot", "Cslib.RelationAlgebra.IsIntegral.injective", "Cslib.RelationAlgebra.IsIntegral.mul_eq_bot_iff", "Cslib.RelationAlgebra.IsIntegral.relCod_eq_one", "Cslib.RelationAlgebra.IsIntegral.relDom_eq_one", "Cslib.RelationAlgebra.IsIntegral.representable_iff", "Cslib.RelationAlgebra.isIntegral_tfae", "Cslib.RelationAlgebra.isIntegral_iff_forall_relDom", "Cslib.RelationAlgebra.isIntegral_iff_forall_relCod", "Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_iff", "Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_ofGroup", "Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective", "Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup", "Cslib.RelationAlgebra.GroupRepresentable.isIntegral", "Cslib.RelationAlgebra.GroupRepresentable.representable", "Cslib.RelationAlgebra.IntegralAtom.isIntegral_ofCycles", "Cslib.RelationAlgebra.IntegralAtom.exists_ofCycles_of_isIntegral", "Cslib.RelationAlgebraHom.isIntegral_of_injective", "CslibTests.not_representable_ra14"]
 
 [[question]]
 ask = "isIntegral_ofGroup --back --use lean"
 why = "What rests on the instance that a complex algebra of a group is integral?"
-status = "OPEN"
+truth = "compiler"
 has = ["Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective", "Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup", "Cslib.RelationAlgebra.GroupRepresentable.isIntegral", "Cslib.RelationAlgebra.GroupRepresentable.representable"]
 
 [[question]]
 ask = "Proof.onlyAtomicAxioms --back --use lean"
 why = "What reaches the check of CLL proofs that was fixed, tests included?"
-status = "OPEN"
+truth = "hand"  # a Lean script for all but the `example` in CslibTests/CLL.lean
 has = ["Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms", "Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms_dual", "Cslib.Logic.CLL.Proof.onlyAtomicAxioms_rwConclusion", "CslibTests/CLL.lean"]
 
 [[question]]
 ask = "toMarkingLTS_enabled_iff_exists_tr --use lean"
 why = "What does this Petri net theorem rest on?"
-status = "OPEN"
+truth = "compiler"
 has = ["Cslib.PetriNet.WeightedNet", "Cslib.PetriNet.Marking", "Cslib.LTS", "Cslib.PetriNet.WeightedNet.Enabled", "Cslib.PetriNet.WeightedNet.Fires", "Cslib.PetriNet.WeightedNet.firingResult", "Cslib.PetriNet.WeightedNet.toMarkingLTS", "Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult"]
 
 [[question]]
 ask = "firingResult --back --use lean"
 why = "What rests on WeightedNet.firingResult?"
-status = "OPEN"
+truth = "compiler"
 has = ["Cslib.PetriNet.WeightedNet.firingResult_apply", "Cslib.PetriNet.WeightedNet.firingResult_add", "Cslib.PetriNet.WeightedNet.Fires.eq_firingResult", "Cslib.PetriNet.WeightedNet.Fires", "Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult", "Cslib.PetriNet.WeightedNet.fires_is_deterministic", "Cslib.PetriNet.WeightedNet.isDead_iff_toMarkingLTS_isTerminal", "Cslib.PetriNet.WeightedNet.toMarkingLTS_enabled_iff_exists_tr", "Cslib.PetriNet.WeightedNet.toMarkingLTS_tr_iff", "Cslib.PetriNet.WeightedNet.toMarkingLTS", "Cslib.PetriNet.WeightedNet.instDeterministicMarkingToMarkingLTS", "Cslib.PetriNet.WeightedNet.FiresSequence", "Cslib.PetriNet.WeightedNet.Reachable"]

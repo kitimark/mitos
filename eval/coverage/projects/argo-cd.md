@@ -33,7 +33,7 @@ operations were read out of the handlers by hand, not run. They are in `has`. "T
 | `ClusterInformer.GetClusterServersByName` | COMPLETE | 20 | none | 9 → none | `kube.RunAllAsync` mixed its callers (#1892) |
 | `kubectlResourceOperations.runResourceCommand` | COMPLETE | 1 | none | none | |
 
-`lacks` has only names that are absent now, with those that #1917 removed. Add the other names when they are gone.
+`lacks` has names that are absent now, with those that #1917 removed. The others are not in it yet. They would be known gaps.
 
 ## Wrong under `COMPLETE` or `YES` (about 15 answers read against the code)
 - `ListResourceActions --to RepoServerService/GenerateManifest` was `YES`, because `queryRepoServer(action)` got the
@@ -44,4 +44,4 @@ operations were read out of the handlers by hand, not run. They are in `has`. "T
   Application, and the controller reads it from Kubernetes (#1805).
 - No direct call was missing from a `COMPLETE` answer that was read. #1807 removed two wrong ways that were here before.
 
-Check: `MITOS_PROJECT=<argo-cd checkout> MITOS_PROJECT_NAME=argo-cd lake --dir cli test -- Projects`
+Check: `lake --dir cli exe mitos-coverage project argo-cd --checkout <checkout>`

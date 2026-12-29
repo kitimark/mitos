@@ -16,7 +16,7 @@ namespace CliTest.Suite
 open Coverage
 
 /-- What is wrong with the results of a run. Nothing is, if each case has exactly its stored result. -/
-private def wrong (stored : Stored) (ran : List Tried) : List String :=
+private def wrong (stored : Stored Results) (ran : List Tried) : List String :=
   (ran.filterMap fun r => match r.results with
     | .error why => some s!"{r.name} is bad: {why}"
     | .ok now =>
@@ -37,13 +37,13 @@ def coverage : Suite where
     let some repo := c.cli.parent | throw (.userError "cli/ has no parent")
     let folder : Folder := ⟨repo / "eval" / "coverage"⟩
     let mitos := (c.cli / ".lake" / "build" / "bin" / "mitos").toString
-    let stored ← folder.stored
+    let stored ← folder.today.load
     group "each case has its stored result" do
       let no := wrong stored (← folder.run mitos (← folder.names []))
       expect "the same" no.isEmpty ("\n".intercalate (no ++ [hint]))
     group "a difference shows" do
       let now (to back : Result) : List Tried := [{ name := "go/a", form := "", results := .ok ⟨to, back⟩ }]
-      let was (to back : Result) : Stored := ⟨"v", [("go/a", ⟨to, back⟩)]⟩
+      let was (to back : Result) : Stored Results := ⟨"v", [("go/a", ⟨to, back⟩)]⟩
       expectEq "none" (wrong (was .missed .open_) (now .missed .open_)) []
       expectEq "better" (wrong (was .missed .open_) (now .reached .open_)) ["go/a is reached and open, and stored is missed and open"]
       expectEq "worse" (wrong (was .reached .reached) (now .reached .open_)) ["go/a is reached and open, and stored is reached and reached"]
@@ -66,11 +66,11 @@ def coverage : Suite where
       expect "a language" (has (err (readCase "py/a" direct)) "no language has the folder py") ""
       expectEq "and the plain one is not" (err (readCase "go/a" direct)) ""
     group "a stored line that is refused" do
-      for (line, why) in [("go/a\treachd\tapart", "line 3: reachd is no result"), ("go/a\tapart", "line 3: it does not have"),
+      for (line, why) in [("go/a\treachd\tapart", "line 3: reachd is no result"), ("go/a\tapart", "line 3: it does not have these cells"),
           ("go/b\tapart\tapart\ngo/b\topen\topen", "line 4: go/b is there twice")] do
-        let e := err (readStored s!"# v\n#\n{line}\n")
+        let e := err (casesFormat.load s!"# v\n#\n{line}\n")
         expect s!"says {why}" (has e why) e
-      expect "no version" (has (err (readStored "go/a\tapart\tapart\n")) "line 1 has to be") ""
+      expect "no version" (has (err (casesFormat.load "go/a\tapart\tapart\n")) "line 1 has to be") ""
     group "what mitos said" do
       expectEq "to" [saidTo (some 0) "{\"leads\": \"yes\"}", saidTo (some 3) "{\"leads\": \"unknown\"}", saidTo (some 1) "", saidTo none "{\"leads\": \"no\"}",
         saidTo (some 137) "{\"leads\": \"no\"}", saidTo (some 0) "{\"leads\": \"maybe\"}"] [.yes, .unknown, .error, .error, .error, .error]

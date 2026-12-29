@@ -1,2 +1,0 @@
-# No row was needed by hand for these questions. `mitos setup` writes this line itself.
-use = ["grpc"]

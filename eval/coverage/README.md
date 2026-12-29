@@ -9,6 +9,7 @@ lake --dir cli exe mitos-coverage run                    # all cases, against to
 lake --dir cli exe mitos-coverage run go/ iterator       # only the cases with one of these words in the name
 lake --dir cli exe mitos-coverage run --mitos <program>  # another version of mitos
 lake --dir cli exe mitos-coverage run --save <version>   # all cases, and write the results to today.tsv
+lake --dir cli exe mitos-coverage project raft           # questions about a project of somebody else
 lake --dir cli exe mitos-coverage list --gaps            # what mitos cannot do, without running anything
 ```
 
@@ -68,9 +69,33 @@ true: yes
 - `go.mod`, `tsconfig.json`, `package.json` and `mitos.toml` are added if the case has none.
 - A row that is misspelled or there twice, and a file outside of the folder, are refused.
 
+## Projects of somebody else
+
+The cases are small. [`projects/`](projects) has questions that a person asks about real code: one file for each project with its address, a commit and the
+questions, and no code of it. `has` are names that are really there, and `lacks` names that are really not there. `truth` says who decided that: the
+`compiler`, a `run` of the program, or a person who read the code by `hand`. [`Project.lean`](../../cli/Coverage/Project.lean) describes each row.
+
+```bash
+lake --dir cli exe mitos-coverage project raft                        # fetches this one commit
+lake --dir cli exe mitos-coverage project raft --checkout ~/raft      # or takes it from a checkout, which is not changed
+lake --dir cli exe mitos-coverage project raft --save <version>       # writes projects/raft.tsv
+```
+
+Each name has a result of its own, with the words above. The line `COMPLETE` says if the answer as a whole was complete (`reached`) or not (`open`). A known
+gap does not fail, and a new one does. `prepare` is a command that runs in the checkout first, such as `lake build`, so read it before you run a file of
+somebody else. The suite `Projects` checks only the form of the files. It fetches nothing.
+
+| Project | Language | Notes |
+|---|---|---|
+| [raft](projects/raft.toml) | Go | |
+| [etcd](projects/etcd.toml) | Go, gRPC | [what a trial showed](projects/etcd.md) |
+| [argo-cd](projects/argo-cd.toml) | Go, gRPC | [what a trial showed](projects/argo-cd.md) |
+| [batteries](projects/batteries.toml) | Lean | [what a trial showed](projects/batteries.md) |
+| [cslib](projects/cslib.toml) | Lean, Mathlib | [what a trial showed](projects/cslib.md) |
+
 ## Not covered
 
-- Lean, gRPC, `mitos uses`, `mitos checks` and tests in Go.
+- As cases: Lean, gRPC, `mitos uses`, `mitos checks` and tests in Go.
 - `true: no` is shown by one run. That is enough only because these programs have no input.
-- Real projects. Those questions are in [`cli/projects/`](../../cli/projects).
+- `today.tsv` and CI say nothing about the projects. Somebody has to run them.
 - A pull request that changes only this folder does not run the suite, because CI runs it for a change of `cli/`. The run on `main` does.

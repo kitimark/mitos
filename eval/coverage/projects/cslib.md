@@ -3,9 +3,12 @@
 CSLib at `9d63f629` (Lean v4.38.0-rc2, with Mathlib), the newest Mitos download of 2026-12-28. One run of each, on 4 cores. `lake exe cache
 get` took 75 s, then `lake build` and the tests 4 minutes. The checkout was 7.8 GB after the download of Mathlib.
 
+**Now** (29 Dec 2026, `cli-252c05b18ab7`): each question about CSLib ends with an error, `the group lean: unfolded in
+Cslib.DistributedConsistency.AbstractExecution.nonVisibleEvents is described twice`. So `cslib.tsv` has only `error`.
+
 ## What a person has to do
 
-`mitos setup` drafted 4 checks. `mitos.toml` here has 6, each change with a comment:
+`mitos setup` drafted 4 checks. The `config` of `cslib.toml` has 6, each change with a comment:
 
 - **The draft had `lake exe mk_all` without `--check`.** `mitos run` then rewrote the tracked file `Cslib.lean`.
 - `mk_all` needs `targets`, or every answer is open: "names mk_all, which no lakefile defines". A guess.
@@ -37,3 +40,5 @@ The long answers show 10 names and need `--all` for the rest. A part of a struct
 - `mitos setup` dropped `--check`, `--wfail` and `--iofail`. #1788 keeps them. `mk_all` still needs `targets`: #1799.
 - Before the `reads` rows, `checks` for a new file that nothing imports did not list `mk_all --check`, which fails on it.
 - `checks` leaves `lake build --wfail --iofail` out for `lake test` with the same flags. A `sorry` probe still failed.
+
+Check: `lake --dir cli exe mitos-coverage project cslib`, with the Lean of the project on PATH

@@ -1,0 +1,34 @@
+# cli-252c05b18ab7
+# question	name	result
+ensureLeadership --back	COMPLETE	reached
+ensureLeadership --back	server/etcdserver.EtcdServer.LeaseRenew	reached
+ensureLeadership --back	server/etcdserver.EtcdServer.revokeExpiredLeases	reached
+ensureLeadership --back	server/etcdserver.NewServer	reached
+ensureLeadership --back	etcdserverpb.Lease/LeaseKeepAlive	reached
+ensureLeadership --back	etcdserverpb.KV/Range	apart
+Lease/LeaseKeepAlive --all	COMPLETE	reached
+Lease/LeaseKeepAlive --all	server/etcdserver.EtcdServer.ensureLeadership	reached
+Maintenance/Defragment --all	COMPLETE	reached
+Maintenance/Defragment --all	server/storage/backend.backend.finishDefrag	reached
+Maintenance/Defragment --all	server/storage/backend.fsyncDBDir	reached
+mkGteRange --back	COMPLETE	reached
+mkGteRange --back	server/etcdserver/txn.executeRange	reached
+mkGteRange --back	server/etcdserver/txn.applyCompare	reached
+mkGteRange --back	server/etcdserver/txn.deleteRange	reached
+mkGteRange --back	etcdserverpb.KV/Range	reached
+mkGteRange --back	etcdserverpb.KV/RangeStream	reached
+mkGteRange --back	etcdserverpb.KV/DeleteRange	reached
+mkGteRange --back	etcdserverpb.KV/Txn	reached
+NewTimeoutTransport --back	COMPLETE	reached
+NewTimeoutTransport --back	server/etcdserver/api/rafthttp.NewRoundTripper	reached
+NewTimeoutTransport --back	server/etcdserver/api/rafthttp.newStreamRoundTripper	reached
+NewTimeoutTransport --back	tests/framework/integration.Member.Metric	reached
+NewTimeoutTransport --back	tools/etcd-dump-metrics.fetchMetrics	reached
+storeTxnWrite.put	COMPLETE	reached
+storeTxnWrite.put	server/storage/mvcc.index.Get	reached
+storeTxnWrite.put	server/storage/mvcc.index.Put	reached
+storeTxnWrite.put	server/lease.Lessor.GetLease	reached
+storeTxnWrite.put	server/lease.Lessor.Attach	reached
+storeTxnWrite.put	server/lease.Lessor.Detach	reached
+storeTxnWrite.put	server/storage/backend.UnsafeWriter.UnsafeSeqPut	reached
+storeTxnWrite.put	server/storage/mvcc.storeTxnWrite.End	apart
