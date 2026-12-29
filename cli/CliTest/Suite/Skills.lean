@@ -50,8 +50,8 @@ def skills : Suite where
     let files := names.map (· ++ "/SKILL.md")
     let usage := (← exec c.tmp (c.cli / ".lake/build/bin/mitos").toString #["--help"]).out
     let mut source := ""
-    for f in ← (c.cli / "Cli").readDir do
-      if f.path.extension == some "lean" then source := source ++ (← IO.FS.readFile f.path)
+    for f in ← (c.cli / "Cli").walkDir do
+      if f.extension == some "lean" then source := source ++ (← IO.FS.readFile f)
     let setup ← IO.FS.readFile (c.cli / "Cli" / "Setup.lean")
     expect "there are skills" (names.length ≥ 3)
     for n in names do
