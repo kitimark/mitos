@@ -1,0 +1,147 @@
+module
+
+public import Cli.DirectText
+public import Cli.Proofs.Homes
+import all Cli.Found
+import all Cli.Homes
+import all Cli.Direct
+import all Cli.DirectText
+import all Cli.Proofs.Walk
+
+public section
+
+/-!
+# What `mitos uses` lists
+
+`Mitos/Direct.lean` proves that no step is missing in a complete answer. The program then shows less than each step: a user once for each line, and
+not what a declaration does with its own parts. Here it is proved that nothing else goes.
+-/
+
+namespace Cli
+open Mitos Std
+
+/-- One round of `users`. -/
+private abbrev round (whole : State → State) (start : State) (starts : List State) (r : HashSet (State × String) × Array Hop) (x : State × Link × State) :
+    HashSet (State × String) × Array Hop :=
+  let u := whole (shownState x.2.2)
+  if r.1.contains (u, x.2.1.at_) || ownUse whole start starts x.1 x.2.2 then r else (r.1.insert (u, x.2.1.at_), r.2.push (⟨shownState x.1, x.2.1, u⟩ : Hop))
+
+private theorem round_keeps {whole start starts} (xs : List (State × Link × State)) : ∀ (r : HashSet (State × String) × Array Hop), ∀ u ∈ r.2,
+    u ∈ (xs.foldl (round whole start starts) r).2 := by
+  induction xs with
+  | nil => intro _ u hu; exact hu
+  | cons y ys ih =>
+    intro r u hu
+    simp only [List.foldl_cons]
+    refine ih _ u ?_
+    unfold round
+    dsimp only
+    split
+    · exact hu
+    · exact Array.mem_push_of_mem _ hu
+
+/-- **Each step has its user in the list**, with the same line, but for what a declaration does with its own parts. -/
+theorem users_all {whole : State → State} {start : State} {starts : List State} {steps : List (State × Link × State)} {s t : State} {l : Link}
+    (h : (s, l, t) ∈ steps) : ownUse whole start starts s t = true ∨ ∃ u ∈ users whole start starts steps, u.after = whole (shownState t) ∧ u.link.at_ = l.at_ := by
+  suffices key : ∀ (r : HashSet (State × String) × Array Hop), (∀ x ∈ r.1, ∃ u ∈ r.2, u.after = x.1 ∧ u.link.at_ = x.2) →
+      ownUse whole start starts s t = true ∨ ∃ u ∈ (steps.foldl (round whole start starts) r).2, u.after = whole (shownState t) ∧ u.link.at_ = l.at_ by
+    simpa only [users, Array.mem_toList_iff] using key (∅, #[]) (by simp)
+  induction steps with
+  | nil => cases h
+  | cons x xs ih =>
+    intro r hs
+    simp only [List.foldl_cons]
+    by_cases hc : (r.1.contains (whole (shownState x.2.2), x.2.1.at_) || ownUse whole start starts x.1 x.2.2) = true
+    · rw [show round whole start starts r x = r from ite_eq_left hc]
+      rcases List.mem_cons.1 h with rfl | h
+      · rcases Bool.or_eq_true_iff.1 hc with hc | hc
+        · obtain ⟨u, hu, h1⟩ := hs _ (HashSet.mem_iff_contains.2 hc)
+          exact .inr ⟨u, round_keeps xs r u hu, h1⟩
+        · exact .inl hc
+      · exact ih h r hs
+    · rw [show round whole start starts r x = _ from ite_eq_right hc]
+      rcases List.mem_cons.1 h with rfl | h
+      · exact .inr ⟨_, round_keeps xs _ _ Array.mem_push_self, rfl, rfl⟩
+      · refine ih h _ fun x hx => ?_
+        rcases HashSet.mem_insert.1 hx with hx | hx
+        · cases eq_of_beq hx; exact ⟨_, Array.mem_push_self, rfl, rfl⟩
+        · obtain ⟨u, hu, h1⟩ := hs x hx; exact ⟨u, Array.mem_push_of_mem _ hu, h1⟩
+
+/-- `b` is `a`, or a function around it. -/
+inductive Within : Name → Name → Prop where
+  | here (n) : Within n n
+  | up {a b c} (h : around a = some b) (hb : Within b c) : Within a c
+
+theorem around_shorter {a b : String} (h : around a = some b) : b.length < a.length := by
+  unfold around at h
+  split at h
+  · cases h
+  · simp only [Option.filter_eq_some_iff, decide_eq_true_eq] at h
+    exact h.2
+
+/-- **A function without a name goes only if one around it has a row with the same line.** -/
+theorem oneLine_all {hops : List Hop} : ∀ {h : Hop}, h ∈ hops → ∃ u ∈ oneLine hops, Within h.after.name u.after.name ∧ u.link.at_ = h.link.at_ := by
+  suffices ∀ (n : Nat) (h : Hop), h.after.name.length = n → h ∈ hops → ∃ u ∈ oneLine hops, Within h.after.name u.after.name ∧ u.link.at_ = h.link.at_ from by
+    intro h hm; exact this _ _ rfl hm
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ih =>
+    intro h hn hm
+    by_cases hk : h ∈ oneLine hops
+    · exact ⟨h, hk, .here _, rfl⟩
+    · have hk : (around h.after.name).any (fun n => (HashSet.ofList (hops.map fun h => (h.after.name, h.link.at_))).contains (n, h.link.at_)) = true := by
+        simpa [oneLine, hm] using hk
+      obtain ⟨m, ha, hc⟩ : ∃ m, around h.after.name = some m ∧ (HashSet.ofList (hops.map fun h => (h.after.name, h.link.at_))).contains (m, h.link.at_) = true := by
+        cases hx : around h.after.name with
+        | none => rw [hx] at hk; cases hk
+        | some m => rw [hx] at hk; exact ⟨m, rfl, hk⟩
+      rw [HashSet.contains_ofList] at hc
+      obtain ⟨u, hu, he⟩ := List.mem_map.1 (List.contains_iff_mem.1 hc)
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨v, hv, h1, h2⟩ := ih _ (hn ▸ he.1 ▸ around_shorter ha) u rfl hu
+      exact ⟨v, hv, .up ha (he.1 ▸ h1), h2.trans he.2⟩
+
+theorem unique_nil {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] {xs : List α} (h : unique xs = []) : xs = [] :=
+  List.eq_nil_iff_forall_not_mem.2 fun x hx => by have := mem_unique.2 hx; simp [h] at this
+
+/-- How a true use can be in an answer without a row of its own. -/
+inductive Shown (w : Wired) (homes : Homes) (start : State) (back : Bool) (scope : Scope) (d : Direct) (s t : State) (l : Link) : Prop where
+  /-- It has a row with its line. The name there is the declaration that the user is a part of, or a function around it. -/
+  | row (u : Hop) (h : u ∈ d.hops ++ d.anywhere) (name : Within (w.written.whole t.name) u.after.name) (line : u.link.at_ = l.at_)
+  /-- It is what a declaration does with its own parts. -/
+  | own (h : ownUse (fun s => { s with name := w.written.whole s.name }) start (w.starts start) s t = true)
+
+/-- **A `COMPLETE` answer of `mitos uses` lacks no use.** `W u` is what is true in the unit `u`, `real` who is really in each group, and `file n` the file
+that `n` is really written in. If the parts that read one of these relations tell the truth, and the readers tell the truth about places, then each true
+use from the folder is in the answer. -/
+theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × String)} {start : State} {back : Bool} {scope : Scope} {d : Direct}
+    (h : w.directOf homes texts start back scope = some d) (hc : d.complete = true)
+    {W : String → World} {real : Groups} {file : Name → Path}
+    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
+    (ht : ∀ p ∈ w.graph.ledger.given ((w.same homes start back).rels ++ (w.step homes start back).rels), p.True real (W p.unit))
+    {s t : State} {l : Link} (hr : Reach (w.same homes start back) (fun l => ∃ u ∈ w.graph.ledger.units, W u l) (w.starts start) s)
+    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.path <+: file t.name) :
+    Shown w homes start back scope d s t l := by
+  simp only [Wired.directOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+  obtain ⟨first, -, a, -, h⟩ := h
+  subst h
+  have hc : a.directHoles (w.step homes start back) (homes.region scope) = [] := by
+    have := unique_nil (List.isEmpty_iff.1 hc)
+    simpa using this
+  have hs := a.steps_of_given (W := W) (real := real) (In := fun n => scope.path <+: file n) _ _ hc hg (Homes.region_wide hp hf) (fun p hp => by
+    rcases List.mem_cons.1 (List.mem_filter.1 hp).1 with he | h
+    · have := (List.mem_filter.1 hp).2
+      simp [he, unreadPart] at this
+    · exact ht p (List.mem_filter.2 ⟨h, (List.mem_filter.1 hp).2⟩)) hr hl hT hn
+  have hs := List.mem_append.2 (List.mem_partition (p := fun ((s, _, _) : State × Link × State) => shownState s == start) |>.1 hs)
+  rcases users_all (whole := fun s => { s with name := w.written.whole s.name }) (start := start) (starts := w.starts start) hs with ho | ⟨u, hu, hn, hat⟩
+  · exact .own ho
+  obtain ⟨v, hv, h1, h2⟩ := oneLine_all hu
+  refine .row v ?_ (by rw [hn] at h1; exact h1) (h2.trans hat)
+  simp only [List.mem_append]
+  exact (List.mem_partition.1 (List.mem_mergeSort.2 hv)).symm
+
+/-- info: 'Cli.Wired.direct_all' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.direct_all
+
+end Cli
