@@ -8,7 +8,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Line | Fields | It says |
 |---|---|---|
 | Link | `rel`, `from`, `to`, `at` | `from` does `rel` to `to`, seen at `file:line` |
-| Name | `rel`, `name`, and if known `in` (its file) | this name was read, also if it has no link |
+| Name | `rel`, `name`, and if known `in` (its file), and `note` (one line) | this name was read, also if it has no link. A complete answer about who uses it shows the note |
 | Hole | `rel`, `hole` (why, in words), and the ends below | links can be missing here |
 | Read | `rel`, `"read": true`, and if useful `reader` | "in this unit, each link of `rel` is above or under one of my holes" |
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |

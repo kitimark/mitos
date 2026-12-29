@@ -204,6 +204,8 @@ structure Walked where
   given : List String
   /-- Points that had to lead on and do not. -/
   stuck : List State
+  /-- What a reader says of the start, if the answer is complete. -/
+  note : Option String := none
   /-- An answer can show only what is in one folder. It is complete only if all of the walk is, because a way can leave the
   folder and come back. -/
   folder : String := ""
@@ -226,12 +228,16 @@ def givenOf {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts
 /-- The end of the first line of an answer. An answer that needs no source names none. -/
 def givenText (who : List String) : String := if who.isEmpty then "." else s!", given {", ".intercalate who}."
 
+/-- What a reader says of a name, for a complete answer about who uses it. -/
+def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
+  if back && complete then w.read.findSome? (·.notes[s.name]?) else none
+
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   let q : Query := { wires := w.config.wires }
   let q := if back then q.flip else q
   let some a := ask w.graph q (w.config.begin [start]) | throw (.userError "the search did not pass its check")
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
   return { start, back, answer := a.seen, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (a.holes.map (·.why)), given := givenOf a
-           stuck := a.stuck fun s => must.contains s.point }
+           stuck := a.stuck fun s => must.contains s.point, note := w.note start back a.complete }
 
 end Cli

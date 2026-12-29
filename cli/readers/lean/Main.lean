@@ -55,6 +55,8 @@ structure File where
   /-- The written declarations of the file. -/
   named : Std.HashSet Name
   lines : Array String
+  /-- What is no part of a declaration, by the first line of each command. -/
+  commands : List (Nat × String)
 
 def Project.file (p : Project) (r : Read) (i : Nat) : File where
   r := r
@@ -63,6 +65,7 @@ def Project.file (p : Project) (r : Read) (i : Nat) : File where
   spans := .ofList (ranges r.mod).toList
   named := r.mod.constNames.foldl (init := ∅) fun s n => s.insert (p.known.owner n)
   lines := (r.text.splitOn "\n").toArray
+  commands := otherCommands (r.code.splitOn "\n").toArray ((ranges r.mod).toList.map (·.2.range))
 
 /-- A name that several files have is told apart by its file, and a private name by its module if another name looks like it. -/
 def Project.shown (p : Project) (u : File) (n : Name) : String :=
@@ -78,7 +81,7 @@ def Project.shown (p : Project) (u : File) (n : Name) : String :=
 
 /-- The same for a name without the file that uses it. If several files have it, this gives the one for each. -/
 def Project.called (p : Project) (n : Name) : List String :=
-  (p.homes.getD n #[]).toList.filterMap fun i => p.reads[i]?.map fun r => p.shown { r, i, below := {}, spans := {}, named := {}, lines := #[] } n
+  (p.homes.getD n #[]).toList.filterMap fun i => p.reads[i]?.map fun r => p.shown { r, i, below := {}, spans := {}, named := {}, lines := #[], commands := [] } n
 
 def Project.place (p : Project) (u : File) (src : Name) (line : Option Nat) : String :=
   match line, u.spans[src]?, p.known[src]? with
@@ -95,12 +98,13 @@ def File.textOf (u : File) (n : Name) : String :=
 def has (s part : String) : Bool := (s.splitOn part).length > 1
 
 /-- The names of a file, and that none of them can be trusted if its build is old. -/
-def Project.sayNames (p : Project) (u : File) (registered : Std.HashSet Name) : IO Unit := do
+def Project.sayNames (p : Project) (u : File) (registered noted : Std.HashSet Name) : IO Unit := do
   let r := u.r
   for n in u.named do
     -- Lean can put a part of `f`, such as `f.match_1`, into another file than `f`.
     let home := if (p.homes[n]?.any (·.contains u.i)) then [("in", (r.path : Json))] else []
-    say ([("rel", ("states" : Json)), ("name", (p.shown u n : Json)), ("registered", (registered.contains n || !u.spans.contains n : Bool))] ++ home ++ match u.spans[n]? with
+    say ([("rel", ("states" : Json)), ("name", (p.shown u n : Json)), ("registered", (registered.contains n || !u.spans.contains n : Bool))] ++
+      (if noted.contains n && u.spans.contains n then [("note", Json.str s!"Lean can use {p.shown u n} without a trace. The known ways are followed (README).")] else []) ++ home ++ match u.spans[n]? with
       | some d => [("file", (r.path : Json)), ("of", (r.of : Json)), ("first", (d.range.pos.line : Json)), ("last", (d.range.endPos.line : Json))]
       | none => [])
   -- What the source names outside of a declaration is used by the file itself.
@@ -114,10 +118,6 @@ def Project.sayNames (p : Project) (u : File) (registered : Std.HashSet Name) : 
       say [("rel", rel), ("from-among", g), ("hole", why)]
       say [("rel", rel), ("from", r.path), ("hole", why)]
       for n in u.named do say [("rel", rel), ("from", p.shown u n), ("hole", why)]
-
-/-- The commands of a file that are no part of a declaration, by their first lines. -/
-def File.commands (u : File) : List (Nat × String) :=
-  otherCommands (u.r.code.splitOn "\n").toArray (u.spans.toList.map (·.2.range))
 
 /-- Where a source writes names. -/
 structure Usages where
@@ -321,29 +321,57 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
   let can (n : Name) : Bool := (p.homes[n]?).all (·.any u.below.contains)
   let here (n : Name) : Bool := (p.homes.getD n #[]).any fun i => i == u.i || u.below.contains i && ((p.nodes[i]?).bind (·.2.2.1)).any fun m => taken.contains (toString m)
   let hints := f.hints.filter can
+  let locals := f.locals.getD u.i []
   let coercions := f.coercions.toList.filter here ++ hints
-  let instances := f.instances.toList.filter here ++ coercions
+  -- Lean writes down only the coercion, and not what it asked for.
+  let coercions := coercions ++ (if coercions.isEmpty then [] else f.asked.toList.filter can) ++ (locals.filter (·.2)).map (·.1)
   -- Lean says nothing of what `deriving` copies.
-  let copied := f.instances.toList.filter can ++ coercions
+  let mayCopy := has u.r.code "deriving" || has u.r.code "inferInstanceAs"
+  let copied := (if mayCopy then f.instances.toList.filter can else []) ++ coercions ++ locals.map (·.1)
   if copied.isEmpty then return
-  let mut starts : Std.HashMap Name (List Name) := {}
-  for c in u.r.mod.constants do
-    let n := p.known.owner c.name
-    starts := starts.insert n ((p.usesOf c).map (fun (_, d) => p.known.owner d) ++ starts.getD n [])
-  for ((d, n), _) in w.inside do starts := starts.insert d (p.known.owner n.toName :: starts.getD d [])
   let types := u.r.mod.constants.filterMap fun c => if c matches .inductInfo _ then u.spans[c.name]? else none
   let place (n : Name) := (u.spans[n]?).map (·.range.pos)
-  for d in u.named do
-    let text := u.textOf d
+  -- A `deriving` can stand below what it is for, and each class in a line of its own.
+  let blocks := (commandsOf (u.r.code.splitOn "\n").toArray).map fun (l, t) => (l, l + (t.splitOn "\n").length, has t "deriving")
+  let derives (n : Name) : Bool := (u.spans[n]?).any fun s => blocks.any fun (a, b, is) => is && a ≤ s.range.pos.line && s.range.pos.line < b
+  let isLocal := Std.HashSet.ofList (locals.map (·.1))
+  let copies (d : Name) : Bool :=
     -- An instance that a type derives has all that it uses.
     let ofType := u.spans[d]?.any fun s => types.any fun t => t.range.pos.lt s.range.pos && !t.range.endPos.lt s.range.endPos
-    let these := if f.instances.contains d && has text "deriving" && !ofType then copied
-      else if f.instances.contains d || has text "inferInstance" then instances else coercions
+    -- For `inferInstanceAs` through the parent of a class, Lean writes down the class and not the instance.
+    has (u.textOf d) "inferInstanceAs" || f.instances.contains d && derives d && !ofType
+  let copying := if mayCopy then Std.HashSet.ofList (u.named.toList.filter copies) else {}
+  if coercions.isEmpty && copying.isEmpty then return
+  let mut starts : Std.HashMap Name (List Name) := {}
+  -- All that is in the terms of a declaration, also from a library.
+  let mut terms : Std.HashMap Name (Std.HashSet Name) := {}
+  for c in u.r.mod.constants do
+    let n := p.known.owner c.name
+    terms := terms.alter n fun s => some ((s.getD {}).insertMany (c.type.getUsedConstants ++ ((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[] ++
+      match c with | .inductInfo v => v.ctors.toArray | _ => #[]))
+    starts := starts.insert n ((p.usesOf c).map (fun (_, d) => p.known.owner d) ++ starts.getD n [])
+  for ((d, n), _) in w.inside do starts := starts.insert d (p.known.owner n.toName :: starts.getD d [])
+  -- What a coercion leaves can only get lost in a proof, or in a type that is written for a term, as in `(x : t)`.
+  let keeps (text : String) (isType : Bool) : Bool :=
+    let value := ":=".intercalate ((text.splitOn ":=").drop 1)
+    !(wordsOf text).any ["by", "show", "from", "calc"].contains && (isType || !value.contains ':')
+  for d in u.named do
+    let text := u.textOf d
+    let copies := copying.contains d
+    let these := if copies then copied else coercions
     if these.isEmpty then continue
     let acting := Std.HashSet.ofList (p.acting a u.i can (starts.getD d []))
     -- Nothing uses what stands below it.
+    let inside := terms.getD d {}
+    let isType := (u.spans[d]?).any fun s => types.any fun t => !s.range.pos.lt t.range.pos && !t.range.endPos.lt s.range.endPos
+    let all := keeps text isType
+    let isGone (n : Name) : Bool := all && (f.left[n]?).any fun left => !left.isEmpty && !left.any inside.contains
+    let these := these.filter (!isGone ·)
     let isLater (n : Name) : Bool := match place n, place d with | some x, some y => y.lt x | _, _ => false
-    let names := these.filter fun n => n != d && acting.contains n && !isLater n
+    -- Nothing uses what stands below it.
+    let names := these.filter fun n => n != d && (acting.contains n || isLocal.contains n) && !isLater n
+    -- What a coercion asks for is of no use without one.
+    let names := if copies || names.any (!f.asked.contains ·) then names else []
     unless names.isEmpty do
       let g := s!"unfolded in {p.shown u d}"
       say [("group", g), ("names", .arr (names.map fun n => (p.shown u n : Json)).toArray)]
@@ -373,7 +401,7 @@ def main (args : List String) : IO Unit := do
   let mut quiet : Quiet := {}
   for (r, i) in p.ordered do
     let u := p.file r i
-    p.sayNames u registered
+    p.sayNames u registered acts.noted
     let w := p.usages u
     quiet ← p.sayQuiet u w.loose quiet
     if w.hidden then

@@ -159,7 +159,7 @@ source does.
 | A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
 | A file that can import the name and has an `example`, a `#guard` or another command, if the name can act there without its text, as below | Lean checks the command and forgets what it used |
 | A `simp` or `norm_cast` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
-| A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count. It does not for a `deriving` and a `unif_hint` |
+| A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count, and in them only a declaration that has what the coercion unfolds to, or a proof or a type in which that can get lost. Lean does not write this down for a `deriving` and a `unif_hint` |
 | A declaration that an attribute made from another one, without a place in the source | Lean does not say what it was made from. With a place, as `@[to_additive]` gives it, the copy depends on the original |
 
 A file can use a name that it does not write in two ways: through a name that it does write, which the links show, or because
@@ -190,10 +190,24 @@ file system, an override, a folder in a clone, or a path put together in its `la
 Two files can have one name, such as the `main` of two programs. Then each is shown with its file: `cli/Main.lean/main`.
 A file with an error in its imports does not count, because Lean does not compile it.
 
-**Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, a
-simp set with another name than `simp`, a name that a tactic makes from a text while it runs, and a command that goes through all
-declarations by itself, such as a `run_cmd` with `getEnv`. `#lint` and `#grind_lint` are known. Also a
-`macro_rules` for a syntax. Names of Lean and of libraries are left out.
+**Lean can use some names without a trace,** such as an instance or a `simp` theorem. A complete answer about who uses one of them says so
+in one line, and in the JSON under `not_followed`. These ways are followed:
+
+- An `example`, a `#guard` and other commands that Lean checks and forgets, a file that is not built, and a file that Git ignores.
+- `simp` and `norm_cast` by `rfl`, `exact?` and others that try each theorem, `#lint` and `#grind_lint`.
+- What a macro, a notation or an elaborator of the project writes, and the default of an argument such as `(h : a = b := by simp)`.
+- A coercion, also a local one, a `unif_hint`, and an instance that `deriving` or `inferInstanceAs` copies.
+
+**Not seen, and only that line says so:**
+
+- A changed option in a lakefile, and a `simproc` or a simp set of your own in a declaration.
+- A name that a tactic makes from a text while it runs, and a command that goes through all declarations by itself, such as a `run_cmd`
+  with `getEnv`.
+- An instance that only a macro of the project copies, and a `@[csimp]` theorem that a compiled program uses.
+- A `macro_rules` for a syntax. It is not listed as a user of that syntax.
+- A coercion in a type that is written for a term by a macro. In the source, as in `(x : t)`, it is seen.
+
+Names of Lean and of libraries are left out.
 
 On this repository (543 built files, 243,000 lines from the reader) reading takes 10 seconds, once for each build, and a question 1 to 4. For 797 definitions with
 9,416 users the reader and Lean's own environment agree. The reader counts what Lean makes for a type, such as `rec_1`, as a part of it.

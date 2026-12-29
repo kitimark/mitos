@@ -227,6 +227,16 @@ def leanActs : Suite where
       p.write "notes/Said.lean" "import Acts.Quiet\n-- \"{x}\" and quietly\ndef said := \"a\" -- quietly\n"
       discard <| must p.dir "lake" #["build"]
       expectEq "a comment" (← opens "quietly") []
+    p.case "a bracket that is only a letter" do
+      p.write "notes/Letter.lean" ("import Acts.Quiet\ndef opener : String := s!\"{'{'}\"\ndef prime' := 1\ndef second := prime'\ndef b : String := \"/-\"\n" ++
+        "def tab := s!\"{'\\t'}{'\\u{7b}'}\"\ndef d : String := \"/-\"\ndef c := quietly\n")
+      expectEq "what stands behind it" (← opens "quietly") ["notes/Letter.lean is not built"]
+    p.case "a folder that needs a sign around it" do
+      p.write "my-notes/First.lean" "import Acts.Quiet\n"
+      p.write "notes/Signed.lean" "import «my-notes».First\n#guard quietly == 1\n"
+      expectEq "through it" (← opens "quietly") ["notes/Signed.lean is not built"]
+      p.append ".gitignore" "my-notes/\n"
+      expectEq "also if Git ignores it" (← opens "quietly") ["notes/Signed.lean is not built"]
     p.case "an import through a file that Git ignores" do
       p.append ".gitignore" "made/\n"
       p.write "made/Step.lean" "import Acts.Quiet\n"
@@ -249,7 +259,8 @@ def leanActs : Suite where
     p.case "a command that is not at the margin" do
       p.write "Acts/Place.lean" "structure Spot where\n  at_ : Nat\ninstance spotAdd : Add Spot := ⟨fun a _ => a⟩\n"
       for (what, text) in [("below a section", "noncomputable section\n  variable (x : Spot) (h : x + x = x)\nend\n"), ("behind a section", "section variable (x : Spot) (h : x + x = x)\nend\n"),
-          ("behind an open", "open Lean run_meta do let _ := fun (x : Spot) => x + x\n"), ("below an open", "open Lean\n  variable (x : Spot) (h : x + x = x)\n")] do
+          ("behind an open", "open Lean run_meta do let _ := fun (x : Spot) => x + x\n"), ("below an open", "open Lean\n  variable (x : Spot) (h : x + x = x)\n"),
+          ("behind a universe", "universe u variable (x : Spot) (h : x + x = x)\n"), ("behind an attribute", "attribute [simp] Nat.add_comm variable (x : Spot) (h : x + x = x)\n")] do
         p.write "Acts/Placed.lean" ("import Lean\nimport Acts.Place\n" ++ text)
         discard <| must p.dir "lake" #["build"]
         expect what ((← opens "spotAdd").any (·.startsWith "Acts/Placed.lean has an example"))

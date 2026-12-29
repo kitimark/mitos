@@ -74,6 +74,8 @@ structure Found where
   spans : List Span := []
   /-- The file that has each name. -/
   homes : Std.HashMap String String := {}
+  /-- What a reader says of a name. An answer about who uses it has this line, if it is complete. -/
+  notes : Std.HashMap String String := {}
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
   groups : Std.HashMap String Group := {}
@@ -126,6 +128,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
   let mut homes : Std.HashMap String String := {}
   let mut groups : Std.HashMap String Group := {}
   let mut registered : Std.HashSet String := {}
+  let mut notes : Std.HashMap String String := {}
   -- Two readers can use the same word for a group.
   let whole (g : String) := s!"{name}: {g}"
   for l in lines text do
@@ -162,6 +165,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     if let some n := get "name" then
       names := names.push (rel, n)
       if let some file := get "in" then homes := homes.insert n file
+      if let some note := get "note" then notes := notes.insert n note
       if (j.getObjValAs? Bool "registered").toOption == some true then registered := registered.insert n
       if let (some file, some of, .ok first, .ok last) := (get "file", get "of", j.getObjValAs? Nat "first", j.getObjValAs? Nat "last") then
         spans := spans.push ⟨n, file, first, last, of⟩
@@ -179,6 +183,6 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
     let rs := ((read.toList.filter fun (u, _, w) => u == unit && w == who).map (·.2.1)).eraseDups
     { unit, who := [who], read := rs, links := rs.flatMap fun r => (links.getD (unit, r) #[]).toList
       holes := rs.flatMap fun r => (holes.getD (unit, r) #[]).toList : Part }
-  return { parts, calls := calls.toList, lostCalls := lostCalls.toList, names := names.toList, spans := spans.toList, homes, registered, groups }
+  return { parts, calls := calls.toList, lostCalls := lostCalls.toList, names := names.toList, spans := spans.toList, homes, notes, registered, groups }
 
 end Cli
