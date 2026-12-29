@@ -418,17 +418,16 @@ def Files.of (fs : List String) : Files where
     let base := (f.splitOn "/").getLast!
     m.insert base (f :: m.getD base [])
 
-/-- The tracked file that a path in `file` means: from the root, from its own folder, or the only script with that end. -/
-def Files.find (fs : Files) (file path : String) (part : Bool) : Option String :=
+/-- The tracked files that a path in `file` can mean: from the root, from its own folder, or each script with that end. More
+than one means that nobody knows which. Then all of them count, since any of them can be the one that runs. -/
+def Files.find (fs : Files) (file path : String) (part : Bool) : List String :=
   let own := join ("/".intercalate (file.splitOn "/").dropLast) path
-  if !part && fs.all.contains (clean path) && !path.startsWith "/" then some (clean path)
-  else if (part || path.contains '/') && fs.all.contains own then some own
-  else if part && fs.all.contains (clean path) then some (clean path)
+  if !part && fs.all.contains (clean path) && !path.startsWith "/" then [clean path]
+  else if (part || path.contains '/') && fs.all.contains own then [own]
+  else if part && fs.all.contains (clean path) then [clean path]
   else if scriptFile path then
-    match (fs.scripts.getD (path.splitOn "/").getLast! []).filter fun s => s == clean path || s.endsWith ("/" ++ clean path) with
-    | [s] => some s
-    | _ => none
-  else none
+    (fs.scripts.getD (path.splitOn "/").getLast! []).filter fun s => s == clean path || s.endsWith ("/" ++ clean path)
+  else []
 
 structure Scripts where
   /-- Each script that was followed, with the first place that names it. -/
@@ -470,8 +469,8 @@ private def hidden (fs : Files) (file : String) (vars : List String) (c : ShellC
     else none
 
 /-- The same for a command that runs in the folder `dir`. -/
-private def Files.from_ (fs : Files) (dir file path : String) (part : Bool) : Option String :=
-  if dir != "" && !part && !path.startsWith "/" && fs.all.contains (join dir path) then some (join dir path) else fs.find file path part
+private def Files.from_ (fs : Files) (dir file path : String) (part : Bool) : List String :=
+  if dir != "" && !part && !path.startsWith "/" && fs.all.contains (join dir path) then [join dir path] else fs.find file path part
 
 /-- The scripts that a step starts. One with a value that only CI knows is not whole. -/
 private def Files.starts (fs : Files) (file : String) (step : Step) : List (String × Spot × String) := Id.run do
@@ -486,7 +485,7 @@ private def Files.starts (fs : Files) (file : String) (step : Step) : List (Stri
         | w :: ws => if ["bash", "sh", "python3", "python"].contains w then ws.find? (fun (a : String) => !a.startsWith "-") else some w
         | [] => none
       let text := " ".intercalate words
-      if let some f := (script?.bind fun w => (pathsIn w).head?).bind fun (q, part) => fs.from_ p.dir file q part then
+      if let some [f] := (script?.bind fun w => (pathsIn w).head?).map fun (q, part) => fs.from_ p.dir file q part then
         let text := if p.dir == "" then text else s!"cd {p.dir} && {text}"
         if scriptFile f && !ciOnly text then out := out ++ [(f, ⟨file, step.line + n - 1⟩, text)]
   return out
@@ -501,7 +500,7 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
     let mut named := #[]
     for (n, l) in scriptLines text do
       for (p, part) in pathsIn l do
-        if let some f := fs.from_ dir file p part then if f != file then named := named.push (f, n + offset)
+        for f in fs.from_ dir file p part do if f != file then named := named.push (f, n + offset)
     if !file.startsWith ".github/" && shellFile file then out := { out with uses := out.uses ++ callsOfText file false 1 "" text }
     if !file.endsWith ".py" then
       let vars := ofLake text

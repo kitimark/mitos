@@ -79,7 +79,7 @@ def Table.missing (t : Table) (uses : List Call) : List Call :=
 
 /-- The scripts that a check starts: those that its command names, and those that `reads` names without a pattern. -/
 def Check.scripts (fs : Files) (c : Check) : List String :=
-  ((c.run :: c.also).flatMap fun s => (pathsIn s).filterMap fun (p, part) => fs.find "" p part) ++ c.reads |>.filter fun f =>
+  ((c.run :: c.also).flatMap fun s => (pathsIn s).flatMap fun (p, part) => fs.find "" p part) ++ c.reads |>.filter fun f =>
     scriptFile f && fs.all.contains f
 
 /-- The scripts of CI that no check knows, each with the first place that names it. `reach` is what the scripts of the
