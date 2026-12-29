@@ -66,4 +66,4 @@ tool (`Targets` does it for `lake build`) and written limits are the honest answ
 **To repeat it:** the patches apply to 5ef25154 with `git apply`. `agree.py` prints the agreement. The 14 Go cases and variants A and B are in the handover branch.
 
 **Added afterwards, on the owner's decision:** `ci-note.patch` is for the head of the `checks` stack (#1882, 378cef35). `mitos checks` names the commands of CI for other tools that no row has, and the
-answer stays as it is. This is point 4 above. It knows about 33 tools by name, so one that is missing only loses a line.
+answer stays as it is. This is point 4 above. It knows 34 tools by name, so one that is missing only loses a line.
