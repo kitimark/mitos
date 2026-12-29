@@ -1,0 +1,25 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+type Q struct{}
+
+func (Q) F() {}
+
+func g[T I](x T) { x.F() }
+
+func start() { g(Q{}) }
+
+func other() { g(S{}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a helper with a type parameter, and only another type gets there
+true: no

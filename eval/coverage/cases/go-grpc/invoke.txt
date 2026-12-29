@@ -1,0 +1,33 @@
+== main.go
+package main
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+	health "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+func target() { println("HIT") }
+
+type server struct {
+	health.UnimplementedHealthServer
+}
+
+func (server) Check(context.Context, *health.HealthCheckRequest) (*health.HealthCheckResponse, error) {
+	target()
+	return &health.HealthCheckResponse{}, nil
+}
+
+func start(c *grpc.ClientConn) {
+	c.Invoke(context.Background(), health.Health_Check_FullMethodName, &health.HealthCheckRequest{}, &health.HealthCheckResponse{})
+}
+
+func main() {
+	s := grpc.NewServer()
+	health.RegisterHealthServer(s, server{})
+	start(open(s))
+}
+== case
+form: Invoke with the name of the operation
+true: yes

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const m = new Map<string, () => void>()
+function setup() { m.set("a", () => { target() }) }
+function start() { m.forEach(f => f()) }
+setup()
+start()
+== case
+form: forEach of a Map of functions
+true: yes

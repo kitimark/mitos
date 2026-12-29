@@ -1,0 +1,23 @@
+== a.go
+package main
+
+type G[T any] struct{ v T }
+
+func (G[T]) target() int { return 1 } // target
+
+type J interface{ target() (string, error) }
+
+type B struct{}
+
+func (B) target() (string, error) { return "", nil }
+
+func start(j J) { j.target() }
+
+func main() {
+	start(B{})
+	G[int]{}.target()
+}
+== case
+form: a method of a generic type, and an interface with the same name and another signature
+true: no
+target: G.target

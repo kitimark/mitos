@@ -1,0 +1,8 @@
+== A.lean
+macro (name := target) "mm" : term => `(1)
+def start := mm
+== case
+form: the macro itself, that a definition is written with
+true: yes
+truth: hand
+note: without target the file does not compile. Lean keeps what the macro wrote

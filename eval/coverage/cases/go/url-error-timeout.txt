@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("net/url")
+type E struct{}
+func (E) Error() string { return "e" }
+func (E) Timeout() bool { target(); return true }
+func start() { _ = (&url.Error{Op: "a", URL: "b", Err: E{}}).Timeout() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: url.Error.Timeout asks for a method with an interface that has no name
+true: yes

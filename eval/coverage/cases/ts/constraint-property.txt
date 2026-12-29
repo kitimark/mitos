@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f = () => { target() } }
+function g<X extends { f: () => void }>(x: X) { x.f() }
+function start() { g(new S()) }
+start()
+== case
+form: a type parameter with a property that is a function
+true: yes

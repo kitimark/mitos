@@ -1,0 +1,19 @@
+== a.go
+package main
+
+func start() {
+	c := make(chan func(), 1)
+	c <- target
+	select {
+	case f := <-c:
+		f()
+	default:
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: select with a channel of functions
+true: yes

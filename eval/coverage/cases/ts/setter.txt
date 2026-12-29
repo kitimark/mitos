@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { set v(n: number) { target(); void n } }
+const s = new S()
+function start() { s.v = 1 }
+start()
+== case
+form: a setter
+true: yes

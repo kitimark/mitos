@@ -1,0 +1,20 @@
+== a.go
+package main
+
+// extern void hello(void);
+// static void call(void) { hello(); }
+import "C"
+
+func start() { C.call() }
+func target() { println("HIT") }
+func main() { start() }
+== b.go
+package main
+
+import "C"
+
+//export hello
+func hello() { target() }
+== case
+form: C calls an exported Go function
+true: yes

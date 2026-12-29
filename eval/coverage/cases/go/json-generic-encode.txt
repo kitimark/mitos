@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("encoding/json")
+type T struct{}
+func (T) MarshalJSON() ([]byte, error) { target(); return []byte("1"), nil }
+func encode[V any](v V) { json.Marshal(v) }
+func start() { encode(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic function that encodes
+true: yes

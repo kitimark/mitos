@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("io")
+type R struct{}
+func (R) Read([]byte) (int, error) { return 0, io.EOF }
+func (R) WriteTo(io.Writer) (int64, error) { target(); return 0, nil }
+func all[V io.Reader](v V) { io.Copy(io.Discard, v) }
+func start() { all(R{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic function hands a type parameter to a library, and the library finds a method that the constraint does not name
+true: yes

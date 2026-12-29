@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+abstract class B { abstract f(): void; run() { this.f() } }
+class S extends B { f() {} }
+class R extends B { f() { target() } }
+function start() { new S().run() }
+export function other() { new R().run() }
+start()
+== case
+form: an abstract method, and only another class gets there
+true: no

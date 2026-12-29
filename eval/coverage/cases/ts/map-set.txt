@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const m = new Map<string, () => void>()
+function setup() { m.set("a", () => { target() }) }
+function start() { m.get("a")?.() }
+setup()
+start()
+== case
+form: a function that is set in a Map
+true: yes

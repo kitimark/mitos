@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { v: number }
+class S implements I { get v() { return 1 } set v(n: number) { target(); void n } }
+function g(x: I) { x.v = 1 }
+function start() { g(new S()) }
+start()
+== case
+form: a setter of a class behind an interface
+true: yes

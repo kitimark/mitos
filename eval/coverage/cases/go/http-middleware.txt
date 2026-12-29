@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("net/http"; "net/http/httptest")
+type mw func(http.Handler) http.Handler
+func log(next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { next.ServeHTTP(w, r) }) }
+func chain(h http.Handler, ms ...mw) http.Handler { for _, m := range ms { h = m(h) }; return h }
+func end(http.ResponseWriter, *http.Request) { target() }
+func start() { chain(http.HandlerFunc(end), log, log).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a chain of http middleware
+true: yes

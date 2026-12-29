@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { get v() { return 1 } set v(n: number) { target(); void n } }
+const s = new S()
+function start() { return s.v }
+export function other() { s.v = 1 }
+start()
+== case
+form: a pair of accessors, and only the other one is run
+true: no

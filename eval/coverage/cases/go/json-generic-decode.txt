@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("encoding/json")
+type T struct{}
+func (*T) UnmarshalJSON([]byte) error { target(); return nil }
+func decode[V any](b string) (v V, err error) { err = json.Unmarshal([]byte(b), &v); return }
+func start() { decode[T](`{}`) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic function that decodes
+true: yes

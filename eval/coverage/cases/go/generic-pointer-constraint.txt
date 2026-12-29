@@ -1,0 +1,22 @@
+== a.go
+package main
+
+type P[T any] interface {
+	*T
+	F()
+}
+
+type S struct{}
+
+func (*S) F() { target() }
+
+func g[T any, Q P[T]]() { var x T; Q(&x).F() }
+
+func start() { g[S]() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a constraint for the pointer of a type parameter
+true: yes

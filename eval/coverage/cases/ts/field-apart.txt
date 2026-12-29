@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f: () => void; constructor(f: () => void) { this.f = f } }
+const a = new S(() => {}), b = new S(target)
+function start() { a.f() }
+export function other() { b.f() }
+start()
+== case
+form: two objects of one class with another function each
+true: no

@@ -1,0 +1,21 @@
+== a.go
+package main
+
+import "reflect"
+
+var fs []func()
+
+func setup() { fs = append(fs, target) }
+
+func start() {
+	for _, v := range reflect.ValueOf(fs).Seq2() {
+		v.Interface().(func())()
+	}
+}
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function in a slice that reflection reads
+true: yes

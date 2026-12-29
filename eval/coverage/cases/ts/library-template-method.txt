@@ -1,0 +1,18 @@
+== a.ts
+function target() { console.log("HIT") }
+import { P } from "r"
+class S extends P { f() { target() } }
+function start() { new S().go() }
+start()
+== node_modules/r/package.json
+{"name": "r", "version": "1.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/r/index.js
+export function run(x) { return x.f() }
+export class P { go() { return this.f() } f() {} }
+== node_modules/r/index.d.ts
+export interface I { f(): void }
+export function run(x: I): void
+export class P { go(): void; f(): void }
+== case
+form: a class of a library calls a method that the project replaces
+true: yes

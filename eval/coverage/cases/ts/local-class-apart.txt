@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { f() {} g() {} }
+function mk(): A { class C extends A { f() { target() } g() {} } return new C() }
+const x = mk()
+export function other() { x.f() }
+function start() { x.g() }
+start()
+== case
+form: a class inside of a function: only its other method gets there
+true: no

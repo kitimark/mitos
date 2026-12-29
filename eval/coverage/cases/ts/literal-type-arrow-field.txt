@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f = () => { target() } }
+function g(x: { f: () => void }) { x.f() }
+function start() { g(new S()) }
+start()
+== case
+form: a class with a function in a field, for a type without a name
+true: yes

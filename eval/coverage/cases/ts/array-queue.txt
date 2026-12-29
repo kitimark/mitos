@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const q: (() => void)[] = []
+function add(f: () => void) { q.push(f) }
+function start() { let f; while ((f = q.shift())) f() }
+add(() => { target() })
+start()
+== case
+form: a queue: push and shift
+true: yes

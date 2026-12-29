@@ -18,8 +18,9 @@ lake --dir cli exe mitos-coverage list --gaps            # what mitos cannot do,
 
 Without `--mitos` it is the first `mitos` on PATH. `lake exe` puts the one of this checkout there, if `lake --dir cli build mitos` has built it.
 
-It needs Lean, `mitos`, Go, Node 22.18 or later with npm, and Git. A tool that is missing is an error and never a result. Nothing is changed outside of a
-temporary folder, except the readers that `mitos` builds under `~/.cache/mitos` and the TypeScript compiler that npm keeps in its cache.
+It needs Lean, `mitos`, Go, Node 22.18 or later with npm, Git, and a C compiler for one case. A tool that is missing is an error and never a result. Nothing is changed outside of a
+temporary folder, except the readers that `mitos` builds under `~/.cache/mitos` and what Go and npm keep in their caches,
+such as gRPC and the TypeScript compiler.
 There is no sandbox, so read a case of somebody else before you run it.
 
 Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/` or `ts-uses/` is about direct uses. It
@@ -52,6 +53,9 @@ lake --dir cli exe mitos-coverage run --save <version>
 
 `today.tsv` has what `mitos` does today, and not what it should do.
 
+`mitos` also reads the library of Go, so a result can depend on the version of Go. `json` calls `IsZero` in a way that `mitos` follows in Go 1.24.7 and not in
+1.27.5. A case like this is left out, because one stored result cannot hold for both. CI uses the version in [`.go-version`](../diff/.go-version).
+
 ## Add a case
 
 Put a file in a folder of `cases/`, and run with `--save`:
@@ -77,6 +81,9 @@ true: yes
 - `start: main` asks from another function. `issue: #1862` and `note: …` can be left out.
 - `truth: hand` is for a use that the program cannot show. Say in the `note` how you know it, such as "without target the proof fails". If the program prints
   `HIT` after all, the case is bad.
+- A case in `go-grpc/` gets a function `open`, which gives a connection to a server. The cases use the health service that comes with gRPC, so no generated
+  file is here.
+- A second file in Lean is `A/B.lean`, and `A.lean` has `import A.B`.
 - `go.mod`, `lakefile.toml`, `tsconfig.json`, `package.json` and `mitos.toml` are added if the case has none.
 - A row that is misspelled or there twice, and a file outside of the folder, are refused.
 
@@ -99,6 +106,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | Project | Language | Notes |
 |---|---|---|
 | [raft](projects/raft.toml) | Go | |
+| [prometheus](projects/prometheus.toml) | Go | |
 | [etcd](projects/etcd.toml) | Go, gRPC | [what a trial showed](projects/etcd.md) |
 | [argo-cd](projects/argo-cd.toml) | Go, gRPC | [what a trial showed](projects/argo-cd.md) |
 | [batteries](projects/batteries.toml) | Lean | [what a trial showed](projects/batteries.md) |
@@ -106,7 +114,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 
 ## Not covered
 
-- As cases: gRPC, `mitos checks`, `mitos uses` for Lean and with `--in`, and tests in Go.
+- As cases: Connect, gRPC with generated files of a project, other libraries, `mitos checks`, `mitos uses` for Lean and with `--in`, and tests in Go.
 - `true: no` is shown by one run. That is enough only because these programs have no input.
 - `today.tsv` and CI say nothing about the projects. Somebody has to run them.
 - A pull request that changes only this folder does not run the suite, because CI runs it for a change of `cli/`. The run on `main` does.

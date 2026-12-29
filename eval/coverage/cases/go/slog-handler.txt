@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("context"; "log/slog")
+type H struct{ slog.Handler }
+func (H) Enabled(context.Context, slog.Level) bool { return true }
+func (H) Handle(context.Context, slog.Record) error { target(); return nil }
+func start() { slog.New(H{}).Info("a") }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a slog.Handler of the project
+true: yes

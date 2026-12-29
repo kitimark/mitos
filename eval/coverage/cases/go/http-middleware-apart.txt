@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("net/http"; "net/http/httptest")
+func log(next http.Handler) http.Handler { return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { next.ServeHTTP(w, r) }) }
+func one(http.ResponseWriter, *http.Request) {}
+func two(http.ResponseWriter, *http.Request) { target() }
+func start() { log(http.HandlerFunc(one)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)) }
+func other() { log(http.HandlerFunc(two)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)) }
+func main() { start(); _ = other }
+func target() { println("HIT") }
+== case
+form: two chains of http middleware, and the other one gets there
+true: no

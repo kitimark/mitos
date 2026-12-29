@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+class R<X extends { f(): void }> { x: X; constructor(x: X) { this.x = x } run() { this.x.f() } }
+const q = new R(new S())
+function start() { q.run() }
+start()
+== case
+form: a field with the type of a type parameter
+true: yes

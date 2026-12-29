@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { #f() { target() } run() { this.#f() } }
+function start() { new S().run() }
+start()
+== case
+form: a private method #f
+true: yes

@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("math/rand"; "reflect"; "testing/quick")
+type T struct{}
+func (T) Generate(*rand.Rand, int) reflect.Value { target(); return reflect.ValueOf(T{}) }
+func start() { quick.Check(func(T) bool { return true }, nil) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: testing/quick calls Generate of a parameter's type
+true: yes

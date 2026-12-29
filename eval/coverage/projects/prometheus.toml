@@ -1,0 +1,44 @@
+repo = "https://github.com/prometheus/prometheus"
+commit = "6aea7b8faf8afab2bc49c1466eb2978a8523ca48"
+config = '''
+use = ["grpc"]
+'''
+
+[[question]]
+ask = "config.LoadFile --all"
+why = "Does loading the configuration reach the parser of one kind of discovery? A library calls the parsers."
+truth = "run"
+has = ["config.Load", "config.Config.UnmarshalYAML", "config.ScrapeConfig.UnmarshalYAML", "discovery.UnmarshalYAMLWithInlineConfigs",
+  "discovery/file.SDConfig.UnmarshalYAML"]
+
+[[question]]
+ask = "discovery/file.SDConfig.UnmarshalYAML --back --all"
+why = "Which code runs the parser of file discovery?"
+truth = "run"
+has = ["discovery.UnmarshalYAMLWithInlineConfigs", "config.ScrapeConfig.UnmarshalYAML", "config.Config.UnmarshalYAML", "config.Load",
+  "config.LoadFile", "cmd/prometheus.reloadConfig", "cmd/prometheus.main"]
+
+[[question]]
+ask = "rules.RecordingRule.Eval --back --all"
+why = "What runs a recording rule, and what only knows about it?"
+truth = "hand"
+has = ["rules.Rule.Eval", "rules.Group.Eval", "rules.DefaultEvalIterationFunc", "rules.Group.run", "rules.Manager.Update"]
+lacks = ["rules.dependencyMap.dependencies", "rules.dependencyMap.isIndependent", "rules.ruleDependencyController.AnalyseRules"]
+
+[[question]]
+ask = "rules.DefaultEvalIterationFunc --all"
+why = "Does evaluating a group of rules reach the function rate of the query language?"
+truth = "run"
+has = ["rules.Group.Eval", "rules.EngineQueryFunc.func1", "promql.query.Exec", "promql.Engine.exec", "promql.evaluator.eval", "promql.funcRate"]
+
+[[question]]
+ask = "web/api/v1.API.snapshot --all"
+why = "Does a snapshot over the API write the index of a block?"
+truth = "run"
+has = ["cmd/prometheus.readyStorage.Snapshot", "tsdb.DB.Snapshot", "tsdb.LeveledCompactor.write", "tsdb/index.Writer.AddSeries"]
+
+[[question]]
+ask = "tracing.buildTracerProvider --back --all"
+why = "What sets up tracing?"
+truth = "run"
+has = ["tracing.Manager.ApplyConfig", "cmd/prometheus.reloader.reloader", "cmd/prometheus.reloadConfig", "cmd/prometheus.main"]

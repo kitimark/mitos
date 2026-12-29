@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("context")
+type key struct{}
+type I interface{ Do() }
+type T struct{}
+func (T) Do() { target() }
+func start() { run(context.WithValue(context.Background(), key{}, T{})) }
+func run(c context.Context) { c.Value(key{}).(I).Do() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a value with a method carried in a context
+true: yes

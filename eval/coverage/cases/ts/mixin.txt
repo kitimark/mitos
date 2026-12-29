@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+type C = new (...a: any[]) => object
+function M<X extends C>(x: X) { return class extends x { f() { target() } } }
+class B {}
+class S extends M(B) {}
+function start() { new S().f() }
+start()
+== case
+form: a class made by a mixin
+true: yes

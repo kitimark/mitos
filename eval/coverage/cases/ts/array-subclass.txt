@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S extends Array<number> { push(...l: number[]) { target(); return super.push(...l) } }
+const l: number[] = new S()
+function start() { l.push(1) }
+start()
+== case
+form: a method of a list that a class replaces
+true: yes

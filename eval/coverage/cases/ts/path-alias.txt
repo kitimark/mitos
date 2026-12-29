@@ -1,0 +1,13 @@
+== a.ts
+import { target } from "#b/c.ts"
+function start() { target() }
+start()
+== b/c.ts
+export function target() { console.log("HIT") }
+== package.json
+{"type": "module", "imports": {"#b/*": "./b/*"}}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "paths": {"#b/*": ["./b/*"]}}}
+== case
+form: an alias of paths in tsconfig, with the same name in package.json
+true: yes

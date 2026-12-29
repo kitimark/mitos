@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function g(f: () => void) { f() }
+const h = g.bind(null, target)
+function start() { h() }
+start()
+== case
+form: bind
+true: yes

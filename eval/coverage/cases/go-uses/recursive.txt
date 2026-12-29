@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type A struct{}
+
+func (a A) target(n int) { // target
+	if n > 0 {
+		a.target(n - 1)
+	}
+}
+
+func main() { A{}.target(1) }
+== case
+form: a method that calls itself
+true: yes
+target: A.target
+start: A.target

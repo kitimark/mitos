@@ -1,0 +1,20 @@
+== a.go
+package main
+
+func target(n int) int { return n } // target
+
+func start(n int) int { return n + 1 }
+
+func pick(k int) func(int) int {
+	if k == 0 {
+		return target
+	}
+	return start
+}
+
+func main() { pick(1)(2) }
+== case
+form: two functions that one function gives back: the other one needs the same signature
+true: yes
+truth: hand
+note: with one more parameter in target alone, pick does not compile until start has it too

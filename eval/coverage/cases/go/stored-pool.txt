@@ -1,0 +1,16 @@
+== a.go
+package main
+
+import "sync"
+
+var p = sync.Pool{New: func() any { target(); return 1 }}
+
+func start() { p.Get() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: sync.Pool with a function New
+true: yes
+note: whoever takes the function out of the pool is listed, and not who hands it over

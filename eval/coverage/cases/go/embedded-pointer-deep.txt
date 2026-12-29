@@ -1,0 +1,14 @@
+== a.go
+package main
+type A struct{}
+func (A) Do() { target() }
+type B struct{ A }
+type C struct{ *B; x int }
+type D struct{ C }
+func (D) x() {}
+func start() { var i interface{ Do() } = D{C{B: &B{}}}; i.Do() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method through three embedded types, one of them a pointer
+true: yes

@@ -1,0 +1,15 @@
+== a.ts
+import { S } from "./b.ts"
+import "./c.ts"
+function start() { new S().g() }
+start()
+== b.ts
+export class S {}
+== c.ts
+import { S } from "./b.ts"
+function target() { console.log("HIT") }
+declare module "./b.ts" { interface S { g(): void } }
+S.prototype.g = function () { target() }
+== case
+form: a method that another file adds to a class
+true: yes

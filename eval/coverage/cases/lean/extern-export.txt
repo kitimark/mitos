@@ -1,0 +1,8 @@
+== A.lean
+@[export f_c] def target (n : Nat) : Nat := n + 1
+@[extern "f_c"] opaque start (n : Nat) : Nat
+== case
+form: extern and export with one C name
+true: yes
+truth: hand
+note: a linked program that prints start 1 runs target and prints 2

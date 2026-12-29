@@ -76,9 +76,9 @@ def coverage : Suite where
       expectEq "to" [saidTo (some 0) "{\"leads\": \"yes\"}", saidTo (some 3) "{\"leads\": \"unknown\"}", saidTo (some 1) "", saidTo none "{\"leads\": \"no\"}",
         saidTo (some 137) "{\"leads\": \"no\"}", saidTo (some 0) "{\"leads\": \"maybe\"}"] [.yes, .unknown, .error, .error, .error, .error]
       let back (names : String) (complete : Bool) := s!"\{\"reached\": [{names}], \"complete\": {complete}}"
-      expectEq "a file" (saidIn "reached" ["A.lean"] (some 0) (back "{\"name\": \"A.lean\"}" true)) .yes
-      expectEq "back" [saidIn "reached" ["start"] (some 0) (back "{\"name\": \"a.start\"}" true), saidIn "reached" ["start"] (some 0) (back "{\"name\": \"a.start2\"}" true),
-        saidIn "reached" ["start"] (some 3) (back "" false), saidIn "reached" ["start"] (some 1) "", saidIn "reached" ["start"] (some 0) "{\"reached\": []}"] [.yes, .no, .unknown, .error, .error]
+      expectEq "a file" (saidIn ["reached"] ["A.lean"] (some 0) (back "{\"name\": \"A.lean\"}" true)) .yes
+      expectEq "back" [saidIn ["reached"] ["start"] (some 0) (back "{\"name\": \"a.start\"}" true), saidIn ["reached"] ["start"] (some 0) (back "{\"name\": \"a.start2\"}" true),
+        saidIn ["reached"] ["start"] (some 3) (back "" false), saidIn ["reached"] ["start"] (some 1) "", saidIn ["reached"] ["start"] (some 0) "{\"reached\": []}"] [.yes, .no, .unknown, .error, .error]
     group "names" do
       expectEq "an end" (["a.A.target", "b/A.target", "A.target", "a.BA.target", "a.B.target", "A.target.f"].map (endOf "A.target")) [true, true, true, false, false, false]
     -- The program itself, in a folder of its own.

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const l: { f(): void }[] = [new S()]
+function start() { for (const x of l) x.f() }
+start()
+== case
+form: a list of a type without a name, and a class
+true: yes

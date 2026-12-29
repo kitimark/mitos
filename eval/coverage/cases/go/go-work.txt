@@ -1,0 +1,23 @@
+== go.work
+go 1.23
+
+use (
+	.
+	./b
+)
+== main.go
+package main
+import ("b")
+func start() { b.Run(target) }
+func target() { println("HIT") }
+func main() { start() }
+== b/go.mod
+module b
+
+go 1.23
+== b/b.go
+package b
+func Run(f func()) { f() }
+== case
+form: two modules with go.work
+true: yes

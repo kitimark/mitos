@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import "reflect"
+
+var f func()
+
+func setup() {
+	reflect.ValueOf(&f).Elem().Set(reflect.MakeFunc(reflect.TypeOf(f), func([]reflect.Value) []reflect.Value { target(); return nil }))
+}
+
+func start() { f() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function made by reflect.MakeFunc
+true: yes

@@ -1,0 +1,26 @@
+== main.go
+package main
+
+import (
+	"context"
+
+	health "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+func target() { println("HIT") }
+
+type server struct {
+	health.UnimplementedHealthServer
+}
+
+func (server) Check(context.Context, *health.HealthCheckRequest) (*health.HealthCheckResponse, error) {
+	target()
+	return &health.HealthCheckResponse{}, nil
+}
+
+func start(s health.HealthServer) { s.Check(context.Background(), &health.HealthCheckRequest{}) }
+
+func main() { start(server{}) }
+== case
+form: the server is called as an interface, without a connection
+true: yes
