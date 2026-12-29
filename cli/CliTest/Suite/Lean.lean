@@ -162,6 +162,27 @@ def lean : Suite where
       p.write "app/core/old/Main.lean" "def other := 1\n"; p.write "app/core/Exe.lean" "import Main\n#guard only_one == 1\n"
       openFor (← p.answer 3 ["ask", "only_one", "--back"]) "app/core/Exe.lean is not built"
       for f in ["app/lakefile.toml", "app/lake-manifest.json", "app/core/lakefile.toml", "app/core/lake-manifest.json", "app/core/old/Main.lean", "app/core/Exe.lean"] do p.remove f
+    p.case "an attribute that makes a copy" do
+      p.write "pkg/src/Toy/Copy.lean" ("import Lean\nopen Lean\n\n" ++
+        "/-- `silent` gives the copy no place. -/\nsyntax (name := copied) \"copied \" (\"silent \")? ident : attr\n\n" ++
+        "initialize registerBuiltinAttribute { name := `copied, descr := \"\", add := fun n stx _ => do\n  let to := stx[2].getId\n" ++
+        "  let some (.defnInfo v) := (← getEnv).find? n | throwError \"no\"\n  addDecl (.defnDecl { v with name := to })\n" ++
+        "  if stx[1].isNone then Elab.addDeclarationRangesFromSyntax to stx[2] }\n")
+      p.write "pkg/src/Toy/Twin.lean" ("import Toy.Copy\n\n@[copied twinB] def twinA : Nat := 41\n\ndef twinC : Nat := 42\n\nnamespace Q\n  attribute [copied\n    twinD] twinC\nend Q\n\n" ++
+        "structure Pair where\n  left : Nat\n  right : Nat\n\n@[copied Pair.zero] def Pair.one : Nat := 44\n\n@[copied twinG.add] def twinG : Nat := 46\n\ndef helped (n : Nat) : Nat := go n\nwhere go (n : Nat) : Nat := n\n\n" ++
+        "macro \"clone \" a:ident b:ident : command => `(attribute [copied $b] $a)\n\ndef twinE : Nat := 45\n\nclone twinE twinF\n")
+      p.write "pkg/src/Toy/Mute.lean" "import Toy.Copy\n\n@[copied silent muteB] def muteA : Nat := 43\n"
+      p.write "pkg/src/Toy/Uses.lean" ("import Toy.Twin\nimport Toy.Mute\n\ntheorem viaB : twinB = 41 := by unfold twinB; rfl\n\ntheorem viaD : twinD = 42 := by unfold twinD; rfl\n\n\n" ++
+        "theorem viaZero : Pair.zero = 44 := by unfold Pair.zero; rfl\n\ntheorem viaF : twinF = 45 := by unfold twinF; rfl\n\ntheorem viaG : twinG.add = 46 := by unfold twinG.add; rfl\n\n" ++
+        "theorem viaMute : muteB = 43 := by unfold muteB; rfl\n")
+      discard <| must (p.dir / "pkg") "lake" #["build"]
+      for (made, user) in [("twinA", "viaB"), ("twinC", "viaD"), ("Pair.one", "viaZero"), ("twinE", "viaF"), ("twinG", "viaG")] do
+        let j ← p.answer 0 ["ask", made, "--back"]; reaches j s!"declaration:{user}"
+      let j ← p.answer 3 ["ask", "muteA", "--back"]
+      expect "the copy with no place" ((← texts j "open_because").any (has · "muteB was made from something in pkg/src/Toy/Mute.lean"))
+      -- One field is not made from the next one.
+      let j ← p.answer 0 ["ask", "Pair.left", "--back"]; noReach j "declaration:Pair.right"
+      let j ← p.answer 0 ["ask", "helped", "--back"]; noReach j "declaration:helped.go"
     p.case "nothing uses it" do
       (← p.run ["ask", "Toy.alone", "--back"]).says ["COMPLETE", "is reached by nothing"]
     p.case "a file that is not built" do
