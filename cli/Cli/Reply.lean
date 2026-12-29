@@ -44,6 +44,8 @@ structure Reply where
   /-- Changed Lean files that some check reads as text and none compiles. -/
   onlyRead : List String
   told : List (String × Spot)
+  /-- Commands of CI for other tools that no row has. The answer is not about them. -/
+  others : List (String × Spot)
   /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
   uses : Nat × Nat × Option String
   /-- The nearest uses, each with its line. -/
@@ -92,7 +94,7 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := 
            -- Files that a check may read come before those that only import one.
            stuck, onlyRead := f.changed.filter fun x => x.endsWith ".lean" && (x.splitOn "/").getLast? != some "lakefile.lean" &&
              !stuck.contains x && !compiled.contains ⟨"changed", x⟩
-           told := f.told
+           told := f.told, others := f.others
            uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
            first := u.first }
 
