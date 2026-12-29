@@ -186,7 +186,7 @@ def lean : Suite where
     p.case "nothing uses it" do
       (← p.run ["ask", "Toy.alone", "--back"]).says ["COMPLETE", "is reached by nothing"]
     p.case "a file that is not built" do
-      p.write "cases/Late.lean" "import Toy.Base\nexample : Toy.alone = 7 := rfl\n"
+      p.write "cases/Late.lean" "import Toy.Base\nexample : Toy.alone = 7 := rfl\nexample (b : Toy.Box) : Toy.two = 2 := rfl\n"
       p.write "cases/Later.lean" "import cases.Late\n#guard Toy.alone == 7\n"
       p.write "cases/Quiet.lean" "import cases.Late\n-- It does not say `alone`.\ndef hushed := \"alone\"\n"
       p.write "cases/Other.lean" "import Init\ndef x := 1\n"
@@ -194,8 +194,10 @@ def lean : Suite where
       openFor j "cases/Late.lean is not built"; openFor j "cases/Later.lean is not built"
       let r ← p.run ["ask", "Toy.alone", "--back"]
       r.says ["is not built [1 more like this]", "This is not proved:\n  cases/Late.lean:2  example : Toy.alone = 7 := rfl"]
-      let r ← p.run ["ask", "Toy.near", "--back"]
-      r.code? 3 "no text does not close an answer"; r.says ["OPEN", "No file that opens the answer has the word `near`"]
+      let r ← p.run ["ask", "Toy.odd", "--back"]
+      r.code? 3 "no text does not close an answer"; r.says ["OPEN", "No file that opens the answer has the word `odd`"]
+      -- No text here leads to this one.
+      discard <| p.answer 0 ["ask", "Toy.near", "--back"]
       let r ← p.run ["ask", "Toy.near.missing"]
       r.code? 1; r.says ["nothing is named Toy.near.missing"]; r.silent "is not built"
       let r ← p.run ["ask", "hushed"]
@@ -219,13 +221,15 @@ def lean : Suite where
       p.write "mitos.toml" (toml ++ "[[wire]]\nfollow = \"hosts\"\nfrom = \"machine\"\nto = \"declaration\"\n")
       let r ← p.run ["ask", "Toy.big*", "--to", "Toy.pick"]; r.code? 3; r.says ["nobody read `hosts`"]
       p.write "mitos.toml" toml
-      -- It can use an instance, a field or a `simp` theorem without writing it.
+      -- It can use an instance, a field or a `simp` theorem without writing it, for what `cases/Late.lean` writes.
       for n in ["Toy.instReprBox", "Toy.Box.size", "Toy.odd"] do openFor (← p.answer 3 ["ask", n, "--back"]) "cases/Quiet.lean is not built"
       p.remove "cases/Quiet.lean"
       -- What a built declaration uses does not depend on files that were not built.
       discard <| p.answer 0 ["ask", "Toy.big"]
       -- Lean puts a part of this name into the build of `Toy.Use`. It is still a name of `Toy.Base`.
-      openFor (← p.answer 3 ["ask", "Toy.near", "--back"]) "cases/Late.lean is not built"
+      p.write "cases/Near.lean" "import Toy.Base\n#guard Toy.near none == 0\n"
+      openFor (← p.answer 3 ["ask", "Toy.near", "--back"]) "cases/Near.lean is not built"
+      p.remove "cases/Near.lean"
       -- `cases/Late.lean` imports `Toy.Base` and not `Toy.Use`, where this name is.
       discard <| p.answer 0 ["ask", "Toy.big", "--back"]
     p.case "a file that is not built and reaches the name through others" do
@@ -296,7 +300,7 @@ example : small 2 := by simp\n"
 def page : String := \"\n# In a text\n#guard nothing\nexample of a text\n\"\n"
       discard <| must (p.dir / "pkg") "lake" #["build"]
       let by_ := "pkg/src/Toy/Forget.lean has an example or a command, and it can use this without a name"
-      for n in ["quoted", "luck", "told", "tagNat", "fallback", "Tag.mark", "small_two"] do
+      for n in ["luck", "told", "tagNat", "fallback", "Tag.mark", "small_two"] do
         openFor (← p.answer 3 ["ask", n, "--back"]) by_
       openFor (← p.answer 3 ["ask", "spied", "--back"]) "pkg/src/Toy/Forget.lean has the word spied in an example or a command"
       expectEq "a heading and a text are no command" ((← texts (← p.answer 3 ["ask", "fallback", "--back"]) "open_because").filter (has · "Titled")) []
@@ -314,6 +318,8 @@ def page : String := \"\n# In a text\n#guard nothing\nexample of a text\n\"\n"
       reaches (← p.answer 0 ["ask", "written", "--back"]) "declaration:pkg/src/Toy/Forget.lean"
       for n in ["aside", "lone"] do (← p.run ["ask", n, "--back"]).says ["COMPLETE", "is reached by nothing"]
       (← p.run ["ask", "unquoted", "--back"]).says ["COMPLETE", "  finds  "]
+      -- A quoted name is a use only for who gets to the quotation, and the links show who that is.
+      reaches (← p.answer 0 ["ask", "quoted", "--back"]) "declaration:finds"
       -- Two private names that look alike keep what tells them apart.
       let r ← p.run ["ask", "twin"]
       r.code? 1; r.says ["2 things are named twin. Which one?", "declaration:Toy.Forget/twin", "declaration:Toy.Side/twin"]

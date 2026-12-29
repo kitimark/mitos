@@ -155,15 +155,31 @@ source does.
 
 | This opens the answer | Because |
 |---|---|
-| A file that is not built and can import the name, also through other files, if its text has the name or if Lean can use the name there without its text, as in the third row | Nobody knows what it uses |
+| A file that is not built and can import the name, also through other files, if its text has the name or if the name can act there without its text, as below | Nobody knows what it uses |
 | A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
-| A file that can import the name and has an `example`, a `#guard` or another command, if Lean can use the name there without its text: an instance, a field, a name with an attribute, a name that a macro writes | Lean checks the command and forgets what it used |
+| A file that can import the name and has an `example`, a `#guard` or another command, if the name can act there without its text, as below | Lean checks the command and forgets what it used |
 | A `simp` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
 | A declaration that an attribute made from another one, without a place in the source | Lean does not say what it was made from. With a place, as `@[to_additive]` gives it, the copy depends on the original |
 
 A file can use a name that it does not write in two ways: through a name that it does write, which the links show, or because
-something registered the name for Lean. This was measured on the built files, as if they were not built: of the 13,522 times
-that they use a name of another file, 3,645 are not in their text, and the rule has all of them.
+something registered the name for Lean. A registered name can act only if the file gets to what it needs, through what it writes and
+what these names have in their types and values:
+
+| Registered | It can act in a file that gets to |
+|---|---|
+| A field or a constructor of `Foo`, a helper such as `f.go` | `Foo`, or `f` |
+| An instance `BEq Foo` | `Foo`. What the class gives back does not count, as `Foo` in `HAdd String Nat Foo` |
+| A theorem for `simp`, `grind`, `ext`, `rfl` or `csimp` | each name of the project in its pattern, as Lean keeps it |
+| A default instance, a pattern without a name of the project, any other attribute, what a macro writes | nothing, so it always can |
+
+A file with `exact?`, `apply?`, `rw?`, `try?`, `hint` or `+suggestions` in a command, or one that is not built and has one of them, can
+use every name that it imports.
+
+This was measured in two ways, on this repository, Batteries and CSLib. First, 9,143 commands were elaborated again, and all that is
+left in their terms was compared with the rule: of 25,093 uses of a name of the project, 0 are missed. Then the 1,250 built files were
+taken as if they were not built: of 35,076 uses of a name of another file, 10,572 are not in the text, and the rule has all but 3.
+These are lemmas such as `guard.congr_simp`, which Lean makes about a function of its own, in a file that the user does not import.
+Neither can see a name that Lean takes and that leaves nothing in a term, or a way to write code that these projects do not have.
 
 A module can come from the package itself, from one that its `lake-manifest.json` or its `lakefile` names, and from the packages that
 need this one or are around it. If one of these has a file for it, no other one counts. So test data with a `Main.lean` of its own does
@@ -174,9 +190,12 @@ Two files can have one name, such as the `main` of two programs. Then each is sh
 A file with an error in its imports does not count, because Lean does not compile it.
 
 **Not seen, and the answer does not say so:** a changed option in a lakefile, a macro or notation of your own, a `simproc`, a
-simp set with another name than `simp`, and a name that a tactic makes from a text while it runs. Names of Lean and of libraries are left out.
+simp set with another name than `simp`, a name that a tactic makes from a text while it runs, and a command that goes through all
+declarations by itself, such as a `run_cmd` with `getEnv`. `#lint` and `#grind_lint` are known. Also an instance that Lean unfolds in a
+declaration, such as a coercion ([#1826](https://github.com/kitimark/mitos/issues/1826)), and a `macro_rules` for a syntax. Names of Lean and
+of libraries are left out.
 
-On this repository (288 built files, 139,000 links) reading takes 3 seconds and a question 1 to 4. For 797 definitions with
+On this repository (543 built files, 243,000 lines from the reader) reading takes 10 seconds, once for each build, and a question 1 to 4. For 797 definitions with
 9,416 users the reader and Lean's own environment agree. The reader counts what Lean makes for a type, such as `rec_1`, as a part of it.
 
 ## Write an extension in Lean

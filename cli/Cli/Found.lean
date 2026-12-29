@@ -50,7 +50,9 @@ structure Group where
   files : Option (Std.HashSet String) := none
   /-- It has the registered names of these files. -/
   registered : Bool := false
-  /-- It has the names that end with one of these words. With neither of the two, it has every name of these files. -/
+  /-- It has these names. -/
+  names : Option (Std.HashSet String) := none
+  /-- It has the names that end with one of these words. With none of the three, it has every name of these files. -/
   words : Option (Std.HashSet String) := none
   /-- The words are compared by their `spelling`. -/
   loosely : Bool := false
@@ -100,7 +102,8 @@ def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   | none => true
   | some g => let home := f.homes[n]?
     g.under.all (·.any (inFolder n)) && home.all (fun h => g.files.all (·.contains h)) &&
-      (g.words.isNone && !g.registered || g.registered && (home.isNone || f.registered.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
+      (g.words.isNone && !g.registered && g.names.isNone || g.registered && (home.isNone || f.registered.contains n) ||
+        g.names.any (fun ns => home.isNone || ns.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
@@ -149,6 +152,7 @@ def Found.parse (name : String) (rels : List String) (text : String) : Except St
       groups := groups.insert (whole g) {
         under := under.toList ++ of.under, files := ((← list "in").map Std.HashSet.ofList).or of.files
         registered := (j.getObjValAs? Bool "registered").toOption == some true, loosely
+        names := (← list "names").map .ofList
         words := (← list "words").map fun ws => .ofList (if loosely then ws.map spelling else ws) }
       continue
     let get (k : String) := (j.getObjValAs? String k).toOption
