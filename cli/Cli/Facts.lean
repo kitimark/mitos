@@ -3,7 +3,7 @@ module
 public import Mitos.Views
 public import Cli.Imports
 public import Cli.Table
-meta import Cli.Lake
+meta import Cli.Package
 
 public section
 
