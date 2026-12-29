@@ -25,12 +25,21 @@ private def withIndex {α : Type} (real : String) (act : String → IO α) : IO 
     if ← System.FilePath.pathExists real then discard <| sh "cp" #["-p", real, index]
     act index
 
-/-- The tree of the working copy, new files included, and of each submodule that is there. The real index is not touched. -/
+/-- Where Git writes the files that it reads for a tree: a folder that is deleted afterwards, and not the repository. A file that
+nobody has added can be a secret, and a copy in `.git` would stay after the file is gone. -/
+private def withObjects {α : Type} (root : String) (act : Array (String × Option String) → IO α) : IO α := IO.FS.withTempDir fun tmp => do
+  let real := (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "objects"] root).trimAscii.copy
+  let quoted := "\"" ++ (real.replace "\\" "\\\\").replace "\"" "\\\"" ++ "\""
+  let others := match ← IO.getEnv "GIT_ALTERNATE_OBJECT_DIRECTORIES" with | some o => ":" ++ o | none => ""
+  act #[("GIT_OBJECT_DIRECTORY", some tmp.toString), ("GIT_ALTERNATE_OBJECT_DIRECTORIES", some (quoted ++ others))]
+
+/-- The tree of the working copy, new files included, and of each submodule that is there. The repository is not touched, so
+nobody can read the tree by its name. -/
 partial def treeOf (root : String) : IO String := do
   let real := (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "index"] root).trimAscii.copy
-  let (tree, modules) ← withIndex real fun index => do
-    let env := #[("GIT_INDEX_FILE", some index)]
-    discard <| sh "git" #["add", "-A"] root env
+  let (tree, modules) ← withIndex real fun index => withObjects root fun objects => do
+    let env := objects.push ("GIT_INDEX_FILE", some index)
+    discard <| sh "git" #["-c", "core.looseCompression=0", "add", "-A"] root env
     let tree := (← sh "git" #["write-tree"] root env).trimAscii.copy
     -- Of a submodule the tree has only the commit.
     let modules := ((← sh "git" #["ls-files", "-s", "-z"] root env).splitOn "\x00").filterMap fun l =>
