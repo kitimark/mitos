@@ -6,6 +6,7 @@ public import Cli.Run
 public import Cli.Setup
 public import Cli.Show
 public import Cli.Lead
+public import Cli.Direct
 
 public section
 
@@ -28,8 +29,13 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos doctor
       What the tool cannot read here, which programs it misses, and which Lean files no check builds.
 
-  mitos ask <name> [--back] [--use grpc] [--json] [--all]
+  mitos uses <name> [--in <folder>] [--use grpc] [--json] [--all]
+      All that use it directly, in the project or in one folder or file. Ask this before you change it. A function of Go that uses
+      it twice has one line, the first.
+      It is short for `mitos ask <name> --back --direct`. `COMPLETE` is then said of these uses and of this folder.
+  mitos ask <name> [--back] [--direct] [--in <folder>] [--use grpc] [--json] [--all]
       What a function, an operation or another named thing reaches. With --back: what reaches it.
+      --direct stops after one step. --in shows only what is in a folder.
       The end of a name is enough, such as Server.Get. The wiring is in mitos.toml, or --use names one.
   mitos ask <name> --to <name> [--use grpc] [--json]
       Whether the first leads to the second, with each step of a shortest way. `NO` is said only if no link can be missing.
@@ -39,7 +45,7 @@ def usage : String := "mitos: follow the links of a project, and say when some m
 
 `run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet, when more checks can be needed, or when no
 check builds or reads what changed.
-`checks` and `ask` exit 0 when the answer is complete, 3 when it is open, and 1 on an error.
+`checks`, `uses` and `ask` exit 0 when the answer is complete, 3 when it is open, and 1 on an error.
 `rules` exits 0 when all hold, 3 when one is not known, and 1 when one is broken or on an error."
 
 /-- A path as the user wrote it, from the root of the repository. -/
@@ -51,6 +57,7 @@ def fromRoot (root path : String) : IO String := do
   let full ← if let some dir := (full : System.FilePath).parent then
       if ← dir.pathExists then pure ((← IO.FS.realPath dir) / ((full : System.FilePath).fileName.getD "")).toString else pure full
     else pure full
+  if full == root then return ""
   unless full.startsWith (root ++ "/") do throw (.userError s!"{path} is not in {root}")
   return (full.drop (root.length + 1)).copy
 
@@ -93,6 +100,8 @@ structure Options where
   wait : Nat := 9
   stop : Bool := false
   before : Option String := none
+  direct : Bool := false
+  within : Option String := none
   names : List String := []
   deriving Inhabited
 
@@ -103,13 +112,15 @@ partial def options (known : List String) : List String → Options → IO Optio
     match a, as with
     | "--use", u :: as => options known as { o with use := o.use ++ [u] }
     | "--use", [] => throw (.userError "--use needs a name")
+    | "--in", f :: as => options known as { o with within := some f }
+    | "--direct", _ => options known as { o with direct := true }
     | "--to", t :: as => options known as { o with to := some t }
     | "--base", b :: as => options known as { o with base := some b }
     | "--wait", n :: as => match n.toNat? with
       | some n => options known as { o with wait := n }
       | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
     | "--before", c :: as => options known as { o with before := some c }
-    | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
+    | "--in", [] | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
     | "--stop", _ => options known as { o with stop := true }
     | "--back", _ => options known as { o with back := true }
     | "--json", _ => options known as { o with json := true }
@@ -140,10 +151,14 @@ def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
     if found.length > 20 && !all then [s!"  … and {found.length - 20} more (--all)"] else []
 
 def askNamed (args : List String) : IO UInt32 := do
-  let o ← options ["--use", "--back", "--to", "--json", "--all"] args {}
+  let o ← options ["--use", "--back", "--to", "--direct", "--in", "--json", "--all"] args {}
   let [name] := o.names | throw (.userError "ask takes one name")
   let root ← root
+  if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
+  let folder ← o.within.mapM (fromRoot root)
   let w ← wired root o.use
+  let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
+  unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
   let find (n : String) (several : Bool) : IO (List Mitos.State) := do
     match w.find n with
     | [] => throw (.userError (← nothing w root n))
@@ -162,7 +177,14 @@ def askNamed (args : List String) : IO UInt32 := do
     IO.println (if o.json then l.json.pretty else l.text code (if o.all then 100000 else 5))
     return l.exit
   let [s] ← find name false | return 1
+  if o.direct then
+    let d ← w.direct root s o.back scope
+    let code ← if o.json then pure {} else d.code w root
+    IO.println (if o.json then d.json.pretty else d.text code (if o.all then 100000 else 10))
+    return if d.complete then 0 else 3
   let a ← w.walk s o.back
+  let homes ← w.homes root
+  let a := { a with within := fun n => scope.at_ == "" || homes.inScope scope n, folder := scope.at_ }
   let code ← if o.json then pure {} else w.code root a
   IO.println (if o.json then a.json.pretty else a.text w.config code (if o.all then 100000 else 10))
   return if a.answer.complete then 0 else 3
@@ -210,6 +232,7 @@ def main (args : List String) : IO UInt32 := do
     match args with
     | "checks" :: as => checks as
     | "ask" :: as => askNamed as
+    | "uses" :: as => askNamed ("--back" :: "--direct" :: as)
     | "rules" :: as => rules as
     | "run" :: as => run as
     | ["run-worker", dir] => work (← root) dir

@@ -24,6 +24,10 @@ structure Wired where
   spans : List Span
   /-- Why a reader or an extension read nothing at all. -/
   failed : List String
+  /-- What the readers of code found. -/
+  read : List Found
+  /-- The files of the repository. -/
+  files : List String
 
 /-- The unit of the links that a person wrote. -/
 private def byHand := "mitos.toml"
@@ -119,7 +123,7 @@ def wired (root : String) (use : List String) : IO Wired := do
     (byRel.getD l.rel []).foldl (fun s w => (ends l w).foldl (·.insert ·) s) s
   return { config := c, graph := .of { units := units ++ [byHand], parts, inGroup := fun g n => read.all (·.inside g n) }
            spans := read.flatMap (·.spans)
-           failed := found.filterMap (·.failed)
+           failed := found.filterMap (·.failed), read, files := onDisk
            spots := spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2 }
 
 /-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/
@@ -158,6 +162,10 @@ structure Walked where
   given : List String
   /-- Points that had to lead on and do not. -/
   stuck : List State
+  /-- An answer can show only what is in one folder. It is complete only if all of the walk is, because a way can leave the
+  folder and come back. -/
+  folder : String := ""
+  within : String → Bool := fun _ => true
 
 /-- The holes that can have the start of a link with a name that nobody listed, also where nobody read. Without one, a name with a `*` stands for
 what is listed and for nothing else, as far as links go. -/

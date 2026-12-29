@@ -1,0 +1,172 @@
+module
+
+public import CliTest.Suite.TypeScript
+
+public section
+
+/-! `mitos uses X --in folder`: each direct use from one part of the code. A use that is missing under `COMPLETE` is the worst
+fault, so what can hide one there opens the answer, and what can hide one only elsewhere does not. -/
+
+namespace CliTest.Suite
+
+/-- The users that an answer has, by name. -/
+private def users (j : Lean.Json) : IO (List String) := do
+  return (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort
+
+private def toy : List (String × String) := [
+  (".gitignore", ".lake/\nlake-manifest.json\n"),
+  ("mitos.toml", "use = [\"lean\"]\n"),
+  ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"Toy\"]\n[[lean_lib]]\nname = \"Toy\"\nglobs = [\"Toy.+\"]\n"),
+  ("Toy/Base.lean", "def two : Nat := 2\n\ntheorem two_pos : 0 < two := by decide\n\nstructure Box where\n  size : Nat\n"),
+  ("Toy/In/Near.lean", "import Toy.Base\n\ndef near : Nat := two + 1\n\ntheorem by_tactic (n : Nat) (h : n = 3) : n ≠ two := by\n  subst h\n  decide\n
+def part : Nat → Nat\n  | 0 => two\n  | n + 1 => part n + two\n\ntheorem unfolds : part 0 = 2 := by simp only [part]; rfl\n\ndef sized (b : Box) : Nat := b.size\n"),
+  ("Toy/In/Deep/Far.lean", "import Toy.In.Near\n\ndef deep : Nat := two * near\n"),
+  ("Toy/Inner/Other.lean", "import Toy.Base\n\ndef other : Nat := two\n\ndef indirect : Nat := other\n")]
+
+private def leanCases (c : Context) : CheckM Unit := do
+  let p ← c.project "toy" (("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")) :: toy)
+  discard <| must p.dir "lake" #["build"]
+  let inside := ["by_tactic", "deep", "near", "part", "unfolds"]
+  p.case "one folder" do
+    let j ← p.answer 0 ["uses", "two", "--in", "Toy/In"]
+    expectEq "the users" (← users j) inside
+    expectEq "the folder" (← text j "in") "Toy/In"
+    let r ← p.run ["uses", "two", "--in", "Toy/In"]
+    r.says ["COMPLETE for direct uses in Toy/In, given lean.\n5 use two (Toy/Base.lean:1) directly in Toy/In:", "  Toy/In/Near.lean\n    3 near   def near : Nat := two + 1"]
+    r.silent "other"
+  p.case "the whole project, a file, and the longer way to ask" do
+    expectEq "all" (← users (← p.answer 0 ["uses", "two"])) (inside ++ ["other", "two_pos"]).mergeSort
+    expectEq "a file" (← users (← p.answer 0 ["uses", "two", "--in", "Toy/In/Near.lean"])) ["by_tactic", "near", "part", "unfolds"]
+    expectEq "ask" (← p.run ["ask", "two", "--back", "--direct", "--in", "Toy/In"]).out (← p.run ["uses", "two", "--in", "Toy/In/"]).out
+    let r ← p.run ["uses", "two", "--in", "."] "Toy/In"
+    r.code? 0; r.says ["directly in Toy/In:"]
+    (← p.run ["uses", "two"]).says ["COMPLETE for direct uses, given lean."]
+    let r ← p.run ["uses", "other", "--in", "Toy/In"]; r.code? 0; r.says ["Nothing uses other (Toy/Inner/Other.lean:3) directly in Toy/In."]
+  p.case "a helper that Lean makes counts as what it is made for, and a field as its structure" do
+    let r ← p.run ["uses", "part"]; r.says ["13 unfolds"]; r.silent "eq_"; r.silent "match_"
+    expectEq "a field" (← users (← p.answer 0 ["uses", "Box"])) ["sized"]
+  p.case "the other direction, and only the folder" do
+    let j ← p.answer 0 ["ask", "deep", "--direct"]; expectEq "one step" (← users j) ["near", "two"]
+    let j ← p.answer 0 ["ask", "deep", "--direct", "--in", "Toy/In"]; expectEq "in the folder" (← users j) ["near"]
+    -- Without --direct, the way can leave the folder.
+    let j ← p.answer 0 ["ask", "two", "--back", "--in", "Toy/Inner"]
+    expectEq "each step" (← reached j) ["declaration:other", "declaration:indirect"]
+    (← p.run ["ask", "two", "--back", "--in", "Toy/Inner"]).says ["is reached by 2 declarations in Toy/Inner."]
+  p.case "a hole elsewhere, and one that concerns the folder" do
+    p.write "cases/Late.lean" "import Toy.Base\nexample : two = 2 := rfl\n"
+    p.append "Toy/Inner/Other.lean" "\ndef more : Nat := two\n"
+    discard <| p.answer 0 ["uses", "two", "--in", "Toy/In"]
+    openFor (← p.answer 3 ["uses", "two"]) "cases/Late.lean is not built"
+    openFor (← p.answer 3 ["uses", "two", "--in", "cases"]) "cases/Late.lean is not built"
+    openFor (← p.answer 3 ["uses", "two", "--in", "Toy/Inner"]) "Toy/Inner/Other.lean changed since it was built"
+    -- A whole walk can come back into the folder.
+    discard <| p.answer 3 ["ask", "two", "--back", "--in", "Toy/In"]
+    p.write "Toy/In/New.lean" "import Toy.Base\ndef fresh : Nat := two\n"
+    let r ← p.run ["uses", "two", "--in", "Toy/In"]
+    r.code? 3; r.says ["OPEN: there can be more direct uses in Toy/In.", "Toy/In/New.lean is not built", "Toy/In/New.lean:2  def fresh : Nat := two"]
+    openFor (← p.answer 3 ["uses", "two", "--in", "Toy/In/New.lean"]) "Toy/In/New.lean is not built"
+  p.case "a use that is not in the text, in a file that is old" do
+    p.append "Toy/Base.lean" "\n-- later\n"
+    openFor (← p.answer 3 ["uses", "two", "--in", "Toy/In"]) "Toy/In/Near.lean was built before Toy/Base.lean changed"
+  p.case "more uses than have a line of code" do
+    p.append "Toy/Inner/Other.lean" ("\n".intercalate ("" :: (List.range 40).map fun i => s!"def use{i} : Nat := two + {i}") ++ "\n")
+    discard <| must p.dir "lake" #["build"]
+    for args in [["uses", "two"], ["ask", "two", "--back"]] do
+      let r ← p.run args
+      r.says ((List.range 40).map fun i => s!"use{i}"); expect "all are there" (!(r.out.splitOn "\n").any fun l => has l "… and") r.show
+      expect "it stays small" (r.out.utf8ByteSize < 2500) s!"{r.out.utf8ByteSize} bytes\n{r.show}"
+  p.case "what cannot be asked" do
+    let r ← p.run ["uses", "two", "--in", "Toy/Gone"]; r.code? 1; r.says ["no file of this repository is in Toy/Gone"]
+    let r ← p.run ["uses", "two", "--in", "../"]; r.code? 1; r.says ["is not in"]
+    let r ← p.run ["uses", "two", "--in"]; r.code? 1; r.says ["--in needs a value"]
+    let r ← p.run ["ask", "two", "--to", "near", "--direct"]; r.code? 1; r.says ["--direct and --in do not go with it"]
+    let r ← p.run ["uses", "gone", "--in", "Toy"]; r.code? 1; r.says ["nothing is named gone"]
+
+/-- The module has the name of one of its folders at the end, so `store.X` can be in two places. -/
+private def goFiles : List (String × String) := [
+  ("mitos.toml", "use = [\"grpc\"]\n"),
+  ("go.mod", "module example.test/store\n\ngo 1.25\n"),
+  ("root.go", "package store\n\nimport \"example.test/store/disk\"\n\nfunc Top(d *disk.Disk) error { return d.Save(\"\") }\n"),
+  ("store/store.go", "package store\n\nfunc Side() {}\n"),
+  ("disk/disk.go", "package disk\n\ntype Disk struct{}\n\nfunc (d *Disk) Save(name string) error { return nil }\n\nfunc (d *Disk) Error() string { return \"\" }\n\nfunc small() {}\n\nfunc Calls(d *Disk) { small(); _ = d.Save(\"\") }\n"),
+  ("api/api.go", "package api\n\ntype Saver interface{ Save(name string) error }\n\nfunc Handle(s Saver) error {\n\tif err := s.Save(\"a\"); err != nil {\n\t\treturn err\n\t}\n\treturn s.Save(\"b\")\n}\n\nfunc Text(e error) string { return e.Error() }\n"),
+  ("mem/mem.go", "package mem\n\ntype Mem struct{}\n\nfunc (m Mem) Save(name string) error { return nil }\n\nfunc Fill() { _ = Mem{}.Save(\"\") }\n"),
+  ("hook/hook.go", "package hook\n\nvar flush func(string)\n\nfunc one(string) {}\nfunc two(string) {}\n\nfunc Set(b bool) {\n\tif b {\n\t\tflush = one\n\t} else {\n\t\tflush = two\n\t}\n}\n\nfunc Run() { flush(\"\") }\n")]
+
+private def goCases (c : Context) : CheckM Unit := do
+  let p ← c.project "store" goFiles
+  p.case "all that has to change with the signature of a method" do
+    let j ← p.answer 0 ["uses", "Disk.Save"]
+    expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
+    expectEq "who calls one of them" (← users j) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
+    let r ← p.run ["uses", "Disk.Save"]
+    r.says ["With the same signature, so these count as one with it:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "4 use disk.Disk.Save directly:", "    6 Handle   if err := s.Save(\"a\"); err != nil {"]
+  p.case "in one folder" do
+    for (f, want) in [("api", ["api.Handle"]), ("mem", ["mem.Fill"]), ("disk/disk.go", ["disk.Calls"]), ("root.go", ["store.Top"]),
+      -- By its name it can be in this folder too, so it counts there.
+      ("store", ["store.Top"])] do
+      expectEq f (← users (← p.answer 0 ["uses", "Disk.Save", "--in", f])) want
+  p.case "a function and the variable that it is put into" do
+    let j ← p.answer 0 ["uses", "hook.one"]
+    expectEq "who calls it, and who puts one there" (← users j) ["hook.Run", "hook.Set"]
+    expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["hook.flush", "hook.two"]
+  p.case "code that Git ignores" do
+    p.write ".gitignore" "gen/\n"
+    p.write "gen/gen.go" "package gen\n\ntype Keeper interface{ Save(name string) error }\n\nfunc Keep(k Keeper) error { return k.Save(\"\") }\n\nfunc Text() string { return \"\" }\n"
+    p.write "api/more.go" "package api\n\nimport \"example.test/store/gen\"\n\nfunc More() { _ = gen.Text(); var k gen.Keeper; _ = k.Save(\"\") }\n"
+    expectEq "its interface is one of the repository" ((← users (← p.answer 0 ["uses", "Disk.Save"])).filter fun n => has n "gen" || has n "More") ["api.More", "gen.Keep"]
+  p.case "an interface of a library cannot change" do
+    let j ← p.answer 0 ["uses", "Disk.Error"]
+    expectEq "its uses are not listed" (← users j) []
+    let r ← p.run ["uses", "Disk.Error"]; r.says ["Also behind this, and not of this repository, so its uses are not listed: error.Error (1 use)"]
+    expect "and can be asked" ((← users (← p.answer 0 ["uses", "error.Error"])).contains "api.Text")
+  p.case "a test that nobody read" do
+    p.write "disk/disk_test.go" "package disk\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tsmall()\n\tif (&Disk{}).Save(\"\") != nil {\n\t\tt.Fail()\n\t}\n}\n"
+    p.write "api/api_test.go" "package api\n\nfunc small() {}\n\n// Save it.\n"
+    let why := "disk/disk_test.go has the word Save, and no reader says anything of it"
+    openFor (← p.answer 3 ["uses", "Disk.Save"]) why; openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "disk"]) why
+    -- The word of another one with this signature counts too.
+    openFor (← p.answer 3 ["uses", "Mem.Save", "--in", "disk"]) why
+    (← p.run ["uses", "Disk.Save", "--in", "disk"]).says ["It is not proved:\n  disk/disk_test.go:7  if (&Disk{}).Save(\"\") != nil {"]
+    -- A comment is no use, and another folder cannot use a name with a small letter.
+    discard <| p.answer 0 ["uses", "Disk.Save", "--in", "api"]
+    discard <| p.answer 0 ["uses", "disk.small", "--in", "api"]
+    openFor (← p.answer 3 ["uses", "disk.small"]) "disk/disk_test.go has the word small"
+  p.case "code for another system" do
+    p.write "disk/disk_plan9.go" "package disk\n\nfunc init() { _ = (&Disk{}).Save(\"\") }\n"
+    openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "disk"]) "disk/disk_plan9.go has the word Save"
+  p.case "a package that does not compile" do
+    p.append "mem/mem.go" "\nfunc bad() { Disk.Save( }\n"
+    discard <| p.answer 0 ["uses", "disk.small", "--in", "disk"]
+    openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "mem"]) "does not compile"
+
+/-- A name whose file nobody knows is in each folder. -/
+private def handCases (c : Context) : CheckM Unit := do
+  let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"ci/{a}.yml:3\"\n"
+  let p ← c.project "hand" [("ci/nightly.yml", "x\n"), ("docs/a.md", "x\n"),
+    ("mitos.toml", "[[wire]]\nfrom = \"job\"\nfollow = \"starts\"\nto = \"job\"\n" ++ link "nightly" "backup" ++ link "weekly" "backup")]
+  p.case "a name without a file" do
+    for f in ["ci", "docs"] do
+      expectEq f (← users (← p.answer 0 ["uses", "backup", "--in", f])) ["nightly", "weekly"]
+    (← p.run ["uses", "backup", "--in", "docs"]).says ["Nothing uses backup directly in docs.\nIn no file, so they count for each folder:\n  job nightly  ci/nightly.yml:3"]
+    (← p.run ["uses", "backup"]).says ["2 use backup directly:"]
+
+private def tsCases (c : Context) : CheckM Unit := do
+  let p ← c.typescript
+  p.case "TypeScript: an interface, and a folder" do
+    p.write "web/src/a/shape.ts" "export interface Shape { area(n: number): number }\nexport class Square implements Shape { area(n: number) { return n; } }\n"
+    p.write "web/src/b/use.ts" "import type { Shape } from \"../a/shape\";\nexport function total(s: Shape) { return s.area(1); }\n"
+    p.write "web/src/c/circle.ts" "import type { Shape } from \"../a/shape\";\nexport class Circle implements Shape { area(n: number) { return n * 3; } }\nexport const big = () => new Circle().area(2);\n"
+    let j ← p.answer 0 ["uses", "Square.area"]
+    expectEq "who calls one of them" (← users j) ["web/src/b/use.total", "web/src/c/circle.big"]
+    expectEq "a folder" (← users (← p.answer 0 ["uses", "Square.area", "--in", "web/src/b"])) ["web/src/b/use.total"]
+    expectEq "a file" (← users (← p.answer 0 ["uses", "Square.area", "--in", "web/src/c/circle.ts"])) ["web/src/c/circle.big"]
+    p.append "web/src/c/circle.ts" "export function odd(x: any) { return x.area(1); }\n"
+    discard <| p.answer 0 ["uses", "Square.area", "--in", "web/src/b"]
+    openFor (← p.answer 3 ["uses", "Square.area", "--in", "web/src/c"]) "calls area of a value whose type is any"
+
+def direct : Suite where
+  name := "Direct"
+  run c := do leanCases c; goCases c; handCases c; tsCases c
+
+end CliTest.Suite

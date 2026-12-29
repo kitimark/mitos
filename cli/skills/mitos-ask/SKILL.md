@@ -1,24 +1,28 @@
 ---
 name: mitos-ask
-description: "Follows what a Lean definition or theorem, a function or a gRPC operation uses, and what uses it, across packages and services. Use for 'who calls X', 'what rests on this lemma', 'what does this handler reach', and before you change or remove a declaration. Use mitos-checks for which tests to run."
+description: "Lists every place that uses a Lean declaration, a function of Go or TypeScript or a gRPC operation, and says if one can be missing. Use before you change, rename or remove one, and for 'who calls X', 'what rests on this lemma', 'what does this handler reach'. Use mitos-checks for which tests to run."
 ---
 
-# What does it reach, and what reaches it?
+# I change this. What else do I have to edit?
 
 ```bash
-mitos ask Name --back --use lean        # what rests on a Lean declaration, also through tactics
-mitos ask Service/Method --back --use grpc   # what calls an operation
-mitos ask Server.Get --use grpc         # what a function reaches, through each service
-mitos ask A --to B --use grpc           # whether A leads to B, with each step
-mitos rules                             # whether the project's own rules hold
+mitos uses Name --in some/folder   # all that use it directly there, with a line. Without --in: everywhere
 ```
 
-The end of a name is enough. Leave out `--use` if `mitos.toml` has a `use` line.
+It also has uses that a tactic or an interface hides from a text search. `COMPLETE`: no user is missing there, so do not
+search again. In Go, one that uses it twice has one line, so read all of it. `OPEN`: it names the files that can have more. Read those.
+
+```bash
+mitos ask Name --back      # all that rests on it, through others too
+mitos ask Server.Get       # what a function reaches, through each service
+mitos ask A --to B         # whether A leads to B, with each step
+mitos rules                # whether the project's own rules hold
+```
+
+The end of a name is enough. Add `--use lean` or `--use grpc` if `mitos.toml` has no `use` line.
 
 - Build a Lean project first. A file that is not built, or that changed since, opens the answer.
-- It shows the definition and the line of each direct use, so do not open or search files for that.
 - For Go and TypeScript, `COMPLETE` and `NO` are about calls. Say so if the code writes to a queue, a log or a database.
-- `OPEN` means that there can be more. Say so. What is `found as text` is not proved: read those lines.
 - For "does A reach B", ask with `--to`. Do not read a wide answer for it.
-- A line under another one is the next step. `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
+- `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
 - For what `Further away` or `more` counts, ask about that step, or add `--all`.

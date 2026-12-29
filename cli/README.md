@@ -1,8 +1,9 @@
 # mitos
 
-`mitos` follows the links of a project and says when some may be missing. It answers two questions:
+`mitos` follows the links of a project and says when some may be missing. It answers three questions:
 
 - **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
+- **I change this function or lemma. What else do I have to edit?** `mitos uses`, for Lean, Go and TypeScript.
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
   gRPC between Go services comes with it, and so does Lean itself.
 
@@ -50,6 +51,48 @@ facet such as `Lib:docs`, keeps both.
 
 `--before` runs a command on the files from where the change began, in a Git worktree under `~/.cache/mitos` that is deleted
 afterwards. What Lake built is copied there. The packages of `.lake` are shared, if both sides want the same versions and the same Lean.
+
+## Ask who uses it, before you change it
+
+```bash
+mitos uses Step.joins --in core/Mitos/Core   # each direct use in one folder, or in one file
+mitos uses EtcdServer.Range                  # in all of the project
+```
+
+One call has every direct use with its file and line. The first ten also have their line of code. `mitos uses X` is short for
+`mitos ask X --back --direct`: while you edit, a longer question is one that nobody asks. `--direct` and `--in` work alone too. `ask X --direct`
+is what X itself uses. `ask X --back --in folder` shows only what is in the folder, and is `COMPLETE` only if the whole walk is,
+because a way can leave the folder and come back.
+
+**`COMPLETE for direct uses in core/Mitos/Core`** says that no direct use from this folder is missing, and nothing about other folders
+or further steps. A file elsewhere that nobody could read does not matter then. One in the folder opens the answer, if it can use the
+name. A name whose file nobody knows counts as in each folder. An operation has no file, so it stands apart.
+
+**What counts as direct in Lean.** What a declaration uses in its type, its value or its proof, also if a tactic put it there.
+
+- A helper that Lean makes counts as the declaration that it is made for, on both sides: `f.eq_1`, `f.match_1`, `f._proof_1`, `T.rec_1`. So a proof
+  with `simp only [f]` uses `f`, and what `g._proof_1` needs is used by `g`. A `match` that two declarations share is a use of what is in it, for
+  both, and not of the declaration that it is named after.
+- A field or a constructor counts as its structure: `uses Box` has those that use `Box.size`, and `uses Box.size` only these.
+- An `example` or a `#guard` has no name. If it writes the name, the use has the name of the file. If it can use it without that, it opens the answer.
+
+**What counts as direct in Go and TypeScript.** All that you have to edit with a new signature. So all that needs the same signature counts as one:
+
+- A method, each method of an interface that it is behind, and each other method behind one of these, and so on. The answer lists them, and then
+  who calls any of them. A method of an interface that nobody calls is not listed.
+- A function, and the field, variable or parameter that it is put into, with the other functions that are put there. In TypeScript the function
+  with the parameter stands for it, so there the list can be longer than what you have to edit.
+- It stops at code outside of the repository, such as `error.Error`: that one cannot change. The answer says how many uses it has, and
+  `mitos uses error.Error` lists them.
+
+A user is there once for each function that it uses, with the first line. A function that calls it twice has one line.
+
+**Tests in Go and code for another system are not read.** If one in the folder has the word of the name, the answer is open and shows
+these lines. A word that is only in a comment does not count, and neither does one with a small letter in another folder.
+
+**Checked on 29 Dec 2026** against a Lean script on the compiled files and against `gopls references`, for 30 names each, in all of the project and
+in some folders: no use was missing in the 76 of 101 answers about
+Lean and the 61 of 112 about etcd that were `COMPLETE`. All that the open ones did not list is in tests of Go.
 
 ## Ask how services are wired
 
@@ -184,6 +227,7 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Ledger`](Mitos/Ledger.lean) | Links, holes, and who read what | If each source tells the truth about its part, each link of the code is there or under a hole (`Ledger.accounted`) |
 | [`Walk`](Mitos/Walk.lean) | A question, and what it means | `--back` is the same question from the other end (`Reach.back_iff`) |
 | [`Answer`](Mitos/Answer.lean) | The search, and the check of what it found | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`), and an answer is `COMPLETE` exactly when nothing can be missing (`complete_iff`) |
+| [`Direct`](Mitos/Direct.lean) | One step, from one part of the code | A `COMPLETE` answer for a folder has each direct use of the code from there, whatever nobody read elsewhere (`steps_of_given`) |
 | [`Search`](Mitos/Search.lean) | Why the search always finds an answer | What it finds passes the check, for each ledger and each question (`ask_isSome`) |
 | [`Views`](Mitos/Views.lean) | Ways, dead ends and rules | No known way is shorter than the one that is shown (`way_shortest`). `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
 | [`Leads`](Mitos/Leads.lean) | Whether one thing leads to another | A `NO` is one in the code (`leads_no`), and each step of a `YES` is a link that a source gave (`leads_way`) |
