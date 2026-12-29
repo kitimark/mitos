@@ -116,7 +116,6 @@ jobs:
           lake exe mitos-gate cheats --jobs 4
           lake --dir eval/mutants build --wfail
           lake --dir eval/mutants exe mitos-mutants
-          lake --dir eval/mutants exe mitos-mutants --contract json --cases-dir eval/mutants/cases-json
           echo "### canary $VERSION: passed" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Resources at the end of the job

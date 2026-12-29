@@ -100,7 +100,7 @@ The table is `gate/MitosGate/Workflow/Units.lean`. It says what each unit depend
 | Plugins (`accept`) | 6 | the plugin, its own model, the core files that they import, the judging commands |
 | Mutant suites | 5 | all of `core/`, all of `eval/mutants/` |
 | Scorecard fixtures | 3 | the fixture, the scorer and what it imports |
-| Whole checks | 6 | their folders (What must stay whole) |
+| Whole checks | 4 | their folders (What must stay whole) |
 
 The times on this page are of 279 units, when there were 5 plugins and each of 93 mutant cases was a unit.
 The mutant cases are one unit now, the suite `Prepare`, which already ran them together: they share a build
