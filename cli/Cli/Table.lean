@@ -23,6 +23,8 @@ structure Check where
   /-- The folder of the Lake package. -/
   package : String := ""
   targets : List String := []
+  /-- The commands of Lake in `run` after the first one. `package` and `targets` are for the first. -/
+  more : List Command := []
   /-- Patterns of files that it compiles though no target names them. -/
   builds : List String := []
   /-- Patterns of files that it reads as text. -/
@@ -55,12 +57,17 @@ def Table.parse (text : String) : IO Table := do
       let some run := str? x `run | throw (.userError "mitos.toml: a check has no `run`")
       let list k := (strs? x k).getD []
       -- What the command itself says is the default.
-      let own := (commandsOf run).head?
+      let commands := commandsOf run
+      let own := commands.head?
       let package := (str? x `package).map clean |>.getD ((own.map (·.dir)).getD "")
       let targets := (strs? x `targets).getD ((own.map (·.targets)).getD [])
-      return { run, when_ := (str? x `when).getD "", pr := !(x.find? `pr matches some (.boolean _ false)), package, targets, builds := list `builds, reads := list `reads, also := list `also }
+      return { run, when_ := (str? x `when).getD "", pr := !(x.find? `pr matches some (.boolean _ false)), package, targets, more := commands.drop 1, builds := list `builds, reads := list `reads, also := list `also }
     return { checks, skip := (strs? t `skip).getD [], ignore := (strs? t `ignore).getD []
              draft := t.find? `draft matches some (.boolean _ true) }
+
+/-- Each package that a check builds in, with the names of the targets. -/
+def Check.packages (c : Check) : List (String × List String) :=
+  (c.package, c.targets) :: c.more.map fun m => (m.dir, m.targets)
 
 def Table.covers (t : Table) (c : Command) : Bool :=
   (t.ignore ++ t.checks.flatMap fun k => k.run :: k.also).any fun s => (commandsOf s).contains c
