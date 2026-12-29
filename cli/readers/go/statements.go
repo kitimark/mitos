@@ -38,6 +38,7 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 				by = append(slices.Clone(by), s.name)
 			}
 			levels = append(levels, level{x, by, s.sig, x})
+			v.about[s] = by
 			v.around, v.within = by, x
 		case *ast.AssignStmt:
 			v.assignment(x.Lhs, x.Rhs)
@@ -185,6 +186,7 @@ func (v *values) ranges(x *ast.RangeStmt) {
 		}
 		arg := place("")
 		v.add(arg, body, x.Pos())
+		v.loops = append(v.loops, loop{body, v.around, x})
 		for _, s := range v.of(x.X) {
 			v.called(s, &call{args: []*spot{arg}, at: x.Pos(), done: map[*spot]bool{}})
 		}

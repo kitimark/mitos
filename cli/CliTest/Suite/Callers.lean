@@ -135,6 +135,63 @@ func passLater() { passV() }" [("passLater", "passx"), ("passLater", "passy")],
   kept "in" "handed on inside of another function" "
 func inDo(f func()) { f() }
 func inRun(f func()) { inDo(func() { f() }) }" [("inDo", "inx"), ("inDo", "iny")],
+  called "inner" "in a function without a name, that stays in a variable" "func innerRun(f func()) { g := func() { f() }; g(); defer g(); go g() }"
+    [("innerRun.func1", "innerx"), ("innerRun.func1", "innery")],
+  called "group" "in one for errgroup" "
+func groupRun(f func()) { var g errgroup.Group; for range 2 { g.Go(func() error { f(); return nil }) }; g.Wait() }",
+  called "once" "in one for sync" "
+var onceV sync.Once
+func onceRun(f func()) { onceV.Do(func() { f() }) }",
+  called "deep" "in one inside of another one" "func deepRun(f func()) { func() { g := func() { go func() { f() }() }; g() }() }"
+    [("deepRun.func2", "deepx"), ("deepRun.func3", "deepy")],
+  called "walk" "in one that calls itself" "
+func walkRun(f func()) { var g func(int); g = func(n int) { if n > 0 { f(); g(n - 1) } }; g(3) }",
+  called "swap" "in one, and two parameters that change places" "
+func swapRun(f func()) { swapTwo(f, swapz, 1) }
+func swapTwo(f, g func(), n int) { h := func() { f(); g(); if n > 0 { swapTwo(g, f, n-1) } }; h() }
+func swapz() {}" [("swapA", "swapz"), ("swapTwo", "swapy"), ("swapTwo.func1", "swapy"), ("swapTwo", "swapz")],
+  called "many" "in one, a variadic parameter" "func manyRun(fs ...func()) { for _, f := range fs { go func() { f() }(); g := func() { f() }; g() } }",
+  called "gen" "in one, generic code" "
+func genRun(f func()) { genOf(f, 1) }
+func genOf[X any](f func(), x X) { g := func() { f(); _ = x }; g() }
+func genC() { genOf(genz, \"\") }
+func genz() {}" [("genC", "genz"), ("genOf", "genz"), ("genOf", "genx")] [("genA", "genz"), ("genC", "genx")],
+  kept "beside" "called in a function without a name, by another one" "func besideRun(f func()) { g := func() { f() }; h := func() { g() }; h() }"
+    [("besideRun.func2", "besidex"), ("besideRun.func2", "besidey")],
+  -- The loop gives its body to `Items`, and that calls it.
+  kept "loop" "called in the body of a loop over a function" "
+func loopItems(yield func(int) bool) { yield(1) }
+func loopRun(f func()) { for range loopItems { f() } }" [("loopItems", "loopx"), ("loopItems", "loopy")],
+  kept "inset" "changed in a function without a name" "
+func insetRun(f func()) { g := func() { f = insetOwn }; g(); f() }
+func insetOwn() {}" [("insetA", "insetOwn"), ("insetRun", "insetOwn")],
+  kept "addr" "changed by its address" "
+func addrRun(f func()) { p := &f; g := func() { f() }; *p = addrOwn; g() }
+func addrOwn() {}" [("addrA", "addrOwn"), ("addrRun", "addrOwn")],
+  kept "infield" "called in a function without a name that is kept in a field" "
+type infieldT struct{ f func() }
+func (t *infieldT) Later() { t.f() }
+var infieldV infieldT
+func infieldRun(f func()) { g := func() { f() }; g(); infieldV.f = g }" [("infieldT.Later", "infieldx"), ("infieldT.Later", "infieldy")],
+  kept "inpass" "called in one that another function keeps" "
+var inpassV func()
+func inpassKeep(f func()) { inpassV = f }
+func inpassRun(f func()) { inpassKeep(func() { f() }) }
+func inpassLater() { inpassV() }" [("inpassLater", "inpassx"), ("inpassLater", "inpassy")],
+  kept "inchan" "called in one that is sent" "
+var inchanC = make(chan func())
+func inchanRun(f func()) { inchanC <- func() { f() } }
+func inchanLater() { (<-inchanC)() }" [("inchanLater", "inchanx"), ("inchanLater", "inchany")],
+  kept "inlist" "called in one that is given back in a slice" "
+func inlistRun(f func()) []func() { fs := []func(){func() { f() }}; return fs }
+func inlistLater() { inlistRun(inlistx)[0]() }" [("inlistLater", "inlistx")],
+  kept "inmethod" "called in one whose method is kept" "
+type inmethodF func()
+func (f inmethodF) Serve() { f() }
+var inmethodV func()
+func inmethodRun(f func()) { inmethodV = inmethodF(func() { f() }).Serve }
+func inmethodLater() { inmethodV() }" [("inmethodLater", "inmethodx"), ("inmethodF.Serve", "inmethody")],
+  kept "inlib" "called in one that is given to another library" "func inlibRun(f func()) { time.AfterFunc(1, func() { f() }) }",
   kept "set" "changed before it is called" "
 func setRun(f func()) { if f == nil { f = setOwn }; f() }
 func setOwn() {}" [("setA", "setOwn"), ("setRun", "setOwn")],
@@ -154,6 +211,8 @@ func implRun(f func()) { f(); var k Keeper = &implT{}; k.Keep(f) }" [("implT.Lat
 private def v (name : String) := "code:v." ++ name
 private def one := "package v\n\nfunc Run(f func()) { f() }\nfunc A() { Run(x) }\nfunc B() { Run(y) }\nfunc x() {}\nfunc y() {}\n"
 private def mod := ("go.mod", "module example.test/v\n\ngo 1.24\n")
+private def withSync := [("go.mod", "module example.test/v\n\ngo 1.26.0\n\nrequire golang.org/x/sync v0.25.0\n"),
+  ("go.sum", "golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\ngolang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=\n")]
 private def ask (args : List String) := ["ask", "--use", "grpc"] ++ args
 
 /-- All that a person or a program is shown. The second point of `Run` is in none of it. -/
@@ -163,7 +222,7 @@ private def shown (p : Project) (args : List String) (code : UInt32 := 0) : Chec
 def callers : Suite where
   name := "Callers"
   run c := do
-    let p ← c.project "callers" [mod, ("v.go", "package v\n\nimport \"time\"\n" ++ "\n".intercalate (cases.map (·.code)))]
+    let p ← c.project "callers" (withSync ++ [("v.go", "package v\n\nimport (\n\t\"golang.org/x/sync/errgroup\"\n\t\"sync\"\n\t\"time\"\n)\n" ++ "\n".intercalate (cases.map (·.code)))])
     for k in cases do
       p.case k.says do
         for a in ((k.yes ++ k.no).map (·.1)).eraseDups do
