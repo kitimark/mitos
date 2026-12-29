@@ -35,6 +35,15 @@ def runs : Suite where
       let r ← p.run ["run", "bash same.sh"]; r.code? 1; r.silent "PASSED"
       expectEq "the real index is as it was" (← p.git #["diff", "--name-only"]) "same.sh\n"
       expectEq "nothing is left next to it" ((← (p.dir / ".git").readDir).toList.map (·.fileName) |>.filter (·.startsWith "index")) ["index"]
+    case_ p "a file that is not in Git leaves nothing there" do
+      p.write "mine.txt" "nobody has to know this\n"
+      let objects := do return (← must p.dir "find" #[".git/objects", "-type", "f"])
+      let old ← objects
+      (← p.run ["run", "grep -q nobody mine.txt"]).code? 0
+      (← p.run ["run", "grep -q nobody mine.txt"]).says ["(before, on these files"]
+      expectEq "Git keeps no copy of it" (← objects) old
+      p.write "mine.txt" "changed\n"
+      let r ← p.run ["run", "grep -q nobody mine.txt"]; r.code? 1; r.silent "PASSED"
     case_ p "a command of two lines is no pass of the first one" do
       (← p.run ["run", "./bad.sh\ntrue"]).code? 0
       let r ← p.run ["run", "./bad.sh"]; r.code? 1; r.silent "PASSED"

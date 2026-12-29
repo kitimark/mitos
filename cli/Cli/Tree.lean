@@ -25,12 +25,25 @@ private def withIndex {α : Type} (real : String) (act : String → IO α) : IO 
     if ← System.FilePath.pathExists real then discard <| sh "cp" #["-p", real, index]
     act index
 
-/-- The tree of the working copy, new files included, and of each submodule that is there. The real index is not touched. -/
+/-- Give `act` what Git needs to find the objects of the repository and to write new ones into a folder that is deleted
+afterwards. To name a file Git makes an object with all of its text. In the repository it would stay there after the file is
+gone, also for a file that nobody wanted in Git. -/
+private def withObjects {α : Type} (root : String) (act : Array (String × Option String) → IO α) : IO α := do
+  let real := (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "objects"] root).trimAscii.copy
+  -- Git separates the folders with a colon, so one whose name has a colon needs quotes.
+  let quoted := "\"" ++ (real.replace "\\" "\\\\").replace "\"" "\\\"" ++ "\""
+  let others := ((← IO.getEnv "GIT_ALTERNATE_OBJECT_DIRECTORIES").map (":" ++ ·)).getD ""
+  IO.FS.withTempDir fun tmp =>
+    act #[("GIT_OBJECT_DIRECTORY", some tmp.toString), ("GIT_ALTERNATE_OBJECT_DIRECTORIES", some (quoted ++ others))]
+
+/-- The tree of the working copy, new files included, and of each submodule that is there. The real index is not touched, and
+the repository gets no new object. -/
 partial def treeOf (root : String) : IO String := do
   let real := (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "index"] root).trimAscii.copy
-  let (tree, modules) ← withIndex real fun index => do
-    let env := #[("GIT_INDEX_FILE", some index)]
-    discard <| sh "git" #["add", "-A"] root env
+  let (tree, modules) ← withObjects root fun objects => withIndex real fun index => do
+    let env := objects.push ("GIT_INDEX_FILE", some index)
+    -- The objects are deleted right after, so Git need not make them small.
+    discard <| sh "git" #["-c", "core.looseCompression=0", "add", "-A"] root env
     let tree := (← sh "git" #["write-tree"] root env).trimAscii.copy
     -- Of a submodule the tree has only the commit.
     let modules := ((← sh "git" #["ls-files", "-s", "-z"] root env).splitOn "\x00").filterMap fun l =>
