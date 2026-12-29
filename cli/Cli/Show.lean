@@ -44,6 +44,8 @@ structure Reply where
   reached : Nat
   needs : List Need
   stuck : List String
+  /-- Changed Lean files that some check reads as text and none compiles. -/
+  onlyRead : List String
   told : List (String × Spot)
   /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
   uses : Nat × Nat × Option String
@@ -57,21 +59,22 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := 
   let ofKind (k : String) := (states.filter (·.point == k)).map (·.name)
   let hops := a.hops
   let back := hops.foldl (init := (∅ : Std.HashMap State (List State))) fun m (s, _, t) => m.insert t (s :: m.getD t [])
-  -- All that leads to a check.
-  let before (check : State) : Std.HashSet State := Id.run do
+  -- These states, and all that leads to them.
+  let before (ends : List State) : Std.HashSet State := Id.run do
     let mut seen : Std.HashSet State := {}
-    let mut todo := [check]
+    let mut todo := ends
     for _ in [0:states.length + 1] do
-      let new := unique ((todo.flatMap (back.getD · [])).filter (!seen.contains ·))
+      let new := unique (todo.filter (!seen.contains ·))
       if new.isEmpty then break
       seen := seen.insertMany new
-      todo := new
+      todo := new.flatMap (back.getD · [])
     return seen
+  let compiled := before ((hops.filter fun (_, l, t) => t.point == "check" && l.rel == "builds").map (·.1))
   let needs := (states.filter (·.point == "check")).map fun check =>
     let run := check.name
     let row := (f.table.checks.find? (·.run == run)).getD { run }
     let home := row.package
-    let leading := before check
+    let leading := before [check]
     -- The nearest to the change first.
     let files := (states.filter fun s => s.point == "file" && leading.contains s && !changed.contains s.name).map (·.name)
     let (own, other) := files.partition (home != "" && below home ·)
@@ -86,10 +89,12 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := 
       roots := unique ((into.filter (·.2.1.rel == "builds")).map (·.1)) }
   let files := ofKind "file"
   let others := files.filter (!changed.contains ·)
+  let stuck := unique ((a.stuck fun s => s.point != "check").map (·.name))
   return { complete := a.complete, doubts := unique (a.holes.map (·.why)), given := givenOf a
            changed := f.changed.length, skipped := f.skipped, reached := files.length, needs
            -- Files that a check may read come before those that only import one.
-           stuck := unique ((a.stuck fun s => s.point != "check").map (·.name))
+           stuck, onlyRead := f.changed.filter fun x => x.endsWith ".lean" && (x.splitOn "/").getLast? != some "lakefile.lean" &&
+             !stuck.contains x && !compiled.contains ⟨"changed", x⟩
            told := f.told
            uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
            first := u.first }
@@ -220,8 +225,9 @@ def Reply.verdict (r : Reply) (limit : Nat) : List String :=
     cut limit (r.doubts.map ("  ? " ++ ·))
 
 def Reply.unchecked (r : Reply) (limit : Nat) : List String :=
-  if r.stuck.isEmpty then [] else
-    s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" :: cut limit (r.stuck.map ("  ! " ++ ·))
+  let part (title : String) (fs : List String) := if fs.isEmpty then [] else title :: cut limit (fs.map ("  ! " ++ ·))
+  part s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" r.stuck ++
+    part s!"CHECKS ONLY READ {many r.onlyRead.length "Lean file"}, and none compiles it, so an error in it is not found:" r.onlyRead
 
 /-- The verdict comes first. -/
 def Reply.text (r : Reply) (limit : Nat) : String :=
@@ -257,6 +263,7 @@ def Reply.json (r : Reply) : Lean.Json := .mkObj [
   ("changed", r.changed), ("skipped", r.skipped), ("importing_files", r.reached),
   ("uses_not_known_because", (r.uses.2.2.map Lean.Json.str).getD .null),
   ("no_check", .arr (r.stuck.map Lean.Json.str).toArray),
+  ("only_read", .arr (r.onlyRead.map Lean.Json.str).toArray),
   ("documents", .arr (r.told.map fun (f, s) => .mkObj [("names", f), ("at", s.text)]).toArray),
   ("checks", .arr (r.needs.map fun n => .mkObj [("run", n.run), ("when", n.when_), ("on_pull_request", n.pr), ("passed", n.passed),
     ("uses", .arr (n.using_.map Lean.Json.str).toArray), ("may_use", .arr (n.unsure.map Lean.Json.str).toArray),
