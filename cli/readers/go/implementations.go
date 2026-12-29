@@ -4,11 +4,13 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 // candidate is a type with all of its methods, and with those of a pointer to it.
 type candidate struct {
-	t   *types.Named
+	t   types.Type
 	set *types.MethodSet
 }
 
@@ -19,6 +21,7 @@ func (r *reader) having() map[string][]candidate {
 		return r.types
 	}
 	r.types = map[string][]candidate{}
+	seen := typeutil.Map{}
 	for _, p := range r.pkgs {
 		for _, o := range p.TypesInfo.Defs {
 			if t, ok := o.(*types.TypeName); ok && !t.IsAlias() {
@@ -27,11 +30,26 @@ func (r *reader) having() map[string][]candidate {
 				}
 			}
 		}
+		// A struct type without a name has the methods of what it embeds: `struct{ Reader; Writer }{r, w}`.
+		for _, tv := range p.TypesInfo.Types {
+			t := types.Unalias(tv.Type)
+			if p, ok := t.(*types.Pointer); ok {
+				t = types.Unalias(p.Elem())
+			}
+			if st, ok := t.(*types.Struct); ok && seen.Set(st, true) == nil {
+				for f := range st.Fields() {
+					if f.Embedded() {
+						r.hasMethods(st)
+						break
+					}
+				}
+			}
+		}
 	}
 	return r.types
 }
 
-func (r *reader) hasMethods(n *types.Named) {
+func (r *reader) hasMethods(n types.Type) {
 	c := candidate{n, types.NewMethodSet(types.NewPointer(n))}
 	for m := range c.set.Methods() {
 		id := types.Id(m.Obj().Pkg(), m.Obj().Name())

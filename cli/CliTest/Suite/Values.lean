@@ -260,7 +260,29 @@ func inSwitch() {}" },
 type Again struct{ f func() }
 var theAgain Again
 func again() { theAgain.f = func() { again() } }
-func (a Again) Run() { a.f() }" }]
+func (a Again) Run() { a.f() }" },
+  { says := "a struct type without a name that has the methods of what it embeds", caller := "stores", called := ["getter.Get", "putter.Put"], code := "
+type Store interface { Get(); Put() }
+type getter struct{}
+func (getter) Get() {}
+type putter struct{}
+func (*putter) Put() {}
+func giveStore() { stores(&struct { getter; *putter }{}) }
+func stores(s Store) { s.Get(); s.Put() }" },
+  { says := "a method of a constraint that names types", caller := "measure", called := ["Meters.Size", "Feet.Size"], never := ["Text.Size"], code := "
+type Meters int
+func (Meters) Size() {}
+type Feet int
+func (Feet) Size() {}
+type Text string
+func (Text) Size() {}
+func measures() { measure(Meters(1)) }
+func measure[T interface { ~int; Size() }](n T) { n.Size() }" },
+  { says := "a method of a constraint for a pointer to another parameter", caller := "loads", called := ["Conf.Set"], code := "
+type Conf struct{}
+func (*Conf) Set() {}
+func loadConf() { loads[Conf]() }
+func loads[T any, P interface { *T; Set() }]() { P(new(T)).Set() }" }]
 
 private def imports := ["maps", "net", "net/http", "slices", "sort", "sync", "sync/atomic", "syscall"]
 
