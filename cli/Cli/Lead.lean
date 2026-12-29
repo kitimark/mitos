@@ -1,5 +1,6 @@
 module
 
+public import Cli.Apart
 public import Cli.Code
 public import Mitos.Leads
 
@@ -20,6 +21,8 @@ structure Led where
   back : Bool
   /-- What a `NO` is not about. -/
   limit : Option String
+  /-- What is general on the way, or nothing. -/
+  through : String := ""
 
 /-- The holes that can have a link of a name that fits a pattern and that nobody listed. -/
 def Wired.more (w : Wired) (asked : String) (q : Query) : List Hole := if asked.contains '*' then w.unlisted q else []
@@ -47,7 +50,8 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
   let r : Leads := match r with | .way t steps => .way (shownState t) (steps.map fun (s, l) => (shownState s, l)) | r => r
-  return { asked := whole asked A, goal := whole goal B, result := r, start := shownState start, back, limit := w.config.notFollowed }
+  return { asked := whole asked A, goal := whole goal B, result := r, start := shownState start, back, limit := w.config.notFollowed
+           through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
 def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result with
   | .way _ steps => codeOf root w.spans (steps.map (·.2.place.path))
@@ -61,6 +65,7 @@ def Led.text (l : Led) (c : Code) (limit : Nat) : String :=
   let backwards := if l.back then "backwards " else ""
   "\n".intercalate <| match l.result with
     | .way t steps => s!"YES: {l.start.point} {l.start.name} leads to {t.point} {t.name} in {many steps.length "step"}{if l.back then ", backwards" else ""}." ::
+        (if l.through == "" then [] else [s!"This way goes through {l.through}."]) ++
         steps.map fun (s, k) => s!"  {s.name}  {k.place.text}" ++ (c.line k.place).elim "" ("\n      " ++ ·)
     | .no given => ["NO" ++ givenText (unique (given.flatMap (·.who))), s!"No link leads {backwards}from {l.asked} to {l.goal}, however far."] ++ l.limit.toList
     | .unknown near far => s!"OPEN: no way {backwards}from {l.asked} to {l.goal} is known, and there can be one." ::
@@ -70,7 +75,7 @@ def Led.json (l : Led) : Lean.Json :=
   let s (s : State) : Lean.Json := .mkObj [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr ((unique xs).map Lean.Json.str).toArray
   .mkObj <| ("complete", l.exit == 0) :: match l.result with
-    | .way t steps => [("leads", "yes"), ("start", s l.start), ("end", s t),
+    | .way t steps => [("leads", "yes"), ("through", if l.through == "" then .null else l.through), ("start", s l.start), ("end", s t),
         ("way", .arr (steps.map fun (u, k) => .mkObj [("rel", k.rel), ("to", s u), ("at", k.at_)]).toArray)]
     | .no given => [("leads", "no"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limit.toList)]
     | .unknown near far => [("leads", "unknown"), ("open_because", strs ((near ++ far).map (·.why)))]

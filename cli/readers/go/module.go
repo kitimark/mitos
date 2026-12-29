@@ -39,6 +39,8 @@ type reader struct {
 	sent   map[ast.Node][]line    // what a function without a name sends with Connect, or a method that is kept
 	stored map[string]bool        // functions that are named and not called, in any module
 	types  map[string][]candidate // see having
+	// names that an interceptor leads to, in any module
+	general set
 }
 
 // literal is a function without a name, or the body of a loop over a function.

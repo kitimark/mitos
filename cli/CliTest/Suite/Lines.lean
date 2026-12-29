@@ -63,6 +63,9 @@ def lines : Suite where
       group name do r.code? 1; r.says ["the reader go failed", why]
     bad "a flag as a text" "Bool" [("group", "g"), ("words", .arr #["f"]), ("loosely", "true")]
     bad "a hole with two starts" "both `from` and `from-among`" [("unit", "u"), ("rel", "uses"), ("hole", "why"), ("from", "p.main"), ("from-among", "g")]
+    complete "a list of names apart" (← ask c "apart" (line [("apart", "why"), ("names", .arr #["p.f"])] :: base))
+    bad "a list apart with a unit" "a line is a list apart and has `unit`" [("apart", "why"), ("names", .arr #["p.f"]), ("unit", "u")]
+    bad "a list apart without names" "a list apart has no names" [("apart", "why")]
     -- A call that can be missing.
     let lost (name : String) (more : List (String × Lean.Json)) := ask c name (line (("unit", "u") :: ("call", true) :: more) :: base) (some (reads "ext" ["publishes"]))
     opened "a lost call by the end of its name" (← lost "end" [("hole", "cannot follow it"), ("to", "bus.Publish")]) "cannot follow it"

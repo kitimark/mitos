@@ -52,6 +52,9 @@ structure Walked where
   stuck : List State
   /-- What a reader says of the start, if the answer is complete. -/
   note : Option String := none
+  /-- See `Apart`. -/
+  why : State → Option String := fun _ => none
+  main : List String := []
   /-- An answer can show only what is in one folder. It is complete only if all of the walk is, because a way can leave the
   folder and come back. -/
   folder : String := ""
@@ -68,12 +71,15 @@ def givenText (who : List String) : String := if who.isEmpty then "." else s!", 
 def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
   if back && complete then w.read.findSome? (·.notes[s.name]?) else none
 
+def Wired.why (w : Wired) (s : State) : Option String := w.read.findSome? (·.apart[s.name]?)
+
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   let some a := ask w.graph (w.query back) (w.config.begin [start]) | throw (.userError "the search did not pass its check")
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
   -- A project can have half a million holes, so they are looked through once.
   let holes := a.holes
   return { start, back, answer := a.seen holes, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (holes.map (·.why)), given := givenOf a
-           stuck := a.stuck fun s => must.contains s.point, note := w.note start back holes.isEmpty }
+           stuck := a.stuck fun s => must.contains s.point, note := w.note start back holes.isEmpty
+           why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
 
 end Cli

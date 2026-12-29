@@ -106,13 +106,34 @@ func (r *reader) service(p *packages.Package, l *ast.CompositeLit) *service {
 				continue
 			}
 			op := name + "/" + m
-			s.ops[op] = r.called(function(p.TypesInfo, mf["Handler"]), s.handler)
+			h := function(p.TypesInfo, mf["Handler"])
+			r.intercepted(h)
+			s.ops[op] = r.called(h, s.handler)
 			if s.ops[op] == nil {
 				r.hole("serves", "", op, r.at(e.Pos())+" does not show which method serves "+op)
 			}
 		}
 	}
 	return s
+}
+
+// throughInterceptor says why the names of `intercepted` are told apart.
+const throughInterceptor = "an interceptor of gRPC, which can get the handler of each service, also of another server"
+
+// intercepted notes what leads from an interceptor to a generated handler. gRPC gives the interceptor of a server the handlers
+// of that server. It is not read, so here an interceptor can get each one. Whoever registers the service has another way to
+// them, which names the handler itself: for one call that is the function around the one that the interceptor gets, and for a
+// stream it is the function in the description.
+func (r *reader) intercepted(h *types.Func) {
+	r.general[grpc+".StreamDesc.Handler"] = true
+	if b, ok := r.bodies[h]; ok {
+		ast.Inspect(b.decl, func(x ast.Node) bool {
+			if l, ok := x.(*ast.FuncLit); ok {
+				r.general[r.lits[l].name] = true
+			}
+			return true
+		})
+	}
 }
 
 // called finds the method of the server interface that a generated handler calls.

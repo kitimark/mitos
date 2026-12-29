@@ -78,6 +78,8 @@ structure Found where
   also : Std.HashMap String (List String) := {}
   /-- What a reader says of a name. An answer about who uses it has this line, if it is complete. -/
   notes : Std.HashMap String String := {}
+  /-- Names that only something general leads to, and what that is. -/
+  apart : Std.HashMap String String := {}
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
   groups : Std.HashMap String Group := {}

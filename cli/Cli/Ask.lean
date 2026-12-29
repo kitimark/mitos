@@ -1,5 +1,6 @@
 module
 
+public import Cli.Apart
 public import Cli.Code
 
 public section
@@ -43,6 +44,7 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
   let rest := (unique (rest.map whole)).filter (· != start)
   let size := s!"{start.point} {start.name} " ++ (if w.back then "is reached by " else "reaches ") ++
     (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ (if w.folder == "" then "." else s!" in {w.folder}.")
+  let apart := (w.apart shown).toList.map fun (why, ss) => s!"{count ss} of these only through {why}."
   let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n then [s!"  … and {xs.length - n} more (--all)"] else []
   let seen (h : Hop) := s!"{h.after.name}  {h.link.at_}"
   -- The ways to what is shown have most of their steps in common, so they are printed as one tree.
@@ -96,14 +98,17 @@ def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :
     | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer. This is not proved:" ::
         cut (min limit 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
-  "\n".intercalate <| head :: w.note.toList ++ cut limit ((if all then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ code.head start.name ++ size :: stuck ++
+  "\n".intercalate <| head :: w.note.toList ++ cut limit ((if all then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ code.head start.name ++ size :: apart ++ stuck ++
     tree (nodes.size + 1) "  " start ++ further ++ list ++ text
 
 def Walked.json (w : Walked) : Lean.Json :=
   let s (s : State) : Lean.Json := .mkObj [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
   .mkObj [("complete", w.answer.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
-    ("start", s w.start), ("back", w.back), ("dead_ends", .arr (w.stuck.map s).toArray),
+    ("start", s w.start), ("back", w.back),
+    ("apart", match w.apart (w.reached.filter (w.main.contains ·.point)) with
+      | none => .null
+      | some (why, ss) => .mkObj [("through", why), ("names", .arr (ss.map s).toArray)]), ("dead_ends", .arr (w.stuck.map s).toArray),
     ("reached", .arr (w.reached.map s).toArray),
     ("hops", .arr (w.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_)]).toArray)]
 
