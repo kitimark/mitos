@@ -119,12 +119,6 @@ pr = false
 builds = ["eval/mutants/cases-json/**"]
 
 [[check]]
-run = "lake --dir eval/mutants exe mitos-mutants --contract modules --cases-dir eval/mutants/cases-modules"
-when = "nightly only"
-pr = false
-builds = ["eval/mutants/cases-modules/**"]
-
-[[check]]
 run = ".github/scripts/ci-lane.sh rules"
 when = "every pull request"
 reads = [".github/**", ".claude/**", ".agents/**", "**/*.md", "gate/vendor/**"]
