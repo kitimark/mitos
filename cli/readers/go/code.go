@@ -48,7 +48,14 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 		switch x := x.(type) {
 		case *ast.Ident:
 			o := p.TypesInfo.Uses[x]
-			if o == nil || o == owner || shapes[x] {
+			if o == nil || shapes[x] {
+				return true
+			}
+			// What a function without a name keeps of the one around it is a link like any other. See keep.
+			if o == owner && from == r.name(o) {
+				if !called[x] {
+					r.stored[from] = true
+				}
 				return true
 			}
 			switch v := o.(type) {

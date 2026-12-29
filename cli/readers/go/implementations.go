@@ -55,6 +55,7 @@ func (r *reader) implementations(v *values) {
 			if impl := method(c.t, c.set, it, m); impl != nil && impl.Origin() != m {
 				r.emit(line{Rel: "can-be", From: r.name(m), To: r.name(impl), At: r.at(impl.Pos())})
 				v.methods(m, impl)
+				v.embedded(c.set.Lookup(m.Pkg(), m.Name()))
 				v.impls[m] = append(v.impls[m], impl.Origin())
 				r.led[m] = r.led[m] || v.lib.here(impl.Origin())
 				// A struct can have the method from an interface that is embedded in it.

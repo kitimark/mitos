@@ -54,6 +54,8 @@ type values struct {
 	outside map[*spot]bool
 	others  map[*types.Named]bool // types of functions outside of the repository whose values are kept in an interface
 	made    map[*ast.CompositeLit]*spot
+	unknown map[ast.Expr]*spot        // see unfollowed
+	shapes  typeutil.Map              // see shape
 	lost    *spot                     // what code that does not compile can put into a place, if there is such code
 	full    map[*types.TypeParam]bool // type parameters that are a function somewhere
 	params  map[*spot]*spot           // the named function or the method that a parameter belongs to
@@ -91,7 +93,7 @@ func (r *reader) functions() {
 		lits: map[*ast.FuncLit]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
 		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]bool{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
 		made: map[*ast.CompositeLit]*spot{}, full: map[*types.TypeParam]bool{}}
-	v.params, v.written = map[*spot]*spot{}, map[*spot]bool{}
+	v.params, v.written, v.unknown = map[*spot]*spot{}, map[*spot]bool{}, map[ast.Expr]*spot{}
 	v.clients, v.impls = map[ast.Expr]*spot{}, map[*types.Func][]*types.Func{}
 	v.broken, _ = r.brokenHere()
 	if len(v.broken) > 0 {

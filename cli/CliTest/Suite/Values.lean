@@ -210,7 +210,57 @@ func controlled(uintptr) {}" },
   { says := "a method that a struct has from an interface inside of it", caller := "actOn", called := ["Impl.Act"], code := "
 type Acting interface{ Act() }
 type Wrapping struct{ Actor }
-func actOn(a Acting) { a.Act() }" }]
+func actOn(a Acting) { a.Act() }" },
+  { says := "a method of a function that a struct embeds", caller := "Coat.Go", called := ["Hand.Serve", "greeted"], code := "
+type Hand func()
+func (h Hand) Serve() { h() }
+type Coat struct{ *Middle }
+type Middle struct{ Hand }
+func NewCoat() Coat { return Coat{&Middle{Hand(greeted)}} }
+func (i Coat) Go() { i.Serve() }
+func greeted() {}" },
+  { says := "the same through an interface", caller := "hands", called := ["Fist.Knock", "knocked"], code := "
+type Fist func()
+func (f Fist) Knock() { f() }
+type Glove struct{ Fist }
+type Knocker interface{ Knock() }
+func giveGlove() { hands(Glove{knocked}) }
+func hands(k Knocker) { k.Knock() }
+func knocked() {}" },
+  { says := "the same as a method with its receiver as an argument", caller := "express", called := ["Paw.Wave", "waved"], code := "
+type Paw func()
+func (p Paw) Wave() { p() }
+type Cat struct{ Paw }
+func NewCat() Cat { return Cat{waved} }
+func express(c Cat) { f := Cat.Wave; f(c) }
+func waved() {}" },
+  { says := "the same in the standard library", caller := "listens", called := ["paged"], code := "
+type Page struct{ http.HandlerFunc }
+func NewPage() Page { return Page{paged} }
+func listens(p Page) { http.Handle(\"/\", p) }
+func paged(http.ResponseWriter, *http.Request) {}" },
+  { says := "new of a value", caller := "Ptr.Run", called := ["pointed"], code := "
+type Ptr struct{ p *func() }
+func NewPtr() Ptr { return Ptr{new(pointed)} }
+func (p Ptr) Run() { (*p.p)() }
+func pointed() {}" },
+  { says := "a function in a panic", caller := "catches", called := ["thrown"], code := "
+func throws() { defer catches(); panic(thrown) }
+func catches() { recover().(func())() }
+func thrown() {}" },
+  { says := "a struct type without a name in an interface", caller := "unpacks", called := ["packed"], code := "
+func packs() any { return []*struct{ pack func() }{{packed}} }
+func unpacks(x any) { x.([]*struct{ pack func() })[0].pack() }
+func packed() {}" },
+  { says := "the same in a type switch", caller := "switches", called := ["inSwitch"], code := "
+func switchable() any { return struct{ in struct{ sw func() } }{struct{ sw func() }{inSwitch}} }
+func switches(x any) { switch y := x.(type) { case struct{ in struct{ sw func() } }: y.in.sw() } }
+func inSwitch() {}" },
+  { says := "a kept function that starts the one around it again", caller := "Again.Run", called := ["again"], code := "
+type Again struct{ f func() }
+var theAgain Again
+func again() { theAgain.f = func() { again() } }
+func (a Again) Run() { a.f() }" }]
 
 private def imports := ["maps", "net", "net/http", "slices", "sort", "sync", "sync/atomic", "syscall"]
 
@@ -223,7 +273,7 @@ private def ask (name : String) (back : Bool := false) : List String :=
 def values : Suite where
   name := "Values"
   run c := do
-    let p ← c.project "values" [("go.mod", "module example.test/v\n\ngo 1.24\n"), ("v.go", goFile imports (cases.map (·.code)))]
+    let p ← c.project "values" [("go.mod", "module example.test/v\n\ngo 1.26.0\n"), ("v.go", goFile imports (cases.map (·.code)))]
     for k in cases do
       p.case k.says do
         let j ← p.answer 0 (ask k.caller)
@@ -242,12 +292,14 @@ type Cast struct{ f func() }
 func cast(p unsafe.Pointer) *Cast { return (*Cast)(p) }
 func (c *Cast) Run() { c.f() }
 func onlyCalled() {}
-func calls() { onlyCalled() }"])
+func calls() { onlyCalled() }
+func keepsItself(chan bool) { Reflected(keepsItself) }"])
       openFor (← p.answer 3 (ask "Reflected")) "hole.go:8 calls a function through reflection"
       openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 makes a function of an unsafe pointer"
       openFor (← p.answer 3 (ask "Cast.Run")) "hole.go:11 makes a struct of an unsafe pointer"
       openFor (← p.answer 3 (ask "field" true)) "through reflection"
       openFor (← p.answer 3 (ask "T.Value" true)) "through reflection"
+      openFor (← p.answer 3 (ask "keepsItself" true)) "through reflection"
       reaches (← p.answer 0 (ask "onlyCalled" true)) "code:v.calls"
       reaches (← p.answer 0 (ask "B.Run")) "code:v.field"
 
