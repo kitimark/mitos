@@ -140,8 +140,8 @@ A place that you know of and cannot make a hole of is a limit. Write it where a 
 it. Today these are:
 
 - **Go:** when a library calls what it was given, such as a handler. A library that looks for an interface of another library. What the
-  library of protobuf does with a message. A method that is called by a name through `reflect`, tests, and code for another system. What Go runs
-  before `main`: an `init` and the variables of each package ([#1862](https://github.com/kitimark/mitos/issues/1862)).
+  library of protobuf does with a message. A method that is called by a name through `reflect`, a function that
+  `reflect.Value.Set` puts into a variable or a field, tests, and code for another system. What Go runs before `main`: an `init` and the variables of each package ([#1862](https://github.com/kitimark/mitos/issues/1862)).
 - **TypeScript:** what the language calls without a name, such as `toString` or an iterator. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
