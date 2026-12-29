@@ -242,7 +242,7 @@ right. The lakefile is not checked further than the file that the program is mad
 | Which file imports which | Lean (`lean --deps-json`), with no build | The answer is open |
 | What a build starts from | Lake's parser. A `lakefile.lean` is translated by `lake`, which runs it | The answer is open |
 | When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
-| Which scripts CI runs, and which files they name | A search of each `run:` step and of the scripts that it names, one after the other | A command whose name is in a variable, or a script that the table lacks, opens the answer |
+| Which scripts CI runs, and which files they name | A search of each `run:` step and of the scripts that it names, one after the other | A command whose name is in a variable, a script that the table lacks, or a text in the shell that has no end here opens the answer |
 | What changed | Git | Error |
 | Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
 | Which Lean declaration uses which | The compiled files and the index of Lean, by [the reader for Lean](readers/lean/Main.lean) | The answer is open |
@@ -278,6 +278,7 @@ And of `mitos checks` and `mitos run`, on the functions that they run:
 | [`Built`](Cli/Built.lean) | A build has each file that one of its targets names, also through others, or the answer is open (`buildOf_roots`). Each package that is required by path is looked at (`closure_all`) |
 | [`Accounted`](Cli/Accounted.lean) | What the readers found gets into the ledger, or an answer is open (`Read.accounted`). `Read.Honest` says what the readers have to get right. An import counts for each file that it can mean (`resolver_near`) |
 | [`Run/Truth`](Cli/Run/Truth.lean) | `PASSED` is said only if each check that was asked for ended with 0 on exactly these files, whatever calls, edits and killed processes came before (`passed_true`). That the name of the files tells two states apart is not proved |
+| [`Lex`](Cli/Lex.lean) | The signs of a shell script together are its text, so none is lost, whatever the rules say (`lex_raw`) |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
