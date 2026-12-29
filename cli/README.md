@@ -282,6 +282,12 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Extension/Basic`](Mitos/Extension/Basic.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
 | [`Extension`](Mitos/Extension.lean) | How `mitos` talks to the program of an extension | Nothing |
 
+And of `mitos checks` and `mitos run`, on the functions that they run:
+
+| File | What is proved |
+|---|---|
+| [`Kept`](Cli/Kept.lean) | A build is left out only if one that is run says as much (`Reply.plan_covers`). In a `COMPLETE` answer each check that a change can reach is run or has such a stand-in (`reply_all`), if the ledger has all links. Who uses what changed never takes a check away (`reply_uses`) |
+
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
 
