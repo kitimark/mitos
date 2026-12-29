@@ -1,0 +1,20 @@
+== a.go
+package main
+
+import (
+	"strings"
+
+	"go.yaml.in/yaml/v2"
+)
+
+type In struct{ A int }
+
+func (*In) UnmarshalYAML(u func(any) error) error { target(); return nil }
+func target()                                     { println("HIT") }
+func fill(dec func(any) error)                    { dec(&In{}) }
+func start()                                      { fill(yaml.NewDecoder(strings.NewReader("a: 1")).Decode) }
+func main()                                       { start() }
+== case
+form: a value given to a function value of a library
+true: yes
+note: needs go.yaml.in/yaml/v2 v2.4.5. With encoding/json in its place the answer is right

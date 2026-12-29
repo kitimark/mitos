@@ -1,0 +1,189 @@
+[
+ {
+  "ask": "ask config.LoadFile --to discovery/file.SDConfig.UnmarshalYAML",
+  "truth": "YES, run",
+  "has": [
+   "config.Load",
+   "config.Config.UnmarshalYAML",
+   "config.ScrapeConfig.UnmarshalYAML",
+   "discovery.UnmarshalYAMLWithInlineConfigs"
+  ],
+  "lacks": [],
+  "note": "GAP bug 1: says NO"
+ },
+ {
+  "ask": "ask discovery/file.SDConfig.UnmarshalYAML --back --all",
+  "truth": "run",
+  "has": [
+   "discovery.UnmarshalYAMLWithInlineConfigs",
+   "config.ScrapeConfig.UnmarshalYAML",
+   "config.Config.UnmarshalYAML",
+   "config.Load",
+   "config.LoadFile",
+   "cmd/prometheus.reloadConfig",
+   "cmd/prometheus.main"
+  ],
+  "lacks": [],
+  "note": "GAP bug 1: COMPLETE and empty, all 7 missing"
+ },
+ {
+  "ask": "ask config.Config.UnmarshalYAML --to config.ScrapeConfig.UnmarshalYAML",
+  "truth": "YES, run",
+  "has": [],
+  "lacks": [],
+  "note": "GAP bug 2: says NO"
+ },
+ {
+  "ask": "ask rules.DefaultEvalIterationFunc --to promql.funcRate",
+  "truth": "YES, run",
+  "has": [
+   "rules.Group.Eval",
+   "rules.EngineQueryFunc.func1",
+   "promql.query.Exec",
+   "promql.Engine.exec",
+   "promql.evaluator.eval"
+  ],
+  "lacks": [],
+  "note": "right"
+ },
+ {
+  "ask": "ask web.Handler.Run --to promql.vectorByValueHeap.Less",
+  "truth": "YES, run",
+  "has": [
+   "web/api/v1.API.Register",
+   "web/api/v1.API.query",
+   "promql.evaluator.aggregationK"
+  ],
+  "lacks": [],
+  "note": "right"
+ },
+ {
+  "ask": "ask web/api/v1.API.snapshot --to tsdb/index.Writer.AddSeries",
+  "truth": "YES, run",
+  "has": [
+   "cmd/prometheus.readyStorage.Snapshot",
+   "tsdb.DB.Snapshot",
+   "tsdb.LeveledCompactor.write"
+  ],
+  "lacks": [],
+  "note": "right"
+ },
+ {
+  "ask": "ask tracing.buildTracerProvider --back --all",
+  "truth": "code and run",
+  "has": [
+   "tracing.Manager.ApplyConfig",
+   "cmd/prometheus.reloader.reloader",
+   "cmd/prometheus.reloadConfig",
+   "cmd/prometheus.main"
+  ],
+  "lacks": [],
+  "note": "right, 6 names"
+ },
+ {
+  "ask": "ask storage/remote.QueueManager.Append --back --all",
+  "truth": "run",
+  "has": [
+   "tsdb/wlog.WriteTo.Append",
+   "tsdb/wlog.Watcher.readSegment",
+   "tsdb/wlog.Watcher.watch",
+   "tsdb/wlog.Watcher.Start",
+   "storage/remote.QueueManager.Start",
+   "storage/remote.WriteStorage.ApplyConfig"
+  ],
+  "lacks": [],
+  "note": "right, 17 names"
+ },
+ {
+  "ask": "ask rules.RecordingRule.Eval --back --all",
+  "truth": "run and code",
+  "has": [
+   "rules.Rule.Eval",
+   "rules.Group.Eval",
+   "rules.DefaultEvalIterationFunc",
+   "rules.Group.run",
+   "rules.Manager.Update"
+  ],
+  "lacks": [
+   "rules.dependencyMap.dependencies",
+   "rules.dependencyMap.isIndependent",
+   "rules.ruleDependencyController.AnalyseRules"
+  ],
+  "note": "GAP bug 6: the three are listed"
+ },
+ {
+  "ask": "ask web/api/v1.API.parseQuery --to promql.Engine.exec",
+  "truth": "NO, code",
+  "has": [],
+  "lacks": [],
+  "note": "right"
+ },
+ {
+  "ask": "ask notifier.sendLoop.sendOne --to storage/remote.Client.Store",
+  "truth": "NO, code",
+  "has": [],
+  "lacks": [],
+  "note": "right, both send by HTTP"
+ },
+ {
+  "ask": "uses storage/remote.errSeriesSet.At",
+  "truth": "go/types and rename",
+  "has": [
+   "storage.SeriesSet.At"
+  ],
+  "lacks": [
+   "model/histogram.BucketIterator.At",
+   "tsdb/index.Postings.At",
+   "tsdb/chunkenc.Iterator.At",
+   "model/histogram.FloatHistogram.String"
+  ],
+  "note": "GAP bug 3: 15 of 15 found, 75 product users too many. OPEN because of tests"
+ },
+ {
+  "ask": "uses storage/remote.timeLimitAppenderV2.Append",
+  "truth": "go/types and rename",
+  "has": [
+   "tsdb.headAppenderV2.Append as a user, tsdb/head_append_v2.go:194"
+  ],
+  "lacks": [],
+  "note": "GAP bug 4: 29 of 30. OPEN because of tests"
+ },
+ {
+  "ask": "uses promql/promqltest.newTestStorage",
+  "truth": "go/types and code",
+  "has": [
+   "promql/promqltest.RunTest",
+   "promql/promqltest.testTest",
+   "promql/promqltest.test.clear",
+   "promql/promqltest.LoadedStorage",
+   "promql/promqltest.RunBuiltinTests"
+  ],
+  "lacks": [],
+  "note": "GAP bug 5: the last two are missing as users"
+ },
+ {
+  "ask": "uses web/api/v1.API.remoteWrite",
+  "truth": "code",
+  "has": [
+   "web/api/v1.API.Register",
+   "web.Handler.testReady",
+   "web.New"
+  ],
+  "lacks": [],
+  "note": "right; needlessly OPEN. harness.py calls the last two wrong, it does not follow a call through a field"
+ },
+ {
+  "ask": "uses web/api/v1.TargetRetriever.TargetsActive",
+  "truth": "go/types and rename",
+  "has": [
+   "scrape.MetadataMetricsCollector.Collect",
+   "storage/remote.MetadataWatcher.collect",
+   "web/api/v1.API.targets",
+   "web/api/v1.API.targetMetadata",
+   "web/api/v1.API.metricMetadata",
+   "web/api/v1.API.buildMetricMetadataMap"
+  ],
+  "lacks": [],
+  "note": "right, 6 of 6. OPEN because of tests"
+ }
+]

@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import (
+	"encoding/json"
+	"reflect"
+)
+
+type T struct{ A int }
+
+func (t *T) UnmarshalJSON(b []byte) error { target(); return nil }
+func target()                             { println("HIT") }
+func start() {
+	json.Unmarshal([]byte("{}"), reflect.New(reflect.TypeOf(T{})).Interface())
+}
+func main() { start() }
+== case
+form: a value that reflect makes and a library gets
+true: yes
