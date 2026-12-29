@@ -187,6 +187,11 @@ def callers : Suite where
       discard <| shown q ["ask", "y", "--back", "--json"]; discard <| shown q ["ask", "Run", "--json"]
       q.append "v.go" "type T struct{}\nfunc (T) Run() {}\n"
       (← shown q ["ask", "Run"] 1).says ["2 things are named Run. Which one?\n  code:v.Run\n  code:v.T.Run\n"]
+    q.case "one step" do
+      (← shown q ["ask", "v.Run", "--direct"]).says ["COMPLETE", "v.Run uses 1 directly:"]
+      let users ← (← items (← q.answer 0 ["uses", v "y", "--json"]) "uses").mapM (text · "name")
+      expectEq "who uses y, or what y is put into" users ["v.Run", "v.A", "v.B"]
+      discard <| shown q ["uses", v "y"]
     q.case "rules, and what a project adds" do
       let rule (says from_ : String) := s!"[[rule]]\nsays = \"{says}\"\nfrom = \"{from_}\"\nnever = [\"v.y\"]\n"
       q.append "mitos.toml" (rule "first" "v.Run" ++ rule "second" "v.A")

@@ -149,7 +149,7 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
   let code : Code := { spans := .ofList (w.spans.map fun s => (s.name, s)) }
   let file := (code.spans[start.name]?).map (·.file)
   let parts := (w.spans.filter fun s => some s.file == file && s.name != start.name && s.name.startsWith (start.name ++ ".") && code.whole s.name == code.whole start.name).map fun s => { start with name := s.name }
-  let starts := start :: parts
+  let starts := w.config.begin (start :: parts)
   let lost {α : Type} : IO α := throw (.userError "the search did not pass its check")
   let some a := ask w.graph same starts | lost
   let mut holes := #[]
@@ -169,7 +169,7 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
   let steps := a.steps q region
   let whole (s : State) : State := { s with name := code.whole s.name }
   let users := steps.foldl (init := ((∅ : Std.HashSet (State × String)), #[])) fun (seen, out) (s, l, t) =>
-    let t := whole t
+    let (s, t) := (shownState s, whole (shownState t))
     -- What a declaration does with its own parts is no use of it.
     if seen.contains (t, l.at_) || t == whole start && starts.contains s then (seen, out) else (seen.insert (t, l.at_), out.push (⟨s, l, t⟩ : Hop))
   let hops := users.2.toList
