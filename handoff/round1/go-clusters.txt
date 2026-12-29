@@ -1,0 +1,22 @@
+main main
+load reader.module reader.parse reader.speaksGrpc dependencies generated
+out reader.emit reader.hole reader.at reader.group reader.end
+each reader.each
+names reader.name reader.owner reader.wanted isNamed last reader.folder folderOf
+gotypes named function text object callee isType isFunc isDesc isInvalid through fields fieldIn structOf isText streamOf receiverType signature interfaceMethods ownMethods missing files spelled once hasAny usesConnect describesService scope method
+broken reader.findBroken broken.note reader.dependency reader.position reader.knowsImports reader.reach reader.embedded reader.embeddedInterfaces reader.brokenHere
+brokenholes reader.brokenHoles reader.lostCalls reader.brokenRegistrations reader.wantedIn reader.ofInterfaces
+calls reader.call reader.arg reader.lostCall reader.storedWanted
+code reader.code reader.names reader.keep
+impls reader.implementations
+grpc reader.services reader.service reader.called reader.registrations reader.register reader.named reader.holeFromMethod
+held held.give reader.held reader.hiddenValues held.all held.parts held.paths held.operations
+connect reader.connectSends reader.connectServes reader.adapted
+library newLibrary library.away library.here library.fits library.parts library.becomes ofAny library.hides library.lose library.asAny library.use library.message library.link library.late library.lostHoles
+solver values.add values.both single place values.solve values.called values.empty one
+rules values.pass holder values.join values.give values.foreign values.loseParams values.lose values.hub values.function values.literal values.param values.variable values.align values.methods
+vtypes values.outer values.who values.holds values.instances core open fits values.typeName values.field values.fields values.eachField
+walk values.typeOf values.of values.elem values.receiver values.flow values.flows values.assign values.run values.call values.hand first values.hole values.convert values.builtin values.many values.ofFirst values.declaration values.into values.assignTo values.assignment values.composite values.ranges values.client
+vout values.links values.calls values.arguments values.places
+vlost values.loseAll values.lostHoles
+vrun reader.functions values.strangers

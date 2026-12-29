@@ -1,0 +1,107 @@
+diff -U0 -r ../../w/ol/cli/Mitos/Answer.lean l6/Mitos/Answer.lean
+--- ../../w/ol/cli/Mitos/Answer.lean	2026-12-29 08:24:24.896893674 +0000
++++ l6/Mitos/Answer.lean	2026-12-29 08:28:58.315278777 +0000
+@@ -71 +71 @@
+-      if q.skip t then none else some (l, t)
++      some (l, t)
+@@ -78,5 +78,3 @@
+-    split at h
+-    · cases h
+-    · next hk => cases h; exact ⟨hl, by simpa using hk, w, hw, hp, hr, hn, rfl⟩
+-  · rintro ⟨hl, hk, w, hw, hp, hr, hn, rfl⟩
+-    exact ⟨w, ⟨hw, hp⟩, l, ⟨hl, hr, hn⟩, by simp [hk]⟩
++    cases h; exact ⟨hl, w, hw, hp, hr, hn, rfl⟩
++  · rintro ⟨hl, w, hw, hp, hr, hn, rfl⟩
++    exact ⟨w, ⟨hw, hp⟩, l, ⟨hl, hr, hn⟩, by simp⟩
+@@ -207 +205 @@
+-  obtain ⟨-, w, hw, hp, hr, -⟩ := h
++  obtain ⟨w, hw, hp, hr, -⟩ := h
+@@ -254 +252 @@
+-  obtain ⟨-, w, hw, hp, hr, hn, -⟩ := ht
++  obtain ⟨w, hw, hp, hr, hn, -⟩ := ht
+@@ -320 +318 @@
+-theorem hole_matters (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) {h : Hole} (hh : h ∈ a.holes) :
++theorem hole_matters (hS : Solid G.ledger a.rels) {h : Hole} (hh : h ∈ a.holes) :
+@@ -331 +329 @@
+-  refine ⟨s, hs, ⟨w.target, l.far w.given⟩, l, fun hm => ?_, ⟨hk _, w, hw, hp, rfl, hnear, rfl⟩, ?_⟩
++  refine ⟨s, hs, ⟨w.target, l.far w.given⟩, l, fun hm => ?_, ⟨w, hw, hp, rfl, hnear, rfl⟩, ?_⟩
+@@ -338 +336 @@
+-theorem complete_iff (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) :
++theorem complete_iff (hS : Solid G.ledger a.rels) :
+@@ -344 +342 @@
+-  obtain ⟨s, hs, t, l, hn, ht, ha⟩ := a.hole_matters hk hS hh
++  obtain ⟨s, hs, t, l, hn, ht, ha⟩ := a.hole_matters hS hh
+diff -U0 -r ../../w/ol/cli/Mitos/Direct.lean l6/Mitos/Direct.lean
+--- ../../w/ol/cli/Mitos/Direct.lean	2026-12-29 08:24:24.897192922 +0000
++++ l6/Mitos/Direct.lean	2026-12-29 08:28:58.315400825 +0000
+@@ -59 +59 @@
+-    obtain ⟨-, w, hw, -, hr, -⟩ := hT
++    obtain ⟨w, hw, -, hr, -⟩ := hT
+@@ -64 +64 @@
+-    obtain ⟨-, w, hw, hp, hr, hnear, rfl⟩ := hT
++    obtain ⟨w, hw, hp, hr, hnear, rfl⟩ := hT
+diff -U0 -r ../../w/ol/cli/Mitos/Leads.lean l6/Mitos/Leads.lean
+--- ../../w/ol/cli/Mitos/Leads.lean	2026-12-29 08:24:24.897192922 +0000
++++ l6/Mitos/Leads.lean	2026-12-29 08:28:58.315475496 +0000
+@@ -42 +42 @@
+-theorem leads_no {W : World} {g : List Part} {F T : State → Prop} (hq : ∀ x, q.skip x = false)
++theorem leads_no {W : World} {g : List Part} {F T : State → Prop}
+@@ -67 +67 @@
+-        refine f.not_reached hc.2 (ha.mono fun r hr => q.flip_rels ▸ f.rels_sub r hr) (fun hm => ?_) (.of_mem (hT t ht) (hr.back hq))
++        refine f.not_reached hc.2 (ha.mono fun r hr => q.flip_rels ▸ f.rels_sub r hr) (fun hm => ?_) (.of_mem (hT t ht) (hr.back))
+@@ -71 +71 @@
+-        obtain ⟨u, hu, n, h2⟩ := (Reach.back_iff (W := (· ∈ G.ledger.links)) hq).2 ⟨s, hF s hs h1, h1⟩
++        obtain ⟨u, hu, n, h2⟩ := (Reach.back_iff (W := (· ∈ G.ledger.links))).2 ⟨s, hF s hs h1, h1⟩
+diff -U0 -r ../../w/ol/cli/Mitos/Search.lean l6/Mitos/Search.lean
+--- ../../w/ol/cli/Mitos/Search.lean	2026-12-29 08:28:21.984538902 +0000
++++ l6/Mitos/Search.lean	2026-12-29 08:29:36.875270088 +0000
+@@ -138 +138 @@
+-  obtain ⟨hl, -, w, hw, -, -, -, rfl⟩ := G.mem_next.1 h
++  obtain ⟨hl, w, hw, -, -, -, rfl⟩ := G.mem_next.1 h
+diff -U0 -r ../../w/ol/cli/Mitos/Walk.lean l6/Mitos/Walk.lean
+--- ../../w/ol/cli/Mitos/Walk.lean	2026-12-29 08:24:24.897192922 +0000
++++ l6/Mitos/Walk.lean	2026-12-29 08:28:47.877866138 +0000
+@@ -32,2 +31,0 @@
+-  /-- States that the walk does not enter, for "is there a way around this?". -/
+-  skip : State → Bool := fun _ => false
+@@ -39 +37 @@
+-def Query.flip (q : Query) : Query := ⟨q.wires.map Wire.flip, q.skip⟩
++def Query.flip (q : Query) : Query := ⟨q.wires.map Wire.flip⟩
+@@ -41 +38,0 @@
+-def Query.without (q : Query) (m : State) : Query := ⟨q.wires, fun s => q.skip s || s == m⟩
+@@ -45 +42 @@
+-  q.skip t = false ∧ ∃ w ∈ q.wires, w.source = s.point ∧ l.rel = w.rel ∧ l.near w.given = s.name ∧
++  ∃ w ∈ q.wires, w.source = s.point ∧ l.rel = w.rel ∧ l.near w.given = s.name ∧
+@@ -78,3 +75,3 @@
+-theorem Takes.flip {q s t l} (hq : ∀ x, q.skip x = false) (h : Takes q s t l) : Takes q.flip t s l := by
+-  obtain ⟨-, w, hw, hs, hr, hn, ht⟩ := h
+-  refine ⟨hq _, w.flip, List.mem_map.2 ⟨w, hw, rfl⟩, by simp [Wire.flip, ht], hr, ?_, ?_⟩
++theorem Takes.flip {q s t l} (h : Takes q s t l) : Takes q.flip t s l := by
++  obtain ⟨w, hw, hs, hr, hn, ht⟩ := h
++  refine ⟨w.flip, List.mem_map.2 ⟨w, hw, rfl⟩, by simp [Wire.flip, ht], hr, ?_, ?_⟩
+@@ -85 +82 @@
+-theorem Reach.back {q W a b} (hq : ∀ x, q.skip x = false) (h : Reach q W [a] b) : Reach q.flip W [b] a := by
++theorem Reach.back {q W a b} (h : Reach q W [a] b) : Reach q.flip W [b] a := by
+@@ -89 +86 @@
+-  | hop _ hl ht ih => exact ((Reach.here List.mem_cons_self).hop hl (ht.flip hq)).trans ih
++  | hop _ hl ht ih => exact ((Reach.here List.mem_cons_self).hop hl ht.flip).trans ih
+@@ -111 +108 @@
+-theorem Reach.back_iff {q W A B} (hq : ∀ x, q.skip x = false) :
++theorem Reach.back_iff {q W A B} :
+@@ -114 +111 @@
+-  · rintro ⟨b, hb, h⟩; obtain ⟨a, ha, h⟩ := h.from_one; exact ⟨a, ha, .of_mem hb (h.back hq)⟩
++  · rintro ⟨b, hb, h⟩; obtain ⟨a, ha, h⟩ := h.from_one; exact ⟨a, ha, .of_mem hb (h.back)⟩
+@@ -116 +113 @@
+-    have := h.back (q := q.flip) hq
++    have := h.back (q := q.flip)
+diff -U0 -r ../../w/ol/cli/Cli/Direct.lean l6/Cli/Direct.lean
+--- ../../w/ol/cli/Cli/Direct.lean	2026-12-29 08:24:24.888821836 +0000
++++ l6/Cli/Direct.lean	2026-12-29 08:28:58.315560421 +0000
+@@ -148 +148 @@
+-    { wires := alike ++ alike.map (·.flip), skip := fun s => homes.unknown s.name }
++    { wires := alike ++ alike.map (·.flip) }
+@@ -184,2 +184,2 @@
+-  let places := a.states.foldl (init := (∅ : Std.HashMap String Place)) fun m s => (w.graph.next { same with skip := fun _ => false } s).foldl (fun m (l, _) => m.insert l.dst l.place) m
+-  let near := unique (a.states.flatMap fun s => ((w.graph.next { same with skip := fun _ => false } s).map (·.2)).filter (homes.unknown ·.name))
++  let places := a.states.foldl (init := (∅ : Std.HashMap String Place)) fun m s => (w.graph.next same s).foldl (fun m (l, _) => m.insert l.dst l.place) m
++  let near := unique (a.states.flatMap fun s => ((w.graph.next same s).map (·.2)).filter (homes.unknown ·.name))

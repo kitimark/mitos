@@ -1,0 +1,26 @@
+## 1. CI never compiles Mitos/Search.lean: a false theorem in it passes the build of CI
+Build completed successfully (200 jobs).
+Some required targets logged failures:
+- Mitos.Search
+error: build failed
+## 2. A reader that does not say 'read' for a relation, and the answer is COMPLETE
+mitos: building the reader go, once
+COMPLETE, given Go's type checker (go1.27.5, linux/amd64, without tests).
+## 3. A NO for a pattern does not name the Go reader, and is OPEN without it
+NO, given mitos.toml.
+OPEN: no way from ord* to code shape.Price is known, and there can be one.
+Not known after the start:
+  ? the reader go failed: this needs `go`, and no program with that name was found
+## 4. COMPLETE because the list of units is empty: one unrelated Go file opens it
+COMPLETE, given mitos.toml.
+OPEN: there can be more than this.
+  ? nobody read `starts` in Go module .
+## 5. must = [b, c] holds with b alone
+[holds] a reaches b and c
+NO, given mitos.toml.
+## 6. run exits 0 though no check reads b.txt
+[passed] true  (0 s)
+PASSED on exactly these files: 1 of 1.
+NO CHECK BUILDS OR READS 1 file:
+  ! b.txt
+exit 0

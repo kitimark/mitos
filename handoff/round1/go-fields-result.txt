@@ -1,0 +1,334 @@
+== main (86 lines in functions)
+  W line.Read line.Reader line.Rel line.Unit link.from link.name link.rel link.to reader.bodies reader.broken reader.count reader.deps reader.dirs reader.dynamic reader.folders reader.fset reader.kept reader.led reader.lines reader.lits reader.modules reader.out reader.passes reader.root reader.sent reader.stored reader.unit reader.wants
+  R line.Among line.Call line.From line.Group line.Hole line.Line line.Name line.Path line.Read line.Rel line.To reader.bodies reader.lines reader.unit reader.wants
+  -> load main>dependencies, main>reader.module
+  -> out main>reader.hole
+  -> names main>reader.name
+  -> calls main>reader.lostCall
+== load (95 lines in functions)
+  W reader.all reader.bodies reader.descs reader.dirs reader.folders reader.modules reader.pkgs
+  R reader.all reader.deps reader.descs reader.fset reader.pkgs reader.root
+  -> each reader.module>reader.each
+  -> gotypes generated>isDesc, reader.module>missing, reader.module>usesConnect
+  -> broken reader.module>reader.findBroken
+  -> brokenholes reader.module>reader.brokenHoles
+  -> code reader.module>reader.code
+  -> grpc reader.module>reader.registrations, reader.module>reader.services
+  -> vrun reader.module>reader.functions
+== out (53 lines in functions)
+  W line.From line.Group line.Hole line.Rel line.To line.Under line.Unit line.Words reader.lines reader.out
+  R line.Among line.From line.FromAmong line.Group line.Hole line.Name line.Rel line.To line.Under operation.last reader.fset reader.lines reader.out reader.root reader.unit
+== each (30 lines in functions)
+  W 
+  R reader.pkgs
+== names (66 lines in functions)
+  W 
+  R reader.dirs reader.modules reader.wants
+  -> out reader.name>reader.at, reader.owner>reader.at
+  -> gotypes reader.folder>missing, reader.name>named
+== gotypes (310 lines in functions)
+  W 
+  R 
+== broken (254 lines in functions)
+  W broken.embeds broken.imports broken.types broken.why reader.broken
+  R broken.embeds broken.imports broken.types broken.why reader.broken reader.deps reader.descs reader.fset reader.pkgs
+  -> load reader.dependency>reader.speaksGrpc
+  -> out reader.findBroken>reader.at
+  -> names reader.embeddedInterfaces>folderOf, reader.embeddedInterfaces>reader.name
+  -> gotypes 11 calls, such as reader.brokenHere>describesService, reader.brokenHere>hasAny, reader.brokenHere>missing
+== brokenholes (173 lines in functions)
+  W line.Among line.FromAmong line.Hole line.Rel
+  R broken.embeds broken.types broken.why reader.broken reader.descs reader.passes reader.unit reader.wants service.ops
+  -> out reader.brokenHoles>reader.emit, reader.brokenHoles>reader.group, reader.brokenRegistrations>reader.group
+  -> names 7 calls, such as reader.brokenHoles>last, reader.brokenHoles>reader.folder, reader.brokenRegistrations>last
+  -> gotypes 7 calls, such as reader.brokenHoles>hasAny, reader.brokenHoles>interfaceMethods, reader.brokenHoles>once
+  -> broken reader.brokenHoles>reader.brokenHere, reader.brokenHoles>reader.embeddedInterfaces, reader.brokenHoles>reader.reach
+  -> calls reader.lostCalls>reader.lostCall
+== calls (42 lines in functions)
+  W arg.Name arg.Text line.Args line.Call line.From line.Hole line.Line line.Path line.To line.Unit reader.lines
+  R line.Args reader.fset reader.lines reader.stored reader.unit
+  -> out reader.call>reader.at, reader.lostCall>reader.emit
+  -> names reader.arg>reader.name, reader.call>reader.name, reader.storedWanted>isNamed
+  -> gotypes reader.arg>function, reader.arg>object, reader.arg>text
+== code (89 lines in functions)
+  W line.At line.From line.Name line.Rel line.To reader.count reader.dynamic reader.kept reader.lits reader.stored
+  R literal.name literal.owner literal.pkg reader.count reader.kept reader.lits reader.sent
+  -> out reader.keep>reader.emit, reader.names>reader.at, reader.names>reader.emit, reader.names>reader.hole
+  -> names reader.code>reader.name, reader.keep>reader.name, reader.names>reader.name, reader.names>reader.wanted
+  -> gotypes reader.names>function, reader.names>streamOf, reader.names>text
+  -> calls reader.names>reader.call
+== impls (59 lines in functions)
+  W line.At line.From line.Rel line.To reader.dynamic reader.led values.impls
+  R reader.dynamic reader.led reader.pkgs values.impls values.lib values.others
+  -> out reader.implementations>reader.at, reader.implementations>reader.emit
+  -> names reader.implementations>reader.name
+  -> gotypes reader.implementations>method
+  -> library reader.implementations>library.here, reader.implementations>library.late
+  -> rules reader.implementations>values.methods
+== grpc (224 lines in functions)
+  W line.Among line.At line.From line.FromAmong line.Hole line.Rel line.To reader.dynamic reader.passes service.handler service.ops
+  R body.decl body.pkg reader.bodies reader.passes reader.pkgs reader.unit registered.owner registered.pkg registered.server registered.service service.handler service.ops
+  -> out 10 calls, such as reader.holeFromMethod>reader.emit, reader.named>reader.group, reader.register>reader.at
+  -> each reader.registrations>reader.each
+  -> names reader.register>reader.name
+  -> gotypes 7 calls, such as reader.registrations>function, reader.registrations>isDesc, reader.registrations>object
+  -> held reader.registrations>reader.held
+  -> connect reader.registrations>reader.connectSends, reader.registrations>reader.connectServes
+== held (223 lines in functions)
+  W held.params held.stored held.values operation.last operation.name
+  R held.hidden held.params held.stored held.values part.text part.whole reader.broken value.expr value.info
+  -> each reader.held>reader.each
+  -> names held.paths>last
+  -> gotypes 13 calls, such as held.give>isText, held.give>isType, held.operations>fieldIn
+  -> broken reader.hiddenValues>reader.reach
+== connect (165 lines in functions)
+  W line.Among line.At line.From line.FromAmong line.Hole line.Rel line.To reader.descs reader.sent service.ops
+  R operation.name reader.fset reader.pkgs reader.sent
+  -> out 7 calls, such as reader.connectSends>reader.at, reader.connectSends>reader.emit, reader.connectSends>reader.end
+  -> each reader.connectSends>reader.each, reader.connectServes>reader.each
+  -> names reader.connectSends>reader.name, reader.connectServes>reader.name
+  -> gotypes 8 calls, such as reader.connectSends>callee, reader.connectSends>function, reader.connectSends>isFunc
+  -> grpc reader.adapted>reader.called, reader.connectServes>reader.named
+  -> held reader.connectSends>held.operations, reader.connectServes>held.operations, reader.connectServes>held.paths
+== library (397 lines in functions)
+  W library.any library.first library.fit library.hidden library.inside library.interfaces library.loose library.lost library.messages library.ptrs library.spots library.unknown library.v line.Among line.FromAmong line.Hole line.Rel reader.dynamic spot.byLibrary spot.fn spot.name values.uses
+  R broken.types fitting.m fitting.who foreign.it foreign.who given.at given.by given.who handed.at handed.by handed.it handed.m handed.own library.any library.first library.fit library.hidden library.inside library.interfaces library.loose library.lost library.messages library.ptrs library.spots library.unknown library.v reader.all reader.broken reader.fset reader.pkgs reader.unit values.around values.broken values.r values.read values.uses
+  -> out library.lostHoles>reader.emit, library.lostHoles>reader.group
+  -> names library.link>reader.name, library.lostHoles>folderOf, library.lostHoles>last, library.lostHoles>reader.folder
+  -> gotypes 9 calls, such as library.becomes>named, library.fits>named, library.here>receiverType
+  -> broken library.lostHoles>reader.reach
+  -> solver library.link>single
+  -> vtypes library.becomes>values.who, library.here>values.outer, newLibrary>values.who
+== solver (55 lines in functions)
+  W spot.calls spot.has spot.in spot.name spot.out values.edges values.todo
+  R spot.calls spot.given spot.has spot.in spot.name spot.out spot.strange values.edges values.lost values.todo
+  -> rules values.called>values.join, values.solve>values.give, values.solve>values.join, values.solve>values.loseParams
+== rules (271 lines in functions)
+  W call.done hub.all hub.closed hub.in hub.out line.At line.From line.Rel line.To spot.expr spot.fn spot.given spot.lit spot.name spot.sig spot.strange values.aligned values.hubs values.lits values.names values.others values.outside values.uses values.vars
+  R call.args call.at call.done call.results call.site door.open door.s door.t door.take hub.all literal.name reader.lits site.by spot.expr spot.fn spot.given spot.has spot.name spot.sig spot.strange values.aligned values.exprs values.funcs values.hubs values.lits values.lost values.names values.r values.read values.uses values.vars
+  -> out values.hub>reader.at, values.hub>reader.emit
+  -> names 5 calls, such as values.function>reader.name, values.hub>reader.name, values.join>reader.name
+  -> gotypes values.align>named, values.hub>named
+  -> solver 13 calls, such as values.align>values.both, values.foreign>values.add, values.function>single
+  -> vtypes 18 calls, such as values.align>values.holds, values.foreign>core, values.foreign>values.holds
+  -> walk values.literal>values.typeOf
+== vtypes (262 lines in functions)
+  W values.full values.holding values.names values.scanned
+  R reader.dirs reader.pkgs values.full values.holding values.modules values.names values.r values.read values.scanned
+  -> out values.field>reader.at
+  -> names values.field>reader.name, values.fields>reader.owner
+== walk (582 lines in functions)
+  W call.args call.at call.done call.results call.site site.at site.by site.call site.fun site.info site.sig spot.fn spot.lit spot.name spot.sent spot.sig spot.unknown values.around values.clients values.info values.made values.results values.sites values.uses values.within
+  R call.args call.at call.done call.results call.site reader.sent spot.name spot.sig values.around values.clients values.info values.lib values.made values.r values.read values.results values.sites values.uses values.within
+  -> out values.convert>reader.at, values.hole>reader.at
+  -> names values.call>reader.name, values.call>reader.wanted
+  -> gotypes values.call>function, values.call>receiverType, values.call>signature, values.ranges>signature
+  -> library values.call>library.becomes, values.flows>library.becomes, values.into>library.becomes
+  -> solver 20 calls, such as values.assignment>one, values.builtin>place, values.call>one
+  -> rules 18 calls, such as values.convert>values.variable, values.declaration>values.hub, values.declaration>values.literal
+  -> vtypes 14 calls, such as values.call>values.holds, values.call>values.outer, values.composite>values.holds
+== vout (216 lines in functions)
+  W line.Among line.At line.From line.Hole line.Rel line.To
+  R door.s from.at from.s hub.all literal.name reader.kept reader.led reader.lits reader.wants site.at site.by site.call site.fun site.info site.sig spot.byLibrary spot.expr spot.fn spot.has spot.in spot.lit spot.name spot.sent spot.unknown use.at use.by use.s values.clients values.hubs values.impls values.lost values.outside values.r values.sites values.uses values.vars
+  -> out 5 calls, such as values.calls>reader.at, values.calls>reader.emit, values.calls>reader.hole
+  -> names values.calls>reader.name, values.calls>reader.wanted, values.links>reader.name
+  -> gotypes values.calls>function, values.calls>isType, values.calls>text, values.links>receiverType
+  -> calls values.calls>reader.call, values.calls>reader.lostCall, values.calls>reader.storedWanted
+  -> code values.links>reader.keep
+  -> solver values.links>values.empty
+  -> vlost values.links>values.lostHoles
+== vlost (128 lines in functions)
+  W line.Among line.FromAmong line.Hole line.Rel
+  R broken.types broken.why door.s hub.all literal.name reader.broken reader.dynamic reader.lits reader.stored reader.unit spot.name spot.sig values.broken values.clients values.hubs values.lib values.r
+  -> out values.lostHoles>reader.emit, values.lostHoles>reader.group
+  -> names values.lostHoles>folderOf, values.lostHoles>last, values.lostHoles>reader.folder
+  -> gotypes values.loseAll>receiverType, values.lostHoles>spelled
+  -> broken values.loseAll>reader.reach, values.lostHoles>reader.reach
+  -> library values.lostHoles>library.lostHoles
+  -> rules values.loseAll>values.function, values.loseAll>values.lose, values.loseAll>values.param, values.loseAll>values.variable
+  -> vtypes values.loseAll>values.eachField, values.loseAll>values.holds, values.loseAll>values.outer
+  -> vout values.lostHoles>values.places
+== vrun (136 lines in functions)
+  W spot.unknown values.aligned values.around values.broken values.clients values.edges values.exprs values.full values.funcs values.hubs values.impls values.info values.lib values.lits values.lost values.made values.modules values.names values.others values.outside values.r values.read values.results values.scanned values.vars
+  R reader.all reader.bodies reader.dynamic reader.pkgs spot.sig values.broken values.lost values.r values.read
+  -> each reader.functions>reader.each
+  -> names reader.functions>reader.name
+  -> gotypes reader.functions>named, values.strangers>method, values.strangers>named, values.strangers>scope
+  -> broken reader.functions>reader.brokenHere
+  -> impls reader.functions>reader.implementations
+  -> library reader.functions>newLibrary
+  -> solver reader.functions>single, reader.functions>values.solve
+  -> rules 5 calls, such as reader.functions>values.function, reader.functions>values.hub, reader.functions>values.param
+  -> vtypes 5 calls, such as reader.functions>values.holds, reader.functions>values.instances, values.strangers>values.holds
+  -> walk reader.functions>values.assignment, reader.functions>values.declaration
+  -> vout reader.functions>values.links
+  -> vlost reader.functions>values.loseAll
+== fields: written by | read by
+  arg.Name               calls | 
+  arg.Text               calls | 
+  body.decl               | grpc
+  body.pkg                | grpc
+  broken.embeds          broken | broken brokenholes
+  broken.imports         broken | broken
+  broken.types           broken | broken brokenholes library vlost
+  broken.why             broken | broken brokenholes vlost
+  call.args              walk | rules walk
+  call.at                walk | rules walk
+  call.done              rules walk | rules walk
+  call.results           walk | rules walk
+  call.site              walk | rules walk
+  door.open               | rules
+  door.s                  | rules vout vlost
+  door.t                  | rules
+  door.take               | rules
+  fitting.m               | library
+  fitting.who             | library
+  foreign.it              | library
+  foreign.who             | library
+  from.at                 | vout
+  from.s                  | vout
+  given.at                | library
+  given.by                | library
+  given.who               | library
+  handed.at               | library
+  handed.by               | library
+  handed.it               | library
+  handed.m                | library
+  handed.own              | library
+  held.hidden             | held
+  held.params            held | held
+  held.stored            held | held
+  held.values            held | held
+  hub.all                rules | rules vout vlost
+  hub.closed             rules | 
+  hub.in                 rules | 
+  hub.out                rules | 
+  library.any            library | library
+  library.first          library | library
+  library.fit            library | library
+  library.hidden         library | library
+  library.inside         library | library
+  library.interfaces     library | library
+  library.loose          library | library
+  library.lost           library | library
+  library.messages       library | library
+  library.ptrs           library | library
+  library.spots          library | library
+  library.unknown        library | library
+  library.v              library | library
+  line.Among             brokenholes grpc connect library vout vlost | main out
+  line.Args              calls | calls
+  line.At                code impls grpc connect rules vout | 
+  line.Call              calls | main
+  line.From              out calls code impls grpc connect rules vout | main out
+  line.FromAmong         brokenholes grpc connect library vlost | out
+  line.Group             out | main out
+  line.Hole              out brokenholes calls grpc connect library vout vlost | main out
+  line.Line              calls | main
+  line.Name              code | main out
+  line.Path              calls | main
+  line.Read              main | main
+  line.Reader            main | 
+  line.Rel               main out brokenholes code impls grpc connect library rules vout vlost | main out
+  line.To                out calls code impls grpc connect rules vout | main out
+  line.Under             out | out
+  line.Unit              main out calls | 
+  line.Words             out | 
+  link.among              | 
+  link.from              main | 
+  link.fromAmong          | 
+  link.group              | 
+  link.hole               | 
+  link.name              main | 
+  link.rel               main | 
+  link.to                main | 
+  literal.name            | code rules vout vlost
+  literal.owner           | code
+  literal.pkg             | code
+  operation.last         held | out
+  operation.name         held | connect
+  part.text               | held
+  part.whole              | held
+  reader.all             load | load library vrun
+  reader.bodies          main load | main grpc vrun
+  reader.broken          main broken | broken brokenholes held library vlost
+  reader.count           main code | code
+  reader.deps            main | load broken
+  reader.descs           load connect | load broken brokenholes
+  reader.dirs            main load | names vtypes
+  reader.dynamic         main code impls grpc library | impls vlost vrun
+  reader.folders         main load | 
+  reader.fset            main | load out broken calls connect library
+  reader.kept            main code | code vout
+  reader.led             main impls | impls vout
+  reader.lines           main out calls | main out calls
+  reader.lits            main code | code rules vout vlost
+  reader.modules         main load | names
+  reader.out             main out | out
+  reader.passes          main grpc | brokenholes grpc
+  reader.pkgs            load | load each broken impls grpc connect library vtypes vrun
+  reader.root            main | load out
+  reader.sent            main connect | code connect walk
+  reader.stored          main code | calls vlost
+  reader.unit            main | main out brokenholes calls grpc library vlost
+  reader.wants           main | main names brokenholes vout
+  registered.owner        | grpc
+  registered.pkg          | grpc
+  registered.server       | grpc
+  registered.service      | grpc
+  service.handler        grpc | grpc
+  service.ops            grpc connect | brokenholes grpc
+  site.at                walk | vout
+  site.by                walk | rules vout
+  site.call              walk | vout
+  site.fun               walk | vout
+  site.info              walk | vout
+  site.sig               walk | vout
+  spot.byLibrary         library | vout
+  spot.calls             solver | solver
+  spot.expr              rules | rules vout
+  spot.fn                library rules walk | rules vout
+  spot.given             rules | solver rules
+  spot.has               solver | solver rules vout
+  spot.in                solver | solver vout
+  spot.lit               rules walk | vout
+  spot.name              library solver rules walk | solver rules walk vout vlost
+  spot.out               solver | solver
+  spot.sent              walk | vout
+  spot.sig               rules walk | rules walk vlost vrun
+  spot.strange           rules | solver rules
+  spot.unknown           walk vrun | vout
+  use.at                  | vout
+  use.by                  | vout
+  use.s                   | vout
+  value.expr              | held
+  value.info              | held
+  values.aligned         rules vrun | rules
+  values.around          walk vrun | library walk
+  values.broken          vrun | library vlost vrun
+  values.clients         walk vrun | walk vout vlost
+  values.edges           solver vrun | solver
+  values.exprs           vrun | rules
+  values.full            vtypes vrun | vtypes
+  values.funcs           vrun | rules
+  values.holding         vtypes | vtypes
+  values.hubs            rules vrun | rules vout vlost
+  values.impls           impls vrun | impls vout
+  values.info            walk vrun | walk
+  values.lib             vrun | impls walk vlost
+  values.lits            rules vrun | rules
+  values.lost            vrun | solver rules vout vrun
+  values.made            walk vrun | walk
+  values.modules         vrun | vtypes
+  values.names           rules vtypes vrun | rules vtypes
+  values.others          rules vrun | impls
+  values.outside         rules vrun | vout
+  values.r               vrun | library rules vtypes walk vout vlost vrun
+  values.read            vrun | library rules vtypes walk vrun
+  values.results         walk vrun | walk
+  values.scanned         vtypes vrun | vtypes
+  values.sites           walk | walk vout
+  values.todo            solver | solver
+  values.uses            library rules walk | library rules walk vout
+  values.vars            rules vrun | rules vout
+  values.within          walk | walk

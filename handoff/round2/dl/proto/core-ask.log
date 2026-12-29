@@ -1,0 +1,60 @@
+/tmp/claude-0/s/454364024775/scratchpad/out2/dl/proto/core-ask.lean:44:6: error: Tactic `rewrite` failed: Did not find an occurrence of the pattern
+  ask w.graph (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }) [start]
+in the target expression
+  ∃ out,
+    (match
+          ask w.graph (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+            (w.config.begin [start]) with
+        | some a =>
+          pure
+            { start := start, back := back, answer := a.seen,
+              hops :=
+                List.map (fun x => { before := shownState x.fst, link := x.2.fst, after := shownState x.2.snd }) a.hops,
+              doubts := unique (List.map (fun x => x.why) a.holes), given := givenOf a,
+              stuck :=
+                a.stuck fun s =>
+                  (List.map (fun x => x.name) (List.filter (fun x => x.mustLead) w.config.points)).contains s.point,
+              note := w.note start back a.complete }
+        | x => throw (IO.Error.userError "the search did not pass its check")) =
+        pure out ∧
+      (out.answer.complete = true →
+        ∀ (T : String → World),
+          (∀ (p : Part),
+              p ∈ w.graph.ledger.parts →
+                (∃ who, who ∈ p.who ∧ who ∈ out.given) → Part.True w.graph.ledger.inGroup p (T p.unit)) →
+            (∀ (p : Part), p ∈ w.graph.ledger.parts → p.who = [] → Part.True w.graph.ledger.inGroup p (T p.unit)) →
+              ∀ (t : State),
+                t ≠ start →
+                  ¬t ∈ out.reached → ¬Reach (w.query back) (fun l => ∃ u, u ∈ w.graph.ledger.units ∧ T u l) [start] t)
+
+w : Wired
+start : State
+back : Bool
+a : Answer w.graph (w.query back) [start]
+ha : ask w.graph (w.query back) [start] = some a
+⊢ ∃ out,
+    (match
+          ask w.graph (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+            (w.config.begin [start]) with
+        | some a =>
+          pure
+            { start := start, back := back, answer := a.seen,
+              hops :=
+                List.map (fun x => { before := shownState x.fst, link := x.2.fst, after := shownState x.2.snd }) a.hops,
+              doubts := unique (List.map (fun x => x.why) a.holes), given := givenOf a,
+              stuck :=
+                a.stuck fun s =>
+                  (List.map (fun x => x.name) (List.filter (fun x => x.mustLead) w.config.points)).contains s.point,
+              note := w.note start back a.complete }
+        | x => throw (IO.Error.userError "the search did not pass its check")) =
+        pure out ∧
+      (out.answer.complete = true →
+        ∀ (T : String → World),
+          (∀ (p : Part),
+              p ∈ w.graph.ledger.parts →
+                (∃ who, who ∈ p.who ∧ who ∈ out.given) → Part.True w.graph.ledger.inGroup p (T p.unit)) →
+            (∀ (p : Part), p ∈ w.graph.ledger.parts → p.who = [] → Part.True w.graph.ledger.inGroup p (T p.unit)) →
+              ∀ (t : State),
+                t ≠ start →
+                  ¬t ∈ out.reached → ¬Reach (w.query back) (fun l => ∃ u, u ∈ w.graph.ledger.units ∧ T u l) [start] t)
+'_private._stdin.0.Cli.Wired.walk_sound' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]

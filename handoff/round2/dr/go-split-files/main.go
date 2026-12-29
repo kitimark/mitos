@@ -1,0 +1,123 @@
+// Command go reads the gRPC wiring of the Go modules in a repository with Go's type checker, and prints it
+// as links for `mitos ask`. It also lists each function and variable that it has read.
+//
+//	go run . <root of the repository> [<function>...]
+//
+// It also prints each call of the functions that are named, by the end of their name, with its arguments. An
+// extension in Lean makes links of them.
+//
+// A name is the folder of the package from the root, the type and the function: `server/app.Server.Get`.
+// Code outside the repository has the import path in place of the folder. Of such code only packages with
+// generated gRPC code are read.
+package main
+
+import (
+	"bufio"
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"maps"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"golang.org/x/tools/go/packages"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: go run . <root of the repository> [<function>...]")
+		os.Exit(2)
+	}
+	root, err := filepath.EvalSymlinks(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard", "--", "go.mod", "**/go.mod").Output()
+	if err != nil {
+		panic(err)
+	}
+	deps, err := dependencies(root)
+	if err != nil {
+		panic(err)
+	}
+	folders := &sync.Map{}
+	w := bufio.NewWriter(os.Stdout)
+	defer w.Flush()
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	who := fmt.Sprintf("Go's type checker (%s, %s/%s, without tests)", runtime.Version(), cmp.Or(os.Getenv("GOOS"), runtime.GOOS), cmp.Or(os.Getenv("GOARCH"), runtime.GOARCH))
+	// Modules of one repository read each other, and a link is the same fact in each. So it is printed once. Each module
+	// still has its own holes, and says itself what it has read.
+	printed := map[link]bool{}
+	const kept, called = "kept", "only called"
+	write := func(l any) {
+		if err := enc.Encode(l); err != nil {
+			panic(err)
+		}
+	}
+	stored, plain, narrow := map[string]bool{}, map[string]string{}, false
+	mods := slices.DeleteFunc(strings.Split(string(out), "\x00"), func(m string) bool {
+		_, err := os.Stat(filepath.Join(root, m)) // Git lists one too that was deleted and not yet committed
+		return m == "" || strings.Contains("/"+m, "/testdata/") || os.IsNotExist(err)
+	})
+	repo, err := newRepository(root, mods)
+	if err != nil {
+		panic(err)
+	}
+	for _, m := range mods {
+		dir := path.Dir(m)
+		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
+			lits: map[*ast.FuncLit]literal{}, kept: map[*ast.FuncLit]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, sent: map[ast.Node][]line{}}
+		repair := sync.OnceValue(func() repair { return repo.repair(dir) })
+		// Without a go.sum, or outside of the go.work around it, Go gives no error for the module. A package that is not
+		// in a folder where Go looks for it is another case, since nothing can find that one.
+		if err := r.module(dir, packages.Config{}, func(name string) bool { return !repair().looks(repo, name) }); err != nil {
+			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
+			r.unloaded(repo, repair(), dir, m+" could not be loaded: "+strings.TrimSpace(why))
+		}
+		for f := range r.bodies {
+			if f.Signature().Recv() == nil {
+				plain[r.name(f)] = r.unit
+			}
+		}
+		for _, rel := range relations {
+			r.lines = append(r.lines, line{Unit: r.unit, Rel: rel, Reader: who, Read: true})
+		}
+		slices.SortStableFunc(r.lines, func(a, b line) int {
+			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
+		})
+		for _, l := range r.lines {
+			if l.Among == storable && !narrow {
+				narrow = true
+				write(map[string]any{"group": storable, "in": []string{kept}})
+			}
+			if !l.Call && !l.Read && l.Hole == "" && l.Group == "" {
+				key := link{rel: l.Rel, from: l.From, to: l.To, name: l.Name}
+				if printed[key] {
+					continue
+				}
+				printed[key] = true
+			}
+			if err := enc.Encode(l); err != nil {
+				panic(err)
+			}
+		}
+	}
+	if narrow {
+		for _, n := range slices.Sorted(maps.Keys(plain)) {
+			if !stored[n] {
+				write(map[string]string{"unit": plain[n], "rel": "uses", "name": n, "in": called})
+			}
+		}
+	}
+}

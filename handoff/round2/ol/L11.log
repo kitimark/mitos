@@ -1,0 +1,24 @@
+$ lake --dir cli build --wfail mitos-cli-test
+info: mitos-cli: no previous manifest, creating one from scratch
+info: toolchain not updated; already up-to-date
+Build completed successfully (200 jobs).
+exit 0
+$ lake --dir cli test -- --list
+Skills
+Swaps
+TypeScript
+Uses
+Values
+Written
+exit 0
+$ lake --dir cli build --wfail mitos
+Build completed successfully (101 jobs).
+exit 0
+$ lake --dir cli build --wfail Mitos
+error: Mitos/Search.lean:230:44: Tactic `decide` proved that the proposition
+  1 = 2
+is false
+Some required targets logged failures:
+- Mitos.Search
+error: build failed
+exit 1

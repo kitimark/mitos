@@ -1,0 +1,4015 @@
+diff --git a/cli/Cli/Calls.lean b/cli/Cli/Calls.lean
+new file mode 100644
+index 00000000..cbaa6f91
+--- /dev/null
++++ b/cli/Cli/Calls.lean
+@@ -0,0 +1,119 @@
++module
++
++public import Cli.Ci
++public import Cli.Named
++public import Cli.Pieces
++meta import Cli.Ci
++meta import Cli.Pieces
++meta import Cli.Word
++meta import Cli.Repo
++
++public section
++
++/-!
++# What a line or a script runs of Lake
++-/
++
++namespace Cli
++
++/-- A command of Lake in the files of CI, or a program that Lake built. -/
++structure Call extends Use where
++  /-- All of it, to run from the root of the repository. None if something of it is not known. -/
++  text : Option String := none
++  deriving Inhabited
++
++/-- The options before the first word that is none, each as one word, and the folder of `--dir`. -/
++def lakeOptions (dir : String) : List String → String × List String × List String
++  | w :: ws =>
++    let one (a : String) := match ws with
++      | v :: rest => let (d, os, more) := lakeOptions dir rest; (d, (a ++ v) :: os, more)
++      | [] => (dir, [w], [])
++    if w == "--dir" || w == "-d" then match ws with
++      | v :: rest => lakeOptions (folder dir v) rest
++      | [] => (dir, [], [])
++    else if w.startsWith "--dir=" || w.startsWith "-d=" then lakeOptions (folder dir ("=".intercalate ((w.splitOn "=").drop 1))) ws
++    else if w == "-K" then one w
++    else if ["-f", "-o", "--file", "--packages", "--fail-level", "--log-level", "--package"].contains w then one (w ++ "=")
++    else if w.startsWith "-" && w != "--" then let (d, os, more) := lakeOptions dir ws; (d, w :: os, more)
++    else (dir, [], w :: ws)
++  | [] => (dir, [], [])
++
++/-- One command of Lake, from the words after `lake`. -/
++partial def callOf (at_ : String) (env words : List String) : Option (Command × Option String) := do
++  let (dir, options, verb :: rest) := lakeOptions at_ words | none
++  -- The options between the names of targets are for Lake too.
++  let rec all (dir : String) (ws : List String) : String × List String × List String :=
++    let (d, os, more) := lakeOptions dir ws
++    match more with
++    | [] => (d, os, [])
++    | w :: ws => if w == "--" || unquote verb == "exe" then (d, os, w :: ws) else let (d, os', own) := all d ws; (d, os ++ w :: os', own)
++  let (dir, more, own) := all dir rest
++  let write (d : String) (ws : List String) := " ".intercalate (env ++ "lake" :: (if d == "" then [] else ["--dir", d]) ++ options ++ verb :: more ++ ws)
++  -- The name of a folder can have more words, as in `${{ matrix.dir }}`.
++  let command ← (commandsOf (write "" own)).head?
++  -- What a program gets can be a path from the folder that it runs in.
++  let args := own.any (· != "--") && !(unquote verb == "exe" && own.length == 1)
++  let text := if at_ != "" && args then
++      let (from_, _, _) := all (lakeOptions "" words).1 rest
++      s!"cd {at_} && {write from_ own}"
++    else write dir own
++  -- Without one of its arguments a program can do something else, such as write files that it should only check.
++  let unknown := ciOnly (" ".intercalate (at_ :: dir :: env ++ own)) || unquote verb == "exe" && ciOnly text
++  return ({ command with dir }, if unknown then none else some text)
++
++/-- What a line runs of Lake, and the folder that it ends in. `vars` are variables that hold a program of Lake. -/
++def callsIn (dir line : String) (vars : List (String × String) := []) : List (Command × Option String) × String :=
++  let (ps, dir) := pieces dir line
++  (ps.flatMap fun p => (fun cs => if p.sure then cs else cs.map fun (c, _) => (c, none)) <|
++    let ws := p.words.map fun w =>
++      let bare := unquote w
++      ((vars.find? fun (v, _) => bare == "$" ++ v || bare == "${" ++ v ++ "}").map (·.2)).getD w
++    let first := ws.dropWhile before
++    let env := (ws.take (ws.length - first.length)).filter assigned
++    let isProgram (w : String) := (w.splitOn ".lake/build/bin/").length > 1
++    match ws.dropWhile (unquote · != "lake") with
++    | _ :: more =>
++      let env := ((ws.takeWhile (unquote · != "lake")).reverse.takeWhile assigned).reverse
++      (callOf p.dir env more).toList
++    | [] => ws.zipIdx.flatMap fun (w, i) =>
++      if !isProgram w then [] else (commandsOf w).filterMap fun c =>
++        -- Started here, or only named.
++        if i == ws.length - first.length then callOf p.dir env (["--dir", if c.dir == "" then "." else c.dir, "exe"] ++ c.args ++ first.drop 1)
++        else some ({ c with dir := join p.dir c.dir }, none), dir)
++
++def said (dir line : String) : List (String × Option String) := (callsIn dir line).1.map fun (c, t) => (c.show, t)
++
++#guard said "" "lake exe mk_all --check" == [("lake exe mk_all", some "lake exe mk_all --check")]
++#guard said "docs" "lake build --keep-toolchain -q A:docs" == [("lake --dir docs build A:docs", some "lake --dir docs build --keep-toolchain -q A:docs")]
++#guard said "" "cd a && lake test -- --jobs 2 > x 2>&1 || lake -d=b -K x=y build --log-level error A" ==
++  [("lake --dir a test", some "cd a && lake test -- --jobs 2"), ("lake --dir a/b build A", some "lake --dir a/b -Kx=y build --log-level=error A")]
++#guard said "" "(cd a; lake exe t ../b) && if ! X=1 lake build; then" == [("lake --dir a exe t", some "cd a && lake exe t ../b"), ("lake build", some "X=1 lake build")]
++#guard said "a" "lake --dir b exe t c" == [("lake --dir a/b exe t", some "cd a && lake --dir b exe t c")]
++#guard said "${{ m.dir }}" "lake build && cd $GITHUB_WORKSPACE/b && lake build" == [("lake --dir ${{ m.dir }} build", none), ("lake --dir b build", some "lake --dir b build")]
++#guard said "" "bash -c \"lake exe t \\\"x y\\\"\"" == [("lake exe t", some "lake exe t \"x y\"")]
++#guard said "" "bash -c \"lake exe t 'x y'\" # lake test" == [("lake exe t", some "lake exe t 'x y'")]
++#guard said "" "lake exe t $MODE; lake build --wfail \"${x[@]}\"" == [("lake exe t", none), ("lake build", some "lake build --wfail \"${x[@]}\"")]
++#guard said "" "lake test -- --out $X; M=$X lake test; echo \"$(lake test) or lake test --x\"" ==
++  [("lake test", none), ("lake test", none), ("lake test", none), ("lake test", some "lake test")]
++#guard said "" "\"$PWD/b/.lake/build/bin/t\" --check < c" == [("lake --dir b exe t", some "lake --dir b exe t --check < c")]
++#guard said "" "t=$(pwd)/.lake/build/bin/t" == [("lake exe t", none)]
++
++/-- Variables that a script sets to a program of Lake, with the program. -/
++def programs (text : String) : List (String × String) :=
++  (scriptLines text).filterMap fun (_, l) => match l.trimAscii.copy.splitOn "=" with
++    | [v, p] => if (p.splitOn ".lake/build/bin/").length > 1 && !p.contains ' ' && assigned s!"{v}=" then some (v, p) else none
++    | _ => none
++
++/-- The commands of a script. In a step of a workflow, `cd` holds for the lines below it too. A longer script can come back
++from a folder in more ways than that. -/
++def callsOfText (file : String) (step : Bool) (first : Nat) (dir text : String) : List Call := Id.run do
++  let vars := programs text
++  let mut at_ := dir
++  let mut out := #[]
++  for (n, l) in scriptLines text do
++    let (cs, next) := callsIn at_ l vars
++    if step then at_ := next
++    out := out ++ (cs.map fun (command, text) => { command, file, line := first + n - 1, text : Call }).toArray
++  return out.toList
++
++end Cli
+diff --git a/cli/Cli/CiCalls.lean b/cli/Cli/CiCalls.lean
+new file mode 100644
+index 00000000..203c9db8
+--- /dev/null
++++ b/cli/Cli/CiCalls.lean
+@@ -0,0 +1,49 @@
++module
++
++public import Cli.Calls
++public import Cli.Steps
++public import Cli.Lake
++
++public section
++
++/-!
++# What CI runs of Lake
++-/
++
++namespace Cli
++
++/-- What `leanprover/lean-action` runs. It finds out by itself whether there are tests and a linter. -/
++def ofAction (file : String) (packages : List Package) (es : List Entry) (e : Entry) : List Call :=
++  match e.ofStep "uses" with
++  | none => []
++  | some step =>
++    let input (k : String) := (valueAt es (k :: "with" :: step)).getD ""
++    let dir := clean (input "lake-package-directory")
++    let has (test : Package → Bool) := packages.any fun p => p.dir == dir && test p
++    let on (k : String) (found : Bool) := input k == "true" || found && input k != "false" && input "auto-config" != "false"
++    let lines := (if input "mk_all-check" == "true" then [s!"lake exe mk_all --check {input "mk_all-args"}"] else []) ++
++      (if on "build" true then [s!"lake build {input "build-args"}"] else []) ++
++      (if on "test" (has (·.testDriver.isSome)) then [s!"lake test {input "test-args"}"] else []) ++
++      (if on "lint" (has (·.lintDriver.isSome)) then [s!"lake lint {input "lint-args"}"] else []) ++
++      match input "lake-check" with | "true" => ["lake check"] | "paranoid" => ["lake check --paranoid"] | _ => []
++    lines.flatMap fun l => callsOfText file true e.line dir l
++
++/-- Every command of Lake in `.github/`. Tests of the CI scripts are left out, since their commands are made up. A value of a
++workflow that no step runs by itself, such as one of a matrix, is searched too. -/
++def callsOfCi (root : String) (files : List String) (packages : List Package) : IO (List Call) := do
++  let mut out := []
++  for f in files.filter fun f => f.startsWith ".github/" && (f.splitOn ".test.").length == 1 do
++    if f.endsWith ".sh" then out := out ++ callsOfText f false 1 "" (← IO.FS.readFile s!"{root}/{f}")
++    else if f.endsWith ".yml" || f.endsWith ".yaml" then
++      let es := yaml (← IO.FS.readFile s!"{root}/{f}")
++      for e in es do
++        if (e.value.splitOn "leanprover/lean-action").length > 1 then out := out ++ ofAction f packages es e
++        else if let some s := (runsOf [e]).head? then
++          let dir := ((runsOf es).find? (·.line == s.line)).elim "" (·.dir)
++          out := out ++ callsOfText f true s.line dir s.run
++        else unless ["name", "description"].contains (e.path.headD "") do
++          out := out ++ (callsOfText f true e.line "" e.value).map fun c =>
++            if (e.value.splitOn ".lake/build/bin/").length > 1 then { c with text := none } else c
++  return out
++
++end Cli
+diff --git a/cli/Cli/Code.lean b/cli/Cli/Code.lean
+index 8b70e77e..fb5ce670 100644
+--- a/cli/Cli/Code.lean
++++ b/cli/Cli/Code.lean
+@@ -1,6 +1,6 @@
+ module
+ 
+-public import Cli.Wired
++public import Cli.Walked
+ meta import Cli.Found
+ 
+ public section
+diff --git a/cli/Cli/Commands/Ask.lean b/cli/Cli/Commands/Ask.lean
+new file mode 100644
+index 00000000..0f7d850e
+--- /dev/null
++++ b/cli/Cli/Commands/Ask.lean
+@@ -0,0 +1,78 @@
++module
++
++public import Cli.Commands.Options
++public import Cli.Lead
++public import Cli.Ask
++public import Cli.DirectText
++
++public section
++
++/-!
++# `mitos ask` and `mitos uses`
++-/
++
++namespace Cli.Commands
++
++/-- Why nothing is found under a name. -/
++def nothing (w : Wired) (root name : String) : IO String := do
++  -- With a reader that read nothing, nobody knows what is there.
++  unless w.failed.isEmpty do return s!"it is not known if anything is named {name}: {"; ".intercalate w.failed}"
++  -- A file that cannot be read can only have it if its text has each part of the name.
++  let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
++  let mut doubts := []
++  let holes := w.graph.ledger.parts.flatMap (·.holes)
++  -- The file says more than a group with its names.
++  let filed := Std.HashSet.ofList (holes.filterMap fun h => h.src.name?.map fun _ => h.why)
++  for h in holes.filter fun h => h.src.name?.isSome || !filed.contains h.why do
++    let file := h.src.name?.getD ""
++    if doubts.length < 5 && !doubts.contains h.why then
++      let text ← (IO.FS.readFile (root / file)).toBaseIO
++      if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
++        doubts := doubts ++ [h.why]
++  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·))
++
++def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
++  "\n".intercalate <| s!"{found.length} things are named {name}. Which one?" ::
++    (found.take (if all then found.length else 20)).map (fun s => s!"  {s.point}:{s.name}") ++
++    if found.length > 20 && !all then [s!"  … and {found.length - 20} more (--all)"] else []
++
++def askNamed (args : List String) : IO UInt32 := do
++  let o ← options ["--use", "--back", "--to", "--direct", "--in", "--json", "--all"] args {}
++  let [name] := o.names | throw (.userError "ask takes one name")
++  let root ← root
++  if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
++  let folder ← o.within.mapM (fromRoot root)
++  let w ← wired root o.use
++  let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
++  unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
++  let find (n : String) (several : Bool) : IO (List Mitos.State) := do
++    match w.find n with
++    | [] => throw (.userError (← nothing w root n))
++    | [s] => return [s]
++    | many => if several && n.contains '*' then return many else throw (.userError (which n many o.all))
++  if let some goal := o.to then
++    let (starts, goals) := (← find name true, ← find goal true)
++    -- Nobody asks if a thing leads to itself, so a pattern stands for the others.
++    let (starts, goals) := if let [g] := goals then (starts.filter (· != g), goals)
++      else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
++    if starts.isEmpty || goals.isEmpty then throw (.userError s!"{name} and {goal} are the same thing")
++    if let some s := starts.find? goals.contains then
++      throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
++    let l ← w.lead name goal starts goals o.back
++    let code ← l.code w root
++    IO.println (if o.json then l.json.pretty else l.text code (if o.all then 100000 else 5))
++    return l.exit
++  let [s] ← find name false | return 1
++  if o.direct then
++    let d ← w.direct root s o.back scope
++    let code ← if o.json then pure {} else d.code w root
++    IO.println (if o.json then d.json.pretty else d.text code (if o.all then 100000 else 10))
++    return if d.complete then 0 else 3
++  let a ← w.walk s o.back
++  let homes ← w.homes root
++  let a := { a with within := fun n => scope.at_ == "" || homes.inScope scope n, folder := scope.at_ }
++  let code ← if o.json then pure {} else w.code root a
++  IO.println (if o.json then a.json.pretty else a.text w.config code (if o.all then 100000 else 10))
++  return if a.answer.complete then 0 else 3
++
++end Cli.Commands
+diff --git a/cli/Cli/Commands/Checks.lean b/cli/Cli/Commands/Checks.lean
+new file mode 100644
+index 00000000..7b00b33b
+--- /dev/null
++++ b/cli/Cli/Commands/Checks.lean
+@@ -0,0 +1,43 @@
++module
++
++public import Cli.Commands.Options
++public import Cli.Show
++public import Cli.Passed
++
++public section
++
++/-!
++# `mitos checks`
++-/
++
++namespace Cli.Commands
++
++def answer (root base : String) (fs : List String) : IO Reply := do
++  let facts ← gather root fs
++  let some r := reply facts (← passed root (← treeOf root)) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
++  return r
++
++partial def checks (args : List String) : IO UInt32 := do
++  let root ← root
++  let rec go (as : List String) (fs : List String) (base : Option String) (json all : Bool) : IO UInt32 := do
++    match as with
++    | "--base" :: b :: as => go as fs (some b) json all
++    | "--json" :: as => go as fs base true all
++    | "--all" :: as => go as fs base json true
++    | a :: as =>
++      if a.startsWith "-" then throw (.userError s!"unknown option {a}")
++      go as (fs ++ [← fromRoot root a]) base json all
++    | [] =>
++      let known ← files root
++      for f in fs do
++        unless known.contains f || !(← lines <$> sh "git" #["log", "-1", "--format=%h", "--", f] root).isEmpty do
++          throw (.userError s!"{f} is not a file of this repository")
++      let base ← base.getDM (defaultBase root)
++      let fs ← if fs.isEmpty then changed root base else pure fs
++      if fs.isEmpty then IO.println "Nothing changed."; return 0
++      let r ← answer root base fs
++      IO.println (if json then r.json.pretty else r.text (if all then 100000 else 10))
++      return if r.complete then 0 else 3
++  go args [] none false false
++
++end Cli.Commands
+diff --git a/cli/Cli/Commands/Options.lean b/cli/Cli/Commands/Options.lean
+new file mode 100644
+index 00000000..801719c3
+--- /dev/null
++++ b/cli/Cli/Commands/Options.lean
+@@ -0,0 +1,64 @@
++module
++
++public import Cli.Repo
++
++public section
++
++/-!
++# The words of a command line
++-/
++
++namespace Cli.Commands
++
++/-- A path as the user wrote it, from the root of the repository. -/
++def fromRoot (root path : String) : IO String := do
++  let here ← IO.currentDir
++  let full := if path.startsWith "/" then path else here.toString ++ "/" ++ path
++  let full := "/" ++ clean full
++  -- Git resolves links in the name of the root, so the folder has to be resolved too.
++  let full ← if let some dir := (full : System.FilePath).parent then
++      if ← dir.pathExists then pure ((← IO.FS.realPath dir) / ((full : System.FilePath).fileName.getD "")).toString else pure full
++    else pure full
++  if full == root then return ""
++  unless full.startsWith (root ++ "/") do throw (.userError s!"{path} is not in {root}")
++  return (full.drop (root.length + 1)).copy
++
++structure Options where
++  use : List String := []
++  back : Bool := false
++  to : Option String := none
++  json : Bool := false
++  all : Bool := false
++  base : Option String := none
++  /-- Minutes. A tool that agents use ends a call after 10. -/
++  wait : Nat := 9
++  stop : Bool := false
++  before : Option String := none
++  direct : Bool := false
++  within : Option String := none
++  names : List String := []
++  deriving Inhabited
++
++partial def options (known : List String) : List String → Options → IO Options
++  | [], o => pure o
++  | a :: as, o => do
++    if a.startsWith "-" && !known.contains a then throw (.userError s!"unknown option {a}")
++    match a, as with
++    | "--use", u :: as => options known as { o with use := o.use ++ [u] }
++    | "--use", [] => throw (.userError "--use needs a name")
++    | "--in", f :: as => options known as { o with within := some f }
++    | "--direct", _ => options known as { o with direct := true }
++    | "--to", t :: as => options known as { o with to := some t }
++    | "--base", b :: as => options known as { o with base := some b }
++    | "--wait", n :: as => match n.toNat? with
++      | some n => options known as { o with wait := n }
++      | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
++    | "--before", c :: as => options known as { o with before := some c }
++    | "--in", [] | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
++    | "--stop", _ => options known as { o with stop := true }
++    | "--back", _ => options known as { o with back := true }
++    | "--json", _ => options known as { o with json := true }
++    | "--all", _ => options known as { o with all := true }
++    | _, _ => options known as { o with names := o.names ++ [a] }
++
++end Cli.Commands
+diff --git a/cli/Cli/Commands/Rules.lean b/cli/Cli/Commands/Rules.lean
+new file mode 100644
+index 00000000..d2e58afe
+--- /dev/null
++++ b/cli/Cli/Commands/Rules.lean
+@@ -0,0 +1,24 @@
++module
++
++public import Cli.Commands.Options
++public import Cli.Rules
++
++public section
++
++/-!
++# `mitos rules`
++-/
++
++namespace Cli.Commands
++
++def rules (args : List String) : IO UInt32 := do
++  let o ← options ["--use", "--all"] args {}
++  let w ← wired (← root) o.use
++  if w.config.rules.isEmpty then throw (.userError "mitos.toml has no [[rule]]")
++  let js ← w.config.rules.mapM w.judge
++  for j in js do IO.println (j.text (if o.all then 100000 else 5))
++  -- A way that nobody follows can break `never`, and makes `must` no less true.
++  if js.any fun j => j.verdict == .holds && !j.rule.never.isEmpty then w.config.notFollowed.forM IO.println
++  return if js.any (·.verdict == .broken) then 1 else if js.any (·.verdict == .unknown) then 3 else 0
++
++end Cli.Commands
+diff --git a/cli/Cli/Commands/Run.lean b/cli/Cli/Commands/Run.lean
+new file mode 100644
+index 00000000..1f5c43cd
+--- /dev/null
++++ b/cli/Cli/Commands/Run.lean
+@@ -0,0 +1,43 @@
++module
++
++public import Cli.Commands.Checks
++public import Cli.Before
++public import Cli.Run
++
++public section
++
++/-!
++# `mitos run`
++-/
++
++namespace Cli.Commands
++
++def run (args : List String) : IO UInt32 := do
++  let o ← options ["--base", "--wait", "--stop", "--before"] args {}
++  let root ← root
++  if o.stop then
++    IO.println (if (← stopRuns root) > 0 then "Stopped." else "Nothing runs.")
++    dropBefore root
++    return 0
++  if let some c := o.before then
++    unless o.names.isEmpty do throw (.userError "--before takes one command, in quotes")
++    return match ← runBefore root (← o.base.getDM (defaultBase root)) c (o.wait * 60000) with | .passed => 0 | .failed => 1 | .unknown => 3
++  let (commands, reply) ← if o.names.isEmpty then do
++      let base ← o.base.getDM (defaultBase root)
++      let fs ← changed root base
++      if fs.isEmpty then IO.println "Nothing changed."; return 0
++      let r ← answer root base fs
++      pure (r.plan.all.map (·.run), some r)
++    else pure (o.names, none)
++  let more := reply.elim [] fun r => (if r.complete then [] else r.verdict 5) ++ r.unchecked 5
++  if commands.isEmpty then
++    let stuck := reply.any (!·.stuck.isEmpty)
++    IO.println (if stuck then "NOTHING RAN, so nothing is known about these files." else "Nothing ran, because no check of mitos.toml needs these files.")
++    for l in more do IO.println l
++    return if !stuck && reply.all (·.complete) then 0 else 3
++  let v ← runChecks root commands.eraseDups (o.wait * 60000)
++  if v == .passed then IO.println s!"PASSED on exactly these files: {commands.eraseDups.length} of {commands.eraseDups.length}."
++  for l in more do IO.println l
++  return match v with | .passed => if reply.all (·.complete) then 0 else 3 | .failed => 1 | .unknown => 3
++
++end Cli.Commands
+diff --git a/cli/Cli/Direct.lean b/cli/Cli/Direct.lean
+index 065fe02d..e9ec7b01 100644
+--- a/cli/Cli/Direct.lean
++++ b/cli/Cli/Direct.lean
+@@ -1,8 +1,8 @@
+ module
+ 
+-public import Cli.Ask
++public import Cli.Code
++public import Cli.Homes
+ public import Mitos.Direct
+-meta import Cli.Repo
+ meta import Cli.Found
+ 
+ public section
+@@ -11,95 +11,12 @@ public section
+ # `mitos uses A --in folder`: each direct use, from one part of the code
+ 
+ Before an edit, the question is who has to change with it. That is one step and not all of a walk, so a file elsewhere
+-that nobody could read does not matter. `Mitos/Direct.lean` has the proof. This file says which names are in a folder.
++that nobody could read does not matter. `Mitos/Direct.lean` has the proof.
+ -/
+ 
+ namespace Cli
+ open Mitos
+ 
+-/-- A folder or a file, from the root of the repository. The empty name is all of it. -/
+-structure Scope where
+-  at_ : String := ""
+-  isFile : Bool := false
+-  deriving Repr
+-
+-def Scope.hasFile (c : Scope) (f : String) : Bool := f == c.at_ || below c.at_ f
+-
+-/-- Whether something right in this folder can be in the scope. In TypeScript the file without its ending is the folder. -/
+-def Scope.hasFolder (c : Scope) (d : String) : Bool :=
+-  c.at_ == "" || d == c.at_ || below c.at_ d ||
+-    c.isFile && (c.at_.startsWith (d ++ ".") || d == "/".intercalate (c.at_.splitOn "/").dropLast)
+-
+-/-- The same for something in the folder or below it. -/
+-def Scope.meets (c : Scope) (d : String) : Bool := c.hasFolder d || d == "" || below d c.at_
+-
+-#guard (⟨"a/b", false⟩ : Scope).hasFile "a/b/c.go" && !(⟨"a/b", false⟩ : Scope).hasFile "a/bc/c.go"
+-#guard (⟨"a/b", false⟩ : Scope).meets "a" && !(⟨"a/b", false⟩ : Scope).hasFolder "a" && !(⟨"a/b", false⟩ : Scope).meets "a/c"
+-#guard (⟨"a/b.go", true⟩ : Scope).hasFolder "a" && !(⟨"a/b.go", true⟩ : Scope).hasFolder ""
+-#guard (⟨"b.go", true⟩ : Scope).hasFolder "" && (⟨"a/b.ts", true⟩ : Scope).hasFolder "a/b"
+-
+-/-- What says where a name is. -/
+-structure Homes where
+-  read : List Found
+-  files : Std.HashSet String
+-  /-- Folders with a file right in them, and files without their ending. -/
+-  folders : Std.HashSet String
+-  /-- What the names of a Go package at the root start with: the end of its path. -/
+-  top : Option String
+-
+-private def stem (f : String) : String :=
+-  let parts := f.splitOn "/"
+-  let name := ((parts.getLastD "").splitOn ".")
+-  "/".intercalate (parts.dropLast ++ [if name.length > 1 then ".".intercalate name.dropLast else name.headD ""])
+-
+-private def folderOf (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
+-
+-def Wired.homes (w : Wired) (root : String) : IO Homes := do
+-  let top ← if w.files.contains "go.mod" then do
+-      let rows := lines (← IO.FS.readFile s!"{root}/go.mod")
+-      pure <| (rows.find? (·.startsWith "module ")).map fun l =>
+-        let path := ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
+-        (path.splitOn "/").getLastD ""
+-    else pure none
+-  -- Git can ignore code that was made here. The readers read it all the same.
+-  let known := Std.HashSet.ofList (w.files.flatMap fun f => [folderOf f, stem f])
+-  let seen := w.read.foldl (init := (∅ : Std.HashSet String)) fun s f => f.links.foldl (fun s l => s.insert l.place.path) s
+-  let made ← (unique (seen.toList.map folderOf)).filterM fun d =>
+-    if d == "" || d.startsWith "/" || known.contains d then pure false else System.FilePath.isDir s!"{root}/{d}"
+-  return { read := w.read, files := .ofList w.files, folders := known.insertMany made, top }
+-
+-/-- The files or folders that can have a name. Two names can look alike, so it can be more than one, and none if nobody knows. -/
+-inductive Home where
+-  | file (f : String)
+-  | folder (d : String)
+-
+-def Homes.of (h : Homes) (n : String) : List Home :=
+-  if h.files.contains n then [.file n] else
+-  match h.read.filterMap (·.homes[n]?) with
+-  | f :: fs => (f :: fs).map .file
+-  | [] =>
+-    let parts := n.splitOn "."
+-    let starts := (List.range parts.length).map fun i => ".".intercalate (parts.take (i + 1))
+-    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.isSome && parts.length > 1 && h.top == parts.head? then [.folder ""] else []
+-
+-/-- Nobody knows a file for it: code of a library, or a thing that is no code. -/
+-def Homes.unknown (h : Homes) (n : String) : Bool := (h.of n).isEmpty
+-
+-/-- Whether a name can be in the scope. One whose file nobody knows can. -/
+-def Homes.inScope (h : Homes) (c : Scope) (n : String) : Bool :=
+-  c.at_ == "" || match h.of n with
+-    | [] => true
+-    | hs => hs.any fun | .file f => c.hasFile f | .folder d => c.hasFolder d
+-
+-/-- Whether a region can have a name of the scope. For a group the program knows its files or its folders. -/
+-def Homes.region (h : Homes) (c : Scope) : Region → Bool
+-  | .any => true
+-  | .name n => h.inScope c n
+-  | .group g => c.at_ == "" || match h.read.findSome? (·.groups[g]?) with
+-    | none => true
+-    | some g => g.files.all (·.any c.hasFile) && g.under.all (·.any fun d =>
+-        !(h.folders.contains d || h.files.any (below d)) || h.top == some d || c.meets d)
+-
+ /-- This relation joins things with one signature: a method with that of an interface, and a function with the field or
+ the parameter that it is put into. -/
+ private def oneSignature := "can-be"
+@@ -124,7 +41,7 @@ structure Direct where
+   note : Option String := none
+ 
+ /-- The word that a source has to write to use this. For a parameter, `pkg.Run(f)`, it is the function. -/
+-private def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
++def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
+ 
+ #guard word "a/b.T.Get" == "Get" && word "a/b.Run(f)" == "Run"
+ 
+@@ -191,72 +108,4 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
+            doubts := unique (missing.map (·.why)), blind := unique (missing.filterMap (·.src.name?))
+            given := unique ((G.ledger.given (same.rels ++ q.rels)).flatMap (·.who)), note := w.note start back missing.isEmpty }
+ 
+-def Direct.complete (d : Direct) : Bool := d.doubts.isEmpty
+-
+-def Direct.words (d : Direct) : List String := unique ((d.start :: d.same.map (·.1)).map (word ·.name))
+-
+-def Direct.code (d : Direct) (w : Wired) (root : String) : IO Code := do
+-  let places := d.hops.map (·.link.place)
+-  let own := (w.spans.find? (·.name == d.start.name)).map (·.file)
+-  let c ← codeOf root w.spans (own.toList ++ places.map (·.path))
+-  if !d.back then return c
+-  c.found root d.words d.blind (.ofList places)
+-
+-/-- Reasons that differ only in their first word, such as a file, as one line with these words. -/
+-private def together (xs : List String) : List String :=
+-  let split := xs.map fun x => match x.splitOn " " with | f :: rest => (" ".intercalate rest, f) | [] => ("", x)
+-  let own := split.foldl (init := (∅ : Std.HashMap String (Array String))) fun m (k, f) => m.insert k ((m.getD k #[]).push f)
+-  (unique (split.map (·.1))).map fun k =>
+-    let fs := (own.getD k #[]).toList
+-    s!"{", ".intercalate (fs.take 6)}{if fs.length > 6 then s!" and {fs.length - 6} more (--all)" else ""} {k}"
+-
+-/-- `limit` is how many uses have their line of code. All of them are there with their place. -/
+-def Direct.text (d : Direct) (c : Code) (limit : Nat) : String :=
+-  let all := limit > 1000
+-  let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n && !all then [s!"  … and {xs.length - n} more (--all)"] else xs.drop n
+-  let here := if d.scope.at_ == "" then "" else s!" in {d.scope.at_}"
+-  let what := if d.back then "direct uses" else "what it uses directly"
+-  let head := if d.doubts.isEmpty then s!"COMPLETE for {what}{here}{givenText d.given}" else s!"OPEN: there can be more {what}{here}."
+-  let place := (c.spans[d.start.name]?).elim "" fun s => s!" ({s.file}:{((c.head d.start.name 1).headD "").splitOn ":" |>.getLastD ""})"
+-  let same := if d.same.isEmpty then [] else
+-    s!"With the same signature, so these count as one with it:" :: cut 20 (d.same.map fun (s, p) => s!"  {s.name}{if p.path == "" then "" else "  " ++ p.text}")
+-  let beyond := if d.beyond.isEmpty then [] else
+-    ["Also behind this, and not of this repository, so its uses are not listed: " ++ ", ".intercalate ((d.beyond.take 4).map fun (s, n) => s!"{s.name} ({many n "use"}{here})") ++
+-      if d.beyond.length > 4 then s!" and {d.beyond.length - 4} more" else ""]
+-  -- The file is above it, so a name does not have to say the folder again.
+-  let bare (n f : String) : String := ([folderOf f, stem f].findSome? fun d => (n.dropPrefix? (d ++ ".")).map (·.copy)).getD n
+-  let row (h : Hop) : String × Place := (if h.after.point == d.start.point then bare h.after.name h.link.place.path else s!"{h.after.point} {h.after.name}",
+-    if d.back then c.place h.before.name h.after.name h.link.place else h.link.place)
+-  let every := unique (d.hops.map row)
+-  -- Lean does not say where a use is that nobody wrote. The head of its user is not worth a line.
+-  let unwritten := Std.HashSet.ofList ((d.hops.filter fun h => c.spans.contains h.after.name && !(c.line (row h).2).any (hasWord (word h.before.name))).map row)
+-  -- A name is there once, with the other lines behind the first one.
+-  let more := every.foldl (init := (∅ : Std.HashMap (String × String) (List Nat))) fun m (n, p) => m.insert (n, p.path) (m.getD (n, p.path) [] ++ [p.line])
+-  let rows := every.filter fun (n, p) => (more.getD (n, p.path) []).head? == some p.line
+-  let also (n : String) (p : Place) := match (more.getD (n, p.path) []).drop 1 with | [] => "" | ls => s!" (and {", ".intercalate (ls.map toString)})"
+-  let n := rows.length
+-  let size := if d.back then (if n == 0 then s!"Nothing uses {d.start.name}{place} directly" else s!"{n} use {d.start.name}{place} directly")
+-    else (if n == 0 then s!"{d.start.name}{place} uses nothing directly" else s!"{d.start.name}{place} uses {n} directly")
+-  let first := (rows.take limit).foldl (init := (#[], "")) fun (out, f) (n, p) =>
+-    let out := if p.path == f then out else out.push s!"  {p.path}"
+-    (out.push (s!"    {p.line} {n}{also n p}" ++ if unwritten.contains (n, p) then "" else (c.line p).elim "" ("   " ++ short · 100)), p.path)
+-  let anywhere := if d.anywhere.isEmpty then [] else
+-    ["In no file, so they count for each folder:"] ++ cut 10 (unique (d.anywhere.map (·.after)) |>.map fun s =>
+-      s!"  {s.point} {s.name}  " ++ ", ".intercalate ((d.anywhere.filter (·.after == s)).map (·.link.place.text)))
+-  let text := match c.text with
+-    | none => []
+-    | some [] => []
+-    | some ps => s!"Text in files that open the answer. It is not proved:" :: (ps.take (min limit 5)).map (fun (p, line) => s!"  {p.text}  {line}") ++
+-        cut 8 (perFile ((ps.drop (min limit 5)).map fun (p, _) => ("", p)))
+-  "\n".intercalate <| head :: d.note.toList ++ cut 5 ((if all then d.doubts else together d.doubts).map ("  ? " ++ ·)) ++ same ++ beyond ++
+-    [size ++ (if here == "" then "" else here) ++ if n == 0 then "." else ":"] ++ first.1.toList ++ cut 100 (perFile (every.filter fun r => !(rows.take limit).any fun x => x.1 == r.1 && x.2.path == r.2.path)) ++ anywhere ++ text
+-
+-def Direct.json (d : Direct) : Lean.Json :=
+-  let s (s : State) : List (String × Lean.Json) := [("kind", s.point), ("name", s.name)]
+-  let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
+-  .mkObj [("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
+-    ("direct", true), ("in", d.scope.at_), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
+-    ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),
+-    ("uses", .arr ((d.hops ++ d.anywhere).map fun h => .mkObj (s h.after ++ [("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str h.link.at_)])).toArray)]
+-
+ end Cli
+diff --git a/cli/Cli/DirectText.lean b/cli/Cli/DirectText.lean
+new file mode 100644
+index 00000000..d351fc64
+--- /dev/null
++++ b/cli/Cli/DirectText.lean
+@@ -0,0 +1,82 @@
++module
++
++public import Cli.Direct
++
++public section
++
++/-!
++# What `mitos uses` prints
++-/
++
++namespace Cli
++open Mitos
++
++def Direct.complete (d : Direct) : Bool := d.doubts.isEmpty
++
++def Direct.words (d : Direct) : List String := unique ((d.start :: d.same.map (·.1)).map (word ·.name))
++
++def Direct.code (d : Direct) (w : Wired) (root : String) : IO Code := do
++  let places := d.hops.map (·.link.place)
++  let own := (w.spans.find? (·.name == d.start.name)).map (·.file)
++  let c ← codeOf root w.spans (own.toList ++ places.map (·.path))
++  if !d.back then return c
++  c.found root d.words d.blind (.ofList places)
++
++/-- Reasons that differ only in their first word, such as a file, as one line with these words. -/
++private def together (xs : List String) : List String :=
++  let split := xs.map fun x => match x.splitOn " " with | f :: rest => (" ".intercalate rest, f) | [] => ("", x)
++  let own := split.foldl (init := (∅ : Std.HashMap String (Array String))) fun m (k, f) => m.insert k ((m.getD k #[]).push f)
++  (unique (split.map (·.1))).map fun k =>
++    let fs := (own.getD k #[]).toList
++    s!"{", ".intercalate (fs.take 6)}{if fs.length > 6 then s!" and {fs.length - 6} more (--all)" else ""} {k}"
++
++/-- `limit` is how many uses have their line of code. All of them are there with their place. -/
++def Direct.text (d : Direct) (c : Code) (limit : Nat) : String :=
++  let all := limit > 1000
++  let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n && !all then [s!"  … and {xs.length - n} more (--all)"] else xs.drop n
++  let here := if d.scope.at_ == "" then "" else s!" in {d.scope.at_}"
++  let what := if d.back then "direct uses" else "what it uses directly"
++  let head := if d.doubts.isEmpty then s!"COMPLETE for {what}{here}{givenText d.given}" else s!"OPEN: there can be more {what}{here}."
++  let place := (c.spans[d.start.name]?).elim "" fun s => s!" ({s.file}:{((c.head d.start.name 1).headD "").splitOn ":" |>.getLastD ""})"
++  let same := if d.same.isEmpty then [] else
++    s!"With the same signature, so these count as one with it:" :: cut 20 (d.same.map fun (s, p) => s!"  {s.name}{if p.path == "" then "" else "  " ++ p.text}")
++  let beyond := if d.beyond.isEmpty then [] else
++    ["Also behind this, and not of this repository, so its uses are not listed: " ++ ", ".intercalate ((d.beyond.take 4).map fun (s, n) => s!"{s.name} ({many n "use"}{here})") ++
++      if d.beyond.length > 4 then s!" and {d.beyond.length - 4} more" else ""]
++  -- The file is above it, so a name does not have to say the folder again.
++  let bare (n f : String) : String := ([folderOf f, stem f].findSome? fun d => (n.dropPrefix? (d ++ ".")).map (·.copy)).getD n
++  let row (h : Hop) : String × Place := (if h.after.point == d.start.point then bare h.after.name h.link.place.path else s!"{h.after.point} {h.after.name}",
++    if d.back then c.place h.before.name h.after.name h.link.place else h.link.place)
++  let every := unique (d.hops.map row)
++  -- Lean does not say where a use is that nobody wrote. The head of its user is not worth a line.
++  let unwritten := Std.HashSet.ofList ((d.hops.filter fun h => c.spans.contains h.after.name && !(c.line (row h).2).any (hasWord (word h.before.name))).map row)
++  -- A name is there once, with the other lines behind the first one.
++  let more := every.foldl (init := (∅ : Std.HashMap (String × String) (List Nat))) fun m (n, p) => m.insert (n, p.path) (m.getD (n, p.path) [] ++ [p.line])
++  let rows := every.filter fun (n, p) => (more.getD (n, p.path) []).head? == some p.line
++  let also (n : String) (p : Place) := match (more.getD (n, p.path) []).drop 1 with | [] => "" | ls => s!" (and {", ".intercalate (ls.map toString)})"
++  let n := rows.length
++  let size := if d.back then (if n == 0 then s!"Nothing uses {d.start.name}{place} directly" else s!"{n} use {d.start.name}{place} directly")
++    else (if n == 0 then s!"{d.start.name}{place} uses nothing directly" else s!"{d.start.name}{place} uses {n} directly")
++  let first := (rows.take limit).foldl (init := (#[], "")) fun (out, f) (n, p) =>
++    let out := if p.path == f then out else out.push s!"  {p.path}"
++    (out.push (s!"    {p.line} {n}{also n p}" ++ if unwritten.contains (n, p) then "" else (c.line p).elim "" ("   " ++ short · 100)), p.path)
++  let anywhere := if d.anywhere.isEmpty then [] else
++    ["In no file, so they count for each folder:"] ++ cut 10 (unique (d.anywhere.map (·.after)) |>.map fun s =>
++      s!"  {s.point} {s.name}  " ++ ", ".intercalate ((d.anywhere.filter (·.after == s)).map (·.link.place.text)))
++  let text := match c.text with
++    | none => []
++    | some [] => []
++    | some ps => s!"Text in files that open the answer. It is not proved:" :: (ps.take (min limit 5)).map (fun (p, line) => s!"  {p.text}  {line}") ++
++        cut 8 (perFile ((ps.drop (min limit 5)).map fun (p, _) => ("", p)))
++  "\n".intercalate <| head :: d.note.toList ++ cut 5 ((if all then d.doubts else together d.doubts).map ("  ? " ++ ·)) ++ same ++ beyond ++
++    [size ++ (if here == "" then "" else here) ++ if n == 0 then "." else ":"] ++ first.1.toList ++ cut 100 (perFile (every.filter fun r => !(rows.take limit).any fun x => x.1 == r.1 && x.2.path == r.2.path)) ++ anywhere ++ text
++
++def Direct.json (d : Direct) : Lean.Json :=
++  let s (s : State) : List (String × Lean.Json) := [("kind", s.point), ("name", s.name)]
++  let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
++  .mkObj [("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
++    ("direct", true), ("in", d.scope.at_), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
++    ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),
++    ("uses", .arr ((d.hops ++ d.anywhere).map fun h => .mkObj (s h.after ++ [("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str h.link.at_)])).toArray)]
++
++end Cli
+diff --git a/cli/Cli/Facts.lean b/cli/Cli/Facts.lean
+index 036061e7..a7d7257a 100644
+--- a/cli/Cli/Facts.lean
++++ b/cli/Cli/Facts.lean
+@@ -1,6 +1,8 @@
+ module
+ 
+-public import Mitos.Views
++public import Mitos.Find
++public import Mitos.Verdict
++public import Mitos.Ways
+ public import Cli.Imports
+ public import Cli.Table
+ 
+diff --git a/cli/Cli/Homes.lean b/cli/Cli/Homes.lean
+new file mode 100644
+index 00000000..4cbd1a8a
+--- /dev/null
++++ b/cli/Cli/Homes.lean
+@@ -0,0 +1,101 @@
++module
++
++public import Cli.Wired
++meta import Cli.Repo
++meta import Cli.Found
++
++public section
++
++/-!
++# Which names are in a folder
++
++`Mitos/Direct.lean` asks that no name of the folder is left out. So a name that nobody can place counts as one of it.
++-/
++
++namespace Cli
++open Mitos
++
++/-- A folder or a file, from the root of the repository. The empty name is all of it. -/
++structure Scope where
++  at_ : String := ""
++  isFile : Bool := false
++  deriving Repr
++
++def Scope.hasFile (c : Scope) (f : String) : Bool := f == c.at_ || below c.at_ f
++
++/-- Whether something right in this folder can be in the scope. In TypeScript the file without its ending is the folder. -/
++def Scope.hasFolder (c : Scope) (d : String) : Bool :=
++  c.at_ == "" || d == c.at_ || below c.at_ d ||
++    c.isFile && (c.at_.startsWith (d ++ ".") || d == "/".intercalate (c.at_.splitOn "/").dropLast)
++
++/-- The same for something in the folder or below it. -/
++def Scope.meets (c : Scope) (d : String) : Bool := c.hasFolder d || d == "" || below d c.at_
++
++#guard (⟨"a/b", false⟩ : Scope).hasFile "a/b/c.go" && !(⟨"a/b", false⟩ : Scope).hasFile "a/bc/c.go"
++#guard (⟨"a/b", false⟩ : Scope).meets "a" && !(⟨"a/b", false⟩ : Scope).hasFolder "a" && !(⟨"a/b", false⟩ : Scope).meets "a/c"
++#guard (⟨"a/b.go", true⟩ : Scope).hasFolder "a" && !(⟨"a/b.go", true⟩ : Scope).hasFolder ""
++#guard (⟨"b.go", true⟩ : Scope).hasFolder "" && (⟨"a/b.ts", true⟩ : Scope).hasFolder "a/b"
++
++/-- What says where a name is. -/
++structure Homes where
++  read : List Found
++  files : Std.HashSet String
++  /-- Folders with a file right in them, and files without their ending. -/
++  folders : Std.HashSet String
++  /-- What the names of a Go package at the root start with: the end of its path. -/
++  top : Option String
++
++def stem (f : String) : String :=
++  let parts := f.splitOn "/"
++  let name := ((parts.getLastD "").splitOn ".")
++  "/".intercalate (parts.dropLast ++ [if name.length > 1 then ".".intercalate name.dropLast else name.headD ""])
++
++def folderOf (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
++
++def Wired.homes (w : Wired) (root : String) : IO Homes := do
++  let top ← if w.files.contains "go.mod" then do
++      let rows := lines (← IO.FS.readFile s!"{root}/go.mod")
++      pure <| (rows.find? (·.startsWith "module ")).map fun l =>
++        let path := ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
++        (path.splitOn "/").getLastD ""
++    else pure none
++  -- Git can ignore code that was made here. The readers read it all the same.
++  let known := Std.HashSet.ofList (w.files.flatMap fun f => [folderOf f, stem f])
++  let seen := w.read.foldl (init := (∅ : Std.HashSet String)) fun s f => f.links.foldl (fun s l => s.insert l.place.path) s
++  let made ← (unique (seen.toList.map folderOf)).filterM fun d =>
++    if d == "" || d.startsWith "/" || known.contains d then pure false else System.FilePath.isDir s!"{root}/{d}"
++  return { read := w.read, files := .ofList w.files, folders := known.insertMany made, top }
++
++/-- The files or folders that can have a name. Two names can look alike, so it can be more than one, and none if nobody knows. -/
++inductive Home where
++  | file (f : String)
++  | folder (d : String)
++
++def Homes.of (h : Homes) (n : String) : List Home :=
++  if h.files.contains n then [.file n] else
++  match h.read.filterMap (·.homes[n]?) with
++  | f :: fs => (f :: fs).map .file
++  | [] =>
++    let parts := n.splitOn "."
++    let starts := (List.range parts.length).map fun i => ".".intercalate (parts.take (i + 1))
++    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.isSome && parts.length > 1 && h.top == parts.head? then [.folder ""] else []
++
++/-- Nobody knows a file for it: code of a library, or a thing that is no code. -/
++def Homes.unknown (h : Homes) (n : String) : Bool := (h.of n).isEmpty
++
++/-- Whether a name can be in the scope. One whose file nobody knows can. -/
++def Homes.inScope (h : Homes) (c : Scope) (n : String) : Bool :=
++  c.at_ == "" || match h.of n with
++    | [] => true
++    | hs => hs.any fun | .file f => c.hasFile f | .folder d => c.hasFolder d
++
++/-- Whether a region can have a name of the scope. For a group the program knows its files or its folders. -/
++def Homes.region (h : Homes) (c : Scope) : Region → Bool
++  | .any => true
++  | .name n => h.inScope c n
++  | .group g => c.at_ == "" || match h.read.findSome? (·.groups[g]?) with
++    | none => true
++    | some g => g.files.all (·.any c.hasFile) && g.under.all (·.any fun d =>
++        !(h.folders.contains d || h.files.any (below d)) || h.top == some d || c.meets d)
++
++end Cli
+diff --git a/cli/Cli/Named.lean b/cli/Cli/Named.lean
+new file mode 100644
+index 00000000..c4dce9e9
+--- /dev/null
++++ b/cli/Cli/Named.lean
+@@ -0,0 +1,67 @@
++module
++
++public import Cli.Repo
++
++public section
++
++/-!
++# What a script is, and the paths that a line names
++-/
++
++namespace Cli
++
++/-- Where a script or a command is. -/
++structure Spot where
++  file : String
++  line : Nat
++  deriving BEq, Repr, Inhabited
++
++def Spot.text (s : Spot) : String := s!"{s.file}:{s.line}"
++
++def shellFile (f : String) : Bool := f.endsWith ".sh" || f.endsWith ".bash"
++def scriptFile (f : String) : Bool := shellFile f || f.endsWith ".py"
++/-- The commands in the tests of a script are made up. -/
++def testFile (f : String) : Bool := (f.splitOn ".test.").length > 1
++
++/-- The paths on a line. One after a variable has only its end, and is marked. -/
++def pathsIn (l : String) : List (String × Bool) := Id.run do
++  let mut out := #[]
++  let mut w := ""
++  let mut before := ' '
++  let mut last := ' '
++  for c in l.toList ++ [' '] do
++    if c.isAlphanum || "_-./@+".contains c then
++      if w == "" then before := last
++      w := w.push c
++    else
++      let w' := (w.dropEndWhile fun (c : Char) => c == '.').copy
++      if before == '$' then
++        -- `$dir/a.sh`: what is before the first slash is the name of the variable.
++        match w'.splitOn "/" with
++        | _ :: rest@(_ :: _) => out := out.push ("/".intercalate rest, true)
++        | _ => pure ()
++      else if w' != "" then
++        if (before == '}' || before == ')') && w'.startsWith "/" then out := out.push ((w'.drop 1).copy, true) else out := out.push (w', false)
++      w := ""
++    last := c
++  return out.toList.filter fun (p, _) => (p.splitOn ".").length > 1
++
++#guard pathsIn "bash \"$here/a.sh\" ./b/c.py ${x}/../d.sh e." == [("a.sh", true), ("./b/c.py", false), ("../d.sh", true)]
++
++/-- Lines without comments, and with those that go on after a `\` put together. -/
++def scriptLines (text : String) : List (Nat × String) := Id.run do
++  let mut out := #[]
++  let mut n := 0
++  let mut start := 0
++  let mut held := ""
++  for l in text.splitOn "\n" do
++    n := n + 1
++    if held == "" then
++      if l.trimAsciiStart.startsWith "#" then continue
++      start := n
++    if l.endsWith "\\" then held := held ++ l.dropEnd 1 ++ " " else
++      out := out.push (start, held ++ l)
++      held := ""
++  return out.toList
++
++end Cli
+diff --git a/cli/Cli/Names.lean b/cli/Cli/Names.lean
+new file mode 100644
+index 00000000..06757e04
+--- /dev/null
++++ b/cli/Cli/Names.lean
+@@ -0,0 +1,44 @@
++module
++
++public import Cli.Wired
++meta import Cli.Repo
++
++public section
++
++/-!
++# What a name in a question stands for
++-/
++
++namespace Cli
++open Mitos
++
++/-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/
++def names (asked name : String) : Bool :=
++  if asked.contains '*' then globMatch asked name || globMatch ("**/" ++ asked) name
++  else name == asked || name.endsWith ("." ++ asked) || name.endsWith ("/" ++ asked)
++
++#guard names "Server.Get" "server/app.Server.Get"
++#guard !names "Server.Get" "server/app.BigServer.Get"
++#guard names "app.v1.*/Get" "app.v1.Apps/Get"
++
++/-- `operation:x` asks for one kind of thing. An exact name wins over the ends of longer ones. -/
++def Wired.find (w : Wired) (asked : String) : List State :=
++  let kinds := w.config.wires.flatMap fun x => [x.source, x.target]
++  let (kind, asked) := match asked.splitOn ":" with
++    | k :: rest => if rest != [] && kinds.contains k then (some k, ":".intercalate rest) else (none, asked)
++    | [] => (none, asked)
++  let ok := w.spots.filter fun (p, n) => kind.all (· == p) && names asked n
++  let exact := ok.filter (·.2 == asked)
++  (if exact.isEmpty then ok else exact).map fun (p, n) => ⟨p, n⟩
++
++/-- The holes that can have the start of a link with a name that nobody listed, also where nobody read. Without one, a name with a `*` stands for
++what is listed and for nothing else, as far as links go. -/
++def Wired.unlisted (w : Wired) (q : Query) : List Hole :=
++  let wires := q.wires.foldl (init := (∅ : Std.HashMap String (List Wire))) fun m x => m.insert x.rel (x :: m.getD x.rel [])
++  let listed := Std.HashSet.ofList w.spots
++  (w.graph.ledger.holes q.rels).filter fun h => (wires.getD h.rel []).any fun x =>
++    match (if x.back then h.dst else h.src) with
++    | .name n => !listed.contains (onePoint x.source, n)
++    | _ => true
++
++end Cli
+diff --git a/cli/Cli/Pieces.lean b/cli/Cli/Pieces.lean
+new file mode 100644
+index 00000000..499fcda9
+--- /dev/null
++++ b/cli/Cli/Pieces.lean
+@@ -0,0 +1,94 @@
++module
++
++public import Cli.Word
++
++public section
++
++/-!
++# The commands of one line, with their words as they are written
++-/
++
++namespace Cli
++
++/-- The next sign of a shell line, or all of a text in quotes, of a `$( )` or of a `${ }`. -/
++partial def unit : List Char → List Char × List Char
++  | [] => ([], [])
++  | '\\' :: c :: cs => (['\\', c], cs)
++  | '\'' :: cs => let (a, b) := cs.span (· != '\''); if b.isEmpty then (['\''], cs) else ('\'' :: a ++ ['\''], b.drop 1)
++  | '`' :: cs => let (a, b) := cs.span (· != '`'); if b.isEmpty then (['`'], cs) else ('`' :: a ++ ['`'], b.drop 1)
++  | '"' :: cs => upTo '"' ['"'] cs
++  | '$' :: '(' :: cs => upTo ')' ['$', '('] cs
++  | '$' :: '{' :: cs => upTo '}' ['$', '{'] cs
++  | c :: cs => ([c], cs)
++where
++  /-- With no end, the sign that opens it is one like any other. -/
++  upTo (stop : Char) (start all : List Char) : List Char × List Char :=
++    go stop start.reverse all |>.getD ([start.headD ' '], start.drop 1 ++ all)
++  go (stop : Char) (out : List Char) : List Char → Option (List Char × List Char)
++    | [] => none
++    | c :: cs =>
++      if c == stop then some ((c :: out).reverse, cs)
++      else if stop == '"' && c == '\'' then go stop (c :: out) cs
++      else if stop == '}' && c == '{' then do let (a, b) ← go '}' ['{'] cs; go stop (a.reverse ++ out) b
++      else if stop == ')' && c == '(' then do let (a, b) ← go ')' ['('] cs; go stop (a.reverse ++ out) b
++      else let (a, b) := unit (c :: cs); go stop (a.reverse ++ out) b
++
++/-- A command with its words as they are written, and the folder that a `cd` before it went to. -/
++structure Piece where
++  dir : String
++  words : List String
++  /-- Whether it is a command for sure. A text in quotes can be one, or only speak of one. -/
++  sure : Bool := true
++
++/-- `cd` in one command holds for those after it, up to the end of its `( )`. The last folder is given too. A file that
++a command writes to is left out, since only CI wants it. -/
++partial def pieces (dir line : String) (sure : Bool := true) : List Piece × String := Id.run do
++  let mut out := #[]
++  let mut dir := dir
++  let mut up : List String := []
++  let mut words : Array String := #[]
++  let mut word := ""
++  let mut cs := line.toList
++  -- After a `>` the next word is no part of the command.
++  let mut drop := false
++  let mut inner : Array (String × Bool) := #[]
++  while !cs.isEmpty do
++    let c := cs.headD ' '
++    let redirect := c == '<' || c == '>' || c == '&' && cs.getD 1 ' ' == '>'
++    let ends := c.isWhitespace || redirect || ";|&()".contains c
++    if ends then
++      -- The number of a stream.
++      if word != "" && !(redirect && word.all Char.isDigit) then
++        if drop then drop := false else words := words.push word
++      word := ""
++    if c == '#' && word == "" then break
++    if redirect then
++      let (sign, rest) := cs.span fun c => "<>&|".contains c
++      if sign == ['<'] && rest.head? != some '(' then words := words.push "<" else drop := rest.head? != some '('
++      cs := rest
++    else if ends && !c.isWhitespace then
++      out := out.push (⟨dir, words.toList, sure⟩ : Piece)
++      let ws := words.toList.dropWhile (· != "cd")
++      if let [_, d] := ws then dir := folder dir d
++      if c == '(' then up := dir :: up
++      if c == ')' then dir := up.headD dir; up := up.drop 1
++      words := #[]; drop := false
++      cs := cs.drop 1
++    else if ends then cs := cs.drop 1
++    else
++      let (u, rest) := unit cs
++      let t := String.ofList u
++      if u.length > 2 then
++        let body := if t.startsWith "$(" then (t.drop 2).copy else (t.drop 1).copy
++        if !t.startsWith "${" && !t.startsWith "\\" && body.contains ' ' then
++          let runs := t.startsWith "$" || t.startsWith "`" || ["-c", "-lc", "eval"].contains (words.back?.getD "")
++          inner := inner.push ((body.dropEnd 1).copy.replace "\\\"" "\"", runs)
++      word := word ++ t
++      cs := rest
++  if word != "" && !drop then words := words.push word
++  out := out.push ⟨dir, words.toList, sure⟩
++  if let [_, d] := words.toList.dropWhile (· != "cd") then dir := folder dir d
++  -- A command can stand in quotes, as in `bash -c "lake build"`.
++  return ((out.toList ++ inner.toList.flatMap fun (i, runs) => (pieces dir i runs).1).filter (!·.words.isEmpty), dir)
++
++end Cli
+diff --git a/cli/Cli/Plan.lean b/cli/Cli/Plan.lean
+new file mode 100644
+index 00000000..526a7129
+--- /dev/null
++++ b/cli/Cli/Plan.lean
+@@ -0,0 +1,47 @@
++module
++
++public import Cli.Reply
++public import Cli.Strict
++
++public section
++
++/-!
++# Which checks to run, in which order, and which another one already does
++-/
++
++namespace Cli
++open Mitos
++
++/-- Whether a pass of `m` also is one of `n`: it builds at least the same, at least as strictly, and on each pull request that
++runs `n`. -/
++private def Need.covers (m n : Need) : Bool :=
++  (m.pr || !n.pr) && n.roots.all m.roots.contains && (strictOf m.run).covers (strictOf n.run)
++
++/-- Each check, or the one that already does all of it. A nightly check does not stand in for one of a pull request. -/
++def covered (needs : List Need) : List (Need × Option Need) :=
++  needs.zipIdx.map fun (n, i) => (n, if !onlyBuilds n.run || n.roots.isEmpty then none else
++    (needs.zipIdx.find? fun (m, j) => i != j && m.covers n &&
++      -- Of two that say the same, the first one stays.
++      (j < i || !onlyBuilds m.run || !n.covers m)).map (·.1))
++
++/-- The checks in the order in which to run them. -/
++structure Plan where
++  /-- No pull request runs these, so nobody else finds a break. -/
++  late : List Need
++  builds : List Need
++  /-- They compile no change themselves, and no file that uses one or may. -/
++  last : List Need
++  reads : List Need
++  /-- Another one does all of it. -/
++  less : List Need
++
++def Plan.all (p : Plan) : List Need := p.late ++ p.builds ++ p.last ++ p.reads
++
++def Reply.plan (r : Reply) : Plan :=
++  let (less, needs) := (covered r.needs).partition (·.2.isSome)
++  let needs := needs.map (·.1)
++  let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
++  let (last, builds) := builds.partition fun n => r.uses.2.2.isNone && !n.own && n.direct.isEmpty && n.using_.isEmpty && n.unsure.isEmpty
++  { late := needs.filter (!·.pr), builds, last, reads, less := less.map (·.1) }
++
++end Cli
+diff --git a/cli/Cli/Reply.lean b/cli/Cli/Reply.lean
+new file mode 100644
+index 00000000..c21c6748
+--- /dev/null
++++ b/cli/Cli/Reply.lean
+@@ -0,0 +1,93 @@
++module
++
++public import Cli.Facts
++public import Cli.Uses
++
++public section
++
++/-!
++# The checks that a change can affect, read off the answer
++-/
++
++namespace Cli
++open Mitos
++
++/-- One check that the change can affect. -/
++structure Need where
++  run : String
++  when_ : String
++  pr : Bool
++  passed : Bool
++  /-- Affected files that it compiles, without the changed ones. Those that use a change or may use it come first, then
++  those of its own package, then the nearest to the change. -/
++  compiles : List String
++  /-- Those of them that use what changed, and those of which that is not known. -/
++  using_ : List String
++  unsure : List String
++  /-- Changed files that it compiles or reads by itself. -/
++  direct : List String
++  /-- Whether it compiles one of the changed files itself. -/
++  own : Bool
++  /-- The affected files that it starts to build from. It compiles what they import too. -/
++  roots : List State
++
++structure Reply where
++  complete : Bool
++  doubts : List String
++  given : List String
++  changed : Nat
++  skipped : Nat
++  reached : Nat
++  needs : List Need
++  stuck : List String
++  told : List (String × Spot)
++  /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
++  uses : Nat × Nat × Option String
++  /-- The nearest uses, each with its line. -/
++  first : List String
++
++def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
++  let a ← ask (.of f.ledger) checksQuery (f.changed.map (⟨"changed", ·⟩))
++  let changed := Std.HashSet.ofList f.changed
++  let states := a.nearest.map (·.1)
++  let ofKind (k : String) := (states.filter (·.point == k)).map (·.name)
++  let hops := a.hops
++  let back := hops.foldl (init := (∅ : Std.HashMap State (List State))) fun m (s, _, t) => m.insert t (s :: m.getD t [])
++  -- All that leads to a check.
++  let before (check : State) : Std.HashSet State := Id.run do
++    let mut seen : Std.HashSet State := {}
++    let mut todo := [check]
++    for _ in [0:states.length + 1] do
++      let new := unique ((todo.flatMap (back.getD · [])).filter (!seen.contains ·))
++      if new.isEmpty then break
++      seen := seen.insertMany new
++      todo := new
++    return seen
++  let needs := (states.filter (·.point == "check")).map fun check =>
++    let run := check.name
++    let row := (f.table.checks.find? (·.run == run)).getD { run }
++    let home := row.package
++    let leading := before check
++    -- The nearest to the change first.
++    let files := (states.filter fun s => s.point == "file" && leading.contains s && !changed.contains s.name).map (·.name)
++    let (own, other) := files.partition (home != "" && below home ·)
++    -- In its own package, what may use a change comes before what does so elsewhere: nobody else compiles it.
++    let (using_, unsure) := (u.using_.contains, fun f => u.unsure.contains f && !u.using_.contains f)
++    let first := own.filter using_ ++ own.filter unsure ++ other.filter using_ ++ other.filter unsure
++    let into := hops.filter (·.2.2 == check)
++    { run, when_ := row.when_, pr := row.pr, passed := passed.contains run, compiles := first ++ (own ++ other).filter fun f => !using_ f && !unsure f
++      using_ := first.filter using_, unsure := first.filter unsure
++      direct := unique ((into.filter (·.1.point == "changed")).map (·.1.name))
++      own := into.any fun (s, l, _) => s.point == "changed" && l.rel == "builds"
++      roots := unique ((into.filter (·.2.1.rel == "builds")).map (·.1)) }
++  let files := ofKind "file"
++  let others := files.filter (!changed.contains ·)
++  return { complete := a.complete, doubts := unique (a.holes.map (·.why)), given := givenOf a
++           changed := f.changed.length, skipped := f.skipped, reached := files.length, needs
++           -- Files that a check may read come before those that only import one.
++           stuck := unique ((a.stuck fun s => s.point != "check").map (·.name))
++           told := f.told
++           uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
++           first := u.first }
++
++end Cli
+diff --git a/cli/Cli/Scripts.lean b/cli/Cli/Scripts.lean
+index 094f086d..c040f859 100644
+--- a/cli/Cli/Scripts.lean
++++ b/cli/Cli/Scripts.lean
+@@ -1,427 +1,17 @@
+ module
+ 
+-public import Cli.Ci
++public import Cli.CiCalls
+ public import Cli.Shell
+-public import Std.Data.HashMap
+-public import Std.Data.HashSet
+-meta import Cli.Repo
+-meta import Cli.Ci
++public import Cli.Tracked
+ 
+ public section
+ 
+ /-!
+ # The scripts that CI runs, and the files that they name
+-
+-From each `run:` of a workflow to the scripts that it names, and on from there. A script in a language other than the
+-shell is searched for paths only.
+ -/
+ 
+ namespace Cli
+ 
+-/-- Where a script or a command is. -/
+-structure Spot where
+-  file : String
+-  line : Nat
+-  deriving BEq, Repr, Inhabited
+-
+-def Spot.text (s : Spot) : String := s!"{s.file}:{s.line}"
+-
+-private def shellFile (f : String) : Bool := f.endsWith ".sh" || f.endsWith ".bash"
+-def scriptFile (f : String) : Bool := shellFile f || f.endsWith ".py"
+-/-- The commands in the tests of a script are made up. -/
+-def testFile (f : String) : Bool := (f.splitOn ".test.").length > 1
+-
+-/-- The paths on a line. One after a variable has only its end, and is marked. -/
+-def pathsIn (l : String) : List (String × Bool) := Id.run do
+-  let mut out := #[]
+-  let mut w := ""
+-  let mut before := ' '
+-  let mut last := ' '
+-  for c in l.toList ++ [' '] do
+-    if c.isAlphanum || "_-./@+".contains c then
+-      if w == "" then before := last
+-      w := w.push c
+-    else
+-      let w' := (w.dropEndWhile fun (c : Char) => c == '.').copy
+-      if before == '$' then
+-        -- `$dir/a.sh`: what is before the first slash is the name of the variable.
+-        match w'.splitOn "/" with
+-        | _ :: rest@(_ :: _) => out := out.push ("/".intercalate rest, true)
+-        | _ => pure ()
+-      else if w' != "" then
+-        if (before == '}' || before == ')') && w'.startsWith "/" then out := out.push ((w'.drop 1).copy, true) else out := out.push (w', false)
+-      w := ""
+-    last := c
+-  return out.toList.filter fun (p, _) => (p.splitOn ".").length > 1
+-
+-#guard pathsIn "bash \"$here/a.sh\" ./b/c.py ${x}/../d.sh e." == [("a.sh", true), ("./b/c.py", false), ("../d.sh", true)]
+-
+-/-- Lines without comments, and with those that go on after a `\` put together. -/
+-def scriptLines (text : String) : List (Nat × String) := Id.run do
+-  let mut out := #[]
+-  let mut n := 0
+-  let mut start := 0
+-  let mut held := ""
+-  for l in text.splitOn "\n" do
+-    n := n + 1
+-    if held == "" then
+-      if l.trimAsciiStart.startsWith "#" then continue
+-      start := n
+-    if l.endsWith "\\" then held := held ++ l.dropEnd 1 ++ " " else
+-      out := out.push (start, held ++ l)
+-      held := ""
+-  return out.toList
+-
+-/-! ### The values of a workflow -/
+-
+-/-- A value of a YAML file. -/
+-structure Entry where
+-  /-- Where its text starts. -/
+-  line : Nat
+-  /-- The keys to it, the inner one first. An item of a list has a key of its own, such as `-6`. -/
+-  path : List String
+-  value : String
+-  deriving BEq, Repr, Inhabited
+-
+-private def unquote (s : String) : String :=
+-  if s.length > 1 && (s.startsWith "\"" && s.endsWith "\"" || s.startsWith "'" && s.endsWith "'") then ((s.drop 1).dropEnd 1).copy else s
+-
+-/-- Only as much of YAML as a workflow uses. A value in `{ }` stays one text. -/
+-def yaml (text : String) : List Entry := Id.run do
+-  let indent (l : String) := l.length - l.trimAsciiStart.copy.length
+-  let mut out := #[]
+-  let mut keys : List (Nat × String) := []
+-  -- A value that goes on in the lines below its key. Those of `>` and of a plain one are one line.
+-  let mut open_ : Option (Nat × Bool × Bool × Entry) := none
+-  let done (folded plain : Bool) (e : Entry) : Entry :=
+-    let value := if folded then " ".intercalate ((e.value.splitOn "\n").map (·.trimAscii.copy) |>.filter (· != "")) else e.value
+-    { e with value := if plain then unquote value else value }
+-  let mut n := 0
+-  for l in text.splitOn "\n" do
+-    n := n + 1
+-    if let some (i, folded, plain, e) := open_ then
+-      if l.trimAscii == "" || indent l > i then
+-        unless plain && l.trimAsciiStart.startsWith "#" do
+-          open_ := some (i, folded, plain, { e with value := if e.value == "" && !plain && n == e.line then l else e.value ++ "\n" ++ l })
+-        continue
+-      out := out.push (done folded plain e)
+-      open_ := none
+-    if l.trimAscii == "" || l.trimAsciiStart.startsWith "#" then continue
+-    let mut i := indent l
+-    let mut rest := l.trimAscii.copy
+-    let item (r : String) := r == "-" || r.startsWith "- "
+-    keys := keys.dropWhile fun k => k.1 > i || k.1 == i && (!item rest || k.2.startsWith "-")
+-    for _ in [0:rest.length] do
+-      if !item rest then break
+-      keys := (i, s!"-{n}") :: keys
+-      let more := (rest.drop 1).copy
+-      rest := more.trimAsciiStart.copy
+-      i := i + 1 + (more.length - rest.length)
+-    let isKey (k : String) := k != "" && k.all fun (c : Char) => c.isAlphanum || "_-./".contains c
+-    if let k :: more := rest.splitOn ":" then
+-      let after := ":".intercalate more
+-      if !more.isEmpty && isKey k && (after == "" || after.startsWith " ") then
+-        keys := (i, k) :: keys
+-        rest := after.trimAscii.copy
+-    if rest == "" then continue
+-    let block := rest.startsWith "|" || rest.startsWith ">"
+-    let e : Entry := ⟨if block then n + 1 else n, keys.map (·.2), if block then "" else rest⟩
+-    -- The lines below an item are deeper than its dash.
+-    let top := match keys with | (k, _) :: _ => k | [] => 0
+-    open_ := some (top, !rest.startsWith "|", !block, e)
+-  if let some (_, folded, plain, e) := open_ then out := out.push (done folded plain e)
+-  return out.toList
+-
+-#guard yaml "a:\n- b: 'c d' \n  e: >\n    f\n    g\n- h\n  i\nj: k:l" ==
+-  [⟨2, ["b", "-2", "a"], "c d"⟩, ⟨4, ["e", "-2", "a"], "f g"⟩, ⟨6, ["-6", "a"], "h i"⟩, ⟨8, ["j"], "k:l"⟩]
+-
+-/-- A folder as CI names it. `github.workspace` is the root. -/
+-private def folder (at_ d : String) : String :=
+-  let names := ["${{ github.workspace }}", "${{github.workspace}}", "$GITHUB_WORKSPACE", "${GITHUB_WORKSPACE}"]
+-  match names.findSome? fun n => (unquote d).dropPrefix? n with
+-  | some rest => clean rest.copy
+-  | none => join at_ (unquote d)
+-
+-/-- What a step runs. -/
+-structure Step where
+-  line : Nat
+-  /-- The folder that it runs in. -/
+-  dir : String
+-  run : String
+-  deriving BEq, Repr, Inhabited
+-
+-/-- Whether this is the key of a step. `run` is also the name of an output of a job. -/
+-private def Entry.ofStep (e : Entry) (key : String) : Option (List String) := match e.path with
+-  | k :: item :: "steps" :: job => if k == key && item.startsWith "-" then some (item :: "steps" :: job) else none
+-  | _ => none
+-
+-private def valueAt (es : List Entry) (path : List String) : Option String := (es.find? (·.path == path)).map (·.value)
+-
+-/-- The scripts in the `run:` keys of a workflow or an action. -/
+-def runsOf (es : List Entry) : List Step := es.filterMap fun e => do
+-  let step ← e.ofStep "run"
+-  let key := "working-directory"
+-  let dir := (valueAt es (key :: step)).or ((valueAt es ([key, "run", "defaults"] ++ step.drop 2)).or (valueAt es [key, "run", "defaults"]))
+-  return ⟨e.line, folder "" (dir.getD ""), e.value⟩
+-
+-#guard runsOf (yaml "steps:\n- run: x") == [⟨2, "", "x"⟩]
+-#guard runsOf (yaml "o:\n  run: w\nsteps:\n  - run: x\n  - name: y\n    run: |\n      p\n\n      q\n  - z: 1") == [⟨4, "", "x"⟩, ⟨7, "", "      p\n\n      q"⟩]
+-#guard runsOf (yaml "defaults:\n  run:\n    working-directory: a\njobs:\n  j:\n    steps:\n    - run: x\n    - run: >\n        y\n        z\n      working-directory: ./b/") ==
+-  [⟨7, "a", "x"⟩, ⟨9, "b", "y z"⟩]
+-
+-/-! ### The commands of a line, as they are written -/
+-
+-/-- The next sign of a shell line, or all of a text in quotes, of a `$( )` or of a `${ }`. -/
+-private partial def unit : List Char → List Char × List Char
+-  | [] => ([], [])
+-  | '\\' :: c :: cs => (['\\', c], cs)
+-  | '\'' :: cs => let (a, b) := cs.span (· != '\''); if b.isEmpty then (['\''], cs) else ('\'' :: a ++ ['\''], b.drop 1)
+-  | '`' :: cs => let (a, b) := cs.span (· != '`'); if b.isEmpty then (['`'], cs) else ('`' :: a ++ ['`'], b.drop 1)
+-  | '"' :: cs => upTo '"' ['"'] cs
+-  | '$' :: '(' :: cs => upTo ')' ['$', '('] cs
+-  | '$' :: '{' :: cs => upTo '}' ['$', '{'] cs
+-  | c :: cs => ([c], cs)
+-where
+-  /-- With no end, the sign that opens it is one like any other. -/
+-  upTo (stop : Char) (start all : List Char) : List Char × List Char :=
+-    go stop start.reverse all |>.getD ([start.headD ' '], start.drop 1 ++ all)
+-  go (stop : Char) (out : List Char) : List Char → Option (List Char × List Char)
+-    | [] => none
+-    | c :: cs =>
+-      if c == stop then some ((c :: out).reverse, cs)
+-      else if stop == '"' && c == '\'' then go stop (c :: out) cs
+-      else if stop == '}' && c == '{' then do let (a, b) ← go '}' ['{'] cs; go stop (a.reverse ++ out) b
+-      else if stop == ')' && c == '(' then do let (a, b) ← go ')' ['('] cs; go stop (a.reverse ++ out) b
+-      else let (a, b) := unit (c :: cs); go stop (a.reverse ++ out) b
+-
+-/-- A command with its words as they are written, and the folder that a `cd` before it went to. -/
+-private structure Piece where
+-  dir : String
+-  words : List String
+-  /-- Whether it is a command for sure. A text in quotes can be one, or only speak of one. -/
+-  sure : Bool := true
+-
+-/-- `cd` in one command holds for those after it, up to the end of its `( )`. The last folder is given too. A file that
+-a command writes to is left out, since only CI wants it. -/
+-private partial def pieces (dir line : String) (sure : Bool := true) : List Piece × String := Id.run do
+-  let mut out := #[]
+-  let mut dir := dir
+-  let mut up : List String := []
+-  let mut words : Array String := #[]
+-  let mut word := ""
+-  let mut cs := line.toList
+-  -- After a `>` the next word is no part of the command.
+-  let mut drop := false
+-  let mut inner : Array (String × Bool) := #[]
+-  while !cs.isEmpty do
+-    let c := cs.headD ' '
+-    let redirect := c == '<' || c == '>' || c == '&' && cs.getD 1 ' ' == '>'
+-    let ends := c.isWhitespace || redirect || ";|&()".contains c
+-    if ends then
+-      -- The number of a stream.
+-      if word != "" && !(redirect && word.all Char.isDigit) then
+-        if drop then drop := false else words := words.push word
+-      word := ""
+-    if c == '#' && word == "" then break
+-    if redirect then
+-      let (sign, rest) := cs.span fun c => "<>&|".contains c
+-      if sign == ['<'] && rest.head? != some '(' then words := words.push "<" else drop := rest.head? != some '('
+-      cs := rest
+-    else if ends && !c.isWhitespace then
+-      out := out.push (⟨dir, words.toList, sure⟩ : Piece)
+-      let ws := words.toList.dropWhile (· != "cd")
+-      if let [_, d] := ws then dir := folder dir d
+-      if c == '(' then up := dir :: up
+-      if c == ')' then dir := up.headD dir; up := up.drop 1
+-      words := #[]; drop := false
+-      cs := cs.drop 1
+-    else if ends then cs := cs.drop 1
+-    else
+-      let (u, rest) := unit cs
+-      let t := String.ofList u
+-      if u.length > 2 then
+-        let body := if t.startsWith "$(" then (t.drop 2).copy else (t.drop 1).copy
+-        if !t.startsWith "${" && !t.startsWith "\\" && body.contains ' ' then
+-          let runs := t.startsWith "$" || t.startsWith "`" || ["-c", "-lc", "eval"].contains (words.back?.getD "")
+-          inner := inner.push ((body.dropEnd 1).copy.replace "\\\"" "\"", runs)
+-      word := word ++ t
+-      cs := rest
+-  if word != "" && !drop then words := words.push word
+-  out := out.push ⟨dir, words.toList, sure⟩
+-  if let [_, d] := words.toList.dropWhile (· != "cd") then dir := folder dir d
+-  -- A command can stand in quotes, as in `bash -c "lake build"`.
+-  return ((out.toList ++ inner.toList.flatMap fun (i, runs) => (pieces dir i runs).1).filter (!·.words.isEmpty), dir)
+-
+-/-- A command of Lake in the files of CI, or a program that Lake built. -/
+-structure Call extends Use where
+-  /-- All of it, to run from the root of the repository. None if something of it is not known. -/
+-  text : Option String := none
+-  deriving Inhabited
+-
+-private def assigned (w : String) : Bool := match w.splitOn "=" with
+-  | v :: _ :: _ => v != "" && v.all fun (c : Char) => c.isAlphanum || c == '_'
+-  | _ => false
+-
+-/-- What can stand before a command. -/
+-private def before (w : String) : Bool :=
+-  assigned w || w.all Char.isDigit || ["if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "exec", "command", "nohup", "sudo", "env", "timeout"].contains w
+-
+-/-- Whether a text has a value that only CI knows. `$( )` can run here too. -/
+-private def ciOnly (text : String) : Bool :=
+-  ((text.splitOn "$").drop 1).any fun t =>
+-    !t.startsWith "(" && !["PWD", "HOME", "PATH"].contains (t.takeWhile fun (c : Char) => c.isAlphanum || c == '_').copy
+-
+-/-- The options before the first word that is none, each as one word, and the folder of `--dir`. -/
+-private def lakeOptions (dir : String) : List String → String × List String × List String
+-  | w :: ws =>
+-    let one (a : String) := match ws with
+-      | v :: rest => let (d, os, more) := lakeOptions dir rest; (d, (a ++ v) :: os, more)
+-      | [] => (dir, [w], [])
+-    if w == "--dir" || w == "-d" then match ws with
+-      | v :: rest => lakeOptions (folder dir v) rest
+-      | [] => (dir, [], [])
+-    else if w.startsWith "--dir=" || w.startsWith "-d=" then lakeOptions (folder dir ("=".intercalate ((w.splitOn "=").drop 1))) ws
+-    else if w == "-K" then one w
+-    else if ["-f", "-o", "--file", "--packages", "--fail-level", "--log-level", "--package"].contains w then one (w ++ "=")
+-    else if w.startsWith "-" && w != "--" then let (d, os, more) := lakeOptions dir ws; (d, w :: os, more)
+-    else (dir, [], w :: ws)
+-  | [] => (dir, [], [])
+-
+-/-- One command of Lake, from the words after `lake`. -/
+-private partial def callOf (at_ : String) (env words : List String) : Option (Command × Option String) := do
+-  let (dir, options, verb :: rest) := lakeOptions at_ words | none
+-  -- The options between the names of targets are for Lake too.
+-  let rec all (dir : String) (ws : List String) : String × List String × List String :=
+-    let (d, os, more) := lakeOptions dir ws
+-    match more with
+-    | [] => (d, os, [])
+-    | w :: ws => if w == "--" || unquote verb == "exe" then (d, os, w :: ws) else let (d, os', own) := all d ws; (d, os ++ w :: os', own)
+-  let (dir, more, own) := all dir rest
+-  let write (d : String) (ws : List String) := " ".intercalate (env ++ "lake" :: (if d == "" then [] else ["--dir", d]) ++ options ++ verb :: more ++ ws)
+-  -- The name of a folder can have more words, as in `${{ matrix.dir }}`.
+-  let command ← (commandsOf (write "" own)).head?
+-  -- What a program gets can be a path from the folder that it runs in.
+-  let args := own.any (· != "--") && !(unquote verb == "exe" && own.length == 1)
+-  let text := if at_ != "" && args then
+-      let (from_, _, _) := all (lakeOptions "" words).1 rest
+-      s!"cd {at_} && {write from_ own}"
+-    else write dir own
+-  -- Without one of its arguments a program can do something else, such as write files that it should only check.
+-  let unknown := ciOnly (" ".intercalate (at_ :: dir :: env ++ own)) || unquote verb == "exe" && ciOnly text
+-  return ({ command with dir }, if unknown then none else some text)
+-
+-/-- What a line runs of Lake, and the folder that it ends in. `vars` are variables that hold a program of Lake. -/
+-private def callsIn (dir line : String) (vars : List (String × String) := []) : List (Command × Option String) × String :=
+-  let (ps, dir) := pieces dir line
+-  (ps.flatMap fun p => (fun cs => if p.sure then cs else cs.map fun (c, _) => (c, none)) <|
+-    let ws := p.words.map fun w =>
+-      let bare := unquote w
+-      ((vars.find? fun (v, _) => bare == "$" ++ v || bare == "${" ++ v ++ "}").map (·.2)).getD w
+-    let first := ws.dropWhile before
+-    let env := (ws.take (ws.length - first.length)).filter assigned
+-    let isProgram (w : String) := (w.splitOn ".lake/build/bin/").length > 1
+-    match ws.dropWhile (unquote · != "lake") with
+-    | _ :: more =>
+-      let env := ((ws.takeWhile (unquote · != "lake")).reverse.takeWhile assigned).reverse
+-      (callOf p.dir env more).toList
+-    | [] => ws.zipIdx.flatMap fun (w, i) =>
+-      if !isProgram w then [] else (commandsOf w).filterMap fun c =>
+-        -- Started here, or only named.
+-        if i == ws.length - first.length then callOf p.dir env (["--dir", if c.dir == "" then "." else c.dir, "exe"] ++ c.args ++ first.drop 1)
+-        else some ({ c with dir := join p.dir c.dir }, none), dir)
+-
+-private def said (dir line : String) : List (String × Option String) := (callsIn dir line).1.map fun (c, t) => (c.show, t)
+-
+-#guard said "" "lake exe mk_all --check" == [("lake exe mk_all", some "lake exe mk_all --check")]
+-#guard said "docs" "lake build --keep-toolchain -q A:docs" == [("lake --dir docs build A:docs", some "lake --dir docs build --keep-toolchain -q A:docs")]
+-#guard said "" "cd a && lake test -- --jobs 2 > x 2>&1 || lake -d=b -K x=y build --log-level error A" ==
+-  [("lake --dir a test", some "cd a && lake test -- --jobs 2"), ("lake --dir a/b build A", some "lake --dir a/b -Kx=y build --log-level=error A")]
+-#guard said "" "(cd a; lake exe t ../b) && if ! X=1 lake build; then" == [("lake --dir a exe t", some "cd a && lake exe t ../b"), ("lake build", some "X=1 lake build")]
+-#guard said "a" "lake --dir b exe t c" == [("lake --dir a/b exe t", some "cd a && lake --dir b exe t c")]
+-#guard said "${{ m.dir }}" "lake build && cd $GITHUB_WORKSPACE/b && lake build" == [("lake --dir ${{ m.dir }} build", none), ("lake --dir b build", some "lake --dir b build")]
+-#guard said "" "bash -c \"lake exe t \\\"x y\\\"\"" == [("lake exe t", some "lake exe t \"x y\"")]
+-#guard said "" "bash -c \"lake exe t 'x y'\" # lake test" == [("lake exe t", some "lake exe t 'x y'")]
+-#guard said "" "lake exe t $MODE; lake build --wfail \"${x[@]}\"" == [("lake exe t", none), ("lake build", some "lake build --wfail \"${x[@]}\"")]
+-#guard said "" "lake test -- --out $X; M=$X lake test; echo \"$(lake test) or lake test --x\"" ==
+-  [("lake test", none), ("lake test", none), ("lake test", none), ("lake test", some "lake test")]
+-#guard said "" "\"$PWD/b/.lake/build/bin/t\" --check < c" == [("lake --dir b exe t", some "lake --dir b exe t --check < c")]
+-#guard said "" "t=$(pwd)/.lake/build/bin/t" == [("lake exe t", none)]
+-
+-/-- Variables that a script sets to a program of Lake, with the program. -/
+-private def programs (text : String) : List (String × String) :=
+-  (scriptLines text).filterMap fun (_, l) => match l.trimAscii.copy.splitOn "=" with
+-    | [v, p] => if (p.splitOn ".lake/build/bin/").length > 1 && !p.contains ' ' && assigned s!"{v}=" then some (v, p) else none
+-    | _ => none
+-
+-/-- The commands of a script. In a step of a workflow, `cd` holds for the lines below it too. A longer script can come back
+-from a folder in more ways than that. -/
+-private def callsOfText (file : String) (step : Bool) (first : Nat) (dir text : String) : List Call := Id.run do
+-  let vars := programs text
+-  let mut at_ := dir
+-  let mut out := #[]
+-  for (n, l) in scriptLines text do
+-    let (cs, next) := callsIn at_ l vars
+-    if step then at_ := next
+-    out := out ++ (cs.map fun (command, text) => { command, file, line := first + n - 1, text : Call }).toArray
+-  return out.toList
+-
+-/-- What `leanprover/lean-action` runs. It finds out by itself whether there are tests and a linter. -/
+-private def ofAction (file : String) (packages : List Package) (es : List Entry) (e : Entry) : List Call :=
+-  match e.ofStep "uses" with
+-  | none => []
+-  | some step =>
+-    let input (k : String) := (valueAt es (k :: "with" :: step)).getD ""
+-    let dir := clean (input "lake-package-directory")
+-    let has (test : Package → Bool) := packages.any fun p => p.dir == dir && test p
+-    let on (k : String) (found : Bool) := input k == "true" || found && input k != "false" && input "auto-config" != "false"
+-    let lines := (if input "mk_all-check" == "true" then [s!"lake exe mk_all --check {input "mk_all-args"}"] else []) ++
+-      (if on "build" true then [s!"lake build {input "build-args"}"] else []) ++
+-      (if on "test" (has (·.testDriver.isSome)) then [s!"lake test {input "test-args"}"] else []) ++
+-      (if on "lint" (has (·.lintDriver.isSome)) then [s!"lake lint {input "lint-args"}"] else []) ++
+-      match input "lake-check" with | "true" => ["lake check"] | "paranoid" => ["lake check --paranoid"] | _ => []
+-    lines.flatMap fun l => callsOfText file true e.line dir l
+-
+-/-- Every command of Lake in `.github/`. Tests of the CI scripts are left out, since their commands are made up. A value of a
+-workflow that no step runs by itself, such as one of a matrix, is searched too. -/
+-def callsOfCi (root : String) (files : List String) (packages : List Package) : IO (List Call) := do
+-  let mut out := []
+-  for f in files.filter fun f => f.startsWith ".github/" && (f.splitOn ".test.").length == 1 do
+-    if f.endsWith ".sh" then out := out ++ callsOfText f false 1 "" (← IO.FS.readFile s!"{root}/{f}")
+-    else if f.endsWith ".yml" || f.endsWith ".yaml" then
+-      let es := yaml (← IO.FS.readFile s!"{root}/{f}")
+-      for e in es do
+-        if (e.value.splitOn "leanprover/lean-action").length > 1 then out := out ++ ofAction f packages es e
+-        else if let some s := (runsOf [e]).head? then
+-          let dir := ((runsOf es).find? (·.line == s.line)).elim "" (·.dir)
+-          out := out ++ callsOfText f true s.line dir s.run
+-        else unless ["name", "description"].contains (e.path.headD "") do
+-          out := out ++ (callsOfText f true e.line "" e.value).map fun c =>
+-            if (e.value.splitOn ".lake/build/bin/").length > 1 then { c with text := none } else c
+-  return out
+-
+-structure Files where
+-  all : Std.HashSet String
+-  /-- Scripts by the last part of their path. -/
+-  scripts : Std.HashMap String (List String)
+-
+-def Files.of (fs : List String) : Files where
+-  all := Std.HashSet.ofList fs
+-  scripts := (fs.filter scriptFile).foldl (init := ∅) fun m f =>
+-    let base := (f.splitOn "/").getLast!
+-    m.insert base (f :: m.getD base [])
+-
+-/-- The tracked file that a path in `file` means: from the root, from its own folder, or the only script with that end. -/
+-def Files.find (fs : Files) (file path : String) (part : Bool) : Option String :=
+-  let own := join ("/".intercalate (file.splitOn "/").dropLast) path
+-  if !part && fs.all.contains (clean path) && !path.startsWith "/" then some (clean path)
+-  else if (part || path.contains '/') && fs.all.contains own then some own
+-  else if part && fs.all.contains (clean path) then some (clean path)
+-  else if scriptFile path then
+-    match (fs.scripts.getD (path.splitOn "/").getLast! []).filter fun s => s == clean path || s.endsWith ("/" ++ clean path) with
+-    | [s] => some s
+-    | _ => none
+-  else none
+-
+ structure Scripts where
+   /-- Each script that was followed, with the first place that names it. -/
+   found : List (String × Spot) := []
+@@ -435,13 +25,13 @@ structure Scripts where
+   starts : List (String × Spot × String) := []
+ 
+ /-- Variables that the script sets to a program of Lake. That line is read where it stands. -/
+-private def ofLake (text : String) : List String :=
++def ofLake (text : String) : List String :=
+   (scriptLines text).filterMap fun (_, l) => match l.trimAsciiStart.copy.splitOn "=" with
+     | v :: _ :: _ => if (commandsOf l).isEmpty then none else some ("$" ++ v)
+     | _ => none
+ 
+ /-- What a command is called, if that is in a variable and does not end in the name of a script. -/
+-private def hidden (fs : Files) (file : String) (vars : List String) (c : ShellCommand) : Option String :=
++def hidden (fs : Files) (file : String) (vars : List String) (c : ShellCommand) : Option String :=
+   let loose (w : String) := w.startsWith "$" && !vars.contains w &&
+     -- The script itself, or what its caller gives it, which is written where it is called.
+     !(w.startsWith "$@" || w.startsWith "$*" || (w.length == 2 && (w.drop 1).all Char.isDigit)) &&
+@@ -457,11 +47,11 @@ private def hidden (fs : Files) (file : String) (vars : List String) (c : ShellC
+     else none
+ 
+ /-- The same for a command that runs in the folder `dir`. -/
+-private def Files.from_ (fs : Files) (dir file path : String) (part : Bool) : Option String :=
++def Files.from_ (fs : Files) (dir file path : String) (part : Bool) : Option String :=
+   if dir != "" && !part && !path.startsWith "/" && fs.all.contains (join dir path) then some (join dir path) else fs.find file path part
+ 
+ /-- The scripts that a step starts. One with a value that only CI knows is not whole. -/
+-private def Files.starts (fs : Files) (file : String) (step : Step) : List (String × Spot × String) := Id.run do
++def Files.starts (fs : Files) (file : String) (step : Step) : List (String × Spot × String) := Id.run do
+   let mut dir := step.dir
+   let mut out : List (String × Spot × String) := []
+   for (n, l) in scriptLines step.run do
+@@ -516,8 +106,6 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
+       go (rest ++ more) (seen.insert f) out
+   go todo ∅ out
+ 
+-def ofCi (f : String) : Bool := f.startsWith ".github/" && (f.endsWith ".yml" || f.endsWith ".yaml")
+-
+ /-- All files that a script names, also through others, each with the place that names it. -/
+ partial def Scripts.reach (s : Scripts) (from_ : List String) : List (String × Spot) :=
+   go from_ (Std.HashSet.ofList from_) #[]
+diff --git a/cli/Cli/Show.lean b/cli/Cli/Show.lean
+index f5e2c90f..0d5edc28 100644
+--- a/cli/Cli/Show.lean
++++ b/cli/Cli/Show.lean
+@@ -1,10 +1,6 @@
+ module
+ 
+-public import Cli.Facts
+-public import Cli.Uses
+-public import Cli.Shell
+-meta import Cli.Shell
+-public import Std.Data.HashSet
++public import Cli.Plan
+ public import Lean.Data.Json
+ 
+ public section
+@@ -16,186 +12,9 @@ public section
+ namespace Cli
+ open Mitos
+ 
+-/-- One check that the change can affect. -/
+-structure Need where
+-  run : String
+-  when_ : String
+-  pr : Bool
+-  passed : Bool
+-  /-- Affected files that it compiles, without the changed ones. Those that use a change or may use it come first, then
+-  those of its own package, then the nearest to the change. -/
+-  compiles : List String
+-  /-- Those of them that use what changed, and those of which that is not known. -/
+-  using_ : List String
+-  unsure : List String
+-  /-- Changed files that it compiles or reads by itself. -/
+-  direct : List String
+-  /-- Whether it compiles one of the changed files itself. -/
+-  own : Bool
+-  /-- The affected files that it starts to build from. It compiles what they import too. -/
+-  roots : List State
+-
+-structure Reply where
+-  complete : Bool
+-  doubts : List String
+-  given : List String
+-  changed : Nat
+-  skipped : Nat
+-  reached : Nat
+-  needs : List Need
+-  stuck : List String
+-  told : List (String × Spot)
+-  /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
+-  uses : Nat × Nat × Option String
+-  /-- The nearest uses, each with its line. -/
+-  first : List String
+-
+-def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
+-  let a ← ask (.of f.ledger) checksQuery (f.changed.map (⟨"changed", ·⟩))
+-  let changed := Std.HashSet.ofList f.changed
+-  let states := a.nearest.map (·.1)
+-  let ofKind (k : String) := (states.filter (·.point == k)).map (·.name)
+-  let hops := a.hops
+-  let back := hops.foldl (init := (∅ : Std.HashMap State (List State))) fun m (s, _, t) => m.insert t (s :: m.getD t [])
+-  -- All that leads to a check.
+-  let before (check : State) : Std.HashSet State := Id.run do
+-    let mut seen : Std.HashSet State := {}
+-    let mut todo := [check]
+-    for _ in [0:states.length + 1] do
+-      let new := unique ((todo.flatMap (back.getD · [])).filter (!seen.contains ·))
+-      if new.isEmpty then break
+-      seen := seen.insertMany new
+-      todo := new
+-    return seen
+-  let needs := (states.filter (·.point == "check")).map fun check =>
+-    let run := check.name
+-    let row := (f.table.checks.find? (·.run == run)).getD { run }
+-    let home := row.package
+-    let leading := before check
+-    -- The nearest to the change first.
+-    let files := (states.filter fun s => s.point == "file" && leading.contains s && !changed.contains s.name).map (·.name)
+-    let (own, other) := files.partition (home != "" && below home ·)
+-    -- In its own package, what may use a change comes before what does so elsewhere: nobody else compiles it.
+-    let (using_, unsure) := (u.using_.contains, fun f => u.unsure.contains f && !u.using_.contains f)
+-    let first := own.filter using_ ++ own.filter unsure ++ other.filter using_ ++ other.filter unsure
+-    let into := hops.filter (·.2.2 == check)
+-    { run, when_ := row.when_, pr := row.pr, passed := passed.contains run, compiles := first ++ (own ++ other).filter fun f => !using_ f && !unsure f
+-      using_ := first.filter using_, unsure := first.filter unsure
+-      direct := unique ((into.filter (·.1.point == "changed")).map (·.1.name))
+-      own := into.any fun (s, l, _) => s.point == "changed" && l.rel == "builds"
+-      roots := unique ((into.filter (·.2.1.rel == "builds")).map (·.1)) }
+-  let files := ofKind "file"
+-  let others := files.filter (!changed.contains ·)
+-  return { complete := a.complete, doubts := unique (a.holes.map (·.why)), given := givenOf a
+-           changed := f.changed.length, skipped := f.skipped, reached := files.length, needs
+-           -- Files that a check may read come before those that only import one.
+-           stuck := unique ((a.stuck fun s => s.point != "check").map (·.name))
+-           told := f.told
+-           uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
+-           first := u.first }
+-
+ private def cut (limit : Nat) (xs : List String) : List String :=
+   xs.take limit ++ if xs.length > limit then [s!"  … and {xs.length - limit} more (--all)"] else []
+ 
+-/-- `lake build` and nothing else. Such a check finds nothing that another one does not find, if that one builds the same as strictly. -/
+-def onlyBuilds (run : String) : Bool :=
+-  match run.splitOn " " with
+-  | "lake" :: "build" :: rest | "lake" :: "--dir" :: _ :: "build" :: rest => rest.all fun w => !["&&", "||", ";", "|"].contains w
+-  | _ => false
+-
+-#guard onlyBuilds "lake --dir core build --wfail"
+-#guard !onlyBuilds "lake build && lake test"
+-
+-/-- How strict a check builds, as far as its command says it. A script says nothing, so it counts as a plain build. -/
+-structure Strict where
+-  /-- What fails it: 0 is an error, 1 also a warning, 2 also an info, 3 also a trace. -/
+-  fails : Nat := 0
+-  /-- `-K` and `-R`, which change what is built. -/
+-  config : List String := []
+-  /-- Whether all of its options are known here. A facet, as in `Lib:docs`, is another build of the same files. -/
+-  known : Bool := true
+-  deriving BEq, Repr
+-
+-private def levels : List (String × Nat) := [("error", 0), ("warning", 1), ("warn", 1), ("info", 2), ("information", 2), ("trace", 3)]
+-
+-/-- From the words of one `lake` command. Of two levels Lake takes the last. -/
+-private def Strict.ofWords (s : Strict) : List String → Strict
+-  | [] | "--" :: _ => s
+-  -- Nothing after the name of a program is for Lake.
+-  | "exe" :: w :: _ => if w.startsWith "-" then { s with known := false } else s
+-  | "--fail-level" :: l :: ws => level l ws
+-  | "--log-level" :: _ :: ws | "--dir" :: _ :: ws | "-d" :: _ :: ws => s.ofWords ws
+-  | "-K" :: o :: ws => { s with config := s.config ++ ["-K" ++ o] }.ofWords ws
+-  | w :: ws =>
+-    if w == "--wfail" then level "warning" ws else if w == "--iofail" then level "info" ws
+-    else if w.startsWith "--fail-level=" then level (w.drop 13).copy ws
+-    else if ["-q", "--quiet", "-v", "--verbose", "--ansi", "--no-ansi"].contains w || w.startsWith "--log-level=" || w.startsWith "--dir=" then s.ofWords ws
+-    else if w == "-R" || w == "--reconfigure" then { s with config := s.config ++ ["-R"] }.ofWords ws
+-    else if w.startsWith "-K" && w != "-K" then { s with config := s.config ++ [w] }.ofWords ws
+-    else if w.startsWith "-" || w.contains ':' || w.contains '$' then { s with known := false }
+-    else s.ofWords ws
+-where
+-  level (l : String) (ws : List String) : Strict := match levels.lookup l with
+-    | some n => { s with fails := n }.ofWords ws
+-    | none => { s with known := false }
+-
+-/-- Of several `lake` commands the weakest counts, since any of them can be the one that builds. -/
+-def strictOf (run : String) : Strict :=
+-  match (shell run).filterMap fun c => match c.words.dropWhile (· != "lake") with
+-    | _ :: ws => some (({} : Strict).ofWords ws)
+-    | [] => none
+-  with
+-  | [] => {}
+-  | s :: ss => ss.foldl (init := s) fun a b => ⟨min a.fails b.fails, a.config, a.known && b.known && a.config == b.config⟩
+-
+-/-- Whether a pass of `a` says all that a pass of `b` says, if it builds the same. -/
+-def Strict.covers (a b : Strict) : Bool := a.known && b.known && b.fails ≤ a.fails && a.config == b.config
+-
+-#guard (strictOf "lake build --wfail").covers (strictOf "lake build -q --log-level=info A")
+-#guard !(strictOf "lake build A B").covers (strictOf "lake build --wfail")
+-#guard !(strictOf "lake build --wfail").covers (strictOf "lake build --iofail")
+-#guard (strictOf "lake build --iofail").covers (strictOf "lake --dir a build --fail-level warning")
+-#guard !(strictOf "lake build --wfail --fail-level=error").covers (strictOf "lake build --wfail")
+-#guard !(strictOf "lake -Kenv=dev build").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake -K env=dev build")
+-#guard (strictOf "lake build -R -K env=dev --wfail").covers (strictOf "lake build -R -Kenv=dev")
+-#guard !(strictOf "lake build --new").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake build --new")
+-#guard !(strictOf "lake build").covers (strictOf "lake build A:docs") && !(strictOf "lake build A:deps").covers (strictOf "lake build A")
+-#guard !(strictOf "lake build --wfail && lake test").covers (strictOf "lake build --wfail")
+-#guard !(strictOf "timeout 9 lake -Kenv=dev build").covers (strictOf "lake build")
+-#guard strictOf "lake exe a --wfail" == {} && strictOf "lake test -- --wfail" == {} && strictOf "./build.sh --wfail" == {}
+-
+-/-- Whether a pass of `m` also is one of `n`: it builds at least the same, at least as strictly, and on each pull request that
+-runs `n`. -/
+-private def Need.covers (m n : Need) : Bool :=
+-  (m.pr || !n.pr) && n.roots.all m.roots.contains && (strictOf m.run).covers (strictOf n.run)
+-
+-/-- Each check, or the one that already does all of it. A nightly check does not stand in for one of a pull request. -/
+-def covered (needs : List Need) : List (Need × Option Need) :=
+-  needs.zipIdx.map fun (n, i) => (n, if !onlyBuilds n.run || n.roots.isEmpty then none else
+-    (needs.zipIdx.find? fun (m, j) => i != j && m.covers n &&
+-      -- Of two that say the same, the first one stays.
+-      (j < i || !onlyBuilds m.run || !n.covers m)).map (·.1))
+-
+-/-- The checks in the order in which to run them. -/
+-structure Plan where
+-  /-- No pull request runs these, so nobody else finds a break. -/
+-  late : List Need
+-  builds : List Need
+-  /-- They compile no change themselves, and no file that uses one or may. -/
+-  last : List Need
+-  reads : List Need
+-  /-- Another one does all of it. -/
+-  less : List Need
+-
+-def Plan.all (p : Plan) : List Need := p.late ++ p.builds ++ p.last ++ p.reads
+-
+-def Reply.plan (r : Reply) : Plan :=
+-  let (less, needs) := (covered r.needs).partition (·.2.isSome)
+-  let needs := needs.map (·.1)
+-  let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
+-  let (last, builds) := builds.partition fun n => r.uses.2.2.isNone && !n.own && n.direct.isEmpty && n.using_.isEmpty && n.unsure.isEmpty
+-  { late := needs.filter (!·.pr), builds, last, reads, less := less.map (·.1) }
+-
+ def Reply.verdict (r : Reply) (limit : Nat) : List String :=
+   (if r.complete then "COMPLETE" ++ givenText r.given else "OPEN: there can be more checks than these.") ::
+     cut limit (r.doubts.map ("  ? " ++ ·))
+diff --git a/cli/Cli/Start.lean b/cli/Cli/Start.lean
+new file mode 100644
+index 00000000..05ba295c
+--- /dev/null
++++ b/cli/Cli/Start.lean
+@@ -0,0 +1,29 @@
++module
++
++public import Cli.Config
++
++public section
++
++/-!
++# Two points for one thing: where a question starts, and what people see
++-/
++
++namespace Cli
++open Mitos
++
++/-! A wire from `code at the start` is followed only from the `code` that a question is about, and not from code that the walk
++came to. So a question starts at both points, and `--back` can end at the second one. It is one thing with one name, so
++nobody sees the second point. -/
++
++def mark := " at the start"
++
++def onePoint (point : String) : String := ((point.dropSuffix? mark).map (·.copy)).getD point
++
++def shownState (s : State) : State := { s with point := onePoint s.point }
++
++/-- Each point where a question about these things starts. -/
++def Config.begin (c : Config) (ss : List State) : List State :=
++  let marked := (c.wires.map (·.source)).filter fun p => p != onePoint p
++  ss ++ (ss.map fun s => { s with point := s.point ++ mark }).filter (marked.contains ·.point)
++
++end Cli
+diff --git a/cli/Cli/Steps.lean b/cli/Cli/Steps.lean
+new file mode 100644
+index 00000000..6eacbb4f
+--- /dev/null
++++ b/cli/Cli/Steps.lean
+@@ -0,0 +1,45 @@
++module
++
++public import Cli.Yaml
++meta import Cli.Yaml
++meta import Cli.Word
++meta import Cli.Repo
++
++public section
++
++/-!
++# The steps of a workflow
++-/
++
++namespace Cli
++
++/-- What a step runs. -/
++structure Step where
++  line : Nat
++  /-- The folder that it runs in. -/
++  dir : String
++  run : String
++  deriving BEq, Repr, Inhabited
++
++/-- Whether this is the key of a step. `run` is also the name of an output of a job. -/
++def Entry.ofStep (e : Entry) (key : String) : Option (List String) := match e.path with
++  | k :: item :: "steps" :: job => if k == key && item.startsWith "-" then some (item :: "steps" :: job) else none
++  | _ => none
++
++def valueAt (es : List Entry) (path : List String) : Option String := (es.find? (·.path == path)).map (·.value)
++
++/-- The scripts in the `run:` keys of a workflow or an action. -/
++def runsOf (es : List Entry) : List Step := es.filterMap fun e => do
++  let step ← e.ofStep "run"
++  let key := "working-directory"
++  let dir := (valueAt es (key :: step)).or ((valueAt es ([key, "run", "defaults"] ++ step.drop 2)).or (valueAt es [key, "run", "defaults"]))
++  return ⟨e.line, folder "" (dir.getD ""), e.value⟩
++
++#guard runsOf (yaml "steps:\n- run: x") == [⟨2, "", "x"⟩]
++#guard runsOf (yaml "o:\n  run: w\nsteps:\n  - run: x\n  - name: y\n    run: |\n      p\n\n      q\n  - z: 1") == [⟨4, "", "x"⟩, ⟨7, "", "      p\n\n      q"⟩]
++#guard runsOf (yaml "defaults:\n  run:\n    working-directory: a\njobs:\n  j:\n    steps:\n    - run: x\n    - run: >\n        y\n        z\n      working-directory: ./b/") ==
++  [⟨7, "a", "x"⟩, ⟨9, "b", "y z"⟩]
++
++def ofCi (f : String) : Bool := f.startsWith ".github/" && (f.endsWith ".yml" || f.endsWith ".yaml")
++
++end Cli
+diff --git a/cli/Cli/Strict.lean b/cli/Cli/Strict.lean
+new file mode 100644
+index 00000000..c3197fd2
+--- /dev/null
++++ b/cli/Cli/Strict.lean
+@@ -0,0 +1,81 @@
++module
++
++public import Cli.Shell
++meta import Cli.Shell
++
++public section
++
++/-!
++# How strictly a command builds
++-/
++
++namespace Cli
++
++/-- `lake build` and nothing else. Such a check finds nothing that another one does not find, if that one builds the same as strictly. -/
++def onlyBuilds (run : String) : Bool :=
++  match run.splitOn " " with
++  | "lake" :: "build" :: rest | "lake" :: "--dir" :: _ :: "build" :: rest => rest.all fun w => !["&&", "||", ";", "|"].contains w
++  | _ => false
++
++#guard onlyBuilds "lake --dir core build --wfail"
++#guard !onlyBuilds "lake build && lake test"
++
++/-- How strict a check builds, as far as its command says it. A script says nothing, so it counts as a plain build. -/
++structure Strict where
++  /-- What fails it: 0 is an error, 1 also a warning, 2 also an info, 3 also a trace. -/
++  fails : Nat := 0
++  /-- `-K` and `-R`, which change what is built. -/
++  config : List String := []
++  /-- Whether all of its options are known here. A facet, as in `Lib:docs`, is another build of the same files. -/
++  known : Bool := true
++  deriving BEq, Repr
++
++private def levels : List (String × Nat) := [("error", 0), ("warning", 1), ("warn", 1), ("info", 2), ("information", 2), ("trace", 3)]
++
++/-- From the words of one `lake` command. Of two levels Lake takes the last. -/
++private def Strict.ofWords (s : Strict) : List String → Strict
++  | [] | "--" :: _ => s
++  -- Nothing after the name of a program is for Lake.
++  | "exe" :: w :: _ => if w.startsWith "-" then { s with known := false } else s
++  | "--fail-level" :: l :: ws => level l ws
++  | "--log-level" :: _ :: ws | "--dir" :: _ :: ws | "-d" :: _ :: ws => s.ofWords ws
++  | "-K" :: o :: ws => { s with config := s.config ++ ["-K" ++ o] }.ofWords ws
++  | w :: ws =>
++    if w == "--wfail" then level "warning" ws else if w == "--iofail" then level "info" ws
++    else if w.startsWith "--fail-level=" then level (w.drop 13).copy ws
++    else if ["-q", "--quiet", "-v", "--verbose", "--ansi", "--no-ansi"].contains w || w.startsWith "--log-level=" || w.startsWith "--dir=" then s.ofWords ws
++    else if w == "-R" || w == "--reconfigure" then { s with config := s.config ++ ["-R"] }.ofWords ws
++    else if w.startsWith "-K" && w != "-K" then { s with config := s.config ++ [w] }.ofWords ws
++    else if w.startsWith "-" || w.contains ':' || w.contains '$' then { s with known := false }
++    else s.ofWords ws
++where
++  level (l : String) (ws : List String) : Strict := match levels.lookup l with
++    | some n => { s with fails := n }.ofWords ws
++    | none => { s with known := false }
++
++/-- Of several `lake` commands the weakest counts, since any of them can be the one that builds. -/
++def strictOf (run : String) : Strict :=
++  match (shell run).filterMap fun c => match c.words.dropWhile (· != "lake") with
++    | _ :: ws => some (({} : Strict).ofWords ws)
++    | [] => none
++  with
++  | [] => {}
++  | s :: ss => ss.foldl (init := s) fun a b => ⟨min a.fails b.fails, a.config, a.known && b.known && a.config == b.config⟩
++
++/-- Whether a pass of `a` says all that a pass of `b` says, if it builds the same. -/
++def Strict.covers (a b : Strict) : Bool := a.known && b.known && b.fails ≤ a.fails && a.config == b.config
++
++#guard (strictOf "lake build --wfail").covers (strictOf "lake build -q --log-level=info A")
++#guard !(strictOf "lake build A B").covers (strictOf "lake build --wfail")
++#guard !(strictOf "lake build --wfail").covers (strictOf "lake build --iofail")
++#guard (strictOf "lake build --iofail").covers (strictOf "lake --dir a build --fail-level warning")
++#guard !(strictOf "lake build --wfail --fail-level=error").covers (strictOf "lake build --wfail")
++#guard !(strictOf "lake -Kenv=dev build").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake -K env=dev build")
++#guard (strictOf "lake build -R -K env=dev --wfail").covers (strictOf "lake build -R -Kenv=dev")
++#guard !(strictOf "lake build --new").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake build --new")
++#guard !(strictOf "lake build").covers (strictOf "lake build A:docs") && !(strictOf "lake build A:deps").covers (strictOf "lake build A")
++#guard !(strictOf "lake build --wfail && lake test").covers (strictOf "lake build --wfail")
++#guard !(strictOf "timeout 9 lake -Kenv=dev build").covers (strictOf "lake build")
++#guard strictOf "lake exe a --wfail" == {} && strictOf "lake test -- --wfail" == {} && strictOf "./build.sh --wfail" == {}
++
++end Cli
+diff --git a/cli/Cli/Tracked.lean b/cli/Cli/Tracked.lean
+new file mode 100644
+index 00000000..9c5014a1
+--- /dev/null
++++ b/cli/Cli/Tracked.lean
+@@ -0,0 +1,38 @@
++module
++
++public import Cli.Named
++public import Std.Data.HashMap
++public import Std.Data.HashSet
++
++public section
++
++/-!
++# The tracked file that a path means
++-/
++
++namespace Cli
++
++structure Files where
++  all : Std.HashSet String
++  /-- Scripts by the last part of their path. -/
++  scripts : Std.HashMap String (List String)
++
++def Files.of (fs : List String) : Files where
++  all := Std.HashSet.ofList fs
++  scripts := (fs.filter scriptFile).foldl (init := ∅) fun m f =>
++    let base := (f.splitOn "/").getLast!
++    m.insert base (f :: m.getD base [])
++
++/-- The tracked file that a path in `file` means: from the root, from its own folder, or the only script with that end. -/
++def Files.find (fs : Files) (file path : String) (part : Bool) : Option String :=
++  let own := join ("/".intercalate (file.splitOn "/").dropLast) path
++  if !part && fs.all.contains (clean path) && !path.startsWith "/" then some (clean path)
++  else if (part || path.contains '/') && fs.all.contains own then some own
++  else if part && fs.all.contains (clean path) then some (clean path)
++  else if scriptFile path then
++    match (fs.scripts.getD (path.splitOn "/").getLast! []).filter fun s => s == clean path || s.endsWith ("/" ++ clean path) with
++    | [s] => some s
++    | _ => none
++  else none
++
++end Cli
+diff --git a/cli/Cli/Walked.lean b/cli/Cli/Walked.lean
+new file mode 100644
+index 00000000..2b6a19e2
+--- /dev/null
++++ b/cli/Cli/Walked.lean
+@@ -0,0 +1,76 @@
++module
++
++public import Cli.Names
++
++public section
++
++/-!
++# One walk, as people see it
++-/
++
++namespace Cli
++open Mitos
++
++/-- One step of a walk. -/
++structure Hop where
++  before : State
++  link : Link
++  after : State
++
++/-- What people see of an answer: `code at the start` is `code`. -/
++structure Seen where
++  marks : Marks
++  /-- Nearest first. -/
++  nearest : List (State × Nat)
++  way : State → List (State × Link)
++  holes : List Hole
++  complete : Bool
++  never : (State → Bool) → Verdict
++  must : (State → Bool) → Verdict
++
++private def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : Seen :=
++  -- If a walk came to both points, only the plain one leads on.
++  let shown (s : State) := s == shownState s || !a.marks.contains (shownState s)
++  let marks := a.marks.fold (init := (∅ : Marks)) fun m s k =>
++    if shown s then m.insert (shownState s) { k with parent := k.parent.map fun (p, l) => (shownState p, l) } else m
++  { marks, holes := a.holes, complete := a.complete
++    nearest := a.nearest.filterMap fun (s, d) => if shown s then some (shownState s, d) else none
++    way := fun s => (a.way (if a.marks.contains s then s else { s with point := s.point ++ mark })).map fun (t, l) => (shownState t, l)
++    never := fun p => a.never (p ∘ shownState), must := fun p => a.must (p ∘ shownState) }
++
++structure Walked where
++  start : State
++  back : Bool
++  answer : Seen
++  hops : List Hop
++  doubts : List String
++  given : List String
++  /-- Points that had to lead on and do not. -/
++  stuck : List State
++  /-- What a reader says of the start, if the answer is complete. -/
++  note : Option String := none
++  /-- An answer can show only what is in one folder. It is complete only if all of the walk is, because a way can leave the
++  folder and come back. -/
++  folder : String := ""
++  within : String → Bool := fun _ => true
++
++/-- Who an answer trusts. -/
++def givenOf {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : List String :=
++  unique (a.given.flatMap (·.who))
++
++/-- The end of the first line of an answer. An answer that needs no source names none. -/
++def givenText (who : List String) : String := if who.isEmpty then "." else s!", given {", ".intercalate who}."
++
++/-- What a reader says of a name, for a complete answer about who uses it. -/
++def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
++  if back && complete then w.read.findSome? (·.notes[s.name]?) else none
++
++def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
++  let q : Query := { wires := w.config.wires }
++  let q := if back then q.flip else q
++  let some a := ask w.graph q (w.config.begin [start]) | throw (.userError "the search did not pass its check")
++  let must := (w.config.points.filter (·.mustLead)).map (·.name)
++  return { start, back, answer := a.seen, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (a.holes.map (·.why)), given := givenOf a
++           stuck := a.stuck fun s => must.contains s.point, note := w.note start back a.complete }
++
++end Cli
+diff --git a/cli/Cli/Wired.lean b/cli/Cli/Wired.lean
+index 6bb0807b..9daadc95 100644
+--- a/cli/Cli/Wired.lean
++++ b/cli/Cli/Wired.lean
+@@ -1,10 +1,11 @@
+ module
+ 
+-public import Cli.Config
++public import Cli.Start
+ public import Cli.Extension
+-public import Mitos.Views
++public import Mitos.Find
++public import Mitos.Verdict
++public import Mitos.Ways
+ public import Std.Data.HashSet
+-meta import Cli.Repo
+ 
+ public section
+ 
+@@ -32,21 +33,6 @@ structure Wired where
+ /-- The unit of the links that a person wrote. -/
+ private def byHand := "mitos.toml"
+ 
+-/-! A wire from `code at the start` is followed only from the `code` that a question is about, and not from code that the walk
+-came to. So a question starts at both points, and `--back` can end at the second one. It is one thing with one name, so
+-nobody sees the second point. -/
+-
+-private def mark := " at the start"
+-
+-def onePoint (point : String) : String := ((point.dropSuffix? mark).map (·.copy)).getD point
+-
+-def shownState (s : State) : State := { s with point := onePoint s.point }
+-
+-/-- Each point where a question about these things starts. -/
+-def Config.begin (c : Config) (ss : List State) : List State :=
+-  let marked := (c.wires.map (·.source)).filter fun p => p != onePoint p
+-  ss ++ (ss.map fun s => { s with point := s.point ++ mark }).filter (marked.contains ·.point)
+-
+ /-- The kinds of thing at one end of a relation. -/
+ private def kindsAt (wires : List Wire) (rel : String) (e : End) : List String :=
+   (wires.filter (·.rel == rel)).map fun w => onePoint (if (e == .src) == w.back then w.target else w.source)
+@@ -149,95 +135,4 @@ def wired (root : String) (use : List String) : IO Wired := do
+            failed := found.filterMap (·.failed), read, files := onDisk
+            spots := spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2 }
+ 
+-/-- A name is given whole, from any `.` or `/` in it, or as a pattern with `*`. -/
+-def names (asked name : String) : Bool :=
+-  if asked.contains '*' then globMatch asked name || globMatch ("**/" ++ asked) name
+-  else name == asked || name.endsWith ("." ++ asked) || name.endsWith ("/" ++ asked)
+-
+-#guard names "Server.Get" "server/app.Server.Get"
+-#guard !names "Server.Get" "server/app.BigServer.Get"
+-#guard names "app.v1.*/Get" "app.v1.Apps/Get"
+-
+-/-- `operation:x` asks for one kind of thing. An exact name wins over the ends of longer ones. -/
+-def Wired.find (w : Wired) (asked : String) : List State :=
+-  let kinds := w.config.wires.flatMap fun x => [x.source, x.target]
+-  let (kind, asked) := match asked.splitOn ":" with
+-    | k :: rest => if rest != [] && kinds.contains k then (some k, ":".intercalate rest) else (none, asked)
+-    | [] => (none, asked)
+-  let ok := w.spots.filter fun (p, n) => kind.all (· == p) && names asked n
+-  let exact := ok.filter (·.2 == asked)
+-  (if exact.isEmpty then ok else exact).map fun (p, n) => ⟨p, n⟩
+-
+-/-- One step of a walk. -/
+-structure Hop where
+-  before : State
+-  link : Link
+-  after : State
+-
+-/-- What people see of an answer: `code at the start` is `code`. -/
+-structure Seen where
+-  marks : Marks
+-  /-- Nearest first. -/
+-  nearest : List (State × Nat)
+-  way : State → List (State × Link)
+-  holes : List Hole
+-  complete : Bool
+-  never : (State → Bool) → Verdict
+-  must : (State → Bool) → Verdict
+-
+-private def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : Seen :=
+-  -- If a walk came to both points, only the plain one leads on.
+-  let shown (s : State) := s == shownState s || !a.marks.contains (shownState s)
+-  let marks := a.marks.fold (init := (∅ : Marks)) fun m s k =>
+-    if shown s then m.insert (shownState s) { k with parent := k.parent.map fun (p, l) => (shownState p, l) } else m
+-  { marks, holes := a.holes, complete := a.complete
+-    nearest := a.nearest.filterMap fun (s, d) => if shown s then some (shownState s, d) else none
+-    way := fun s => (a.way (if a.marks.contains s then s else { s with point := s.point ++ mark })).map fun (t, l) => (shownState t, l)
+-    never := fun p => a.never (p ∘ shownState), must := fun p => a.must (p ∘ shownState) }
+-
+-structure Walked where
+-  start : State
+-  back : Bool
+-  answer : Seen
+-  hops : List Hop
+-  doubts : List String
+-  given : List String
+-  /-- Points that had to lead on and do not. -/
+-  stuck : List State
+-  /-- What a reader says of the start, if the answer is complete. -/
+-  note : Option String := none
+-  /-- An answer can show only what is in one folder. It is complete only if all of the walk is, because a way can leave the
+-  folder and come back. -/
+-  folder : String := ""
+-  within : String → Bool := fun _ => true
+-
+-/-- The holes that can have the start of a link with a name that nobody listed, also where nobody read. Without one, a name with a `*` stands for
+-what is listed and for nothing else, as far as links go. -/
+-def Wired.unlisted (w : Wired) (q : Query) : List Hole :=
+-  let wires := q.wires.foldl (init := (∅ : Std.HashMap String (List Wire))) fun m x => m.insert x.rel (x :: m.getD x.rel [])
+-  let listed := Std.HashSet.ofList w.spots
+-  (w.graph.ledger.holes q.rels).filter fun h => (wires.getD h.rel []).any fun x =>
+-    match (if x.back then h.dst else h.src) with
+-    | .name n => !listed.contains (onePoint x.source, n)
+-    | _ => true
+-
+-/-- Who an answer trusts. -/
+-def givenOf {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : List String :=
+-  unique (a.given.flatMap (·.who))
+-
+-/-- The end of the first line of an answer. An answer that needs no source names none. -/
+-def givenText (who : List String) : String := if who.isEmpty then "." else s!", given {", ".intercalate who}."
+-
+-/-- What a reader says of a name, for a complete answer about who uses it. -/
+-def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
+-  if back && complete then w.read.findSome? (·.notes[s.name]?) else none
+-
+-def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
+-  let q : Query := { wires := w.config.wires }
+-  let q := if back then q.flip else q
+-  let some a := ask w.graph q (w.config.begin [start]) | throw (.userError "the search did not pass its check")
+-  let must := (w.config.points.filter (·.mustLead)).map (·.name)
+-  return { start, back, answer := a.seen, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (a.holes.map (·.why)), given := givenOf a
+-           stuck := a.stuck fun s => must.contains s.point, note := w.note start back a.complete }
+-
+ end Cli
+diff --git a/cli/Cli/Word.lean b/cli/Cli/Word.lean
+new file mode 100644
+index 00000000..8179b69e
+--- /dev/null
++++ b/cli/Cli/Word.lean
+@@ -0,0 +1,36 @@
++module
++
++public import Cli.Repo
++
++public section
++
++/-!
++# One word of a command, as it is written
++-/
++
++namespace Cli
++
++def unquote (s : String) : String :=
++  if s.length > 1 && (s.startsWith "\"" && s.endsWith "\"" || s.startsWith "'" && s.endsWith "'") then ((s.drop 1).dropEnd 1).copy else s
++
++/-- A folder as CI names it. `github.workspace` is the root. -/
++def folder (at_ d : String) : String :=
++  let names := ["${{ github.workspace }}", "${{github.workspace}}", "$GITHUB_WORKSPACE", "${GITHUB_WORKSPACE}"]
++  match names.findSome? fun n => (unquote d).dropPrefix? n with
++  | some rest => clean rest.copy
++  | none => join at_ (unquote d)
++
++def assigned (w : String) : Bool := match w.splitOn "=" with
++  | v :: _ :: _ => v != "" && v.all fun (c : Char) => c.isAlphanum || c == '_'
++  | _ => false
++
++/-- What can stand before a command. -/
++def before (w : String) : Bool :=
++  assigned w || w.all Char.isDigit || ["if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "exec", "command", "nohup", "sudo", "env", "timeout"].contains w
++
++/-- Whether a text has a value that only CI knows. `$( )` can run here too. -/
++def ciOnly (text : String) : Bool :=
++  ((text.splitOn "$").drop 1).any fun t =>
++    !t.startsWith "(" && !["PWD", "HOME", "PATH"].contains (t.takeWhile fun (c : Char) => c.isAlphanum || c == '_').copy
++
++end Cli
+diff --git a/cli/Cli/Yaml.lean b/cli/Cli/Yaml.lean
+new file mode 100644
+index 00000000..a6cc6adc
+--- /dev/null
++++ b/cli/Cli/Yaml.lean
+@@ -0,0 +1,72 @@
++module
++
++public import Cli.Word
++meta import Cli.Word
++
++public section
++
++/-!
++# As much of YAML as a workflow uses
++-/
++
++namespace Cli
++
++/-- A value of a YAML file. -/
++structure Entry where
++  /-- Where its text starts. -/
++  line : Nat
++  /-- The keys to it, the inner one first. An item of a list has a key of its own, such as `-6`. -/
++  path : List String
++  value : String
++  deriving BEq, Repr, Inhabited
++
++/-- Only as much of YAML as a workflow uses. A value in `{ }` stays one text. -/
++def yaml (text : String) : List Entry := Id.run do
++  let indent (l : String) := l.length - l.trimAsciiStart.copy.length
++  let mut out := #[]
++  let mut keys : List (Nat × String) := []
++  -- A value that goes on in the lines below its key. Those of `>` and of a plain one are one line.
++  let mut open_ : Option (Nat × Bool × Bool × Entry) := none
++  let done (folded plain : Bool) (e : Entry) : Entry :=
++    let value := if folded then " ".intercalate ((e.value.splitOn "\n").map (·.trimAscii.copy) |>.filter (· != "")) else e.value
++    { e with value := if plain then unquote value else value }
++  let mut n := 0
++  for l in text.splitOn "\n" do
++    n := n + 1
++    if let some (i, folded, plain, e) := open_ then
++      if l.trimAscii == "" || indent l > i then
++        unless plain && l.trimAsciiStart.startsWith "#" do
++          open_ := some (i, folded, plain, { e with value := if e.value == "" && !plain && n == e.line then l else e.value ++ "\n" ++ l })
++        continue
++      out := out.push (done folded plain e)
++      open_ := none
++    if l.trimAscii == "" || l.trimAsciiStart.startsWith "#" then continue
++    let mut i := indent l
++    let mut rest := l.trimAscii.copy
++    let item (r : String) := r == "-" || r.startsWith "- "
++    keys := keys.dropWhile fun k => k.1 > i || k.1 == i && (!item rest || k.2.startsWith "-")
++    for _ in [0:rest.length] do
++      if !item rest then break
++      keys := (i, s!"-{n}") :: keys
++      let more := (rest.drop 1).copy
++      rest := more.trimAsciiStart.copy
++      i := i + 1 + (more.length - rest.length)
++    let isKey (k : String) := k != "" && k.all fun (c : Char) => c.isAlphanum || "_-./".contains c
++    if let k :: more := rest.splitOn ":" then
++      let after := ":".intercalate more
++      if !more.isEmpty && isKey k && (after == "" || after.startsWith " ") then
++        keys := (i, k) :: keys
++        rest := after.trimAscii.copy
++    if rest == "" then continue
++    let block := rest.startsWith "|" || rest.startsWith ">"
++    let e : Entry := ⟨if block then n + 1 else n, keys.map (·.2), if block then "" else rest⟩
++    -- The lines below an item are deeper than its dash.
++    let top := match keys with | (k, _) :: _ => k | [] => 0
++    open_ := some (top, !rest.startsWith "|", !block, e)
++  if let some (_, folded, plain, e) := open_ then out := out.push (done folded plain e)
++  return out.toList
++
++#guard yaml "a:\n- b: 'c d' \n  e: >\n    f\n    g\n- h\n  i\nj: k:l" ==
++  [⟨2, ["b", "-2", "a"], "c d"⟩, ⟨4, ["e", "-2", "a"], "f g"⟩, ⟨6, ["-6", "a"], "h i"⟩, ⟨8, ["j"], "k:l"⟩]
++
++end Cli
+diff --git a/cli/Main.lean b/cli/Main.lean
+index c5a6a8d0..7400b63c 100644
+--- a/cli/Main.lean
++++ b/cli/Main.lean
+@@ -1,16 +1,13 @@
+ module
+ 
+-public import Cli.Rules
+-public import Cli.Before
+-public import Cli.Run
++public import Cli.Commands.Ask
++public import Cli.Commands.Rules
++public import Cli.Commands.Run
+ public import Cli.Setup
+-public import Cli.Show
+-public import Cli.Lead
+-public import Cli.Direct
+ 
+ public section
+ 
+-open Cli
++open Cli Commands
+ 
+ def usage : String := "mitos: follow the links of a project, and say when some may be missing
+ 
+@@ -48,185 +45,6 @@ check builds or reads what changed.
+ `checks`, `uses` and `ask` exit 0 when the answer is complete, 3 when it is open, and 1 on an error.
+ `rules` exits 0 when all hold, 3 when one is not known, and 1 when one is broken or on an error."
+ 
+-/-- A path as the user wrote it, from the root of the repository. -/
+-def fromRoot (root path : String) : IO String := do
+-  let here ← IO.currentDir
+-  let full := if path.startsWith "/" then path else here.toString ++ "/" ++ path
+-  let full := "/" ++ clean full
+-  -- Git resolves links in the name of the root, so the folder has to be resolved too.
+-  let full ← if let some dir := (full : System.FilePath).parent then
+-      if ← dir.pathExists then pure ((← IO.FS.realPath dir) / ((full : System.FilePath).fileName.getD "")).toString else pure full
+-    else pure full
+-  if full == root then return ""
+-  unless full.startsWith (root ++ "/") do throw (.userError s!"{path} is not in {root}")
+-  return (full.drop (root.length + 1)).copy
+-
+-def answer (root base : String) (fs : List String) : IO Reply := do
+-  let facts ← gather root fs
+-  let some r := reply facts (← passed root (← treeOf root)) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
+-  return r
+-
+-partial def checks (args : List String) : IO UInt32 := do
+-  let root ← root
+-  let rec go (as : List String) (fs : List String) (base : Option String) (json all : Bool) : IO UInt32 := do
+-    match as with
+-    | "--base" :: b :: as => go as fs (some b) json all
+-    | "--json" :: as => go as fs base true all
+-    | "--all" :: as => go as fs base json true
+-    | a :: as =>
+-      if a.startsWith "-" then throw (.userError s!"unknown option {a}")
+-      go as (fs ++ [← fromRoot root a]) base json all
+-    | [] =>
+-      let known ← files root
+-      for f in fs do
+-        unless known.contains f || !(← lines <$> sh "git" #["log", "-1", "--format=%h", "--", f] root).isEmpty do
+-          throw (.userError s!"{f} is not a file of this repository")
+-      let base ← base.getDM (defaultBase root)
+-      let fs ← if fs.isEmpty then changed root base else pure fs
+-      if fs.isEmpty then IO.println "Nothing changed."; return 0
+-      let r ← answer root base fs
+-      IO.println (if json then r.json.pretty else r.text (if all then 100000 else 10))
+-      return if r.complete then 0 else 3
+-  go args [] none false false
+-
+-structure Options where
+-  use : List String := []
+-  back : Bool := false
+-  to : Option String := none
+-  json : Bool := false
+-  all : Bool := false
+-  base : Option String := none
+-  /-- Minutes. A tool that agents use ends a call after 10. -/
+-  wait : Nat := 9
+-  stop : Bool := false
+-  before : Option String := none
+-  direct : Bool := false
+-  within : Option String := none
+-  names : List String := []
+-  deriving Inhabited
+-
+-partial def options (known : List String) : List String → Options → IO Options
+-  | [], o => pure o
+-  | a :: as, o => do
+-    if a.startsWith "-" && !known.contains a then throw (.userError s!"unknown option {a}")
+-    match a, as with
+-    | "--use", u :: as => options known as { o with use := o.use ++ [u] }
+-    | "--use", [] => throw (.userError "--use needs a name")
+-    | "--in", f :: as => options known as { o with within := some f }
+-    | "--direct", _ => options known as { o with direct := true }
+-    | "--to", t :: as => options known as { o with to := some t }
+-    | "--base", b :: as => options known as { o with base := some b }
+-    | "--wait", n :: as => match n.toNat? with
+-      | some n => options known as { o with wait := n }
+-      | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
+-    | "--before", c :: as => options known as { o with before := some c }
+-    | "--in", [] | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
+-    | "--stop", _ => options known as { o with stop := true }
+-    | "--back", _ => options known as { o with back := true }
+-    | "--json", _ => options known as { o with json := true }
+-    | "--all", _ => options known as { o with all := true }
+-    | _, _ => options known as { o with names := o.names ++ [a] }
+-
+-/-- Why nothing is found under a name. -/
+-def nothing (w : Wired) (root name : String) : IO String := do
+-  -- With a reader that read nothing, nobody knows what is there.
+-  unless w.failed.isEmpty do return s!"it is not known if anything is named {name}: {"; ".intercalate w.failed}"
+-  -- A file that cannot be read can only have it if its text has each part of the name.
+-  let parts := (((name.splitOn ":").getLastD "").splitOn "/").flatMap (·.splitOn ".") |>.filter (· != "")
+-  let mut doubts := []
+-  let holes := w.graph.ledger.parts.flatMap (·.holes)
+-  -- The file says more than a group with its names.
+-  let filed := Std.HashSet.ofList (holes.filterMap fun h => h.src.name?.map fun _ => h.why)
+-  for h in holes.filter fun h => h.src.name?.isSome || !filed.contains h.why do
+-    let file := h.src.name?.getD ""
+-    if doubts.length < 5 && !doubts.contains h.why then
+-      let text ← (IO.FS.readFile (root / file)).toBaseIO
+-      if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
+-        doubts := doubts ++ [h.why]
+-  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·))
+-
+-def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
+-  "\n".intercalate <| s!"{found.length} things are named {name}. Which one?" ::
+-    (found.take (if all then found.length else 20)).map (fun s => s!"  {s.point}:{s.name}") ++
+-    if found.length > 20 && !all then [s!"  … and {found.length - 20} more (--all)"] else []
+-
+-def askNamed (args : List String) : IO UInt32 := do
+-  let o ← options ["--use", "--back", "--to", "--direct", "--in", "--json", "--all"] args {}
+-  let [name] := o.names | throw (.userError "ask takes one name")
+-  let root ← root
+-  if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
+-  let folder ← o.within.mapM (fromRoot root)
+-  let w ← wired root o.use
+-  let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
+-  unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
+-  let find (n : String) (several : Bool) : IO (List Mitos.State) := do
+-    match w.find n with
+-    | [] => throw (.userError (← nothing w root n))
+-    | [s] => return [s]
+-    | many => if several && n.contains '*' then return many else throw (.userError (which n many o.all))
+-  if let some goal := o.to then
+-    let (starts, goals) := (← find name true, ← find goal true)
+-    -- Nobody asks if a thing leads to itself, so a pattern stands for the others.
+-    let (starts, goals) := if let [g] := goals then (starts.filter (· != g), goals)
+-      else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
+-    if starts.isEmpty || goals.isEmpty then throw (.userError s!"{name} and {goal} are the same thing")
+-    if let some s := starts.find? goals.contains then
+-      throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
+-    let l ← w.lead name goal starts goals o.back
+-    let code ← l.code w root
+-    IO.println (if o.json then l.json.pretty else l.text code (if o.all then 100000 else 5))
+-    return l.exit
+-  let [s] ← find name false | return 1
+-  if o.direct then
+-    let d ← w.direct root s o.back scope
+-    let code ← if o.json then pure {} else d.code w root
+-    IO.println (if o.json then d.json.pretty else d.text code (if o.all then 100000 else 10))
+-    return if d.complete then 0 else 3
+-  let a ← w.walk s o.back
+-  let homes ← w.homes root
+-  let a := { a with within := fun n => scope.at_ == "" || homes.inScope scope n, folder := scope.at_ }
+-  let code ← if o.json then pure {} else w.code root a
+-  IO.println (if o.json then a.json.pretty else a.text w.config code (if o.all then 100000 else 10))
+-  return if a.answer.complete then 0 else 3
+-
+-def rules (args : List String) : IO UInt32 := do
+-  let o ← options ["--use", "--all"] args {}
+-  let w ← wired (← root) o.use
+-  if w.config.rules.isEmpty then throw (.userError "mitos.toml has no [[rule]]")
+-  let js ← w.config.rules.mapM w.judge
+-  for j in js do IO.println (j.text (if o.all then 100000 else 5))
+-  -- A way that nobody follows can break `never`, and makes `must` no less true.
+-  if js.any fun j => j.verdict == .holds && !j.rule.never.isEmpty then w.config.notFollowed.forM IO.println
+-  return if js.any (·.verdict == .broken) then 1 else if js.any (·.verdict == .unknown) then 3 else 0
+-
+-def run (args : List String) : IO UInt32 := do
+-  let o ← options ["--base", "--wait", "--stop", "--before"] args {}
+-  let root ← root
+-  if o.stop then
+-    IO.println (if (← stopRuns root) > 0 then "Stopped." else "Nothing runs.")
+-    dropBefore root
+-    return 0
+-  if let some c := o.before then
+-    unless o.names.isEmpty do throw (.userError "--before takes one command, in quotes")
+-    return match ← runBefore root (← o.base.getDM (defaultBase root)) c (o.wait * 60000) with | .passed => 0 | .failed => 1 | .unknown => 3
+-  let (commands, reply) ← if o.names.isEmpty then do
+-      let base ← o.base.getDM (defaultBase root)
+-      let fs ← changed root base
+-      if fs.isEmpty then IO.println "Nothing changed."; return 0
+-      let r ← answer root base fs
+-      pure (r.plan.all.map (·.run), some r)
+-    else pure (o.names, none)
+-  let more := reply.elim [] fun r => (if r.complete then [] else r.verdict 5) ++ r.unchecked 5
+-  if commands.isEmpty then
+-    let stuck := reply.any (!·.stuck.isEmpty)
+-    IO.println (if stuck then "NOTHING RAN, so nothing is known about these files." else "Nothing ran, because no check of mitos.toml needs these files.")
+-    for l in more do IO.println l
+-    return if !stuck && reply.all (·.complete) then 0 else 3
+-  let v ← runChecks root commands.eraseDups (o.wait * 60000)
+-  if v == .passed then IO.println s!"PASSED on exactly these files: {commands.eraseDups.length} of {commands.eraseDups.length}."
+-  for l in more do IO.println l
+-  return match v with | .passed => if reply.all (·.complete) then 0 else 3 | .failed => 1 | .unknown => 3
+-
+ def main (args : List String) : IO UInt32 := do
+   try
+     match args with
+diff --git a/cli/Mitos/Accounted.lean b/cli/Mitos/Accounted.lean
+new file mode 100644
+index 00000000..d29e7170
+--- /dev/null
++++ b/cli/Mitos/Accounted.lean
+@@ -0,0 +1,73 @@
++module
++
++public import Mitos.Ledger
++
++@[expose] public section
++
++/-!
++# If each source tells the truth, no link is lost
++
++Each true link is in the ledger or under a hole.
++-/
++
++namespace Mitos
++
++/-- Each true link of these relations is in the ledger or under a hole. -/
++def Accounted (L : Ledger) (rels : List String) (W : World) : Prop :=
++  ∀ l, W l → l.rel ∈ rels → l ∈ L.links ∨ ∃ h ∈ L.holes rels, h.covers L.inGroup l = true
++
++theorem Accounted.mono {L : Ledger} {rs rs' : List String} {W : World} (hr : ∀ r ∈ rs', r ∈ rs) (ha : Accounted L rs W) :
++    Accounted L rs' W := by
++  intro l hl h
++  refine (ha l hl (hr _ h)).imp id fun ⟨o, ho, hc⟩ => ⟨o, ?_, hc⟩
++  have hrel : o.rel = l.rel := by simp only [Hole.covers, Bool.and_eq_true, beq_iff_eq] at hc; exact hc.1.1
++  simp only [Ledger.holes, Ledger.silent, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at ho ⊢
++  refine ho.imp id ?_
++  rintro ⟨u, hu, r, ⟨-, hn⟩, rfl⟩
++  exact ⟨u, hu, r, ⟨by simpa [← hrel] using h, hn⟩, rfl⟩
++
++/-- `W u` is what is true in the unit `u`. -/
++theorem Ledger.accounted (L : Ledger) (rels : List String) (W : String → World)
++    (ht : ∀ p ∈ L.given rels, p.True L.inGroup (W p.unit)) :
++    Accounted L rels fun l => ∃ u ∈ L.units, W u l := by
++  rintro l ⟨u, hu, hl⟩ hr
++  cases hf : L.parts.find? (fun p => p.unit == u && p.read.contains l.rel) with
++  | some p =>
++    have hp := List.mem_of_find?_eq_some hf
++    have := List.find?_some hf
++    simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at this
++    have hg : p ∈ L.given rels := List.mem_filter.2 ⟨hp, List.any_eq_true.2 ⟨_, this.2, List.contains_iff_mem.2 hr⟩⟩
++    rcases ht p hg l (this.1 ▸ hl) this.2 with h | ⟨h, hh, hc⟩
++    · exact .inl (List.mem_flatMap.2 ⟨p, hp, h⟩)
++    · exact .inr ⟨h, List.mem_append_left _ (List.mem_flatMap.2 ⟨p, hp, hh⟩), hc⟩
++  | none =>
++    refine .inr ⟨{ rel := l.rel, why := s!"nobody read `{l.rel}` in {u}" }, List.mem_append_right _ ?_,
++      by simp [Hole.covers, Region.has]⟩
++    refine List.mem_flatMap.2 ⟨u, hu, List.mem_map.2 ⟨l.rel, List.mem_filter.2 ⟨hr, ?_⟩, rfl⟩⟩
++    rw [Bool.not_eq_true', List.any_eq_false]
++    exact List.find?_eq_none.1 hf
++
++/-! ### Links that a person wrote -/
++
++/-- A link that somebody wrote by hand can name what is not there. Then the link that was meant is unknown at that
++end, and is a hole. `known` is the names that the reader of that kind of thing listed. -/
++def Link.slip (known : End → Name → Bool) (why : String) (l : Link) : Option Hole :=
++  let side (e : End) : Region := if known e (l.near e) then .name (l.near e) else .any
++  if known .src l.src && known .dst l.dst then none else some ⟨l.rel, side .src, side .dst, why⟩
++
++/-- Whatever was meant is under the hole, as long as the ends that are known were right. -/
++theorem Link.slip_covers {known : End → Name → Bool} {why : String} {l meant : Link} {h : Hole} {g : Groups}
++    (hs : l.slip known why = some h) (hr : meant.rel = l.rel) (h1 : known .src l.src = true → meant.src = l.src)
++    (h2 : known .dst l.dst = true → meant.dst = l.dst) : h.covers g meant = true := by
++  unfold Link.slip at hs
++  split at hs
++  · cases hs
++  · cases hs
++    cases ha : known .src l.src <;> cases hb : known .dst l.dst <;> simp_all [Hole.covers, Region.has, Link.near]
++
++/-- A link is let through only if both of its names are known. -/
++theorem Link.slip_none {known : End → Name → Bool} {why : String} {l : Link} :
++    l.slip known why = none ↔ known .src l.src = true ∧ known .dst l.dst = true := by
++  simp [Link.slip]
++
++end Mitos
+diff --git a/cli/Mitos/Answer.lean b/cli/Mitos/Answer.lean
+index 8fe6d1a1..11212f65 100644
+--- a/cli/Mitos/Answer.lean
++++ b/cli/Mitos/Answer.lean
+@@ -1,13 +1,13 @@
+ module
+ 
+-public import Mitos.Walk
++public import Mitos.Graph
+ 
+ @[expose] public section
+ 
+ /-!
+-# The answer: found by any search, accepted by a small check
++# What an answer is: marks that pass a small check, and the holes that open it
+ 
+-The check looks at one number per state. That proves that nothing is missing and that the ways are shortest.
++The check looks at one number per state. Who found the marks does not matter.
+ -/
+ 
+ namespace Mitos
+@@ -19,67 +19,6 @@ structure Mark where
+   parent : Option (State × Link) := none
+ 
+ abbrev Marks := HashMap State Mark
+-abbrev Index := HashMap (String × End × Name) (List Link)
+-
+-def Index.look (I : Index) (k : String × End × Name) : List Link := I.getD k []
+-
+-def Index.put (e : End) (I : Index) (l : Link) : Index :=
+-  let k := (l.rel, e, l.near e)
+-  I.insert k (l :: I.look k)
+-
+-def index (ls : List Link) : Index := ls.foldr (fun l I => Index.put .dst (Index.put .src I l) l) ∅
+-
+-theorem mem_look_put {I : Index} {e : End} {l x : Link} {k} :
+-    x ∈ (Index.put e I l).look k ↔ (x = l ∧ k = (l.rel, e, l.near e)) ∨ x ∈ I.look k := by
+-  simp only [Index.put, Index.look, HashMap.getD_insert, beq_iff_eq]
+-  split
+-  · next h => subst h; simp
+-  · next h => simp only [show ¬ k = _ from fun h' => h h'.symm, and_false, false_or]
+-
+-theorem mem_look {ls : List Link} {x : Link} {r : String} {e : End} {n : Name} :
+-    x ∈ (index ls).look (r, e, n) ↔ x ∈ ls ∧ x.rel = r ∧ x.near e = n := by
+-  induction ls with
+-  | nil => simp [index, Index.look]
+-  | cons l ls ih =>
+-    simp only [index, List.foldr_cons] at ih ⊢
+-    simp only [mem_look_put, ih, List.mem_cons, Prod.mk.injEq]
+-    constructor
+-    · rintro (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨h, h'⟩)
+-      · exact ⟨.inl rfl, rfl, rfl⟩
+-      · exact ⟨.inl rfl, rfl, rfl⟩
+-      · exact ⟨.inr h, h'⟩
+-    · rintro ⟨rfl | h, h₁, h₂⟩
+-      · cases e
+-        · exact .inr (.inl ⟨rfl, h₁.symm, rfl, h₂.symm⟩)
+-        · exact .inl ⟨rfl, h₁.symm, rfl, h₂.symm⟩
+-      · exact .inr (.inr ⟨h, h₁, h₂⟩)
+-
+-/-- A ledger made ready once, for any number of questions. -/
+-structure Graph where
+-  ledger : Ledger
+-  idx : Index
+-  set : HashSet Link
+-  idx_ok : idx = index ledger.links
+-  set_ok : set = HashSet.ofList ledger.links
+-
+-def Graph.of (L : Ledger) : Graph := ⟨L, index L.links, HashSet.ofList L.links, rfl, rfl⟩
+-
+-def Graph.next (G : Graph) (q : Query) (s : State) : List (Link × State) :=
+-  (q.wires.filter (·.source == s.point)).flatMap fun w =>
+-    (G.idx.look (w.rel, w.given, s.name)).filterMap fun l =>
+-      let t : State := ⟨w.target, l.far w.given⟩
+-      if q.skip t then none else some (l, t)
+-
+-theorem Graph.mem_next {G : Graph} {q s t l} :
+-    (l, t) ∈ G.next q s ↔ l ∈ G.ledger.links ∧ Takes q s t l := by
+-  simp only [Graph.next, G.idx_ok, List.mem_flatMap, List.mem_filter, List.mem_filterMap, mem_look, Takes, beq_iff_eq]
+-  constructor
+-  · rintro ⟨w, ⟨hw, hp⟩, x, ⟨hl, hr, hn⟩, h⟩
+-    split at h
+-    · cases h
+-    · next hk => cases h; exact ⟨hl, by simpa using hk, w, hw, hp, hr, hn, rfl⟩
+-  · rintro ⟨hl, hk, w, hw, hp, hr, hn, rfl⟩
+-    exact ⟨w, ⟨hw, hp⟩, l, ⟨hl, hr, hn⟩, by simp [hk]⟩
+ 
+ /-- Each start is marked 0. -/
+ def rooted (starts : List State) (m : Marks) : Bool := starts.all fun s => m[s]?.any (·.depth == 0)
+@@ -99,33 +38,8 @@ structure Answer (G : Graph) (q : Query) (starts : List State) where
+   marks : Marks
+   ok : (rooted starts marks && grounded G q starts marks && closed G q marks) = true
+ 
+-/-- One hop to a state. If it is new, it gets its mark and waits for the next round. -/
+-def visit (d : Nat) (s : State) : Marks × Array State → Link × State → Marks × Array State
+-  | (m, new), (l, t) => if m.contains t then (m, new) else (m.insert t ⟨d, some (s, l)⟩, new.push t)
+-
+-/-- One round: all hops from the states of `front`, which are the ones at depth `d`. -/
+-def round (G : Graph) (q : Query) (d : Nat) (front : Array State) (m : Marks) : Marks × Array State :=
+-  front.foldl (fun acc s => (G.next q s).foldl (visit (d + 1) s) acc) (m, #[])
+-
+-/-- Round after round, until one finds nothing new. The first number is how many rounds are left. -/
+-def rounds (G : Graph) (q : Query) : Nat → Nat → Array State → Marks → Marks
+-  | 0, _, _, m => m
+-  | n + 1, d, front, m => if front.isEmpty then m else
+-    let (m, new) := round G q d front m
+-    rounds G q n (d + 1) new m
+-
+-/-- Breadth first. A state that is not a start is the target of a wire with the far end of a link, so there are at most
+-`wires * links` of them, and each round but the last one finds one. -/
+-def search (G : Graph) (q : Query) (starts : List State) : Marks :=
+-  rounds G q (q.wires.length * G.ledger.links.length + 1) 0 starts.toArray (starts.foldl (fun m s => m.insert s ⟨0, none⟩) ∅)
+-
+-/-- It is never `none`: see `ask_isSome` in `Mitos.Search`. The check runs all the same, so no answer rests on that proof. -/
+-def ask (G : Graph) (q : Query) (starts : List State) : Option (Answer G q starts) :=
+-  let m := search G q starts
+-  if h : (rooted starts m && grounded G q starts m && closed G q m) = true then some ⟨m, h⟩ else none
+-
+ namespace Answer
+-variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) {W : World}
++variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts)
+ 
+ def states : List State := a.marks.toList.map (·.1)
+ 
+@@ -194,155 +108,6 @@ def complete : Bool := a.holes.isEmpty
+ /-- What a complete answer has to trust. -/
+ def given : List Part := G.ledger.given a.rels
+ 
+-private theorem parts : rooted starts a.marks = true ∧ grounded G q starts a.marks = true ∧ closed G q a.marks = true := by
+-  have := a.ok; simp only [Bool.and_eq_true] at this; exact ⟨this.1.1, this.1.2, this.2⟩
+-
+-theorem mem_states {s : State} : s ∈ a.states ↔ ∃ k, a.marks[s]? = some k := by
+-  simp only [states, List.mem_map]
+-  constructor
+-  · rintro ⟨⟨t, k⟩, h, rfl⟩; exact ⟨k, HashMap.mem_toList_iff_getElem?_eq_some.1 h⟩
+-  · rintro ⟨k, h⟩; exact ⟨(s, k), HashMap.mem_toList_iff_getElem?_eq_some.2 h, rfl⟩
+-
+-theorem followed {s t : State} {l : Link} (hs : s ∈ a.states) (h : Takes q s t l) : l.rel ∈ a.rels := by
+-  obtain ⟨-, w, hw, hp, hr, -⟩ := h
+-  exact List.mem_eraseDups.2 (List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw, List.any_eq_true.2 ⟨s, hs, by simp [hp]⟩⟩, hr.symm⟩)
+-
+-theorem rels_sub : ∀ r ∈ a.rels, r ∈ q.rels := by
+-  intro r hr
+-  obtain ⟨w, hw, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hr)
+-  exact List.mem_eraseDups.2 (List.mem_map.2 ⟨w, (List.mem_filter.1 hw).1, rfl⟩)
+-
+-/-- What the check says about one mark. -/
+-theorem mark {t : State} {k : Mark} (h : a.marks[t]? = some k) : (k.depth = 0 ∧ t ∈ starts) ∨
+-    ∃ s l, k.parent = some (s, l) ∧ l ∈ G.ledger.links ∧ Takes q s t l ∧ ∃ ks, a.marks[s]? = some ks ∧ ks.depth + 1 = k.depth := by
+-  have := List.all_eq_true.1 a.parts.2.1 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h)
+-  dsimp only at this
+-  split at this
+-  · simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at this; exact .inl this
+-  · next s l hp =>
+-    simp only [Bool.and_eq_true, Option.any_eq_true, beq_iff_eq, decide_eq_true_eq, G.set_ok, HashSet.contains_ofList,
+-      List.contains_iff_mem] at this
+-    obtain ⟨⟨hl, ht⟩, ks, hs, hd⟩ := this
+-    exact .inr ⟨s, l, hp, hl, ht, ks, hs, hd⟩
+-
+-/-- The links on the ways of an answer are links of the ledger. -/
+-theorem parent_mem {t s : State} {k : Mark} {l : Link} (h : a.marks[t]? = some k) (hp : k.parent = some (s, l)) :
+-    l ∈ G.ledger.links := by
+-  have := List.all_eq_true.1 a.parts.2.1 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h)
+-  simp only [hp, Bool.and_eq_true, G.set_ok, HashSet.contains_ofList, List.contains_iff_mem] at this
+-  exact this.1.1
+-
+-/-- **Sound.** What is marked is reached, in as many links as the mark says, as soon as those links are true. -/
+-theorem sound (hW : ∀ (t : State) (k : Mark) s l, a.marks[t]? = some k → k.parent = some (s, l) → W l)
+-    {t : State} {k : Mark} (h : a.marks[t]? = some k) : ReachIn q W starts k.depth t := by
+-  obtain ⟨n, hn⟩ : ∃ n, k.depth = n := ⟨_, rfl⟩
+-  induction n generalizing t k with
+-  | zero =>
+-    rcases a.mark h with ⟨-, hs⟩ | ⟨_, _, -, -, -, _, -, hd⟩
+-    · rw [hn]; exact .here hs
+-    · omega
+-  | succ n ih =>
+-    rcases a.mark h with ⟨h0, -⟩ | ⟨s, l, hp, -, ht, ks, hs, hd⟩
+-    · omega
+-    · rw [← hd]; exact .hop (ih hs (by omega)) (hW t k s l h hp) ht
+-
+-/-- A hole-free answer has each true link that a walk can take from its states. -/
+-theorem has_link (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {s t : State} {l : Link}
+-    (hs : s ∈ a.states) (hl : W l) (ht : Takes q s t l) : l ∈ G.ledger.links := by
+-  refine (ha l hl (a.followed hs ht)).resolve_right ?_
+-  rintro ⟨h, hh, hv⟩
+-  obtain ⟨-, w, hw, hp, hr, hn, -⟩ := ht
+-  simp only [complete, holes, List.isEmpty_iff, List.filter_eq_nil_iff] at hc
+-  simp only [Hole.covers, Bool.and_eq_true, beq_iff_eq] at hv
+-  refine hc h hh (List.any_eq_true.2 ⟨w, hw, ?_⟩)
+-  simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true]
+-  refine ⟨(hv.1.1.trans hr).symm, s, hs, hp, ?_⟩
+-  cases hb : w.back <;> simp_all [Wire.given, Hole.side, Link.near]
+-
+-private theorem least' (hW : ∀ {s t l}, s ∈ a.states → W l → Takes q s t l → l ∈ G.ledger.links) {n : Nat} {t : State}
+-    (r : ReachIn q W starts n t) : ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n := by
+-  induction r with
+-  | here hs =>
+-    have := List.all_eq_true.1 a.parts.1 _ hs
+-    simp only [Option.any_eq_true, beq_iff_eq] at this
+-    obtain ⟨k, h, hd⟩ := this; exact ⟨k, h, by omega⟩
+-  | @hop n s t l _ hl ht ih =>
+-    obtain ⟨k, h, hd⟩ := ih
+-    have hm := hW (a.mem_states.2 ⟨k, h⟩) hl ht
+-    have := List.all_eq_true.1 (List.all_eq_true.1 a.parts.2.2 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h))
+-      (l, t) (G.mem_next.2 ⟨hm, ht⟩)
+-    simp only [Option.any_eq_true, decide_eq_true_eq] at this
+-    obtain ⟨kt, h', hd'⟩ := this; exact ⟨kt, h', by omega⟩
+-
+-/-- **Nearest.** No known way to a state is shorter than its mark says, with holes or without. -/
+-theorem least {n : Nat} {t : State} (r : ReachIn q (· ∈ G.ledger.links) starts n t) :
+-    ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n := a.least' (fun _ h _ => h) r
+-
+-/-- **Complete.** Each way through the code ends at a mark that is not further than the way is long. -/
+-theorem all (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {n : Nat} {t : State}
+-    (r : ReachIn q W starts n t) : ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n :=
+-  a.least' (fun hs hl ht => a.has_link hc ha hs hl ht) r
+-
+-/-- What a hole-free answer lacks, the code lacks. For "unused", "never" and "there is no way around". -/
+-theorem not_reached (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {t : State} (h : t ∉ a.states) :
+-    ¬ Reach q W starts t := fun ⟨_, r⟩ =>
+-  h (a.mem_states.2 ((a.all hc ha r).imp fun _ x => x.1))
+-
+-/-- **From the readers to the answer.** If each part that the answer names tells the truth about its unit, then what a
+-complete answer lacks, no unit of the code has. Nothing is asked about a part that is not named. -/
+-theorem true_of_given (hc : a.complete = true) (W : String → World)
+-    (ht : ∀ p ∈ a.given, p.True G.ledger.inGroup (W p.unit)) {t : State} (h : t ∉ a.states) :
+-    ¬ Reach q (fun l => ∃ u ∈ G.ledger.units, W u l) starts t :=
+-  a.not_reached hc (G.ledger.accounted _ W ht) h
+-
+-/-- A dead end of a hole-free answer is one in the code: "no check reads this file". -/
+-theorem dead_end (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {s : State} (hs : s ∈ a.states)
+-    (h : G.next q s = []) : ∀ t l, W l → ¬ Takes q s t l := fun t l hl ht => by
+-  have := (G.mem_next (q := q)).2 ⟨a.has_link hc ha hs hl ht, ht⟩
+-  simp [h] at this
+-
+-/-! ### `complete` is exact -/
+-
+-private theorem fresh (ls : List Link) : ∃ n, ∀ l ∈ ls, l.at_.length < n := by
+-  induction ls with
+-  | nil => exact ⟨0, by simp⟩
+-  | cons l ls ih =>
+-    obtain ⟨n, hn⟩ := ih
+-    refine ⟨max n (l.at_.length + 1), ?_⟩
+-    simp only [List.mem_cons, forall_eq_or_imp]
+-    exact ⟨by omega, fun x hx => by have := hn x hx; omega⟩
+-
+-/-- Each side of each hole has a name. A hole without one hides nothing. -/
+-def Solid (L : Ledger) (rels : List String) : Prop := ∀ h ∈ L.holes rels, ∀ e, ∃ n, (h.side e).has L.inGroup n = true
+-
+-/-- **A named hole matters.** For each one, the readers' words allow a link, not in the ledger, that the walk would
+-take from a state of the answer. -/
+-theorem hole_matters (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) {h : Hole} (hh : h ∈ a.holes) :
+-    ∃ s ∈ a.states, ∃ t l, l ∉ G.ledger.links ∧ Takes q s t l ∧
+-      Accounted G.ledger a.rels (fun x => x ∈ G.ledger.links ∨ x = l) := by
+-  simp only [holes, List.mem_filter, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hh
+-  obtain ⟨hh, w, hw, hr, s, hs, hp, hn⟩ := hh
+-  obtain ⟨m, hm⟩ := hS h hh w.given.other
+-  obtain ⟨n, hf⟩ := fresh G.ledger.links
+-  let l : Link := ⟨w.rel, if w.back then m else s.name, if w.back then s.name else m, String.ofList (List.replicate n 'x')⟩
+-  have hnear : l.near w.given = s.name := by cases hb : w.back <;> simp [l, Wire.given, Link.near, hb]
+-  have hcov : h.covers G.ledger.inGroup l = true := by
+-    cases hb : w.back <;> simp_all [l, Wire.given, End.other, Hole.side, Hole.covers]
+-  refine ⟨s, hs, ⟨w.target, l.far w.given⟩, l, fun hm => ?_, ⟨hk _, w, hw, hp, rfl, hnear, rfl⟩, ?_⟩
+-  · have := hf l hm; simp [l] at this
+-  · rintro x (hx | rfl) -
+-    · exact .inl hx
+-    · exact .inr ⟨h, hh, hcov⟩
+-
+-/-- **Exact.** An answer is complete when, and only when, no code that fits the ledger has another link to take. -/
+-theorem complete_iff (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) :
+-    a.complete = true ↔
+-      ∀ W, Accounted G.ledger a.rels W → ∀ s ∈ a.states, ∀ t l, W l → Takes q s t l → l ∈ G.ledger.links := by
+-  refine ⟨fun hc W ha s hs t l hl ht => a.has_link hc ha hs hl ht, fun H => ?_⟩
+-  simp only [complete, List.isEmpty_iff]
+-  refine List.eq_nil_iff_forall_not_mem.2 fun h hh => ?_
+-  obtain ⟨s, hs, t, l, hn, ht, ha⟩ := a.hole_matters hk hS hh
+-  exact hn (H _ ha s hs t l (.inr rfl) ht)
+-
+ end Answer
++
+ end Mitos
+diff --git a/cli/Mitos/Direct.lean b/cli/Mitos/Direct.lean
+index ec9bb177..8aee52ce 100644
+--- a/cli/Mitos/Direct.lean
++++ b/cli/Mitos/Direct.lean
+@@ -1,6 +1,6 @@
+ module
+ 
+-public import Mitos.Answer
++public import Mitos.Sound
+ 
+ @[expose] public section
+ 
+diff --git a/cli/Mitos/Exact.lean b/cli/Mitos/Exact.lean
+new file mode 100644
+index 00000000..7aa80a78
+--- /dev/null
++++ b/cli/Mitos/Exact.lean
+@@ -0,0 +1,60 @@
++module
++
++public import Mitos.Sound
++
++@[expose] public section
++
++/-!
++# An answer is complete exactly when nothing can be missing
++-/
++
++namespace Mitos
++open Std
++
++namespace Answer
++variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) {W : World}
++
++private theorem fresh (ls : List Link) : ∃ n, ∀ l ∈ ls, l.at_.length < n := by
++  induction ls with
++  | nil => exact ⟨0, by simp⟩
++  | cons l ls ih =>
++    obtain ⟨n, hn⟩ := ih
++    refine ⟨max n (l.at_.length + 1), ?_⟩
++    simp only [List.mem_cons, forall_eq_or_imp]
++    exact ⟨by omega, fun x hx => by have := hn x hx; omega⟩
++
++/-- Each side of each hole has a name. A hole without one hides nothing. -/
++def Solid (L : Ledger) (rels : List String) : Prop := ∀ h ∈ L.holes rels, ∀ e, ∃ n, (h.side e).has L.inGroup n = true
++
++/-- **A named hole matters.** For each one, the readers' words allow a link, not in the ledger, that the walk would
++take from a state of the answer. -/
++theorem hole_matters (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) {h : Hole} (hh : h ∈ a.holes) :
++    ∃ s ∈ a.states, ∃ t l, l ∉ G.ledger.links ∧ Takes q s t l ∧
++      Accounted G.ledger a.rels (fun x => x ∈ G.ledger.links ∨ x = l) := by
++  simp only [holes, List.mem_filter, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hh
++  obtain ⟨hh, w, hw, hr, s, hs, hp, hn⟩ := hh
++  obtain ⟨m, hm⟩ := hS h hh w.given.other
++  obtain ⟨n, hf⟩ := fresh G.ledger.links
++  let l : Link := ⟨w.rel, if w.back then m else s.name, if w.back then s.name else m, String.ofList (List.replicate n 'x')⟩
++  have hnear : l.near w.given = s.name := by cases hb : w.back <;> simp [l, Wire.given, Link.near, hb]
++  have hcov : h.covers G.ledger.inGroup l = true := by
++    cases hb : w.back <;> simp_all [l, Wire.given, End.other, Hole.side, Hole.covers]
++  refine ⟨s, hs, ⟨w.target, l.far w.given⟩, l, fun hm => ?_, ⟨hk _, w, hw, hp, rfl, hnear, rfl⟩, ?_⟩
++  · have := hf l hm; simp [l] at this
++  · rintro x (hx | rfl) -
++    · exact .inl hx
++    · exact .inr ⟨h, hh, hcov⟩
++
++/-- **Exact.** An answer is complete when, and only when, no code that fits the ledger has another link to take. -/
++theorem complete_iff (hk : ∀ x, q.skip x = false) (hS : Solid G.ledger a.rels) :
++    a.complete = true ↔
++      ∀ W, Accounted G.ledger a.rels W → ∀ s ∈ a.states, ∀ t l, W l → Takes q s t l → l ∈ G.ledger.links := by
++  refine ⟨fun hc W ha s hs t l hl ht => a.has_link hc ha hs hl ht, fun H => ?_⟩
++  simp only [complete, List.isEmpty_iff]
++  refine List.eq_nil_iff_forall_not_mem.2 fun h hh => ?_
++  obtain ⟨s, hs, t, l, hn, ht, ha⟩ := a.hole_matters hk hS hh
++  exact hn (H _ ha s hs t l (.inr rfl) ht)
++
++end Answer
++
++end Mitos
+diff --git a/cli/Mitos/Extension.lean b/cli/Mitos/Extension.lean
+index 5b81d9c6..61f23d9a 100644
+--- a/cli/Mitos/Extension.lean
++++ b/cli/Mitos/Extension.lean
+@@ -1,6 +1,6 @@
+ module
+ 
+-public import Mitos.Ledger
++public import Mitos.Extension.Basic
+ public import Lean.Data.Json.Parser
+ public import Lean.Data.Json.Printer
+ public import Lean.Data.Json.FromToJson.Basic
+@@ -8,81 +8,11 @@ public import Lean.Data.Json.FromToJson.Basic
+ @[expose] public section
+ 
+ /-!
+-# An extension: a reader that a project writes in Lean
+-
+-It is a function from what was read to links and holes. It never opens a file by itself, so it can be proved.
+-An extension says what its links mean. `Proved` asks for the proof that it reports them all and no others.
++# How `mitos` talks to the program of an extension
+ -/
+ 
+ namespace Mitos
+ 
+-/-- A file of the repository, by its path from the root. -/
+-structure File where
+-  path : String
+-  text : String
+-
+-/-- An argument of a call, as the reader of its language knows it. -/
+-inductive Arg where
+-  /-- A constant text, also when a named constant or a sum of constants gives it. -/
+-  | text (value : String)
+-  /-- A function or a variable of a package, by its name. -/
+-  | name (value : String)
+-  /-- Anything else. Only a run of the program would tell. -/
+-  | other
+-  deriving DecidableEq, Repr
+-
+-/-- A call in code that a reader of Mitos has resolved. `callee` is the function that is named there, and `at_` the
+-file and the line. -/
+-structure Call where
+-  unit : String
+-  caller : String
+-  callee : String
+-  args : List Arg
+-  at_ : String
+-  deriving DecidableEq, Repr
+-
+-structure Input where
+-  files : List File := []
+-  calls : List Call := []
+-
+-structure Output where
+-  links : List Link := []
+-  /-- Where it could not read. -/
+-  holes : List Hole := []
+-
+-structure Extension where
+-  name : String
+-  /-- The files that it wants, such as `**/*.routes`. -/
+-  files : List String := []
+-  /-- The functions whose calls it wants, by the end of their name, such as `bus.Client.Publish`. -/
+-  calls : List String := []
+-  /-- The relations that it reports. -/
+-  rels : List String
+-  /-- Whether it reads code that no other reader reads, such as another language. Then a relation of the wiring
+-  that is not in `rels` opens the answer. -/
+-  newCode : Bool
+-  read : Input → Output
+-
+-/-- An extension with the author's own meaning of a link, and the proof that `read` agrees with it. -/
+-structure Proved extends Extension where
+-  /-- When a link is there. This is the sentence to review: nothing else says what the extension is for. -/
+-  Means : Input → World
+-  /-- Each link that it reports is there. -/
+-  sound : ∀ i, ∀ l ∈ (read i).links, Means i l
+-  /-- Each link that is there is reported, or is under a hole. That also goes for a relation that is not in `rels`: an
+-  extension that means one and does not report it has no proof. -/
+-  complete : ∀ i l, Means i l → l ∈ (read i).links ∨ ∃ h ∈ (read i).holes, ∀ g, h.covers g l = true
+-
+-def Extension.part (e : Extension) (who : String) (i : Input) : Part :=
+-  { unit := e.name, who := [who], read := e.rels, links := (e.read i).links, holes := (e.read i).holes }
+-
+-/-- The one sentence that an answer has to trust about a reader. For a proved extension it is a theorem. -/
+-theorem Proved.part_true (p : Proved) (who : String) (i : Input) (g : Groups) :
+-    (p.toExtension.part who i).True g (p.Means i) := fun l hl _ =>
+-  (p.complete i l hl).imp id fun ⟨h, hh, hc⟩ => ⟨h, hh, hc g⟩
+-
+-/-! ### How the program talks to it -/
+-
+ open Lean (Json)
+ 
+ def str (j : Json) (k : String) : Except String String := j.getObjValAs? String k
+diff --git a/cli/Mitos/Extension/Basic.lean b/cli/Mitos/Extension/Basic.lean
+new file mode 100644
+index 00000000..46bedebd
+--- /dev/null
++++ b/cli/Mitos/Extension/Basic.lean
+@@ -0,0 +1,81 @@
++module
++
++public import Mitos.Ledger
++
++@[expose] public section
++
++/-!
++# An extension: a reader that a project writes in Lean
++
++It is a function from what was read to links and holes. It never opens a file by itself, so it can be proved.
++An extension says what its links mean. `Proved` asks for the proof that it reports them all and no others.
++-/
++
++namespace Mitos
++
++/-- A file of the repository, by its path from the root. -/
++structure File where
++  path : String
++  text : String
++
++/-- An argument of a call, as the reader of its language knows it. -/
++inductive Arg where
++  /-- A constant text, also when a named constant or a sum of constants gives it. -/
++  | text (value : String)
++  /-- A function or a variable of a package, by its name. -/
++  | name (value : String)
++  /-- Anything else. Only a run of the program would tell. -/
++  | other
++  deriving DecidableEq, Repr
++
++/-- A call in code that a reader of Mitos has resolved. `callee` is the function that is named there, and `at_` the
++file and the line. -/
++structure Call where
++  unit : String
++  caller : String
++  callee : String
++  args : List Arg
++  at_ : String
++  deriving DecidableEq, Repr
++
++structure Input where
++  files : List File := []
++  calls : List Call := []
++
++structure Output where
++  links : List Link := []
++  /-- Where it could not read. -/
++  holes : List Hole := []
++
++structure Extension where
++  name : String
++  /-- The files that it wants, such as `**/*.routes`. -/
++  files : List String := []
++  /-- The functions whose calls it wants, by the end of their name, such as `bus.Client.Publish`. -/
++  calls : List String := []
++  /-- The relations that it reports. -/
++  rels : List String
++  /-- Whether it reads code that no other reader reads, such as another language. Then a relation of the wiring
++  that is not in `rels` opens the answer. -/
++  newCode : Bool
++  read : Input → Output
++
++/-- An extension with the author's own meaning of a link, and the proof that `read` agrees with it. -/
++structure Proved extends Extension where
++  /-- When a link is there. This is the sentence to review: nothing else says what the extension is for. -/
++  Means : Input → World
++  /-- Each link that it reports is there. -/
++  sound : ∀ i, ∀ l ∈ (read i).links, Means i l
++  /-- Each link that is there is reported, or is under a hole. That also goes for a relation that is not in `rels`: an
++  extension that means one and does not report it has no proof. -/
++  complete : ∀ i l, Means i l → l ∈ (read i).links ∨ ∃ h ∈ (read i).holes, ∀ g, h.covers g l = true
++
++def Extension.part (e : Extension) (who : String) (i : Input) : Part :=
++  { unit := e.name, who := [who], read := e.rels, links := (e.read i).links, holes := (e.read i).holes }
++
++/-- The one sentence that an answer has to trust about a reader. For a proved extension it is a theorem. -/
++theorem Proved.part_true (p : Proved) (who : String) (i : Input) (g : Groups) :
++    (p.toExtension.part who i).True g (p.Means i) := fun l hl _ =>
++  (p.complete i l hl).imp id fun ⟨h, hh, hc⟩ => ⟨h, hh, hc g⟩
++
++end Mitos
+diff --git a/cli/Mitos/Find.lean b/cli/Mitos/Find.lean
+new file mode 100644
+index 00000000..e7043e7a
+--- /dev/null
++++ b/cli/Mitos/Find.lean
+@@ -0,0 +1,41 @@
++module
++
++public import Mitos.Answer
++
++@[expose] public section
++
++/-!
++# The search: breadth first
++
++No theorem about an answer needs this file.
++-/
++
++namespace Mitos
++open Std
++
++/-- One hop to a state. If it is new, it gets its mark and waits for the next round. -/
++def visit (d : Nat) (s : State) : Marks × Array State → Link × State → Marks × Array State
++  | (m, new), (l, t) => if m.contains t then (m, new) else (m.insert t ⟨d, some (s, l)⟩, new.push t)
++
++/-- One round: all hops from the states of `front`, which are the ones at depth `d`. -/
++def round (G : Graph) (q : Query) (d : Nat) (front : Array State) (m : Marks) : Marks × Array State :=
++  front.foldl (fun acc s => (G.next q s).foldl (visit (d + 1) s) acc) (m, #[])
++
++/-- Round after round, until one finds nothing new. The first number is how many rounds are left. -/
++def rounds (G : Graph) (q : Query) : Nat → Nat → Array State → Marks → Marks
++  | 0, _, _, m => m
++  | n + 1, d, front, m => if front.isEmpty then m else
++    let (m, new) := round G q d front m
++    rounds G q n (d + 1) new m
++
++/-- Breadth first. A state that is not a start is the target of a wire with the far end of a link, so there are at most
++`wires * links` of them, and each round but the last one finds one. -/
++def search (G : Graph) (q : Query) (starts : List State) : Marks :=
++  rounds G q (q.wires.length * G.ledger.links.length + 1) 0 starts.toArray (starts.foldl (fun m s => m.insert s ⟨0, none⟩) ∅)
++
++/-- It is never `none`: see `ask_isSome` in `Mitos.Search`. The check runs all the same, so no answer rests on that proof. -/
++def ask (G : Graph) (q : Query) (starts : List State) : Option (Answer G q starts) :=
++  let m := search G q starts
++  if h : (rooted starts m && grounded G q starts m && closed G q m) = true then some ⟨m, h⟩ else none
++
++end Mitos
+diff --git a/cli/Mitos/Graph.lean b/cli/Mitos/Graph.lean
+new file mode 100644
+index 00000000..6ccabb59
+--- /dev/null
++++ b/cli/Mitos/Graph.lean
+@@ -0,0 +1,76 @@
++module
++
++public import Mitos.Walk
++
++@[expose] public section
++
++/-!
++# A ledger that is ready for questions: the links at each name
++-/
++
++namespace Mitos
++open Std
++
++abbrev Index := HashMap (String × End × Name) (List Link)
++
++def Index.look (I : Index) (k : String × End × Name) : List Link := I.getD k []
++
++def Index.put (e : End) (I : Index) (l : Link) : Index :=
++  let k := (l.rel, e, l.near e)
++  I.insert k (l :: I.look k)
++
++def index (ls : List Link) : Index := ls.foldr (fun l I => Index.put .dst (Index.put .src I l) l) ∅
++
++theorem mem_look_put {I : Index} {e : End} {l x : Link} {k} :
++    x ∈ (Index.put e I l).look k ↔ (x = l ∧ k = (l.rel, e, l.near e)) ∨ x ∈ I.look k := by
++  simp only [Index.put, Index.look, HashMap.getD_insert, beq_iff_eq]
++  split
++  · next h => subst h; simp
++  · next h => simp only [show ¬ k = _ from fun h' => h h'.symm, and_false, false_or]
++
++theorem mem_look {ls : List Link} {x : Link} {r : String} {e : End} {n : Name} :
++    x ∈ (index ls).look (r, e, n) ↔ x ∈ ls ∧ x.rel = r ∧ x.near e = n := by
++  induction ls with
++  | nil => simp [index, Index.look]
++  | cons l ls ih =>
++    simp only [index, List.foldr_cons] at ih ⊢
++    simp only [mem_look_put, ih, List.mem_cons, Prod.mk.injEq]
++    constructor
++    · rintro (⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨h, h'⟩)
++      · exact ⟨.inl rfl, rfl, rfl⟩
++      · exact ⟨.inl rfl, rfl, rfl⟩
++      · exact ⟨.inr h, h'⟩
++    · rintro ⟨rfl | h, h₁, h₂⟩
++      · cases e
++        · exact .inr (.inl ⟨rfl, h₁.symm, rfl, h₂.symm⟩)
++        · exact .inl ⟨rfl, h₁.symm, rfl, h₂.symm⟩
++      · exact .inr (.inr ⟨h, h₁, h₂⟩)
++
++/-- A ledger made ready once, for any number of questions. -/
++structure Graph where
++  ledger : Ledger
++  idx : Index
++  set : HashSet Link
++  idx_ok : idx = index ledger.links
++  set_ok : set = HashSet.ofList ledger.links
++
++def Graph.of (L : Ledger) : Graph := ⟨L, index L.links, HashSet.ofList L.links, rfl, rfl⟩
++
++def Graph.next (G : Graph) (q : Query) (s : State) : List (Link × State) :=
++  (q.wires.filter (·.source == s.point)).flatMap fun w =>
++    (G.idx.look (w.rel, w.given, s.name)).filterMap fun l =>
++      let t : State := ⟨w.target, l.far w.given⟩
++      if q.skip t then none else some (l, t)
++
++theorem Graph.mem_next {G : Graph} {q s t l} :
++    (l, t) ∈ G.next q s ↔ l ∈ G.ledger.links ∧ Takes q s t l := by
++  simp only [Graph.next, G.idx_ok, List.mem_flatMap, List.mem_filter, List.mem_filterMap, mem_look, Takes, beq_iff_eq]
++  constructor
++  · rintro ⟨w, ⟨hw, hp⟩, x, ⟨hl, hr, hn⟩, h⟩
++    split at h
++    · cases h
++    · next hk => cases h; exact ⟨hl, by simpa using hk, w, hw, hp, hr, hn, rfl⟩
++  · rintro ⟨hl, hk, w, hw, hp, hr, hn, rfl⟩
++    exact ⟨w, ⟨hw, hp⟩, l, ⟨hl, hr, hn⟩, by simp [hk]⟩
++
++end Mitos
+diff --git a/cli/Mitos/Leads.lean b/cli/Mitos/Leads.lean
+index 399f66b4..789945fa 100644
+--- a/cli/Mitos/Leads.lean
++++ b/cli/Mitos/Leads.lean
+@@ -1,6 +1,7 @@
+ module
+ 
+-public import Mitos.Views
++public import Mitos.Find
++public import Mitos.Ways
+ 
+ @[expose] public section
+ 
+diff --git a/cli/Mitos/Ledger.lean b/cli/Mitos/Ledger.lean
+index 910c845c..26ad76ea 100644
+--- a/cli/Mitos/Ledger.lean
++++ b/cli/Mitos/Ledger.lean
+@@ -9,6 +9,8 @@ public import Std.Data.HashSet
+ # The ledger: links that somebody found, and holes where links can be missing
+ 
+ A name is one string. A hole is two sets of names: a missed link goes from the one to the other.
++
++This file and `Mitos.Walk` say what every answer means. There is no proof in them.
+ -/
+ 
+ namespace Mitos
+@@ -96,29 +98,6 @@ def Ledger.silent (L : Ledger) (rels : List String) : List Hole :=
+ /-- Where a link of these relations can be missing. -/
+ def Ledger.holes (L : Ledger) (rels : List String) : List Hole := L.parts.flatMap (·.holes) ++ L.silent rels
+ 
+-/-! ### Links that a person wrote -/
+-
+-/-- A link that somebody wrote by hand can name what is not there. Then the link that was meant is unknown at that
+-end, and is a hole. `known` is the names that the reader of that kind of thing listed. -/
+-def Link.slip (known : End → Name → Bool) (why : String) (l : Link) : Option Hole :=
+-  let side (e : End) : Region := if known e (l.near e) then .name (l.near e) else .any
+-  if known .src l.src && known .dst l.dst then none else some ⟨l.rel, side .src, side .dst, why⟩
+-
+-/-- Whatever was meant is under the hole, as long as the ends that are known were right. -/
+-theorem Link.slip_covers {known : End → Name → Bool} {why : String} {l meant : Link} {h : Hole} {g : Groups}
+-    (hs : l.slip known why = some h) (hr : meant.rel = l.rel) (h1 : known .src l.src = true → meant.src = l.src)
+-    (h2 : known .dst l.dst = true → meant.dst = l.dst) : h.covers g meant = true := by
+-  unfold Link.slip at hs
+-  split at hs
+-  · cases hs
+-  · cases hs
+-    cases ha : known .src l.src <;> cases hb : known .dst l.dst <;> simp_all [Hole.covers, Region.has, Link.near]
+-
+-/-- A link is let through only if both of its names are known. -/
+-theorem Link.slip_none {known : End → Name → Bool} {why : String} {l : Link} :
+-    l.slip known why = none ↔ known .src l.src = true ∧ known .dst l.dst = true := by
+-  simp [Link.slip]
+-
+ /-! ### What is trusted -/
+ 
+ /-- What is true in the code. -/
+@@ -128,42 +107,7 @@ abbrev World := Link → Prop
+ def Part.True (g : Groups) (p : Part) (W : World) : Prop :=
+   ∀ l, W l → l.rel ∈ p.read → l ∈ p.links ∨ ∃ h ∈ p.holes, h.covers g l = true
+ 
+-/-- Each true link of these relations is in the ledger or under a hole. -/
+-def Accounted (L : Ledger) (rels : List String) (W : World) : Prop :=
+-  ∀ l, W l → l.rel ∈ rels → l ∈ L.links ∨ ∃ h ∈ L.holes rels, h.covers L.inGroup l = true
+-
+-theorem Accounted.mono {L : Ledger} {rs rs' : List String} {W : World} (hr : ∀ r ∈ rs', r ∈ rs) (ha : Accounted L rs W) :
+-    Accounted L rs' W := by
+-  intro l hl h
+-  refine (ha l hl (hr _ h)).imp id fun ⟨o, ho, hc⟩ => ⟨o, ?_, hc⟩
+-  have hrel : o.rel = l.rel := by simp only [Hole.covers, Bool.and_eq_true, beq_iff_eq] at hc; exact hc.1.1
+-  simp only [Ledger.holes, Ledger.silent, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at ho ⊢
+-  refine ho.imp id ?_
+-  rintro ⟨u, hu, r, ⟨-, hn⟩, rfl⟩
+-  exact ⟨u, hu, r, ⟨by simpa [← hrel] using h, hn⟩, rfl⟩
+-
+ /-- The parts that read one of these relations. Nobody has to trust the others. -/
+ def Ledger.given (L : Ledger) (rels : List String) : List Part := L.parts.filter fun p => p.read.any rels.contains
+ 
+-/-- `W u` is what is true in the unit `u`. -/
+-theorem Ledger.accounted (L : Ledger) (rels : List String) (W : String → World)
+-    (ht : ∀ p ∈ L.given rels, p.True L.inGroup (W p.unit)) :
+-    Accounted L rels fun l => ∃ u ∈ L.units, W u l := by
+-  rintro l ⟨u, hu, hl⟩ hr
+-  cases hf : L.parts.find? (fun p => p.unit == u && p.read.contains l.rel) with
+-  | some p =>
+-    have hp := List.mem_of_find?_eq_some hf
+-    have := List.find?_some hf
+-    simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at this
+-    have hg : p ∈ L.given rels := List.mem_filter.2 ⟨hp, List.any_eq_true.2 ⟨_, this.2, List.contains_iff_mem.2 hr⟩⟩
+-    rcases ht p hg l (this.1 ▸ hl) this.2 with h | ⟨h, hh, hc⟩
+-    · exact .inl (List.mem_flatMap.2 ⟨p, hp, h⟩)
+-    · exact .inr ⟨h, List.mem_append_left _ (List.mem_flatMap.2 ⟨p, hp, hh⟩), hc⟩
+-  | none =>
+-    refine .inr ⟨{ rel := l.rel, why := s!"nobody read `{l.rel}` in {u}" }, List.mem_append_right _ ?_,
+-      by simp [Hole.covers, Region.has]⟩
+-    refine List.mem_flatMap.2 ⟨u, hu, List.mem_map.2 ⟨l.rel, List.mem_filter.2 ⟨hr, ?_⟩, rfl⟩⟩
+-    rw [Bool.not_eq_true', List.any_eq_false]
+-    exact List.find?_eq_none.1 hf
+-
+ end Mitos
+diff --git a/cli/Mitos/Reach.lean b/cli/Mitos/Reach.lean
+new file mode 100644
+index 00000000..3041ffe2
+--- /dev/null
++++ b/cli/Mitos/Reach.lean
+@@ -0,0 +1,74 @@
++module
++
++public import Mitos.Walk
++
++@[expose] public section
++
++/-!
++# Facts about walks: they join, and backward is the same question
++-/
++
++namespace Mitos
++
++theorem Reach.here {q W starts s} (h : s ∈ starts) : Reach q W starts s := ⟨0, .here h⟩
++
++theorem Reach.hop {q W starts s t l} (h : Reach q W starts s) (hl : W l) (ht : Takes q s t l) :
++    Reach q W starts t := h.elim fun n h => ⟨n + 1, .hop h hl ht⟩
++
++/-- A new fact never removes an answer. -/
++theorem ReachIn.mono {q V W starts n t} (h : ∀ l, V l → W l) (r : ReachIn q V starts n t) :
++    ReachIn q W starts n t := by
++  induction r with
++  | here hs => exact .here hs
++  | hop _ hl ht ih => exact .hop ih (h _ hl) ht
++
++/-! ### Backward is the same question -/
++
++theorem Reach.trans {q W s t u} (h1 : Reach q W [s] t) (h2 : Reach q W [t] u) : Reach q W [s] u := by
++  obtain ⟨n, h2⟩ := h2
++  induction h2 with
++  | here hs => simp at hs; subst hs; exact h1
++  | hop _ hl ht ih => exact ih.hop hl ht
++
++theorem Takes.flip {q s t l} (hq : ∀ x, q.skip x = false) (h : Takes q s t l) : Takes q.flip t s l := by
++  obtain ⟨-, w, hw, hs, hr, hn, ht⟩ := h
++  refine ⟨hq _, w.flip, List.mem_map.2 ⟨w, hw, rfl⟩, by simp [Wire.flip, ht], hr, ?_, ?_⟩
++  · cases hb : w.back <;> simp_all [Wire.flip, Wire.given, Link.near, Link.far, End.other]
++  · cases s; cases hb : w.back <;> simp_all [Wire.flip, Wire.given, Link.near, Link.far, End.other]
++
++/-- What leads to `b` is what the flipped question reaches from `b`. -/
++theorem Reach.back {q W a b} (hq : ∀ x, q.skip x = false) (h : Reach q W [a] b) : Reach q.flip W [b] a := by
++  obtain ⟨n, h⟩ := h
++  induction h with
++  | here hs => simp at hs; subst hs; exact .here List.mem_cons_self
++  | hop _ hl ht ih => exact ((Reach.here List.mem_cons_self).hop hl (ht.flip hq)).trans ih
++
++theorem Query.flip_flip (q : Query) : q.flip.flip = q := by
++  have : ∀ w : Wire, w.flip.flip = w := fun w => by cases w; simp [Wire.flip]
++  cases q; simp [Query.flip, List.map_map, Function.comp_def, this]
++
++theorem Query.flip_rels (q : Query) : q.flip.rels = q.rels := by
++  simp [Query.flip, Query.rels, List.map_map, Function.comp_def, Wire.flip]
++
++theorem Reach.of_mem {q W A a t} (ha : a ∈ A) (h : Reach q W [a] t) : Reach q W A t := by
++  obtain ⟨n, h⟩ := h
++  induction h with
++  | here hs => simp at hs; subst hs; exact .here ha
++  | hop _ hl ht ih => exact ih.hop hl ht
++
++theorem Reach.from_one {q W A t} (h : Reach q W A t) : ∃ a ∈ A, Reach q W [a] t := by
++  obtain ⟨n, h⟩ := h
++  induction h with
++  | here hs => exact ⟨_, hs, .here List.mem_cons_self⟩
++  | hop _ hl ht ih => obtain ⟨a, ha, h⟩ := ih; exact ⟨a, ha, h.hop hl ht⟩
++
++/-- Many starts and many goals: some start leads to some goal exactly when it does so backward. -/
++theorem Reach.back_iff {q W A B} (hq : ∀ x, q.skip x = false) :
++    (∃ b ∈ B, Reach q W A b) ↔ ∃ a ∈ A, Reach q.flip W B a := by
++  constructor
++  · rintro ⟨b, hb, h⟩; obtain ⟨a, ha, h⟩ := h.from_one; exact ⟨a, ha, .of_mem hb (h.back hq)⟩
++  · rintro ⟨a, ha, h⟩; obtain ⟨b, hb, h⟩ := h.from_one
++    have := h.back (q := q.flip) hq
++    rw [q.flip_flip] at this; exact ⟨b, hb, .of_mem ha this⟩
++
++end Mitos
+diff --git a/cli/Mitos/Search.lean b/cli/Mitos/Search.lean
+index c0dd8668..360b22ec 100644
+--- a/cli/Mitos/Search.lean
++++ b/cli/Mitos/Search.lean
+@@ -1,7 +1,7 @@
+ module
+ 
+-public import Mitos.Answer
+-meta import Mitos.Answer
++public import Mitos.Find
++meta import Mitos.Find
+ 
+ @[expose] public section
+ 
+diff --git a/cli/Mitos/Sound.lean b/cli/Mitos/Sound.lean
+new file mode 100644
+index 00000000..fe35430f
+--- /dev/null
++++ b/cli/Mitos/Sound.lean
+@@ -0,0 +1,130 @@
++module
++
++public import Mitos.Answer
++public import Mitos.Accounted
++public import Mitos.Reach
++
++@[expose] public section
++
++/-!
++# What an answer says is so
++
++What it has is reached, by a shortest way. What a complete one lacks, the code lacks.
++-/
++
++namespace Mitos
++open Std
++
++namespace Answer
++variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) {W : World}
++
++private theorem parts : rooted starts a.marks = true ∧ grounded G q starts a.marks = true ∧ closed G q a.marks = true := by
++  have := a.ok; simp only [Bool.and_eq_true] at this; exact ⟨this.1.1, this.1.2, this.2⟩
++
++theorem mem_states {s : State} : s ∈ a.states ↔ ∃ k, a.marks[s]? = some k := by
++  simp only [states, List.mem_map]
++  constructor
++  · rintro ⟨⟨t, k⟩, h, rfl⟩; exact ⟨k, HashMap.mem_toList_iff_getElem?_eq_some.1 h⟩
++  · rintro ⟨k, h⟩; exact ⟨(s, k), HashMap.mem_toList_iff_getElem?_eq_some.2 h, rfl⟩
++
++theorem followed {s t : State} {l : Link} (hs : s ∈ a.states) (h : Takes q s t l) : l.rel ∈ a.rels := by
++  obtain ⟨-, w, hw, hp, hr, -⟩ := h
++  exact List.mem_eraseDups.2 (List.mem_map.2 ⟨w, List.mem_filter.2 ⟨hw, List.any_eq_true.2 ⟨s, hs, by simp [hp]⟩⟩, hr.symm⟩)
++
++theorem rels_sub : ∀ r ∈ a.rels, r ∈ q.rels := by
++  intro r hr
++  obtain ⟨w, hw, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hr)
++  exact List.mem_eraseDups.2 (List.mem_map.2 ⟨w, (List.mem_filter.1 hw).1, rfl⟩)
++
++/-- What the check says about one mark. -/
++theorem mark {t : State} {k : Mark} (h : a.marks[t]? = some k) : (k.depth = 0 ∧ t ∈ starts) ∨
++    ∃ s l, k.parent = some (s, l) ∧ l ∈ G.ledger.links ∧ Takes q s t l ∧ ∃ ks, a.marks[s]? = some ks ∧ ks.depth + 1 = k.depth := by
++  have := List.all_eq_true.1 a.parts.2.1 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h)
++  dsimp only at this
++  split at this
++  · simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at this; exact .inl this
++  · next s l hp =>
++    simp only [Bool.and_eq_true, Option.any_eq_true, beq_iff_eq, decide_eq_true_eq, G.set_ok, HashSet.contains_ofList,
++      List.contains_iff_mem] at this
++    obtain ⟨⟨hl, ht⟩, ks, hs, hd⟩ := this
++    exact .inr ⟨s, l, hp, hl, ht, ks, hs, hd⟩
++
++/-- The links on the ways of an answer are links of the ledger. -/
++theorem parent_mem {t s : State} {k : Mark} {l : Link} (h : a.marks[t]? = some k) (hp : k.parent = some (s, l)) :
++    l ∈ G.ledger.links := by
++  have := List.all_eq_true.1 a.parts.2.1 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h)
++  simp only [hp, Bool.and_eq_true, G.set_ok, HashSet.contains_ofList, List.contains_iff_mem] at this
++  exact this.1.1
++
++/-- **Sound.** What is marked is reached, in as many links as the mark says, as soon as those links are true. -/
++theorem sound (hW : ∀ (t : State) (k : Mark) s l, a.marks[t]? = some k → k.parent = some (s, l) → W l)
++    {t : State} {k : Mark} (h : a.marks[t]? = some k) : ReachIn q W starts k.depth t := by
++  obtain ⟨n, hn⟩ : ∃ n, k.depth = n := ⟨_, rfl⟩
++  induction n generalizing t k with
++  | zero =>
++    rcases a.mark h with ⟨-, hs⟩ | ⟨_, _, -, -, -, _, -, hd⟩
++    · rw [hn]; exact .here hs
++    · omega
++  | succ n ih =>
++    rcases a.mark h with ⟨h0, -⟩ | ⟨s, l, hp, -, ht, ks, hs, hd⟩
++    · omega
++    · rw [← hd]; exact .hop (ih hs (by omega)) (hW t k s l h hp) ht
++
++/-- A hole-free answer has each true link that a walk can take from its states. -/
++theorem has_link (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {s t : State} {l : Link}
++    (hs : s ∈ a.states) (hl : W l) (ht : Takes q s t l) : l ∈ G.ledger.links := by
++  refine (ha l hl (a.followed hs ht)).resolve_right ?_
++  rintro ⟨h, hh, hv⟩
++  obtain ⟨-, w, hw, hp, hr, hn, -⟩ := ht
++  simp only [complete, holes, List.isEmpty_iff, List.filter_eq_nil_iff] at hc
++  simp only [Hole.covers, Bool.and_eq_true, beq_iff_eq] at hv
++  refine hc h hh (List.any_eq_true.2 ⟨w, hw, ?_⟩)
++  simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true]
++  refine ⟨(hv.1.1.trans hr).symm, s, hs, hp, ?_⟩
++  cases hb : w.back <;> simp_all [Wire.given, Hole.side, Link.near]
++
++private theorem least' (hW : ∀ {s t l}, s ∈ a.states → W l → Takes q s t l → l ∈ G.ledger.links) {n : Nat} {t : State}
++    (r : ReachIn q W starts n t) : ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n := by
++  induction r with
++  | here hs =>
++    have := List.all_eq_true.1 a.parts.1 _ hs
++    simp only [Option.any_eq_true, beq_iff_eq] at this
++    obtain ⟨k, h, hd⟩ := this; exact ⟨k, h, by omega⟩
++  | @hop n s t l _ hl ht ih =>
++    obtain ⟨k, h, hd⟩ := ih
++    have hm := hW (a.mem_states.2 ⟨k, h⟩) hl ht
++    have := List.all_eq_true.1 (List.all_eq_true.1 a.parts.2.2 _ (HashMap.mem_toList_iff_getElem?_eq_some.2 h))
++      (l, t) (G.mem_next.2 ⟨hm, ht⟩)
++    simp only [Option.any_eq_true, decide_eq_true_eq] at this
++    obtain ⟨kt, h', hd'⟩ := this; exact ⟨kt, h', by omega⟩
++
++/-- **Nearest.** No known way to a state is shorter than its mark says, with holes or without. -/
++theorem least {n : Nat} {t : State} (r : ReachIn q (· ∈ G.ledger.links) starts n t) :
++    ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n := a.least' (fun _ h _ => h) r
++
++/-- **Complete.** Each way through the code ends at a mark that is not further than the way is long. -/
++theorem all (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {n : Nat} {t : State}
++    (r : ReachIn q W starts n t) : ∃ k, a.marks[t]? = some k ∧ k.depth ≤ n :=
++  a.least' (fun hs hl ht => a.has_link hc ha hs hl ht) r
++
++/-- What a hole-free answer lacks, the code lacks. For "unused", "never" and "there is no way around". -/
++theorem not_reached (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {t : State} (h : t ∉ a.states) :
++    ¬ Reach q W starts t := fun ⟨_, r⟩ =>
++  h (a.mem_states.2 ((a.all hc ha r).imp fun _ x => x.1))
++
++/-- **From the readers to the answer.** If each part that the answer names tells the truth about its unit, then what a
++complete answer lacks, no unit of the code has. Nothing is asked about a part that is not named. -/
++theorem true_of_given (hc : a.complete = true) (W : String → World)
++    (ht : ∀ p ∈ a.given, p.True G.ledger.inGroup (W p.unit)) {t : State} (h : t ∉ a.states) :
++    ¬ Reach q (fun l => ∃ u ∈ G.ledger.units, W u l) starts t :=
++  a.not_reached hc (G.ledger.accounted _ W ht) h
++
++/-- A dead end of a hole-free answer is one in the code: "no check reads this file". -/
++theorem dead_end (hc : a.complete = true) (ha : Accounted G.ledger a.rels W) {s : State} (hs : s ∈ a.states)
++    (h : G.next q s = []) : ∀ t l, W l → ¬ Takes q s t l := fun t l hl ht => by
++  have := (G.mem_next (q := q)).2 ⟨a.has_link hc ha hs hl ht, ht⟩
++  simp [h] at this
++
++end Answer
++
++end Mitos
+diff --git a/cli/Mitos/Verdict.lean b/cli/Mitos/Verdict.lean
+new file mode 100644
+index 00000000..c2a5089e
+--- /dev/null
++++ b/cli/Mitos/Verdict.lean
+@@ -0,0 +1,63 @@
++module
++
++public import Mitos.Sound
++
++@[expose] public section
++
++/-!
++# Whether a rule holds
++-/
++
++namespace Mitos
++open Std
++
++inductive Verdict where
++  | holds | broken | unknown
++  deriving DecidableEq, Repr
++
++namespace Answer
++variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) {W : World}
++
++def never (bad : State → Bool) : Verdict :=
++  if a.states.any bad then .broken else if a.complete then .holds else .unknown
++
++def must (good : State → Bool) : Verdict :=
++  if a.states.any good then .holds else if a.complete then .broken else .unknown
++
++theorem never_holds {bad} (hv : a.never bad = .holds) (ha : Accounted G.ledger a.rels W) :
++    ∀ s, Reach q W starts s → bad s = false := by
++  intro s r
++  unfold never at hv
++  split at hv
++  · cases hv
++  · next hn =>
++    split at hv
++    · next hc =>
++      simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at hn
++      refine hn s (Classical.byContradiction fun h => a.not_reached hc ha h r)
++    · cases hv
++
++theorem must_broken {good} (hv : a.must good = .broken) (ha : Accounted G.ledger a.rels W) :
++    ∀ s, Reach q W starts s → good s = false := by
++  intro s r
++  unfold must at hv
++  split at hv
++  · cases hv
++  · next hn =>
++    split at hv
++    · next hc =>
++      simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at hn
++      refine hn s (Classical.byContradiction fun h => a.not_reached hc ha h r)
++    · cases hv
++
++/-- "Broken" and "holds" by a way need only the links that are on ways. -/
++theorem found {p : State → Bool} (h : a.states.any p = true)
++    (hW : ∀ (t : State) (k : Mark) s l, a.marks[t]? = some k → k.parent = some (s, l) → W l) :
++    ∃ s, Reach q W starts s ∧ p s = true := by
++  obtain ⟨s, hs, hp⟩ := List.any_eq_true.1 h
++  obtain ⟨k, hk⟩ := a.mem_states.1 hs
++  exact ⟨s, ⟨_, a.sound hW hk⟩, hp⟩
++
++end Answer
++
++end Mitos
+diff --git a/cli/Mitos/Walk.lean b/cli/Mitos/Walk.lean
+index ad15cc07..2aaedff4 100644
+--- a/cli/Mitos/Walk.lean
++++ b/cli/Mitos/Walk.lean
+@@ -55,65 +55,4 @@ inductive ReachIn (q : Query) (W : World) (starts : List State) : Nat → State
+ 
+ def Reach (q : Query) (W : World) (starts : List State) (t : State) : Prop := ∃ n, ReachIn q W starts n t
+ 
+-theorem Reach.here {q W starts s} (h : s ∈ starts) : Reach q W starts s := ⟨0, .here h⟩
+-
+-theorem Reach.hop {q W starts s t l} (h : Reach q W starts s) (hl : W l) (ht : Takes q s t l) :
+-    Reach q W starts t := h.elim fun n h => ⟨n + 1, .hop h hl ht⟩
+-
+-/-- A new fact never removes an answer. -/
+-theorem ReachIn.mono {q V W starts n t} (h : ∀ l, V l → W l) (r : ReachIn q V starts n t) :
+-    ReachIn q W starts n t := by
+-  induction r with
+-  | here hs => exact .here hs
+-  | hop _ hl ht ih => exact .hop ih (h _ hl) ht
+-
+-/-! ### Backward is the same question -/
+-
+-theorem Reach.trans {q W s t u} (h1 : Reach q W [s] t) (h2 : Reach q W [t] u) : Reach q W [s] u := by
+-  obtain ⟨n, h2⟩ := h2
+-  induction h2 with
+-  | here hs => simp at hs; subst hs; exact h1
+-  | hop _ hl ht ih => exact ih.hop hl ht
+-
+-theorem Takes.flip {q s t l} (hq : ∀ x, q.skip x = false) (h : Takes q s t l) : Takes q.flip t s l := by
+-  obtain ⟨-, w, hw, hs, hr, hn, ht⟩ := h
+-  refine ⟨hq _, w.flip, List.mem_map.2 ⟨w, hw, rfl⟩, by simp [Wire.flip, ht], hr, ?_, ?_⟩
+-  · cases hb : w.back <;> simp_all [Wire.flip, Wire.given, Link.near, Link.far, End.other]
+-  · cases s; cases hb : w.back <;> simp_all [Wire.flip, Wire.given, Link.near, Link.far, End.other]
+-
+-/-- What leads to `b` is what the flipped question reaches from `b`. -/
+-theorem Reach.back {q W a b} (hq : ∀ x, q.skip x = false) (h : Reach q W [a] b) : Reach q.flip W [b] a := by
+-  obtain ⟨n, h⟩ := h
+-  induction h with
+-  | here hs => simp at hs; subst hs; exact .here List.mem_cons_self
+-  | hop _ hl ht ih => exact ((Reach.here List.mem_cons_self).hop hl (ht.flip hq)).trans ih
+-
+-theorem Query.flip_flip (q : Query) : q.flip.flip = q := by
+-  have : ∀ w : Wire, w.flip.flip = w := fun w => by cases w; simp [Wire.flip]
+-  cases q; simp [Query.flip, List.map_map, Function.comp_def, this]
+-
+-theorem Query.flip_rels (q : Query) : q.flip.rels = q.rels := by
+-  simp [Query.flip, Query.rels, List.map_map, Function.comp_def, Wire.flip]
+-
+-theorem Reach.of_mem {q W A a t} (ha : a ∈ A) (h : Reach q W [a] t) : Reach q W A t := by
+-  obtain ⟨n, h⟩ := h
+-  induction h with
+-  | here hs => simp at hs; subst hs; exact .here ha
+-  | hop _ hl ht ih => exact ih.hop hl ht
+-
+-theorem Reach.from_one {q W A t} (h : Reach q W A t) : ∃ a ∈ A, Reach q W [a] t := by
+-  obtain ⟨n, h⟩ := h
+-  induction h with
+-  | here hs => exact ⟨_, hs, .here List.mem_cons_self⟩
+-  | hop _ hl ht ih => obtain ⟨a, ha, h⟩ := ih; exact ⟨a, ha, h.hop hl ht⟩
+-
+-/-- Many starts and many goals: some start leads to some goal exactly when it does so backward. -/
+-theorem Reach.back_iff {q W A B} (hq : ∀ x, q.skip x = false) :
+-    (∃ b ∈ B, Reach q W A b) ↔ ∃ a ∈ A, Reach q.flip W B a := by
+-  constructor
+-  · rintro ⟨b, hb, h⟩; obtain ⟨a, ha, h⟩ := h.from_one; exact ⟨a, ha, .of_mem hb (h.back hq)⟩
+-  · rintro ⟨a, ha, h⟩; obtain ⟨b, hb, h⟩ := h.from_one
+-    have := h.back (q := q.flip) hq
+-    rw [q.flip_flip] at this; exact ⟨b, hb, .of_mem ha this⟩
+-
+ end Mitos
+diff --git a/cli/Mitos/Ways.lean b/cli/Mitos/Ways.lean
+new file mode 100644
+index 00000000..9a82fe31
+--- /dev/null
++++ b/cli/Mitos/Ways.lean
+@@ -0,0 +1,84 @@
++module
++
++public import Mitos.Sound
++
++@[expose] public section
++
++/-!
++# The ways, the hops and the dead ends of an answer
++-/
++
++namespace Mitos
++open Std
++
++namespace Answer
++variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) {W : World}
++
++/-- Nearest first. -/
++def nearest : List (State × Nat) :=
++  (a.marks.toList.map fun (s, k) => (s, k.depth)).mergeSort fun x y =>
++    x.2 < y.2 || x.2 == y.2 && decide (x.1.name ≤ y.1.name)
++
++def wayBack : Nat → State → List (State × Link) → List (State × Link)
++  | 0, _, acc => acc
++  | d + 1, t, acc => match a.marks[t]?.bind (·.parent) with
++    | none => acc
++    | some (s, l) => wayBack d s ((t, l) :: acc)
++
++/-- One shortest way to `t`: each state after the start, with the link that leads to it. -/
++def way (t : State) : List (State × Link) := a.wayBack ((a.marks[t]?.map (·.depth)).getD 0) t []
++
++/-- Each hop from a state of the answer, those from the nearest states first. -/
++def hops : List (State × Link × State) := a.nearest.flatMap fun (s, _) => (G.next q s).map fun x => (s, x.1, x.2)
++
++/-- Reached states that had to lead on and do not. -/
++def stuck (must : State → Bool) : List State := a.states.filter fun s => must s && (G.next q s).isEmpty
++
++end Answer
++
++/-- These links, one after the other, lead from `s` to `t`. -/
++def Chain (q : Query) (L : Ledger) : State → List (State × Link) → State → Prop
++  | s, [], t => s = t
++  | s, (u, l) :: r, t => l ∈ L.links ∧ Takes q s u l ∧ Chain q L u r t
++
++theorem Chain.reachIn {q L starts} : ∀ {r s t n}, ReachIn q (· ∈ L.links) starts n s → Chain q L s r t →
++    ReachIn q (· ∈ L.links) starts (n + r.length) t
++  | [], _, _, _, h, hc => by cases hc; exact h
++  | (_, _) :: r, _, _, n, h, ⟨hl, ht, hc⟩ => by
++    have := Chain.reachIn (h.hop hl ht) hc
++    rwa [List.length_cons, show n + (r.length + 1) = n + 1 + r.length by omega]
++
++namespace Answer
++variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts)
++
++private theorem back_chain : ∀ (d : Nat) (x : State) (k : Mark) acc z, a.marks[x]? = some k → k.depth = d →
++    Chain q G.ledger x acc z → ∃ s ∈ starts, Chain q G.ledger s (a.wayBack d x acc) z ∧ (a.wayBack d x acc).length = d + acc.length := by
++  intro d
++  induction d with
++  | zero =>
++    intro x k acc z h hd hc
++    rcases a.mark h with ⟨-, hs⟩ | ⟨_, _, _, -, -, _, _, hn⟩
++    · exact ⟨x, hs, hc, by simp [wayBack]⟩
++    · omega
++  | succ d ih =>
++    intro x k acc z h hd hc
++    rcases a.mark h with ⟨h0, -⟩ | ⟨s, l, hp, hl, ht, ks, hs, hn⟩
++    · omega
++    · obtain ⟨s0, h0, h1, h2⟩ := ih s ks ((x, l) :: acc) z hs (by omega) ⟨hl, ht, hc⟩
++      refine ⟨s0, h0, ?_⟩
++      simp only [wayBack, h, Option.bind_some, hp]
++      exact ⟨h1, by rw [h2, List.length_cons]; omega⟩
++
++/-- **The way that is shown is one, and no known way is shorter.** -/
++theorem way_shortest {t : State} (h : t ∈ a.states) : ∃ s ∈ starts, Chain q G.ledger s (a.way t) t ∧
++    ∀ n, ReachIn q (· ∈ G.ledger.links) starts n t → (a.way t).length ≤ n := by
++  obtain ⟨k, hk⟩ := a.mem_states.1 h
++  obtain ⟨s, hs, hc, hl⟩ := a.back_chain k.depth t k [] t hk rfl rfl
++  refine ⟨s, hs, by simpa [way, hk] using hc, fun n hn => ?_⟩
++  obtain ⟨k', hk', hd⟩ := a.least hn
++  rw [hk] at hk'; cases hk'
++  simp only [way, hk, Option.map_some, Option.getD_some, hl, List.length_nil]; omega
++
++end Answer
++
++end Mitos
+diff --git a/cli/proofs/MitosProofs/Lts.lean b/cli/proofs/MitosProofs/Lts.lean
+index 07b4e4ee..80257dac 100644
+--- a/cli/proofs/MitosProofs/Lts.lean
++++ b/cli/proofs/MitosProofs/Lts.lean
+@@ -1,7 +1,7 @@
+ module
+ 
+ public import Cslib.Foundations.Semantics.LTS.Bisimulation
+-public import Mitos.Views
++public import Mitos.Exact
+ 
+ @[expose] public section
+ 

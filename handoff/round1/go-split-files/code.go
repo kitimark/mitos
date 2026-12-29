@@ -1,0 +1,119 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// code reads one declaration: what it names, and what it sends.
+func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
+	r.names(p, node, owner, r.name(owner))
+	// A function without a name is a part of the one around it. It also has a name of its own, for when it is kept
+	// somewhere: what calls it there does not run the rest.
+	ast.Inspect(node, func(x ast.Node) bool {
+		if l, ok := x.(*ast.FuncLit); ok && r.lits[l].name == "" {
+			from := r.name(owner)
+			r.count[from]++
+			r.lits[l] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.count[from])}
+		}
+		return true
+	})
+}
+
+// keep prints what a function without a name uses, under its own name.
+func (r *reader) keep(l *ast.FuncLit) bool {
+	x := r.lits[l]
+	if x.name == r.name(x.owner) || r.kept[l] {
+		return false
+	}
+	r.kept[l] = true
+	r.names(x.pkg, l, x.owner, x.name)
+	for _, s := range r.sent[l] {
+		s.From = x.name
+		r.emit(s)
+	}
+	return true
+}
+
+func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, from string) {
+	r.emit(line{Rel: "uses", Name: from})
+	called := map[*ast.Ident]bool{}
+	shapes := map[*ast.Ident]bool{} // descriptions of a service that say only how a stream looks
+	ast.Inspect(node, func(x ast.Node) bool {
+		switch x := x.(type) {
+		case *ast.Ident:
+			o := p.TypesInfo.Uses[x]
+			if o == nil || o == owner || shapes[x] {
+				return true
+			}
+			switch v := o.(type) {
+			case *types.Func:
+				if recv := v.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+					r.dynamic[v.Origin()] = true
+				}
+				if !called[x] {
+					r.stored[r.name(v)] = true
+					if r.wanted(r.name(v)) {
+						r.call(p.TypesInfo, from, v, x.Pos(), nil)
+					}
+				}
+			case *types.Var:
+				if v.IsField() || v.Pkg() == nil || v.Parent() != v.Pkg().Scope() {
+					return true
+				}
+			default:
+				return true
+			}
+			r.emit(line{Rel: "uses", From: from, To: r.name(o), At: r.at(x.Pos())})
+		case *ast.CallExpr:
+			f := function(p.TypesInfo, x.Fun)
+			if f != nil {
+				ast.Inspect(x.Fun, func(y ast.Node) bool {
+					if id, ok := y.(*ast.Ident); ok && p.TypesInfo.Uses[id] == f {
+						called[id] = true
+					}
+					return true
+				})
+				if r.wanted(r.name(f)) {
+					r.call(p.TypesInfo, from, f, x.Pos(), x.Args)
+				}
+			}
+			if f == nil || f.Pkg() == nil || f.Pkg().Path() != grpc {
+				return true
+			}
+			i, ok := methodArg[f.Name()]
+			if !ok || i >= len(x.Args) {
+				return true
+			}
+			if id := streamOf(p.TypesInfo, x.Args[1]); id != nil && f.Name() != "Invoke" {
+				shapes[id] = true
+			}
+			if op, ok := text(p.TypesInfo, x.Args[i]); ok {
+				r.emit(line{Rel: "sends", From: from, To: strings.TrimPrefix(op, "/"), At: r.at(x.Pos())})
+			} else if _, passesOn := methodArg[owner.Name()]; !passesOn {
+				// A connection that wraps another one passes on a name that its caller has sent already.
+				r.hole("sends", from, "", r.at(x.Pos())+" sends an operation whose name is computed")
+			}
+		}
+		return true
+	})
+}
+
+// streamOf gives the name `X` in `&X.Streams[0]`, if X describes a service. A client gives this to `NewStream`, and gRPC
+// takes from it whether the stream goes both ways. It never calls the handler of the server that is there too. So this is
+// no use of the handlers: what the call leads to is the operation, by `sends`.
+func streamOf(info *types.Info, e ast.Expr) *ast.Ident {
+	if u, ok := ast.Unparen(e).(*ast.UnaryExpr); ok && u.Op == token.AND {
+		if i, ok := ast.Unparen(u.X).(*ast.IndexExpr); ok {
+			if s, ok := ast.Unparen(i.X).(*ast.SelectorExpr); ok && s.Sel.Name == "Streams" && isDesc(info.TypeOf(s.X)) {
+				return callee(s.X)
+			}
+		}
+	}
+	return nil
+}

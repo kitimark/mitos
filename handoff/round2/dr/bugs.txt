@@ -1,0 +1,21 @@
+== R1 a value that an elaborator computes: size leads to text | WANT YES or OPEN
+NO, given lean.
+No link leads from declaration size to declaration text_eq, however far.
+== R1 the same, who rests on size | WANT text, or OPEN
+COMPLETE, given lean.
+Toy/A.lean:3
+    def size : Nat := 3
+declaration size is reached by 1 declaration.
+  _aux_Toy_A___elabRules_termSizeText_1  Toy/A.lean:4
+      elab "sizeText" : term => return mkStrLit (toString size)
+-- with size = 4:
+error: Toy/B.lean:3:0: Not a definitional equality: the left-hand side
+== R2 a function that calls itself | WANT down at line 11 too, since a new signature has to change it
+COMPLETE for direct uses, given Go's type checker (go1.27.5, linux/amd64, without tests).
+1 use m.down directly:
+  main.go
+    14 m.main   func main() { println(down(box{2}.size)) }
+== R3 a constant of Go | WANT used at line 9, or 'constants are not followed'
+mitos: nothing is named limit
+== R3 a type of Go | WANT used at line 14, or 'types are not followed'
+mitos: nothing is named box

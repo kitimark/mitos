@@ -1,0 +1,35 @@
+toolchain-not-read | SURVIVES | Scripts Uses Run Checks First | 65 s
+lakefile-not-read | SURVIVES | Scripts Uses Run Checks First | 94 s
+unknown-target-silent | SURVIVES | Scripts Uses Run Checks First | 131 s
+needs-not-followed | KILLED by the build | error: Cli/Lake.lean:163:24: Variable name `q` is not explicitly referenced.
+glob-star-without-root | SURVIVES | Scripts Uses Run Checks First | 202 s
+import-one-file-of-many | SURVIVES | Scripts Uses Run Checks First | 188 s
+import-only-near | killed by Checks | 1 checks, ['FAIL Checks: a check can compile and read files that no lakefile names: runs to its end'] | 160 s
+package-prefix-dropped | SURVIVES | Scripts Uses Run Checks First | 146 s
+stuck-ignored-in-exit | killed by Run | 2 checks, ['FAIL Run: a run of nothing is no pass: exit code'] | 74 s
+cover-ignores-roots | killed by Uses | 1 checks, ['FAIL Uses: an edit that is not built yet: says compiles or reads pkg/Toy/Base.lean'] | 22 s
+ambiguous-script-first | SURVIVES | Scripts Uses Run Checks First | 59 s
+eval-is-read | SURVIVES | Scripts Uses Run Checks First | 61 s
+pass-of-any-tree | killed by Run | 3 checks, ['FAIL Run: all that `checks` lists, and the nightly first: an edit makes each pass old'] | 33 s
+pass-while-files-change | killed by Run | 1 checks, ['FAIL Run: files that change while a check runs: says [does not count] ./slow.sh'] | 34 s
+draft-is-complete | killed by Scripts | 1 checks, ['FAIL Scripts: the draft has the scripts: exit code'] | 8 s
+reader-key-without-env | killed by Lean | 2 checks, ['FAIL Lean: two programs that both have a main: exit code'] | 23 s
+lost-call-silent | killed by Acme | 4 checks, ['FAIL Acme: a package with a call of the bus does not compile: exit code'] | 84 s
+slip-silent | killed by Names | 1 checks, ['FAIL Names: a wrong name in a link by hand: open because mitos.toml:37 names code orders.Creatd, which is not there'] | 18 s
+lost-name-silent | killed by Names | 2 checks, ['FAIL Names: a wrong name in a file of an extension: exit code'] | 23 s
+rule-star-start | killed by Lean | 4 checks, ['FAIL Lean: a file that is not built: Toy.big* never leads to Toy.alone'] | 49 s
+lead-star | killed by Lean | 6 checks, ['FAIL Lean: a file that is not built: exit code'] | 37 s
+foreign-vouches-too-much | killed by Lean | 2 checks, ['FAIL Lean: a file that is not built: exit code'] | 33 s
+new-code-ignored | killed by Cheats | 2 checks, ['FAIL Cheats: an extension that finds new code: exit code'] | 209 s
+changed-not-following-new | killed by Run | 5 checks, ['FAIL Run: a file that no check reads: says NO CHECK BUILDS OR READS 1 file:'] | 33 s
+done
+toolchain-not-read | SURVIVES | TypeScript | 54 s
+lakefile-not-read | SURVIVES | TypeScript | 66 s
+unknown-target-silent | SURVIVES | TypeScript | 43 s
+needs-not-followed | SURVIVES | TypeScript | 39 s
+glob-star-without-root | SURVIVES | TypeScript | 38 s
+import-one-file-of-many | SURVIVES | TypeScript | 41 s
+package-prefix-dropped | SURVIVES | TypeScript | 41 s
+ambiguous-script-first | SURVIVES | TypeScript | 43 s
+eval-is-read | SURVIVES | TypeScript | 41 s
+done

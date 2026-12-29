@@ -1,0 +1,9 @@
+needs-not-followed | SURVIVES | Scripts Uses Run Checks First | 160 s
+lost-call-silent | killed by Acme | 4 checks, ['FAIL Acme: a package with a call of the bus does not compile: exit code'] | 97 s
+slip-silent | killed by Names | 1 checks, ['FAIL Names: a wrong name in a link by hand: open because mitos.toml:37 names code orders.Creatd, which is not there'] | 12 s
+lost-name-silent | killed by Names | 2 checks, ['FAIL Names: a wrong name in a file of an extension: exit code'] | 13 s
+rule-star-start | killed by Lean | 4 checks, ['FAIL Lean: a file that is not built: Toy.big* never leads to Toy.alone'] | 32 s
+lead-star | killed by Lean | 6 checks, ['FAIL Lean: a file that is not built: exit code'] | 35 s
+foreign-vouches-too-much | killed by Lean | 2 checks, ['FAIL Lean: a file that is not built: exit code'] | 35 s
+new-code-ignored | killed by Cheats | 2 checks, ['FAIL Cheats: an extension that finds new code: exit code'] | 222 s
+done

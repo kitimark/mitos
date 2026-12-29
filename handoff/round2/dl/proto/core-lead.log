@@ -1,0 +1,242 @@
+/tmp/claude-0/s/454364024775/scratchpad/out2/dl/proto/core-lead.lean:46:2: error: unsolved goals
+case h_1
+w : Wired
+q : Query
+W : World
+hs : Listed w.spots w.graph.ledger.links q.wires
+ha : Accounted w.graph.ledger q.rels W
+s t : State
+l : Link
+hl : W l
+x : Wire
+hx : x ∈ q.wires
+hp : x.source = s.point
+hr : l.rel = x.rel
+h : Hole
+hh : h ∈ w.graph.ledger.holes q.rels
+x✝ : Region
+n✝ : Name
+hu :
+  ∀ (a : Hole),
+    a ∈ w.graph.ledger.holes q.rels →
+      ∀ (x : Wire),
+        x ∈ (List.foldl (fun m x => m.insert x.rel (x :: m.getD x.rel [])) ∅ q.wires).getD a.rel [] →
+          (match if x.back = true then a.dst else a.src with
+            | Region.name n => !decide ((onePoint x.source, n) ∈ w.spots)
+            | x => true) =
+            false
+hb : x.back = false
+hn : l.src = s.name
+this : (onePoint s.point, s.name) ∈ w.spots
+⊢ (s.point, s.name) ∈ w.spots
+
+case h_1
+w : Wired
+q : Query
+W : World
+hs : Listed w.spots w.graph.ledger.links q.wires
+ha : Accounted w.graph.ledger q.rels W
+s t : State
+l : Link
+hl : W l
+x : Wire
+hx : x ∈ q.wires
+hp : x.source = s.point
+hr : l.rel = x.rel
+h : Hole
+hh : h ∈ w.graph.ledger.holes q.rels
+x✝ : Region
+n✝ : Name
+hu :
+  ∀ (a : Hole),
+    a ∈ w.graph.ledger.holes q.rels →
+      ∀ (x : Wire),
+        x ∈ (List.foldl (fun m x => m.insert x.rel (x :: m.getD x.rel [])) ∅ q.wires).getD a.rel [] →
+          (match if x.back = true then a.dst else a.src with
+            | Region.name n => !decide ((onePoint x.source, n) ∈ w.spots)
+            | x => true) =
+            false
+hb : x.back = true
+hn : l.dst = s.name
+this : (onePoint s.point, s.name) ∈ w.spots
+⊢ (s.point, s.name) ∈ w.spots
+/tmp/claude-0/s/454364024775/scratchpad/out2/dl/proto/core-lead.lean:130:6: error: Tactic `rewrite` failed: Did not find an occurrence of the pattern
+  leads w.graph (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }) A B
+    (if asked.contains '*' = true then
+        w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+      else []).isEmpty
+    (if goal.contains '*' = true then
+        w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }).flip
+      else []).isEmpty
+in the target expression
+  ∃ out,
+    (match
+          leads w.graph (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+            (w.config.begin A) (w.config.begin B)
+            (if asked.contains '*' = true then
+                w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+              else []).isEmpty
+            (if goal.contains '*' = true then
+                w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }).flip
+              else []).isEmpty with
+        | some r =>
+          pure
+            {
+              asked :=
+                match A with
+                | [s] =>
+                  if asked.contains '*' = true then asked else toString s.point ++ toString " " ++ toString s.name
+                | x => asked,
+              goal :=
+                match B with
+                | [s] => if goal.contains '*' = true then goal else toString s.point ++ toString " " ++ toString s.name
+                | x => goal,
+              result :=
+                match
+                  match r with
+                  | Leads.unknown near far =>
+                    Leads.unknown
+                      (near ++
+                        if asked.contains '*' = true then
+                          w.unlisted
+                            (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+                        else [])
+                      (far ++
+                        if goal.contains '*' = true then
+                          w.unlisted
+                            (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }).flip
+                        else [])
+                  | r => r with
+                | Leads.way t steps => Leads.way (shownState t) (List.map (fun x => (shownState x.fst, x.snd)) steps)
+                | r => r,
+              start :=
+                shownState
+                  (match
+                    match r with
+                    | Leads.unknown near far =>
+                      Leads.unknown
+                        (near ++
+                          if asked.contains '*' = true then
+                            w.unlisted
+                              (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+                          else [])
+                        (far ++
+                          if goal.contains '*' = true then
+                            w.unlisted
+                              (if back = true then { wires := w.config.wires }.flip
+                                else { wires := w.config.wires }).flip
+                          else [])
+                    | r => r with
+                  | Leads.way t steps =>
+                    match steps.head? with
+                    | some (u, l) =>
+                      (List.find?
+                            (fun s =>
+                              (if back = true then { wires := w.config.wires }.flip
+                                    else { wires := w.config.wires }).wires.any
+                                fun x =>
+                                x.rel == l.rel && x.source == s.point && x.target == u.point &&
+                                  l.near (if x.back = true then End.dst else End.src) == s.name)
+                            (w.config.begin A)).getD
+                        t
+                    | none => t
+                  | x => A.headD { point := "", name := asked }),
+              back := back, limit := w.config.notFollowed }
+        | x => throw (IO.Error.userError "the search did not pass its check")) =
+        pure out ∧
+      ∀ (g : List Part), out.result = Leads.no g ↔ r = Leads.no g
+
+w : Wired
+asked goal : String
+A B : List State
+back : Bool
+r : Leads
+h :
+  leads w.graph (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }) A B
+      (if asked.contains '*' = true then
+          w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+        else []).isEmpty
+      (if goal.contains '*' = true then
+          w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }).flip
+        else []).isEmpty =
+    some r
+⊢ ∃ out,
+    (match
+          leads w.graph (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+            (w.config.begin A) (w.config.begin B)
+            (if asked.contains '*' = true then
+                w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+              else []).isEmpty
+            (if goal.contains '*' = true then
+                w.unlisted (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }).flip
+              else []).isEmpty with
+        | some r =>
+          pure
+            {
+              asked :=
+                match A with
+                | [s] =>
+                  if asked.contains '*' = true then asked else toString s.point ++ toString " " ++ toString s.name
+                | x => asked,
+              goal :=
+                match B with
+                | [s] => if goal.contains '*' = true then goal else toString s.point ++ toString " " ++ toString s.name
+                | x => goal,
+              result :=
+                match
+                  match r with
+                  | Leads.unknown near far =>
+                    Leads.unknown
+                      (near ++
+                        if asked.contains '*' = true then
+                          w.unlisted
+                            (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+                        else [])
+                      (far ++
+                        if goal.contains '*' = true then
+                          w.unlisted
+                            (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires }).flip
+                        else [])
+                  | r => r with
+                | Leads.way t steps => Leads.way (shownState t) (List.map (fun x => (shownState x.fst, x.snd)) steps)
+                | r => r,
+              start :=
+                shownState
+                  (match
+                    match r with
+                    | Leads.unknown near far =>
+                      Leads.unknown
+                        (near ++
+                          if asked.contains '*' = true then
+                            w.unlisted
+                              (if back = true then { wires := w.config.wires }.flip else { wires := w.config.wires })
+                          else [])
+                        (far ++
+                          if goal.contains '*' = true then
+                            w.unlisted
+                              (if back = true then { wires := w.config.wires }.flip
+                                else { wires := w.config.wires }).flip
+                          else [])
+                    | r => r with
+                  | Leads.way t steps =>
+                    match steps.head? with
+                    | some (u, l) =>
+                      (List.find?
+                            (fun s =>
+                              (if back = true then { wires := w.config.wires }.flip
+                                    else { wires := w.config.wires }).wires.any
+                                fun x =>
+                                x.rel == l.rel && x.source == s.point && x.target == u.point &&
+                                  l.near (if x.back = true then End.dst else End.src) == s.name)
+                            (w.config.begin A)).getD
+                        t
+                    | none => t
+                  | x => A.headD { point := "", name := asked }),
+              back := back, limit := w.config.notFollowed }
+        | x => throw (IO.Error.userError "the search did not pass its check")) =
+        pure out ∧
+      ∀ (g : List Part), out.result = Leads.no g ↔ r = Leads.no g
+'_private._stdin.0.Cli.Wired.decide_no' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.Wired.lead_eq' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.Wired.mem_find' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.listed_spotsOf' depends on axioms: [propext, Classical.choice, Quot.sound]

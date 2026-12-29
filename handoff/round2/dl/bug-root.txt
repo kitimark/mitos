@@ -1,0 +1,28 @@
+--- module example.com/nats
+COMPLETE for direct uses, given Go's type checker (go1.27.5, linux/amd64, without tests).
+With the same signature, so these count as one with it:
+  nats.Closer.Close
+1 use nats.Conn.Close directly:
+  a.go
+    9 nats.Stop   func Stop(c Closer) { c.Close() }
+exit 0
+--- module example.com/nats.go
+COMPLETE for direct uses, given Go's type checker (go1.27.5, linux/amd64, without tests).
+1 use nats.go.Conn.Close directly:
+  a.go
+    5 nats.go.Closer.Close   func (Conn) Close() {}
+exit 0
+--- module	example.com/nats
+COMPLETE for direct uses, given Go's type checker (go1.27.5, linux/amd64, without tests).
+1 use nats.Conn.Close directly:
+  a.go
+    5 nats.Closer.Close   func (Conn) Close() {}
+exit 0
+--- module example.com/nats/v2
+COMPLETE for direct uses, given Go's type checker (go1.27.5, linux/amd64, without tests).
+With the same signature, so these count as one with it:
+  v2.Closer.Close
+1 use v2.Conn.Close directly:
+  a.go
+    9 v2.Stop   func Stop(c Closer) { c.Close() }
+exit 0

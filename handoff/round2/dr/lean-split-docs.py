@@ -1,0 +1,15 @@
+{
+'Text': "/-! # The text of a source: its comments, its commands and its words -/",
+'Commands': "/-! # What a command of a source can register, forget or search for, by its text -/",
+'Entries': "/-! # What the compiled file of a module has in it for the extensions of Lean -/",
+'Packages': "/-! # The Lake packages of a repository, and which can import from which -/",
+'Imports': "/-! # Which file imports which, what it can reach, and which build is old because of another -/",
+'Project': "/-! # All the files of a project together -/",
+'Patterns': "/-! # What has to be in a goal before Lean takes an instance or a registered theorem -/",
+'Acting': "/-! # The names that act in one source -/",
+'Names': "/-! # How a name is written in the output, and the lines about each name -/",
+'Usages': "/-! # Where a source writes names, and what can act where it writes none -/",
+'Links': "/-! # Who uses what -/",
+'Copies': "/-! # Declarations that Lean makes from others -/",
+'Unfolded': "/-! # Instances that Lean unfolds, and that leave no name behind -/",
+}

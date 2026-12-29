@@ -1,0 +1,14 @@
+--- with '!Ready()' in main_test.go
+COMPLETE for direct uses, given Go's type checker (go1.27.5, linux/amd64, without tests).
+1 use x.Ready directly:
+  main.go
+    5 x.main   func main() { Ready() }
+--- with 'Ready() == false'
+OPEN: there can be more direct uses.
+  ? main_test.go has the word Ready, and no reader says anything of it
+1 use x.Ready directly:
+  main.go
+    5 x.main   func main() { Ready() }
+Text in files that open the answer. It is not proved:
+  main_test.go:6  if Ready() == false {
+exit 3

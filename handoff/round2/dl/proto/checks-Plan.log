@@ -1,0 +1,3 @@
+'_private._stdin.0.Cli.Reply.plan_covers' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.reply_uses' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.reply_all' depends on axioms: [propext, Classical.choice, Quot.sound]

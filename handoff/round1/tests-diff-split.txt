@@ -1,0 +1,27 @@
+/tmp/tmpuppi81m_
+ok   Acme: 87 checks, 0 failed, 59.5 s
+ok   Checks: 131 checks, 0 failed, 44.2 s
+ok   Connect: 104 checks, 0 failed, 45.0 s
+ok   Contract: 97 checks, 0 failed, 26.2 s
+ok   First: 46 checks, 0 failed, 18.1 s
+ok   GoBroken: 439 checks, 0 failed, 62.2 s
+ok   Grpc: 97 checks, 0 failed, 24.4 s
+ok   Holes: 22 checks, 0 failed, 13.7 s
+ok   Lean: 318 checks, 0 failed, 28.2 s
+ok   Library: 85 checks, 0 failed, 4.4 s
+ok   Names: 21 checks, 0 failed, 12.3 s
+ok   Reader: 66 checks, 0 failed, 4.7 s
+ok   Run: 110 checks, 0 failed, 13.3 s
+ok   Scripts: 49 checks, 0 failed, 5.9 s
+ok   Skills: 14 checks, 0 failed, 0.1 s
+ok   Swaps: 23 checks, 0 failed, 27.4 s
+ok   TypeScript: 168 checks, 0 failed, 60.3 s
+ok   Uses: 63 checks, 0 failed, 12.5 s
+ok   Values: 261 checks, 0 failed, 45.8 s
+ok   Written: 56 checks, 0 failed, 3.5 s
+20 suites, 2257 checks, 0 suites failed
+ 
+suites: 689 same, 0 differ 513 s
+repo: 31 answers 39 s
+720 same, 0 differ
+exit 0

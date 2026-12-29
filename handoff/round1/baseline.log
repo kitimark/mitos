@@ -1,0 +1,28 @@
+ok   Acme: 87 checks, 0 failed, 210.4 s
+ok   Cheats: 24 checks, 0 failed, 278.0 s
+ok   Checks: 131 checks, 0 failed, 201.8 s
+ok   Config: 20 checks, 0 failed, 0.0 s
+ok   Connect: 104 checks, 0 failed, 188.3 s
+ok   Contract: 97 checks, 0 failed, 50.0 s
+ok   First: 46 checks, 0 failed, 30.6 s
+ok   Get: 21 checks, 0 failed, 27.7 s
+ok   GoBroken: 439 checks, 0 failed, 89.8 s
+ok   Grpc: 97 checks, 0 failed, 60.0 s
+ok   Holes: 22 checks, 0 failed, 41.3 s
+ok   Imports: 4 checks, 0 failed, 1.2 s
+ok   Kit: 8 checks, 0 failed, 0.3 s
+ok   Lean: 318 checks, 0 failed, 46.8 s
+ok   Library: 85 checks, 0 failed, 6.2 s
+ok   Names: 21 checks, 0 failed, 15.6 s
+ok   Projects: 5 checks, 0 failed, 0.0 s
+ok   Reader: 66 checks, 0 failed, 5.2 s
+ok   Run: 110 checks, 0 failed, 31.2 s
+ok   Scripts: 49 checks, 0 failed, 10.6 s
+ok   Skills: 14 checks, 0 failed, 0.0 s
+ok   Swaps: 23 checks, 0 failed, 32.5 s
+ok   TypeScript: 168 checks, 0 failed, 63.3 s
+ok   Uses: 63 checks, 0 failed, 12.2 s
+ok   Values: 261 checks, 0 failed, 20.3 s
+ok   Written: 56 checks, 0 failed, 6.4 s
+26 suites, 2339 checks, 0 suites failed
+exit 0

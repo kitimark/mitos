@@ -1,0 +1,6 @@
+{"unit":"u","rel":"uses","from":"p.main","to":"p.f","at":"a.go:1"}
+{"unit":"u","rel":"uses","read":true}
+{"unit":"u","rel":"can-be","read":true}
+{"unit":"u","rel":"sends","read":true}
+{"unit":"u","rel":"serves","read":true}
+{"unit":"u","rel":"uses","name":"p.main","in":"a.go","hole":"cannot read a call","from":"p.main"}

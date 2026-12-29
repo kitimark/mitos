@@ -1,0 +1,442 @@
+diff --git a/cli/Cli/Show.lean b/cli/Cli/Show.lean
+index f5e2c90..0d5edc2 100644
+--- a/cli/Cli/Show.lean
++++ b/cli/Cli/Show.lean
+@@ -1,10 +1,6 @@
+ module
+ 
+-public import Cli.Facts
+-public import Cli.Uses
+-public import Cli.Shell
+-meta import Cli.Shell
+-public import Std.Data.HashSet
++public import Cli.Plan
+ public import Lean.Data.Json
+ 
+ public section
+@@ -16,186 +12,9 @@ public section
+ namespace Cli
+ open Mitos
+ 
+-/-- One check that the change can affect. -/
+-structure Need where
+-  run : String
+-  when_ : String
+-  pr : Bool
+-  passed : Bool
+-  /-- Affected files that it compiles, without the changed ones. Those that use a change or may use it come first, then
+-  those of its own package, then the nearest to the change. -/
+-  compiles : List String
+-  /-- Those of them that use what changed, and those of which that is not known. -/
+-  using_ : List String
+-  unsure : List String
+-  /-- Changed files that it compiles or reads by itself. -/
+-  direct : List String
+-  /-- Whether it compiles one of the changed files itself. -/
+-  own : Bool
+-  /-- The affected files that it starts to build from. It compiles what they import too. -/
+-  roots : List State
+-
+-structure Reply where
+-  complete : Bool
+-  doubts : List String
+-  given : List String
+-  changed : Nat
+-  skipped : Nat
+-  reached : Nat
+-  needs : List Need
+-  stuck : List String
+-  told : List (String × Spot)
+-  /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
+-  uses : Nat × Nat × Option String
+-  /-- The nearest uses, each with its line. -/
+-  first : List String
+-
+-def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
+-  let a ← ask (.of f.ledger) checksQuery (f.changed.map (⟨"changed", ·⟩))
+-  let changed := Std.HashSet.ofList f.changed
+-  let states := a.nearest.map (·.1)
+-  let ofKind (k : String) := (states.filter (·.point == k)).map (·.name)
+-  let hops := a.hops
+-  let back := hops.foldl (init := (∅ : Std.HashMap State (List State))) fun m (s, _, t) => m.insert t (s :: m.getD t [])
+-  -- All that leads to a check.
+-  let before (check : State) : Std.HashSet State := Id.run do
+-    let mut seen : Std.HashSet State := {}
+-    let mut todo := [check]
+-    for _ in [0:states.length + 1] do
+-      let new := unique ((todo.flatMap (back.getD · [])).filter (!seen.contains ·))
+-      if new.isEmpty then break
+-      seen := seen.insertMany new
+-      todo := new
+-    return seen
+-  let needs := (states.filter (·.point == "check")).map fun check =>
+-    let run := check.name
+-    let row := (f.table.checks.find? (·.run == run)).getD { run }
+-    let home := row.package
+-    let leading := before check
+-    -- The nearest to the change first.
+-    let files := (states.filter fun s => s.point == "file" && leading.contains s && !changed.contains s.name).map (·.name)
+-    let (own, other) := files.partition (home != "" && below home ·)
+-    -- In its own package, what may use a change comes before what does so elsewhere: nobody else compiles it.
+-    let (using_, unsure) := (u.using_.contains, fun f => u.unsure.contains f && !u.using_.contains f)
+-    let first := own.filter using_ ++ own.filter unsure ++ other.filter using_ ++ other.filter unsure
+-    let into := hops.filter (·.2.2 == check)
+-    { run, when_ := row.when_, pr := row.pr, passed := passed.contains run, compiles := first ++ (own ++ other).filter fun f => !using_ f && !unsure f
+-      using_ := first.filter using_, unsure := first.filter unsure
+-      direct := unique ((into.filter (·.1.point == "changed")).map (·.1.name))
+-      own := into.any fun (s, l, _) => s.point == "changed" && l.rel == "builds"
+-      roots := unique ((into.filter (·.2.1.rel == "builds")).map (·.1)) }
+-  let files := ofKind "file"
+-  let others := files.filter (!changed.contains ·)
+-  return { complete := a.complete, doubts := unique (a.holes.map (·.why)), given := givenOf a
+-           changed := f.changed.length, skipped := f.skipped, reached := files.length, needs
+-           -- Files that a check may read come before those that only import one.
+-           stuck := unique ((a.stuck fun s => s.point != "check").map (·.name))
+-           told := f.told
+-           uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
+-           first := u.first }
+-
+ private def cut (limit : Nat) (xs : List String) : List String :=
+   xs.take limit ++ if xs.length > limit then [s!"  … and {xs.length - limit} more (--all)"] else []
+ 
+-/-- `lake build` and nothing else. Such a check finds nothing that another one does not find, if that one builds the same as strictly. -/
+-def onlyBuilds (run : String) : Bool :=
+-  match run.splitOn " " with
+-  | "lake" :: "build" :: rest | "lake" :: "--dir" :: _ :: "build" :: rest => rest.all fun w => !["&&", "||", ";", "|"].contains w
+-  | _ => false
+-
+-#guard onlyBuilds "lake --dir core build --wfail"
+-#guard !onlyBuilds "lake build && lake test"
+-
+-/-- How strict a check builds, as far as its command says it. A script says nothing, so it counts as a plain build. -/
+-structure Strict where
+-  /-- What fails it: 0 is an error, 1 also a warning, 2 also an info, 3 also a trace. -/
+-  fails : Nat := 0
+-  /-- `-K` and `-R`, which change what is built. -/
+-  config : List String := []
+-  /-- Whether all of its options are known here. A facet, as in `Lib:docs`, is another build of the same files. -/
+-  known : Bool := true
+-  deriving BEq, Repr
+-
+-private def levels : List (String × Nat) := [("error", 0), ("warning", 1), ("warn", 1), ("info", 2), ("information", 2), ("trace", 3)]
+-
+-/-- From the words of one `lake` command. Of two levels Lake takes the last. -/
+-private def Strict.ofWords (s : Strict) : List String → Strict
+-  | [] | "--" :: _ => s
+-  -- Nothing after the name of a program is for Lake.
+-  | "exe" :: w :: _ => if w.startsWith "-" then { s with known := false } else s
+-  | "--fail-level" :: l :: ws => level l ws
+-  | "--log-level" :: _ :: ws | "--dir" :: _ :: ws | "-d" :: _ :: ws => s.ofWords ws
+-  | "-K" :: o :: ws => { s with config := s.config ++ ["-K" ++ o] }.ofWords ws
+-  | w :: ws =>
+-    if w == "--wfail" then level "warning" ws else if w == "--iofail" then level "info" ws
+-    else if w.startsWith "--fail-level=" then level (w.drop 13).copy ws
+-    else if ["-q", "--quiet", "-v", "--verbose", "--ansi", "--no-ansi"].contains w || w.startsWith "--log-level=" || w.startsWith "--dir=" then s.ofWords ws
+-    else if w == "-R" || w == "--reconfigure" then { s with config := s.config ++ ["-R"] }.ofWords ws
+-    else if w.startsWith "-K" && w != "-K" then { s with config := s.config ++ [w] }.ofWords ws
+-    else if w.startsWith "-" || w.contains ':' || w.contains '$' then { s with known := false }
+-    else s.ofWords ws
+-where
+-  level (l : String) (ws : List String) : Strict := match levels.lookup l with
+-    | some n => { s with fails := n }.ofWords ws
+-    | none => { s with known := false }
+-
+-/-- Of several `lake` commands the weakest counts, since any of them can be the one that builds. -/
+-def strictOf (run : String) : Strict :=
+-  match (shell run).filterMap fun c => match c.words.dropWhile (· != "lake") with
+-    | _ :: ws => some (({} : Strict).ofWords ws)
+-    | [] => none
+-  with
+-  | [] => {}
+-  | s :: ss => ss.foldl (init := s) fun a b => ⟨min a.fails b.fails, a.config, a.known && b.known && a.config == b.config⟩
+-
+-/-- Whether a pass of `a` says all that a pass of `b` says, if it builds the same. -/
+-def Strict.covers (a b : Strict) : Bool := a.known && b.known && b.fails ≤ a.fails && a.config == b.config
+-
+-#guard (strictOf "lake build --wfail").covers (strictOf "lake build -q --log-level=info A")
+-#guard !(strictOf "lake build A B").covers (strictOf "lake build --wfail")
+-#guard !(strictOf "lake build --wfail").covers (strictOf "lake build --iofail")
+-#guard (strictOf "lake build --iofail").covers (strictOf "lake --dir a build --fail-level warning")
+-#guard !(strictOf "lake build --wfail --fail-level=error").covers (strictOf "lake build --wfail")
+-#guard !(strictOf "lake -Kenv=dev build").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake -K env=dev build")
+-#guard (strictOf "lake build -R -K env=dev --wfail").covers (strictOf "lake build -R -Kenv=dev")
+-#guard !(strictOf "lake build --new").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake build --new")
+-#guard !(strictOf "lake build").covers (strictOf "lake build A:docs") && !(strictOf "lake build A:deps").covers (strictOf "lake build A")
+-#guard !(strictOf "lake build --wfail && lake test").covers (strictOf "lake build --wfail")
+-#guard !(strictOf "timeout 9 lake -Kenv=dev build").covers (strictOf "lake build")
+-#guard strictOf "lake exe a --wfail" == {} && strictOf "lake test -- --wfail" == {} && strictOf "./build.sh --wfail" == {}
+-
+-/-- Whether a pass of `m` also is one of `n`: it builds at least the same, at least as strictly, and on each pull request that
+-runs `n`. -/
+-private def Need.covers (m n : Need) : Bool :=
+-  (m.pr || !n.pr) && n.roots.all m.roots.contains && (strictOf m.run).covers (strictOf n.run)
+-
+-/-- Each check, or the one that already does all of it. A nightly check does not stand in for one of a pull request. -/
+-def covered (needs : List Need) : List (Need × Option Need) :=
+-  needs.zipIdx.map fun (n, i) => (n, if !onlyBuilds n.run || n.roots.isEmpty then none else
+-    (needs.zipIdx.find? fun (m, j) => i != j && m.covers n &&
+-      -- Of two that say the same, the first one stays.
+-      (j < i || !onlyBuilds m.run || !n.covers m)).map (·.1))
+-
+-/-- The checks in the order in which to run them. -/
+-structure Plan where
+-  /-- No pull request runs these, so nobody else finds a break. -/
+-  late : List Need
+-  builds : List Need
+-  /-- They compile no change themselves, and no file that uses one or may. -/
+-  last : List Need
+-  reads : List Need
+-  /-- Another one does all of it. -/
+-  less : List Need
+-
+-def Plan.all (p : Plan) : List Need := p.late ++ p.builds ++ p.last ++ p.reads
+-
+-def Reply.plan (r : Reply) : Plan :=
+-  let (less, needs) := (covered r.needs).partition (·.2.isSome)
+-  let needs := needs.map (·.1)
+-  let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
+-  let (last, builds) := builds.partition fun n => r.uses.2.2.isNone && !n.own && n.direct.isEmpty && n.using_.isEmpty && n.unsure.isEmpty
+-  { late := needs.filter (!·.pr), builds, last, reads, less := less.map (·.1) }
+-
+ def Reply.verdict (r : Reply) (limit : Nat) : List String :=
+   (if r.complete then "COMPLETE" ++ givenText r.given else "OPEN: there can be more checks than these.") ::
+     cut limit (r.doubts.map ("  ? " ++ ·))
+diff --git a/cli/Cli/Strict.lean b/cli/Cli/Strict.lean
+new file mode 100644
+index 0000000..c3197fd
+--- /dev/null
++++ b/cli/Cli/Strict.lean
+@@ -0,0 +1,81 @@
++module
++
++public import Cli.Shell
++meta import Cli.Shell
++
++public section
++
++/-!
++# How strictly a command builds
++-/
++
++namespace Cli
++
++/-- `lake build` and nothing else. Such a check finds nothing that another one does not find, if that one builds the same as strictly. -/
++def onlyBuilds (run : String) : Bool :=
++  match run.splitOn " " with
++  | "lake" :: "build" :: rest | "lake" :: "--dir" :: _ :: "build" :: rest => rest.all fun w => !["&&", "||", ";", "|"].contains w
++  | _ => false
++
++#guard onlyBuilds "lake --dir core build --wfail"
++#guard !onlyBuilds "lake build && lake test"
++
++/-- How strict a check builds, as far as its command says it. A script says nothing, so it counts as a plain build. -/
++structure Strict where
++  /-- What fails it: 0 is an error, 1 also a warning, 2 also an info, 3 also a trace. -/
++  fails : Nat := 0
++  /-- `-K` and `-R`, which change what is built. -/
++  config : List String := []
++  /-- Whether all of its options are known here. A facet, as in `Lib:docs`, is another build of the same files. -/
++  known : Bool := true
++  deriving BEq, Repr
++
++private def levels : List (String × Nat) := [("error", 0), ("warning", 1), ("warn", 1), ("info", 2), ("information", 2), ("trace", 3)]
++
++/-- From the words of one `lake` command. Of two levels Lake takes the last. -/
++private def Strict.ofWords (s : Strict) : List String → Strict
++  | [] | "--" :: _ => s
++  -- Nothing after the name of a program is for Lake.
++  | "exe" :: w :: _ => if w.startsWith "-" then { s with known := false } else s
++  | "--fail-level" :: l :: ws => level l ws
++  | "--log-level" :: _ :: ws | "--dir" :: _ :: ws | "-d" :: _ :: ws => s.ofWords ws
++  | "-K" :: o :: ws => { s with config := s.config ++ ["-K" ++ o] }.ofWords ws
++  | w :: ws =>
++    if w == "--wfail" then level "warning" ws else if w == "--iofail" then level "info" ws
++    else if w.startsWith "--fail-level=" then level (w.drop 13).copy ws
++    else if ["-q", "--quiet", "-v", "--verbose", "--ansi", "--no-ansi"].contains w || w.startsWith "--log-level=" || w.startsWith "--dir=" then s.ofWords ws
++    else if w == "-R" || w == "--reconfigure" then { s with config := s.config ++ ["-R"] }.ofWords ws
++    else if w.startsWith "-K" && w != "-K" then { s with config := s.config ++ [w] }.ofWords ws
++    else if w.startsWith "-" || w.contains ':' || w.contains '$' then { s with known := false }
++    else s.ofWords ws
++where
++  level (l : String) (ws : List String) : Strict := match levels.lookup l with
++    | some n => { s with fails := n }.ofWords ws
++    | none => { s with known := false }
++
++/-- Of several `lake` commands the weakest counts, since any of them can be the one that builds. -/
++def strictOf (run : String) : Strict :=
++  match (shell run).filterMap fun c => match c.words.dropWhile (· != "lake") with
++    | _ :: ws => some (({} : Strict).ofWords ws)
++    | [] => none
++  with
++  | [] => {}
++  | s :: ss => ss.foldl (init := s) fun a b => ⟨min a.fails b.fails, a.config, a.known && b.known && a.config == b.config⟩
++
++/-- Whether a pass of `a` says all that a pass of `b` says, if it builds the same. -/
++def Strict.covers (a b : Strict) : Bool := a.known && b.known && b.fails ≤ a.fails && a.config == b.config
++
++#guard (strictOf "lake build --wfail").covers (strictOf "lake build -q --log-level=info A")
++#guard !(strictOf "lake build A B").covers (strictOf "lake build --wfail")
++#guard !(strictOf "lake build --wfail").covers (strictOf "lake build --iofail")
++#guard (strictOf "lake build --iofail").covers (strictOf "lake --dir a build --fail-level warning")
++#guard !(strictOf "lake build --wfail --fail-level=error").covers (strictOf "lake build --wfail")
++#guard !(strictOf "lake -Kenv=dev build").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake -K env=dev build")
++#guard (strictOf "lake build -R -K env=dev --wfail").covers (strictOf "lake build -R -Kenv=dev")
++#guard !(strictOf "lake build --new").covers (strictOf "lake build") && !(strictOf "lake build").covers (strictOf "lake build --new")
++#guard !(strictOf "lake build").covers (strictOf "lake build A:docs") && !(strictOf "lake build A:deps").covers (strictOf "lake build A")
++#guard !(strictOf "lake build --wfail && lake test").covers (strictOf "lake build --wfail")
++#guard !(strictOf "timeout 9 lake -Kenv=dev build").covers (strictOf "lake build")
++#guard strictOf "lake exe a --wfail" == {} && strictOf "lake test -- --wfail" == {} && strictOf "./build.sh --wfail" == {}
++
++end Cli
+diff --git a/cli/Cli/Reply.lean b/cli/Cli/Reply.lean
+new file mode 100644
+index 0000000..c21c674
+--- /dev/null
++++ b/cli/Cli/Reply.lean
+@@ -0,0 +1,93 @@
++module
++
++public import Cli.Facts
++public import Cli.Uses
++
++public section
++
++/-!
++# The checks that a change can affect, read off the answer
++-/
++
++namespace Cli
++open Mitos
++
++/-- One check that the change can affect. -/
++structure Need where
++  run : String
++  when_ : String
++  pr : Bool
++  passed : Bool
++  /-- Affected files that it compiles, without the changed ones. Those that use a change or may use it come first, then
++  those of its own package, then the nearest to the change. -/
++  compiles : List String
++  /-- Those of them that use what changed, and those of which that is not known. -/
++  using_ : List String
++  unsure : List String
++  /-- Changed files that it compiles or reads by itself. -/
++  direct : List String
++  /-- Whether it compiles one of the changed files itself. -/
++  own : Bool
++  /-- The affected files that it starts to build from. It compiles what they import too. -/
++  roots : List State
++
++structure Reply where
++  complete : Bool
++  doubts : List String
++  given : List String
++  changed : Nat
++  skipped : Nat
++  reached : Nat
++  needs : List Need
++  stuck : List String
++  told : List (String × Spot)
++  /-- Files that import a change, by what is known of their uses: it is used, it may be, and the reason if nothing is known. -/
++  uses : Nat × Nat × Option String
++  /-- The nearest uses, each with its line. -/
++  first : List String
++
++def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := do
++  let a ← ask (.of f.ledger) checksQuery (f.changed.map (⟨"changed", ·⟩))
++  let changed := Std.HashSet.ofList f.changed
++  let states := a.nearest.map (·.1)
++  let ofKind (k : String) := (states.filter (·.point == k)).map (·.name)
++  let hops := a.hops
++  let back := hops.foldl (init := (∅ : Std.HashMap State (List State))) fun m (s, _, t) => m.insert t (s :: m.getD t [])
++  -- All that leads to a check.
++  let before (check : State) : Std.HashSet State := Id.run do
++    let mut seen : Std.HashSet State := {}
++    let mut todo := [check]
++    for _ in [0:states.length + 1] do
++      let new := unique ((todo.flatMap (back.getD · [])).filter (!seen.contains ·))
++      if new.isEmpty then break
++      seen := seen.insertMany new
++      todo := new
++    return seen
++  let needs := (states.filter (·.point == "check")).map fun check =>
++    let run := check.name
++    let row := (f.table.checks.find? (·.run == run)).getD { run }
++    let home := row.package
++    let leading := before check
++    -- The nearest to the change first.
++    let files := (states.filter fun s => s.point == "file" && leading.contains s && !changed.contains s.name).map (·.name)
++    let (own, other) := files.partition (home != "" && below home ·)
++    -- In its own package, what may use a change comes before what does so elsewhere: nobody else compiles it.
++    let (using_, unsure) := (u.using_.contains, fun f => u.unsure.contains f && !u.using_.contains f)
++    let first := own.filter using_ ++ own.filter unsure ++ other.filter using_ ++ other.filter unsure
++    let into := hops.filter (·.2.2 == check)
++    { run, when_ := row.when_, pr := row.pr, passed := passed.contains run, compiles := first ++ (own ++ other).filter fun f => !using_ f && !unsure f
++      using_ := first.filter using_, unsure := first.filter unsure
++      direct := unique ((into.filter (·.1.point == "changed")).map (·.1.name))
++      own := into.any fun (s, l, _) => s.point == "changed" && l.rel == "builds"
++      roots := unique ((into.filter (·.2.1.rel == "builds")).map (·.1)) }
++  let files := ofKind "file"
++  let others := files.filter (!changed.contains ·)
++  return { complete := a.complete, doubts := unique (a.holes.map (·.why)), given := givenOf a
++           changed := f.changed.length, skipped := f.skipped, reached := files.length, needs
++           -- Files that a check may read come before those that only import one.
++           stuck := unique ((a.stuck fun s => s.point != "check").map (·.name))
++           told := f.told
++           uses := ((others.filter u.using_.contains).length, (others.filter fun f => u.unsure.contains f && !u.using_.contains f).length, u.failed)
++           first := u.first }
++
++end Cli
+diff --git a/cli/Cli/Plan.lean b/cli/Cli/Plan.lean
+new file mode 100644
+index 0000000..526a712
+--- /dev/null
++++ b/cli/Cli/Plan.lean
+@@ -0,0 +1,47 @@
++module
++
++public import Cli.Reply
++public import Cli.Strict
++
++public section
++
++/-!
++# Which checks to run, in which order, and which another one already does
++-/
++
++namespace Cli
++open Mitos
++
++/-- Whether a pass of `m` also is one of `n`: it builds at least the same, at least as strictly, and on each pull request that
++runs `n`. -/
++private def Need.covers (m n : Need) : Bool :=
++  (m.pr || !n.pr) && n.roots.all m.roots.contains && (strictOf m.run).covers (strictOf n.run)
++
++/-- Each check, or the one that already does all of it. A nightly check does not stand in for one of a pull request. -/
++def covered (needs : List Need) : List (Need × Option Need) :=
++  needs.zipIdx.map fun (n, i) => (n, if !onlyBuilds n.run || n.roots.isEmpty then none else
++    (needs.zipIdx.find? fun (m, j) => i != j && m.covers n &&
++      -- Of two that say the same, the first one stays.
++      (j < i || !onlyBuilds m.run || !n.covers m)).map (·.1))
++
++/-- The checks in the order in which to run them. -/
++structure Plan where
++  /-- No pull request runs these, so nobody else finds a break. -/
++  late : List Need
++  builds : List Need
++  /-- They compile no change themselves, and no file that uses one or may. -/
++  last : List Need
++  reads : List Need
++  /-- Another one does all of it. -/
++  less : List Need
++
++def Plan.all (p : Plan) : List Need := p.late ++ p.builds ++ p.last ++ p.reads
++
++def Reply.plan (r : Reply) : Plan :=
++  let (less, needs) := (covered r.needs).partition (·.2.isSome)
++  let needs := needs.map (·.1)
++  let (builds, reads) := (needs.filter (·.pr)).partition fun n => n.own || !n.compiles.isEmpty
++  let (last, builds) := builds.partition fun n => r.uses.2.2.isNone && !n.own && n.direct.isEmpty && n.using_.isEmpty && n.unsure.isEmpty
++  { late := needs.filter (!·.pr), builds, last, reads, less := less.map (·.1) }
++
++end Cli

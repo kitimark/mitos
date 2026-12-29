@@ -1,0 +1,2 @@
+'_private._stdin.0.Cli.Pure.Read.accounted' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.Pure.Read.not_silent' depends on axioms: [propext, Classical.choice, Quot.sound]

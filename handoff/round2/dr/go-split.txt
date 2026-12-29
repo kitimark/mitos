@@ -1,0 +1,35 @@
+main.go main
+module.go reader literal body reader.each reader.module
+out.go relations line storable arg link reader.emit reader.hole reader.at reader.group reader.end operation
+load.go reader.parse reader.speaksGrpc dependencies generated
+repository.go repository anyVersion goEnv readMod newRepository repository.host repository.inside repository.cachedAt repository.imports
+repair.go repair repository.repair repair.looks
+overlay.go repository.config
+reachable.go repository.reachable repository.tops
+unloaded.go reader.unloaded reader.bound
+names.go reader.name reader.owner reader.wanted isNamed last folderOf reader.folder object reader.wantedIn
+syntax.go named function text callee isType isFunc isText fields fieldIn structOf receiverType signature method scope first
+code.go reader.code reader.keep reader.names streamOf
+calls.go reader.call reader.arg reader.lostCall reader.lostCalls reader.storedWanted
+broken.go set broken missing reader.findBroken broken.note reader.dependency reader.position isInvalid through reader.knowsImports reader.reach
+brokenends.go files word spelled hasAny ownMethods interfaceMethods once reader.ofInterfaces reader.embedded reader.embeddedInterfaces reader.brokenHere describesService
+brokenholes.go reader.brokenHoles reader.brokenRegistrations
+implementations.go reader.implementations
+grpc.go grpc methodArg service reader.services isDesc reader.service reader.called reader.register reader.named reader.holeFromMethod
+registrations.go reader.registrations
+held.go held value held.give reader.held reader.hiddenValues held.all part held.parts held.paths held.operations
+connect.go connect connectHandlers usesConnect reader.connectSends registered reader.connectServes reader.adapted
+library.go formats library foreign fitting handed given newLibrary library.away library.here library.fits library.parts ofAny library.hides library.asAny library.message
+handover.go library.becomes library.lose library.use library.link library.late library.lostHoles
+flow.go spot from single place values.add values.both values.solve values.called values.empty one call
+values.go use site values reader.functions values.typeOf values.outer values.who
+holds.go values.holds values.instances core open fits values.typeName holder
+places.go values.function values.literal values.param values.variable values.field values.fields hub door values.hub values.client values.places
+rules.go values.pass values.join values.give values.foreign values.align values.methods values.strangers
+expressions.go values.of values.elem values.receiver values.flow values.flows values.assign values.run values.hole values.convert values.builtin values.many values.ofFirst
+valuecalls.go values.call values.hand
+statements.go values.declaration values.into values.assignTo values.assignment values.composite values.ranges
+links.go values.links
+sites.go values.calls values.arguments
+lost.go values.lose values.loseParams values.loseAll values.eachField values.lostHoles
+onlycalled.go values.onlyCalled

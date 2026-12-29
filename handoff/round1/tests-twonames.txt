@@ -1,0 +1,14 @@
+== one go.sh
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 0 files import them, 1 check.
+These only read a changed file:
+[to run] ./all.sh x
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+== two
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 0 files import them, 0 checks.
+NO CHECK BUILDS OR READS 1 file:
+  ! x/go.sh
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+== and it is run:
+hi

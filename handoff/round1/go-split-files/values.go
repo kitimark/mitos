@@ -1,0 +1,158 @@
+package main
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/types/typeutil"
+)
+
+// use says that the functions around a place run what is in a spot.
+type use struct {
+	by []string
+	s  *spot
+	at token.Pos
+}
+
+// site is a call whose function is not named there: it is in a variable, or behind an interface.
+type site struct {
+	info *types.Info
+	by   []string
+	fun  []*spot
+	call *ast.CallExpr // nil for a loop over a function, and for one that code outside of the repository gets
+	sig  *types.Signature
+	at   token.Pos
+}
+
+type values struct {
+	sites   []*site
+	clients map[ast.Expr]*spot
+	impls   map[*types.Func][]*types.Func // for a method of an interface, those that it can be
+	r       *reader
+	info    *types.Info
+	read    map[*types.Package]bool
+	modules map[*types.Package]string
+	vars    map[*types.Var]*spot
+	names   map[*types.Var]string
+	scanned map[*types.Package]bool
+	funcs   map[*types.Func]*spot
+	exprs   map[*types.Func]*spot
+	lits    map[*ast.FuncLit]*spot
+	results map[*ast.CallExpr][]*spot
+	hubs    map[string]*hub
+	holding typeutil.Map
+	aligned map[[2]types.Type]bool
+	edges   map[[2]*spot]bool
+	broken  []*packages.Package // those that do not compile and matter here
+	lib     *library
+	todo    [][2]*spot // a function that is news for a spot
+	uses    []use
+	within  *ast.FuncLit // the innermost one around the place that is read now
+	around  []string     // the names of the functions around the place that is read now
+	outside map[*spot]bool
+	others  map[*types.Named]bool // types of functions outside of the repository whose values are kept in an interface
+	made    map[*ast.CompositeLit]*spot
+	lost    *spot                     // what code that does not compile can put into a place, if there is such code
+	full    map[*types.TypeParam]bool // type parameters that are a function somewhere
+}
+
+// typeOf gives the type of an expression, or the type that says that it is not known.
+func (v *values) typeOf(e ast.Expr) types.Type {
+	if t := v.info.TypeOf(e); t != nil {
+		return t
+	}
+	return types.Typ[types.Invalid]
+}
+
+// outer says that the body of a function is not read.
+func (v *values) outer(f *types.Func) bool { return f.Pkg() == nil || !v.read[f.Pkg()] }
+
+// who names the code that a package is part of: a package of Go itself, or a module.
+func (v *values) who(p *types.Package) string {
+	if p == nil {
+		return "builtin"
+	}
+	if m := v.modules[p]; m != "" {
+		return m
+	}
+	return p.Path()
+}
+
+// functions reads what the code does with functions as values, and implements links the methods of interfaces too, because
+// functions go through both.
+func (r *reader) functions() {
+	v := &values{r: r, read: map[*types.Package]bool{}, modules: map[*types.Package]string{}, vars: map[*types.Var]*spot{},
+		names: map[*types.Var]string{}, scanned: map[*types.Package]bool{}, funcs: map[*types.Func]*spot{}, exprs: map[*types.Func]*spot{},
+		lits: map[*ast.FuncLit]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
+		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]bool{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
+		made: map[*ast.CompositeLit]*spot{}, full: map[*types.TypeParam]bool{}}
+	v.clients, v.impls = map[ast.Expr]*spot{}, map[*types.Func][]*types.Func{}
+	v.broken, _ = r.brokenHere()
+	if len(v.broken) > 0 {
+		v.lost = single(&spot{unknown: "code that does not compile"})
+	}
+	v.instances()
+	for _, p := range r.pkgs {
+		v.read[p.Types] = true
+	}
+	for _, p := range r.all {
+		if p.Module != nil {
+			v.modules[p.Types] = p.Module.Path
+		}
+	}
+	v.lib = newLibrary(v)
+	r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
+		var sig *types.Signature
+		if f, ok := owner.(*types.Func); ok {
+			sig = f.Signature()
+			for i := range sig.Params().Len() {
+				v.param(v.function(f, false), i)
+			}
+		}
+		v.declaration(p.TypesInfo, node, r.name(owner), sig)
+	})
+	for _, p := range r.pkgs {
+		for _, f := range p.Syntax {
+			for _, d := range f.Decls {
+				if d, ok := d.(*ast.GenDecl); ok && d.Tok == token.VAR {
+					for _, s := range d.Specs {
+						s := s.(*ast.ValueSpec)
+						v.info = p.TypesInfo
+						var lhs []ast.Expr
+						for i, n := range s.Names {
+							lhs = append(lhs, n)
+							v.around = []string{r.name(types.NewVar(n.Pos(), p.Types, n.Name, nil))}
+							if len(s.Values) == len(s.Names) {
+								v.assignment(lhs[i:], s.Values[i:i+1])
+							}
+						}
+						if len(s.Values) != len(s.Names) {
+							v.assignment(lhs, s.Values)
+						}
+					}
+				}
+			}
+		}
+	}
+	if v.lost != nil {
+		// A value of a function type can become an interface in the code that does not compile.
+		for _, p := range r.all {
+			for _, n := range p.Types.Scope().Names() {
+				if t, ok := p.Types.Scope().Lookup(n).(*types.TypeName); ok && !t.IsAlias() && v.holds(t.Type()) {
+					if n := named(t.Type()); n != nil && n.NumMethods() > 0 {
+						v.hub("any", n, false)
+					}
+				}
+			}
+		}
+	}
+	r.implementations(v)
+	v.strangers()
+	if v.lost != nil {
+		v.loseAll()
+	}
+	v.solve()
+	v.links()
+}

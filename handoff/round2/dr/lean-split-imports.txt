@@ -1,0 +1,17 @@
+Text:Lean
+Commands:Text
+Entries:Lean
+Built:Text
+Packages:Built
+Imports:Packages
+Project:Imports Entries Commands
+Patterns:Project
+Acts:Patterns
+Acting:Acts
+Unfolds:Project
+Names:Project
+Usages:Names Acting
+Links:Usages
+Copies:Links
+Unfolded:Links Unfolds
+Main:Copies Unfolded

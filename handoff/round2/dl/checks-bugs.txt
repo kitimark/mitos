@@ -1,0 +1,204 @@
+=== 1. 'build; tests' counts as a build only and is left out
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 3 files import them, 2 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+These compile a changed file, or a file that imports one:
+[to run] lake --dir a build
+    often
+    look first at a/A.lean
+Left out, because a check above compiles the same files: [to run] lake --dir a build A; ./tests.sh
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+=== 1
+[passed] lake --dir a build  (0 s)
+PASSED on exactly these files: 1 of 1.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+[exit 0]
+--- the left-out command by itself:
+[exit 1]
+=== 2. lake lint stands in for lake build
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 3 files import them, 2 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+These compile a changed file, or a file that imports one:
+[to run] lake --dir a lint
+    often
+    look first at a/A.lean
+Left out, because a check above compiles the same files: [to run] lake --dir a build
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+=== 2
+[passed] lake --dir a lint  (0 s)
+PASSED on exactly these files: 1 of 1.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+[exit 0]
+--- the left-out command by itself:
+[exit 1]
+=== 2b. ... in the table that mitos setup drafts for leanprover/lean-action
+[passed] lake lint  (0 s)
+PASSED on exactly these files: 1 of 1.
+[exit 0]
+--- the left-out command by itself:
+[exit 1]
+=== 3. a check that never fails stands in
+[passed] lake --dir a build A --wfail || true  (0 s)
+PASSED on exactly these files: 1 of 1.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+[exit 0]
+--- the left-out command by itself:
+[exit 1]
+=== 4. a changed lakefile that only the left-out check reads
+[passed] lake --dir a build --wfail  (0 s)
+PASSED on exactly these files: 1 of 1.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+[exit 0]
+--- the left-out command by itself:
+[exit 1]
+=== 5. only the first command of a row counts
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 0 files import them, 1 check.
+These compile a changed file, or a file that imports one:
+[to run] lake --dir b build t
+    often
+    compiles or reads b/Test.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+=== 5
+[passed] lake --dir b build t  (1 s)
+PASSED on exactly these files: 1 of 1.
+[exit 0]
+--- the left-out command by itself:
+[exit 1]
+=== 6. the target @a/A
+[passed] lake --dir b build  (0 s)
+PASSED on exactly these files: 1 of 1.
+[exit 0]
+--- the left-out command by itself:
+[exit 1]
+=== 7. the target +A.Base of a required package
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 3 files import them, 0 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+--- the left-out command by itself:
+[exit 0]
+=== 8. the target A/Base.lean
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 3 files import them, 0 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+--- the left-out command by itself:
+[exit 0]
+a/.lake/build/lib/lean/A/Base.olean
+=== 9. a package in a folder named 'checks'
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 1 file import them, 1 check.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 1 file:
+  ! b/B.lean
+These compile a changed file, or a file that imports one:
+[to run] lake --dir checks build A.Base
+    often
+    compiles or reads checks/A/Base.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+=== 9. the same in a folder named c
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 3 files import them, 2 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+These compile a changed file, or a file that imports one:
+[to run] lake --dir c build A.Base
+    often
+    compiles or reads c/A/Base.lean
+[to run] lake --dir c build A --wfail
+    often
+    look first at c/A.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+=== 10. lean-toolchain above the package
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 0 files import them, 0 checks.
+NO CHECK BUILDS OR READS 1 file:
+  ! lean-toolchain
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+=== 11. both lakefile.lean and lakefile.toml
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 1 file import them, 0 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 1 file:
+  ! a/X.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+--- the left-out command by itself:
+[exit 0]
+a/.lake/build/lib/lean/A/Other.olean
+=== 12. a package under the name of its require
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 3 files import them, 0 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 2 files:
+  ! b/Test.lean
+  ! b/B.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+✔ [3/7] Built A.Base (125ms)
+✔ [5/7] Built A (113ms)
+Build completed successfully (7 jobs).
+=== 13. a target that TOML cannot say
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 0 files import them, 0 checks.
+NO CHECK BUILDS OR READS 1 file:
+  ! a/c/f.c
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+--- the left-out command by itself:
+[exit 0]
+name = "a"
+defaultTargets = ["A"]
+
+[[lean_lib]]
+name = "A"
+moreLinkObjs = ["f.o"]
+=== 14. a required package that Git ignores (files made by a generator, or a clone)
+COMPLETE, given Lean, Lake, mitos.toml, scripts.
+1 changed file, 2 files import them, 0 checks.
+Who uses what changed is not known, so this follows imports alone: no Lean file is built.
+NO CHECK BUILDS OR READS 1 file:
+  ! b/Test.lean
+Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed.
+[exit 0]
+--- the left-out command by itself:
+[exit 0]
+a/.lake/build/lib/lean/A/Base.olean
+=== 15. lake check-test stands in for a build of the test driver
+[passed] lake --dir b check-test  (0 s)
+PASSED on exactly these files: 1 of 1.
+[exit 0]
+--- the left-out command by itself:
+[exit 1]

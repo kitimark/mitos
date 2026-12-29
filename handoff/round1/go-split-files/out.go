@@ -1,0 +1,111 @@
+package main
+
+import (
+	"fmt"
+	"go/token"
+	"maps"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+var relations = []string{"uses", "can-be", "sends", "serves"}
+
+// line is what `mitos` reads: a link, a hole, a group of names or "I read all of this relation".
+type line struct {
+	Unit   string `json:"unit,omitempty"`
+	Rel    string `json:"rel,omitempty"`
+	Reader string `json:"reader,omitempty"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
+	At     string `json:"at,omitempty"`
+	Hole   string `json:"hole,omitempty"`
+	Name   string `json:"name,omitempty"` // it has been read, also if it uses nothing
+	Read   bool   `json:"read,omitempty"`
+	Call   bool   `json:"call,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Args   []arg  `json:"args,omitempty"`
+	// The ends of a hole that are a group, and a group. See `readers/README.md`.
+	FromAmong string   `json:"from-among,omitempty"`
+	Among     string   `json:"among,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Under     []string `json:"under,omitempty"`
+	Words     []string `json:"words,omitempty"`
+}
+
+// storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.
+const storable = "functions that are kept as values"
+
+// arg is a constant text, the name of a function or a variable, or neither.
+type arg struct {
+	Text *string `json:"text,omitempty"`
+	Name string  `json:"name,omitempty"`
+}
+
+type link struct{ rel, from, to, hole, name, fromAmong, among, group string }
+
+func (r *reader) emit(l line) {
+	if l.Group == "" {
+		l.Unit = r.unit
+	}
+	key := link{l.Rel, l.From, l.To, l.Hole, l.Name, l.FromAmong, l.Among, l.Group}
+	if !r.out[key] {
+		r.out[key] = true
+		r.lines = append(r.lines, l)
+	}
+}
+
+func (r *reader) at(p token.Pos) string {
+	at := r.fset.PositionFor(p, false)
+	file := at.Filename
+	if rel, err := filepath.Rel(r.root, file); err == nil && !strings.HasPrefix(rel, "..") {
+		file = filepath.ToSlash(rel)
+	} else if _, after, ok := strings.Cut(filepath.ToSlash(file), "/pkg/mod/"); ok {
+		file = after
+	}
+	return fmt.Sprintf("%s:%d", file, at.Line)
+}
+
+func (r *reader) hole(rel, from, to, why string) {
+	r.emit(line{Rel: rel, From: from, To: to, Hole: why})
+}
+
+// group prints a set of names: those in one of the folders `under`, whose last part is in words. Without one of the
+// two, that does not matter. Without both it is every name, and the end of the hole stays open.
+func (r *reader) group(name string, under []string, words set) string {
+	if under == nil && words == nil {
+		return ""
+	}
+	l := line{Group: name}
+	if words != nil {
+		l.Words = slices.Sorted(maps.Keys(words))
+	}
+	slices.Sort(under)
+	has := set{}
+	for _, u := range slices.Compact(under) {
+		// The folder above has it already.
+		in := false
+		for d := path.Dir(u); d != "." && d != "/"; d = path.Dir(d) {
+			in = in || has[d]
+		}
+		if !in {
+			has[u] = true
+			l.Under = append(l.Under, u)
+		}
+	}
+	r.emit(l)
+	return name
+}
+
+// operation is one that code names, or only the last part of its name, or nothing.
+type operation struct{ name, last string }
+
+// end is the end of a hole at an operation.
+func (r *reader) end(o operation) string {
+	if o.last == "" {
+		return ""
+	}
+	return r.group("operations named "+o.last+" in "+r.unit, nil, set{o.last: true})
+}

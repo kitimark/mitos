@@ -1,0 +1,79 @@
+/tmp/claude-0/s/454364024775/scratchpad/out2/dl/proto/ask-unlisted.lean:43:4: error: unsolved goals
+case inr.false.name
+w : Wired
+q : Query
+W : World
+hs :
+  ∀ (l : Link),
+    l ∈ w.graph.ledger.links → ∀ (x : Wire), x ∈ q.wires → x.rel = l.rel → (x.source, l.near x.given) ∈ w.spots
+ha : Accounted w.graph.ledger q.rels W
+l : Link
+hl : W l
+x : Wire
+hx : x ∈ q.wires
+hr : x.rel = l.rel
+hrel : l.rel ∈ q.rels
+o : Hole
+ho : o ∈ w.graph.ledger.holes q.rels
+n✝ : Name
+h2 :
+  (match o.dst, l.dst with
+    | Region.any, x => true
+    | Region.name m, n => m == n
+    | Region.group k, n => w.graph.ledger.inGroup k n) =
+    true
+h0 : o.rel = l.rel
+h1 : n✝ = l.src
+h :
+  ∀ (a : Hole),
+    a ∈ w.graph.ledger.holes q.rels →
+      ∀ (x : Wire),
+        x ∈ (List.foldl (fun m x => m.insert x.rel (x :: m.getD x.rel [])) ∅ q.wires).getD a.rel [] →
+          (match if x.back = true then a.dst else a.src with
+            | Region.name n => !decide ((onePoint x.source, n) ∈ w.spots)
+            | x => true) =
+            false
+hb : x.back = false
+this : (onePoint x.source, l.src) ∈ w.spots
+hz : o.src = Region.name l.src
+⊢ (x.source, l.src) ∈ w.spots
+/tmp/claude-0/s/454364024775/scratchpad/out2/dl/proto/ask-unlisted.lean:44:4: error: unsolved goals
+case inr.true.name
+w : Wired
+q : Query
+W : World
+hs :
+  ∀ (l : Link),
+    l ∈ w.graph.ledger.links → ∀ (x : Wire), x ∈ q.wires → x.rel = l.rel → (x.source, l.near x.given) ∈ w.spots
+ha : Accounted w.graph.ledger q.rels W
+l : Link
+hl : W l
+x : Wire
+hx : x ∈ q.wires
+hr : x.rel = l.rel
+hrel : l.rel ∈ q.rels
+o : Hole
+ho : o ∈ w.graph.ledger.holes q.rels
+n✝ : Name
+h2 : n✝ = l.dst
+h0 : o.rel = l.rel
+h1 :
+  (match o.src, l.src with
+    | Region.any, x => true
+    | Region.name m, n => m == n
+    | Region.group k, n => w.graph.ledger.inGroup k n) =
+    true
+h :
+  ∀ (a : Hole),
+    a ∈ w.graph.ledger.holes q.rels →
+      ∀ (x : Wire),
+        x ∈ (List.foldl (fun m x => m.insert x.rel (x :: m.getD x.rel [])) ∅ q.wires).getD a.rel [] →
+          (match if x.back = true then a.dst else a.src with
+            | Region.name n => !decide ((onePoint x.source, n) ∈ w.spots)
+            | x => true) =
+            false
+hb : x.back = true
+this : (onePoint x.source, l.dst) ∈ w.spots
+hz : o.dst = Region.name l.dst
+⊢ (x.source, l.dst) ∈ w.spots
+'_private._stdin.0.Cli.Wired.unlisted_nil' depends on axioms: [propext, sorryAx, Classical.choice, Quot.sound]

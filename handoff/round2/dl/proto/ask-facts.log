@@ -1,0 +1,4 @@
+'_private._stdin.0.Cli.Found.part_true' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.Found.keeps' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.Found.parse_lines' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.lines_read_back' depends on axioms: [propext, Classical.choice, Quot.sound]

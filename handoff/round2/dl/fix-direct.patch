@@ -1,0 +1,43 @@
+diff --git a/cli/Cli/Code.lean b/cli/Cli/Code.lean
+index 8b70e77e..018352ff 100644
+--- a/cli/Cli/Code.lean
++++ b/cli/Cli/Code.lean
+@@ -52,7 +52,7 @@ private def wordChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '\''
+ /-- Whether a line has the name as a whole word. -/
+ def hasWord (word line : String) : Bool :=
+   let rec go : List String → Bool
+-    | a :: b :: rest => (!(a.toList.getLast?.any wordChar) && !(b.toList.head?.any wordChar)) || go (b :: rest)
++    | a :: b :: rest => (!(a.toList.getLast?.any fun c => wordChar c && c != '!' && c != '?') && !(b.toList.head?.any wordChar)) || go (b :: rest)
+     | _ => false
+   word != "" && go (line.splitOn word)
+ 
+@@ -60,6 +60,7 @@ def hasWord (word line : String) : Bool :=
+ #guard hasWord "cut" "Cli.cut"
+ #guard !hasWord "cut" "shortcut cuts cut'"
+ #guard hasWord "cut" "cuts cut"
++#guard hasWord "cut" "if !cut() {"
+ 
+ /-- Whether a line has one of the words, and is no comment to its end as Go and TypeScript write it. -/
+ def mentions (words : List String) (line : String) : Bool :=
+diff --git a/cli/Cli/Direct.lean b/cli/Cli/Direct.lean
+index 065fe02d..1c1c6912 100644
+--- a/cli/Cli/Direct.lean
++++ b/cli/Cli/Direct.lean
+@@ -57,7 +57,7 @@ private def folderOf (f : String) : String := "/".intercalate (f.splitOn "/").dr
+ def Wired.homes (w : Wired) (root : String) : IO Homes := do
+   let top ← if w.files.contains "go.mod" then do
+       let rows := lines (← IO.FS.readFile s!"{root}/go.mod")
+-      pure <| (rows.find? (·.startsWith "module ")).map fun l =>
++      pure <| (rows.map (·.replace "\t" " ")).find? (·.startsWith "module ") |>.map fun l =>
+         let path := ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
+         (path.splitOn "/").getLastD ""
+     else pure none
+@@ -80,7 +80,7 @@ def Homes.of (h : Homes) (n : String) : List Home :=
+   | [] =>
+     let parts := n.splitOn "."
+     let starts := (List.range parts.length).map fun i => ".".intercalate (parts.take (i + 1))
+-    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.isSome && parts.length > 1 && h.top == parts.head? then [.folder ""] else []
++    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.any fun t => n.startsWith (t ++ ".") then [.folder ""] else []
+ 
+ /-- Nobody knows a file for it: code of a library, or a thing that is no code. -/
+ def Homes.unknown (h : Homes) (n : String) : Bool := (h.of n).isEmpty

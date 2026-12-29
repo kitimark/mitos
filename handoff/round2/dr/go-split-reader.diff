@@ -1,0 +1,48 @@
+diff --git a/cli/Cli/Reader.lean b/cli/Cli/Reader.lean
+index 69e4270d..fa2a8dbe 100644
+--- a/cli/Cli/Reader.lean
++++ b/cli/Cli/Reader.lean
+@@ -34,9 +34,41 @@ structure Reader where
+ 
+ def readers : List Reader := [
+   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves"]
+-    source := [("main.go", include_str ".." / "readers" / "go" / "main.go"), ("code.go", include_str ".." / "readers" / "go" / "code.go"),
+-      ("services.go", include_str ".." / "readers" / "go" / "services.go"), ("values.go", include_str ".." / "readers" / "go" / "values.go"),
++    source := [("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
++      ("brokenends.go", include_str ".." / "readers" / "go" / "brokenends.go"),
++      ("brokenholes.go", include_str ".." / "readers" / "go" / "brokenholes.go"),
++      ("calls.go", include_str ".." / "readers" / "go" / "calls.go"),
++      ("code.go", include_str ".." / "readers" / "go" / "code.go"),
++      ("connect.go", include_str ".." / "readers" / "go" / "connect.go"),
++      ("expressions.go", include_str ".." / "readers" / "go" / "expressions.go"),
++      ("flow.go", include_str ".." / "readers" / "go" / "flow.go"),
++      ("grpc.go", include_str ".." / "readers" / "go" / "grpc.go"),
++      ("handover.go", include_str ".." / "readers" / "go" / "handover.go"),
++      ("held.go", include_str ".." / "readers" / "go" / "held.go"),
++      ("holds.go", include_str ".." / "readers" / "go" / "holds.go"),
++      ("implementations.go", include_str ".." / "readers" / "go" / "implementations.go"),
+       ("library.go", include_str ".." / "readers" / "go" / "library.go"),
++      ("links.go", include_str ".." / "readers" / "go" / "links.go"),
++      ("load.go", include_str ".." / "readers" / "go" / "load.go"),
++      ("lost.go", include_str ".." / "readers" / "go" / "lost.go"),
++      ("main.go", include_str ".." / "readers" / "go" / "main.go"),
++      ("module.go", include_str ".." / "readers" / "go" / "module.go"),
++      ("names.go", include_str ".." / "readers" / "go" / "names.go"),
++      ("onlycalled.go", include_str ".." / "readers" / "go" / "onlycalled.go"),
++      ("out.go", include_str ".." / "readers" / "go" / "out.go"),
++      ("overlay.go", include_str ".." / "readers" / "go" / "overlay.go"),
++      ("places.go", include_str ".." / "readers" / "go" / "places.go"),
++      ("reachable.go", include_str ".." / "readers" / "go" / "reachable.go"),
++      ("registrations.go", include_str ".." / "readers" / "go" / "registrations.go"),
++      ("repair.go", include_str ".." / "readers" / "go" / "repair.go"),
++      ("repository.go", include_str ".." / "readers" / "go" / "repository.go"),
++      ("rules.go", include_str ".." / "readers" / "go" / "rules.go"),
++      ("sites.go", include_str ".." / "readers" / "go" / "sites.go"),
++      ("statements.go", include_str ".." / "readers" / "go" / "statements.go"),
++      ("syntax.go", include_str ".." / "readers" / "go" / "syntax.go"),
++      ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
++      ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
++      ("values.go", include_str ".." / "readers" / "go" / "values.go"),
+       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
+       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
+     env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"])]

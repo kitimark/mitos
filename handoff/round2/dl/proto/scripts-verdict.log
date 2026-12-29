@@ -1,0 +1,2 @@
+'_private._stdin.0.Cli.Pure.passed_true' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.Pure.passed_said' depends on axioms: [propext, Classical.choice, Quot.sound]

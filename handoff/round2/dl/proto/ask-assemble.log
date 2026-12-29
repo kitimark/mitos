@@ -1,0 +1,7 @@
+/tmp/claude-0/s/454364024775/scratchpad/out2/dl/proto/ask-assemble.lean:123:2: error: Fields missing: `read`, `files`
+
+Hint: Add missing fields:
+  ,̲
+  ̲ ̲ ̲ ̲ ̲r̲e̲a̲d̲ ̲:̲=̲ ̲_̲,̲ ̲f̲i̲l̲e̲s̲ ̲:̲=̲ ̲_̲
+'_private._stdin.0.Cli.Gathered.kept_part' depends on axioms: [propext, Classical.choice, Quot.sound]
+'_private._stdin.0.Cli.Gathered.left_out' depends on axioms: [propext, Classical.choice, Quot.sound]

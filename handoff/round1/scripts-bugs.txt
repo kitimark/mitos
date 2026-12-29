@@ -1,0 +1,52 @@
+
+== 1a false PASSED: an edit of the same size in the second of the last git add
+[passed] bash c.sh  (before, on these files)
+PASSED on exactly these files: 1 of 1.
+mitos exit 0
+true exit 1
+
+== 1b false COMPLETE of ask, for the same reason: main calls bbb
+mitos: building the reader go, once
+COMPLETE, given Go's type checker (go1.27.5, linux/amd64, without tests).
+code x.main reaches 1 code.
+  x.aaa  main.go:5
+      func main() { bbb() }
+
+== 2 false PASSED: a command of two lines counts as a pass of its first line
+[passed] bash bad.sh  (before, on these files)
+PASSED on exactly these files: 1 of 1.
+mitos exit 0
+
+== 3 --before with a base that does not exist takes HEAD, so the change counts as not there
+Before the change, at dc337cf1:
+[FAILED] grep -q a a.txt  (exit 1, 0 s)
+It fails without your change too. Compare the errors: the reason can be another one. Files that Git ignores
+It passes without your change. If it fails with it, then the change breaks it.
+
+== 4 --before in a copy that an earlier command changed
+Before the change, at 4be02766:
+[FAILED] grep -q "^a$" a.txt  (exit 1, 0 s)
+It fails without your change too. Compare the errors: the reason can be another one. Files that Git ignores
+
+== 5 old pass although an ignored file changed (the same goes for files in a submodule)
+[passed] grep -q ok local.txt  (before, on these files)
+PASSED on exactly these files: 1 of 1.
+mitos exit 0
+
+== 6 checks: COMPLETE although CI runs something that nobody can read. The first line is the control
+mitos: building the reader lean, once
+run: $X run                      OPEN: there can be more checks than these.
+run: ci/$X.sh                    COMPLETE, given Lean, Lake, mitos.toml, scripts.
+run: timeout 60 $X run           COMPLETE, given Lean, Lake, mitos.toml, scripts.
+run: env -i $X run               COMPLETE, given Lean, Lake, mitos.toml, scripts.
+run: `$X run`                    COMPLETE, given Lean, Lake, mitos.toml, scripts.
+{ run: ci/z.sh }                 COMPLETE, given Lean, Lake, mitos.toml, scripts.
+"run": ci/z.sh                   COMPLETE, given Lean, Lake, mitos.toml, scripts.
+run: python3 ci/x.py             COMPLETE, given Lean, Lake, mitos.toml, scripts.
+a=${b#"{"}; $X run               COMPLETE, given Lean, Lake, mitos.toml, scripts.
+a=$'it\'s'; $X run               COMPLETE, given Lean, Lake, mitos.toml, scripts.
+a=$((b; c) | d); $X run          COMPLETE, given Lean, Lake, mitos.toml, scripts.
+cat <<E; $($X run); E            COMPLETE, given Lean, Lake, mitos.toml, scripts.
+bash <<E; $X run; E              COMPLETE, given Lean, Lake, mitos.toml, scripts.
+echo $(case a in a) $X run ;; esac) COMPLETE, given Lean, Lake, mitos.toml, scripts.
+function f { $X run; }           COMPLETE, given Lean, Lake, mitos.toml, scripts.

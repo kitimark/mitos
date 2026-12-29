@@ -1,0 +1,5 @@
+use = ["grpc"]
+[[link]]
+rel = "uses"
+from = "p.main"
+to = "p.f"

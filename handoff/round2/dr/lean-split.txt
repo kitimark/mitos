@@ -1,0 +1,17 @@
+Text: bare codeOf wordsOf checksOnly commandsOf quotedIn wordsIn keywordOf firstWord startsIn has
+Commands: attributesIn recorded idle makes quietWords withoutDeclarations otherCommands containers loudWords forgets searches
+Entries: rangesUnsafe silentUnsafe silent ranges entriesUnsafe entries scopedEntries unfoldedFromUnsafe unfoldedFrom argumentsIn
+Built: Source Read run traced compiled textHash packageOf load
+Packages: plainName headerOf inRepo saysNeeds neededBy ignored
+Imports: importsOf reachOf oldOf
+Project: Written Written.owner isShared Project writtenIn Project.load Project.ordered
+Patterns: inputsOf classesOfLean classesOfLeanText Project.patterns
+Acts: Acts isInternal above isRun isDefault gives Project.acts Acts.registered
+Acting: Project.lints Project.acting
+Unfolds: coercions Unfolds endOf leftOf unusedIn Project.unfolds
+Names: rels shown say Project.among File Project.file Project.shown Project.called Project.place File.textOf Project.sayNames
+Usages: Usages Project.usages Project.untold Project.acted
+Links: Quiet Project.sayQuiet Project.usesOf Project.sayLinks
+Copies: Project.sayCopies
+Unfolded: Project.sayUnfolded
+Main: main

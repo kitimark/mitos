@@ -1,0 +1,59 @@
+--- /tmp/claude-0/s/454364024775/scratchpad/out/go-work/reader/values.go	2026-12-29 00:35:42.456719212 +0000
++++ /tmp/claude-0/s/454364024775/scratchpad/out/go-work/closed/values.go	2026-12-29 00:41:16.970680029 +0000
+@@ -92,6 +92,7 @@
+ }
+ 
+ type values struct {
++	unknown map[ast.Expr]*spot
+ 	sites   []*site
+ 	clients map[ast.Expr]*spot
+ 	impls   map[*types.Func][]*types.Func // for a method of an interface, those that it can be
+@@ -798,8 +799,34 @@
+ 		if rs := v.call(e); len(rs) > 0 && rs[0] != nil {
+ 			return rs[:1]
+ 		}
++		if v.nothing(e) {
++			return nil
++		}
+ 	}
+-	return nil
++	return v.unfollowed(e)
++}
++
++// nothing says that a call gives a value without a function in it: `make`, `new` of a type, and a conversion of nil.
++func (v *values) nothing(c *ast.CallExpr) bool {
++	tv := v.info.Types[ast.Unparen(c.Fun)]
++	if tv.IsType() {
++		return len(c.Args) == 1 && !v.holds(v.typeOf(c.Args[0])) && v.info.Types[c.Args[0]].IsNil() || len(c.Args) == 1 && len(v.of(c.Args[0])) == 0
++	}
++	if id, ok := ast.Unparen(c.Fun).(*ast.Ident); ok && tv.IsBuiltin() {
++		return id.Name == "make" || id.Name == "new" && v.info.Types[c.Args[0]].IsType()
++	}
++	return false
++}
++
++// unfollowed is for an expression that holds a function and that nothing here knows. It is a hole, and never nothing.
++func (v *values) unfollowed(e ast.Expr) []*spot {
++	if v.unknown[e] == nil {
++		if v.unknown == nil {
++			v.unknown = map[ast.Expr]*spot{}
++		}
++		v.unknown[e] = single(&spot{unknown: fmt.Sprintf("%s has a function in a way that is not followed (%T)", v.r.at(e.Pos()), e)})
++	}
++	return []*spot{v.unknown[e]}
+ }
+ 
+ func (v *values) elem(l *ast.CompositeLit, key bool) types.Type {
+@@ -824,7 +851,11 @@
+ // receiver passes the value on which a method is called, if it is a function itself.
+ func (v *values) receiver(f *types.Func, e *ast.SelectorExpr) {
+ 	if recv := f.Origin().Signature().Recv(); recv != nil && v.holds(recv.Type()) && !types.IsInterface(recv.Type()) {
+-		v.flow(v.variable(recv), recv.Type(), e.X)
++		if v.holds(v.typeOf(e.X)) {
++			v.flow(v.variable(recv), recv.Type(), e.X)
++		} else { // the method is one of a type of functions that a struct embeds
++			v.add(v.variable(recv), v.unfollowed(e.X)[0], e.X.Pos())
++		}
+ 		if v.outer(f) {
+ 			v.run(e.X)
+ 		}
