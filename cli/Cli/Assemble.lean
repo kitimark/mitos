@@ -45,6 +45,17 @@ def slip (wires : List Wire) (listed : Std.HashSet String) (known : Std.HashSet 
   let named := [End.src, .dst].filterMap fun e => (lost e).head?.map fun k => s!"names {k} {l.near e}, which is not there"
   l.slip (fun e _ => (lost e).isEmpty) s!"{(row l).text} {" and ".intercalate named}"
 
+/-- The wires of each relation. -/
+def table (ws : List Wire) : HashMap String (List Wire) := ws.foldl (init := ∅) fun m w => m.insert w.rel (w :: m.getD w.rel [])
+
+/-- What a question can start at: both ends of each link, and what a reader listed, also if no link leads to it or from it. -/
+def spotsOf (known : HashSet (String × String)) (ws : List Wire) (ls : List Link) : List (String × String) :=
+  let byRel := table ws
+  let ends (l : Link) (w : Wire) := let (a, b) := if w.back then (l.dst, l.src) else (l.src, l.dst)
+    [(onePoint w.source, a), (onePoint w.target, b)]
+  (ls.foldl (fun s l => (byRel.getD l.rel []).foldl (fun s w => (ends l w).foldl (·.insert ·) s) s) known).toList.mergeSort
+    fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2
+
 /-- One reader that ran. -/
 structure Said where
   /-- The relations that it can report. -/
@@ -169,18 +180,9 @@ def ledger : Ledger where
   parts := G.all.flatMap (·.parts) ++ G.filled ++ G.apart ++ G.vouched ++ G.mine
   inGroup g n := G.founds.all (·.inside g n)
 
-/-- What a question can start at. What a reader listed is there, also if no link leads to it or from it. -/
-def spots (L : Ledger) : List (String × String) :=
-  let ends (l : Link) (w : Wire) := let (a, b) := if w.back then (l.dst, l.src) else (l.src, l.dst)
-    [(onePoint w.source, a), (onePoint w.target, b)]
-  let byRel := G.config.wires.foldl (init := (∅ : HashMap String (List Wire))) fun m w => m.insert w.rel (w :: m.getD w.rel [])
-  let spots := L.parts.foldl (init := G.known.2) fun s p => p.links.foldl (init := s) fun s l =>
-    (byRel.getD l.rel []).foldl (fun s w => (ends l w).foldl (·.insert ·) s) s
-  spots.toList.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && a.2 ≤ b.2
-
 def assemble : Wired :=
   let L := G.ledger
-  { config := G.config, graph := .of L, spots := G.spots L, spans := G.founds.flatMap (·.spans)
+  { config := G.config, graph := .of L, spots := spotsOf G.known.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
     failed := G.all.filterMap (·.failed), read := G.founds, files := G.files }
 
 end Gathered

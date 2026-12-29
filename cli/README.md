@@ -288,6 +288,9 @@ numbers, and the theorems are about what passes the check. If the check failed, 
 
 - [`Assemble`](Cli/Proofs/Assemble.lean): each link, hole and unit that a source gave is in the ledger (`kept_part`, `kept_unit`), and a relation
   that all sources left out opens the answer (`left_out`).
+- [`Names`](Cli/Proofs/Names.lean): both ends of each known link are among the names that a question can mean (`listed_assemble`), and if no hole is
+  left, a name that nobody listed has no link (`listed_of_link`).
+- [`Lead`](Cli/Proofs/Lead.lean): a `NO` of `mitos ask A --to B` is one in the code, also for each name that a pattern fits and nobody listed (`decide_no`).
 
 One part of the reader for Lean is proved as well: a registered name acts in a file as soon as the file gets to all that the name needs (`acts_of_needs` in
 [`Registered`](Cli/Registered/NeedsProofs.lean)). What a name needs, and what a file gets to at first, is read from the compiled files without a proof.
