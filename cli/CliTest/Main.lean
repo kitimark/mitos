@@ -4,6 +4,7 @@ module
 import Cli.Claims
 import CliTest.Kit
 import CliTest.Suite.Acme
+import CliTest.Suite.Before
 import CliTest.Suite.Callers
 import CliTest.Suite.Cheats
 import CliTest.Suite.Checks
@@ -54,10 +55,10 @@ It needs Lean, Git, Go, Node with npm, and Python with PyYAML. A tool that is mi
 namespace CliTest
 
 def suites : List Suite := [
-  Suite.acme, Suite.callers, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.first, Suite.get, Suite.goBroken,
-  Suite.grpc, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library, Suite.lines, Suite.names,
-  Suite.projects, Suite.reader, Suite.reads_, Suite.runs, Suite.scripts, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.typescript,
-  Suite.uses, Suite.values, Suite.written, Suite.yaml_]
+  Suite.acme, Suite.before, Suite.callers, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.first, Suite.get,
+  Suite.goBroken, Suite.grpc, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
+  Suite.lines, Suite.names, Suite.projects, Suite.reader, Suite.reads_, Suite.runs, Suite.scripts, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets,
+  Suite.typescript, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
 
 structure Options where
   names : List String := []
