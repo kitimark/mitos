@@ -46,17 +46,18 @@ import (
 type spot struct {
 	name string // none for a result and a local variable
 	// Only a function has these.
-	fn      *types.Func
-	expr    bool // written as T.Method, so that the first argument is the receiver
-	lit     *ast.FuncLit
-	sig     *types.Signature
-	unknown string // why nobody knows what it is
-	in      []from
-	out     []*spot
-	has     map[*spot]bool // the functions that it can be
-	calls   []*call
-	strange bool   // code that does not compile can call it
-	given   string // code outside of the repository, by its package or module, that can call it
+	fn        *types.Func
+	expr      bool // written as T.Method, so that the first argument is the receiver
+	lit       *ast.FuncLit
+	sig       *types.Signature
+	unknown   string // why nobody knows what it is
+	in        []from
+	out       []*spot
+	has       map[*spot]bool // the functions that it can be
+	calls     []*call
+	byLibrary bool   // a method that code outside of the repository can call
+	strange   bool   // code that does not compile can call it
+	given     string // code outside of the repository, by its package or module, that can call it
 }
 
 type from struct {
@@ -95,7 +96,8 @@ type values struct {
 	aligned map[[2]types.Type]bool
 	edges   map[[2]*spot]bool
 	broken  []*packages.Package // those that do not compile and matter here
-	todo    [][2]*spot          // a function that is news for a spot
+	lib     *library
+	todo    [][2]*spot // a function that is news for a spot
 	uses    []use
 	within  *ast.FuncLit // the innermost one around the place that is read now
 	around  []string     // the names of the functions around the place that is read now
@@ -811,6 +813,7 @@ func (v *values) flows(to *spot, t types.Type, vals []*spot, src types.Type, at 
 	if t == nil || src == nil {
 		return
 	}
+	v.lib.becomes(t, src, nil, at)
 	_, param := types.Unalias(t).(*types.TypeParam)
 	if types.IsInterface(t) && !param {
 		if !v.holds(src) {
@@ -947,7 +950,18 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 	}
 	if f != nil && v.outer(f) {
 		// What such code calls is not read. So the caller runs what it hands over, and so does what comes back.
-		for _, a := range c.Args {
+		for i, a := range c.Args {
+			if n := sig.Params().Len(); n > 0 {
+				t := sig.Params().At(min(i, n-1)).Type()
+				src := v.typeOf(a)
+				if l, ok := t.Underlying().(*types.Slice); ok && sig.Variadic() && i >= n-1 {
+					t = l.Elem()
+					if l, ok := src.Underlying().(*types.Slice); ok && c.Ellipsis.IsValid() {
+						src = l.Elem()
+					}
+				}
+				v.lib.becomes(t, src, f.Pkg(), a.Pos())
+			}
 			v.run(a)
 			for _, res := range k.results {
 				if res != nil {
@@ -1188,6 +1202,9 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 }
 
 func (v *values) into(o *types.Var, vals []*spot, src types.Type, at token.Pos) {
+	if o.IsField() && o.Pkg() != nil && !v.read[o.Pkg()] {
+		v.lib.becomes(o.Type(), src, o.Pkg(), at)
+	}
 	var s *spot
 	if v.holds(o.Type()) {
 		s = v.variable(o)
@@ -1387,6 +1404,9 @@ func (v *values) links() {
 	}
 	runs := map[string][]use{}
 	for _, u := range v.uses {
+		if u.s.byLibrary && types.IsInterface(receiverType(u.s.fn)) && !v.r.led[u.s.fn] && v.lost == nil {
+			continue
+		}
 		if !v.empty(u.s) {
 			for i, by := range u.by {
 				if i == 0 && runs[by] == nil {
@@ -1578,6 +1598,7 @@ func (v *values) lostHoles(from map[string]map[string]bool) {
 	if n := len(v.broken) - 1; n > 0 {
 		why = fmt.Sprintf("%s (and %d packages more)", why, n)
 	}
+	v.lib.lostHoles(why)
 	why += ". So a function that is kept somewhere can be missing"
 	kept := set{}
 	for _, s := range v.places() {
@@ -1653,6 +1674,7 @@ func (r *reader) functions() {
 			v.modules[p.Types] = p.Module.Path
 		}
 	}
+	v.lib = newLibrary(v)
 	r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
 		var sig *types.Signature
 		if f, ok := owner.(*types.Func); ok {
@@ -1669,12 +1691,18 @@ func (r *reader) functions() {
 				if d, ok := d.(*ast.GenDecl); ok && d.Tok == token.VAR {
 					for _, s := range d.Specs {
 						s := s.(*ast.ValueSpec)
+						v.info = p.TypesInfo
 						var lhs []ast.Expr
-						for _, n := range s.Names {
+						for i, n := range s.Names {
 							lhs = append(lhs, n)
+							v.around = []string{r.name(types.NewVar(n.Pos(), p.Types, n.Name, nil))}
+							if len(s.Values) == len(s.Names) {
+								v.assignment(lhs[i:], s.Values[i:i+1])
+							}
 						}
-						v.info, v.around = p.TypesInfo, nil
-						v.assignment(lhs, s.Values)
+						if len(s.Values) != len(s.Names) {
+							v.assignment(lhs, s.Values)
+						}
 					}
 				}
 			}

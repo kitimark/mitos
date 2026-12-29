@@ -93,6 +93,7 @@ type reader struct {
 	passes map[string]map[*service]bool
 	all    []*packages.Package // with those that are not read
 	lits   map[*ast.FuncLit]literal
+	led    map[*types.Func]bool  // methods of interfaces that some type here has
 	kept   map[*ast.FuncLit]bool // those whose uses are printed
 	count  map[string]int
 	stored map[string]bool // functions that are named and not called, in any module
@@ -970,7 +971,7 @@ func main() {
 		dir := path.Dir(m)
 		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
 			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: map[string]string{}, passes: map[string]map[*service]bool{},
-			lits: map[*ast.FuncLit]literal{}, kept: map[*ast.FuncLit]bool{}, count: map[string]int{}, stored: stored}
+			lits: map[*ast.FuncLit]literal{}, kept: map[*ast.FuncLit]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored}
 		if err := r.module(dir); err != nil {
 			for _, rel := range relations {
 				r.hole(rel, "", "", m+" could not be loaded: "+err.Error())

@@ -36,6 +36,7 @@ def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "sends", "serves"]
     source := [("main.go", include_str ".." / "readers" / "go" / "main.go"), ("code.go", include_str ".." / "readers" / "go" / "code.go"),
       ("services.go", include_str ".." / "readers" / "go" / "services.go"), ("values.go", include_str ".." / "readers" / "go" / "values.go"),
+      ("library.go", include_str ".." / "readers" / "go" / "library.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
     env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"])]
