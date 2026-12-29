@@ -30,10 +30,3 @@ public import Mitos.Core.Spec.Rules.Source
 public import Mitos.Core.Spec.Rules.Source.Theorems
 public import Mitos.Core.Spec.Rules.Source.Examples
 public import Mitos.Core.Spec.Rules.Version
-public import Mitos.Core.Spec.Modules
-public import Mitos.Core.Spec.Modules.Obligation
-public import Mitos.Core.Spec.Modules.Theorems
-public import Mitos.Core.Spec.Modules.Examples
-public import Mitos.Core.Snapshot.Record
-public import Mitos.Core.Snapshot.Check
-public import Mitos.Core.Snapshot.Scan

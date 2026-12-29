@@ -107,9 +107,7 @@ For new statements:
   `core/.lake/challenge/`, because the comparator needs `sorry` holes there, so no tracked file
   holds them. The mutant runner reads the obligations from that theorem, and a case's `breaks=`
   names constructors. The JSON codec has a set of its own: `Mitos.JsonText.Obligation`, the entry
-  `json` and the cases of `eval/mutants/cases-json/`. So have the
-  programs behind `mitos impact` and `mitos path`: `Mitos.Modules.Obligation`, `modules` and
-  `eval/mutants/cases-modules/`. A spec that declares another `Obligation` under `Mitos.Core` needs
+  `json` and the cases of `eval/mutants/cases-json/`. A spec that declares another `Obligation` under `Mitos.Core` needs
   an entry in `named` there, or a line in `pending` with the open issue that will add it.
   `mitos-gate core` fails without one.
 - **Impl PR** (large, machine-checked): `Mitos.Impl.*` and `Mitos.Proofs.*`, outside the spec
