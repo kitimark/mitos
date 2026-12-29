@@ -46,7 +46,7 @@ A group says who is in it in one or more of these ways. A name has to pass all t
 |---|---|
 | `under` | it starts with one of these folders and then `.` or `/`. An empty folder, `.` or one with a `/` at its end is an error |
 | `in` | its file is one of these |
-| `words` | its last part is one of these |
+| `words` | its last part is one of these. An empty list has nobody |
 | `registered` | it was listed with `"registered": true`. With `words`, one of the two is enough |
 | `loosely` | with `"loosely": true`, `words` are compared without case, `_` and `$`. An operation needs that: for `ListAPIKeys` one generator of clients writes `listAPIKeys`, another one `listApiKeys` |
 | `of` | it is in this other group too |
@@ -130,7 +130,7 @@ Print one for each place where a link can be that you did not print. These are t
 | A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known and to everything if not | `#eval` that makes a name from a text: a hole from the file |
 | A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl` |
-| A library that is missing | the module does not compile | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
+| A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
 | Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `@protobuf-ts`, `grpc-web`, connect-query or Connect 1 | – |
 | Code in a file that is not read | – | a bundle or a minified `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
 | The tool itself is missing | end with an error. Mitos makes it a hole in each relation | the same, such as no `node` | the same |
@@ -182,6 +182,14 @@ another function. A value of a package without types counts as code of that pack
 files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc` or `connectrpc` in small letters, the failure opens no answer: that code
 cannot lead to Go or come from it. `mitos doctor` says so, and how many files it read as JavaScript. Only a question about a name that is not found says that the reader failed. In the same case the reader prints no holes for
 `sends` and `serves`. A client that a private package hides, without one of the two words in a lock file, is not seen.
+
+**The one for Go** loads each module with the `go` of the user. If Go refuses one, or does not find a library, the reader loads it once more with a
+`go.mod` of its own, which needs no network and changes no file. It replaces each module with the folder that has it: one of the repository if a
+`replace` or a `go.work` says so, or the one in the cache of Go for exactly the version that the real `go.mod` writes down. So a missing `go.sum` or a version of Go that is
+not here loses no link. If an import is still not found, the module gets a hole in each relation. Its ends are what it can lead to: its own folder, the
+modules of the repository that its `go.mod` or its `go.work` replaces, uses or requires, and code from outside. Another module of the repository is not in
+it, also not through a library: Go would read a copy of that module, and its names start with its path and not with a folder. The holes have no ends if the
+`go.mod` cannot be read, or if an import is not found and the `go.work` or the imports of a file cannot be read. A version is what the `go.mod` says, also if a library that nobody can fetch would ask for a newer one.
 
 ## The test that every reader passes
 

@@ -21,6 +21,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"go/version"
 	"maps"
 	"os"
 	"os/exec"
@@ -33,6 +34,9 @@ import (
 	"strings"
 	"sync"
 
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/packages"
 )
@@ -61,7 +65,7 @@ type line struct {
 	Among     string   `json:"among,omitempty"`
 	Group     string   `json:"group,omitempty"`
 	Under     []string `json:"under,omitempty"`
-	Words     []string `json:"words,omitempty"`
+	Words     []string `json:"words,omitzero"` // an empty one has nobody
 }
 
 // storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.
@@ -87,7 +91,7 @@ type reader struct {
 	dynamic map[*types.Func]bool
 	bodies  map[*types.Func]body
 	broken  map[*packages.Package]*broken
-	modules map[string]string // the folder of each module in this repository
+	modules map[string][]string // the folders in this repository of each module, by its path
 	// each service that is read, and those that a function registers for its caller, by the name of the function
 	descs  map[types.Object]*service
 	passes map[string]map[*service]bool
@@ -222,12 +226,12 @@ func (r *reader) speaksGrpc(dir string) bool {
 
 // dependencies gives the folders in which Go keeps code that is not of the repository.
 func dependencies(root string) ([]string, error) {
-	out, err := exec.Command("go", "-C", root, "env", "GOROOT", "GOMODCACHE").Output()
+	out, err := goEnv(root, "GOROOT", "GOMODCACHE")
 	if err != nil {
 		return nil, err
 	}
 	var dirs []string
-	for _, d := range strings.Fields(string(out)) {
+	for _, d := range out[:2] {
 		if d, err := filepath.EvalSymlinks(d); err == nil {
 			dirs = append(dirs, d+string(filepath.Separator))
 		}
@@ -235,20 +239,27 @@ func dependencies(root string) ([]string, error) {
 	return dirs, nil
 }
 
-func (r *reader) module(dir string) error {
-	cfg := &packages.Config{Dir: filepath.Join(r.root, dir), Fset: r.fset, Mode: packages.LoadAllSyntax | packages.NeedModule, ParseFile: r.parse}
-	pkgs, err := packages.Load(cfg, "./...")
+// module reads one module. It stops before that if a package is not found and gives says that Go could find it.
+func (r *reader) module(dir string, with packages.Config, gives func(name string) bool) error {
+	with.Dir, with.Fset, with.Mode, with.ParseFile = filepath.Join(r.root, dir), r.fset, packages.LoadAllSyntax|packages.NeedModule, r.parse
+	pkgs, err := packages.Load(&with, "./...")
+	if err != nil {
+		return err
+	}
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		if missing(p) && err == nil && gives(p.PkgPath) {
+			err = fmt.Errorf("%s is not found", p.PkgPath)
+			if len(p.Errors) > 0 {
+				err = fmt.Errorf("%w: %s", err, p.Errors[0].Msg)
+			}
+		}
+	})
 	if err != nil {
 		return err
 	}
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		if missing(p) {
 			return
-		}
-		if m := p.Module; m != nil {
-			if rel, err := filepath.Rel(r.root, m.Dir); err == nil && !strings.HasPrefix(rel, "..") {
-				r.modules[m.Path] = filepath.ToSlash(rel)
-			}
 		}
 		r.all = append(r.all, p)
 		inside := false
@@ -610,9 +621,14 @@ func (r *reader) folder(p *packages.Package) []string {
 		return []string{d}
 	}
 	all := []string{p.PkgPath}
-	for m, d := range r.modules {
-		if missing(p) && strings.HasPrefix(p.PkgPath, m+"/") {
-			all = append(all, path.Join(d, strings.TrimPrefix(p.PkgPath, m+"/")))
+	for m, ds := range r.modules {
+		if sub, ok := strings.CutPrefix(p.PkgPath+"/", m+"/"); ok && missing(p) {
+			for _, d := range ds {
+				if d = path.Join(d, sub); d == "." {
+					d = path.Base(p.PkgPath)
+				}
+				all = append(all, d)
+			}
 		}
 	}
 	return all
@@ -626,7 +642,8 @@ func (r *reader) group(name string, under []string, words set) string {
 	}
 	l := line{Group: name}
 	if words != nil {
-		l.Words = slices.Sorted(maps.Keys(words))
+		l.Words = slices.AppendSeq([]string{}, maps.Keys(words))
+		slices.Sort(l.Words)
 	}
 	slices.Sort(under)
 	has := set{}
@@ -980,6 +997,516 @@ func last(name string) string {
 	return name[strings.LastIndexByte(name, '.')+1:]
 }
 
+// A module that Go does not load whole, such as one without its go.sum or with a requirement that nobody can fetch.
+//
+// Its code is there, and most of what it imports is too. So it is loaded once more, with a go.mod that is made here and
+// needs no network: each module that the real one leads to is replaced with the folder that has it, in this repository or
+// in the cache of Go. A module is only taken if the real go.mod says exactly which version it is. What Go then reads is
+// what it would read if the go.mod was repaired, and a package that does not compile has the holes from above.
+//
+// If an import is still not found, the code behind it can bring any two names together that the module can reach. Such
+// a hole has only this end: see reachable.
+
+// repository is what the go.mod files say, also of modules that Go does not load.
+type repository struct {
+	root, goroot, cache, version string
+	mods                         map[string]*modfile.File // by the folder from the root, and nil if it cannot be read
+	modules                      map[string][]string      // see reader
+	hosts                        set                      // where the paths of modules start, such as `github.com`
+}
+
+// anyVersion keeps a go.mod readable whose version is a branch or belongs to another path. Nobody has such a version, and
+// each other module that asks for one asks for a newer one.
+func anyVersion(name, v string) (string, error) {
+	_, major, _ := module.SplitPathVersion(name)
+	if semver.IsValid(v) && module.CheckPathMajor(v, major) == nil {
+		return v, nil
+	}
+	return cmp.Or(module.PathMajorPrefix(major), "v0") + ".0.0-0", nil
+}
+
+// goEnv asks Go for its settings. It does not take another version of Go for it, since the go.mod can ask for one that
+// is not there.
+func goEnv(dir string, names ...string) ([]string, error) {
+	cmd := exec.Command("go", append([]string{"-C", dir, "env"}, names...)...)
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	out, err := cmd.Output()
+	return strings.Split(string(out), "\n"), err
+}
+
+func readMod(file string) (*modfile.File, string) {
+	src, err := os.ReadFile(file)
+	if err != nil {
+		return nil, ""
+	}
+	f, err := modfile.Parse(file, src, anyVersion)
+	if err != nil || f.Module == nil {
+		return nil, modfile.ModulePath(src)
+	}
+	return f, f.Module.Mod.Path
+}
+
+func newRepository(root string, mods []string) (*repository, error) {
+	dirs, err := goEnv(root, "GOROOT", "GOMODCACHE", "GOVERSION")
+	if err != nil {
+		return nil, err
+	}
+	o := &repository{root: root, goroot: dirs[0], cache: dirs[1], version: dirs[2], mods: map[string]*modfile.File{}, modules: map[string][]string{}, hosts: set{}}
+	for _, m := range mods {
+		f, name := readMod(filepath.Join(root, m))
+		o.mods[path.Dir(m)] = f
+		if name != "" {
+			o.modules[name] = append(o.modules[name], path.Dir(m))
+			o.host(name)
+		}
+		if f != nil {
+			for _, q := range f.Require {
+				o.host(q.Mod.Path)
+			}
+			for _, q := range f.Replace {
+				o.host(q.Old.Path)
+			}
+		}
+		// It has the modules too that a go.mod of an old version does not list.
+		sums, _ := os.ReadFile(filepath.Join(root, path.Dir(m), "go.sum"))
+		for l := range strings.Lines(string(sums)) {
+			o.host(l)
+		}
+	}
+	return o, nil
+}
+
+func (o *repository) host(name string) {
+	if fs := strings.FieldsFunc(name, func(c rune) bool { return c == '/' || c == ' ' || c == '\n' }); len(fs) > 0 {
+		o.hosts[fs[0]] = true
+	}
+}
+
+// inside gives a folder from the root, if it is in this repository.
+func (o *repository) inside(dir string) (string, bool) {
+	rel, err := filepath.Rel(o.root, dir)
+	return filepath.ToSlash(rel), err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// repair is what is known about a module that Go does not load whole.
+type repair struct {
+	name    string            // empty if its go.mod cannot be read
+	version string            // of Go
+	folders map[string]string // where each module is that is surely the one that Go would take
+	near    set               // the folders of modules of this repository that it can lead to
+	known   bool              // near has all of them
+}
+
+// repair reads the go.mod of a module and the go.work that it is in.
+func (o *repository) repair(dir string) repair {
+	at := filepath.Join(o.root, dir)
+	p := repair{folders: map[string]string{}, near: set{dir: true}, known: true}
+	mod, name := readMod(filepath.Join(at, "go.mod"))
+	if mod == nil {
+		p.known = false
+		return p
+	}
+	p.name = name
+	lines, err := goEnv(at, "GOWORK", "GOFLAGS")
+	if err != nil || strings.Contains(lines[1], "-modfile") {
+		p.known = false
+		return p
+	}
+	if mod.Go != nil {
+		p.version = mod.Go.Version
+	}
+	type replace struct {
+		*modfile.Replace
+		from string // the folder of its file
+	}
+	mains, replaces := map[string]*modfile.File{at: mod}, []replace{}
+	vendored := []string{at}
+	if file := lines[0]; file != "" && file != "off" {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			p.known = false
+			return p
+		}
+		work, err := modfile.ParseWork(file, src, anyVersion)
+		if err != nil {
+			p.known = false
+			return p
+		}
+		in, uses := false, map[string]*modfile.File{}
+		for _, u := range work.Use {
+			d := filepath.FromSlash(u.Path)
+			if !filepath.IsAbs(d) {
+				d = filepath.Join(filepath.Dir(file), d)
+			}
+			in = in || d == at
+			uses[d], _ = readMod(filepath.Join(d, "go.mod"))
+			if rel, ok := o.inside(d); ok {
+				p.near[rel] = true
+			}
+		}
+		for _, q := range work.Replace {
+			replaces = append(replaces, replace{q, filepath.Dir(file)})
+		}
+		if in {
+			mains = uses
+			vendored = append(vendored, filepath.Dir(file))
+		} else {
+			replaces = nil // Go only takes this module without the go.work
+		}
+	}
+
+	// The version of each module. Go 1.17 is the first that writes down each one that is needed.
+	exact, needs, skip := true, map[string]string{}, map[module.Version]bool{}
+	double := set{} // paths with more than one folder
+	put := func(name, dir string) {
+		if d, ok := p.folders[name]; ok && d != dir {
+			double[name] = true
+		}
+		p.folders[name] = dir
+	}
+	for d, m := range mains {
+		if m == nil || m.Go == nil || version.Compare("go"+m.Go.Version, "go1.17") < 0 {
+			exact = false
+		}
+		if m == nil {
+			continue
+		}
+		if d != at {
+			put(m.Module.Mod.Path, d)
+		}
+		for _, q := range m.Require {
+			if v, ok := needs[q.Mod.Path]; !ok || semver.Compare(q.Mod.Version, v) > 0 {
+				needs[q.Mod.Path] = q.Mod.Version
+			}
+		}
+		for _, q := range m.Exclude {
+			skip[q.Mod] = true
+		}
+		for _, q := range m.Replace {
+			// A line of the go.work comes before this one.
+			if !slices.ContainsFunc(replaces, func(w replace) bool { return w.Old.Path == q.Old.Path && !slices.Contains(m.Replace, w.Replace) }) {
+				replaces = append(replaces, replace{q, d})
+			}
+		}
+	}
+	other := map[string]module.Version{} // what is replaced with a module that is not in a folder
+	for _, q := range replaces {
+		if q.New.Version == "" {
+			d := filepath.FromSlash(q.New.Path)
+			if !filepath.IsAbs(d) {
+				d = filepath.Join(q.from, d)
+			}
+			if rel, ok := o.inside(d); ok {
+				p.near[rel] = true
+				if !slices.Contains(o.modules[q.Old.Path], rel) {
+					o.modules[q.Old.Path] = append(o.modules[q.Old.Path], rel) // also if nothing is there
+				}
+			}
+			if q.Old.Version == "" || q.Old.Version == needs[q.Old.Path] {
+				put(q.Old.Path, d)
+			}
+		} else if q.Old.Version == "" || q.Old.Version == needs[q.Old.Path] {
+			other[q.Old.Path] = q.New
+		}
+	}
+	for name := range double {
+		delete(p.folders, name)
+	}
+
+	// A module whose go.mod asks for more than is written down shows that the versions are not the last word.
+	cached := map[string]string{}
+	for name, v := range needs {
+		if _, ok := p.folders[name]; ok || double[name] {
+			continue
+		}
+		m := module.Version{Path: name, Version: v}
+		if r, ok := other[name]; ok {
+			m = r
+		}
+		file, folder := o.cachedAt(m)
+		dep, _ := readMod(file)
+		if dep == nil {
+			continue // Nobody has fetched it. What is written down stays the best word.
+		}
+		for _, q := range dep.Require {
+			if have, ok := needs[q.Mod.Path]; ok && !skip[q.Mod] && semver.Compare(q.Mod.Version, have) > 0 {
+				exact = false
+			}
+		}
+		cached[name] = folder
+	}
+	for name, d := range p.folders {
+		if dep, _ := readMod(filepath.Join(d, "go.mod")); dep != nil {
+			for _, q := range dep.Require {
+				if have, ok := needs[q.Mod.Path]; ok && !skip[q.Mod] && p.folders[q.Mod.Path] == "" && semver.Compare(q.Mod.Version, have) > 0 {
+					exact = false
+				}
+			}
+		}
+		if s, err := os.Stat(d); err != nil || !s.IsDir() {
+			delete(p.folders, name)
+		}
+	}
+	if exact {
+		for name, d := range cached {
+			if s, err := os.Stat(d); err == nil && s.IsDir() {
+				p.folders[name] = d
+			}
+		}
+	}
+	for _, d := range vendored {
+		if _, err := os.Stat(filepath.Join(d, "vendor", "modules.txt")); err == nil {
+			// Go reads copies then, which have names of their own.
+			p.folders = map[string]string{}
+			if rel, ok := o.inside(filepath.Join(d, "vendor")); ok {
+				p.near[rel] = true
+			}
+		}
+	}
+	return p
+}
+
+// looks says whether Go looks for a package in a folder of this repository.
+func (p repair) looks(o *repository, name string) bool {
+	in := func(m string) bool { return m != "" && strings.HasPrefix(name+"/", m+"/") }
+	for m, d := range p.folders {
+		if _, ok := o.inside(d); ok && in(m) {
+			return true
+		}
+	}
+	return in(p.name)
+}
+
+// cachedAt gives the go.mod and the folder of a module in the cache of Go.
+func (o *repository) cachedAt(m module.Version) (file, dir string) {
+	name, err1 := module.EscapePath(m.Path)
+	v, err2 := module.EscapeVersion(m.Version)
+	if err1 != nil || err2 != nil {
+		return "", ""
+	}
+	return filepath.Join(o.cache, "cache", "download", name, "@v", v+".mod"), filepath.Join(o.cache, name+"@"+v)
+}
+
+// config loads a module with a go.mod that is made from what is known.
+func (o *repository) config(p repair, at string) packages.Config {
+	// It says that a folder of the cache has no other go.mod, and Go only lets it if this is not its cache.
+	env := append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local", "GOMODCACHE="+filepath.Join(o.goroot, "none"))
+	here := strings.Fields(o.version)[0]
+	lang := func(v string) string {
+		if v == "" {
+			return "1.16" // what Go takes
+		}
+		if version.Compare("go"+v, here) > 0 {
+			return strings.TrimPrefix(here, "go")
+		}
+		return v
+	}
+	files := map[string][]byte{}
+	top, main := lang(p.version), &strings.Builder{}
+	if p.version == "" {
+		top = lang(strings.TrimPrefix(version.Lang(here), "go"))
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.folders)) {
+		v := ""
+		if f, _ := readMod(filepath.Join(p.folders[name], "go.mod")); f != nil && f.Go != nil {
+			v = f.Go.Version
+		}
+		v = lang(v)
+		if version.Compare("go"+v, "go"+top) > 0 {
+			top = v
+		}
+		files[filepath.Join(p.folders[name], "go.mod")] = fmt.Appendf(nil, "module %s\ngo %s\n", modfile.AutoQuote(name), v)
+		_, major, _ := module.SplitPathVersion(name)
+		fmt.Fprintf(main, "require %s %s\nreplace %[1]s => %[3]s\n", modfile.AutoQuote(name), cmp.Or(module.PathMajorPrefix(major), "v0")+".0.0", modfile.AutoQuote(p.folders[name]))
+	}
+	files[filepath.Join(at, "go.mod")] = fmt.Appendf(nil, "module %s\ngo %s\n%s", modfile.AutoQuote(p.name), top, main)
+	return packages.Config{Env: env, BuildFlags: []string{"-mod=readonly"}, Overlay: files}
+}
+
+// reachable gives the start of each name that code of a module can lead to, or nil if that is not known.
+//
+// A name of this repository starts with a folder, and only a line `replace` or a go.work leads Go to a folder. That holds
+// for code from outside too: if it imports a module of this repository in another way, Go reads a copy from the cache,
+// and its names start with the path. A module that is only required counts as well, since the line can be what is missing.
+func (o *repository) reachable(p repair, imports []string) []string {
+	if !p.known {
+		return nil
+	}
+	near, todo := maps.Clone(p.near), slices.Sorted(maps.Keys(p.near))
+	add := func(name string) {
+		for _, d := range o.modules[name] {
+			if !near[d] {
+				near[d] = true
+				todo = append(todo, d)
+			}
+		}
+	}
+	for _, i := range imports {
+		for m := range o.modules {
+			if i == m || strings.HasPrefix(i, m+"/") {
+				add(m)
+			}
+		}
+	}
+	all := []string{"error", "any", "given"}
+	for len(todo) > 0 {
+		d := todo[0]
+		todo = todo[1:]
+		m, isModule := o.mods[d]
+		if isModule && m == nil {
+			return nil
+		}
+		if m != nil {
+			for _, q := range m.Require {
+				add(q.Mod.Path)
+			}
+		}
+		all = append(all, o.tops(d)...)
+	}
+	hosts := maps.Clone(o.hosts)
+	for _, i := range imports {
+		hosts[strings.Split(i, "/")[0]] = true
+	}
+	all = slices.AppendSeq(all, maps.Keys(hosts))
+	for _, d := range []string{"", "internal"} { // the standard library
+		es, err := os.ReadDir(filepath.Join(o.goroot, "src", d))
+		if err != nil {
+			return nil
+		}
+		for _, e := range es {
+			if e.IsDir() && !slices.Contains([]string{"internal", "cmd", "vendor", "testdata"}, e.Name()) {
+				all = append(all, path.Join(d, e.Name()))
+			}
+		}
+	}
+	return all
+}
+
+// tops gives the start of each name of a module, by its folder. A module inside of it is another one.
+func (o *repository) tops(dir string) []string {
+	at := filepath.Join(o.root, dir)
+	es, err := os.ReadDir(at)
+	if err != nil {
+		return []string{dir}
+	}
+	var all []string
+	for _, e := range es {
+		if _, other := o.mods[path.Join(dir, e.Name())]; e.IsDir() && !other {
+			all = append(all, path.Join(dir, e.Name()))
+		} else if dir != "." && strings.HasSuffix(e.Name(), ".go") {
+			return []string{dir}
+		}
+	}
+	if dir == "." {
+		for name, ds := range o.modules {
+			if slices.Contains(ds, dir) {
+				all = append(all, path.Base(name))
+			}
+		}
+	}
+	return all
+}
+
+// imports gives what the files of a module write as imports, also those that a build tag leaves out. It is false if one
+// of them cannot be parsed.
+func (o *repository) imports(dir string) ([]string, bool) {
+	all, known := set{}, true
+	at := filepath.Join(o.root, dir)
+	err := filepath.WalkDir(at, func(file string, e os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			rel, _ := o.inside(file)
+			if _, other := o.mods[rel]; file != at && (other || e.Name() == "testdata" || e.Name()[0] == '.' || e.Name()[0] == '_') {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		if err != nil {
+			known = false
+		}
+		if f != nil {
+			for _, i := range f.Imports {
+				if name, err := strconv.Unquote(i.Path.Value); err == nil {
+					all[name] = true
+				}
+			}
+		}
+		return nil
+	})
+	return slices.Sorted(maps.Keys(all)), known && err == nil
+}
+
+// unloaded reads a module that Go does not load whole. It says where links can be missing, if some can.
+func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
+	imports, known := o.imports(dir)
+	p.known = p.known && known
+	near := o.reachable(p, imports)
+	gone := "" // what is still not found
+	if p.name != "" {
+		if err := r.module(dir, o.config(p, filepath.Join(r.root, dir)), func(string) bool { return false }); err == nil {
+			for q := range r.broken {
+				if missing(q) && (gone == "" || q.PkgPath < gone) {
+					gone = q.PkgPath
+				}
+			}
+			if gone == "" {
+				r.bound(near)
+				return
+			}
+			if !strings.Contains(why, gone+" is not found") {
+				why += ". So " + gone + " is not found"
+			}
+		}
+	}
+	r.lines = slices.DeleteFunc(r.lines, func(l line) bool { return l.Hole != "" || l.Group != "" })
+	for _, rel := range relations {
+		r.hole(rel, "", "", why)
+	}
+	for _, w := range r.wants {
+		r.lostCall(w, why)
+	}
+	r.bound(near)
+}
+
+// bound keeps the holes of a module inside of what it can lead to. A link that its code brings about is between two such
+// names, but an operation is no name of code, and a group with that end stays as it is.
+func (r *reader) bound(near []string) {
+	if near == nil {
+		return
+	}
+	operations, used := set{}, false
+	for _, l := range r.lines {
+		if l.Rel == "sends" || l.Rel == "serves" {
+			operations[l.Among] = true
+		}
+	}
+	all := "what " + r.unit + " can lead to"
+	for i := range r.lines {
+		l := &r.lines[i]
+		if l.Group != "" && l.Under == nil && !operations[l.Group] {
+			l.Under = near
+		}
+		if l.Hole == "" || l.Call {
+			continue
+		}
+		if l.From == "" && l.FromAmong == "" {
+			l.FromAmong, used = all, true
+		}
+		if l.To == "" && l.Among == "" && l.Rel != "sends" && l.Rel != "serves" {
+			l.Among, used = all, true
+		}
+	}
+	if used {
+		r.group(all, near, nil)
+	}
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: go run . <root of the repository> [<function>...]")
@@ -1013,22 +1540,25 @@ func main() {
 		}
 	}
 	stored, plain, narrow := map[string]bool{}, map[string]string{}, false
-	for _, m := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-		if m == "" || strings.Contains("/"+m, "/testdata/") {
-			continue
-		}
+	mods := slices.DeleteFunc(strings.Split(string(out), "\x00"), func(m string) bool {
+		_, err := os.Stat(filepath.Join(root, m)) // Git lists one too that was deleted and not yet committed
+		return m == "" || strings.Contains("/"+m, "/testdata/") || os.IsNotExist(err)
+	})
+	repo, err := newRepository(root, mods)
+	if err != nil {
+		panic(err)
+	}
+	for _, m := range mods {
 		dir := path.Dir(m)
 		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
-			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: map[string]string{}, passes: map[string]map[*service]bool{},
+			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
 			lits: map[*ast.FuncLit]literal{}, kept: map[*ast.FuncLit]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, sent: map[ast.Node][]line{}}
-		if err := r.module(dir); err != nil {
-			why := m + " could not be loaded: " + err.Error()
-			for _, rel := range relations {
-				r.hole(rel, "", "", why)
-			}
-			for _, w := range r.wants {
-				r.lostCall(w, why)
-			}
+		repair := sync.OnceValue(func() repair { return repo.repair(dir) })
+		// Without a go.sum, or outside of the go.work around it, Go gives no error for the module. A package that is not
+		// in a folder where Go looks for it is another case, since nothing can find that one.
+		if err := r.module(dir, packages.Config{}, func(name string) bool { return !repair().looks(repo, name) }); err != nil {
+			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
+			r.unloaded(repo, repair(), dir, m+" could not be loaded: "+strings.TrimSpace(why))
 		}
 		for f := range r.bodies {
 			if f.Signature().Recv() == nil {
