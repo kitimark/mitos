@@ -25,6 +25,35 @@ def strs? (k : Lean.Name) : Option (List String) := match t.find? k with
 def tables (k : Lean.Name) : List Table := match t.find? k with
   | some (.array _ xs) => xs.toList.filterMap fun | .table _ s => some s | _ => none
   | _ => []
+
+variable (k : Lean.Name)
+
+/-! The same, with an error for a value of another kind. One that is dropped without a word can hide a check. -/
+
+def strictText? : Except String (Option String) := match t.find? k with
+  | none => pure none
+  | some (.string _ s) => pure (some s)
+  | some _ => throw s!"`{k}` has to be a text in quotes"
+
+def strictFlag (default : Bool) : Except String Bool := match t.find? k with
+  | none => pure default
+  | some (.boolean _ b) => pure b
+  | some _ => throw s!"`{k}` has to be true or false, without quotes"
+
+def strictTexts? : Except String (Option (List String)) := match t.find? k with
+  | none => pure none
+  | some (.string _ s) => pure (some [s])
+  | some (.array _ xs) => some <$> xs.toList.mapM fun
+    | .string _ s => pure s
+    | _ => throw s!"each value of `{k}` has to be a text in quotes"
+  | some _ => throw s!"`{k}` has to be a list of texts"
+
+def strictTables : Except String (List Table) := match t.find? k with
+  | none => pure []
+  | some (.array _ xs) => xs.toList.mapM fun
+    | .table _ s => pure s
+    | _ => throw s!"each value of `{k}` has to be a table"
+  | some _ => throw s!"`{k}` has to be a list of tables, as in [[{k}]]"
 end Read
 
 def parseToml (name text : String) : IO (Except String Table) := do
