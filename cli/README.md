@@ -288,6 +288,7 @@ And of `mitos checks` and `mitos run`, on the functions that they run:
 |---|---|
 | [`Kept`](Cli/Kept.lean) | A build is left out only if one that is run says as much (`Reply.plan_covers`). In a `COMPLETE` answer each check that a change can reach is run or has such a stand-in (`reply_all`), if the ledger has all links. Who uses what changed never takes a check away (`reply_uses`) |
 | [`Built`](Cli/Built.lean) | A build has each file that one of its targets names, also through others, or the answer is open (`buildOf_roots`). Each package that is required by path is looked at (`closure_all`) |
+| [`Accounted`](Cli/Accounted.lean) | What the readers found gets into the ledger, or an answer is open (`Read.accounted`). `Read.Honest` says what the readers have to get right. An import counts for each file that it can mean (`resolver_near`) |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
 numbers, and the theorems are about what passes the check. If the check failed, `mitos` would stop with an error.
@@ -303,7 +304,10 @@ that each command runs, from the lines of the readers to the list that is printe
 - `uses_complete`: a `COMPLETE` answer of `mitos uses` has each use from the folder, if the readers told the truth about places too.
 - `left_out_opens`: a relation that a reader can report and does not say it read opens an answer.
 
-`mitos rules` and `mitos checks` have no such theorem. [`Cli/Proofs/`](Cli/Proofs) has the steps:
+`mitos rules` has no such theorem. What is proved of `mitos checks` is in the table above: `Accounted`
+and `Kept` together lead from what was read to what is run.
+
+[`Cli/Proofs/`](Cli/Proofs) has the steps of the theorems in `Claims`:
 
 - [`Found`](Cli/Proofs/Found.lean): each line that a reader prints is a fact of what it found (`parse_lines`), none is lost (`keeps`), and lines that
   tell the truth give parts that do (`part_true`). What an extension writes is read back as what it was (`lines_read_back`).
