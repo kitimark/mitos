@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -62,6 +63,7 @@ func (r *reader) service(p *packages.Package, l *ast.CompositeLit) *service {
 		r.hole("serves", "", "", r.at(l.Pos())+" describes a service whose name is computed")
 		return s
 	}
+	ofService := func() string { return r.group("operations of "+name+" in "+r.unit, []string{name}, nil) }
 	if pt, ok := p.TypesInfo.TypeOf(fs["HandlerType"]).(*types.Pointer); ok {
 		s.handler, _ = pt.Elem().Underlying().(*types.Interface)
 	}
@@ -73,13 +75,13 @@ func (r *reader) service(p *packages.Package, l *ast.CompositeLit) *service {
 		for _, e := range ml.Elts {
 			el, ok := e.(*ast.CompositeLit)
 			if !ok {
-				r.hole("serves", "", "", r.at(e.Pos())+" describes an operation in a way that is not read")
+				r.emit(line{Rel: "serves", Among: ofService(), Hole: r.at(e.Pos()) + " describes an operation in a way that is not read"})
 				continue
 			}
 			mf := fields(el)
 			m, ok := text(p.TypesInfo, mf[key])
 			if !ok {
-				r.hole("serves", "", "", r.at(e.Pos())+" describes an operation whose name is computed")
+				r.emit(line{Rel: "serves", Among: ofService(), Hole: r.at(e.Pos()) + " describes an operation whose name is computed"})
 				continue
 			}
 			op := name + "/" + m
@@ -153,6 +155,14 @@ func (r *reader) registrations(all map[types.Object]*service) {
 		r.register(s, g.t, r.at(arg.Pos()))
 		return true
 	}
+	defer func() {
+		for k, ss := range passes {
+			if r.passes[k.f.Name()] == nil {
+				r.passes[k.f.Name()] = map[*service]bool{}
+			}
+			maps.Copy(r.passes[k.f.Name()], ss)
+		}
+	}()
 	for news := true; news; {
 		news = false
 		r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
@@ -202,8 +212,8 @@ func (r *reader) registrations(all map[types.Object]*service) {
 				}
 				for i := range f.Signature().Params().Len() {
 					for s := range passes[param{f.Origin(), i}] {
-						for op := range s.ops {
-							r.hole("serves", "", op, r.at(x.Pos())+" passes "+f.Name()+" on, so what it registers is not read")
+						for op, m := range s.ops {
+							r.holeFromMethod(op, m, r.at(x.Pos())+" passes "+f.Name()+" on, so what it registers is not read")
 						}
 					}
 				}
@@ -248,6 +258,15 @@ func (r *reader) register(s *service, t types.Type, at string) {
 				continue
 			}
 		}
-		r.hole("serves", "", op, at+" registers a value whose method for "+op+" is not found")
+		r.holeFromMethod(op, m, at+" registers a value whose method for "+op+" is not found")
 	}
+}
+
+// holeFromMethod says that it is not known which method serves op. It has the name of m, the method of the interface.
+func (r *reader) holeFromMethod(op string, m *types.Func, why string) {
+	from := ""
+	if m != nil {
+		from = r.group("methods named "+m.Name()+" in "+r.unit, nil, set{m.Name(): true})
+	}
+	r.emit(line{Rel: "serves", FromAmong: from, To: op, Hole: why})
 }
