@@ -35,6 +35,22 @@ def runs : Suite where
       let r ← p.run ["run", "bash same.sh"]; r.code? 1; r.silent "PASSED"
       expectEq "the real index is as it was" (← p.git #["diff", "--name-only"]) "same.sh\n"
       expectEq "nothing is left next to it" ((← (p.dir / ".git").readDir).toList.map (·.fileName) |>.filter (·.startsWith "index")) ["index"]
+    case_ p "no copy of a file stays in the repository" do
+      let has (dir hash : String) := return (← exec (p.dir / dir) "git" #["cat-file", "-e", hash.trimAscii.copy]).code == 0
+      p.write "private.txt" "a secret of its own\n"
+      let hash ← p.git #["hash-object", "private.txt"]
+      (← p.run ["run", "true"]).code? 0
+      expect "of a new file" (!(← has "." hash))
+      (← p.run ["run", "true"]).says ["(before, on these files"]
+      p.remove "private.txt"
+      -- A linked worktree of a clone that has the objects of another repository.
+      let (clone, tree) := (s!"{p.dir}/.git/clone", s!"{p.dir}/.git/tree: \"a\"")
+      discard <| must p.dir "git" #["clone", "-q", "--shared", p.dir.toString, clone]
+      discard <| must clone "git" #["worktree", "add", "-q", "--detach", tree]
+      IO.FS.writeFile (tree ++ "/private.txt") "a secret of its own\n"
+      (← exec tree p.mitos.toString #["run", "true"]).code? 0 "in a worktree"
+      expect "of a new file in a worktree" (!(← has ".git/clone" hash))
+      IO.FS.removeDirAll tree; IO.FS.removeDirAll clone
     case_ p "a command of two lines is no pass of the first one" do
       (← p.run ["run", "./bad.sh\ntrue"]).code? 0
       let r ← p.run ["run", "./bad.sh"]; r.code? 1; r.silent "PASSED"
