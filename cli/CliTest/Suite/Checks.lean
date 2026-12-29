@@ -145,6 +145,12 @@ private def table (p : Project) : CheckM Unit := do
     let j ← p.answer 0 ["checks", "data/x.txt"]
     expectEq "a file that it reads" (← runs j) ["./cases.sh"]
     expectEq "read, not compiled" (← texts (← check j "./cases.sh") "direct") ["data/x.txt"]
+  p.case "a row with more than one command of Lake" do
+    p.write "mitos.toml" "[[check]]\nrun = \"lake --dir a build --wfail && lake --dir b test\"\n"
+    let j ← p.answer 0 ["checks", "b/Test.lean", "b/lakefile.toml"]
+    expectEq "the second one builds and reads" ((← texts (← check j "lake --dir a build --wfail && lake --dir b test") "direct").mergeSort) ["b/Test.lean", "b/lakefile.toml"]
+    p.append "mitos.toml" "package = \"c\"\ntargets = [\"@default\"]\n"
+    expectEq "also next to a package that the table names" (← runs (← p.answer 0 ["checks", "b/Test.lean"])).length 1
   p.case "a new CI command" do
     p.append ".github/workflows/ci.yml" "      - run: lake --dir a exe other\n"
     openFor (← p.answer 3 ["checks", "a/A.lean"]) "ci.yml:6 runs `lake --dir a exe other`"
