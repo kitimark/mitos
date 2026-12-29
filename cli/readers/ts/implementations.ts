@@ -87,12 +87,28 @@ export function implementations(p: Program): void {
       }
     }
   }
+  const lines = new Map<ts.Type, Set<ts.Symbol>>();
+  const above = (t: ts.Type): Set<ts.Symbol> => {
+    let l = lines.get(t);
+    if (!l) lines.set(t, (l = lineage(p, t)));
+    return l;
+  };
+  /** Whether both come from one class, and `other` does not extend `own`. */
+  const isBeside = (other: ts.Type, own: ts.Type): boolean => !above(other).has(own.symbol) && [...above(own)].some((c) => above(other).has(c));
   for (const [name, all] of held) {
     for (const s of seen.get(name) ?? []) {
       for (const h of all) {
         if (h.in.node === s.shape.node || !fits(checker, h, s, name)) continue;
+        // The code of `Own.get` is not that of `Base.get`, which it replaces, and not that of another class below `Base`. But to the type
+        // checker a `Base` can stand where an `Own` is asked for, so who calls `get` of an `Own` can run each of them. A field with
+        // `declare` replaces nothing.
+        if ("shape" in h.in && !(ts.getCombinedModifierFlags(s.member) & ts.ModifierFlags.Ambient) && p.names.hasOwn(s.member) && p.names.hasOwn(h.member) && isBeside(h.in.shape.type, s.shape.type)) {
+          for (const a of p.names.of(s.member)) for (const b of p.names.of(h.member)) setOf(p.out.beside, a).add(b);
+          for (const b of p.names.of(h.member)) p.out.taken.add(b);
+          continue;
+        }
         const to = h.to();
-        p.canBe(s.member, to, h.member);
+        p.canBe(s.member, to, h.member, true);
         for (const b of to) if (p.names.of(s.member).some((a) => a !== b)) p.out.taken.add(b);
       }
     }
@@ -106,6 +122,19 @@ export function implementations(p: Program): void {
       }
     }
   }
+}
+
+/** The classes that a class extends, and itself. */
+function lineage(p: Program, t: ts.Type, all = new Set<ts.Symbol>()): Set<ts.Symbol> {
+  if (t.isIntersection()) {
+    for (const x of t.types) lineage(p, x, all);
+    return all;
+  }
+  const c = (t as ts.TypeReference).target ?? t;
+  if (!c.isClassOrInterface() || all.has(c.symbol)) return all;
+  if (c.symbol.flags & ts.SymbolFlags.Class) all.add(c.symbol);
+  for (const b of p.checker.getBaseTypes(c)) lineage(p, b, all);
+  return all;
 }
 
 /** Before there were classes, `inherits(Dog, Animal)` or `Dog.prototype = Object.create(Animal.prototype)` said this. */

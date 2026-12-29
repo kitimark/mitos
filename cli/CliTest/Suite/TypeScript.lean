@@ -341,6 +341,36 @@ export function byInterface(i: I) { i.m(b); }\n")]
       reaches (← q.answer 3 ["ask", "v.one"]) "code:v.a"
       openFor (← q.answer 3 ["ask", "C.m"]) "v.ts:6 has the parameter f, and nobody knows all that its function gets"
       reaches (← q.answer 3 ["ask", "v.byInterface"]) "code:v.b"
+    p.case "a method that replaces the one of its base class" do
+      let q ← c.project "override" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("a.ts", "export function secret() { return 1 }
+export class Base { cmp() { return secret() } }
+export class Own extends Base { override cmp() { return 2 } }
+export class Low extends Own { override cmp() { return 3 } }
+export class Sup extends Base { override cmp() { return super.cmp() } }
+export function viaBase(b: Base) { return b.cmp() }
+export function viaOwn(o: Own) { return o.cmp() }
+export abstract class Shape { abstract area(): number }
+export class Box extends Shape { area() { return 4 } }
+export function viaShape(s: Shape) { return s.area() }\n"),
+        ("mixed.ts", "import { Base, Own } from \"./a\";
+export function start() { return [new Base()].map((o: Own) => o.cmp()) }
+export class Field extends Base { override cmp() { return 5 } }
+export function own() { return new Field().cmp() }
+export function put() { return 6 }
+export function fill(b: Base) { b.cmp = put }
+export const kept = { f: (o: Own) => o.cmp };\n")]
+      for n in ["Own.cmp", "Low.cmp", "Field.cmp", "mixed.own"] do (← q.run ["ask", n, "--to", "a.secret"]).says ["NO"]
+      -- To the type checker a `Base` can stand where an `Own` is asked for, so who calls an `Own` can come to `Base.cmp`.
+      for n in ["Sup.cmp", "a.viaBase", "a.viaOwn", "mixed.start"] do (← q.run ["ask", n, "--to", "a.secret"]).says ["YES"]
+      let j ← q.answer 0 ["ask", "a.viaBase"]
+      for n in ["a.Base", "a.Own", "a.Low", "a.Sup"] do reaches j s!"code:{n}.cmp"
+      reaches (← q.answer 0 ["ask", "mixed.own"]) "code:mixed.put"
+      reaches (← q.answer 0 ["ask", "a.viaShape"]) "code:a.Box.area"
+      -- All of them have to change with one signature.
+      let j ← q.answer 0 ["uses", "Own.cmp"]
+      expect "the base method has the same signature" ((← (← items j "same_signature").mapM (text · "name")).contains "a.Base.cmp") j.compress
     p.case "what nobody can know about such a function" do
       let q ← c.project "unknown" [("mitos.toml", "use = [\"grpc\"]\n"),
         ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),

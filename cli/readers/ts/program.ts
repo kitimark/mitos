@@ -65,8 +65,9 @@ export class Program {
     return `${file}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`;
   }
 
-  link(from: Owner, rel: Relation, to: string | Owner, node: ts.Node): void {
-    for (const f of from) for (const t of typeof to === "string" ? [to] : to) if (f !== t) this.out.link(rel, f, t, this.at(node));
+  /** `exact` says that the value is known, and not only its type. */
+  link(from: Owner, rel: Relation, to: string | Owner, node: ts.Node, exact = false): void {
+    for (const f of from) for (const t of typeof to === "string" ? [to] : to) if (f !== t) this.out.link(rel, f, t, this.at(node), exact);
   }
 
   hole(from: Owner, rel: Relation, why: string, end?: End): void {
@@ -190,6 +191,7 @@ export class Program {
 
   /** The code names what is declared here. */
   use(from: Owner, d: ts.Declaration, node: ts.Node): void {
+    const exact = isExact(node);
     const b = this.unnamed(d);
     if (b && this.reading) {
       if (!within(b, this.reading)) this.link(from, "uses", this.value(b), node);
@@ -197,7 +199,7 @@ export class Program {
       if (!ts.isFunctionDeclaration(d) && !ts.isClassLike(d)) for (const to of this.around(d)) this.link(from, "uses", to, node);
       return;
     }
-    for (const to of this.names.of(d)) this.link(from, "uses", to, node);
+    for (const to of this.names.of(d)) this.link(from, "uses", to, node, exact);
     const name = b && this.names.value(b);
     if (name !== undefined) this.out.whenMade(name, () => this.link(from, "uses", name, node));
   }
@@ -291,11 +293,11 @@ export class Program {
   }
 
   /** What is put here can be one of these. */
-  canBe(place: ts.Node, values: Owner, node: ts.Node): void {
-    for (const to of values) this.link(this.names.of(place), "can-be", to, node);
+  canBe(place: ts.Node, values: Owner, node: ts.Node, exact = false): void {
+    for (const to of values) this.link(this.names.of(place), "can-be", to, node, exact);
     const b = this.unnamed(place);
     const name = b && this.names.value(b);
-    if (name !== undefined) this.out.whenMade(name, () => { for (const to of values) this.link([name], "can-be", to, node); });
+    if (name !== undefined) this.out.whenMade(name, () => { for (const to of values) this.link([name], "can-be", to, node, exact); });
   }
 
   /** The functions that an expression can be. If that is not plain, it is a value of its own. */
@@ -565,6 +567,16 @@ function rootOf(d: ts.Node): ts.Node {
 /** The type `Function` says that it can be called, and not how. */
 export const isFunctionType = (t: ts.Type): boolean =>
   t.symbol?.name === "Function" && (t.symbol.flags & ts.SymbolFlags.Interface) !== 0 && (t.symbol.declarations?.every((d) => /\/lib\.[\w.]*d\.ts$/.test(d.getSourceFile().fileName)) ?? false);
+
+/** `super.get`, `new Own().get`, and `this.get` in a class: the value is known, or it is a class below this one. */
+function isExact(name: ts.Node): boolean {
+  const e = ts.isPropertyAccessExpression(name.parent) && name.parent.name === name ? bare(name.parent.expression) : undefined;
+  if (e?.kind === ts.SyntaxKind.SuperKeyword || (e && ts.isNewExpression(e))) return true;
+  if (e?.kind !== ts.SyntaxKind.ThisKeyword) return false;
+  let up: ts.Node = e;
+  while (!ts.isSourceFile(up) && (!ts.isFunctionLike(up) || ts.isArrowFunction(up)) && !ts.isPropertyDeclaration(up)) up = up.parent;
+  return ts.isClassLike(up.parent) && !(ts.isFunctionLike(up) && up.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === "this"));
+}
 
 /** The function that a variable is in, or the file. */
 function scopeOf(d: ts.Node): ts.Node {
