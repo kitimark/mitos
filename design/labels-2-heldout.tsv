@@ -1,0 +1,28 @@
+id	class	proof	type	premise	reason
+H1	CLAIM	law	invites	premise	Name in a hand link was accepted as existing without any lookup
+H2	SILENT	law	invites	premise	Scanner held the line that starts a script, recognised no lake command, returned an empty list
+H3	CLAIM	world	no	premise	Printed proved from the proof's presence; which code runs was never established
+H4	IDENTITY	law	invites	outside	Different mains of different programs share one bare name as key
+H5	IDENTITY	world	no	outside	Shared helper is mapped by its name prefix to the first declaration, so both are one
+H6	IDENTITY	world	no	outside	Different modules called Main in different packages are one module name
+H7	IDENTITY	world	no	outside	Two concurrent calls have the same temporary file name
+H8	SILENT	law	invites	outside	Failed reader yields no names; lookup treats that as name does not exist
+H9	SILENT	law	invites	premise	Call node without static callee was in hand and gave neither link nor hole
+H10	UNKNOWN	world	no	premise	Rule missing that libraries call methods of values they get; nothing was left over
+H11	SILENT	law	invites	premise	Reader knew the package was broken yet printed no lost-call line, same as no calls
+H12	UNKNOWN	world	no	premise	Rule that JavaScript projects need no tsconfig.json was missing; files never looked at
+H13	UNKNOWN	world	no	premise	Rule missing that an attribute makes a copy that depends on the original
+H14	CLAIM	world	no	outside	One build accepted for another because roots match; strictness options never compared
+H15	CLAIM	law	invites	outside	PASSED is vouched for from zero checks run
+H16	SILENT	law	invites	outside	Option tokens and program arguments were in hand and filtered out without any mark
+H17	IDENTITY	world	no	premise	Kept function literal and its enclosing declaration have the same name as start of sends
+H18	PLAIN	core	no	outside	Decoder requires args although the protocol allows its absence; fails loudly as OPEN
+H19	CLAIM	world	no	outside	Any text with the word grpc is accepted as evidence of gRPC use
+H20	IDENTITY	law	yes	outside	Package util and Go folder util have the same untagged string as group prefix
+H21	IDENTITY	world	no	outside	All calls of run share one parameter state, so callers are not told apart
+H22	UNKNOWN	world	no	outside	Rule missing that NewStream reads only stream flags and never calls the handler
+H23	UNKNOWN	world	no	premise	Rule missing that Lean unfolds coercions and instances; compiled files show no trace
+H24	CLAIM	core	no	outside	Vouches holds for all names matching the pattern, having checked only listed names
+H25	PLAIN	no	invites	outside	Hole is needlessly wide; go.mod and imports could have bounded it
+H26	UNKNOWN	no	no	outside	Data flow through the Raft log is not looked at; no call shows it
+H27	CLAIM	no	no	premise	Handwritten reads row is believed as complete without anything established

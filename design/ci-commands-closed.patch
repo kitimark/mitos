@@ -1,0 +1,37 @@
+--- a/cli/Cli/Scripts.lean
++++ b/cli/Cli/Scripts.lean
+@@ -456,6 +456,25 @@
+     else if ["bash", "sh", "eval", "source", ".", "python3", "lake"].contains w && !(w == "python3" && given) && args.head?.any loose then show_
+     else none
+ 
++/-- Programs that check nothing by themselves. -/
++private def harmless : List String := ["[", "[[", "test", "echo", "printf", "exit", "return", "set", "shopt", "local", "export", "readonly", "declare", "unset", "shift", "trap", "wait", "read", "mapfile",
++  "true", "false", ":", "::", "break", "continue", "for", "case", "in", "cd", "pushd", "popd", "pwd", "git", "gh", "curl", "wget", "jq", "grep", "sed", "awk", "tr", "cut", "sort", "uniq", "wc", "head", "tail", "tee", "cat", "paste", "comm", "diff", "cmp",
++  "find", "ls", "stat", "du", "df", "mkdir", "mktemp", "rm", "rmdir", "mv", "cp", "ln", "touch", "chmod", "install", "dirname", "basename", "realpath", "tar", "unzip", "zip", "gzip", "date", "sleep", "seq", "uname", "nproc", "free", "ps", "kill",
++  "sha256sum", "shasum", "cksum", "od", "hexdump", "file", "ldd", "strip", "which", "type", "hash", "getopts", "elan", "apt-get", "dpkg", "dpkg-query", "sysctl", "swapon", "openssl", "fallocate", "base64", "tac", "rev", "expr", "let"]
++
++/-- The names of the functions that a script defines. -/
++private def functionsOf (text : String) : List String := (scriptLines text).filterMap fun (_, l) => match l.splitOn "()" with
++  | n :: _ :: _ => some n.trimAscii.copy | _ => none
++
++/-- A command whose program nobody here knows. It could be a check. -/
++private def strangeHead (fs : Files) (file : String) (functions : List String) (c : ShellCommand) : Option String := do
++  let w ← c.words.head?
++  let script := (pathsIn w).any fun (p, part) => (fs.find file p part).any scriptFile
++  if harmless.contains w || functions.contains w || script || w == "lake" || (w.splitOn ".lake/build/bin/").length > 1 then none else
++  let given := ["bash", "sh", "python3", "python", "source", "."].contains w && (c.words.tail.find? (!·.startsWith "-")).any fun a =>
++    (pathsIn a).any fun (p, part) => (fs.find file p part).any scriptFile
++  if given then none else some (((" ".intercalate c.words).splitOn "\n").headD "")
++
+ /-- The same for a command that runs in the folder `dir`. -/
+ private def Files.from_ (fs : Files) (dir file path : String) (part : Bool) : Option String :=
+   if dir != "" && !part && !path.startsWith "/" && fs.all.contains (join dir path) then some (join dir path) else fs.find file path part
+@@ -493,7 +512,7 @@
+     if !file.endsWith ".py" then
+       let vars := ofLake text
+       for c in shell text do
+-        if let some t := hidden fs file vars c then out := { out with unread := out.unread ++ [(⟨file, c.line + offset⟩, t)] }
++        if let some t := (hidden fs file vars c).or (strangeHead fs file (functionsOf text) c) then out := { out with unread := out.unread ++ [(⟨file, c.line + offset⟩, t)] }
+     else
+       for (n, l) in scriptLines text do
+         if ["\"lake\"", "'lake'"].any fun q => (l.splitOn q).length > 1 then

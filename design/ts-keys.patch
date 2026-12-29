@@ -1,0 +1,43 @@
+--- a/cli/readers/ts/out.ts
++++ b/cli/readers/ts/out.ts
+@@ -16,6 +16,9 @@
+ 
+ const valueGroup = "functions that are used as values";
+ 
++/** Two lists never give one text: a word with another sign in it, such as a space, makes a list of JSON. */
++const spell = (words: readonly string[], between: string): string => (words.every((w) => /^[\w$]+$/.test(w)) ? words.join(between) : JSON.stringify(words));
++
+ export class Out {
+   unit = "";
+   readonly lines: Line[] = [];
+@@ -63,7 +66,7 @@
+ 
+   /** A link is one fact, also if it is seen in two places or by two units. */
+   link(rel: Relation, from: string, to: string, at: string): void {
+-    this.say({ unit: this.unit, rel, from, to, at }, [rel, from, to].join("\n"));
++    this.say({ unit: this.unit, rel, from, to, at }, JSON.stringify([rel, from, to]));
+     if (rel === "sends" || rel === "serves") this.operations.add(to);
+     else this.outside.add(to);
+   }
+@@ -113,10 +116,10 @@
+       return "TypeScript";
+     };
+     const named = (words: string[]): string => {
+-      const key = words.join(" ");
++      const key = spell(words, " ");
+       const known = groups.get(key);
+       if (known) return known.group;
+-      const label = `TypeScript that is named ${words.length > 4 ? `one of ${words.length} words, ${groups.size}` : words.join(" or ")}`;
++      const label = `TypeScript that is named ${words.length > 4 ? `one of ${words.length} words, ${groups.size}` : spell(words, " or ")}`;
+       groups.set(key, { group: label, under, words });
+       return label;
+     };
+@@ -167,7 +170,7 @@
+         case "code named": {
+           const words = sorted(what.words);
+           if (!words.length) break;
+-          const operations = (): string => operationsNamed("operations: " + words.join(" "), words);
++          const operations = (): string => operationsNamed("operations: " + spell(words, " "), words);
+           if (what.kind === "named" && what.how !== "runs" && !words.some((w) => byWord.has(w) || (what.how === "hands on" && this.mayHold.has(w)))) {
+             if (what.how === "hands on") this.hole("sends", from, why, { among: operations() });
+             break;

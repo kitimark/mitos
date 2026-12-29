@@ -1,0 +1,58 @@
+id	class	proof	type	premise	reason
+P1	KEPT	world	no	outside	Passed.lean:19 copies index with newer mtime, so Git reuses stat data of the older file
+P2	IDENTITY	law	no	outside	Passed.lean:39 joins command into a line file; line break splits it into another command's pass
+P3	KEPT	world	no	outside	Passed.lean:16-22 the pass is keyed by Git tree; ignored and submodule files are not in it
+P4	KEPT	world	no	premise	Reader.lean:156 key is tree and env; Go also reads files outside of both
+P5	KEPT	world	no	premise	Wired.lean:70 tree is taken before the read, output is kept without comparing after
+P6	SILENT	no	invites	outside	Before.lean:56 catch turns a failed lookup of base into HEAD
+P7	KEPT	world	no	outside	Before.lean:59-63 reuses the folder when HEAD is equal, not its changed files
+K1	CLAIM	world	invites	outside	Ci.lean:90 wildcard gives lint the targets of build, so lint vouches for a build
+K2	CLAIM	world	no	outside	Show.lean:103 vouches "only builds" from separate words; `A;` is not seen as an end
+K3	CLAIM	world	no	outside	Show.lean:143-152 a pass of `… || true` counts as a strict build from its options
+K4	CLAIM	law	no	outside	Show.lean:170 compares roots only and accepts the other check, though `direct` is in hand
+K5	PLAIN	law	no	premise	Table.lean:58 takes head? of the commands and drops the others
+K6	IDENTITY	law	yes	premise	Facts.lean:105,123 unit "checks" is also the unit of a package in folder checks
+K7	UNKNOWN	world	no	premise	Facts.lean:87 looks in package folders only; elan also looks above
+K8	SILENT	law	invites	premise	Lake.lean:168-170,176 unmatched target gives no root and no `unknown`
+K9	SILENT	world	no	premise	Lake.lean:98 filters out a lakefile.lean that it has in hand, without a word
+K10	SILENT	world	invites	premise	Scripts.lean:323-331,452-457 a command of unknown form gives nothing, not an `unread` entry
+K11	SILENT	law	invites	premise	Scripts.lean:420-422 none for two matches is also none for no file
+K12	PLAIN	no	no	outside	root mitos.toml:136 reads cli/**; Show.lean:92 never tells read-only Lean files apart
+C1	SILENT	law	invites	premise	Lake.lean:50-57 and Config.lean:77 give none, [] or false for a wrong kind
+W1	CLAIM	law	invites	premise	Wired.lean:96-98 says "read" for relations that the reader did not mention
+W2	SILENT	law	invites	premise	Found.lean:165-176 first fitting key wins, other keys are ignored without error
+W3	IDENTITY	law	no	premise	Wired.lean:113 compares by equality; Extension.lean:57 matches the same function by suffix
+W4	IDENTITY	law	no	premise	Found.lean:167 homes.insert overwrites; two things with one name share a key
+W5	CLAIM	law	no	premise	Wired.lean:119,135-136,147 a written link makes its relation read; unread files are no unit
+W6	SILENT	law	no	premise	Reader.lean:66-68, Wired.lean:80 .ts files without tsconfig.json give no reader and no unit
+D1	UNKNOWN	world	no	premise	Code.lean:50 `!` is a word letter as in Lean, also for Go text
+D2	IDENTITY	law	yes	outside	Direct.lean:81-83 splits the joined name at dots, top `nats.go` never equals `nats`
+D3	IDENTITY	law	no	outside	Direct.lean:172-176 whole() gives closure and closure.go one name, so the use is dropped
+D4	SILENT	law	no	premise	Direct.lean:139-140 unread file in hand is dropped if no reported file has its ending
+D5	PLAIN	no	no	outside	Lean Main.lean:111 lists the file as a name; imports are not a relation of lean.toml
+D6	CLAIM	law	no	outside	Direct.lean:92,217 "can be in the file" is shown as "in library.go"
+D7	IDENTITY	law	no	outside	Direct.lean:176 key is user and place, without the used function
+D8	PLAIN	law	no	premise	Direct.lean:176 drops it by choice; readers did already (code.go:165, Main.lean:241)
+G1	UNKNOWN	world	no	premise	services.go:181-199 looks up the interface method, not the methods that it can be
+G2	SILENT	law	no	premise	services.go:73-76 value that is no literal: continue without a hole
+G3	SILENT	world	no	premise	services.go:181-184 call whose function is not found is skipped without a hole
+G4	CLAIM	world	no	premise	code.go:212-213 enclosing name Invoke vouches that the caller sent it; code.go:200 skips that caller
+G5	CLAIM	world	no	premise	code.go:212-213 as G4; the call through the project's interface is skipped at code.go:200
+G6	UNKNOWN	world	no	premise	code.go:244-256 only named types are candidates; unnamed structs have methods too
+G7	UNKNOWN	world	no	premise	code.go:310 Implements on the pointer type is false for a constraint with ~int
+G8	UNKNOWN	world	no	premise	values.go:834-836 passes the outer struct, not the embedded field, as receiver
+G9	UNKNOWN	world	no	premise	values.go:1382-1397 joins parameters and results; no receiver from an embedding struct
+G10	SILENT	law	no	premise	values.go:1116-1136 unknown builtin gives nil though its type holds a function
+G11	SILENT	law	no	premise	values.go:1116-1136 argument of panic is in hand and goes nowhere
+G12	UNKNOWN	world	no	premise	values.go:855-856 struct put into an interface is dropped; its fields are never aligned
+G13	PLAIN	law	no	premise	code.go:165 returns for o == owner before `stored` is set at line 174
+G14	UNKNOWN	world	no	premise	main.go:148-177 no rule that a program runs init before main
+L1	UNKNOWN	world	no	premise	Main.lean:211-230 takes names from terms; no rule for an elaborator that leaves none
+L2	UNKNOWN	world	no	outside	Files.lean:595 ls-files --cached also lists deleted files; no check that they exist
+L3	CLAIM	law	no	premise	Files.lean:51 accepts a trace of another file, because its path ends alike
+L4	UNKNOWN	world	no	outside	Main.lean:160-166,413 matches a bound variable by word; Lean's scope rule is missing
+L5	UNKNOWN	world	no	premise	Files.lean:86,337,466,575 rules of Lean text and Git were missing; fixed, read from comments
+T1	IDENTITY	law	no	premise	out.ts:116 join(" ") gives ["get put"] and ["get","put"] one key
+T2	IDENTITY	law	no	outside	out.ts:119 join(" or ") gives two groups one label, Found.lean:143 refuses it
+X1	CLAIM	world	no	premise	readers/proof/Check.lean:19 trusts any module with root Mitos outside of the extension
+X2	PLAIN	no	no	outside	cli/lakefile.toml:2,12 default target does not reach Mitos.Search, no module imports it

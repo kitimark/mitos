@@ -1,0 +1,217 @@
+--- a/cli/readers/go/code.go
++++ b/cli/readers/go/code.go
+@@ -204,8 +204,15 @@
+ 			if !ok || i >= len(x.Args) {
+ 				return true
+ 			}
++			r.used[claim{callee(x.Fun), "grpc"}] = true
+ 			if id := streamOf(p.TypesInfo, x.Args[1]); id != nil && f.Name() != "Invoke" {
+ 				shapes[id] = true
++				ast.Inspect(x.Args[1], func(y ast.Node) bool {
++					if i, ok := y.(*ast.Ident); ok {
++						r.used[claim{i, "grpc"}] = true
++					}
++					return true
++				})
+ 			}
+ 			if op, ok := text(p.TypesInfo, x.Args[i]); ok {
+ 				r.emit(line{Rel: "sends", From: from, To: strings.TrimPrefix(op, "/"), At: r.at(x.Pos())})
+--- a/cli/readers/go/main.go
++++ b/cli/readers/go/main.go
+@@ -101,6 +101,7 @@
+ 	kept   map[*ast.FuncLit]bool // those whose uses are printed
+ 	count  map[string]int
+ 	sent   map[ast.Node][]line // what a function without a name sends with Connect, or a method that is kept
++	used   map[claim]bool      // mentions that some rule has accounted for
+ 	stored map[string]bool     // functions that are named and not called, in any module
+ }
+ 
+@@ -1550,7 +1551,7 @@
+ 	}
+ 	for _, m := range mods {
+ 		dir := path.Dir(m)
+-		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
++		r := &reader{used: map[claim]bool{}, root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+ 			out: map[link]bool{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
+ 			lits: map[*ast.FuncLit]literal{}, kept: map[*ast.FuncLit]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, sent: map[ast.Node][]line{}}
+ 		repair := sync.OnceValue(func() repair { return repo.repair(dir) })
+--- a/cli/readers/go/services.go
++++ b/cli/readers/go/services.go
+@@ -74,6 +74,13 @@
+ 		if !ok {
+ 			continue
+ 		}
++		for _, e := range l.Elts {
++			if kv, ok := e.(*ast.KeyValueExpr); ok {
++				if id, ok := kv.Key.(*ast.Ident); ok && id.Name == list {
++					r.used[claim{id, "grpc"}] = true
++				}
++			}
++		}
+ 		for _, e := range ml.Elts {
+ 			el, ok := e.(*ast.CompositeLit)
+ 			if !ok {
+@@ -183,6 +190,7 @@
+ 					return true
+ 				}
+ 				if f.Name() == "RegisterService" && len(c.Args) == 2 && isDesc(p.TypesInfo.TypeOf(c.Args[0])) {
++					r.used[claim{callee(c.Fun), "grpc"}] = true
+ 					s := all[object(p.TypesInfo, c.Args[0])]
+ 					if s == nil {
+ 						if o, ok := owner.(*types.Func); !ok || o.Name() != "RegisterService" { // a wrapper passes it on
+--- a/cli/readers/go/values.go
++++ b/cli/readers/go/values.go
+@@ -94,6 +94,7 @@
+ }
+ 
+ type values struct {
++	unknown map[ast.Expr]*spot
+ 	sites   []*site
+ 	clients map[ast.Expr]*spot
+ 	impls   map[*types.Func][]*types.Func // for a method of an interface, those that it can be
+@@ -752,6 +753,7 @@
+ 		}
+ 		switch o := o.(type) {
+ 		case *types.Func:
++			v.r.used[claim{e, "uses"}] = true
+ 			return []*spot{v.function(o, false)}
+ 		case *types.Var:
+ 			return []*spot{v.variable(o)}
+@@ -765,6 +767,7 @@
+ 		case *types.Var:
+ 			return []*spot{v.variable(o)}
+ 		case *types.Func:
++			v.r.used[claim{e.Sel, "uses"}] = true
+ 			if sel.Kind() == types.MethodVal {
+ 				v.receiver(o, e)
+ 				if len(v.r.sent[e]) > 0 {
+@@ -788,6 +791,7 @@
+ 			return []*spot{v.hub("any", v.typeOf(e.Type), true)}
+ 		}
+ 	case *ast.FuncLit:
++		v.r.used[claim{e, "uses"}] = true
+ 		return []*spot{v.literal(e)}
+ 	case *ast.CompositeLit:
+ 		if s := v.made[e]; s != nil {
+@@ -807,8 +811,34 @@
+ 		if rs := v.call(e); len(rs) > 0 && rs[0] != nil {
+ 			return rs[:1]
+ 		}
++		if v.nothing(e) {
++			return nil
++		}
+ 	}
+-	return nil
++	return v.unfollowed(e)
++}
++
++// nothing says that a call gives a value without a function in it: `make`, `new` of a type, and a conversion of nil.
++func (v *values) nothing(c *ast.CallExpr) bool {
++	tv := v.info.Types[ast.Unparen(c.Fun)]
++	if tv.IsType() {
++		return len(c.Args) == 1 && !v.holds(v.typeOf(c.Args[0])) && v.info.Types[c.Args[0]].IsNil() || len(c.Args) == 1 && len(v.of(c.Args[0])) == 0
++	}
++	if id, ok := ast.Unparen(c.Fun).(*ast.Ident); ok && tv.IsBuiltin() {
++		return id.Name == "make" || id.Name == "new" && v.info.Types[c.Args[0]].IsType()
++	}
++	return false
++}
++
++// unfollowed is for an expression that holds a function and that nothing here knows. It is a hole, and never nothing.
++func (v *values) unfollowed(e ast.Expr) []*spot {
++	if v.unknown[e] == nil {
++		if v.unknown == nil {
++			v.unknown = map[ast.Expr]*spot{}
++		}
++		v.unknown[e] = single(&spot{unknown: fmt.Sprintf("%s has a function in a way that is not followed (%T)", v.r.at(e.Pos()), e)})
++	}
++	return []*spot{v.unknown[e]}
+ }
+ 
+ func (v *values) elem(l *ast.CompositeLit, key bool) types.Type {
+@@ -833,7 +863,11 @@
+ // receiver passes the value on which a method is called, if it is a function itself.
+ func (v *values) receiver(f *types.Func, e *ast.SelectorExpr) {
+ 	if recv := f.Origin().Signature().Recv(); recv != nil && v.holds(recv.Type()) && !types.IsInterface(recv.Type()) {
+-		v.flow(v.variable(recv), recv.Type(), e.X)
++		if v.holds(v.typeOf(e.X)) {
++			v.flow(v.variable(recv), recv.Type(), e.X)
++		} else { // the method is one of a type of functions that a struct embeds
++			v.add(v.variable(recv), v.unfollowed(e.X)[0], e.X.Pos())
++		}
+ 		if v.outer(f) {
+ 			v.run(e.X)
+ 		}
+@@ -1910,6 +1944,62 @@
+ 	}
+ 	v.solve()
+ 	v.links()
++	r.leftovers()
++}
++
++// leftovers: each mention of a function as a value, and of a name of gRPC that registers or sends, is accounted for by some
++// rule, or it is a hole. No rule has to know that it forgot something.
++func (r *reader) leftovers() {
++	r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
++		calls, keys := map[ast.Node]bool{}, map[ast.Node]bool{}
++		ast.Inspect(node, func(x ast.Node) bool {
++			switch x := x.(type) {
++			case *ast.CallExpr:
++				f := ast.Unparen(x.Fun)
++				for again := true; again; {
++					switch g := f.(type) {
++					case *ast.IndexExpr:
++						f = g.X
++					case *ast.IndexListExpr:
++						f = g.X
++					default:
++						again = false
++					}
++				}
++				calls[f] = true
++				if s, ok := f.(*ast.SelectorExpr); ok {
++					calls[s.Sel] = true
++				}
++			case *ast.KeyValueExpr:
++				keys[x.Key] = true
++			case *ast.FuncLit:
++				if !calls[x] && !r.used[claim{x, "uses"}] {
++					r.hole("uses", "", r.lits[x].name, r.at(x.Pos())+" LEFTOVER func literal")
++				}
++			case *ast.Ident:
++				o := p.TypesInfo.Uses[x]
++				if o == nil {
++					return true
++				}
++				if f, ok := o.(*types.Func); ok && !calls[x] && !r.used[claim{x, "uses"}] {
++					r.hole("uses", "", r.name(f), r.at(x.Pos())+" LEFTOVER function "+f.Name())
++				}
++				if o.Pkg() != nil && o.Pkg().Path() == grpc && !r.used[claim{x, "grpc"}] {
++					switch o.Name() {
++					case "RegisterService":
++						r.hole("serves", "", "", r.at(x.Pos())+" LEFTOVER grpc "+o.Name())
++					case "Methods", "Streams":
++						if v, ok := o.(*types.Var); ok && v.IsField() && keys[x] {
++							r.hole("serves", "", "", r.at(x.Pos())+" LEFTOVER grpc "+o.Name())
++						}
++					case "Invoke", "NewStream", "NewClientStream":
++						r.hole("sends", r.name(owner), "", r.at(x.Pos())+" LEFTOVER grpc "+o.Name())
++					}
++				}
++			}
++			return true
++		})
++	})
+ }
+ 
+ // onlyCalled gives the parameters that nothing keeps: their function calls them, or hands them on to such a parameter. Then
+@@ -2094,3 +2184,9 @@
+ 	}
+ 	return f.Pkg().Path()
+ }
++
++// claim says that the rules of one relation have accounted for a mention. A rule of another relation says nothing about it.
++type claim struct {
++	at  ast.Node
++	rel string
++}

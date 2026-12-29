@@ -1,0 +1,541 @@
+--- /dev/null
++++ b/cli/Cli/Account.lean
+@@ -0,0 +1,82 @@
++module
++
++public import Mitos.Ledger
++
++@[expose] public section
++
++/-!
++# Every item of an input ends as something
++
++A list or an `Option` has one value for "nothing is there" and for "I do not understand this". Here they are two. A step
++that reads one item has to say which one it means, and why, so nothing is dropped by a last case that nobody thought of.
++-/
++
++namespace Cli
++open Mitos
++
++/-- What became of one item. Facts cannot be an empty list: who found nothing has to say what that means. -/
++inductive Fate (α : Type) where
++  | facts (x : α) (xs : List α := [])
++  | unknown (why : String)
++  | nothing (because : String)
++
++/-- The facts, or `none` said aloud. -/
++def Fate.of {α : Type} (none_ : Fate α) : List α → Fate α
++  | [] => none_
++  | x :: xs => .facts x xs
++
++def Fate.found {α : Type} : Fate α → List α
++  | .facts x xs => x :: xs
++  | _ => []
++
++def Fate.why? {α : Type} : Fate α → Option String
++  | .unknown w => some w
++  | _ => none
++
++structure Account (α : Type) where
++  facts : List α := []
++  unknown : List String := []
++  /-- What was left out on purpose. -/
++  nothing : List String := []
++
++def account {ι α : Type} (f : ι → Fate α) (items : List ι) : Account α where
++  facts := items.flatMap fun i => (f i).found
++  unknown := items.filterMap fun i => (f i).why?
++  nothing := items.filterMap fun i => match f i with | .nothing b => some b | _ => none
++
++/-- The part of the ledger that an account of links makes. What is unknown can be any link of these relations. -/
++def Account.part (a : Account Link) (unit : String) (who read : List String) : Part :=
++  { unit, who, read, links := a.facts, holes := read.flatMap fun rel => a.unknown.map fun why => { rel, why } }
++
++/-- **`Part.True` comes down to two smaller sentences**: each true link is written in some item of the input (`written`), and
++what is said of one item is right (`right`): its links are among the facts, or the item is unknown. So a mistake is in the list
++of items, or in one case of `f`. It cannot be between them. -/
++theorem Account.true {ι : Type} {f : ι → Fate Link} {items : List ι} {unit : String} {who read : List String} {g : Groups} {W : World}
++    (says : ι → Link → Prop) (written : ∀ l, W l → l.rel ∈ read → ∃ i ∈ items, says i l)
++    (right : ∀ i ∈ items, ∀ l, W l → says i l → l ∈ (f i).found ∨ (f i).why?.isSome) :
++    ((account f items).part unit who read).True g W := by
++  intro l hl hr
++  obtain ⟨i, hi, hs⟩ := written l hl hr
++  rcases right i hi l hl hs with h | h
++  · exact .inl (List.mem_flatMap.2 ⟨i, hi, h⟩)
++  · obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 h
++    refine .inr ⟨{ rel := l.rel, why := w }, List.mem_flatMap.2 ⟨l.rel, hr, List.mem_map.2 ⟨w, ?_, rfl⟩⟩, by simp [Hole.covers, Region.has]⟩
++    exact List.mem_filterMap.2 ⟨i, hi, hw⟩
++
++/-- Keys that nobody here knows. -/
++def strange (known keys : List String) : List String := keys.filter (!known.contains ·)
++
++/-- An object may have only these keys. Who reads a file of another program or of a person calls it before anything else. -/
++def only (file what : String) (known keys : List String) : Except String Unit :=
++  match strange known keys with
++  | [] => .ok ()
++  | k :: _ => .error s!"{file}{if file == "" then "" else ": "}unknown key {k}{what}"
++
++/-- What passes has no other key. -/
++theorem only_ok {file what : String} {known keys : List String} (h : only file what known keys = .ok ()) : ∀ k ∈ keys, k ∈ known := by
++  unfold only at h
++  split at h
++  · next e => intro k hk; have := List.filter_eq_nil_iff.1 e k hk; simpa using this
++  · cases h
++
++end Cli
+--- a/cli/Cli/Config.lean
++++ b/cli/Cli/Config.lean
+@@ -74,32 +74,30 @@
+ def builtIn : List (String × String) := [
+   ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("lean", include_str ".." / "wiring" / "lean.toml")]
+ 
+-private def flag (t : Lake.Toml.Table) (k : Lean.Name) : Bool := t.find? k matches some (.boolean _ true)
+-
+ /-- Read one file. `more` is the keys that belong to others. -/
+ def Config.ofToml (file text : String) (more : List Lean.Name) (t : Lake.Toml.Table) : Except String Config := do
+-  let only (what : String) (ks : List Lean.Name) (t : Lake.Toml.Table) : Except String Unit :=
+-    for k in t.keys do unless ks.contains k do throw s!"{file}: unknown key {k}{what}"
++  let only (what : String) (ks : List Lean.Name) (t : Lake.Toml.Table) : Except String Unit := Cli.only file what (keyNames ks) (keysOf t)
++  let flag (t : Lake.Toml.Table) (k : Lean.Name) : Except String Bool := (·.getD false) <$> bool? t k
+   only "" (keys ++ more) t
+-  let need (what : String) (t : Lake.Toml.Table) (k : Lean.Name) : Except String String :=
+-    match str? t k with
++  let need (what : String) (t : Lake.Toml.Table) (k : Lean.Name) : Except String String := do
++    match ← str? t k with
+     | some "" | none => throw s!"{file}: {what} has no `{k}`"
+     | some s => pure s
+-  let wires ← (tables t `wire).mapM fun x => do
++  let wires ← (← tables t `wire).mapM fun x => do
+     only " in a wire" [`from, `follow, `to, `back] x
+-    pure ({ source := ← need "a wire" x `from, rel := ← need "a wire" x `follow, target := ← need "a wire" x `to, back := flag x `back } : Wire)
+-  let points ← (tables t `point).mapM fun x => do
++    pure ({ source := ← need "a wire" x `from, rel := ← need "a wire" x `follow, target := ← need "a wire" x `to, back := ← flag x `back } : Wire)
++  let points ← (← tables t `point).mapM fun x => do
+     only " in a point" [`name, `show, `must_lead] x
+-    pure ({ name := ← need "a point" x `name, main := flag x `show, mustLead := flag x `must_lead } : Point)
+-  let links ← (tables t `link).mapM fun x => do
++    pure ({ name := ← need "a point" x `name, main := ← flag x `show, mustLead := ← flag x `must_lead } : Point)
++  let links ← (← tables t `link).mapM fun x => do
+     only " in a link" [`rel, `from, `to, `at] x
+-    pure ({ rel := ← need "a link" x `rel, src := ← need "a link" x `from, dst := ← need "a link" x `to, place := str? x `at, row := ⟨file, lineOf text x `from⟩ } : Written)
+-  let rules ← (tables t `rule).mapM fun x => do
++    pure ({ rel := ← need "a link" x `rel, src := ← need "a link" x `from, dst := ← need "a link" x `to, place := ← str? x `at, row := ⟨file, lineOf text x `from⟩ } : Written)
++  let rules ← (← tables t `rule).mapM fun x => do
+     only " in a rule" [`says, `from, `never, `must] x
+-    let r : Rule := { says := ← need "a rule" x `says, start := ← need "a rule" x `from, never := (strs? x `never).getD [], must := (strs? x `must).getD [] }
++    let r : Rule := { says := ← need "a rule" x `says, start := ← need "a rule" x `from, never := (← strs? x `never).getD [], must := (← strs? x `must).getD [] }
+     if r.never.isEmpty == r.must.isEmpty then throw s!"{file}: the rule \"{r.says}\" needs `never` or `must`, and not both"
+     pure r
+-  return { uses := (strs? t `use).getD [], readers := (strs? t `readers).getD [], extensions := ((strs? t `extensions).getD []).map clean, wires, points, links, complete := (strs? t `complete).getD [], rules }
++  return { uses := (← strs? t `use).getD [], readers := (← strs? t `readers).getD [], extensions := ((← strs? t `extensions).getD []).map clean, wires, points, links, complete := (← strs? t `complete).getD [], rules }
+ 
+ /-- The file, with the wirings that it uses. -/
+ def Config.load (file text : String) (extra : List String := []) : IO Config := do
+--- a/cli/Cli/Facts.lean
++++ b/cli/Cli/Facts.lean
+@@ -112,6 +112,7 @@
+     (if table.draft then [hole <| "the list of checks is a draft that nobody has read. " ++
+       if written then "Read mitos.toml, then delete `draft = true`" else "`mitos setup` writes it to mitos.toml"] else []) ++
+     packages.filterMap (fun p => p.bad.map fun e => hole s!"Lake could not read {p.label}: {e}") ++
++    packages.flatMap (fun p => p.odd.map fun k => hole s!"the lakefile of {p.label} has `{k}`, which can add to a build, and that is not followed") ++
+     work.flatMap (fun (c, b) => b.unknown.map fun n => holeOf c.run s!"`{c.run}` names {n}, which no lakefile defines") ++
+     missing.map (fun u => holeOf u.command.show s!"{u.file}:{u.line} runs `{u.command.show}`, which mitos.toml does not list") ++
+     -- A person who reads the draft has to see what it lacks.
+--- a/cli/Cli/Found.lean
++++ b/cli/Cli/Found.lean
+@@ -3,6 +3,7 @@
+ public import Cli.Repo
+ public import Lean.Data.Json
+ public import Mitos.Ledger
++public import Cli.Account
+ 
+ public section
+ 
+@@ -115,6 +116,21 @@
+ def Found.links (f : Found) : List Link := f.parts.flatMap (·.links)
+ def Found.holes (f : Found) : List Hole := f.parts.flatMap (·.holes)
+ 
++/-- The kinds of a line: the key that only this kind has, and the others that it may have. -/
++def lineKinds : List (String × List String) := [
++  ("call", ["unit", "hole", "from", "to", "args", "path", "line"]),
++  ("group", ["unit", "of", "under", "in", "registered", "names", "words", "loosely"]),
++  ("name", ["unit", "rel", "in", "note", "registered", "file", "of", "first", "last"]),
++  ("hole", ["unit", "rel", "from", "to", "from-among", "among"]),
++  ("read", ["unit", "rel", "reader"]),
++  ("", ["unit", "rel", "from", "to", "at"])]
++
++/-- A line has one kind and no key that this kind does not have. -/
++private def kindOf (j : Lean.Json) : Except String Unit := do
++  let keys := (← j.getObj?).toList.map (·.1)
++  let (kind, more) := (lineKinds.find? fun (k, _) => keys.contains k).getD ("", ["unit", "rel", "from", "to", "at"])
++  only "" s!" in a line of the kind `{if kind == "" then "link" else kind}`" (kind :: more) keys
++
+ /-- Every line is a link, a hole, a name, a group or "I read this relation". A line that is none of them is an error.
+ `readers/README.md` says how each is written. -/
+ def Found.parse (name : String) (rels : List String) (text : String) : Except String Found := do
+@@ -133,6 +149,7 @@
+   let whole (g : String) := s!"{name}: {g}"
+   for l in lines text do
+     let j ← Lean.Json.parse l
++    kindOf j
+     if (j.getObjValAs? Bool "call").toOption == some true then
+       if let .ok why := j.getObjValAs? String "hole" then
+         let .ok to := j.getObjValAs? String "to" | throw s!"a call that can be missing has no `to`: {l}"
+--- a/cli/Cli/Lake.lean
++++ b/cli/Cli/Lake.lean
+@@ -5,6 +5,7 @@
+ public import Lake.Toml.Load
+ public import Std.Data.HashSet
+ public import Cli.Repo
++public import Cli.Account
+ 
+ public section
+ 
+@@ -31,6 +32,8 @@
+   dir : String
+   name : String := ""
+   deps : List String := []
++  /-- The packages that it requires from outside of the repository, by name. -/
++  outside : List String := []
+   targets : List Target := []
+   /-- Names of input files and folders, with the pattern of the files that they stand for. -/
+   inputs : List (String × String) := []
+@@ -39,22 +42,34 @@
+   lintDriver : Option String := none
+   /-- Why the package could not be read. -/
+   bad : Option String := none
++  /-- Keys of the lakefile that can change what a build compiles or reads, and that nothing here follows. -/
++  odd : List String := []
+   deriving Inhabited
+ 
+ def Package.label (p : Package) : String := if p.dir == "" then "the root package" else p.dir
+ 
+ def plain (s : String) : String := (s.replace "«" "").replace "»" ""
+ 
++/-! A key can be absent, right, or of another kind. The third one is an error and never the first. -/
++
+ section Read
+ variable (t : Table)
+-def str? (k : Lean.Name) : Option String := match t.find? k with | some (.string _ s) => some s | _ => none
+-def strs? (k : Lean.Name) : Option (List String) := match t.find? k with
+-  | some (.array _ xs) => some <| xs.toList.filterMap fun | .string _ s => some s | _ => none
+-  | some (.string _ s) => some [s]
+-  | _ => none
+-def tables (k : Lean.Name) : List Table := match t.find? k with
+-  | some (.array _ xs) => xs.toList.filterMap fun | .table _ s => some s | _ => none
+-  | _ => []
++private def wrong {α : Type} (k : Lean.Name) (needs : String) : Except String α := .error s!"`{k}` has to be {needs}"
++def str? (k : Lean.Name) : Except String (Option String) := match t.find? k with
++  | none => .ok none | some (.string _ s) => .ok (some s) | _ => wrong k "a text"
++def bool? (k : Lean.Name) : Except String (Option Bool) := match t.find? k with
++  | none => .ok none | some (.boolean _ b) => .ok (some b) | _ => wrong k "true or false"
++def strs? (k : Lean.Name) : Except String (Option (List String)) := match t.find? k with
++  | none => .ok none
++  | some (.array _ xs) => some <$> xs.toList.mapM fun | .string _ s => .ok s | _ => wrong k "a list of texts"
++  | some (.string _ s) => .ok (some [s])
++  | _ => wrong k "a list of texts"
++def tables (k : Lean.Name) : Except String (List Table) := match t.find? k with
++  | none => .ok []
++  | some (.array _ xs) => xs.toList.mapM fun | .table _ s => .ok s | _ => wrong k s!"written as [[{k}]]"
++  | _ => wrong k s!"written as [[{k}]]"
++def keyNames (k : List Lean.Name) : List String := k.map toString
++def keysOf : List String := t.keys.toList.map toString
+ end Read
+ 
+ def parseToml (name text : String) : IO (Except String Table) := do
+@@ -68,22 +83,35 @@
+   | some p => ((Lean.FileMap.ofString text).toPosition p).line
+   | none => 0
+ 
+-def Package.ofToml (dir : String) (t : Table) : Package :=
+-  let src := join dir ((str? t `srcDir).getD "")
+-  let target (lib : Bool) (x : Table) : Target :=
+-    let name := plain ((str? x `name).getD "")
+-    let roots := if lib then (strs? x `roots).getD [name] else [(str? x `root).getD name]
+-    { name, src := join src ((str? x `srcDir).getD ""), needs := (strs? x `needs).getD []
+-      globs := ((if lib then strs? x `globs else none).getD roots).map plain }
+-  let input (dirs : Bool) (x : Table) : String × String :=
+-    let path := join dir ((str? x `path).getD "")
+-    ((str? x `name).getD "", if dirs then path ++ "/" else path)
+-  { dir, name := plain ((str? t `name).getD "")
+-    deps := (tables t `require).filterMap fun x => (str? x `path).map (join dir)
+-    targets := (tables t `lean_lib).map (target true) ++ (tables t `lean_exe).map (target false)
+-    inputs := (tables t `input_file).map (input false) ++ (tables t `input_dir).map (input true)
+-    defaults := (strs? t `defaultTargets).getD []
+-    testDriver := str? t `testDriver, lintDriver := str? t `lintDriver }
++/-- Keys of Lake that say how a file is compiled, or something about the package for people. They add no file to a build. -/
++private def plainKeys : List String := keyNames [`name, `version, `versionTags, `description, `keywords, `homepage, `license, `licenseFiles, `readmeFile, `reservoir,
++  `leanOptions, `moreLeanArgs, `weakLeanArgs, `moreServerOptions, `moreGlobalServerArgs, `moreLeancArgs, `weakLeancArgs, `moreLinkArgs, `weakLinkArgs, `buildType, `backend,
++  `platformIndependent, `allowImportAll, `allowNativeDecide, `requiresModuleSystem, `precompileModules, `supportInterpreter, `libName, `libPrefixOnWindows, `exeName, `defaultFacets, `nativeFacets,
++  `testDriverArgs, `lintDriverArgs, `packagesDir, `buildDir, `leanLibDir, `nativeLibDir, `binDir, `irDir, `releaseRepo, `buildArchive, `preferReleaseBuild, `enableArtifactCache, `restoreAllArtifacts,
++  `libPrefixOnWindows, `lintDriver, `testDriver, `fixedToolchain, `isMeta, `bootstrap, `srcDir, `needs, `checkArgs, `builtinLint]
++
++def Package.ofToml (dir : String) (t : Table) : Except String Package := do
++  let src := join dir ((← str? t `srcDir).getD "")
++  let odd (own : List Lean.Name) (x : Table) := strange (plainKeys ++ keyNames own) (keysOf x)
++  let target (lib : Bool) (x : Table) : Except String Target := do
++    let name := plain ((← str? x `name).getD "")
++    let roots ← if lib then do pure ((← strs? x `roots).getD [name]) else do pure [(← str? x `root).getD name]
++    return { name, src := join src ((← str? x `srcDir).getD ""), needs := (← strs? x `needs).getD []
++             globs := ((← if lib then strs? x `globs else pure none).getD roots).map plain }
++  let input (dirs : Bool) (x : Table) : Except String (String × String) := do
++    let path := join dir ((← str? x `path).getD "")
++    return ((← str? x `name).getD "", if dirs then path ++ "/" else path)
++  let (libs, exes, files, folders, needs) := (← tables t `lean_lib, ← tables t `lean_exe, ← tables t `input_file, ← tables t `input_dir, ← tables t `require)
++  return { dir, name := plain ((← str? t `name).getD "")
++           deps := (← needs.mapM (str? · `path)).filterMap (·.map (join dir))
++           outside := (← (needs.filter fun x => (x.find? `path).isNone).mapM (str? · `name)).filterMap id
++           targets := (← libs.mapM (target true)) ++ (← exes.mapM (target false))
++           inputs := (← files.mapM (input false)) ++ (← folders.mapM (input true))
++           defaults := (← strs? t `defaultTargets).getD []
++           testDriver := ← str? t `testDriver, lintDriver := ← str? t `lintDriver
++           odd := unique (odd [`require, `lean_lib, `lean_exe, `input_file, `input_dir, `defaultTargets] t ++ libs.flatMap (odd [`roots, `globs]) ++ exes.flatMap (odd [`root]) ++
++             (files ++ folders).flatMap (odd [`path, `text, `filter]) ++ needs.flatMap (odd [`path, `git, `rev, `scope, `subDir, `source, `options])) }
++where unique (xs : List String) := xs.eraseDups
+ 
+ /-- Every package of the repository. A package that could not be read is kept, with the reason. -/
+ def readPackages (root : String) (files : List String) : IO (List Package) := do
+@@ -92,10 +120,10 @@
+   let tomls := dirs "lakefile.toml"
+   let one (dir text : String) : IO Package := do
+     match ← parseToml (join dir "lakefile.toml") text with
+-    | .ok t => return Package.ofToml dir t
++    | .ok t => return match Package.ofToml dir t with | .ok p => p | .error e => { dir, bad := some e }
+     | .error e => return { dir, bad := some e }
+   let ps ← tomls.mapM fun d => do one d (← IO.FS.readFile s!"{root}/{join d "lakefile.toml"}")
+-  let qs ← ((dirs "lakefile.lean").filter (!tomls.contains ·)).mapM fun d => do
++  let qs ← (dirs "lakefile.lean").mapM fun d => do
+     try
+       let text ← IO.FS.withTempDir fun tmp => do
+         let out := (tmp / "lakefile.toml").toString
+@@ -103,7 +131,8 @@
+         IO.FS.readFile out
+       one d text
+     catch e => return { dir := d, bad := some (toString e) }
+-  return ps ++ qs
++  -- Lake takes `lakefile.lean` if a package has both.
++  return ps.filter (fun p => !qs.any (·.dir == p.dir)) ++ qs
+ 
+ /-- A package and all that it requires by path. -/
+ partial def closure (ps : List Package) (dir : String) : List Package :=
+@@ -139,44 +168,113 @@
+ 
+ def Build.add (a b : Build) : Build := ⟨a.roots ++ b.roots, a.reads ++ b.reads, a.unknown ++ b.unknown⟩
+ 
++/-- What the starts lead to by `next`, in any number of steps. -/
++inductive Reached {α : Type} (next : α → List α) (starts : List α) : α → Prop where
++  | here {x} : x ∈ starts → Reached next starts x
++  | step {x y} : Reached next starts x → y ∈ next x → Reached next starts y
++
++/-- All that the starts lead to, or `none` if that takes more than `n` steps. The caller makes a hole of `none`. -/
++def reachAll {α : Type} [BEq α] (next : α → List α) : Nat → List α → List α → Option (List α)
++  | _, [], seen => some seen.reverse
++  | 0, _ :: _, _ => none
++  | n + 1, x :: todo, seen =>
++    if seen.contains x then reachAll next n todo seen else reachAll next n (next x ++ todo) (x :: seen)
++
++private theorem reachAll_closed {α : Type} [BEq α] [LawfulBEq α] {next : α → List α} : ∀ {n : Nat} {todo seen out : List α},
++    reachAll next n todo seen = some out → (∀ x ∈ seen, ∀ y ∈ next x, y ∈ seen ∨ y ∈ todo) →
++    (∀ x ∈ todo, x ∈ out) ∧ (∀ x ∈ seen, x ∈ out) ∧ ∀ x ∈ out, ∀ y ∈ next x, y ∈ out
++  | n, [], seen, out, h, hs => by
++    cases n <;> (cases h; simpa using hs)
++  | n + 1, x :: todo, seen, out, h, hs => by
++    unfold reachAll at h
++    split at h
++    · next hx =>
++      have hx : x ∈ seen := by simpa using hx
++      obtain ⟨h1, h2, h3⟩ := reachAll_closed h fun a ha y hy => (hs a ha y hy).elim .inl fun h =>
++        (List.mem_cons.1 h).elim (fun e => .inl (e ▸ hx)) .inr
++      exact ⟨fun y hy => (List.mem_cons.1 hy).elim (fun e => e ▸ h2 x hx) (h1 y), h2, h3⟩
++    · obtain ⟨h1, h2, h3⟩ := reachAll_closed h fun a ha y hy => by
++        rcases List.mem_cons.1 ha with rfl | ha
++        · exact .inr (List.mem_append_left _ hy)
++        · rcases hs a ha y hy with h | h
++          · exact .inl (List.mem_cons_of_mem _ h)
++          · exact (List.mem_cons.1 h).elim (fun e => .inl (e ▸ List.mem_cons_self)) fun h => .inr (List.mem_append_right _ h)
++      exact ⟨fun y hy => (List.mem_cons.1 hy).elim (fun e => e ▸ h2 x List.mem_cons_self) fun h => h1 y (List.mem_append_right _ h),
++        fun y hy => h2 y (List.mem_cons_of_mem _ hy), h3⟩
++
++/-- **Nothing that the starts lead to is left out.** -/
++theorem reachAll_all {α : Type} [BEq α] [LawfulBEq α] {next : α → List α} {n : Nat} {starts out : List α}
++    (h : reachAll next n starts [] = some out) {x : α} (hx : Reached next starts x) : x ∈ out := by
++  obtain ⟨h1, -, h3⟩ := reachAll_closed h (by simp)
++  induction hx with
++  | here h => exact h1 _ h
++  | step _ hy ih => exact h3 _ ih _ hy
++
++/-- What one name of a target leads to. -/
++inductive Named where
++  | root (file : String)
++  | read (pattern : String)
++  | goal (package name : String)
++
++/-- What one name says by itself. -/
++def named1 (ps : List Package) (files : List String) (has : FileSet) (dir raw : String) : Fate Named :=
++  match ps.find? (·.dir == dir) with
++  | none => .unknown s!"{raw} of a package in {dir}"
++  | some p =>
++    let name := plain ((raw.splitOn ":").headD "")
++    let no := .unknown raw
++    -- Without default targets, `lake build` builds nothing and still exits with 0.
++    if name == "@default" then .of (.nothing "no default target") (p.defaults.map (.goal dir))
++    else if name == "@test" then .of (.unknown "a test driver") (p.testDriver.toList.map (.goal dir))
++    -- Lake looks in the package first, and then in those that it requires.
++    else if let some (q, t) := (closure ps dir).findSome? fun q => (q.targets.find? (·.name == name)).map (q, ·) then
++      .of no (t.globs.flatMap (globFiles files has t.src) |>.map .root |>.append (t.needs.map (.goal q.dir)))
++    else if let some i := p.inputs.find? (·.1 == name) then .facts (.read i.2)
++    else if let some mod := name.dropPrefix? "+" then
++      .of no ((p.targets.map (moduleFile ·.src mod.copy)).eraseDups.filter has.contains |>.map .root)
++    else match name.splitOn "/" with
++      | [q, rest] =>
++        match (closure ps dir).find? (·.name == (q.dropPrefix "@").copy) with
++        | some q => .facts (.goal q.dir (if rest == "" then "@default" else rest))
++        | none => if (closure ps dir).any (·.outside.contains (q.dropPrefix "@").copy) then .nothing "a package from outside has no file here" else no
++      | _ => .of no ((p.targets.map (moduleFile ·.src name)).eraseDups.filter has.contains |>.map .root)
++
+ /-- Follow the names of targets. `@default` and `@test` are what `lake build` and `lake test` build. -/
+-partial def buildOf (ps : List Package) (files : List String) (has : FileSet) (p : Package)
+-    (names : List String) : Build :=
+-  go (names.map (p, ·)) []
+-where
+-  go : List (Package × String) → List (String × String) → Build
+-    | [], _ => {}
+-    | (p, raw) :: todo, seen =>
+-      let name := plain ((raw.splitOn ":").headD "")
+-      let key := (p.dir, name)
+-      if seen.contains key then go todo seen else
+-      let seen := key :: seen
+-      if name == "@default" then
+-        -- Without default targets, `lake build` builds nothing and still exits with 0.
+-        let ds := p.defaults
+-        go (ds.map (p, ·) ++ todo) seen
+-      else if name == "@test" then
+-        match p.testDriver with
+-        | some d => go ((p, d) :: todo) seen
+-        | none => (Build.mk [] [] ["a test driver"]).add (go todo seen)
+-      -- Lake looks in the package first, and then in those that it requires.
+-      else if let some (q, t) := (closure ps p.dir).findSome? fun q => (q.targets.find? (·.name == name)).map (q, ·) then
+-        ({ roots := t.globs.flatMap (globFiles files has t.src) } : Build).add (go (t.needs.map (q, ·) ++ todo) seen)
+-      else if let some i := p.inputs.find? (·.1 == name) then
+-        ({ reads := [i.2] } : Build).add (go todo seen)
+-      else if name.startsWith "+" then
+-        let mod := (name.drop 1).copy
+-        let fs := (p.targets.map (moduleFile ·.src mod)).eraseDups.filter has.contains
+-        ({ roots := fs } : Build).add (go todo seen)
+-      else match name.splitOn "/" with
+-        | [q, rest] =>
+-          -- A package from outside the repository has no file here that can change.
+-          match (closure ps p.dir).find? (·.name == q) with
+-          | some q => go ((q, if rest == "" then "@default" else rest) :: todo) seen
+-          | none => go todo seen
+-        | _ =>
+-          -- `lake build Some.Module` names a module without a sign.
+-          let fs := (p.targets.map (moduleFile ·.src name)).eraseDups.filter has.contains
+-          if fs.isEmpty then (Build.mk [] [] [name]).add (go todo seen) else ({ roots := fs } : Build).add (go todo seen)
++def buildOf (ps : List Package) (files : List String) (has : FileSet) (p : Package) (names : List String) : Build :=
++  let next (g : String × String) := (named1 ps files has g.1 g.2).found.filterMap fun | .goal d n => some (d, n) | _ => none
++  let size := (ps.map fun p => 4 + p.defaults.length + (p.targets.map fun t => 1 + t.needs.length).sum).sum
++  match reachAll next (names.length + 4 * size * (1 + ps.length)) (names.map (p.dir, ·)) [] with
++  | none => { unknown := ["more targets than can be followed"] }
++  | some gs =>
++    let a := account (fun g : String × String => named1 ps files has g.1 g.2) gs
++    { roots := a.facts.filterMap fun | .root f => some f | _ => none
++      reads := a.facts.filterMap fun | .read f => some f | _ => none
++      unknown := a.unknown }
++
++/-- The names that a build of `names` in `p` comes to. -/
++abbrev Comes (ps : List Package) (files : List String) (has : FileSet) (p : Package) (names : List String) : String × String → Prop :=
++  Reached (fun g => (named1 ps files has g.1 g.2).found.filterMap fun | .goal d n => some (d, n) | _ => none) (names.map (p.dir, ·))
++
++/-- **No name of a target is dropped.** Each one that the build comes to gives its files, or the build says that something is unknown, or
++the name stands for nothing and `named1` says why. This is about the function that runs. -/
++theorem buildOf_accounts {ps files has p names} {g : String × String} (hg : Comes ps files has p names g) :
++    (buildOf ps files has p names).unknown ≠ [] ∨ (∃ b, named1 ps files has g.1 g.2 = .nothing b) ∨
++      (named1 ps files has g.1 g.2).found ≠ [] ∧ ∀ f, .root f ∈ (named1 ps files has g.1 g.2).found → f ∈ (buildOf ps files has p names).roots := by
++  unfold buildOf
++  dsimp only
++  split
++  · exact .inl (by simp)
++  · next gs h =>
++    have hm := reachAll_all h hg
++    cases hs : named1 ps files has g.1 g.2 with
++    | unknown w =>
++      refine .inl fun e => ?_
++      have : w ∈ (account (fun g : String × String => named1 ps files has g.1 g.2) gs).unknown :=
++        List.mem_filterMap.2 ⟨g, hm, by simp [hs, Fate.why?]⟩
++      simp_all
++    | nothing b => exact .inr (.inl ⟨b, rfl⟩)
++    | facts x xs =>
++      refine .inr (.inr ⟨by simp [Fate.found], fun f hf => ?_⟩)
++      exact List.mem_filterMap.2 ⟨.root f, List.mem_flatMap.2 ⟨g, hm, by simpa only [hs] using hf⟩, rfl⟩
+ 
+ end Cli
+--- a/cli/Cli/Table.lean
++++ b/cli/Cli/Table.lean
+@@ -43,24 +43,28 @@
+ 
+ private def known : List Lean.Name := [`run, `when, `pr, `package, `targets, `builds, `reads, `also]
+ 
++private def wrap {α : Type} : Except String α → IO α
++  | .ok a => pure a
++  | .error e => throw (.userError s!"mitos.toml: {e}")
++
+ def Table.parse (text : String) : IO Table := do
+   match ← parseToml "mitos.toml" text with
+   | .error e => throw (.userError e)
+   | .ok t =>
+     for k in t.keys do
+       unless ([`check, `skip, `ignore, `draft] ++ Config.keys).contains k do throw (.userError s!"mitos.toml: unknown key {k}")
+-    let checks ← (tables t `check).mapM fun x => do
++    let checks ← (← wrap (tables t `check)).mapM fun x => do
+       for k in x.keys do
+         unless known.contains k do throw (.userError s!"mitos.toml: unknown key {k} in a check")
+-      let some run := str? x `run | throw (.userError "mitos.toml: a check has no `run`")
+-      let list k := (strs? x k).getD []
++      let some run := ← wrap (str? x `run) | throw (.userError "mitos.toml: a check has no `run`")
++      let list k := return (← wrap (strs? x k)).getD []
+       -- What the command itself says is the default.
+       let own := (commandsOf run).head?
+-      let package := (str? x `package).map clean |>.getD ((own.map (·.dir)).getD "")
+-      let targets := (strs? x `targets).getD ((own.map (·.targets)).getD [])
+-      return { run, when_ := (str? x `when).getD "", pr := !(x.find? `pr matches some (.boolean _ false)), package, targets, builds := list `builds, reads := list `reads, also := list `also }
+-    return { checks, skip := (strs? t `skip).getD [], ignore := (strs? t `ignore).getD []
+-             draft := t.find? `draft matches some (.boolean _ true) }
++      let package := (← wrap (str? x `package)).map clean |>.getD ((own.map (·.dir)).getD "")
++      let targets := (← wrap (strs? x `targets)).getD ((own.map (·.targets)).getD [])
++      return { run, when_ := (← wrap (str? x `when)).getD "", pr := (← wrap (bool? x `pr)).getD true, package, targets, builds := ← list `builds, reads := ← list `reads, also := ← list `also }
++    return { checks, skip := (← wrap (strs? t `skip)).getD [], ignore := (← wrap (strs? t `ignore)).getD []
++             draft := (← wrap (bool? t `draft)).getD false }
+ 
+ def Table.covers (t : Table) (c : Command) : Bool :=
+   (t.ignore ++ t.checks.flatMap fun k => k.run :: k.also).any fun s => (commandsOf s).contains c
+--- a/cli/CliTest/Suite/Projects.lean
++++ b/cli/CliTest/Suite/Projects.lean
+@@ -36,22 +36,22 @@
+     | .error e => throw (.userError e)
+   let only (ks : List Lean.Name) (t : Lake.Toml.Table) : IO Unit :=
+     for k in t.keys do unless ks.contains k do throw (.userError s!"unknown key {k}")
+-  let need (t : Lake.Toml.Table) (k : Lean.Name) : IO String :=
+-    match str? t k with
++  let need (t : Lake.Toml.Table) (k : Lean.Name) : IO String := do
++    match ← IO.ofExcept (str? t k) with
+     | some "" | none => throw (.userError s!"no `{k}`")
+     | some s => pure s
+   only [`repo, `commit, `question] t
+   unless (← need t `repo).startsWith "https://" do throw (.userError "`repo` is not an https address")
+   let commit ← need t `commit
+   unless commit.length == 40 && commit.all (·.isHexDigit) do throw (.userError "`commit` is not a full commit")
+-  let asked ← (tables t `question).mapM fun q => do
++  let asked ← (← IO.ofExcept (tables t `question)).mapM fun q => do
+     only [`ask, `why, `status, `has, `lacks] q
+     let ask ← need q `ask
+     discard <| need q `why
+     let status ← need q `status
+     unless status == "COMPLETE" || status == "OPEN" do throw (.userError s!"{ask}: `status` is {status}")
+-    let has := (strs? q `has).getD []
+-    let lacks := (strs? q `lacks).getD []
++    let has := (← IO.ofExcept (strs? q `has)).getD []
++    let lacks := (← IO.ofExcept (strs? q `lacks)).getD []
+     if has.isEmpty then throw (.userError s!"{ask}: nothing in `has`")
+     if has.any lacks.contains then throw (.userError s!"{ask}: a name is in `has` and in `lacks`")
+     pure ({ ask, complete := status == "COMPLETE", has, lacks } : Asked)
