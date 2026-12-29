@@ -34,6 +34,7 @@ import CliTest.Suite.TypeScript
 import CliTest.Suite.Uses
 import CliTest.Suite.Values
 import CliTest.Suite.Written
+import CliTest.Suite.Yaml
 
 /-!
 # `lake --dir cli test`
@@ -43,14 +44,14 @@ import CliTest.Suite.Written
     lake --dir cli test -- --list             their names
     lake --dir cli test -- --jobs 2           two at a time. The default is 4
 
-It needs Lean, Git, Go and Node with npm. A tool that is missing is a failure, never a skip.
+It needs Lean, Git, Go, Node with npm, and Python with PyYAML. A tool that is missing is a failure, never a skip.
 -/
 
 namespace CliTest
 
 def suites : List Suite := [Suite.acme, Suite.callers, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.first, Suite.get,
   Suite.goBroken, Suite.grpc, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanUnfolds, Suite.library, Suite.names, Suite.projects, Suite.reader, Suite.reads_,
-  Suite.runs, Suite.scripts, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.typescript, Suite.uses, Suite.values, Suite.written]
+  Suite.runs, Suite.scripts, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.typescript, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
 
 structure Options where
   names : List String := []
