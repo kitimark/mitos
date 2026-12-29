@@ -53,16 +53,21 @@ def dropBefore (root : String) : IO Unit := do drop root (← folderOf root)
 
 /-- Run one command on the files of `base`, where the change began. -/
 def runBefore (root base command : String) (wait : Nat) : IO Verdict := do
-  let rev ← try sh "git" #["merge-base", base, "HEAD"] root catch _ => sh "git" #["rev-parse", "HEAD"] root
+  let rev ← try sh "git" #["merge-base", base, "HEAD"] root
+    catch _ => throw (.userError s!"{base} is no commit that shares its history with this one, so nobody knows where the change began")
   let rev := rev.trimAscii.copy
   let at_ ← folderOf root
+  let first := do return ((← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-first-tree"] at_).trimAscii.copy : FilePath)
   let there ← if ← (at_ : FilePath).pathExists then
-      try pure ((← sh "git" #["rev-parse", "HEAD"] at_).trimAscii.copy == rev) catch _ => pure false
+      -- Also the files, since an earlier command can have changed them.
+      try pure ((← sh "git" #["rev-parse", "HEAD"] at_).trimAscii.copy == rev && (← IO.FS.readFile (← first)) == (← treeOf at_)) catch _ => pure false
     else pure false
   -- One that is there belongs to a run that nobody has seen the end of.
   unless there do
+    discard <| stopRuns root fun o => return o.at_ == at_
     drop root at_
     discard <| sh "git" #["worktree", "add", "-q", "--detach", at_, rev] root
+    IO.FS.writeFile (← first) (← treeOf at_)
     let packages := (lines (← sh "git" #["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"] root)).filterMap fun d =>
       if d == ".lake/" then some "" else (d.dropSuffix? "/.lake/").map (·.copy)
     let mut need := 0
