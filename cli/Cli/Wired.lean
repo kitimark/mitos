@@ -73,6 +73,10 @@ def wired (root : String) (use : List String) : IO Wired := do
     for r in w.rels do
       unless rels.contains r do throw (.userError s!"the extension {w.name} reports `{r}`, which no wire follows")
     pure w
+  -- The groups of a source start with its name, and so does its unit.
+  for w in own do
+    if readers.any (·.name == w.name) || (own.filter (·.name == w.name)).length > 1 then
+      throw (.userError s!"the extension {w.name} has the name of {if readers.any (·.name == w.name) then "a reader" else "another one"}")
   let calls := (own.flatMap (·.calls)).eraseDups
   let mut told : List (Reader × Found) := []
   for name in c.readers do
@@ -112,8 +116,10 @@ def wired (root : String) (use : List String) : IO Wired := do
   let slipOf := slip c.wires listed known
   -- An extension speaks about the calls that it was given, also if it is proved. It cannot know of one that is missing.
   -- Which ends a link of that call has is the extension's to say, so the hole has none: `b.Subscribe("t", f)` starts at f.
+  -- A reader can name such a call as the extension does, or whole.
+  let asked (w : Wants) (to : String) : Bool := w.calls.any fun n => to == n || to.endsWith ("." ++ n) || to.endsWith ("/" ++ n)
   let unseen (w : Wants) : List String := if w.calls.isEmpty then [] else
-    read.filterMap (·.failed) ++ (read.flatMap (·.lostCalls)).filterMap fun (to, why) => if w.calls.contains to then some why else none
+    read.filterMap (·.failed) ++ (if given.all fun j => (j.getObjValAs? String "to").isOk then [] else ["a reader gives a call and does not say of what"]) ++ (read.flatMap (·.lostCalls)).filterMap fun (to, why) => if asked w to then some why else none
   let extended := wrote.map fun (w, f) =>
     let whys := unique (unseen w)
     { f with parts := f.parts.map fun p => { p with

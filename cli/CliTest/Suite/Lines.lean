@@ -50,5 +50,34 @@ def lines : Suite where
     let base := link :: reads "u" go
     complete "an extension that read its relation" (← ask c "ext" base (some (reads "ext" ["publishes"])))
     opened "an extension that prints nothing" (← ask c "nothing" base (some [])) "nobody read `publishes` in ext"
+    -- A line with two meanings would lose one of them.
+    let two (name : String) (fields : List (String × Lean.Json)) (kind field : String) : CheckM Unit := do
+      let r ← ask c s!"two-{field}-{kind}" (line (("unit", "u") :: ("rel", "uses") :: fields) :: base)
+      group name do r.code? 1; r.says ["the reader go failed", s!"a line is a {kind} and has `{field}`"]
+    two "a name with a hole" [("name", "p.main"), ("in", "a.go"), ("hole", "cannot read a call"), ("from", "p.main")] "name" "from"
+    two "a relation that was read, with a link" [("read", true), ("from", "p.main"), ("to", "p.lost"), ("at", "a.go:2")] "read" "at"
+    two "a hole with a place" [("hole", "why"), ("at", "a.go:2")] "hole" "at"
+    two "a link with a group" [("from", "p.main"), ("to", "p.g"), ("among", "g")] "link" "among"
+    let bad (name why : String) (fields : List (String × Lean.Json)) : CheckM Unit := do
+      let r ← ask c (name.replace " " "-") (line fields :: base)
+      group name do r.code? 1; r.says ["the reader go failed", why]
+    bad "a flag as a text" "Bool" [("group", "g"), ("words", .arr #["f"]), ("loosely", "true")]
+    bad "a hole with two starts" "both `from` and `from-among`" [("unit", "u"), ("rel", "uses"), ("hole", "why"), ("from", "p.main"), ("from-among", "g")]
+    -- A call that can be missing.
+    let lost (name : String) (more : List (String × Lean.Json)) := ask c name (line (("unit", "u") :: ("call", true) :: more) :: base) (some (reads "ext" ["publishes"]))
+    opened "a lost call by the end of its name" (← lost "end" [("hole", "cannot follow it"), ("to", "bus.Publish")]) "cannot follow it"
+    opened "a lost call by its whole name" (← lost "whole" [("hole", "cannot follow it"), ("to", "a/bus.Publish")]) "cannot follow it"
+    complete "a lost call of something else" (← lost "else" [("hole", "cannot follow it"), ("to", "a/omnibus.Publish")])
+    group "a lost call without its reason" do (← lost "reason" [("hole", .mkObj [("why", "x")]), ("to", "bus.Publish")]).says ["the reader go failed"]
+    opened "a call without its function" (← lost "to" [("from", "p.main")]) "gives a call and does not say of what"
+    -- A hole for one file, and a name that was listed with two.
+    let name (file : String) := line [("unit", "u"), ("rel", "uses"), ("name", "p.f"), ("in", file)]
+    let hole := [line [("group", "g"), ("in", .arr #["a.go"])], line [("unit", "u"), ("rel", "uses"), ("from-among", "g"), ("hole", "a.go is not built")]]
+    let main := line [("unit", "u"), ("rel", "uses"), ("name", "p.main"), ("in", "b.go")]
+    complete "a name in the other file" (← ask c "other-file" (main :: name "b.go" :: hole ++ base))
+    opened "a name in both files" (← ask c "both-files" (main :: name "a.go" :: name "b.go" :: hole ++ base)) "a.go is not built"
+    opened "a name in both files, the other way round" (← ask c "both-files-2" (main :: name "b.go" :: name "a.go" :: hole ++ base)) "a.go is not built"
+    let r ← ask c "same-name" base (some (reads "go" ["publishes"])) "go"
+    group "an extension with the name of a reader" do r.code? 1; r.says ["the extension go has the name of a reader"]
 
 end CliTest.Suite
