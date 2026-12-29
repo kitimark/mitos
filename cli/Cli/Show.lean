@@ -99,12 +99,25 @@ private def cut (limit : Nat) (xs : List String) : List String :=
 
 /-- `lake build` and nothing else. Such a check finds nothing that another one does not find, if that one builds the same as strictly. -/
 def onlyBuilds (run : String) : Bool :=
-  match run.splitOn " " with
-  | "lake" :: "build" :: rest | "lake" :: "--dir" :: _ :: "build" :: rest => rest.all fun w => !["&&", "||", ";", "|"].contains w
-  | _ => false
+  -- The words as they are written, too: the shell reads past `!`, `time` or a variable in front.
+  run.startsWith "lake " && !run.contains '`' && match shell run with
+    | [c] => match c.words with
+      | "lake" :: "build" :: _ | "lake" :: "--dir" :: _ :: "build" :: _ => true
+      | _ => false
+    | _ => false
 
 #guard onlyBuilds "lake --dir core build --wfail"
 #guard !onlyBuilds "lake build && lake test"
+#guard !onlyBuilds "lake build A; ./t.sh" && !onlyBuilds "lake build A\n./t.sh" && !onlyBuilds "lake build A&&./t.sh" && !onlyBuilds "lake build $(./t.sh)"
+
+/-- Whether a command that ends with 0 shows that each part of it did. That holds for `a && b`. After `;`, `|`, `||`, `&` or in
+`$( )` a part can fail and nobody sees it. A sign in quotes counts too: then a check runs that could have been left out. -/
+def allPass (run : String) : Bool :=
+  let rest := run.replace "&&" " "
+  !rest.toList.any (";|&\n`".toList.contains ·) && (rest.splitOn "$(").length == 1 && !(rest.splitOn " ").contains "!"
+
+#guard allPass "cd a && lake build --wfail" && allPass "./build.sh -x"
+#guard !allPass "lake build || true" && !allPass "lake build | cat" && !allPass "lake build; true" && !allPass "lake build\ntrue" && !allPass "! lake build"
 
 /-- How strict a check builds, as far as its command says it. A script says nothing, so it counts as a plain build. -/
 structure Strict where
@@ -112,7 +125,8 @@ structure Strict where
   fails : Nat := 0
   /-- `-K` and `-R`, which change what is built. -/
   config : List String := []
-  /-- Whether all of its options are known here. A facet, as in `Lib:docs`, is another build of the same files. -/
+  /-- Whether all of its options are known here, and its pass shows that the build passed. A facet, as in `Lib:docs`, is another
+  build of the same files. -/
   known : Bool := true
   deriving BEq, Repr
 
@@ -127,7 +141,9 @@ private def Strict.ofWords (s : Strict) : List String → Strict
   | "--log-level" :: _ :: ws | "--dir" :: _ :: ws | "-d" :: _ :: ws => s.ofWords ws
   | "-K" :: o :: ws => { s with config := s.config ++ ["-K" ++ o] }.ofWords ws
   | w :: ws =>
-    if w == "--wfail" then level "warning" ws else if w == "--iofail" then level "info" ws
+    -- These build nothing, or other modules than the targets of the package.
+    if ["lint", "check-lint", "check-test", "check-build", "comparator"].contains w then { s with known := false }
+    else if w == "--wfail" then level "warning" ws else if w == "--iofail" then level "info" ws
     else if w.startsWith "--fail-level=" then level (w.drop 13).copy ws
     else if ["-q", "--quiet", "-v", "--verbose", "--ansi", "--no-ansi"].contains w || w.startsWith "--log-level=" || w.startsWith "--dir=" then s.ofWords ws
     else if w == "-R" || w == "--reconfigure" then { s with config := s.config ++ ["-R"] }.ofWords ws
@@ -141,6 +157,7 @@ where
 
 /-- Of several `lake` commands the weakest counts, since any of them can be the one that builds. -/
 def strictOf (run : String) : Strict :=
+  if !allPass run then { known := false } else
   match (shell run).filterMap fun c => match c.words.dropWhile (· != "lake") with
     | _ :: ws => some (({} : Strict).ofWords ws)
     | [] => none
@@ -162,12 +179,14 @@ def Strict.covers (a b : Strict) : Bool := a.known && b.known && b.fails ≤ a.f
 #guard !(strictOf "lake build").covers (strictOf "lake build A:docs") && !(strictOf "lake build A:deps").covers (strictOf "lake build A")
 #guard !(strictOf "lake build --wfail && lake test").covers (strictOf "lake build --wfail")
 #guard !(strictOf "timeout 9 lake -Kenv=dev build").covers (strictOf "lake build")
+#guard !(strictOf "lake lint").covers (strictOf "lake build") && !(strictOf "lake --dir a check-test").covers (strictOf "lake --dir a build t")
+#guard !(strictOf "lake build --wfail || true").covers (strictOf "lake build") && !(strictOf "./build.sh | cat").covers (strictOf "lake build")
 #guard strictOf "lake exe a --wfail" == {} && strictOf "lake test -- --wfail" == {} && strictOf "./build.sh --wfail" == {}
 
-/-- Whether a pass of `m` also is one of `n`: it builds at least the same, at least as strictly, and on each pull request that
-runs `n`. -/
+/-- Whether a pass of `m` also is one of `n`: it builds at least the same, reads at least the same changed files, such as a
+lakefile, is at least as strict, and runs on each pull request that runs `n`. -/
 private def Need.covers (m n : Need) : Bool :=
-  (m.pr || !n.pr) && n.roots.all m.roots.contains && (strictOf m.run).covers (strictOf n.run)
+  (m.pr || !n.pr) && n.roots.all m.roots.contains && n.direct.all m.direct.contains && (strictOf m.run).covers (strictOf n.run)
 
 /-- Each check, or the one that already does all of it. A nightly check does not stand in for one of a pull request. -/
 def covered (needs : List Need) : List (Need × Option Need) :=
