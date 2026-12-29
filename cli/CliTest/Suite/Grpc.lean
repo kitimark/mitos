@@ -74,6 +74,31 @@ def grpc : Suite where
     kept "a kept Invoke for a computed operation" (invoke ++ "func (v V) Run(to string) { v.f(nil, to, nil, nil) }\n") do
       let j ← p.answer 3 ["ask", "checkout.V.Run", "--use", "grpc"]
       expect "it says why" ((← texts j "open_because").any (has · "sends an operation whose name is computed"))
+    -- A client gives `NewStream` the description of its service, which has the handlers of the server too.
+    let feed (name : String) (open_ : String) (more : String := "") (act : CheckM Unit) : CheckM Unit := p.case name do
+      p.write "checkout/cmd/checkout/feed.go" ("package main\nimport (\n\t\"context\"\n\t\"google.golang.org/grpc\"\n)\n" ++
+        "type FeedServer interface { Get(any); Watch(any) }\ntype feed struct{}\nfunc (feed) Get(any) { got() }\nfunc (feed) Watch(any) { watched() }\nfunc got() {}\nfunc watched() {}\n" ++
+        "func feedGet(srv any, _ context.Context, _ func(any) error, _ grpc.UnaryServerInterceptor) (any, error) { srv.(FeedServer).Get(nil); return nil, nil }\n" ++
+        "func feedWatch(srv any, s grpc.ServerStream) error { srv.(FeedServer).Watch(s); return nil }\n" ++
+        "var feedDesc = grpc.ServiceDesc{ServiceName: \"f.Feed\", HandlerType: (*FeedServer)(nil), Methods: []grpc.MethodDesc{{MethodName: \"Get\", Handler: feedGet}}, " ++
+        "Streams: []grpc.StreamDesc{{StreamName: \"Watch\", Handler: feedWatch, ServerStreams: true}}}\n" ++
+        "func serveFeed(s grpc.ServiceRegistrar) { s.RegisterService(&feedDesc, feed{}) }\n" ++
+        s!"func openFeed(ctx context.Context, cc *grpc.ClientConn) \{ {open_} }\n" ++ more)
+      act
+    let open_ := ["ask", "checkout.openFeed", "--use", "grpc"]
+    let stream := "cc.NewStream(ctx, &feedDesc.Streams[0], \"/f.Feed/Watch\")"
+    for (name, call) in [("NewStream", stream), ("NewClientStream", "grpc.NewClientStream(ctx, &feedDesc.Streams[0], cc, \"/f.Feed/Watch\")")] do
+      feed s!"a client of a stream, with {name}" call "" do
+        let j ← p.answer 0 open_
+        reaches j "operation:f.Feed/Watch"; reaches j "code:checkout/cmd/checkout.watched"
+        noReach j "checkout.got"; noReach j "f.Feed/Get"; noReach j "feedDesc"
+        let j ← p.answer 0 ["ask", "checkout.got", "--back", "--use", "grpc"]; noReach j "openFeed"; reaches j "operation:f.Feed/Get"
+        reaches (← p.answer 0 ["ask", "checkout.watched", "--back", "--use", "grpc"]) "code:checkout/cmd/checkout.openFeed"
+        -- The server gives the whole description away, and gRPC calls the handlers in it.
+        let j ← p.answer 0 ["ask", "checkout.serveFeed", "--use", "grpc"]
+        reaches j "code:checkout/cmd/checkout.feedGet"; reaches j "code:checkout/cmd/checkout.feedWatch"; reaches j "code:checkout/cmd/checkout.got"
+    feed "a description that goes somewhere else" "look(&feedDesc.Streams[0])" "func look(d *grpc.StreamDesc) { d.Handler(nil, nil) }\n" do
+      reaches (← p.answer 0 open_) "code:checkout/cmd/checkout.feedWatch"
     p.case "names" do
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
       r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]

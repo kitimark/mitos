@@ -157,11 +157,12 @@ func (r *reader) keep(l *ast.FuncLit) bool {
 func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, from string) {
 	r.emit(line{Rel: "uses", Name: from})
 	called := map[*ast.Ident]bool{}
+	shapes := map[*ast.Ident]bool{} // descriptions of a service that say only how a stream looks
 	ast.Inspect(node, func(x ast.Node) bool {
 		switch x := x.(type) {
 		case *ast.Ident:
 			o := p.TypesInfo.Uses[x]
-			if o == nil || o == owner {
+			if o == nil || o == owner || shapes[x] {
 				return true
 			}
 			switch v := o.(type) {
@@ -203,6 +204,9 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 			if !ok || i >= len(x.Args) {
 				return true
 			}
+			if id := streamOf(p.TypesInfo, x.Args[1]); id != nil && f.Name() != "Invoke" {
+				shapes[id] = true
+			}
 			if op, ok := text(p.TypesInfo, x.Args[i]); ok {
 				r.emit(line{Rel: "sends", From: from, To: strings.TrimPrefix(op, "/"), At: r.at(x.Pos())})
 			} else if _, passesOn := methodArg[owner.Name()]; !passesOn {
@@ -212,6 +216,20 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 		}
 		return true
 	})
+}
+
+// streamOf gives the name `X` in `&X.Streams[0]`, if X describes a service. A client gives this to `NewStream`, and gRPC
+// takes from it whether the stream goes both ways. It never calls the handler of the server that is there too. So this is
+// no use of the handlers: what the call leads to is the operation, by `sends`.
+func streamOf(info *types.Info, e ast.Expr) *ast.Ident {
+	if u, ok := ast.Unparen(e).(*ast.UnaryExpr); ok && u.Op == token.AND {
+		if i, ok := ast.Unparen(u.X).(*ast.IndexExpr); ok {
+			if s, ok := ast.Unparen(i.X).(*ast.SelectorExpr); ok && s.Sel.Name == "Streams" && isDesc(info.TypeOf(s.X)) {
+				return callee(s.X)
+			}
+		}
+	}
+	return nil
 }
 
 // implementations links each interface method that the code uses to the methods that it can be.
