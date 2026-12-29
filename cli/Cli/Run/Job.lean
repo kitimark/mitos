@@ -1,6 +1,6 @@
 module
 
-public import Cli.Repo
+public import Cli.Run.Verdict
 public import Lean.Data.Json
 
 public section
@@ -10,7 +10,7 @@ public section
 
 All of it is in a folder under `.git`:
 
-- `job`: the tree of the files, the folder that they are in, then each command
+- `job`: the tree of the files, the folder that they are in, what was asked, and the commands that are to run
 - `<n>.start` and `<n>.end`: when command `n` started, and how it ended
 - `<n>.log`: all that it printed
 - `pid`: the process that runs it, or waits for its turn
@@ -21,34 +21,10 @@ All of it is in a folder under `.git`:
 namespace Cli
 open System (FilePath)
 
-/-- How a check ended. A pass counts only if the files were the same before and after it. -/
-structure Ended where
-  code : Nat
-  seconds : Nat
-  same : Bool
-  deriving BEq, Repr
-
-def Ended.good (e : Ended) : Bool := e.code == 0 && e.same
-
-def Ended.text (e : Ended) : String := s!"{e.code} {e.seconds} {e.same}"
-
-/-- Anything that cannot be read is no result, and never a pass. -/
-def Ended.parse (s : String) : Option Ended :=
-  match s.trimAscii.copy.splitOn " " with
-  | [c, t, "true"] => return ⟨← c.toNat?, ← t.toNat?, true⟩
-  | [c, t, "false"] => return ⟨← c.toNat?, ← t.toNat?, false⟩
-  | _ => none
-
-#guard Ended.parse (Ended.text ⟨7, 3, true⟩) == some ⟨7, 3, true⟩
-#guard Ended.parse "" == none
-#guard Ended.parse "0 3" == none
-
-structure Job where
+structure Job extends Folder where
   dir : FilePath
-  tree : String
   /-- Where the commands run: the user's folder, or a copy with other files. -/
   at_ : String
-  commands : List String
 
 def read? (f : FilePath) : IO (Option String) := do
   try return some (← IO.FS.readFile f) catch _ => return none
@@ -62,24 +38,33 @@ def put (f : FilePath) (text : String) : IO Unit := do
 def runsDir (root : String) : IO FilePath := do
   return (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-run"] root).trimAscii.copy
 
+private def endOf (dir : FilePath) (i : Nat) : FilePath := dir / s!"{i}.end"
+
+/-- The run in a folder, as far as it is by now. -/
 def Job.load (dir : FilePath) : IO (Option Job) := do
   let some text ← read? (dir / "job") | return none
-  let some (.arr all) := (Lean.Json.parse text).toOption | return none
-  match all.toList.filterMap (·.getStr?.toOption) with
-  | tree :: at_ :: commands => return some ⟨dir, tree, at_, commands⟩
-  | _ => return none
+  let strings (j : Lean.Json) := (Lean.fromJson? j : Except String (List String)).toOption
+  let some (.arr #[.str tree, .str at_, asked, todo]) := (Lean.Json.parse text).toOption | return none
+  let (some asked, some todo) := (strings asked, strings todo) | return none
+  -- Before the ends: the worker writes the last end first, and then that it stopped.
+  let stopped ← (dir / "stopped").pathExists
+  let mut ends := #[]
+  for i in [0:todo.length] do
+    let some e := (← read? (endOf dir i)).bind Ended.parse | break
+    ends := ends.push e
+  return some { dir, tree, at_, asked, todo, ends := ends.toList, stopped }
 
+/-- Write a new one. What an older one left in the folder is not about it. -/
 def Job.save (j : Job) : IO Unit := do
+  if ← j.dir.pathExists then IO.FS.removeDirAll j.dir
   IO.FS.createDirAll j.dir
-  put (j.dir / "job") (Lean.Json.arr ((j.tree :: j.at_ :: j.commands).map Lean.Json.str).toArray).compress
+  put (j.dir / "job") (Lean.Json.arr #[j.tree, j.at_, Lean.toJson j.asked, Lean.toJson j.todo]).compress
 
-def Job.ended (j : Job) (i : Nat) : IO (Option Ended) := return (← read? (j.dir / s!"{i}.end")).bind Ended.parse
+def Job.record (j : Job) (e : Ended) : IO Unit := put (endOf j.dir j.ends.length) e.text
 def Job.log (j : Job) (i : Nat) : FilePath := j.dir / s!"{i}.log"
 
 /-- Whether nothing of it is left to run. -/
-def Job.over (j : Job) : IO Bool := do
-  if ← (j.dir / "stopped").pathExists then return true
-  (List.range j.commands.length).allM fun i => return (← j.ended i).isSome
+def Job.over (j : Job) : Bool := j.stopped || j.ends.length == j.todo.length
 
 def lockOf (runs : FilePath) : IO IO.FS.Handle := IO.FS.Handle.mk (runs / "lock") .append
 

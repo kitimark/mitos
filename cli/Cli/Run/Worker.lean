@@ -21,19 +21,22 @@ def work (root : String) (dir : String) : IO UInt32 := do
   try steps finally lock.unlock
 where
   steps : IO UInt32 := do
-    let some j ← Job.load dir | return 1
-    for (c, i) in j.commands.zipIdx do
-      if (← j.ended i).isSome then continue
-      if (← treeOf j.at_) != j.tree then
-        put (j.dir / "stopped") ""
-        return 0
-      let start ← IO.monoMsNow
-      put (j.dir / s!"{i}.start") s!"{start}"
-      let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -c \"$1\"", (j.log i).toString, c], cwd := some j.at_, stdin := .null }
-      let code ← child.wait
-      let same := (← treeOf j.at_) == j.tree
-      if code == 0 && same then keepPass root j.tree c
-      put (j.dir / s!"{i}.end") (Ended.text ⟨code.toNat, ((← IO.monoMsNow) - start + 500) / 1000, same⟩)
+    let some all := (← Job.load dir).map (·.todo.length) | return 1
+    for _ in [0:all + 1] do
+      let some j ← Job.load dir | return 1
+      if j.over then return 0
+      match j.next (← treeOf j.at_) with
+      | .nothing => return 0
+      | .stop => put (j.dir / "stopped") ""
+      | .run c =>
+        let i := j.ends.length
+        let start ← IO.monoMsNow
+        put (j.dir / s!"{i}.start") s!"{start}"
+        let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -c \"$1\"", (j.log i).toString, c], cwd := some j.at_, stdin := .null }
+        let code ← child.wait
+        let e := j.ended code.toNat (((← IO.monoMsNow) - start + 500) / 1000) (← treeOf j.at_)
+        changePasses root (j.pass · c e)
+        j.record e
     return 0
 
 /-- The process of a job, if it lives. A number that another program has by now is not taken for it. -/
