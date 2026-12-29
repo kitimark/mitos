@@ -297,8 +297,6 @@ GoEnv mark. A fresh scan still asks the worker. A successful empty
 reply records `read` with nothing found. A timeout records `failed` and
 makes the scan exit 1. A missing reply or a gate refusal aborts the scan
 with exit 2. Inferring success from the bytes would hide these failures.
-The [GoEnv experiment](../eval/score/GoEnvBench.md) measures the cost of
-those launches separately.
 
 For a fixed set of inputs and worker outcomes, the order of files, marks and observation ids
 is the same at every job count. The scheduler divides each path list into contiguous
