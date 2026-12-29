@@ -422,6 +422,22 @@ With every interface of every library, half of the operations of Argo CD reached
 - What the protobuf library does with a message: methods in files that `protoc` made, and calls from there.
 - The inside of dependencies, tests, and code for another system than the one it runs on.
 
+## Report a wrong answer without showing your code
+
+```bash
+mitos trial                  # how to make a small made-up project that gives the same wrong answer
+mitos trial check my-case    # look for words that are not public, and show the commands. It runs nothing
+mitos trial check my-case --run    # run it, and print the text to share
+```
+
+A made-up name is one letter, or one letter and one digit. `check` refuses every other word that is not on
+[a public list](Cli/Case/Words.lean): the languages, a few tools, `mitos`, and the standard packages of Go that the case imports. That goes for
+paths, texts and comments too, and [it is proved](Cli/Proofs/CaseWords.lean) that no other word gets through. It runs exactly the text that it prints, in a new
+folder. Nothing is sent.
+
+It is a check against accidents. Somebody can still hide a message in the order of public words, and the shape of the code says a little. So read the text first.
+In place of a folder it takes a file with such a text, as from an issue. `--run` has no sandbox, so read the commands of somebody else first.
+
 ## What it does not do
 
 - Follow a folder or a pattern that a script names, such as `cases/*`. A whole path is followed. One in a Markdown file is

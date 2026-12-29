@@ -3,6 +3,7 @@ module
 public import Cli.Commands.Ask
 public import Cli.Commands.Rules
 public import Cli.Commands.Run
+public import Cli.Commands.Trial
 public import Cli.Setup
 
 public section
@@ -40,6 +41,10 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos rules [--use grpc] [--all]
       Whether the [[rule]] rows of mitos.toml hold.
 
+  mitos trial [check <folder or file> [--run]]
+      How to report a wrong answer with a small made-up project, and not with your code. `check` refuses each word that is not
+      public and shows the commands. With --run it runs them, and prints the text to share. It sends nothing.
+
 `run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet, when more checks can be needed, or when no
 check builds or reads what changed.
 `checks`, `uses` and `ask` exit 0 when the answer is complete, 3 when it is open, and 1 on an error.
@@ -53,6 +58,7 @@ def main (args : List String) : IO UInt32 := do
     | "uses" :: as => askNamed ("--back" :: "--direct" :: as)
     | "rules" :: as => rules as
     | "run" :: as => run as
+    | "trial" :: as => trial as
     | ["run-worker", dir] => work (← root) dir
     | ["setup"] => setup (← root) false; discard <| doctor (← root); return 0
     | ["setup", "--force"] => setup (← root) true; discard <| doctor (← root); return 0
