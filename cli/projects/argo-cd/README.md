@@ -13,18 +13,18 @@ Lines / bytes printed, first trial then now. A first question takes 17 to 31 s a
 
 | Question | Text search | Mitos then → now | Status | Missing | Wrong names |
 |---|---|---|---|---|---|
-| does `GenerateManifest` reach `lsLargeFiles` | 84 / 6.5k | `--all` 1520 / 110k → 2335 / 180k; `--to` 15 | COMPLETE | none | 4 operations, not judged |
+| does `GenerateManifest` reach `lsLargeFiles` | 84 / 6.5k | `--all` 1520 / 110k → 2248 / 172k; `--to` 15 | COMPLETE | none | 3 operations, not judged |
 | who sets up the TLS secret handler | 3 / 0.3k | 29 / 2.1k → 29 / 2.3k | COMPLETE | none | not judged, 87 → 116 operations |
 | who calls `ApplicationService/List` | 4 / 0.5k | 15 / 1.2k → the same | COMPLETE | none | not judged, 150 → 370 codes |
 | which operations does `app diff` reach | 18 / 2.1k | 20 / 1.9k → the same | COMPLETE | none | all but 8: 124 → 131 |
-| does `ListResourceActions` run Lua discovery | 42 / 1.8k | `--all` 2032 → 2805 lines; `--to` 9 | COMPLETE | none | 7 operations, not judged |
+| does `ListResourceActions` run Lua discovery | 42 / 1.8k | `--all` 2032 → 2460 lines; `--to` 9 | COMPLETE | none | 4 operations, not judged |
 | who reaches `GitlabProvider.RepoHasPath` | 7 / 0.8k | 28 / 2.9k → the same | COMPLETE | none | none |
 
 Text search for `app diff` missed `ProjectService/GetDetailedProject`, which Mitos finds behind `getProject`.
 
 ## Wrong under `COMPLETE` or `YES` (about 15 answers read against the code)
-- `ListResourceActions --to RepoServerService/GenerateManifest` says `YES`: `queryRepoServer(action)` gets the
-  function of every caller (#1804). `Get`, on that way, passes one that only fetches app details.
+- `ListResourceActions --to RepoServerService/GenerateManifest` was `YES`, because `queryRepoServer(action)` got the
+  function of every caller. `Get`, on that way, passes one that only fetches app details. It is `NO` now (#1804).
 - `app diff`: 131 of 139 operations come from `headless`, which can run the whole server in the process of the command
   (`--core`). There is no way to ask for the calls to a remote server only.
 - `ApplicationService/Sync --to appStateManager.SyncAppState` cannot be found: the server writes the request into the

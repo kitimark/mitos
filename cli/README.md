@@ -109,7 +109,7 @@ be the other end. This goes for a rule too. `YES` says that the code names each 
 can come to the next one only for some inputs, and a call through an interface leads to each type that fits. In Go and TypeScript
 only calls count. What goes through a queue, a log, a database or HTTP is not followed, and a `NO` says so. A `[[link]]` adds it.
 
-The configuration is `mitos.toml` and nothing else. gRPC is [four rows](wiring/grpc.toml) in the same form that a project uses:
+The configuration is `mitos.toml` and nothing else. gRPC is [five rows](wiring/grpc.toml) in the same form that a project uses:
 
 ```toml
 use = ["grpc"]
@@ -130,6 +130,9 @@ says = "a refund never charges"
 from = "web.Refund"
 never = ["Service.Charge"]
 ```
+
+A wire `from = "code at the start"` is followed only from the code that a question is about, and not from code that the walk comes to.
+The second name is never shown.
 
 A few links can be written by hand as `[[link]]` with `rel`, `from`, `to` and `at`. `complete = ["publishes"]` says that all of that
 relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[not known]` when the answer is open.
@@ -267,6 +270,14 @@ first step to them, and `--all` shows them too. In grpc-go some of the width com
 parameter (`cli.RetryUntilSucceed(action)`) have a name in the answer, and `can-be` leads from it to each function that is put there
 anywhere in the repository. A function without a name has the name of the one around it with a number: `New.func1`. The values of one
 field are one set, whatever the struct and the order. So an answer can name a function that is never there at that moment.
+
+**A function that is handed over belongs to who hands it over.** With `func run(f func()) { f() }`, `func A() { run(x) }` and
+`func B() { run(y) }`, `A` leads to `x` and not to `y`. `ask run` shows both, by `run(f)`, and so does `ask run --to y`.
+`ask y --back` lists `B`, `run(f)` and `run`, and stops there. Nothing is lost by that: a caller that hands `y` over has a link to `y` itself,
+or to the field, the variable or the result that has it, so it is in the list without the way through `run`. This holds only
+if `run` calls `f` before it is left behind: a call, `defer`, `go`, or another function that does the same with it. If `run` keeps `f` in a
+field, a variable, a channel or a closure, returns it, changes it or gives it to a library, or if `run` is a value itself, then each caller of
+`run` leads to what all of them hand over, as before.
 
 | Where a function goes | What the answer has |
 |---|---|

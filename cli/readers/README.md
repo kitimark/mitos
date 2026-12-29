@@ -94,6 +94,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 |---|---|---|---|---|---|
 | `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in four parts, below |
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
+| `takes` | code | code | a function to its own parameter, if it only calls what is there | – | not needed |
 | `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a Connect client | – |
 | `serves` | code | operation | the method that a server registers for it | the function that `router.service` or `router.rpc` gets for it | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
@@ -110,6 +111,12 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.
+- **`takes`** is followed only from what a question is about, and not from code that the walk comes to. With `func run(f func()) { f() }`,
+  `func A() { run(x) }` and `func B() { run(y) }`, `can-be` leads from the parameter `run(f)` to `x` and `y`. If `uses` led from `run` to
+  `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands
+  over**, also if that is a field or a result, and if nothing keeps what is in the parameter: no field, variable, result, closure that
+  outlives the call, or library. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
+  interface `takes` the parameters of the methods that it can be. A reader that never prints `takes` is right too.
 - **`sends` and `serves`** both point at the operation, so that neither side has to know the other. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.
 
