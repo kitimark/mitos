@@ -1,6 +1,6 @@
 // What the reader prints: one of these lines each. `../README.md` says what they mean.
 
-export const relations = ["uses", "can-be", "sends", "serves"] as const;
+export const relations = ["uses", "can-be", "takes", "sends", "serves"] as const;
 export type Relation = (typeof relations)[number];
 
 /** `from` does `rel` to `to`, seen at `file:line`. */

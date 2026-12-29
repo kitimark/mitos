@@ -81,7 +81,7 @@ name. A name whose file nobody knows counts as in each folder. An operation has 
 - A method, each method of an interface that it is behind, and each other method behind one of these, and so on. The answer lists them, and then
   who calls any of them. A method of an interface that nobody calls is not listed.
 - A function, and the field, variable or parameter that it is put into, with the other functions that are put there. In TypeScript the function
-  with the parameter stands for it, so there the list can be longer than what you have to edit.
+  with the parameter stands for it, unless it only calls the parameter, so there the list can be longer than what you have to edit.
   A function without a name that is put there counts by itself, such as `Story.func1`, and the one around it is listed as its user.
 - It stops at code outside of the repository, such as `error.Error`: that one cannot change. The answer says how many uses it has, and
   `mitos uses error.Error` lists them.

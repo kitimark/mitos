@@ -46,6 +46,8 @@ export class Program {
   /** The one that is read now. */
   reading: ts.Node | undefined;
   private readonly holding = new Map<ts.Type, boolean>();
+  /** Whether a parameter is only called, and nothing if that is looked for now. */
+  private readonly calledOnly = new Map<ts.ParameterDeclaration, boolean | undefined>();
   private readonly leaving = new Map<ts.Node, Map<ts.Symbol, boolean>>();
   /** Variables whose values are looked for now. */
   private readonly following = new Set<ts.Declaration>();
@@ -63,8 +65,8 @@ export class Program {
     return `${file}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`;
   }
 
-  link(from: Owner, rel: Relation, to: string, node: ts.Node): void {
-    for (const f of from) if (f !== to) this.out.link(rel, f, to, this.at(node));
+  link(from: Owner, rel: Relation, to: string | Owner, node: ts.Node): void {
+    for (const f of from) for (const t of typeof to === "string" ? [to] : to) if (f !== t) this.out.link(rel, f, t, this.at(node));
   }
 
   hole(from: Owner, rel: Relation, why: string, end?: End): void {
@@ -169,11 +171,12 @@ export class Program {
     const name = this.names.value(n);
     const file = this.names.inside(n.getSourceFile().fileName);
     if (file === undefined || !this.out.make(name, file)) return name;
-    this.link(this.names.of(n), "uses", name, n);
+    // The code around it has each link of it, but for a parameter that its callers have. So this is `takes`, as for a parameter.
+    this.link(this.names.of(n), "takes", name, n);
     for (let up = n.parent; !ts.isSourceFile(up); up = up.parent) {
       if (!isBody(up) || this.names.isNamed(up)) continue;
       const around = this.names.value(up);
-      this.out.whenMade(around, () => this.link([around], "uses", name, n));
+      this.out.whenMade(around, () => this.link([around], "takes", name, n));
     }
     this.toRead.push({ node: n, name });
     return name;
@@ -197,6 +200,94 @@ export class Program {
     for (const to of this.names.of(d)) this.link(from, "uses", to, node);
     const name = b && this.names.value(b);
     if (name !== undefined) this.out.whenMade(name, () => this.link(from, "uses", name, node));
+  }
+
+  // ### Parameters that are only called
+  //
+  // `function run(f) { f() }` leads to `run(f)` by `takes`, and that can be what each caller hands over. A caller has a link of its own
+  // to what it hands over. So who comes to `run` from one caller does not get what the others hand over.
+
+  /** The name of this parameter, if the function only calls it. */
+  parameter(p: ts.Node | undefined): string | undefined {
+    if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || !this.isOnlyCalled(p)) return undefined;
+    const f = this.names.one(p.parent);
+    const name = `${f}(${p.name.text})`;
+    const file = this.names.inside(p.getSourceFile().fileName);
+    if (file !== undefined && this.out.make(name, file)) this.out.called.push({ unit: this.out.unit, from: f, to: name, at: this.at(p) });
+    return name;
+  }
+
+  private isOnlyCalled(p: ts.ParameterDeclaration): boolean {
+    if (this.calledOnly.has(p)) return this.calledOnly.get(p) ?? false;
+    this.calledOnly.set(p, undefined);
+    const is = this.findOnlyCalled(p);
+    this.calledOnly.set(p, is);
+    return is;
+  }
+
+  private findOnlyCalled(p: ts.ParameterDeclaration): boolean {
+    const f = p.parent;
+    if (!isBody(f) || ts.isClassLike(f) || ts.isAccessor(f) || !this.names.isInside(f) || !this.isNamedFunction(f) || this.names.of(f).length !== 1) return false;
+    if (p.dotDotDotToken || !ts.isIdentifier(p.name)) return false;
+    const t = this.checker.getTypeAtLocation(p);
+    if (!this.isAny(t) && !this.callable(t)) return false;
+    // Next to the function there can be the types of other ways to call it, and nothing else.
+    const own = !isFunctionValue(f) && f.name ? this.checker.getSymbolAtLocation(f.name) : undefined;
+    if (own?.declarations?.some((d) => d !== f && (d.kind !== f.kind || isBody(d)))) return false;
+    const s = this.checker.getSymbolAtLocation(p.name);
+    const { text } = p.name;
+    const fine = (n: ts.Node): boolean => {
+      if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return true;
+      if (ts.isIdentifier(n) && n !== p.name) {
+        if (n.text === "arguments") return false;
+        if (n.text === text && this.meaning(n).symbol === s && !this.onlyCalls(n, p)) return false;
+      }
+      return !ts.forEachChild(n, (c) => !fine(c));
+    };
+    return fine(f);
+  }
+
+  /** Whether this use of the parameter calls it, looks whether it is there, or hands it on to a parameter that is only called. */
+  private onlyCalls(id: ts.Identifier, own: ts.ParameterDeclaration): boolean {
+    // A function around it has to end up in the same places, or somebody can keep it.
+    for (let up: ts.Node = id.parent; up !== own.parent; up = up.parent) {
+      if (ts.isClassLike(up)) return false;
+      if (ts.isFunctionLike(up) && !(isFunctionValue(up) && (this.isCalled(up) || this.isGivenAway(up, own)))) return false;
+    }
+    if (this.isCalled(id) || this.isGivenAway(id, own)) return true;
+    const e = whole(id);
+    const up = e.parent;
+    if (ts.isPropertyAccessExpression(up) && up.expression === e) return /^(name|length)$/.test(up.name.text) || (/^(call|apply)$/.test(up.name.text) && this.isCalled(up));
+    if (ts.isTypeOfExpression(up) || ts.isIfStatement(up) || (ts.isConditionalExpression(up) && up.condition === e)) return true;
+    if (ts.isPrefixUnaryExpression(up)) return up.operator === ts.SyntaxKind.ExclamationToken;
+    return ts.isBinaryExpression(up) && (/^[!=]==?$/.test(up.operatorToken.getText()) || (up.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && up.left === e));
+  }
+
+  /** Whether this is an argument for a parameter that is only called, or a function without a name that goes right into a library. */
+  private isGivenAway(n: ts.Node, own: ts.ParameterDeclaration): boolean {
+    const e = whole(n);
+    const call = e.parent;
+    if (!ts.isCallExpression(call) || call.expression === e) return false;
+    const d = this.checker.getResolvedSignature(call)?.declaration;
+    if (!d || ts.isJSDocSignature(d)) return false;
+    if (!this.names.isInside(d)) return isFunctionValue(n);
+    const i = call.arguments.findIndex((a) => a === e);
+    const to = call.arguments.slice(0, i).some(ts.isSpreadElement) ? undefined : this.parametersOf(d)[i];
+    return to !== undefined && (to === own || this.isOnlyCalled(to));
+  }
+
+  /** The parameters that a call gives something to. `this` is none of them. A function that is declared in more than one way has them
+   * where its code is. */
+  parametersOf(d: ts.SignatureDeclaration): ts.ParameterDeclaration[] {
+    const code = (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d)) && !d.body && d.name ? this.checker.getSymbolAtLocation(d.name)?.declarations?.find(isBody) : undefined;
+    const of = code && ts.isFunctionLike(code) ? code : d;
+    return of.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this"));
+  }
+
+  /** The names that a function without a name of its own takes a parameter by. */
+  private slotOf(p: ts.ParameterDeclaration): Owner {
+    const own = this.parameter(p);
+    return own === undefined ? this.names.of(p) : [own];
   }
 
   /** What is put here can be one of these. */
@@ -266,7 +357,7 @@ export class Program {
   private local(d: ts.Declaration, depth: number): Owner | undefined {
     if (ts.isParameter(d) && ts.isIdentifier(d.name)) {
       // Nobody follows what a function without a name gets.
-      return this.isNamedFunction(d.parent) ? this.names.of(d) : undefined;
+      return this.isNamedFunction(d.parent) ? this.slotOf(d) : undefined;
     }
     if (ts.isVariableDeclaration(d)) {
       if (this.following.has(d)) return []; // `f = f ?? g`

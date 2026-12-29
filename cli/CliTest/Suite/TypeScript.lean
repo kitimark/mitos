@@ -78,6 +78,31 @@ private def around : List (String × String) := [
   ("a template", "function set#(_s: TemplateStringsArray, f: any) { s#.i.m# = () => { f(); }; }\nexport function start#() { set#`a${to#}`; }"),
   ("a member of a type without a name", "function set#(p: { f: () => void }) { s#.i.m# = () => p.f(); }\nexport function start#() { set#({ f: to# }); }")]
 
+/-- `run#` gets `to#` from `one#`, and `not#` from `two#`. In the first list it only calls what it gets, so `one#` does not lead to `not#`. -/
+private def onlyCalls : List (String × String) := [
+  ("a call", "function run#(f: () => void) { f(); }"),
+  ("a call if it is there", "function run#(f?: () => void) { if (f) f(); f?.(); f && f(); if (typeof f === \"function\" && f !== undefined) f.call(null); }"),
+  ("a parameter that has something by itself", "function run#(f: () => void = () => {}) { f(); }"),
+  ("handed on to one that only calls it", "function last#(g: () => void) { g(); }\nfunction run#(f: () => void) { last#(f); }"),
+  ("a function without a name that is handed on", "function last#(g: () => void) { g(); }\nfunction run#(f: () => void) { last#(() => f()); }"),
+  ("a function without a name in a library", "function run#(f: () => void) { [1].forEach(() => f()); return (() => f())(); }"),
+  ("a function that calls itself", "function run#(f: () => void, n = 1) { if (n) run#(f, n - 1); f(); }"),
+  ("one that can be called in two ways", "function run#(f: () => void): void;\nfunction run#(f: () => void, n: number): void;\nfunction run#(f: () => void, n?: number) { f(); }"),
+  ("a parameter after `this`", "function run#(this: void, f: () => void) { f(); }"),
+  ("an async function", "async function run#(f: () => void) { await f(); }"),
+  ("a constant", "const run# = (f: () => void) => { f(); };")]
+
+/-- Here somebody can keep what `run#` gets, so all stays as wide as it is. -/
+private def keeps : List (String × String) := [
+  ("it is put somewhere", "const kept# = {} as { f: () => void };\nfunction run#(f: () => void) { kept#.f = f; kept#.f(); }"),
+  ("it is returned", "function give#(f: () => void) { return f; }\nfunction run#(f: () => void) { give#(f)(); }"),
+  ("it is put into a variable", "function run#(f: () => void) { const g = f; g(); }"),
+  ("it is set again", "function run#(f: () => void) { f = f ?? (() => {}); f(); }"),
+  ("a function without a name keeps it", "function run#(f: () => void) { const g = () => f(); g(); }"),
+  ("all arguments", "function run#(f: () => void) { arguments[0](); f; }"),
+  ("the rest of the parameters", "function run#(...fs: (() => void)[]) { fs[0](); }"),
+  ("a list", "function run#(f: () => void) { for (const g of [f]) g(); }")]
+
 def typescript : Suite where
   name := "TypeScript"
   run c := do
@@ -256,7 +281,7 @@ export const meta = { component: Story };
 export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) }\n")]
       let users (n : String) : CheckM (List String) := do return (← (← items (← q.answer 0 ["uses", n]) "uses").mapM (text · "name")).eraseDups.mergeSort
       expectEq "who uses it" (← users "Client.getApp") ["client.realCaller", "story.Story", "story.run"]
-      expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["story.run", "ui.Other", "ui.Page"]
+      expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["story.run", "ui.Other", "ui.Page", "ui.show"]
       let r ← q.run ["uses", "Client.getApp"]
       r.says ["COMPLETE", "  story.Story.func1  story.ts:3\n", "3 use client.Client.getApp directly:"]; r.silent "ui."
     -- Here the whole test file is around the function. The code that it tests does not lead to what the file uses.
@@ -282,6 +307,40 @@ export function to#() {}\nexport function not#() {}\nexport function call#() { s
           reaches j s!"code:v.to{i}"
           if i < slots.length then expect "complete" (← flag j "complete") j.compress; noReach j s!"v.not{i}"
           reaches (← reached ["ask", s!"v.to{i}", "--back"]) s!"code:v.call{i}"
+    for (says, list, only) in [("a function that only calls its parameter", onlyCalls, true), ("a function that keeps its parameter", keeps, false)] do p.case says do
+      let q ← c.project s!"calls{only}" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("v.ts", String.join (list.mapIdx fun i (_, code) => ("export function to#() {}\nexport function not#() {}\n" ++ code ++
+          "\nexport function one#() { run#(to#); }\nexport function two#() { run#(() => not#()); }\n").replace "#" s!"{i}"))]
+      for ((says, _), i) in list.zipIdx do
+        group says do
+          let whole (args : List String) : CheckM Lean.Json := do IO.ofExcept (Lean.Json.parse (← q.run (args ++ ["--json"])).out)
+          -- Who asks for the function itself gets all that anybody hands over.
+          let j ← whole ["ask", s!"v.run{i}"]; reaches j s!"code:v.to{i}"; reaches j s!"code:v.not{i}"
+          reaches (← whole ["ask", s!"v.one{i}"]) s!"code:v.to{i}"; reaches (← whole ["ask", s!"v.two{i}"]) s!"code:v.not{i}"
+          let j ← whole ["ask", s!"v.to{i}", "--back"]; reaches j s!"code:v.one{i}"; reaches j s!"code:v.run{i}"
+          if only then
+            noReach (← q.answer 0 ["ask", s!"v.one{i}"]) s!"v.not{i}"
+            (← q.run ["ask", s!"v.one{i}", "--to", s!"v.not{i}"]).says ["NO"]
+            noReach (← q.answer 0 ["ask", s!"v.not{i}", "--back"]) s!"v.one{i}"
+            let j ← q.answer 0 ["uses", s!"v.one{i}"]
+            expectEq "nobody uses the caller" (← (← items j "uses").mapM (text · "name")) []
+    -- A list calls it, so nobody can say what it gets.
+    p.case "a function that calls its parameter and is a value itself" do
+      let q ← c.project "taken" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("v.ts", "export function run(f: () => void) { f(); }
+export function a() {}
+export function one() { run(a); }
+export const all = [run];
+export interface I { m(f: () => void): void }
+export class C implements I { m(f: () => void) { f(); } }
+export function b() {}
+export function byInterface(i: I) { i.m(b); }\n")]
+      openFor (← q.answer 3 ["ask", "v.run"]) "v.ts:1 has the parameter f, and nobody knows all that its function gets"
+      reaches (← q.answer 3 ["ask", "v.one"]) "code:v.a"
+      openFor (← q.answer 3 ["ask", "C.m"]) "v.ts:6 has the parameter f, and nobody knows all that its function gets"
+      reaches (← q.answer 3 ["ask", "v.byInterface"]) "code:v.b"
     p.case "what nobody can know about such a function" do
       let q ← c.project "unknown" [("mitos.toml", "use = [\"grpc\"]\n"),
         ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
