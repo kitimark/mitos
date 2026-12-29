@@ -16,8 +16,8 @@ namespace Cli
 /-- `lake build` and nothing else. Such a check finds nothing that another one does not find, if that one builds the same as strictly. -/
 def onlyBuilds (run : String) : Bool :=
   -- The words as they are written, too: the shell reads past `!`, `time` or a variable in front.
-  run.startsWith "lake " && !run.contains '`' && match shell run with
-    | [c] => match c.words with
+  run.startsWith "lake " && !run.contains '`' && match shellAll run with
+    | ([c], []) => match c.words with
       | "lake" :: "build" :: _ | "lake" :: "--dir" :: _ :: "build" :: _ => true
       | _ => false
     | _ => false

@@ -110,6 +110,13 @@ def scripts : Suite where
       p.case s!"a step that hides what it runs: {step}" do
         p.append ".github/workflows/ci.yml" s!"      - {step}\n"
         openFor (← p.answer 3 ["checks", "P.lean"]) s!"ci.yml:11 runs `{why}`, which cannot be read"
+    for (text, line) in [("a=${b#\"{\"}\n$X run", 4), ("a=$'it\\'s'\n$X run", 4), ("a=`$X run`", 3), ("cat <<E\n$($X run)\nE", 4), ("bash <<E\n$X run\nE", 4)] do
+      p.case s!"a script that hides what it runs: {text}" do
+        p.append "tools/inner.sh" (text ++ "\n")
+        openFor (← p.answer 3 ["checks", "P.lean"]) s!"tools/inner.sh:{line} runs `$X run`, which cannot be read"
+    p.case "a script that nobody can read to its end" do
+      p.append "tools/inner.sh" "a=$((b; c) | d)\n"
+      openFor (← p.answer 3 ["checks", "P.lean"]) "tools/inner.sh:3 runs `"
     p.case "a step with its key in quotes" do
       p.write "tools/other.sh" "echo\n"; p.append ".github/workflows/ci.yml" "      - \"run\": tools/other.sh\n"
       openFor (← p.answer 3 ["checks", "P.lean"]) "ci.yml:11 names the script tools/other.sh"
