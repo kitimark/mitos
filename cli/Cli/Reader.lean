@@ -15,6 +15,13 @@ exact files that it read.
 namespace Cli
 open Mitos
 
+/-- Files that a reader reads wherever they are. -/
+structure Besides where
+  /-- Files with these names count, and they can name folders outside of the repository that are read too. -/
+  leads : List String
+  names : List String
+  endings : List String
+
 structure Reader where
   name : String
   /-- It runs only if the repository has a file with this name. -/
@@ -28,16 +35,11 @@ structure Reader where
   source : List (String × String)
   /-- Commands whose output changes when the result can. -/
   env : List (String × List String)
-  /-- Files that can name folders outside of the repository whose code is read too. -/
-  leads : List String := []
+  /-- What it reads that the Git tree of the repository can lack. -/
+  besides : Option Besides := none
   build : String × List String
   /-- The build also needs the text of `file`, because the reader has to fit the project. -/
   fits : Bool := false
-
-/-- The files that Go reads in some folders, with a checksum of each. The Git tree of a repository lacks those that Git
-ignores, as generated code often is, and those of a submodule. -/
-private def goFiles : String := "find \"$@\" -name .git -prune -o '(' -name '*.go' -o -name '*.[chs]' -o -name go.mod -o -name go.sum -o " ++
-  "-name go.work -o -name go.work.sum -o -name modules.txt ')' '(' -type f -o -type l ')' -exec cksum {} + 2>&1 | sort"
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves"]
@@ -78,8 +80,9 @@ def readers : List Reader := [
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
-    env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"]), ("sh", ["-c", goFiles, "sh", "."])]
-    leads := ["go.mod", "go.work"]
+    env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"])]
+    -- Such as generated code that Git ignores, a submodule, and a folder that a `replace` names.
+    besides := some { leads := ["go.mod", "go.work"], names := ["go.sum", "go.work.sum", "modules.txt"], endings := [".go", ".c", ".h", ".s"] }
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names"], fits := true
@@ -200,6 +203,18 @@ private def outside (root : String) (leads start : List String) : IO (List Strin
       todo := todo ++ leads.map fun (f : String) => dir / (f : System.FilePath)
   return out.toList
 
+/-- The hash of each file of a folder that counts, with its path. This needs no other program: a machine can have Go and no `sh`. -/
+private partial def hashes (b : Besides) (dir : System.FilePath) (out : Array (String × UInt64)) : IO (Array (String × UInt64)) := do
+  let mut out := out
+  for e in (← try dir.readDir catch _ => pure #[]) do
+    let name := e.fileName
+    if name == ".git" then continue
+    -- A link to a folder is not followed, as in Go. It can go in a circle.
+    if (← try some <$> e.path.symlinkMetadata catch _ => pure none).any (·.type == .dir) then out ← hashes b e.path out
+    else if b.leads.contains name || b.names.contains name || b.endings.any (name.endsWith ·) then
+      out := out.push (e.path.toString, ← try hash <$> IO.FS.readBinFile e.path catch _ => pure 0)
+  return out
+
 /-- Keep the output of a reader for the exact files that it read. Calls that start together wait for the first one, and
 take what it kept. `now` gives the key again: if a file changed while it was read, nobody knows which text was read. -/
 def kept (root name : String) (key : UInt64) (now : IO UInt64) (make : IO String) : IO String := do
@@ -238,13 +253,18 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
 
 def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) : IO Found := do
   try
-    -- A `go.work` can be in a folder above, and Go says where.
     let key (tree : String) (onDisk : List String) : IO UInt64 := do
       let env ← r.env.mapM fun (c, as) => sh c as.toArray root
-      let work := (env.flatMap lines).filterMap fun l => if l.endsWith "/go.work" then some l else none
-      let far ← outside root r.leads (onDisk.filter (fun f => r.leads.contains (f.splitOn "/").getLast!) ++ work)
-      let texts ← if far.isEmpty && work.isEmpty then pure "" else sh "sh" (#["-c", goFiles, "sh"] ++ (far ++ work)) root
-      return hash (tree, env, texts, r.source, calls)
+      let seen ← match r.besides with
+        | none => pure #[]
+        | some b =>
+          -- A `go.work` can be in a folder above, and Go says where.
+          let work := (env.flatMap lines).filter fun l => b.leads.any fun f => l.endsWith s!"/{f}"
+          let far ← outside root b.leads (onDisk.filter (fun f => b.leads.contains (f.splitOn "/").getLast!) ++ work)
+          let texts ← work.mapM fun (f : String) => try hash <$> IO.FS.readBinFile f catch _ => pure 0
+          let all ← (root :: far).foldlM (init := #[]) fun out (d : String) => hashes b d out
+          pure (all.qsort (·.1 < ·.1) ++ (work.zip texts).toArray)
+      return hash (tree, env, seen, r.source, calls)
     let text ← kept root r.name (← key tree onDisk) (do key (← treeOf root) (← files root)) do sh (← built r root onDisk).toString (root :: calls).toArray root
     match Found.parse r.name r.rels text with
     | .ok f => return f
