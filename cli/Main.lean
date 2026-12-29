@@ -6,7 +6,7 @@ public import Cli.Run
 public import Cli.Setup
 public import Cli.Show
 public import Cli.Lead
-public import Cli.Direct
+public import Cli.DirectText
 
 public section
 
