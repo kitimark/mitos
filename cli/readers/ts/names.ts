@@ -37,6 +37,11 @@ export type FunctionValue = ts.ArrowFunction | ts.FunctionExpression;
 export const isFunctionValue = (n: ts.Node): n is FunctionValue => ts.isArrowFunction(n) || ts.isFunctionExpression(n);
 export const holdsFunction = (e: ts.Expression | undefined): boolean => e !== undefined && isFunctionValue(bare(e));
 
+/** A function or a class with its code. */
+export type Body = FunctionValue | ts.FunctionDeclaration | ts.MethodDeclaration | ts.AccessorDeclaration | ts.ClassLikeDeclaration;
+export const isBody = (n: ts.Node): n is Body =>
+  isFunctionValue(n) || ts.isClassLike(n) || ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isAccessor(n)) && n.body !== undefined);
+
 const atTop = (n: ts.Node): boolean => ts.isSourceFile(n.parent) || ts.isModuleBlock(n.parent);
 
 /** `submit`, `#x`, `@@iterator`, or nothing for a name that is computed or that would look like two. */
@@ -90,6 +95,7 @@ export class Names {
   private readonly modules = new Map<string, string>();
   private readonly owners = new Map<ts.Node, readonly string[]>();
   private readonly versions = new Map<string, string | undefined>();
+  private readonly numbers = new Map<ts.SourceFile, Map<ts.Node, string>>();
 
   /** `clash` has the paths, without the ending, that several files have. */
   constructor(root: string, private readonly clash: ReadonlySet<string>) {
@@ -176,6 +182,39 @@ export class Names {
   isHeld(value: ts.Node): boolean {
     const p = whole(value).parent;
     return this.hasOwn(p) && (ts.isVariableDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p) || ts.isExportAssignment(p) || isAssignment(p));
+  }
+
+  /** Whether this function or class has a name of its own. */
+  isNamed(b: Body): boolean { return isFunctionValue(b) || ts.isClassExpression(b) ? this.isHeld(b) : this.hasOwn(b); }
+
+  /** The name of a value that has none, for where it is put: `Story.func1` for the first such function in `Story`, and
+   * `Story.func@7:12` for what an expression at line 7 gives. */
+  value(n: ts.Node): string {
+    const sf = n.getSourceFile();
+    if (!isBody(n)) {
+      const { line, character } = sf.getLineAndCharacterOfPosition(n.getStart(sf));
+      return `${this.one(n)}.func@${line + 1}:${character + 1}`;
+    }
+    let names = this.numbers.get(sf);
+    if (!names) this.numbers.set(sf, (names = this.number(sf)));
+    return names.get(n) ?? this.one(n);
+  }
+
+  private number(sf: ts.SourceFile): Map<ts.Node, string> {
+    const names = new Map<ts.Node, string>();
+    const last = new Map<string, number>();
+    const visit = (n: ts.Node): void => {
+      if (isBody(n) && !this.isNamed(n)) {
+        const around = this.one(n);
+        let k = (last.get(around) ?? 0) + 1;
+        while (sf.text.includes("func" + k)) k++; // the source can have this name itself
+        last.set(around, k);
+        names.set(n, `${around}.func${k}`);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    return names;
   }
 
   /** A method, or a property with a function in it, of a class, an interface or a constant that has a name itself. */

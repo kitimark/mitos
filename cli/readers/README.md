@@ -73,6 +73,9 @@ makes an answer wrong.
 - **Not exported:** the same name. A module cannot have two things with one name at its top, so nothing tells them apart.
 - **No name:** `export default () => …` is `web/src/orders.default`. `export default function Page()` is `Page`. A callback, a
   function inside of a function, or one in an object that has no name, belongs to the named thing around it.
+- **No name, and put somewhere:** in `ctx.getApp = () => 2` in `Story`, `getApp` can be `story.Story.func1`, and not `Story`. This name
+  has the links of its own code, and `Story` has them too. Any other expression that is put somewhere, such as `make()`, has its place in
+  its name: `story.Story.func@7:12`.
 - **Members with a name of their own:** methods, accessors and fields with a function in them, of a class at the top of a file, and
   functions in a constant object, such as `web/src/server.orders.get`. A constructor and the fields of a class belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
@@ -112,6 +115,9 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.
+- **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
+  `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
+  object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
 - **`takes`** is followed only from what a question is about, and not from code that the walk comes to. With `func run(f func()) { f() }`,
   `func A() { run(x) }` and `func B() { run(y) }`, `can-be` leads from the parameter `run(f)` to `x` and `y`. If `uses` led from `run` to
   `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands

@@ -43,6 +43,10 @@ export class Out {
   private readonly outside = new Set<string>();
   private readonly operations = new Set<string>();
   private readonly open: Open[] = [];
+  /** Values without a name of their own that were put somewhere. */
+  private readonly made = new Set<string>();
+  /** What to print about such a value, if it is put somewhere. */
+  private readonly waits = new Map<string, (() => void)[]>();
 
   /** `wants` are the functions whose calls an extension asked for, by the end of their name. */
   constructor(private readonly wants: string[]) {}
@@ -59,6 +63,25 @@ export class Out {
   name(name: string, file: string): void {
     this.names.set(name, file);
     this.say({ unit: this.unit, rel: "uses", name, in: file }, "name " + name);
+  }
+
+  /** A value without a name of its own is put somewhere, so it gets one. Whether this is new. */
+  make(name: string, file: string): boolean {
+    if (this.made.has(name)) return false;
+    this.made.add(name);
+    this.name(name, file);
+    for (const act of this.waits.get(name) ?? []) act();
+    this.waits.delete(name);
+    return true;
+  }
+
+  /** Do this once the value is put somewhere, and never if it is not. */
+  whenMade(name: string, act: () => void): void {
+    const { unit } = this;
+    if (this.made.has(name)) return act();
+    const list = this.waits.get(name) ?? [];
+    list.push(() => { const now = this.unit; this.unit = unit; act(); this.unit = now; });
+    this.waits.set(name, list);
   }
 
   /** A link is one fact, also if it is seen in two places or by two units. */

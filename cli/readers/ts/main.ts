@@ -113,6 +113,7 @@ function read(root: string, wants: string[]): Line[] {
       for (const e of otherExports(sf)) setOf(out.exportedAs, e.as).add(`${names.module(sf)}.${e.name}`);
     }
     implementations(p);
+    code.placed();
     for (const file of p.built.values()) built.push({ unit: project.unit, file });
     if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
   }

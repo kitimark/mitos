@@ -44,6 +44,16 @@ export class Code {
     this.imports.read(sf, [...names]);
     this.contained(sf);
     this.walk(sf);
+    this.placed();
+  }
+
+  /** Read the code of each value that got a name because it was put somewhere. That can find more of them. */
+  placed(): void {
+    for (let next = this.p.toRead.pop(); next; next = this.p.toRead.pop()) {
+      this.p.reading = next.node;
+      this.walk(next.node, [next.name]);
+    }
+    this.p.reading = undefined;
   }
 
   /** Collect the names of the code. A type, or a field with a plain value, is not among them. Nobody says who uses it, so asking
@@ -72,20 +82,21 @@ export class Code {
     ts.forEachChild(node, (c) => this.contained(c));
   }
 
-  private walk(node: ts.Node): void {
+  /** `only` is the value that the code is read for. Without it, it is read for what it belongs to. */
+  private walk(node: ts.Node, only?: Owner): void {
     if (isOnlyType(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
     if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) return;
-    const from = this.p.names.of(node);
+    const from = only ?? this.p.names.of(node);
     this.stored(node, from);
     if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) this.identifier(node, from);
     else if (ts.isElementAccessExpression(node)) this.element(node, from);
     else if (isFunctionValue(node)) this.values.literal(node, from);
     else if (ts.isObjectBindingPattern(node)) this.pattern(node, from);
-    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) this.values.assigned(node, from);
-    else if (ts.isJsxAttribute(node)) this.values.attribute(node, from);
+    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) this.values.assigned(node);
+    else if (ts.isJsxAttribute(node)) this.values.attribute(node);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
-    ts.forEachChild(node, (c) => this.walk(c));
+    ts.forEachChild(node, (c) => this.walk(c, only));
   }
 
   /** Code that a member holds under another name than its own. `x.get()` of an `any` can mean it. */
@@ -119,6 +130,8 @@ export class Code {
       case undefined: break;
     }
     const imported = local && ts.isImportSpecifier(local) ? local : undefined;
+    // An arrow has the `arguments` of the function around it.
+    if (id.text === "arguments" && this.p.isAroundArrow(id)) this.p.fromAround(from, id);
     if (known && !(imported || (local && ts.isImportClause(local)))) return; // `undefined`, `arguments` and `require`
     if (ofNode.has(id.text)) return;
     if (id.text === "undefined" || id.text === "arguments" || ts.isJsxClosingElement(parent)) return;
@@ -138,6 +151,7 @@ export class Code {
       return;
     }
     this.refer(symbol, id, from);
+    this.p.captured(id, symbol, from);
     const calls = this.p.isCalled(id);
     // A parameter that is handed on is called by somebody too.
     if (calls || ts.isJsxOpeningLikeElement(parent) || (symbol.declarations?.some(ts.isParameter) && this.canBeCalled(id))) this.values.called(id, from);
@@ -164,6 +178,8 @@ export class Code {
     if (isAssignment(node.parent) && node.parent.left === node) return; // it is put there, and not taken
     if (calls) this.values.called(node, from);
     else if (s) this.values.taken(s, node);
+    // `this.f`, whose type is unknown: what somebody put there has no link of its own.
+    if (s && declared && this.p.reading && this.p.isUnknown(this.checker.getTypeAtLocation(node))) this.p.fromAround(from, node);
     if (declared || this.isLibrary(expression)) return;
     const isAny = this.p.isAny(this.checker.getTypeAtLocation(node));
     if (!s && !isAny && !this.p.isAny(this.checker.getTypeAtLocation(expression))) return; // a value that somebody stored
@@ -252,10 +268,8 @@ export class Code {
       // What every program has, such as `map` of an array, is left out.
       if (this.p.names.module(sf) === "js" && !ts.isFunctionDeclaration(d) && !ts.isVariableDeclaration(d)) continue;
       if ((ts.isClassElement(d) || ts.isTypeElement(d)) && !this.p.names.isInside(d)) this.p.dynamic.add(d);
-      for (const to of this.p.names.of(d)) {
-        this.p.link(from, "uses", to, node);
-        if (sf.isDeclarationFile) this.p.noteBuilt(to, d, symbol.name);
-      }
+      this.p.use(from, d, node);
+      if (sf.isDeclarationFile) for (const to of this.p.names.of(d)) this.p.noteBuilt(to, d, symbol.name);
     }
   }
 
@@ -264,7 +278,7 @@ export class Code {
   private call(node: CallLike, from: Owner): void {
     const f = callee(node);
     this.special(node, f, from);
-    if (!ts.isTaggedTemplateExpression(node)) this.values.passed(node, from);
+    this.values.passed(node);
     if (!isNamed(f)) this.values.called(f, from);
     if (ts.isCallExpression(node)) {
       register(this.p, node);
