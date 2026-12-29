@@ -371,6 +371,29 @@ export const kept = { f: (o: Own) => o.cmp };\n")]
       -- All of them have to change with one signature.
       let j ← q.answer 0 ["uses", "Own.cmp"]
       expect "the base method has the same signature" ((← (← items j "same_signature").mapM (text · "name")).contains "a.Base.cmp") j.compress
+    p.case "a list as arguments" do
+      let q ← c.project "rest" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"target\": \"es2022\" } }\n"),
+        ("a.ts", "export function join(...parts: string[]) { return parts.join('/') }
+export function caller(n: string) { return join('a', ...n.split('/').map(encodeURIComponent)) }
+export function pairs(n: [string, number][]) { return Math.max(...n.map((x) => x[1])) + join(...n[0]!.map(String)) }\n"),
+        ("b.ts", "export function runAll(...fs: (() => void)[]) { for (const f of fs) f() }
+export function runTwo(f: () => void, g: () => void) { f(); g() }
+export function runAny(...fs: unknown[]) { (fs[0] as () => void)() }
+export function a() {}\nexport function b() {}\nexport function c() {}\nexport function d() {}
+export function list() { return [a] }
+export function giveAll() { runAll(...list()) }
+export function giveTwo() { const two = [b, b] as const; runTwo(...two) }
+export function giveAny() { const l: unknown[] = [c]; runAny(...l) }
+export function e() {}\nexport function goesOn(...l: [() => void]) { runAll(...l) }\nexport function giveOn() { goesOn(e) }
+export function giveSet() { runAll(...new Set([d])) }\n")]
+      let r ← q.run ["ask", "a.join", "--direct", "--in", "a.ts"]; r.says ["uses nothing directly"]; r.silent "caller"
+      (← q.run ["ask", "a.join", "--to", "a.caller"]).silent "YES"
+      let j ← IO.ofExcept (Lean.Json.parse (← q.run ["uses", "b.e", "--json"]).out)
+      expect "the function that calls it in the end counts too" ((← (← items j "same_signature").mapM (text · "name")).contains "b.runAll") j.compress
+      -- Functions that are handed over like this are still found.
+      for (f, n) in [("runAll", "a"), ("runTwo", "b"), ("runAny", "c"), ("runAll", "d")] do
+        reaches (← IO.ofExcept (Lean.Json.parse (← q.run ["ask", s!"b.{f}", "--json"]).out)) s!"code:b.{n}"
     p.case "what nobody can know about such a function" do
       let q ← c.project "unknown" [("mitos.toml", "use = [\"grpc\"]\n"),
         ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
