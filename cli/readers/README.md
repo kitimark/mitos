@@ -132,6 +132,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   TypeScript a `Base` can stand where an `Own` is asked for, if both have the same members. So who calls `own.get()` gets a link to both, unless
   the value is known, as in `new Own().get()` and `this.get()`.
   Two classes that only have members with the same names have nothing to do with each other in TypeScript, until a value of the one lands where the other is asked for.
+  That only holds while each value can be seen. If a value of a class goes into an `any`, an `unknown`, an `object`, a type parameter or a library that does not say what it asks
+  for, also inside of another object, the class is linked with each class that it fits, by its form.
 - **What the language calls** has no name in the code. The reader for TypeScript leads from `for … of`, `...list`, `[a] = list` and `yield*` to
   `[Symbol.iterator]` and `next`, and from a template, `+`, `x++`, `<` and the like to `toString`, `valueOf`, `[Symbol.toPrimitive]` and `[Symbol.toStringTag]`. So it does
   for `then` where a value is waited for, also after `return` in an `async` function, for `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, for the symbols that a
