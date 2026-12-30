@@ -28,11 +28,23 @@ private def ofAction (file : String) (packages : List Package) (es : List Entry)
       match input "lake-check" with | "true" => ["lake check"] | "paranoid" => ["lake check --paranoid"] | _ => []
     lines.flatMap fun l => callsOfText file true e.line dir l
 
-/-- Every command of Lake in `.github/`. Tests of the CI scripts are left out, since their commands are made up. A value of a
+/-- The workflows and actions in `.github/`, and each action of the repository that one of them uses. -/
+partial def workflowsOf (root : String) (files : List String) : IO (List String) := do
+  let there := Std.HashSet.ofList files
+  let rec go (todo out : List String) : IO (List String) := do
+    match todo with
+    | [] => return out.reverse
+    | f :: rest =>
+      if out.contains f then go rest out else
+      let more := ((yaml (← IO.FS.readFile s!"{root}/{f}")).flatMap actionFiles).filter there.contains
+      go (more ++ rest) (f :: out)
+  go (files.filter ofCi) []
+
+/-- Every command of Lake in `.github/` and in these files. Tests of the CI scripts are left out, since their commands are made up. A value of a
 workflow that no step runs by itself, such as one of a matrix, is searched too. -/
-def callsOfCi (root : String) (files : List String) (packages : List Package) : IO (List Call) := do
+def callsOfCi (root : String) (files workflows : List String) (packages : List Package) : IO (List Call) := do
   let mut out := []
-  for f in files.filter fun f => f.startsWith ".github/" && (f.splitOn ".test.").length == 1 do
+  for f in (files.filter (·.startsWith ".github/") ++ workflows).eraseDups.filter fun (f : String) => (f.splitOn ".test.").length == 1 do
     if f.endsWith ".sh" then out := out ++ callsOfText f false 1 "" (← IO.FS.readFile s!"{root}/{f}")
     else if f.endsWith ".yml" || f.endsWith ".yaml" then
       let es := yaml (← IO.FS.readFile s!"{root}/{f}")
