@@ -47,9 +47,9 @@ private def Frame.push (f : Frame) (line : Nat) : Frame :=
   if !f.begun then f else
   let g := { f with word := "", begun := false, drop := false }
   if f.drop || f.list then g
-  else if f.test then { g with test := f.word != "]]" }
+  else if f.test then { g with test := f.word != "]]", words := f.words.push f.word }
   else if f.words.isEmpty then
-    if f.word == "[[" then { g with test := true }
+    if f.word == "[[" then { g with test := true, words := #["[["], line }
     else if f.word == "esac" then { g with cases := f.cases - 1 }
     -- The next word is the name of what it defines.
     else if f.word == "function" then { g with drop := true }
@@ -233,7 +233,7 @@ theorem withTexts_all {c : ShellCommand} : ∀ {depth : Nat} {cs : List ShellCom
 #guard (withTexts 3 (shell "bash -c \"sh -c 'a b' && c\"")).map (·.words.headD "") == ["bash", "sh", "a", "c"]
 
 #guard shell "a b; c \"d e\" # f\nX=1 g $(h i) > j 2>&1" == [⟨1, ["a", "b"]⟩, ⟨1, ["c", "d e"]⟩, ⟨2, ["h", "i"]⟩, ⟨2, ["g", "$()"]⟩]
-#guard shell "if [[ $a == \"$b\" && $c ]]; then \"$d/e\" f; fi" == [⟨1, ["$d/e", "f"]⟩]
+#guard shell "if [[ $a == \"$b\" && $c ]]; then \"$d/e\" f; fi" == [⟨1, ["[[", "$a", "==", "$b", "$c", "]]"]⟩, ⟨1, ["$d/e", "f"]⟩]
 #guard shell "cat <<'E' | a\n$x y\nE\n$z" == [⟨1, ["cat"]⟩, ⟨1, ["a"]⟩, ⟨4, ["$z"]⟩]
 #guard shell "read x < <(a b)\nc d" == [⟨1, ["a", "b"]⟩, ⟨1, ["read", "x"]⟩, ⟨2, ["c", "d"]⟩]
 #guard shell "case $a in\n  \"$b\") c ;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["c"]⟩]

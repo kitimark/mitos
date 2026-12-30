@@ -63,11 +63,11 @@ private def Files.from_ (fs : Files) (dir file path : String) (part : Bool) : Li
 
 /-- The scripts that a step starts. One with a value that only CI knows is not whole. -/
 private def Files.drafts (fs : Files) (file : String) (step : Step) : List (String × Spot × String) := Id.run do
-  let mut dir := step.dir
+  let mut dirs := [step.dir]
   let mut out : List (String × Spot × String) := []
   for (n, l) in scriptLines step.run do
-    let (ps, next) := pieces dir l
-    dir := next
+    let (ps, next) := pieces (dirs.headD step.dir) l
+    dirs := after dirs l next
     for p in ps.filter (·.sure) do
       let words : List String := p.words.dropWhile fun w => before w && !assigned w
       let script? := match words.dropWhile before with
