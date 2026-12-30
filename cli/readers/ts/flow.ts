@@ -383,7 +383,7 @@ export class Flow {
     const s = this.p.isUnknown(from) ? from : this.checker.getNonNullableType(from);
     this.replaces(s, t);
     if (!this.p.holdsCode(t) && !this.p.hasAccessor(t)) return;
-    if (this.p.isUnknown(s)) return this.anything(t, node, 3);
+    if (this.p.isUnknown(s) || isAnyFunction(s)) return this.anything(t, node, 3);
     if (!this.p.holdsCode(s) && !this.p.hasAccessor(s)) {
       if (isTypeOnly(s) && t.flags & ts.TypeFlags.Object) for (const m of this.checker.getPropertiesOfType(t)) if (!this.checker.getPropertyOfType(s, m.name)) this.unseen(m, node);
       return;
@@ -421,7 +421,8 @@ export class Flow {
   private objects(s: ts.Type, t: ts.Type, node: ts.Node, depth: number): void {
     const parts = this.p.typeArguments(s);
     const wants = this.p.typeArguments(t);
-    const outside = (x: ts.Type): boolean => !x.isIntersection() && (x.symbol?.declarations?.every((d) => !this.p.names.isInside(d)) ?? false);
+    // `Record<string, F>` is written in the library, and what is in it is not.
+    const outside = (x: ts.Type): boolean => !x.isIntersection() && !isMapped(x) && (x.symbol?.declarations?.every((d) => !this.p.names.isInside(d)) ?? false);
     if (parts.length && parts.length === wants.length && ((s as ts.TypeReference).target === (t as ts.TypeReference).target || (outside(s) && outside(t)))) {
       parts.forEach((x, i) => this.relate(x, wants[i], node, depth - 1));
       return;
@@ -538,6 +539,11 @@ export class Flow {
 
 /** A type that somebody wrote. A value of it can have more members than it says, and one that is written in place cannot. */
 const isTypeOnly = (t: ts.Type): boolean => t.symbol !== undefined && (t.symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeLiteral)) !== 0;
+
+/** What `typeof x === "function"` leaves of an `unknown`. It says as little. */
+const isAnyFunction = (t: ts.Type): boolean => t.symbol?.name === "Function" && (t.symbol.flags & ts.SymbolFlags.Interface) !== 0;
+
+const isMapped = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.Object) !== 0 && ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped) !== 0;
 
 /** `{}`, which everything fits. */
 const isEmptyType = (c: ts.TypeChecker, t: ts.Type): boolean =>

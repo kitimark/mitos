@@ -1,0 +1,14 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+let g: Record<string, F>
+function setup() { g = Object.fromEntries([["a", target]]) }
+function start() { g.a!() }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "lib": ["esnext"], "module": "nodenext", "noEmit": true}}
+== case
+form: Object.fromEntries where a record is asked for
+true: yes
