@@ -10,7 +10,7 @@ open Lean Registered
 /-- An instance that Lean unfolds while it reads a declaration leaves nothing in it. It can be missing in each declaration that gets to
 what the instance needs, in a file that Lean says has taken something of that module, or in its own file. -/
 def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : Usages) : IO Unit := do
-  let taken := (unfoldedFrom u.r.mod).foldl (init := (∅ : Std.HashSet String)) fun s m => s.insert (toString m)
+  let taken := ((tookFrom u.r.mod).getD #[]).foldl (init := (∅ : Std.HashSet String)) fun s m => s.insert (toString m)
   let can (n : Name) : Bool := (p.homes[n]?).all (·.any u.below.contains)
   let here (n : Name) : Bool := (p.homes.getD n #[]).any fun i => i == u.i || u.below.contains i && ((p.nodes[i]?).bind (·.2.2.1)).any fun m => taken.contains (toString m)
   let hints := f.hints.filter can
