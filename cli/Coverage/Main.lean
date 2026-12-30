@@ -25,7 +25,8 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
       What is stored, without running anything. --gaps shows only what mitos cannot do.
 
 All take --cases <folder> for another folder than eval/coverage/ of this checkout.
-`run` and `project` exit 1 if a result got worse, if a case is bad or on an error."
+`run` and `project` exit 1 if a result got worse, if a case is bad, if something is stored that nobody asks any more, or on an error.
+--save does not write an `error` that is not stored already, since a program that does not work would replace each result."
 
 structure Options where
   words : List String := []
@@ -38,11 +39,18 @@ structure Options where
 private def options (o : Options) : List String → Except String Options
   | [] => pure o
   | "--gaps" :: as => options { o with gaps := true } as
-  | "--mitos" :: v :: as => options { o with mitos := v } as
-  | "--save" :: v :: as => options { o with save := some v } as
-  | "--cases" :: v :: as => options { o with cases := some v } as
-  | "--checkout" :: v :: as => options { o with checkout := some v } as
-  | a :: as => if a.startsWith "-" then throw s!"{a} is no option, or its value is missing" else options { o with words := o.words ++ [a] } as
+  | a :: as => do
+    if !a.startsWith "-" then return ← options { o with words := o.words ++ [a] } as
+    let set : String → Options ← match a with
+      | "--mitos" => pure fun v => { o with mitos := v }
+      | "--save" => pure fun v => { o with save := some v }
+      | "--cases" => pure fun v => { o with cases := some v }
+      | "--checkout" => pure fun v => { o with checkout := some v }
+      | _ => throw s!"{a} is no option"
+    match as with
+    -- Another option here means that the value was forgotten.
+    | v :: as => if v.startsWith "-" then throw s!"the value of {a} is missing" else options (set v) as
+    | [] => throw s!"the value of {a} is missing"
 
 private def pad (n : Nat) (s : String) : String := s.pushn ' ' (n - s.length)
 
@@ -58,10 +66,23 @@ private def count (way : String) (rs : List Result) : String :=
 private def Options.program (o : Options) : IO String := do
   if o.mitos.contains '/' then return (← IO.FS.realPath o.mitos).toString else return o.mitos
 
+/-- What must not be saved: an `error` that is not stored already. Each line names what was asked. -/
+private def newErrors (before now : List (String × List Result)) : List String :=
+  (now.filter fun (asked, rs) => rs.contains .error && !((before.lookup asked).getD []).contains .error).map (·.1)
+
+/-- Whether the results can be saved, and why not. -/
+private def maySave {α : Type} (format : Format α) (before now : List (String × α)) : IO Bool := do
+  let plain := List.map fun (asked, r) => (asked, format.write r)
+  let bad := newErrors (plain before) (plain now)
+  if bad.isEmpty then return true
+  IO.println s!"Not saved, because {Cli.many bad.length "answer"} cannot be used, and before there was none like it. If `mitos` really has this fault, write the line by hand."
+  return false
+
 private def run (f : Folder) (o : Options) : IO UInt32 := do
   if o.save.isSome && !o.words.isEmpty then throw (.userError "--save needs all cases, so it takes no word")
   let before ← f.today.load
   let began ← IO.monoMsNow
+  let all ← f.names []
   let ran ← f.run (← o.program) (← f.names o.words)
   let mut worse := []
   for r in ran do
@@ -72,17 +93,21 @@ private def run (f : Folder) (o : Options) : IO UInt32 := do
       if c == .worse then worse := r.name :: worse
       IO.println s!"{pad 34 r.name} {pad 9 now.to.word} {pad 9 now.back.word} {pad 7 c.word} {r.form}"
       for w in r.why do IO.println s!"    {w}"
+  let gone := (before.rows.map (·.1)).filter (!all.contains ·)
+  for name in gone do IO.println s!"{pad 34 name} GONE: it is stored, and there is no such case"
   IO.println ""
   for l in languages do
     let mine := (ran.filter (·.name.startsWith (l.name ++ "/"))).filterMap (·.results.toOption)
     unless mine.isEmpty do
       IO.println s!"{l.name} {count "--to" (mine.map (·.to))}"
       IO.println s!"{l.name} {count "--back" (mine.map (·.back))}"
-  let verdict := if worse.isEmpty then "Nothing got worse." else s!"WORSE or bad: {", ".intercalate worse.reverse}"
+  worse := gone.reverse ++ worse
+  let verdict := if worse.isEmpty then "Nothing got worse." else s!"WORSE, bad or gone: {", ".intercalate worse.reverse}"
   IO.println s!"{Cli.many ran.length "case"} in {((← IO.monoMsNow) - began) / 1000} s. {verdict}"
   let some version := o.save | return if worse.isEmpty then 0 else 1
   let rows := ran.filterMap fun r => r.results.toOption.map (r.name, ·)
   if rows.length != ran.length then IO.println "Not saved, because a case is bad."; return 1
+  unless ← maySave casesFormat before.rows rows do return 1
   f.today.save ⟨version, rows⟩
   return 0
 
@@ -94,6 +119,7 @@ private def project (f : Folder) (o : Options) : IO UInt32 := do
   if o.checkout.isSome && o.words.length != 1 then throw (.userError "--checkout is for one project")
   let mitos ← o.program
   let worse ← IO.mkRef 0
+  let failed ← IO.mkRef false
   for p in ← o.words.mapM f.project do
     let file := f.projectResults p.name
     let before ← file.load
@@ -108,10 +134,14 @@ private def project (f : Folder) (o : Options) : IO UInt32 := do
         IO.println s!"  {pad 9 now.word} {pad 7 c.word} {(asked.splitOn "\t").getLastD ""}"
     let rs ← all.get
     IO.println s!"{p.name} {count "names" (rs.map (·.2))}"
-    if let some version := o.save then file.save ⟨version, rs⟩
+    let gone := (before.rows.map (·.1)).filter (!p.asked.contains ·)
+    for asked in gone do IO.println s!"  GONE: it is stored, and nobody asks it: {asked.replace "\t" ": "}"
+    worse.modify (· + gone.length)
+    if let some version := o.save then
+      if ← maySave projectFormat before.rows rs then file.save ⟨version, rs⟩ else failed.set true
   let n ← worse.get
-  IO.println (if n == 0 then "Nothing got worse." else s!"{Cli.many n "result"} got WORSE.")
-  return if n == 0 || o.save.isSome then 0 else 1
+  IO.println (if n == 0 then "Nothing got worse." else s!"{Cli.many n "result"} got WORSE or are gone.")
+  return if ← failed.get then 1 else if n == 0 || o.save.isSome then 0 else 1
 
 private def list (f : Folder) (gaps : Bool) : IO UInt32 := do
   let before ← f.today.load

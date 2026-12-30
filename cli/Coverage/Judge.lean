@@ -57,6 +57,10 @@ def Result.rank : Result → Nat
   | .open_ => 2
   | .apart | .reached => 3
 
+/-- Another result that is not as good. `missed` and `error` have one rank, and each of them in place of the other is worse too: a wrong answer
+is no gain over none, and none is no gain over a wrong one. -/
+def Result.worse (old now : Result) : Bool := now.rank < old.rank || now != old && now.rank == 0
+
 /-- `missed` is said exactly when the program gets there and `mitos` says that it cannot. -/
 theorem judge_missed (gets : Bool) (s : Said) : judge gets s = .missed ↔ gets = true ∧ s = .no := by
   cases gets <;> cases s <;> simp [judge]
@@ -73,7 +77,7 @@ structure Results where
 
 inductive Change where
   | new | same | better | worse
-  /-- Another result that is as good or as bad, such as `error` in place of `missed`. -/
+  /-- Another result that is as good, because the case itself changed: `apart` in place of `reached`. -/
   | other
   deriving DecidableEq, Repr
 
@@ -81,17 +85,21 @@ def change (before : Option Results) (now : Results) : Change := match before wi
   | none => .new
   | some old =>
     if now = old then .same
-    else if now.to.rank < old.to.rank ∨ now.back.rank < old.back.rank then .worse
+    else if old.to.worse now.to || old.back.worse now.back then .worse
     else if old.to.rank < now.to.rank ∨ old.back.rank < now.back.rank then .better
     else .other
 
 /-- A loss in one direction is never hidden by a gain in the other. -/
 theorem change_worse (old now : Results) :
-    change (some old) now = .worse ↔ now.to.rank < old.to.rank ∨ now.back.rank < old.back.rank := by
+    change (some old) now = .worse ↔ old.to.worse now.to ∨ old.back.worse now.back := by
   unfold change
   by_cases h : now = old
-  · simp [h]
+  · simp [h, Result.worse]
   · grind
+
+/-- A way that `mitos` misses now and did not miss before is always worse, whatever was stored. -/
+theorem missed_worse (old : Result) (h : old ≠ .missed) : old.worse .missed = true := by
+  cases old <;> simp_all [Result.worse, Result.rank]
 
 /-- `same` is said only of the stored results, so each other word is a difference. -/
 theorem change_same (before : Option Results) (now : Results) : change before now = .same ↔ before = some now := by

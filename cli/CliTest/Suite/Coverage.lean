@@ -51,6 +51,11 @@ def coverage : Suite where
       expectEq "a new case" (wrong ⟨"v", []⟩ (now .apart .apart)) ["go/a is apart and apart, and stored is nothing"]
       expectEq "a line without a case" (wrong (was .apart .apart) []) ["go/a is stored, and there is no such case"]
       expectEq "a bad case" (wrong (was .apart .apart) [{ name := "go/a", form := "", results := .error "x" }]) ["go/a is bad: x"]
+    group "worse" do
+      let to (old now : Result) := change (some ⟨old, .reached⟩) ⟨now, .reached⟩
+      expectEq "a loss" [to .reached .open_, to .open_ .tooWide, to .tooWide .missed, to .reached .error] [.worse, .worse, .worse, .worse]
+      expectEq "one of the two worst for the other" [to .error .missed, to .missed .error] [.worse, .worse]
+      expectEq "no loss" [to .error .open_, to .missed .reached, to .missed .missed, to .apart .reached] [.better, .better, .same, .other]
     group "a case that is refused" do
       for (text, why) in [
           (direct.replace "a.go" "../a.go", "a file is not below the folder of the case: ../a.go"),
@@ -99,7 +104,7 @@ def coverage : Suite where
       let r ← call ["run", "--mitos", mitos, "--save", "v"]; r.code? 1
       r.says ["go/direct                          reached   reached   NEW", "BAD CASE: it is not a text in UTF-8", "BAD CASE: it says `true: no`, but the program shows a way",
         "BAD CASE: it says `truth: hand`, but the program shows the way",
-        "BAD CASE: a file is not below", "WORSE or bad: go/by-hand, go/latin, go/liar, go/outside", "Not saved"]
+        "BAD CASE: a file is not below", "WORSE, bad or gone: go/by-hand, go/latin, go/liar, go/outside", "Not saved"]
       expect "nothing is saved" (!(← (c.tmp / "today.tsv").pathExists))
       for n in ["liar", "by-hand", "outside", "latin"] do IO.FS.removeFile (own / s!"{n}.txt")
     group "a case of mitos uses that shows nothing" do
@@ -125,6 +130,17 @@ def coverage : Suite where
       let r ← call ["run", "dir", "--save", "v"]; r.code? 1; r.says ["--save needs all cases"]
       let r ← call ["run", "nothing"]; r.code? 1; r.says ["no case has this name"]
       let r ← call ["run", "--mitoss", mitos]; r.code? 1; r.says ["--mitoss is no option"]
+      for args in [["--save", "--gaps"], ["--save"], ["--mitos", "--save", "v"]] do
+        let r ← call ("run" :: args); r.code? 1; r.says [s!"the value of {args.headD ""} is missing"]
+      let good ← IO.FS.readFile file
+      IO.FS.writeFile file (good ++ "go/gone\treached\treached\n")
+      let r ← call ["run", "dir", "--mitos", mitos]; r.code? 1; r.says ["GONE: it is stored, and there is no such case", "WORSE, bad or gone: go/gone"]
+      IO.FS.writeFile file good
+      let broken := c.tmp / "broken"
+      IO.FS.writeFile broken "#!/bin/sh\n[ \"$1\" = --help ]\n"
+      discard <| must c.tmp "chmod" #["+x", broken.toString]
+      let r ← call ["run", "--mitos", broken.toString, "--save", "v"]; r.code? 1; r.says ["WORSE", "Not saved, because 1 answer cannot be used"]
+      expectEq "a program that does not work changes nothing" (← IO.FS.readFile file) good
     group "a tool that is missing" do
       let bin := c.tmp / "bin"
       IO.FS.createDirAll bin
