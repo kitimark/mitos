@@ -45,3 +45,4 @@ lean-simp-no-trace	-	`simp` or `dsimp` took a rule and left no name in the proof
 lean-unfolded	-	Lean unfolded an instance, a coercion or a definition while it checked, and the result does not name it
 lean-elaborator	-	A program or a notation of the project ran while Lean read the file, and only its result is kept
 lean-default-given	-	A default of a structure counts, though the field is given
+lean-registered	-	Code of a library or of the project runs what an attribute or a command registered, and Lean keeps no word of it
