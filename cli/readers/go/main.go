@@ -103,6 +103,9 @@ func main() {
 		slices.SortStableFunc(r.lines, func(a, b line) int {
 			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 		})
+		if read := r.filesRead(); len(read) > 0 {
+			write(line{Unit: r.unit, Files: read})
+		}
 		for _, l := range r.lines {
 			if l.Among == storable && !narrow {
 				narrow = true
