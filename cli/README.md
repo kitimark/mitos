@@ -406,7 +406,7 @@ first step to them, and `--all` shows them too. In grpc-go some of the width com
 
 **A call through gRPC leads to its interceptors and stats handlers too.** Those of a server run for each operation that is registered there, so `ask Status/Check`
 has the login check that is an interceptor. Those of a client are behind the generated method that sends. Which of two servers an interceptor is for is
-not followed: both count if one of the two packages imports the other. An interceptor that only calls the handler leads to no handler of another operation. A
+not followed: both count if some package, such as a `main`, has the option and the service. An interceptor that only calls the handler leads to no handler of another operation. A
 question about the interceptor itself has them all.
 
 **What only an interceptor that keeps its handler leads to is counted apart.** An interceptor of a gRPC server gets the handler of each call. Which services are on
