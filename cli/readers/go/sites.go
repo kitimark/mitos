@@ -63,7 +63,7 @@ func (v *values) calls() {
 				}
 				why := v.r.at(s.at) + " calls a function that is not known"
 				for _, w := range v.r.wants {
-					if v.r.storedWanted(w) {
+					if v.r.storedWanted(w) && !v.r.inTests[s.info] {
 						v.r.lostCall(w, why)
 					}
 				}

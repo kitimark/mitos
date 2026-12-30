@@ -150,7 +150,7 @@ func (v *values) lostHoles(from map[string]map[string]bool) {
 				under = append(under, r.folder(q)...)
 			}
 		}
-		if g := r.group("what "+p.PkgPath+" in "+r.unit+" can keep", under, spelled(p)); g != "" {
+		if g := r.group("what "+p.ID+" in "+r.unit+" can keep", under, spelled(p)); g != "" {
 			to = append(to, g)
 		} else {
 			to = []string{""} // it can be anything

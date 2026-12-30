@@ -48,6 +48,9 @@ type reader struct {
 	sendings     []sending
 	registerings []registering
 	instances    map[string]*types.Func // see instanceName
+	// see tests.go
+	withTests bool
+	inTests   map[*types.Info]bool // what is known of the code of a version that only a test has
 }
 
 // literal is a function without a name, or the body of a loop over a function.
@@ -97,7 +100,7 @@ func (r *reader) each(visit func(*packages.Package, ast.Node, types.Object)) {
 // module reads one module. It stops before that if a package is not found and gives says that Go could find it.
 func (r *reader) module(dir string, with packages.Config, gives func(name string) bool) error {
 	with.Dir, with.Fset, with.Mode, with.ParseFile = filepath.Join(r.root, dir), r.fset, packages.LoadAllSyntax|packages.NeedModule, r.parse
-	pkgs, err := packages.Load(&with, "./...")
+	pkgs, err := r.load(with)
 	if err != nil {
 		return err
 	}
@@ -122,6 +125,8 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 			if rel, err := filepath.Rel(r.root, filepath.Dir(p.GoFiles[0])); err == nil && !strings.HasPrefix(rel, "..") && !r.elsewhere(p.GoFiles[0]) {
 				if inside = true; rel == "." {
 					rel = path.Base(p.PkgPath)
+				} else if outsideTest(p) {
+					rel += "_test"
 				}
 				r.dirs[p.Types] = filepath.ToSlash(rel)
 			}
@@ -134,6 +139,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 	r.readAsks()
 	r.findBroken(pkgs)
 	r.forget()
+	r.ownTrees()
 	r.each(func(p *packages.Package, node ast.Node, o types.Object) {
 		if d, ok := node.(*ast.FuncDecl); ok {
 			r.bodies[o.(*types.Func)] = body{p, d}

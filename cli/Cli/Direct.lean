@@ -40,6 +40,8 @@ structure Direct where
   beyond : List (State × Nat)
   /-- One for each user and place, in the order of the files. -/
   hops : List Hop
+  /-- Whether a user is a test, or code that only tests have. -/
+  inTest : State → Bool := fun _ => false
   /-- Users that no file has, such as an operation. They count in every folder. -/
   anywhere : List Hop
   /-- Where a use can be missing. -/
@@ -197,21 +199,21 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let near := unique ((first.states.flatMap (next below) ++ a.states.flatMap (next above)).map (·.2) |>.filter (homes.unknown ·.name))
   let missing := first.holes ++ a.directHoles q region
   let links := group.states.flatMap fun s => ((w.graph.next (w.same homes start back) s) ++ w.graph.next q s).map (·.1)
-  let grades := w.grades start links
+  let grades := w.grades start links (edit := back)
   let likely (l : Link) := grades.getD l .wide != .wide
   -- Without one of many that fit. A link that only fits is never written, so what is not here and not the start is wide.
   let close ← ask (first.strong likely) below starts
   let close ← ask (a.strong likely) above close.states
   let (own, fits) := (Std.HashSet.ofList (starts.map shownState), Std.HashSet.ofList (close.states.map shownState))
   let (anywhere, hops) := all.partition fun h => scope.at_ != "" && homes.unknown h.after.name
-  return { start, back, signature, scope, hops, anywhere
+  return { start, back, signature, scope, hops, anywhere, inTest := fun s => w.inTest s.name
            same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
            through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
            siblings := others all (w.listed start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
            holes := missing, blind := unique (missing.filterMap (·.src.name?))
            given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty
-           grades := fun writes => w.grades start links writes
+           grades := fun writes => w.grades start links writes back
            member := fun s => if own.contains s then .written else if fits.contains s then .fits else .wide }
 
 def Wired.direct (w : Wired) (root : String) (start : State) (back signature : Bool) (scope : Scope) : IO Direct := do

@@ -50,8 +50,12 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
     let also := match (lines.getD (n, p.path) []).drop 1 with | [] => "" | ls => s!" (and {", ".intercalate (ls.map toString)})"
     -- Lean does not say where a use is that nobody wrote. The head of its user is not worth a line.
     let unwritten := c.spans.contains h.after.name && !(c.line p).any (hasWord (word h.before.name))
-    s!"  {n}  {p.text}{also}" ++ if unwritten then "" else (c.line p).elim "" ("   " ++ short · 100)
-  let of (g : Book.Grade) := rows.filter fun (_, n, p) => sure.getD (n, p.path) .wide == g
+    let sure := sure.getD (n, p.path) .wide
+    let mark := if d.inTest h.after && sure != .written then s!" [{sure.word}]" else ""
+    s!"  {n}  {p.text}{also}{mark}" ++ if unwritten then "" else (c.line p).elim "" ("   " ++ short · 100)
+  -- A person edits the program first, so the tests come after it, and they are one group.
+  let (tests, own) := rows.partition fun (h, _, _) => d.inTest h.after
+  let of (g : Book.Grade) := own.filter fun (_, n, p) => sure.getD (n, p.path) .wide == g
   let (written, fits, wide) := (of .written, of .fits, of .wide)
   let group (g : Book.Grade) (rs : List (Hop × String × Place)) (room : Nat) : List Graded := if rs.isEmpty then [] else
     let hidden := rs.drop room
@@ -62,6 +66,8 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let hubs := counted (wide.map (·.1.before.name))
   let wideGroup := (group .wide wide (if all then wide.length else 3)).map fun g =>
     { g with through := s!"{many wide.length "name"} through one of many that fit: {", ".intercalate ((hubs.take 3).map fun (n, k) => s!"{n} ({k})")}" }
+  let testGroup := (group .written tests (if all then tests.length else 5)).map fun g => { g with tests := true }
+  let count (g : Book.Grade) := (rows.filter fun (_, n, p) => sure.getD (n, p.path) .wide == g).length
   let same := if !d.signature || d.same.isEmpty then [] else
     "With the same signature, so they have to change too:" :: cutTo (if all then 100000 else 20) (d.same.map fun (s, p) => s!"  {s.name}{if p.path == "" then "" else "  " ++ p.text}")
   let beyond := if d.beyond.isEmpty then [] else
@@ -82,10 +88,10 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
     | some ps => "Found as text in files that open the answer:" :: (ps.take 5).map (fun (p, line) => s!"  {p.text}  {line}") ++
         cutTo (if all then 100000 else 8) (perFile ((ps.drop 5).map fun (p, _) => ("", p)))
   let n := rows.length
-  let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := fits.length, wide := wide.length }
-  { asks := d.asks, head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if d.back then many n "user" else many n "name"}"
+  let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := count .fits, wide := count .wide }
+  { asks := d.asks, head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if !d.back then many n "name" else if tests.isEmpty then many n "user" else if own.isEmpty then s!"nobody but {many n "test"}" else s!"{many own.length "user"}, and {tests.length} in tests"}"
     lacks := some (lacks d.holes (if d.note.isSome then [Book.noTrace] else [])), weak := if n == 0 then none else some (weak, weak.text)
-    groups := group .written written (room (roomOf fits.length wide.length)) ++ group .fits fits (room (roomLeft written.length wide.length)) ++ wideGroup
+    groups := group .written written (room (roomOf fits.length wide.length)) ++ group .fits fits (room (roomLeft written.length wide.length)) ++ wideGroup ++ testGroup
     more := notHere ++ anywhere ++ same ++ beyond ++ siblings ++ text, basis := Book.basis d.given false }
 
 def Direct.json (d : Direct) (c : Code) (r : Report) : Lean.Json :=
@@ -93,7 +99,7 @@ def Direct.json (d : Direct) (c : Code) (r : Report) : Lean.Json :=
   let grade := d.gradeOf grades
   let s (s : State) : List (String × Lean.Json) := [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  let row (h : Hop) : List (String × Lean.Json) := s h.after ++ [("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str h.link.at_)]
+  let row (h : Hop) : List (String × Lean.Json) := s h.after ++ [("test", .bool (d.inTest h.after)), ("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str h.link.at_)]
   .mkObj (r.json ++ ([("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
     ("direct", true), ("in", d.scope.at_), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
     ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),

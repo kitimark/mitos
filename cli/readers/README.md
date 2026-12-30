@@ -192,12 +192,18 @@ it. Today these are:
 
 - **Go:** when a library calls what it was given, such as a handler. A library that hands a value on to another one, which looks for an
   interface of its own. What the library of protobuf does with a message. A value of type `any`
-  that comes out of a library, or through a call of a function that is a value. Tests, and code for another system.
+  that comes out of a library, or through a call of a function that is a value. Code for another system. Tests are read only for a question about direct uses.
 - **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
   A getter that a descriptor in a variable makes. A library that keeps an object and calls it later, but for `emit` and `dispatchEvent`, which are holes. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
+
+## A question about direct uses
+
+`mitos uses` asks who has to change. For that Mitos adds the words in `direct` of the reader (`Cli/Reader.lean`) after the root, and keeps the output apart.
+The one for Go then reads the tests too. Names in a test are in the list `apart`, the same one that has code which only tests import, so an answer can show
+them after the others. The package `api_test` in the folder `api` has the names `api_test.TestGet`. A call in a test is no call for an extension.
 
 ## The calls that an extension wants
 
