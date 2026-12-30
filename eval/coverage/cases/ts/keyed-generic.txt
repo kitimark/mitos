@@ -1,0 +1,22 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+interface Api {
+  run?(): void;
+  name: string;
+}
+
+const all = new Map<string, Api>();
+all.set("one", { name: "one", run: target });
+
+function get<T extends keyof Api>(which: string, key: T): Api[T] | undefined { return all.get(which)?.[key]; }
+
+function start() {
+  const f = get("one", "run");
+  if (f) f();
+}
+
+start();
+== case
+form: a function that a generic function gives back by its key out of a map
+true: yes
