@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+async function* all(): AsyncGenerator<{ f(): void }> { yield new S() }
+async function start() { for await (const x of all()) x.f() }
+void start()
+== case
+form: a value that an async generator gives
+true: yes
+compile: yes

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function start(x: { f(): void }) { x.f() }
+const g = start.bind(null, new S())
+g()
+== case
+form: an argument that `bind` keeps
+true: yes
+compile: yes

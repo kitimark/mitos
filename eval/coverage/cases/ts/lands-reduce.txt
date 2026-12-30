@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function start() { [1].reduce<{ f(): void }>((x) => { x.f(); return x }, new S()) }
+start()
+== case
+form: the first value of `reduce`
+true: yes
+compile: yes

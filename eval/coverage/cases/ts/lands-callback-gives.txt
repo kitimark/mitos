@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const all: ((x: S) => void)[] = []
+function start(x: { f(): void }) { x.f() }
+all.push(start)
+for (const g of all) g(new S())
+== case
+form: a value for a callback that asks for less
+true: yes
+compile: yes
