@@ -111,6 +111,8 @@ export class Names {
   private readonly owners = new Map<ts.Node, readonly string[]>();
   private readonly versions = new Map<string, string | undefined>();
   private readonly numbers = new Map<ts.SourceFile, Map<ts.Node, string>>();
+  /** Whether a function can be in this field or property. Only the type checker knows. */
+  holds: (member: ts.Node) => boolean = () => false;
 
   /** `clash` has the paths, without the ending, that several files have. */
   constructor(root: string, private readonly clash: ReadonlySet<string>) {
@@ -180,7 +182,7 @@ export class Names {
       const name = memberName(n.name);
       if (name !== undefined && assignedPath(holder)?.length === 0) return [`${this.module(n.getSourceFile())}.${name}`];
     }
-    return this.isMember(n) ? under(memberName(ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) ? n.name : undefined)) : around;
+    return this.isMember(n) ? under(memberName(ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) || ts.isParameter(n) ? n.name : undefined)) : around;
   }
 
   /** The name that `exports.get = …`, `X.prototype.get = …` or `module.exports = …` gives, at the top of a file. */
@@ -206,10 +208,7 @@ export class Names {
    * `Story.func@7:12` for what an expression at line 7 gives. */
   value(n: ts.Node): string {
     const sf = n.getSourceFile();
-    if (!isBody(n)) {
-      const { line, character } = sf.getLineAndCharacterOfPosition(n.getStart(sf));
-      return `${this.one(n)}.func@${line + 1}:${character + 1}`;
-    }
+    if (!isBody(n)) return `${this.one(n)}.func@${this.place(n)}`;
     let names = this.numbers.get(sf);
     if (!names) this.numbers.set(sf, (names = this.number(sf)));
     return names.get(n) ?? this.one(n);
@@ -232,16 +231,23 @@ export class Names {
     return names;
   }
 
-  /** A method, or a property with a function in it, of a class, an interface or a constant that has a name itself. */
+  /** Where a node is: `7:12`. */
+  place(n: ts.Node): string {
+    const sf = n.getSourceFile();
+    const { line, character } = sf.getLineAndCharacterOfPosition(n.getStart(sf));
+    return `${line + 1}:${character + 1}`;
+  }
+
+  /** A method, or a field or a property that can hold a function, of a class, an interface, a type or a constant that has a name itself. */
   private isMember(n: ts.Node): boolean {
     const p = n.parent;
-    if (ts.isClassLike(p)) {
-      return (ts.isClassDeclaration(p) ? atTop(p) : this.isHeld(p)) && (ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyDeclaration(n) && holdsFunction(n.initializer)));
-    }
+    const isNamedClass = (c: ts.ClassLikeDeclaration): boolean => (ts.isClassDeclaration(c) ? atTop(c) : this.isHeld(c));
+    if (ts.isConstructorDeclaration(p)) return ts.isParameterPropertyDeclaration(n, p) && isNamedClass(p.parent) && this.holds(n);
+    if (ts.isClassLike(p)) return isNamedClass(p) && (ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyDeclaration(n) && (holdsFunction(n.initializer) || this.holds(n))));
     if (ts.isInterfaceDeclaration(p)) return ts.isTypeElement(n);
     if (ts.isTypeLiteralNode(p)) return ts.isTypeElement(n) && ts.isTypeAliasDeclaration(p.parent);
     if (!ts.isObjectLiteralExpression(p)) return false;
-    if (!(ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyAssignment(n) && holdsFunction(n.initializer)))) return false;
+    if (!(ts.isMethodDeclaration(n) || ts.isAccessor(n) || ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && ((ts.isPropertyAssignment(n) && holdsFunction(n.initializer)) || this.holds(n))))) return false;
     const v = whole(p).parent;
     return (ts.isVariableDeclaration(v) || ts.isExportAssignment(v) || isAssignment(v)) && this.hasOwn(v);
   }

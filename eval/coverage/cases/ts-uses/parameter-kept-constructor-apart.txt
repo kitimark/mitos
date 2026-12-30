@@ -1,0 +1,16 @@
+== a.ts
+class S {
+  f?: (n: number) => void;
+  constructor(f?: (n: number) => void) { this.f = f; }
+}
+
+function target(n: number) {} // target
+
+export const s = new S(target);
+
+function start() { return new S(); }
+
+start();
+== case
+form: a constructor keeps what another caller hands over
+true: no
