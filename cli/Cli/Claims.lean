@@ -24,6 +24,9 @@ Not here:
 
 - that the files are read as they are on the disk (`readAll`), and that `mitos.toml` and a text in JSON are parsed right;
 - code in a unit that no source names. A reader that prints nothing counts as one that found nothing to read;
+- the two sentences "the code hands it on as data" and "Lean takes it by itself" (`Book.data`, `Book.noTrace`). They are about links that no reader looks for, and
+  not about a hole. So `T` below has to be without these links, or `Honest.read` is false. What is proved then speaks of all other links, also in an answer
+  with such a sentence. `lacks_also` says only that the answer has the sentence;
 - which files no reader spoke about (`Wired.unread`), such as the tests of Go;
 - how an answer is written as text, and what `ask --in` leaves out of the list;
 - `mitos rules` and `mitos checks`.
@@ -115,7 +118,7 @@ theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : �
   exact ⟨out, ho, fun hc => hs T (.inl hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
 
 /-- **"missing: none, unless …"** of `mitos ask`. What it does not list, nothing that runs comes to, if no hole that the walk met hides a link. The answer has a sentence for
-each of these holes (`lacks_unless`). That the sentence in words is about the same links as the hole is for a person to judge. -/
+each of these holes (`lacks_unless`). The sentences that belong to no hole are no part of it (see the top of this file). That the sentence in words is about the same links as the hole is for a person to judge. -/
 theorem ask_unless (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
     ((∀ o ∈ out.answer.holes, ∀ l, G.Code T l → o.covers G.assemble.graph.ledger.inGroup l = true → l ∈ G.assemble.graph.ledger.links) →
       ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → shownState t ∉ out.reached →
@@ -158,7 +161,7 @@ theorem uses_complete (h : Honest G real T has) {homes : Homes} {texts : List (S
   Wired.direct_all hd hc h.wide hp hf h.parts hr hl ht hn
 
 /-- **"missing: can be" and "none, unless …"** of `mitos uses`. A true use that is not in the answer goes with a hole that the answer names: that one hides a true link
-which nobody found. So if the sentences of all holes hold, no use is missing. -/
+which nobody found. So if the sentences of all holes hold, no use is missing. A sentence without a hole is no part of it (see the top of this file). -/
 theorem uses_behind (h : Honest G real T has) {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
     (hd : G.assemble.directOf homes texts start back signature scope = some d)
     {file : Name → Path} (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
