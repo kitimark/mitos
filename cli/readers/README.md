@@ -3,7 +3,7 @@
 A reader is a program that turns code into links for `mitos ask`. Mitos runs it with the root of the repository, and
 reads one JSON object per line from its output. The core knows no language: a new language is a new reader.
 
-Every line has `unit`, the thing that was read as one, such as one Go module, except `apart` and `program`, and a group can leave it out.
+Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, `unless` and `program`, and a group can leave it out.
 
 | Line | Fields | It says |
 |---|---|---|
@@ -14,6 +14,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
 | Files | `files` | these files were read whole, also if no line comes from them. What is not known of one is a hole |
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
+| Sentence | `unless` (one line, in words), and `holes` (reasons, as the holes have them) | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts |
 | Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
 | Asked | `asked`, and `path`, `ends`, `name` or `run`, and if a unit rests on it `unit` | the reader asked the disk this, [below](#what-a-reader-asks-the-disk) |

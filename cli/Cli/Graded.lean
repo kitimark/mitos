@@ -9,8 +9,9 @@ public section
 /-!
 # Which rule of the book each link and each hole has
 
-**Readers do not print a rule yet.** So it follows from what they do print: the relation of a link, how many targets its source has, the names that only something
-general leads to (`apart` in `readers/README.md`), and the words of a reason. When a reader gives the rule itself, only this file changes.
+**Readers print no rule.** So it follows from what they do print: the relation of a link, how many targets its source has, the names that only something
+general leads to (`apart` in `readers/README.md`), and the words of a reason. A reader can also give the sentence for a reason (`unless` there), and that
+comes before the words.
 -/
 
 namespace Cli
@@ -40,11 +41,11 @@ def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link �
 def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
   (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide
 
-/-- The rule of a hole. -/
-def ruleOf (h : Hole) : Book.Rule := Book.ofReason h.why
+/-- The rule for the reason of a hole: the sentence of a reader, or what the words say. -/
+def Wired.ruleOf (w : Wired) (why : String) : Book.Rule := ((w.read.findSome? (·.sentences[why]?)).map Book.told).getD (Book.ofReason why)
 
-/-- Whether a link can be missing at this hole, and no written sentence says that none is. -/
-def opens (h : Hole) : Bool := (ruleOf h).effect != .unless
+/-- Whether a link can be missing at a hole with this rule, and no written sentence says that none is. -/
+def opens (rule : String → Book.Rule) (h : Hole) : Bool := (rule h.why).effect != .unless
 
 private def doubtsOf (rule : String → Book.Rule) (hs : List Hole) : List Book.Doubt :=
   let rows := unique (hs.map (·.why)) |>.map fun why => (rule why, why)
@@ -53,17 +54,17 @@ private def doubtsOf (rule : String → Book.Rule) (hs : List Hole) : List Book.
   (unique (rows.map (·.1.id))).filterMap fun id => (rules[id]?).map fun r => ⟨r, own.getD id []⟩
 
 /-- The line "missing" of an answer with these holes. `also` are sentences that the answer needs whatever the walk met. -/
-def lacks (hs : List Hole) (also : List Book.Rule := []) : Book.Lacks :=
+def lacks (ruleOf : String → Book.Rule) (hs : List Hole) (also : List Book.Rule := []) : Book.Lacks :=
   let more := also.map (⟨·, []⟩)
   -- An answer can have 100,000 holes with one of 1,000 reasons, so the words of each reason are looked at once.
-  let rule := Answer.fromTable Book.ofReason (Answer.memo Book.ofReason (hs.map (·.why)))
+  let rule := Answer.fromTable ruleOf (Answer.memo ruleOf (hs.map (·.why)))
   match Missing.of (fun h => (rule h.why).effect != .unless) hs with
   | .none => { word := if also.isEmpty then .none else .unless, cites := more }
   | .unless gs => { word := .unless, cites := doubtsOf rule gs ++ more }
   | .canBe os gs => { word := .canBe, opens := doubtsOf rule os, cites := doubtsOf rule gs ++ more }
 
 /-- **An answer says "none" and nothing more only if the walk met no hole.** -/
-theorem lacks_none {hs : List Hole} {also : List Book.Rule} (h : (lacks hs also).word = .none) : hs = [] := by
+theorem lacks_none {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} (h : (lacks r hs also).word = .none) : hs = [] := by
   unfold lacks at h
   dsimp only at h
   split at h
@@ -72,12 +73,12 @@ theorem lacks_none {hs : List Hole} {also : List Book.Rule} (h : (lacks hs also)
   · cases h
 
 /-- And "unless" only if no hole of the walk opens. -/
-theorem lacks_unless {hs : List Hole} {also : List Book.Rule} (h : (lacks hs also).word = .unless) : ∀ x ∈ hs, opens x = false := by
+theorem lacks_unless {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} (h : (lacks r hs also).word = .unless) : ∀ x ∈ hs, opens r x = false := by
   unfold lacks at h
   dsimp only at h
   split at h
   · next hm => simp [Missing.of_none.1 hm]
-  · next hm => exact fun x hx => by simpa [Answer.fromTable_memo, opens, ruleOf] using (Missing.of_unless hm x hx).2
+  · next hm => exact fun x hx => by simpa [Answer.fromTable_memo, opens] using (Missing.of_unless hm x hx).2
   · cases h
 
 end Cli
