@@ -62,8 +62,3 @@ def git (root : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd := "git", args, cwd := some root }
   if out.exitCode != 0 then throw (.userError s!"git: {out.stderr}")
   return out.stdout
-
-/-- Whether `git grep` finds something in the repository. It has to print where, since `mitos` compares what a command prints. -/
-def gitFinds (root : String) (args : Array String) : IO Bool := do
-  asks [("asked", "command"), ("run", toJson (#["git"] ++ args))]
-  return (← IO.Process.output { cmd := "git", args, cwd := some root }).exitCode == 0
