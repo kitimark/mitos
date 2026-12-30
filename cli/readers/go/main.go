@@ -1,7 +1,9 @@
 // Command go reads the gRPC wiring of the Go modules in a repository with Go's type checker, and prints it
 // as links for `mitos ask`. It also lists each function and variable that it has read.
 //
-//	go run . <root of the repository> [<function>...]
+//	go run . <root of the repository> [--direct] [<function>...]
+//
+// With `--direct` it reads the tests too. See tests.go.
 //
 // It also prints each call of the functions that are named, by the end of their name, with its arguments. An
 // extension in Lean makes links of them.
@@ -35,7 +37,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: go run . <root of the repository> [<function>...]")
+		fmt.Fprintln(os.Stderr, "usage: go run . <root of the repository> [--direct] [<function>...]")
 		os.Exit(2)
 	}
 	// By default Go lets its memory grow to twice of what is in use, which was 8 GB for Teleport. Near this limit it collects more
@@ -60,7 +62,12 @@ func main() {
 	defer w.Flush()
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	who := fmt.Sprintf("Go's type checker (%s, %s/%s, without tests)", runtime.Version(), cmp.Or(os.Getenv("GOOS"), runtime.GOOS), cmp.Or(os.Getenv("GOARCH"), runtime.GOARCH))
+	wants, without := os.Args[2:], "out"
+	tested := len(wants) > 0 && wants[0] == direct
+	if tested {
+		wants, without = wants[1:], ""
+	}
+	who := fmt.Sprintf("Go's type checker (%s, %s/%s, with%s tests)", runtime.Version(), cmp.Or(os.Getenv("GOOS"), runtime.GOOS), cmp.Or(os.Getenv("GOARCH"), runtime.GOARCH), without)
 	// Modules of one repository read each other, and a link is the same fact in each. So it is printed once. Each module
 	// still has its own holes, and says itself what it has read.
 	printed := map[link]bool{}
@@ -83,7 +90,7 @@ func main() {
 	progs := &programs{map[string]set{}, set{}, set{}, set{}}
 	for _, m := range mods {
 		dir := path.Dir(m)
-		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+		r := &reader{root: root, deps: deps, folders: folders, wants: wants, withTests: tested, inTests: map[*types.Info]bool{}, unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
 			out: map[link]int{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
 			lits: map[ast.Node]literal{}, kept: map[ast.Node]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, general: general, tests: tests, programs: progs, sent: map[ast.Node][]line{}}
 		repair := sync.OnceValue(func() repair { return repo.repair(dir) })

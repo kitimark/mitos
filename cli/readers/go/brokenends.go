@@ -12,13 +12,13 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// files gives the Go files in the folder of a package, without tests. It has those too that Go leaves out.
+// files gives the Go files of a package. It has those too that Go leaves out, and tests only for a version that has them.
 func files(p *packages.Package) []string {
 	if p.Dir == "" {
 		return nil
 	}
 	all, _ := filepath.Glob(filepath.Join(strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(p.Dir), "*.go"))
-	return slices.DeleteFunc(all, func(f string) bool { return strings.HasSuffix(f, "_test.go") })
+	return slices.DeleteFunc(all, func(f string) bool { return !belongs(p, f) })
 }
 
 var word = regexp.MustCompile(`[\pL_][\pL_\p{Nd}]*`)
@@ -178,7 +178,7 @@ func (r *reader) brokenHere() (counts []*packages.Package, mine map[*packages.Pa
 			served[o.Pkg()] = true
 		}
 	}
-	for _, p := range slices.SortedFunc(maps.Keys(r.broken), func(a, b *packages.Package) int { return strings.Compare(a.PkgPath, b.PkgPath) }) {
+	for _, p := range slices.SortedFunc(maps.Keys(r.broken), func(a, b *packages.Package) int { return strings.Compare(a.ID, b.ID) }) {
 		// It can be generated gRPC code that is too broken to be known as such, or that nobody made yet.
 		if missing(p) || !mine[p] && (p.Imports[grpc] != nil && hasAny(spelled(p), "ServiceName") || usesConnect(p) && describesService(spelled(p))) {
 			mine[p] = true

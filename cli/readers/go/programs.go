@@ -34,6 +34,9 @@ func (o *programs) note(r *reader, pkgs []*packages.Package) {
 		}
 		return p.PkgPath
 	}
+	if r.withTests { // a test is a program too, and a question about direct uses leaves nothing out by program
+		return
+	}
 	for _, p := range r.pkgs {
 		o.starts[start(p)] = true
 	}

@@ -221,21 +221,21 @@ func Both(f Few) { f.Go(); a() }\n\nfunc a() { b() }\n\nfunc b() { target() }\n\
     expectEq "its uses are not listed" (← users j) []
     let r ← p.run ["uses", "Disk.Error"]; r.says ["Also behind this, and not of this repository, so its uses are not listed: error.Error (1 use)"]
     expect "and can be asked" ((← users (← p.answer 0 ["uses", "error.Error"])).contains "api.Text")
-  p.case "a test that nobody read" do
-    p.write "disk/disk_test.go" "package disk\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tsmall()\n\tif (&Disk{}).Save(\"\") != nil {\n\t\tt.Fail()\n\t}\n}\n"
-    p.write "api/api_test.go" "package api\n\nfunc small() {}\n\n// Save it.\n"
+  p.case "a test that nobody read, because it is for another system" do
+    p.write "disk/disk_test.go" "//go:build plan9\n\npackage disk\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tsmall()\n\tif (&Disk{}).Save(\"\") != nil {\n\t\tt.Fail()\n\t}\n}\n"
+    p.write "api/api_test.go" "//go:build plan9\n\npackage api\n\nfunc small() {}\n\n// Save it.\n"
     let why := "disk/disk_test.go has the word Save, and no reader says anything of it"
     expectEq "what to do" (← texts (← p.answer 3 ["uses", "Disk.Save"]) "next") ["read the lines of these files that are listed here as text"]
     openFor (← p.answer 3 ["uses", "Disk.Save"]) why; openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "disk"]) why
     -- The word of another one with this signature counts too.
     openFor (← p.answer 3 ["uses", "Mem.Save", "--in", "disk"]) why
-    (← p.run ["uses", "Disk.Save", "--in", "disk"]).says ["Found as text in files that open the answer:\n  disk/disk_test.go:7  if (&Disk{}).Save(\"\") != nil {"]
+    (← p.run ["uses", "Disk.Save", "--in", "disk"]).says ["Found as text in files that open the answer:\n  disk/disk_test.go:9  if (&Disk{}).Save(\"\") != nil {"]
     -- A comment is no use, and another folder cannot use a name with a small letter.
     discard <| p.answer 0 ["uses", "Disk.Save", "--in", "api"]
     discard <| p.answer 0 ["uses", "disk.small", "--in", "api"]
     openFor (← p.answer 3 ["uses", "disk.small"]) "disk/disk_test.go has the word small"
   p.case "a test with a mark before the name" do
-    p.write "disk/disk_test.go" "package disk\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tif !ready() {\n\t\tt.Fail()\n\t}\n}\n"
+    p.write "disk/disk_test.go" "//go:build plan9\n\npackage disk\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tif !ready() {\n\t\tt.Fail()\n\t}\n}\n"
     p.append "disk/disk.go" "\nfunc ready() bool { return true }\n"
     openFor (← p.answer 3 ["uses", "disk.ready"]) "disk/disk_test.go has the word ready"
   p.case "code for another system" do
@@ -257,13 +257,15 @@ private def rootCases (c : Context) : CheckM Unit := do
       expectEq "who calls it" (← users j) [s!"{top}.Stop"]
       expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) [s!"{top}.Closer.Close"]
 
-/-- No Go code that was read has a link, so no link says which files were read. -/
+/-- No code of the program has a link, so no link says which of its files were read. -/
 private def testOnly (c : Context) : CheckM Unit := do
   let p ← c.project "only" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module only\n\ngo 1.25\n"), ("f.go", "package only\n\nfunc F() int { return 1 }\n"),
     ("f_test.go", "package only\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n")]
   p.case "a test is the only user" do
+    expectEq "uses" (← users (← p.answer 0 ["uses", "F"])) ["only.TestF"]
+    (← p.run ["uses", "F"]).says ["only.F, who uses it: nobody but 1 test\n", "  in tests\n    only.TestF  f_test.go:5   func TestF(t *testing.T) { F() }"]
+    p.write "f_test.go" "//go:build plan9\n\npackage only\n\nfunc f() { F() }\n"
     openFor (← p.answer 3 ["uses", "F"]) "f_test.go has the word F, and no reader says anything of it"
-    (← p.run ["uses", "F"]).says ["f_test.go:5  func TestF(t *testing.T) { F() }"]
 
 /-- A file that was read opens nothing, and neither does a word that cannot be a use. -/
 private def needless (c : Context) : CheckM Unit := do
@@ -301,6 +303,62 @@ private def marked (c : Context) : CheckM Unit := do
     for args in [["--in", "b"], ["--in", "b/b.go"], []] do expectEq "uses" (← users (← p.answer 0 (["uses", "a.F"] ++ args))) ["b.G"]
     expectEq "and not elsewhere" (← users (← p.answer 0 ["uses", "a.F", "--in", "a"])) []
 
+/-- Go compiles a package once more for its tests, and each one between it and them. -/
+private def tested : List (String × String) := [
+  ("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module example.test/shop\n\ngo 1.25\n"),
+  ("main.go", "package main\n\nimport \"example.test/shop/pay\"\n\nfunc main() { pay.Run(pay.Card{}) }\n"),
+  ("pay/pay.go", "package pay\n\ntype Payer interface{ Pay(n int) error }\n\ntype Card struct{}\n\nfunc (Card) Pay(n int) error { return nil }\n
+func Run(p Payer) { _ = p.Pay(price()) }\n\nvar log = quiet\n\nfunc quiet(string) {}\n\nfunc Log() { log(\"\") }\n\nfunc price() int { return 1 }\n\ntype Box struct{ on func(int) }\n
+func (b *Box) Call() {\n\tget := func() func(int) { return b.on }\n\tget()(1)\n}\n\nfunc Only() {}\n"),
+  ("cart/cart.go", "package cart\n\nimport \"example.test/shop/pay\"\n\nfunc Checkout(p pay.Payer) { pay.Run(p) }\n"),
+  ("paytest/fake.go", "package paytest\n\nimport \"example.test/shop/pay\"\n\nfunc Try(p pay.Payer) error { return p.Pay(3) }\n"),
+  ("pay/in_test.go", "package pay\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\ntype mock struct{}\n\nfunc (mock) Pay(n int) error { return nil }\n\nfunc loud(string) {}\n
+func TestMain(m *testing.M) {\n\tlog = loud\n\tos.Exit(m.Run())\n}\n\nfunc TestPrice(t *testing.T) {\n\tif price() != 1 {\n\t\tt.Fail()\n\t}\n\tt.Run(\"again\", func(t *testing.T) { price() })\n\tRun(mock{})\n}\n
+func set(int) {}\n\nfunc TestBox(t *testing.T) { (&Box{on: set}).Call() }\n\nfunc quietly() { quiet(\"\") }\n"),
+  ("pay/out_test.go", "package pay_test\n\nimport (\n\t\"testing\"\n\n\t\"example.test/shop/cart\"\n\t\"example.test/shop/pay\"\n\t\"example.test/shop/paytest\"\n)\n
+type other struct{}\n\nfunc (other) Pay(n int) error { return nil }\n\nfunc TestOut(t *testing.T) {\n\tcart.Checkout(other{})\n\t_ = paytest.Try(pay.Card{})\n\t_ = pay.Card{}.Pay(4)\n\tpay.Only()\n}\n
+func quiet() {}\n\nfunc TestQuiet(t *testing.T) { quiet() }\n")]
+
+private def testCases (c : Context) : CheckM Unit := do
+  let p ← c.project "tested" tested
+  -- The users in the program, and those in tests.
+  let both (name : String) (more : List String := []) : CheckM (List String × List String) := do
+    let us ← items (← p.answer 0 (["uses", name] ++ more)) "uses"
+    let of (t : Bool) : IO (List String) := return (← (us.filter fun u => (u.getObjValAs? Bool "test").toOption == some t).mapM (text · "name")).eraseDups.mergeSort
+    return (← of false, ← of true)
+  p.case "a test in the package, and a function without a name in it" do
+    expectEq "price" (← both "pay.price") (["pay.Run"], ["pay.TestPrice", "pay.TestPrice.func1"])
+    let r ← p.run ["uses", "pay.price"]
+    r.code? 0; r.says ["who uses it: 1 user, and 2 in tests\nmissing: none\n", "  in tests\n    pay.TestPrice  pay/in_test.go:20 ", "with tests)"]
+    expectEq "in the file of the test" (← both "pay.price" ["--in", "pay/in_test.go"]).2 ["pay.TestPrice", "pay.TestPrice.func1"]
+    expectEq "in another folder" (← both "pay.price" ["--in", "cart"]) ([], [])
+  p.case "a test next to the package, and a package that only tests have" do
+    let j ← p.answer 0 ["uses", "Card.Pay"]
+    expectEq "each mock has the same signature" (← (← items j "same_signature").mapM (text · "name")) ["pay.Payer.Pay", "pay.mock.Pay", "pay_test.other.Pay"].mergeSort
+    expectEq "who calls one" (← both "Card.Pay") (["pay.Run"], ["pay_test.TestOut", "paytest.Try"])
+    expectEq "in the folder" (← both "Card.Pay" ["--in", "pay"]) (["pay.Run"], ["pay_test.TestOut"])
+    let r ← p.run ["uses", "pay.Only"]; r.code? 0; r.says ["nobody but 1 test\n"]
+  p.case "TestMain, and a function that a test puts into a variable or a field" do
+    expectEq "loud" (← both "pay.loud") (["pay.Log"], ["pay.TestMain"])
+    expectEq "and with the signature" (← both "pay.loud" ["--signature"]) (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
+    expectEq "set" (← both "pay.set") (["pay.Box.Call"], ["pay.TestBox"])
+  p.case "a name that a test has too" do
+    expectEq "it is the one of the program" (← both "quiet") (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
+    expectEq "and the other one can be asked" (← both "pay_test.quiet") ([], ["pay_test.TestQuiet"])
+  p.case "a walk from the program does not come to a test" do
+    let j ← p.answer 0 ["ask", "shop.main"]
+    expect "no mock" (!(← reached j).any fun n => has n "mock" || has n "other" || has n "loud") j.compress
+    let r ← p.run ["ask", "pay.mock.Pay"]; r.code? 1; r.says ["nothing is named pay.mock.Pay"]
+    let r ← p.run ["ask", "pay.price", "--back"]; r.code? 0; r.silent "TestPrice"; r.says ["without tests"]
+  p.case "a test that does not compile" do
+    p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/shop/pay\"\n\nfunc bad() { pay.Only(1, }\n"
+    openFor (← p.answer 3 ["uses", "pay.Only"]) "does not compile"
+    expectEq "a question that it has nothing to do with" (← both "pay.price") (["pay.Run"], ["pay.TestPrice", "pay.TestPrice.func1"])
+  p.case "a test that needs a package that is not there" do
+    p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/gone\"\n\nfunc bad() { gone.X() }\n"
+    openFor (← p.answer 3 ["uses", "pay.price"]) "pay/in_test.go has the word price, and no reader says anything of it"
+    expectEq "the rest is as without tests" (← both "pay.Run" ["--in", "main.go"]) (["shop.main"], [])
+
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
   let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"ci/{a}.yml:3\"\n"
@@ -337,6 +395,6 @@ private def tsFile (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; needless c; marked c; handCases c; tsCases c; tsFile c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; marked c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite

@@ -86,7 +86,7 @@ private def damaged (c : Context) : CheckM Unit := do
   let ask := p.run ["uses", "x.B", "--use", "grpc"]
   let good ← ask
   good.code? 0; good.says ["x.A", "x.C"]
-  let some file := (← (p.dir / ".git/mitos-read").readDir).find? (·.fileName.startsWith "go-") | throw (.userError "nothing was kept")
+  let some file := (← (p.dir / ".git/mitos-read").readDir).find? (·.fileName.startsWith "direct-go-") | throw (.userError "nothing was kept")
   let kept ← IO.FS.readBinFile file.path
   let damage (name : String) (bytes : ByteArray) : CheckM Unit := group name do
     IO.FS.writeBinFile file.path bytes
