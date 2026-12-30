@@ -323,52 +323,21 @@ export class Program {
     if (name !== undefined) this.out.whenMade(name, () => { for (const to of values) this.link([name], "can-be", to, node, exact); });
   }
 
-  // ### Out of sight
-  //
-  // A value can go where its type is not said: into an `any`, an `object`, or a library that takes what it gets. From there it can come back under
-  // another type, and nothing says so. Two classes with the same members are only apart as long as no value of the one goes there.
-
-  /** Types of the repository whose values went out of sight. */
+  /** Types whose values went where nobody says what is asked for. */
   private readonly hidden = new Set<ts.Type>();
-  /** The classes among them, with the classes above. */
-  private readonly hiddenClasses = new Set<ts.Symbol>();
-  private readonly judged = new Map<ts.Symbol, boolean>();
 
-  /** A value of this type goes where nobody says what is asked for. */
+  /** A value of this type goes into an `any`, an `object`, or a library that takes what it gets. Who gets an object can call what is in it, by any name.
+   * Only objects that are written in place are looked into: to ask for each member of each type takes more memory than a machine has. */
   hide(t: ts.Type, depth = 4): void {
-    if (depth === 0 || this.hidden.has(t) || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.UnionOrIntersection | ts.TypeFlags.Instantiable))) return;
+    if (depth === 0 || this.hidden.has(t) || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.UnionOrIntersection))) return;
     this.hidden.add(t);
     if (t.isUnionOrIntersection()) return t.types.forEach((x) => this.hide(x, depth));
-    if (t.flags & ts.TypeFlags.Instantiable) {
-      const c = this.checker.getBaseConstraintOfType(t);
-      if (c && c !== t) this.hide(c, depth);
-      return;
-    }
     for (const x of this.typeArguments(t)) this.hide(x, depth - 1);
-    for (const i of this.checker.getIndexInfosOfType(t)) this.hide(i.type, depth - 1);
-    for (const s of [...t.getCallSignatures(), ...t.getConstructSignatures()]) this.hide(s.getReturnType(), depth - 1);
-    if (!t.symbol?.declarations?.some((d) => this.names.isInside(d))) return;
-    if (t.symbol.flags & ts.SymbolFlags.Class) this.hideClass(t);
+    if (!((t.symbol?.flags ?? 0) & ts.SymbolFlags.ObjectLiteral) || !t.symbol.declarations?.some((d) => this.names.isInside(d))) return;
     for (const s of this.checker.getPropertiesOfType(t)) {
       this.hide(this.checker.getTypeOfSymbol(s), depth - 1);
-      // Who gets the object can call what is in it, by any name.
-      if (t.symbol.flags & ts.SymbolFlags.ObjectLiteral) for (const d of this.code(s)) if (this.names.isInside(d) && this.names.hasOwn(d)) for (const n of this.names.of(d)) this.out.taken.add(n);
+      for (const d of this.code(s)) if (this.names.isInside(d) && this.names.hasOwn(d)) for (const n of this.names.of(d)) this.out.taken.add(n);
     }
-  }
-
-  private hideClass(t: ts.Type): void {
-    const c = (t as ts.TypeReference).target ?? t;
-    if (this.hiddenClasses.has(c.symbol)) return;
-    this.hiddenClasses.add(c.symbol);
-    if (c.isClassOrInterface()) for (const b of this.checker.getBaseTypes(c)) if (b.symbol) this.hideClass(b);
-  }
-
-  /** Whether a value of this class can be where nobody sees it, also under the type of an interface that it fits. */
-  isHidden(symbol: ts.Symbol, type: ts.Type): boolean {
-    let is = this.judged.get(symbol);
-    if (is === undefined) this.judged.set(symbol, (is = this.hiddenClasses.has(symbol) || [...this.hidden].some((x) => x.symbol !== undefined && (x.symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeLiteral)) !== 0 &&
-      x.symbol.declarations?.some((d) => this.names.isInside(d)) === true && this.checker.isTypeAssignableTo(type, x))));
-    return is;
   }
 
   // ### Plain members and members of a library
