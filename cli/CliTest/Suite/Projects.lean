@@ -2,93 +2,78 @@ module
 
 public import CliTest.Kit
 public import Cli.Config
-public import Cli.Lake
+public import Coverage.Project
 
 public section
 
 /-!
-# Questions about other projects, in `cli/projects/<name>/`
+# The questions about other projects, in `eval/coverage/projects/`
 
-`questions.toml` has the repository, the commit and the questions, and `mitos.toml` the configuration that answers
-them. Their form is checked without network. The questions are asked only with both `MITOS_PROJECT`, the folder of a
-checkout that has the commit, and `MITOS_PROJECT_NAME`. The checkout is not changed: a clone of it is asked.
-
-    MITOS_PROJECT=~/etcd MITOS_PROJECT_NAME=etcd lake --dir cli test -- Projects
+Only their form is checked here, and that each name has a stored result. Nothing is fetched. `mitos-coverage project <name>` asks the questions.
 -/
 
-namespace CliTest
-open Lean (Json)
-open Cli
+namespace CliTest.Suite
+open Coverage
 
-structure Asked where
-  ask : String
-  complete : Bool
-  has : List String
-  lacks : List String
+private def toml (repo commit : String) : String := s!"repo = \"{repo}\"\ncommit = \"{commit}\"\nconfig = '''\nuse = [\"grpc\"]\n'''\n
+[[question]]\nask = \"target --back --direct\"\nwhy = \"who?\"\ntruth = \"compiler\"\nhas = [\"a.start\", \"a.lost\"]\nlacks = [\"a.other\"]\n"
 
-structure Questions where
-  commit : String
-  asked : List Asked
-
-private def Questions.load (file : System.FilePath) : IO Questions := do
-  let t ← match ← parseToml file.toString (← IO.FS.readFile file) with
-    | .ok t => pure t
-    | .error e => throw (.userError e)
-  let only (ks : List Lean.Name) (t : Lake.Toml.Table) : IO Unit :=
-    for k in t.keys do unless ks.contains k do throw (.userError s!"unknown key {k}")
-  let need (t : Lake.Toml.Table) (k : Lean.Name) : IO String :=
-    match str? t k with
-    | some "" | none => throw (.userError s!"no `{k}`")
-    | some s => pure s
-  only [`repo, `commit, `question] t
-  unless (← need t `repo).startsWith "https://" do throw (.userError "`repo` is not an https address")
-  let commit ← need t `commit
-  unless commit.length == 40 && commit.all (·.isHexDigit) do throw (.userError "`commit` is not a full commit")
-  let asked ← (tables t `question).mapM fun q => do
-    only [`ask, `why, `status, `has, `lacks] q
-    let ask ← need q `ask
-    discard <| need q `why
-    let status ← need q `status
-    unless status == "COMPLETE" || status == "OPEN" do throw (.userError s!"{ask}: `status` is {status}")
-    let has := (strs? q `has).getD []
-    let lacks := (strs? q `lacks).getD []
-    if has.isEmpty then throw (.userError s!"{ask}: nothing in `has`")
-    if has.any lacks.contains then throw (.userError s!"{ask}: a name is in `has` and in `lacks`")
-    pure ({ ask, complete := status == "COMPLETE", has, lacks } : Asked)
-  if asked.isEmpty then throw (.userError "no [[question]]")
-  return { commit, asked }
-
-private def Context.ask (c : Context) (name : String) (checkout : System.FilePath) (config : String) (q : Questions) : CheckM Unit := do
-  let p : Project := ⟨c.tmp / name, c.cli / ".lake" / "build" / "bin" / "mitos"⟩
-  discard <| must c.tmp "git" #["clone", "-q", "--shared", "--no-checkout", (← IO.FS.realPath checkout).toString, p.dir.toString]
-  discard <| p.git #["checkout", "-q", q.commit]
-  p.write "mitos.toml" config
-  for a in q.asked do
-    group a.ask do
-      let j ← p.answer (if a.complete then 0 else 3) ("ask" :: (a.ask.splitOn " ").filter (· != ""))
-      let reached ← (← items j "reached").mapM (text · "name")
-      for n in a.has do expect s!"reaches {n}" (reached.contains n)
-      for n in a.lacks do expect s!"does not reach {n}" (!reached.contains n)
-
-namespace Suite
+private def load (text : String) : IO String := do
+  match (← Cli.parseToml "a.toml" text).bind (projectOf "a") with
+  | .ok _ => return ""
+  | .error e => return e
 
 def projects : Suite where
   name := "Projects"
   run c := do
-    let names := ((← (c.cli / "projects").readDir).toList.map (·.fileName)).mergeSort
-    let checkout ← IO.getEnv "MITOS_PROJECT"
-    let wanted ← IO.getEnv "MITOS_PROJECT_NAME"
-    expect "MITOS_PROJECT and MITOS_PROJECT_NAME come together" (checkout.isSome == wanted.isSome)
-    if let some w := wanted then expect s!"there is a project {w}" (names.contains w) s!"{names}"
+    let some repo := c.cli.parent | throw (.userError "cli/ has no parent")
+    let folder : Folder := ⟨repo / "eval" / "coverage"⟩
+    let names ← folder.projects
+    expect "there are some" (!names.isEmpty)
     for name in names do
       group name do
-        let dir := c.cli / "projects" / name
-        let q ← Questions.load (dir / "questions.toml")
-        let config ← IO.FS.readFile (dir / "mitos.toml")
-        discard <| Config.load "mitos.toml" config
-        expect "its files can be read" true
-        if let some checkout := checkout then
-          if wanted == some name then c.ask name checkout config q
+        let p ← folder.project name
+        discard <| Cli.Config.load "mitos.toml" p.config
+        let stored ← (folder.projectResults name).load
+        let rows := stored.rows.map (·.1)
+        expectEq "has no stored result" (p.asked.filter (!rows.contains ·)) []
+        expectEq "is stored, and nobody asks it" (rows.filter (!p.asked.contains ·)) []
+    let good := toml "https://a.invalid/a" ("".pushn 'a' 40)
+    group "a file that is refused" do
+      expectEq "the plain one is not" (← load good) ""
+      for (old, new, why) in [("https", "http", "`repo` is not an https address"), ("aaaa\"", "\"", "`commit` is not a full commit"), ("compiler", "me", "`truth` is me"),
+          ("why", "whi", "unknown key whi"), ("\"a.other\"", "\"a.start\"", "a name is there twice"), ("\"a.start\", \"a.lost\"", "", "nothing in `has`"),
+          ("lacks = [\"a.other\"]", "lacks = 1", "`lacks` has to be a list of texts"), ("[[question]]", "[[questions]]", "unknown key questions"),
+          ("\n[[question]]", "prepare = 1\n[[question]]", "`prepare` has to be a text")] do
+        let e ← load (good.replace old new)
+        expect s!"says {why}" (has e why) e
+    -- A project of the suite's own. `a.lost` is not in it, so it is a gap.
+    let p ← c.project "a" [("go.mod", "module a\n\ngo 1.23\n"), ("a.go", "package main\n\nfunc target() {}\n\nfunc start() { target() }\n\nfunc other() {}\n\nfunc main() { start(); other() }\n")]
+    let commit := (← p.git #["rev-parse", "HEAD"]).trimAscii.copy
+    let dir := c.tmp / "coverage" / "projects"
+    IO.FS.createDirAll dir
+    IO.FS.writeFile (dir / "a.toml") (toml "https://a.invalid/a" commit)
+    let call (args : List String) : IO Ran := exec c.tmp (c.cli / ".lake" / "build" / "bin" / "mitos-coverage").toString
+      (args ++ ["--cases", (c.tmp / "coverage").toString]).toArray
+    let ask := ["project", "a", "--mitos", p.mitos.toString, "--checkout", p.dir.toString]
+    group "a known gap does not fail, and a new one does" do
+      let r ← call (ask ++ ["--save", "v"]); r.code? 0
+      let file := dir / "a.tsv"
+      let q := "target --back --direct"
+      expectEq "the file" (← IO.FS.readFile file)
+        s!"# v\n# question\tname\tresult\n{q}\tCOMPLETE\treached\n{q}\ta.start\treached\n{q}\ta.lost\tmissed\n{q}\ta.other\tapart\n"
+      let r ← call ask; r.code? 0; r.says ["Nothing got worse"]; r.silent "WORSE"
+      IO.FS.writeFile file ((← IO.FS.readFile file).replace "a.lost\tmissed" "a.lost\treached")
+      let r ← call ask; r.code? 1; r.says ["missed    WORSE   a.lost", "1 result got WORSE"]
+      expectEq "the checkout stays" (← p.git #["status", "--short"]) ""
+    group "what cannot be asked is an error and no result" do
+      IO.FS.writeFile (dir / "a.toml") (toml "https://a.invalid/a" ("".pushn 'a' 40))
+      let r ← call ask; r.code? 1; r.says ["git fetch"]; r.silent "missed"
+      IO.FS.writeFile (dir / "a.toml") ((toml "https://a.invalid/a" commit).replace "config =" "prepare = \"echo no; exit 3\"\nconfig =")
+      let r ← call ask; r.code? 1; r.says ["exit 3: no"]; r.silent "missed"
+      let r ← call ["project", "b"]; r.code? 1; r.says ["no project is called b. There are a"]
+      let q : Question := ⟨"f", ["a"], ["b"]⟩
+      expectEq "an answer that stopped" ((judgeAnswer q none "{\"reached\": [], \"complete\": true}").map (·.2)) [.error, .error, .error]
+      expectEq "an open answer" ((judgeAnswer q (some 3) "{\"reached\": [{\"name\": \"b\"}], \"complete\": false}").map (·.2)) [.open_, .open_, .tooWide]
 
-end Suite
-end CliTest
+end CliTest.Suite

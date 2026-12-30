@@ -1,31 +1,33 @@
-# Questions a developer of Argo CD asks, taken from its recent commits before the tool was tried. `ask` is the words
-# after `mitos ask`, `has` names that the answer must reach, and `lacks` names that it must not.
 repo = "https://github.com/argoproj/argo-cd"
 commit = "bc08f6ee4831ca5f97ed28cf3145d4f3027cc3ee"
+config = '''
+# No row was needed by hand for these questions. `mitos setup` writes this line itself.
+use = ["grpc"]
+'''
 
 [[question]]
 ask = "RepoServerService/GenerateManifest --all"
 why = "Does generating manifests reach the listing of Git LFS files (1c8139f9d)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["util/git.nativeGitClient.Checkout", "util/git.nativeGitClient.lsLargeFiles"]
 
 [[question]]
 ask = "settingsNotificationEventHandler --back"
 why = "Who sets up the handler that now reloads on a new TLS secret (c13ecc971)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["util/settings.SettingsManager.initialize", "util/settings.SettingsManager.ensureSynced"]
 
 [[question]]
 ask = "ApplicationService/List --back"
 why = "Who calls List, and so may miss a field that it no longer asks for (3c58f7b91)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["cmd/argocd/commands.NewApplicationListCommand", "cmd/argocd/commands.NewApplicationSyncCommand",
   "cmd/argocd/commands.NewApplicationWaitCommand", "cmd/argocd/commands.getAppNamesBySelector"]
 
 [[question]]
 ask = "NewApplicationDiffCommand"
 why = "Which operations does `argocd app diff` call, and so can fail it (ab4e673fc)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["application.ApplicationService/Get", "application.ApplicationService/ManagedResources",
   "application.ApplicationService/ServerSideDiff", "application.ApplicationService/GetManifests",
   "application.ApplicationService/GetManifestsWithFiles", "cluster.SettingsService/Get", "cluster.ClusterService/Get",
@@ -34,20 +36,20 @@ has = ["application.ApplicationService/Get", "application.ApplicationService/Man
 [[question]]
 ask = "application.ApplicationService/ListResourceActions --all"
 why = "Does listing the actions of a resource run the Lua discovery scripts (3390ef293)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["util/lua.VM.GetResourceActionDiscovery", "util/lua.VM.ExecuteResourceActionDiscovery"]
 
 [[question]]
 ask = "GitlabProvider.RepoHasPath --back"
 why = "Who relies on RepoHasPath, which now reports more errors (2dafec84b)?"
-status = "COMPLETE"
+truth = "hand"
 has = ["applicationset/services/scm_provider.matchFilter", "applicationset/services/scm_provider.ListRepos"]
 lacks = ["applicationset/services/scm_provider.GithubProvider.RepoHasPath"]
 
 [[question]]
 ask = "util/cache/appstate.Cache.GetAppResourcesTree --back --all"
 why = "Which operations of the API server can a change to the cached resource tree affect? Four only retry a conflict."
-status = "COMPLETE"
+truth = "hand"
 has = ["application.ApplicationService/Create", "application.ApplicationService/DeleteResource",
   "application.ApplicationService/Get", "application.ApplicationService/GetResource",
   "application.ApplicationService/ListResourceActions", "application.ApplicationService/ListResourceEvents",
@@ -64,7 +66,7 @@ lacks = ["application.ApplicationService/List", "application.ApplicationService/
 [[question]]
 ask = "nativeHelmChart.loadRepoIndex --back --all"
 why = "Which operations can download the index of a Helm repository, here or in the repo-server?"
-status = "COMPLETE"
+truth = "hand"
 has = ["application.ApplicationService/Create", "application.ApplicationService/Get",
   "application.ApplicationService/GetManifests", "application.ApplicationService/Patch",
   "application.ApplicationService/RevisionChartDetails", "application.ApplicationService/Sync",
@@ -83,7 +85,7 @@ lacks = ["application.ApplicationService/GetManifestsWithFiles", "application.Ap
 [[question]]
 ask = "util/settings.ClusterInformer.GetClusterServersByName --back --all"
 why = "Which operations look up a cluster by its name?"
-status = "COMPLETE"
+truth = "hand"
 has = ["application.ApplicationService/Create", "application.ApplicationService/DeleteResource",
   "application.ApplicationService/GetManifests", "application.ApplicationService/GetManifestsWithFiles",
   "application.ApplicationService/GetResource", "application.ApplicationService/ListLinks",
@@ -103,6 +105,6 @@ lacks = ["application.ApplicationService/ResourceTree", "application.Application
 [[question]]
 ask = "kubectlResourceOperations.runResourceCommand --back --all"
 why = "Which operations run kubectl in the API server, and not only in the controller?"
-status = "COMPLETE"
+truth = "hand"
 has = ["application.ApplicationService/ServerSideDiff"]
 lacks = ["application.ApplicationService/RunResourceActionV2", "application.ApplicationService/PatchResource"]

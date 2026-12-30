@@ -58,7 +58,27 @@ private def ending (s : String) : String :=
   let s := " ".intercalate (((s.splitOn "\n").map (·.trimAscii.copy)).filter (· != ""))
   Cli.Case.shown (s.drop (s.length - 300)).copy
 
-private def limit := 120
+/-- How a program ended. There is no code if it was stopped at the time limit. -/
+structure Called where
+  code : Option UInt32
+  out : String
+  err : String
+
+def Called.why (c : Called) : String :=
+  s!"{(c.code.map (s!"exit {·}")).getD "stopped at the time limit"}: {ending (if c.err.trimAscii.isEmpty then c.out else c.err)}"
+
+/-- `lake exe` sets these for the package of this program, and puts its Lean first on PATH. Another project can have another Lean, so what was on PATH
+before comes first again. -/
+private def ownLean : IO (Array (String × Option String)) := do
+  let some lean ← IO.getEnv "LEAN_SYSROOT" | return #[]
+  let (last, first) := (((← IO.getEnv "PATH").getD "").splitOn ":").partition (· == s!"{lean}/bin")
+  return #[("PATH", some (":".intercalate (first ++ last.eraseDups)))] ++
+    #["ELAN_TOOLCHAIN", "LAKE", "LAKE_HOME", "LD_LIBRARY_PATH", "LEAN", "LEAN_AR", "LEAN_CC", "LEAN_GITHASH", "LEAN_PATH", "LEAN_SRC_PATH", "LEAN_SYSROOT"].map (·, none)
+
+/-- Run a program in `dir`, with its output in files of `tmp`. -/
+def callIn (seconds : Nat) (tmp dir : FilePath) (cmd : String) (args : Array String) : IO Called := do
+  let code ← runFor seconds dir (tmp / "out") (tmp / "err") cmd args (gitEnv ++ (← ownLean))
+  return ⟨code, ← readLog (tmp / "out"), ← readLog (tmp / "err")⟩
 
 def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp => do
   let dir := tmp / "a"
@@ -66,22 +86,18 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
   for f in c.files do
     if let some d := (dir / f.path).parent then IO.FS.createDirAll d
     IO.FS.writeFile (dir / f.path) ("\n".intercalate f.lines ++ "\n")
-  let call (cmd : String) (args : Array String) : IO (Option UInt32 × String × String) := do
-    let code ← runFor limit dir (tmp / "out") (tmp / "err") cmd args gitEnv
-    let err ← readLog (tmp / "err")
-    return (code, ← readLog (tmp / "out"), if code.isNone then s!"stopped after {limit} seconds. {err}" else err)
+  let call := callIn 120 tmp dir
   let bad (why : String) : Tried := { name := c.name, form := c.form, results := .error why }
   let made ← call "bash" #["-c", "git init -q && git add -A"]
-  if made.1 != some 0 then return bad s!"no repository could be made: {ending made.2.2}"
-  let (code, out, err) ← call c.language.run.1 c.language.run.2
-  if code != some 0 then return bad s!"the program failed: {ending err}"
-  let hit := ((out ++ err).splitOn "HIT").length > 1
+  if made.code != some 0 then return bad s!"no repository could be made: {made.why}"
+  let ran ← call c.language.run.1 c.language.run.2
+  if ran.code != some 0 then return bad s!"the program failed: {ran.why}"
+  let hit := ((ran.out ++ ran.err).splitOn "HIT").length > 1
   if hit != c.gets then return bad (if hit then "it says `true: no`, but the program printed HIT" else "it says `true: yes`, but the program did not print HIT")
   let ask (args : Array String) (read : Option UInt32 → String → Said) : IO (Result × List String) := do
-    let (code, out, err) ← call mitos (#["ask"] ++ args ++ #["--json"])
-    let said := read code out
-    let shown := ending (if err.trimAscii.isEmpty then out else err)
-    return (judge c.gets said, if said == .error then [s!"exit {(code.map toString).getD "none"}: {shown}"] else [])
+    let r ← call mitos (#["ask"] ++ args ++ #["--json"])
+    let said := read r.code r.out
+    return (judge c.gets said, if said == .error then [r.why] else [])
   let (to, why) ← ask #[c.start, "--to", "target"] saidTo
   let (back, whyBack) ← ask #["target", "--back", "--all"] (saidBack c.start)
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack }
@@ -92,7 +108,21 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
 structure Folder where
   path : FilePath
 
-def Folder.today (f : Folder) : FilePath := f.path / "today.tsv"
+/-- A file with results. -/
+structure StoredFile (α : Type) where
+  path : FilePath
+  format : Format α
+
+/-- There is nothing in a file that nobody has written yet. -/
+def StoredFile.load {α : Type} (f : StoredFile α) : IO (Stored α) := do
+  if !(← f.path.pathExists) then return ⟨"", []⟩
+  match f.format.load (← IO.FS.readFile f.path) with
+  | .ok s => return s
+  | .error e => throw (.userError s!"{f.path}: {e}")
+
+def StoredFile.save {α : Type} (f : StoredFile α) (s : Stored α) : IO Unit := IO.FS.writeFile f.path (f.format.text s)
+
+def Folder.today (f : Folder) : StoredFile Results := ⟨f.path / "today.tsv", casesFormat⟩
 
 /-- The names of the cases that have one of these words in their name. -/
 def Folder.names (f : Folder) (words : List String) : IO (List String) := do
@@ -109,12 +139,6 @@ def Folder.names (f : Folder) (words : List String) : IO (List String) := do
 def Folder.load (f : Folder) (name : String) : IO (Except String Case) := do
   let some text := String.fromUTF8? (← IO.FS.readBinFile (f.path / "cases" / s!"{name}.txt")) | return .error "it is not a text in UTF-8"
   return readCase name text
-
-def Folder.stored (f : Folder) : IO Stored := do
-  if !(← f.today.pathExists) then return ⟨"", []⟩
-  match readStored (← IO.FS.readFile f.today) with
-  | .ok s => return s
-  | .error e => throw (.userError s!"{f.today}: {e}")
 
 /-- Without its tools no case can be judged. So a missing one is an error, and never a result. -/
 def needTools (mitos : String) (languages : List String) : IO Unit := do

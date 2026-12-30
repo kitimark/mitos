@@ -1,0 +1,41 @@
+# cli-252c05b18ab7
+# question	name	result
+List.toChunks --back --use lean	COMPLETE	reached
+List.toChunks --back --use lean	List.toChunks_go	reached
+List.toChunks --back --use lean	List.toChunks_cons_eq	reached
+List.toChunks --back --use lean	List.toChunks_nil	reached
+List.toChunks --back --use lean	List.toChunks_zero	reached
+List.toChunks --back --use lean	List.toChunks_eq_take_cons	reached
+List.toChunks --back --use lean	List.toChunks_of_length_le	reached
+List.toChunks --back --use lean	List.flatten_toChunks_of_pos	reached
+List.toChunks --back --use lean	List.flatten_toChunks	reached
+List.toChunks --back --use lean	List.length_toChunks	reached
+List.toChunks --back --use lean	List.length_pos_of_mem_toChunks_of_pos	reached
+List.toChunks --back --use lean	List.length_pos_of_mem_toChunks	reached
+List.toChunks --back --use lean	List.length_le_of_mem_toChunks	reached
+List.toChunks --back --use lean	List.length_getElem_toChunks_of_pos	reached
+List.toChunks --back --use lean	List.length_getElem_toChunks	reached
+ByteArray.map --back --use lean	COMPLETE	open
+ByteArray.map --back --use lean	ByteArray.data_map	reached
+ByteArray.map --back --use lean	ByteArray.mapM_pure	reached
+ByteArray.map --back --use lean	ByteArray.size_map	reached
+ByteArray.map --back --use lean	ByteArray.getElem_map	reached
+ByteArray.map --back --use lean	ByteArray.map_empty	reached
+ByteArray.map --back --use lean	ByteArray.map_id	reached
+ByteArray.map --back --use lean	ByteArray.map_id'	reached
+ByteArray.map --back --use lean	ByteArray.map_map	reached
+ByteArray.map --back --use lean	ByteArray.map_push	reached
+ByteArray.map --back --use lean	ByteArray.map_append	reached
+ByteArray.map --back --use lean	ByteArray.map_ofFn	reached
+ByteArray.data_mapM --use lean	COMPLETE	open
+ByteArray.data_mapM --use lean	ByteArray.mapM	reached
+ByteArray.data_mapM --use lean	ByteArray.mapM_eq_mk_mapM	reached
+ByteArray.data_mapM --use lean	ByteArray.forIn_range'_mapM	reached
+ByteArray.data_mapM --use lean	ByteArray.getElem_eq_data_getElem	reached
+Batteries.HexFloat.parse --back --use lean	COMPLETE	open
+Batteries.HexFloat.parse --back --use lean	Batteries.HexFloat.bits32	reached
+Batteries.HexFloat.parse --back --use lean	Batteries.HexFloat.bits64	reached
+Nat.le_sqrt --back --use lean	COMPLETE	open
+Nat.le_sqrt --back --use lean	Nat.sqrt_lt	reached
+Nat.le_sqrt --back --use lean	Nat.sqrt_eq_zero	reached
+Nat.le_sqrt --back --use lean	Nat.log2_sqrt	reached

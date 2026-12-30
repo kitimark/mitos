@@ -5,7 +5,7 @@ Lean v4.37.1, and both `ask` and `checks` worked. `lake build` and the tests too
 
 ## What a person has to do
 
-`mitos setup` drafted 5 checks. `mitos.toml` here has 6, each change with a comment:
+`mitos setup` drafted 5 checks. The `config` of `batteries.toml` has 6, each change with a comment:
 
 - Add `lake lint` (lean-action runs it) and `lake env lean scripts/check_imports.lean`. The draft had neither.
 - Add `--wfail`, which the draft dropped. Also on `lake test`, see below.
@@ -39,3 +39,5 @@ Search is one `rg` of 0.01 s, and then reading. "Right" was checked with a Lean 
 - Before the `reads` rows: a new `Batteries/Data/MitosProbe.lean` gave COMPLETE, `NO CHECK BUILDS OR READS` and
   `PASSED 0 of 0`, but `check_imports` fails on it. A trailing space passed `mitos run` and fails CI.
 - The CI steps that are `grep` in the workflow (long lines, `import Lean`) are in no list.
+
+Check: `lake --dir cli exe mitos-coverage project batteries`, with the Lean of the project on PATH

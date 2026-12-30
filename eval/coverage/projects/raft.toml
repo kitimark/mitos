@@ -1,0 +1,35 @@
+repo = "https://github.com/hashicorp/raft"
+commit = "0f543c056e7e577a54b819a62116335c9661a13a"
+config = '''
+use = ["grpc"]
+'''
+
+# The compiler says who is a direct user: give the function one more parameter, and `go build` names each caller. A new name for `Raft.setState`
+# is not enough, because then the calls mean the `setState` of the embedded `raftState`.
+[[question]]
+ask = "Raft.setState --back --direct"
+why = "Who changes the role of a server, and so has to be looked at when the state machine changes?"
+truth = "compiler"
+has = ["raft.NewRaft", "raft.Raft.Shutdown", "raft.Raft.runFollower", "raft.Raft.runCandidate", "raft.Raft.leaderLoop", "raft.Raft.checkLeaderLease",
+  "raft.Raft.dispatchLogs", "raft.Raft.appendEntries", "raft.Raft.requestVote", "raft.Raft.installSnapshot", "raft.Raft.timeoutNow"]
+lacks = ["raft.Raft.runLeader", "raft.Raft.electSelf", "raft.Raft.requestPreVote"]
+
+[[question]]
+ask = "Raft.observe --back --direct"
+why = "Which code tells the observers of a server about something?"
+truth = "compiler"
+has = ["raft.Raft.setLeader", "raft.Raft.startStopReplication", "raft.Raft.requestVote", "raft.Raft.requestPreVote", "raft.Raft.setState", "raft.Raft.heartbeat"]
+
+[[question]]
+ask = "Raft.dispatchLogs --back --direct"
+why = "Who writes new entries to the log of the leader?"
+truth = "compiler"
+has = ["raft.Raft.runLeader", "raft.Raft.leaderLoop", "raft.Raft.appendConfigurationEntry"]
+lacks = ["raft.Raft.appendEntries"]
+
+[[question]]
+ask = "LogStore.GetLog --back --direct"
+why = "What has to change with the signature of GetLog? Every call goes through the interface."
+truth = "compiler"
+has = ["raft.RecoverCluster", "raft.NewRaft", "raft.oldestLog", "raft.LogCache.GetLog", "raft.Raft.liveBootstrap", "raft.Raft.processLogs",
+  "raft.Raft.appendEntries", "raft.Raft.setPreviousLog", "raft.Raft.setNewLogs", "raft.MockMonotonicLogStore.GetLog"]

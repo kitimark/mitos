@@ -1,0 +1,118 @@
+# cli-252c05b18ab7
+# question	name	result
+RepoServerService/GenerateManifest --all	COMPLETE	reached
+RepoServerService/GenerateManifest --all	util/git.nativeGitClient.Checkout	reached
+RepoServerService/GenerateManifest --all	util/git.nativeGitClient.lsLargeFiles	reached
+settingsNotificationEventHandler --back	COMPLETE	reached
+settingsNotificationEventHandler --back	util/settings.SettingsManager.initialize	reached
+settingsNotificationEventHandler --back	util/settings.SettingsManager.ensureSynced	reached
+ApplicationService/List --back	COMPLETE	reached
+ApplicationService/List --back	cmd/argocd/commands.NewApplicationListCommand	reached
+ApplicationService/List --back	cmd/argocd/commands.NewApplicationSyncCommand	reached
+ApplicationService/List --back	cmd/argocd/commands.NewApplicationWaitCommand	reached
+ApplicationService/List --back	cmd/argocd/commands.getAppNamesBySelector	reached
+NewApplicationDiffCommand	COMPLETE	reached
+NewApplicationDiffCommand	application.ApplicationService/Get	reached
+NewApplicationDiffCommand	application.ApplicationService/ManagedResources	reached
+NewApplicationDiffCommand	application.ApplicationService/ServerSideDiff	reached
+NewApplicationDiffCommand	application.ApplicationService/GetManifests	reached
+NewApplicationDiffCommand	application.ApplicationService/GetManifestsWithFiles	reached
+NewApplicationDiffCommand	cluster.SettingsService/Get	reached
+NewApplicationDiffCommand	cluster.ClusterService/Get	reached
+NewApplicationDiffCommand	project.ProjectService/GetDetailedProject	reached
+application.ApplicationService/ListResourceActions --all	COMPLETE	reached
+application.ApplicationService/ListResourceActions --all	util/lua.VM.GetResourceActionDiscovery	reached
+application.ApplicationService/ListResourceActions --all	util/lua.VM.ExecuteResourceActionDiscovery	reached
+GitlabProvider.RepoHasPath --back	COMPLETE	reached
+GitlabProvider.RepoHasPath --back	applicationset/services/scm_provider.matchFilter	reached
+GitlabProvider.RepoHasPath --back	applicationset/services/scm_provider.ListRepos	reached
+GitlabProvider.RepoHasPath --back	applicationset/services/scm_provider.GithubProvider.RepoHasPath	apart
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	COMPLETE	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/Create	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/DeleteResource	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/Get	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/GetResource	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/ListResourceActions	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/ListResourceEvents	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/ListResourceLinks	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/ManagedResources	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/Patch	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/PatchResource	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/PodLogs	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/ResourceTree	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/Rollback	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/RunResourceAction	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/RunResourceActionV2	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/ServerSideDiff	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/Sync	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/Update	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/UpdateSpec	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/Watch	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/WatchResourceTree	reached
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/List	apart
+util/cache/appstate.Cache.GetAppResourcesTree --back --all	application.ApplicationService/TerminateOperation	apart
+nativeHelmChart.loadRepoIndex --back --all	COMPLETE	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/Create	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/Get	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/GetManifests	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/Patch	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/RevisionChartDetails	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/Sync	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/Update	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/UpdateSpec	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/Create	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/CreateRepository	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/CreateWriteRepository	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/Delete	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/DeleteRepository	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/DeleteWriteRepository	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/Get	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/GetAppDetails	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/GetHelmCharts	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/GetWrite	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/List	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/ListRepositories	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/ListWriteRepositories	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/ValidateAccess	reached
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/ValidateWriteAccess	reached
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/GetManifestsWithFiles	apart
+nativeHelmChart.loadRepoIndex --back --all	application.ApplicationService/Rollback	apart
+nativeHelmChart.loadRepoIndex --back --all	repository.RepositoryService/UpdateRepository	apart
+nativeHelmChart.loadRepoIndex --back --all	cluster.ClusterService/List	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	COMPLETE	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/Create	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/DeleteResource	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/GetManifests	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/GetManifestsWithFiles	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/GetResource	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/ListLinks	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/ListResourceActions	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/ListResourceEvents	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/ListResourceLinks	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/Patch	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/PatchResource	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/PodLogs	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/RunResourceAction	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/RunResourceActionV2	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/ServerSideDiff	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/Update	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/UpdateSpec	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	cluster.ClusterService/Delete	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	cluster.ClusterService/RotateAuth	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	project.ProjectService/Update	reached
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/ResourceTree	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	application.ApplicationService/Sync	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	cluster.ClusterService/Get	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	cluster.ClusterService/List	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/Delete	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/DeleteRepository	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/DeleteWriteRepository	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/Get	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/GetWrite	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/List	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/ListRepositories	apart
+util/settings.ClusterInformer.GetClusterServersByName --back --all	repository.RepositoryService/ListWriteRepositories	apart
+kubectlResourceOperations.runResourceCommand --back --all	COMPLETE	reached
+kubectlResourceOperations.runResourceCommand --back --all	application.ApplicationService/ServerSideDiff	reached
+kubectlResourceOperations.runResourceCommand --back --all	application.ApplicationService/RunResourceActionV2	apart
+kubectlResourceOperations.runResourceCommand --back --all	application.ApplicationService/PatchResource	apart
