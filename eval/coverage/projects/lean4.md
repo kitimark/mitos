@@ -14,6 +14,7 @@ Lean v4.37.1 at `6be762c4`, 4 cores, 15 GB. One run of the questions before and 
 - **What was missed:** 7 names, each through a C name (`@[extern "lean_whnf"]` and `@[export lean_whnf]`) or through `compileDeclsRef`, which an initializer
   sets. The relation `runs` follows both, and none is missed now. Five whole answers went from `COMPLETE` to `OPEN`: they now get to the callers that were
   missing, and those have ordinary holes.
-- **The compiled code as a judge.** A script read the machine-near code (`.ir`) of all of `Lean`: 401,052 calls from one declaration to another, without
-  specialised functions. 172,246 are a link of `mitos`, 228,806 follow through others, and 0 are lost. In a part such as this one 1,213 of 136,729 are lost: small functions
-  that Lean copies in through a file that is not in the part. `prepare` links no `.ir.sig`, and without it `.ir` cannot be read.
+- **The compiled code as a judge.** A script read the machine-near code (`.ir`) of all of `Lean`: 271,956 calls from one declaration to another, without
+  specialised functions. 56,832 are a link of `mitos`, 215,124 follow through others, and 0 are lost. In a part such as this one 825 of 94,234 are lost: small functions
+  that Lean copies in through a file that is not in the part. `prepare` links no `.ir.sig`, and without it `.ir` cannot be read. `mitos-coverage compiled lean` does the
+  same for a project that Lake built.

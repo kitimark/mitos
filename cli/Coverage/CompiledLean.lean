@@ -5,14 +5,13 @@ public import Coverage.Run
 public section
 
 /-!
-# What the compiler of Lean says about who runs whom
+# The calls in the compiled code of a Lean project
 
-The compiled code of a project has each call as the machine runs it. So each call from one declaration to another has to be in an answer of `mitos`. The program
+The compiled code of a project has each call as the machine runs it. So each call from one declaration to another has to be on a way of links. The program
 below reads the files of the compiler and shares no code with the reader of `mitos`. It is built with the Lean of the project, since another Lean cannot read them.
 -/
 
-namespace Coverage
-open Lean (Json)
+namespace Coverage.Compiled
 open System (FilePath)
 
 /-- It prints `<caller>` tab `<callee>` for each call between two declarations that a source writes.
@@ -86,66 +85,29 @@ def main (bases : List String) : IO Unit := do
     for t in out do IO.println s!\"{plain from_}\\t{plain t}\"
 "
 
-/-- What came of one call. `asked` is none if `mitos` gave no answer about the caller, such as for a name that two things have. -/
-structure Compared where
-  calls : Nat
-  reached : Nat
-  open_ : Nat
-  lost : List (String × String)
-  noAnswer : List String
-
-/-- The calls of one caller, against the names that `mitos` lists for it. A name can have its file in front. -/
-def compareCalls (caller : String) (callees : List String) (answer : Option (List String × Bool)) : Compared := match answer with
-  | none => ⟨0, 0, 0, [], [caller]⟩
-  | some (listed, complete) =>
-    let (there, rest) := callees.partition fun c => listed.any fun l => l == c || l.endsWith s!"/{c}"
-    ⟨callees.length, there.length, if complete then 0 else rest.length, if complete then rest.map (caller, ·) else [], []⟩
-
-def Compared.add (a b : Compared) : Compared := ⟨a.calls + b.calls, a.reached + b.reached, a.open_ + b.open_, a.lost ++ b.lost, a.noAnswer ++ b.noAnswer⟩
-
-/-- **No call goes away in silence**: each one is reached, open or lost. -/
-theorem compareCalls_all (caller : String) (callees : List String) (listed : List String) (complete : Bool) :
-    let c := compareCalls caller callees (some (listed, complete)); c.calls = callees.length ∧ c.reached + c.open_ + c.lost.length = c.calls := by
-  have (p : String → Bool) : (callees.filter p).length + (callees.filter (not ∘ p)).length = callees.length := by
-    induction callees with
-    | nil => rfl
-    | cons x xs ih => cases h : p x <;> simp [h] <;> omega
-  simp only [compareCalls, List.partition_eq_filter_filter, true_and]
-  have := this fun c => listed.any fun l => l == c || l.endsWith s!"/{c}"
-  cases complete <;> simpa using this
-
-/-- `n` of these, taken evenly. -/
-def evenly {α : Type} (n : Nat) (xs : Array α) : List α := if xs.size ≤ n then xs.toList else (List.range n).filterMap fun i => xs[i * xs.size / n]?
-
-/-- Ask `mitos` about `count` callers of the project in `dir`, taken evenly. -/
-def leanCalls (mitos : String) (dir : FilePath) (count : Nat) : IO Compared := IO.FS.withTempDir fun tmp => do
-  let must (seconds : Nat) (at_ : FilePath) (cmd : String) (args : Array String) : IO String := do
-    let r ← callIn seconds tmp at_ cmd args
+/-- The calls between the declarations of the project at `root`, which has to be built. A private name is as the source writes it, and a name that two declarations
+have is left out, because nobody can say which one is meant. -/
+def leanCompiled (root : String) (_ : List String) : IO (List (String × String)) := IO.FS.withTempDir fun tmp => do
+  let must (seconds : Nat) (cmd : String) (args : Array String) : IO String := do
+    let r ← callIn seconds tmp root cmd args
     if r.code != some 0 then throw (.userError s!"{" ".intercalate (cmd :: (args.toList.take 4))}: {r.why}")
     return r.out
   -- Old compiled files say something about another text.
-  discard <| must 300 dir "lake" #["build", "--no-build"]
-  let lib := dir / ".lake" / "build" / "lib" / "lean"
-  let bases := (Cli.lines (← must 60 dir "find" #[(← IO.FS.realPath lib).toString, "-name", "*.olean"])).map fun f => (f.dropEnd 6).copy
+  discard <| must 300 "lake" #["build", "--no-build"]
+  let lib := (root : FilePath) / ".lake" / "build" / "lib" / "lean"
+  let bases := (Cli.lines (← must 60 "find" #[(← IO.FS.realPath lib).toString, "-name", "*.olean"])).map fun f => (f.dropEnd 6).copy
   IO.FS.writeFile (tmp / "Calls.lean") leanCallsText
   -- The Lean of the project is the one that its folder asks for.
-  discard <| must 300 dir "lean" #[s!"--root={tmp}", "-c", (tmp / "Calls.c").toString, (tmp / "Calls.lean").toString]
-  discard <| must 300 dir "leanc" #["-O1", "-o", (tmp / "calls").toString, (tmp / "Calls.c").toString]
-  let pairs := (Cli.lines (← must 600 dir (tmp / "calls").toString bases.toArray)).filterMap fun l => match l.splitOn "\t" with | [a, b] => some (a, b) | _ => none
-  if pairs.isEmpty then throw (.userError "the compiled code has no call between two declarations, so there is nothing to compare")
-  let byCaller := pairs.foldl (init := (∅ : Std.HashMap String (List String))) fun m (a, b) => m.insert a (b :: m.getD a [])
-  let callers := evenly count (byCaller.toArray.qsort (·.1 < ·.1))
-  let one (caller : String) (callees : List String) : IO Compared := IO.FS.withTempDir fun own => do
-    let r ← callIn 600 own dir mitos #["ask", caller, "--use", "lean", "--json"]
-    let answer : Except String (List String × Bool) := do
-      unless r.code == some 0 || r.code == some 3 do throw ""
-      let j ← Json.parse r.out
-      return ((← (← j.getObjValAs? (Array Json) "reached").mapM (·.getObjValAs? String "name")).toList, ← j.getObjValAs? Bool "complete")
-    return compareCalls caller callees.eraseDups answer.toOption
-  -- The first question reads the project, and the others take what it kept.
-  let act := fun (x : String × List String) => one x.1 x.2
-  let all := ((← (callers.take 1).mapM act) ++ (← pool 4 (callers.drop 1) act)).foldl .add ⟨0, 0, 0, [], []⟩
-  if all.calls == 0 then throw (.userError s!"mitos gave no answer about any of {Cli.many callers.length "caller"}")
-  return all
+  discard <| must 300 "lean" #[s!"--root={tmp}", "-c", (tmp / "Calls.c").toString, (tmp / "Calls.lean").toString]
+  discard <| must 300 "leanc" #["-O1", "-o", (tmp / "calls").toString, (tmp / "Calls.c").toString]
+  return (Cli.lines (← must 600 (tmp / "calls").toString bases.toArray)).filterMap fun l => match l.splitOn "\t" with | [a, b] => some (a, b) | _ => none
 
-end Coverage
+/-- The name of the reader for each name that a source writes: a private one can have its file or its module in front. -/
+def leanNames (names : List String) : Std.HashMap String String :=
+  let ends (n : String) : List String := let ps := n.splitOn "/"; (List.range ps.length).map fun i => "/".intercalate (ps.drop i)
+  let all := names.foldl (init := (∅ : Std.HashMap String (List String))) fun m n => (ends n).foldl (fun m e => m.insert e (n :: m.getD e [])) m
+  all.fold (init := ∅) fun m e ns => if let [n] := ns.eraseDups then m.insert e n else m
+
+#guard let m := leanNames ["A.f", "K.B/A.g", "a/M.lean/main", "b/M.lean/main"]; m["A.f"]? == some "A.f" && m["A.g"]? == some "K.B/A.g" && m["main"]? == none
+
+end Coverage.Compiled
