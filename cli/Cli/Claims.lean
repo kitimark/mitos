@@ -134,7 +134,7 @@ theorem ask_no (h : Honest G real T) (asked goal : String) (A B : List State) (b
 It is a use of the start, or of a thing with the same signature in the repository. One of a library is not followed (`Wired.same`). `file n` is the file that `n` is
 really written in, and `homes.True` says that the readers told the truth about places. The scope is a folder, or one file. `texts` is what is in the files that nobody read.
 It has no part in the theorem. -/
-theorem uses_complete (h : Honest G real T) {homes : Homes} {texts : List (String × String)} {start : State} {back : Bool} {scope : Scope} {d : Direct}
+theorem uses_complete (h : Honest G real T) {homes : Homes} {texts : List (String × Option String)} {start : State} {back : Bool} {scope : Scope} {d : Direct}
     (hd : G.assemble.directOf homes texts start back scope = some d) (hc : d.complete = true)
     {file : Name → Path} (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
     {s t : State} {l : Link} (hr : Reach (G.assemble.same homes start back) (G.Code T) (G.assemble.starts start) s)

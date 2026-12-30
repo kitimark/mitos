@@ -1,9 +1,12 @@
 module
 
 public import Cli.Code
+public import Cli.GoText
 public import Cli.Homes
 public import Mitos.Direct
 meta import Cli.Found
+meta import Cli.Code
+meta import Cli.GoText
 meta import Cli.Reader
 
 public section
@@ -58,9 +61,10 @@ private def Wired.unread (w : Wired) (c : Scope) : List String :=
   let told := w.read.foldl (init := (∅ : Std.HashSet String)) fun s f =>
     let s := f.links.foldl (fun s l => s.insert l.place.path) s
     let s := f.holes.foldl (fun s h => h.src.name?.elim s s.insert) s
-    f.homes.fold (fun s _ file => s.insert file) s
+    f.homes.fold (fun s _ file => s.insert file) (s.insertMany f.files)
   let files := w.files.filter told.contains
-  let endings := Std.HashSet.ofList (files.map ending)
+  -- TypeScript can import data. No text in another file of data is a use.
+  let endings := (Std.HashSet.ofList (files.map ending)).erase "json"
   -- Code without a single link has no file that a reader names. Then each file of its language is one of which nobody says anything.
   let ran := sources.filter fun (r, es) => w.config.readers.contains r && (readers.filter (·.name == r)).any (w.files.any <| named ·) && !es.any endings.contains
   let endings := endings.insertMany (ran.flatMap (·.2))
@@ -94,14 +98,23 @@ def Wired.starts (w : Wired) (start : State) : List State :=
 private def usable (homes : Homes) (n f text : String) : Bool := !f.endsWith ".go" || !((word n).startsWith "_" || ((word n).toList.head?.any Char.isLower)) ||
   (homes.of n).isEmpty || (homes.of n).any (fun | .folder d => d == folderOf f | _ => true) || (text.splitOn "go:linkname").length > 1
 
-/-- A hole for each of these files that has the word of one of these things, in each relation. -/
-def unreadPart (homes : Homes) (things : List State) (rels : List String) (texts : List (String × String)) : Part where
+/-- Whether a file has a word where it can be a use. -/
+def writes (f text x : String) : Bool := (text.splitOn x).length > 1 && ((codeText f text).splitOn "\n").any (mentions f [x])
+
+#guard writes "a.go" "/* F */ F()" "F" && !writes "a.go" "x()\n/*\nF\n*/" "F" && writes "a.ts" "/*\nF\n*/" "F"
+
+/-- A hole for each of these files that has the word of one of these things, in each relation. A file without a text could not be read. In one
+that is not UTF-8, nobody knows which letters other than those of ASCII are there. -/
+def unreadPart (homes : Homes) (things : List State) (rels : List String) (texts : List (String × Option String)) : Part where
   unit := "files that were not read"
-  holes := texts.flatMap fun (f, text) =>
-    let words := unique ((things.filter fun s => usable homes s.name f text).map (word ·.name))
-    match words.find? fun x => (text.splitOn x).length > 1 && (text.splitOn "\n").any (mentions f [x]) with
-    | some x => rels.map fun rel => { rel, src := .name f, why := s!"{f} has the word {x}, and no reader says anything of it" }
-    | none => []
+  holes := texts.flatMap fun
+    | (f, none) => rels.map fun rel => { rel, src := .name f, why := s!"{f} could not be read" }
+    | (f, some text) =>
+      let words := unique ((things.filter fun s => usable homes s.name f text).map (word ·.name))
+      match words.find? (writes f text), words.find? fun x => x.any (fun (c : Char) => c.toNat ≥ 128) && text.contains strange with
+      | some x, _ => rels.map fun rel => { rel, src := .name f, why := s!"{f} has the word {x}, and no reader says anything of it" }
+      | none, some x => rels.map fun rel => { rel, src := .name f, why := s!"{f} is not UTF-8 and can have the word {x}" }
+      | none, none => []
 
 /-! ### The users -/
 
@@ -129,7 +142,7 @@ def oneLine (hops : List Hop) : List Hop :=
   hops.filter fun h => !(around h.after.name).any fun n => lines.contains (n, h.link.at_)
 
 /-- The answer, from what was read. It is `none` only if the search did not pass its check. `Cli/Proofs/Uses.lean` proves that a complete one lacks no use. -/
-def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × String)) (start : State) (back : Bool) (scope : Scope) : Option Direct := do
+def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option String)) (start : State) (back : Bool) (scope : Scope) : Option Direct := do
   let same := w.same homes start back
   let q := w.step homes start back
   let starts := w.starts start
@@ -158,7 +171,9 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scop
   let mut texts := #[]
   if back then
     for f in w.unread scope do
-      if let some text ← (try some <$> IO.FS.readFile s!"{root}/{f}" catch _ => pure none) then texts := texts.push (f, text)
+      -- A folder can end like a file. What is in it has a line of its own.
+      if ← System.FilePath.isDir s!"{root}/{f}" then continue
+      texts := texts.push (f, ← textOf s!"{root}/{f}")
   let some d := w.directOf (← w.homes root) texts.toList start back scope | throw (.userError "the search did not pass its check")
   return d
 

@@ -15,19 +15,20 @@ var relations = []string{"uses", "can-be", "takes", "sends", "serves"}
 
 // line is what `mitos` reads: a link, a hole, a group of names or "I read all of this relation".
 type line struct {
-	Unit   string `json:"unit,omitempty"`
-	Rel    string `json:"rel,omitempty"`
-	Reader string `json:"reader,omitempty"`
-	From   string `json:"from,omitempty"`
-	To     string `json:"to,omitempty"`
-	At     string `json:"at,omitempty"`
-	Hole   string `json:"hole,omitempty"`
-	Name   string `json:"name,omitempty"` // it has been read, also if it uses nothing
-	Read   bool   `json:"read,omitempty"`
-	Call   bool   `json:"call,omitempty"`
-	Path   string `json:"path,omitempty"`
-	Line   int    `json:"line,omitempty"`
-	Args   []arg  `json:"args,omitempty"`
+	Unit   string   `json:"unit,omitempty"`
+	Rel    string   `json:"rel,omitempty"`
+	Reader string   `json:"reader,omitempty"`
+	From   string   `json:"from,omitempty"`
+	To     string   `json:"to,omitempty"`
+	At     string   `json:"at,omitempty"`
+	Hole   string   `json:"hole,omitempty"`
+	Name   string   `json:"name,omitempty"`  // it has been read, also if it uses nothing
+	Files  []string `json:"files,omitempty"` // read whole
+	Read   bool     `json:"read,omitempty"`
+	Call   bool     `json:"call,omitempty"`
+	Path   string   `json:"path,omitempty"`
+	Line   int      `json:"line,omitempty"`
+	Args   []arg    `json:"args,omitempty"`
 	// The ends of a hole that are a group, and a group. See `readers/README.md`.
 	FromAmong string   `json:"from-among,omitempty"`
 	Among     string   `json:"among,omitempty"`

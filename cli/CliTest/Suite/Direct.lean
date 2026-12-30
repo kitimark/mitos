@@ -193,6 +193,34 @@ private def testOnly (c : Context) : CheckM Unit := do
     openFor (← p.answer 3 ["uses", "F"]) "f_test.go has the word F, and no reader says anything of it"
     (← p.run ["uses", "F"]).says ["f_test.go:5  func TestF(t *testing.T) { F() }"]
 
+/-- A file that was read opens nothing, and neither does a word that cannot be a use. -/
+private def needless (c : Context) : CheckM Unit := do
+  let p ← c.project "needless" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.25\n"), ("a.go", "package x\n\nfunc F() {}\n\nfunc G() { F() }\n"),
+    ("only.go", "package x\n\n/* F is\nF */\ntype I interface{ F() }\n")]
+  p.case "a file with only an interface" do
+    expectEq "uses" (← users (← p.answer 0 ["uses", "x.F"])) ["x.G"]
+    p.write "lone/lone.go" "package lone\n\nfunc F() {}\n"
+    expectEq "and one with only a function" (← users (← p.answer 0 ["uses", "x.F"])) ["x.G"]
+  p.case "a comment in a file that nobody read" do
+    p.write "a_plan9.go" "package x\n\n/* F is\nF */\nvar s = \"/*\"\n"
+    discard <| p.answer 0 ["uses", "x.F"]
+    p.append "a_plan9.go" "\nvar t = \"*/\"\n\nfunc b() { F() }\n"
+    openFor (← p.answer 3 ["uses", "x.F"]) "a_plan9.go has the word F"
+    (← p.run ["uses", "x.F"]).says ["  a_plan9.go:9  func b() { F() }"]
+  p.case "a file that is not UTF-8" do
+    IO.FS.writeBinFile s!"{p.dir}/a_plan9.go" ("package x\n\n// caf".toUTF8.push 0xe9 ++ "\nfunc b() { F() }\n".toUTF8)
+    openFor (← p.answer 3 ["uses", "x.F"]) "a_plan9.go has the word F"
+    p.append "a.go" "\nfunc É() {}\n"
+    openFor (← p.answer 3 ["uses", "x.É"]) "a_plan9.go is not UTF-8 and can have the word É"
+    p.write "a_plan9.go" "package x\n"
+    discard <| p.answer 0 ["uses", "x.É"]
+  p.case "other data than what TypeScript imports" do
+    p.write "tsconfig.json" "{\"compilerOptions\":{\"module\":\"esnext\",\"moduleResolution\":\"bundler\",\"resolveJsonModule\":true}}\n"
+    p.write "m.ts" "import u from \"./used.json\";\nexport const z = u.a;\n"
+    p.write "used.json" "{\"a\": 1}\n"
+    p.write "other.json" "{\"text\": \"the word F\"}\n"
+    discard <| p.answer 0 ["uses", "x.F"]
+
 /-- Where a function can be any one that is kept, the reader says of each function whether it is. That is no place. -/
 private def marked (c : Context) : CheckM Unit := do
   let p ← c.project "marked" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module k\n\ngo 1.25\n"), ("a/a.go", "package a\n\nfunc F() {}\n\nfunc x() {}\n\nfunc E() { x() }\n"),
@@ -237,6 +265,6 @@ private def tsFile (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; marked c; handCases c; tsCases c; tsFile c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; needless c; marked c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite
