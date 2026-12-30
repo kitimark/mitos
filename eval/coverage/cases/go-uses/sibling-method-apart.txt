@@ -1,0 +1,29 @@
+== a.go
+package main
+
+type I interface{ target(s string) } // target
+
+type A struct{}
+
+func (A) target(s string) {} // target
+
+type J interface{ target(s string) }
+
+type B struct{}
+
+func (B) target(s string) {}
+
+func start() { B{}.target("") }
+
+func main() {
+	var i I = A{}
+	i.target("")
+	i = B{}
+	start()
+}
+== case
+form: a use of the same method of another type behind the interface
+true: no
+asks: name
+target: A.target
+same: I.target

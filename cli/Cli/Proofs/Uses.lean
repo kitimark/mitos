@@ -112,35 +112,60 @@ inductive Shown (w : Wired) (homes : Homes) (start : State) (back : Bool) (scope
   /-- It is what a declaration does with its own parts. -/
   | own (h : ownUse (fun s => { s with name := w.written.whole s.name }) start (w.starts start) s t = true)
 
+/-- **The things whose users an answer lists**, in a world `W`. For "who uses it": first what the start can be when the code runs, and then what can be
+one of these. For a signature: all that has the same one. -/
+@[expose] def Wired.Counts (w : Wired) (homes : Homes) (start : State) (back signature : Bool) (W : World) (s : State) : Prop :=
+  ∃ m, Reach (w.first homes start back signature) W (w.starts start) m ∧ Reach (w.second homes start back signature) W [m] s
+
+/-- For a signature that is one walk in both directions. -/
+theorem Wired.counts_signature {w : Wired} {homes : Homes} {start : State} {back : Bool} {W : World} {s : State} :
+    w.Counts homes start back true W s ↔ Reach (w.same homes start back) W (w.starts start) s := by
+  constructor
+  · rintro ⟨m, ⟨_, h⟩, hr⟩
+    cases h with
+    | here hm => exact .of_mem hm hr
+    | hop _ _ ht => obtain ⟨-, _, hw, -⟩ := ht; simp [Wired.first] at hw
+  · intro h
+    obtain ⟨m, hm, h⟩ := h.from_one
+    exact ⟨m, .here hm, h⟩
+
+/-- Each row of a list has its user and its line in the list that is printed. -/
+theorem Wired.listed_all {w : Wired} {start : State} {starts : List State} {steps : List (State × Link × State)} {s t : State} {l : Link} (h : (s, l, t) ∈ steps) :
+    ownUse (fun s => { s with name := w.written.whole s.name }) start starts s t = true ∨
+      ∃ u ∈ w.listed start starts steps, Within (w.written.whole t.name) u.after.name ∧ u.link.at_ = l.at_ := by
+  have hs := List.mem_append.2 (List.mem_partition (p := fun ((s, _, _) : State × Link × State) => shownState s == start) |>.1 h)
+  rcases users_all (whole := fun s => { s with name := w.written.whole s.name }) (start := start) (starts := starts) hs with ho | ⟨u, hu, hn, hat⟩
+  · exact .inl ho
+  obtain ⟨v, hv, h1, h2⟩ := oneLine_all hu
+  exact .inr ⟨v, List.mem_mergeSort.2 hv, by rw [hn] at h1; exact h1, h2.trans hat⟩
+
 /-- **A `COMPLETE` answer of `mitos uses` lacks no use.** `W u` is what is true in the unit `u`, `real` who is really in each group, and `file n` the file
 that `n` is really written in. If the parts that read one of these relations tell the truth, and the readers tell the truth about places, then each true
 use from the folder is in the answer. -/
-theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back : Bool} {scope : Scope} {d : Direct}
-    (h : w.directOf homes texts start back scope = some d) (hc : d.complete = true)
+theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
+    (h : w.directOf homes texts start back signature scope = some d) (hc : d.complete = true)
     {W : String → World} {real : Groups} {file : Name → Path}
     (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
-    (ht : ∀ p ∈ w.graph.ledger.given ((w.same homes start back).rels ++ (w.step homes start back).rels), p.True real (W p.unit))
-    {s t : State} {l : Link} (hr : Reach (w.same homes start back) (fun l => ∃ u ∈ w.graph.ledger.units, W u l) (w.starts start) s)
+    (ht : ∀ p ∈ w.graph.ledger.parts, p.True real (W p.unit))
+    {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l) s)
     (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.path <+: file t.name) :
     Shown w homes start back scope d s t l := by
   simp only [Wired.directOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-  obtain ⟨first, -, a, -, h⟩ := h
+  obtain ⟨_, -, _, -, a₀, -, a, -, _, -, h⟩ := h
   subst h
-  have hc : a.directHoles (w.step homes start back) (homes.region scope) = [] := by
-    have := unique_nil (List.isEmpty_iff.1 hc)
-    simpa using this
-  have hs := a.steps_of_given (W := W) (real := real) (In := fun n => scope.path <+: file n) _ _ hc hg (Homes.region_wide hp hf) (fun p hp => by
+  have hc := unique_nil (List.isEmpty_iff.1 hc)
+  obtain ⟨m, hm, hr⟩ := hr
+  have hs := a₀.steps_after (w.step homes start back) (homes.region scope) a (W := W) (real := real) (In := fun n => scope.path <+: file n)
+    (by simpa using hc) hg (Homes.region_wide hp hf) (fun p hp => by
     rcases List.mem_cons.1 (List.mem_filter.1 hp).1 with he | h
     · have := (List.mem_filter.1 hp).2
       simp [he, unreadPart] at this
-    · exact ht p (List.mem_filter.2 ⟨h, (List.mem_filter.1 hp).2⟩)) hr hl hT hn
-  have hs := List.mem_append.2 (List.mem_partition (p := fun ((s, _, _) : State × Link × State) => shownState s == start) |>.1 hs)
-  rcases users_all (whole := fun s => { s with name := w.written.whole s.name }) (start := start) (starts := w.starts start) hs with ho | ⟨u, hu, hn, hat⟩
+    · exact ht p h) hm hr hl hT hn
+  rcases w.listed_all (start := start) (starts := w.starts start) hs with ho | ⟨v, hv, h1, h2⟩
   · exact .own ho
-  obtain ⟨v, hv, h1, h2⟩ := oneLine_all hu
-  refine .row v ?_ (by rw [hn] at h1; exact h1) (h2.trans hat)
+  refine .row v ?_ h1 h2
   simp only [List.mem_append]
-  exact (List.mem_partition.1 (List.mem_mergeSort.2 hv)).symm
+  exact (List.mem_partition.1 hv).symm
 
 /-- info: 'Cli.Wired.direct_all' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Wired.direct_all
