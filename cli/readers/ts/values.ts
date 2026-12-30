@@ -157,7 +157,7 @@ export class Values {
   private slots(x: ts.Expression, key: ts.Expression): ts.Declaration[] {
     const { checker } = this.p;
     const k = checker.getTypeAtLocation(key);
-    const t = checker.getNonNullableType(checker.getTypeAtLocation(x));
+    const t = checker.getNonNullableType(checker.getTypeAtLocation(bare(x)));
     const keys = k.isUnion() ? k.types : [k];
     if (keys.every((y) => y.isStringLiteral())) return keys.flatMap((y) => this.p.code(checker.getPropertyOfType(t, y.value)));
     // Any of them.
@@ -257,7 +257,7 @@ export class Values {
     if (ts.isCallExpression(e)) {
       // A function of the repository names what it returns.
       const d = checker.getResolvedSignature(e)?.declaration;
-      return d && this.p.names.isInside(d) ? next(e.expression) : unless("which a library returned");
+      return (d && this.p.names.isInside(d) ? next(e.expression) : undefined) ?? unless("which a library returned");
     }
     if (ts.isPropertyAccessExpression(e)) {
       if (any) return declared(e.name) ? "whose type is any" : undefined; // the hole for a member of an `any` says it
@@ -288,6 +288,13 @@ export class Values {
       return ts.isObjectBindingPattern(d.parent) && !d.dotDotDotToken ? undefined : unless("which was taken out of a list");
     }
     if (!ts.isVariableDeclaration(d)) return undefined;
+    if (!(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) && !this.p.names.hasOwn(d) && !d.getSourceFile().isDeclarationFile) {
+      // `let f = a; f = b`: each of them, and what a loop or a pattern puts there has the type of the variable.
+      const all = this.p.stored(d);
+      if (!all) return (d.initializer && next(d.initializer)) ?? (this.p.isAny(this.p.checker.getTypeAtLocation(d)) ? "whose type is any" : unless("which is set in a loop or a pattern"));
+      for (const e of all) { const why = next(e); if (why !== undefined) return why; }
+      return undefined;
+    }
     if (d.initializer) return next(d.initializer);
     if (this.p.isAny(this.p.checker.getTypeAtLocation(d)) && !d.getSourceFile().isDeclarationFile) return "whose type is any";
     // What is put into a variable of a function is named in that function, unless a loop gives it.
@@ -304,7 +311,9 @@ export class Values {
       if (!d) return false;
       if (!this.p.names.isInside(d)) return true;
       if (ts.isJSDocSignature(d)) return false;
-      if (hasBody(d)) this.p.use(from, d, d);
+      // A function without a name is that function, and not all of the code around it.
+      if (isFunctionValue(d) && !this.p.names.isNamed(d)) this.p.link(from, "uses", this.p.value(d), d);
+      else if (hasBody(d)) this.p.use(from, d, d);
       this.p.link(from, "uses", this.p.called(d), d);
       return true;
     }));

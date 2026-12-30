@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("H"); }
+
+class K { then(r: (n: number) => void) { target(); r(1); } }
+
+function start(k: K) { return k === undefined; }
+
+start(new K());
+export const other = async (k: K) => await k;
+== case
+form: a value with then that nobody waits for
+true: no
