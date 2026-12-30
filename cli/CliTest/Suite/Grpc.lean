@@ -216,6 +216,17 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
       r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]
       let r ← p.run ["ask", "nope", "--use", "grpc"]; r.code? 1 "no such name"; r.says ["nothing is named nope"]
+    p.case "an operation with a dot" do
+      for n in ["mitos.status.v1.Status.Check", "v1.Status.Check", "operation:Status.Check"] do
+        let r ← p.run ["ask", n, "--back", "--use", "grpc"]; r.code? 0 n; r.says ["operation mitos.status.v1.Status/Check is reached by"]
+      let r ← p.run ["ask", "checkout.main", "--to", "v1.Status.Check", "--use", "grpc"]; r.code? 0; r.says ["YES", "leads to operation mitos.status.v1.Status/Check"]
+      -- A method has this name too, so nobody can say which one is meant.
+      let r ← p.run ["ask", "Status.Check", "--use", "grpc"]; r.code? 1 "two things"
+      r.says ["2 things are named Status.Check. Which one?", "code:status/internal/handler.Status.Check", "operation:mitos.status.v1.Status/Check"]
+      let r ← p.run ["ask", "code:Status.Check", "--back", "--use", "grpc"]; r.code? 0 "the method"; r.says ["code status/internal/handler.Status.Check"]
+      -- A name that is typed whole is no question.
+      let r ← p.run ["ask", "status/internal/handler.Status.Check", "--back", "--use", "grpc"]; r.code? 0 "the whole name"
+      let r ← p.run ["ask", "Status.Chek", "--use", "grpc"]; r.code? 1; r.says ["nothing is named Status.Chek"]
     p.case "wirings" do
       let r ← p.run ["ask", "main"]; r.code? 1 "none"; r.says ["nothing says how this project is wired"]
       let r ← p.run ["ask", "main", "--use", "soap"]; r.code? 1 "an unknown one"; r.says ["Mitos has `grpc` for Go, TypeScript, JavaScript (with or without gRPC) and `lean` for Lean"]
