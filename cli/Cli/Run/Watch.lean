@@ -15,12 +15,15 @@ private def time (s : Nat) : String := if s < 60 then s!"{s} s" else s!"{s / 60}
 
 private def Job.show (j : Job) (root : String) (i : Nat) (c : String) (e : Ended) : IO Unit := do
   let log := (((j.log i).toString.dropPrefix? (root ++ "/")).map (·.copy)).getD (j.log i).toString
+  let wrote := lines ((← read? (j.dir / s!"{i}.wrote")).getD "")
+  let which := if wrote.isEmpty then "Files changed" else s!"Somebody wrote {", ".intercalate (wrote.take 3)}{if wrote.length > 3 then s!" and {wrote.length - 3} more" else ""}"
   if e.good then IO.println s!"[passed] {c}  ({time e.seconds})"
   else if e.code == 0 then
-    IO.println s!"[does not count] {c}  ({time e.seconds})\n    It passed, but files changed while it ran."
+    IO.println s!"[does not count] {c}  ({time e.seconds})\n    It passed, but not on these files alone. {which} while it ran, and that counts also if all is as before."
   else
     IO.println s!"[FAILED] {c}  (exit {e.code}, {time e.seconds})"
     for l in firstErrors ((← read? (j.log i)).getD "") do IO.println s!"    {l}"
+    unless e.same do IO.println s!"    {which} while it ran, so this can be about other files."
     IO.println s!"    whole log: {log}"
 
 /-- Watch a job until it ends or until `wait` milliseconds are over, and say each result once. -/
@@ -60,7 +63,7 @@ private def Job.watch (root : String) (first : Job) (wait : Nat) : IO Job := do
 /-- Run the commands that did not pass on these exact files yet, or go on watching a run of the same ones. -/
 def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : String := root) : IO Verdict := do
   let runs ← runsDir root
-  let tree ← treeOf at_
+  let tree := (← lookAt at_).name
   let dir := runs / s!"{hash (tree, at_, commands)}"
   if ← (dir / "told").pathExists then IO.FS.removeDirAll dir
   let j ← match (← Job.load dir).filter fun j => j.tree == tree && j.asked == commands && j.at_ == at_ with
@@ -71,7 +74,7 @@ def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : Strin
       pure j
   for c in commands do unless j.todo.contains c do IO.println s!"[passed] {c}  (before, on these files, apart from what Git ignores)"
   -- A run on files that are not there any more tells nothing.
-  if (← stopRuns root fun o => return o.tree != (← try treeOf o.at_ catch _ => pure "")) > 0 then
+  if (← stopRuns root fun o => return o.tree != (← try (·.name) <$> lookAt o.at_ catch _ => pure "")) > 0 then
     IO.println "Stopped an earlier run, because the files changed since it began."
   unless j.over do if (← runner dir).isNone then j.launch root
   -- The logs of a few runs are enough.
