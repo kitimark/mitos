@@ -1,0 +1,15 @@
+== a.ts
+class A { run() { target(); } }
+
+class B { run() {} }
+
+function use(b: B) { b.run(); }
+
+function target() { console.log("HIT"); }
+
+function start() { use(new A()); }
+
+start();
+== case
+form: a class where another one with the same members is asked for
+true: yes
