@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const p = Promise.withResolvers<{ f(): void }>()
+p.resolve(new S())
+async function start() { (await p.promise).f() }
+void start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "esnext", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: a value for `Promise.withResolvers`
+true: yes
+compile: yes

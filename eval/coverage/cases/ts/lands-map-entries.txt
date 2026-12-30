@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const m = new Map<string, { f(): void }>([["a", new S()]])
+function start() { m.get("a")!.f() }
+start()
+== case
+form: a value in the entries that a `Map` starts with
+true: yes
+compile: yes

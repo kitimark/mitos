@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const all = new Array<{ f(): void }>(1).fill(new S())
+function start() { all[0]!.f() }
+start()
+== case
+form: a value that fills a list
+true: yes
+compile: yes

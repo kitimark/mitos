@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(this: { f(): void }) { this.f() }
+class S { go = start; f() { target() } }
+new S().go()
+== case
+form: the value before the dot is what `this` asks for
+true: yes
+compile: yes

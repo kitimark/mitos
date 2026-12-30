@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: object) { if (x instanceof Function) x() }
+start(target)
+== case
+form: a check with `instanceof Function`
+true: yes
+compile: yes

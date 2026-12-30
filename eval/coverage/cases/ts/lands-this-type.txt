@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const more: { start(): void } & ThisType<{ f(): void }> = { start() { this.f() } }
+Object.assign(new S(), more).start()
+== case
+form: an object with `ThisType`, put on another object
+true: yes
+compile: yes

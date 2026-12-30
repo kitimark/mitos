@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const all: { f(): void }[] = Array.from({ length: 1 }, () => new S())
+function start() { all[0]!.f() }
+start()
+== case
+form: what a callback of `Array.from` gives
+true: yes
+compile: yes

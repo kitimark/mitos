@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function* inner(): Generator<number, { f(): void }> { return new S() }
+function* start() { const x = yield* inner(); x.f() }
+start().next()
+== case
+form: what a generator returns, and `yield*` gives
+true: yes
+compile: yes

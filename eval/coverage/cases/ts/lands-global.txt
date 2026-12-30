@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+(globalThis as unknown as { h: S }).h = new S()
+function start() { (globalThis as unknown as { h: { f(): void } }).h.f() }
+start()
+== case
+form: a value on `globalThis`, seen with two casts
+true: yes
+compile: yes
+cause: ts-wrong-type
