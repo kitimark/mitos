@@ -98,7 +98,8 @@ makes an answer wrong.
 - A type and a field with a plain value have no name here, because nobody says who uses them.
 
 A line of a name can also say `"registered": true`, if code can use the name without writing it, and where its text is:
-`file`, `first` and `last` (lines), and `of`, the hash of the text that was read. Only the reader for Lean does this today.
+`file`, `first` and `last` (lines), and `of`, the hash of the text that was read. It is empty if the text is the one on the disk, as for Go. A name whose lines are inside of those of
+another one, as `Mode.fast` and `Mode` in Lean, is a part of it: who uses the part uses the whole. So the reader for Go gives no lines to a method of an interface and a function without a name. The one for TypeScript gives none at all today.
 
 ## Relations
 

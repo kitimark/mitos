@@ -19,9 +19,9 @@ private def ts := [("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \
   ("src/orders.ts", "export class Order {\n  submit() { send() }\n}\nfunction send() {}\nexport function go() { send() }\n"),
   ("src/bills.ts", "export function go() { pay() }\nfunction pay() {}\n")]
 
-private def means (p : Project) (name : String) (typed : List String) : CheckM Unit := do
+private def means (p : Project) (name : String) (typed : List String) (at_ : String := "") : CheckM Unit := do
   for t in typed do
-    let r ← p.run ["ask", t, "--use", "go"]; r.code? 0 t; r.says [s!"code {name}, what does it reach: 1 name"]
+    let r ← p.run ["ask", t, "--use", "go"]; r.code? 0 t; r.says [s!"code {name}{at_}, what does it reach: 1 name"]
 
 private def asks (p : Project) (typed : String) (has_ : List String) : CheckM Unit := do
   let r ← p.run ["ask", typed, "--use", "go"]; r.code? 1 typed; r.says has_
@@ -31,12 +31,12 @@ def spelled : Suite where
   run c := do
     let p ← c.project "spelled-go" go
     p.case "forms of Go" do
-      means p "app.Server.Get" ["app.(*Server).Get", "(*Server).Get", "Server.Get()", "Server.Get(ctx, id)", "Server#Get", "Server::Get", "x.dev/shop/app.Server.Get",
+      means p "app.Server.Get" (at_ := " (app/server.go:5)") ["app.(*Server).Get", "(*Server).Get", "Server.Get()", "Server.Get(ctx, id)", "Server#Get", "Server::Get", "x.dev/shop/app.Server.Get",
         "x.dev/shop/app.(*Server).Get", "app/server.go:Server.Get", "server.go:Get", "./app/server.go:Get", "app/Server.Get"]
-      means p "shop.Run" ["x.dev/shop.Run", "shop.go:Run"]
-      means p "api/v1.List" ["x.dev/shop/api/v2/v1.List"]
+      means p "shop.Run" (at_ := " (shop.go:3)") ["x.dev/shop.Run", "shop.go:Run"]
+      means p "api/v1.List" (at_ := " (api/v1/a.go:3)") ["x.dev/shop/api/v2/v1.List"]
       let r ← p.run ["ask", "(*Server).Get", "--to", "x.dev/shop/app.Load", "--use", "go"]; r.code? 0 "both ends"; r.says ["Does code app.Server.Get lead to code app.Load? yes"]
-      let r ← p.run ["uses", "app/server.go:Load", "--use", "go"]; r.code? 0 "uses"; r.says ["app.Load, who uses it: 1 user", "Server.Get"]
+      let r ← p.run ["uses", "app/server.go:Load", "--use", "go"]; r.code? 0 "uses"; r.says ["app.Load (app/server.go:7), who uses it: 1 user", "Server.Get"]
     p.case "a form that fits two things" do asks p "Get()" ["2 things are named Get(). Which one?", "code:app.Server.Get", "code:web.Page.Get"]
     p.case "nothing fits" do
       asks p "app.get" ["nothing is named app.get", "Named alike:", "code:app.Server.Get"]

@@ -315,15 +315,15 @@ def callers : Suite where
       (← shown q ["ask", "A", "--to", "y"]).says ["Does code v.A lead to code v.y? no, unless the code hands it on as data", "basis: Go's type checker"]
       (← shown q ["ask", "Run", "--to", "y"]).says ["Does code v.Run lead to code v.y? yes, in 2 steps\n", "v.Run(f)  v.go:3"]
       (← shown q ["ask", "y", "--to", "Run", "--back"]).says ["Does code v.y come from code v.Run? yes, in 2 steps, backwards\n"]
-      (← shown q ["ask", "Run"]).says ["code v.Run, what does it reach: 3 names\n", "v.Run(f)  v.go:3"]
-      (← shown q ["ask", "code:Run", "--back"]).says ["code v.Run, what reaches it: 2 names\n"]
-      (← shown q ["ask", "y", "--back"]).says ["code v.y, what reaches it: 3 names\n", "v.Run  v.go:3"]
+      (← shown q ["ask", "Run"]).says ["code v.Run (v.go:3), what does it reach: 3 names\n", "v.Run(f)  v.go:3"]
+      (← shown q ["ask", "code:Run", "--back"]).says ["code v.Run (v.go:3), what reaches it: 2 names\n"]
+      (← shown q ["ask", "y", "--back"]).says ["code v.y (v.go:7), what reaches it: 3 names\n", "v.Run  v.go:3"]
       expectEq "what leads to y" (← reached (← q.answer 0 ["ask", "y", "--back"])) ["code:v.B", "code:v.Run(f)", "code:v.Run"]
       discard <| shown q ["ask", "y", "--back", "--json"]; discard <| shown q ["ask", "Run", "--json"]
       q.append "v.go" "type T struct{}\nfunc (T) Run() {}\n"
       (← shown q ["ask", "Run"] 1).says ["2 things are named Run. Which one?\n  code:v.Run\n  code:v.T.Run\n"]
     q.case "one step" do
-      (← shown q ["ask", "v.Run", "--direct"]).says ["missing: none", "v.Run, what does it use: 1 name\n"]
+      (← shown q ["ask", "v.Run", "--direct"]).says ["missing: none", "v.Run (v.go:3), what does it use: 1 name\n"]
       let users (more : List String) := do (← items (← q.answer 0 (["uses", v "y", "--json"] ++ more)) "uses").mapM (text · "name")
       expectEq "who uses y, or what y is put into" (← users []) ["v.Run", "v.B"]
       expectEq "and who has to change with its signature: A gives x to the same parameter" (← users ["--signature"]) ["v.Run", "v.A", "v.B"]
