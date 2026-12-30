@@ -126,6 +126,9 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   known of the value, it is a hole to them.
 - **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
   member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`.
+- **A whole module as a value** (TypeScript: `import * as users`) is no use of each thing in it. `(users as any).get` names `get`. If an interface or the
+  type of a list gets the module, `can-be` leads from its members to what the module exports. If a library gets it under its own type, that is a hole to all
+  that it exports, unless a text next to it names one, as in `spyOn(users, "get")`.
 - **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
   `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
   object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
