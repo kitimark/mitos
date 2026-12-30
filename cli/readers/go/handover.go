@@ -71,8 +71,18 @@ func (l *library) becomes(t, src types.Type, giving *types.Package, at token.Pos
 		}
 	}
 	set := types.NewMethodSet(src)
+	name := ""
+	if n := named(t); n != nil && n.Obj().Pkg() != nil {
+		name = n.Obj().Pkg().Path() + "." + n.Obj().Name()
+	}
 	for m := range it.Methods() {
 		if s := set.Lookup(m.Pkg(), m.Name()); s != nil {
+			if f := s.Obj().(*types.Func).Origin(); name != "" && l.here(f) {
+				if l.gotten[name] == nil {
+					l.gotten[name] = map[*types.Func]bool{}
+				}
+				l.gotten[name][f] = true
+			}
 			l.v.embedded(s)
 			if f := l.v.promoted(s); f != nil && l.v.outer(s.Obj().(*types.Func)) { // nobody reads the method, and it calls this
 				l.v.uses = append(l.v.uses, use{l.v.around, l.v.variable(f), at})
@@ -173,6 +183,7 @@ func (l *library) late(fit func(*types.Interface, *types.Func) []*types.Func) {
 	}
 	l.askedBehind(link)
 	l.found(link)
+	l.kept(link)
 	if len(l.remade) > 0 {
 		again := map[*types.Func]bool{}
 		for t := range l.reflected {
