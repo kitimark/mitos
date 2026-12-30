@@ -32,7 +32,7 @@ def main (args : List String) : IO Unit := do
   let settings := Task.spawn fun _ => p.settings
   let ran := Task.spawn fun _ => let parsers := p.parsers; let runners := p.runners parsers; (parsers, runners, p.running runners)
   let files := (p.ordered.map fun (r, i) => Task.spawn fun _ => let u := p.file r i; (u, p.usages u)).map (·.get)
-  let inLakefile ← gitFinds root #["grep", "--untracked", "-lF", useBackward, "--", "*lakefile.toml", "*lakefile.lean"]
+  let inLakefile ← gitFinds root #["grep", "--untracked", "-qF", useBackward, "--", "*lakefile.toml", "*lakefile.lean"]
   let silents := Task.spawn fun _ => p.silents files inLakefile
   let runs ← apart (p.sayRuns root (files.map (·.1)))
   -- The known words of each file that is not built.
