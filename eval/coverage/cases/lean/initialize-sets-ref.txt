@@ -12,5 +12,4 @@ initialize hook.set target
 form: a reference that the `initialize` of another file sets, and that is called
 true: yes
 truth: hand
-cause: lean-compiled
 note: a program that runs start prints ran 1. Lean does this itself: compileDeclsRef in CoreM.lean, set in LCNF/Main.lean
