@@ -43,6 +43,12 @@ private def assigns (w : String) : Bool :=
   | n :: _ :: _ => n != "" && n.all fun (c : Char) => c.isAlphanum || "_[]+".contains c
   | _ => false
 
+/-- `sort < a.txt` reads that file as `sort a.txt` does, so its words are `sort`, `<` and `a.txt`. -/
+private def Frame.reads (f : Frame) : Bool := f.words.back? == some "<"
+
+/-- Without a `<` at the end that no name came after, as in `read x < <(a b)`. -/
+private def Frame.shut (f : Frame) : Frame := if f.reads then { f with words := f.words.pop } else f
+
 private def Frame.push (f : Frame) (line : Nat) : Frame :=
   if !f.begun then f else
   let g := { f with word := "", begun := false, drop := false }
@@ -64,13 +70,15 @@ private def starters : List (String × List String) := [("exec", ["-a"]), ("comm
   ("env", ["-u", "-C"]), ("sudo", ["-u", "-g"]), ("nice", ["-n"]), ("stdbuf", ["-i", "-o", "-e"]), ("timeout", ["-k", "-s"]),
   ("xargs", ["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s"])]
 
-/-- The words of the command that really runs, without `timeout 60` or `env -i A=1` before it. `command -v` runs none. -/
+/-- The words of the command that really runs, without `timeout 60`, `env -i A=1` or `elan run v4.1.0` before it. `command -v` runs none. -/
 def started (words : List String) : List String :=
   go words.length words
 where
   go : Nat → List String → List String
     | n + 1, w :: ws => match starters.lookup w with
-      | none => w :: ws
+      | none =>
+        -- The first word that is no option is the version.
+        if (w == "elan" || w == "rustup") && ws.head? == some "run" then go n ((ws.drop 1).dropWhile (·.startsWith "-") |>.drop 1) else w :: ws
       | some valued =>
         if w == "command" && (ws.head? == some "-v" || ws.head? == some "-V") then [] else
         let rest := options valued ws
@@ -85,19 +93,23 @@ where
 
 #guard started ["timeout", "-k", "5", "$limit", "$self", "one"] == ["$self", "one"]
 #guard started ["env", "-i", "-u", "X", "A=1", "nice", "$X", "run"] == ["$X", "run"]
+#guard started ["elan", "run", "--install", "v4.1.0", "lean", "T.lean"] == ["lean", "T.lean"] && started ["elan", "which", "lean"] == ["elan", "which", "lean"]
 #guard started ["command", "-v", "$x"] == [] && started ["exec"] == [] && started ["lake", "build"] == ["lake", "build"]
 
-/-- The text that a shell gets as an argument, as in `bash -ec "…"` and `eval "…"`. -/
+/-- The text that a shell gets as an argument, as in `bash -ec "…"`, `eval "…"` and `trap "…" EXIT`. -/
 def ShellCommand.text? (c : ShellCommand) : Option String := match started c.words with
   | "eval" :: ws => if ws.isEmpty then none else some (" ".intercalate ws)
+  -- `trap - EXIT` and `trap "" INT` take one back.
+  | "trap" :: t :: _ :: _ => if t.startsWith "-" || t == "" || t == "'" then none else some (bare t)
   | w :: ws => if !shells.contains ((w.splitOn "/").getLast!) then none else
     match ws.dropWhile fun a => !(a.startsWith "-" && !a.startsWith "--" && a.endsWith "c") with
-    -- A word in single quotes still has the first of them.
-    | _ :: t :: _ => some (((t.dropPrefix? "'").map (·.copy)).getD t)
+    | _ :: t :: _ => some (bare t)
     | _ => none
   | [] => none
 where
   shells : List String := ["bash", "sh", "zsh", "dash", "ksh"]
+  /-- A word in single quotes still has the first of them. -/
+  bare (t : String) : String := ((t.dropPrefix? "'").map (·.copy)).getD t
 
 #guard (ShellCommand.mk 1 ["bash", "-euo", "pipefail", "-c", "a b", "x"]).text? == some "a b" && (ShellCommand.mk 1 ["sh", "a.sh", "b"]).text? == none
 
@@ -118,7 +130,7 @@ private def firstLine (s : String) : String := (((s.splitOn "\n").find? (!·.tri
 
 /-- The command that is open ends here. -/
 private def Reading.flush (r : Reading) : Reading :=
-  let f := r.f.push r.line
+  let f := (r.f.push r.line).shut
   if f.test then { r with f } else
   if f.words.isEmpty then { r with f := { f with drop := false } } else
   let words := f.words.toList
@@ -162,7 +174,7 @@ private def Reading.step (inner : Lex.State → Nat → String → Array ShellCo
       if r.f.test then { r with f := r.f.add "(" }
       else if r.f.word.endsWith "=" then r.enter { list := true, shows := some "()" } r.f
       -- `<( )` stands for the name of a file.
-      else if r.f.drop then r.enter { shows := some "" } r.f
+      else if r.f.drop || r.f.reads then r.enter { shows := some "" } { r.f.shut with drop := true }
       else r.enter {} { r.f.push r.line with words := #[], drop := false }
     | .closes => match within with
       | some .quote | some .group | some .body => r
@@ -173,7 +185,8 @@ private def Reading.step (inner : Lex.State → Nat → String → Array ShellCo
       -- A number before it is the number of a stream.
       let f := if r.f.word.all Char.isDigit then { r.f with word := "", begun := false } else r.f.push r.line
       -- The name of a here-document is a part of the sign.
-      { r with f := { f with drop := !(raw.startsWith "<<" && !raw.startsWith "<<<") } }
+      if raw == "<" && !f.words.isEmpty && !f.list then { r with f := { f.shut with words := f.shut.words.push "<" } }
+      else { r with f := { f.shut with drop := !(raw.startsWith "<<" && !raw.startsWith "<<<") } }
     | .here h =>
       let r := r.flush
       let body := (raw.drop 1).copy
@@ -223,6 +236,7 @@ def functionsOf (text : String) : List String :=
   ((text.splitOn "()").dropLast.filterMap last) ++ ((text.splitOn "function ").drop 1).map fun s => (s.takeWhile fun (c : Char) => !c.isWhitespace && c != '(').copy
 
 #guard functionsOf "f() { a; }\nfunction g { b; }\n  h () {\n c\n}" == ["f", "h", "g"]
+#guard (withTexts 3 (shell "trap 'a b' EXIT; trap - EXIT; trap '' INT; trap f INT TERM")).map (·.words.headD "") == ["trap", "a", "trap", "trap", "trap", "f"]
 #guard lostTexts 3 (shell "bash -c 'a $(case b in b) c ;; esac)'") != [] && lostTexts 3 (shell "bash -c 'a b'") == []
 
 /-- None of them gets lost. -/
@@ -235,6 +249,8 @@ theorem withTexts_all {c : ShellCommand} : ∀ {depth : Nat} {cs : List ShellCom
 #guard shell "a b; c \"d e\" # f\nX=1 g $(h i) > j 2>&1" == [⟨1, ["a", "b"]⟩, ⟨1, ["c", "d e"]⟩, ⟨2, ["h", "i"]⟩, ⟨2, ["g", "$()"]⟩]
 #guard shell "if [[ $a == \"$b\" && $c ]]; then \"$d/e\" f; fi" == [⟨1, ["[[", "$a", "==", "$b", "$c", "]]"]⟩, ⟨1, ["$d/e", "f"]⟩]
 #guard shell "cat <<'E' | a\n$x y\nE\n$z" == [⟨1, ["cat"]⟩, ⟨1, ["a"]⟩, ⟨4, ["$z"]⟩]
+#guard shell "sort < a.txt | b 2> c < \"$d\"\nwhile read l; do e; done < f\ng < $(h)" ==
+  [⟨1, ["sort", "<", "a.txt"]⟩, ⟨1, ["b", "<", "$d"]⟩, ⟨2, ["read", "l"]⟩, ⟨2, ["e"]⟩, ⟨3, ["h"]⟩, ⟨3, ["g", "<", "$()"]⟩]
 #guard shell "read x < <(a b)\nc d" == [⟨1, ["a", "b"]⟩, ⟨1, ["read", "x"]⟩, ⟨2, ["c", "d"]⟩]
 #guard shell "case $a in\n  \"$b\") c ;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["c"]⟩]
 #guard shell "case $a in\n  b | c) d | e ;;\n  f|g|h) i;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["d"]⟩, ⟨2, ["e"]⟩, ⟨3, ["i"]⟩]
