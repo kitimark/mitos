@@ -40,7 +40,10 @@ drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos
 
 `mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
 when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
-again. A change in a submodule counts too, and one in a file that Git ignores does not. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
+again. A change in a submodule counts too, and so do the line ends on disk, a file behind a link to outside, and a file marked with
+`--assume-unchanged`. One in a file that Git ignores does not. A pass counts only if nobody wrote a file while the check ran. An edit that was
+taken back is seen, by the time that the system itself writes. So a check that writes a file of the repository again, also with the same text,
+never passes here, and the answer names the file. A new file that comes and goes during a run is not seen. It exits 0 only if all passed and the list is complete.
 If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
 
 `mitos setup` drafts each command of CI with its options, its arguments and the folder of its step (`working-directory` or `cd`),
@@ -298,7 +301,8 @@ And of `mitos checks` and `mitos run`, on the functions that they run:
 | [`Kept`](Cli/Kept.lean) | A build is left out only if one that is run says as much (`Reply.plan_covers`). In a `COMPLETE` answer each check that a change can reach is run or has such a stand-in (`reply_all`), if the ledger has all links. Who uses what changed never takes a check away (`reply_uses`) |
 | [`Built`](Cli/Built.lean) | A build has each file that one of its targets names, also through others, or the answer is open (`buildOf_roots`). Each package that is required by path is looked at (`closure_all`) |
 | [`Accounted`](Cli/Accounted.lean) | What the readers found gets into the ledger, or an answer is open (`Read.accounted`). `Read.Honest` says what the readers have to get right. An import counts for each file that it can mean (`resolver_near`) |
-| [`Run/Truth`](Cli/Run/Truth.lean) | `PASSED` is said only if each check that was asked for ended with 0 on exactly these files, whatever calls, edits and killed processes came before (`passed_true`). That the name of the files tells two states apart is not proved |
+| [`Run/Truth`](Cli/Run/Truth.lean) | `PASSED` is said only if each check that was asked for ended with 0 on exactly these files, and none of them was another one at any moment while it ran, whatever calls, edits and killed processes came before (`passed_true`). That the name of the files tells two states apart is not proved |
+| [`Run/Held`](Cli/Run/Held.lean) | If two looks at the files agree, each file had the same text at every moment between them (`held_still`), and an edit that was taken back is seen (`taken_back`). The clock of the system is trusted |
 | [`Lex`](Cli/Lex.lean) | The signs of a shell script together are its text, so none is lost, whatever the rules say (`lex_raw`) |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these
