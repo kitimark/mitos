@@ -1,0 +1,7 @@
+== A.lean
+def target (n : Nat) : Nat := n + 1
+
+def start : Nat := target 1
+== case
+form: a plain use
+true: yes

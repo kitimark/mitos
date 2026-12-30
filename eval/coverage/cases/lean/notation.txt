@@ -1,0 +1,9 @@
+== A.lean
+def target (n : Nat) : Nat := n + 1
+
+notation "next " n => target n
+
+def start : Nat := next 1
+== case
+form: a notation
+true: yes

@@ -4,6 +4,9 @@ One small program for each form of code. In each one the question is whether `st
 `HIT`, so running it decides what is true, and not `mitos` or the person who wrote the case. This is about coverage only: a form counts
 once, however common it is in real code.
 
+A declaration in Lean has nothing to run. There [a small program](../../cli/Coverage/LeanJudge.lean) asks the environment that Lean built whether `start` needs
+`target`, also through others, and prints `HIT`. Lean keeps no trace of some uses. Then a person decides, and the case says so with `truth: hand`.
+
 ```bash
 lake --dir cli exe mitos-coverage run                    # all cases, against today.tsv. Ends with 1 if one got worse
 lake --dir cli exe mitos-coverage run go/ iterator       # only the cases with one of these words in the name
@@ -48,7 +51,7 @@ lake --dir cli exe mitos-coverage run --save <version>
 
 ## Add a case
 
-Put a file in `cases/go/` or `cases/ts/`, and run with `--save`:
+Put a file in `cases/go/`, `cases/ts/` or `cases/lean/`, and run with `--save`:
 
 ```text
 == a.go
@@ -66,7 +69,9 @@ true: yes
 
 - `true: no` is for a program that does not get there, so that an answer that is too wide shows too. Give `target` another caller.
 - `start: main` asks from another function. `issue: #1862` and `note: …` can be left out.
-- `go.mod`, `tsconfig.json`, `package.json` and `mitos.toml` are added if the case has none.
+- `truth: hand` is for a use that the program cannot show. Say in the `note` how you know it, such as "without target the proof fails". If the program prints
+  `HIT` after all, the case is bad.
+- `go.mod`, `lakefile.toml`, `tsconfig.json`, `package.json` and `mitos.toml` are added if the case has none.
 - A row that is misspelled or there twice, and a file outside of the folder, are refused.
 
 ## Projects of somebody else
@@ -95,7 +100,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 
 ## Not covered
 
-- As cases: Lean, gRPC, `mitos uses`, `mitos checks` and tests in Go.
+- As cases: gRPC, `mitos uses`, `mitos checks` and tests in Go.
 - `true: no` is shown by one run. That is enough only because these programs have no input.
 - `today.tsv` and CI say nothing about the projects. Somebody has to run them.
 - A pull request that changes only this folder does not run the suite, because CI runs it for a change of `cli/`. The run on `main` does.

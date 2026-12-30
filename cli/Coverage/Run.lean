@@ -41,7 +41,7 @@ private def lastPart (name : String) : String := ((name.splitOn "/").getLast?.ge
 def saidBack (start : String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
   let names ← (← j.getObjValAs? (Array Json) "reached").mapM (·.getObjValAs? String "name")
   let complete ← j.getObjValAs? Bool "complete"
-  return if names.any (lastPart · == start) then .yes else if complete then .no else .unknown
+  return if names.any fun n => n == start || lastPart n == start then .yes else if complete then .no else .unknown
 
 /-! ### One case -/
 
@@ -65,7 +65,7 @@ structure Called where
   err : String
 
 def Called.why (c : Called) : String :=
-  s!"{(c.code.map (s!"exit {·}")).getD "stopped at the time limit"}: {ending (if c.err.trimAscii.isEmpty then c.out else c.err)}"
+  s!"{(c.code.map (s!"exit {·}")).getD "stopped at the time limit"}: {ending (c.err ++ "\n" ++ c.out)}"
 
 /-- `lake exe` sets these for the package of this program, and puts its Lean first on PATH. Another project can have another Lean, so what was on PATH
 before comes first again. -/
@@ -90,10 +90,11 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
   let bad (why : String) : Tried := { name := c.name, form := c.form, results := .error why }
   let made ← call "bash" #["-c", "git init -q && git add -A"]
   if made.code != some 0 then return bad s!"no repository could be made: {made.why}"
-  let ran ← call c.language.run.1 c.language.run.2
+  let ran ← call (c.language.run c.start).1 (c.language.run c.start).2
   if ran.code != some 0 then return bad s!"the program failed: {ran.why}"
   let hit := ((ran.out ++ ran.err).splitOn "HIT").length > 1
-  if hit != c.gets then return bad (if hit then "it says `true: no`, but the program printed HIT" else "it says `true: yes`, but the program did not print HIT")
+  if c.hand && hit then return bad "it says `truth: hand`, but the program printed HIT, so it can decide by itself"
+  if !c.hand && hit != c.gets then return bad (if hit then "it says `true: no`, but the program printed HIT" else "it says `true: yes`, but the program did not print HIT")
   let ask (args : Array String) (read : Option UInt32 → String → Said) : IO (Result × List String) := do
     let r ← call mitos (#["ask"] ++ args ++ #["--json"])
     let said := read r.code r.out
@@ -145,6 +146,7 @@ def needTools (mitos : String) (languages : List String) : IO Unit := do
   for (cmd, args) in [("git", #["--version"]), (mitos, #["--help"])] do discard <| Cli.sh cmd args
   -- The reader for Go is a program in Go, and it is built for each language.
   if languages.contains "go" then discard <| Cli.sh "go" #["version"]
+  if languages.contains "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
   if languages.contains "ts" then
     let v := (← Cli.sh "node" #["--version"]).trimAscii.copy
     let ns := ((v.drop 1).copy.splitOn ".").map fun n => n.toNat?.getD 0

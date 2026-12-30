@@ -1,0 +1,7 @@
+== A.lean
+def target : Nat := 3
+
+def start : Nat := 4
+== case
+form: no use at all
+true: no

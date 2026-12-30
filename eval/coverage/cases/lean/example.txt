@@ -1,0 +1,10 @@
+== A.lean
+def target (n : Nat) : Nat := n + 1
+
+example : target 1 = 2 := rfl
+== case
+form: an example, which has no name
+true: yes
+truth: hand
+start: A.lean
+note: Lean checks it and keeps nothing. The answer has the name of the file

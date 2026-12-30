@@ -57,6 +57,7 @@ def coverage : Suite where
           (direct.replace "a.go" "/a.go", "a file is not below"), (direct.replace "a.go" "b/../../a.go", "a file is not below"),
           (direct.replace "a.go" ".git/hooks/a", "a file is not below"),
           (direct.replace "true: yes" "true: yess", "`true: yess` is neither yes nor no"),
+          (direct ++ "truth: me\n", "`truth: me` can only be hand"),
           (direct ++ "isue: #1\n", "the row `isue: #1` does not start with one of form, true"),
           (direct ++ "true: no\n", "the row `true` is there twice"), (direct ++ "issue:\n", "nothing stands after `issue:`"),
           (direct.replace "true: yes\n" "", "no row `true`"), (direct.replace "form: a plain call\n" "", "no row `form`"),
@@ -75,6 +76,7 @@ def coverage : Suite where
       expectEq "to" [saidTo (some 0) "{\"leads\": \"yes\"}", saidTo (some 3) "{\"leads\": \"unknown\"}", saidTo (some 1) "", saidTo none "{\"leads\": \"no\"}",
         saidTo (some 137) "{\"leads\": \"no\"}", saidTo (some 0) "{\"leads\": \"maybe\"}"] [.yes, .unknown, .error, .error, .error, .error]
       let back (names : String) (complete : Bool) := s!"\{\"reached\": [{names}], \"complete\": {complete}}"
+      expectEq "a file" (saidBack "A.lean" (some 0) (back "{\"name\": \"A.lean\"}" true)) .yes
       expectEq "back" [saidBack "start" (some 0) (back "{\"name\": \"a.start\"}" true), saidBack "start" (some 0) (back "{\"name\": \"a.start2\"}" true),
         saidBack "start" (some 3) (back "" false), saidBack "start" (some 1) "", saidBack "start" (some 0) "{\"reached\": []}"] [.yes, .no, .unknown, .error, .error]
     -- The program itself, in a folder of its own.
@@ -89,13 +91,15 @@ def coverage : Suite where
     group "one bad case does not stop the others" do
       write "direct" direct
       write "liar" (direct.replace "true: yes" "true: no")
+      write "by-hand" (direct ++ "truth: hand\n")
       write "outside" (direct.replace "a.go" "../../outside.go")
       IO.FS.writeBinFile (own / "latin.txt") ⟨#[0x3d, 0x3d, 0x20, 0xe9]⟩
       let r ← call ["run", "--mitos", mitos, "--save", "v"]; r.code? 1
       r.says ["go/direct                          reached   reached   NEW", "BAD CASE: it is not a text in UTF-8", "BAD CASE: it says `true: no`, but the program printed HIT",
-        "BAD CASE: a file is not below", "WORSE or bad: go/latin, go/liar, go/outside", "Not saved"]
+        "BAD CASE: it says `truth: hand`, but the program printed HIT",
+        "BAD CASE: a file is not below", "WORSE or bad: go/by-hand, go/latin, go/liar, go/outside", "Not saved"]
       expect "nothing is saved" (!(← (c.tmp / "today.tsv").pathExists))
-      for n in ["liar", "outside", "latin"] do IO.FS.removeFile (own / s!"{n}.txt")
+      for n in ["liar", "by-hand", "outside", "latin"] do IO.FS.removeFile (own / s!"{n}.txt")
     group "save, and compare" do
       let r ← call ["run", "--mitos", mitos, "--save", "v 1"]; r.code? 0
       let file := c.tmp / "today.tsv"

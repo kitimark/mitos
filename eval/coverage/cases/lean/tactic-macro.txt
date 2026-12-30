@@ -1,0 +1,9 @@
+== A.lean
+theorem target (a b : Nat) : a + b = b + a := Nat.add_comm a b
+
+macro "swap_sides" : tactic => `(tactic| exact target _ _)
+
+theorem start (a b : Nat) : a + b = b + a := by swap_sides
+== case
+form: a tactic that a macro writes
+true: yes
