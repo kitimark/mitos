@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm ci --ignore-scripts --no-audit --no-fund >&2 && tsc -p . >&2 && a=app-$$ && mkdir ../$a && mv js package.json node_modules ../$a/ && printf '%s\\n' '#!/bin/sh' \"exec node \\\"\\$(dirname \\\"\\$0\\\")/$a/js/main.js\\\" \\\"\\$@\\\"\" > start && chmod +x start && mv start reader"
+    "build": "npm ci --ignore-scripts --no-audit --no-fund >&2 && tsc -p . >&2 && a=app-$$ && mkdir ../$a && mv js package.json node_modules ../$a/ && sed \"s/APP/$a/\" start.sh > start && chmod +x start && mv start reader"
   },
   "dependencies": {
     "@types/node": "20.19.43",
