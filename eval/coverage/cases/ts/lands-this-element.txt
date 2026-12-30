@@ -1,0 +1,12 @@
+== a.ts
+function start(this: { f(): void }) { this.f() }
+function target() { console.log("HIT") }
+function setup() { const o = { f() { target() }, start }; o["start"]() }
+setup()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: `o["start"]()` with a `this`
+true: yes
+start: start

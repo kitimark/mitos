@@ -1,0 +1,14 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const o: { f: F } = { f: () => {} }
+function setup() { for (o.f of [target]) { } }
+function start() { o.f() }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: `for (o.f of list)`
+true: yes

@@ -1,0 +1,13 @@
+== a.ts
+const c = new AbortController()
+function target() { console.log("HIT") }
+function setup() { c.signal.onabort = target }
+function start() { c.abort() }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: `signal.onabort = f`, and `abort()`
+true: yes

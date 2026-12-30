@@ -1,0 +1,12 @@
+== a.ts
+function start(a: number, o: { f(): void }) { o.f() }
+function target() { console.log("HIT") }
+function setup() { start.bind(null, 1).bind(null, { f: target })() }
+setup()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: `start.bind(null, 1).bind(null, x)`
+true: yes
+start: start

@@ -1,0 +1,24 @@
+== a.ts
+import { EventEmitter } from "node:events"
+const e = new EventEmitter()
+function target() { console.log("HIT") }
+function setup() { const on = e.on.bind(e); on("a", target) }
+function start() { e.emit("a") }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"]}}
+== node_modules/@types/node/package.json
+{"name": "@types/node", "version": "22.0.0", "types": "index.d.ts"}
+== node_modules/@types/node/index.d.ts
+declare module "node:events" {
+	export class EventEmitter {
+		on(name: string | symbol, f: (...args: any[]) => void): this
+		once(name: string | symbol, f: (...args: any[]) => void): this
+		emit(name: string | symbol, ...args: any[]): boolean
+	}
+}
+== case
+form: an event of Node, `e.on.bind(e)` is called
+true: yes
