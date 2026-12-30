@@ -46,6 +46,8 @@ inductive Verdict where
 structure Folder where
   /-- The files that it is about, as `lookAt` names them. -/
   tree : String
+  /-- The variables that can matter, as `envName` names them. -/
+  env : String
   /-- What the caller asked for. -/
   asked : List String
   /-- Those of them that had not passed on these files. -/
@@ -55,28 +57,28 @@ structure Folder where
   stopped : Bool := false
 
 /-- `passes` is the text of the file of passes. -/
-def Folder.new (passes tree : String) (asked : List String) : Folder :=
-  { tree, asked, todo := asked.filter fun c => !(readPasses passes).contains (tree, c) }
+def Folder.new (passes tree env : String) (asked : List String) : Folder :=
+  { tree, env, asked, todo := asked.filter fun c => !(readPasses passes).contains (tree, env, c) }
 
 inductive Next where
   | run (command : String) | stop | nothing
 
-/-- What the worker does, when the files are `now`. -/
-def Folder.next (f : Folder) (now : String) : Next :=
+/-- What the worker does, when the files are `now` and its own variables are `env`. -/
+def Folder.next (f : Folder) (now env : String) : Next :=
   if f.stopped then .nothing else match f.todo[f.ends.length]? with
   | none => .nothing
-  | some c => if now == f.tree then .run c else .stop
+  | some c => if now == f.tree && env == f.env then .run c else .stop
 
 /-- How a command ended, with a look at the files before it and one after it. -/
 def Folder.ended (f : Folder) (code seconds : Nat) (before after : Look) : Ended := ⟨code, seconds, before.name == f.tree && before.held after⟩
 
 /-- The file of passes, after a command ended like this. -/
 def Folder.pass (f : Folder) (passes command : String) (e : Ended) : String :=
-  if e.good then addPass passes (f.tree, command) else passes
+  if e.good then addPass passes (f.tree, f.env, command) else passes
 
 /-- What the caller gets to know. A folder that is for another question says nothing. -/
-def Folder.verdict (f : Folder) (tree : String) (asked : List String) : Verdict :=
-  if f.tree != tree || f.asked != asked then .unknown
+def Folder.verdict (f : Folder) (tree env : String) (asked : List String) : Verdict :=
+  if f.tree != tree || f.env != env || f.asked != asked then .unknown
   else if f.ends.any (·.code != 0) then .failed
   else if f.ends.length == f.todo.length && f.ends.all (·.good) then .passed
   else .unknown
