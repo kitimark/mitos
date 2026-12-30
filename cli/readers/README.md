@@ -159,7 +159,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   lands where a `Map` is asked for. A library that gets a value runs those of its members that the types of the library ask for.
 - **What a library runs by itself** (`library.ts`): a call of a method of a package leads to all that a class of the repository put in place of a method of that package, if the
   value can be such a class: `x.resume()` leads to `S._read`. For the language it is a short list, such as `exec` for a `RegExp`. `x.emit("a")`, `controller.abort()` and
-  `stream.push(x)` lead to who listens to that event, and `console.log(x)` to `[inspect.custom]`.
+  `stream.push(x)` lead to who listens to that event, and `console.log(x)` to `[inspect.custom]`. `emit` and `dispatchEvent` stay a hole too, since a listener can be added in a way that nobody sees.
 - **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
   member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`. What stands before the dot is `this` too, if the function says what it asks of that.
 - **A whole module as a value** (TypeScript: `import * as users`) is no use of each thing in it. `(users as any).get` names `get`. If an interface or the
@@ -213,7 +213,7 @@ it. Today these are:
   that comes out of a library, or through a call of a function that is a value. Code for another system. Tests are read only for a question about direct uses.
 - **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
   A getter under a key that nobody says, such as one that a function gets which was handed on, and one behind an `any` that lacks a member of the type.
-  A library that keeps an object and calls it later, but for who listens to an event. `Error.prepareStackTrace`. A function that a library returns and that the
+  A library that keeps an object and calls it later, but for who listens to an event under a plain name, and for `emit` and `dispatchEvent`, which are holes. `Error.prepareStackTrace`. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
