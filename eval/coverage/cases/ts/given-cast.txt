@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class S implements I { f() { target() } }
+function start(x: unknown) { (x as I).f() }
+function main() { start(new S()) }
+main()
+== case
+form: an unknown gets a type
+true: yes
+note: AsExpression. Only main has the value, and start only its type

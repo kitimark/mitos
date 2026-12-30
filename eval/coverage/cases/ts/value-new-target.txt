@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { constructor() { new.target.make() } static make() {} }
+class D extends B { static override make() { target() } }
+function start() { new D() }
+start()
+== case
+form: new.target.make()
+true: yes
+note: MetaProperty

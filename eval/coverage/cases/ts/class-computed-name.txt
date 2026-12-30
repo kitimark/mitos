@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { class C { [String(target())]() {} } return C }
+start()
+== case
+form: a computed name in a class
+true: yes
+note: ComputedPropertyName

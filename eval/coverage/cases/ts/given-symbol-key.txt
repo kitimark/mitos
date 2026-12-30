@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+const k = Symbol()
+interface I { [k](): void }
+class S implements I { [k]() { target() } }
+function start(x: I) { x[k]() }
+function main() { start(new S()) }
+main()
+== case
+form: a member with a symbol as its key
+true: yes
+note: ComputedPropertyName with a unique symbol. Only main has the value, and start only its type

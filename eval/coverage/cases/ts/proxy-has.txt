@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = new Proxy({} as { a?: number }, { has() { target(); return true } })
+function start() { return "a" in p }
+start()
+== case
+form: a proxy with has
+true: yes
+note: DeleteExpression, InKeyword, PropertyAccessExpression

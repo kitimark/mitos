@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class E extends Error { show() { target() } }
+function g() { throw new E() }
+function start() { try { g() } catch (e) { (e as E).show() } }
+start()
+== case
+form: an object is thrown and its method called
+true: yes
+note: ThrowStatement, CatchClause

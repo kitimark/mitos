@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { [Symbol.replace](s: string, r: string) { target(); return s + r } }
+function start(x: { [Symbol.replace](s: string, r: string): string }) { "a".replace(x, "b") }
+function main() { start(new X()) }
+main()
+== case
+form: a text calls Symbol.replace
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts:replace. Only main has the value, and start only its type

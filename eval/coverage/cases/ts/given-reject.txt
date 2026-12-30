@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(p: Promise<void>) { p.catch((e: any) => e()) }
+function main() { start(Promise.reject(target)) }
+main()
+== case
+form: a promise that was rejected with a function
+true: yes
+note: CatchClause, lib.es5.d.ts Promise.catch. Only main has the value, and start only its type

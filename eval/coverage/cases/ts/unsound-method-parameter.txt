@@ -1,0 +1,14 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+interface H { on(x: Animal): void }
+class K implements H { on(x: Dog) { x.speak() } }
+function go(h: H) { h.on(new Cat()) }
+function start() { go(new K()) }
+start()
+== case
+form: a method gets a class that its parameter does not name
+true: yes
+note: checker.ts:21962, parameters of methods are compared both ways

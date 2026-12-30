@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class It { [Symbol.iterator]() { return { next() { return { done: false, value: 1 } }, return() { target(); return { done: true, value: 1 } } } } }
+function start() { for (const x of new It()) break }
+start()
+== case
+form: break runs return of the iterator
+true: yes
+note: emitHelpers.ts:1034 values, es2015.ts convertForOf

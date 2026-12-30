@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { (0, target)() }
+start()
+== case
+form: (0, f)()
+true: yes
+note: getContextualTypeForBinaryOperand

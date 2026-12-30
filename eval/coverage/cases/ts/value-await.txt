@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+async function start() { const f = await Promise.resolve(target); f() }
+await start()
+== case
+form: a promise gives a function
+true: yes
+note: getContextualTypeForAwaitOperand

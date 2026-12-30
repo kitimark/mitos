@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function run(f = target) { f() }
+function start() { run() }
+start()
+== case
+form: a default of a parameter
+true: yes
+note: getContextualTypeForInitializerExpression

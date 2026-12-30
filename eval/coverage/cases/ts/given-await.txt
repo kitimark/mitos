@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class P { then(r: (v: number) => void) { target(); r(1) } }
+async function start(x: number | PromiseLike<number>) { await x }
+function main() { start(new P() as any as PromiseLike<number>) }
+main()
+== case
+form: await of a number or a promise
+true: yes
+note: checker.ts:43690. Only main has the value, and start only its type

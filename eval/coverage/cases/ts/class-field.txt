@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { x = target() }
+function start() { new C() }
+start()
+== case
+form: a field of a class runs with new
+true: yes
+note: PropertyDeclaration, classFields.ts

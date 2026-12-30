@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class It { *[Symbol.iterator]() { target(); yield 1 } }
+function start(x: Iterable<number>) { for (const y of x) console.log(y) }
+function main() { start(new It()) }
+main()
+== case
+form: for of an Iterable
+true: yes
+note: checker.ts:45928. Only main has the value, and start only its type

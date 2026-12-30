@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class A extends Array<number> { static get [Symbol.species]() { target(); return Array } }
+function start() { A.of(1).map((x) => x) }
+start()
+== case
+form: map of a subclass asks Symbol.species
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts:species

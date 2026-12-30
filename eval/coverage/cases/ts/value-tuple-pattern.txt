@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function pair(): [number, () => void] { return [1, target] }
+function start() { const [, f] = pair(); f() }
+start()
+== case
+form: a tuple is taken apart
+true: yes
+note: getContextualTypeForElementExpression

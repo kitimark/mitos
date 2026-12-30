@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+const dogs: Dog[] = []
+const all: Animal[] = dogs
+function start() { all.push(new Cat()); dogs[0]!.speak() }
+start()
+== case
+form: a list of dogs gets a cat
+true: yes
+note: checker.ts:getVariances, Array<T> is covariant

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class K {}
+function start(P: new () => object) { new P() }
+function main() { start(new Proxy(K, { construct() { target(); return {} } })) }
+main()
+== case
+form: a proxy with construct
+true: yes
+note: lib.es2015.proxy.d.ts ProxyHandler. Only main has the value, and start only its type

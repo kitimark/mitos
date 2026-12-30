@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { [Symbol.replace](s: string, r: string) { target(); return s + r } }
+function start() { "a".replace(new X(), "b") }
+start()
+== case
+form: a text calls Symbol.replace of a class
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts:replace

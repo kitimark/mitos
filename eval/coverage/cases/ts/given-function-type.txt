@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(f: Function) { f() }
+function main() { start(target) }
+main()
+== case
+form: the type Function
+true: yes
+note: TypeReference to Function. Only main has the value, and start only its type

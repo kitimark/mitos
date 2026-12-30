@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(p: { a?: number }) { return p.a }
+function main() { start(new Proxy({} as { a?: number }, { get() { target(); return 1 } })) }
+main()
+== case
+form: a proxy with get
+true: yes
+note: lib.es2015.proxy.d.ts ProxyHandler. Only main has the value, and start only its type

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(all: Set<() => void>) { for (const f of all) f() }
+function main() { start(new Set([target])) }
+main()
+== case
+form: a Set of functions
+true: yes
+note: a type argument. Only main has the value, and start only its type

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const t: [() => void] = [target]
+function start() { t[0]() }
+start()
+== case
+form: a function in a tuple
+true: yes
+note: getContextualTypeForElementExpression

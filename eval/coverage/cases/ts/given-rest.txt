@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(...all: (() => void)[]) { all[0]!() }
+function main() { start(target) }
+main()
+== case
+form: a rest parameter
+true: yes
+note: Parameter with dotDotDotToken. Only main has the value, and start only its type

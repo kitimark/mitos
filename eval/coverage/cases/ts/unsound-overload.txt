@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+function make(): Dog
+function make(): Animal { return new Cat() }
+function start() { make().speak() }
+start()
+== case
+form: a function has more than one declaration
+true: yes
+note: checker.ts:isImplementationCompatibleWithOverload

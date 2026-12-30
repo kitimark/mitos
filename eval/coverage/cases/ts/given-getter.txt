@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { v: number }
+function start(x: I) { return x.v }
+function main() { start({ get v() { target(); return 1 } }) }
+main()
+== case
+form: a getter behind a plain property
+true: yes
+note: PropertySignature: a property with a plain type can be an accessor. Only main has the value, and start only its type

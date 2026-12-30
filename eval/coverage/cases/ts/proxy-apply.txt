@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = new Proxy(() => {}, { apply() { target() } })
+function start() { p() }
+start()
+== case
+form: a proxy of a function
+true: yes
+note: CallExpression

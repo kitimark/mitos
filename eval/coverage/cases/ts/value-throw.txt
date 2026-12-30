@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { try { throw target } catch (e) { (e as () => void)() } }
+start()
+== case
+form: a function is thrown and caught
+true: yes
+note: ThrowStatement, CatchClause: getContextualType has no case

@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class S implements I { f() { target() } }
+class R { f() {} }
+function start(x: R | S) { x.f() }
+function main() { start(new S()) }
+main()
+== case
+form: a union
+true: yes
+note: UnionType. Only main has the value, and start only its type

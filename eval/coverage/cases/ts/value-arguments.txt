@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function run(..._: unknown[]) { arguments[0]() }
+function start() { run(target) }
+start()
+== case
+form: arguments[0]()
+true: yes
+note: checker.ts:argumentsSymbol
