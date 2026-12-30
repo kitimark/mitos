@@ -51,8 +51,10 @@ and what the inputs of `leanprover/lean-action` make it run. It never drafts a p
 `lake exe mk_all` writes files and `lake exe mk_all --check` does not. If only CI knows an argument, as in `lake exe scan $MODE`,
 the command is no row of the draft, and `mitos doctor` names it.
 
-If a workflow runs a tool that `mitos checks` does not follow, such as `go test ./...`, and no row has that command, one line of the
-answer names it. The answer stays `COMPLETE` and is not about that command. A row or `ignore` takes it off the line.
+If a workflow runs something that `mitos checks` does not follow, and no row has that command, one line of the answer names it: a tool such as
+`go test ./...`, a program that a step made, `! grep -r sorry src`, a step in Python or an action of somebody else. The answer stays `COMPLETE`
+and is not about that command. A row or `ignore` takes it off the line. Not named is what is on a written list of what checks nothing, such as
+`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test` and `[` too, and a `grep` in a text from another command.
 
 Of Lake, `build`, `query`, `test`, `lint`, `exe` and `exec`, `lean`, `env lean`, `check`, `comparator`, `shake` and `run` are checks. `lake lint` also counts for the default
 targets, because a linter often reads what they build. What `lake run <script>` builds is only in Lean code, so give such a row `builds` or `reads`.
@@ -319,6 +321,7 @@ And of `mitos checks` and `mitos run`, on the functions that they run:
 | [`Accounted`](Cli/Accounted.lean) | What the readers found gets into the ledger, or an answer is open (`Read.accounted`). `Read.Honest` says what the readers have to get right. An import counts for each file that it can mean (`resolver_near`) |
 | [`Run/Truth`](Cli/Run/Truth.lean) | `PASSED` is said only if each check that was asked for ended with 0 on exactly these files, and none of them was another one at any moment while it ran, whatever calls, edits and killed processes came before (`passed_true`). That the name of the files tells two states apart is not proved |
 | [`Run/Held`](Cli/Run/Held.lean) | If two looks at the files agree, each file had the same text at every moment between them (`held_still`), and an edit that was taken back is seen (`taken_back`). The clock of the system is trusted |
+| [`Sorted`](Cli/Sorted.lean), [`Table`](Cli/Table.lean) | Each command that the shell reader sees in a step or a script is understood, or it is in the list of those that are not (`sortOut_all`). One of Lake that the table lacks opens each answer (`Table.missing_all`), and one of a step that is not understood is in a row, under `ignore`, or named (`Table.others_all`). That the written lists are right is not proved |
 | [`Lex`](Cli/Lex.lean) | The signs of a shell script together are its text, so none is lost, whatever the rules say (`lex_raw`) |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these

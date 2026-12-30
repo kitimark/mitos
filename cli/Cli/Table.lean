@@ -2,6 +2,8 @@ module
 
 public import Cli.Scripts
 public import Cli.Config
+import all Cli.Found.Basic
+import Cli.Proofs.Unique
 
 public section
 
@@ -96,29 +98,62 @@ def Table.unknown (t : Table) (s : Scripts) (reach : Std.HashSet String) : List 
 def Table.unread (t : Table) (s : Scripts) : List (Spot × String) :=
   s.unread.filter fun (_, c) => !t.ignore.any fun i => c == i || c.startsWith (i ++ " ")
 
-/-- Tools that build or test code of any language. One that is not here loses a line of an answer, and never makes one wrong. -/
-private def tools : List String := ["go", "cargo", "npm", "npx", "pnpm", "yarn", "bun", "deno", "node", "make", "just", "cmake", "ctest", "ninja", "bazel", "bazelisk", "pytest",
-  "tox", "nox", "uv", "mypy", "ruff", "mvn", "gradle", "./mvnw", "./gradlew", "dotnet", "swift", "bundle", "rake", "buf", "golangci-lint", "shellcheck", "actionlint"]
+/-- Whether a row or `ignore` has this command of a step. -/
+def Table.has (t : Table) (known : List (List String)) (words : List String) : Bool :=
+  let c := (((" ".intercalate words).splitOn "\n").headD "")
+  known.contains words || t.ignore.any fun i => c == i || c.startsWith (i ++ " ")
 
-/-- What such a tool is asked for when it only prepares something. -/
-private def prepares : List String := ["install", "ci", "i", "add", "get", "mod", "download", "fetch", "env", "version", "cache", "clean", "login", "publish"]
-
-/-- Whether a command of CI builds or tests something with a tool that `mitos checks` does not follow. -/
-def otherTool : List String → Bool
-  | w :: ws => tools.contains w && !((ws.find? (!·.startsWith "-")).elim (ws.any ["-v", "-V", "--version"].contains) prepares.contains)
-  | [] => false
-
-#guard otherTool ["go", "test", "./..."] && otherTool ["make"] && otherTool ["shellcheck", "a.sh"]
-#guard !otherTool ["go", "mod", "download"] && !otherTool ["npm", "ci"] && !otherTool ["node", "--version"] && !otherTool ["echo", "go", "test"]
-
-/-- The commands of such tools in the steps of CI that no row has, each once with its first place. They do not open an
-answer. It says that it is not about them. -/
+/-- The commands in the steps of CI that are not understood and that no row has, each once with its first place. Those of a tool that is
+known to build or test come first. They do not open an answer. It says that it is not about them. -/
 def Table.others (t : Table) (s : Scripts) : List (String × Spot) :=
-  let known := (t.checks.flatMap fun c => c.run :: c.also).flatMap fun r => (shell r).map (started ·.words)
-  let all := s.steps.filterMap fun (at_, ws) =>
-    let c := ((" ".intercalate ws).splitOn "\n").headD ""
-    if !otherTool ws || known.contains ws || t.ignore.any (fun i => c == i || c.startsWith (i ++ " ")) then none else some (c, at_)
-  all.eraseDupsBy (·.1 == ·.1)
+  let known := (t.checks.flatMap fun c => c.run :: c.also).flatMap fun r => (withTexts 3 (shell r)).map (started ·.words)
+  let all := (s.steps.filter fun x => !t.has known x.2).map fun (at_, ws) => (ws, at_)
+  let tool (x : List String × Spot) := tools.contains (x.1.headD "")
+  let texts := unique ((all.filter tool ++ all.filter (!tool ·)).map (·.1))
+  texts.map fun ws => (((" ".intercalate ws).splitOn "\n").headD "", ((all.find? (·.1 == ws)).map (·.2)).getD default)
+
+private theorem missing_keeps (t : Table) {c : Command} : ∀ {uses out : List Call}, (∃ v ∈ out, v.command = c) →
+    ∃ v ∈ uses.foldl (init := out) (fun out u => if t.covers u.command || out.any (·.command == u.command) then out else u :: out), v.command = c
+  | [], _, h => h
+  | _ :: us, _, ⟨v, hv, hc⟩ => missing_keeps t (uses := us) ⟨v, by dsimp only; split <;> simp [hv], hc⟩
+
+/-- **A command of Lake in CI is in the table, or it is among the missing ones**, which open each answer. -/
+theorem Table.missing_all (t : Table) {uses : List Call} {u : Call} (hu : u ∈ uses) :
+    t.covers u.command = true ∨ ∃ v ∈ t.missing uses, v.command = u.command := by
+  suffices h : ∀ (uses out : List Call), u ∈ uses → t.covers u.command = true ∨
+      ∃ v ∈ uses.foldl (init := out) (fun out u => if t.covers u.command || out.any (·.command == u.command) then out else u :: out), v.command = u.command by
+    simpa [Table.missing] using h uses [] hu
+  intro uses
+  induction uses with
+  | nil => simp
+  | cons x xs ih =>
+    intro out hu
+    rcases List.mem_cons.1 hu with rfl | hu
+    · by_cases hc : t.covers u.command = true
+      · exact .inl hc
+      · refine .inr ?_
+        simp only [List.foldl_cons]
+        refine missing_keeps t ?_
+        split
+        · next h =>
+          simp only [hc, Bool.false_or, List.any_eq_true, beq_iff_eq] at h
+          simpa using h
+        · exact ⟨u, by simp, rfl⟩
+    · exact ih _ hu
+
+/-- **A command that is not understood is in a row, or an answer names it.** -/
+theorem Table.others_all (t : Table) (s : Scripts) {at_ : Spot} {ws : List String} (h : (at_, ws) ∈ s.steps) :
+    t.has ((t.checks.flatMap fun c => c.run :: c.also).flatMap fun r => (withTexts 3 (shell r)).map (started ·.words)) ws = true ∨
+      ∃ o ∈ t.others s, o.1 = ((" ".intercalate ws).splitOn "\n").headD "" := by
+  by_cases hh : t.has ((t.checks.flatMap fun c => c.run :: c.also).flatMap fun r => (withTexts 3 (shell r)).map (started ·.words)) ws = true
+  · exact .inl hh
+  · refine .inr ⟨_, List.mem_map.2 ⟨ws, mem_unique.2 ?_, rfl⟩, rfl⟩
+    have hm : (ws, at_) ∈ (s.steps.filter fun x => !t.has ((t.checks.flatMap fun c => c.run :: c.also).flatMap fun r => (withTexts 3 (shell r)).map (started ·.words)) x.2).map fun (at_, ws) => (ws, at_) :=
+      List.mem_map.2 ⟨(at_, ws), List.mem_filter.2 ⟨h, by simpa using hh⟩, rfl⟩
+    refine List.mem_map.2 ⟨(ws, at_), ?_, rfl⟩
+    by_cases hp : tools.contains (ws.headD "") = true
+    · exact List.mem_append_left _ (List.mem_filter.2 ⟨hm, hp⟩)
+    · exact List.mem_append_right _ (List.mem_filter.2 ⟨hm, by simpa using hp⟩)
 
 /-- One check for each command of CI with its options and arguments, one for each start of a script by a workflow, and a build
 for each package that CI does not name. A command that is not whole is left out, and `missing` and `unknown` then name it. -/

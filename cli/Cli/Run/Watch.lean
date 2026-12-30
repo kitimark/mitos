@@ -63,7 +63,7 @@ private def Job.watch (root : String) (first : Job) (wait : Nat) : IO Job := do
 /-- Run the commands that did not pass on these exact files yet, or go on watching a run of the same ones. -/
 def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : String := root) : IO Verdict := do
   let runs ← runsDir root
-  let tree := (← lookAt at_).name
+  let tree := (← nameOf at_).1
   let dir := runs / s!"{hash (tree, at_, commands)}"
   if ← (dir / "told").pathExists then IO.FS.removeDirAll dir
   let j ← match (← Job.load dir).filter fun j => j.tree == tree && j.asked == commands && j.at_ == at_ with
@@ -74,7 +74,7 @@ def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : Strin
       pure j
   for c in commands do unless j.todo.contains c do IO.println s!"[passed] {c}  (before, on these files, apart from what Git ignores)"
   -- A run on files that are not there any more tells nothing.
-  if (← stopRuns root fun o => return o.tree != (← try (·.name) <$> lookAt o.at_ catch _ => pure "")) > 0 then
+  if (← stopRuns root fun o => return o.tree != (← try (·.1) <$> nameOf o.at_ catch _ => pure "")) > 0 then
     IO.println "Stopped an earlier run, because the files changed since it began."
   unless j.over do if (← runner dir).isNone then j.launch root
   -- The logs of a few runs are enough.

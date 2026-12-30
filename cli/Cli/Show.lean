@@ -43,7 +43,7 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
     group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) p.reads
   let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
   let others := if r.others.isEmpty then [] else
-    [s!"CI also runs {many r.others.length "command"} for other tools that mitos.toml does not list, and this answer does not cover: {some_ 3 (r.others.map fun (c, s) => s!"`{c}` ({s.text})")}"]
+    [s!"CI also runs {many r.others.length "command"} that mitos does not follow and mitos.toml does not list, so this answer is not about them: {some_ 3 (r.others.map fun (c, s) => s!"`{c}` ({s.text})")}"]
   let (yes, maybe, failed) := r.uses
   let uses := match failed with
     | some why => if r.reached == 0 then [] else [s!"Who uses what changed is not known, so this follows imports alone: {why}."]
