@@ -217,6 +217,7 @@ func (v *values) flows(to *spot, t types.Type, vals []*spot, src types.Type, at 
 
 // assign says that the value of an expression is put where another expression points to.
 func (v *values) assign(to ast.Expr, vals []*spot, src types.Type, at token.Pos) {
+	v.setOfKeeper(to)
 	t := v.typeOf(to)
 	if id, ok := to.(*ast.Ident); ok && id.Name == "_" {
 		return

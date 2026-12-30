@@ -67,6 +67,10 @@ type library struct {
 	remade    []given
 	behind    []behind // see askedBehind
 	named     []byName
+	// See keeps: the packages that got something to keep, who runs it, and the methods of what became an interface with a name.
+	keeping map[*keeps]bool
+	runners []runner
+	gotten  map[string]map[*types.Func]bool
 	// These hold while `settle` works.
 	forEach, takes bool
 }
@@ -102,7 +106,7 @@ type given struct {
 
 func newLibrary(v *values) *library {
 	l := &library{v: v, first: map[string][]foreign{}, fit: map[types.Type][]fitting{}, inside: map[types.Type][]types.Type{},
-		any: map[types.Type]map[string][]*types.Func{}, loose: map[types.Type]bool{}, spots: map[*types.Func]*spot{}, ptrs: map[types.Type]types.Type{}, messages: map[string]bool{}, hidden: map[*types.Package]bool{}, lost: map[string]bool{}, generics: newGenerics(v.r.pkgs), reflected: map[types.Type]bool{}}
+		any: map[types.Type]map[string][]*types.Func{}, loose: map[types.Type]bool{}, spots: map[*types.Func]*spot{}, ptrs: map[types.Type]types.Type{}, messages: map[string]bool{}, hidden: map[*types.Package]bool{}, lost: map[string]bool{}, generics: newGenerics(v.r.pkgs), reflected: map[types.Type]bool{}, keeping: map[*keeps]bool{}, gotten: map[string]map[*types.Func]bool{}}
 	for _, p := range v.broken {
 		if p.Types != nil && v.r.broken[p].types {
 			l.hidden[p.Types] = true
