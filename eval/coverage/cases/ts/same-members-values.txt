@@ -1,0 +1,9 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+export function start() { const o = { b: new A() }; const xs: B[] = Object.values(o); xs[0]!.go(); }
+start();
+== case
+form: a class with the same members goes through Object.values
+true: yes
+target: A.go

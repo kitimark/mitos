@@ -1,0 +1,10 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+const o: Record<string, B> = { b: new A() };
+export function start() { for (const [, b] of Object.entries(o)) b.go(); }
+start();
+== case
+form: a class with the same members goes through Object.entries of a record
+true: yes
+target: A.go
