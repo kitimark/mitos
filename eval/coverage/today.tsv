@@ -19,6 +19,7 @@ go-tests/outside-package	reached	reached
 go-tests/outside-package-apart	apart	apart
 go-tests/test-main	reached	reached
 go-tests/test-main-apart	apart	apart
+go-tests/type-in-package	reached	reached
 go-uses/branch-closed	reached	reached
 go-uses/closure	reached	reached
 go-uses/direct	reached	reached
@@ -49,7 +50,17 @@ go-uses/sibling-apart	apart	apart
 go-uses/sibling-method-apart	apart	apart
 go-uses/sibling-through-variable	reached	reached
 go-uses/text-apart	apart	apart
+go-uses/type-alias	missed	reached
+go-uses/type-apart	apart	apart
+go-uses/type-field	missed	reached
+go-uses/type-field-added	missed	reached
+go-uses/type-field-apart	apart	apart
+go-uses/type-field-promoted	missed	reached
+go-uses/type-generic	missed	reached
+go-uses/type-in-signature	missed	reached
+go-uses/type-method-apart	apart	apart
 go-uses/type-only	apart	apart
+go-uses/type-renamed	missed	reached
 go/after-func	reached	reached
 go/anonymous-struct	reached	reached
 go/any-kept-fmt	reached	reached
