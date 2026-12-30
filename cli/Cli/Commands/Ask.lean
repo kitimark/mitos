@@ -2,6 +2,7 @@ module
 
 public import Cli.Commands.Options
 public import Cli.Lead
+public import Cli.Spelled
 public import Cli.Ask
 public import Cli.DirectText
 
@@ -54,7 +55,7 @@ def askNamed (args : List String) : IO UInt32 := do
   let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
   unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
   let find (n : String) (several : Bool) : IO (List Mitos.State) := do
-    match w.find n with
+    match w.look n with
     | [] => throw (.userError (← nothing w root n))
     | [s] => return [s]
     | many => if several && n.contains '*' then return many else throw (.userError (which n many o.all))
