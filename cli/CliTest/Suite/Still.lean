@@ -32,6 +32,45 @@ private def unseen (p : Project) (name check : String) (first change : IO Unit) 
     let r ← p.run ["run", check]; r.code? 1; r.silent "PASSED"
     last
 
+/-- A sparse checkout marks what it leaves out. -/
+private def sparse (p : Project) : CheckM Unit := do
+  case_ p "a sparse checkout" do
+    p.write "in/x" "1\n"; p.write "out/y" "1\n"; p.commit
+    for index in ["--no-sparse-index", "--sparse-index"] do
+      discard <| p.git #["sparse-checkout", "set", "--cone", index, "in"]
+      expect "a file is left out" (!(← (p.dir / "out/y").pathExists))
+      (← p.run ["checks"]).says ["Nothing changed."]
+      (← p.run ["run", "grep -q 1 in/x"]).code? 0
+      (← p.run ["run", "grep -q 1 in/x"]).says ["(before, on these files"]
+      p.write "in/x" "2\n"
+      let r ← p.run ["checks", "--json"]; r.says ["\"changed\": 1"]; r.silent "out/y"
+      let r ← p.run ["run", "grep -q 1 in/x"]; r.code? 1; r.silent "PASSED"
+      p.write "in/x" "1\n"
+    -- One that is there again counts, with the mark that it still has.
+    p.write "out/y" "2\n"
+    (← p.run ["checks"]).says ["out/y"]
+    discard <| p.git #["checkout", "-q", "--ignore-skip-worktree-bits", "--", "out/y"]
+    discard <| p.git #["sparse-checkout", "disable"]
+  case_ p "a marked file that goes away" do
+    discard <| p.git #["update-index", "--skip-worktree", "a.txt"]
+    (← p.run ["run", "test -e a.txt"]).code? 0
+    let text ← p.read "a.txt"; p.remove "a.txt"
+    let r ← p.run ["run", "test -e a.txt"]; r.code? 1; r.silent "PASSED"
+    p.write "a.txt" text; discard <| p.git #["update-index", "--no-skip-worktree", "a.txt"]
+
+/-- A `stat` that prints something else, as on a system that nobody tried. -/
+private def oddStat (p : Project) : CheckM Unit := do
+  let path := (← IO.getEnv "PATH").getD ""
+  let with_ (name body : String) (act : Ran → CheckM Unit) := case_ p s!"a `stat` {name}" do
+    p.write ".git/bin/stat" s!"#!/bin/bash\n[ \"$1\" = --version ] && exit 1\n{body}\n"
+    discard <| must p.dir "chmod" #["+x", ".git/bin/stat"]
+    act (← exec p.dir "env" #[s!"PATH={p.dir}/.git/bin:{path}", p.mitos.toString, "run", "./one.sh"])
+    IO.FS.removeDirAll (p.dir / ".git/bin")
+  for (name, body) in [("that prints nothing", "exit 1"), ("without parts of a second", "shift 2; for f; do echo \"1767103417 1 2 100644 /$f\"; done"), ("that does not know a sign", "shift 2; for f; do echo \"?c 1 2 100644 /$f\"; done")] do
+    with_ name body fun r => do r.code? 1; r.says ["`stat` did not say when"]; r.silent "PASSED"
+  -- The form of BSD, made from the numbers of this system.
+  with_ "as BSD has it" "shift 2; for f; do echo \"$(/usr/bin/env -i /usr/bin/stat -c '%.9Z %i %s' \"$f\") 100644 /$f\"; done" fun r => do r.code? 0; r.says ["PASSED"]
+
 private def cases (p : Project) : CheckM Unit := do
   let text ← p.read "a.txt"
   meanwhile p "a file" (p.write "a.txt" "x\n") (p.write "a.txt" text) "Somebody wrote a.txt while it ran"
@@ -54,6 +93,7 @@ private def cases (p : Project) : CheckM Unit := do
       let r ← p.run ["checks"]; r.code? 0; r.says ["[to run] ./one.sh"]
       expectEq "the mark stays" ((← p.git #["ls-files", "-v", "a.txt"]).take 1 |>.copy) (if flag == "skip-worktree" then "S" else "h")
       discard <| p.git #["update-index", s!"--no-{flag}", "a.txt"]
+  sparse p; oddStat p
   unseen p "line ends" "! grep -q $'\\r' a.txt" (do p.write ".gitattributes" "*.txt text\n"; p.commit) (p.write "a.txt" (text.replace "\n" "\r\n"))
   unseen p "line ends by a setting" "! grep -q $'\\r' b.txt" (do p.remove ".gitattributes"; p.commit; discard <| p.git #["config", "core.autocrlf", "input"]) (p.write "b.txt" "b\r\n")
     (discard <| p.git #["config", "--unset", "core.autocrlf"])
