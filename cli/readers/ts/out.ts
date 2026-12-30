@@ -52,8 +52,11 @@ export class Out {
   private readonly made = new Set<string>();
   /** From a method to those of its base class and of other classes below that one, which can stand where it is asked for. */
   readonly beside = new Map<string, Set<string>>();
+  /** From a method of a class to those of other classes whose values were put where that class is asked for. */
+  private readonly landed = new Map<string, Set<string>>();
   /** Links to what stands somewhere, of which only the type is known. */
   private readonly byType = new Set<Link>();
+  private readonly puts: { name: string; act: () => void }[] = [];
   /** What to print about such a value, if it is put somewhere. */
   private readonly waits = new Map<string, (() => void)[]>();
 
@@ -93,6 +96,23 @@ export class Out {
     this.waits.set(name, list);
   }
 
+  /** Do this if something is put into a place with this name, also later, and never if nothing is. */
+  whenPut(name: string, act: () => void): void {
+    const { unit } = this;
+    this.puts.push({ name, act: () => { const now = this.unit; this.unit = unit; act(); this.unit = now; } });
+  }
+
+  /** What stands in one place can stand in the next one, so this goes on until nothing is new. */
+  settle(): void {
+    for (let found = true; found;) {
+      found = false;
+      for (const p of this.puts.splice(0)) {
+        if (this.made.has(p.name) || this.waits.has(p.name)) { p.act(); found = true; }
+        else this.puts.push(p);
+      }
+    }
+  }
+
   /** A link is one fact, also if it is seen in two places or by two units. */
   link(rel: Relation, from: string, to: string, at: string, exact = false): void {
     const line = { unit: this.unit, rel, from, to, at };
@@ -129,8 +149,20 @@ export class Out {
     }
   }
 
+  /** A value with the method `other` goes where one with `own` is asked for. */
+  standsBeside(own: string, other: string): void { if (own !== other) setOf(this.landed, own).add(other); }
+
+  /** All that can stand where `own` is asked for: what was put there, and what was put where that is asked for. */
+  private standing(own: string): Set<string> {
+    const all = new Set<string>();
+    const add = (x: string): void => { for (const y of this.landed.get(x) ?? []) if (y !== own && !all.has(y)) { all.add(y); add(y); } };
+    add(own);
+    return all;
+  }
+
   /** Who calls `own.get()` can run `Base.get`, and what is put into `Base.get` can be in `own`. */
   private linkBeside(): void {
+    for (const own of [...this.landed.keys()]) for (const b of this.standing(own)) setOf(this.beside, own).add(b);
     for (const { unit, rel, from, to, at } of [...this.byType]) {
       this.unit = unit;
       for (const b of this.beside.get(to) ?? []) if (b !== from) this.link(rel, from, b, at);
