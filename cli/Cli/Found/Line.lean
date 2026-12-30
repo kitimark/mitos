@@ -1,6 +1,7 @@
 module
 
 public import Cli.Found.Basic
+public import Cli.Asked
 
 public section
 
@@ -45,6 +46,8 @@ inductive Fact where
   /-- In JSON, for the extensions. -/
   | call (json : String)
   | lostCall (to why : String)
+  /-- The reader asked the disk this. With a unit, what it says of the unit rests on it. -/
+  | asked (unit : Option String) (q : Question)
   deriving DecidableEq
 
 /-- The fields of each kind of line. A line with one that its kind does not have could mean two things, and one of them would be lost. -/
@@ -55,6 +58,7 @@ def fields : List (String × List String) := [
   ("list apart", ["apart", "names"]),
   ("list of files", ["unit", "files"]),
   ("program", ["program", "rels", "without"]),
+  ("question", ["unit", "asked", "path", "ends", "name", "run"]),
   ("name", ["unit", "rel", "name", "in", "note", "registered", "file", "of", "first", "last"]),
   ("hole", ["unit", "rel", "hole", "from", "from-among", "to", "among"]),
   ("read", ["unit", "rel", "read", "reader"]),
@@ -88,6 +92,20 @@ private def GroupLine.ofJson (whole : String → String) (g : String) (j : Lean.
   return { name := whole g, of := (Line.get j "of").map whole, under, files := ← list "in", registered := ← Line.yes j "registered", loosely
            names := ← list "names", words := ← list "words" }
 
+/-- What a line says that the reader asked the disk. -/
+private def Question.ofJson (kind : String) (j : Lean.Json) : Except String Question := do
+  Line.only j "question"
+  let list (k : String) : Except String (List String) := return (← j.getObjValAs? (Array String) k).toList
+  match kind with
+  | "file" => return .file (← j.getObjValAs? String "path")
+  | "there" => return .there (← j.getObjValAs? String "path")
+  | "folder" => return .folder (← j.getObjValAs? String "path") (← list "ends")
+  | "beside" => return .beside (← j.getObjValAs? String "path")
+  | "real" => return .real (← j.getObjValAs? String "path")
+  | "variable" => return .variable (← j.getObjValAs? String "name")
+  | "command" => return .command (← list "run") (← j.getObjValAs? String "path" <|> pure ".")
+  | _ => throw s!"nobody can ask for a {kind}: {j.compress}"
+
 /-- One line. `name` is the reader, whose name is in front of each of its groups. -/
 def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except String Fact := do
   let whole (g : String) := s!"{name}: {g}"
@@ -112,6 +130,7 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
     let own ← j.getObjValAs? (Array String) "rels"
     if let some r := own.find? (!rels.contains ·) then throw s!"the program {p} stays in `{r}`, which this reader does not have"
     return .program p own.toList (← j.getObjValAs? (Array String) "without").toList
+  if let some kind := Line.get j "asked" then return .asked (Line.get j "unit") (← Question.ofJson kind j)
   let some unit := Line.get j "unit" | throw s!"a line has no unit: {j.compress}"
   let some rel := Line.get j "rel" | throw s!"a line has no relation: {j.compress}"
   unless rels.contains rel do throw s!"a line has an unknown relation: {j.compress}"

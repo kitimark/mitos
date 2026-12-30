@@ -16,6 +16,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
 | Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
+| Asked | `asked`, and `path`, `ends`, `name` or `run`, and if a unit rests on it `unit` | the reader asked the disk this, [below](#what-a-reader-asks-the-disk) |
 | Lost call | `"call": true`, `hole` (why), and `to`, as the extension asked for it | a call of `to` can be missing here |
 
 A lost call opens each relation of the extensions that asked for `to`, at both ends. Only the extension knows which names it
@@ -221,12 +222,33 @@ A reader without such calls ignores these names, as the one for Lean does.
 
 ## How Mitos runs a reader
 
-An entry in `readers` of [`Cli/Reader.lean`](../Cli/Reader.lean) has the file that turns the reader on, its sources, the command
-that builds it, and commands whose output changes when the result can. It is built once for a user, in `~/.cache/mitos`. Of the
+An entry in `readers` of [`Cli/Reader.lean`](../Cli/Reader.lean) has the file that turns the reader on, its sources, and the command
+that builds it. It is built once for a user, in `~/.cache/mitos`. Of the
 folder that it is built in, only the program `reader` stays, so a build that needs more puts that one folder up. Its output
-is read as JSON once, and then kept under `.git` as a table with the same facts ([`Cli/Found/Kept.lean`](../Cli/Found/Kept.lean)), for exactly the files that it read. A table that was damaged is read again ([`Cli/Sealed.lean`](../Cli/Sealed.lean)). For Go these are also what Git ignores, a submodule, and a folder outside that a `go.mod` or a `go.work`
-names. If a file changes while a reader runs, its output is not kept. A reader changes nothing in the project. It exits with an error if it could
+is read as JSON once. Then it is kept under `.git` as a table with the same facts ([`Cli/Found/Kept.lean`](../Cli/Found/Kept.lean)), until something that the reader
+asked the disk has another answer. A table that was damaged is read again ([`Cli/Sealed.lean`](../Cli/Sealed.lean)). If a file changes while a reader runs, its
+output is not kept. A reader changes nothing in the project. It exits with an error if it could
 not read, and never with half of an output.
+
+### What a reader asks the disk
+
+A reader prints each thing that it asked, and `mitos` asks the same again before it uses what is kept. If every answer is the same, a new run would find the same.
+[`Cli/Asked.lean`](../Cli/Asked.lean) has the proof, also for a reader whose next question depends on the last answer. So a changed README reads nothing again, and what
+counts does not depend on Git: a file behind a link, one that Git ignores and one outside of the repository are questions like any other.
+
+| `asked` | With | The answer |
+|---|---|---|
+| `file` | `path` | its text, or that it cannot be read |
+| `there` | `path` | nothing, a file or a folder. Ask this too where nothing is: a new file there can be the one that an import means |
+| `folder` | `path`, `ends` | its folders, and its files that end with one of these |
+| `beside` | `path` | the files next to it with its name and an ending, such as `web/app.ts` for `web/app` |
+| `real` | `path` | where links lead |
+| `variable` | `name` | a variable of the environment |
+| `command` | `run`, and if needed `path` for its folder | what it prints. A list of files from Git is one |
+
+A path is from the root or a whole one. **A question that is left out makes an old answer possible**, so ask too much and not too little. The one for Go follows the rules by which Go
+looks for packages, since Go does not say what it read. It does not ask for what Go keeps in GOROOT and in its cache of modules, which never changes for one
+version. It misses a header of C outside of the package, and a `go` that is replaced by another one with the same version.
 
 **The one for TypeScript and JavaScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
 installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. The version of the
