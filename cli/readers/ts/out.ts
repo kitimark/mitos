@@ -87,6 +87,16 @@ export class Out {
     return true;
   }
 
+  /** Something stands for a member that has no line of its own so far. `file` is there if the member is of the repository. */
+  stand(name: string, file: string | undefined): void {
+    if (file !== undefined) this.make(name, file);
+    else if (!this.made.has(name)) {
+      this.made.add(name);
+      for (const act of this.waits.get(name) ?? []) act();
+      this.waits.delete(name);
+    }
+  }
+
   /** Do this once the value is put somewhere, and never if it is not. */
   whenMade(name: string, act: () => void): void {
     const { unit } = this;

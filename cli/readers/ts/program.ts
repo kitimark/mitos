@@ -46,7 +46,10 @@ export class Program {
   readonly toRead: { node: ts.Node; name: string }[] = [];
   /** The one that is read now. */
   reading: ts.Node | undefined;
+  /** The names of what runs code when a plain member is read or set: a getter, a setter, and each member of a proxy. */
+  readonly accessors = new Set<string>();
   private readonly holding = new Map<ts.Type, boolean>();
+  private readonly plain = new Map<ts.Type, boolean>();
   /** Whether a parameter is only called, and nothing if that is looked for now. */
   private readonly calledOnly = new Map<ts.ParameterDeclaration, boolean | undefined>();
   private readonly leaving = new Map<ts.Node, Map<ts.Symbol, boolean>>();
@@ -320,6 +323,58 @@ export class Program {
     if (name !== undefined) this.out.whenMade(name, () => { for (const to of values) this.link([name], "can-be", to, node, exact); });
   }
 
+  // ### Plain members and members of a library
+  //
+  // `x.size` runs nothing if `size` is a number, but a getter can stand there. And `list.push()` runs code of the library, unless a class of the
+  // repository replaces `push`. Such a member is only printed if something of the repository stands there.
+
+  /** The name of a member that has none in the reader's lists. */
+  memberSlot(d: ts.Declaration): string {
+    // Who asks for `get` means one of the repository.
+    if (!this.names.isInside(d)) return `${this.names.one(d)}@library`;
+    const word = memberName(ts.getNameOfDeclaration(d)) ?? "member";
+    return this.names.hasOwn(d) ? this.names.one(d) : `${this.names.one(d)}.${word}@${this.names.place(d)}`;
+  }
+
+  /** The code reads, sets or calls this member. */
+  member(from: Owner, s: ts.Symbol | undefined, node: ts.Node): void {
+    for (const d of s?.declarations ?? []) {
+      if (this.isSilent(d, s)) { const name = this.memberSlot(d); this.out.whenMade(name, () => this.link(from, "uses", name, node)); }
+    }
+  }
+
+  /** Whether nothing else says that this member is used. */
+  isSilent(d: ts.Declaration, s: ts.Symbol | undefined): boolean {
+    if (!(ts.isClassElement(d) || ts.isTypeElement(d) || ts.isObjectLiteralElement(d) || ts.isParameter(d))) return false;
+    return this.names.isInside(d) ? s !== undefined && this.accessors.has(s.name) && !this.isCode(d, s) : this.names.module(d.getSourceFile()) === "js";
+  }
+
+  /** `values` can stand for this member. */
+  standsAt(d: ts.Declaration, values: Owner, node: ts.Node): void {
+    const name = this.memberSlot(d);
+    this.out.stand(name, this.names.inside(d.getSourceFile().fileName));
+    // Who calls a method hands over its parameters itself.
+    for (const to of values) { this.link([name], "can-be", to, node, true); if (!ts.isMethodDeclaration(node)) this.out.taken.add(to); }
+  }
+
+  /** The members of a value that are read all at once, as by `{ ...x }`. Only a getter, a setter or a proxy matters. */
+  allMembers(from: Owner, t: ts.Type, node: ts.Node): void {
+    if (!this.accessors.size || !this.hasAccessor(t)) return;
+    for (const s of this.checker.getPropertiesOfType(this.checker.getNonNullableType(t))) {
+      if (!this.accessors.has(s.name)) continue;
+      this.member(from, s, node);
+      for (const d of s.declarations ?? []) if (ts.isAccessor(d) && this.names.isInside(d)) this.use(from, d, node);
+    }
+  }
+
+  /** Whether a getter or the like can stand for a member of this type. */
+  hasAccessor(t: ts.Type): boolean {
+    if (!this.accessors.size) return false;
+    let is = this.plain.get(t);
+    if (is === undefined) this.plain.set(t, (is = this.checker.getPropertiesOfType(t).some((s) => this.accessors.has(s.name) && s.declarations?.some((d) => this.names.isInside(d)))));
+    return is;
+  }
+
   // ### The type of a function
   //
   // `Map<string, () => void>` asks for a function in a place that has no name. So the type has one, for who calls what is there.
@@ -590,6 +645,17 @@ export class Program {
     const x = this.checker.getNonNullableType(t);
     const parts = x.isUnionOrIntersection() ? x.types : [x];
     return parts.every((p) => !isFunctionType(p) && [...p.getCallSignatures(), ...p.getConstructSignatures()].every(({ declaration: d }) => d !== undefined && !this.names.isInside(d)));
+  }
+
+  /** The member of a type that has the name of `s`, also if that is a symbol. */
+  sameMember(t: ts.Type, s: ts.Symbol): ts.Symbol | undefined {
+    return s.name.startsWith("__@") ? this.checker.getPropertiesOfType(t).find((x) => x.escapedName === s.escapedName) : this.checker.getPropertyOfType(t, s.name);
+  }
+
+  /** What a list, a `Set` or the like has in it. */
+  elementOf(t: ts.Type): ts.Type | undefined {
+    const x = this.checker.getNonNullableType(t);
+    return this.checker.getIndexTypeOfType(x, ts.IndexKind.Number) ?? this.typeArguments(x)[0];
   }
 
   /** `Own` of `Promise<Own>`. Only such a type can be asked for them. */

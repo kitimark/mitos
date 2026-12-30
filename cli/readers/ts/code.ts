@@ -27,6 +27,7 @@ export class Code {
   private readonly values: Values;
   private readonly implicit: Implicit;
   private readonly flow: Flow;
+  private readonly factories = new Map<ts.SourceFile, ts.Symbol[]>();
   private readonly checker: ts.TypeChecker;
 
   constructor(private readonly p: Program) {
@@ -119,11 +120,37 @@ export class Code {
     else if (isStore(node)) this.values.assigned(node);
     else if (ts.isJsxAttribute(node)) this.values.attribute(node);
     else if (ts.isJsxElement(node)) this.values.children(node);
+    if (ts.isJsxOpeningLikeElement(node) || ts.isJsxOpeningFragment(node)) this.factory(node, from);
     else if (node.kind === ts.SyntaxKind.ThisKeyword) this.p.capturedThis(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
     this.implicit.read(node, from);
-    if (!only) this.flow.read(node);
+    if (!only) this.flow.read(node, from);
     ts.forEachChild(node, (c) => this.walk(c, only));
+  }
+
+  /** `<View />` calls what makes elements, such as `React.createElement` or `jsx`. That matters if it is code of the repository. */
+  private factory(node: ts.Node, from: Owner): void {
+    const sf = node.getSourceFile();
+    let made = this.factories.get(sf);
+    if (!made) this.factories.set(sf, (made = this.findFactory(sf, node)));
+    for (const s of made) for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.use(from, d, node);
+  }
+
+  private findFactory(sf: ts.SourceFile, node: ts.Node): ts.Symbol[] {
+    const { options } = this.p;
+    const head = sf.text.slice(0, 2000);
+    const source = /@jsxImportSource\s+(\S+)/.exec(head)?.[1] ?? options.jsxImportSource;
+    if (source !== undefined) {
+      const found = ["/jsx-runtime", "/jsx-dev-runtime"].map((x) => this.imports.resolve(sf, source + x)?.resolvedFileName).find((x) => x !== undefined);
+      const file = found === undefined ? undefined : this.p.program.getSourceFile(found);
+      const module = file && this.checker.getSymbolAtLocation(file);
+      return module ? this.checker.getExportsOfModule(module).filter((s) => /^jsx(s|DEV|Attr)?$|^Fragment$/.test(s.name)).map((s) => this.p.behind(s)) : [];
+    }
+    const [root = "", ...rest] = (/@jsx\s+([\w$.]+)/.exec(head)?.[1] ?? options.jsxFactory ?? `${options.reactNamespace ?? "React"}.createElement`).split(".");
+    let s = this.checker.resolveName(root, node, ts.SymbolFlags.Value, false);
+    s = s && this.p.behind(s);
+    for (const x of rest) s = s && this.checker.getPropertyOfType(this.checker.getTypeOfSymbol(s), x);
+    return s ? [this.p.behind(s)] : [];
   }
 
   /** `f: typeof get` has to change with `get`. */
@@ -236,6 +263,7 @@ export class Code {
     const declared = isDeclared(s);
     const calls = this.p.isCalled(node);
     if (s && declared && !this.isImplementation(expression)) this.refer(this.p.behind(s), name, from);
+    if (s && declared) this.p.member(from, s, name);
     // `f.call(x)` calls `f`.
     if (calls && /^(call|apply|bind)$/.test(name.text) && this.p.isCallable(expression)) this.values.called(expression, from);
     if (isAssignment(node.parent) && node.parent.left === node) return; // it is put there, and not taken
@@ -288,7 +316,7 @@ export class Code {
       if (!any || !calls) return;
     } else if (!any && plain) {
       const found = texts.map((x) => this.checker.getPropertyOfType(t, x));
-      for (const s of found) if (s) this.refer(s, node, from);
+      for (const s of found) if (s) { this.refer(s, node, from); this.p.member(from, s, node); }
       if (found.every((s) => s !== undefined)) return;
     }
     // `x[key]`, where `key` is a symbol of its own.
@@ -319,13 +347,13 @@ export class Code {
     const value = ts.isVariableDeclaration(node.parent) ? node.parent.initializer : undefined;
     if (value && this.p.isAny(t) && this.isLibrary(value)) return;
     for (const e of node.elements) {
-      if (e.dotDotDotToken) continue;
+      if (e.dotDotDotToken) { this.p.allMembers(from, t, e); continue; }
       const key = e.propertyName ?? e.name;
       if (ts.isComputedPropertyName(key)) {
         this.computed(key, key.expression, t, this.checker.getTypeAtLocation(e), true, from);
       } else if (ts.isIdentifier(key) || ts.isStringLiteral(key)) {
         const s = this.p.isAny(t) ? undefined : this.checker.getPropertyOfType(t, key.text);
-        if (s) this.refer(this.p.behind(s), key, from);
+        if (s) { this.refer(this.p.behind(s), key, from); this.p.member(from, s, key); }
         else if (this.p.isAny(t)) this.p.unknown(from, { kind: "named", words: [key.text], how: "takes" }, `${this.p.at(key)} takes ${key.text} of a value whose type is any`);
       }
     }
@@ -386,6 +414,9 @@ export class Code {
       register(this.p, node);
       const t = this.checker.getTypeAtLocation(node);
       if (t.aliasSymbol?.name === "Client" && t.aliasTypeArguments?.length === 1) this.p.clients.add(t);
+    }
+    if (ts.isPropertyAccessExpression(f) && /^(emit|dispatchEvent)$/.test(f.name.text) && this.checker.getSymbolAtLocation(f.name)?.declarations?.every((d) => !this.p.names.isInside(d))) {
+      this.p.unknown(from, { kind: "value" }, `${this.p.at(node)} raises an event, and a library kept who listens to it`);
     }
     if (this.p.out.asked) this.asked(node, f, from);
   }
