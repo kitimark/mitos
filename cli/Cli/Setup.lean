@@ -122,7 +122,7 @@ def filesRead (f : Found) : String :=
 def doctorCode (root : String) (onDisk : List String) (reader language without : String) (tool : Tool) (read : Found → String) : IO Bool := do
   let some r := readers.find? (·.name == reader) | return true
   let there ← tool.found root
-  let f ← r.read root (← treeOf root) onDisk []
+  let f ← r.read root onDisk []
   if let some why := f.failed then
     if there then IO.println s!"{language} could not be read, so {tool.stops} cannot answer:\n  ? {why}"
     -- A few files of JavaScript next to a program in Go. Nothing of that program depends on them.

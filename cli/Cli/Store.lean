@@ -40,25 +40,20 @@ private def put (dir : System.FilePath) (name file : String) (bytes : ByteArray)
     IO.FS.rename own (dir / file)
   catch e => IO.eprintln s!"mitos: what {name} read could not be kept, so the next question reads it again: {e}"
 
-/-- Keep what `make` gives for exactly the files that it read. Calls that start together wait for the first one, and take what it kept.
-`load` gives nothing for a file that is damaged, and that is as good as no file. `now` gives the key again: if a file changed while
-it was read, nobody knows which text was read. -/
-def kept {α : Type} (load : ByteArray → Option α) (save : α → ByteArray) (root name : String) (key : UInt64) (now : IO UInt64) (make : IO α) : IO α := do
+/-- Keep what an extension printed for exactly these files. Calls that start together wait for the first one, and take what it kept. `now` gives the key again:
+if a file changed while it was read, nobody knows which text was read. -/
+def keptText (root name : String) (key : UInt64) (now : IO UInt64) (make : IO String) : IO String := do
   let dir ← folderOf root
   let name := name.replace "/" "_"
   let file := s!"{name}-{key}"
   -- Another call can remove the file at any time.
-  let saved : IO (Option α) := try load <$> IO.FS.readBinFile (dir / file) catch _ => pure none
+  let saved : IO (Option String) := try return (Sealed.open? (← IO.FS.readBinFile (dir / file))).bind String.fromUTF8? catch _ => pure none
   if let some x ← saved then return x
   alone dir name do
     if let some x ← saved then return x
     let x ← make
-    unless (← now) == key do return x
-    put dir name file (save x)
+    if (← now) == key then put dir name file (Sealed.close x.toUTF8)
     return x
-
-/-- The same for a text. -/
-def keptText := kept (fun b => (Sealed.open? b).bind String.fromUTF8?) (Sealed.close ·.toUTF8)
 
 /-- The time of this moment, as the disk of `dir` has it. Another clock can say something else. -/
 private def timeAt (dir : System.FilePath) : IO IO.FS.SystemTime := do
@@ -80,16 +75,18 @@ def keptByAnswers (root name : String) (who : UInt64) (make : IO (List Fact)) : 
   if let some x ← saved then return x
   alone dir name do
     if let some x ← saved then return x
-    let first ← try some <$> timeAt dir catch _ => pure none
+    let now : IO (Option IO.FS.SystemTime) := try some <$> timeAt dir catch _ => pure none
+    let first ← now
     let facts ← make
     let asked := unique (facts.filterMap fun | .asked _ q => some q | _ => none)
     -- Only what a unit rests on is needed later.
     let facts := facts.filter fun | .asked none _ => false | _ => true
-    let some first := first | put dir name file .empty; return facts
-    let now ← answers root asked
+    let found ← answers root asked
     -- If something was written while the reader ran, nobody knows which text it read. One that asked nothing would be right for ever.
-    if asked.isEmpty || (← writtenIn root asked first (← timeAt dir)) then return facts
-    put dir name file (Snapshot.save { asked := asked.zip now, facts })
+    let kept ← match first, ← now with
+      | some a, some b => pure <| if asked.isEmpty || (← writtenIn root asked a b) then none else some (Snapshot.save { asked := asked.zip found, facts })
+      | _, _ => pure (some .empty) -- Nothing can be written there, and `put` says so.
+    if let some bytes := kept then put dir name file bytes
     return facts
 
 end Cli

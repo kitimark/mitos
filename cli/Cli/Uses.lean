@@ -158,7 +158,7 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   let some r := readers.find? (·.name == "lean") | return {}
   let onDisk ← files root
   unless onDisk.any (named r) do return { failed := "there is no lean-toolchain" }
-  let read ← r.read root (← treeOf root) onDisk []
+  let read ← r.read root onDisk []
   if read.spans.isEmpty then
     let why := read.holes.find? fun h => h.src == .any && h.dst == .any
     return { failed := (why.map (·.why)).getD "no Lean file is built" }

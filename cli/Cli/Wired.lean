@@ -22,7 +22,8 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
     throw (.userError ("nothing says how this project is wired. Add --use, or write `use = [\"grpc\"]` or a [[wire]] in mitos.toml. Mitos has " ++ wirings))
   let onDisk ← files root
   let rels := (c.wires.map (·.rel)).eraseDups
-  let tree ← treeOf root
+  -- An extension can read every file.
+  let tree ← if c.extensions.isEmpty then pure "" else treeOf root
   let own ← c.extensions.mapM fun d => do
     let w ← extension root tree d
     for r in w.rels do
@@ -36,7 +37,7 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
   let mut read : List Said := []
   for name in c.readers do
     let some r := readers.find? (·.name == name) | throw (.userError s!"no reader is named {name}")
-    if onDisk.any (named r) then read := ⟨r.rels, ← r.read root tree onDisk calls direct⟩ :: read
+    if onDisk.any (named r) then read := ⟨r.rels, ← r.read root onDisk calls direct⟩ :: read
   let given := read.flatMap (·.found.calls)
   let wrote ← own.mapM fun w => do return (w, ← w.read root tree onDisk given (hash (given.map (·.compress))))
   return { config := c, read, wrote, files := onDisk }
