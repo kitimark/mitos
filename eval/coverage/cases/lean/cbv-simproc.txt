@@ -1,0 +1,15 @@
+== A.lean
+import A.B
+theorem start : f 3 = 7 := by cbv
+== A/B.lean
+import Lean
+open Lean Meta Sym.Simp
+opaque f : Nat → Nat
+axiom ax : f 3 = 7
+cbv_simproc target (f 3) := fun _ => return .step (mkNatLit 7) (mkConst ``ax)
+== case
+form: a cbv_simproc
+true: yes
+truth: hand
+cause: lean-simp-no-trace
+note: without target the proof fails, and the finished proof does not name it

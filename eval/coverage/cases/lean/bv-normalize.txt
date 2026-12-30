@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+theorem start (a : BitVec 8) : f a &&& a = a := by bv_decide
+== A/B.lean
+import Std.Tactic.BVDecide
+opaque f : BitVec 8 → BitVec 8
+axiom ax (a : BitVec 8) : f a = a
+@[bv_normalize] theorem target (a : BitVec 8) : f a = a := ax a
+== case
+form: a theorem that bv_decide takes to make a goal simpler
+true: yes

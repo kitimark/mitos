@@ -1,0 +1,17 @@
+== A.lean
+import A.B
+/-- error: Unknown identifier `old_name`
+
+Hint: Perhaps you meant `target` in place of `old_name`:
+  [apply] `target` -/
+#guard_msgs in
+#check old_name
+== A/B.lean
+@[suggest_for old_name] def target : Nat := 1
+== case
+form: suggest_for, which changes the text of an error
+true: yes
+truth: hand
+start: A.lean
+cause: lean-elaborator
+note: without the attribute of target the message is another one, and #guard_msgs fails

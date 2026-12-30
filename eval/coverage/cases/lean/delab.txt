@@ -1,0 +1,17 @@
+== A.lean
+import A.B
+/-- info: 42 : Nat -/
+#guard_msgs in
+#check f 1
+== A/B.lean
+import Lean
+open Lean PrettyPrinter Delaborator
+def f (n : Nat) : Nat := n
+@[delab app.f] def target : Delab := `(42)
+== case
+form: a function that writes a term for #check
+true: yes
+truth: hand
+start: A.lean
+cause: lean-elaborator
+note: without target the message is another one, and #guard_msgs fails
