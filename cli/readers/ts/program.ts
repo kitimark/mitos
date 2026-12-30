@@ -55,6 +55,10 @@ export class Program {
   constructor(readonly out: Out, readonly names: Names, readonly program: ts.Program, readonly repository: Repository) {
     this.checker = program.getTypeChecker();
     this.options = program.getCompilerOptions();
+    names.holds = (m) => {
+      const t = this.checker.getTypeAtLocation(m);
+      return !this.isAny(t) && this.callable(t);
+    };
   }
 
   // ### Lines
