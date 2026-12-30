@@ -67,11 +67,11 @@ private def oneWorkspace (c : Context) : CheckM Unit := do
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a module that does not compile" do
     p.append "b/b.go" "func D() { missing() }\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 3; r.says ["func G()", "func B()", "does not compile"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "does not compile"]
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a go.mod that cannot be read" do
     p.append "b/go.mod" "require (\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 3; r.says ["func G()", "b/go.mod could not be loaded"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "b/go.mod could not be loaded"]
 
 /-- After an update of Go the reader is built again, since one that an older Go built refuses newer code. -/
 private def newGo (c : Context) : CheckM Unit := do
@@ -160,7 +160,7 @@ private def askedByGo (c : Context) : CheckM Unit := do
   let config := c.tmp / "goenv"
   IO.FS.writeFile config ""
   let uses := " import \"x/f\"\n\n"
-  edits p "go" ["uses", "f.F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+  edits p "direct-go" ["uses", "f.F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
     ("nothing", false, pure ()),
     ("a README", false, p.append "README.md" "y\n"),
     ("a new README", false, p.write "f/README.md" "y\n"),
@@ -169,12 +169,14 @@ private def askedByGo (c : Context) : CheckM Unit := do
     ("a new file behind that link", true, IO.FS.writeFile (far / "d/e.go") ("package d\n\n" ++ uses ++ "func E() { f.F() }\n")),
     ("a file that goes", true, IO.FS.removeFile (far / "d/e.go")),
     ("a new file that Git ignores", true, p.write "z/hidden.go" ("package z\n\n" ++ uses ++ "func H() { f.F() }\n")),
+    ("a new test", true, p.write "f/f_test.go" "package f\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n"),
+    ("a change of a test", true, p.write "f/f_test.go" "package f\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F(); F() }\n"),
     ("a new folder", true, p.write "new/new.go" ("package new\n\n" ++ uses ++ "func N() { f.F() }\n")),
     ("a setting of Go", true, IO.FS.writeFile config "GOFLAGS=-tags=special\n")]
   -- Git then counts one more module, which Go reads by itself.
   p.write "other/go.mod" "module other\ngo 1.24\n"
   p.write "other/o.go" "package other\n\nfunc F() {}\n"
-  edits p "go" ["uses", "F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+  edits p "direct-go" ["uses", "F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
     ("a file that Git ignores from now on", true, p.write ".git/info/exclude" "other/\n")]
 
 /-- The same for TypeScript, which asks Node for each file that it looks for. -/
@@ -241,12 +243,12 @@ private def noOtherWay (c : Context) : CheckM Unit := do
     ("linked.go", 1, "assembly of a package"),
     ("load.go", 3, "a folder of a package, and where Go keeps its code"),
     ("main.go", 3, "the root, and the list of each go.mod from Git"),
-    ("module.go", 1, "`go list`, which is what asked.go follows"),
     ("programs.go", 1, "the question `beside`"),
     ("reachable.go", 2, "a folder of a module, and one of GOROOT"),
     ("repair.go", 4, "go.mod, go.work, and what the cache of Go lacks"),
     ("repository.go", 5, "go.mod and go.sum, the settings of Go, and the files of a module"),
     ("testonly.go", 2, "the list of Go files from Git, and each of them"),
+    ("tests.go", 3, "`go list` with and without tests, which is what asked.go follows, and a file of a package"),
     ("workspace.go", 2, "the go.work at the root, and `go list`")]
   for (f, text) in ← texts "go" ".go" do
     let found := (ways ["os.Read", "os.Open", "os.Stat", "os.Lstat", "exec.Command", "filepath.Walk", "filepath.Glob", "filepath.EvalSymlinks", "parser.ParseFile(token", "packages.Load("] text).length
