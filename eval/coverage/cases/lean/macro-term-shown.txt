@@ -1,0 +1,13 @@
+== A.lean
+import A.B
+theorem start : 1 + 2 = 3 := by check; rfl
+== A/B.lean
+def target := 3
+syntax "check" : tactic
+macro_rules
+  | `(tactic| check) => `(tactic| change _ = target)
+== case
+form: macro_rules of a tactic, apart from its syntax
+true: yes
+truth: hand
+note: without target the file does not compile. The finished proof does not name it
