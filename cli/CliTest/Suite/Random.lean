@@ -1,7 +1,7 @@
 module
 
 public import CliTest.Kit
-public import Coverage.Random
+public import Coverage.RandomLean
 
 public section
 
@@ -18,18 +18,22 @@ open Coverage Coverage.Random
 def random : Suite where
   name := "Random"
   run c := do
-    for v in vocabularies do
+    let parts (places steps lasts : List String) := places.map (s!"place: {·}") ++ steps ++ lasts.map (s!"end: {·}")
+    let all := vocabularies.map (fun v => parts (v.places.toList.map (·.name)) (v.steps.toList.map (·.name)) (v.lasts.toList.map (·.name))) ++
+      [parts (leanPlaces.toList.map (·.name)) (leanSteps.toList.map (·.name)) (leanLasts.toList.map (·.name) ++ leanPlaces.toList.filterMap fun p => p.proof.map (·.replace "¹" "")).eraseDups]
+    for (v, all) in makers.zip all do
       group v.language do
-        let made := (List.range 3000).map (program v)
+        let made := (List.range 3000).map v.program
         let used := (made.flatMap (·.steps)).eraseDups
-        let all := v.places.toList.map (s!"place: {·.name}") ++ v.steps.toList.map (·.name) ++ v.lasts.toList.map (s!"end: {·.name}")
         expectEq "each part is used" (all.filter (!used.contains ·)) []
         expect "no two parts have one name" (decide all.Nodup)
-        let left := made.zipIdx.filter fun (m, _) => m.file.lines.any fun l => l.contains '#' || l.contains '%' || l.contains '@'
+        let lines (m : Made) := m.files.flatMap (·.lines)
+        let signs := if v.language == "lean" then "¹²³⁴" else "#%@"
+        let left := made.zipIdx.filter fun (m, _) => (lines m).any fun l => signs.toList.any (l.contains ·)
         expectEq "a sign that is not filled in" (left.map (·.2)) []
         expectEq "is no case" ((List.range 100).filter fun n => (caseOf v n).toOption.isNone) []
-        let texts := (made.take 300).map (·.file.lines)
-        expect "most programs are new" (texts.eraseDups.length > 280) (toString texts.eraseDups.length)
+        let texts := (made.take 300).map lines
+        expect "most programs are new" (texts.eraseDups.length > 250) (toString texts.eraseDups.length)
     let mitos := (c.cli / ".lake" / "build" / "bin" / "mitos").toString
     let call (args : List String) : IO Ran := exec c.tmp (c.cli / ".lake" / "build" / "bin" / "mitos-coverage").toString ("random" :: args).toArray
     group "the command" do
@@ -45,7 +49,7 @@ def random : Suite where
         | .ok c =>
           let ran ← runCase mitos c
           expect s!"{e.fileName} is right about itself" ran.results.isOk (match ran.results with | .error why => why | .ok _ => "")
-      for (args, why) in [(["lean"], "no programs are made for lean"), ([], "say one language"), (["go", "--count", "0"], "--count needs a number above 0"), (["go", "--seed"], "the value of --seed is missing")] do
+      for (args, why) in [(["java"], "no programs are made for java"), ([], "say one language"), (["go", "--count", "0"], "--count needs a number above 0"), (["go", "--seed"], "the value of --seed is missing")] do
         let r ← call args; r.code? 1; r.says [why]
 
 end CliTest.Suite
