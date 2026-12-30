@@ -3,7 +3,7 @@ import path from "node:path";
 import ts from "typescript";
 import type { End, Relation, Unknown } from "./lines.js";
 import { hasCode } from "./flow.js";
-import { bare, isAssignment, isBody, isFunctionValue, memberName, whole, type Body, type Names } from "./names.js";
+import { bare, isAssignment, isBody, isFunctionValue, isStore, memberName, whole, type Body, type Names } from "./names.js";
 import type { Out } from "./out.js";
 
 /** The repository, as far as each program needs it. */
@@ -425,7 +425,7 @@ export class Program {
       if (ts.isShorthandPropertyAssignment(n) && n.name.text === text) plain = false;
       if (ts.isIdentifier(n) && n.text === text && n !== d.name && this.checker.getSymbolAtLocation(n) === s) {
         const p = whole(n).parent;
-        if (isAssignment(p) && bare(p.left) === n) all.push(p.right);
+        if (isStore(p) && bare(p.left) === n) all.push(p.right);
         else if (ts.isArrayLiteralExpression(p) || ts.isPropertyAssignment(p) || ts.isSpreadElement(p) || ts.isForOfStatement(p) || ts.isForInStatement(p) || (ts.isBinaryExpression(p) && bare(p.left) === n)) plain = false;
       }
       ts.forEachChild(n, visit);

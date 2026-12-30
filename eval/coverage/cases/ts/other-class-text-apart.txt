@@ -1,0 +1,14 @@
+== a.ts
+class A { toString() { target(); return ""; } }
+
+class B { toString() { return ""; } }
+
+function target() { console.log("H"); }
+
+function start(b: B) { return `${b}`; }
+
+start(new B());
+export const other = `${new A()}`;
+== case
+form: a text of a value of another class
+true: no
