@@ -23,6 +23,8 @@ structure Code where
   /-- Lines with the name as a word, in the files that open the answer. `none` if there is no such file. They are kept
   apart from `files`, because such a file can have other lines than the one that was read. -/
   text : Option (List (Place × String)) := none
+  /-- The lines with the name as a word, in the files of the places where a link can be missing. -/
+  spelled : Std.HashMap String (Std.HashSet Nat) := {}
 
 /-- The name that this one is written inside of: a field, a constructor, or a function after `where`. -/
 private def Code.outer (c : Code) (name : String) : Option String := do
@@ -161,6 +163,33 @@ def Code.found (c : Code) (root : String) (words : List String) (files : List St
       if mentions f words code && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then
         out := out.push (⟨f, i⟩, short l)
   return { c with text := if any then some out.toList else none }
+
+/-- The place that a reason starts with, as in `a.ts:4 calls f`. -/
+def placeOf (why : String) : Place := .of ((why.splitOn " ").headD "")
+
+#guard placeOf "a/b.ts:4 calls f" == ⟨"a/b.ts", 4⟩ && placeOf "a.go has the word F" == ⟨"a.go", 0⟩
+
+/-- Where these words are, for the order of the reasons. -/
+def Code.spell (c : Code) (root : String) (words reasons : List String) : IO Code := do
+  let mut out := ∅
+  for f in unique (reasons.map (placeOf · |>.path)) do
+    if !f.contains '.' then continue
+    let some t ← text? root f | continue
+    -- Most files have none of them.
+    unless words.any fun x => (t.splitOn x).length > 1 do continue
+    out := out.insert f (.ofList (((t.splitOn "\n").zipIdx 1).filterMap fun (l, i) => if mentions f words l then some i else none))
+  return { c with spelled := out }
+
+/-- How far a reason is from the name that was asked for: it says the word, its line has it, its file has it, or none of these. A question can have 1,300
+reasons of which 35 say the word, and an answer shows five. -/
+def Code.far (c : Code) (words : List String) (why : String) : Nat :=
+  let p := placeOf why
+  if words.any (hasWord · why) then 0 else match c.spelled[p.path]? with
+    | some ls => if ls.contains p.line then 1 else if ls.isEmpty then 3 else 2
+    | none => 3
+
+#guard let c : Code := { spelled := .ofList [("a.ts", .ofList [4]), ("b.ts", ∅)] }
+  ["b.ts:1 calls x", "a.ts:9 calls x", "a.ts:4 calls x", "z.ts:1 takes f of a value", "z.ts:1 calls x"].map (c.far ["f"]) == [3, 2, 1, 0, 3]
 
 /-- Read what the answer to one question needs. -/
 def Wired.code (w : Wired) (root : String) (a : Walked) : IO Code := do
