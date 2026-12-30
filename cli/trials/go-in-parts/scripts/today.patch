@@ -1,0 +1,31 @@
+--- a/handover.go
++++ b/handover.go
+@@ -134,12 +134,13 @@
+ 		return all
+ 	}
+ 	type question struct {
+-		it *types.Interface
+-		m  *types.Func
++		it  *types.Interface
++		m   *types.Func
++		own bool
+ 	}
+ 	asked := map[question][]*types.Func{}
+ 	for _, h := range l.interfaces {
+-		q := question{h.it, h.m}
++		q := question{h.it, h.m, h.own}
+ 		ms, ok := asked[q]
+ 		if !ok {
+ 			ms = callable(h.it, h.m, h.own, map[*types.Func]bool{})
+--- a/main.go
++++ b/main.go
+@@ -82,6 +82,9 @@
+ 	tests := repo.testOnly()
+ 	for _, m := range mods {
+ 		dir := path.Dir(m)
++		if only := os.Getenv("ONLYMOD"); only != "" && only != dir {
++			continue
++		}
+ 		r := &reader{root: root, deps: deps, folders: folders, wants: os.Args[2:], unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+ 			out: map[link]int{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
+ 			lits: map[ast.Node]literal{}, kept: map[ast.Node]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, general: general, tests: tests, sent: map[ast.Node][]line{}}

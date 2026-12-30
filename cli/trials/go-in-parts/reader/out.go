@@ -1,0 +1,139 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"go/token"
+	"maps"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+var relations = []string{"uses", "can-be", "takes", "sends", "serves"}
+
+// line is what `mitos` reads: a link, a hole, a group of names or "I read all of this relation".
+type line struct {
+	Unit   string `json:"unit,omitempty"`
+	Rel    string `json:"rel,omitempty"`
+	Reader string `json:"reader,omitempty"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
+	At     string `json:"at,omitempty"`
+	Hole   string `json:"hole,omitempty"`
+	Name   string `json:"name,omitempty"` // it has been read, also if it uses nothing
+	Read   bool   `json:"read,omitempty"`
+	Call   bool   `json:"call,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Args   []arg  `json:"args,omitempty"`
+	// The ends of a hole that are a group, and a group. See `readers/README.md`.
+	FromAmong string   `json:"from-among,omitempty"`
+	Among     string   `json:"among,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Under     []string `json:"under,omitempty"`
+	Words     []string `json:"words,omitzero"` // an empty one has nobody
+}
+
+// storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.
+const storable = "functions that are kept as values"
+
+// arg is a constant text, the name of a function or a variable, or neither.
+type arg struct {
+	Text *string `json:"text,omitempty"`
+	Name string  `json:"name,omitempty"`
+}
+
+type link struct{ rel, from, to, hole, name, fromAmong, among, group string }
+
+func (l line) key() link {
+	return link{l.Rel, l.From, l.To, l.Hole, l.Name, l.FromAmong, l.Among, l.Group}
+}
+
+func (r *reader) emit(l line) {
+	if l.Group == "" {
+		l.Unit = r.unit
+	}
+	key := l.key()
+	if i, ok := r.out[key]; !ok {
+		r.out[key] = len(r.lines)
+		r.lines = append(r.lines, l)
+	} else if l.At != "" && comparePlaces(l.At, r.lines[i].At) < 0 {
+		r.lines[i].At = l.At
+	}
+}
+
+// comparePlaces is by file and line, and one that is not known comes last.
+func comparePlaces(a, b string) int {
+	i, j := strings.LastIndexByte(a, ':'), strings.LastIndexByte(b, ':')
+	if i < 0 || j < 0 {
+		return cmp.Compare(j, i)
+	}
+	return cmp.Or(strings.Compare(a[:i], b[:j]), cmp.Compare(len(a)-i, len(b)-j), strings.Compare(a[i:], b[j:]))
+}
+
+// before says that a place comes before another one, by the name of its file. What is read first changes from run to run.
+func (r *reader) before(a, b token.Pos) bool {
+	if !a.IsValid() || !b.IsValid() {
+		return a.IsValid()
+	}
+	if f, g := r.fset.File(a), r.fset.File(b); f != g {
+		return f.Name() < g.Name()
+	}
+	return a < b
+}
+
+func (r *reader) at(p token.Pos) string {
+	at := r.fset.PositionFor(p, false)
+	file := at.Filename
+	if rel, err := filepath.Rel(r.root, file); err == nil && !strings.HasPrefix(rel, "..") {
+		file = filepath.ToSlash(rel)
+	} else if _, after, ok := strings.Cut(filepath.ToSlash(file), "/pkg/mod/"); ok {
+		file = after
+	}
+	return fmt.Sprintf("%s:%d", file, at.Line)
+}
+
+func (r *reader) hole(rel, from, to, why string) {
+	r.emit(line{Rel: rel, From: from, To: to, Hole: why})
+}
+
+// group prints a set of names: those in one of the folders `under`, whose last part is in words. Without one of the
+// two, that does not matter. Without both it is every name, and the end of the hole stays open.
+func (r *reader) group(name string, under []string, words set) string {
+	if under == nil && words == nil {
+		return ""
+	}
+	l := line{Group: name}
+	if words != nil {
+		l.Words = slices.AppendSeq([]string{}, maps.Keys(words))
+		slices.Sort(l.Words)
+	}
+	slices.Sort(under)
+	has := set{}
+	for _, u := range slices.Compact(under) {
+		// The folder above has it already.
+		in := false
+		for d := path.Dir(u); d != "." && d != "/"; d = path.Dir(d) {
+			in = in || has[d]
+		}
+		if !in {
+			has[u] = true
+			l.Under = append(l.Under, u)
+		}
+	}
+	r.emit(l)
+	return name
+}
+
+// operation is one that code names, or only the last part of its name, or nothing.
+type operation struct{ name, last string }
+
+// end is the end of a hole at an operation.
+func (r *reader) end(o operation) string {
+	if o.last == "" {
+		return ""
+	}
+	return r.group("operations named "+o.last+" in "+r.unit, nil, set{o.last: true})
+}

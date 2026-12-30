@@ -1,0 +1,13 @@
+name = "fmt"
+defaultTargets = ["loader"]
+[leanOptions]
+autoImplicit = false
+[[require]]
+name = "mitos-cli"
+path = "../../../.."
+[[lean_lib]]
+name = "Fmt"
+[[lean_exe]]
+name = "loader"
+root = "Loader"
+moreLinkArgs = ["sq.o", "libsqlite3.so.0", "-Wl,--allow-shlib-undefined"]

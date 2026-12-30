@@ -1,0 +1,4 @@
+node_modules/
+.lake/
+*.o
+libsqlite3.so.0
