@@ -31,6 +31,9 @@ not the newest. `cli/install.sh` builds the program from a checkout, in seconds 
 program itself runs without Lean, but `checks` needs the Lean of your project, and `ask --use grpc` needs Go, and Node with
 npm if there is a `tsconfig.json`.
 
+The main branch is `origin/HEAD`, or else `main` or `master`, of `origin` first. If there is none of them, `checks` and `run` end with an error and
+ask for `--base <branch>`.
+
 An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
 drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos-setup/SKILL.md) explains the rest, and
 [Mitos's own table](../mitos.toml) is an example.
