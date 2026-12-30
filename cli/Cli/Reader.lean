@@ -115,6 +115,7 @@ def readers : List Reader := [
       ("Links.lean", include_str ".." / "readers" / "lean" / "Links.lean"),
       ("Quiet.lean", include_str ".." / "readers" / "lean" / "Quiet.lean"),
       ("Runs.lean", include_str ".." / "readers" / "lean" / "Runs.lean"),
+      ("Settings.lean", include_str ".." / "readers" / "lean" / "Settings.lean"),
       ("Copies.lean", include_str ".." / "readers" / "lean" / "Copies.lean"),
       ("Unfolded.lean", include_str ".." / "readers" / "lean" / "Unfolded.lean"),
       ("Ran.lean", include_str ".." / "readers" / "lean" / "Ran.lean"),
@@ -123,7 +124,7 @@ def readers : List Reader := [
     env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name '*.lean' -not -path '*/.lake/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
     -- Each file after the ones that it imports.
     build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Quiet Cli/Registered/Runs Text Commands Entries Built Packages Imports Project Patterns Acts " ++
-      "Acting Unfolds Names Usages Links Quiet Runs Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
+      "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
   -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"

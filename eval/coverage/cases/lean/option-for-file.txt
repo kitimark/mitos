@@ -1,0 +1,14 @@
+== A.lean
+import A.B
+set_option target true
+def start : Nat := by pick
+== A/B.lean
+import Lean
+register_option target : Bool := { defValue := false }
+elab "pick" : tactic => do
+  if (← Lean.getBoolOption `target) then Lean.Elab.Tactic.evalTactic (← `(tactic| exact 3)) else throwError "no"
+== case
+form: an option of the project that is set for the rest of a file
+true: yes
+truth: hand
+note: with another name for the option the file does not compile. The compiled file does not keep it

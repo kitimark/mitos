@@ -60,16 +60,45 @@ def Project.runners (p : Project) (parsers : Std.HashMap Name (List String)) : A
 def Runner.fits (r : Runner) (text : String) (words : Std.HashSet String) : Bool :=
   r.tokens.all fun t => if t.all isIdRest then words.contains t else has text t
 
+/-- Whether a file can have used a syntax of the project: one of its own, or one of a file of which Lean says that something was used. Lean keeps the
+module of each syntax in a file, and an older Lean says nothing. -/
+def Project.usedIn (p : Project) (u : File) : Name → Bool :=
+  let took := (tookFrom u.r.mod).map fun ms => ms.foldl (init := (∅ : Std.HashSet String)) fun s m => s.insert (toString m)
+  fun n => (p.homes.getD n #[]).any fun i => i == u.i || u.below.contains i && took.all fun t => ((p.nodes[i]?).bind (·.2.2.1)).any fun m => t.contains (toString m)
+
 /-- The lines of a declaration without its comments. -/
 def File.codeOf (u : File) (code : Array String) (n : Name) : String :=
   match u.spans[n]? with
   | some d => "\n".intercalate (code.extract (d.range.pos.line - 1) d.range.endPos.line).toList
   | none => ""
 
-/-- For each elaborator and macro, the ones that it can run and that compute with something of the project. It can write a syntax too. -/
-def Project.running (p : Project) (runners : Array Runner) : Std.HashMap Name (List Name) := Id.run do
+/-- What the elaborators and macros of a project can do. -/
+structure Running where
+  /-- For each of them, the ones that it can run, itself included. It can write a syntax too. -/
+  runs : Std.HashMap Name (List Name) := {}
+  /-- Those that compute with something of the project. -/
+  computes : Std.HashSet Name := {}
+  /-- Those that look a declaration up by a name that they get. -/
+  looks : Std.HashSet Name := {}
+  /-- Those that read what the project keeps in an extension of its own. -/
+  recalls : Std.HashSet Name := {}
+
+/-- What Lean has to get to a declaration by its name. -/
+def lookups : List String := ["getConstInfo", "getConstVal", "getAsyncConstInfo", "getUnfoldEqnFor?", "getEqnsFor?", "evalConst", "evalConstCheck", "evalDecl", "evalExpr", "find?", "findAsync?",
+  "findConstVal?", "contains", "mkConstWithFreshMVarLevels", "mkConstWithLevelParams", "realizeGlobalConst", "realizeGlobalConstNoOverload", "resolveGlobalConst", "resolveGlobalConstNoOverload",
+  "realizeGlobalConstNoOverloadCore", "resolveGlobalConstNoOverloadCore", "realizeGlobalConstNoOverloadWithInfo", "realizeGlobalConstWithInfos"]
+
+def isLookup (n : Name) : Bool :=
+  lookups.contains ((n.components.getLast?.map toString).getD "") && [`Lean, `Lean.Meta, `Lean.Environment, `Lean.Elab, `Lean.Core, `Lean.Elab.Term, `Lean.Elab.Command].contains n.getPrefix
+
+def isExtension (type : Expr) : Bool := type.getAppFn.constName?.any fun n => let s := (n.components.getLast?.map toString).getD ""; ["Extension", "Attribute", "Ext"].any fun e => s.endsWith e
+
+def Project.running (p : Project) (runners : Array Runner) : Running := Id.run do
   let mut texts : Std.HashMap Name (String × Std.HashSet String) := {}
   let mut computes : Std.HashSet Name := {}
+  let mut uses : Std.HashMap Name (List Name) := {}
+  let mut looks : Std.HashSet Name := {}
+  let mut extensions : Std.HashSet Name := {}
   let all := Std.HashSet.ofList (runners.toList.map (·.name))
   for (r, i) in p.reads.zipIdx do
     let u := p.file r i
@@ -79,36 +108,72 @@ def Project.running (p : Project) (runners : Array Runner) : Std.HashMap Name (L
       texts := texts.insert n (t, .ofList (wordsOf t))
     for c in r.mod.constants do
       let n := p.known.owner c.name
-      if all.contains n && (p.usesOf c).any fun (_, d) => p.own.contains d && p.known.owner d != n then computes := computes.insert n
-  let next := texts.map fun _ (t, ws) => (runners.toList.filter (·.fits t ws)).map (·.name)
-  let mut out := {}
-  for n in all do
+      if isExtension c.type then extensions := extensions.insert n
+      if c matches .thmInfo _ then continue
+      let ds := (((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]).toList
+      if ds.any isLookup then looks := looks.insert n
+      let ds := ((ds.filter p.own.contains).map p.known.owner).filter (· != n)
+      unless ds.isEmpty do
+        uses := uses.insert n (ds ++ uses.getD n [])
+        if all.contains n then computes := computes.insert n
+  let reach (next : Name → List Name) (n : Name) : Std.HashSet Name := Id.run do
     let mut seen := (∅ : Std.HashSet Name).insert n
     let mut todo := [n]
     while !todo.isEmpty do
       let m :: rest := todo | break
       todo := rest
-      for x in next.getD m [] do
+      for x in next m do
         unless seen.contains x do
           seen := seen.insert x
           todo := x :: todo
-    out := out.insert n (seen.toList.filter computes.contains)
+    return seen
+  let next := texts.map fun _ (t, ws) => (runners.toList.filter (·.fits t ws)).map (·.name)
+  let mut out : Running := { computes }
+  for n in all do
+    out := { out with runs := out.runs.insert n (reach (next.getD · []) n).toList }
+    let inside := reach (uses.getD · []) n
+    if inside.any looks.contains then out := { out with looks := out.looks.insert n }
+    if inside.any extensions.contains then out := { out with recalls := out.recalls.insert n }
   return out
 
-def Project.sayRan (p : Project) (runners : Array Runner) (running : Std.HashMap Name (List Name)) (u : File) : IO Unit := do
-  let can := runners.filter fun r => !(running.getD r.name []).isEmpty && (p.homes.getD r.name #[]).any u.below.contains
+/-- An elaborator of the project ran in a declaration, and Lean does not say with what: what it computes with, what the declaration writes if it looks
+something up by a name, and what a command of the project can have kept if it reads an extension of the project. -/
+def Project.sayRan (p : Project) (a : Registered.Acts) (runners : Array Runner) (running : Running) (u : File) : IO Unit := do
+  let isOne (n : Name) : Bool := running.computes.contains n || running.looks.contains n || running.recalls.contains n
+  let used := p.usedIn u
+  let can := runners.filter fun r => ((running.runs.getD r.name []).any isOne) && (p.homes.getD r.name #[]).any u.below.contains &&
+    -- The syntax can be one of a library.
+    (!p.own.contains r.syntax_ || used r.syntax_)
   if can.isEmpty then return
   let code := (u.r.code.splitOn "\n").toArray
+  let kept ← IO.mkRef false
+  let here (n : Name) : Bool := (p.homes.getD n #[]).any u.below.contains
+  let hole (d : Name) (g why : String) : IO Unit := do
+    for rel in ["states", "computes", "proves"] do say [("rel", rel), ("from", p.shown u d), ("among", g), ("hole", s!"{p.shown u d} can run an elaborator or a macro of the project, and Lean does not say {why}")]
   for d in u.named do
     unless u.spans.contains d do continue
     let text := u.codeOf code d
     let words := Std.HashSet.ofList (wordsOf text)
-    let ran := (Std.HashSet.ofList ((can.toList.filter (·.fits text words)).flatMap fun r => running.getD r.name [])).toList.filter (· != d)
-    unless ran.isEmpty do
+    let ran := (Std.HashSet.ofList ((can.toList.filter (·.fits text words)).flatMap fun r => running.runs.getD r.name [])).toList.filter (· != d)
+    let with_ := ran.filter running.computes.contains
+    unless with_.isEmpty do
       let g := s!"run in {p.shown u d}"
-      say [("group", g), ("names", .arr (ran.map fun n => (p.shown u n : Json)).toArray)]
-      for rel in ["states", "computes", "proves"] do
-        say [("rel", rel), ("from", p.shown u d), ("among", g), ("hole", s!"{p.shown u d} can run an elaborator or a macro of the project, and Lean does not say what that computed with")]
+      say [("group", g), ("names", .arr (with_.map fun n => (p.shown u n : Json)).toArray)]
+      hole d g "what that computed with"
+    if ran.any running.looks.contains then
+      -- A name can stand in a text too.
+      let words := Std.HashSet.ofList ((text.split fun c => !isIdRest c).toList.map (·.copy))
+      let names := (words.toList.flatMap fun w => p.byLast.getD w []).filter fun n => n != d && here n
+      unless names.isEmpty do
+        let g := s!"written in {p.shown u d}"
+        say [("group", g), ("names", .arr (names.map fun n => (p.shown u n : Json)).toArray)]
+        hole d g "which name that looked up"
+    if ran.any running.recalls.contains then
+      let g := s!"registered for {u.r.path}"
+      unless ← kept.get do
+        kept.set true
+        say [("group", g), ("names", .arr ((a.always.filter here).map fun n => (p.shown u n : Json)).toArray)]
+      hole d g "what that found in an extension"
 
 /-! ## A syntax of the project that a declaration is written with
 
@@ -158,7 +223,7 @@ def quotedNames (value : Expr) : List Name := Id.run do
 
 /-- A declaration `names` each syntax that it is written with, a syntax `runs` its macros, and a macro `names` what it writes. A macro that computes
 is left to `sayRan`, because nobody sees what it computed. -/
-def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) (runners : Array Runner) (running : Std.HashMap Name (List Name)) (u : File)
+def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) (runners : Array Runner) (running : Running) (u : File)
     (seen : Std.HashSet (Name × Name)) : IO Unit := do
   let said ← IO.mkRef seen
   let link (rel : String) (n d : Name) (line : Option Nat) : IO Unit := do
@@ -169,12 +234,11 @@ def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) 
   for c in u.r.mod.constants do
     if let some v := c.value? then for d in quotedNames v do link "names" c.name d none
   for r in runners do
-    if parsers.contains r.syntax_ && (p.homes.getD r.syntax_ #[]).contains u.i && !(running.getD r.name []).contains r.name then link "runs" r.syntax_ r.name none
+    if parsers.contains r.syntax_ && (p.homes.getD r.syntax_ #[]).contains u.i && !running.computes.contains r.name then link "runs" r.syntax_ r.name none
   let ofLean := Std.HashSet.ofList (tokensOfLeanText.splitOn "\n")
-  let took := (tookFrom u.r.mod).map fun ms => ms.foldl (init := (∅ : Std.HashSet String)) fun s m => s.insert (toString m)
+  let used := p.usedIn u
   let can := parsers.toList.filterMap fun (n, ts) =>
-    let isNear := (p.homes.getD n #[]).any fun i => i == u.i || u.below.contains i && took.all fun t => ((p.nodes[i]?).bind (·.2.2.1)).any fun m => t.contains (toString m)
-    if isNear && !ts.isEmpty then some (n, ts, ts.any (!ofLean.contains ·)) else none
+    if used n && !ts.isEmpty then some (n, ts, ts.any (!ofLean.contains ·)) else none
   if can.isEmpty then return
   let others := (parsers.toList.flatMap (·.2) ++ ofLean.toList).filter fun t => !t.all isIdRest
   let can := can.map fun (n, ts, sure) => (n, sure, ts.map fun t => (t, others.filter fun l => l != t && has l t))
