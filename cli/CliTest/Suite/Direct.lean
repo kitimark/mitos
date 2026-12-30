@@ -319,9 +319,11 @@ private def tsCases (c : Context) : CheckM Unit := do
     p.write "web/src/b/use.ts" "import type { Shape } from \"../a/shape\";\nexport function total(s: Shape) { return s.area(1); }\n"
     p.write "web/src/c/circle.ts" "import type { Shape } from \"../a/shape\";\nexport class Circle implements Shape { area(n: number) { return n * 3; } }\nexport const big = () => new Circle().area(2);\n"
     let j ← p.answer 0 ["uses", "Square.area"]
-    expectEq "who calls one of them" (← users j) ["web/src/b/use.total", "web/src/c/circle.big"]
+    expectEq "who calls one of them" (← users j) ["web/src/b/use.total"]
+    -- `big` only calls the other class. It has to change with this one.
+    expectEq "with the same signature" (← users (← p.answer 0 ["uses", "Square.area", "--signature"])) ["web/src/b/use.total", "web/src/c/circle.big"]
     expectEq "a folder" (← users (← p.answer 0 ["uses", "Square.area", "--in", "web/src/b"])) ["web/src/b/use.total"]
-    expectEq "a file" (← users (← p.answer 0 ["uses", "Square.area", "--in", "web/src/c/circle.ts"])) ["web/src/c/circle.big"]
+    expectEq "a file" (← users (← p.answer 0 ["uses", "Square.area", "--signature", "--in", "web/src/c/circle.ts"])) ["web/src/c/circle.big"]
     p.append "web/src/c/circle.ts" "export function odd(x: any) { return x.area(1); }\n"
     discard <| p.answer 0 ["uses", "Square.area", "--in", "web/src/b"]
     openFor (← p.answer 3 ["uses", "Square.area", "--in", "web/src/c"]) "calls area of a value whose type is any"
