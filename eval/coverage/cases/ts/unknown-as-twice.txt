@@ -1,0 +1,16 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+function a<T>(x: unknown): T { return x as T }
+function b<T>(x: unknown): T { return a<T>(x) }
+let u: unknown
+function setup() { u = { f: target } }
+function start() { b<{ f: F }>(u).f() }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: a generic function that gives back an unknown as `T`, through another one
+true: yes

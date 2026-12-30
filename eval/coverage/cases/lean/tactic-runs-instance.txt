@@ -1,0 +1,45 @@
+== A/S.lean
+import Lean
+def target : Nat := 7
+def other : Nat := 5
+== A/G.lean
+import A.T
+import A.S
+instance : Runner := ⟨target⟩
+== A.lean
+import A.G
+theorem start : kd = 5 := by goinst
+== A/H.lean
+import A.S
+@[irreducible] def kb : Nat := 7
+simproc sb (kb) := fun _ => return .done { expr := Lean.mkNatLit target }
+== A/R.lean
+import A.H
+theorem rest : kb = 7 := by simp
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+[[lean_lib]]
+name = "A"
+globs = ["A.*"]
+== A/T.lean
+import Lean
+open Lean Meta Elab Tactic
+initialize mine : TagAttribute ← registerTagAttribute `mine "x"
+def runTag : MetaM Nat := do
+  let env ← getEnv
+  let mut s := 0
+  for m in [0:env.header.moduleNames.size] do
+    for n in mine.ext.getModuleEntries env m do s := s + (← unsafe evalConst Nat n)
+  return s
+@[irreducible] def kd : Nat := 5
+theorem kd5 : kd = 5 := by unfold kd; rfl
+elab "god" : tactic => do if (← runTag) == 7 then evalTactic (← `(tactic| exact kd5))
+class Runner where run : Nat
+elab "goinst" : tactic => do
+  let v ← unsafe evalExpr Nat (mkConst ``Nat) (← mkAppOptM ``Runner.run #[← synthInstance (mkConst ``Runner)])
+  if v == 7 then evalTactic (← `(tactic| exact kd5))
+== case
+form: a tactic of the project that finds an instance and runs it
+true: yes
+truth: change
