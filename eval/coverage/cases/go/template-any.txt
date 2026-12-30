@@ -10,4 +10,3 @@ func main() { start() }
 == case
 form: a function gives an any to text/template, and its caller has the type
 true: yes
-note: a hole at each such place opened 97% of the questions about who reaches something in Prometheus, so none is there

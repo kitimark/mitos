@@ -176,8 +176,8 @@ A place that you know of and cannot make a hole of is a limit. Write it where a 
 it. Today these are:
 
 - **Go:** when a library calls what it was given, such as a handler. A library that hands a value on to another one, which looks for an
-  interface of its own. What the library of protobuf does with a message. A value of type `any` that
-  a function gives to a template, whose methods the template calls by their names. Tests, and code for another system.
+  interface of its own. What the library of protobuf does with a message. A value of type `any`
+  that comes out of a library, or through a call of a function that is a value. Tests, and code for another system.
 - **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
