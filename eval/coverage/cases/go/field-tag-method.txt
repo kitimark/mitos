@@ -1,0 +1,18 @@
+== a.go
+package main
+import "reflect"
+type T struct {
+	F int `call:"Do"`
+}
+func (T) Do() { target() }
+func start() {
+	v := reflect.ValueOf(T{})
+	v.MethodByName(v.Type().Field(0).Tag.Get("call")).Call(nil)
+}
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a tag of a field has the name of the method to call
+true: yes
+cause: go-reflect
+note: BasicLit. The text after the field is all that names it

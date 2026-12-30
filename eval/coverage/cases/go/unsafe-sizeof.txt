@@ -1,0 +1,13 @@
+== a.go
+package main
+import "unsafe"
+type F struct{ f func() }
+var a [2]F
+func setup() { a[1].f = target }
+func start() { p := (*F)(unsafe.Add(unsafe.Pointer(&a), unsafe.Sizeof(F{}))); p.f() }
+func target() { println("HIT") }
+func main() { setup(); start() }
+== case
+form: unsafe.Add with unsafe.Sizeof goes to the next element
+true: yes
+note: the function is in a field, and start reads that field through another pointer

@@ -1,0 +1,14 @@
+== a.go
+package main
+import "unsafe"
+type S struct { n int; f func() }
+var s S
+func setup() { s.f = target }
+func start() { (*(*func())(unsafe.Add(unsafe.Pointer(&s), unsafe.Offsetof(s.f))))() }
+func target() { println("HIT") }
+func main() { setup(); start() }
+== case
+form: unsafe.Add with unsafe.Offsetof goes to a function in a field
+true: yes
+cause: go-outside
+note: the number says which function is called

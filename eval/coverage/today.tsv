@@ -88,6 +88,7 @@ go/direct	reached	reached
 go/dot-import	reached	reached
 go/embedded	reached	reached
 go/embedded-field-function	reached	reached
+go/embedded-fmt	reached	reached
 go/embedded-interface	reached	reached
 go/embedded-interface-through	reached	reached
 go/embedded-pointer	reached	reached
@@ -95,6 +96,7 @@ go/errors-as	reached	reached
 go/errors-is	reached	reached
 go/errors-is-wrapped	reached	reached
 go/field	reached	reached
+go/field-tag-method	open	open
 go/finalizer	reached	reached
 go/flag-value	missed	missed
 go/fmt-string	reached	reached
@@ -190,11 +192,14 @@ go/recover-error	reached	reached
 go/recover-function	reached	reached
 go/recv-assign-any	reached	reached
 go/reflect	open	open
+go/reflect-chan-element	reached	reached
 go/reflect-field-call	reached	reached
+go/reflect-interface-names	reached	reached
 go/reflect-method-constant	open	open
 go/reflect-method-index	open	open
 go/reflect-method-interface	missed	missed
 go/reflect-new-library	missed	missed
+go/reflect-parameter-type	reached	reached
 go/reflect-value-interface	reached	reached
 go/return-any	reached	reached
 go/return-tuple-any	reached	reached
@@ -224,6 +229,9 @@ go/template-funcs	reached	reached
 go/template-variable	missed	missed
 go/type-switch	reached	reached
 go/unrelated	apart	apart
+go/unsafe-cast-struct	open	open
+go/unsafe-offsetof	open	open
+go/unsafe-sizeof	reached	reached
 go/unused-method-apart	too-wide	too-wide
 go/url-error-timeout	missed	missed
 go/variable-set	reached	reached
