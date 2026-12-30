@@ -184,4 +184,5 @@ func (r *reader) functions() {
 	v.solve()
 	v.links()
 	v.together()
+	v.typeUses()
 }

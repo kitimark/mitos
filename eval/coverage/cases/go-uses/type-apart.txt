@@ -1,0 +1,13 @@
+== a.go
+package main
+
+type target struct{ a int } // target
+
+type other struct{ a int }
+
+func start() int { return other{1}.a }
+
+func main() { _ = target{}; start() }
+== case
+form: a type with the same field
+true: no

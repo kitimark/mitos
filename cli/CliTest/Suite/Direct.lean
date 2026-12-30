@@ -141,9 +141,10 @@ private def goCases (c : Context) : CheckM Unit := do
       expect s!"{asked}: at most five" (0 < lines.length && (lines.filter (·.startsWith "  code:")).length ≤ 5) r.show
       expectEq s!"{asked}: the nearest" ((lines.headD "").trimAscii.copy) near
     let r ← p.run ["uses", "Unrelated"]; r.code? 1; r.says ["nothing is named Unrelated"]; r.silent "Named alike"
-    -- A type of Go is no name of its own.
-    let r ← p.run ["uses", "mem.Mem"]; r.code? 1; r.silent "Named alike"
-    r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who writes Mem itself is no link here: git grep -nw Mem"]
+    -- Only `mitos uses` knows a type of Go.
+    expectEq "a type" (← users (← p.answer 0 ["uses", "mem.Mem"])) ["mem.Fill", "mem.Mem.Save"]
+    let r ← p.run ["ask", "mem.Mem", "--back"]; r.code? 1; r.silent "Named alike"
+    r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who uses Mem itself: `mitos uses mem.Mem` for a type of Go, else git grep -nw Mem"]
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
     r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\n", "\n\nhook.one (hook/hook.go:5), who uses it: 2 users\n"]
@@ -388,6 +389,28 @@ private def tagged (c : Context) : CheckM Unit := do
     let r ← exec p.dir "env" #["GOFLAGS=-tags=e2e", p.mitos.toString, "uses", "x.F"]
     r.says ["1 user, and 1 in tests\nmissing: none\n", "x.TestReal  e2e_test.go:7"]
 
+/-- Types of Go and their fields. -/
+private def goTypes (c : Context) : CheckM Unit := do
+  let p ← c.project "types" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.25\n"),
+    ("box/box.go", "package box\n\ntype Box struct {\n\tSize int\n\tDone func()\n\tnext *Box\n}\n\nfunc (b *Box) Grow() { b.Size++ }\n\nfunc New() *Box { return &Box{Size: 1} }\n\n" ++
+      "type Saver interface {\n\tSave()\n}\n\nfunc all(s Saver) { s.Save() }\n"),
+    ("a.go", "package x\n\nimport \"x/box\"\n\nconst n = 1\n\nvar kept box.Box\n\nfunc size() int { return box.New().Size }\n\nfunc grow() { box.New().Grow() }\n\n" ++
+      "func done() { box.New().Done = clean }\n\nfunc clean() {}\n\nfunc cleans() { clean() }\n\ntype disk struct{}\n\nfunc (disk) Save() {}\n\nfunc saves() { disk{}.Save() }\n")]
+  p.case "a type of Go" do
+    let j ← p.answer 0 ["uses", "box.Box"]
+    -- `grow` only calls a method, and `cleans` only calls what is put into a field.
+    expectEq "who uses it" (← users j) ["box.Box.Grow", "box.New", "x.done", "x.kept", "x.size"]
+    expectEq "and it uses itself" (← (← items j "itself").mapM (text · "at")) ["box/box.go:6"]
+    expectEq "a field" (← users (← p.answer 0 ["uses", "Box.Size"])) ["box.Box.Grow", "box.New", "x.size"]
+    (← p.run ["uses", "Box.Size"]).says ["box.Box.Size (box/box.go:4), who uses it: 3 users\nmissing: none\nwrong: none"]
+    expectEq "an interface does not lead on to its methods" (← users (← p.answer 0 ["uses", "box.Saver"])) ["box.all"]
+  p.case "a walk does not know it" do
+    let r ← p.run ["ask", "box.Box", "--back"]; r.code? 1; r.says ["nothing is named box.Box"]
+  p.case "a type of Go, and a package that does not compile" do
+    p.write "bad/bad.go" "package bad\n\nimport \"x/box\"\n\nfunc f() { missing(); _ = []box.Box{} }\n"
+    openFor (← p.answer 3 ["uses", "box.Box"]) "does not compile"
+    expectEq "a type that it does not name" (← users (← p.answer 0 ["uses", "x.disk"])) ["x.disk.Save", "x.saves"]
+
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
   let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"ci/{a}.yml:3\"\n"
@@ -424,6 +447,6 @@ private def tsFile (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; tagged c; marked c; handCases c; tsCases c; tsFile c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; tagged c; goTypes c; marked c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite

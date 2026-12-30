@@ -1,0 +1,13 @@
+== a.go
+package main
+
+type target struct{ a int } // target
+
+type other = target
+
+func start() other { return other{1} }
+
+func main() { start() }
+== case
+form: a literal of a type under its other name
+true: yes
