@@ -138,6 +138,22 @@ theorem mem_facts (a : Acts) {can here : Name → Bool} {start more : List Name}
     fun _ => a.order.mem_all
   exact mem_derive hall (by simp [length_factsOf, index, Nat.add_assoc]) x
 
+/-- **What the reader keeps for all declarations of a source loses nothing and adds nothing.** -/
+theorem mem_after (a : Acts) {can here : Name → Bool} {start more : List Name} {x : Fact} :
+    x ∈ a.index.after can here (a.index.before can here) start more ↔ x ∈ a.index.facts can here start more := by
+  have hall (start more : List Name) : ∀ y, Derives (a.order.rules can here) (a.order.start can here start more) y → y ∈ factsOf (a.order.all ++ start ++ more) :=
+    fun _ => a.order.mem_all
+  -- The order in which the facts start does not matter.
+  have swap {S T : List Fact} (h : ∀ y, y ∈ S ↔ y ∈ T) (y) : Derives (a.order.rules can here) S y ↔ Derives (a.order.rules can here) T y :=
+    ⟨.mono fun _ => (h _).1, .mono fun _ => (h _).2⟩
+  have same (y : Fact) : y ∈ a.order.start can here [] [] ++ (((start ++ more).filter can).map .term ++ (more.filter can).map .act) ↔
+      y ∈ a.order.start can here start more := by
+    simp only [Acts.start, List.append_nil, List.filter_nil, List.map_nil, List.nil_append, List.mem_append]
+    exact Or.comm
+  rw [mem_facts, ← swap same]
+  exact mem_add (ended_begin (hall [] []) (by simp [length_factsOf, index])) (fun y hy => hall start more y ((swap same y).1 hy))
+    (by simp [length_factsOf, index, Nat.add_assoc]) x
+
 end Acts
 
 /-- A registered name acts in a source as soon as all names of one of its `needs` can be in a term there. -/

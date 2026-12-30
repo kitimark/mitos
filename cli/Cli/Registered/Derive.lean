@@ -31,14 +31,20 @@ def Derive.State.take (s : State α) (r : α × List α) : State α :=
   | y :: ys => { s with later := s.later.insert y ((r.1, ys) :: s.later.getD y []) }
 
 /-- `rules x` are the rules whose first need is `x`: what each gives, and what else it needs. -/
-def Derive.run (rules : α → List (α × List α)) : Nat → State α → Std.HashSet α
-  | 0, s => s.known
+def Derive.run (rules : α → List (α × List α)) : Nat → State α → State α
+  | 0, s => s
   | fuel + 1, s =>
     match s.todo.dropWhile s.known.contains with
-    | [] => s.known
+    | [] => { s with todo := [] }
     | x :: rest => run rules fuel ((s.later.getD x [] ++ rules x).foldl .take { s with known := s.known.insert x, todo := rest })
 
-def derive (rules : α → List (α × List α)) (fuel : Nat) (start : List α) : Std.HashSet α :=
-  Derive.run rules fuel ⟨∅, start, ∅⟩
+/-- What `start` gives, so that more can be added to it. -/
+def Derive.begin (rules : α → List (α × List α)) (fuel : Nat) (start : List α) : State α := run rules fuel ⟨∅, start, ∅⟩
+
+/-- What the rules give if `more` is there too. Only what is new costs time. -/
+def Derive.State.add (s : State α) (rules : α → List (α × List α)) (fuel : Nat) (more : List α) : Std.HashSet α :=
+  (run rules fuel { s with todo := more }).known
+
+def derive (rules : α → List (α × List α)) (fuel : Nat) (start : List α) : Std.HashSet α := (Derive.begin rules fuel start).known
 
 end Registered
