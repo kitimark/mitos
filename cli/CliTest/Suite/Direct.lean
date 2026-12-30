@@ -363,6 +363,10 @@ private def testCases (c : Context) : CheckM Unit := do
     let j ← p.answer 0 ["ask", "shop.main"]
     expect "no mock" (!(← reached j).any fun n => has n "mock" || has n "other" || has n "loud") j.compress
     let r ← p.run ["ask", "pay.mock.Pay"]; r.code? 1; r.says ["nothing is named pay.mock.Pay"]
+  p.case "a module that has only tests" do
+    p.write "suite/go.mod" "module suite\n\ngo 1.24\n"
+    p.write "suite/a_test.go" "package suite\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
+    (← p.run ["ask", "pay.price"]).says ["missing: none"]
     let r ← p.run ["ask", "pay.price", "--back"]; r.code? 0; r.silent "TestPrice"; r.says ["without tests"]
   p.case "a test that does not compile" do
     p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/shop/pay\"\n\nfunc bad() { pay.Only(1, }\n"
