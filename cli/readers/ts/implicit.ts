@@ -13,7 +13,7 @@ const makesAnother = /^(concat|filter|flat|flatMap|map|slice|splice|then|catch|f
 const readsAll = /^(JSON\.stringify|Object\.(values|entries|assign)|structuredClone)$/;
 /** What a library can run of a value that it gets. */
 const byLibrary = ["@@iterator", "@@asyncIterator", "next", "then", "toJSON", ...asText];
-const watched = new Set([...byLibrary, "toLocaleString", "return", "throw", "@@dispose", "@@asyncDispose", "@@hasInstance", "@@species", "@@isConcatSpreadable", ...ofPattern.values()]);
+const watched = new Set([...byLibrary, "toLocaleString", "return", "throw", "@@dispose", "@@asyncDispose", "@@hasInstance", "@@species", "@@isConcatSpreadable", "@@unscopables", ...ofPattern.values()]);
 
 /** A member of the repository that the language can run, with the type of the class or the object that has it. */
 interface Candidate { member: ts.Declaration; type: ts.Type; isStatic: boolean }
@@ -58,6 +58,7 @@ export class Implicit {
   read(node: ts.Node, from: Owner): void {
     if (ts.isSpreadAssignment(node) || ts.isJsxSpreadAttribute(node)) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InKeyword) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.right), node);
+    if (ts.isWithStatement(node)) { this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node); this.run(node.expression, ["@@unscopables"], from, "takes the names from"); }
     if (ts.isForInStatement(node)) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node);
     if (ts.isCallExpression(node) && (this.p.accessors.size || this.candidates.has("toJSON"))) this.reads(node, from);
     if (ts.isForOfStatement(node)) this.loop(node, from);
@@ -233,6 +234,10 @@ export class Implicit {
     this.runType(this.p.checker.getTypeAtLocation(e), members, from, e, does);
     // `x as unknown as string` is still an `x`.
     if (bare(e) !== e) this.runType(this.p.checker.getTypeAtLocation(bare(e)), members, from, e, does, true);
+    // `const x: any = { … }` is that object, or what somebody puts there later, and for that there is a hole.
+    const v = bare(e);
+    const d = ts.isIdentifier(v) && this.p.isAny(this.p.checker.getTypeAtLocation(v)) ? this.p.meaning(v).symbol?.valueDeclaration : undefined;
+    if (d && ts.isVariableDeclaration(d) && d.initializer) this.runType(this.p.checker.getTypeAtLocation(bare(d.initializer)), members, from, e, does, true);
   }
 
   /** Link to each member that can run. `does` is what the code does with the value. */
