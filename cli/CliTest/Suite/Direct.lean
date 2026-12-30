@@ -32,7 +32,7 @@ private def leanCases (c : Context) : CheckM Unit := do
     expectEq "the users" (← users j) inside
     expectEq "the folder" (← text j "in") "Toy/In"
     let r ← p.run ["uses", "two", "--in", "Toy/In"]
-    r.says ["two (Toy/Base.lean:1), who uses it in Toy/In: 5 users\nmissing: none\nwrong: none, the terms that Lean compiled have each of the 5 names\n  written\n", "    near  Toy/In/Near.lean:3   def near : Nat := two + 1\n", "basis: what Lean compiled; walk proved, readers tested"]
+    r.says ["two (Toy/Base.lean:1), who uses it in Toy/In: 5 users\nmissing: none\nwrong: none, the compiled files or the source have each of the 5 names\n  written\n", "    near  Toy/In/Near.lean:3   def near : Nat := two + 1\n", "basis: what Lean compiled; walk proved, readers tested"]
     r.silent "other"
   p.case "the whole project, a file, and the longer way to ask" do
     expectEq "all" (← users (← p.answer 0 ["uses", "two"])) (inside ++ ["other", "two_pos"]).mergeSort
