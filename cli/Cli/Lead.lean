@@ -2,6 +2,7 @@ module
 
 public import Cli.Ask
 public import Mitos.Leads
+public import Mitos.Meet
 
 public section
 
@@ -32,11 +33,24 @@ structure Led where
 /-- The holes that can have a link of a name that fits a pattern and that nobody listed. -/
 def Wired.more (w : Wired) (asked : String) (q : Query) : List Hole := if asked.contains '*' then w.unlisted q else []
 
+/-- Whether nothing can lead from `A` to `B`, whatever the holes hide. -/
+def Wired.meets (w : Wired) (q : Query) (A B : List State) : Met :=
+  let names := unique (w.spots.map (·.2))
+  let listed := Std.HashSet.ofList names
+  meet (w.graph.within listed.contains) (.of_names w.graph names listed.contains fun _ h => by simpa [listed, Std.HashSet.contains_ofList] using h) q A B
+
+/-- Holes at both ends are no reason for a "not known" if they cannot meet. A name that nobody listed could be anywhere, so each source has to list all of them.
+A name with a `*` can stand for one in a file that nobody could read, which counts as its file in the list, so `near` and `far` are needed here too. -/
+def Wired.settle (w : Wired) (q : Query) (A B : List State) (near far : Bool) : Option Leads :=
+  match leads w.graph q A B near far with
+  | some (.unknown n f) => some <| if near && far && w.whole && w.meets q A B == .apart then .no (w.graph.ledger.parts.filter fun p => p.read.any q.rels.contains) else .unknown n f
+  | r => r
+
 /-- What is said, before it has its words. `Cli/Proofs/Lead.lean` proves that a `NO` is one in the code. -/
 def Wired.decide (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : Option Leads :=
   let q := w.query back
   let a := w.asks A B back (asked.contains '*')
-  leads w.graph a.query a.starts a.goals (w.more asked q).isEmpty (w.more goal q.flip).isEmpty
+  w.settle a.query a.starts a.goals (w.more asked q).isEmpty (w.more goal q.flip).isEmpty
 
 /-- What the readers say of names that somebody can use without a trace. It belongs to a `NO` about them, as it does to the list of their users. -/
 def Wired.notes (w : Wired) (used : List State) : List String :=

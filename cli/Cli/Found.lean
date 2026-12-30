@@ -70,9 +70,14 @@ def grounded (fs : List Fact) : List Fact :=
   let ground := groundOf fs
   fs ++ fs.filterMap fun | .read u rel _ => if ground.contains u then none else some (.hole u { rel, why := groundless u }) | _ => none
 
+/-- Whether every unit has its whole list. One that somebody read or named, and that does not say so, is enough for a "no". -/
+def wholeOf (fs : List Fact) : Bool :=
+  let said : HashSet String := .ofList (fs.filterMap fun | .listed u => some u | _ => none)
+  !said.isEmpty && fs.all fun | .read u .. | .name u .. | .link u _ | .hole u _ => said.contains u | _ => true
+
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
-  return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also
+  return { whole := wholeOf fs, parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also
            calls := ← (fs.filterMap Fact.call?).mapM Lean.Json.parse
            lostCalls := fs.filterMap fun | .lostCall to why => some (to, why) | _ => none
            names := fs.filterMap fun | .name _ r n .. => some (r, n) | _ => none

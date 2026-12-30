@@ -107,6 +107,8 @@ structure Found where
   /-- Files that were read whole, also if no link comes from them. What is not known of one is a hole. -/
   files : List String := []
   programs : List Program := []
+  /-- The reader says that it listed every name. -/
+  whole : Bool := false
   /-- Files that run alone. No program has code of two of them. -/
   alone : List Alone := []
   /-- Why it read nothing at all. -/

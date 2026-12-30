@@ -61,6 +61,8 @@ structure Honest {ι : Type} (G : Gathered) (real : Groups) (T : String → Worl
   mine : ∀ p ∈ G.mine, p.True real (T p.unit)
   /-- No program has names together of which a reader says that none has. `has i` is what is really in program `i`. -/
   programs : G.assemble.Apart has
+  /-- If each source says that it listed every name, no true link has an end that is not in the list. Only a `NO` of `ask --to` rests on this. -/
+  named : G.assemble.whole = true → ∀ l, (∃ u ∈ G.assemble.graph.ledger.units, T u l) → Listed G.assemble.spots [l] G.assemble.config.wires
   /-- A name that is really in a group passes for one: the groups of the program are never too small. -/
   wide : ∀ g n, real g n = true → G.assemble.graph.ledger.inGroup g n = true
 
@@ -175,7 +177,7 @@ theorem ask_no (h : Honest G real T has) (asked goal : String) (A₀ B₀ : List
   obtain ⟨out, ho, hg⟩ := Wired.lead_eq (A₀ := A₀) (B₀ := B₀) (by rw [he]; exact hr)
   refine ⟨out, ho, fun g hn => ?_⟩
   cases (hg g).1 hn
-  exact Wired.decide_no h.programs hr (listed_assemble G) hA hB (Ledger.accounted _ _ T fun p hp => h.wider p (List.mem_filter.1 hp).1)
+  exact Wired.decide_no h.programs h.named hr (listed_assemble G) hA hB (Ledger.accounted _ _ T fun p hp => h.wider p (List.mem_filter.1 hp).1)
 
 /-- **Whoever leads to a part of a generic name leads to that name.** If `a` leads to `b` is a `NO`, then `a` leads to no listed part `p` of `b` either. -/
 theorem ask_no_part (h : Honest G real T has) {asked goal : String} {a b p : State} (ha : asked.contains '*' = false) (hb : goal.contains '*' = false)

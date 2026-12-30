@@ -2,6 +2,7 @@ module
 
 public import Cli.Lead
 public import Cli.Proofs.Programs
+import Cli.Proofs.Unique
 public import Mitos.Search
 import all Cli.Start
 import all Cli.Names
@@ -42,6 +43,43 @@ theorem Wired.no_between {w : Wired} {q : Query} {W : World} {A B : List State} 
   · rintro _ rfl; exact (hf h).elim (· _ hTt) fun hu => hB _ hTt (w.listed_of_link hs.flip hu ha' hl' ht')
   · rintro _ rfl hk; exact hA _ hFs (reach_listed hs.flip hBs hk)
 
+/-- **`NO` because two holes cannot meet.** It rests on one thing more: each end of a true link is in the list of names. -/
+theorem Wired.no_meeting {w : Wired} {q : Query} {W : World} {A B : List State} {F T : State → Prop} (h1 : ∀ s ∈ A, q.skip s = false)
+    (h3 : ∀ s, F s → q.skip s = false) (hw : ∀ l, W l → Listed w.spots [l] q.wires) (h : w.meets q A B = .apart) (ha : Accounted w.graph.ledger q.rels W)
+    (hA : ∀ s, F s → (onePoint s.point, s.name) ∈ w.spots → s ∈ A) (hB : ∀ t, T t → (onePoint t.point, t.name) ∈ w.spots → t ∈ B) :
+    ∀ s t, F s → T t → s ≠ t → ¬ Reach q W [s] t := by
+  intro s t hFs hTt hne hr
+  obtain ⟨u, l, hl, -, x, hx, hp, hrel, hn, -⟩ := Reach.head hr hne
+  have hs := hA s hFs (hp ▸ hn ▸ (hw l hl l List.mem_cons_self x hx hrel).1)
+  obtain ⟨u', l', hl', -, x', hx', hp', hrel', hn', -⟩ := Reach.head (hr.back (h3 s hFs)) hne.symm
+  have ht := hB t hTt (hp' ▸ hn' ▸ ((hw l' hl').flip l' List.mem_cons_self x' hx' hrel').1)
+  refine meet_apart h1 h (ha.within fun l hl hr e => ?_) s hs t ht hr
+  obtain ⟨x, hx, hrel⟩ := List.mem_map.1 (List.mem_eraseDups.1 hr)
+  have := hw l hl l List.mem_cons_self x hx hrel.symm
+  have name {k n : String} (h : (k, n) ∈ w.spots) : (Std.HashSet.ofList (unique (w.spots.map (·.2)))).contains n = true := by
+    rw [Std.HashSet.contains_ofList, List.contains_iff_mem, mem_unique]
+    exact List.mem_map.2 ⟨_, h, rfl⟩
+  cases e <;> cases hb : x.back <;> simp only [Wire.given, hb, Link.far, End.other, Bool.false_eq_true, ite_true, ite_false] at this
+  all_goals first | exact name this.1 | exact name this.2
+
+/-- `NO` in one of the two ways. -/
+theorem Wired.no_either {w : Wired} {q : Query} {W : World} {A B : List State} {near far : Bool} {g : List Part} {F T : State → Prop}
+    (h1 : ∀ s ∈ A, q.skip s = false) (h2 : ∀ t ∈ B, q.skip t = false) (h3 : ∀ s, F s → q.skip s = false) (hs : Listed w.spots w.graph.ledger.links q.wires)
+    (hw : w.whole = true → ∀ l, W l → Listed w.spots [l] q.wires)
+    (h : w.settle q A B near far = some (.no g)) (ha : Accounted w.graph.ledger q.rels W)
+    (hAs : ∀ s ∈ A, (onePoint s.point, s.name) ∈ w.spots) (hBs : ∀ s ∈ B, (onePoint s.point, s.name) ∈ w.spots)
+    (hA : ∀ s, F s → (onePoint s.point, s.name) ∈ w.spots → s ∈ A) (hB : ∀ t, T t → (onePoint t.point, t.name) ∈ w.spots → t ∈ B)
+    (hn : near = true → (∀ s, F s → s ∈ A) ∨ w.unlisted q = []) (hf : far = true → (∀ t, T t → t ∈ B) ∨ w.unlisted q.flip = []) :
+    ∀ s t, F s → T t → s ≠ t → ¬ Reach q W [s] t := by
+  unfold Wired.settle at h
+  split at h
+  · split at h
+    · next hm =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hm
+      exact w.no_meeting h1 h3 (hw hm.1.2) hm.2 ha hA hB
+    · cases h
+  · exact w.no_between h1 h2 h3 hs h ha hAs hBs hA hB hn hf
+
 /-- The names that a question means: one with a `*` means each that fits, listed or not, and any other one what was found. A
 plain thing, so not `code at the start`. -/
 def Meant (fits : String → State → Bool) (name : String) (A : List State) (s : State) : Prop :=
@@ -51,6 +89,7 @@ def Meant (fits : String → State → Bool) (name : String) (A : List State) (s
 stays in one program, as far as the readers say which names no program has together (`Wired.Apart`), until a call such as one of gRPC leaves it. -/
 theorem Wired.decide_no {ι : Type} {has : ι → Name → Prop} {w : Wired} {fits : String → State → Bool} {asked goal : String} {A B : List State} {back : Bool} {g : List Part}
     {W : World} (hap : w.Apart has)
+    (hw : w.whole = true → ∀ l, W l → Listed w.spots [l] w.config.wires)
     (h : w.decide asked goal A B back = some (.no g)) (hs : Listed w.spots w.graph.ledger.links w.config.wires)
     (hA : ∀ s, s ∈ A ↔ Meant fits asked A s ∧ (s.point, s.name) ∈ w.spots) (hB : ∀ s, s ∈ B ↔ Meant fits goal B s ∧ (s.point, s.name) ∈ w.spots)
     (ha : Accounted w.graph.ledger (w.config.wires.map (·.rel)).eraseDups W) :
@@ -81,6 +120,10 @@ theorem Wired.decide_no {ι : Type} {has : ι → Name → Prop} {w : Wired} {fi
     cases back
     · exact hs
     · exact hs.flip
+  have hw' : w.whole = true → ∀ l, W l → Listed w.spots [l] (w.query back).wires := by
+    cases back
+    · exact hw
+    · exact fun h l hl => (hw h l hl).flip
   have ha' : Accounted w.graph.ledger (w.query back).rels W := by
     cases back
     · exact ha
@@ -92,8 +135,8 @@ theorem Wired.decide_no {ι : Type} {has : ι → Name → Prop} {w : Wired} {fi
   dsimp only at h
   rcases w.asks_cases A B back (asked.contains '*') with he | ⟨c, hm, hall, he⟩
   · rw [he] at h
-    refine w.no_between (F := All asked A) (T := All goal B) (fun x _ => w.skip_query back x) (fun x _ => w.skip_query back x) (fun x _ => w.skip_query back x)
-      hs' h ha' (listed hA).1 (listed hB).1 (listed hA).2 (listed hB).2 (side _ _ _) (side _ _ _) s' t' ⟨s, hms, hs1⟩ ⟨t, hmt, ht1⟩ ?_ hr.plain
+    refine w.no_either (F := All asked A) (T := All goal B) (fun x _ => w.skip_query back x) (fun x _ => w.skip_query back x) (fun x _ => w.skip_query back x)
+      hs' hw' h ha' (listed hA).1 (listed hB).1 (listed hA).2 (listed hB).2 (side _ _ _) (side _ _ _) s' t' ⟨s, hms, hs1⟩ ⟨t, hmt, ht1⟩ ?_ hr.plain
     exact fun e => apart hms hmt hne hs1 ht1 (congrArg shownState e)
   · have hsA : s ∈ A := by simpa [Meant, hm] using hms.2
     obtain ⟨-, hu, -⟩ := w.scope_ok hap (hall s hsA).2
@@ -128,10 +171,11 @@ theorem Wired.decide_no {ι : Type} {has : ι → Name → Prop} {w : Wired} {fi
       have := ho.shown.trans (w.config.shown_begin hmt.1 hu)
       simp only [shownState] at this
       rw [← this]
-    refine w.no_between (F := (· ∈ (w.asks A B back (asked.contains '*')).starts)) (T := Goal) (fun x hx => (near x hx).1) (fun x hx => ?_) (fun x hx => (near x hx).1) ?_ h ?_
+    refine w.no_either (F := (· ∈ (w.asks A B back (asked.contains '*')).starts)) (T := Goal) (fun x hx => (near x hx).1) (fun x hx => ?_) (fun x hx => (near x hx).1) ?_ ?_ h ?_
       (fun x hx => (near x hx).2) (fun x hx => ?_) (fun _ hx _ => hx) (fun y ⟨hy, t, ht, u, hu, ho⟩ hl => ?_) (fun _ => .inl fun _ hx => hx) (fun hf => ?_) x y hx ?_ ?_ hxy
     · rw [he] at hx ⊢; simpa using (List.mem_filter.1 hx).2
     · rw [he]; exact Listed.inside hq hs'
+    · rw [he]; exact fun h l hl => (hw' h l hl).inside hq
     · rw [he]; exact ha'.mono fun r hr => rels_inside.1 hr
     · rw [he] at hx
       rcases List.mem_append.1 (List.mem_filter.1 hx).1 with hx | hx
@@ -156,14 +200,19 @@ theorem Wired.decide_no {ι : Type} {has : ι → Name → Prop} {w : Wired} {fi
 
 /-- There is always a decision. -/
 theorem Wired.decide_isSome (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : ∃ r, w.decide asked goal A B back = some r := by
-  unfold Wired.decide leads
-  generalize w.asks A B back (asked.contains '*') = q
-  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph q.query q.starts)
-  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph q.query.flip q.goals)
-  simp only [ha, hb, Option.bind_eq_bind, Option.bind_some]
-  split
-  · exact ⟨_, rfl⟩
-  · split <;> exact ⟨_, rfl⟩
+  unfold Wired.decide
+  suffices ∀ q A B near far, ∃ r, w.settle q A B near far = some r from this ..
+  intro q A B near far
+  have ⟨r, hr⟩ : ∃ r, leads w.graph q A B near far = some r := by
+    obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph q A)
+    obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph q.flip B)
+    simp only [leads, ha, hb, Option.bind_eq_bind, Option.bind_some]
+    split
+    · exact ⟨_, rfl⟩
+    · split <;> exact ⟨_, rfl⟩
+  unfold Wired.settle
+  rw [hr]
+  cases r <;> exact ⟨_, rfl⟩
 
 /-- The command prints that decision. Nothing else in it can make or lose a `NO`. -/
 theorem Wired.lead_eq {w : Wired} {asked goal : String} {A₀ B₀ : List State} {back : Bool} {r : Leads}
