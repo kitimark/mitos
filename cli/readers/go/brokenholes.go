@@ -24,7 +24,7 @@ func (r *reader) brokenHoles() {
 		b := r.broken[p]
 		all, known := r.reach(p)
 		words := spelled(p)
-		id := p.PkgPath + " in " + r.unit
+		id := p.ID + " in " + r.unit
 		var under []string
 		if known {
 			under = []string{"error"} // `error.Error` is of no package

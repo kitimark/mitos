@@ -18,8 +18,7 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 	ast.Inspect(node, func(x ast.Node) bool {
 		if l, ok := x.(*ast.FuncLit); ok && r.lits[l].name == "" {
 			from := r.name(owner)
-			r.count[from]++
-			r.lits[l] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.count[from])}
+			r.lits[l] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.next(p, from))}
 		}
 		return true
 	})
@@ -31,8 +30,7 @@ func (r *reader) loops(p *packages.Package, node ast.Node, owner types.Object) {
 	ast.Inspect(node, func(x ast.Node) bool {
 		if l, ok := x.(*ast.RangeStmt); ok && signature(p.TypesInfo.TypeOf(l.X)) != nil && r.lits[l.Body].name == "" {
 			from := r.name(owner)
-			r.count[from]++
-			r.lits[l.Body] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.count[from])}
+			r.lits[l.Body] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.next(p, from))}
 		}
 		return true
 	})
