@@ -1,0 +1,62 @@
+== main.go
+package main
+
+import (
+	"a/mw"
+	"a/svc"
+
+	"google.golang.org/grpc"
+)
+
+func start(c grpc.ClientConnInterface) { svc.Ask(c) }
+
+func main() {
+	s := grpc.NewServer()
+	svc.Register(s)
+	start(open(s, mw.Option()))
+}
+== mw/mw.go
+package mw
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+)
+
+func target() { println("HIT") }
+
+func check(ctx context.Context, m string, q, r any, c *grpc.ClientConn, next grpc.UnaryInvoker, o ...grpc.CallOption) error {
+	target()
+	return next(ctx, m, q, r, c, o...)
+}
+
+func Option() grpc.DialOption { return grpc.WithUnaryInterceptor(check) }
+== svc/svc.go
+package svc
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+	health "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+type server struct {
+	health.UnimplementedHealthServer
+}
+
+func (server) Check(context.Context, *health.HealthCheckRequest) (*health.HealthCheckResponse, error) {
+	return &health.HealthCheckResponse{}, nil
+}
+
+func Register(s *grpc.Server) { health.RegisterHealthServer(s, server{}) }
+
+func Ask(c grpc.ClientConnInterface) {
+	health.NewHealthClient(c).Check(context.Background(), &health.HealthCheckRequest{})
+}
+== case
+form: an interceptor of the client is in one package, the call in another one, and only main imports both
+true: yes
+target: mw.target
+issue: #1960
