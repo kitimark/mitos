@@ -1,6 +1,7 @@
 module
 
 public import Coverage.Compiled
+public import Coverage.Ran
 public import Coverage.Forms
 public import Coverage.RandomLean
 
@@ -35,6 +36,9 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
       The same seed gives the same programs. --keep writes each program with a wrong or open answer to a folder, as a case.
   mitos-coverage compiled <go|lean> <checkout>
       Compare the links of the reader with the direct calls that the compiler wrote into its files. Exits 1 if the reader lacks one and has no hole for it.
+  mitos-coverage ran <checkout> <folder>... --tests '<command>'
+      Run the tests of a TypeScript project in a copy where each function in these folders, but for the tests themselves, writes down who called it,
+      and compare with the links of the reader. Exits 1 if an answer that says it is complete lacks a call that ran. The packages of the project have to be installed.
 
 All take --cases <folder> for another folder than eval/coverage/ of this checkout.
 `run` and `project` exit 1 if a result got worse, if a case is bad, if something is stored that nobody asks any more, or on an error.
@@ -50,6 +54,7 @@ structure Options where
   seed : Nat := 1
   count : Nat := 300
   keep : Option String := none
+  tests : Option String := none
 
 private def options (o : Options) : List String → Except String Options
   | [] => pure o
@@ -65,6 +70,7 @@ private def options (o : Options) : List String → Except String Options
       return ← options (if a == "--seed" then { o with seed := n } else { o with count := n }) rest
     let set : String → Options ← match a with
       | "--keep" => pure fun v => { o with keep := some v }
+      | "--tests" => pure fun v => { o with tests := some v }
       | "--mitos" => pure fun v => { o with mitos := v }
       | "--save" => pure fun v => { o with save := some v }
       | "--cases" => pure fun v => { o with cases := some v }
@@ -225,6 +231,10 @@ public def main (args : List String) : IO UInt32 := do
       for w in wrong do IO.println w
       IO.println (if wrong.isEmpty then "Each form that a compiler knows has a row." else s!"{Cli.many wrong.length "row"} missing or wrong.")
       return if wrong.isEmpty then 0 else 1
+    | "ran" :: as =>
+      let o ← IO.ofExcept (options {} as)
+      let (root :: folder :: folders, some tests) := (o.words, o.tests) | throw (.userError "say a checkout, at least one folder in it, and --tests '<command>'")
+      Ran.compare root (folder :: folders) tests
     | ["compiled", language, root] => Compiled.compare language root
     | ["--help"] | ["help"] | [] => IO.println usage; return 0
     | _ => IO.eprintln usage; return 1

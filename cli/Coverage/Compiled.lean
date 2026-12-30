@@ -169,7 +169,7 @@ structure Language where
   /-- The calls in names of the reader, without those about a name that it does not have. -/
   named : Cli.Found → List Call → List Call
 
-private def table (found : Cli.Found) (rels : List String) (name : String → String) : Std.HashMap String (List String) :=
+def table (found : Cli.Found) (rels : List String) (name : String → String) : Std.HashMap String (List String) :=
   found.parts.foldl (init := ∅) fun m p => p.links.foldl (init := m) fun m k => if rels.contains k.rel then m.insert (name k.src) (name k.dst :: m.getD (name k.src) []) else m
 
 /-- In Go the compiler copies nothing here, so a call has a link of its own. -/

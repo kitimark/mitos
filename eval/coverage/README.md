@@ -159,6 +159,27 @@ with its C name are one call. Code that Lean makes, such as `f.match_1`, which o
 | Batteries (Lean) | 364 | 0 |
 | CSLib (Lean) | 319 | 0 |
 
+## The calls that really ran, in TypeScript
+
+```bash
+lake --dir cli exe mitos-coverage ran ~/yaml src --tests 'npx vitest run'   # runs the tests of the project in a copy, so read them first
+```
+
+No compiler of TypeScript writes down who calls whom. So each function in these folders gets a line that writes it down, in a copy of the checkout, and the tests of the project
+run there. The command ends with 1 if an answer that says it is complete lacks a call that ran. Install the packages of the project before. This sees calls through a
+value, an interface or a getter too, and only those that a test runs. An answer that names nearly everything lacks nothing, so the second line of the output matters as
+much: how many calls are only found by a long way, where the caller neither uses the function nor something that can be it in three steps. The calls of the tests themselves
+are left out. A caller is not known behind `yield*`, a generator with `await` and in the loop of `for await`, and then nothing is written. Some tests can fail in the copy, such as one
+that measures time. [`Ran.lean`](../../cli/Coverage/Ran.lean) proves what is listed, and [`ran.mjs`](../../cli/Coverage/ran.mjs) changes the files. It takes the names from the reader.
+
+| Checkout, 30 December 2026, one run each | Calls compared | Lacking, answer complete | Lacking, answer open | Only by a long way |
+|---|---|---|---|---|
+| graphql-js | 3,423 | 0 | 3 | 180 |
+| yaml, without the tests that need a submodule | 795 | 0 | 0 | 19 |
+| zod, only `packages/zod` | 4,404 | 36 | 13 | 840 |
+
+Nearly all of the 36 are a getter that `defineLazy` of zod makes (`ts/define-getter-key`).
+
 ## Projects of somebody else
 
 The cases are small. [`projects/`](projects) has questions that a person asks about real code: one file for each project with its address, a commit and the
