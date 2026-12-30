@@ -49,6 +49,8 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
     let value := ":=".intercalate ((text.splitOn ":=").drop 1)
     !(wordsOf text).any ["by", "show", "from", "calc"].contains && (isType || !value.contains ':')
   for d in u.named do
+    -- A later file can have a part of `f` that Lean made there, such as `f.eq_1`. What Lean unfolded in `f` is said where `f` is.
+    unless u.spans.contains d || p.homes[d]?.all (·.contains u.i) do continue
     let text := u.textOf d
     let copies := copying.contains d
     let these := if copies then copied else coercions
