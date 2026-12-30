@@ -24,7 +24,7 @@ Not here:
 
 - that the files are read as they are on the disk (`readAll`), and that `mitos.toml` and a text in JSON are parsed right;
 - code in a unit that no source names. A reader that prints nothing counts as one that found nothing to read;
-- which files no reader spoke about (`Wired.unread`), such as the tests of Go;
+- which files no reader spoke about (`Wired.unread`), such as code for another system;
 - how an answer is written as text, and what `ask --in` leaves out of the list;
 - `mitos rules` and `mitos checks`.
 -/
