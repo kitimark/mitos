@@ -21,6 +21,7 @@ def bucket {κ ν : Type} [BEq κ] [Hashable κ] (xs : List (κ × ν)) : HashMa
 def Fact.link? : Fact → Option ((String × String) × Link) | .link u l => some ((u, l.rel), l) | _ => none
 def Fact.hole? : Fact → Option ((String × String) × Hole) | .hole u h => some ((u, h.rel), h) | _ => none
 def Fact.read? : Fact → Option (String × String × String) | .read u r w => some (u, r, w) | _ => none
+def Fact.call? : Fact → Option String | .call j => some j | _ => none
 
 /-- One part for each unit and each one who read in it. -/
 def partsOf (fs : List Fact) : Except String (List Part) := do
@@ -72,7 +73,7 @@ def grounded (fs : List Fact) : List Fact :=
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
   return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also
-           calls := ← (fs.filterMap fun | .call j => some j | _ => none).mapM Lean.Json.parse
+           calls := ← (fs.filterMap Fact.call?).mapM Lean.Json.parse
            lostCalls := fs.filterMap fun | .lostCall to why => some (to, why) | _ => none
            names := fs.filterMap fun | .name _ r n .. => some (r, n) | _ => none
            spans := fs.filterMap fun | .name _ _ _ _ _ _ s => s | _ => none

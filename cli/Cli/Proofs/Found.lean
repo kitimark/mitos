@@ -342,9 +342,14 @@ theorem Found.sentences_apart (fs : List Fact) :
   | ok ps => cases groupsOf fs with
     | error e => rfl
     | ok gs =>
+      dsimp only [bind, Except.bind]
+      rw [fm Fact.call? fun _ _ => rfl]
+      cases (fs.filterMap Fact.call?).mapM Lean.Json.parse with
+      | error e => rfl
+      | ok cs =>
       refine congrArg Except.ok ?_
       rw [Found.mk.injEq]
-      exact ⟨rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl, rfl, fl _ (fun _ _ _ => rfl) _, fl _ (fun _ _ _ => rfl) _,
+      exact ⟨rfl, rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl, rfl, fl _ (fun _ _ _ => rfl) _, fl _ (fun _ _ _ => rfl) _,
         none_ fs, fl _ (fun _ _ _ => rfl) _, rfl, fj _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl⟩
 
 /-- info: 'Cli.Found.sentences_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
