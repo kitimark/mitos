@@ -112,7 +112,7 @@ func (o *repository) testOnly() set {
 
 // forTests notes a name whose code is for tests only.
 func (r *reader) forTests(name string, at token.Pos) {
-	if file, _, _ := strings.Cut(r.at(at), ":"); r.tests[path.Dir(file)] {
+	if file, _, _ := strings.Cut(r.at(at), ":"); r.tests[path.Dir(file)] || testFile(file) {
 		r.general[onlyTests][name] = true
 	}
 }

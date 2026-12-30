@@ -71,11 +71,13 @@ private structure Asking where
 
 /-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
 private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
-  match a.w.look n with
+  -- A test has names of its own, and few questions are about them.
+  let first (all : List Mitos.State) := if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
+  match first (a.w.look n) with
   | [] =>
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
       return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
-    match a.w.others a.homes mods n with
+    match first (a.w.others a.homes mods n) with
     | [] => throw (.userError (← nothing a.w a.root n))
     | [s] => return (s.name, [s])
     | many => throw (.userError (which n many a.o.all))
@@ -118,7 +120,7 @@ def askNamed (args : List String) : IO UInt32 := do
   if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
   if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
   let folder ← o.within.mapM (fromRoot root)
-  let w ← wired root o.use
+  let w ← wired root o.use (direct := o.direct && o.back)
   let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
   unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
   let asking : Asking := { o, w, root, scope, homes := ← w.homes root }
