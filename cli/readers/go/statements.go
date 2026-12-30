@@ -137,6 +137,9 @@ func (v *values) assignment(lhs, rhs []ast.Expr) {
 	switch {
 	case len(rhs) == len(lhs):
 		for i, l := range lhs {
+			if s, ok := ast.Unparen(l).(*ast.SelectorExpr); ok && isNew(object(v.info, s)) {
+				v.fillsPool(v.poolOf(s.X), rhs[i])
+			}
 			if x, ok := ast.Unparen(l).(*ast.IndexExpr); ok { // a key can be a function in an interface
 				if m, ok := v.typeOf(x.X).Underlying().(*types.Map); ok {
 					v.flow(nil, m.Key(), x.Index)
@@ -186,6 +189,9 @@ func (v *values) composite(l *ast.CompositeLit) {
 			f = st.Field(i)
 		}
 		if f != nil {
+			if isNew(f) {
+				v.fillsPool(v.poolLits[l], e)
+			}
 			v.into(f, v.of(e), v.typeOf(e), e.Pos())
 		}
 	}
