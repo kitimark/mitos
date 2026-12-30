@@ -23,6 +23,13 @@ def decoded (bytes : ByteArray) : String :=
 /-- `none` if nobody can read it. -/
 def textOf (path : System.FilePath) : IO (Option String) := try some <$> decoded <$> IO.FS.readBinFile path catch _ => pure none
 
+/-- The line above `package` that says when Go builds this file, such as `integration && !windows`. -/
+def buildTag (file text : String) : Option String :=
+  if !file.endsWith ".go" then none else
+    ((text.splitOn "\n").takeWhile (!·.startsWith "package ")).findSome? fun l => (l.dropPrefix? "//go:build ").map (·.trimAscii.copy)
+
+#guard buildTag "a.go" "// A\n\n//go:build e2e\r\n\npackage a" == some "e2e" && buildTag "a.go" "package a\n//go:build e2e" == none && buildTag "a.ts" "//go:build e2e" == none
+
 /-- What a character of a Go file is a part of. -/
 inductive Inside where
   | code | line | block
