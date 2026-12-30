@@ -448,6 +448,8 @@ has a hole, and each function that calls what is there.
 | An interface | Those of the interface, and of other interfaces that the type fits and that the same module declares, such as `http.Flusher`, or asks for in its code. `http.ResponseController` asks for `interface{ FlushError() error }` |
 | `any` | Those of `error` and of the interfaces of `fmt`, `encoding`, `encoding/json`, `encoding/xml`, `encoding/gob`, `database/sql` and `log/slog`, also of its exported fields, and those that the module that gets it declares or asks for |
 
+A value that is an interface already can be asked for more: `errors.Is(err, …)` leads to the `Is` and `Unwrap` of each error of the repository.
+
 In a generic function the types come from who calls it: with `func show[V any](v V) { fmt.Sprint(v) }`, `show(T{})` leads to `T.String`, and another caller does
 not. A question about `show` itself has all of them. For the elements of a list or a map, methods with a pointer count too, since `json.Unmarshal` makes them.
 

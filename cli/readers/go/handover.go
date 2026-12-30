@@ -30,6 +30,13 @@ func (l *library) becomes(t, src types.Type, giving *types.Package, at token.Pos
 			}
 		}
 	}
+	if s, ok := src.Underlying().(*types.Interface); ok && giving != nil && s.NumMethods() > 0 && !isMessage(s) {
+		who := []string{l.v.who(giving)}
+		if n := named(t); n != nil && l.away(n) {
+			who = append(who, l.v.who(n.Obj().Pkg()))
+		}
+		l.behind = append(l.behind, behind{l.v.around, s, who, at, l.takes})
+	}
 	if it.NumMethods() == 0 {
 		who := ""
 		if giving != nil {
@@ -164,6 +171,7 @@ func (l *library) late(fit func(*types.Interface, *types.Func) []*types.Func) {
 			l.lose(h.by) // a type of a broken package can fit too
 		}
 	}
+	l.askedBehind(link)
 	if len(l.remade) > 0 {
 		again := map[*types.Func]bool{}
 		for t := range l.reflected {
