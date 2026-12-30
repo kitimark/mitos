@@ -41,7 +41,9 @@ drafted `mitos.toml` and deleted `draft = true`. [`ask` and `uses` say more](#wh
 `mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
 when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
 again. A change in a submodule counts too, and so do the line ends on disk, a file behind a link to outside, and a file marked with
-`--assume-unchanged`. One in a file that Git ignores does not. A pass counts only if nobody wrote a file while the check ran. An edit that was
+`--assume-unchanged`. One in a file that Git ignores does not. A variable of the environment counts if its name is a word in the command or in a file of the
+repository, or if Lake, Lean, Go, Node, a C compiler or the shell reads it, such as `PATH` and `GOFLAGS` ([`Cli/Around.lean`](Cli/Around.lean)): with another value the check runs again. Not seen is one that only a
+package outside of the repository or a submodule reads, a name that a program puts together, and a tool that is not listed there. No value is written down, only a hash of all of them. A pass counts only if nobody wrote a file while the check ran. An edit that was
 taken back is seen, by the time that the system itself writes. If `stat` does not give that time, `mitos run` ends with an error and runs nothing. So a check that writes a file of the repository again, also with the same text,
 never passes here, and the answer names the file. A new file that comes and goes during a run is not seen. It exits 0 only if all passed and the list is complete. Of `lake build | tail` each part has to pass (`pipefail`).
 If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
