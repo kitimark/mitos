@@ -2,6 +2,7 @@
 go-init	#1862	`init` and the values of package variables run before main, and no link says so
 go-library-keeps	-	A library keeps a value that one function gives it, and calls it when another function asks
 go-library-asks	-	A library asks a value for an interface that has no name, or that another library declares
+go-any-parameter	-	A function gets a value as an `any` and gives it to fmt or json. The link starts where the value became an `any`, and not here
 go-library-by-name	-	A library calls methods by their name in a text, through reflection
 go-generic-to-library	#1959	A generic function gives a value of its type parameter to a library
 go-library-elements	#1959	A library calls a method with a pointer receiver on the elements of a list or a map
@@ -26,6 +27,7 @@ ts-proxy	#1945	A `Proxy` runs its handler for what looks like plain data
 ts-wrong-type	-	The value has another type than the checker says, through a cast, an `any` or a rule of TypeScript that is not sound
 ts-through-any	#1944	A function goes through an `any`
 ts-stored	#1944	A function is put into a list, a map, a member, a promise or an event in one place, and is taken out in another
+ts-generator	#1944	The body of a generator runs in the function that goes through it, and that one only has an `Iterable`
 ts-logical-assign	#1961	`??=`, `||=` and `&&=` do not count as an assignment
 ts-computed-member	#1944	The name of a member is computed or is a symbol
 ts-await	#1945	The language waits for a value that has `then`, and either no `await` is written or its type does not say so
