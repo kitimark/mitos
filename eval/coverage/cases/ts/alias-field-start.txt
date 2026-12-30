@@ -1,0 +1,11 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const m = new Map<string, F>()
+m.set("a", target)
+class S { f = m.get("a")!; go() { this.f() } }
+function start(s: S) { s.go() }
+start(new S())
+== case
+form: the same in a field
+true: yes

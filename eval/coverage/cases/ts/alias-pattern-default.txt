@@ -1,0 +1,10 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const m = new Map<string, F>()
+m.set("a", target)
+function start({ f = m.get("a")! }: { f?: F }) { f() }
+start({})
+== case
+form: the same as the default of a pattern
+true: yes

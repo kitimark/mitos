@@ -1,0 +1,11 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const m = new Map<string, F>()
+m.set("a", target)
+const o = { get f() { return m.get("a")! } }
+function start() { o.f() }
+start()
+== case
+form: the same through a getter
+true: yes

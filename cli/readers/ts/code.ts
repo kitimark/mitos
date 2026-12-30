@@ -126,6 +126,7 @@ export class Code {
     if (ts.isJsxOpeningLikeElement(node) || ts.isJsxOpeningFragment(node)) this.factory(node, from);
     else if (node.kind === ts.SyntaxKind.ThisKeyword) this.p.capturedThis(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
+    if (!only && (ts.isParameter(node) || ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node))) this.p.startsWith(node);
     if (ts.isClassLike(node) && !only) this.metadata(node, from);
     this.implicit.read(node, from);
     if (!only) this.flow.read(node, from);
