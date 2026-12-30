@@ -1,0 +1,9 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+export function start() { const o = JSON.parse("{}"); o.b = new A(); (o as { b: B }).b.go(); }
+start();
+== case
+form: a class with the same members goes through a field of an any from JSON.parse
+true: yes
+target: A.go

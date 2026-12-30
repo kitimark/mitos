@@ -1,0 +1,9 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+export function start() { const m: Map<string, B> = new Map([["a", new A()]]); m.get("a")!.go(); }
+start();
+== case
+form: a class with the same members goes through new Map(list) with a type outside
+true: yes
+target: A.go

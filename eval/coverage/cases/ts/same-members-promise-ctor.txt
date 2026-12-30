@@ -1,0 +1,9 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+export async function start() { const b = await new Promise<B>((r) => r(new A())); b.go(); }
+start();
+== case
+form: a class with the same members goes through new Promise that gives the value to its resolve
+true: yes
+target: A.go
