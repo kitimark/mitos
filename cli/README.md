@@ -445,8 +445,8 @@ has a hole, and each function that calls what is there.
 
 | The library gets it as | Methods that count |
 |---|---|
-| An interface | Those of the interface, and of other interfaces of the same module that the type fits, such as `http.Flusher` |
-| `any` | Those of `error` and of the interfaces of `fmt`, `encoding`, `encoding/json`, `encoding/xml`, `encoding/gob`, `database/sql` and `log/slog`, also of its exported fields, and those of the module that gets it |
+| An interface | Those of the interface, and of other interfaces that the type fits and that the same module declares, such as `http.Flusher`, or asks for in its code. `http.ResponseController` asks for `interface{ FlushError() error }` |
+| `any` | Those of `error` and of the interfaces of `fmt`, `encoding`, `encoding/json`, `encoding/xml`, `encoding/gob`, `database/sql` and `log/slog`, also of its exported fields, and those that the module that gets it declares or asks for |
 
 With every interface of every library, half of the operations of Argo CD reached 3,684 names or more. With this choice it is 1,026, and 730 with none.
 
@@ -454,7 +454,7 @@ With every interface of every library, half of the operations of Argo CD reached
 
 - When a library calls what it was given. `mux.HandleFunc("/", f)` leads to `f` from the function that has this line, and not from the
   one that starts the server.
-- A library that gets a value and looks for an interface of another library. In Argo CD that is 6 methods of those that VTA knows.
+- A library that gets a value and hands it on to another library, which asks for an interface that is not in the table.
 - What the protobuf library does with a message: methods in files that `protoc` made, and calls from there.
 - The inside of dependencies, tests, and code for another system than the one it runs on.
 

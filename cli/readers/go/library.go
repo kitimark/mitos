@@ -15,7 +15,8 @@ import (
 // value, or that makes an interface value of it, gets a link to the methods that can be called on it:
 //
 //   - A value goes to a parameter, a field or a variable of such code that is an interface: the methods of that interface,
-//     and of each interface of the same module that the value fits, as with `http.Flusher`.
+//     and of each interface that the value fits and that this module declares, as with `http.Flusher`, or asks for in its code (see
+//     `readAsks`).
 //   - A value of a type of this repository becomes an interface that is declared outside: the same.
 //   - A value becomes `any`: the methods of the interfaces in `formats`, which `fmt`, `encoding/json` and others look for.
 //     They look at the exported fields too, so the types of these count. If a value of type `any` is given to other code,
@@ -28,7 +29,7 @@ import (
 //
 // Left out, and nothing says so in the output:
 //
-//   - A library that looks for an interface of another library, except for `formats`.
+//   - A library that hands the value on to another one, which then asks for an interface that is not in `formats`.
 //   - Methods in files that protoc made, and calls from there. Each message can be given to the library of protobuf, so one
 //     message would lead to all of them.
 //
@@ -57,12 +58,15 @@ type library struct {
 
 type foreign struct {
 	who string
-	it  *types.Interface
+	ask
+	asked bool // its code asks for it, and does not have to declare it
+	plain bool // it is asked for, and `formats` have the same interface
 }
 
 type fitting struct {
-	who string
-	m   *types.Func
+	who   string
+	m     *types.Func
+	plain bool
 }
 
 type handed struct {
@@ -89,7 +93,7 @@ func newLibrary(v *values) *library {
 	}
 	add := func(who string, it *types.Interface) {
 		if it.NumMethods() > 0 {
-			l.first[it.Method(0).Id()] = append(l.first[it.Method(0).Id()], foreign{who, it})
+			l.first[it.Method(0).Id()] = append(l.first[it.Method(0).Id()], foreign{who: who, ask: ask{it: it}})
 		}
 	}
 	for _, p := range v.r.pkgs {
@@ -123,6 +127,10 @@ func newLibrary(v *values) *library {
 		if v.read[p.Types] {
 			continue
 		}
+		for _, a := range v.r.asks[p.Types] {
+			id := a.it.Method(0).Id()
+			l.first[id] = append(l.first[id], foreign{who: v.who(p.Types), ask: a, asked: true})
+		}
 		for _, n := range p.Types.Scope().Names() {
 			if t, ok := p.Types.Scope().Lookup(n).(*types.TypeName); ok { // `json.Marshaler` is another name for a type of a package inside
 				if n, ok := types.Unalias(t.Type()).(*types.Named); ok && n.TypeParams().Len() == 0 {
@@ -131,6 +139,13 @@ func newLibrary(v *values) *library {
 					}
 				}
 			}
+		}
+	}
+	for _, fs := range l.first {
+		for i := range fs {
+			fs[i].plain = fs[i].asked && slices.ContainsFunc(fs, func(f foreign) bool {
+				return slices.Contains(formats, f.who) && f.of == nil && types.Identical(f.it, fs[i].it)
+			})
 		}
 	}
 	return l
@@ -157,7 +172,7 @@ func (l *library) fits(t types.Type) []fitting {
 	var out []fitting
 	for s := range set.Methods() {
 		for _, x := range l.first[s.Obj().Id()] {
-			if !types.Implements(t, x.it) {
+			if !x.answers(t) || !types.Implements(t, x.it) {
 				continue
 			}
 			for m := range x.it.Methods() {
@@ -167,7 +182,7 @@ func (l *library) fits(t types.Type) []fitting {
 					continue
 				}
 				if f := sel.Obj().(*types.Func).Origin(); l.here(f) {
-					out = append(out, fitting{x.who, f})
+					out = append(out, fitting{x.who, f, x.plain})
 				}
 			}
 		}
