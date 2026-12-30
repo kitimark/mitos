@@ -34,6 +34,22 @@ def stepHoles : List Hole :=
   (G.ledger.holes q.rels).filter fun h => q.wires.any fun w => w.rel == h.rel && scope (h.side w.given.other) &&
     ss.any fun s => w.source == s.point && (h.side w.given).has G.ledger.inGroup s.name
 
+/-- `stepHoles`, with each region looked at once for each wire, as in `holesOnce`. -/
+def stepHolesOnce : List Hole :=
+  let hs := G.ledger.holes q.rels
+  let names := fun p : String => (a.states.filter (p == ·.point)).map (·.name)
+  let tables := q.wires.map fun w =>
+    let ns := names w.source
+    let f := G.anyIn ns (.ofList ns) (G.byKey ns)
+    let own := hs.filter (w.rel == ·.rel)
+    (w, fromTable f (memo f (own.map (·.side w.given))), fromTable scope (memo scope (own.map (·.side w.given.other))))
+  hs.filter fun h => tables.any fun (w, f, g) => w.rel == h.rel && g (h.side w.given.other) && f (h.side w.given)
+
+/-- The program runs `stepHolesOnce`, and what is proved of `stepHoles` holds for it. -/
+@[csimp] theorem stepHoles_eq_once : @stepHoles = @stepHolesOnce := by
+  funext G same starts a q scope
+  simp only [stepHoles, stepHolesOnce, G.anyIn_eq, fromTable_memo, List.any_map, List.any_filter, Function.comp_def]
+
 /-- What can be missing: a thing that counts as one of them, or a step. -/
 def directHoles : List Hole := a.holes ++ a.stepHoles q scope
 
@@ -81,6 +97,8 @@ theorem steps_of_given {W : String → World} {real : Groups} {In : Name → Pro
     (hl : ∃ u ∈ G.ledger.units, W u l) (hT : Takes q s t l) (hn : In t.name) : (s, l, t) ∈ a.steps q scope :=
   a.steps_all q scope hc hg hs (Ledger.accounted { G.ledger with inGroup := real } _ W ht) hr hl hT hn
 
+/-- info: 'Mitos.Answer.stepHoles_eq_once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms stepHoles_eq_once
 /-- info: 'Mitos.Answer.steps_of_given' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms steps_of_given
 
