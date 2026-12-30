@@ -39,12 +39,15 @@ def leads (G : Graph) (q : Query) (A B : List State) (near far : Bool := true) :
 variable {G : Graph} {q : Query} {A B : List State} {near far : Bool}
 
 /-- **A "no" is one in the code**, for each start `F` and each goal `T` that was meant, listed or not. It is enough that the
-listed ones of one end are all of them, and that the links that are known lead to no other one at the other end. -/
-theorem leads_no {W : World} {g : List Part} {F T : State → Prop} (hq : ∀ x, q.skip x = false)
+listed ones of one end are all of them, and that the links that are known lead to no other one at the other end. The question can
+leave states out (`skip`), and then the "no" is about the ways without them. No start is one of these, and no listed goal. -/
+theorem leads_no {W : World} {g : List Part} {F T : State → Prop} (hA : ∀ s ∈ A, q.skip s = false)
+    (hB : ∀ t ∈ B, q.skip t = false) (hs : ∀ s, F s → q.skip s = false)
     (h : leads G q A B near far = some (.no g)) (ha : Accounted G.ledger q.rels W)
     (hn : near = true → (∀ s, F s → s ∈ A) ∧ ∀ t, T t → Reach q (· ∈ G.ledger.links) A t → t ∈ B)
     (hf : far = true → (∀ t, T t → t ∈ B) ∧ ∀ s, F s → Reach q.flip (· ∈ G.ledger.links) B s → s ∈ A) :
     ∀ s t, F s → T t → ¬ Reach q W [s] t := by
+  have hk := hs
   intro s t hs ht hr
   simp only [leads, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨a, haa, h⟩ := h
@@ -65,11 +68,11 @@ theorem leads_no {W : World} {g : List Part} {F T : State → Prop} (hq : ∀ x,
       · next hc =>
         simp only [Bool.and_eq_true] at hc
         obtain ⟨hT, hF⟩ := hf hc.1
-        refine f.not_reached hc.2 (ha.mono fun r hr => q.flip_rels ▸ f.rels_sub r hr) (fun hm => ?_) (.of_mem (hT t ht) (hr.back hq))
+        refine f.not_reached hc.2 (ha.mono fun r hr => q.flip_rels ▸ f.rels_sub r hr) (fun hm => ?_) (.of_mem (hT t ht) (hr.back (hk s hs)))
         -- The far walk came to a start over known links, so the near one came to a goal.
         obtain ⟨k, hk⟩ := f.mem_states.1 hm
         have h1 : Reach q.flip (· ∈ G.ledger.links) B s := ⟨_, f.sound (fun _ _ _ _ h hp => f.parent_mem h hp) hk⟩
-        obtain ⟨u, hu, n, h2⟩ := (Reach.back_iff (W := (· ∈ G.ledger.links)) hq).2 ⟨s, hF s hs h1, h1⟩
+        obtain ⟨u, hu, n, h2⟩ := (Reach.back_iff (W := (· ∈ G.ledger.links)) hA hB).2 ⟨s, hF s hs h1, h1⟩
         obtain ⟨k', hk', -⟩ := a.least h2
         exact out u hu (a.mem_states.2 ⟨k', hk'⟩)
       · simp at h

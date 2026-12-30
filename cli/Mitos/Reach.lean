@@ -30,18 +30,26 @@ theorem Reach.trans {q W s t u} (h1 : Reach q W [s] t) (h2 : Reach q W [t] u) : 
   | here hs => simp at hs; subst hs; exact h1
   | hop _ hl ht ih => exact ih.hop hl ht
 
-theorem Takes.flip {q s t l} (hq : ∀ x, q.skip x = false) (h : Takes q s t l) : Takes q.flip t s l := by
+theorem Takes.flip {q s t l} (hq : q.skip s = false) (h : Takes q s t l) : Takes q.flip t s l := by
   obtain ⟨-, w, hw, hs, hr, hn, ht⟩ := h
-  refine ⟨hq _, w.flip, List.mem_map.2 ⟨w, hw, rfl⟩, by simp [Wire.flip, ht], hr, ?_, ?_⟩
+  refine ⟨hq, w.flip, List.mem_map.2 ⟨w, hw, rfl⟩, by simp [Wire.flip, ht], hr, ?_, ?_⟩
   · cases hb : w.back <;> simp_all [Wire.flip, Wire.given, Link.near, Link.far, End.other]
   · cases s; cases hb : w.back <;> simp_all [Wire.flip, Wire.given, Link.near, Link.far, End.other]
 
-/-- What leads to `b` is what the flipped question reaches from `b`. -/
-theorem Reach.back {q W a b} (hq : ∀ x, q.skip x = false) (h : Reach q W [a] b) : Reach q.flip W [b] a := by
+/-- A walk that does not start at a skipped state never stands on one. -/
+theorem Reach.unskipped {q W A t} (hA : ∀ a ∈ A, q.skip a = false) (h : Reach q W A t) : q.skip t = false := by
+  obtain ⟨n, h⟩ := h
+  cases h with
+  | here hs => exact hA _ hs
+  | hop _ _ ht => exact ht.1
+
+/-- What leads to `b` is what the flipped question reaches from `b`. A walk does not enter a skipped state, but it can start
+there, so `a` has to be another one. -/
+theorem Reach.back {q W a b} (ha : q.skip a = false) (h : Reach q W [a] b) : Reach q.flip W [b] a := by
   obtain ⟨n, h⟩ := h
   induction h with
   | here hs => simp at hs; subst hs; exact .here List.mem_cons_self
-  | hop _ hl ht ih => exact ((Reach.here List.mem_cons_self).hop hl (ht.flip hq)).trans ih
+  | hop h hl ht ih => exact ((Reach.here List.mem_cons_self).hop hl (ht.flip (Reach.unskipped (by simpa using ha) ⟨_, h⟩))).trans ih
 
 theorem Query.flip_flip (q : Query) : q.flip.flip = q := by
   have : ∀ w : Wire, w.flip.flip = w := fun w => by cases w; simp [Wire.flip]
@@ -63,12 +71,12 @@ theorem Reach.from_one {q W A t} (h : Reach q W A t) : ∃ a ∈ A, Reach q W [a
   | hop _ hl ht ih => obtain ⟨a, ha, h⟩ := ih; exact ⟨a, ha, h.hop hl ht⟩
 
 /-- Many starts and many goals: some start leads to some goal exactly when it does so backward. -/
-theorem Reach.back_iff {q W A B} (hq : ∀ x, q.skip x = false) :
+theorem Reach.back_iff {q W A B} (hA : ∀ a ∈ A, q.skip a = false) (hB : ∀ b ∈ B, q.skip b = false) :
     (∃ b ∈ B, Reach q W A b) ↔ ∃ a ∈ A, Reach q.flip W B a := by
   constructor
-  · rintro ⟨b, hb, h⟩; obtain ⟨a, ha, h⟩ := h.from_one; exact ⟨a, ha, .of_mem hb (h.back hq)⟩
+  · rintro ⟨b, hb, h⟩; obtain ⟨a, ha, h⟩ := h.from_one; exact ⟨a, ha, .of_mem hb (h.back (hA a ha))⟩
   · rintro ⟨a, ha, h⟩; obtain ⟨b, hb, h⟩ := h.from_one
-    have := h.back (q := q.flip) hq
+    have := h.back (q := q.flip) (hB b hb)
     rw [q.flip_flip] at this; exact ⟨b, hb, .of_mem ha this⟩
 
 end Mitos
