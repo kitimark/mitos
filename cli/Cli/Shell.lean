@@ -98,7 +98,7 @@ where
 
 /-- The text that a shell gets as an argument, as in `bash -ec "…"`, `eval "…"` and `trap "…" EXIT`. -/
 def ShellCommand.text? (c : ShellCommand) : Option String := match started c.words with
-  | "eval" :: ws => if ws.isEmpty then none else some (" ".intercalate ws)
+  | "eval" :: ws => if ws.isEmpty then none else some (" ".intercalate (ws.map bare))
   -- `trap - EXIT` and `trap "" INT` take one back.
   | "trap" :: t :: _ :: _ => if t.startsWith "-" || t == "" || t == "'" then none else some (bare t)
   | w :: ws => if !shells.contains ((w.splitOn "/").getLast!) then none else
@@ -229,6 +229,19 @@ def lostTexts (depth : Nat) (cs : List ShellCommand) : List (Nat × String) :=
     | none, _ => []
     | some t, 0 => [(c.line, firstLine t)]
     | some t, depth + 1 => let (inner, lost) := shellAll t; (lost ++ lostTexts depth inner).map fun (_, t) => (c.line, t)
+
+/-- Whether a text runs no command at all: it is empty, a comment, or only sets a variable. The same for `bash -c ''`. -/
+def runsNothing (text : String) : Bool := go 8 text
+where
+  go : Nat → String → Bool
+    | 0, _ => false
+    | n + 1, text =>
+      let (cs, lost) := shellAll text
+      -- `(( … ))` has no words of a command, and it can fail.
+      lost.isEmpty && (text.splitOn "((").length == 1 && cs.all fun c => c.text?.any (go n)
+
+#guard ["", " \n", "# lake build", "A=1", "bash -c ''", "eval '# x'", "\n# a\n\n# b\n"].all runsNothing
+#guard ["true", ":", "lake build # x", "a=$(lake build)", "((0))", "bash -c 'a'", "'", "bash a.sh", "(a)", "! a", "[[ a ]]"].all (!runsNothing ·)
 
 /-- The functions that a script defines. -/
 def functionsOf (text : String) : List String :=
