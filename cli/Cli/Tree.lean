@@ -38,13 +38,26 @@ def trusting : Array String :=
   #["core.ignoreStat=false", "core.trustctime=true", "core.checkStat=default", "core.fileMode=true", "core.fsmonitor=false", "core.untrackedCache=false",
     "core.sparseCheckout=false", "core.looseCompression=0", "core.quotePath=false"].flatMap (#["-c", ·])
 
-/-- Give `act` an index in which no file is marked as unchanged (`--assume-unchanged`, `--skip-worktree`). Git does not look at such a file. -/
+/-- Whether something is there under this path, also a link without a target. -/
+def onDisk (path : String) : IO Bool := do
+  try discard <| (path : System.FilePath).symlinkMetadata; return true catch _ => return false
+
+/-- The files that Git was told not to look at: those that are there, and those that are not. A sparse checkout marks each file
+that it leaves out. -/
+def markedFiles (root : String) (env : Array (String × Option String) := #[]) : IO (List String × List String) := do
+  let marked := ((← sh "git" (trusting ++ #["ls-files", "-v", "-z"]) root env).splitOn "\x00").filterMap fun l =>
+    if (l.take 1).copy.any (fun c => c.isLower || c == 'S') then some (l.drop 2).copy else none
+  let there ← marked.filterM fun f => onDisk s!"{root}/{f}"
+  let known := Std.HashSet.ofList there
+  return (there, marked.filter (!known.contains ·))
+
+/-- Give `act` an index in which no file that is there is marked as unchanged (`--assume-unchanged`, `--skip-worktree`). Git does not look at such a file. One that is not there keeps its mark, or a
+sparse checkout would look like a change of all that it leaves out. -/
 def withPlainIndex {α : Type} (root : String) (act : Array (String × Option String) → IO α) : IO α := do
   let real := (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "index"] root).trimAscii.copy
   withIndex real fun index => do
     let env := #[("GIT_INDEX_FILE", some index)]
-    let marked := ((← sh "git" (trusting ++ #["ls-files", "-v", "-z"]) root env).splitOn "\x00").filterMap fun l =>
-      if (l.take 1).copy.any (fun c => c.isLower || c == 'S') then some (l.drop 2).copy else none
+    let (marked, _) ← markedFiles root env
     unless marked.isEmpty do
       for flag in ["--no-assume-unchanged", "--no-skip-worktree"] do
         discard <| sh "git" (trusting ++ #["update-index", "-z", flag, "--stdin"]) root env ("\x00".intercalate marked)
