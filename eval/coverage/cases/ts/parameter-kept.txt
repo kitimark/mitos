@@ -1,0 +1,19 @@
+== a.ts
+class S {
+  f?: () => void;
+  keep(f: () => void) { this.f = f; }
+}
+
+const s = new S();
+
+export function setup() { s.keep(target); }
+
+function target() { console.log("HIT"); }
+
+function start() { s.f?.(); }
+
+setup();
+start();
+== case
+form: a method keeps what it gets in a field
+true: yes
