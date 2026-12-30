@@ -90,7 +90,7 @@ func main() {
 	progs := &programs{map[string]set{}, set{}, set{}, set{}}
 	for _, m := range mods {
 		dir := path.Dir(m)
-		r := &reader{root: root, deps: deps, folders: folders, wants: wants, withTests: tested, inTests: map[*types.Info]bool{}, unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+		r := &reader{root: root, deps: deps, folders: folders, wants: wants, withTests: tested, unnamed: set{}, inTests: map[*types.Info]bool{}, unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
 			out: map[link]int{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
 			lits: map[ast.Node]literal{}, kept: map[ast.Node]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, general: general, tests: tests, programs: progs, sent: map[ast.Node][]line{}}
 		repair := sync.OnceValue(func() repair { return repo.repair(dir) })
@@ -111,6 +111,7 @@ func main() {
 		slices.SortStableFunc(r.lines, func(a, b line) int {
 			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 		})
+		r.join()
 		if read := r.filesRead(); len(read) > 0 {
 			write(line{Unit: r.unit, Files: read})
 		}
@@ -120,7 +121,7 @@ func main() {
 				write(map[string]any{"group": storable, "in": []string{kept}})
 			}
 			if !l.Call && !l.Read && l.Hole == "" && l.Group == "" {
-				key := link{rel: l.Rel, from: l.From, to: l.To, name: l.Name}
+				key := r.key(l)
 				if printed[key] {
 					continue
 				}

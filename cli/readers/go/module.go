@@ -50,6 +50,7 @@ type reader struct {
 	instances    map[string]*types.Func // see instanceName
 	// see tests.go
 	withTests bool
+	unnamed   set                  // the names of functions without a name
 	inTests   map[*types.Info]bool // what is known of the code of a version that only a test has
 }
 
