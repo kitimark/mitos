@@ -1,0 +1,10 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+function start() { const bs: B[] = [new B()]; const as_: A[] = bs; as_[0] = new A(); bs[0]!.m() }
+start()
+export {}
+== case
+form: two classes with the same members, and a list of the one that is also a list of the other, which gets a value by its index
+true: yes

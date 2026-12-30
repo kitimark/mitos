@@ -1,0 +1,11 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+type D = { a: { b: { c: { d: B } } } }
+function start() { const x: any = { a: { b: { c: { d: new A() } } } }; const y: D = x; y.a.b.c.d.m() }
+start()
+export {}
+== case
+form: two classes with the same members, and an any with a value four levels down
+true: yes
