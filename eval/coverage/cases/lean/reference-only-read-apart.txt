@@ -1,0 +1,10 @@
+== A.lean
+import A.B
+def start : IO Unit := do (← hook.get) 1
+def target : IO Unit := do (← hook.get) 2
+def other : IO Unit := target
+== A/B.lean
+initialize hook : IO.Ref (Nat → IO Unit) ← IO.mkRef fun n => IO.println s!"{n}"
+== case
+form: two functions that only read a reference
+true: no
