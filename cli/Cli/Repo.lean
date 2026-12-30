@@ -100,12 +100,35 @@ def changed (root base : String) : IO (List String) := do
   let new := lines (← sh "git" #["-c", "core.quotePath=false", "ls-files", "-o", "--exclude-standard"] root)
   return (diff ++ new).eraseDups
 
-/-- The first of the usual names of the main branch that exists. -/
+/-- The branches that can be the main one, the best first. -/
+def mainNames : List String := ["origin/HEAD", "origin/main", "origin/master", "main", "master"]
+
+/-- The main branch. Without one nobody knows what a branch changed: `HEAD` in its place would hide each commit of it. -/
+def pickBase (there : String → Bool) : Except String String :=
+  match mainNames.find? there with
+  | some b => .ok b
+  | none => .error s!"this found no main branch, so nobody knows what changed. It looked for {", ".intercalate mainNames}. Give the branch or the commit where the work began, as in `--base trunk`"
+
+/-- **It is a branch that is there, or an error.** -/
+theorem pickBase_there {there : String → Bool} {b : String} (h : pickBase there = .ok b) : there b = true ∧ b ∈ mainNames := by
+  unfold pickBase at h
+  split at h
+  · next hf => cases h; exact ⟨List.find?_some hf, List.mem_of_find?_eq_some hf⟩
+  · cases h
+
+/-- **And no error if one is there.** -/
+theorem pickBase_found {there : String → Bool} {b : String} (hb : b ∈ mainNames) (h : there b = true) : ∃ c, pickBase there = .ok c := by
+  unfold pickBase
+  split
+  · exact ⟨_, rfl⟩
+  · next hf => exact absurd h (List.find?_eq_none.1 hf b hb)
+
 def defaultBase (root : String) : IO String := do
-  for b in ["origin/HEAD", "origin/main", "origin/master", "main", "master"] do
-    if (← IO.Process.output { cmd := "git", args := #["rev-parse", "--verify", "-q", b], cwd := some root }).exitCode == 0 then
-      return b
-  return "HEAD"
+  let there ← mainNames.filterM fun b =>
+    return (← IO.Process.output { cmd := "git", args := #["rev-parse", "--verify", "-q", b ++ "^{commit}"], cwd := some root }).exitCode == 0
+  match pickBase there.contains with
+  | .ok b => return b
+  | .error e => throw (.userError e)
 
 /-- A count with its word. A kind of thing can have a name of your own, such as `service` or `proxy`. -/
 def many (n : Nat) (one : String) : String :=
