@@ -163,12 +163,13 @@ func (l *library) late(fit func(*types.Interface, *types.Func) []*types.Func) {
 		return all
 	}
 	type question struct {
-		it *types.Interface
-		m  *types.Func
+		it  *types.Interface
+		m   *types.Func
+		own bool
 	}
 	asked := map[question][]*types.Func{}
 	for _, h := range l.interfaces {
-		q := question{h.it, h.m}
+		q := question{h.it, h.m, h.own}
 		ms, ok := asked[q]
 		if !ok {
 			ms = callable(h.it, h.m, h.own, map[*types.Func]bool{})

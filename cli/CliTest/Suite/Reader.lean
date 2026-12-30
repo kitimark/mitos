@@ -1,6 +1,7 @@
 module
 
 public import CliTest.Kit
+public import CliTest.Suite.Grpc
 public import Cli.Reader
 
 public section
@@ -45,6 +46,16 @@ private def atOnce (c : Context) : CheckM Unit := do
     p.write ".git/mitos-read" ""
     let r ← ask "p.main" "once-cache"
     r.whole; r.says ["missing: none", "could not be kept"]
+
+/-- Two types with one interface go to a library. The order of the functions that give them away decides nothing. -/
+private def sameOrder (c : Context) : CheckM Unit := do
+  let start := "package v\n\nimport \"io\"\n\ntype A interface{ Read(p []byte) (int, error) }\ntype B A\n\ntype T struct{}\n\nfunc (T) Read(p []byte) (int, error) { return 0, io.EOF }\n\n"
+  let uses := ["func UseA(a A) { io.Copy(io.Discard, a) }\n", "func UseB(b B) { io.Copy(io.Discard, b) }\n"]
+  let mut outs := #[]
+  for (i, uses) in [(0, uses), (1, uses.reverse)] do
+    let p ← c.project s!"order{i}" [("go.mod", "module v\n\ngo 1.24\n"), ("v.go", start ++ String.join uses)]
+    outs := outs.push (← ["v.UseA", "v.UseB"].mapM fun n => return (← reached (← p.answer 0 ["ask", n, "--use", "grpc"])))
+  expectEq "both orders reach the same" outs[0]! outs[1]!
 
 /-- Code that is not in the Git tree of the repository. An edit there has to count too. -/
 private def notInTheTree (c : Context) : CheckM Unit := do
@@ -357,6 +368,7 @@ def reader : Suite where
       r.silent "nothing is named"; r.silent "half of a line"
     atOnce c
     samePlace c
+    sameOrder c
     notInTheTree c
     inAFolderOfGo c
     editedWhileItReads c
