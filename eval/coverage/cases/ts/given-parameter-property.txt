@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { constructor(readonly f: () => void) {} }
+function start(x: { f(): void }) { x.f() }
+function main() { start(new C(target)) }
+main()
+== case
+form: constructor(readonly f) behind a type
+true: yes
+compile: yes
+note: Parameter with a modifier. Only main has the value, and start only its type

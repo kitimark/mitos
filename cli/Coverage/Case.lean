@@ -19,6 +19,7 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
     start: <name>       another function than `start`. It can be left out
     target: <name>      a longer name than `target`, such as `A.target`. It can be left out
     same: <name>        the method of an interface that counts as one with `target`. It can be left out
+    compile: yes        a form of TypeScript that Node cannot run by only taking out the types, such as a decorator. It can be left out
     issue: #<number>    can be left out
     note: <text>        can be left out
 -/
@@ -38,6 +39,15 @@ private def go : List File := [⟨"go.mod", ["module a", "", "go 1.23"]⟩, ⟨"
 private def ts : List File := [⟨"package.json", ["{\"type\": \"module\"}"]⟩, ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩,
   ⟨"tsconfig.json", ["{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true, \"allowImportingTsExtensions\": true}}"]⟩]
 
+/-- npm keeps the compiler in its own cache. It is the version that the reader of `mitos` has. -/
+private def tsc (options : Array String) : String × Array String :=
+  ("npm", #["exec", "--yes", "--package=typescript@6.0.3", "--", "tsc", "--pretty", "false", "--skipLibCheck"] ++ options)
+
+/-- Compile a case in TypeScript, and then run it. What the compiler wrote goes away again, so `mitos` never sees it. -/
+private def compiled : String × Array String :=
+  let (npm, args) := tsc #["--noEmit", "false", "--allowImportingTsExtensions", "false", "--rewriteRelativeImportExtensions", "--jsx", "react", "--outDir", ".out"]
+  ("bash", #["-c", "\"$@\" && node .out/a.js; code=$?; rm -rf .out; exit $code", "compiled", npm] ++ args)
+
 /-- A language that a case can be in. Its name is the folder of the case. -/
 structure Language where
   name : String
@@ -50,8 +60,7 @@ def languages : List Language := [
   { name := "ts", common := ts, judge := .run fun _ _ => ("node", #["--no-warnings", "a.ts"]) },
   { name := "go-grpc", common := ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩ :: grpcFiles, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "go-uses", common := go, judge := .edit ("go", #["build", "-gcflags=-e", "-o", "/dev/null", "./..."]) "_ int" },
-  -- npm keeps the compiler in its own cache. It is the version that the reader of `mitos` has.
-  { name := "ts-uses", common := ts, judge := .edit ("npm", #["exec", "--yes", "--package=typescript@6.0.3", "--", "tsc", "--pretty", "false", "--skipLibCheck"]) "_: number" },
+  { name := "ts-uses", common := ts, judge := .edit (tsc #[]) "_: number" },
   { name := "lean", judge := .run fun start target => ("bash", #["-c", "lake build && printf %s \"$0\" | START=\"$1\" TARGET=\"$2\" lake env lean --stdin", leanJudge, start, target])
     common := [⟨"lakefile.toml", ["name = \"a\"", "defaultTargets = [\"A\"]", "", "[[lean_lib]]", "name = \"A\""]⟩, ⟨"lean-toolchain", [Lean.toolchain]⟩,
       ⟨".gitignore", [".lake/"]⟩, ⟨"mitos.toml", ["use = [\"lean\"]"]⟩] }]
@@ -100,7 +109,7 @@ theorem Case.stays (c : Case) {f : File} (hf : f ∈ c.files) (folder : List Str
     simp only [List.all_cons, Bool.and_eq_true] at fits
     simp [step_fits fits.1, ih _ fits.2]
 
-private def known := ["form", "true", "truth", "start", "target", "same", "issue", "note"]
+private def known := ["form", "true", "truth", "start", "target", "same", "compile", "issue", "note"]
 
 /-- The rows of the file `case`. A row that is misspelled or there twice is an error, since it would change the case without a word. -/
 def rowsOf (lines : List String) : Except String (List (String × String)) :=
@@ -132,10 +141,14 @@ def readCase (name text : String) : Except String Case := do
     | none => pure false
     | some "hand" => pure true
     | some v => throw s!"`truth: {v}` can only be hand. Without this row the program decides"
+  let judge ← match rows.lookup "compile" with
+    | none => pure language.judge
+    | some "yes" => if folder == "ts" then pure (.run fun _ _ => compiled) else throw s!"`compile: yes` is only for a case in ts/"
+    | some v => throw s!"`compile: {v}` can only be yes. Without this row nothing is compiled first"
   let own := fs.filter (·.path != "case")
   let files := own ++ language.common.filter fun f => own.all (·.path != f.path)
   if h : files.all (Cli.Case.pathFits ·.path) then
-    return { name, language, form := ← need "form", gets, hand, start := (rows.lookup "start").getD "start", target := (rows.lookup "target").getD "target"
+    return { name, language := { language with judge }, form := ← need "form", gets, hand, start := (rows.lookup "start").getD "start", target := (rows.lookup "target").getD "target"
              same := rows.lookup "same", issue := rows.lookup "issue", files
              inside := List.all_eq_true.1 h }
   else throw s!"a file is not below the folder of the case: {", ".intercalate ((files.filter (!Cli.Case.pathFits ·.path)).map (·.path))}"
