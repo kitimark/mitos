@@ -64,7 +64,7 @@ func main() {
 	// Modules of one repository read each other, and a link is the same fact in each. So it is printed once. Each module
 	// still has its own holes, and says itself what it has read.
 	printed := map[link]bool{}
-	const kept, called = "kept", "only called"
+	const kept, called = "/kept", "/only called" // no file: see `Homes.of`
 	write := func(l any) {
 		if err := enc.Encode(l); err != nil {
 			panic(err)
