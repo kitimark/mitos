@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+namespace N { export function f() { target() } }
+function start() { N.f() }
+start()
+== case
+form: a function of a namespace
+true: yes
+compile: yes

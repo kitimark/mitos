@@ -1,0 +1,13 @@
+== a.ts
+import f = require("./b.js")
+function start() { f() }
+start()
+== b.ts
+function target() { console.log("HIT") }
+export = target
+== package.json
+{"type": "commonjs"}
+== case
+form: import x = require() of a file with export =
+true: yes
+compile: yes

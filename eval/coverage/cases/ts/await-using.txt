@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { async [Symbol.asyncDispose]() { target() } }
+async function start() { await using _ = new K() }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "lib": ["esnext", "dom"], "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: await using
+true: yes
+compile: yes

@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { x = target() }
+function start() { new A() }
+start()
+== case
+form: a field of a class is made with a call
+true: yes

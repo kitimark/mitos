@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { again?: A; constructor(n = 0) { if (n) this.again = new new.target() } }
+class B extends A { constructor(n = 0) { super(n); if (!n) target() } }
+function start() { new B(1) }
+start()
+== case
+form: new.target makes an object of the class below
+true: yes
