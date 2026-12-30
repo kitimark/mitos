@@ -44,8 +44,8 @@ func (v *values) links() {
 		}
 		walk(s, token.NoPos)
 	}
-	var parts []string                                           // code whose uses are to be printed
-	from := map[string]map[string]bool{"uses": {}, "can-be": {}} // where a link of code that does not compile can be missing
+	var parts []string                                                        // code whose uses are to be printed
+	from := map[string]map[string]bool{"uses": {}, "can-be": {}, "takes": {}} // where a link of code that does not compile can be missing
 	print := func(rel, by string, to *spot, at token.Pos) {
 		if takes[to] && rel == "uses" {
 			rel = "takes"
@@ -115,15 +115,24 @@ func (v *values) links() {
 			}
 		}
 	}
+	v.aroundCalls(func(f *spot) {
+		if f.lit != nil && v.r.keep(f.lit) {
+			parts = append(parts, f.name)
+		}
+	})
 	for len(parts)+len(todo) > 0 {
 		if n := len(parts); n > 0 {
 			by := parts[n-1]
 			parts = parts[:n-1]
 			for _, u := range runs[by] {
+				rel := "uses"
+				if v.rest[u.s] == by && v.lost == nil {
+					rel = "takes"
+				}
 				if u.s.name != "" || u.s.unknown != "" {
-					print("uses", by, u.s, u.at)
+					print(rel, by, u.s, u.at)
 				} else {
-					through(u.s, func(s *spot, _ token.Pos) { print("uses", by, s, u.at) })
+					through(u.s, func(s *spot, _ token.Pos) { print(rel, by, s, u.at) })
 				}
 			}
 			continue

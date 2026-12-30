@@ -118,6 +118,7 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 			if id := streamOf(p.TypesInfo, x.Args[1]); id != nil && f.Name() != "Invoke" {
 				shapes[id] = true
 			}
+			r.sendings = append(r.sendings, sending{p, from, f.Name() != "Invoke", x.Pos()})
 			if op, ok := text(p.TypesInfo, x.Args[i]); ok {
 				r.emit(line{Rel: "sends", From: from, To: strings.TrimPrefix(op, "/"), At: r.at(x.Pos())})
 			} else if !handsOn(p.TypesInfo, owner, x.Args[i]) {
