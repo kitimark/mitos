@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("crypto/hmac"; "crypto/sha256"; "errors"; "hash")
+type H struct{ hash.Hash }
+func (h H) Clone() (hash.Cloner, error) { target(); return nil, errors.New("x") }
+func start() { hmac.New(func() hash.Hash { return H{sha256.New()} }, nil).(hash.Cloner).Clone() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: hmac asks a hash for hash.Cloner, which another package declares
+true: yes

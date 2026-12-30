@@ -1,0 +1,14 @@
+== a.go
+package main
+type T struct{}
+func (T) Do[P any](p P) { target() }
+func start() { f := T.Do[int]; f(T{}, 1) }
+func target() { println("HIT") }
+func main() { start() }
+== go.mod
+module a
+
+go 1.27
+== case
+form: a method expression with type arguments (Go 1.27)
+true: yes
