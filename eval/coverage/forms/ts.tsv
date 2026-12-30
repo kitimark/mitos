@@ -1,0 +1,280 @@
+# form	the case, or `none:` and why no code follows from it, or `-` if nobody has written a case yet
+a function lands in ArrayLiteralExpression	ts/function-lands
+a function lands in ArrowFunction	ts/function-lands
+a function lands in AsExpression	ts/function-lands
+a function lands in AwaitExpression	-
+a function lands in BinaryExpression	ts/function-lands
+a function lands in BindingElement	ts/function-lands
+a function lands in CallExpression	ts/callback
+a function lands in ConditionalExpression	ts/function-lands
+a function lands in Decorator	ts/decorator-call
+a function lands in ExportAssignment	ts/function-lands-export
+a function lands in ImportAttribute	none: only a text can stand there
+a function lands in JsxAttribute	none: a function there stands in braces, which is JsxExpression
+a function lands in JsxExpression	ts/jsx-attribute
+a function lands in JsxOpeningElement	ts/jsx-children
+a function lands in JsxSelfClosingElement	ts/jsx-component
+a function lands in JsxSpreadAttribute	ts/jsx-spread
+a function lands in NewExpression	ts/given-parameter-property
+a function lands in NonNullExpression	ts/function-lands
+a function lands in Parameter	ts/function-lands
+a function lands in ParenthesizedExpression	ts/function-lands
+a function lands in PropertyAssignment	ts/member-set
+a function lands in PropertyDeclaration	ts/function-lands
+a function lands in PropertySignature	none: it is not a place for a value. The checker asks it for the type of a member
+a function lands in ReturnStatement	ts-uses/closure
+a function lands in SatisfiesExpression	ts/function-lands
+a function lands in ShorthandPropertyAssignment	ts/function-lands
+a function lands in SpreadAssignment	ts/function-lands
+a function lands in TemplateSpan	ts/function-lands-template
+a function lands in TypeAssertionExpression	ts/function-lands-assertion
+a function lands in VariableDeclaration	ts/any
+a function lands in YieldExpression	ts/function-lands-yield
+declares await using	ts/await-using
+declares const	ts/list-push
+declares let	ts/logical-assign
+declares using	ts/using-for-of
+goes through, in checkArrayLiteral	ts/iterate-places
+goes through, in checkArrayLiteralAssignment	ts/iterate-places
+goes through, in checkRightHandSideOfForOf	ts/iterate-places
+goes through, in checkSpreadExpression	ts/iterate-places
+goes through, in checkVariableLikeDeclaration	ts/iterate-places
+goes through, in getBindingElementTypeFromParentType	ts/iterate-places
+goes through, in getExplicitTypeOfSymbol	none: the type of the variable in a loop. checkRightHandSideOfForOf is the loop
+goes through, in getSpreadArgumentType	ts/iterate-places
+goes through, in getTypeOfAssignmentPattern	ts/iterate-nested-assign
+goes through, in getTypeOfDestructuredArrayElement	ts/iterate-nested-assign
+goes through, in getTypeOfDestructuredSpreadExpression	none: the rest in `[...x] = y`. checkArrayLiteralAssignment goes through y
+goes through, in getYieldedTypeOfYieldExpression	ts/iterate-places
+modifier abstract	ts/abstract-method
+modifier accessor	ts/given-auto-accessor
+modifier async	ts/await-return
+modifier const	none: it says who may use a name or how, and runs nothing
+modifier declare	ts/unsound-ambient
+modifier default	ts/export-default
+modifier export	none: it says who may use a name or how, and runs nothing
+modifier in	none: it says who may use a name or how, and runs nothing
+modifier out	none: it says who may use a name or how, and runs nothing
+modifier override	ts/given-library-class
+modifier private	none: it says who may use a name or how, and runs nothing
+modifier protected	none: it says who may use a name or how, and runs nothing
+modifier public	none: it says who may use a name or how, and runs nothing
+modifier readonly	ts/given-parameter-property
+modifier static	ts/static-field
+node ArrayBindingPattern	ts/iterate-places
+node ArrayLiteralExpression	ts/expressions
+node ArrayType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node ArrowFunction	ts/event
+node AsExpression	ts/expressions
+node AwaitExpression	ts/await-then
+node BinaryExpression	ts/expressions
+node BindingElement	ts/function-lands
+node Block	ts/statements
+node BreakStatement	ts/statements
+node CallExpression	ts/direct
+node CallSignature	ts/call-signature
+node CaseBlock	ts/statements
+node CaseClause	ts/statements
+node CatchClause	ts/statements
+node ClassDeclaration	ts/method
+node ClassExpression	ts/given-mixin
+node ClassStaticBlockDeclaration	ts/static-block
+node ComputedPropertyName	ts/symbol-to-primitive
+node ConditionalExpression	ts/expressions
+node ConditionalType	ts/type-mapped-method
+node ConstructSignature	ts/construct-signature
+node Constructor	ts/constructor
+node ConstructorType	ts/given-mixin
+node ContinueStatement	ts/statements
+node DebuggerStatement	ts/statements
+node Decorator	ts/decorator-call
+node DefaultClause	ts/statements
+node DeleteExpression	ts/expressions
+node DoStatement	ts/statements
+node ElementAccessExpression	ts/expressions
+node EmptyStatement	ts/statements
+node EnumDeclaration	ts/enum-initializer
+node EnumMember	ts/enum-initializer
+node ExportAssignment	ts/function-lands-export
+node ExportDeclaration	ts/re-export
+node ExportSpecifier	ts/re-export
+node ExpressionStatement	ts/statements
+node ExpressionWithTypeArguments	ts/super
+node ExternalModuleReference	ts/import-equals
+node ForInStatement	ts/statements
+node ForOfStatement	ts/generator
+node ForStatement	ts/statements
+node FunctionDeclaration	ts/direct
+node FunctionExpression	ts/require
+node FunctionType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node GetAccessor	ts/getter
+node HeritageClause	ts/super
+node IfStatement	ts/statements
+node ImportAttribute	none: a text that says of which kind a file is
+node ImportAttributes	none: a text that says of which kind a file is
+node ImportClause	ts/export-default
+node ImportDeclaration	ts/re-export
+node ImportEqualsDeclaration	ts/import-equals
+node ImportSpecifier	ts/re-export
+node ImportType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node IndexSignature	ts/given-index-dot
+node IndexedAccessType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node InferType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node InterfaceDeclaration	ts/interface
+node IntersectionType	ts/given-intersection
+node JsxAttribute	ts/jsx-attribute
+node JsxAttributes	ts/jsx-attribute
+node JsxClosingElement	ts/jsx-children
+node JsxClosingFragment	ts/jsx-children
+node JsxElement	ts/jsx-children
+node JsxExpression	ts/jsx-attribute
+node JsxFragment	ts/jsx-children
+node JsxNamespacedName	-
+node JsxOpeningElement	ts/jsx-children
+node JsxOpeningFragment	ts/jsx-children
+node JsxSelfClosingElement	ts/jsx-component
+node JsxSpreadAttribute	ts/jsx-spread
+node LabeledStatement	ts/statements
+node LiteralType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node MappedType	ts/given-mapped
+node MetaProperty	ts/new-target
+node MethodDeclaration	ts/method
+node MethodSignature	ts/interface
+node ModuleBlock	ts/namespace
+node ModuleDeclaration	ts/namespace
+node NamedExports	ts/re-export
+node NamedImports	ts/re-export
+node NamedTupleMember	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node NamespaceExport	ts/export-namespace
+node NamespaceExportDeclaration	none: it is only in a file of declarations
+node NamespaceImport	ts/import-namespace
+node NewExpression	ts/constructor
+node NonNullExpression	ts/expressions
+node ObjectBindingPattern	ts-uses/destructured
+node ObjectLiteralExpression	ts/member-set
+node OmittedExpression	none: a hole in a list, and it runs nothing
+node OptionalType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node Parameter	ts/default-parameter
+node ParenthesizedExpression	ts/expressions
+node ParenthesizedType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node PostfixUnaryExpression	ts/any-postfix
+node PrefixUnaryExpression	ts/expressions
+node PropertyAccessExpression	ts/method
+node PropertyAssignment	ts/member-set
+node PropertyDeclaration	ts/field-initializer
+node PropertySignature	ts/given-getter
+node QualifiedName	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node RestType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node ReturnStatement	ts/expressions
+node SatisfiesExpression	ts/expressions
+node SemicolonClassElement	none: a semicolon
+node SetAccessor	ts/setter
+node ShorthandPropertyAssignment	ts/function-lands
+node SourceFile	ts/module-top
+node SpreadAssignment	ts/function-lands
+node SpreadElement	ts/expressions
+node SwitchStatement	ts/statements
+node TaggedTemplateExpression	ts/tagged-template
+node TemplateExpression	ts/expressions
+node TemplateLiteralType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node TemplateLiteralTypeSpan	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node TemplateSpan	ts/expressions
+node ThisType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node ThrowStatement	ts/statements
+node TryStatement	ts/statements
+node TupleType	ts/given-tuple
+node TypeAliasDeclaration	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node TypeAssertionExpression	ts/function-lands-assertion
+node TypeLiteral	ts/given-type-literal
+node TypeOfExpression	ts/expressions
+node TypeOperator	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node TypeParameter	ts/given-generic
+node TypePredicate	ts/unsound-predicate
+node TypeQuery	ts-uses/type-only
+node TypeReference	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node UnionType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node VariableDeclaration	ts/list-push
+node VariableDeclarationList	ts/statements
+node VariableStatement	ts/statements
+node VoidExpression	ts/expressions
+node WhileStatement	ts/statements
+node WithStatement	-
+node YieldExpression	ts/generator
+operator !=	ts/operators
+operator !==	none: it compares and asks no value for anything
+operator %	ts/operators
+operator %=	ts/operators-assign
+operator &	ts/operators
+operator &&	ts/expressions
+operator &&=	ts/logical-assign-other
+operator &=	ts/operators-assign
+operator *	ts/operators
+operator **	ts/operators
+operator **=	ts/operators-assign
+operator *=	ts/operators-assign
+operator +	ts/operators
+operator +=	ts/operators-assign
+operator ,	ts/expressions
+operator -	ts/operators
+operator -=	ts/operators-assign
+operator /	ts/operators
+operator /=	ts/operators-assign
+operator <	ts/operators
+operator <<	ts/operators
+operator <<=	ts/operators-assign
+operator <=	ts/operators
+operator =	ts/member-set
+operator ==	ts/operators
+operator ===	none: it compares and asks no value for anything
+operator >	ts/operators
+operator >=	ts/operators
+operator >>	ts/operators
+operator >>=	ts/operators-assign
+operator >>>	ts/operators
+operator >>>=	ts/operators-assign
+operator ??	ts/expressions
+operator ??=	ts/logical-assign
+operator ^	ts/operators
+operator ^=	ts/operators-assign
+operator in	ts/given-proxy-has
+operator instanceof	ts/given-symbol-has-instance
+operator |	ts/operators
+operator |=	ts/operators-assign
+operator ||	ts/expressions
+operator ||=	ts/logical-assign-other
+postfix ++	ts/any-postfix
+postfix --	ts/operators-count
+prefix !	none: any object counts as true, and nothing is asked
+prefix +	ts/operators-unary
+prefix ++	ts/operators-count
+prefix -	ts/operators-unary
+prefix --	ts/operators-count
+prefix ~	ts/operators-unary
+symbol asyncDispose	ts/await-using
+symbol asyncIterator	ts/iterate-async
+symbol dispose	ts/using-for-of
+symbol hasInstance	ts/given-symbol-has-instance
+symbol isConcatSpreadable	ts/symbol-spreadable
+symbol iterator	ts/iterate-places
+symbol match	ts/symbol-string-methods
+symbol matchAll	ts/symbol-string-methods
+symbol metadata	-
+symbol replace	ts/given-symbol-replace
+symbol search	ts/symbol-string-methods
+symbol species	ts/symbol-species
+symbol split	ts/symbol-string-methods
+symbol toPrimitive	ts/symbol-to-primitive
+symbol toStringTag	ts/symbol-to-string-tag
+symbol unscopables	-
+waits for, in checkAndAggregateReturnExpressionTypes	ts/await-return
+waits for, in checkAsyncFunctionReturnType	ts/given-await-return
+waits for, in checkAwaitExpression	ts/await-then
+waits for, in checkAwaitedType	none: the function that the others use
+waits for, in checkReturnExpression	ts/given-await-return
+waits for, in createTypeChecker	-
+waits for, in getAsyncFromSyncIterationTypes	ts/await-for-element
+waits for, in getAwaitedTypeOfPromise	ts/await-then-returns
+waits for, in getQuickTypeOfExpression	ts/await-then
+waits for, in getReturnTypeFromBody	ts/await-return
+waits for, in getYieldedTypeOfYieldExpression	ts/await-yield
+waits for, in invocationErrorDetails	none: it only makes the text of an error

@@ -1,6 +1,6 @@
 module
 
-public import Coverage.Project
+public import Coverage.Forms
 
 public section
 
@@ -26,6 +26,8 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
 
   mitos-coverage gaps
       The same in numbers, as Markdown: how much is right for each language and question, and the gaps in groups by their cause.
+  mitos-coverage forms [go|ts|lean]
+      Ask the compilers of this machine which forms of code they know, and compare with forms/. Exits 1 if one of them has no row there.
 
 All take --cases <folder> for another folder than eval/coverage/ of this checkout.
 `run` and `project` exit 1 if a result got worse, if a case is bad, if something is stored that nobody asks any more, or on an error.
@@ -180,7 +182,16 @@ public def main (args : List String) : IO UInt32 := do
     | "run" :: as => let o ← IO.ofExcept (options {} as); run (← folder o) o
     | "project" :: as => let o ← IO.ofExcept (options {} as); project (← folder o) o
     | "list" :: as => let o ← IO.ofExcept (options {} as); list (← folder o) o.gaps
-    | "gaps" :: as => IO.print (← (← folder (← IO.ofExcept (options {} as))).gaps); return 0
+    | "gaps" :: as => let f ← folder (← IO.ofExcept (options {} as)); IO.print ((← f.gaps) ++ (← f.formsText)); return 0
+    | "forms" :: as =>
+      let o ← IO.ofExcept (options {} as)
+      if let some w := o.words.find? fun w => listers.all (·.language != w) then throw (.userError s!"{w} is none of {", ".intercalate (listers.map (·.language))}")
+      let f ← folder o
+      let wrong ← f.checkForms o.words
+      IO.println (← f.formsText)
+      for w in wrong do IO.println w
+      IO.println (if wrong.isEmpty then "Each form that a compiler knows has a row." else s!"{Cli.many wrong.length "row"} missing or wrong.")
+      return if wrong.isEmpty then 0 else 1
     | ["--help"] | ["help"] | [] => IO.println usage; return 0
     | _ => IO.eprintln usage; return 1
   catch e => IO.eprintln s!"mitos-coverage: {e}"; return 1
