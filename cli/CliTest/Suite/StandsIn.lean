@@ -15,21 +15,22 @@ private def files (toolchain : String) : List (String × String) := [
   ("a/A/Base.lean", "def a := 1\n"), ("a/A.lean", "import A.Base\n"), ("a/Lint.lean", "def main : IO Unit := pure ()\n"),
   ("b/lakefile.toml", "name = \"b\"\n[[require]]\nname = \"a\"\npath = \"../a\"\n"), ("t.sh", "exit 1\n")]
 
-private def one (toolchain : String) : List (String × String) := [(".gitignore", ".lake/\nlake-manifest.json\n.claude/\n"), ("lean-toolchain", toolchain), ("A.lean", "def a := 1\n"),
+def one (toolchain : String) : List (String × String) := [(".gitignore", ".lake/\nlake-manifest.json\n.claude/\n"), ("lean-toolchain", toolchain), ("A.lean", "def a := 1\n"),
   ("M.lean", "def main : IO UInt32 := return 0\n"), ("T.lean", "import A\n#check a\n")]
 
 private def table (p : Project) (rows : List String) : IO Unit :=
   p.write "mitos.toml" ("skip = [\"mitos.toml\"]\n" ++ String.join (rows.map fun r => s!"[[check]]\nrun = \"{r}\"\nwhen = \"often\"\n"))
 
 /-- A package with a library `A`, which is a default target, and a program `m`. -/
-private def small (root : String) (more : String := "") : String :=
+def small (root : String) (more : String := "") : String :=
   s!"name = \"p\"\ndefaultTargets = [\"A\"]\n{more}[[lean_lib]]\nname = \"A\"\n[[lean_lib]]\nname = \"L\"\nroots = [\"M\"]\n[[lean_exe]]\nname = \"m\"\nroot = \"{root}\"\n"
 
 /-- What CI runs is red after the change, so `mitos` has to name it, also with the draft that `mitos setup` made. -/
-private def red (p : Project) (name : String) (lakefile : String) (steps : List String) (change : Project → IO Unit) (which : String) : CheckM Unit :=
+def red (p : Project) (name : String) (lakefile : String) (steps : List String) (change : Project → IO Unit) (which : String) : CheckM Unit :=
   p.case name do
     p.write "lakefile.toml" lakefile
     p.write ".github/workflows/ci.yml" ("jobs:\n  t:\n    steps:\n" ++ String.join (steps.map (s!"      - run: {·}\n")))
+    discard <| must p.dir "bash" #["-c", "find . -name '*.sh' -not -path './.lake/*' -exec chmod +x {} +; if [ -d ci ]; then chmod -R +x ci; fi"]
     if ← (p.dir / "mitos.toml").pathExists then p.remove "mitos.toml"
     discard <| p.run ["setup"]; p.edit "mitos.toml" "draft = true" "# draft = true"
     p.commit

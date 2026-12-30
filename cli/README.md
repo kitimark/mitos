@@ -260,7 +260,7 @@ right. The lakefile is not checked further than the file that the program is mad
 | Which file imports which | Lean (`lean --deps-json`), with no build | The answer is open |
 | What a build starts from | Lake's parser. A `lakefile.lean` is translated by `lake`, which runs it | The answer is open |
 | When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
-| Which scripts CI runs, and which files they name | A search of each `run:` step and of the scripts that it names, one after the other | A command whose name is in a variable, a script that the table lacks, or a text in the shell that has no end here opens the answer |
+| Which scripts CI runs, and which files they name | A search of each `run:` step, also of an action with `uses: ./folder`, and of the scripts that it starts or names, one after the other. What a command starts is a script, whatever its name ends in | A command whose name is in a variable, a script that the table lacks, or a text in the shell that has no end here opens the answer |
 | What changed | Git | Error |
 | Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
 | Which Lean declaration uses which | The compiled files and the index of Lean, by [the reader for Lean](readers/lean/Main.lean) | The answer is open |
