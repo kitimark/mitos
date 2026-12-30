@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(this: { f(): void }) { this.f() }
+class S { go = start; f() {} g() { target() } }
+new S().go()
+== case
+form: a method that `start` does not ask its `this` for
+true: no
+compile: yes

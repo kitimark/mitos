@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function start(x: { f(): void }) { x.f() }
+start.apply(null, [new S()])
+== case
+form: a list of arguments for `apply`
+true: yes
+compile: yes

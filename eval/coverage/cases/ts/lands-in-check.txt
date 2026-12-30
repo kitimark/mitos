@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function start(x: object) { if ("f" in x && typeof x.f === "function") x.f() }
+start(new S())
+== case
+form: a check with `in` finds the member
+true: yes
+compile: yes
+cause: ts-through-any

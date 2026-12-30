@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: Record<string, () => void> = Object.fromEntries([["f", target]])
+function start() { x["f"]!() }
+start()
+== case
+form: a function in the entries of an object
+true: yes
+compile: yes

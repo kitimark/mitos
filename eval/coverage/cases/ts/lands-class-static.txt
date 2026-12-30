@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { static f() { target() } }
+function start(x: { f(): void }) { x.f() }
+start(S)
+== case
+form: a class where an object is asked for
+true: yes
+compile: yes

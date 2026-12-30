@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function* inner() { yield new S() }
+function* outer(): Generator<{ f(): void }> { yield* inner() }
+function start() { for (const x of outer()) x.f() }
+start()
+== case
+form: a value that comes through `yield*`
+true: yes
+compile: yes
