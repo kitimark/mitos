@@ -36,7 +36,7 @@ import (
 //
 //   - When code outside of the repository calls what it was given. The function that hands it over has the link.
 //   - A function that is given to one module and comes back from another one.
-//   - A function in a field that a library copies by a conversion of the whole struct to another type.
+//   - A function in a field that a library copies by a conversion of the whole struct to a type without a name, or to one inside of a function.
 //   - A function that is an argument of a call which an extension reads. The extension speaks for it.
 
 // spot is a function or a place for functions.

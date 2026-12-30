@@ -64,6 +64,7 @@ type values struct {
 	told       map[*spot]bool            // arguments of a call that an extension reads
 	remote     remote
 	reach      map[*types.Package][]*packages.Package // see canUse
+	twins      map[*types.Var]bool                    // see hasTwin
 	pools      map[*types.Var]*spot                   // see pools.go
 	poolLits   map[*ast.CompositeLit]*types.Var
 	poolCopied bool
