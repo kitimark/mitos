@@ -1,0 +1,11 @@
+== a.ts
+import { target } from "./b.ts";
+
+function start() { target(); }
+
+start();
+== b.ts
+export function target() {} // target
+== case
+form: a function of another file
+true: yes

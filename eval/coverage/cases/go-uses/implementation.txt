@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type I interface {
+	target() // target
+}
+
+type A struct{}
+
+func (A) target() {} // target
+
+func start(i I) { i.target() }
+
+func main() { start(A{}) }
+== case
+form: a method that is only called through an interface
+true: yes
+target: A.target
+same: I.target

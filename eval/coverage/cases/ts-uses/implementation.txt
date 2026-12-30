@@ -1,0 +1,17 @@
+== a.ts
+interface I {
+  target(): void; // target
+}
+
+class A implements I {
+  target() {} // target
+}
+
+function start(i: I) { i.target(); }
+
+start(new A());
+== case
+form: a method that is only called through an interface
+true: yes
+target: A.target
+same: I.target

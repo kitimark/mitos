@@ -1,0 +1,17 @@
+== a.ts
+class A {
+  target() {} // target
+}
+
+class B {
+  target() {}
+}
+
+function start() { new B().target(); }
+
+start();
+new A().target();
+== case
+form: a method with the same name of another class
+true: no
+target: A.target

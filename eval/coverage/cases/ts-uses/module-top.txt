@@ -1,0 +1,9 @@
+== a.ts
+function target() { return 1; } // target
+
+const start = target();
+
+console.log(start);
+== case
+form: a constant at the top of a file
+true: yes

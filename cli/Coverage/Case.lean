@@ -1,6 +1,7 @@
 module
 
 public import Cli.Case.Words
+public import Coverage.Edit
 public import Coverage.LeanJudge
 import all Cli.Case.Words
 
@@ -15,6 +16,8 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
     true: yes           the program gets to `target`, or `no`
     truth: hand         a person decided that, because the program cannot show it. It can be left out
     start: <name>       another function than `start`. It can be left out
+    target: <name>      a longer name than `target`, such as `A.target`. It can be left out
+    same: <name>        the method of an interface that counts as one with `target`. It can be left out
     issue: #<number>    can be left out
     note: <text>        can be left out
 -/
@@ -22,21 +25,32 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
 namespace Coverage
 open Cli.Case (File)
 
+/-- What decides if `start` leads to `target`. A program stands with its arguments. -/
+inductive Judge where
+  /-- This program prints `HIT`. -/
+  | run (program : (start target : String) → String × Array String)
+  /-- This compiler finds an error in `start` when `target` changes (`Coverage/Edit.lean`), and `mitos uses` is asked. `parameter` is one that nobody uses. -/
+  | edit (compiler : String × Array String) (parameter : String)
+
+private def go : List File := [⟨"go.mod", ["module a", "", "go 1.23"]⟩, ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩]
+
+private def ts : List File := [⟨"package.json", ["{\"type\": \"module\"}"]⟩, ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩,
+  ⟨"tsconfig.json", ["{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true, \"allowImportingTsExtensions\": true}}"]⟩]
+
 /-- A language that a case can be in. Its name is the folder of the case. -/
 structure Language where
   name : String
   /-- The files that a case gets if it has none with this name. -/
   common : List File
-  /-- The program that shows what is true, with its arguments. It gets the row `start`. -/
-  run : String → String × Array String
+  judge : Judge
 
 def languages : List Language := [
-  { name := "go", run := fun _ => ("go", #["run", "."])
-    common := [⟨"go.mod", ["module a", "", "go 1.23"]⟩, ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩] },
-  { name := "ts", run := fun _ => ("node", #["--no-warnings", "a.ts"])
-    common := [⟨"package.json", ["{\"type\": \"module\"}"]⟩, ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩,
-      ⟨"tsconfig.json", ["{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true, \"allowImportingTsExtensions\": true}}"]⟩] },
-  { name := "lean", run := fun start => ("bash", #["-c", "lake build && printf %s \"$0\" | START=\"$1\" lake env lean --stdin", leanJudge, start])
+  { name := "go", common := go, judge := .run fun _ _ => ("go", #["run", "."]) },
+  { name := "ts", common := ts, judge := .run fun _ _ => ("node", #["--no-warnings", "a.ts"]) },
+  { name := "go-uses", common := go, judge := .edit ("go", #["build", "-gcflags=-e", "-o", "/dev/null", "./..."]) "_ int" },
+  -- npm keeps the compiler in its own cache. It is the version that the reader of `mitos` has.
+  { name := "ts-uses", common := ts, judge := .edit ("npm", #["exec", "--yes", "--package=typescript@6.0.3", "--", "tsc", "--pretty", "false"]) "_: number" },
+  { name := "lean", judge := .run fun start target => ("bash", #["-c", "lake build && printf %s \"$0\" | START=\"$1\" TARGET=\"$2\" lake env lean --stdin", leanJudge, start, target])
     common := [⟨"lakefile.toml", ["name = \"a\"", "defaultTargets = [\"A\"]", "", "[[lean_lib]]", "name = \"A\""]⟩, ⟨"lean-toolchain", [Lean.toolchain]⟩,
       ⟨".gitignore", [".lake/"]⟩, ⟨"mitos.toml", ["use = [\"lean\"]"]⟩] }]
 
@@ -50,6 +64,8 @@ structure Case where
   /-- A person says so, and the program shows nothing. -/
   hand : Bool
   start : String
+  target : String
+  same : Option String
   issue : Option String
   files : List File
   /-- So no file is written outside of the folder of the case. -/
@@ -82,7 +98,7 @@ theorem Case.stays (c : Case) {f : File} (hf : f ∈ c.files) (folder : List Str
     simp only [List.all_cons, Bool.and_eq_true] at fits
     simp [step_fits fits.1, ih _ fits.2]
 
-private def known := ["form", "true", "truth", "start", "issue", "note"]
+private def known := ["form", "true", "truth", "start", "target", "same", "issue", "note"]
 
 /-- The rows of the file `case`. A row that is misspelled or there twice is an error, since it would change the case without a word. -/
 def rowsOf (lines : List String) : Except String (List (String × String)) :=
@@ -117,7 +133,8 @@ def readCase (name text : String) : Except String Case := do
   let own := fs.filter (·.path != "case")
   let files := own ++ language.common.filter fun f => own.all (·.path != f.path)
   if h : files.all (Cli.Case.pathFits ·.path) then
-    return { name, language, form := ← need "form", gets, hand, start := (rows.lookup "start").getD "start", issue := rows.lookup "issue", files
+    return { name, language, form := ← need "form", gets, hand, start := (rows.lookup "start").getD "start", target := (rows.lookup "target").getD "target"
+             same := rows.lookup "same", issue := rows.lookup "issue", files
              inside := List.all_eq_true.1 h }
   else throw s!"a file is not below the folder of the case: {", ".intercalate ((files.filter (!Cli.Case.pathFits ·.path)).map (·.path))}"
 

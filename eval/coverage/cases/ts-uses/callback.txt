@@ -1,0 +1,11 @@
+== a.ts
+function target() {} // target
+
+function f(g: () => void) { g(); }
+
+function start() { f(target); }
+
+start();
+== case
+form: a function handed over as an argument
+true: yes

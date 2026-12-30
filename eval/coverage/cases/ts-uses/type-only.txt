@@ -1,0 +1,10 @@
+== a.ts
+function target() { return 1; } // target
+
+function start(f: typeof target) { return f(); }
+
+start(() => 2);
+target();
+== case
+form: only the type of the function
+true: yes

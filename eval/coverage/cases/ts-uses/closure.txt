@@ -1,0 +1,11 @@
+== a.ts
+function target() {} // target
+
+function start() {
+  return () => { target(); };
+}
+
+start()();
+== case
+form: a call in a function without a name
+true: yes

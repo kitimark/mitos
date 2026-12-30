@@ -1,0 +1,9 @@
+== a.ts
+function target() {} // target
+
+function start() { return { f: target }; }
+
+start().f();
+== case
+form: a function put into a member
+true: yes

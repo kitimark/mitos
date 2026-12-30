@@ -1,0 +1,14 @@
+== a.ts
+class A {
+  target() {} // target
+}
+
+class B extends A {}
+
+function start() { new B().target(); }
+
+start();
+== case
+form: a method of the class above
+true: yes
+target: A.target

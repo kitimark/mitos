@@ -1,0 +1,13 @@
+== a.go
+package main
+
+type T struct{ f func() }
+
+func target() {} // target
+
+func start() T { return T{f: target} }
+
+func main() { start().f() }
+== case
+form: a function put into a field
+true: yes

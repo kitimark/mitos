@@ -1,0 +1,16 @@
+== a.go
+package main
+
+import "a/b"
+
+func start() { b.Target() }
+
+func main() { start() }
+== b/b.go
+package b
+
+func Target() {} // target
+== case
+form: a function of another package
+true: yes
+target: b.Target

@@ -1,0 +1,11 @@
+== a.go
+package main
+
+func target() int { return 1 } // target
+
+var start = target()
+
+func main() { println(start) }
+== case
+form: a package variable
+true: yes
