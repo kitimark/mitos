@@ -138,11 +138,16 @@ true: yes
 
 ```bash
 lake --dir cli exe mitos-coverage compiled go ~/etcd      # builds the checkout, and changes no file that Git tracks
+lake --dir cli exe mitos-coverage compiled lean ~/cslib   # the project has to be built, and is not changed
 ```
 
 It compares the links of the reader with each direct call in the object files of Go, and ends with 1 if the reader has no way for one and no hole either. Each line can go to
 `mitos ask`. It finds only what the reader lacks. It says nothing of names that are too many, since a branch that a constant closes is in no object file. A call through a
 value, a library and a module that does not build are not in it, and the last one is named. [`Compiled.lean`](../../cli/Coverage/Compiled.lean) proves what is listed.
+
+The compiler of Lean keeps each call too. It copies small functions into others, so there a call counts as found if a way of any length leads to it. An `extern` and the `export`
+with its C name are one call. Code that Lean makes, such as `f.match_1`, which others can share, is followed to what is in it. A name that two declarations have is left out, and what an
+`initialize` or a reference runs is not in it. [`CompiledLean.lean`](../../cli/Coverage/CompiledLean.lean) shares no code with the reader.
 
 | Checkout, 30 December 2026, one run each | Direct calls | Lacking |
 |---|---|---|
@@ -150,6 +155,9 @@ value, a library and a module that does not build are not in it, and the last on
 | etcd | 6,816 | 0 |
 | Prometheus | 9,563 | 0 |
 | Argo CD | 15,581 | 0 |
+| Mitos, `cli/` (Lean) | 2,895 | 0 |
+| Batteries (Lean) | 364 | 0 |
+| CSLib (Lean) | 319 | 0 |
 
 ## Projects of somebody else
 
@@ -178,17 +186,6 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | [go](projects/go.toml) | Go, its compiler and its library | [what it needs](projects/go.md): Go 1.27.5 on PATH, and `GOROOT=/tmp/mitos-goroot` before the command |
 | [typescript](projects/typescript.toml) | TypeScript, its compiler | [what a trial showed](projects/typescript.md). 4.3 GB of memory |
 | [lean4](projects/lean4.toml) | Lean, a part of its compiler | [what a trial showed](projects/lean4.md). Lean 4.37.1, and nothing is built |
-
-## The compiled code of a Lean project as a judge
-
-```bash
-lake --dir cli exe mitos-coverage calls ~/batteries                  # a Lean project that is built. It is not changed
-```
-
-The compiler of Lean keeps each call as the machine runs it. This takes the calls between two declarations, with an `extern` and the `export` with its C name, and
-asks `mitos ask <caller>` about 300 callers, taken evenly (`--count`). A call is `reached`, `open`, or `lost`: the answer says that nothing can be missing, and lacks it. Code that Lean makes, such as
-`f.match_1`, which others can share, is followed to what is in it. Nobody can ask about a name that two declarations have, so those are left out. It does not see what an
-`initialize` or a reference runs. [`LeanCalls.lean`](../../cli/Coverage/LeanCalls.lean) shares no code with the reader. No CI runs it on a project.
 
 ## Not covered
 
