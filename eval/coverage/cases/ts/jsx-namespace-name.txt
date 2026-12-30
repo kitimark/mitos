@@ -1,0 +1,13 @@
+== a.tsx
+function target() { console.log("HIT") }
+declare global { namespace JSX { interface IntrinsicElements { [k: string]: any } } }
+const made: any[] = []
+const React = { createElement(k: any, p: any) { made.push(p) } }
+function start() { <a on:click={target} />; for (const p of made) p["on:click"]() }
+start()
+export {}
+== case
+form: a name with a colon in JSX
+true: yes
+compile: yes
+note: JsxNamespacedName
