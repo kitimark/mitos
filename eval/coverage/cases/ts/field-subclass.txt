@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+class A {
+  f: () => void = () => {};
+  go() { this.f(); }
+}
+
+class B extends A { override f = target; }
+
+function start(a: A) { a.go(); }
+
+start(new B());
+== case
+form: a field that a subclass sets
+true: yes

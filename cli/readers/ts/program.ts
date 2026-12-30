@@ -372,7 +372,7 @@ export class Program {
   /** Whether nothing else says that this member is used. */
   isSilent(d: ts.Declaration, s: ts.Symbol | undefined): boolean {
     if (!(ts.isClassElement(d) || ts.isTypeElement(d) || ts.isObjectLiteralElement(d) || ts.isParameter(d))) return false;
-    return this.names.isInside(d) ? s !== undefined && this.accessors.has(s.name) && !this.isCode(d, s) : this.names.module(d.getSourceFile()) === "js";
+    return this.names.isInside(d) ? s !== undefined && this.isAccessorName(s) && !this.isCode(d, s) : this.names.module(d.getSourceFile()) === "js";
   }
 
   /** `values` can stand for this member. */
@@ -383,11 +383,16 @@ export class Program {
     for (const to of values) { this.link([name], "can-be", to, node, true); if (!ts.isMethodDeclaration(node)) this.out.taken.add(to); }
   }
 
+  /** `size`, or `@@unscopables` for `[Symbol.unscopables]`. */
+  isAccessorName(s: ts.Symbol): boolean {
+    return this.accessors.size > 0 && this.accessors.has(s.name.startsWith("__@") ? "@@" + s.name.slice(3).replace(/@\d+$/, "") : s.name);
+  }
+
   /** The members of a value that are read all at once, as by `{ ...x }`. Only a getter, a setter or a proxy matters. */
   allMembers(from: Owner, t: ts.Type, node: ts.Node): void {
     if (!this.accessors.size || !this.hasAccessor(t)) return;
     for (const s of this.checker.getPropertiesOfType(this.checker.getNonNullableType(t))) {
-      if (!this.accessors.has(s.name)) continue;
+      if (!this.isAccessorName(s)) continue;
       this.member(from, s, node);
       for (const d of s.declarations ?? []) if (ts.isAccessor(d) && this.names.isInside(d)) this.use(from, d, node);
     }
@@ -397,7 +402,7 @@ export class Program {
   hasAccessor(t: ts.Type): boolean {
     if (!this.accessors.size) return false;
     let is = this.plain.get(t);
-    if (is === undefined) this.plain.set(t, (is = this.checker.getPropertiesOfType(t).some((s) => this.accessors.has(s.name) && s.declarations?.some((d) => this.names.isInside(d)))));
+    if (is === undefined) this.plain.set(t, (is = this.checker.getPropertiesOfType(t).some((s) => this.isAccessorName(s) && s.declarations?.some((d) => this.names.isInside(d)))));
     return is;
   }
 
@@ -495,7 +500,13 @@ export class Program {
   }
 
   /** What is put into a variable of a function, if each place says it plainly. */
-  private stored(d: ts.VariableDeclaration): ts.Expression[] | undefined {
+  stored(d: ts.VariableDeclaration): ts.Expression[] | undefined {
+    if (!this.kept.has(d)) this.kept.set(d, this.findStored(d));
+    return this.kept.get(d);
+  }
+  private readonly kept = new Map<ts.VariableDeclaration, ts.Expression[] | undefined>();
+
+  private findStored(d: ts.VariableDeclaration): ts.Expression[] | undefined {
     if (!ts.isIdentifier(d.name) || ts.isForOfStatement(d.parent.parent) || ts.isForInStatement(d.parent.parent)) return undefined;
     const all = d.initializer ? [d.initializer] : [];
     if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) return all;
