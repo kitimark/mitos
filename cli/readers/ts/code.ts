@@ -471,6 +471,10 @@ export class Code {
       const t = this.checker.getTypeAtLocation(node);
       if (t.aliasSymbol?.name === "Client" && t.aliasTypeArguments?.length === 1) this.p.clients.add(t);
     }
+    // `library.ts` leads to who listens, where it sees that. A listener can also be added in a way that it does not see, such as `e[name](k, f)` or by an `any`.
+    if (ts.isPropertyAccessExpression(f) && /^(emit|dispatchEvent)$/.test(f.name.text) && this.checker.getSymbolAtLocation(f.name)?.declarations?.every((d) => !this.p.names.isInside(d))) {
+      this.p.unknown(from, { kind: "value" }, `${this.p.at(node)} raises an event, and a library kept who listens to it`);
+    }
     if (this.p.out.asked) this.asked(node, f, from);
   }
 
