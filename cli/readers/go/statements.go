@@ -213,6 +213,8 @@ func (v *values) ranges(x *ast.RangeStmt) {
 						v.add(v.variable(p), s, x.Pos())
 					}
 					v.assign(e, one(v.variable(p)), p.Type(), x.Pos())
+				} else {
+					v.assign(e, nil, p.Type(), x.Pos()) // it can become an interface there
 				}
 			}
 		}
