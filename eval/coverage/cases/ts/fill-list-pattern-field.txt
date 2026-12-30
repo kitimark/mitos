@@ -1,0 +1,15 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+class K { f: F = () => {}; set(o: F[]) { [this.f] = o as [F] } }
+const k = new K()
+function setup() { k.set([target]) }
+function start() { k.f() }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: `[this.f] = list`
+true: yes
