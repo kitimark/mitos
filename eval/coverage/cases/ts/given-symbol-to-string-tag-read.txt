@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { get [Symbol.toStringTag]() { target(); return "X" } }
+function start(x: object) { return Symbol.toStringTag in x ? x[Symbol.toStringTag] : "" }
+function main() { start(new X()) }
+main()
+== case
+form: a getter with a well-known symbol, read by the program
+true: yes
+cause: ts-computed-member
+note: From graphql-js, where instanceOf reads it. Here the program asks for the member, not the library
