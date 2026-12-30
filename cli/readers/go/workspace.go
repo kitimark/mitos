@@ -12,10 +12,11 @@ import (
 // workspace has the packages of the modules that the go.work at the root uses. They have the same libraries, so these are loaded once and not
 // once for each module.
 type workspace struct {
-	tried  bool
-	broken bool                           // some package of them does not compile
-	pkgs   map[string][]*packages.Package // by the folder of the module, from the root
-	asks   map[*types.Package][]ask       // of each library, once for all modules: see readAsks
+	tried    bool
+	broken   bool                           // some package of them does not compile
+	pkgs     map[string][]*packages.Package // by the folder of the module, from the root
+	asks     map[*types.Package][]ask       // of each library, once for all modules: see readAsks
+	mentions mentions                       // by all files that were read, for the same reason
 }
 
 // fromWorkspace gives the packages of a module, if the go.work at the root uses it and Go can load all that it uses.
