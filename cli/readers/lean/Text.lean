@@ -147,9 +147,9 @@ def quotedIn (command : String) : List String := Id.run do
       out := wordsOf inside ++ out
   return out
 
-/-- The words of the commands of a source. -/
-def wordsIn (text : String) (which : String → Bool := fun _ => true) : List String :=
-  (((commandsOf ((bare text).splitOn "\n").toArray).toList.map (·.2)).filter which).flatMap wordsOf
+/-- The words of the commands of a source without its comments. -/
+def wordsIn (code : String) (which : String → Bool := fun _ => true) : List String :=
+  (((commandsOf (code.splitOn "\n").toArray).toList.map (·.2)).filter which).flatMap wordsOf
 
 /-- The first word of a declaration behind its attributes and modifiers, such as `theorem`. -/
 def keywordOf (text : String) : String := Id.run do

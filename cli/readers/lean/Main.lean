@@ -22,47 +22,57 @@ set_option autoImplicit false
 open Lean
 
 def main (args : List String) : IO Unit := do
-  let p ← Project.load (args.headD ".")
+  let root := args.headD "."
+  let p ← Project.load root
   for rel in rels do say [("rel", rel), ("read", true)]
   let groups ← IO.mkRef ∅
-  let acts := p.acts
+  -- These do not need each other, and each looks at the whole project.
+  let acts := Task.spawn fun _ => p.acts
+  let unfolds := Task.spawn fun _ => p.unfolds
+  let settings := Task.spawn fun _ => p.settings
+  let ran := Task.spawn fun _ => let parsers := p.parsers; let runners := p.runners parsers; (parsers, runners, p.running runners)
+  let files := (p.ordered.map fun (r, i) => Task.spawn fun _ => let u := p.file r i; (u, p.usages u)).map (·.get)
+  let silents := Task.spawn fun _ => p.silents files
+  let runs ← apart (p.sayRuns root (files.map (·.1)))
   -- The known words of each file that is not built.
-  let written := p.texts.map fun _ text => (Std.HashSet.ofList (wordsIn text)).toList.filter p.byLast.contains
-  for ((f, e), i) in p.bad.zipIdx p.reads.size do
+  let written := p.texts.map fun _ code => (Std.HashSet.ofList (wordsIn code)).toList.filter p.byLast.contains
+  let acts := acts.get
+  -- The groups of files are said first and once, and after this nobody adds one.
+  for i in [p.reads.size:p.nodes.size] do discard <| p.among groups i
+  for (u, w) in files do if w.hidden then discard <| p.among groups u.i
+  let broken ← (p.bad.zipIdx p.reads.size).mapM fun ((f, e), i) => apart do
     -- It can use the names that its text has, and those that act there. A file without a text can use every name.
     let near ← match p.texts[f]? with
-      | some text =>
+      | some code =>
         let words := written.getD f []
         -- It also gets to what the other files write that are not built, and it can import some of them.
         let others := (reachOf p.imports i).toList.filterMap fun j => (p.nodes[j]?).bind fun n => written[n.1]?
         let start := (Std.HashSet.ofList (words ++ others.flatten)).toList.flatMap fun w => p.byLast.getD w []
-        p.acted acts groups i start ((commandsOf ((bare text).splitOn "\n").toArray).toList.map (·.2)) words
+        p.acted acts groups i start ((commandsOf (code.splitOn "\n").toArray).toList.map (·.2)) words
       | none => p.among groups i
     for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
+  for t in broken do tell t
+  tell runs
   let registered := acts.registered
-  let unfolds := p.unfolds
-  let parsers := p.parsers
-  let runners := p.runners parsers
-  let running := p.running runners
-  let files := p.ordered.map fun (r, i) => let u := p.file r i; (u, p.usages u)
-  p.sayRuns (args.headD ".") (files.map (·.1))
-  let settings := p.settings
-  let silents := p.silents files
-  for (u, w) in files do
-    let (r, i) := (u.r, u.i)
+  let (parsers, runners, running) := ran.get
+  let signs := byStart (parsers.toList.flatMap (·.2) ++ tokensOfLeanText.splitOn "\n").eraseDups
+  let (unfolds, settings, silents) := (unfolds.get, settings.get, silents.get)
+  let said ← files.mapM fun (u, w) => apart do
+    let r := u.r
     p.sayNames u registered acts.noted
     p.sayQuiet silents u
     if w.hidden then
       let commands := u.commands.map (·.2)
-      let near ← p.acted acts groups i (w.loose.toList.map (fun (n, _) => p.known.owner n.toName) ++ p.untold u w (commands.flatMap wordsOf)) commands
+      let near ← p.acted acts groups u.i (w.loose.toList.map (fun (n, _) => p.known.owner n.toName) ++ p.untold u w (commands.flatMap wordsOf)) commands
       for rel in rels do
         say ([("rel", (rel : Json)), ("from", (r.path : Json)),
           ("hole", s!"{r.path} has an example or a command, and it can use this without a name")] ++ near)
-      for n in p.untold u w (wordsIn r.text checksOnly) do
+      for n in p.untold u w (wordsIn r.code checksOnly) do
         say [("rel", "names"), ("from", r.path), ("to", p.shown u n), ("hole", s!"{r.path} has the word {(n.components.getLast?.map toString).getD ""} in an example or a command, and Lean does not say what it is")]
     p.sayUnfolded acts unfolds u w
     p.saySettings settings u w
     p.sayRan acts runners running u
     let seen ← p.sayLinks u w
-    p.sayWritten parsers runners running u seen
+    p.sayWritten parsers runners running signs u seen
     p.sayCopies u w seen
+  for t in said do tell t
