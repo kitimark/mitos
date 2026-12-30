@@ -30,6 +30,13 @@ def random : Suite where
         expectEq "is no case" ((List.range 100).filter fun n => (caseOf v n).toOption.isNone) []
         let texts := (made.take 300).map (·.file.lines)
         expect "most programs are new" (texts.eraseDups.length > 280) (toString texts.eraseDups.length)
+    group "the calls of the compiled code" do
+      let code := "package main\n\nimport \"example.test/v/p\"\n\ntype T struct{ p.Box[int] }\n\nfunc (T) Do() { func() { made() }() }\nfunc made() { T{}.Get() }\nfunc main() { T{}.Do() }\n"
+      let p ← c.project "compiled" [("go.mod", "module example.test/v\n\ngo 1.24\n"), ("a.go", code), ("p/p.go", "package p\n\ntype Box[V any] struct{ v V }\n\nfunc (b Box[V]) Get() V { return b.v }\n")]
+      let compiled := exec p.dir (c.cli / ".lake" / "build" / "bin" / "mitos-coverage").toString #["compiled", "go", "."]
+      let r ← compiled; r.code? 0; r.says ["3 direct calls in compiled code, 0 of them the reader lacks"]
+      p.write "a.go" "package main\n\nfunc main() {}\n"
+      let r ← compiled; r.code? 1; r.says ["nothing was compared"]
     let mitos := (c.cli / ".lake" / "build" / "bin" / "mitos").toString
     let call (args : List String) : IO Ran := exec c.tmp (c.cli / ".lake" / "build" / "bin" / "mitos-coverage").toString ("random" :: args).toArray
     group "the command" do
