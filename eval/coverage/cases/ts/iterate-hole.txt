@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function* items() { target(); yield 1 }
+function start() { const [,] = items() }
+start()
+== case
+form: a hole in a pattern takes a value from a generator
+true: yes
+note: OmittedExpression. `const [] = items()` does not run the body, and the comma does

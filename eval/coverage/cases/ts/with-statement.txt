@@ -1,0 +1,12 @@
+== a.ts
+import "./b.cjs"
+== b.cjs
+function target() { console.log("HIT") }
+function start() { with ({ f: target }) { f() } }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": false, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "allowJs": true}}
+== case
+form: with
+true: yes
+note: WithStatement. Only a file of CommonJS in JavaScript can have it
