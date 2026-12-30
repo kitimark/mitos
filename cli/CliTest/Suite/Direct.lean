@@ -147,6 +147,7 @@ private def goCases (c : Context) : CheckM Unit := do
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
     r.says ["disk.Disk.Save, who uses it: 3 users\n", "\n\nhook.one, who uses it: 2 users\n"]
+    expectEq "the basis is said once" ((r.out.splitOn "basis: ").length) 2
     -- One that is not there takes nothing away from the others.
     let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one, who uses it: 2 users\n"]
     let r ← p.run ["uses", "Disk.Sav", "hook.one", "--json"]; r.code? 1

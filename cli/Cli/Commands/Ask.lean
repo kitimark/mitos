@@ -135,12 +135,12 @@ def askNamed (args : List String) : IO UInt32 := do
     IO.println (if o.json then j.pretty else r.text o.all)
     return 0
   -- With several names, one that is not there takes no answer away from the others.
-  let mut (texts, all, lost) := (#[], #[], false)
+  let mut (reports, all, lost) := (#[], #[], false)
   for name in unique o.names do
     match ← (asking.answer name).toBaseIO with
-    | .ok (r, j) => (texts, all) := (texts.push (r.text o.all), all.push (j.setObjVal! "asked" name))
-    | .error e => (texts, all, lost) := (texts.push s!"mitos: {e}", all.push (.mkObj [("asked", name), ("error", toString e)]), true)
-  IO.println (if o.json then (Lean.Json.arr all).pretty else "\n\n".intercalate texts.toList)
+    | .ok (r, j) => (reports, all) := (reports.push (.ok r), all.push (j.setObjVal! "asked" name))
+    | .error e => (reports, all, lost) := (reports.push (.error (toString e)), all.push (.mkObj [("asked", name), ("error", toString e)]), true)
+  IO.println (if o.json then (Lean.Json.arr all).pretty else together reports.toList o.all)
   return if lost then 1 else 0
 
 end Cli.Commands
