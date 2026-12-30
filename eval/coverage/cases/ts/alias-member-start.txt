@@ -1,0 +1,11 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const m = new Map<string, F>()
+m.set("a", target)
+const o = { run: m.get("a")! }
+function start() { o.run() }
+start()
+== case
+form: a member starts with what a Map has, and the function type has a name
+true: yes

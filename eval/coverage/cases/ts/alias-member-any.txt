@@ -1,0 +1,12 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const bag: any = { a: target }
+function get(): any { return target }
+interface O { f: F }
+const o: O = { f: get() }
+function start(x: O) { x.f() }
+start(o)
+== case
+form: an any goes into a member of a named function type
+true: yes

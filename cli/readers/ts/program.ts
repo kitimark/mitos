@@ -98,7 +98,10 @@ export class Program {
   }
 
   /** Whether the value of this expression can be called. */
-  isCallable(e: ts.Node): boolean { return this.callable(this.checker.getTypeAtLocation(e)); }
+  isCallable(e: ts.Node): boolean {
+    // `f as any` is still `f`.
+    return this.callable(this.checker.getTypeAtLocation(e)) || (ts.isExpression(e) && bare(e) !== e && this.callable(this.checker.getTypeAtLocation(bare(e))));
+  }
 
   // ### Names in expressions
 
@@ -195,7 +198,30 @@ export class Program {
   /** What a value can be that is declared here. A slot without a name of its own, such as a parameter, is the function that has it. */
   declared(d: ts.Node): Owner {
     const b = this.unnamed(d);
-    return b ? [this.value(b)] : this.names.of(d);
+    return b ? [this.value(b)] : this.computed(d) ?? this.names.of(d);
+  }
+
+  /** `{ f: table.get("a")! }` in a function: `f` has no name of its own, and is what that expression gives. */
+  private computed(d: ts.Node): Owner | undefined {
+    const e = ts.isPropertyAssignment(d) ? d.initializer : ts.isShorthandPropertyAssignment(d) ? d.name : undefined;
+    if (!e || this.names.hasOwn(d) || !this.names.isInside(d) || this.computing.has(d) || isBody(bare(e)) || !this.isCallable(e)) return undefined;
+    this.computing.add(d);
+    const all = this.functions(e);
+    this.computing.delete(d);
+    return all.length ? all : undefined;
+  }
+  private readonly computing = new Set<ts.Node>();
+
+  /** What a named place starts with, if that is no plain name: who calls the place runs what the expression gives. */
+  startsWith(d: ts.VariableDeclaration | ts.PropertyAssignment | ts.PropertyDeclaration | ts.ParameterDeclaration): void {
+    const e = d.initializer && bare(d.initializer);
+    if (ts.isParameter(d)) {
+      const own = e && this.isCallable(e) ? this.parameter(d) : undefined;
+      if (e && own !== undefined) this.link([own], "can-be", this.functions(e), e);
+      return;
+    }
+    if (!e || isBody(e) || !this.names.hasOwn(d) || this.names.of(d).length !== 1 || !this.names.isInside(d) || this.isAny(this.checker.getTypeAtLocation(e)) || !this.isCallable(e)) return;
+    this.canBe(d, this.functions(e).filter((x) => x !== this.names.one(d)), e);
   }
 
   /** The code names what is declared here. */
@@ -209,6 +235,7 @@ export class Program {
       return;
     }
     for (const to of this.names.of(d)) this.link(from, "uses", to, node, exact);
+    for (const to of this.computed(d) ?? []) this.link(from, "uses", to, node);
     const name = b && this.names.value(b);
     if (name !== undefined) this.out.whenMade(name, () => this.link(from, "uses", name, node));
   }
@@ -470,6 +497,11 @@ export class Program {
     const file = this.names.inside(d.getSourceFile().fileName);
     if (file !== undefined && this.isOwnSlot(name)) this.out.make(name, file);
     return name;
+  }
+
+  /** An `any` goes into these places, and a function can be called there. */
+  vaguePlaces(places: readonly ts.Declaration[], node: ts.Node): void {
+    for (const d of places) if (this.names.isInside(d)) this.unknown(this.names.of(d), { kind: "value" }, `${this.at(node)} puts a value whose type is any where a function is asked for`);
   }
 
   /** An `any` goes where this type is asked for. */
