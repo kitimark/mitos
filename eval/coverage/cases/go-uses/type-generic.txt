@@ -1,0 +1,11 @@
+== a.go
+package main
+
+type target[T any] struct{ a T } // target
+
+func start() any { return target[string]{} }
+
+func main() { start() }
+== case
+form: a generic type
+true: yes

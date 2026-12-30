@@ -1,0 +1,16 @@
+== a.go
+package main
+
+type T struct {
+	target int // target
+}
+
+type U struct{ T }
+
+func start(u U) int { return u.target }
+
+func main() { start(U{}) }
+== case
+form: a field of an embedded struct
+true: yes
+target: T.target

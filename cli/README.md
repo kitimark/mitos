@@ -157,6 +157,9 @@ Both stop at code outside of the repository, such as `error.Error`: that one can
 
 [It is proved](Cli/Proofs/Apart.lean) that the two parts of the first answer together have each row of the second one, a row being a user and a line.
 
+**A type or a field of Go** is a thing to ask about too: `mitos uses app.Server` has each function, variable and type that writes the type, builds a value of it or selects one of its
+fields, and `mitos uses app.Server.Addr` only those of the field. Who only calls a method of the type is not there. Other questions than `mitos uses` do not know types of Go.
+
 **In Go each line that uses it is there:** `raft.Raft.runCandidate  raft.go:334 (and 369, 383)`. A line in a function without a name counts for the function around it. The lines
 where it calls itself are listed apart, under `itself` in the JSON. In TypeScript and Lean a user is there with the first line only.
 

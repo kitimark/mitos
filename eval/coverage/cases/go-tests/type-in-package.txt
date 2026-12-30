@@ -1,0 +1,18 @@
+== a.go
+package main
+
+import "fmt"
+
+type target struct{ a int } // target
+
+func main() { fmt.Println(target{}) }
+== a_test.go
+package main
+
+import "testing"
+
+func TestUse(t *testing.T) { _ = []target{{a: 1}} }
+== case
+form: a type that only a test in the package uses
+true: yes
+start: TestUse

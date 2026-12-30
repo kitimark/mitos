@@ -1,0 +1,11 @@
+== a.go
+package main
+
+type target struct{ a int } // target
+
+func start() int { x := target{a: 1}; return x.a }
+
+func main() { start() }
+== case
+form: a type of Go gets another name
+true: yes
