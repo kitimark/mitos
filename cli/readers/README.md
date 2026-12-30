@@ -88,6 +88,8 @@ makes an answer wrong.
 - **From a package:** the package and the symbol, `@connectrpc/connect.createClient`. What each program has is `js.fetch`. The methods of
   its values, such as `map` of an array, are left out.
 - **From a package of the repository itself** that has to be built: the source, `src/v2.ts` for `./dist/v2.d.ts`. So it needs no build.
+- **A type without a name** gives its members their place: `web/src/orders.view.show@7:12` for `show` in `view(x: { show(): void })`. A function type that
+  somebody calls, and that belongs to no named place, is `web/src/orders.all.type@3:24`.
 - A type and a field with a plain value have no name here, because nobody says who uses them.
 
 A line of a name can also say `"registered": true`, if code can use the name without writing it, and where its text is:
@@ -115,8 +117,11 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   and because what a declaration rests on is not all that runs for it.
 - **A call through a value** is the easy one to lose: `b.sync()` where `sync` is a field, or `f()` where `f` is a parameter. A reader that says
   `read` for `uses` has to lead to each function that can be there, or give a hole ([#1769](https://github.com/kitimark/mitos/issues/1769)).
-  The one for TypeScript follows the place: `can-be` leads from the field, the property or the function with the parameter to what is put
-  there. What was in a list, or comes from a function that is itself handed on, is a hole that leads to each function that is used as a value.
+  The one for TypeScript follows the place: `can-be` leads from the field, the property or the parameter to what is put there.
+- **Where a value lands**, the reader for TypeScript compares its type with the type that is asked for, member by member, as the type checker does. In `view(new Page())`
+  with `view(x: { show(): void })`, `show` of the type leads to `Page.show`. A list, a `Map`, a promise and a cast are places like any other. A function type that stands in no
+  named place, as in `Map<string, () => void>`, leads to each function that is put there. An `any` that lands where members of the repository are asked for is a hole
+  from these members, to what has their name. All this holds as long as no value has another type than the checker says.
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.

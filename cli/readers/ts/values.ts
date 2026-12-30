@@ -214,11 +214,11 @@ export class Values {
     if (any ? this.isLibrary(e) : !this.p.callable(t)) return undefined;
     const next = (x: ts.Expression): string | undefined => this.unfollowed(x, from, depth - 1);
     const unless = (why: string): string | undefined => (this.typeTells(t, from) ? undefined : why);
-    const declared = (n: ts.Node): boolean => (checker.getSymbolAtLocation(n)?.declarations?.length ?? 0) > 0;
+    const declared = (n: ts.Node): boolean => isDeclared(checker.getSymbolAtLocation(n));
 
     if (ts.isConditionalExpression(e)) return next(e.whenTrue) ?? next(e.whenFalse);
     if (ts.isBinaryExpression(e)) return next(e.left) ?? next(e.right);
-    if (ts.isAwaitExpression(e)) return next(e.expression);
+    if (ts.isAwaitExpression(e)) return next(e.expression) ?? unless("which was waited for");
     if (ts.isCallExpression(e)) {
       // A function of the repository names what it returns.
       const d = checker.getResolvedSignature(e)?.declaration;
@@ -268,12 +268,16 @@ export class Values {
     return parts.every((x) => !isFunctionType(x) && [...x.getCallSignatures(), ...x.getConstructSignatures()].every(({ declaration: d }) => {
       if (!d) return false;
       if (!this.p.names.isInside(d)) return true;
-      if (!hasBody(d)) return false;
-      this.p.use(from, d, d);
+      if (ts.isJSDocSignature(d)) return false;
+      if (hasBody(d)) this.p.use(from, d, d);
+      this.p.link(from, "uses", this.p.called(d), d);
       return true;
     }));
   }
 }
+
+/** Whether something declares this very member. `x.a` can also be there because `[key: string]` allows each name, and that says nothing of `a`. */
+export const isDeclared = (s: ts.Symbol | undefined): s is ts.Symbol => s !== undefined && s.name !== "__index" && (s.declarations?.length ?? 0) > 0;
 
 /** What a pattern on the left of `=` puts something into. */
 function targets(e: ts.Expression): ts.Expression[] {
