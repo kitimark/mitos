@@ -172,6 +172,7 @@ func (l *library) late(fit func(*types.Interface, *types.Func) []*types.Func) {
 		}
 	}
 	l.askedBehind(link)
+	l.found(link)
 	if len(l.remade) > 0 {
 		again := map[*types.Func]bool{}
 		for t := range l.reflected {
