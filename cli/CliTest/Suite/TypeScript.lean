@@ -279,9 +279,9 @@ export const table = [loose];\n"
       for (caller, f) in [("Disk.flush", "sync"), ("value.each", "sent"), ("value.view", "shown"), ("value.chosen", "kept")] do
         reaches (← p.answer 0 ["ask", caller]) s!"code:web/src/value.{f}"
         reaches (← p.run ["ask", s!"value.{f}", "--back", "--json"] >>= fun r => IO.ofExcept (Lean.Json.parse r.out)) s!"code:web/src/{if caller == "Disk.flush" then "value." else ""}{caller}"
-      -- What nobody follows opens the answer at both ends, and no others.
-      openFor (← p.answer 3 ["ask", "value.loop"]) "web/src/value.ts:15 calls f, which was taken out of a list"
-      openFor (← p.answer 3 ["ask", "value.listed", "--back"]) "web/src/value.ts:15 calls f, which was taken out of a list"
+      -- What stands in a list has the type of the list.
+      reaches (← p.answer 0 ["ask", "value.loop"]) "code:web/src/value.listed"
+      reaches (← p.answer 3 ["ask", "value.listed", "--back"]) "code:web/src/value.loop"
       openFor (← p.answer 3 ["ask", "value.loose"]) "web/src/value.ts:17 has the parameter f, and nobody knows all that its function gets"
       discard <| p.answer 0 ["ask", "OrderPage.heading", "--back"]
     p.case "the calls that an extension asks for" do
@@ -495,8 +495,9 @@ export function set(x: any, all: (() => void)[]) { all.push(kept); s.i = { m: ()
 export function callM() { s.i.m(); }
 export function callN() { s.i.n(); }\n")]
       openFor (← q.answer 3 ["ask", "v.callM"]) "v.ts:4 calls kept of a value whose type is any"
-      openFor (← q.answer 3 ["ask", "v.callN"]) "v.ts:4 calls f, which was taken out of a list"
-      openFor (← q.answer 3 ["ask", "v.kept", "--back"]) "v.ts:4 calls f, which was taken out of a list"
+      -- A list says what it has.
+      reaches (← q.answer 0 ["ask", "v.callN"]) "code:v.kept"
+      reaches (← q.answer 3 ["ask", "v.kept", "--back"]) "code:v.callN"
 
     -- `testdata/protobuf-ts` has what protobuf-ts 2.11.1 makes of one `.proto` file, as source (k.v1) and as declarations (k.v2), and what
     -- 1.0.13 makes of it (k.v0). The packages are small copies with the names only, so nothing is downloaded.

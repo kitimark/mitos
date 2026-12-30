@@ -2,6 +2,7 @@
 import path from "node:path";
 import ts from "typescript";
 import type { End, Relation, Unknown } from "./lines.js";
+import { hasCode } from "./flow.js";
 import { bare, isAssignment, isBody, isFunctionValue, memberName, whole, type Body, type Names } from "./names.js";
 import type { Out } from "./out.js";
 
@@ -217,20 +218,26 @@ export class Program {
 
   /** The name of this parameter, if it can hold a function. */
   parameter(p: ts.Node | undefined): string | undefined {
-    // `constructor(private f: () => void)` puts it right into the field.
     if (p && ts.isParameter(p) && ts.isParameterPropertyDeclaration(p, p.parent) && this.names.hasOwn(p)) return this.names.one(p);
-    if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || p.dotDotDotToken || !this.isOfFunction(p)) return undefined;
-    const f = this.names.one(p.parent);
-    const name = `${f}(${p.name.text})`;
+    const name = this.parameterName(p);
+    if (name === undefined || !p || !ts.isParameter(p)) return undefined;
     const file = this.names.inside(p.getSourceFile().fileName);
-    if (file !== undefined && this.out.make(name, file)) this.out.called.push({ unit: this.out.unit, from: f, to: name, at: this.at(p), keeps: !this.isOnlyCalled(p) });
+    // The member of an interface has no code that could keep it.
+    if (file !== undefined && this.out.make(name, file)) this.out.called.push({ unit: this.out.unit, from: this.names.one(p.parent), to: name, at: this.at(p), keeps: !ts.isMethodSignature(p.parent) && !this.isOnlyCalled(p) });
     return name;
+  }
+
+  private parameterName(p: ts.Node | undefined): string | undefined {
+    if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || p.dotDotDotToken || !this.isOfFunction(p)) return undefined;
+    return `${this.names.one(p.parent)}(${p.name.text})`;
   }
 
   /** Whether this parameter can hold a function, and its function has one name of its own. */
   private isOfFunction(p: ts.ParameterDeclaration): boolean {
     const f = p.parent;
-    if (!(isBody(f) || ts.isConstructorDeclaration(f)) || ts.isClassLike(f) || ts.isAccessor(f) || ts.isParameterPropertyDeclaration(p, f) || !this.names.isInside(f) || !this.isNamedFunction(f) || this.names.of(f).length !== 1) return false;
+    if (ts.isMethodSignature(f)) {
+      if (!this.names.isInside(f) || !this.names.hasOwn(f)) return false;
+    } else if (!(isBody(f) || ts.isConstructorDeclaration(f)) || ts.isClassLike(f) || ts.isAccessor(f) || ts.isParameterPropertyDeclaration(p, f) || !this.names.isInside(f) || !this.isNamedFunction(f) || this.names.of(f).length !== 1) return false;
     const t = this.checker.getTypeAtLocation(p);
     return this.isAny(t) || this.callable(t);
   }
@@ -311,6 +318,62 @@ export class Program {
     const b = this.unnamed(place);
     const name = b && this.names.value(b);
     if (name !== undefined) this.out.whenMade(name, () => { for (const to of values) this.link([name], "can-be", to, node, exact); });
+  }
+
+  // ### The type of a function
+  //
+  // `Map<string, () => void>` asks for a function in a place that has no name. So the type has one, for who calls what is there.
+
+  /** The name of the places with this type. A type that is written for one named place is that place. */
+  slot(d: ts.SignatureDeclaration): string {
+    const up = d.parent;
+    if (ts.isMethodSignature(d) && this.names.hasOwn(d)) return this.names.one(d);
+    if (ts.isFunctionTypeNode(d) && (ts.isPropertySignature(up) || ts.isPropertyDeclaration(up) || ts.isVariableDeclaration(up)) && this.names.hasOwn(up) && this.names.of(up).length === 1) return this.names.one(up);
+    const own = ts.isFunctionTypeNode(d) && ts.isParameter(up) ? this.parameter(up) : undefined;
+    return own ?? `${this.names.one(d)}.type@${this.names.place(d)}`;
+  }
+
+  /** A function of type `value` goes where one of type `place` is asked for. */
+  standsAs(place: ts.SignatureDeclaration, value: ts.SignatureDeclaration, node: ts.Node): void {
+    const name = this.slot(place);
+    this.parametersFrom(place, value, node);
+    if (ts.isMethodSignature(place)) return; // the member leads on by itself
+    const own = this.slot(value);
+    const lead = (): void => {
+      if (hasCode(value)) for (const to of this.declared(value)) { this.link([name], "can-be", to, node, true); this.out.taken.add(to); }
+      if (this.isOwnSlot(own)) this.out.whenPut(own, () => this.link([name], "can-be", this.called(value), node, true));
+      else this.link([name], "can-be", own, node, true);
+    };
+    // Only a place that somebody calls matters.
+    if (this.isOwnSlot(name)) this.out.whenMade(name, lead);
+    else lead();
+  }
+
+  /** Who calls the member of an interface gives its parameters, and the code that stands there gets them. */
+  private parametersFrom(place: ts.SignatureDeclaration, value: ts.SignatureDeclaration, node: ts.Node): void {
+    const gets = this.parametersOf(value);
+    for (const [i, p] of this.parametersOf(place).entries()) {
+      const [from, to] = [this.parameterName(gets[i]), this.parameterName(p)];
+      if (from !== undefined && to !== undefined && from !== to) this.out.whenMade(to, () => { this.parameter(gets[i]); this.link([from], "can-be", to, node, true); });
+    }
+  }
+
+  private isOwnSlot(name: string): boolean { return name.includes(".type@"); }
+
+  /** The code calls what is in a place with this type. */
+  called(d: ts.SignatureDeclaration): string {
+    const name = this.slot(d);
+    const file = this.names.inside(d.getSourceFile().fileName);
+    if (file !== undefined && this.isOwnSlot(name)) this.out.make(name, file);
+    return name;
+  }
+
+  /** An `any` goes where this type is asked for. */
+  vagueSlot(d: ts.SignatureDeclaration, why: string): void {
+    const name = this.slot(d);
+    const open = (): void => this.unknown([name], { kind: "value" }, why);
+    if (this.isOwnSlot(name)) this.out.whenMade(name, open);
+    else open();
   }
 
   /** The functions that an expression can be. If that is not plain, it is a value of its own. */
@@ -543,7 +606,7 @@ export class Program {
   canHoldCode(list: ts.Expression): boolean { return this.holdsCode(this.checker.getTypeAtLocation(list)); }
 
   /** Whether a value of this type can have code in it. Only plain data has none. */
-  private holdsCode(t: ts.Type): boolean {
+  holdsCode(t: ts.Type): boolean {
     const known = this.holding.get(t);
     if (known !== undefined) return known;
     const seen = new Set<ts.Type>();
@@ -596,7 +659,8 @@ export const isFunctionType = (t: ts.Type): boolean =>
 
 /** `super.get`, `new Own().get`, and `this.get` in a class: the value is known, or it is a class below this one. */
 function isExact(name: ts.Node): boolean {
-  const e = ts.isPropertyAccessExpression(name.parent) && name.parent.name === name ? bare(name.parent.expression) : undefined;
+  let e: ts.Expression | undefined = ts.isPropertyAccessExpression(name.parent) && name.parent.name === name ? name.parent.expression : undefined;
+  while (e && (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e))) e = e.expression; // a cast says something else
   if (e?.kind === ts.SyntaxKind.SuperKeyword || (e && ts.isNewExpression(e))) return true;
   if (e?.kind !== ts.SyntaxKind.ThisKeyword) return false;
   let up: ts.Node = e;
