@@ -1,0 +1,23 @@
+== a.go
+package main
+
+func target() {} // target
+
+func other() {}
+
+func main() { target(); other() }
+== a_test.go
+package main
+
+import (
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) { os.Exit(m.Run()) }
+
+func TestUse(t *testing.T) { target() }
+== case
+form: TestMain runs a test that uses it, which is not direct
+true: no
+start: TestMain
