@@ -454,6 +454,7 @@ export class Code {
   private call(node: CallLike, from: Owner): void {
     const f = callee(node);
     this.special(node, f, from);
+    if (!ts.isTaggedTemplateExpression(node)) this.byKey(node, from);
     this.values.passed(node);
     this.values.defined(node);
     if (!isNamed(f)) this.values.called(f, from);
@@ -466,6 +467,37 @@ export class Code {
       this.p.unknown(from, { kind: "value" }, `${this.p.at(node)} raises an event, and a library kept who listens to it`);
     }
     if (this.p.out.asked) this.asked(node, f, from);
+  }
+
+  /** `get(api, "update")` with `get<K extends keyof Api>(a: Api, key: K): Api[K]` takes `update` of an `Api`. */
+  private byKey(node: ts.CallExpression | ts.NewExpression, from: Owner): void {
+    const { checker } = this;
+    const d = checker.getResolvedSignature(node)?.declaration;
+    if (!d || ts.isJSDocSignature(d) || !d.typeParameters?.length || !node.arguments?.some((a) => checker.getTypeAtLocation(a).flags & (ts.TypeFlags.StringLiteral | ts.TypeFlags.Union))) return;
+    const own = checker.getSignatureFromDeclaration(d);
+    if (!own) return;
+    const parameters = this.p.parametersOf(d);
+    /** What a type parameter is in this call, by the argument that has it as its type. */
+    const here = (t: ts.Type): ts.Type => {
+      if (!(t.flags & ts.TypeFlags.TypeParameter)) return t;
+      const i = parameters.findIndex((p) => checker.getTypeAtLocation(p) === t);
+      const a = i < 0 ? undefined : node.arguments?.[i];
+      return a && !ts.isSpreadElement(a) ? checker.getTypeAtLocation(a) : checker.getBaseConstraintOfType(t) ?? t;
+    };
+    const visit = (t: ts.Type, depth: number): void => {
+      if (depth === 0) return;
+      if (t.isUnionOrIntersection()) return t.types.forEach((x) => visit(x, depth));
+      if (t.flags & ts.TypeFlags.IndexedAccess) {
+        const { objectType, indexType } = t as ts.IndexedAccessType;
+        const keys = here(indexType);
+        for (const k of keys.isUnion() ? keys.types : [keys]) {
+          const s = k.isStringLiteral() ? checker.getPropertyOfType(checker.getNonNullableType(here(objectType)), k.value) : undefined;
+          if (s) this.refer(this.p.behind(s), node, from);
+        }
+      }
+      for (const x of this.p.typeArguments(t)) visit(x, depth - 1);
+    };
+    visit(checker.getReturnTypeOfSignature(own), 3);
   }
 
   /** Calls that can run what their text does not say. */
