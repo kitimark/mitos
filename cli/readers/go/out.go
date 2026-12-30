@@ -24,11 +24,16 @@ type line struct {
 	Hole   string   `json:"hole,omitempty"`
 	Name   string   `json:"name,omitempty"`  // it has been read, also if it uses nothing
 	Files  []string `json:"files,omitempty"` // read whole
-	Read   bool     `json:"read,omitempty"`
-	Call   bool     `json:"call,omitempty"`
-	Path   string   `json:"path,omitempty"`
-	Line   int      `json:"line,omitempty"`
-	Args   []arg    `json:"args,omitempty"`
+	// Where a name stands. The text is the one on the disk, so nobody has to compare it.
+	File  string  `json:"file,omitempty"`
+	First int     `json:"first,omitempty"`
+	Last  int     `json:"last,omitempty"`
+	Of    *string `json:"of,omitempty"`
+	Read  bool    `json:"read,omitempty"`
+	Call  bool    `json:"call,omitempty"`
+	Path  string  `json:"path,omitempty"`
+	Line  int     `json:"line,omitempty"`
+	Args  []arg   `json:"args,omitempty"`
 	// The ends of a hole that are a group, and a group. See `readers/README.md`.
 	FromAmong string   `json:"from-among,omitempty"`
 	Among     string   `json:"among,omitempty"`

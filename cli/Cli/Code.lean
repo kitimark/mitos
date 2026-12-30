@@ -162,7 +162,8 @@ def codeOf (root : String) (spans : List Span) (files : List String) : IO Code :
   let mut out : Std.HashMap String (Array String) := {}
   for f in Std.HashSet.ofList files do
     if let some t ← text? root f then
-      if built[f]?.all (· == textHash t) then out := out.insert f (t.splitOn "\n").toArray
+      -- A reader of a text on the disk is run again after each change of it, and gives no hash.
+      if built[f]?.all (fun h => h == "" || h == textHash t) then out := out.insert f (t.splitOn "\n").toArray
   return { files := out, spans := .ofList (spans.map fun s => (s.name, s)) }
 
 /-- Lines that have one of the words, in the files that open the answer. Of a declaration that Lean compiled it is known what it
