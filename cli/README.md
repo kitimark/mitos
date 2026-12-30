@@ -250,6 +250,7 @@ value or a reference, and for `main` what `initialize` runs first. The entries o
 | An elaborator of the project that reads an extension of the project, together with a declaration that has the signs of its syntax | What a command of the project keeps there can be each name that such a command writes |
 | `set_option` of an option of the project without `in`, together with each declaration below it, and a `deriving` with a deriving handler of the project | Lean does not say if the option changed something, or which handler ran |
 | A pass of the compiler, a function that suggests theorems, or a `cbv_simproc` of the project, together with each declaration that has code, asks for suggestions, or writes `cbv`, in a file that imports it | The attribute alone makes Lean run it |
+| A command such as `register_sym_simp fast where post := mine`, where `mine` is a syntax of the project, together with a declaration that writes a word of it | Lean keeps what `mine` does under the name `fast`, and that is no declaration |
 | A function of the project with a `builtin_` attribute, together with a declaration that uses a reference of Lean | Lean puts the function into such a reference |
 | A declaration that has the signs of a syntax of the project, if Lean itself has a syntax with each of them too, such as `tac <;> [tac]` | Nobody says which of the two it is |
 | A declaration that an attribute made from another one, without a place in the source | Lean does not say what it was made from. With a place, as `@[to_additive]` gives it, the copy depends on the original |

@@ -58,6 +58,7 @@ def main (args : List String) : IO Unit := do
   let (parsers, runners, running) := ran.get
   let signs := byStart (parsers.toList.flatMap (·.2) ++ tokensOfLeanText.splitOn "\n").eraseDups
   let (unfolds, settings, silents) := (unfolds.get, settings.get, silents.get)
+  let given := p.given parsers signs (files.map (·.1))
   let said ← files.mapM fun (u, w) => apart do
     let r := u.r
     p.sayNames u registered acts.noted
@@ -74,6 +75,7 @@ def main (args : List String) : IO Unit := do
     p.saySettings settings u w
     p.sayRan acts runners running u
     let seen ← p.sayLinks u w
+    p.sayGiven given u
     p.sayWritten parsers runners running signs u seen
     p.sayCopies u w seen
   for t in said do tell t
