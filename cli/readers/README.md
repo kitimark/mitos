@@ -138,7 +138,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands
   over**, also if that is a field or a result, and if nothing keeps what is in the parameter: no field, variable, result, closure that
   another function can call, or library. A closure that calls the parameter `takes` it too, since a question can start there. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
-  interface `takes` the parameters of the methods that it can be. A reader that never prints `takes` is right too.
+  interface `takes` the parameters of the methods that it can be. If a closure goes to a function that only calls it, as in `func run(f func()) { do(func() { f() }) }`,
+  then `do` `takes` `run(f)` too, since a question can start at `do` and nothing of `uses` leads on. So does each place that keeps such a closure. A reader that never prints `takes` is right too.
   The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
   uses `run` as a value. In any other case, such as a parameter that goes into a field, `run` uses `run(f)`. Only a list of the rest, `...f`, and a pattern have no
   name of their own, and there `run` stands for them. The class stands for its constructor, as in `Store(f)`. `run` also `takes` a function without a name in it, since `run` has the
