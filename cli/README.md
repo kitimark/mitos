@@ -481,7 +481,8 @@ With every interface of every library, half of the operations of Argo CD reached
 **Not seen, and the answer does not say so:**
 
 - When a library calls what it was given. `mux.HandleFunc("/", f)` leads to `f` from the function that has this line, and not from the
-  one that starts the server.
+  one that starts the server. A few packages of Go are followed further: who logs with `log/slog` leads to the handlers, who parses flags to `Set` of
+  the values, who sends with an `http.Client` to the transports, and who opens a database to the drivers.
 - A library that gets a value and hands it on to another library, which asks for an interface that is not in the table.
 - What the protobuf library does with a message: methods in files that `protoc` made, and calls from there.
 - The inside of dependencies, tests, and code for another system than the one it runs on.
