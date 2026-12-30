@@ -31,6 +31,8 @@ structure Wired where
   read : List Found
   /-- The files of the repository. -/
   files : List String
+  /-- Relations of which somebody else than a reader has links. Nobody knows which programs these are in. -/
+  foreign : List String
 
 /-- The unit of the links that a person wrote. -/
 def byHand := "mitos.toml"
@@ -188,7 +190,8 @@ def assemble : Wired :=
   let L := G.ledger K
   let graph : Graph := { Graph.of L with keyOf := nameKeys, keysOf := groupKeys G.founds, keys_ok := fun _ _ _ => groupKeys_ok }
   { config := G.config, graph, spots := spotsOf K.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
-    failed := (G.all K).filterMap (·.failed), read := G.founds, files := G.files }
+    failed := (G.all K).filterMap (·.failed), read := G.founds, files := G.files
+    foreign := G.config.links.map (·.rel) ++ G.wrote.flatMap (·.1.rels) }
 
 end Gathered
 
