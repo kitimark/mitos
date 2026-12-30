@@ -352,6 +352,9 @@ private def testCases (c : Context) : CheckM Unit := do
   p.case "a name that a test has too" do
     expectEq "it is the one of the program" (← both "quiet") (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
     expectEq "and the other one can be asked" (← both "pay_test.quiet") ([], ["pay_test.TestQuiet"])
+  p.case "what a test uses" do
+    expectEq "the other way" (← users (← p.answer 0 ["ask", "pay_test.TestQuiet", "--direct"])) ["pay_test.quiet"]
+    expectEq "and code of the program does not use a mock" (← users (← p.answer 0 ["ask", "pay.Run", "--direct"])) ["pay.Payer.Pay", "pay.price"]
   p.case "a walk from the program does not come to a test" do
     let j ← p.answer 0 ["ask", "shop.main"]
     expect "no mock" (!(← reached j).any fun n => has n "mock" || has n "other" || has n "loud") j.compress

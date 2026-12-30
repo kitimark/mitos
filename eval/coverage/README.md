@@ -26,7 +26,7 @@ temporary folder, except the readers that `mitos` builds under `~/.cache/mitos` 
 such as gRPC and the TypeScript compiler.
 There is no sandbox, so read a case of somebody else before you run it.
 
-Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/` or `ts-uses/` is about direct uses. It
+Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/`, `go-tests/` (a use in a test) or `ts-uses/` is about direct uses. It
 is asked `mitos ask start --direct` and `mitos uses target --signature`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
 try one more parameter, and `start` is a user if it then has an error. With `asks: name` only the other name counts, and `mitos uses target` is asked.
 
@@ -116,7 +116,7 @@ true: yes
 ```
 
 - `true: no` is for a program that does not get there, so that an answer that is too wide shows too. Give `target` another caller.
-- In `go-uses/` and `ts-uses/` each line that declares the function ends with `// target`, also the one of an interface, and `start` is declared at the left
+- In `go-uses/`, `go-tests/` and `ts-uses/` each line that declares the function ends with `// target`, also the one of an interface, and `start` is declared at the left
   edge. Nothing prints `HIT`.
 - `asks: name` there is for "who uses it" and not "what must I edit with a new signature".
 - `target: A.target` is for a name that would fit two things. `same: I.target` names the method of an interface that counts as one with it.
@@ -164,7 +164,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 
 ## Not covered
 
-- As cases: Connect, gRPC with generated files of a project, other libraries, `mitos checks`, `mitos uses` for Lean and with `--in`, and tests in Go.
+- As cases: Connect, gRPC with generated files of a project, other libraries, `mitos checks`, `mitos uses` for Lean and with `--in`.
 - `true: no` is shown by one run. That is enough only because these programs have no input.
 - `today.tsv` and CI say nothing about the projects. Somebody has to run them.
 - A pull request that changes only this folder does not run the suite, because CI runs it for a change of `cli/`. The run on `main` does.
