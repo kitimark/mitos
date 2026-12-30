@@ -30,7 +30,11 @@ def nothing (w : Wired) (root name : String) : IO String := do
       let text ← (IO.FS.readFile (root / file)).toBaseIO
       if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
         doubts := doubts ++ [h.why]
-  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·))
+  let hint := match w.near name with
+    | [] => if (name.splitOn ":").getLast?.any (·.isNat) then ["A line is no name. Ask about a function or a type that is there."] else
+        ["A name is a folder, a type and a function, as in `server/app.Server.Get`, or the end of that. In TypeScript the file stands for the folder: `web/src/orders.Page.submit`."]
+    | near => s!"Named alike:" :: (near.take 5).map (fun s => s!"  {s.point}:{s.name}") ++ if near.length > 5 then [s!"  … and {near.length - 5} more"] else []
+  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·) ++ if name.contains '*' then [] else hint)
 
 def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
   "\n".intercalate <| s!"{found.length} things are named {name}. Which one?" ::
@@ -54,13 +58,20 @@ def askNamed (args : List String) : IO UInt32 := do
   let w ← wired root o.use
   let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
   unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
-  let find (n : String) (several : Bool) : IO (List Mitos.State) := do
+  -- With the name as `mitos` writes it, since a `*` in `(*T).M` is no pattern.
+  let find (n : String) (several : Bool) : IO (String × List Mitos.State) := do
     match w.look n with
-    | [] => throw (.userError (← nothing w root n))
-    | [s] => return [s]
-    | many => if several && n.contains '*' then return many else throw (.userError (which n many o.all))
+    | [] =>
+      let mods ← (w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
+        return (modulePath (← IO.FS.readFile (root / f))).map (·, folderOf f)
+      match w.others (← w.homes root) mods n with
+      | [] => throw (.userError (← nothing w root n))
+      | [s] => return (s.name, [s])
+      | many => throw (.userError (which n many o.all))
+    | [s] => return (n, [s])
+    | many => if several && n.contains '*' then return (n, many) else throw (.userError (which n many o.all))
   if let some goal := o.to then
-    let (starts, goals) := (← find name true, ← find goal true)
+    let ((name, starts), (goal, goals)) := (← find name true, ← find goal true)
     -- Nobody asks if a thing leads to itself, so a pattern stands for the others.
     let (starts, goals) := if let [g] := goals then (starts.filter (· != g), goals)
       else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
@@ -72,7 +83,7 @@ def askNamed (args : List String) : IO UInt32 := do
     let code ← l.code w root
     IO.println (if o.json then l.json.pretty else l.text code (if o.all then 100000 else 5))
     return l.exit
-  let [s] ← find name false | return 1
+  let (_, [s]) ← find name false | return 1
   if o.back then refuseFile w s
   if o.direct then
     let d ← w.direct root s o.back o.signature scope
