@@ -1,0 +1,11 @@
+== a.ts
+import * as all from "./b.ts";
+
+function start() { (all as any).target(); }
+
+start();
+== b.ts
+export function target() { console.log("HIT"); }
+== case
+form: a member of a whole module as any
+true: yes
