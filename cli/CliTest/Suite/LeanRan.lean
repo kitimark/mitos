@@ -24,7 +24,11 @@ elab \"make \" n:ident : command => do Command.elabCommand (← `(def $n : Nat :
 def height : Nat := 3
 @[term_elab hand] def elabHand : Term.TermElab := fun _ _ => return mkNatLit height
 def plainly : Nat := 3
+structure Has where
+  plain : Nat
 notation \"plain\" => plainly
+def goal : Nat := 3
+macro \"shown\" : tactic => `(tactic| show _ = goal)
 "
 
 private def uses : String := "import K.Syntax
@@ -38,6 +42,8 @@ theorem deepest : 1 = 1 := by
 make made
 def handed : Nat := byHand
 def noted : Nat := plain
+theorem behind (n : Nat) (h : n = 3) : n = 3 := by shown; exact h
+def field (h : Has) : Nat := h.plain
 /-- It says sizeText in a comment. -/
 def apart (mysizeText : Nat) : Nat := mysizeText
 "
@@ -57,6 +63,12 @@ def leanRan : Suite where
         openFor j "can run an elaborator or a macro of the project"
         openFor (← p.answer 3 ["ask", value, "--back"]) s!"{if user == "text_eq" then "text" else user} can run"
         openFor (← p.answer 3 ["ask", user]) "can run an elaborator"
+    p.case "a syntax of the project, and what its macro writes" do
+      let j ← p.answer 0 ["ask", "behind"]
+      reaches j "declaration:tacticShown"; reaches j "declaration:goal"
+      reaches (← p.answer 0 ["ask", "noted"]) "declaration:termPlain"
+      let r ← p.run ["uses", "termPlain"]
+      r.says [" noted"]; r.silent "field"
     p.case "a notation, and a word that only looks like the syntax" do
       reaches (← p.answer 0 ["ask", "noted"]) "declaration:plainly"
       discard <| p.answer 0 ["ask", "apart"]
