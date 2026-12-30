@@ -80,6 +80,8 @@ def leanSteps : Array LeanStep := #[
   { name := "subtype", own := "def v² : { n : Nat // n = ⁴ } := ⟨³, by decide⟩", value := "v².val", needs := .proof },
   { name := "notation", own := "set_option quotPrecheck false in\nnotation \"nt²\" => ³", value := "nt²" },
   { name := "macro", own := "macro \"mc²\" : term => `(³)", value := "mc²" },
+  { name := "unification hint", value := "(m² (0 : Nat))",
+    own := "structure M² where\n  a : Type\n  f : Nat\ndef q² : M² := ⟨Nat, ³⟩\ndef m² {s : M²} (_ : s.a) : Nat := s.f\nunif_hint (s : M²) where\n  s ≟ q² ⊢ s.a ≟ Nat" },
   { name := "tactic macro", own := "macro \"tc²\" : tactic => `(tactic| exact ³)\ndef v² : Nat := by tc²", value := "v²" },
   { name := "elaborator", own := "elab \"el²\" : term => return Lean.mkNatLit ³", value := "el²", needs := .read },
   { name := "elaborator and a text", own := "def v² : Nat := ³\nelab \"et²\" : term => do\n  let some v := (← Lean.getConstInfo (.mkSimple \"v²\")).value? | throwError \"no value\"\n  return v", value := "et²", needs := .proof }]
@@ -93,6 +95,14 @@ def leanPlaces : Array LeanPlace := #[
   { name := "theorem", own := "theorem p² : ³ = ⁴ := by decide\ndef q² : { n : Nat // n = ⁴ } := ⟨_, p²⟩", value := "q².val", needs := .proof },
   { name := "option", own := "register_option p² : Nat := { defValue := ³ }\nelab \"po²\" : term => return Lean.mkNatLit (p².get (← Lean.getOptions))", value := "po²", needs := .read },
   { name := "reference that an elaborator reads", own := "initialize p² : IO.Ref Nat ← IO.mkRef ³\nelab \"pr²\" : term => return Lean.mkNatLit (← p².get)", value := "pr²", needs := .read },
+  { name := "deriving handler", top := "class C¹ (α : Type) where\n  c : Nat", needs := .read, take := "structure Q² where\nderiving C¹", value := "(C¹.c Q²)",
+    own := "initialize Lean.Elab.registerDerivingHandler ``C¹ fun ns => do\n  for n in ns do Lean.Elab.Command.elabCommand (← `(instance : C¹ $(Lean.mkIdent n) := ⟨$(Lean.quote (³ : Nat))⟩))\n  return true" },
+  { name := "environment extension", needs := .read, value := "pe²", own := "def p² : Nat := ³\nkeep¹ p²
+elab \"pe²\" : term => do\n  let some n := (kept¹.getState (← Lean.getEnv)).toList.find? (·.toString == \"p²\") | throwError \"nothing is kept\"
+  unsafe Lean.Elab.Term.evalTerm Nat (Lean.mkConst ``Nat) (Lean.mkIdent n) >>= fun v => return Lean.mkNatLit v",
+    top := "initialize kept¹ : Lean.SimplePersistentEnvExtension Lean.Name Lean.NameSet ← Lean.registerSimplePersistentEnvExtension {
+  addEntryFn := fun s n => s.insert n, addImportedFn := fun es => es.foldl (fun s e => e.foldl (fun s n => s.insert n) s) {} }
+elab \"keep¹\" x:ident : command => do\n  let n ← Lean.Elab.Command.liftCoreM (Lean.realizeGlobalConstNoOverload x)\n  Lean.modifyEnv (kept¹.addEntry · n)" },
   { name := "initialize", own := "initialize p² : Nat ← pure ³", value := "p²", gives := .run },
   { name := "export and extern", own := "@[export c_²] def p² (_ : Nat) : Nat := ³", take := "@[extern \"c_²\"] opaque q² (n : Nat) : Nat", value := "(q² 0)", gives := .run },
   { name := "implemented_by", own := "def p² (_ : Nat) : Nat := ³\n@[implemented_by p²] opaque q² (n : Nat) : Nat", value := "(q² 0)", gives := .run },
