@@ -1,0 +1,9 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+export function start() { const m = new Set<B>([new A()]); m.forEach((b) => b.go()); }
+start();
+== case
+form: a class with the same members goes through new Set<B>(list)
+true: yes
+target: A.go
