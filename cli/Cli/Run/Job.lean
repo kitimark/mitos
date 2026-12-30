@@ -10,7 +10,7 @@ public section
 
 All of it is in a folder under `.git`:
 
-- `job`: the tree of the files, the folder that they are in, what was asked, and the commands that are to run
+- `job`: the tree of the files, the variables, the folder that they are in, what was asked, and the commands that are to run
 - `<n>.start` and `<n>.end`: when command `n` started, and how it ended
 - `<n>.log`: all that it printed
 - `<n>.wrote`: the files that somebody wrote while it ran
@@ -45,7 +45,7 @@ private def endOf (dir : FilePath) (i : Nat) : FilePath := dir / s!"{i}.end"
 def Job.load (dir : FilePath) : IO (Option Job) := do
   let some text ← read? (dir / "job") | return none
   let strings (j : Lean.Json) := (Lean.fromJson? j : Except String (List String)).toOption
-  let some (.arr #[.str tree, .str at_, asked, todo]) := (Lean.Json.parse text).toOption | return none
+  let some (.arr #[.str tree, .str env, .str at_, asked, todo]) := (Lean.Json.parse text).toOption | return none
   let (some asked, some todo) := (strings asked, strings todo) | return none
   -- Before the ends: the worker writes the last end first, and then that it stopped.
   let stopped ← (dir / "stopped").pathExists
@@ -53,13 +53,13 @@ def Job.load (dir : FilePath) : IO (Option Job) := do
   for i in [0:todo.length] do
     let some e := (← read? (endOf dir i)).bind Ended.parse | break
     ends := ends.push e
-  return some { dir, tree, at_, asked, todo, ends := ends.toList, stopped }
+  return some { dir, tree, env, at_, asked, todo, ends := ends.toList, stopped }
 
 /-- Write a new one. What an older one left in the folder is not about it. -/
 def Job.save (j : Job) : IO Unit := do
   if ← j.dir.pathExists then IO.FS.removeDirAll j.dir
   IO.FS.createDirAll j.dir
-  put (j.dir / "job") (Lean.Json.arr #[j.tree, j.at_, Lean.toJson j.asked, Lean.toJson j.todo]).compress
+  put (j.dir / "job") (Lean.Json.arr #[j.tree, j.env, j.at_, Lean.toJson j.asked, Lean.toJson j.todo]).compress
 
 def Job.record (j : Job) (e : Ended) : IO Unit := put (endOf j.dir j.ends.length) e.text
 def Job.log (j : Job) (i : Nat) : FilePath := j.dir / s!"{i}.log"
