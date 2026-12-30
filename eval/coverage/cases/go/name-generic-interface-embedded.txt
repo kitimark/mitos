@@ -1,0 +1,25 @@
+== a.go
+package main
+
+type It[T any] interface{ At() T }
+
+type Both[T any] interface {
+	It[T]
+	Close()
+}
+
+type X struct{}
+
+func (X) At() []string { println("HIT"); return nil }
+func (X) Close()       {}
+
+func start() {
+	var b Both[[]string] = X{}
+	b.At()
+}
+
+func main() { start() }
+== case
+form: a question about a method of a generic interface that is called through one that embeds it
+true: yes
+target: It.At
