@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { go() { target() } }
+class B { go() {} }
+function mk(): any { return new A() }
+const b: B = mk()
+function start(x: B) { x.go() }
+start(b)
+== case
+form: a class with the same members: a function that gives an any
+true: yes

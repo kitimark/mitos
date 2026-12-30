@@ -355,6 +355,11 @@ export class Code {
     })) : [];
     for (const s of symbols) this.refer(s, node, from);
     if (symbols.length) return;
+    if (own && keys.every((x) => x.flags & ts.TypeFlags.UniqueESSymbol)) {
+      // `x[Symbol.toStringTag]` of an `object`: its type does not have it, and the value can.
+      const word = ts.isPropertyAccessExpression(key) && key.expression.getText() === "Symbol" ? "@@" + key.name.text : ts.isIdentifier(key) ? `[${key.text}]` : undefined;
+      if (word !== undefined) return this.p.unknown(from, { kind: "named", words: [word, ...(ts.isIdentifier(key) ? [key.text] : [])], how: calls ? "runs" : "takes" }, `${this.p.at(node)} takes ${key.getText()} of a value whose type does not have it`);
+    }
     if (!any && !this.p.isAny(result) && this.checker.getIndexInfosOfType(t).length) return; // a value that somebody stored
     const text = (ts.isElementAccessExpression(node) ? key : node).getText().replace(/\s+/g, " ").slice(0, 40);
     if (plain) return this.p.unknown(from, { kind: "named", words: texts, how: calls ? "runs" : "takes" }, `${this.p.at(node)} takes ${text} of a value whose type is any`);

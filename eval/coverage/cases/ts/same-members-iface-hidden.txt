@@ -1,0 +1,14 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { go() { target() } }
+class B { go() {} }
+interface I { go(): void }
+const i: I = new A()
+const bag: any[] = []
+function put(x: I) { bag.push(x) }
+put(i)
+function start() { const b: B = bag[0]; b.go() }
+start()
+== case
+form: a class with the same members: an interface goes into a list of any
+true: yes

@@ -87,14 +87,22 @@ export class Flow {
 
   private call(n: ts.CallExpression | ts.NewExpression, from: Owner): void {
     const all = n.arguments ?? [];
-    if (!all.length) return;
     const d = this.checker.getResolvedSignature(n)?.declaration;
+    if (d && this.promises(d)) this.anything(this.checker.getTypeAtLocation(n), n, 3);
+    if (!all.length) return;
     const parameters = d && !ts.isJSDocSignature(d) && this.p.names.isInside(d) ? this.p.parametersOf(d) : [];
     const spread = all.findIndex(ts.isSpreadElement);
     if (d) this.checked(d, all);
     if (bare(n.expression).getText() === "Object.assign" && all[0]) for (const a of all.slice(1)) this.fills(all[0], a, n);
     if (bare(n.expression).getText() === "Object.setPrototypeOf" && all[0] && all[1]) this.put(all[1], this.checker.getTypeAtLocation(all[0]));
-    if (d && !this.p.names.isInside(d)) for (const a of all) if (!ts.isSpreadElement(a)) this.intoLibrary(a, from);
+    if (!d || !this.p.names.isInside(d)) for (const a of all) {
+      if (ts.isSpreadElement(a)) { const each = this.p.elementOf(this.checker.getTypeAtLocation(a.expression)); if (each) this.p.hide(each); continue; }
+      this.intoLibrary(a, from);
+      // Its type parameter is what the value is, so the library does not say where it puts it.
+      const own = this.checker.getTypeAtLocation(bare(a));
+      const want = this.checker.getContextualType(whole(a) as ts.Expression);
+      if (!want || want === own || this.p.isUnknown(want) || ts.isObjectLiteralExpression(bare(a))) this.p.hide(own);
+    }
     for (const [i, a] of all.entries()) {
       if (ts.isSpreadElement(a)) {
         const s = this.checker.getTypeAtLocation(a.expression);
@@ -117,6 +125,27 @@ export class Flow {
     // `this` is a type parameter to the checker.
     const t = this.checker.getApparentType(this.checker.getNonNullableType(this.checker.getTypeAtLocation(bare(to))));
     if (!this.p.isUnknown(t) && !ts.isSpreadElement(value) && this.p.isUnknown(this.checker.getTypeAtLocation(e)) && !this.saysNothing(e)) this.anything(t, node, 1);
+  }
+
+  private readonly promising = new Map<ts.Node, boolean>();
+
+  /** `function as<T>(x: unknown): T { return x as T }` gives what the caller asks for, whatever `x` is. */
+  private promises(d: ts.SignatureDeclaration | ts.JSDocSignature): boolean {
+    if (ts.isJSDocSignature(d) || !d.typeParameters?.length || !hasCode(d) || !this.p.names.isInside(d)) return false;
+    let is = this.promising.get(d);
+    if (is !== undefined) return is;
+    const isOwn = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.TypeParameter) !== 0 || this.p.typeArguments(t).some(isOwn);
+    const visit = (n: ts.Node): boolean => {
+      const e = isCast(n) || ts.isReturnStatement(n) ? n.expression : ts.isArrowFunction(n) && !ts.isBlock(n.body) ? n.body : undefined;
+      if (e) {
+        const from = this.checker.getTypeAtLocation(bare(e));
+        const to = isCast(n) ? this.checker.getTypeAtLocation(n) : this.checker.getContextualType(e);
+        if (to && this.p.isUnknown(from) && isOwn(to) && !this.saysNothing(bare(e))) return true;
+      }
+      return ts.forEachChild(n, visit) ?? false;
+    };
+    this.promising.set(d, (is = visit(d)));
+    return is;
   }
 
   /** `isPage(x)` with `x is Page`: from here on `x` is a `Page`, whatever it was. */
@@ -278,6 +307,8 @@ export class Flow {
     if (this.seen.has(pair)) return;
     this.seen.add(pair);
     const t = this.checker.getNonNullableType(to);
+    // A place that says nothing, such as an `any`, an `object` or a type parameter without a limit.
+    if (this.p.isUnknown(t) || (t.flags & (ts.TypeFlags.NonPrimitive | ts.TypeFlags.TypeParameter)) !== 0 || isEmptyType(this.checker, t)) this.p.hide(from);
     if (this.p.isUnknown(t)) return;
     // An `unknown` without null is `{}`, which says that it has nothing.
     const s = this.p.isUnknown(from) ? from : this.checker.getNonNullableType(from);
@@ -285,7 +316,7 @@ export class Flow {
     if (!this.p.holdsCode(t) && !this.p.hasAccessor(t)) return;
     if (this.p.isUnknown(s)) return this.anything(t, node, 3);
     if (!this.p.holdsCode(s) && !this.p.hasAccessor(s)) {
-      if (isTypeOnly(s) && t.flags & ts.TypeFlags.Object) for (const m of this.checker.getPropertiesOfType(t)) if (m.flags & ts.SymbolFlags.Optional && !this.checker.getPropertyOfType(s, m.name)) this.unseen(m, node);
+      if (isTypeOnly(s) && t.flags & ts.TypeFlags.Object) for (const m of this.checker.getPropertiesOfType(t)) if (!this.checker.getPropertyOfType(s, m.name)) this.unseen(m, node);
       return;
     }
     if (s.isUnion()) {
@@ -337,7 +368,7 @@ export class Flow {
     for (const want of this.checker.getPropertiesOfType(t)) {
       const has = this.p.sameMember(s, want);
       if (has) this.member(has, want, node, depth);
-      else if (want.flags & ts.SymbolFlags.Optional && isTypeOnly(s)) this.unseen(want, node);
+      else if (isTypeOnly(s)) this.unseen(want, node);
     }
     // `{ __proto__: x }`
     const above = s.symbol?.flags & ts.SymbolFlags.ObjectLiteral ? this.checker.getPropertyOfType(s, "__proto__") : undefined;
@@ -432,6 +463,10 @@ export class Flow {
 
 /** A type that somebody wrote. A value of it can have more members than it says, and one that is written in place cannot. */
 const isTypeOnly = (t: ts.Type): boolean => t.symbol !== undefined && (t.symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeLiteral)) !== 0;
+
+/** `{}`, which everything fits. */
+const isEmptyType = (c: ts.TypeChecker, t: ts.Type): boolean =>
+  (t.flags & ts.TypeFlags.Object) !== 0 && t.symbol !== undefined && (t.symbol.flags & ts.SymbolFlags.TypeLiteral) !== 0 && c.getPropertiesOfType(t).length === 0 && t.getCallSignatures().length === 0;
 
 const hasOwnCode = (d: ts.Declaration): boolean => hasCode(d) || (ts.isPropertyDeclaration(d) && d.initializer !== undefined && isFunctionValue(bare(d.initializer)));
 
