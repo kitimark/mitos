@@ -11,4 +11,3 @@ func main() { start() }
 == case
 form: flag calls Set of a value that init gave
 true: yes
-cause: go-library-keeps

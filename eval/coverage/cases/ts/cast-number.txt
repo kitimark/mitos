@@ -8,3 +8,4 @@ main()
 form: a function in a number, and a cast
 true: yes
 issue: #1944
+cause: ts-wrong-type

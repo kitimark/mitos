@@ -11,3 +11,4 @@ func main() { start() }
 == case
 form: a literal of a type under its other name
 true: yes
+cause: uses-only

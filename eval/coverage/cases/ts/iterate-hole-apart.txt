@@ -6,3 +6,4 @@ start()
 == case
 form: an empty pattern takes no value from a generator
 true: no
+cause: ts-form-counts

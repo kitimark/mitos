@@ -10,5 +10,4 @@ func main() { start() }
 == case
 form: the driver is registered in init, and start only opens it
 true: yes
-cause: go-library-keeps
 note: cli/README.md says that this is not followed: a library is followed from where the value is given

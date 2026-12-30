@@ -6,4 +6,5 @@ start()
 == case
 form: Object.create(x)
 true: yes
+cause: ts-through-any
 note: no node: a library gives an any

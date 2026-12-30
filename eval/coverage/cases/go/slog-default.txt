@@ -10,5 +10,4 @@ func target() { println("HIT") }
 == case
 form: a slog.Handler that main makes the default
 true: yes
-cause: go-library-keeps
 note: cli/README.md says that this is not followed: a library is followed from where the value is given

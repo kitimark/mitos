@@ -15,4 +15,3 @@ func main() { setup(); start() }
 == case
 form: sync.Pool whose New is set in another function
 true: yes
-cause: go-library-keeps

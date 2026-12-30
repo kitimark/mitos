@@ -9,4 +9,3 @@ func main() { start() }
 == case
 form: UnmarshalJSON of the elements of a list
 true: yes
-cause: go-library-elements
