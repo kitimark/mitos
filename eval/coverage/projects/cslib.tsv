@@ -1,60 +1,60 @@
-# cli-252c05b18ab7
+# cli-683f0e3e8c27
 # question	name	result
-Cslib.RelationAlgebra.IsIntegral --back --use lean	COMPLETE	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_iff_isAtom_one	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.identityAtoms_eq_of_isIntegral	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ncard_setOf_isAtom_of_isIntegral	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.nontrivial	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.isSimple	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.one_ne_bot	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.injective	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.mul_eq_bot_iff	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.relCod_eq_one	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.relDom_eq_one	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.representable_iff	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_tfae	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_iff_forall_relDom	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_iff_forall_relCod	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_iff	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_ofGroup	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.isIntegral	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.representable	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IntegralAtom.isIntegral_ofCycles	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IntegralAtom.exists_ofCycles_of_isIntegral	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebraHom.isIntegral_of_injective	error
-Cslib.RelationAlgebra.IsIntegral --back --use lean	CslibTests.not_representable_ra14	error
-isIntegral_ofGroup --back --use lean	COMPLETE	error
-isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective	error
-isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup	error
-isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.isIntegral	error
-isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.representable	error
-Proof.onlyAtomicAxioms --back --use lean	COMPLETE	error
-Proof.onlyAtomicAxioms --back --use lean	Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms	error
-Proof.onlyAtomicAxioms --back --use lean	Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms_dual	error
-Proof.onlyAtomicAxioms --back --use lean	Cslib.Logic.CLL.Proof.onlyAtomicAxioms_rwConclusion	error
-Proof.onlyAtomicAxioms --back --use lean	CslibTests/CLL.lean	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	COMPLETE	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.Marking	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.LTS	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.Enabled	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.Fires	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.firingResult	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS	error
-toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult	error
-firingResult --back --use lean	COMPLETE	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.firingResult_apply	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.firingResult_add	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.Fires.eq_firingResult	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.Fires	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.fires_is_deterministic	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.isDead_iff_toMarkingLTS_isTerminal	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS_enabled_iff_exists_tr	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS_tr_iff	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.instDeterministicMarkingToMarkingLTS	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.FiresSequence	error
-firingResult --back --use lean	Cslib.PetriNet.WeightedNet.Reachable	error
+Cslib.RelationAlgebra.IsIntegral --back --use lean	COMPLETE	open
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_iff_isAtom_one	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.identityAtoms_eq_of_isIntegral	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ncard_setOf_isAtom_of_isIntegral	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.nontrivial	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.isSimple	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.one_ne_bot	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.injective	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.mul_eq_bot_iff	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.relCod_eq_one	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.relDom_eq_one	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IsIntegral.representable_iff	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_tfae	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_iff_forall_relDom	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.isIntegral_iff_forall_relCod	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_iff	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.isIntegral_ofGroup	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.isIntegral	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.representable	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IntegralAtom.isIntegral_ofCycles	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebra.IntegralAtom.exists_ofCycles_of_isIntegral	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	Cslib.RelationAlgebraHom.isIntegral_of_injective	reached
+Cslib.RelationAlgebra.IsIntegral --back --use lean	CslibTests.not_representable_ra14	reached
+isIntegral_ofGroup --back --use lean	COMPLETE	open
+isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.cayley_injective	reached
+isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.ComplexAlgebra.representable_ofGroup	reached
+isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.isIntegral	reached
+isIntegral_ofGroup --back --use lean	Cslib.RelationAlgebra.GroupRepresentable.representable	reached
+Proof.onlyAtomicAxioms --back --use lean	COMPLETE	open
+Proof.onlyAtomicAxioms --back --use lean	Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms	reached
+Proof.onlyAtomicAxioms --back --use lean	Cslib.Logic.CLL.Proof.expand_onlyAtomicAxioms_dual	reached
+Proof.onlyAtomicAxioms --back --use lean	Cslib.Logic.CLL.Proof.onlyAtomicAxioms_rwConclusion	reached
+Proof.onlyAtomicAxioms --back --use lean	CslibTests/CLL.lean	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	COMPLETE	open
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.Marking	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.LTS	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.Enabled	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.Fires	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.firingResult	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS	reached
+toMarkingLTS_enabled_iff_exists_tr --use lean	Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult	reached
+firingResult --back --use lean	COMPLETE	open
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.firingResult_apply	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.firingResult_add	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.Fires.eq_firingResult	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.Fires	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.enabled_iff_fires_firingResult	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.fires_is_deterministic	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.isDead_iff_toMarkingLTS_isTerminal	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS_enabled_iff_exists_tr	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS_tr_iff	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.toMarkingLTS	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.instDeterministicMarkingToMarkingLTS	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.FiresSequence	reached
+firingResult --back --use lean	Cslib.PetriNet.WeightedNet.Reachable	reached
