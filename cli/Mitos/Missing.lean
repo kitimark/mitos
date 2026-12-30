@@ -132,7 +132,7 @@ end Answer
 
 /-- **"No, unless …".** If only written sentences stand at one end, a "not known" is a "no" as long as these are true. `opens` says nothing here: whoever
 prints this has to print each hole of that end. -/
-theorem leads_unless {G : Graph} {q : Query} {A B : List State} {near far : Bool} {n f : List Hole} (hq : ∀ x, q.skip x = false)
+theorem leads_unless {G : Graph} {q : Query} {A B : List State} {near far : Bool} {n f : List Hole} (hA : ∀ a ∈ A, q.skip a = false) (hB : ∀ b ∈ B, q.skip b = false)
     (h : leads G q A B near far = some (.unknown n f)) {W : World} (ha : Accounted G.ledger q.rels W)
     (hi : (∀ g ∈ n, ∀ l, W l → g.covers G.ledger.inGroup l = true → l ∈ G.ledger.links) ∨
       ∀ g ∈ f, ∀ l, W l → g.covers G.ledger.inGroup l = true → l ∈ G.ledger.links) :
@@ -157,9 +157,9 @@ theorem leads_unless {G : Graph} {q : Query} {A B : List State} {near far : Bool
           exact hk (hi o ho l hl hc)
         · by_cases hm : s ∈ b.states
           · -- The far walk came to `s` over known links, so the near one came to a goal.
-            obtain ⟨u, hu, h2⟩ := (Reach.back_iff (W := (· ∈ G.ledger.links)) hq).2 ⟨s, hs, b.mem_states_iff.1 hm⟩
+            obtain ⟨u, hu, h2⟩ := (Reach.back_iff (W := (· ∈ G.ledger.links)) hA hB).2 ⟨s, hs, b.mem_states_iff.1 hm⟩
             exact out u hu (a.mem_states_iff.2 h2)
-          · obtain ⟨_, _, l, _, hl, hk, _, o, ho, hc⟩ := b.behind (ha.mono fun r hr => q.flip_rels ▸ b.rels_sub r hr) (.of_mem ht (hr.back hq)) hm
+          · obtain ⟨_, _, l, _, hl, hk, _, o, ho, hc⟩ := b.behind (ha.mono fun r hr => q.flip_rels ▸ b.rels_sub r hr) (.of_mem ht (hr.back (hA s hs))) hm
             exact hk (hi o ho l hl hc)
 
 /-- info: 'Mitos.leads_unless' depends on axioms: [propext, Classical.choice, Quot.sound] -/
