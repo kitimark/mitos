@@ -20,14 +20,22 @@ namespace Cli
 
 structure Files where
   all : Std.HashSet String
+  folders : Std.HashSet String
   /-- Scripts by the last part of their path. -/
   scripts : Std.HashMap String (List String)
 
 def Files.of (fs : List String) : Files where
   all := Std.HashSet.ofList fs
+  folders := fs.foldl (init := ∅) fun s f => up s ((f.splitOn "/").dropLast.reverse)
   scripts := (fs.filter scriptFile).foldl (init := ∅) fun m f =>
     let base := (f.splitOn "/").getLast!
     m.insert base (f :: m.getD base [])
+where
+  /-- A folder, by its names from the last one on, and those around it. -/
+  up (s : Std.HashSet String) : List String → Std.HashSet String
+    | [] => s
+    | d :: ds => let path := "/".intercalate (d :: ds).reverse
+      if s.contains path then s else up (s.insert path) ds
 
 /-- The tracked files that a path in `file` can mean: from the root, from its own folder, or each script with that end. More
 than one means that nobody knows which. Then all of them count, since any of them can be the one that runs. -/
@@ -56,6 +64,11 @@ def Files.program (fs : Files) (dirs : List String) (file word : String) : List 
       | fs => fs
   | _ => []
 
+/-- Whether one of them has this path from one of these folders, also as a folder. -/
+def Files.there (fs : Files) (dirs : List String) (path : String) : Bool :=
+  let path := path.replace "'" ""
+  !path.startsWith "/" && path != "" && (dirs ++ [""]).any fun d => let p := join d path; p == "" || fs.all.contains p || fs.folders.contains p
+
 /-- Programs that run the file after them. -/
 def interpreters : List String := ["bash", "sh", "zsh", "dash", "ksh", "source", ".", "python", "python3"]
 
@@ -73,11 +86,14 @@ def foldersOf (dir : String) (cs : List ShellCommand) : List String :=
     | ["cd", d] | ["pushd", d] => let next := folder now (d.replace "'" ""); (next, next :: all)
     | _ => (now, all)).2
 
-/-- The tracked files that a text for the shell starts, each with its line. -/
+/-- The tracked files that these commands start, each with its line. -/
+def Files.startedIn (fs : Files) (dirs : List String) (file : String) (cs : List ShellCommand) : List (String × Nat) :=
+  (cs.flatMap fun c => (fs.starts dirs file c.words).map (·, c.line)).eraseDups
+
+/-- The tracked files that a text for the shell starts. -/
 def Files.startedBy (fs : Files) (dir file text : String) : List (String × Nat) :=
   let cs := withTexts 3 (shell text)
-  let dirs := foldersOf dir cs
-  (cs.flatMap fun c => (fs.starts dirs file c.words).map (·, c.line)).eraseDups
+  fs.startedIn (foldersOf dir cs) file cs
 
 section
 private def fs := Files.of ["ci/check", "ci/a b.sh", "b/ci/other", "x/run"]
