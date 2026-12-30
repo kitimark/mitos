@@ -20,8 +20,26 @@ where
     | .str p s => if p == .anonymous then (if s == "_private" then .anonymous else .mkSimple s) else .str (privateModule p) s
     | .anonymous => .anonymous
 
+/-- Run this on another core. What it says is kept, and `tell` prints it. -/
+def apart (act : IO Unit) : IO (Task (Except IO.Error String)) := IO.asTask do
+  let buffer ← IO.mkRef {}
+  -- Each thread has its own output.
+  let out ← IO.setStdout (.ofBuffer buffer)
+  try act finally discard <| IO.setStdout out
+  let some text := String.fromUTF8? (← buffer.get).data | throw (.userError "the output is no text")
+  return text
+
+def tell (t : Task (Except IO.Error String)) : IO Unit := do (← IO.getStdout).putStr (← IO.ofExcept t.get)
+
 def say (fields : List (String × Json)) : IO Unit := do
   (← IO.getStdout).putStrLn (Json.mkObj (("unit", "lean") :: fields)).compress
+
+/-- Say a group of names, or give the one that has the same names already. Many declarations of a file can use the same ones. -/
+def sayOnce (said : IO.Ref (Std.HashMap (List String) String)) (group : String) (names : List String) : IO String := do
+  if let some g := (← said.get)[names]? then return g
+  said.modify (·.insert names group)
+  say [("group", group), ("names", .arr (names.map Json.str).toArray)]
+  return group
 
 /-- A file can use no more than it can import, so what is not known of it matters to no other name. This gives the field
 that says so, and prints each group of files once. -/

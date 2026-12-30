@@ -146,7 +146,7 @@ def Project.sayRan (p : Project) (a : Registered.Acts) (runners : Array Runner) 
     (!p.own.contains r.syntax_ || used r.syntax_)
   if can.isEmpty then return
   let code := (u.r.code.splitOn "\n").toArray
-  let kept ← IO.mkRef false
+  let said ← IO.mkRef ∅
   let here (n : Name) : Bool := (p.homes.getD n #[]).any u.below.contains
   let hole (d : Name) (g why : String) : IO Unit := do
     for rel in ["states", "computes", "proves"] do say [("rel", rel), ("from", p.shown u d), ("among", g), ("hole", s!"{p.shown u d} can run an elaborator or a macro of the project, and Lean does not say {why}")]
@@ -157,23 +157,15 @@ def Project.sayRan (p : Project) (a : Registered.Acts) (runners : Array Runner) 
     let ran := (Std.HashSet.ofList ((can.toList.filter (·.fits text words)).flatMap fun r => running.runs.getD r.name [])).toList.filter (· != d)
     let with_ := ran.filter running.computes.contains
     unless with_.isEmpty do
-      let g := s!"run in {p.shown u d}"
-      say [("group", g), ("names", .arr (with_.map fun n => (p.shown u n : Json)).toArray)]
-      hole d g "what that computed with"
+      hole d (← sayOnce said s!"run in {p.shown u d}" (with_.map (p.shown u))) "what that computed with"
     if ran.any running.looks.contains then
       -- A name can stand in a text too.
       let words := Std.HashSet.ofList ((text.split fun c => !isIdRest c).toList.map (·.copy))
       let names := (words.toList.flatMap fun w => p.byLast.getD w []).filter fun n => n != d && here n
       unless names.isEmpty do
-        let g := s!"written in {p.shown u d}"
-        say [("group", g), ("names", .arr (names.map fun n => (p.shown u n : Json)).toArray)]
-        hole d g "which name that looked up"
+        hole d (← sayOnce said s!"written in {p.shown u d}" (names.map (p.shown u))) "which name that looked up"
     if ran.any running.recalls.contains then
-      let g := s!"registered for {u.r.path}"
-      unless ← kept.get do
-        kept.set true
-        say [("group", g), ("names", .arr ((a.always.filter here).map fun n => (p.shown u n : Json)).toArray)]
-      hole d g "what that found in an extension"
+      hole d (← sayOnce said s!"registered for {u.r.path}" ((a.always.filter here).map (p.shown u))) "what that found in an extension"
 
 /-! ## A syntax of the project that a declaration is written with
 
@@ -193,16 +185,30 @@ def tokensOfLeanText : String := tokensOfLean
 
 #guard ["exact", "+", "simp", "rw"].all (tokensOfLeanText.splitOn "\n").contains
 
-/-- The words of a code that stand alone or start a longer name: `x` and not `size` of `x.size`. -/
-def startsOfNames (code : String) : Std.HashSet String :=
-  .ofList (((code.replace ".." " ").split fun c => !isIdRest c && c != '.').toList.map fun w => (w.takeWhile (· != '.')).copy)
+/-- Signs and words, by their first letter and the longest first. -/
+def byStart (signs : List String) : Std.HashMap Char (List (List Char)) :=
+  let sorted := ((signs.map (·.toList)).filter (!·.isEmpty)).mergeSort fun a b => a.length ≤ b.length
+  sorted.foldl (fun m t => let c := t.headD ' '; m.insert c (t :: m.getD c [])) ∅
 
-/-- Whether a code has this sign, and not only as a part of one of the `longer` ones. -/
-def hasToken (code : String) (words : Std.HashSet String) (longer : List String) (t : String) : Bool :=
-  if t.all isIdRest then words.contains t else has (longer.foldl (fun c l => c.replace l " ") code) t
+/-- The signs and words in a code, as Lean reads them: the longest one at each place, and none inside of a name such as `x.size`. -/
+partial def signsIn (signs : Std.HashMap Char (List (List Char))) (code : String) : Std.HashSet String := go ∅ code.toList
+where
+  go (out : Std.HashSet String) : List Char → Std.HashSet String
+    | [] => out
+    | c :: cs =>
+      let name := if c == '«' || isIdFirst c || c.isDigit then nameLength (c :: cs) else 0
+      match (signs.getD c []).find? (·.isPrefixOf (c :: cs)) with
+      | some t => if t.length ≥ name then go (out.insert (String.ofList t)) ((c :: cs).drop t.length) else go out ((c :: cs).drop name)
+      | none => go out ((c :: cs).drop (max name 1))
+  nameLength (cs : List Char) : Nat :=
+    let n := if cs.head? == some '«' then (cs.takeWhile (· != '»')).length + 1 else (cs.takeWhile isIdRest).length
+    match cs.drop n with
+    | '.' :: c :: more => if isIdFirst c || c == '«' then n + 1 + nameLength (c :: more) else n
+    | _ => n
 
-#guard let ws := startsOfNames "f x.size a..b"; ["f", "x", "a", "b"].all ws.contains && !ws.contains "size"
-#guard hasToken "1 +++ 2" {} ["++++"] "+++" && !hasToken "1 ++++ 2" {} ["++++"] "+++" && !hasToken "plainly" (.ofList ["plainly"]) [] "plain"
+#guard let there := signsIn (byStart ["+", "++++", "+++", "plain", "size", "trace[", ".."])
+  let is (code : String) (ts : List String) : Bool := let s := there code; s.size == ts.length && ts.all s.contains
+  is "1 +++ 2" ["+++"] && is "1 ++++ 2" ["++++"] && is "x.size + size.1" ["+", "size"] && is "plainly" [] && is "[0..size]" ["..", "size"] && is "trace[a]" ["trace["] && is "trace" []
 
 /-- The names in the quotes of a macro, as Lean resolved them. Those in a tactic are in no index. -/
 def quotedNames (value : Expr) : List Name := Id.run do
@@ -223,8 +229,8 @@ def quotedNames (value : Expr) : List Name := Id.run do
 
 /-- A declaration `names` each syntax that it is written with, a syntax `runs` its macros, and a macro `names` what it writes. A macro that computes
 is left to `sayRan`, because nobody sees what it computed. -/
-def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) (runners : Array Runner) (running : Running) (u : File)
-    (seen : Std.HashSet (Name × Name)) : IO Unit := do
+def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) (runners : Array Runner) (running : Running) (signs : Std.HashMap Char (List (List Char)))
+    (u : File) (seen : Std.HashSet (Name × Name)) : IO Unit := do
   let said ← IO.mkRef seen
   let link (rel : String) (n d : Name) (line : Option Nat) : IO Unit := do
     let (n, d) := (p.known.owner n, p.known.owner d)
@@ -240,16 +246,18 @@ def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) 
   let can := parsers.toList.filterMap fun (n, ts) =>
     if used n && !ts.isEmpty then some (n, ts, ts.any (!ofLean.contains ·)) else none
   if can.isEmpty then return
-  let others := (parsers.toList.flatMap (·.2) ++ ofLean.toList).filter fun t => !t.all isIdRest
-  let can := can.map fun (n, ts, sure) => (n, sure, ts.map fun t => (t, others.filter fun l => l != t && has l t))
   let code := (u.r.code.splitOn "\n").toArray
+  let mut maybe : Std.HashMap Name (List String) := {}
   for d in u.named do
     let some place := u.spans[d]? | continue
     if parsers.contains d then continue
     let text := codeOf (u.codeOf code d)
-    let words := startsOfNames text
-    for (n, sure, ts) in can do
+    let there := signsIn signs text
+    for (n, ts, sure) in can do
       let below := (u.spans[n]?).any fun s => !s.range.pos.lt place.range.pos
-      if !below && ts.all fun (t, longer) => hasToken text words longer t then
-        if sure then link "names" d n none
-        else say [("rel", "names"), ("from", p.shown u d), ("to", p.shown u n), ("hole", s!"{p.shown u d} has the signs of the syntax {p.shown u n}, and Lean has a syntax with them too")]
+      if !below && ts.all there.contains then
+        if sure then link "names" d n none else maybe := maybe.insert n (p.shown u d :: maybe.getD n [])
+  let groups ← IO.mkRef ∅
+  for (n, ds) in maybe do
+    let g ← sayOnce groups s!"signs of {p.shown u n} in {u.r.path}" ds
+    say [("rel", "names"), ("from-among", g), ("to", p.shown u n), ("hole", s!"{u.r.path} has the signs of the syntax {p.shown u n}, and Lean has a syntax with them too")]
