@@ -142,24 +142,24 @@ def leanUnfolds : Suite where
       for d in ["plain", "made", "useFn", "useLift"] do expectEq d (why.filter (·.startsWith s!"{d} can")) []
       -- No file has unfolded something of this kind that gets to `Pal`.
       let note := "Lean can use lonePal without a trace. The known ways are followed (README)."
-      (← p.run ["ask", "lonePal", "--back"]).says ["COMPLETE, given lean.\n" ++ note]
-      (← p.run ["ask", "lonePal", "--back", "--direct"]).says ["COMPLETE", note]
+      (← p.run ["ask", "lonePal", "--back"]).says ["missing: none, unless Lean takes it by itself, as an instance"]
+      (← p.run ["ask", "lonePal", "--back", "--direct"]).says ["missing: none, unless Lean takes it by itself, as an instance"]
       for more in [[], ["--direct"]] do
         expectEq "in the JSON" (← texts (← p.answer 0 (["ask", "lonePal", "--back"] ++ more)) "not_followed") [note]
     p.case "a NO and a rule about such a name say it too" do
       let note := "Lean can use lonePal without a trace. The known ways are followed (README)."
       for args in [["ask", "plain", "--to", "lonePal"], ["ask", "lonePal", "--to", "plain", "--back"]] do
-        let r ← p.run args; r.code? 0; r.says ["NO, given lean.", note]
+        let r ← p.run args; r.code? 0; r.says ["? no, unless Lean takes it by itself, as an instance"]
         expectEq "in the JSON" (← texts (← p.answer 0 args) "not_followed") [note]
       -- What the way starts with is not used by it.
       for args in [["ask", "lonePal", "--to", "plain"], ["ask", "plain", "--to", "made"]] do
-        let r ← p.run args; r.code? 0; r.silent "without a trace"
+        let r ← p.run args; r.code? 0; r.silent "Lean takes it by itself"
       p.write "mitos.toml" "use = [\"lean\"]\n[[rule]]\nfrom = \"plain\"\nnever = [\"lonePal\"]\nsays = \"apart\"\n"
       (← p.run ["rules"]).says ["[holds]", note]
       p.write "mitos.toml" "use = [\"lean\"]\n"
     p.case "the line about uses without a trace is only there where it says something" do
       -- What it uses itself, a name that acts nowhere by itself, and an answer that is open anyway.
-      for (code, args) in [((0 : UInt32), ["ask", "lonePal"]), (0, ["ask", "plain", "--back"]), (3, ["ask", "natMid", "--back"])] do
-        let r ← p.run args; r.code? code; r.silent "without a trace"
+      for args in [["ask", "lonePal"], ["ask", "plain", "--back"], ["ask", "natMid", "--back"]] do
+        let r ← p.run args; r.code? 0; r.silent "Lean takes it by itself"
 
 end CliTest.Suite

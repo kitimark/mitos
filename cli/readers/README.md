@@ -219,7 +219,7 @@ another name than the operation in lower camel case, or the list in the class (v
 somebody gets it as a value, and a generated method whose name is not found. A server that protobuf-ts generates is not read.
 
 **JavaScript** is read by the same reader and the same checker. A file that no `tsconfig.json` has is read with `allowJs`, so a project needs none.
-Most parameters are `any` there, so an answer is more often `OPEN`: `x.get()` can be each `get`, also one that is stored in an object inside of
+Most parameters are `any` there, so a name can be missing from more answers: `x.get()` can be each `get`, also one that is stored in an object inside of
 another function. A value of a package without types counts as code of that package, as it would with types. `inherits(Dog, Animal)` and
 `Dog.prototype = Object.create(Animal.prototype)` give `can-be`. Mixins such as `Object.assign(X.prototype, …)` do not: the call is a hole.
 

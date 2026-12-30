@@ -110,8 +110,8 @@ theorem Wired.apart_all {w : Wired} {homes : Homes} {texts texts' : List (String
     ((∃ h ∈ all.hops ++ all.anywhere, h.key = k) → (∃ h ∈ d.hops ++ d.anywhere, h.key = k) ∨ ∃ h ∈ d.siblings, h.key = k) ∧
       ((∃ h ∈ d.siblings, h.key = k) → (∃ h ∈ all.hops ++ all.anywhere, h.key = k) ∧ ¬ ∃ h ∈ d.hops ++ d.anywhere, h.key = k) := by
   simp only [Wired.directOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hd ha
-  obtain ⟨_, -, _, -, a₀, -, a, -, g, -, rfl⟩ := hd
-  obtain ⟨_, -, _, -, b₀, -, b, -, _, -, rfl⟩ := ha
+  obtain ⟨_, -, _, -, a₀, -, a, -, g, -, _, -, _, -, rfl⟩ := hd
+  obtain ⟨_, -, _, -, b₀, -, b, -, _, -, _, -, _, -, rfl⟩ := ha
   -- The walk for the signature came to the same things, whatever the unread files have.
   have same : ∀ x, x ∈ b.steps (w.step homes start back) (homes.region scope) ↔ x ∈ g.steps (w.step homes start back) (homes.region scope) := by
     rintro ⟨s, l, t⟩
@@ -139,7 +139,7 @@ theorem Wired.direct_from {w : Wired} {homes : Homes} {texts : List (String × O
     u.link ∈ w.graph.ledger.links ∧ ∃ s t, w.Counts homes start back signature (· ∈ w.graph.ledger.links) s ∧ Takes (w.step homes start back) s t u.link ∧
       u.before = shownState s := by
   simp only [Wired.directOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hd
-  obtain ⟨_, -, _, -, a₀, -, a, -, g, -, rfl⟩ := hd
+  obtain ⟨_, -, _, -, a₀, -, a, -, g, -, _, -, _, -, rfl⟩ := hd
   rw [List.mem_append, or_comm] at hu
   have hu := (List.mem_partition ..).2 hu
   simp only [Wired.listed, List.mem_mergeSort] at hu

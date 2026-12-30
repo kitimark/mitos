@@ -20,7 +20,8 @@ open System (FilePath)
 
 /-! ### What `mitos` said
 
-A text that is not the expected JSON, and an exit code that no answer has, is an error and never a `no`. -/
+A text that is not the expected JSON, and an exit code that no answer has, is an error and never a `no`. An older `mitos` ends with 3 if an answer is open.
+`complete` says that the walk met no hole, so a name that is not listed is a `no`. An answer that needs a sentence for a hole is not complete. -/
 
 private def ended (codes : List UInt32) (code : Option UInt32) (out : String) (read : Json → Except String Said) : Said :=
   match code with

@@ -37,8 +37,8 @@ private def ask (c : Context) (name : String) (reader : List String) (extension 
     program (out / "extension") [s!"if [ \"$1\" = wants ]; then echo '{wants}'; else cat {← text "extension.txt" ls}; fi"]
   exec p.dir "env" #[s!"PATH={bin}:{(← IO.getEnv "PATH").getD ""}", s!"XDG_CACHE_HOME={dir / "cache"}", p.mitos.toString, "ask", "p.main"]
 
-private def complete (name : String) (r : Ran) : CheckM Unit := group name do r.code? 0; r.says ["COMPLETE"]
-private def opened (name : String) (r : Ran) (why : String) : CheckM Unit := group name do r.code? 3; r.says ["OPEN", why]
+private def complete (name : String) (r : Ran) : CheckM Unit := group name do r.whole; r.says ["missing: none"]
+private def opened (name : String) (r : Ran) (why : String) : CheckM Unit := group name do r.opens; r.says [why]
 
 def lines : Suite where
   name := "Lines"
