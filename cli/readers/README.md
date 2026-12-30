@@ -99,7 +99,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 
 | `rel` | From | To | In Go (`grpc.toml`) | In TypeScript (`grpc.toml`) | In Lean (`lean.toml`) |
 |---|---|---|---|---|---|
-| `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in four parts, below |
+| `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in five parts, below |
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
 | `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method | – |
@@ -108,9 +108,11 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
 | `proves` | – | – | – | – | a proof that needs `two`, also if only a tactic took it |
 | `names` | – | – | – | – | the source writes `two`, and the compiled file does not keep it |
+| `runs` | – | – | – | – | the compiled program runs `two` for it, or before it, and no term names it: `@[extern "c"]` and `@[export c]`, `implemented_by`, `csimp`, and `initialize` |
 
 - **`uses`** says that one names the other. It does not say that a call happens. A function that is stored here and called
-  there is found here, and the next point says how it is found there. Lean splits it, because a change to a proof goes no further than the proof.
+  there is found here, and the next point says how it is found there. Lean splits it, because a change to a proof goes no further than the proof,
+  and because what a declaration rests on is not all that runs for it.
 - **A call through a value** is the easy one to lose: `b.sync()` where `sync` is a field, or `f()` where `f` is a parameter. A reader that says
   `read` for `uses` has to lead to each function that can be there, or give a hole ([#1769](https://github.com/kitimark/mitos/issues/1769)).
   The one for TypeScript follows the place: `can-be` leads from the field, the property or the function with the parameter to what is put
@@ -177,7 +179,7 @@ it. Today these are:
 - **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
-- **Lean:** a changed option in a lakefile, and a name that a tactic puts together from parts of words.
+- **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## The calls that an extension wants
 

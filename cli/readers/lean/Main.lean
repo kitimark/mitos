@@ -2,6 +2,7 @@ import Copies
 import Unfolded
 import Ran
 import Quiet
+import Runs
 
 /-!
 # What the compiled files of a Lean project say about who uses what
@@ -42,6 +43,7 @@ def main (args : List String) : IO Unit := do
   let runners := p.runners
   let running := p.running runners
   let files := p.ordered.map fun (r, i) => let u := p.file r i; (u, p.usages u)
+  p.sayRuns (args.headD ".") (files.map (·.1))
   let silents := p.silents files
   for (u, w) in files do
     let (r, i) := (u.r, u.i)

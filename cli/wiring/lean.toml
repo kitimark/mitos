@@ -21,3 +21,8 @@ to = "declaration"
 from = "declaration"
 follow = "names"       # only its source names another, such as a definition that a proof unfolds
 to = "declaration"
+
+[[wire]]
+from = "declaration"
+follow = "runs"        # no term names it, and the compiled program runs it: by a C name, for `initialize`, or in place of the other
+to = "declaration"
