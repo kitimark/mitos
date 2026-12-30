@@ -124,6 +124,9 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 		if f.Pkg() != nil && f.Pkg().Path() == "reflect" && (f.Name() == "Call" || f.Name() == "CallSlice") {
 			v.hole(c.Pos(), "calls a function through reflection")
 		}
+		if f.Pkg() != nil && f.Pkg().Path() == "reflect" && f.Name() == "Interface" {
+			v.lib.remade = append(v.lib.remade, given{by: v.around, at: c.Pos()})
+		}
 	}
 	return k.results
 }

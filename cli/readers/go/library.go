@@ -21,6 +21,9 @@ import (
 //   - A value becomes `any`: the methods of the interfaces in `formats`, which `fmt`, `encoding/json` and others look for.
 //     They look at the exported fields too, so the types of these count. If a value of type `any` is given to other code,
 //     each type that became `any` somewhere can be in it, with the interfaces of the module of that code.
+//   - `reflect` makes a value and gives it out as `any`: the same, for each type that `reflect` got somewhere.
+//
+// If the type of the value is a type parameter, see `generics`.
 //
 // A value that is an interface already leads to the method of the interface, and `can-be` leads on.
 //
@@ -54,6 +57,12 @@ type library struct {
 	// These need to know more than one place in the code: what fits an interface, and what became `any`.
 	interfaces []handed
 	unknown    []given
+	generics   *generics
+	// `reflect` knows these types, and makes other values of them. The places where such a value becomes `any` are in `remade`.
+	reflected map[types.Type]bool
+	remade    []given
+	// These hold while `settle` works.
+	forEach, takes bool
 }
 
 type foreign struct {
@@ -75,6 +84,8 @@ type handed struct {
 	m   *types.Func
 	at  token.Pos
 	own bool // the method is of `it` itself
+	// The link is `takes`.
+	takes bool
 }
 
 type given struct {
@@ -85,7 +96,7 @@ type given struct {
 
 func newLibrary(v *values) *library {
 	l := &library{v: v, first: map[string][]foreign{}, fit: map[types.Type][]fitting{}, inside: map[types.Type][]types.Type{},
-		any: map[types.Type]map[string][]*types.Func{}, loose: map[types.Type]bool{}, spots: map[*types.Func]*spot{}, ptrs: map[types.Type]types.Type{}, messages: map[string]bool{}, hidden: map[*types.Package]bool{}, lost: map[string]bool{}}
+		any: map[types.Type]map[string][]*types.Func{}, loose: map[types.Type]bool{}, spots: map[*types.Func]*spot{}, ptrs: map[types.Type]types.Type{}, messages: map[string]bool{}, hidden: map[*types.Package]bool{}, lost: map[string]bool{}, generics: newGenerics(v.r.pkgs), reflected: map[types.Type]bool{}}
 	for _, p := range v.broken {
 		if p.Types != nil && v.r.broken[p].types {
 			l.hidden[p.Types] = true
@@ -200,6 +211,16 @@ func (l *library) parts(t types.Type) []types.Type {
 	seen := map[types.Type]bool{}
 	var all []types.Type
 	var walk func(types.Type)
+	// in is for what is in a value. Such code can get a pointer to it, or makes it with one: `json.Unmarshal` fills a list or a map.
+	in := func(t types.Type) {
+		walk(t)
+		if _, ok := types.Unalias(t).(*types.Named); ok && !types.IsInterface(t) {
+			if l.ptrs[t] == nil {
+				l.ptrs[t] = types.NewPointer(t)
+			}
+			walk(l.ptrs[t])
+		}
+	}
 	walk = func(t types.Type) {
 		if seen[t] || len(seen) > 0 && types.IsInterface(t) {
 			return
@@ -220,20 +241,16 @@ func (l *library) parts(t types.Type) []types.Type {
 			}
 			for f := range u.Fields() {
 				if f.Exported() || f.Embedded() {
-					walk(f.Type())
-					if _, ok := types.Unalias(f.Type()).(*types.Named); ok && !types.IsInterface(f.Type()) {
-						if l.ptrs[f.Type()] == nil {
-							l.ptrs[f.Type()] = types.NewPointer(f.Type())
-						}
-						walk(l.ptrs[f.Type()])
-					}
+					in(f.Type())
 				}
 			}
 		case *types.Map:
-			walk(u.Key())
+			in(u.Key())
+			in(u.Elem())
+		case *types.Pointer:
 			walk(u.Elem())
 		case interface{ Elem() types.Type }:
-			walk(u.Elem())
+			in(u.Elem())
 		}
 	}
 	walk(t)

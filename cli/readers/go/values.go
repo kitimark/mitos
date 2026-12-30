@@ -156,6 +156,7 @@ func (r *reader) functions() {
 			}
 		}
 	}
+	v.lib.settle()
 	r.implementations(v)
 	v.strangers()
 	if v.lost != nil {
