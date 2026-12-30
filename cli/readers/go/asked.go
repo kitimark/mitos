@@ -180,8 +180,9 @@ func placeOf(dir, p string) string {
 
 // loaded is what a module turned out to be. If it is not whole, it matters which modules are not in the cache of Go.
 func (a *asked) loaded(r *reader, dir string, whole bool) {
-	inside := false
+	inside, code := false, false
 	for _, p := range r.all {
+		code = code || len(p.GoFiles) > 0
 		if p.Dir != "" {
 			a.folder(p.Dir) // such as one behind a link, or in vendor
 		}
@@ -192,7 +193,7 @@ func (a *asked) loaded(r *reader, dir string, whole bool) {
 			}
 		}
 	}
-	if inside || len(r.all) == 0 {
+	if inside || !code { // a module can have only tests
 		a.file(filepath.Join(r.root, dir, "go.mod"), r.unit)
 	}
 	if whole {
