@@ -73,6 +73,26 @@ private def oneWorkspace (c : Context) : CheckM Unit := do
     p.append "b/go.mod" "require (\n"
     let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 3; r.says ["func G()", "b/go.mod could not be loaded"]
 
+/-- After an update of Go the reader is built again, since one that an older Go built refuses newer code. -/
+private def newGo (c : Context) : CheckM Unit := do
+  let p ← c.project "newgo" [("go.mod", "module x\n")]
+  let bin := c.tmp / "newgo-bin"
+  let log := c.tmp / "newgo-log"
+  IO.FS.createDirAll bin
+  let go (version : String) := do
+    IO.FS.writeFile (bin / "go") (s!"#!/bin/sh\nif [ \"$1\" = version ]; then echo 'go version {version} linux/amd64'; exit; fi\n" ++ (slowGo log).replace "echo build" "echo build $GOTOOLCHAIN" |>.replace "sleep 1" ":")
+    discard <| must bin "chmod" #["+x", "go"]
+  let path := (← IO.getEnv "PATH").getD ""
+  let ask : CheckM Unit := do
+    -- What was kept is still right. So it goes, and the reader has to run.
+    if ← (p.dir / ".git/mitos-read").pathExists then IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+    let r ← exec p.dir "env" #["-u", "GOTOOLCHAIN", s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "newgo-cache"}", p.mitos.toString, "ask", "p.main", "--use", "grpc"]
+    r.code? 0
+  p.case "an update of Go" do
+    go "go1.90.1"; ask; ask
+    go "go1.91.0"; ask
+    expectEq "one build for each Go, with this Go or a newer one" (← IO.FS.readFile log) "build go1.90.1+auto\nread\nread\nbuild go1.91.0+auto\nread\n"
+
 /-- Code that is not in the Git tree of the repository. An edit there has to count too. -/
 private def notInTheTree (c : Context) : CheckM Unit := do
   let one := "package lib\n\nfunc Run(v interface{ A() }) { v.A() }\n"
@@ -226,7 +246,8 @@ private def noOtherWay (c : Context) : CheckM Unit := do
     ("reachable.go", 2, "a folder of a module, and one of GOROOT"),
     ("repair.go", 4, "go.mod, go.work, and what the cache of Go lacks"),
     ("repository.go", 5, "go.mod and go.sum, the settings of Go, and the files of a module"),
-    ("testonly.go", 2, "the list of Go files from Git, and each of them")]
+    ("testonly.go", 2, "the list of Go files from Git, and each of them"),
+    ("workspace.go", 2, "the go.work at the root, and `go list`")]
   for (f, text) in ← texts "go" ".go" do
     let found := (ways ["os.Read", "os.Open", "os.Stat", "os.Lstat", "exec.Command", "filepath.Walk", "filepath.Glob", "filepath.EvalSymlinks", "parser.ParseFile(token", "packages.Load("] text).length
     expectEq s!"readers/go/{f}: each look at the disk has a question, see `noOtherWay`" found ((known.find? (·.1 == f)).elim 0 (·.2.1))
@@ -385,6 +406,7 @@ def reader : Suite where
     atOnce c
     samePlace c
     sameOrder c
+    newGo c
     oneWorkspace c
     notInTheTree c
     inAFolderOfGo c
