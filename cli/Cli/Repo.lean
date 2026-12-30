@@ -16,8 +16,8 @@ private def install (cmd : String) : String :=
 /-- Run a command and take its output. A failure is an error that shows what it printed: Lean prints
 its errors with its output. -/
 def sh (cmd : String) (args : Array String) (cwd : Option String := none)
-    (env : Array (String × Option String) := #[]) : IO String := do
-  let out ← try IO.Process.output { cmd, args, cwd := cwd.map System.FilePath.mk, env } catch
+    (env : Array (String × Option String) := #[]) (input : Option String := none) : IO String := do
+  let out ← try IO.Process.output { cmd, args, cwd := cwd.map System.FilePath.mk, env } input catch
     | .noFileOrDirectory .. => throw (.userError s!"this needs `{cmd}`, and no program with that name was found{install cmd}")
     | e => throw e
   -- A program that was stopped had no time to say why, and what it printed until then is its normal output.
@@ -89,16 +89,8 @@ def root : IO String := return (← sh "git" #["rev-parse", "--show-toplevel"]).
 
 /-- Tracked files and new ones that Git does not ignore, without those that were deleted. -/
 def files (root : String) : IO (List String) := do
-  let all := lines (← sh "git" #["-c", "core.quotePath=false", "ls-files", "-co", "--exclude-standard"] root)
+  let all := ((← sh "git" #["ls-files", "-co", "-z", "--exclude-standard"] root).splitOn "\x00").filter (· != "")
   all.eraseReps.filterM fun f => return !(← System.FilePath.isDir s!"{root}/{f}") && (← System.FilePath.pathExists s!"{root}/{f}")
-
-/-- What the working tree changes since it left `base`: committed, not committed and new files. A renamed
-file counts under both names, because what used the old one may break. -/
-def changed (root base : String) : IO (List String) := do
-  let since := (← sh "git" #["merge-base", base, "HEAD"] root).trimAscii.copy
-  let diff := lines (← sh "git" #["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", since] root)
-  let new := lines (← sh "git" #["-c", "core.quotePath=false", "ls-files", "-o", "--exclude-standard"] root)
-  return (diff ++ new).eraseDups
 
 /-- The branches that can be the main one, the best first. -/
 def mainNames : List String := ["origin/HEAD", "origin/main", "origin/master", "main", "master"]

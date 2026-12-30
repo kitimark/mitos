@@ -60,14 +60,14 @@ def runBefore (root base command : String) (wait : Nat) : IO Verdict := do
   let first := do return ((← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-first-tree"] at_).trimAscii.copy : FilePath)
   let there ← if ← (at_ : FilePath).pathExists then
       -- Also the files, since an earlier command can have changed them.
-      try pure ((← sh "git" #["rev-parse", "HEAD"] at_).trimAscii.copy == rev && (← IO.FS.readFile (← first)) == (← treeOf at_)) catch _ => pure false
+      try pure ((← sh "git" #["rev-parse", "HEAD"] at_).trimAscii.copy == rev && (← IO.FS.readFile (← first)) == (← lookAt at_).name) catch _ => pure false
     else pure false
   -- One that is there belongs to a run that nobody has seen the end of.
   unless there do
     discard <| stopRuns root fun o => return o.at_ == at_
     drop root at_
     discard <| sh "git" #["worktree", "add", "-q", "--detach", at_, rev] root
-    IO.FS.writeFile (← first) (← treeOf at_)
+    IO.FS.writeFile (← first) (← lookAt at_).name
     let packages := (lines (← sh "git" #["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"] root)).filterMap fun d =>
       if d == ".lake/" then some "" else (d.dropSuffix? "/.lake/").map (·.copy)
     let mut need := 0
@@ -80,7 +80,7 @@ def runBefore (root base command : String) (wait : Nat) : IO Verdict := do
   IO.println s!"Before the change, at {(rev.take 8).copy}:"
   let v ← runChecks root [command] wait (at_ := at_)
   match v with
-  | .passed => IO.println (if (← passed root (← treeOf root)).contains command then "It passes without your change, and with it."
+  | .passed => IO.println (if (← passed root (← lookAt root).name).contains command then "It passes without your change, and with it."
       else "It passes without your change. If it fails with it, then the change breaks it.")
   | .failed => IO.println "It fails without your change too. Compare the errors: the reason can be another one. Files that Git ignores\nare missing there, apart from what Lake built."
   | .unknown => return v

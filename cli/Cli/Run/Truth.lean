@@ -2,6 +2,7 @@ module
 
 public import Cli.Run.Verdict
 import all Cli.Run.Verdict
+import all Cli.Run.Held
 import all Cli.Passed
 
 public section
@@ -9,24 +10,31 @@ public section
 /-!
 # `PASSED` is true
 
-`mitos run` says `PASSED` only if each command that was asked for has ended with 0, on exactly these files (`passed_true`). The
-decisions are the functions of `Run.Verdict` and `Passed`, which the program runs. The processes and the disk around them are a
-model here, `Step`: calls, workers that are killed at any time, edits and deleted folders, in any order.
+`mitos run` says `PASSED` only if each command that was asked for has ended with 0, on exactly these files, and nobody wrote one of
+them while it ran, also not with an edit that was taken back (`passed_true`). The decisions are the functions of `Run.Verdict`,
+`Run.Held` and `Passed`, which the program runs. The processes and the disk around them are a model here, `Step`: calls, workers that are
+killed at any time, edits and deleted folders, in any order.
 
-Not in the model, and so trusted: `treeOf` gives two names to two states of the files that Git can tell apart. A file that Git
-ignores, or that changed and changed back while a command ran, is not seen. The lock lets one worker run at a time.
+Not in the model, and so trusted: `lookAt` gives two names to two states of the files, and what `Run.Held` lists. A file that Git ignores is
+not seen, and no new file that was gone again when a command ended. The lock lets one worker run at a time.
 -/
 
 namespace Cli.Truth
+open Held
+
+-- How Git names and lists the files.
+variable (G : Git)
 
 /-! ### All that can happen -/
 
-/-- A command that ran to its end, with the files before and after it. -/
+/-- A command that ran to its end. The stamps of the files were taken at `before`, and their name at `named`. Then the command ran,
+and the second look has the stamps of `after`. -/
 structure Ran where
-  before : String
+  before : Disk
+  named : Disk
   command : String
   code : Nat
-  after : String
+  after : Disk
 
 /-- What `Job.record` writes. -/
 def _root_.Cli.Folder.record (f : Folder) (e : Ended) : Folder := { f with ends := f.ends ++ [e] }
@@ -44,12 +52,14 @@ inductive Step : World → World → Prop
   /-- A call that finds no folder makes one. -/
   | call (w name tree asked) : Step w { w with folders := set w.folders name (some (.new w.passes tree asked)) }
   /-- The worker runs the next command and writes the result down. -/
-  | work (w name f now c code seconds after) (hf : w.folders name = some f) (hn : f.next now = .run c) :
-      Step w { passes := f.pass w.passes c (f.ended code seconds after)
-               folders := set w.folders name (some (f.record (f.ended code seconds after))), history := ⟨now, c, code, after⟩ :: w.history }
+  | work (w name f before named c code seconds after last) (hf : w.folders name = some f) (hn : f.next (G.name named) = .run c) (hs : before.Sound) :
+      Step w { passes := f.pass w.passes c (f.ended code seconds (G.look before named) (G.look after last))
+               folders := set w.folders name (some (f.record (f.ended code seconds (G.look before named) (G.look after last))))
+               history := ⟨before, named, c, code, after⟩ :: w.history }
   /-- It is killed after it kept the pass and before it wrote the end. -/
-  | half (w name f now c code seconds after) (hf : w.folders name = some f) (hn : f.next now = .run c) :
-      Step w { w with passes := f.pass w.passes c (f.ended code seconds after), history := ⟨now, c, code, after⟩ :: w.history }
+  | half (w name f before named c code seconds after last) (hf : w.folders name = some f) (hn : f.next (G.name named) = .run c) (hs : before.Sound) :
+      Step w { w with passes := f.pass w.passes c (f.ended code seconds (G.look before named) (G.look after last))
+                      history := ⟨before, named, c, code, after⟩ :: w.history }
   /-- It is killed before that. The command may have ended. -/
   | killed (w r) : Step w { w with history := r :: w.history }
   /-- The files changed. -/
@@ -59,10 +69,15 @@ inductive Step : World → World → Prop
 
 inductive Reachable : World → Prop
   | init : Reachable {}
-  | step {w w'} : Reachable w → Step w w' → Reachable w'
+  | step {w w'} : Reachable w → Step G w w' → Reachable w'
 
-/-- The command really ended with 0, on files that were `tree` before it and after it. -/
-def Passed (w : World) (tree c : String) : Prop := ⟨tree, c, 0, tree⟩ ∈ w.history
+/-- It ended with 0 on the files that `tree` names, and at each moment from the first look to the second each of them was the same. -/
+def Ran.Good (r : Ran) (tree c : String) : Prop :=
+  r.command = c ∧ r.code = 0 ∧ G.name r.named = tree ∧
+    ∀ d, Edits r.before d → Edits d r.after → ∀ p ∈ G.paths r.before, d.file p = r.before.file p
+
+/-- Such a run happened. -/
+def Passed (w : World) (tree c : String) : Prop := ∃ r ∈ w.history, r.Good G tree c
 
 /-! ### Proofs -/
 
@@ -106,31 +121,36 @@ theorem read_add {text : String} {p q : String × String} (h : q ∈ readPasses 
 
 /-- What the notes say has happened. -/
 private structure Good (w : World) : Prop where
-  passes : ∀ t c, (t, c) ∈ readPasses w.passes → Passed w t c
-  before : ∀ n f, w.folders n = some f → ∀ c ∈ f.asked, c ∉ f.todo → Passed w f.tree c
-  ends : ∀ n f, w.folders n = some f → ∀ (i : Nat) (e : Ended), f.ends[i]? = some e → e.good = true → ∀ c, f.todo[i]? = some c → Passed w f.tree c
+  passes : ∀ t c, (t, c) ∈ readPasses w.passes → Passed G w t c
+  before : ∀ n f, w.folders n = some f → ∀ c ∈ f.asked, c ∉ f.todo → Passed G w f.tree c
+  ends : ∀ n f, w.folders n = some f → ∀ (i : Nat) (e : Ended), f.ends[i]? = some e → e.good = true → ∀ c, f.todo[i]? = some c → Passed G w f.tree c
 
 /-- What the worker runs next is the next command, and a good end of it is a pass on these files. -/
-private theorem ran_new {f : Folder} {now c : String} (hn : f.next now = .run c) (code seconds : Nat) (after : String) (h : List Ran) :
-    f.todo[f.ends.length]? = some c ∧ ((f.ended code seconds after).good = true → ⟨f.tree, c, 0, f.tree⟩ ∈ (⟨now, c, code, after⟩ : Ran) :: h) := by
-  have hc : f.todo[f.ends.length]? = some c ∧ now = f.tree := by simp only [Folder.next] at hn; grind
-  refine ⟨hc.1, fun hg => ?_⟩
-  simp [Folder.ended, Ended.good] at hg
-  obtain ⟨rfl, rfl⟩ := hg
-  rw [hc.2]; exact .head _
+private theorem ran_new {f : Folder} {before named after last : Disk} {c : String} (hn : f.next (G.name named) = .run c) (hs : before.Sound)
+    (code seconds : Nat) (h : List Ran) :
+    f.todo[f.ends.length]? = some c ∧ ((f.ended code seconds (G.look before named) (G.look after last)).good = true →
+      ∃ r ∈ (⟨before, named, c, code, after⟩ : Ran) :: h, r.Good G f.tree c) := by
+  have hc : f.todo[f.ends.length]? = some c := by simp only [Folder.next] at hn; grind
+  refine ⟨hc, fun hg => ⟨_, .head _, rfl, ?_⟩⟩
+  simp only [Folder.ended, Ended.good, Bool.and_eq_true, beq_iff_eq] at hg
+  exact ⟨hg.1, hg.2.1, fun d h1 h2 => held_still G hs hg.2.2 h1 h2⟩
+
+private theorem later {h : List Ran} (r : Ran) {t c : String} (hp : ∃ q ∈ h, q.Good G t c) : ∃ q ∈ r :: h, q.Good G t c :=
+  let ⟨q, hq, hg⟩ := hp
+  ⟨q, .tail _ hq, hg⟩
 
 private theorem kept {passes c : String} {f : Folder} {e : Ended} {r : Ran} {h : List Ran}
-    (hp : ∀ t c, (t, c) ∈ readPasses passes → (⟨t, c, 0, t⟩ : Ran) ∈ h) (new : e.good = true → (⟨f.tree, c, 0, f.tree⟩ : Ran) ∈ r :: h) :
-    ∀ t d, (t, d) ∈ readPasses (f.pass passes c e) → (⟨t, d, 0, t⟩ : Ran) ∈ r :: h := by
+    (hp : ∀ t c, (t, c) ∈ readPasses passes → ∃ q ∈ h, q.Good G t c) (new : e.good = true → ∃ q ∈ r :: h, q.Good G f.tree c) :
+    ∀ t d, (t, d) ∈ readPasses (f.pass passes c e) → ∃ q ∈ r :: h, q.Good G t d := by
   intro t d hd
   unfold Folder.pass at hd; split at hd
   · rename_i hg
     rcases read_add hd with h | h
     · cases h; exact new hg
-    · exact .tail _ (hp _ _ h)
-  · exact .tail _ (hp _ _ hd)
+    · exact later G _ (hp _ _ h)
+  · exact later G _ (hp _ _ hd)
 
-private theorem good {w : World} (h : Reachable w) : Good w := by
+private theorem good {w : World} (h : Reachable G w) : Good G w := by
   induction h with
   | init => exact ⟨by simp [readPasses, parse_empty], by simp, by simp⟩
   | step _ s ih =>
@@ -142,27 +162,27 @@ private theorem good {w : World} (h : Reachable w) : Good w := by
       · exact hb n f hf
       · cases hf; simp [Folder.new]
       · exact he n f hf
-    | work name f now c code seconds after hf hn =>
-      obtain ⟨hc, new⟩ := ran_new hn code seconds after ‹World›.history
-      refine ⟨kept hp new, fun n g hg => ?_, fun n g hg => ?_⟩
+    | work name f before named c code seconds after last hf hn hs =>
+      obtain ⟨hc, new⟩ := ran_new G (after := after) (last := last) hn hs code seconds ‹World›.history
+      refine ⟨kept G hp new, fun n g hg => ?_, fun n g hg => ?_⟩
       · simp only [set] at hg; split at hg
-        · cases hg; exact fun d h h' => .tail _ (hb _ f hf d h h')
-        · exact fun d h h' => .tail _ (hb _ g hg d h h')
+        · cases hg; exact fun d h h' => later G _ (hb _ f hf d h h')
+        · exact fun d h h' => later G _ (hb _ g hg d h h')
       · simp only [set] at hg; split at hg
         · cases hg; intro i e hi hgood d hd
           simp only [Folder.record, List.getElem?_append] at hi hd
           split at hi
-          · exact .tail _ (he _ f hf i e hi hgood d hd)
+          · exact later G _ (he _ f hf i e hi hgood d hd)
           · have : i = f.ends.length := by grind
             subst this; simp at hi; subst hi
             cases hc.symm.trans hd
             exact new hgood
-        · exact fun i e hi hgood d hd => .tail _ (he _ g hg i e hi hgood d hd)
-    | half name f now c code seconds after hf hn =>
-      obtain ⟨-, new⟩ := ran_new hn code seconds after ‹World›.history
-      exact ⟨kept hp new, fun n g hg d h h' => .tail _ (hb _ g hg d h h'), fun n g hg i e hi hgood d hd => .tail _ (he _ g hg i e hi hgood d hd)⟩
-    | killed r => exact ⟨fun t c h => .tail _ (hp t c h), fun n f hf c h h' => .tail _ (hb n f hf c h h'),
-        fun n f hf i e h h' c h'' => .tail _ (he n f hf i e h h' c h'')⟩
+        · exact fun i e hi hgood d hd => later G _ (he _ g hg i e hi hgood d hd)
+    | half name f before named c code seconds after last hf hn hs =>
+      obtain ⟨-, new⟩ := ran_new G (after := after) (last := last) hn hs code seconds ‹World›.history
+      exact ⟨kept G hp new, fun n g hg d h h' => later G _ (hb _ g hg d h h'), fun n g hg i e hi hgood d hd => later G _ (he _ g hg i e hi hgood d hd)⟩
+    | killed r => exact ⟨fun t c h => later G _ (hp t c h), fun n f hf c h h' => later G _ (hb n f hf c h h'),
+        fun n f hf i e h h' c h'' => later G _ (he n f hf i e h h' c h'')⟩
     | stop name f hf =>
       refine ⟨hp, fun n g hg => ?_, fun n g hg => ?_⟩ <;> simp only [set] at hg <;> split at hg
       · cases hg; exact hb _ f hf
@@ -177,9 +197,9 @@ private theorem good {w : World} (h : Reachable w) : Good w := by
       · exact he n g hg
 
 /-- **PASSED is true.** Whatever happened before, with any number of calls, edits and killed processes: each command that
-was asked for has ended with 0, on exactly these files. -/
-theorem passed_true {w : World} (h : Reachable w) {n f tree asked} (hf : w.folders n = some f)
-    (hv : f.verdict tree asked = .passed) : ∀ c ∈ asked, Passed w tree c := by
+was asked for has ended with 0, on exactly these files, and none of them was another one at any moment while it ran. -/
+theorem passed_true {w : World} (h : Reachable G w) {n f tree asked} (hf : w.folders n = some f)
+    (hv : f.verdict tree asked = .passed) : ∀ c ∈ asked, Passed G w tree c := by
   intro c hc
   simp only [Folder.verdict] at hv
   split at hv; · cases hv
@@ -192,8 +212,8 @@ theorem passed_true {w : World} (h : Reachable w) {n f tree asked} (hf : w.folde
     by_cases ht : c ∈ f.todo
     · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ht
       have hi' : i < f.ends.length := by omega
-      exact (good h).ends n f hf i f.ends[i] (by simp) (hall.2 _ (List.getElem_mem _)) _ (by simp [hi])
-    · exact (good h).before n f hf c hc ht
+      exact (good G h).ends n f hf i f.ends[i] (by simp) (hall.2 _ (List.getElem_mem _)) _ (by simp [hi])
+    · exact (good G h).before n f hf c hc ht
   · cases hv
 
 /-- And a run in which all pass on the same files says so. -/
