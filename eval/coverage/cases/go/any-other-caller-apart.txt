@@ -1,0 +1,16 @@
+== a.go
+package main
+import "fmt"
+type P struct{}
+func (P) String() string { target(); return "" }
+type Q struct{}
+type logger interface{ log(args ...any) }
+type out struct{}
+func (out) log(args ...any) { fmt.Println(args...) }
+func start(l logger) { l.log(Q{}) }
+func other(l logger) { l.log(P{}) }
+func target() { println("HIT") }
+func main() { start(out{}); if len(fmt.Sprint()) > 0 { other(out{}) } }
+== case
+form: a logger behind an interface prints what it gets, and only another caller has the type
+true: no
