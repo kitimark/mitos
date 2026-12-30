@@ -1,5 +1,6 @@
 // What the code of a file names, sends and serves.
 import ts from "typescript";
+import { Accessors } from "./accessors.js";
 import { Imports, isAsset } from "./imports.js";
 import { Flow } from "./flow.js";
 import { Implicit } from "./implicit.js";
@@ -27,6 +28,8 @@ export class Code {
   private readonly values: Values;
   private readonly implicit: Implicit;
   private readonly flow: Flow;
+  /** Getters that are put somewhere under a key that is not written there. */
+  readonly accessors: Accessors;
   private readonly factories = new Map<ts.SourceFile, ts.Symbol[]>();
   private readonly checker: ts.TypeChecker;
 
@@ -34,6 +37,7 @@ export class Code {
     this.imports = new Imports(p);
     this.values = new Values(p, (e) => this.isLibrary(e));
     this.implicit = new Implicit(p);
+    this.accessors = new Accessors(p);
     this.flow = new Flow(p, (e) => this.isLibrary(e));
     this.checker = p.checker;
   }

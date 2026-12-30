@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+function one(o: object, key: string, get: () => number) { Object.defineProperty(o, key, { get }) }
+function two(o: object, k: string, g: () => number) { one(o, k, g) }
+function main() { const o = {} as I; two(o, "size", () => target()); start(o) }
+main()
+== case
+form: a key that goes through two functions to Object.defineProperty
+true: yes
+cause: ts-accessor

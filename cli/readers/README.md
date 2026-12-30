@@ -147,6 +147,9 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **A getter behind a plain member:** with `interface I { size: number }` and `class S implements I { get size() {} }`, who reads `x.size` of an `I` leads to `I.size`, and
   that to `S.size`. So do `{ ...x }`, `const { size } = x`, `JSON.stringify(x)`, `Object.values(x)`, a proxy and `Object.defineProperty(x, "size", { get })`. Such a member has a
   name only if a getter, a setter or a proxy can stand there.
+  If the key is only named by the callers, as in `lazy(o, "size", get)`, the texts that they give count, also through several functions, a loop over a list and an
+  object of options. If no type says which object gets the getter, it can stand for each member of the repository with that name. So it is for a getter that
+  `Object.getOwnPropertyDescriptors` copies. A getter also stands behind each plain member of a type that its object fits, because the object can go through an `any`.
 - **A member that a library declares** has a name if a class or an object of the repository stands there: `js.Map.get@library` leads to `Cache.get` once a `class Cache extends Map`
   lands where a `Map` is asked for. A library that gets a value runs those of its members that the types of the library ask for.
 - **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
@@ -201,7 +204,7 @@ it. Today these are:
   interface of its own. What the library of protobuf does with a message. A value of type `any`
   that comes out of a library, or through a call of a function that is a value. Code for another system. Tests are read only for a question about direct uses.
 - **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
-  A getter that a descriptor in a variable makes. A library that keeps an object and calls it later, but for `emit` and `dispatchEvent`, which are holes. A function that a library returns and that the
+  A getter under a key that nobody says, such as one that a function gets which was handed on, and one behind an `any` that lacks a member of the type. A library that keeps an object and calls it later, but for `emit` and `dispatchEvent`, which are holes. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
