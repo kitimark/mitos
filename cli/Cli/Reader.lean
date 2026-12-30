@@ -56,6 +56,7 @@ def readers : List Reader := [
       ("expressions.go", include_str ".." / "readers" / "go" / "expressions.go"),
       ("flow.go", include_str ".." / "readers" / "go" / "flow.go"),
       ("generic.go", include_str ".." / "readers" / "go" / "generic.go"),
+      ("givesback.go", include_str ".." / "readers" / "go" / "givesback.go"),
       ("grpc.go", include_str ".." / "readers" / "go" / "grpc.go"),
       ("handover.go", include_str ".." / "readers" / "go" / "handover.go"),
       ("held.go", include_str ".." / "readers" / "go" / "held.go"),
