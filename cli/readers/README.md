@@ -120,6 +120,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.
+  A method of a generic interface in Go has one name more for each type argument that is known, `iter.It.Next(of int)`. Who calls it there leads to that name, and so not
+  to a type that has the method for another argument.
   The code of a method that replaces one is not the same: `Own.get` leads to `Base.get` only by `super.get()`. But to the type checker of
   TypeScript a `Base` can stand where an `Own` is asked for, if both have the same members. So who calls `own.get()` gets a link to both, unless
   the value is known, as in `new Own().get()` and `this.get()`.

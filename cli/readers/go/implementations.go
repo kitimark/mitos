@@ -86,6 +86,19 @@ func (r *reader) implementations(v *values) {
 			}
 		}
 	}
+	for name, m := range r.instances {
+		it := receiverType(m).Underlying().(*types.Interface)
+		r.dynamic[m.Origin()] = true
+		r.emit(line{Rel: "can-be", From: r.name(m), To: name, At: r.at(m.Pos())})
+		for _, c := range having[types.Id(m.Pkg(), m.Name())] {
+			if impl := method(c.t, c.set, it, m); impl != nil {
+				r.emit(line{Rel: "can-be", From: name, To: r.name(impl), At: r.at(impl.Pos())})
+				if types.IsInterface(receiverType(impl)) {
+					r.dynamic[impl.Origin()] = true
+				}
+			}
+		}
+	}
 	todo := slices.Collect(maps.Keys(r.dynamic))
 	for len(todo) > 0 {
 		m := todo[len(todo)-1]
