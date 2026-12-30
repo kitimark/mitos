@@ -74,4 +74,76 @@ def programs : Suite where
       leads q ["only_q", "--to", "p.main", "--back"] true
       leads q ["q.main", "--to", "only_p"] false
 
+/-- A file of tests that puts a value of its own into the list of `list.ts`. -/
+private def test (name : String) (head : String := "") (file : String := name ++ ".test.ts") : String × String := (file,
+  s!"import \{ add, go } from \"./list\";\n{head}\nclass T_{name} \{ run(): void \{ only_{name}(); } }\nfunction only_{name}(): void \{}\n" ++
+  s!"export function start_{name}(): void \{ add(new T_{name}()); go(); }\ntest(\"{name}\", start_{name});\n")
+
+/-- What was measured with Vitest 5 and Jest 30: four files that share a list see one value each, in the list and in `globalThis`, and with `--no-isolate` up to four. -/
+def testsAlone : Suite where
+  name := "TestsAlone"
+  run c := do
+    let package (dev : String) (more : String := "") := ("package.json", s!"\{ \"name\": \"x\", \"devDependencies\": \{ {dev} }{more} }\n")
+    let vitest := "\"vitest\": \"5.0.0\""
+    let base := [("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+      ("globals.d.ts", "declare function test(name: string, run: () => void): void;\n"),
+      ("list.ts", "interface H { run(): void }\nconst all: H[] = [];\nexport function add(h: H): void { all.push(h); }\nexport function go(): void { for (const h of all) h.run(); }\n")]
+    let with_ (name : String) (files : List (String × String)) (act : Project → CheckM Unit) : CheckM Unit := do
+      let p ← c.project ("alone-" ++ name.replace " " "-") (base ++ files); p.case name do act p
+    let apart (p : Project) := leads p ["p.test.start_p", "--to", "only_q"] false
+    /- Files that can share a program are never set apart. -/
+    let joined (p : Project) := leads p ["p.test.start_p", "--to", "only_q"] true
+    with_ "vitest" [package vitest, test "p", test "q"] fun p => do
+      apart p
+      leads p ["p.test.start_p", "--to", "only_p"] true
+      leads p ["only_q", "--to", "p.test.start_p", "--back"] false
+      leads p ["only_q", "--to", "q.test.start_q", "--back"] true
+      -- All tests reach what they share, and it can reach each of them.
+      leads p ["list.go", "--to", "only_p"] true
+      leads p ["list.go", "--to", "only_q"] true
+      leads p ["list.go", "--to", "p.test.start_p", "--back"] true
+      leads p ["list.go", "--to", "q.test.start_q", "--back"] true
+      -- What is found is read again when an option changes.
+      p.write "vitest.config.ts" "export default { test: { isolate: false } };\n"
+      joined p
+    with_ "jest" [package "\"jest\": \"30.0.0\"", test "p", test "q"] apart
+    with_ "no runner" [package "", test "p", test "q"] joined
+    with_ "another runner" [package (vitest ++ ", \"mocha\": \"11.0.0\""), test "p", test "q"] joined
+    with_ "a script with no isolation" [package vitest ", \"scripts\": { \"test\": \"vitest run --no-isolate\" }", test "p", test "q"] joined
+    with_ "a script of bun" [package vitest ", \"scripts\": { \"test:bun\": \"bun test --timeout 5000\" }", test "p", test "q"] joined
+    with_ "a script of bun for a folder" [package vitest ", \"scripts\": { \"test:bun\": \"bun test --timeout 5000 on-bun\" }", test "p", test "q",
+      ("on-bun/r.test.ts", "import { add } from \"../list\";\nclass R { run(): void { only_r(); } }\nfunction only_r(): void {}\nexport function start_r(): void { add(new R()); }\n")] fun p => do
+      apart p
+      leads p ["p.test.start_p", "--to", "only_r"] true
+    with_ "a test of bun" [package vitest, test "p", test "q" "// @ts-ignore\nimport \"bun:test\";"] fun p => do
+      let r ← p.run ["ask", "p.test.start_p", "--to", "only_q", "--use", "grpc"]; r.silent "? no"
+    with_ "a config from another file" [package vitest, ("vitest.config.ts", "import { options } from \"./shared\";\nexport default { test: options };\n"),
+      ("shared.ts", "export const options = { poolOptions: { forks: { isolate: false } } };\n"), test "p", test "q"] joined
+    with_ "a config that is not there" [package vitest, ("vitest.config.js", "import { options } from \"./nowhere.js\";\nexport default { test: options };\n"), test "p", test "q"] fun p => do
+      let r ← p.run ["ask", "p.test.start_p", "--to", "only_q", "--use", "grpc"]; r.silent "? no"
+    with_ "a test that imports a test" [package vitest, test "p" "import \"./q.test\";", test "q", test "r"] fun p => do
+      joined p
+      leads p ["p.test.start_p", "--to", "only_r"] false
+    with_ "a test that waits for a test" [package vitest, test "p" "export const q = import(\"./q.test\");", test "q"] joined
+    with_ "a module that a test does not name" [package vitest, test "p" "import { load } from \"./load\";\nload(\"./q\" + \".test\");",
+      ("load.ts", "export const load = (name: string): Promise<unknown> => import(name);\n"), test "q"] fun p => do
+      let r ← p.run ["ask", "p.test.start_p", "--to", "only_q", "--use", "grpc"]; r.silent "? no"
+    -- The setup runs before each file, in the program of that file. So does the code that a test puts into `globalThis` or in the place of a module.
+    with_ "a setup file" [package vitest, ("vitest.config.ts", "export default { test: { setupFiles: [\"./setup.ts\"] } };\n"),
+      ("setup.ts", "import { add } from \"./list\";\nclass S { run(): void { only_s(); } }\nfunction only_s(): void {}\nadd(new S());\n"), test "p", test "q"] fun p => do
+      leads p ["p.test.start_p", "--to", "only_s"] true
+      leads p ["only_s", "--to", "p.test.start_p", "--back"] true
+      apart p
+    with_ "globalThis" [package vitest, ("hook.ts", "declare global { var hook: { run(): void } | undefined }\nexport function hooked(): void { globalThis.hook?.run(); }\n"),
+      test "p" "import { hooked } from \"./hook\";\nexport function start(): void { globalThis.hook = new T_p(); hooked(); }", test "q"] fun p => do
+      leads p ["p.test.start", "--to", "only_p"] true
+      leads p ["hook.hooked", "--to", "only_p"] true
+      leads p ["q.test.start_q", "--to", "only_p"] false
+    with_ "a mock" [package vitest, ("vi.d.ts", "declare const vi: { mock(path: string, make: () => unknown): void };\n"), test "p" "vi.mock(\"./dep\", () => ({ dep: only_p }));",
+      ("dep.ts", "export function dep(): void {}\n"), test "q"] fun p => do
+      leads p ["p.test", "--to", "only_p"] true
+      apart p
+    with_ "a link that a person wrote" [package vitest, test "p", test "q",
+      ("mitos.toml", "use = [\"grpc\"]\n\n[[link]]\nrel = \"uses\"\nfrom = \"p.test.start_p\"\nto = \"q.test.start_q\"\n")] joined
+
 end CliTest.Suite

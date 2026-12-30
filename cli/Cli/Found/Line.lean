@@ -45,6 +45,8 @@ inductive Fact where
   | files (read : List String)
   /-- No program has code of the first package and of one of the last. -/
   | program (name : String) (rels without : List String)
+  /-- No program has code of two of these files. -/
+  | alone (rels files : List String)
   /-- In JSON, for the extensions. -/
   | call (json : String)
   | lostCall (to why : String)
@@ -61,6 +63,7 @@ def fields : List (String × List String) := [
   ("sentence", ["unless", "holes"]),
   ("list of files", ["unit", "files"]),
   ("program", ["program", "rels", "without"]),
+  ("list of files that run alone", ["alone", "rels"]),
   ("question", ["unit", "asked", "path", "ends", "name", "run"]),
   ("name", ["unit", "rel", "name", "in", "note", "registered", "file", "of", "first", "last"]),
   ("hole", ["unit", "rel", "hole", "from", "from-among", "to", "among"]),
@@ -135,6 +138,11 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
   if has "files" then
     Line.only j "list of files"
     return .files (← j.getObjValAs? (Array String) "files").toList
+  if has "alone" then
+    Line.only j "list of files that run alone"
+    let own ← j.getObjValAs? (Array String) "rels"
+    if let some r := own.find? (!rels.contains ·) then throw s!"files run alone and stay in `{r}`, which this reader does not have"
+    return .alone own.toList (← j.getObjValAs? (Array String) "alone").toList
   if let some p := Line.get j "program" then
     Line.only j "program"
     let own ← j.getObjValAs? (Array String) "rels"
