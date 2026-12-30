@@ -421,14 +421,15 @@ field are one set, whatever the struct and the order. So an answer can name a fu
 `ask y --back` lists `B`, `run(f)` and `run`, and stops there. Nothing is lost by that: a caller that hands `y` over has a link to `y` itself,
 or to the field, the variable or the result that has it, so it is in the list without the way through `run`. This holds only
 if `run` calls `f` before it is left behind: a call, `defer`, `go`, or another function that does the same with it. It can also call `f` in a
-function without a name that stays inside: `run` calls that one, or gives it to `sync` or `errgroup`, as in `g.Go(func() error { return f() })`.
+function without a name that stays inside: `run` calls that one, gives it to `sync` or `errgroup`, as in `g.Go(func() error { return f() })`, or hands it to
+another function of yours that only calls it. A question about that other function shows `x` and `y` too.
 If `run` keeps `f` or such a function in a field, a variable of a package or a channel of another function, returns it, changes `f` or gives it to
-another library, or if `run` is a value itself, then each caller of `run` leads to what all of them hand over, as before. So it does if `run` hands
-the function without a name to another function of yours, and if `f` is called in the body of a loop over a function of yours.
+another library, or if `run` is a value itself, then each caller of `run` leads to what all of them hand over, as before.
 
 **The body of a loop over a function is a function without a name.** With `for range all { x() }` the function `all` calls the body, and so the holder
 hands it over: `all` leads to `x`, and not to what the holder does after the loop. The number of such a body comes after those of the functions
-without a name around it. If `all` is kept or given back, as `slices.Values(s)` in code of your own, each loop over it leads to the bodies of all loops over it.
+without a name around it. An iterator that is given back or kept in a field, as `slices.Values(s)` is in code of your own, is such a function too, so each loop over it has only its own
+body. If a function with a name is kept as a value, each loop over it leads to the bodies of all loops over it.
 
 | Where a function goes | What the answer has |
 |---|---|
