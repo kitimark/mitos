@@ -76,6 +76,11 @@ def Folder.ended (f : Folder) (code seconds : Nat) (before after : Look) : Ended
 def Folder.pass (f : Folder) (passes command : String) (e : Ended) : String :=
   if e.good then addPass passes (f.tree, f.env, command) else passes
 
+/-- A command that runs nothing passes in each shell, and says nothing. So nobody runs it, and with one of them the end is never `passed`. -/
+def Verdict.with (v : Verdict) (nothing : List String) : Verdict := match v, nothing with
+  | .passed, _ :: _ => .unknown
+  | v, _ => v
+
 /-- What the caller gets to know. A folder that is for another question says nothing. -/
 def Folder.verdict (f : Folder) (tree env : String) (asked : List String) : Verdict :=
   if f.tree != tree || f.env != env || f.asked != asked then .unknown

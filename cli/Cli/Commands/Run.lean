@@ -21,6 +21,7 @@ def run (args : List String) : IO UInt32 := do
     return 0
   if let some c := o.before then
     unless o.names.isEmpty do throw (.userError "--before takes one command, in quotes")
+    if runsNothing c then IO.println s!"NOTHING RAN for `{c}`, because it has no command."; return 3
     return match ← runBefore root (← o.base.getDM (defaultBase root)) c (o.wait * 60000) with | .passed => 0 | .failed => 1 | .unknown => 3
   let (commands, reply) ← if o.names.isEmpty then do
       let base ← o.base.getDM (defaultBase root)
@@ -35,7 +36,9 @@ def run (args : List String) : IO UInt32 := do
     IO.println (if stuck then "NOTHING RAN, so nothing is known about these files." else "Nothing ran, because no check of mitos.toml needs these files.")
     for l in more do IO.println l
     return if !stuck && reply.all (·.complete) then 0 else 3
-  let v ← runChecks root commands.eraseDups (o.wait * 60000)
+  let (nothing, some_) := commands.eraseDups.partition runsNothing
+  let v := (← if some_.isEmpty then pure .unknown else runChecks root some_ (o.wait * 60000)).with nothing
+  for c in nothing do IO.println s!"NOTHING RAN for `{c}`, because it has no command."
   if v == .passed then IO.println s!"PASSED on exactly these files: {commands.eraseDups.length} of {commands.eraseDups.length}."
   for l in more do IO.println l
   return match v with | .passed => if reply.all (·.complete) then 0 else 3 | .failed => 1 | .unknown => 3
