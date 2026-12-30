@@ -183,8 +183,10 @@ not as proof. They never make an answer `COMPLETE`.
 
 The project has to be built. [The reader](readers/lean/Main.lean) takes the names from the compiled files, so a lemma that only a
 tactic used is there too. It is built once with the Lean of your project, since another Lean cannot read its files. In the JSON
-`rel` says how one uses the other: `states` in its type, `computes` in its value, `proves` in its proof, and `names` if only the
-source does.
+`rel` says how one uses the other: `states` in its type, `computes` in its value, `proves` in its proof, `names` if only the
+source does, and `runs` if no term names it and the compiled program runs it. So the first three say what a declaration rests on, and `runs` adds
+what stands in its place in a program: the function with the same C name, what `implemented_by` and `csimp` put there, what `initialize` puts into a
+value or a reference, and for `main` what `initialize` runs first. The entries of the compiler say so, and nothing of the project runs for it.
 
 | This opens the answer | Because |
 |---|---|
@@ -194,6 +196,7 @@ source does.
 | A `simp` or `norm_cast` theorem that holds by `rfl`, one in a simp set of your own, or a `simproc`, together with a proof below it or in a file that took something from its file | `simp` leaves no trace of it. For `shake`, Lean writes down from which file `simp` took one. A Lean that does not write it down has each proof that imports it |
 | A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count, and in them only a declaration that has what the coercion unfolds to, or a proof or a type in which that can get lost. Lean does not write this down for a `deriving` and a `unif_hint` |
 | An elaborator or a macro of the project that computes with a name, such as `elab "size" : term => return mkStrLit (toString n)`, together with a declaration that has the signs of its syntax | Lean keeps what it gave back, and not that it ran. A macro that only writes other code, such as a `notation`, is no reason |
+| An `@[extern]` function that code in C of the project has, together with what is exported and has its C name in such code | C code can call it. Mitos does not read C, only its words |
 | A declaration that an attribute made from another one, without a place in the source | Lean does not say what it was made from. With a place, as `@[to_additive]` gives it, the copy depends on the original |
 
 A file can use a name that it does not write in two ways: through a name that it does write, which the links show, or because
@@ -237,7 +240,8 @@ in one line, and in the JSON under `not_followed`. These ways are followed:
 - A changed option in a lakefile.
 - A name that a tactic makes from a text while it runs, and a command that goes through all declarations by itself, such as a `run_cmd`
   with `getEnv`.
-- An instance that only a macro of the project copies, and a `@[csimp]` theorem that a compiled program uses.
+- An instance that only a macro of the project copies.
+- What code in C outside of the project calls, and who starts a function that is no `main`: what `initialize` runs is shown for `main`.
 - A `macro_rules` for a syntax. It is not listed as a user of that syntax.
 - A coercion in a type that is written for a term by a macro. In the source, as in `(x : t)`, it is seen.
 
