@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class L { *[Symbol.iterator]() { target(); yield 1 } }
+function start(x: L) { x[Symbol.iterator]().next() }
+start(new L())
+== case
+form: a method under a well-known symbol is called by name
+true: yes

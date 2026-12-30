@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class I extends Iterator<number> { next(): IteratorResult<number> { target(); return { done: true, value: 0 } } }
+function start(x: IteratorObject<number>) { return x.toArray() }
+start(new I())
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "esnext", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: a method of the class `Iterator` runs `next`
+true: yes
+compile: yes

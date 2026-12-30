@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const k = Symbol()
+const j = Symbol()
+class S { [k]() { target() } [j]() {} }
+function start(x: { [j](): void }) { x[j]() }
+start(new S())
+== case
+form: a method under another symbol
+true: no

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const c = new AbortController()
+c.signal.addEventListener("abort", target)
+function start() { c.abort() }
+start()
+== case
+form: `abort` calls who listens to the signal
+true: yes
+compile: yes
