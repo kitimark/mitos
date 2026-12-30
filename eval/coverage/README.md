@@ -84,6 +84,9 @@ true: yes
 - `start: main` asks from another function. `issue: #1862` and `note: …` can be left out.
 - `truth: hand` is for a use that the program cannot show. Say in the `note` how you know it, such as "without target the proof fails". If the program prints
   `HIT` after all, the case is bad.
+- `compile: yes` is for a case in `ts/` that Node cannot run by only taking out the types, such as a decorator, an `enum` or JSX. The compiler
+  writes JavaScript first, which `mitos` does not see.
+- A case in Go is run with the version that `go.mod` asks for. A form that is newer than Go 1.24 needs a `go.mod` of its own, such as `go 1.27`.
 - A case in `go-grpc/` gets a function `open`, which gives a connection to a server. The cases use the health service that comes with gRPC, so no generated
   file is here.
 - A second file in Lean is `A/B.lean`, and `A.lean` has `import A.B`.
@@ -121,7 +124,6 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 ## Not covered
 
 - As cases: Connect, gRPC with generated files of a project, other libraries, `mitos checks`, `mitos uses` for Lean and with `--in`, and tests in Go.
-- Forms that need a newer Go than [`.go-version`](../diff/.go-version), such as a generic method, and TypeScript that Node does not run, such as a decorator.
 - `true: no` is shown by one run. That is enough only because these programs have no input.
 - `today.tsv` and CI say nothing about the projects. Somebody has to run them.
 - A pull request that changes only this folder does not run the suite, because CI runs it for a change of `cli/`. The run on `main` does.

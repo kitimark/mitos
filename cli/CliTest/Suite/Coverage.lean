@@ -63,6 +63,7 @@ def coverage : Suite where
           (direct.replace "a.go" ".git/hooks/a", "a file is not below"),
           (direct.replace "true: yes" "true: yess", "`true: yess` is neither yes nor no"),
           (direct ++ "truth: me\n", "`truth: me` can only be hand"),
+          (direct ++ "compile: no\n", "`compile: no` can only be yes"), (direct ++ "compile: yes\n", "`compile: yes` is only for a case in ts/"),
           (direct ++ "isue: #1\n", "the row `isue: #1` does not start with one of form, true"),
           (direct ++ "true: no\n", "the row `true` is there twice"), (direct ++ "issue:\n", "nothing stands after `issue:`"),
           (direct.replace "true: yes\n" "", "no row `true`"), (direct.replace "form: a plain call\n" "", "no row `form`"),
