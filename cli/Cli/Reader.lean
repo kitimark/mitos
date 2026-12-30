@@ -46,7 +46,7 @@ structure Reader where
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves"]
-    source := [("before.go", include_str ".." / "readers" / "go" / "before.go"), ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
+    source := [("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"), ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
       ("brokenends.go", include_str ".." / "readers" / "go" / "brokenends.go"),
       ("brokenholes.go", include_str ".." / "readers" / "go" / "brokenholes.go"),
       ("calls.go", include_str ".." / "readers" / "go" / "calls.go"),
