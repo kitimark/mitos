@@ -76,9 +76,11 @@ structure Build where
   reads : List String := []
   /-- Targets that nothing here defines. -/
   unknown : List String := []
+  /-- The targets that make more than their modules, such as a program, which can fail to link. -/
+  makes : List String := []
   deriving Inhabited
 
-def Build.add (a b : Build) : Build := ⟨a.roots ++ b.roots, a.reads ++ b.reads, a.unknown ++ b.unknown⟩
+def Build.add (a b : Build) : Build := ⟨a.roots ++ b.roots, a.reads ++ b.reads, a.unknown ++ b.unknown, a.makes ++ b.makes⟩
 
 /-- The files of a module that these packages can build. -/
 private def modulesOf (qs : List Package) (has : FileSet) (mod : String) : List String :=
@@ -92,8 +94,8 @@ private def named? (qs : List Package) (p : Package) (name : String) : Option Pa
 /-- A name of a target, with the folder of the package in which it is looked up. -/
 abbrev Goal := String × String
 
-/-- What one name says by itself, and the names that it leads to. `lake help build` has the forms. `@default` and `@test` are
-what `lake build` and `lake test` build. -/
+/-- What one name says by itself, and the names that it leads to. `lake help build` has the forms. `@default`, `@test` and `@lint` are
+what `lake build`, `lake test` and `lake lint` build. -/
 def target (ps : List Package) (files : List String) (has : FileSet) (g : Goal) : Build × List Goal :=
   match ps.find? (·.dir == g.1) with
   | none => ({ unknown := [g.2] }, [])
@@ -105,6 +107,9 @@ def target (ps : List Package) (files : List String) (has : FileSet) (g : Goal) 
     else if name == "@test" then match p.testDriver with
       | some d => ({}, [(p.dir, d)])
       | none => ({ unknown := ["a test driver"] }, [])
+    -- The driver often reads what the default targets build, and the linter of Lean always does.
+    else if name == "@lint" then
+      (if p.lintDriver.isNone && p.defaults.isEmpty then { unknown := ["a lint driver"] } else {}, (p.lintDriver.toList ++ p.defaults).map (p.dir, ·))
     else
       -- Lake looks in the package first, and then in those that it requires.
       let qs := closure ps p.dir
@@ -121,7 +126,7 @@ def target (ps : List Package) (files : List String) (has : FileSet) (g : Goal) 
         | [q, rest] => package q rest
         | _ => ({ unknown := [raw] }, [])
       else if let some (q, t) := qs.findSome? fun q => (q.targets.find? (·.name == name)).map (q, ·) then
-        ({ roots := t.globs.flatMap (globFiles files has t.src) }, t.needs.map (q.dir, ·) ++ extra)
+        ({ roots := t.globs.flatMap (globFiles files has t.src), makes := if t.makes then [s!"{q.dir}/{t.name}"] else [] }, t.needs.map (q.dir, ·) ++ extra)
       else if let some i := (qs.flatMap (·.inputs)).find? (·.1 == name) then ({ reads := [i.2] }, [])
       else if name.startsWith "+" then
         let fs := modulesOf qs has (name.drop 1).copy
@@ -139,7 +144,7 @@ def target (ps : List Package) (files : List String) (has : FileSet) (g : Goal) 
 
 /-- Follow the names of targets. -/
 def buildOf (ps : List Package) (files : List String) (has : FileSet) (p : Package) (names : List String) : Build :=
-  let size := (ps.map fun p => 4 + p.defaults.length + p.extra.length * (1 + ps.length) + (p.targets.map fun t => 1 + t.needs.length).sum).sum
+  let size := (ps.map fun p => 5 +  p.defaults.length + p.extra.length * (1 + ps.length) + (p.targets.map fun t => 1 + t.needs.length).sum).sum
   match reachAll (fun g => (target ps files has g).2) (names.length + 8 * size * (1 + ps.length)) (names.map (p.dir, ·)) [] with
   | some gs => gs.foldl (init := {}) fun b g => b.add (target ps files has g).1
   | none => { unknown := ["more targets than can be followed"] }
@@ -162,6 +167,8 @@ private def built (p : Package) (name : String) : List String × List String × 
 #guard ["Gone", "+Gone", "@gone", "@gone/A", "gone/A"].all fun n => built q n == ([], [], [n])
 #guard ["+Gone", "@gone/A"].all fun n => (buildOf [a, { q with outside := true }] all (.ofList all) { q with outside := true } [n]).unknown == []
 #guard (built a "@test").2.2 == ["a test driver"]
+private def linted (p : Package) := let b := buildOf [p] all (.ofList all) p ["@lint"]; (b.roots.mergeSort, b.unknown)
+#guard linted { a with lintDriver := some "B", defaults := [] } == (["a/B.lean"], []) && linted a == (all, []) && linted { a with defaults := [] } == ([], ["a lint driver"])
 end
 
 end Cli
