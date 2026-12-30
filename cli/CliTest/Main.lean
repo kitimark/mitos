@@ -3,6 +3,7 @@ module
 -- Only so that a build of the tests checks the proofs about the program.
 import Cli.Claims
 import Cli.Proofs.CaseWords
+import Cli.Proofs.Spelled
 import CliTest.Kit
 import CliTest.Suite.Acme
 import CliTest.Suite.Before

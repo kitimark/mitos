@@ -1,6 +1,7 @@
 module
 
 public import Cli.Ask
+public import Cli.Spelled
 
 public section
 
@@ -17,12 +18,12 @@ structure Judged where
   notes : List String
 
 def Wired.judge (w : Wired) (r : Rule) : IO Judged := do
-  let starts := w.find r.start
+  let starts := w.look r.start
   let targets := r.never ++ r.must
   -- A name that is not there would make "never" true for no reason.
-  let lost := (r.start :: targets).filter fun t => (w.find t).isEmpty
+  let lost := (r.start :: targets).filter fun t => (w.look t).isEmpty
   unless lost.isEmpty do return ⟨r, .unknown, lost.map fun t => s!"nothing here is named {t}"⟩
-  let goal := Std.HashSet.ofList (targets.flatMap w.find)
+  let goal := Std.HashSet.ofList (targets.flatMap w.look)
   let mut verdict := Verdict.holds
   let mut notes := #[]
   for s in starts do

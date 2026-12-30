@@ -135,6 +135,8 @@ mitos ask GenerateManifest --to lsLargeFiles --use grpc      # whether the first
 mitos rules                                                  # whether the project's own rules hold
 ```
 
+**An operation can have a dot in place of the slash:** `RepoServerService.GenerateManifest`. If a method has this name too, `mitos` asks which one is meant.
+
 `--to` answers `YES` with each step of a shortest way and its line of code, `NO` if no link can be missing, or `OPEN`. One end that
 was read whole is enough for a `NO`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
 be the other end. This goes for a rule too. `YES` says that the code names each next step, and not that a run takes them: a function
