@@ -193,6 +193,14 @@ private def testOnly (c : Context) : CheckM Unit := do
     openFor (← p.answer 3 ["uses", "F"]) "f_test.go has the word F, and no reader says anything of it"
     (← p.run ["uses", "F"]).says ["f_test.go:5  func TestF(t *testing.T) { F() }"]
 
+/-- Where a function can be any one that is kept, the reader says of each function whether it is. That is no place. -/
+private def marked (c : Context) : CheckM Unit := do
+  let p ← c.project "marked" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module k\n\ngo 1.25\n"), ("a/a.go", "package a\n\nfunc F() {}\n\nfunc x() {}\n\nfunc E() { x() }\n"),
+    ("b/b.go", "package b\n\nimport (\n\t\"k/a\"\n\t\"reflect\"\n)\n\nfunc G() { a.F() }\n\nfunc H(v reflect.Value) { v.Call(nil) }\n")]
+  p.case "a user in the folder, next to a call through reflection" do
+    for args in [["--in", "b"], ["--in", "b/b.go"], []] do expectEq "uses" (← users (← p.answer 0 (["uses", "a.F"] ++ args))) ["b.G"]
+    expectEq "and not elsewhere" (← users (← p.answer 0 ["uses", "a.F", "--in", "a"])) []
+
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
   let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"ci/{a}.yml:3\"\n"
@@ -229,6 +237,6 @@ private def tsFile (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; handCases c; tsCases c; tsFile c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; marked c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite
