@@ -9,3 +9,4 @@ start()
 == case
 form: an any goes into a record of a named function type
 true: yes
+cause: ts-through-any

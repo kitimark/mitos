@@ -15,4 +15,3 @@ form: a method that calls itself
 true: yes
 target: A.target
 start: A.target
-cause: go-uses-itself

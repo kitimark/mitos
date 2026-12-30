@@ -13,3 +13,4 @@ start(new S({ f: target }));
 == case
 form: Object.assign(this, x) with an any
 true: yes
+cause: ts-through-any

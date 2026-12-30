@@ -15,4 +15,3 @@ func main() { start(P{}) }
 == case
 form: a function gets an any and prints it
 true: yes
-cause: go-any-parameter

@@ -14,3 +14,4 @@ export const other = new A().hide.name;
 == case
 form: another member of what a type predicate finds
 true: no
+cause: ts-wrong-type

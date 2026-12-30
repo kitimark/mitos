@@ -13,3 +13,4 @@ start(new S({ f: target }));
 == case
 form: (this as any)[key] = x fills a field
 true: yes
+cause: ts-through-any

@@ -9,4 +9,3 @@ func main() { start() }
 == case
 form: net/rpc calls the exported methods of what is registered
 true: yes
-cause: go-library-by-name

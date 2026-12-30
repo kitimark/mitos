@@ -8,4 +8,3 @@ target();
 == case
 form: only the type of the function
 true: yes
-cause: ts-type-only

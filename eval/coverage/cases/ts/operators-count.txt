@@ -12,4 +12,3 @@ start()
 == case
 form: ++x, --x and x--, one after the other
 true: yes
-cause: ts-hidden-call

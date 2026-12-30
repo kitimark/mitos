@@ -9,3 +9,4 @@ func main() { start() }
 == case
 form: a generic type
 true: yes
+cause: uses-only

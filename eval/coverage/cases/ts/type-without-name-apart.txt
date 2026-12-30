@@ -14,3 +14,4 @@ export const other = () => two(new A());
 == case
 form: two functions, each with a type without a name
 true: no
+cause: ts-type-shared
