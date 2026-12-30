@@ -142,10 +142,11 @@ structure Weak where
   fits : Nat := 0
   wide : Nat := 0
 
-/-- Where a sure link stands. In Lean it is in a term, also if a tactic put it there and no line writes it. -/
+/-- Where a sure link stands. In Lean it is in a term, also if a tactic put it there and no line writes it, or in an attribute that the compiled file keeps, such
+as the C name of an `extern`, or only in the source. -/
 def sureBy : (readers : List String) → String
   | [] => "mitos.toml has"
-  | ["lean"] => "the terms that Lean compiled have"
+  | ["lean"] => "the compiled files or the source have"
   | _ => "the code writes"
 
 /-- `what` is "names" or "steps". -/

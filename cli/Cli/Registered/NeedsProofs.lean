@@ -7,7 +7,7 @@ public import Cli.Registered.DeriveProofs
 # No registered name is missed
 
 `Project.acting` of the reader for Lean says which names can act in a source that does not write them. If it leaves one out, an answer
-says `COMPLETE` and is wrong. `acts_of_needs` is about the function that the reader runs.
+says that nothing can be missing, and is wrong. `acts_of_needs` is about the function that the reader runs.
 -/
 
 set_option autoImplicit false
