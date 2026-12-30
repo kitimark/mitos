@@ -110,16 +110,16 @@ inductive Shown (w : Wired) (homes : Homes) (start : State) (back : Bool) (scope
   /-- It has a row with its line. The name there is the declaration that the user is a part of, or a function around it. -/
   | row (u : Hop) (h : u ∈ d.hops ++ d.anywhere) (name : Within (w.written.whole t.name) u.after.name) (line : u.link.at_ = l.at_)
   /-- It is what a declaration does with its own parts. -/
-  | own (h : ownUse (fun s => { s with name := w.written.whole s.name }) start (w.starts start) s t = true)
+  | own (h : ownUse (fun s => { s with name := w.written.whole s.name }) start (w.starts start back) s t = true)
 
 /-- **The things whose users an answer lists**, in a world `W`. For "who uses it": first what the start can be when the code runs, and then what can be
 one of these. For a signature: all that has the same one. -/
 @[expose] def Wired.Counts (w : Wired) (homes : Homes) (start : State) (back signature : Bool) (W : World) (s : State) : Prop :=
-  ∃ m, Reach (w.first homes start back signature) W (w.starts start) m ∧ Reach (w.second homes start back signature) W [m] s
+  ∃ m, Reach (w.first homes start back signature) W (w.starts start back) m ∧ Reach (w.second homes start back signature) W [m] s
 
 /-- For a signature that is one walk in both directions. -/
 theorem Wired.counts_signature {w : Wired} {homes : Homes} {start : State} {back : Bool} {W : World} {s : State} :
-    w.Counts homes start back true W s ↔ Reach (w.same homes start back) W (w.starts start) s := by
+    w.Counts homes start back true W s ↔ Reach (w.same homes start back) W (w.starts start back) s := by
   constructor
   · rintro ⟨m, ⟨_, h⟩, hr⟩
     cases h with
@@ -162,7 +162,7 @@ theorem Wired.direct_or {w : Wired} {homes : Homes} {texts : List (String × Opt
     · exact ht p h) hm hr hl hT hn
   rcases hs with hs | ⟨o, ho, x, hx, hk, hc⟩
   · refine .inl ?_
-    rcases w.listed_all (start := start) (starts := w.starts start) hs with ho | ⟨v, hv, h1, h2⟩
+    rcases w.listed_all (start := start) (starts := w.starts start back) hs with ho | ⟨v, hv, h1, h2⟩
     · exact .own ho
     refine .row v ?_ h1 h2
     simp only [List.mem_append]

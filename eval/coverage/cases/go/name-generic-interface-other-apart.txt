@@ -1,0 +1,36 @@
+== a.go
+package main
+
+type It[T any] interface{ At() T }
+
+type Its[T any] interface {
+	At() T
+	More() bool
+}
+
+type X struct{}
+
+func (X) At() int { println("HIT"); return 1 }
+
+type Y struct{}
+
+func (Y) At() int    { return 2 }
+func (Y) More() bool { return false }
+
+func start() {
+	var i Its[int] = Y{}
+	i.At()
+}
+
+func other(i It[int]) { i.At() }
+
+func main() {
+	start()
+	if false {
+		other(X{})
+	}
+}
+== case
+form: a question about a method of a generic interface, and a call through another one with the same method
+true: no
+target: It.At

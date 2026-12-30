@@ -90,14 +90,14 @@ theorem Wired.decide_no {ι : Type} {has : ι → Name → Prop} {w : Wired} {fi
   intro s t hms hmt hne s' hs1 t' ht1 i hr
   unfold Wired.decide at h
   dsimp only at h
-  rcases w.asks_cases A B back (asked.contains '*') with he | ⟨a, c, hAa, hm, hap', hc, he⟩
+  rcases w.asks_cases A B back (asked.contains '*') with he | ⟨c, hm, hall, he⟩
   · rw [he] at h
     refine w.no_between (F := All asked A) (T := All goal B) (fun x _ => w.skip_query back x) (fun x _ => w.skip_query back x) (fun x _ => w.skip_query back x)
       hs' h ha' (listed hA).1 (listed hB).1 (listed hA).2 (listed hB).2 (side _ _ _) (side _ _ _) s' t' ⟨s, hms, hs1⟩ ⟨t, hmt, ht1⟩ ?_ hr.plain
     exact fun e => apart hms hmt hne hs1 ht1 (congrArg shownState e)
-  · obtain ⟨-, hu, hcut⟩ := w.scope_ok hap hc
+  · have hsA : s ∈ A := by simpa [Meant, hm] using hms.2
+    obtain ⟨-, hu, -⟩ := w.scope_ok hap (hall s hsA).2
     have hq := w.unmarked_query hu back
-    have hsA : s ∈ A := by simpa [Meant, hm] using hms.2
     obtain ⟨s'', hs'', x, hx, hxs, -, y, hyt, hxy, hyB⟩ := w.asks_reach hap (A := A) (B := B) (many := asked.contains '*') (S := [s'])
       (by simpa using Config.mem_begin.2 ⟨s, hsA, hs1⟩) hr
     cases List.mem_singleton.1 hs''
@@ -112,25 +112,18 @@ theorem Wired.decide_no {ι : Type} {has : ι → Name → Prop} {w : Wired} {fi
       rcases ho with rfl | ⟨-, rfl⟩
       · exact List.mem_append_left _ this
       · exact List.mem_append_right _ (List.mem_map.2 ⟨u, this, rfl⟩)
-    have hsa : s = a := by simpa [hAa] using hsA
-    have hk : c.cut a.name = false := by
-      obtain ⟨j, z, hz, hj⟩ := hr.begun
-      cases List.mem_singleton.1 hz
-      rw [(begin_one hs1).1, hsa] at hj
-      exact hcut j hj _ hj
     have near : ∀ x ∈ (w.asks A B back (asked.contains '*')).starts, (w.asks A B back (asked.contains '*')).query.skip x = false ∧ (onePoint x.point, x.name) ∈ w.spots := by
       rw [he]
       intro x hx
+      obtain ⟨hx, hk⟩ := List.mem_filter.1 hx
       obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hx
-      have hz' := hz
-      rw [hAa] at hz'
-      obtain ⟨hn, hp⟩ := begin_one hz'
+      obtain ⟨a, ha, hz'⟩ := Config.mem_begin.1 hz
+      obtain ⟨-, hp⟩ := begin_one hz'
       have hown : cutOff own z.point = z.point := by
         rcases hp with hp | hp
-        · rw [hp, hap']
+        · rw [hp, (hall a ha).1]
         · rw [hp, cutOff_own_mark]
-      refine ⟨?_, by simpa [State.tagged, onePoint_inOwn hown] using (listed hA).1 z hz⟩
-      simp only [Query.inside, State.tagged, hn, hk, Bool.and_false, Bool.or_false]; exact w.skip_query back _
+      exact ⟨by simpa using hk, by simpa [State.tagged, onePoint_inOwn hown] using (listed hA).1 z hz⟩
     have shownGoal {y : State} {t u : State} (hu : u ∈ w.config.begin [t]) (hmt : Meant fits goal B t) (ho : OrTagged y u) : (onePoint y.point, y.name) = (t.point, t.name) := by
       have := ho.shown.trans (w.config.shown_begin hmt.1 hu)
       simp only [shownState] at this
@@ -173,9 +166,9 @@ theorem Wired.decide_isSome (w : Wired) (asked goal : String) (A B : List State)
   · split <;> exact ⟨_, rfl⟩
 
 /-- The command prints that decision. Nothing else in it can make or lose a `NO`. -/
-theorem Wired.lead_eq {w : Wired} {asked goal : String} {A B : List State} {back : Bool} {r : Leads}
-    (h : w.decide asked goal A B back = some r) :
-    ∃ out : Led, w.lead asked goal A B back = pure out ∧ ∀ g, out.result = .no g ↔ r = .no g := by
+theorem Wired.lead_eq {w : Wired} {asked goal : String} {A₀ B₀ : List State} {back : Bool} {r : Leads}
+    (h : w.decide asked goal (w.ends A₀ B₀ back).1 (w.ends A₀ B₀ back).2 back = some r) :
+    ∃ out : Led, w.lead asked goal A₀ B₀ back = pure out ∧ ∀ g, out.result = .no g ↔ r = .no g := by
   unfold Wired.lead
   dsimp only
   rw [h]

@@ -115,23 +115,33 @@ theorem Wired.unlisted_inside {w : Wired} {q : Query} {c : Scope} (hq : ∀ x �
 
 /-! ### The question and its ends -/
 
+/-- What is left out for several names is left out for each of them. -/
+theorem Wired.scopeOf_all (w : Wired) {A : List State} {c : Scope} (h : w.scopeOf A = some c) : ∀ s ∈ A, cutOff own s.point = s.point ∧ w.scope s.name = some c := by
+  cases A with
+  | nil => cases h
+  | cons a A =>
+    simp only [scopeOf] at h
+    split at h
+    · next hs =>
+      intro s hm
+      have := List.all_eq_true.1 hs s hm
+      simp only [Bool.and_eq_true, beq_iff_eq] at this
+      refine ⟨this.1, ?_⟩
+      rw [← h]; simp only [scope, this.2]
+    · cases h
+
 theorem Wired.asks_cases (w : Wired) (A B : List State) (back many : Bool) :
-    w.asks A B back many = ⟨w.query back, w.config.begin A, w.config.begin B⟩ ∨ ∃ s c, A = [s] ∧ many = false ∧ cutOff own s.point = s.point ∧ w.scope s.name = some c ∧
-      w.asks A B back many = ⟨(w.query back).inside inOwn c, (w.config.begin A).map (·.tagged inOwn),
+    w.asks A B back many = ⟨w.query back, w.config.begin A, w.config.begin B⟩ ∨ ∃ c, many = false ∧ (∀ s ∈ A, cutOff own s.point = s.point ∧ w.scope s.name = some c) ∧
+      w.asks A B back many = ⟨(w.query back).inside inOwn c, ((w.config.begin A).map (·.tagged inOwn)).filter fun x => !((w.query back).inside inOwn c).skip x,
         (w.config.begin B ++ (w.config.begin B).map (·.tagged inOwn)).filter fun x => !((w.query back).inside inOwn c).skip x⟩ := by
   unfold asks
   dsimp only
   split
-  · next s =>
-    split
-    · exact .inl rfl
-    · next c h =>
-      split at h
-      · cases h
-      · next hs =>
-        simp only [Bool.or_eq_true, not_or, bne_iff_ne, ne_eq, Classical.not_not] at hs
-        exact .inr ⟨s, c, rfl, by simpa using hs.1, hs.2, h, rfl⟩
   · exact .inl rfl
+  · next c h =>
+    split at h
+    · cases h
+    · next hm => exact .inr ⟨c, by simpa using hm, w.scopeOf_all h, rfl⟩
 
 theorem begin_one {c : Config} {s x : State} (h : x ∈ c.begin [s]) : x.name = s.name ∧ (x.point = s.point ∨ x.point = s.point ++ mark) := by
   simp only [Config.begin, List.mem_append, List.mem_filter, List.map_cons, List.map_nil, List.mem_singleton] at h
@@ -169,13 +179,22 @@ theorem Wired.asks_reach {ι : Type} {has : ι → Name → Prop} {w : Wired} (h
     (hS : ∀ s ∈ S, s ∈ w.config.begin A) {i : ι} {t : State} (hr : Runs (w.query back) W w.staying has S i t) :
     ∃ s ∈ S, ∃ x ∈ (w.asks A B back many).starts, OrTagged x s ∧ (w.asks A B back many).query.skip x = false ∧
       ∃ y, OrTagged y t ∧ Reach (w.asks A B back many).query W [x] y ∧ (t ∈ w.config.begin B → y ∈ (w.asks A B back many).goals) := by
-  rcases w.asks_cases A B back many with he | ⟨a, c, rfl, -, ha, hc, he⟩ <;> rw [he]
+  obtain ⟨s₀, hs₀, hr⟩ := hr.from_one
+  obtain ⟨a, haA, hsa⟩ := Config.mem_begin.1 (hS s₀ hs₀)
+  suffices ∃ s ∈ [s₀], ∃ x ∈ (w.asks A B back many).starts, OrTagged x s ∧ (w.asks A B back many).query.skip x = false ∧
+      ∃ y, OrTagged y t ∧ Reach (w.asks A B back many).query W [x] y ∧ (t ∈ w.config.begin B → y ∈ (w.asks A B back many).goals) by
+    obtain ⟨s, hs, h⟩ := this; exact ⟨s, List.mem_singleton.1 hs ▸ hs₀, h⟩
+  have hS₀ : ∀ s ∈ [s₀], s ∈ w.config.begin [a] := fun s hs => List.mem_singleton.1 hs ▸ hsa
+  have hS : ∀ s ∈ [s₀], s ∈ w.config.begin A := fun s hs => List.mem_singleton.1 hs ▸ hS s₀ hs₀
+  generalize [s₀] = S at hr hS hS₀ ⊢
+  rcases w.asks_cases A B back many with he | ⟨c, -, hall, he⟩ <;> rw [he]
   · obtain ⟨s, hs, hr⟩ := hr.plain.from_one
     exact ⟨s, hs, s, hS s hs, .inl rfl, w.skip_query back s, t, .inl rfl, hr, id⟩
-  · obtain ⟨hrel, hu, hcut⟩ := w.scope_ok h hc
+  · obtain ⟨ha, hc⟩ := hall a haA
+    obtain ⟨hrel, hu, hcut⟩ := w.scope_ok h hc
     rw [← hrel] at hr
     have hn : ∀ s ∈ S, s.name = a.name ∧ cutOff own s.point = s.point := fun s hs => by
-      obtain ⟨h1, h2 | h2⟩ := begin_one (hS s hs)
+      obtain ⟨h1, h2 | h2⟩ := begin_one (hS₀ s hs)
       · exact ⟨h1, by rw [h2, ha]⟩
       · exact ⟨h1, by rw [h2, cutOff_own_mark]⟩
     have ht : cutOff own t.point = t.point := by
@@ -186,14 +205,14 @@ theorem Wired.asks_reach {ι : Type} {has : ι → Name → Prop} {w : Wired} (h
     have hr' := hr.reach (tag := inOwn) (c := c) (w.plain_query hu back) (fun _ _ => w.skip_query back _)
       (fun i ⟨s, hs, hi⟩ => hcut i ((hn s hs).1 ▸ hi))
     have key {y : State} (hy : OrTagged y t) (hr : Reach ((w.query back).inside inOwn c) W (S.map (·.tagged inOwn)) y) (hk : ∀ s ∈ S, c.cut s.name = false) :
-        ∃ s ∈ S, ∃ x ∈ (w.config.begin [a]).map (·.tagged inOwn), OrTagged x s ∧ ((w.query back).inside inOwn c).skip x = false ∧
+        ∃ s ∈ S, ∃ x ∈ ((w.config.begin A).map (·.tagged inOwn)).filter fun x => !((w.query back).inside inOwn c).skip x, OrTagged x s ∧ ((w.query back).inside inOwn c).skip x = false ∧
           ∃ y, OrTagged y t ∧ Reach ((w.query back).inside inOwn c) W [x] y ∧
             (t ∈ w.config.begin B → y ∈ (w.config.begin B ++ (w.config.begin B).map (·.tagged inOwn)).filter fun x => !((w.query back).inside inOwn c).skip x) := by
       obtain ⟨x, hx, hr⟩ := hr.from_one
       obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hx
       have hx : ((w.query back).inside inOwn c).skip (s.tagged inOwn) = false := by
         simp only [Query.inside, State.tagged, hk s hs, Bool.and_false, Bool.or_false]; exact w.skip_query back _
-      refine ⟨s, hs, _, List.mem_map.2 ⟨s, hS s hs, rfl⟩, .inr ⟨(hn s hs).2, rfl⟩, hx, y, hy, hr, fun hb => List.mem_filter.2 ⟨?_, ?_⟩⟩
+      refine ⟨s, hs, _, List.mem_filter.2 ⟨List.mem_map.2 ⟨s, hS s hs, rfl⟩, by simp [hx]⟩, .inr ⟨(hn s hs).2, rfl⟩, hx, y, hy, hr, fun hb => List.mem_filter.2 ⟨?_, ?_⟩⟩
       · rcases hy with rfl | ⟨-, rfl⟩
         · exact List.mem_append_left _ hb
         · exact List.mem_append_right _ (List.mem_map.2 ⟨t, hb, rfl⟩)
