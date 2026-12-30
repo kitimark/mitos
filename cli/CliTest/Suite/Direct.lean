@@ -141,6 +141,9 @@ private def goCases (c : Context) : CheckM Unit := do
       expect s!"{asked}: at most five" (0 < lines.length && (lines.filter (·.startsWith "  code:")).length ≤ 5) r.show
       expectEq s!"{asked}: the nearest" ((lines.headD "").trimAscii.copy) near
     let r ← p.run ["uses", "Unrelated"]; r.code? 1; r.says ["nothing is named Unrelated"]; r.silent "Named alike"
+    -- A type of Go is no name of its own.
+    let r ← p.run ["uses", "mem.Mem"]; r.code? 1; r.silent "Named alike"
+    r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who writes Mem itself is no link here: git grep -nw Mem"]
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
     r.says ["disk.Disk.Save, who uses it: 3 users\n", "\n\nhook.one, who uses it: 2 users\n"]

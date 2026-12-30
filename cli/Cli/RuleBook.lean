@@ -72,6 +72,7 @@ private def opened : List (List String × Rule) := [
   (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
   (["does not compile"], ⟨"broken", "code does not compile", .opens, "repair that code, or read it yourself"⟩),
   (["and no reader says anything of it"], ⟨"not-read", "a file that no reader reads has the word", .opens, "read the lines of these files that are listed here as text"⟩),
+  (["There is no node_modules"], ⟨"no-packages", "the packages are not installed", .opens, "install the packages, then ask again: without them many types are `any`"⟩),
   (["nobody read `"], ⟨"nobody-read", "nobody read this relation", .opens, ""⟩)]
 
 def place : Rule := ⟨"place", "a place that could not be followed", .opens, "read the places after `?`"⟩
@@ -124,6 +125,23 @@ structure Lacks where
   opens : List Doubt := []
   /-- The sentences that have to be true. -/
   cites : List Doubt := []
+
+/-- The same reasons with the ones first that `far` puts near. It is an order and no choice: `Doubt.sorted_mem`. -/
+def Doubt.sorted (far : String → Nat) (d : Doubt) : Doubt :=
+  let rows := d.reasons.map fun r => (far r, r)
+  { d with reasons := (rows.mergeSort fun a b => a.1 ≤ b.1).map (·.2) }
+
+theorem Doubt.sorted_mem {far : String → Nat} {d : Doubt} {r : String} : r ∈ (d.sorted far).reasons ↔ r ∈ d.reasons := by
+  simp [Doubt.sorted, List.mem_mergeSort]
+
+/-- The rule with the nearest reason comes first. -/
+def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
+  let near (d : Doubt) := (d.reasons.head?.map far).getD 0
+  { l with opens := (l.opens.map (·.sorted far)).mergeSort fun a b => near a ≤ near b }
+
+#guard let far (s : String) := if s == "near" then 0 else 1
+  let l : Lacks := { word := .canBe, opens := [⟨names, ["a", "b"]⟩, ⟨fits, ["c", "near"]⟩] }
+  ((l.sorted far).opens.map fun d => (d.rule.id, d.reasons)) == [("fits", ["near", "c"]), ("names", ["a", "b"])]
 
 /-- After "missing: none" and after "no": the same words, so the two never say different things. -/
 def Lacks.cited (l : Lacks) : String :=

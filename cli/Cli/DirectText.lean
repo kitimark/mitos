@@ -23,7 +23,7 @@ def Direct.code (d : Direct) (w : Wired) (root : String) : IO Code := do
   let own := (w.spans.find? (·.name == d.start.name)).map (·.file)
   let c ← codeOf root w.spans (own.toList ++ places.map (·.path))
   if !d.back then return c
-  c.found root d.words d.blind (.ofList places)
+  (← c.found root d.words d.blind (.ofList places)).spell root d.words d.doubts
 
 /-- A use of the start is as sure as the way from the start to what the line uses, and as this use itself. -/
 def Direct.gradeOf (d : Direct) (grades : Std.HashMap Link Book.Grade) (h : Hop) : Book.Grade := (grades.getD h.link .wide).with (d.member h.before)
@@ -91,7 +91,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let n := rows.length
   let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := count .fits, wide := count .wide }
   { asks := d.asks, head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if !d.back then many n "name" else if tests.isEmpty then many n "user" else if own.isEmpty then s!"nobody but {many n "test"}" else s!"{many own.length "user"}, and {tests.length} in tests"}"
-    lacks := some (lacks d.ruleOf d.holes (if d.note.isSome then [Book.noTrace] else [])), weak := if n == 0 then none else some (weak, weak.text)
+    lacks := some ((lacks d.ruleOf d.holes (if d.note.isSome then [Book.noTrace] else [])).sorted (c.far d.words)), weak := if n == 0 then none else some (weak, weak.text)
     groups := group .written written (room (roomOf fits.length wide.length)) ++ group .fits fits (room (roomLeft written.length wide.length)) ++ wideGroup ++ testGroup
     more := itself ++ notHere ++ anywhere ++ same ++ beyond ++ siblings ++ text, basis := Book.basis d.given false }
 
