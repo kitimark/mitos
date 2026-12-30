@@ -325,5 +325,5 @@ func newerGo(msg string) string {
 	if strings.Count(v, ".") == 1 {
 		v += ".0"
 	}
-	return ". Delete ~/.cache/mitos/go-* and .git/mitos-read, and ask once more with GOTOOLCHAIN=go" + v + " or with a newer Go"
+	return ". Ask once more with GOTOOLCHAIN=go" + v + " or with a newer Go"
 }
