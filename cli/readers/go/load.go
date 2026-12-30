@@ -32,8 +32,7 @@ func generated(p *packages.Package) bool {
 // and packages with gRPC code of their own are read. Such a package keeps all of its bodies: with half of them, its
 // imports would look unused, as in a package that does not compile.
 func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
-	// What cgo makes of a package is in another folder, so being outside of the repository is not enough.
-	if !slices.ContainsFunc(r.deps, func(d string) bool { return strings.HasPrefix(name, d) }) || r.speaksGrpc(filepath.Dir(name)) {
+	if !r.elsewhere(name) || r.speaksGrpc(filepath.Dir(name)) {
 		return parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
 	}
 	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
@@ -46,6 +45,20 @@ func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File,
 		}
 	}
 	return f, err
+}
+
+// elsewhere says that a file is not of the repository. What cgo makes of a package is in another folder, so being outside
+// of the repository is not enough: the file is in a folder where Go keeps other code. The repository can be in such a
+// folder itself, as Go's own source is, and one can be in the repository. So the nearest folder above the file decides.
+func (r *reader) elsewhere(name string) bool {
+	near := 0
+	for _, d := range r.deps {
+		if strings.HasPrefix(name, d) {
+			near = max(near, len(d))
+		}
+	}
+	root := r.root + string(filepath.Separator)
+	return near > 0 && (!strings.HasPrefix(name, root) || near > len(root))
 }
 
 // forget drops the text of the packages that are not read, and what Go knows of each expression in it. For Teleport this is a

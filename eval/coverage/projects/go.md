@@ -13,9 +13,9 @@ GOROOT=/tmp/mitos-goroot lake --dir cli exe mitos-coverage project go
 
 | Step | Without it |
 |---|---|
-| No `test/` | The reader never ends. `test/import6.go` has `import "/foo"`, and `folders` in `cli/readers/go/testonly.go` goes up from `/` for ever |
+| No `test/` | Nothing breaks. No module has these files, and no question is about them |
 | A `GOROOT` whose `src` is a link to this checkout | `ambiguous import: found package cmd/api in multiple directories`: 232 packages do not load |
-| Not `GOROOT=<this checkout>` | The reader takes each file for one of a library and drops all bodies. Then it says `NO` for a direct call, and nothing says why |
+| Not `GOROOT=<this checkout>` | Nothing breaks if the six files below are there and `bin`, `pkg/tool` and `pkg/include` lead to those of a built Go. It is the shorter way |
 | Six files that `make.bash` writes, such as `zbootstrap.go` | 68 packages do not compile |
 | No other module and no `.js` | 14 small modules want packages from the network. One `.js` that does not parse opens each answer |
 
