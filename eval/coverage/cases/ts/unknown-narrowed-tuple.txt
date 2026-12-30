@@ -18,4 +18,5 @@ export {}
 == case
 form: a function out of an unknown, narrowed by typeof, in a tuple
 true: yes
+cause: ts-through-any
 note: from random ts, seed 91041. Without the tuple it is reached

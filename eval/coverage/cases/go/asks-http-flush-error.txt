@@ -12,4 +12,3 @@ func main() { start() }
 == case
 form: http.ResponseController asks for FlushError, an interface without a name
 true: yes
-cause: go-library-asks

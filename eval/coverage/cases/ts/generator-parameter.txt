@@ -6,4 +6,3 @@ start(all())
 == case
 form: a function goes through a generator that another one made
 true: yes
-cause: ts-generator

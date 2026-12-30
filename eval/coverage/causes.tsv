@@ -1,45 +1,32 @@
 # cause	issue	what is really the reason
-go-init	#1862	`init` and the values of package variables run before main, and no link says so
-go-library-keeps	-	A library keeps a value that one function gives it, and calls it when another function asks
-go-library-asks	-	A library asks a value for an interface that has no name, or that another library declares
-go-any-parameter	-	A function gets a value as an `any` and gives it to fmt or json. The link starts where the value became an `any`, and not here
-go-library-by-name	-	A library calls methods by their name in a text, through reflection
-go-generic-to-library	#1959	A generic function gives a value of its type parameter to a library
-go-library-elements	#1959	A library calls a method with a pointer receiver on the elements of a list or a map
 go-reflect	-	The code of the program makes, sets or calls a value through reflection
 go-outside	-	Assembly, C, `go:linkname` or `unsafe` calls or stores a function, and Go's type checker does not see it
 go-files-left-out	-	A file is not read as the program has it: another build tag, or a name of a generator that is skipped
-go-runtime-prints	-	The runtime itself prints a value that nobody recovers
-go-range-func	-	A loop over a function puts the value into an interface
 go-constant-branch	#1938	A branch that a constant closes still counts
 go-named-not-called	-	A function that is only named, compared or printed as an address counts as called
 go-interface-all-types	#1939	A call through an interface leads to each type that fits, also to one that cannot be there
 go-generic-by-name	#1962	The methods of generic types fit an interface by their name alone
 go-callers-mixed	#1942	The callers of a helper are mixed: a second helper, an iterator or a closure that is given back is between
 go-containers-mixed	-	Two values of one type share their fields, so what one holds counts for the other
-go-same-signature	#1958	Two functions have to keep one signature, and nobody links them
-go-uses-itself	#1958	A function that calls itself is not among its own users
-grpc-interceptors	#1960	The interceptors and the stats handler of gRPC are not followed
+uses-only	-	`mitos uses` lists this use, and `mitos ask A --direct` from the other end does not: a type, a field, or a function that has to keep the same signature
+grpc-interceptors	#1960	An interceptor of gRPC that does not go on counts as if it did
 ts-type-without-name	#1961	A class stands behind a type that has no name, or behind a type parameter. With a name the same program is right
-ts-index-signature	-	Only an index signature declares the member, so nobody looks for what stands behind it
 ts-accessor	#1961	A getter or a setter stands behind a member that is declared as plain data
 ts-proxy	#1945	A `Proxy` runs its handler for what looks like plain data
 ts-wrong-type	-	The value has another type than the checker says, through a cast, an `any` or a rule of TypeScript that is not sound
-ts-through-any	#1944	A function goes through an `any`
+ts-through-any	#1944	A function or an object goes through an `any` or an `unknown`
 ts-stored	#1944	A function is put into a list, a map, a member, a promise or an event in one place, and is taken out in another
-ts-generator	#1944	The body of a generator runs in the function that goes through it, and that one only has an `Iterable`
-ts-logical-assign	#1961	`??=`, `||=` and `&&=` do not count as an assignment
 ts-computed-member	#1944	The name of a member is computed or is a symbol
 ts-await	#1945	The language waits for a value that has `then`, and either no `await` is written or its type does not say so
-ts-hidden-call	-	A form of the syntax runs code, and the list of such forms in the reader does not have it
 ts-symbol	#1945	The library asks a value for a member with a well-known symbol
 ts-to-text	#1945	The language or a library makes a text of a value whose type does not say what it is
 ts-library-calls	#1945	A library calls a member of a class or an object that it gets
 ts-require	-	`createRequire` gives an `any`, so what a file of CommonJS exports is not known
-ts-type-only	#1961	A type names the function, and `mitos uses` does not count it
 ts-same-member-name	#1962	Two classes that have nothing to do with each other have a method with one name
 ts-interface-all-classes	-	A call through an interface leads to each class that fits, also to one that cannot be there
 ts-members-mixed	-	Members share one name: a getter with its setter, a field of all objects of a class, or the methods of an object that a function gives back
+ts-type-shared	-	Two values share a type, so what one of them holds counts for the other
+ts-form-counts	-	A form of the syntax counts as running code, and in this use it does not
 lean-compiled	-	Other code runs than the kernel sees: `csimp`, `extern` with `export`, or `initialize`
 lean-simp-no-trace	-	`simp` or `dsimp` took a rule and left no name in the proof: a simproc, or a theorem that holds by rfl
 lean-unfolded	-	Lean unfolded an instance, a coercion or a definition while it checked, and the result does not name it

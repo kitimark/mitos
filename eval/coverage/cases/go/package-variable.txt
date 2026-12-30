@@ -12,4 +12,3 @@ func target() { println("HIT") }
 form: a package variable that calls when it is made
 true: yes
 start: main
-cause: go-init

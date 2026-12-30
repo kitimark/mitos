@@ -8,4 +8,3 @@ start()
 == case
 form: a function that ||= sets, and one that &&= sets
 true: yes
-cause: ts-logical-assign

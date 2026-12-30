@@ -6,5 +6,4 @@ main()
 == case
 form: x.a where only an index signature declares it
 true: yes
-cause: ts-index-signature
 note: IndexSignature. Only main has the value, and start only its type

@@ -6,5 +6,4 @@ start()
 == case
 form: for ([a] of list)
 true: yes
-cause: ts-hidden-call
 note: checker.ts:40294 by checkForOfStatement

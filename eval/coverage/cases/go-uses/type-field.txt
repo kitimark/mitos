@@ -14,3 +14,4 @@ func main() { start() }
 form: a field of a struct gets another name
 true: yes
 target: T.target
+cause: uses-only

@@ -7,3 +7,4 @@ start();
 form: a class with the same members goes through Map.groupBy
 true: yes
 target: A.go
+cause: ts-stored

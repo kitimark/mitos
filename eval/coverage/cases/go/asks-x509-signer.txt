@@ -10,4 +10,3 @@ func main() { start() }
 == case
 form: x509.CreateCertificate gets a key as any and asks for crypto.Signer
 true: yes
-cause: go-library-asks

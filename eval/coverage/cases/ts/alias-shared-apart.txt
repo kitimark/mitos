@@ -13,3 +13,4 @@ export const other = () => two[0]!();
 == case
 form: two lists that share the name of a function type
 true: no
+cause: ts-type-shared

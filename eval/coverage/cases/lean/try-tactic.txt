@@ -18,6 +18,6 @@ macro_rules | `(tactic| mine!) => `(tactic| exact hidden!)
 form: how try? runs a tactic of its own
 true: yes
 truth: hand
-cause: lean-elaborator
 start: A.lean
+cause: lean-elaborator
 note: without target try? shows the tactic and not what it stands for, and #guard_msgs fails

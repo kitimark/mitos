@@ -10,4 +10,3 @@ func target() { println("HIT") }
 form: the init of a package that is only imported
 true: yes
 start: main
-cause: go-init

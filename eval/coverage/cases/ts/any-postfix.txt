@@ -6,5 +6,4 @@ start()
 == case
 form: x++ of an any
 true: yes
-cause: ts-hidden-call
 note: checker.ts checkPostfixUnaryExpression: any is allowed

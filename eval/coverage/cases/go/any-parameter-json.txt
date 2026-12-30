@@ -15,4 +15,3 @@ func main() { start(P{}) }
 == case
 form: a function gets an any and writes it as json
 true: yes
-cause: go-any-parameter
