@@ -51,6 +51,11 @@ def namesIn (root path : String) : IO (Option (List String)) := do
 /-- The root without links. `mitos` gives it, so it is no question. -/
 def wholeOf (root : String) : IO String := return (← IO.FS.realPath root).toString
 
+/-- Whether a search with Git finds something. -/
+def gitFinds (root : String) (args : Array String) : IO Bool := do
+  asks [("asked", "command"), ("run", toJson (#["git"] ++ args))]
+  return (← IO.Process.output { cmd := "git", args, cwd := some root }).exitCode == 0
+
 /-- What Git says of the repository. -/
 def git (root : String) (args : Array String) : IO String := do
   asks [("asked", "command"), ("run", toJson (#["git"] ++ args))]
