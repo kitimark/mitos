@@ -1,0 +1,9 @@
+== a.ts
+import * as b from "./b.ts"
+function start() { b.target() }
+start()
+== b.ts
+export function target() { console.log("HIT") }
+== case
+form: import * as
+true: yes

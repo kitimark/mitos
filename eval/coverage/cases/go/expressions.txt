@@ -1,0 +1,28 @@
+== a.go
+package main
+func a() int { return []int{1}[b()] }
+func b() int { return len([]int{1}[c():]) - 1 }
+func c() int { return -d() + d() }
+func d() int { return e() + 1 }
+func e() int { if f() == 0 && g() > 0 { return 1 }; return 0 }
+func f() int { return 0 }
+func g() int { return []int{h()}[0] }
+func h() int { return map[int]int{i(): 1}[0] }
+func i() int { return struct{ x int }{x: j()}.x }
+func j() int { return *k() }
+func k() *int { x := int(int64(l())); return &x }
+func l() int { return (m()) }
+func m() int { return any(n()).(int) }
+func n() int { return min(max(o(), 1), 2) }
+func o() int { return cap(make([]int, p())) }
+func p() int { x := map[int]int{}; delete(x, q()); clear(x); return 1 }
+func q() int { return int(real(complex(r(), 1))) }
+func r() float64 { return imag(complex(1, s())) }
+func s() float64 { return float64(copy(make([]int, 1), t())) }
+func t() []int { target(); return nil }
+func start() { a() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: each expression that can hold a call, one after the other
+true: yes

@@ -1,0 +1,14 @@
+== a.ts
+// @ts-nocheck
+function target() { console.log("HIT") }
+class V0 { valueOf() { f1(); return 1 } }
+function f0() { -new V0() }
+class V1 { valueOf() { f2(); return 1 } }
+function f1() { +new V1() }
+class V2 { valueOf() { target(); return 1 } }
+function f2() { ~new V2() }
+function start() { f0() }
+start()
+== case
+form: -x, +x and ~x, one after the other
+true: yes

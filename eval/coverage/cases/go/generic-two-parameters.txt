@@ -1,0 +1,10 @@
+== a.go
+package main
+func do[A, B any](f func(A) B, a A) B { return f(a) }
+func use(int) string { target(); return "" }
+func start() { do[int, string](use, 1) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic function with two type arguments that are written
+true: yes

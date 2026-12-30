@@ -1,0 +1,12 @@
+== a.tsx
+function target() { console.log("HIT") }
+declare global { namespace JSX { interface IntrinsicElements { [k: string]: any } interface ElementChildrenAttribute { children: {} } } }
+const React = { Fragment: "f" as any, createElement(k: any, p: any, ...children: any[]): any { return typeof k === "function" ? k({ ...p, children }) : null } }
+function C() { target(); return null }
+function start() { return <C /> }
+start()
+export {}
+== case
+form: <C /> runs the component, by a factory of the project
+true: yes
+compile: yes
