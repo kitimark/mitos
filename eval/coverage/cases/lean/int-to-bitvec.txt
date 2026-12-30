@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+theorem start (a : UInt8) : f a &&& a = a := by bv_decide
+== A/B.lean
+import Std.Tactic.BVDecide
+opaque f : UInt8 → UInt8
+axiom ax (a : UInt8) : (f a).toBitVec = a.toBitVec
+@[int_toBitVec] theorem target (a : UInt8) : (f a).toBitVec = a.toBitVec := ax a
+== case
+form: a theorem that bv_decide takes to turn a number into bits
+true: yes

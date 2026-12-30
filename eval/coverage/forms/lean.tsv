@@ -1,95 +1,95 @@
 # form	the case, or `none:` and why no code follows from it, or `-` if nobody has written a case yet
-attribute Std.Internal.tree_tac	-
+attribute Std.Internal.tree_tac	lean/tree-tac
 attribute always_inline	none: how the compiler writes the code, and the same functions run
 attribute app_unexpander	lean/unexpander-output
-attribute attr_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute backward_defeq	-
-attribute binderPred_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute bitvec_to_nat	-
-attribute bool_to_prop	-
-attribute builtin_attr_parser	none: only the sources of Lean itself use it
-attribute builtin_category_parenthesizer	none: only the sources of Lean itself use it
-attribute builtin_code_action_provider	none: only the sources of Lean itself use it
-attribute builtin_command_code_action	none: only the sources of Lean itself use it
-attribute builtin_command_elab	none: only the sources of Lean itself use it
-attribute builtin_command_parser	none: only the sources of Lean itself use it
-attribute builtin_deferred_doc_check	none: only the sources of Lean itself use it
-attribute builtin_delab	none: only the sources of Lean itself use it
-attribute builtin_doElem_control_info	none: only the sources of Lean itself use it
-attribute builtin_doElem_elab	none: only the sources of Lean itself use it
-attribute builtin_doElem_parser	none: only the sources of Lean itself use it
-attribute builtin_doc	none: only the sources of Lean itself use it
-attribute builtin_doc_block_md	none: only the sources of Lean itself use it
-attribute builtin_doc_code_block	none: only the sources of Lean itself use it
-attribute builtin_doc_code_block_suggestions	none: only the sources of Lean itself use it
-attribute builtin_doc_code_suggestions	none: only the sources of Lean itself use it
-attribute builtin_doc_command	none: only the sources of Lean itself use it
-attribute builtin_doc_directive	none: only the sources of Lean itself use it
-attribute builtin_doc_inline_md	none: only the sources of Lean itself use it
-attribute builtin_doc_role	none: only the sources of Lean itself use it
-attribute builtin_env_linter	none: only the sources of Lean itself use it
-attribute builtin_formatter	none: only the sources of Lean itself use it
-attribute builtin_grind_tactic	none: only the sources of Lean itself use it
-attribute builtin_incremental	none: only the sources of Lean itself use it
-attribute builtin_inductive_elab	none: only the sources of Lean itself use it
-attribute builtin_init	none: only the sources of Lean itself use it
-attribute builtin_level_parser	none: only the sources of Lean itself use it
-attribute builtin_macro	none: only the sources of Lean itself use it
-attribute builtin_missing_docs_handler	none: only the sources of Lean itself use it
-attribute builtin_parenthesizer	none: only the sources of Lean itself use it
-attribute builtin_prec_parser	none: only the sources of Lean itself use it
-attribute builtin_prio_parser	none: only the sources of Lean itself use it
-attribute builtin_quot_precheck	none: only the sources of Lean itself use it
-attribute builtin_structInstFieldDecl_parser	none: only the sources of Lean itself use it
-attribute builtin_sym_discharger	none: only the sources of Lean itself use it
-attribute builtin_sym_dsimproc	none: only the sources of Lean itself use it
-attribute builtin_sym_simproc	none: only the sources of Lean itself use it
-attribute builtin_syntax_parser	none: only the sources of Lean itself use it
-attribute builtin_tactic	none: only the sources of Lean itself use it
-attribute builtin_tactic_parser	none: only the sources of Lean itself use it
-attribute builtin_term_elab	none: only the sources of Lean itself use it
-attribute builtin_term_parser	none: only the sources of Lean itself use it
-attribute builtin_try_tactic	none: only the sources of Lean itself use it
-attribute builtin_unused_variables_ignore_fn	none: only the sources of Lean itself use it
-attribute builtin_widget_module	none: only the sources of Lean itself use it
-attribute bv_normalize	-
+attribute attr_parser	lean/parser-categories
+attribute backward_defeq	lean/backward-defeq
+attribute binderPred_parser	lean/parser-categories
+attribute bitvec_to_nat	lean/simp-sets-of-lean
+attribute bool_to_prop	lean/simp-sets-of-lean
+attribute builtin_attr_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_category_parenthesizer	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_code_action_provider	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_command_code_action	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_command_elab	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_command_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_deferred_doc_check	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_delab	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doElem_control_info	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doElem_elab	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doElem_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_block_md	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_code_block	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_code_block_suggestions	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_code_suggestions	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_command	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_directive	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_inline_md	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_doc_role	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_env_linter	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_formatter	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_grind_tactic	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_incremental	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_inductive_elab	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_init	lean/builtin-init
+attribute builtin_level_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_macro	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_missing_docs_handler	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_parenthesizer	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_prec_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_prio_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_quot_precheck	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_structInstFieldDecl_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_sym_discharger	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_sym_dsimproc	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_sym_simproc	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_syntax_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_tactic	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_tactic_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_term_elab	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_term_parser	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_try_tactic	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute builtin_unused_variables_ignore_fn	lean/builtin-ignore-function
+attribute builtin_widget_module	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute bv_normalize	lean/bv-normalize
 attribute cases_eliminator	lean/cases-eliminator
 attribute category_parenthesizer	none: how a term is printed, which lean/unexpander-output stands for
-attribute cbvSimprocAttr	-
-attribute cbvSimprocBuiltinAttr	none: only the sources of Lean itself use it
-attribute cbv_eval	-
-attribute cbv_opaque	-
+attribute cbvSimprocAttr	lean/cbv-simproc
+attribute cbvSimprocBuiltinAttr	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute cbv_eval	lean/cbv-eval
+attribute cbv_opaque	lean/cbv-eval
 attribute class	none: it changes how Lean treats the name itself, and leads to no other
 attribute code_action_provider	none: only the editor runs it
 attribute coe	lean/norm-cast
-attribute coe_decl	-
+attribute coe_decl	lean/coe-declaration
 attribute combinator_formatter	none: how a term is printed, which lean/unexpander-output stands for
 attribute combinator_parenthesizer	none: how a term is printed, which lean/unexpander-output stands for
 attribute command_code_action	none: only the editor runs it
 attribute command_elab	lean/env-extension
-attribute command_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute command_parser	lean/parser-categories
 attribute computed_field	lean/computed-field
 attribute congr	lean/congr-attribute
-attribute conv_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute cpass	-
+attribute conv_parser	lean/parser-categories
+attribute cpass	lean/compiler-pass
 attribute csimp	lean/csimp
 attribute default_instance	lean/default-instance
-attribute defeq	-
+attribute defeq	lean/defeq-attribute
 attribute deferred_doc_check	-
-attribute delab	-
-attribute deprecated	-
-attribute deprecated_arg	-
-attribute doElem_control_info	-
-attribute doElem_elab	-
-attribute doElem_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute delab	lean/delab
+attribute deprecated	lean/deprecated-name
+attribute deprecated_arg	none: it names a parameter of the function itself
+attribute doElem_control_info	lean/do-control-info
+attribute doElem_elab	lean/do-element
+attribute doElem_parser	lean/parser-categories
 attribute doc_block_md	-
-attribute doc_code_block	-
+attribute doc_code_block	lean/doc-code-block
 attribute doc_code_block_suggestions	-
 attribute doc_code_suggestions	-
-attribute doc_command	-
-attribute doc_directive	-
+attribute doc_command	lean/doc-command
+attribute doc_directive	lean/doc-directive
 attribute doc_inline_md	-
-attribute doc_role	-
+attribute doc_role	lean/doc-role
 attribute elab_as_elim	none: it changes how Lean treats the name itself, and leads to no other
 attribute elab_without_expected_type	none: it changes how Lean treats the name itself, and leads to no other
 attribute export	lean/export-c
@@ -98,50 +98,50 @@ attribute ext	lean/ext
 attribute extern	lean/extern-export
 attribute formatter	none: how a term is printed, which lean/unexpander-output stands for
 attribute frameproc	-
-attribute gen_constructor_elims	-
+attribute gen_constructor_elims	lean/constructor-elims
 attribute grind	lean/grind
-attribute grind!	-
-attribute grind!?	-
-attribute grind?	-
-attribute grindPropagatorBuiltinAttr	none: only the sources of Lean itself use it
-attribute grind_filter_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute grind_mod_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute grind_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute grind_ref_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute grind_tactic	-
+attribute grind!	lean/grind-minimal
+attribute grind!?	lean/grind-minimal-shown
+attribute grind?	lean/grind-shown
+attribute grindPropagatorBuiltinAttr	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute grind_filter_parser	lean/parser-categories
+attribute grind_mod_parser	lean/parser-categories
+attribute grind_parser	lean/parser-categories
+attribute grind_ref_parser	lean/parser-categories
+attribute grind_tactic	lean/grind-tactic
 attribute hole_code_action	none: only the editor runs it
 attribute implemented_by	lean/implemented-by
 attribute implicit_reducible	none: it changes how Lean treats the name itself, and leads to no other
 attribute incremental	none: it changes how Lean treats the name itself, and leads to no other
 attribute induction_eliminator	lean/eliminator
 attribute inductive_elab	-
-attribute inherit_doc	none: a text for a person who reads
+attribute inherit_doc	lean/inherit-doc
 attribute init	lean/initialize-main
 attribute inline	none: how the compiler writes the code, and the same functions run
 attribute inline_if_reduce	none: how the compiler writes the code, and the same functions run
 attribute instance	lean/instance
 attribute instance_reducible	none: it changes how Lean treats the name itself, and leads to no other
-attribute int_toBitVec	-
-attribute int_toBitVec_meta	-
-attribute int_toBitVec_sym	-
+attribute int_toBitVec	lean/int-to-bitvec
+attribute int_toBitVec_meta	lean/int-to-bitvec
+attribute int_toBitVec_sym	lean/int-to-bitvec
 attribute irreducible	none: it changes how Lean treats the name itself, and leads to no other
-attribute json_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute lia	-
-attribute lia!	-
-attribute lia!?	-
-attribute lia?	-
-attribute library_suggestions	-
+attribute json_parser	lean/parser-categories
+attribute lia	lean/lia
+attribute lia!	lean/lia-minimal
+attribute lia!?	lean/lia-minimal-shown
+attribute lia?	lean/lia-shown
+attribute library_suggestions	lean/library-suggestions
 attribute macro	lean/macro-tactic-text
-attribute macro_inline	none: how the compiler writes the code, and the same functions run
+attribute macro_inline	none: how the compiler writes the code. An argument that is not needed does not run then, and no other function does
 attribute match_pattern	lean/match-pattern-notation
-attribute mcasesPat_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute method_specs	-
-attribute method_specs_simp	-
-attribute mintroPat_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute missing_docs_handler	-
-attribute mrefinePat_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute mrevertPat_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute mvcgen_simp	-
+attribute mcasesPat_parser	lean/parser-categories
+attribute method_specs	lean/method-specs
+attribute method_specs_simp	lean/method-specs-simp
+attribute mintroPat_parser	lean/parser-categories
+attribute missing_docs_handler	lean/missing-docs
+attribute mrefinePat_parser	lean/parser-categories
+attribute mrevertPat_parser	lean/parser-categories
+attribute mvcgen_simp	lean/simp-sets-of-lean
 attribute never_extract	none: how the compiler writes the code, and the same functions run
 attribute no_expose	none: it changes how Lean treats the name itself, and leads to no other
 attribute no_fallback	none: it changes how Lean treats the name itself, and leads to no other
@@ -153,58 +153,58 @@ attribute parenthesizer	none: how a term is printed, which lean/unexpander-outpu
 attribute partial_fixpoint_monotone	lean/partial-fixpoint
 attribute pp_nodot	none: it changes how Lean treats the name itself, and leads to no other
 attribute pp_using_anonymous_constructor	none: it changes how Lean treats the name itself, and leads to no other
-attribute prec_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute prio_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute push_cast	-
-attribute quot_precheck	-
-attribute rawStx_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute rcasesPat_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute prec_parser	lean/parser-categories
+attribute prio_parser	lean/parser-categories
+attribute push_cast	lean/simp-sets-of-lean
+attribute quot_precheck	lean/quot-precheck
+attribute rawStx_parser	lean/parser-categories
+attribute rcasesPat_parser	lean/parser-categories
 attribute recursor	none: it changes how Lean treats the name itself, and leads to no other
 attribute reducible	none: it changes how Lean treats the name itself, and leads to no other
 attribute refl	lean/refl-attribute
-attribute rintroPat_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute rintroPat_parser	lean/parser-categories
 attribute run_builtin_parser_attribute_hooks	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
 attribute run_parser_attribute_hooks	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
 attribute semireducible	none: it changes how Lean treats the name itself, and leads to no other
 attribute server_rpc_method	none: only the editor runs it
 attribute seval	lean/dsimp-own-rfl
-attribute sevalprocAttr	-
-attribute sevalprocBuiltinAttr	none: only the sources of Lean itself use it
+attribute sevalprocAttr	lean/seval-simproc
+attribute sevalprocBuiltinAttr	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
 attribute simp	lean/simp
 attribute simprocAttr	lean/simproc
-attribute simprocBuiltinAttr	none: only the sources of Lean itself use it
-attribute spec	-
+attribute simprocBuiltinAttr	none: it is for a program that is a Lean of its own. lean/builtin-init and lean/builtin-ignore-function show that such a program runs it
+attribute spec	lean/spec-attribute
 attribute spec_invariant_type	-
 attribute specialize	none: how the compiler writes the code, and the same functions run
-attribute stx_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute suggest_for	none: a text for a person who reads
+attribute stx_parser	lean/parser-categories
+attribute suggest_for	lean/suggest-for
 attribute sym_discharger	-
-attribute sym_discharger_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute sym_dsimp_field_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute sym_discharger_parser	lean/parser-categories
+attribute sym_dsimp_field_parser	lean/parser-categories
 attribute sym_dsimproc	-
-attribute sym_dsimproc_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute sym_simp	-
-attribute sym_simp_field_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute sym_dsimproc_parser	lean/parser-categories
+attribute sym_simp	lean/sym-simp
+attribute sym_simp_field_parser	lean/parser-categories
 attribute sym_simproc	-
-attribute sym_simproc_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute sym_simproc_parser	lean/parser-categories
 attribute symm	lean/symm-attribute
 attribute tactic	lean/option
-attribute tactic_alt	-
+attribute tactic_alt	none: it only puts tactics together in the list of tactics
 attribute tactic_name	none: a text for a person who reads
-attribute tactic_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute tactic_parser	lean/parser-categories
 attribute tactic_tag	none: a text for a person who reads
 attribute tagged_return	none: how the compiler writes the code, and the same functions run
 attribute term_elab	lean/elab-function
-attribute term_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
-attribute try_suggestion	-
+attribute term_parser	lean/parser-function
+attribute try_suggestion	lean/try-suggestion
 attribute try_tactic	-
 attribute unbox	none: how the compiler writes the code, and the same functions run
 attribute unification_hint	lean/unif-hint-used
 attribute univ_out_params	none: it changes how Lean treats the name itself, and leads to no other
-attribute unused_variables_ignore_fn	-
-attribute vcgenDischarge_parser	none: a parser says which text is allowed, and a macro or an elaborator what comes of it
+attribute unused_variables_ignore_fn	lean/unused-variables
+attribute vcgenDischarge_parser	lean/parser-categories
 attribute vcgen_rintro	-
-attribute vcgen_simp	-
+attribute vcgen_simp	lean/vcgen-simp
 attribute weak_specialize	none: how the compiler writes the code, and the same functions run
 attribute wf_preprocess	lean/wf-preprocess
 attribute widget_module	none: only the editor runs it

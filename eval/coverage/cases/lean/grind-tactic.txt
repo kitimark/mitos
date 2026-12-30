@@ -1,0 +1,15 @@
+== A.lean
+import A.B
+theorem start (h : False) : 1 = 2 := by grind => hit!
+== A/B.lean
+import Lean
+import Lean.Elab.Tactic.Grind
+open Lean Elab Tactic Grind
+syntax (name := hit) "hit!" : grind
+@[grind_tactic hit] def target : GrindTactic := fun _ => pure ()
+== case
+form: a tactic of its own in grind
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file does not compile
