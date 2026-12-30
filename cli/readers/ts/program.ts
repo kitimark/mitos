@@ -381,7 +381,8 @@ export class Program {
 
   /** The name of the places with this type. A type that is written for one named place is that place. */
   slot(d: ts.SignatureDeclaration): string {
-    const up = d.parent;
+    let up = d.parent;
+    while (ts.isParenthesizedTypeNode(up) || ts.isUnionTypeNode(up)) up = up.parent; // `(() => void) | undefined`
     if (ts.isMethodSignature(d) && this.names.hasOwn(d)) return this.names.one(d);
     if (ts.isFunctionTypeNode(d) && (ts.isPropertySignature(up) || ts.isPropertyDeclaration(up) || ts.isVariableDeclaration(up)) && this.names.hasOwn(up) && this.names.of(up).length === 1) return this.names.one(up);
     const own = ts.isFunctionTypeNode(d) && ts.isParameter(up) ? this.parameter(up) : undefined;

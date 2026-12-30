@@ -13,7 +13,7 @@ const makesAnother = /^(concat|filter|flat|flatMap|map|slice|splice|then|catch|f
 const readsAll = /^(JSON\.stringify|Object\.(values|entries|assign)|structuredClone)$/;
 /** What a library can run of a value that it gets. */
 const byLibrary = ["@@iterator", "@@asyncIterator", "next", "then", "toJSON", ...asText];
-const watched = new Set([...byLibrary, "return", "throw", "@@dispose", "@@asyncDispose", "@@hasInstance", "@@species", "@@isConcatSpreadable", ...ofPattern.values()]);
+const watched = new Set([...byLibrary, "toLocaleString", "return", "throw", "@@dispose", "@@asyncDispose", "@@hasInstance", "@@species", "@@isConcatSpreadable", ...ofPattern.values()]);
 
 /** A member of the repository that the language can run, with the type of the class or the object that has it. */
 interface Candidate { member: ts.Declaration; type: ts.Type; isStatic: boolean }
@@ -59,13 +59,13 @@ export class Implicit {
     if (ts.isSpreadAssignment(node) || ts.isJsxSpreadAttribute(node)) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InKeyword) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.right), node);
     if (ts.isForInStatement(node)) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node);
-    if (ts.isCallExpression(node) && this.p.accessors.size) this.reads(node, from);
+    if (ts.isCallExpression(node) && (this.p.accessors.size || this.candidates.has("toJSON"))) this.reads(node, from);
     if (ts.isForOfStatement(node)) this.loop(node, from);
     else if (ts.isSpreadElement(node)) this.iterate(node.expression, false, from);
     else if (ts.isYieldExpression(node) && node.asteriskToken && node.expression) this.iterate(node.expression, true, from);
     else if (ts.isArrayBindingPattern(node)) this.pattern(node, from);
     else if (isAssignment(node) && (ts.isArrayLiteralExpression(node.left) || ts.isObjectLiteralExpression(node.left))) this.takesApart(node.left, this.p.checker.getTypeAtLocation(node.right), from);
-    else if (ts.isTemplateExpression(node) && !ts.isTaggedTemplateExpression(node.parent)) for (const s of node.templateSpans) this.run(s.expression, asText, from, "makes a text of");
+    else if (ts.isTemplateExpression(node) && !this.isTaggedHere(node)) for (const s of node.templateSpans) this.run(s.expression, asText, from, "makes a text of");
     else if (ts.isBinaryExpression(node)) this.operator(node, from);
     else if (ts.isPostfixUnaryExpression(node)) this.run(node.operand, asText, from, "makes a number of");
     else if (ts.isPrefixUnaryExpression(node) && /^([-+~]|\+\+|--)$/.test(ts.tokenToString(node.operator) ?? "")) this.run(node.operand, asText, from, "makes a number of");
@@ -86,6 +86,12 @@ export class Implicit {
     const op = ts.tokenToString(node.operatorToken.kind) ?? "";
     if (op === "instanceof") this.run(node.right, ["@@hasInstance"], from, "asks");
     else if (/^(\+|-|\*\*?|\/|%|<=?|>=?|<<|>>>?|&|\||\^|[=!]=)=?$/.test(op) && !/^[=!]==$/.test(op)) for (const e of [node.left, node.right]) this.run(e, asText, from, "computes with");
+  }
+
+  /** A tag of the repository gets the values themselves, and one of a library, such as `String.raw`, makes a text of them. */
+  private isTaggedHere(node: ts.TemplateExpression): boolean {
+    const d = ts.isTaggedTemplateExpression(node.parent) ? this.p.checker.getResolvedSignature(node.parent)?.declaration : undefined;
+    return ts.isTaggedTemplateExpression(node.parent) && (!d || this.p.names.isInside(d));
   }
 
   private using(node: ts.VariableDeclarationList, from: Owner): void {
@@ -137,7 +143,13 @@ export class Implicit {
   /** `Object.values(x)` and the like run each getter of `x`. */
   private reads(node: ts.CallExpression, from: Owner): void {
     const text = bare(node.expression).getText();
-    if (text === "Object.keys" || readsAll.test(text)) for (const a of node.arguments) this.p.allMembers(from, this.p.checker.getTypeAtLocation(bare(a)), a);
+    if (text !== "Object.keys" && !readsAll.test(text)) return;
+    for (const a of node.arguments) {
+      const t = this.p.checker.getTypeAtLocation(bare(a));
+      this.p.allMembers(from, t, a);
+      // Nobody knows what it has. A getter without a line of its own cannot be there unnoticed.
+      if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) this.p.unknown(from, { kind: "code named", words: [...this.p.accessors, "toJSON"] }, `${this.p.at(a)} reads each member of ${a.getText().slice(0, 40)}, and nobody knows what that is`);
+    }
   }
 
   private pattern(node: ts.ArrayBindingPattern, from: Owner): void {
@@ -147,6 +159,7 @@ export class Implicit {
   }
 
   private iterate(e: ts.Expression, isAsync: boolean, from: Owner): void {
+    for (const x of parts(this.p, this.p.checker.getTypeAtLocation(e))) if (x.flags & ts.TypeFlags.Object) for (const m of ["@@iterator", "@@asyncIterator"]) this.outside(x, m, from, e);
     this.run(e, isAsync ? ["@@asyncIterator", ...iterates] : iterates, from, "goes through");
   }
 
@@ -172,6 +185,8 @@ export class Implicit {
       for (const t of this.inside(own)) for (const m of byLibrary) this.runAll(this.declared(t, m), m, from, e);
       // `Array.from(x)`, where `x` is any `Iterable`.
       if (e !== method?.expression) for (const x of parts(this.p, own)) if (x.flags & ts.TypeFlags.Object) for (const m of ["@@iterator", "@@asyncIterator", "then"]) if (this.candidates.has(m)) this.runAll(this.of(x, m, true), m, from, e);
+      const each = this.p.elementOf(own);
+      for (const x of [...parts(this.p, own), ...(each ? parts(this.p, each) : [])]) if (x.flags & ts.TypeFlags.Object) for (const m of ["@@iterator", "@@asyncIterator", "then"]) this.outside(x, m, from, e);
     }
     if (method) this.method(node, method, from);
     // What a callback of `then` gives is waited for.
@@ -183,9 +198,13 @@ export class Implicit {
   /** What a method of a text or of a list asks for by a symbol. */
   private method(node: ts.CallExpression | ts.NewExpression, f: ts.PropertyAccessExpression, from: Owner): void {
     const name = f.name.text;
-    const t = this.p.checker.getNonNullableType(this.p.checker.getTypeAtLocation(f.expression));
-    const symbol = ofPattern.get(name);
     const [first] = node.arguments ?? [];
+    const t = this.p.checker.getNonNullableType(this.p.checker.getTypeAtLocation(f.expression));
+    if (name === "toLocaleString") for (const x of this.inside(t)) this.runAll(this.declared(x, name), name, from, f);
+    // `x.finally(f)` calls `x.then`.
+    if (/^(catch|finally)$/.test(name) && t.flags & ts.TypeFlags.Object) this.outside(t, "then", from, f);
+    if (name === "flatMap" && this.has(iterates) && first) for (const s of this.p.checker.getTypeAtLocation(first).getCallSignatures()) this.runType(s.getReturnType(), iterates, from, first, "goes through what comes from", true);
+    const symbol = ofPattern.get(name);
     if (symbol && first && t.flags & ts.TypeFlags.StringLike) this.run(first, [symbol], from, "looks for");
     const spreads = "@@isConcatSpreadable";
     if (name === "concat" && this.candidates.has(spreads)) for (const a of node.arguments ?? []) for (const x of this.inside(this.p.checker.getTypeAtLocation(a))) this.runAll(this.declared(x, spreads), spreads, from, a);
@@ -202,6 +221,7 @@ export class Implicit {
       const own = x.symbol?.declarations?.some((d) => this.p.names.isInside(d));
       if (own) all.add(x);
       for (const a of this.p.typeArguments(x)) visit(a, depth - 1);
+      for (const i of this.p.checker.getIndexInfosOfType(x)) visit(i.type, depth - 1);
       if (own && !(x.symbol.flags & ts.SymbolFlags.Class)) for (const s of this.p.checker.getPropertiesOfType(x)) visit(this.p.checker.getTypeOfSymbol(s), depth - 1);
     };
     visit(t, 3);
@@ -209,7 +229,10 @@ export class Implicit {
   }
 
   private run(e: ts.Expression, members: readonly string[], from: Owner, does: string): void {
-    if (members.some((m) => this.candidates.has(m))) this.runType(this.p.checker.getTypeAtLocation(e), members, from, e, does);
+    if (!members.some((m) => this.candidates.has(m))) return;
+    this.runType(this.p.checker.getTypeAtLocation(e), members, from, e, does);
+    // `x as unknown as string` is still an `x`.
+    if (bare(e) !== e) this.runType(this.p.checker.getTypeAtLocation(bare(e)), members, from, e, does, true);
   }
 
   /** Link to each member that can run. `does` is what the code does with the value. */
@@ -222,6 +245,9 @@ export class Implicit {
         continue;
       }
       if (!(x.flags & ts.TypeFlags.Object)) continue;
+      // The text of a list has the text of each thing in it. A list in a list is not looked at.
+      const each = members === asText ? this.p.checker.getIndexTypeOfType(x, ts.IndexKind.Number) : undefined;
+      if (each) this.runType(each, [...asText], from, node, does, true);
       for (const m of members) {
         this.runAll(this.of(x, m), m, from, node);
         this.outside(x, m, from, node);
@@ -244,7 +270,6 @@ export class Implicit {
 
   /** A library declares this member, and something of the repository can stand there. */
   private outside(t: ts.Type, name: string, from: Owner, node: ts.Node): void {
-    if (!this.candidates.has(name)) return;
     const s = this.p.checker.getPropertiesOfType(t).find((x) => x.declarations?.some((d) => !this.p.names.isInside(d) && memberName(ts.getNameOfDeclaration(d)) === name));
     this.p.member(from, s, node);
   }
