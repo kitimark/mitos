@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class P { then(r: (v: number) => void) { target(); r(1) } }
+async function start(x: unknown) { return x }
+function main() { start(new P()) }
+main()
+== case
+form: an async function gives back what it got
+true: yes
+note: checker.ts:39446. Only main has the value, and start only its type

@@ -1,0 +1,8 @@
+== A.lean
+def target (n : Nat) : Nat := n + 1
+partial def start (n : Nat) : Nat := if n > 9 then target n else start (n + 2)
+== case
+form: the body of a partial function
+true: yes
+truth: hand
+note: the program runs target. The kernel has an opaque constant, and the body is in start._unsafe_rec

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class T { then(r: (v: number) => void) { target(); r(1) } }
+async function g() { return new T() }
+function start() { g() }
+start()
+== case
+form: an async function returns something with then
+true: yes
+note: checker.ts:39218, getAwaitedType of what an async function returns

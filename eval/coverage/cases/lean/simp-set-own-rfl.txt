@@ -1,0 +1,13 @@
+== A.lean
+import A.B
+def f (_ : Nat) : Nat := 0
+@[my_set] theorem target (n : Nat) : f n = 0 := rfl
+theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp only [my_set, h]
+== A/B.lean
+import Lean
+register_simp_attr my_set
+== case
+form: a simp set of the project, with a theorem that holds by rfl
+true: yes
+truth: hand
+note: without target the proof fails, and the finished proof does not name it

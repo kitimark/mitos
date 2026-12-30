@@ -1,0 +1,10 @@
+== A.lean
+import A.B
+theorem start : f 1 = 1 := by
+  first | (guard_target =ₛ f 1 = 1; rfl) | rfl
+== A/B.lean
+def target (n : Nat) : Nat := n
+def f (n : Nat) : Nat := target n
+== case
+form: a function that a proof by rfl unfolds
+true: yes

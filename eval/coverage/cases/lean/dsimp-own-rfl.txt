@@ -1,0 +1,9 @@
+== A.lean
+def f (_ : Nat) : Nat := 0
+@[seval] theorem target (n : Nat) : f n = 0 := rfl
+theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp only [seval, h]
+== case
+form: seval, a simp set of Lean itself, with a theorem that holds by rfl
+true: yes
+truth: hand
+note: without target the proof fails, and the finished proof does not name it

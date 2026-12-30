@@ -1,0 +1,13 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+type W struct{ d chan int }
+func (w W) M() { target(); w.d <- 1 }
+func start() { w := W{make(chan int)}; var i I = w; go i.M(); <-w.d }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: go with a method of an interface
+true: yes

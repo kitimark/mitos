@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("net/http"; "time")
+type W struct{}
+func (W) Write(b []byte) (int, error) { return len(b), nil }
+func (W) Header() http.Header { return nil }
+func (W) WriteHeader(int) {}
+func (W) SetReadDeadline(time.Time) error { target(); return nil }
+func start() { http.NewResponseController(W{}).SetReadDeadline(time.Time{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: http.ResponseController asks for SetReadDeadline, an interface without a name
+true: yes

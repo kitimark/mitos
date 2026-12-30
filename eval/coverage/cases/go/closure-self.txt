@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { var f func(int); f = func(n int) { if n == 0 { target(); return }; f(n - 1) }; f(1) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a closure that calls itself
+true: yes

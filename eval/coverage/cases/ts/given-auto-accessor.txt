@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { accessor f = target }
+function start(x: { f(): void }) { x.f() }
+function main() { start(new C()) }
+main()
+== case
+form: accessor f behind a type
+true: yes
+note: AccessorKeyword. Only main has the value, and start only its type

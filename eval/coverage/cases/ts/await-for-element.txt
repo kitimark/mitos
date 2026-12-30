@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class T { then(r: (v: number) => void) { target(); r(1) } }
+async function start() { for await (const x of [new T()]) console.log(x) }
+await start()
+== case
+form: for await waits for each element
+true: yes
+note: checker.ts:45995, getAwaitedType of the element of a sync iterable

@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("sort")
+type L []int
+func (l L) Len() int { return len(l) }
+func (l L) Less(i, j int) bool { target(); return false }
+func (l L) Swap(i, j int) {}
+func start() { r := sort.Reverse(L{2, 1}); sort.Sort(r) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: sort.Reverse keeps the value in a type of the library
+true: yes

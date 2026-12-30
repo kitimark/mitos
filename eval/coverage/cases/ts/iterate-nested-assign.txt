@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class It { [Symbol.iterator]() { target(); return [1][Symbol.iterator]() } }
+function start() { let a; [[a]] = [new It()]; return a }
+start()
+== case
+form: a list in a list on the left of =
+true: yes
+note: checker.ts:40294, checkArrayLiteralAssignment

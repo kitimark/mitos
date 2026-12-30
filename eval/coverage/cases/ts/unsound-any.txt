@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+const x: any = new Cat()
+const d: Dog = x
+function start() { d.speak() }
+start()
+== case
+form: a value of an any gets a type
+true: yes
+note: TypeFlags.Any is assignable to all

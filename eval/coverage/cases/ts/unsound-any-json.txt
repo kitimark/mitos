@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+const all = new Map<string, any>([["a", new Cat()]])
+function start() { const d: Dog = all.get("a"); d.speak() }
+start()
+== case
+form: what a library gives as any
+true: yes
+note: lib.es5.d.ts JSON.parse

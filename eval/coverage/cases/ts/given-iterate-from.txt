@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class It { *[Symbol.iterator]() { target(); yield 1 } }
+function start(x: Iterable<number>) { return Array.from(x) }
+function main() { start(new It()) }
+main()
+== case
+form: Array.from of an Iterable
+true: yes
+note: lib.es2015.iterable.d.ts. Only main has the value, and start only its type

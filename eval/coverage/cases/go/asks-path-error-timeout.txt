@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("io/fs")
+type E struct{}
+func (E) Error() string { return "" }
+func (E) Timeout() bool { target(); return true }
+func start() { (&fs.PathError{Err: E{}}).Timeout() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: fs.PathError.Timeout asks for an interface without a name
+true: yes

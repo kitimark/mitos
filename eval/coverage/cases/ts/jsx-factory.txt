@@ -1,0 +1,11 @@
+== a.tsx
+function target() { console.log("HIT") }
+declare global { namespace JSX { interface IntrinsicElements { [k: string]: any } } }
+const React = { createElement(..._: any[]): any { target() } }
+function start() { return <div /> }
+start()
+export {}
+== case
+form: <div /> calls the factory
+true: yes
+note: jsx.ts: createExpressionForJsxElement

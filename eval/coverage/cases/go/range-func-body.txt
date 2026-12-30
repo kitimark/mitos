@@ -1,0 +1,9 @@
+== a.go
+package main
+func seq(yield func(int) bool) { yield(1) }
+func start() { for range seq { target() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the body of a loop over a function is what yield calls
+true: yes

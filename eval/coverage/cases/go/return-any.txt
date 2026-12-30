@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func get() any { return S{} }
+func start() { fmt.Sprint(get()) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a return makes an interface
+true: yes

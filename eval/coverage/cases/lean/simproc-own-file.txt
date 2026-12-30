@@ -1,0 +1,13 @@
+== A.lean
+import A.B
+theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp [h]
+== A/B.lean
+import Lean
+def f (_ : Nat) : Nat := 0
+def target (_ : Lean.Expr) : Lean.Expr := Lean.mkNatLit 0
+simproc go (f _) := fun e => return .done { expr := target e }
+== case
+form: a function that a simproc runs
+true: yes
+truth: hand
+note: without target the simproc does not compile, and without the simproc the proof fails

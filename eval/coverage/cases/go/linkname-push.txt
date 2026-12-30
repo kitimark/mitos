@@ -1,0 +1,20 @@
+== a.go
+package main
+import ("a/p"; _ "unsafe")
+func start() { p.Do() }
+//go:linkname impl a/p.do
+func impl() { target() }
+func target() { println("HIT") }
+func main() { start() }
+== p/p.go
+package p
+func do()
+func Do() { do() }
+== p/e.s
+== go.mod
+module a
+
+go 1.27
+== case
+form: go:linkname gives a function the name that another package declares without a body
+true: yes

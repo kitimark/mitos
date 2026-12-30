@@ -1,0 +1,24 @@
+== A.lean
+import A.B
+import A.C
+def start : Nat := last_noted
+== A/B.lean
+import Lean
+open Lean
+initialize notes : SimplePersistentEnvExtension Name Name ← registerSimplePersistentEnvExtension {
+  addEntryFn := fun _ n => n, addImportedFn := fun es => es.foldl (fun s e => e.foldl (fun _ n => n) s) .anonymous }
+elab "note_it " x:ident : command => Elab.Command.liftCoreM do
+  let n ← realizeGlobalConstNoOverload x
+  modifyEnv (notes.addEntry · n)
+unsafe def valueOf (n : Name) : MetaM Nat := evalConst Nat n
+@[implemented_by valueOf] opaque value (n : Name) : MetaM Nat
+elab "last_noted" : term => do return mkNatLit (← value (notes.getState (← getEnv)))
+== A/C.lean
+import A.B
+def target : Nat := 7
+note_it target
+== case
+form: a name that a command of the project keeps in an extension, and an elaborator runs
+true: yes
+truth: hand
+note: start is the number 7 because of target, and 8 if target is 8. The compiled start names nobody

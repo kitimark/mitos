@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("runtime"; "time")
+type B struct{ p *int; q [8]int }
+func start() { make1(); for range 10 { runtime.GC(); time.Sleep(time.Millisecond) } }
+//go:noinline
+func make1() { b := &B{p: new(int)}; runtime.SetFinalizer(b, func(*B) { target() }) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: runtime.SetFinalizer
+true: yes

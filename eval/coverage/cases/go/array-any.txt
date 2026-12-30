@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func start() { fmt.Sprint([]S{{}}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a list of structs with a method is printed
+true: yes

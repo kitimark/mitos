@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const M = (B: new () => object) => class extends B { f() { target() } }
+function start(x: { f(): void }) { x.f() }
+function main() { start(new (M(Object))()) }
+main()
+== case
+form: a class that a function makes
+true: yes
+note: ClassExpression. Only main has the value, and start only its type

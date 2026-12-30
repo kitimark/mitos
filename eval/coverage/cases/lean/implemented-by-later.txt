@@ -1,0 +1,10 @@
+== A.lean
+def f (n : Nat) : Nat := 1 + n
+def target (n : Nat) : Nat := n + 1
+attribute [implemented_by target] f
+def start : Nat := f 1
+== case
+form: implemented_by that is given in a later command
+true: yes
+truth: hand
+note: the compiled program runs target. The attribute stands in no declaration

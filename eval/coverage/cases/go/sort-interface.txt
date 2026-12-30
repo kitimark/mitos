@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("sort")
+type L []int
+func (l L) Len() int { return len(l) }
+func (l L) Less(i, j int) bool { target(); return false }
+func (l L) Swap(i, j int) {}
+func start() { sort.Sort(L{2, 1}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: sort.Sort calls the methods
+true: yes

@@ -1,0 +1,17 @@
+== a.go
+package main
+import ("fmt"; _ "a/p")
+func main() { fmt.Print() }
+== p/p.go
+package p
+func init() { target() }
+func target() { println("HIT") }
+== go.mod
+module a
+
+go 1.27
+== case
+form: the init of a package that is only imported
+true: yes
+start: main
+issue: #1862

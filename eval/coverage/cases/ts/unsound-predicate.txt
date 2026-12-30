@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+function isDog(_: Animal): _ is Dog { return true }
+function start(x: Animal = new Cat()) { if (isDog(x)) x.speak() }
+start()
+== case
+form: a type predicate that is wrong
+true: yes
+note: TypePredicate, nobody checks the body

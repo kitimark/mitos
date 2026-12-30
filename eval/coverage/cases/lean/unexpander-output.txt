@@ -1,0 +1,17 @@
+== A.lean
+import A.B
+/-- info: F! 1 : Nat -/
+#guard_msgs in
+#check f 1
+== A/B.lean
+def f (n : Nat) : Nat := n
+syntax "F!" term:max : term
+@[app_unexpander f] def target : Lean.PrettyPrinter.Unexpander
+  | `($_ $x) => `(F!$x)
+  | _ => throw ()
+== case
+form: an unexpander, which changes what #check prints
+true: yes
+truth: hand
+start: A.lean
+note: without target the message is another one, and #guard_msgs fails

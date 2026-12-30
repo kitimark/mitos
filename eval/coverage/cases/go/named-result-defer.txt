@@ -1,0 +1,9 @@
+== a.go
+package main
+func get() (f func()) { defer func() { f = target }(); return nil }
+func start() { get()() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a deferred function changes a result
+true: yes

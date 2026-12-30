@@ -1,0 +1,15 @@
+== A.lean
+def target (n : Nat) : Nat := n + 1
+inductive T where
+  | leaf (n : Nat)
+  | node (a b : T)
+with
+  @[computed_field] size : T → Nat
+    | .leaf n => target n
+    | .node a b => a.size + b.size
+def start : T := .leaf 1
+== case
+form: a constructor that computes a field
+true: yes
+truth: hand
+note: the compiled T.leaf calls target. IR of start calls it

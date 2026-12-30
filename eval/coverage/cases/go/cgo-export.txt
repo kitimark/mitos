@@ -1,0 +1,21 @@
+== a.go
+package main
+/*
+void run(void);
+*/
+import "C"
+func start() { C.run() }
+//export goTarget
+func goTarget() { target() }
+func target() { println("HIT") }
+func main() { start() }
+== c.go
+package main
+/*
+extern void goTarget(void);
+void run(void) { goTarget(); }
+*/
+import "C"
+== case
+form: C calls a function that Go exports
+true: yes

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: { f(): void }) { x.f() }
+function main() { start(Object.create({ f() { target() } })) }
+main()
+== case
+form: Object.create(x)
+true: yes
+note: lib.es5.d.ts ObjectConstructor.create gives any. Only main has the value, and start only its type

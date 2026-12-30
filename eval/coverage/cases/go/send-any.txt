@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func start() { c := make(chan any, 1); c <- S{}; fmt.Sprint(<-c) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a send makes an interface
+true: yes

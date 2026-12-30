@@ -1,0 +1,9 @@
+== a.go
+package main
+type T struct{ f func() }
+func start() { map[int][]*T{1: {{target}}}[1][0].f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the type of an inner literal is left out
+true: yes

@@ -1,0 +1,10 @@
+== a.go
+package main
+type E struct{}
+func (E) Error() string { target(); return "e" }
+func start() { defer func() { _ = recover().(error).Error() }(); panic(E{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an error goes through panic and recover
+true: yes

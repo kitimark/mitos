@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("text/template"; "io")
+type T struct{}
+func (T) Do() string { target(); return "" }
+func start() { template.Must(template.New("").Parse("{{.Do}}")).Execute(io.Discard, T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: text/template calls a method by its name
+true: yes

@@ -1,0 +1,21 @@
+== a.go
+package main
+import ("a/p"; _ "unsafe")
+//go:linkname g a/p.f
+var g func()
+func init() { p.Set(target) }
+func start() { g() }
+func target() { println("HIT") }
+func main() { start() }
+== p/p.go
+package p
+var f func()
+func Set(x func()) { f = x }
+== p/e.s
+== go.mod
+module a
+
+go 1.27
+== case
+form: go:linkname of a variable of another package that has a function
+true: yes

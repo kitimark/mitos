@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{ f func() }
+type O struct{ T }
+func start() { o := O{T{target}}; o.f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a field with a function that comes from an embedded struct
+true: yes

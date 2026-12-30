@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("image"; "image/color"; "image/draw")
+type P struct{}
+func (P) ColorModel() color.Model { return color.RGBA64Model }
+func (P) Bounds() image.Rectangle { return image.Rect(0, 0, 1, 1) }
+func (P) At(x, y int) color.Color { return color.RGBA64{} }
+func (P) RGBA64At(x, y int) color.RGBA64 { target(); return color.RGBA64{} }
+func start() { draw.Draw(image.NewAlpha16(image.Rect(0, 0, 1, 1)), image.Rect(0, 0, 1, 1), P{}, image.Point{}, draw.Src) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: image/draw asks for image.RGBA64Image, which another package declares
+true: yes

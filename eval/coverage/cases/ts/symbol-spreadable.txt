@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { get [Symbol.isConcatSpreadable]() { target(); return false } }
+function start() { return ([] as X[]).concat(new X()) }
+start()
+== case
+form: concat asks Symbol.isConcatSpreadable
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts:isConcatSpreadable

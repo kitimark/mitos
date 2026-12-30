@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function start<X extends { f(): void }>(x: X) { x.f() }
+function main() { start(new S()) }
+main()
+== case
+form: T extends { f(): void }
+true: yes
+note: TypeParameter. Only main has the value, and start only its type

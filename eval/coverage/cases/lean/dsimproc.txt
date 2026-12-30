@@ -1,0 +1,10 @@
+== A.lean
+import Lean
+def f (_ : Nat) : Nat := 0
+dsimproc target (f _) := fun _ => return .done (Lean.mkNatLit 0)
+theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp [h]
+== case
+form: a dsimproc that nobody names
+true: yes
+truth: hand
+note: without target the proof fails, and the finished proof does not name it

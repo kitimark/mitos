@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { _ = target }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function that is only named
+true: no

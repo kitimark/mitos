@@ -1,0 +1,8 @@
+== A.lean
+opaque f : (Nat → Nat) → Nat → Nat
+axiom fax {g h : Nat → Nat} {a b : Nat} (e : a = b) (k : ∀ x, x = b → g x = h x) : f g a = f h b
+@[congr] theorem target {g h : Nat → Nat} {a b : Nat} (e : a = b) (k : ∀ x, x = b → g x = h x) : f g a = f h b := fax e k
+theorem start : f (fun x => x + 0) 1 = f (fun x => x) 1 := by simp
+== case
+form: a congruence theorem that simp takes by itself
+true: yes

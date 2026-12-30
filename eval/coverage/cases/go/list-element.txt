@@ -1,0 +1,9 @@
+== a.go
+package main
+import ("container/list")
+func start() { l := list.New(); l.PushBack(target); l.Front().Value.(func())() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function goes through container/list
+true: yes

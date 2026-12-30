@@ -1,0 +1,9 @@
+== a.go
+package main
+func seq(y func(int) bool) { y(1) }
+func start() { for range seq { defer target() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: defer in a loop over a function
+true: yes

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class T { then(r: (v: number) => void) { target(); r(1) } }
+async function* g() { yield new T() }
+function start() { g().next() }
+start()
+== case
+form: an async generator gives something with then
+true: yes
+note: checker.ts:39350, getAwaitedType of what yield gives

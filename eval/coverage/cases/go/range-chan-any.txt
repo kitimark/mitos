@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func start() { var i any; c := make(chan S, 1); c <- S{}; close(c); for i = range c { }; fmt.Sprint(i) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a loop over a channel puts what it gets into any
+true: yes

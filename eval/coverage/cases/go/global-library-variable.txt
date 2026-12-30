@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("net/http")
+type T struct{}
+func (T) RoundTrip(*http.Request) (*http.Response, error) { target(); return nil, http.ErrServerClosed }
+func init() { http.DefaultTransport = T{} }
+func start() { http.Get("http://a.invalid") }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a variable of a library gets a value in init
+true: yes

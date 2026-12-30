@@ -1,0 +1,7 @@
+== A.lean
+def target (n : Nat) (h : n ≠ 0) : n / 2 < n := by omega
+macro_rules | `(tactic| decreasing_tactic) => `(tactic| exact target _ ‹_›)
+def start (n : Nat) : Nat := if h : n = 0 then 0 else have h : n ≠ 0 := h; start (n / 2) + 1
+== case
+form: a lemma that the default tactic for termination takes
+true: yes

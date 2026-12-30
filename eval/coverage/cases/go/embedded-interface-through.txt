@@ -1,0 +1,13 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+type O struct{ I }
+type J interface{ M() }
+func start() { var j J = O{T{}}; j.M() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a struct that embeds an interface is used as another interface
+true: yes

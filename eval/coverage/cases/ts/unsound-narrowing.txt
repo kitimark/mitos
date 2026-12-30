@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+const box: { a: Animal } = { a: new Dog() }
+function change() { box.a = new Cat() }
+function start() { if (box.a instanceof Dog) { change(); box.a.speak() } }
+start()
+== case
+form: a call changes what was narrowed
+true: yes
+note: binder.ts flow nodes: a call does not end a narrowing of a property

@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("strings")
+type W struct{}
+func (W) Write(b []byte) (int, error) { return len(b), nil }
+func (W) WriteString(s string) (int, error) { target(); return len(s), nil }
+func start() { strings.NewReplacer("aa", "b").WriteString(W{}, "aa") }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: strings asks its writer for io.StringWriter, which another package declares
+true: yes

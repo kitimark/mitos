@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func seq(y func(S) bool) { y(S{}) }
+func start() { var i any; for i = range seq { }; fmt.Sprint(i) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a loop over a function puts what it gets into any
+true: yes

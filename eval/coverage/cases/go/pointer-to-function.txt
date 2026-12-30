@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { f := target; p := &f; (*p)() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a pointer to a function
+true: yes

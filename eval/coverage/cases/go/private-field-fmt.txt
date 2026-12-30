@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+type B struct{ x S }
+func start() { fmt.Sprint(B{S{}}) }
+func other() { target() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: fmt prints a field that is not exported, and calls no method of it
+true: no

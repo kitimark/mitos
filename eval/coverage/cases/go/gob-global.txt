@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("encoding/gob"; "io")
+type T struct{ A int }
+func (T) GobEncode() ([]byte, error) { target(); return nil, nil }
+func (*T) GobDecode([]byte) error { return nil }
+type B struct{ X any }
+func init() { gob.Register(T{}) }
+func start() { gob.NewEncoder(io.Discard).Encode(B{T{}}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: gob.Register in init and a decode in start
+true: yes

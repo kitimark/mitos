@@ -1,0 +1,10 @@
+== A.lean
+@[induction_eliminator] theorem target {P : Nat → Prop} (z : P 0) (s : ∀ n, P n → P (n + 1)) (n : Nat) : P n := by
+  exact Nat.rec z s n
+theorem start (n : Nat) : 0 + n = n := by
+  induction n with
+  | z => rfl
+  | s n ih => omega
+== case
+form: the induction principle that an attribute sets
+true: yes

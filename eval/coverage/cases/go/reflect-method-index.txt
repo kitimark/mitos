@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("reflect")
+type T struct{}
+func (T) Do() { target() }
+func start() { reflect.ValueOf(T{}).Method(0).Call(nil) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: Method with an index
+true: yes

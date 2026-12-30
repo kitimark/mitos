@@ -1,0 +1,370 @@
+repo = "https://github.com/golang/go"
+commit = "f5502b774a978526436e7e00b1ddcdd37467d183"
+prepare = '''
+set -e
+# See go.md. It needs Go 1.27.5, and GOROOT=/tmp/mitos-goroot for the whole run.
+real=$(env -u GOROOT go env GOROOT)
+[ "$(env -u GOROOT go env GOVERSION)" = go1.27.5 ]
+git rm -rqf test $(git ls-files '*.js')
+git ls-files '*/go.mod' | grep -v '^src/go.mod$\|^src/cmd/go.mod$' | xargs -n1 dirname | xargs git rm -rqf
+for f in cmd/cgo/zdefaultcc.go cmd/go/internal/cfg/zdefaultcc.go cmd/internal/objabi/zbootstrap.go internal/buildcfg/zbootstrap.go internal/runtime/sys/zversion.go time/tzdata/zzipdata.go; do
+  [ -f src/$f ] || cp $real/src/$f src/$f
+  git add -f src/$f
+done
+r=/tmp/mitos-goroot
+mkdir -p $r/pkg
+for f in bin go.env VERSION lib pkg/tool pkg/include; do ln -sfn $real/$f $r/$f; done
+ln -sfn $PWD/src $r/src
+'''
+config = '''
+use = ["grpc"]
+'''
+
+# Truth of `--direct`: the relocations in the object files that `go build -gcflags=all=-l` writes, so all direct calls and each function that is
+# named as a value. At most 14 are listed. `lacks` are callers of a caller whose text does not have the name.
+
+[[question]]
+ask = "src/cmd/compile/internal/syntax.Parse --back --direct"
+why = "Who reads a source file?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/noder.LoadPackage", "src/cmd/compile/internal/syntax.ParseFile"]
+
+[[question]]
+ask = "src/cmd/compile/internal/types2.Checker.infer --back --direct"
+why = "Which code infers type arguments? They change with its parameters."
+truth = "compiler"
+has = ["src/cmd/compile/internal/types2.Checker.arguments", "src/cmd/compile/internal/types2.Checker.funcInst"]
+lacks = ["src/cmd/compile/internal/types2.Checker.builtin", "src/cmd/compile/internal/types2.Checker.nonGeneric"]
+
+[[question]]
+ask = "src/cmd/compile/internal/types2.Checker.objDecl --back --direct"
+why = "Who asks for the type of a declared name?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/types2.Checker.ident", "src/cmd/compile/internal/types2.Checker.missingMethod", "src/cmd/compile/internal/types2.Checker.packageObjects", "src/cmd/compile/internal/types2.Checker.selector", "src/cmd/compile/internal/types2.Named.expandMethod", "src/cmd/compile/internal/types2.unifier.nify"]
+lacks = ["src/cmd/compile/internal/types2.Checker.checkFiles", "src/cmd/compile/internal/types2.Checker.hasAllMethods"]
+
+[[question]]
+ask = "src/cmd/compile/internal/types2.Checker.recordSelection --back --direct"
+why = "Which selections does the type checker write down for tools?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/types2.Checker.builtin", "src/cmd/compile/internal/types2.Checker.selector"]
+lacks = ["src/cmd/compile/internal/types2.Checker.callExpr", "src/cmd/compile/internal/types2.Checker.exprInternal"]
+
+[[question]]
+ask = "src/cmd/compile/internal/types2.Checker.implements --back --direct"
+why = "Who decides that a type fits an interface?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/types2.Checker.newAssertableTo", "src/cmd/compile/internal/types2.Checker.verify", "src/cmd/compile/internal/types2.Implements", "src/cmd/compile/internal/types2.Satisfies", "src/cmd/compile/internal/types2.operand.assignableTo"]
+lacks = ["src/cmd/compile/internal/types2.Checker.comparison", "src/cmd/compile/internal/types2.Checker.builtin"]
+
+[[question]]
+ask = "src/cmd/compile/internal/noder.writer.convertExpr --back --direct"
+why = "Where does unified IR write that a value is converted?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/noder.writer.expr", "src/cmd/compile/internal/noder.writer.implicitConvExpr"]
+lacks = ["src/cmd/compile/internal/noder.writer.pkgInitOrder", "src/cmd/compile/internal/noder.writer.arrayElems"]
+
+[[question]]
+ask = "src/cmd/compile/internal/noder.writer.convRTTI --back --direct"
+why = "Where can a value become an interface in unified IR?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/noder.writer.convertExpr", "src/cmd/compile/internal/noder.writer.forStmt", "src/cmd/compile/internal/noder.writer.multiExpr"]
+lacks = ["src/cmd/compile/internal/noder.writer.expr", "src/cmd/compile/internal/noder.writer.stmt1"]
+
+[[question]]
+ask = "src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct"
+why = "Which syntax converts a value without saying so?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/noder.writer.arrayElems", "src/cmd/compile/internal/noder.writer.compLit", "src/cmd/compile/internal/noder.writer.expr", "src/cmd/compile/internal/noder.writer.mapElems", "src/cmd/compile/internal/noder.writer.multiExpr", "src/cmd/compile/internal/noder.writer.stmt1", "src/cmd/compile/internal/noder.writer.structElems", "src/cmd/compile/internal/noder.writer.switchStmt"]
+lacks = ["src/cmd/compile/internal/noder.writer.optExpr", "src/cmd/compile/internal/noder.writer.recvExpr"]
+
+[[question]]
+ask = "src/cmd/compile/internal/noder.methodWrapper --back --direct"
+why = "Who makes the wrapper of a promoted method?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/noder.wrapType"]
+lacks = ["src/cmd/compile/internal/noder.MakeWrappers"]
+
+[[question]]
+ask = "src/cmd/compile/internal/ir.NewClosureFunc --back --direct"
+why = "Which code makes a function without a name?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/noder.reader.inlClosureFunc", "src/cmd/compile/internal/typecheck.normalizeGoDeferCall"]
+lacks = ["src/cmd/compile/internal/typecheck.tcGoDefer", "src/cmd/compile/internal/noder.reader.syntheticClosure"]
+
+[[question]]
+ask = "src/cmd/compile/internal/ir.StaticCalleeName --back --direct"
+why = "Who knows statically which function is called?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/escape.escape.call", "src/cmd/compile/internal/escape.resolveAssignedCallees", "src/cmd/compile/internal/inline.inlineCallCheck", "src/cmd/compile/internal/inline/inlheur.isExitCall", "src/cmd/compile/internal/inline/inlheur.nameFinder.funcName", "src/cmd/compile/internal/slice.argLeak", "src/cmd/compile/internal/typecheck.normalizeGoDeferCall", "src/cmd/compile/internal/walk.walkCall"]
+lacks = ["src/cmd/compile/internal/inline/inlheur.resultsAnalyzer.deriveReturnFlagsFromCallee", "src/cmd/compile/internal/inline/inlheur.callSiteTableBuilder.propsForArg"]
+
+[[question]]
+ask = "src/cmd/compile/internal/devirtualize.StaticCall --back --direct"
+why = "When is a call through an interface made a direct one?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/inline/interleaved.inlClosureState.resolve"]
+lacks = ["src/cmd/compile/internal/inline/interleaved.DevirtualizeAndInlinePackage", "src/cmd/compile/internal/inline/interleaved.inlClosureState.edit"]
+
+[[question]]
+ask = "src/cmd/compile/internal/inline.CanInline --back --direct"
+why = "Who decides that a function can be inlined?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/inline.CanInlineFuncs", "src/cmd/compile/internal/inline.analyzeFuncProps", "src/cmd/compile/internal/inline.inlCallee"]
+lacks = ["src/cmd/compile/internal/inline.hairyVisitor.doNode", "src/cmd/compile/internal/inline.TryInlineCall"]
+
+[[question]]
+ask = "src/cmd/compile/internal/inline.mkinlcall --back --direct"
+why = "Who inlines a call?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/inline.TryInlineCall"]
+lacks = ["src/cmd/compile/internal/inline/interleaved.inlClosureState.edit"]
+
+[[question]]
+ask = "src/cmd/compile/internal/escape.Batch --back --direct"
+why = "Who starts the escape analysis?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/escape.Funcs"]
+lacks = ["src/cmd/compile/internal/gc.Main"]
+
+[[question]]
+ask = "src/cmd/compile/internal/walk.walkExpr1 --back --direct"
+why = "Who lowers an expression?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/walk.walkExpr"]
+lacks = ["src/cmd/compile/internal/walk.walkExprList", "src/cmd/compile/internal/walk.walkIndex"]
+
+[[question]]
+ask = "src/cmd/compile/internal/walk.usemethod --back --direct"
+why = "Who tells the linker about a call of reflect.Method?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/walk.walkCall", "src/cmd/compile/internal/walk.walkStmt"]
+lacks = ["src/cmd/compile/internal/walk.arrayClear", "src/cmd/compile/internal/walk.walkPrint"]
+
+[[question]]
+ask = "src/cmd/compile/internal/walk.mkcall1 --back --direct"
+why = "Which lowering adds a call of the runtime with a function that is made before?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/walk.walkCompare", "src/cmd/compile/internal/walk.walkDelete", "src/cmd/compile/internal/walk.walkUnsafeSlice", "src/cmd/compile/internal/walk.appendSlice", "src/cmd/compile/internal/walk.walkUnsafeString", "src/cmd/compile/internal/walk.walkLenCap", "src/cmd/compile/internal/walk.walkAssignMapRead", "src/cmd/compile/internal/walk.walkMakeSliceCopy", "src/cmd/compile/internal/walk.walkGrowslice", "src/cmd/compile/internal/walk.walkMakeMap", "src/cmd/compile/internal/walk.walkRecv", "src/cmd/compile/internal/walk.walkMakeChan", "src/cmd/compile/internal/walk.walkIndexMap", "src/cmd/compile/internal/walk.walkMakeSlice"]
+lacks = ["src/cmd/compile/internal/walk.walkSelect", "src/cmd/compile/internal/walk.walkStmt"]
+
+[[question]]
+ask = "src/cmd/compile/internal/reflectdata.MarkTypeUsedInInterface --back --direct"
+why = "Who tells the linker that a type becomes an interface?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/noder.pkgReader.dictNameOf", "src/cmd/compile/internal/staticinit.Schedule.StaticAssign", "src/cmd/compile/internal/walk.walkConvInterface"]
+lacks = ["src/cmd/compile/internal/walk.walkExpr1", "src/cmd/compile/internal/walk.orderState.addrTemp"]
+
+[[question]]
+ask = "src/cmd/compile/internal/reflectdata.MarkUsedIfaceMethod --back --direct"
+why = "Who tells the linker that a method of an interface is called?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/walk.walkCall", "src/cmd/compile/internal/walk.walkStmt"]
+lacks = ["src/cmd/compile/internal/walk.walkStmtList", "src/cmd/compile/internal/walk.walkExpr1"]
+
+[[question]]
+ask = "src/cmd/compile/internal/reflectdata.genhash --back --direct"
+why = "Who makes the hash function of a type?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/reflectdata.writeMapType"]
+lacks = ["src/cmd/compile/internal/reflectdata.writeType"]
+
+[[question]]
+ask = "src/cmd/compile/internal/reflectdata.geneq --back --direct"
+why = "Who makes the equality function of a type?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/reflectdata.dcommontype"]
+lacks = ["src/cmd/compile/internal/reflectdata.writeType"]
+
+[[question]]
+ask = "src/cmd/compile/internal/typecheck.LookupRuntime --back --direct"
+why = "Which passes add calls of the runtime by name?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/walk.walkPrint", "src/cmd/compile/internal/reflectdata.eqFunc", "src/cmd/compile/internal/walk.walkMakeMap", "src/cmd/compile/internal/walk.walkCopy", "src/cmd/compile/internal/walk.walkGrowslice", "src/cmd/compile/internal/walk.dataWord", "src/cmd/compile/internal/walk.walkAddString", "src/cmd/compile/internal/walk.mapfn", "src/cmd/compile/internal/noder.reader.expr", "src/cmd/compile/internal/walk.mapClear", "src/cmd/compile/internal/pkginit.MakeTask", "src/cmd/compile/internal/walk.walkLenCap", "src/cmd/compile/internal/walk.walkMakeSlice", "src/cmd/compile/internal/walk.walkCompare"]
+lacks = ["src/cmd/compile/internal/walk.walkStmt", "src/cmd/compile/internal/walk.walkRuneToString"]
+
+[[question]]
+ask = "src/cmd/compile/internal/pkginit.MakeTask --back --direct"
+why = "Who writes the init task of a package?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/gc.Main"]
+
+[[question]]
+ask = "src/cmd/compile/internal/staticdata.FuncLinksym --back --direct"
+why = "Where does a function become a value?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/ssagen.state.exprCheckPtr", "src/cmd/compile/internal/staticinit.Schedule.StaticAssign", "src/cmd/compile/internal/staticinit.Schedule.staticcopy", "src/cmd/compile/internal/walk.genAsStatic"]
+lacks = ["src/cmd/compile/internal/staticinit.Schedule.tryStaticInit", "src/cmd/compile/internal/walk.fixedlit"]
+
+[[question]]
+ask = "src/cmd/compile/internal/ssagen.buildssa --back --direct"
+why = "Who turns a function into SSA?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/ssagen.Compile"]
+lacks = ["src/cmd/compile/internal/gc.compileFunctions"]
+
+[[question]]
+ask = "src/cmd/compile/internal/ssa.Compile --back --direct"
+why = "Who runs the passes of SSA?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/ssagen.buildssa"]
+
+[[question]]
+ask = "src/cmd/compile/internal/ssagen.state.call --back --direct"
+why = "Who writes a call in SSA?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/ssagen.state.callAddr", "src/cmd/compile/internal/ssagen.state.callResult", "src/cmd/compile/internal/ssagen.state.stmt"]
+lacks = ["src/cmd/compile/internal/ssagen.state.addr", "src/cmd/compile/internal/ssagen.state.stmtList"]
+
+[[question]]
+ask = "src/cmd/link/internal/ld.deadcodePass.mark --back --direct"
+why = "Who makes a symbol reachable in the linker?"
+truth = "compiler"
+has = ["src/cmd/link/internal/ld.deadcodePass.flood", "src/cmd/link/internal/ld.deadcodePass.init", "src/cmd/link/internal/ld.deadcodePass.markMethod"]
+lacks = ["src/cmd/link/internal/ld.deadcode"]
+
+[[question]]
+ask = "src/cmd/link/internal/ld.deadcodePass.markMethod --back --direct"
+why = "Who keeps a method alive in the linker?"
+truth = "compiler"
+has = ["src/cmd/link/internal/ld.deadcode"]
+lacks = ["src/cmd/link/internal/ld.Main"]
+
+[[question]]
+ask = "src/cmd/link/internal/ld.deadcode --back --direct"
+why = "Who starts the dead code pass?"
+truth = "compiler"
+has = ["src/cmd/link/internal/ld.Main"]
+
+[[question]]
+ask = "src/cmd/link/internal/loader.Loader.IsReflectMethod --back --direct"
+why = "Who asks whether a function calls methods by name through reflection?"
+truth = "compiler"
+has = ["src/cmd/link/internal/ld.deadcodePass.dumpDepAddFlags", "src/cmd/link/internal/ld.deadcodePass.flood"]
+lacks = ["src/cmd/link/internal/ld.deadcodePass.mark", "src/cmd/link/internal/ld.deadcode"]
+
+[[question]]
+ask = "src/cmd/go/internal/work.Builder.buildActionID --back --direct"
+why = "Who computes the key of a build?"
+truth = "compiler"
+has = ["src/cmd/go/internal/work.Builder.checkCacheForBuild"]
+lacks = ["src/cmd/go/internal/work.checkCacheActor.Act"]
+
+[[question]]
+ask = "src/cmd/internal/obj.Flushplist --back --direct"
+why = "Who gives finished instructions to the object writer?"
+truth = "compiler"
+has = ["src/cmd/compile/internal/objw.Progs.Flush"]
+lacks = ["src/cmd/compile/internal/ssagen.CreateWasmImportWrapper", "src/cmd/compile/internal/ssagen.GenWasmExportWrapper"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: syntax imports no other package of the compiler. It calls only two functions that it is given, for errors and for pragmas
+[[question]]
+ask = "src/cmd/compile/internal/syntax.Parse --all"
+why = "What does reading a file run?"
+truth = "run"
+has = ["src/cmd/compile/internal/syntax.parser.simpleStmt", "src/cmd/compile/internal/syntax.scanner.number", "src/cmd/compile/internal/syntax.parser.header", "src/cmd/compile/internal/syntax.parser.name", "src/cmd/compile/internal/syntax.parser.typeDecl", "src/cmd/compile/internal/syntax.parser.varDecl", "src/cmd/compile/internal/syntax.parser.bare_complitexpr", "src/cmd/compile/internal/syntax.parser.complitexpr"]
+lacks = ["src/cmd/compile/internal/ssa.Compile", "src/cmd/compile/internal/types2.Checker.infer"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: types2 imports only syntax of the compiler, and what noder gives it reports errors and finds packages
+[[question]]
+ask = "src/cmd/compile/internal/types2.Checker.checkFiles --all"
+why = "What does the type checker run?"
+truth = "run"
+has = ["src/strconv.appendQuotedWith", "src/cmd/compile/internal/types2.Context.update", "src/go/version.Compare", "src/cmd/compile/internal/types2.Checker.validVarType", "src/cmd/compile/internal/types2.Checker.implicitTypeAndValue", "src/cmd/compile/internal/syntax.printer.printRawNode", "src/cmd/compile/internal/types2.Checker.objDecl", "src/cmd/compile/internal/types2.Checker.convertUntyped"]
+lacks = ["src/cmd/compile/internal/ssagen.Compile", "src/cmd/compile/internal/escape.Batch", "src/cmd/compile/internal/walk.Walk"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: it ends before the bodies are compiled: noder/unified.go
+[[question]]
+ask = "src/cmd/compile/internal/noder.writePkgStub --all"
+why = "Does writing export data run the type checker, and does it compile?"
+truth = "run"
+has = ["src/strings.Reader.Read", "src/cmd/compile/internal/types2.Checker.checkFiles", "src/cmd/compile/internal/noder.writer.pos", "src/strconv.unquote", "src/cmd/compile/internal/types2.Checker.collectObjects", "src/cmd/compile/internal/noder.writer.funcExt", "src/cmd/compile/internal/syntax.String", "src/fmt.fmt.fmtQ"]
+lacks = ["src/cmd/compile/internal/ssagen.Compile", "src/cmd/compile/internal/escape.Batch"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: inlining works on ir
+[[question]]
+ask = "src/cmd/compile/internal/inline.TryInlineCall --all"
+why = "What does inlining run?"
+truth = "run"
+has = ["src/cmd/compile/internal/typecheck.typecheck", "src/cmd/compile/internal/ir.Func.Linksym", "src/cmd/compile/internal/inline.parsePos", "src/cmd/compile/internal/typecheck.tcArith", "src/cmd/compile/internal/typecheck.convlit1", "src/cmd/compile/internal/typecheck.tcDot", "src/cmd/compile/internal/typecheck.assignOp", "src/cmd/compile/internal/noder.pkgReader.objIdx"]
+lacks = ["src/cmd/compile/internal/ssa.Compile", "src/cmd/compile/internal/syntax.Parse"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: escape imports neither
+[[question]]
+ask = "src/cmd/compile/internal/escape.Batch --all"
+why = "What does escape analysis run?"
+truth = "run"
+has = ["src/cmd/compile/internal/escape.batch.walkAll", "src/cmd/compile/internal/ir.Visit", "src/cmd/compile/internal/ir.AssignListStmt.doChildren", "src/cmd/compile/internal/escape.escape.newLoc", "src/cmd/compile/internal/escape.escape.exprSkipInit", "src/cmd/compile/internal/types.Type.HasPointers", "src/cmd/compile/internal/escape.batch.outlives", "src/cmd/compile/internal/escape.escape.teeHole"]
+lacks = ["src/cmd/compile/internal/ssa.Compile", "src/cmd/compile/internal/types2.Checker.infer"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: walk imports none of them, and it calls back only into typecheck and ir
+[[question]]
+ask = "src/cmd/compile/internal/walk.Walk --all"
+why = "What does lowering run?"
+truth = "run"
+has = ["src/cmd/compile/internal/walk.walkLenCap", "src/cmd/compile/internal/walk.orderState.stmt", "src/cmd/compile/internal/ir.Func.doChildren", "src/cmd/compile/internal/ir.CaseClause.doChildren", "src/cmd/compile/internal/walk.appendWalkStmt", "src/cmd/compile/internal/ir.ConvExpr.doChildren", "src/cmd/compile/internal/ir.InitExpr", "src/cmd/compile/internal/walk.walkAssign"]
+lacks = ["src/cmd/compile/internal/ssa.Compile", "src/cmd/compile/internal/types2.Checker.infer", "src/cmd/compile/internal/syntax.Parse"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: both have ended before
+[[question]]
+ask = "src/cmd/compile/internal/ssagen.buildssa --all"
+why = "What does the way to SSA run?"
+truth = "run"
+has = ["src/cmd/compile/internal/ssa.rewriteValueAMD64", "src/cmd/compile/internal/ssa.addBranchRestrictions", "src/cmd/compile/internal/ssa.stackalloc", "src/cmd/compile/internal/ssa.cse", "src/cmd/compile/internal/ssa.regAllocState.init", "src/cmd/compile/internal/ssa.rewriteValueAMD64_OpAMD64SETEQ", "src/cmd/compile/internal/ssa.deadcode", "src/cmd/compile/internal/ssa.Cache.freeBoolSlice"]
+lacks = ["src/cmd/compile/internal/types2.Checker.infer", "src/cmd/compile/internal/syntax.Parse"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: ssa imports none of them, and Frontend has no way there
+[[question]]
+ask = "src/cmd/compile/internal/ssa.Compile --all"
+why = "What do the passes of SSA run?"
+truth = "run"
+has = ["src/cmd/compile/internal/ssa.Func.dominatorsLTOrig", "src/cmd/compile/internal/ssa.fuseLate", "src/cmd/compile/internal/ssa.copyelim", "src/container/heap.up", "src/cmd/compile/internal/ssa.newFactsTable", "src/cmd/compile/internal/ssa.rewriteValueAMD64_OpAMD64SETEQ", "src/cmd/compile/internal/ssa.factsTable.cleanup", "src/cmd/compile/internal/ssa.regalloc"]
+lacks = ["src/cmd/compile/internal/types2.Checker.infer", "src/cmd/compile/internal/syntax.Parse", "src/cmd/compile/internal/walk.Walk"]
+
+# `has` was under it in a CPU profile. `lacks` by hand: pkginit imports no ssa
+[[question]]
+ask = "src/cmd/compile/internal/pkginit.MakeTask --all"
+why = "What does writing the init task run?"
+truth = "run"
+has = ["src/cmd/compile/internal/ir.Name.Linksym", "src/cmd/compile/internal/staticdata.InitConst", "src/cmd/compile/internal/types.Sym.LinksymABI", "src/cmd/compile/internal/staticinit.Schedule.StaticAssign", "src/cmd/compile/internal/staticinit.Schedule.tryStaticInit", "src/cmd/compile/internal/staticinit.Schedule.StaticInit"]
+lacks = ["src/cmd/compile/internal/ssa.Compile"]
+
+# `has` ran, by the counters of `go build -cover`. `lacks` is not in the program that the linker wrote
+[[question]]
+ask = "src/cmd/compile.main --all"
+why = "What can the compiler run at all?"
+truth = "run"
+has = ["src/cmd/compile/internal/types2.Checker.varDecl", "src/cmd/compile/internal/syntax.NewFileBase", "src/cmd/compile/internal/ssa.rewriteValueAMD64_OpAMD64LoweredPanicBoundsRR", "src/cmd/compile/internal/noder.splitAlias", "src/cmd/compile/internal/ssa.Func.freeBlock", "src/cmd/compile/internal/abt.node32.iterator", "src/cmd/compile/internal/ssa.uses", "src/cmd/compile/internal/types2.operand.mode", "src/cmd/compile/internal/types2.Config.offsetof", "src/cmd/compile/internal/ir.NewNameOffsetExpr", "src/cmd/compile/internal/ssa.stackAllocState.buildInterferenceGraph", "src/cmd/compile/internal/inline.TryInlineCall", "src/cmd/compile/internal/syntax.labelScope.blockBranches", "src/cmd/compile/internal/rttype.FromReflect", "src/cmd/compile/internal/types2.Checker.isComplete", "src/cmd/compile/internal/types.Sym.SetSiggen", "src/cmd/compile/internal/reflectdata.ConvIfaceTypeWord", "src/cmd/compile/internal/rttype.Cursor.WritePtr", "src/cmd/compile/internal/ssa.maybeRewriteLoopToDownwardCountingLoop", "src/cmd/compile/internal/ir.ClosureDebugRuntimeCheck", "src/cmd/compile/internal/noder.CloseHTMLWriters", "src/cmd/compile/internal/noder.reader.pkgInit", "src/cmd/compile/internal/types2.term.includes", "src/cmd/compile/internal/ir.InlinedCallExpr.SingleResult", "src/cmd/compile/internal/syntax.parser.funcResult"]
+lacks = ["src/cmd/compile/internal/ir.checkReassignedResult", "src/cmd/compile/internal/ssa.moveAllValues", "src/cmd/compile/internal/ssa.canValuesBeMoved", "src/cmd/compile/internal/ssa.createConditionalParamsByBlockKind", "src/cmd/compile/internal/ssagen.state.Warnl", "src/cmd/compile/internal/ir.DumpAny", "src/cmd/compile/internal/ssa.isComparisonOperation", "src/cmd/compile/internal/ssa.checkSameValuesInPhiNodes", "src/cmd/go/internal/work.Builder.build", "src/cmd/link/internal/ld.deadcode", "src/cmd/go/internal/modload.LoadPackages"]
+
+# the same
+[[question]]
+ask = "src/cmd/link.main --all"
+why = "What can the linker run at all?"
+truth = "run"
+has = ["src/cmd/link/internal/ld.dwctxt.defptrto", "src/cmd/link/internal/ld.decodetypeKind", "src/cmd/link/internal/ld.dodataState.makeRelroForSharedLib", "src/cmd/link/internal/ld.Link.computeTLSOffset", "src/cmd/link/internal/ld.appendString", "src/cmd/link/internal/ld.BuildMode.Set", "src/cmd/link/internal/ld.dwctxt.findprotodie", "src/cmd/link/internal/ld.Link.dostrdata", "src/cmd/link/internal/ld.dwctxt.addDwarfAddrField", "src/cmd/link/internal/ld.elfnote", "src/cmd/link/internal/ld.OutBuf.purgeSignatureCache", "src/cmd/link/internal/ld.GCProg.writeByte"]
+lacks = ["src/cmd/compile/internal/ssa.Compile", "src/cmd/compile/internal/types2.Checker.infer"]
+
+# `has` was above it in a profile. `lacks` by hand: after noder nobody asks types2 again, and the linker does not have it
+[[question]]
+ask = "src/cmd/compile/internal/types2.Checker.infer --back --all"
+why = "What can start type inference?"
+truth = "run"
+has = ["src/cmd/compile.main", "src/cmd/compile/internal/gc.Main", "src/cmd/compile/internal/noder.LoadPackage", "src/cmd/compile/internal/types2.Checker.checkFiles", "src/cmd/compile/internal/types2.Checker.funcBody"]
+lacks = ["src/cmd/compile/internal/ssa.Compile", "src/cmd/compile/internal/escape.Batch", "src/cmd/compile/internal/walk.Walk", "src/cmd/link.main"]
+
+# the compiler does not import the linker
+[[question]]
+ask = "src/cmd/link/internal/ld.deadcodePass.mark --back --all"
+why = "What can keep a symbol in the program?"
+truth = "hand"
+has = ["src/cmd/link/internal/ld.deadcode", "src/cmd/link/internal/ld.Main", "src/cmd/link.main", "src/cmd/link/internal/ld.deadcodePass.flood"]
+lacks = ["src/cmd/compile.main", "src/cmd/compile/internal/ssa.Compile"]
+
+# `lacks` by hand: neither imports walk, nor is given a function of it
+[[question]]
+ask = "src/cmd/compile/internal/walk.usemethod --back --all"
+why = "What leads to the mark for reflect.Method?"
+truth = "run"
+has = ["src/cmd/compile/internal/walk.Walk", "src/cmd/compile/internal/walk.walkCall", "src/cmd/compile/internal/gc.Main"]
+lacks = ["src/cmd/link.main", "src/cmd/compile/internal/types2.Checker.infer"]

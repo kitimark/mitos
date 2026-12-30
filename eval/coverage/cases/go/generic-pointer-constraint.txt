@@ -1,0 +1,12 @@
+== a.go
+package main
+type T struct{}
+func (*T) Set() { target() }
+type P[V any] interface{ *V; Set() }
+func f[V any, Q P[V]]() { Q(new(V)).Set() }
+func start() { f[T]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a constraint that asks for a pointer method
+true: yes

@@ -1,0 +1,12 @@
+== A.lean
+@[export a_target] def target (n : Nat) : Nat := n + 1
+@[extern "a_start"] opaque start (n : Nat) : Nat
+== a.c
+#include <lean/lean.h>
+lean_object *a_target(lean_object *);
+lean_object *a_start(lean_object *n) { return a_target(n); }
+== case
+form: C code that calls an exported function
+true: yes
+truth: hand
+note: a program that links a.c and prints start 1 runs target and prints 2

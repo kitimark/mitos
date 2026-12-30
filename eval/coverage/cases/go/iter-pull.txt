@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("iter")
+func seq(yield func(int) bool) { target(); yield(1) }
+func start() { next, stop := iter.Pull(iter.Seq[int](seq)); defer stop(); next() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: iter.Pull runs the iterator in a coroutine
+true: yes

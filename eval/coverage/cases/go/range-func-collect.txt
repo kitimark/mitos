@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("slices")
+func seq(yield func(int) bool) { target(); yield(1) }
+func start() { slices.Collect(seq) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: slices.Collect of an iterator
+true: yes

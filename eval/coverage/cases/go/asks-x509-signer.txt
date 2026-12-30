@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("crypto"; "crypto/x509"; "io"; "math/big")
+type K struct{}
+func (K) Public() crypto.PublicKey { target(); return nil }
+func (K) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) { return nil, nil }
+func start() { x509.CreateCertificate(nil, &x509.Certificate{SerialNumber: big.NewInt(1)}, &x509.Certificate{}, nil, K{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: x509.CreateCertificate gets a key as any and asks for crypto.Signer
+true: yes

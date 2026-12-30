@@ -1,0 +1,13 @@
+== a.go
+package main
+type H struct{}
+func (H) Do() { target() }
+type D interface{ Do() }
+type N[X D] struct{ x X }
+func (n N[X]) Run() { n.x.Do() }
+func start() { N[H]{}.Run() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a generic type of the library calls a method of its type argument
+true: yes

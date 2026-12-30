@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { toString() { target(); return "" } }
+function start(x: object) { return `${x}` }
+function main() { start(new X()) }
+main()
+== case
+form: a text of an unknown
+true: yes
+note: checker.ts checkTemplateExpression. Only main has the value, and start only its type

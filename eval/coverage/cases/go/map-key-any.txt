@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func start() { m := map[any]int{}; m[S{}] = 1; fmt.Sprint(m) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an index of a map makes an interface of the key, and the map is printed
+true: yes

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { get f() { return target } }
+function start(x: { f: () => void }) { x.f() }
+function main() { start(new C()) }
+main()
+== case
+form: a getter of a class gives the function
+true: yes
+note: GetAccessor. Only main has the value, and start only its type

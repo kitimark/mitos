@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { f := target; defer f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: defer of a function in a variable
+true: yes

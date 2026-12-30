@@ -1,0 +1,14 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+type U struct{}
+func (U) M() {}
+func start() { var i I = U{}; i.M() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method behind an interface whose type is never put into one
+true: no
+note: the linker drops T.M: no R_USEIFACE for T
