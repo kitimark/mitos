@@ -132,6 +132,14 @@ func Ask() { user.Give()(1) }
 func AskOther() { other.Give()(1) }
 ")]
 
+/-- `x.go` fills a variable and registers a function. `win.go` is for another system, and `y.go` only declares. -/
+private def tagged : List (String × String) := [
+  ("go.mod", "module example.test/t\ngo 1.24\n"),
+  ("t.go", "package t\nvar hook = func() {}\nvar all []func()\nfunc add(f func()) { all = append(all, f) }\nfunc start() { hook(); for _, f := range all { f() } }\nfunc target() {}\nfunc given() {}\nfunc other() {}\n"),
+  ("x.go", "//go:build extra\n\npackage t\nfunc init() { hook = target; add(given) }\n"),
+  ("win.go", "//go:build plan9\n\npackage t\nfunc init() { hook = other }\n"),
+  ("y.go", "//go:build extra\n\npackage t\nfunc more() { other() }\n")]
+
 def library : Suite where
   name := "Library"
   run c := do
@@ -153,5 +161,14 @@ def library : Suite where
     w.case "a function in a field of a library" do
       reaches (← w.answer 0 ["ask", "code:w.Ask", "--use", "grpc"]) "code:w.taken"
       for f in ["Ask", "AskOther"] do noReach (← w.answer 0 ["ask", s!"code:w.{f}", "--use", "grpc"]) "code:w.kept"
+    let t ← c.project "tagged" tagged
+    let tells (tag : Bool) (args : List String) : CheckM Unit := do
+      let r ← t.run (["ask"] ++ args ++ ["--use", "grpc"])
+      expect s!"{args} names the tag: {tag}" (has r.out "unless the build uses the tag `extra`, for x.go" == tag) r.show
+    t.case "a file that a build tag leaves out" do
+      for args in [["t.start", "--to", "t.target"], ["t.start", "--to", "t.given"], ["t.target", "--back"]] do tells true args
+      for args in [["t.start", "--to", "t.other"], ["t.other", "--back"]] do tells false args
+      t.write "x.go" "//go:build extra\n\npackage t\nfunc init() { target(); given() }\n"
+      tells false ["t.start", "--to", "t.target"]
 
 end CliTest.Suite
