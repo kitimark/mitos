@@ -226,7 +226,7 @@ A reader without such calls ignores these names, as the one for Lean does.
 ## How Mitos runs a reader
 
 An entry in `readers` of [`Cli/Reader.lean`](../Cli/Reader.lean) has the file that turns the reader on, its sources, and the command
-that builds it. It is built once for a user, in `~/.cache/mitos`. Of the
+that builds it. It is built once for a user, in `~/.cache/mitos`, and again if the version of Go or of Lean is another one. Of the
 folder that it is built in, only the program `reader` stays, so a build that needs more puts that one folder up. Its output
 is read as JSON once. Then it is kept under `.git` as a table with the same facts ([`Cli/Found/Kept.lean`](../Cli/Found/Kept.lean)), until something that the reader
 asked the disk has another answer. A table that was damaged is read again ([`Cli/Sealed.lean`](../Cli/Sealed.lean)). If a file changes while a reader runs, its
