@@ -15,7 +15,7 @@ write to `log` that they ran. -/
 private def slowGo (log : System.FilePath) : String :=
   let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}"
   let out := [line "\"rel\":\"uses\",\"name\":\"p.main\"", line "\"rel\":\"uses\",\"name\":\"p.other\""] ++
-    ["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true"
+    ["uses", "can-be", "takes", "sends", "serves"].map (fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ [line "\"asked\":\"file\",\"path\":\"go.mod\""]
   "\n".intercalate ["#!/bin/sh", "[ \"$1\" = build ] || exit 0", s!"echo build >> '{log}'",
     "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", "cat > reader <<'END'", "#!/bin/sh",
     s!"echo read >> '{log}'", "sleep 1", "cat <<'LINES'"] ++ "\n" ++ "\n".intercalate out ++ "\nLINES\nEND\n"
@@ -80,6 +80,56 @@ private def notInTheTree (c : Context) : CheckM Unit := do
   IO.FS.writeFile (work / "go.work") "go 1.24\nuse (\n\t./app\n\t./one\n)\n"
   sees p "a folder of a go.work above" (beside.write "lib.go" two)
 
+/-- One edit after the other. After each one the answer is the one that a reader gives that knows nothing of before, and `again` says whether it had to read. -/
+private def edits (p : Project) (reader : String) (ask : List String) (all : List (String × Bool × IO Unit)) (env : List String := []) : CheckM Unit := do
+  let run : IO Ran := do
+    let r ← exec p.dir "env" (env ++ p.mitos.toString :: ask).toArray
+    return { r with command := " ".intercalate ("mitos" :: ask) }
+  let written : IO (Option (String × IO.FS.SystemTime)) := do
+    let some e := (← (p.dir / ".git/mitos-read").readDir).find? (·.fileName.startsWith s!"{reader}-") | return none
+    return some (e.fileName, (← e.path.metadata).modified)
+  let mut last ← run
+  for (name, again, edit) in all do
+    let before ← written
+    edit
+    let r ← run
+    expect s!"{name}: {if again then "it reads again" else "it reads nothing"}" (((← written) != before) == again) r.show
+    if again then expect s!"{name}: the edit matters" (r.out != last.out) s!"{last.show}\n{r.show}"
+    IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+    let fresh ← run
+    expect s!"{name}: the answer is the one of a new read" (r.code == fresh.code && r.out == fresh.out) s!"{r.show}\nand a new read says\n{fresh.show}"
+    last := fresh
+
+/-- What Go asks the disk, and each thing that can change under it (#1957). -/
+private def askedByGo (c : Context) : CheckM Unit := do
+  let far := c.tmp / "far-go"
+  IO.FS.createDirAll (far / "d")
+  IO.FS.writeFile (far / "d/d.go") "package d\n\nfunc D() {}\n"
+  let p ← c.project "asked-go" [("go.mod", "module x\ngo 1.24\n"), ("README.md", "x\n"), ("web/a.ts", "export const a = 1;\n"), ("f/f.go", "package f\n\nfunc F() {}\n"),
+    ("z/z.go", "package z\n\nimport \"x/d\"\n\nfunc Z() { d.D() }\n"), ("z/tagged.go", "//go:build special\n\npackage z\n\nimport \"x/f\"\n\nfunc init() { f.F() }\n\nfunc T() { f.F() }\n"),
+    (".gitignore", "hidden.go\n")]
+  discard <| must p.dir "ln" #["-s", (far / "d").toString, "d"]
+  p.commit
+  let config := c.tmp / "goenv"
+  IO.FS.writeFile config ""
+  let uses := " import \"x/f\"\n\n"
+  edits p "go" ["uses", "f.F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+    ("nothing", false, pure ()),
+    ("a README", false, p.append "README.md" "y\n"),
+    ("a new README", false, p.write "f/README.md" "y\n"),
+    ("a file of another language", false, p.append "web/a.ts" "export const b = 2;\n"),
+    ("a file behind a link to outside", true, IO.FS.writeFile (far / "d/d.go") ("package d\n\n" ++ uses ++ "func D() { f.F() }\n")),
+    ("a new file behind that link", true, IO.FS.writeFile (far / "d/e.go") ("package d\n\n" ++ uses ++ "func E() { f.F() }\n")),
+    ("a file that goes", true, IO.FS.removeFile (far / "d/e.go")),
+    ("a new file that Git ignores", true, p.write "z/hidden.go" ("package z\n\n" ++ uses ++ "func H() { f.F() }\n")),
+    ("a new folder", true, p.write "new/new.go" ("package new\n\n" ++ uses ++ "func N() { f.F() }\n")),
+    ("a setting of Go", true, IO.FS.writeFile config "GOFLAGS=-tags=special\n")]
+  -- Git then counts one more module, which Go reads by itself.
+  p.write "other/go.mod" "module other\ngo 1.24\n"
+  p.write "other/o.go" "package other\n\nfunc F() {}\n"
+  edits p "go" ["uses", "F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+    ("a file that Git ignores from now on", true, p.write ".git/info/exclude" "other/\n")]
+
 /-- What was kept lost a line, or a part of one. The answer is the same, since the file is read again. -/
 private def damaged (c : Context) : CheckM Unit := do
   let p ← c.project "damaged" [("go.mod", "module x\ngo 1.24\n"), ("a.go", "package x\n\nfunc A() { B() }\n\nfunc B() {}\n\nfunc C() { B() }\n")]
@@ -107,16 +157,18 @@ private def table : CheckM Unit := do
       .name "u" "uses" "a" (some "a.go") (some "note") false (some ⟨"a", "a.go", 1, 70000, "00ff"⟩), .call "{\"call\":true}", .lostCall "b" "why", .apart "why" ["a", "b"],
       .files ["a.go", "b.go"], .program "cmd/a" ["uses"] ["b"],
       .group { name := "g", under := some ["a/b", "c"], files := some [], registered := true, names := none, words := some ["x"], loosely := true, of := some "h" }]
-  let kept := Facts.save facts
-  expect "each fact comes back" (Facts.load kept == some facts)
-  expect "a file without facts" (Facts.load (Facts.save []) == some [])
-  expect "every cut is noticed" ((List.range 400).all fun k => (Facts.load (kept.extract 0 k)).isNone && (Facts.load (kept.extract 0 (kept.size - 1 - k))).isNone)
-  expect "a table with something behind it" (Facts.load (Sealed.close ((kept.extract 16 kept.size).push 0))).isNone
+  let asked : List (Question × UInt64) := [(.file "a", 0), (.there "/b", 18446744073709551615), (.folder "." [".go", ""], 300), (.real "a", 1), (.variable "GO", 2), (.command ["git", "x"] "c", 3)]
+  let all : Snapshot := { asked, facts := facts ++ [.asked (some "u") (.file "a"), .asked none (.there "b")] }
+  let kept := all.save
+  expect "each fact comes back" (Snapshot.load kept == some all)
+  expect "a file without facts" (Snapshot.load ({ facts := [] } : Snapshot).save == some { facts := [] })
+  expect "every cut is noticed" ((List.range 400).all fun k => (Snapshot.load (kept.extract 0 k)).isNone && (Snapshot.load (kept.extract 0 (kept.size - 1 - k))).isNone)
+  expect "a table with something behind it" (Snapshot.load (Sealed.close ((kept.extract 16 kept.size).push 0))).isNone
 
 /-- The reader reads a file that then goes back to what it was. What it printed is not kept for that. -/
 private def editedWhileItReads (c : Context) : CheckM Unit := do
   let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}\n"
-  let read := String.join (["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true")
+  let read := String.join (["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ line "\"asked\":\"file\",\"path\":\"lines\""
   let names := line "\"rel\":\"uses\",\"name\":\"p.main\"" ++ line "\"rel\":\"uses\",\"name\":\"p.other\""
   let whole := names ++ line "\"rel\":\"uses\",\"from\":\"p.main\",\"to\":\"p.other\",\"at\":\"a.go:1\"" ++ read
   let p ← c.project "race" [("go.mod", "module x\n"), ("lines", whole)]
@@ -210,6 +262,8 @@ def reader : Suite where
     refused "no unit" "{\"rel\":\"r\",\"read\":true}\n" "no unit"
     refused "a link without an end" ("{\"unit\":\"u\",\"rel\":\"r\",\"from\":\"a\"}\n" ++ done) "no end"
     refused "no JSON" "panic: out of memory\n" "unexpected input"
+    refused "a question of a new kind" ("{\"asked\":\"moon\"}\n" ++ done) "nobody can ask for a moon"
+    refused "a question with a field too many" ("{\"asked\":\"file\",\"path\":\"a\",\"at\":\"b\"}\n" ++ done) "has `at`"
     let f := Found.fail "reader" "go" ["r", "q"] "gone"
     expectEq "a reader that failed is a hole in each relation" (f.holes.map (·.rel)) ["r", "q"]
     -- A `go` that builds a reader which the system stops in the middle of its output.
@@ -230,5 +284,6 @@ def reader : Suite where
     editedWhileItReads c
     damaged c
     table
+    askedByGo c
 
 end CliTest.Suite
