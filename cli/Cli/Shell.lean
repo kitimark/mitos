@@ -87,6 +87,20 @@ where
 #guard started ["env", "-i", "-u", "X", "A=1", "nice", "$X", "run"] == ["$X", "run"]
 #guard started ["command", "-v", "$x"] == [] && started ["exec"] == [] && started ["lake", "build"] == ["lake", "build"]
 
+/-- The text that a shell gets as an argument, as in `bash -ec "…"` and `eval "…"`. -/
+def ShellCommand.text? (c : ShellCommand) : Option String := match started c.words with
+  | "eval" :: ws => if ws.isEmpty then none else some (" ".intercalate ws)
+  | w :: ws => if !shells.contains ((w.splitOn "/").getLast!) then none else
+    match ws.dropWhile fun a => !(a.startsWith "-" && !a.startsWith "--" && a.endsWith "c") with
+    -- A word in single quotes still has the first of them.
+    | _ :: t :: _ => some (((t.dropPrefix? "'").map (·.copy)).getD t)
+    | _ => none
+  | [] => none
+where
+  shells : List String := ["bash", "sh", "zsh", "dash", "ksh"]
+
+#guard (ShellCommand.mk 1 ["bash", "-euo", "pipefail", "-c", "a b", "x"]).text? == some "a b" && (ShellCommand.mk 1 ["sh", "a.sh", "b"]).text? == none
+
 private structure Reading where
   line : Nat := 1
   f : Frame := {}
@@ -181,6 +195,21 @@ def shellAll (text : String) : List ShellCommand × List (Nat × String) :=
   (out.toList, lost.toList)
 
 def shell (text : String) : List ShellCommand := (shellAll text).1
+
+/-- These commands, and those in the text that one of them gives to a shell. `depth` is how many texts can be in each other. -/
+def withTexts (depth : Nat) (cs : List ShellCommand) : List ShellCommand :=
+  match depth with
+  | 0 => cs
+  | depth + 1 => cs.flatMap fun c => c :: match c.text? with
+    | some t => (withTexts depth (shell t)).map ({ · with line := c.line })
+    | none => []
+
+/-- None of them gets lost. -/
+theorem withTexts_all {c : ShellCommand} : ∀ {depth : Nat} {cs : List ShellCommand}, c ∈ cs → c ∈ withTexts depth cs
+  | 0, _, h => h
+  | _ + 1, _, h => List.mem_flatMap.2 ⟨c, h, List.mem_cons_self⟩
+
+#guard (withTexts 3 (shell "bash -c \"sh -c 'a b' && c\"")).map (·.words.headD "") == ["bash", "sh", "a", "c"]
 
 #guard shell "a b; c \"d e\" # f\nX=1 g $(h i) > j 2>&1" == [⟨1, ["a", "b"]⟩, ⟨1, ["c", "d e"]⟩, ⟨2, ["h", "i"]⟩, ⟨2, ["g", "$()"]⟩]
 #guard shell "if [[ $a == \"$b\" && $c ]]; then \"$d/e\" f; fi" == [⟨1, ["$d/e", "f"]⟩]

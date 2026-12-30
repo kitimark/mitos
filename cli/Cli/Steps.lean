@@ -47,6 +47,13 @@ def Entry.closed (e : Entry) : Bool :=
 #guard (yaml "steps:\n- { run: x }\n- \"run\" : y").map (fun e => (e.path.headD "", e.closed)) == [("-2", true), ("run", false)]
 #guard ((yaml "a: ${{ x }}\nb: [run, y]").any (·.closed)) == false
 
+/-- The files that say what a step with `uses: ./folder` runs. The folder can be anywhere. -/
+def actionFiles (e : Entry) : List String := match (e.path.headD "" == "uses", e.value.dropPrefix? "./") with
+  | (true, some d) => ["action.yml", "action.yaml"].map (join d.copy)
+  | _ => []
+
+#guard ((yaml "steps:\n- uses: ./ci/act\n- uses: a/b@v1").flatMap actionFiles) == ["ci/act/action.yml", "ci/act/action.yaml"]
+
 def ofCi (f : String) : Bool := f.startsWith ".github/" && (f.endsWith ".yml" || f.endsWith ".yaml")
 
 end Cli

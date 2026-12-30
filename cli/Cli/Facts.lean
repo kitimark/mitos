@@ -62,9 +62,9 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let all := (onDisk ++ asked).eraseDupsBy (· == ·)
   let has : FileSet := Std.HashSet.ofList all
   let packages ← readPackages root onDisk
-  let uses ← callsOfCi root onDisk packages
+  let workflows ← workflowsOf root onDisk
+  let uses ← callsOfCi root onDisk workflows packages
   let tracked := Files.of onDisk
-  let workflows := onDisk.filter ofCi
   let ci ← follow root tracked [] workflows
   let uses := uses ++ ci.uses
   let table ← if onDisk.contains "mitos.toml" then Table.parse (← IO.FS.readFile s!"{root}/mitos.toml")
