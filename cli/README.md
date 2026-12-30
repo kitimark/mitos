@@ -109,6 +109,9 @@ reader tells the truth is tested.
 under `question`, `missing`, `wrong`, `groups`, `next` and `basis`, and each name has its `grade`. `complete` is true exactly if the walk met no place where a
 link can be missing. [`RuleBook.lean`](Cli/RuleBook.lean) has each sentence, and [`Graded.lean`](Cli/Graded.lean) says which link and which reason gets which.
 
+**One call can ask about several names**, as in `mitos uses Raft.Apply Raft.Barrier`. The project is read once, and `--json` then gives a list. The end of a name is enough.
+A name that is not there takes no answer away from the others. Then the call ends with 1.
+
 ## Ask who uses it, before you change it
 
 ```bash
@@ -178,7 +181,7 @@ mitos rules                                                  # whether the proje
 
 **Other forms of a name** work if nothing has the name as it is typed: `(*Server).Get`, `Server.Get()`, `Server#Get`, the import path of Go
 (`example.com/shop/app.Server.Get`), and a file with a name in it (`web/src/orders.ts:submit`). If more than one thing fits, `mitos` asks which. If nothing does, it
-shows names with the same last part.
+shows at most five names: those with the same last part first, and then those that are a letter or two away.
 
 `--to` answers `yes` with each step of a way and its line of code, `no` if no link can be missing, or `not known`. It shows a way of links that the code writes if there
 is one, also if one that is less sure is shorter. A step with `~` only fits, and one with `≈` is one of many. One end that

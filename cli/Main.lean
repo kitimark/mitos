@@ -27,17 +27,17 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos doctor
       What the tool cannot read here, which programs it misses, and which Lean files no check builds.
 
-  mitos uses <name> [--signature] [--in <folder>] [--use grpc] [--json] [--all]
+  mitos uses <name>... [--signature] [--in <folder>] [--use grpc] [--json] [--all]
       All that use it directly, in the project or in one folder or file. Ask this before you change it. A function of Go that uses
       it twice has one line, the first. With --signature: all that has to change with its signature, so also who uses the other
       functions and methods that need the same one.
       It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of this folder.
-  mitos ask <name> [--back] [--direct] [--in <folder>] [--use grpc] [--json] [--all]
+  mitos ask <name>... [--back] [--direct] [--in <folder>] [--use grpc] [--json] [--all]
       What a function, an operation or another named thing reaches. With --back: what reaches it.
       --direct stops after one step. --in shows only what is in a folder.
-      The end of a name is enough, such as Server.Get. The wiring is in mitos.toml, or --use names one:
+      The end of a name is enough, such as Server.Get, and several names are answered one after the other. The wiring is in mitos.toml, or --use names one:
       `grpc`, `go`, `typescript` and `javascript` are the same one, with or without gRPC. `lean` is for Lean.
-  mitos ask <name> --to <name> [--use grpc] [--json]
+  mitos ask <name>... --to <name> [--use grpc] [--json]
       Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
       that rests on, such as `no, unless …`. Else it says `not known`.
       A name with a * stands for all that it fits, also in a file that cannot be read.

@@ -133,6 +133,25 @@ private def goCases (c : Context) : CheckM Unit := do
     r.silent "mem.Mem.Save"
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`"]
+  p.case "a name that is not there" do
+    for (asked, near) in [("Disk.Sav", "code:disk.Disk.Save"), ("disk.save", "code:disk.Disk.Save"), ("Dsk.Save", "code:disk.Disk.Save"), ("handel", "code:api.Handle")] do
+      let r ← p.run ["uses", asked]; r.code? 1
+      let lines := (((r.err.splitOn "Named alike:\n").getD 1 "").splitOn "\n").filter (· != "")
+      expect s!"{asked}: at most five" (0 < lines.length && (lines.filter (·.startsWith "  code:")).length ≤ 5) r.show
+      expectEq s!"{asked}: the nearest" ((lines.headD "").trimAscii.copy) near
+    let r ← p.run ["uses", "Unrelated"]; r.code? 1; r.says ["nothing is named Unrelated"]; r.silent "Named alike"
+  p.case "several names in one call" do
+    let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
+    r.says ["disk.Disk.Save, who uses it: 3 users\n", "\n\nhook.one, who uses it: 2 users\n"]
+    -- One that is not there takes nothing away from the others.
+    let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one, who uses it: 2 users\n"]
+    let r ← p.run ["uses", "Disk.Sav", "hook.one", "--json"]; r.code? 1
+    let all ← IO.ofExcept (← IO.ofExcept (Lean.Json.parse r.out)).getArr?
+    expectEq "each has its name" (← all.toList.mapM (text · "asked")) ["Disk.Sav", "hook.one"]
+    expect "one has an error" (has (← text all[0]! "error") "nothing is named Disk.Sav") r.show
+    expectEq "and one its users" (← users all[1]!) ["hook.Run", "hook.Set"]
+    let r ← p.run ["ask", "hook.Set", "hook.Run", "--to", "hook.one"]; r.code? 0
+    r.says ["Does code hook.Set lead to code hook.one? yes", "Does code hook.Run lead to code hook.one? yes"]
   p.case "how sure a name is" do
     let grade (j : Lean.Json) (list name : String) : IO String := do
       let some x := (← (← items j list).filterM fun u => return (← text u "name") == name).head? | return "not there"

@@ -13,7 +13,7 @@ mitos ask Server.Get       # what a function reaches, through each service
 mitos ask A --to B         # whether A leads to B, with each step
 ```
 
-The end of a name is enough. Read the two lines after the first one:
+The end of a name is enough, a call takes several. Read the two lines after the first one:
 
 - `missing: none`: no name is missing, so do not search again. `none, unless …`: check that sentence once.
 - `missing: can be`: read the places after `?`, or do what `next:` says.
