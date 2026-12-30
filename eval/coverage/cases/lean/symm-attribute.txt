@@ -1,0 +1,7 @@
+== A.lean
+def R (a b : Nat) : Prop := a = b
+@[symm] theorem target {a b : Nat} (h : R a b) : R b a := Eq.symm h
+theorem start (a b : Nat) (h : R b a) : R a b := by symm; exact h
+== case
+form: a theorem that the tactic symm takes by itself
+true: yes

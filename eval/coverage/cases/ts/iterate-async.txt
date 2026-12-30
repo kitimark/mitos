@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { async *[Symbol.asyncIterator]() { target(); yield 1 } }
+async function start() { for await (const _ of new K()); }
+await start()
+== case
+form: for await over an object with Symbol.asyncIterator
+true: yes
