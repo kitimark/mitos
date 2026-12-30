@@ -50,6 +50,7 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
     !(wordsOf text).any ["by", "show", "from", "calc"].contains && (isType || !value.contains ':')
   -- What acts in each declaration, whatever it writes, is found once.
   let before := a.before can (p.here a u.i can)
+  let said ← IO.mkRef ∅
   for d in u.named do
     -- A later file can have a part of `f` that Lean made there, such as `f.eq_1`. What Lean unfolded in `f` is said where `f` is.
     unless u.spans.contains d || p.homes[d]?.all (·.contains u.i) do continue
@@ -69,7 +70,6 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
     -- What a coercion asks for is of no use without one.
     let names := if copies || names.any (!f.asked.contains ·) then names else []
     unless names.isEmpty do
-      let g := s!"unfolded in {p.shown u d}"
-      say [("group", g), ("names", .arr (names.map fun n => (p.shown u n : Json)).toArray)]
+      let g ← sayOnce said s!"unfolded in {p.shown u d}" (names.map (p.shown u))
       for rel in ["states", "computes", "proves"] do
         say [("rel", rel), ("from", p.shown u d), ("among", g), ("hole", s!"{p.shown u d} can have an instance that Lean unfolds, and then nothing says so")]
