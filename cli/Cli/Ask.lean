@@ -138,7 +138,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   { asks, head, lacks := some (lacks w.ruleOf w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
     weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
-    more := stuck ++ text, basis := Book.basis w.given c.notFollowed.isSome }
+    more := stuck ++ text, basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome }
 
 def Walked.json (w : Walked) (r : Report) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)

@@ -59,11 +59,7 @@ structure Direct where
   grades : (Link → Bool) → Std.HashMap Link Book.Grade := fun _ => ∅
   member : State → Book.Grade := fun _ => .written
 
-/-- How the files of each reader end. -/
-private def sources : List (String × List String) :=
-  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"])]
-
-#guard readers.all fun r => sources.any (·.1 == r.name)
+#guard readers.all fun r => endingsOf.any (·.1 == r.name)
 
 /-- Files that look like those that were read, and of which no reader says anything: tests, and code for another system. -/
 private def Wired.unread (w : Wired) (c : Scope) : List String :=
@@ -76,7 +72,7 @@ private def Wired.unread (w : Wired) (c : Scope) : List String :=
   -- TypeScript can import data. No text in another file of data is a use.
   let endings := (Std.HashSet.ofList (files.map ending)).erase "json"
   -- Code without a single link has no file that a reader names. Then each file of its language is one of which nobody says anything.
-  let ran := sources.filter fun (r, es) => w.config.readers.contains r && (readers.filter (·.name == r)).any (w.files.any <| named ·) && !es.any endings.contains
+  let ran := endingsOf.filter fun (r, es) => w.config.readers.contains r && (readers.filter (·.name == r)).any (w.files.any <| named ·) && !es.any endings.contains
   let endings := endings.insertMany (ran.flatMap (·.2))
   w.files.filter fun f => c.hasFile f && !told.contains f && endings.contains (ending f)
 
