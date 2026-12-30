@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("encoding/json"; "reflect")
+type T struct{}
+func (*T) UnmarshalJSON([]byte) error { target(); return nil }
+var kinds = map[string]reflect.Type{"t": reflect.TypeFor[T]()}
+func start() { json.Unmarshal([]byte("1"), reflect.New(kinds["t"]).Interface()) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: reflect makes a value of a type that is kept in a map, and json fills it
+true: yes
+issue: #1959

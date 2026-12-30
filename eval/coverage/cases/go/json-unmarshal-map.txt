@@ -1,0 +1,13 @@
+== a.go
+package main
+import "encoding/json"
+type T struct{}
+func (*T) UnmarshalJSON([]byte) error { target(); return nil }
+type doc struct{ In struct{ All map[string][]T } }
+func start() { var d doc; json.Unmarshal([]byte(`{"In":{"All":{"a":[1]}}}`), &d) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: UnmarshalJSON with a pointer, for the elements of a list in a map in a field
+true: yes
+issue: #1959

@@ -100,6 +100,10 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 			}
 		case *ast.RangeStmt:
 			v.ranges(x)
+		case *ast.Ident:
+			if i, ok := v.info.Instances[x]; ok {
+				v.instance(v.info.Uses[x], i.TypeArgs, x.Pos())
+			}
 		}
 		return true
 	})
