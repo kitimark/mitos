@@ -96,11 +96,22 @@ private def damaged (c : Context) : CheckM Unit := do
   damage "an empty file" .empty
   damage "a file that was cut" (kept.extract 0 (kept.size / 2))
   damage "one changed byte" (kept.set! (kept.size / 2) (kept.get! (kept.size / 2) ^^^ 1))
-  -- The last link goes, with the end of its line.
-  let some text := String.fromUTF8? (kept.extract 16 kept.size) | throw (.userError "it is no text")
-  let less := (text.splitOn "\n").filter fun l => !(CliTest.has l "\"from\":\"x.C\"")
-  expect "a line goes" (less.length < (text.splitOn "\n").length)
-  damage "a missing line" (kept.extract 0 16 ++ ("\n".intercalate less).toUTF8)
+  damage "a missing part" (kept.extract 0 (kept.size / 2) ++ kept.extract (kept.size / 2 + 5) kept.size)
+
+/-- A place is a path and a line, but a reader can print any text. The table gives each fact back as it was. -/
+private def table : CheckM Unit := do
+  let places := ["a.go:1", "a.go:300", "a.go", "", "a:b.go:07", "C:/é/x.go:12", ":", "a.go:0"]
+  let big := String.join (List.replicate 40000 "long ")
+  let facts : List Fact := places.map (fun at_ => .link "u" ⟨"uses", "a", "b", at_⟩) ++
+    [.hole "u" ⟨"uses", .any, .group "g", big⟩, .hole "u" ⟨"uses", .name "a", .name "", "why"⟩, .read "u" "uses" "Go", .name "u" "uses" "a" none none true none,
+      .name "u" "uses" "a" (some "a.go") (some "note") false (some ⟨"a", "a.go", 1, 70000, "00ff"⟩), .call "{\"call\":true}", .lostCall "b" "why", .apart "why" ["a", "b"],
+      .files ["a.go", "b.go"], .program "cmd/a" ["uses"] ["b"],
+      .group { name := "g", under := some ["a/b", "c"], files := some [], registered := true, names := none, words := some ["x"], loosely := true, of := some "h" }]
+  let kept := Facts.save facts
+  expect "each fact comes back" (Facts.load kept == some facts)
+  expect "a file without facts" (Facts.load (Facts.save []) == some [])
+  expect "every cut is noticed" ((List.range 400).all fun k => (Facts.load (kept.extract 0 k)).isNone && (Facts.load (kept.extract 0 (kept.size - 1 - k))).isNone)
+  expect "a table with something behind it" (Facts.load (Sealed.close ((kept.extract 16 kept.size).push 0))).isNone
 
 /-- The reader reads a file that then goes back to what it was. What it printed is not kept for that. -/
 private def editedWhileItReads (c : Context) : CheckM Unit := do
@@ -218,5 +229,6 @@ def reader : Suite where
     inAFolderOfGo c
     editedWhileItReads c
     damaged c
+    table
 
 end CliTest.Suite

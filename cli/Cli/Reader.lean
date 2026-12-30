@@ -3,6 +3,7 @@ module
 public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
+public import Cli.Found.Kept
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
 import Cli.Registered.Quiet
@@ -254,11 +255,10 @@ def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls 
           let texts ← work.mapM fun (f : String) => try hash <$> IO.FS.readBinFile f catch _ => pure 0
           let all ← (root :: far).foldlM (init := #[]) fun out (d : String) => hashes b d out
           pure (all.qsort (·.1 < ·.1) ++ (work.zip texts).toArray)
-      return hash (tree, env, seen, r.source, more ++ calls)
-    let text ← kept root (if more.isEmpty then r.name else s!"direct-{r.name}") (← key tree onDisk) (do key (← treeOf root) (← files root)) do sh (← built r root onDisk).toString (root :: more ++ calls).toArray root
-    match Found.parse r.name r.rels text with
-    | .ok f => return f
-    | .error e => r.failed root e
+      return hash (tree, env, seen, r.source, more ++ calls, Kept.version)
+    let facts ← kept Facts.load Facts.save root (if more.isEmpty then r.name else s!"direct-{r.name}") (← key tree onDisk) (do key (← treeOf root) (← files root)) do
+      IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root onDisk).toString (root :: more ++ calls).toArray root))
+    IO.ofExcept (Found.ofFacts facts)
   catch e => r.failed root (((toString e).take 600).copy)
 
 end Cli
