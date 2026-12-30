@@ -49,6 +49,7 @@ func (r *reader) registrations(all map[types.Object]*service) {
 		}
 		seen[g] = true
 		r.register(s, g.t, r.at(arg.Pos()))
+		r.registerings = append(r.registerings, registering{p, s})
 		return true
 	}
 	defer func() {
