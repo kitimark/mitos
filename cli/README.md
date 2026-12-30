@@ -232,7 +232,7 @@ Two files can have one name, such as the `main` of two programs. Then each is sh
 A file with an error in its imports does not count, because Lean does not compile it.
 
 **Lean can use some names without a trace,** such as an instance or a `simp` theorem. A complete answer about who uses one of them says so
-in one line, and in the JSON under `not_followed`. These ways are followed:
+in one line, and in the JSON under `not_followed`. So do a `NO` to such a name and a rule with it under `never`. These ways are followed:
 
 - An `example`, a `#guard` and other commands that Lean checks and forgets, a file that is not built, and a file that Git ignores.
 - `simp` and `norm_cast` by `rfl`, also with a simp set or a `simproc` of the project, `exact?` and others that try each theorem, `#lint` and `#grind_lint`.
