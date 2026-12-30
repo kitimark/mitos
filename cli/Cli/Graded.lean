@@ -63,6 +63,19 @@ def lacks (ruleOf : String → Book.Rule) (hs : List Hole) (also : List Book.Rul
   | .unless gs => { word := .unless, cites := doubtsOf rule gs ++ more }
   | .canBe os gs => { word := .canBe, opens := doubtsOf rule os, cites := doubtsOf rule gs ++ more }
 
+/-- **An exception is never left out.** Each sentence of `also` is in the answer, and with one the answer does not say a plain "none". Such a sentence is about links that no
+reader looks for, so it is no hole, and `missing_unless`, `leads_unless` and `ask_unless` say nothing of it. -/
+theorem lacks_also {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} {x : Book.Rule} (hx : x ∈ also) :
+    (∃ d ∈ (lacks r hs also).cites, d.rule = x) ∧ (lacks r hs also).word ≠ .none := by
+  have hm : (⟨x, []⟩ : Book.Doubt) ∈ also.map (⟨·, []⟩) := List.mem_map.2 ⟨x, hx, rfl⟩
+  have hn : also.isEmpty = false := by cases also <;> simp_all
+  unfold lacks
+  dsimp only
+  split
+  · exact ⟨⟨_, hm, rfl⟩, by simp [hn]⟩
+  · exact ⟨⟨_, List.mem_append_right _ hm, rfl⟩, by simp⟩
+  · exact ⟨⟨_, List.mem_append_right _ hm, rfl⟩, by simp⟩
+
 /-- **An answer says "none" and nothing more only if the walk met no hole.** -/
 theorem lacks_none {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} (h : (lacks r hs also).word = .none) : hs = [] := by
   unfold lacks at h

@@ -60,6 +60,10 @@ def oneOfMany : Rule := ⟨"one-of-many", s!"it is one of more than {many} that 
 /-- An interceptor, or code for tests. The reader says what it is. -/
 def general : Rule := ⟨"general", "only something general leads there", .finds .wide, ""⟩
 
+/-! The next two are **exceptions to what a reader is trusted for**, and no holes. A reader does not look for such links, and it prints no hole for them. So
+`complete` can be true next to them, and no theorem speaks of them: `Honest` in `Cli/Claims.lean` holds only if `T` leaves them out. An answer that needs one says
+it (`lacks_also`). -/
+
 /-- What a value does that leaves the code. One goroutine sends it, and another one acts on it. Which one, no type says. -/
 def data : Rule := ⟨"data", "the code hands it on as data, through a queue, a log, a database or HTTP", .unless, "a [[link]] in mitos.toml adds such a way"⟩
 def noTrace : Rule := ⟨"no-trace", "Lean takes it by itself, as an instance or a `simp` theorem, in a way that leaves no trace", .unless, ""⟩
