@@ -105,21 +105,10 @@ export function implementations(p: Program): void {
   };
   /** Whether both come from one class, and `other` does not extend `own`. */
   const isBeside = (other: ts.Type, own: ts.Type): boolean => !above(other).has(own.symbol) && [...above(own)].some((c) => above(other).has(c));
-  /** Two classes that have nothing to do with each other but the names of their members. A value of the one that lands where the other is
-   * asked for is found there, by `flow.ts`. */
-  const isApart = (h: Held, s: Seen): boolean => {
-    if (!("shape" in h.in) || !ts.isClassLike(s.shape.node)) return false;
-    // A value of it went where no type follows it, so it can be anywhere that it fits.
-    const { type } = h.in.shape;
-    if (type.symbol && p.isHidden(type.symbol, type)) return false;
-    const own = above(s.shape.made ?? s.shape.type);
-    const all = [h.in.shape.made ?? h.in.shape.type, ...(h.in.node.heritageClauses ?? []).flatMap((c) => (c.token === ts.SyntaxKind.ImplementsKeyword ? c.types.map((t) => checker.getTypeAtLocation(t)) : []))];
-    return !all.some((t) => [...above(t)].some((c) => own.has(c)));
-  };
   for (const [name, all] of held) {
     for (const s of seen.get(name) ?? []) {
       for (const h of all) {
-        if (h.in.node === s.shape.node || isApart(h, s) || !fits(checker, h, s, name)) continue;
+        if (h.in.node === s.shape.node || !fits(checker, h, s, name)) continue;
         // The code of `Own.get` is not that of `Base.get`, which it replaces, and not that of another class below `Base`. But to the type
         // checker a `Base` can stand where an `Own` is asked for, so who calls `get` of an `Own` can run each of them. A field with
         // `declare` replaces nothing.
