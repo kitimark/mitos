@@ -1,0 +1,16 @@
+== a.go
+package main
+
+type T struct {
+	target int // target
+}
+
+type U struct{ target int }
+
+func start(u U) int { return u.target }
+
+func main() { start(U{T{}.target}) }
+== case
+form: two structs with a field of one name
+true: no
+target: T.target
