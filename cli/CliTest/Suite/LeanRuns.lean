@@ -73,5 +73,8 @@ def leanRuns : Suite where
     p.case "the relation says that no term names it" do
       let j ← p.answer 0 ["ask", "here", "--to", "there"]
       expectEq "rel" (← (← items j "way").mapM (text · "rel")) ["runs"]
+      -- No term has it, so the answer must not say so.
+      let r ← p.run ["ask", "here", "--to", "there"]
+      r.whole; r.says ["yes, in 1 step", "wrong: none, the compiled files or the source have it"]
 
 end CliTest.Suite
