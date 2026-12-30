@@ -47,14 +47,14 @@ def grpc : Suite where
       expectEq "no step is there twice" hops.length hops.eraseDups.length
       expectEq "only the client sends" senders.eraseDups ["contracts/gen/statusv1.statusClient.Check"]
       let r ← p.run args; r.code? 0
-      r.says ["COMPLETE", "operation mitos.status.v1.Status/Check", "=> status/internal/handler.Status.Check  status/internal/handler/status.go:13"]
+      r.says ["missing: none", "operation mitos.status.v1.Status/Check", "=> status/internal/handler.Status.Check  status/internal/handler/status.go:13"]
     p.case "backward" do
       let j ← p.answer 0 ["ask", "Status/Check", "--back", "--use", "grpc"]
       step j "checkout/cmd/checkout.ready" "checkout/cmd/checkout/main.go:26"; reaches j "code:checkout/cmd/checkout.main"
     p.case "whether one leads to the other" do
       let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", "grpc"]; r.code? 0
-      r.says ["YES: code checkout/cmd/checkout.main leads to operation mitos.status.v1.Status/Check in ", "checkout/cmd/checkout/main.go:26\n      "]
-      let r ← p.run ["ask", "Status/Check", "--to", "checkout.main", "--use", "grpc"]; r.code? 0; r.says ["NO, given Go's type checker", "to code checkout/cmd/checkout.main, however far.\nThis is about calls. ", "A [[link]] in mitos.toml adds it."]
+      r.says ["Does code checkout/cmd/checkout.main lead to operation mitos.status.v1.Status/Check? yes, in ", "checkout/cmd/checkout/main.go:26\n      "]
+      let r ← p.run ["ask", "Status/Check", "--to", "checkout.main", "--use", "grpc"]; r.code? 0; r.says ["lead to code checkout/cmd/checkout.main? no, unless the code hands it on as data, through a queue, a log, a database or HTTP\n", "next: a [[link]] in mitos.toml adds such a way", "basis: Go's type checker"]
     -- A function that sends and is kept, asked from the code that calls it and from the operation.
     let kept (name code : String) (act : CheckM Unit) : CheckM Unit := p.case name do
       p.write "checkout/cmd/checkout/kept.go" ("package main\nimport (\n\t\"context\"\n\t\"example.test/contracts/gen/statusv1\"\n\t\"google.golang.org/grpc\"\n)\n" ++
@@ -145,8 +145,8 @@ func (proxy) Open() { grpc.NewServer(" ++ option ++ ") }\n" ++ code
       let j ← p.answer 0 args
       reaches j s!"operation:{own}"; reaches j "operation:p.Proxy/Open"
       expectEq "only one is apart" (← (← items (← key j "apart") "names").mapM (text · "name")) ["p.Proxy/Open"]
-      (← p.run args).says ["COMPLETE", "1 operation of these only through an interceptor of gRPC", "operation p.Proxy/Open"]
-      (← p.run ["ask", "p.Proxy/Open", "--to", target, "--use", "grpc"]).says ["YES: ", "This way goes through an interceptor of gRPC"]
+      (← p.run args).says ["missing: none", "1 operation of these only through an interceptor of gRPC", "operation p.Proxy/Open"]
+      (← p.run ["ask", "p.Proxy/Open", "--to", target, "--use", "grpc"]).says ["? yes, in ", "This way goes through an interceptor of gRPC"]
       (← p.run ["ask", own, "--to", target, "--use", "grpc"]).silent "This way goes through"
     only "an operation that an interceptor leads to" "handler.Status.Check" "mitos.status.v1.Status/Check" (proxy "grpc.UnaryInterceptor(logs)" unary) "status/cmd/north"
     p.case "an interceptor in a program that does not have the handler" do
@@ -180,7 +180,7 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let args := ["ask", "checkout.serves.Check", "--back", "--use", "grpc"]
       let j ← p.answer 0 args; reaches j "operation:p.Proxy/Open"
       expectEq "nothing is apart" (← key j "apart").compress "null"
-      (← p.run args).silent "interceptor"
+      (← p.run args).silent "operation of these only"
     -- A mock in a package that only tests import. It gets a function out of an `any`, and so it leads to `write`.
     let mock (name : String) (is : Bool) (more : List (String × String)) : CheckM Unit := p.case name do
       p.write "checkout/mocked/mocked.go" ("package mocked\ntype Client interface{ Close() error; On(func() error) }\nfunc List(c Client) { _ = c.Close() }\n" ++
@@ -195,7 +195,7 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let words := "This way goes through code that nothing but a test of this repository imports"
       for (a, b) in [("mocked.List", "mocked.write"), ("mocked.Runs", "mocked.watched")] do
         let r ← p.run ["ask", a, "--to", b, "--use", "grpc"]; r.code? 0
-        if is then r.says ["YES", words] else r.says ["YES"]; r.silent words
+        if is then r.says ["? yes", words] else r.says ["? yes"]; r.silent words
     let uses (package : String) := s!"package {package}\nimport _ \"example.test/checkout/mocks\"\n"
     mock "a mock that only a test imports" true []
     mock "one that a helper of tests imports" true [("checkout/help/help.go", uses "help"), ("checkout/mocked/more_test.go", "package mocked_test\nimport _ \"example.test/checkout/help\"\n")]
@@ -211,15 +211,15 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       p.write "lib/driver/driver.go" "package driver\ntype Driver struct{}\nfunc (Driver) Close() { opened() }\nfunc opened() {}\n"
       p.write "lib/lib_test.go" "package lib_test\nimport _ \"example.test/lib/driver\"\n"
       let r ← p.run ["ask", "lib.List", "--to", "driver.opened", "--use", "grpc"]; r.code? 0
-      r.says ["YES"]; r.silent "This way goes through"
+      r.says ["? yes"]; r.silent "This way goes through"
     p.case "names" do
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
       r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]
       let r ← p.run ["ask", "nope", "--use", "grpc"]; r.code? 1 "no such name"; r.says ["nothing is named nope"]
     p.case "an operation with a dot" do
       for n in ["mitos.status.v1.Status.Check", "v1.Status.Check", "operation:Status.Check"] do
-        let r ← p.run ["ask", n, "--back", "--use", "grpc"]; r.code? 0 n; r.says ["operation mitos.status.v1.Status/Check is reached by"]
-      let r ← p.run ["ask", "checkout.main", "--to", "v1.Status.Check", "--use", "grpc"]; r.code? 0; r.says ["YES", "leads to operation mitos.status.v1.Status/Check"]
+        let r ← p.run ["ask", n, "--back", "--use", "grpc"]; r.code? 0 n; r.says ["operation mitos.status.v1.Status/Check, what reaches it: "]
+      let r ← p.run ["ask", "checkout.main", "--to", "v1.Status.Check", "--use", "grpc"]; r.code? 0; r.says ["lead to operation mitos.status.v1.Status/Check? yes"]
       -- A method has this name too, so nobody can say which one is meant.
       let r ← p.run ["ask", "Status.Check", "--use", "grpc"]; r.code? 1 "two things"
       r.says ["2 things are named Status.Check. Which one?", "code:status/internal/handler.Status.Check", "operation:mitos.status.v1.Status/Check"]
@@ -231,6 +231,6 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let r ← p.run ["ask", "main"]; r.code? 1 "none"; r.says ["nothing says how this project is wired"]
       let r ← p.run ["ask", "main", "--use", "soap"]; r.code? 1 "an unknown one"; r.says ["Mitos has `grpc` for Go, TypeScript, JavaScript (with or without gRPC) and `lean` for Lean"]
       for u in ["go", "typescript", "JavaScript"] do
-        let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", u]; r.code? 0 u; r.says ["YES"]
+        let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", u]; r.code? 0 u; r.says ["? yes"]
 
 end CliTest.Suite

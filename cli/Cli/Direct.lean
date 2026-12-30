@@ -24,10 +24,6 @@ first one says how many the second one has more, so nothing is left out in silen
 namespace Cli
 open Mitos
 
-/-- This relation joins things with one signature: a method with that of an interface, and a function with the field or
-the parameter that it is put into. -/
-private def oneSignature := "can-be"
-
 structure Direct where
   start : State
   back : Bool
@@ -46,17 +42,16 @@ structure Direct where
   hops : List Hop
   /-- Users that no file has, such as an operation. They count in every folder. -/
   anywhere : List Hop
-  doubts : List String
+  /-- Where a use can be missing. -/
+  holes : List Hole
   /-- Files that open the answer. -/
   blind : List String
   given : List String
   /-- What a reader says of the start, if the answer is complete. -/
   note : Option String := none
-
-/-- The word that a source has to write to use this. For a parameter, `pkg.Run(f)`, it is the function. -/
-def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
-
-#guard word "a/b.T.Get" == "Get" && word "a/b.Run(f)" == "Run"
+  /-- How sure each link is, if it is known which of them the code writes, and how sure it is that a use of a thing is one of the start. -/
+  grades : (Link → Bool) → Std.HashMap Link Book.Grade := fun _ => ∅
+  member : State → Book.Grade := fun _ => .written
 
 /-- How the files of each reader end. -/
 private def sources : List (String × List String) :=
@@ -201,14 +196,23 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let places := group.states.foldl (init := (∅ : Std.HashMap String Place)) fun m s => (next (w.same homes start back) s).foldl (fun m (l, _) => m.insert l.dst l.place) m
   let near := unique ((first.states.flatMap (next below) ++ a.states.flatMap (next above)).map (·.2) |>.filter (homes.unknown ·.name))
   let missing := first.holes ++ a.directHoles q region
+  let links := group.states.flatMap fun s => ((w.graph.next (w.same homes start back) s) ++ w.graph.next q s).map (·.1)
+  let grades := w.grades start links
+  let likely (l : Link) := grades.getD l .wide != .wide
+  -- Without one of many that fit. A link that only fits is never written, so what is not here and not the start is wide.
+  let close ← ask (first.strong likely) below starts
+  let close ← ask (a.strong likely) above close.states
+  let (own, fits) := (Std.HashSet.ofList (starts.map shownState), Std.HashSet.ofList (close.states.map shownState))
   let (anywhere, hops) := all.partition fun h => scope.at_ != "" && homes.unknown h.after.name
   return { start, back, signature, scope, hops, anywhere
            same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
            through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
            siblings := others all (w.listed start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
-           doubts := unique (missing.map (·.why)), blind := unique (missing.filterMap (·.src.name?))
-           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty }
+           holes := missing, blind := unique (missing.filterMap (·.src.name?))
+           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty
+           grades := fun writes => w.grades start links writes
+           member := fun s => if own.contains s then .written else if fits.contains s then .fits else .wide }
 
 def Wired.direct (w : Wired) (root : String) (start : State) (back signature : Bool) (scope : Scope) : IO Direct := do
   let mut texts := #[]

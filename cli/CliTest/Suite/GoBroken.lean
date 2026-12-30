@@ -465,12 +465,12 @@ def checkUnloaded (reader : FilePath) (p : Project) (cases : List Unloaded) : Ch
         let (first, last) := if rel == "serves" then (b, a) else (a, b)
         for args in [[first], [last, "--back"]] do
           let r ← p.run (["ask", "--use", "grpc"] ++ args)
-          expect s!"{args} is not complete without {l}" (r.code != 0 && !has r.out "COMPLETE") r.show
+          expect s!"{args} is not complete without {l}" (!has r.out "missing: none") r.show
       allUnder whole broken k.deleted
       understood broken
       for args in k.opened do
         let r ← p.run (["ask", "--use", "grpc"] ++ args)
-        expect s!"{args} is open" (r.code != 0 && has r.out "OPEN") r.show
+        expect s!"{args} is open" (has r.out "missing: can be") r.show
       for args in k.closed do (← p.run (["ask", "--use", "grpc"] ++ args)).code? 0 s!"{args} is complete"
 
 /-- Without its go.sum, a module is read with the versions of its go.mod from the cache of Go. This is the module that the reader itself needs. -/
@@ -496,7 +496,7 @@ def cached (c : Context) (reader : FilePath) : CheckM Unit := do
     p.write "old/go.mod" s!"module example.test/old\n{go}\nrequire {need}\n"
     p.write "app/go.mod" s!"module example.test/app\n{go}\nrequire golang.org/x/mod v0.1.0\nrequire example.test/old v0.0.0\nreplace example.test/old => ../old\n"
     let r ← p.run ["ask", "app.help", "--back", "--use", "grpc"]
-    expect "app.help --back is open" (r.code != 0 && has r.out "OPEN") r.show
+    expect "app.help --back is open" (has r.out "missing: can be") r.show
     (← p.run ["ask", "far.step", "--back", "--use", "grpc"]).code? 0 "far.step --back is complete"
 
 /-- A call that an extension asked for. -/
@@ -607,7 +607,7 @@ def goBroken : Suite where
           let (first, last) := if rel == "serves" then (b, a) else (a, b)
           for args in [[first], [last, "--back"]] do
             let r ← p.run (["ask", "--use", "grpc"] ++ args)
-            expect s!"{args} is not complete without {l}" (r.code != 0 && !has r.out "COMPLETE") r.show
+            expect s!"{args} is not complete without {l}" (!has r.out "missing: none") r.show
         allUnder whole broken k.deleted
         for l in well do
           expect s!"{l} is still read" (broken.links.contains l)

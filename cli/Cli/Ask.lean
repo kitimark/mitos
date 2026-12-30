@@ -2,19 +2,20 @@ module
 
 public import Cli.Apart
 public import Cli.Code
+public import Cli.Report
 
 public section
 
 /-!
-# The answer of `mitos ask`, as text and as JSON
+# The answer of `mitos ask`: what it says and how it is shown
 -/
 
 namespace Cli
 open Mitos
 
 /-- The last hop of a shortest way to each state. -/
-def Walked.into (w : Walked) : Std.HashMap State Hop :=
-  w.answer.marks.fold (init := ∅) fun m t k => (k.parent.map fun (s, l) => (⟨s, l, t⟩ : Hop)).elim m (m.insert t)
+def Seen.into (a : Seen) : Std.HashMap State Hop :=
+  a.marks.fold (init := ∅) fun m t k => (k.parent.map fun (s, l) => (⟨s, l, t⟩ : Hop)).elim m (m.insert t)
 
 /-- Reached states without the start, nearest first. -/
 def Walked.reached (w : Walked) : List State :=
@@ -32,84 +33,122 @@ private def nearest (ways : List (State × List State)) (room : Nat) : List Stat
     rest := rest.tail
   return (near.toList, rest.map (·.1))
 
-def Walked.text (w : Walked) (c : Config) (code : Code) (limit : Nat) : String :=
+/-- At most so many names have a line, and then comes a count. `--all` has no limit. -/
+def rowsShown : Nat := 25
+
+/-- The surest names come first. They leave a few lines for the others, and take what these do not need. -/
+def roomOf (fits wide : Nat) : Nat := rowsShown - min fits 5 - min wide 3
+def roomLeft (written wide : Nat) : Nat := rowsShown - min wide 3 - min written (rowsShown - 5 - min wide 3)
+
+#guard roomOf 0 0 == 25 && roomOf 100 100 + roomLeft 100 100 + 3 == 25 && roomOf 2 0 == 23 && roomLeft 4 0 == 21
+
+/-- The names of one group. `seen` is the surest walk that has them, and `ok` its links. -/
+private def Walked.lines (w : Walked) (code : Code) (seen : Seen) (ok : Link → Bool) (names : List State) (room : Nat) (all : Bool) : List String :=
   let start := w.start
-  let into := w.into
-  let main := (c.points.filter (·.main)).map (·.name)
-  let whole (s : State) : State := { s with name := code.whole s.name }
-  let (shown, rest) := w.reached.partition fun s => main.contains s.point
-  let head := if w.answer.complete then "COMPLETE" ++ givenText w.given else "OPEN: there can be more than this."
-  let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length p
-  -- A part, such as a function after `where`, is used by the one around it.
-  let rest := (unique (rest.map whole)).filter (· != start)
-  let size := s!"{start.point} {start.name} " ++ (if w.back then "is reached by " else "reaches ") ++
-    (if shown.isEmpty && rest.isEmpty then "nothing" else count (shown ++ rest)) ++ (if w.folder == "" then "." else s!" in {w.folder}.")
-  let apart := (w.apart shown).toList.map fun (why, ss) => s!"{count ss} of these only through {why}."
-  let cut (n : Nat) (xs : List String) := xs.take n ++ if xs.length > n then [s!"  … and {xs.length - n} more (--all)"] else []
-  let seen (h : Hop) := s!"{h.after.name}  {h.link.at_}"
+  let into := seen.into
+  let hops := w.hops.filter fun h => ok h.link
+  let (shown, rest) := names.partition fun s => w.main.contains s.point
+  let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
+  let at_ (h : Hop) := s!"{h.after.name}  {h.link.at_}"
   -- The ways to what is shown have most of their steps in common, so they are printed as one tree.
-  let ways := shown.map fun s => (s, (w.answer.way s).filterMap (into[·.1]?))
-  let (near, far) := if limit > 1000 then (shown, []) else nearest (ways.map fun (s, hs) => (s, hs.map (·.after))) 12
+  let ways := shown.map fun s => (s, (seen.way s).filterMap (into[·.1]?))
+  let (near, far) := if all then (shown, []) else nearest (ways.map fun (s, hs) => (s, hs.map (·.after))) (max 3 (room / 2))
   let onWay := (ways.take near.length).flatMap fun (_, hs) => hs.map (·.after)
   let nodes := Std.HashSet.ofList onWay
   let below := (unique onWay).foldl (init := (∅ : Std.HashMap State (List State))) fun m s =>
     match into[s]? with
     | some h => m.insert h.before (m.getD h.before [] ++ [s])
     | none => m
-  let next (s : State) := unique ((w.hops.filter fun h => h.before == s && !nodes.contains h.after).map seen)
+  let next (s : State) := unique ((hops.filter fun h => h.before == s && !nodes.contains h.after).map at_)
   let rec tree : Nat → String → State → List String
     | 0, _, _ => []
     | n + 1, pad, s => (below.getD s []).flatMap fun t =>
-      let line := (into[t]?).elim t.name seen
-      let after := if main.contains t.point then next t else []
-      s!"{pad}{if main.contains t.point then t.point ++ " " else ""}{line}" ::
+      let line := (into[t]?).elim t.name at_
+      let after := if w.main.contains t.point then next t else []
+      s!"{pad}{if w.main.contains t.point then t.point ++ " " else ""}{line}" ::
         after.map (s!"{pad}  => " ++ ·) ++ tree n (pad ++ "  ") t
   -- Those further away are told by the first step to them, because that is where to ask on.
   let first := (ways.drop near.length).filterMap fun (_, hs) => hs.head?
   let gates := first.foldl (init := (∅ : Std.HashMap State Nat)) fun m h => m.insert h.after (m.getD h.after 0 + 1)
   let gates := (((unique (first.map (·.after))).map fun s => (s, gates.getD s 0)).mergeSort fun a b => a.2 ≥ b.2)
-  let gates := cut 4 (gates.map fun (s, n) => s!"  {n} through {(into[s]?).elim s.name seen}")
+  let gates := cutTo 4 (gates.map fun (s, n) => s!"  {n} through {(into[s]?).elim s.name at_}")
   let further := if far.isEmpty then [] else s!"Further away, not shown (--all): {count far}. The first steps to them:" :: gates
+  let tree := tree (nodes.size + 1) "  " start
   let rest := rest.filter (!nodes.contains ·)
   -- Who uses a field of a structure uses the structure.
-  let first := w.hops.foldl (init := (∅ : Std.HashMap State Hop)) fun m h =>
+  let whole (s : State) : State := { s with name := code.whole s.name }
+  let first := hops.foldl (init := (∅ : Std.HashMap State Hop)) fun m h =>
     let to := whole h.after
     if (h.before == start || whole h.before == start) && !m.contains to then m.insert to h else m
   let (direct, through) := rest.partition first.contains
-  let kinds := unique (rest.map (·.point))
-  let stuck := if w.stuck.isEmpty then [] else
-    s!"DEAD END, nothing here {if w.back then "leads to" else "follows"}:" :: cut limit (w.stuck.map fun s => s!"  ! {s.point} {s.name}")
+  let kinds := unique (names.map (·.point))
   let kind (s : State) := if kinds.length > 1 then s.point ++ " " else ""
-  let all := limit > 1000
-  let list := if shown.isEmpty || w.back || all then
-      let left := if all then limit else if direct.length ≥ limit then 0 else max 3 (5 - direct.length)
-      -- Each direct use is there. After the first ones it is its name and its line. If there are many, a line of code is only
-      -- worth its place if the use is in it.
-      let line (h : Hop) := let p := code.place start.name h.after.name h.link.place
-        if direct.length > limit && !all && code.spans.contains h.after.name && !(code.line p).any (hasWord (lastPart start.name)) then p.text
-        else code.use start.name h.after.name h.link.place
-      ((direct.take limit).map fun s => s!"  {kind s}{s.name}  " ++ (first[s]?).elim "" line) ++
-      cut 100 (perFile ((direct.drop limit).map fun s => (kind s ++ s.name, (first[s]?).elim ⟨"", 0⟩ fun h => code.place start.name h.after.name h.link.place))) ++
-      if through.isEmpty then [] else if left == 0 then [s!"Through them, {through.length} more (--all)."] else
-        s!"Through them, {through.length} more:" :: cut left (through.map fun s => s!"  {kind s}{(into[s]?).elim s.name seen}")
-    else []
+  let line (s : State) (h : Hop) :=
+    let p := code.place start.name h.after.name h.link.place
+    s!"  {kind s}{s.name}  {p.text}" ++ (code.line p).elim "" ("   " ++ short · 100)
+  let left := if all then rest.length else max 3 (room - tree.length)
+  let more := through.take (left - direct.length)
+  let hidden := rest.length - (direct.take left).length - more.length
+  tree ++ further ++ (direct.take left).map (fun s => (first[s]?).elim s!"  {kind s}{s.name}" (line s)) ++
+    (if more.isEmpty then [] else (if direct.isEmpty then [] else ["  Through them:"]) ++ more.map fun s => s!"  {kind s}{(into[s]?).elim s.name at_}") ++
+    if hidden == 0 then [] else [s!"  … and {hidden} more{if more.isEmpty && direct.length ≤ left then " through them" else ""} (--all)"]
+
+/-- The names that are listed, each with how sure it is. A part, such as a function after `where`, is used by the one around it. -/
+def Walked.graded (w : Walked) (code : Code) : List (State × Book.Grade) :=
+  let whole (s : State) : State := if w.main.contains s.point then s else { s with name := code.whole s.name }
+  let own := (w.reached.map fun s => (whole s, (w.best s).1)).filter (·.1 != w.start)
+  let best := own.foldl (init := (∅ : Std.HashMap State Book.Grade)) fun m (s, g) => m.insert s (match m[s]? with | some h => if g.rank < h.rank then g else h | none => g)
+  (unique (own.map (·.1))).map fun s => (s, best.getD s .wide)
+
+def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report :=
+  let start := w.start
+  let graded := w.graded code
+  let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
+  let of (g : Book.Grade) := (graded.filter (·.2 == g)).map (·.1)
+  let (sure, likely, wide) := (of .written, of .fits, of .wide)
+  let main := w.main
+  -- What is shown comes first in the count.
+  let (shown, rest) := (graded.map (·.1)).partition fun s => main.contains s.point
+  let place := (code.spans[start.name]?).elim "" fun s => s!" ({s.file}:{((code.head start.name 1).headD "").splitOn ":" |>.getLastD ""})"
+  let asks : Book.Asks := if w.back then .reachedFrom else .reaches
+  let head := s!"{start.point} {start.name}{place}, {asks.text}{if w.folder == "" then "" else s!" in {w.folder}"}: " ++
+    if graded.isEmpty then "nothing" else count (shown ++ rest)
+  let part (g : Book.Grade) (seen : Option Seen) (names : List State) (room : Nat) : List Graded :=
+    if names.isEmpty then [] else [{ grade := g, names := names.map (·.name), lines := w.lines code (seen.getD w.answer) (fun l => (w.grade l).rank ≤ g.rank) names room all }]
+  -- Of many that fit few are meant, so they have a count, where they come from and three names.
+  let (apart, crowd) := match w.apart wide with
+    | some (why, ss) => (some (why, ss), wide.filter (!(Std.HashSet.ofList ss).contains ·))
+    | none => (none, wide)
+  let hubs := counted ((w.hops.filter fun h => w.grade h.link == .wide && h.link.rel == oneSignature).map (·.link.src))
+  let few (names : List State) := if all then w.lines code w.answer (fun _ => true) names names.length true else
+    cutTo 3 ((names.partition fun s => main.contains s.point) |> fun (a, b) => (a ++ b).map fun s => s!"  {s.point} {s.name}")
+  let crowd := if crowd.isEmpty then [] else
+    let from_ := ", ".intercalate ((hubs.take 3).map fun (n, k) => s!"{n} ({k})")
+    [({ grade := .wide, names := crowd.map (·.name), lines := few crowd, through := s!"{count crowd} of these only through one of many that fit: {from_}" } : Graded)]
+  let apart := match apart with
+    | none => []
+    | some (why, ss) => [({ grade := .wide, through := s!"{count ss} of these only through {why}", names := ss.map (·.name), lines := few ss } : Graded)]
+  let stuck := if w.stuck.isEmpty then [] else
+    s!"DEAD END, nothing here {if w.back then "leads to" else "follows"}:" :: cutTo (if all then 100000 else 10) (w.stuck.map fun s => s!"  ! {s.point} {s.name}")
   let text := match code.text with
     | none => []
     | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
-    | some ps => s!"Found as text in files that open the answer. This is not proved:" ::
-        cut (min limit 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
-  "\n".intercalate <| head :: w.note.toList ++ cut limit ((if all then w.doubts else alike w.doubts).map ("  ? " ++ ·)) ++ code.head start.name ++ size :: apart ++ stuck ++
-    tree (nodes.size + 1) "  " start ++ further ++ list ++ text
+    | some ps => s!"Found as text in files that open the answer:" :: cutTo (if all then 100000 else 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
+  let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length }
+  { asks, head, lacks := some (lacks w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
+    weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
+    groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
+    more := stuck ++ text, basis := Book.basis w.given c.notFollowed.isSome }
 
-def Walked.json (w : Walked) : Lean.Json :=
-  let s (s : State) : Lean.Json := .mkObj [("kind", s.point), ("name", s.name)]
+def Walked.json (w : Walked) (r : Report) : Lean.Json :=
+  let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  .mkObj [("complete", w.answer.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
+  .mkObj (r.json ++ ([("complete", w.answer.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
     ("start", s w.start), ("back", w.back),
     ("apart", match w.apart (w.reached.filter (w.main.contains ·.point)) with
       | none => .null
-      | some (why, ss) => .mkObj [("through", why), ("names", .arr (ss.map s).toArray)]), ("dead_ends", .arr (w.stuck.map s).toArray),
-    ("reached", .arr (w.reached.map s).toArray),
-    ("hops", .arr (w.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_)]).toArray)]
+      | some (why, ss) => .mkObj [("through", why), ("names", .arr (ss.map (s ·)).toArray)]), ("dead_ends", .arr (w.stuck.map (s ·)).toArray),
+    ("reached", .arr (w.reached.map fun x => s x [("grade", (w.best x).1.word)]).toArray),
+    ("hops", .arr (w.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_), ("grade", (w.grade h.link).word)]).toArray)] : List (String × Lean.Json)))
 
 end Cli

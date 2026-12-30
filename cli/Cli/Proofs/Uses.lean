@@ -139,9 +139,37 @@ theorem Wired.listed_all {w : Wired} {start : State} {starts : List State} {step
   obtain ⟨v, hv, h1, h2⟩ := oneLine_all hu
   exact .inr ⟨v, List.mem_mergeSort.2 hv, by rw [hn] at h1; exact h1, h2.trans hat⟩
 
-/-- **A `COMPLETE` answer of `mitos uses` lacks no use.** `W u` is what is true in the unit `u`, `real` who is really in each group, and `file n` the file
-that `n` is really written in. If the parts that read one of these relations tell the truth, and the readers tell the truth about places, then each true
-use from the folder is in the answer. -/
+/-- **Each true use from the folder is in the answer, or a hole that the answer names hides a true link that nobody found.** `W u` is what is true in the
+unit `u`, `real` who is really in each group, and `file n` the file that `n` is really written in. The readers have to tell the truth, also about places. -/
+theorem Wired.direct_or {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
+    (h : w.directOf homes texts start back signature scope = some d)
+    {W : String → World} {real : Groups} {file : Name → Path}
+    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
+    (ht : ∀ p ∈ w.graph.ledger.parts, p.True real (W p.unit))
+    {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l) s)
+    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.path <+: file t.name) :
+    Shown w homes start back scope d s t l ∨
+      ∃ o ∈ d.holes, ∃ x, (∃ u ∈ w.graph.ledger.units, W u x) ∧ x ∉ w.graph.ledger.links ∧ o.covers w.graph.ledger.inGroup x = true := by
+  simp only [Wired.directOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+  obtain ⟨_, -, _, -, a₀, -, a, -, _, -, _, -, _, -, h⟩ := h
+  subst h
+  obtain ⟨m, hm, hr⟩ := hr
+  have hs := Answer.steps_after_or (w.step homes start back) (homes.region scope) a₀ a (W := W) (real := real) (In := fun n => scope.path <+: file n)
+    hg (Homes.region_wide hp hf) (fun p hp => by
+    rcases List.mem_cons.1 (List.mem_filter.1 hp).1 with he | h
+    · have := (List.mem_filter.1 hp).2
+      simp [he, unreadPart] at this
+    · exact ht p h) hm hr hl hT hn
+  rcases hs with hs | ⟨o, ho, x, hx, hk, hc⟩
+  · refine .inl ?_
+    rcases w.listed_all (start := start) (starts := w.starts start) hs with ho | ⟨v, hv, h1, h2⟩
+    · exact .own ho
+    refine .row v ?_ h1 h2
+    simp only [List.mem_append]
+    exact (List.mem_partition.1 hv).symm
+  · exact .inr ⟨o, ho, x, hx, by simpa [Graph.more, Ledger.links, unreadPart_links] using hk, hc⟩
+
+/-- **An answer of `mitos uses` without a hole lacks no use.** -/
 theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
     (h : w.directOf homes texts start back signature scope = some d) (hc : d.complete = true)
     {W : String → World} {real : Groups} {file : Name → Path}
@@ -149,23 +177,8 @@ theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Op
     (ht : ∀ p ∈ w.graph.ledger.parts, p.True real (W p.unit))
     {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l) s)
     (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.path <+: file t.name) :
-    Shown w homes start back scope d s t l := by
-  simp only [Wired.directOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-  obtain ⟨_, -, _, -, a₀, -, a, -, _, -, h⟩ := h
-  subst h
-  have hc := unique_nil (List.isEmpty_iff.1 hc)
-  obtain ⟨m, hm, hr⟩ := hr
-  have hs := a₀.steps_after (w.step homes start back) (homes.region scope) a (W := W) (real := real) (In := fun n => scope.path <+: file n)
-    (by simpa using hc) hg (Homes.region_wide hp hf) (fun p hp => by
-    rcases List.mem_cons.1 (List.mem_filter.1 hp).1 with he | h
-    · have := (List.mem_filter.1 hp).2
-      simp [he, unreadPart] at this
-    · exact ht p h) hm hr hl hT hn
-  rcases w.listed_all (start := start) (starts := w.starts start) hs with ho | ⟨v, hv, h1, h2⟩
-  · exact .own ho
-  refine .row v ?_ h1 h2
-  simp only [List.mem_append]
-  exact (List.mem_partition.1 hv).symm
+    Shown w homes start back scope d s t l :=
+  (w.direct_or h hg hp hf ht hr hl hT hn).resolve_right (by simp [List.isEmpty_iff.1 hc])
 
 /-- info: 'Cli.Wired.direct_all' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Wired.direct_all
