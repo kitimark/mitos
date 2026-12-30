@@ -1,0 +1,18 @@
+== a.ts
+function target() { console.log("HIT") }
+function a() { for (let i = 0; i < 1; i++) b() }
+function b() { let n = 0; while (n++ < 1) c() }
+function c() { do d(); while (false) }
+function d() { switch (1 as number) { case 1: e(); break; default: } }
+function e() { switch (2 as number) { case 1: break; default: f() } }
+function f() { try { g(); throw 1 } catch {} }
+function g() { try { throw 1 } catch (x) { h() } }
+function h() { try { } finally { i() } }
+function i() { out: for (;;) { j(); break out } }
+function j() { for (const k in { a: 1 }) { if (k !== "a") continue; else l() } }
+function l() { debugger; ; { target() } }
+function start() { a() }
+start()
+== case
+form: each statement that can hold a call, one after the other
+true: yes

@@ -1,0 +1,21 @@
+== a.ts
+function target() { console.log("HIT") }
+class I0 { *[Symbol.iterator]() { f1(); yield 1 } }
+function f0() { for (const _ of new I0()); }
+class I1 { *[Symbol.iterator]() { f2(); yield 1 } }
+function f1() { [...new I1()] }
+class I2 { *[Symbol.iterator]() { f3(); yield 1 } }
+function f2() { Math.max(...new I2()) }
+class I3 { *[Symbol.iterator]() { f4(); yield 1 } }
+function f3() { (function* () { yield* new I3() })().next() }
+class I4 { *[Symbol.iterator]() { f5(); yield 1 } }
+function f4() { const [a] = new I4() }
+class I5 { *[Symbol.iterator]() { f6(); yield 1 } }
+function f5() { (([a]: Iterable<number>) => a)(new I5()) }
+class I6 { *[Symbol.iterator]() { target(); yield 1 } }
+function f6() { let a; [a] = new I6() }
+function start() { f0() }
+start()
+== case
+form: each place that goes through an iterator, one after the other
+true: yes

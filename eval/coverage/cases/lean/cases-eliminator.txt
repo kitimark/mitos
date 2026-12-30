@@ -1,0 +1,9 @@
+== A.lean
+@[cases_eliminator] theorem target {motive : Nat → Prop} (n : Nat) (zero : motive 0) (succ : ∀ m, motive (m + 1)) : motive n :=
+  match n with
+  | 0 => zero
+  | m + 1 => succ m
+theorem start (n : Nat) : 0 ≤ n := by cases n <;> exact Nat.zero_le _
+== case
+form: the rule for the tactic cases that an attribute sets
+true: yes

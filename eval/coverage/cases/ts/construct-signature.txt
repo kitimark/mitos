@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { constructor() { target() } }
+interface N { new (): object }
+function g(k: N) { new k() }
+function start() { g(K) }
+start()
+== case
+form: an interface that can be made with new
+true: yes

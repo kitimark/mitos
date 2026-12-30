@@ -1,0 +1,22 @@
+== a.go
+package main
+func a() { for i := 0; i < 1; i++ { b() } }
+func b() { switch { case true: c() } }
+func c() { switch 2 { case 1: default: d() } }
+func d() { switch 1 { case 1: fallthrough; case 2: e() } }
+func e() { out: for { f(); break out } }
+func f() { select { default: g() } }
+func g() { if false { } else if x := 1; x > 0 { h() } }
+func h() { goto end; end: i() }
+func i() { { j() } }
+func j() { for n := range 2 { if n == 0 { continue }; k() } }
+func k() { for range l() { } }
+func l() []int { var x = m(); return []int{x} }
+func m() int { x := 0; x += n(); return x }
+func n() int { ; target(); return 1 }
+func start() { a() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: each statement that can hold a call, one after the other
+true: yes

@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { (<() => void>target)() }
+start()
+== case
+form: a function in an assertion with <>
+true: yes
+compile: yes
