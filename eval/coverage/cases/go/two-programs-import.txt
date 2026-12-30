@@ -1,0 +1,50 @@
+== lib/lib.go
+package lib
+
+type H interface{ Run() }
+
+var all []H
+
+func Add(h H) { all = append(all, h) }
+
+func Go() {
+	for _, h := range all {
+		h.Run()
+	}
+}
+== plug/plug.go
+package plug
+
+import "a/lib"
+
+type b struct{}
+
+func (b) Run() { target() }
+
+func target() { println("HIT") }
+
+func init() { lib.Add(b{}) }
+== more/more.go
+package more
+
+import _ "a/plug"
+== q/main.go
+package main
+
+import "a/lib"
+
+func main() { lib.Go() }
+== main.go
+package main
+
+import (
+	"a/lib"
+	_ "a/more"
+)
+
+func main() { lib.Go() }
+== case
+form: a list in a shared package, and what a package adds that is imported only through another one
+true: yes
+start: a.main
+issue: #1963
