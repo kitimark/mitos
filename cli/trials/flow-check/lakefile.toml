@@ -1,0 +1,17 @@
+# A trial. It is a package of its own, so the program does not carry it.
+name = "flow-check"
+defaultTargets = ["flow", "Examples"]
+
+[[require]]
+name = "mitos-cli"
+path = "../.."
+
+[[lean_lib]]
+name = "Flow"
+
+[[lean_lib]]
+name = "Examples"
+
+[[lean_exe]]
+name = "flow"
+root = "Main"

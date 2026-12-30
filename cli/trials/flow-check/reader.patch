@@ -1,0 +1,380 @@
+diff --git a/dump.go b/dump.go
+new file mode 100644
+index 0000000..653e18f
+--- /dev/null
++++ b/dump.go
+@@ -0,0 +1,133 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"go/types"
++	"os"
++	"slices"
++	"strings"
++)
++
++// dump prints the raw facts and the solution, for the checker in Lean. Off unless MITOS_FACTS names a folder.
++func (v *values) dump() {
++	dir := os.Getenv("MITOS_FACTS")
++	if dir == "" {
++		return
++	}
++	f, err := os.Create(dir + "/" + strings.NewReplacer("/", "_", " ", "_").Replace(v.r.unit) + ".facts")
++	if err != nil {
++		panic(err)
++	}
++	defer f.Close()
++	w := bufio.NewWriter(f)
++	defer w.Flush()
++	ids, all := map[*spot]int{}, []*spot{}
++	id := func(s *spot) int {
++		if _, ok := ids[s]; !ok {
++			ids[s] = len(all)
++			all = append(all, s)
++		}
++		return ids[s]
++	}
++	var out strings.Builder
++	for e := range v.raw {
++		fmt.Fprintf(&out, "C %d %d\n", id(e[0]), id(e[1]))
++	}
++	for _, m := range []map[*types.Func]*spot{v.funcs, v.exprs} {
++		for _, s := range m {
++			id(s)
++		}
++	}
++	for _, s := range v.vars {
++		id(s)
++	}
++	for _, s := range v.lits {
++		id(s)
++	}
++	for _, s := range v.callees {
++		id(s)
++	}
++	slot := func(s *spot) string {
++		if s == nil {
++			return "-"
++		}
++		return fmt.Sprint(id(s))
++	}
++	list := func(as, rs []*spot) string {
++		var ws []string
++		for _, a := range as {
++			ws = append(ws, slot(a))
++		}
++		ws = append(ws, "|")
++		for _, r := range rs {
++			ws = append(ws, slot(r))
++		}
++		return strings.Join(ws, " ")
++	}
++	typed := func(s *spot, t types.Type) string {
++		if holder(t) {
++			return slot(s) + "*"
++		}
++		return slot(s)
++	}
++	for i := 0; i < len(all); i++ { // it grows
++		s := all[i]
++		for f := range s.has {
++			id(f)
++		}
++		for _, c := range s.calls {
++			fmt.Fprintf(&out, "K %d %s\n", id(s), list(c.args, c.results))
++		}
++		if s.has[s] {
++			fmt.Fprintf(&out, "H %d %d\n", i, i)
++			if s.unknown != "" {
++				fmt.Fprintf(&out, "U %d\n", i)
++			}
++			if s.sig != nil {
++				var ws []string
++				if s.expr {
++					if r := s.sig.Recv(); r != nil && v.holds(r.Type()) {
++						ws = append(ws, typed(v.variable(r), r.Type()))
++					} else {
++						ws = append(ws, "-")
++					}
++				}
++				for p := range s.sig.Params().Len() {
++					if t := s.sig.Params().At(p).Type(); v.holds(t) {
++						ws = append(ws, typed(v.param(s, p), t))
++					} else {
++						ws = append(ws, "-")
++					}
++				}
++				ws = append(ws, "|")
++				for p := range s.sig.Results().Variables() {
++					if v.holds(p.Type()) {
++						ws = append(ws, typed(v.variable(p), p.Type()))
++					} else {
++						ws = append(ws, "-")
++					}
++				}
++				fmt.Fprintf(&out, "F %d %s\n", i, strings.Join(ws, " "))
++			}
++		}
++	}
++	fmt.Fprintf(w, "N %d\n", len(all))
++	for i, s := range all {
++		fmt.Fprintf(w, "L %d %s\n", i, s.name+s.unknown)
++		var has []int
++		for f := range s.has {
++			has = append(has, id(f))
++		}
++		slices.Sort(has)
++		if len(has) > 0 {
++			fmt.Fprintf(w, "S %d", i)
++			for _, h := range has {
++				fmt.Fprintf(w, " %d", h)
++			}
++			fmt.Fprintln(w)
++		}
++	}
++	w.WriteString(out.String())
++	fmt.Fprintf(os.Stderr, "facts of %s: %d raw copies, %d copies in all, %d made while solving outside of a call\n", v.r.unit, len(v.raw), len(v.edges), v.late)
++}
+diff --git a/dumpserves.go b/dumpserves.go
+new file mode 100644
+index 0000000..78876e3
+--- /dev/null
++++ b/dumpserves.go
+@@ -0,0 +1,136 @@
++package main
++
++import (
++	"fmt"
++	"go/ast"
++	"go/types"
++	"os"
++	"slices"
++	"strings"
++
++	"golang.org/x/tools/go/packages"
++)
++
++// dumpServes prints registrations in the same form: a place is a parameter, a "function" is the type of a value, and a
++// "call" is a RegisterService with its description. A call of a named function copies each argument into its parameter.
++func (r *reader) dumpServes(all map[types.Object]*service) {
++	dir := os.Getenv("MITOS_FACTS")
++	if dir == "" {
++		return
++	}
++	ids, names := map[any]int{}, []string{}
++	id := func(k any, name string) int {
++		if _, ok := ids[k]; !ok {
++			ids[k] = len(names)
++			names = append(names, name)
++		}
++		return ids[k]
++	}
++	var copies [][2]int
++	var out strings.Builder
++	sites := []int{}
++	put := func(p *packages.Package, in types.Object, to int, a ast.Expr) {
++		if i, ok := ast.Unparen(a).(*ast.Ident); ok {
++			if v, ok := p.TypesInfo.Uses[i].(*types.Var); ok {
++				if f, ok := in.(*types.Func); ok {
++					for q := range f.Signature().Params().Variables() {
++						if q == v {
++							copies = append(copies, [2]int{to, id(v, r.name(f)+"("+v.Name()+")")})
++							return
++						}
++					}
++				}
++			}
++		}
++		if t := p.TypesInfo.TypeOf(a); t != nil {
++			k := types.TypeString(t, nil)
++			fmt.Fprintf(&out, "H %d %d\n", to, id("type "+k, "type "+k))
++		}
++	}
++	r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
++		ast.Inspect(node, func(x ast.Node) bool {
++			c, ok := x.(*ast.CallExpr)
++			if !ok {
++				return true
++			}
++			f := function(p.TypesInfo, c.Fun)
++			if (f == nil || f.Name() == "RegisterService") && len(c.Args) == 2 && isDesc(p.TypesInfo.TypeOf(c.Args[0])) {
++				s := all[object(p.TypesInfo, c.Args[0])]
++				if s == nil {
++					return true
++				}
++				site := id(c, "registration at "+r.at(c.Pos()))
++				put(p, owner, site, c.Args[1])
++				sites = append(sites, site)
++				fmt.Fprintf(&out, "K %d |\n", site)
++				return true
++			}
++			if f == nil || f.Signature().Variadic() || len(c.Args) != f.Signature().Params().Len() {
++				return true
++			}
++			fs := []*types.Func{f.Origin()}
++			if it, ok := receiverType(f).Underlying().(*types.Interface); ok && receiverType(f) != nil {
++				for _, h := range r.having()[types.Id(f.Pkg(), f.Name())] {
++					if m := method(h.t, h.set, it, f); m != nil {
++						fs = append(fs, m.Origin())
++					}
++				}
++			}
++			for _, f := range fs {
++				for i, a := range c.Args {
++					if v := f.Signature().Params().At(i); types.IsInterface(v.Type()) {
++						put(p, owner, id(v, r.name(f)+"("+v.Name()+")"), a)
++					}
++				}
++			}
++			return true
++		})
++	})
++	// An unproved solver.
++	n := len(names)
++	has := make([]map[int]bool, n)
++	for i := range has {
++		has[i] = map[int]bool{}
++	}
++	for _, l := range strings.Split(out.String(), "\n") {
++		var p, t int
++		if k, _ := fmt.Sscanf(l, "H %d %d", &p, &t); k == 2 {
++			has[p][t] = true
++		}
++	}
++	for news := true; news; {
++		news = false
++		for _, c := range copies {
++			for t := range has[c[1]] {
++				if !has[c[0]][t] {
++					has[c[0]][t], news = true, true
++				}
++			}
++		}
++	}
++	var w strings.Builder
++	fmt.Fprintf(&w, "N %d\n", n)
++	for i, s := range names {
++		fmt.Fprintf(&w, "L %d %s\n", i, s)
++		if len(has[i]) > 0 {
++			ts := []int{}
++			for t := range has[i] {
++				ts = append(ts, t)
++			}
++			slices.Sort(ts)
++			fmt.Fprintf(&w, "S %d %s\n", i, strings.Trim(fmt.Sprint(ts), "[]"))
++		}
++	}
++	for _, c := range copies {
++		fmt.Fprintf(&w, "C %d %d\n", c[0], c[1])
++	}
++	os.WriteFile(dir+"/"+strings.NewReplacer("/", "_", " ", "_").Replace(r.unit)+".serves", []byte(w.String()+out.String()), 0o644)
++	for _, s := range sites {
++		var ts []string
++		for t := range has[s] {
++			ts = append(ts, names[t])
++		}
++		slices.Sort(ts)
++		fmt.Fprintf(os.Stderr, "serves %s: %s\n", names[s], strings.Join(ts, ", "))
++	}
++}
+diff --git a/flow.go b/flow.go
+index 8e950e4..d4b63b6 100644
+--- a/flow.go
++++ b/flow.go
+@@ -74,6 +74,12 @@ func (v *values) add(to, s *spot, at token.Pos) {
+ 	if to == nil || s == nil || to == s || to.has[to] {
+ 		return
+ 	}
++	if !v.joining && !v.raw[[2]*spot{to, s}] {
++		v.raw[[2]*spot{to, s}] = true
++		if v.solving {
++			v.late++
++		}
++	}
+ 	if i, ok := v.edges[[2]*spot{to, s}]; ok {
+ 		if v.r.before(at, to.in[i].at) {
+ 			to.in[i].at = at
+@@ -103,6 +109,7 @@ func place(name string) *spot { return &spot{name: name, has: map[*spot]bool{}}
+ 
+ // solve lets each function go on to all places that it can reach, and joins calls with what they call.
+ func (v *values) solve() {
++	v.solving = true
+ 	for len(v.todo) > 0 {
+ 		to, f := v.todo[len(v.todo)-1][0], v.todo[len(v.todo)-1][1]
+ 		v.todo = v.todo[:len(v.todo)-1]
+@@ -127,6 +134,7 @@ func (v *values) solve() {
+ 
+ func (v *values) called(s *spot, c *call) {
+ 	s.calls = append(s.calls, c)
++	v.callees = append(v.callees, s)
+ 	for f := range s.has {
+ 		v.join(c, f)
+ 	}
+diff --git a/module.go b/module.go
+index 694984b..1009ab0 100644
+--- a/module.go
++++ b/module.go
+@@ -135,6 +135,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
+ 	r.each(r.loops)
+ 	r.descs = r.services()
+ 	r.registrations(r.descs)
++	r.dumpServes(r.descs)
+ 	r.functions()
+ 	r.brokenHoles()
+ 	return nil
+diff --git a/rules.go b/rules.go
+index b9cca39..0aa6c59 100644
+--- a/rules.go
++++ b/rules.go
+@@ -42,7 +42,9 @@ func (v *values) join(c *call, f *spot) {
+ 			return
+ 		}
+ 		if recv := f.sig.Recv(); recv != nil && args[0] != nil {
++			v.joining = true
+ 			v.pass(v.variable(recv), args[0], recv.Type(), c.at)
++			v.joining = false
+ 		}
+ 		args = args[1:]
+ 	}
+@@ -56,6 +58,8 @@ func (v *values) join(c *call, f *spot) {
+ 		}
+ 		args = nil
+ 	}
++	v.joining = true
++	defer func() { v.joining = false }()
+ 	params, results := f.sig.Params(), f.sig.Results()
+ 	for i := range min(params.Len(), len(args)) {
+ 		if p := params.At(i); args[i] != nil && v.holds(p.Type()) {
+diff --git a/values.go b/values.go
+index 146233b..16961c0 100644
+--- a/values.go
++++ b/values.go
+@@ -27,6 +27,10 @@ type site struct {
+ }
+ 
+ type values struct {
++	callees []*spot // each place that is called
++	raw              map[[2]*spot]bool // copies that the code asks for, and not a call
++	joining, solving bool
++	late             int
+ 	sites   []*site
+ 	clients map[ast.Expr]*spot
+ 	impls   map[*types.Func][]*types.Func // for a method of an interface, those that it can be
+@@ -89,7 +93,7 @@ func (v *values) who(p *types.Package) string {
+ // functions reads what the code does with functions as values, and implements links the methods of interfaces too, because
+ // functions go through both.
+ func (r *reader) functions() {
+-	v := &values{r: r, read: map[*types.Package]bool{}, modules: map[*types.Package]string{}, vars: map[*types.Var]*spot{},
++	v := &values{raw: map[[2]*spot]bool{}, r: r, read: map[*types.Package]bool{}, modules: map[*types.Package]string{}, vars: map[*types.Var]*spot{},
+ 		names: map[*types.Var]string{}, scanned: map[*types.Package]bool{}, funcs: map[*types.Func]*spot{}, exprs: map[*types.Func]*spot{},
+ 		lits: map[ast.Node]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
+ 		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]int{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
+@@ -162,5 +166,6 @@ func (r *reader) functions() {
+ 		v.loseAll()
+ 	}
+ 	v.solve()
++	v.dump()
+ 	v.links()
+ }
