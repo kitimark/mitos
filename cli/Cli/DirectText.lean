@@ -13,7 +13,7 @@ open Mitos
 
 def Direct.complete (d : Direct) : Bool := d.doubts.isEmpty
 
-def Direct.words (d : Direct) : List String := unique ((d.start :: d.same.map (·.1)).map (word ·.name))
+def Direct.words (d : Direct) : List String := unique ((d.start :: d.through).map (word ·.name))
 
 def Direct.code (d : Direct) (w : Wired) (root : String) : IO Code := do
   let places := d.hops.map (·.link.place)
@@ -38,8 +38,9 @@ def Direct.text (d : Direct) (c : Code) (limit : Nat) : String :=
   let what := if d.back then "direct uses" else "what it uses directly"
   let head := if d.doubts.isEmpty then s!"COMPLETE for {what}{here}{givenText d.given}" else s!"OPEN: there can be more {what}{here}."
   let place := (c.spans[d.start.name]?).elim "" fun s => s!" ({s.file}:{((c.head d.start.name 1).headD "").splitOn ":" |>.getLastD ""})"
-  let same := if d.same.isEmpty then [] else
-    s!"With the same signature, so these count as one with it:" :: cut 20 (d.same.map fun (s, p) => s!"  {s.name}{if p.path == "" then "" else "  " ++ p.text}")
+  let listed := if d.signature then d.same else d.same.filter fun (s, _) => d.through.contains s
+  let same := if listed.isEmpty then [] else
+    (if d.signature then "With the same signature, so these count as one with it:" else "A use of one of these can be one of it:") :: cut 20 (listed.map fun (s, p) => s!"  {s.name}{if p.path == "" then "" else "  " ++ p.text}")
   let beyond := if d.beyond.isEmpty then [] else
     ["Also behind this, and not of this repository, so its uses are not listed: " ++ ", ".intercalate ((d.beyond.take 4).map fun (s, n) => s!"{s.name} ({many n "use"}{here})") ++
       if d.beyond.length > 4 then s!" and {d.beyond.length - 4} more" else ""]
@@ -67,20 +68,25 @@ def Direct.text (d : Direct) (c : Code) (limit : Nat) : String :=
   let anywhere := if d.anywhere.isEmpty then [] else
     ["In no file, so they count for each folder:"] ++ cut 10 (unique (d.anywhere.map (·.after)) |>.map fun s =>
       s!"  {s.point} {s.name}  " ++ ", ".intercalate ((d.anywhere.filter (·.after == s)).map (·.link.place.text)))
+  let others := (unique (d.siblings.map (·.after))).length
+  let siblings := if others == 0 then [] else
+    [s!"{others} more {if others == 1 then "uses" else "use"} something else with the same signature. They matter only if you change the signature (--signature)."]
   let text := match c.text with
     | none => []
     | some [] => []
     | some ps => s!"Text in files that open the answer. It is not proved:" :: (ps.take (min limit 5)).map (fun (p, line) => s!"  {p.text}  {line}") ++
         cut 8 (perFile ((ps.drop (min limit 5)).map fun (p, _) => ("", p)))
   "\n".intercalate <| head :: d.note.toList ++ cut 5 ((if all then d.doubts else together d.doubts).map ("  ? " ++ ·)) ++ same ++ beyond ++
-    [size ++ (if here == "" then "" else here) ++ if n == 0 then "." else ":"] ++ notHere ++ first.1.toList ++ cut 100 (perFile (every.filter fun r => !(rows.take limit).any fun x => x.1 == r.1 && x.2.path == r.2.path)) ++ anywhere ++ text
+    [size ++ (if here == "" then "" else here) ++ if n == 0 then "." else ":"] ++ notHere ++ first.1.toList ++ cut 100 (perFile (every.filter fun r => !(rows.take limit).any fun x => x.1 == r.1 && x.2.path == r.2.path)) ++ anywhere ++ siblings ++ text
 
 def Direct.json (d : Direct) : Lean.Json :=
   let s (s : State) : List (String × Lean.Json) := [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  .mkObj [("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
+  let row (h : Hop) : Lean.Json := .mkObj (s h.after ++ [("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str h.link.at_)])
+  .mkObj [("question", if !d.back then "what it uses" else if d.signature then "what has to change with the signature" else "who uses it"), ("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
     ("direct", true), ("in", d.scope.at_), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
     ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),
-    ("uses", .arr ((d.hops ++ d.anywhere).map fun h => .mkObj (s h.after ++ [("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str h.link.at_)])).toArray)]
+    ("uses", .arr ((d.hops ++ d.anywhere).map row).toArray),
+    ("only_same_signature", .arr (d.siblings.map row).toArray)]
 
 end Cli

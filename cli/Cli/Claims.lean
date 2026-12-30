@@ -1,5 +1,6 @@
 module
 
+public import Cli.Proofs.Apart
 public import Cli.Proofs.Assemble
 public import Cli.Proofs.Found
 public import Cli.Proofs.Lead
@@ -131,16 +132,24 @@ theorem ask_no (h : Honest G real T) (asked goal : String) (A B : List State) (b
   exact Wired.decide_no hr (listed_assemble G) hA hB (Ledger.accounted _ _ T fun p hp => h.wider p (List.mem_filter.1 hp).1)
 
 /-- **`mitos uses A --in folder`** and **`ask A --direct`**. A `COMPLETE` answer has each true use from the folder, in one of the ways of `Shown`.
-It is a use of the start, or of a thing with the same signature in the repository. One of a library is not followed (`Wired.same`). `file n` is the file that `n` is
+It is a use of the start, of what it can be when the code runs, or of what can be one of these (`Wired.Counts`). With `signature` it is a use of each thing in the
+repository that has the same signature. What fits a type of a library is not followed (`Wired.same`). `file n` is the file that `n` is
 really written in, and `homes.True` says that the readers told the truth about places. The scope is a folder, or one file. `texts` is what is in the files that nobody read.
 It has no part in the theorem. -/
-theorem uses_complete (h : Honest G real T) {homes : Homes} {texts : List (String × Option String)} {start : State} {back : Bool} {scope : Scope} {d : Direct}
-    (hd : G.assemble.directOf homes texts start back scope = some d) (hc : d.complete = true)
+theorem uses_complete (h : Honest G real T) {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
+    (hd : G.assemble.directOf homes texts start back signature scope = some d) (hc : d.complete = true)
     {file : Name → Path} (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
-    {s t : State} {l : Link} (hr : Reach (G.assemble.same homes start back) (G.Code T) (G.assemble.starts start) s)
+    {s t : State} {l : Link} (hr : G.assemble.Counts homes start back signature (G.Code T) s)
     (hl : G.Code T l) (ht : Takes (G.assemble.step homes start back) s t l) (hn : scope.path <+: file t.name) :
     Shown G.assemble homes start back scope d s t l :=
-  Wired.direct_all hd hc h.wide hp hf (fun p hp => h.parts p (List.mem_filter.1 hp).1) hr hl ht hn
+  Wired.direct_all hd hc h.wide hp hf h.parts hr hl ht hn
+
+/-- **Nothing goes without a word.** Each row of the answer for the signature is a row of the answer to "who uses it", or it is one of those that this one
+counts. And it counts no other. -/
+theorem uses_apart {w : Wired} {homes : Homes} {texts texts' : List (String × Option String)} {start : State} {back : Bool} {scope : Scope} {d all : Direct}
+    (hd : w.directOf homes texts start back false scope = some d) (ha : w.directOf homes texts' start back true scope = some all) (k : State × String) :
+    (∃ h ∈ all.hops ++ all.anywhere, h.key = k) → (∃ h ∈ d.hops ++ d.anywhere, h.key = k) ∨ ∃ h ∈ d.siblings, h.key = k :=
+  (Wired.apart_all hd ha k).1
 
 /-- **What a source left out opens an answer.** If the reader of a unit can report a relation and does not say that it read it there, and nobody else speaks for it, it is a
 hole at every name. What the reader cannot report at all is no hole: see `Honest.apart` and `Honest.filled`. -/
@@ -154,6 +163,8 @@ theorem left_out_opens {u r : String} (h : G.LeftOut u r) (hu : u ∈ G.assemble
 #guard_msgs in #print axioms ask_no
 /-- info: 'Cli.uses_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms uses_complete
+/-- info: 'Cli.uses_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms uses_apart
 /-- info: 'Cli.left_out_opens' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms left_out_opens
 
