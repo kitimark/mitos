@@ -6,7 +6,7 @@ set_option autoImplicit false
 
 open Lean
 
-def rels : List String := ["states", "computes", "proves", "names"]
+def rels : List String := ["states", "computes", "proves", "names", "runs"]
 
 /-- A private name is only unique together with its module. -/
 def shown (n : Name) : String :=
