@@ -3,7 +3,7 @@
 //     node js/main.js <root of the repository> [<function>...]
 //
 // `../README.md` says what the lines are. Each tsconfig.json is one unit. It writes nothing to the repository.
-import { execFileSync } from "node:child_process";
+import { listed as filesOf, questions, type Asked } from "./asked.js"; // before TypeScript
 import fs from "node:fs";
 import ts from "typescript";
 import { Code } from "./code.js";
@@ -79,8 +79,12 @@ function carries(root: string, files: readonly string[]): boolean {
     fs.existsSync(`${root}/${f}`) && names(f));
 }
 
-function read(root: string, wants: string[]): Line[] {
-  const listed = execFileSync("git", ["-C", root, "ls-files", "-z", "-co", "--exclude-standard"], { maxBuffer: 2 ** 30, encoding: "utf8" }).split("\0").filter(Boolean);
+/** The files that this reader looks at. Another one that comes or goes changes nothing. */
+const patterns = [...["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "mdx", "html"].map((e) => `*.${e}`),
+  "*.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"];
+
+function read(root: string, wants: string[]): (Line | Asked)[] {
+  const listed = filesOf(root, patterns);
   const projects = projectsOf(root, listed);
   const workspace = new Workspace(root, listed);
   const repository: Repository = { root, files: new Set(listed), packages: workspace.names };
@@ -88,8 +92,10 @@ function read(root: string, wants: string[]): Line[] {
   const inProject = new Set(projects.flatMap((p) => p.files));
   const out = new Out(wants);
   out.carries = carries(root, listed);
-  for (const f of listed) if (f.endsWith(".go")) for (let i = f.indexOf("/"); i >= 0; i = f.indexOf("/", i + 1)) out.withGo.add(f.slice(0, i));
+  for (const f of filesOf(root, ["*.go"])) for (let i = f.indexOf("/"); i >= 0; i = f.indexOf("/", i + 1)) out.withGo.add(f.slice(0, i));
   const done = new Set<string>();
+  /** The files that each unit was read from. */
+  const rests = new Map<string, Set<string>>();
   const built: { unit: string; file: Built }[] = [];
   /** Folders of projects whose templates can use the code. */
   const angular: string[] = [];
@@ -97,7 +103,10 @@ function read(root: string, wants: string[]): Line[] {
   for (const project of projects) {
     out.unit = project.unit;
     if (project.error !== undefined) for (const rel of relations) out.hole(rel, undefined, project.error);
-    if (!project.files.length) continue;
+    if (!project.files.length) {
+      if (project.config !== undefined) setOf(rests, project.unit).add(project.config);
+      continue;
+    }
     const program = workspace.program(project);
     const names = new Names(root, clash);
     const p = new Program(out, names, program, repository);
@@ -108,10 +117,13 @@ function read(root: string, wants: string[]): Line[] {
       // If another project has this file, that one reads it with its own settings.
       if (file === undefined || done.has(file) || (!mine.has(sf.fileName) && inProject.has(sf.fileName))) continue;
       done.add(file);
+      setOf(rests, project.unit).add(sf.fileName);
       code.read(sf, file);
       inheritance(p, sf);
       for (const e of otherExports(sf)) setOf(out.exportedAs, e.as).add(`${names.module(sf)}.${e.name}`);
     }
+    // Each of its files can be one of another project too, and was read there.
+    if (!rests.has(project.unit) && project.config !== undefined && project.files.some((f) => done.has(names.inside(f) ?? ""))) setOf(rests, project.unit).add(project.config);
     implementations(p);
     code.placed();
     out.settle();
@@ -131,13 +143,14 @@ function read(root: string, wants: string[]): Line[] {
   if (others.length) {
     out.unit = "Files beside TypeScript";
     units.push(out.unit);
+    for (const f of others) setOf(rests, out.unit).add(`${root}/${f}`);
     readAsText(out, root, others);
   }
   // The groups come first, since a line can only name a group that is there.
   const groups = out.close();
   const reader = `TypeScript's type checker (${ts.version})`;
   const said: Read[] = units.flatMap((unit) => relations.map((rel): Read => ({ unit, rel, reader, read: true })));
-  return [...groups, ...out.lines, ...said];
+  return [...groups, ...out.lines, ...said, ...questions(root, rests)];
 }
 
 const [root, ...wants] = process.argv.slice(2);
