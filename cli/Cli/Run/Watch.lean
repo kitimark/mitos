@@ -1,5 +1,6 @@
 module
 
+public import Cli.Look
 public import Cli.Run.Worker
 public import Cli.Run.Errors
 
@@ -63,7 +64,8 @@ private def Job.watch (root : String) (first : Job) (wait : Nat) : IO Job := do
 /-- Run the commands that did not pass on these exact files yet, or go on watching a run of the same ones. -/
 def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : String := root) : IO Verdict := do
   let runs ← runsDir root
-  let tree := (← nameOf at_).1
+  -- A look that is not possible is an error here, where somebody reads it, and never a pass in the worker.
+  let tree := (← lookAt at_).name
   let dir := runs / s!"{hash (tree, at_, commands)}"
   if ← (dir / "told").pathExists then IO.FS.removeDirAll dir
   let j ← match (← Job.load dir).filter fun j => j.tree == tree && j.asked == commands && j.at_ == at_ with
