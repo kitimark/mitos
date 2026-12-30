@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { go() { target() } }
+class B { go() {} }
+class A2 { n = 1; go() { target() } }
+class B2 { n = 2; go() {} }
+function start(x: { n: number }) { (x as B2).go() }
+start(new A2())
+== case
+form: a class with the same members: through a type that lacks the method
+true: yes

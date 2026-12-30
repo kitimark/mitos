@@ -109,6 +109,9 @@ export function implementations(p: Program): void {
    * asked for is found there, by `flow.ts`. */
   const isApart = (h: Held, s: Seen): boolean => {
     if (!("shape" in h.in) || !ts.isClassLike(s.shape.node)) return false;
+    // A value of it went where no type follows it, so it can be anywhere that it fits.
+    const { type } = h.in.shape;
+    if (type.symbol && p.isHidden(type.symbol, type)) return false;
     const own = above(s.shape.made ?? s.shape.type);
     const all = [h.in.shape.made ?? h.in.shape.type, ...(h.in.node.heritageClauses ?? []).flatMap((c) => (c.token === ts.SyntaxKind.ImplementsKeyword ? c.types.map((t) => checker.getTypeAtLocation(t)) : []))];
     return !all.some((t) => [...above(t)].some((c) => own.has(c)));

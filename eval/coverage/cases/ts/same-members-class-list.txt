@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { go() { target() } }
+class B { go() {} }
+const cs: (new () => B)[] = []
+for (const c of [A] as any[]) cs.push(c)
+function start() { new cs[0]!().go() }
+start()
+== case
+form: a class with the same members: a list of classes, out of an any
+true: yes
