@@ -35,10 +35,15 @@ structure Place where
 
 def Place.text (p : Place) : String := if p.line == 0 then p.path else s!"{p.path}:{p.line}"
 
-def Place.of (s : String) : Place :=
+/-- Each place of a link: `a.go:3,8` is two. There is always one. -/
+def Place.all (s : String) : List Place :=
   match s.splitOn ":" with
-  | [f, n] => ⟨f, n.toNat?.getD 0⟩
-  | _ => ⟨s, 0⟩
+  | [f, n] => if (n.splitOn ",").length > 1 then (n.splitOn ",").map fun n => ⟨f, n.toNat?.getD 0⟩ else [⟨f, n.toNat?.getD 0⟩]
+  | _ => [⟨s, 0⟩]
+
+def Place.of (s : String) : Place := (Place.all s).headD ⟨s, 0⟩
+
+#guard Place.all "a.go:3,8" == [⟨"a.go", 3⟩, ⟨"a.go", 8⟩] && Place.of "a.go:3,8" == ⟨"a.go", 3⟩ && Place.all "topic" == [⟨"topic", 0⟩]
 
 def _root_.Mitos.Link.place (l : Link) : Place := .of l.at_
 
