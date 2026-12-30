@@ -25,7 +25,8 @@ makes of a call, and it cannot know of a call that it was not given.
 The program is strict, since a line that it does not understand could be a lost link. These are errors: a link or a hole in a relation
 without its `read` line for that unit, a group that is described twice, and `of` with a group that no line before it describes.
 
-Without the line `read`, a relation counts as not read in that unit, and that opens the answer.
+Without the line `read`, a relation counts as not read in that unit, and that opens the answer. So does a unit for which the reader asked for no file:
+give the question `file` its `unit` for each file that was really read, and for the settings of a unit without files.
 
 ## Where a hole is
 

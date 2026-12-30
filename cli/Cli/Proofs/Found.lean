@@ -138,6 +138,33 @@ theorem Found.unit_kept {fs : List Fact} {f : Found} (h : Found.ofFacts fs = .ok
     cases x <;> simp at he
     subst he; exact ⟨_, _, hx⟩
 
+/-- **No unit counts as read without a file**: for each relation that a reader says it read there is a file of this unit that it asked for, or a hole from
+everything to everything. That it understood the file is not said. -/
+theorem grounded_read {fs : List Fact} {u rel w} (h : .read u rel w ∈ fs) :
+    (∃ p, .asked (some u) (.file p) ∈ fs) ∨ .hole u ⟨rel, .any, .any, groundless u⟩ ∈ grounded fs := by
+  by_cases hg : (groundOf fs).contains u = true
+  · refine .inl ?_
+    simp only [groundOf, HashSet.contains_ofList, List.contains_iff_mem, List.mem_filterMap] at hg
+    obtain ⟨x, hx, he⟩ := hg
+    split at he
+    · cases he; exact ⟨_, hx⟩
+    · cases he
+  · exact .inr (List.mem_append_right _ (List.mem_filterMap.2 ⟨_, h, by simp [hg]⟩))
+
+/-- And what the lines say stays true, since nothing goes and only holes come. -/
+theorem Tells.grounded {fs : List Fact} {g : Groups} {u : String} {W : World} (h : Tells fs g u W) : Tells (Cli.grounded fs) g u W := by
+  intro l hl ⟨w, hr⟩
+  have hr : .read u l.rel w ∈ fs := by
+    refine (List.mem_append.1 hr).resolve_right fun hr => ?_
+    obtain ⟨x, -, he⟩ := List.mem_filterMap.1 hr
+    split at he
+    · split at he <;> cases he
+    · cases he
+  exact (h l hl ⟨w, hr⟩).imp (List.mem_append_left _) fun ⟨o, ho, hc⟩ => ⟨o, List.mem_append_left _ ho, hc⟩
+
+/-- info: 'Cli.grounded_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms grounded_read
+
 theorem mapM_mem {α β : Type} {g : α → Except String β} : ∀ {xs : List α} {ys : List β}, xs.mapM g = .ok ys →
     ∀ x ∈ xs, ∃ y ∈ ys, g x = .ok y
   | [], _, _, _, h => by cases h

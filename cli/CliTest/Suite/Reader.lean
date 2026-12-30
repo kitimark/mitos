@@ -336,6 +336,10 @@ def reader : Suite where
     refused "no unit" "{\"rel\":\"r\",\"read\":true}\n" "no unit"
     refused "a link without an end" ("{\"unit\":\"u\",\"rel\":\"r\",\"from\":\"a\"}\n" ++ done) "no end"
     refused "no JSON" "panic: out of memory\n" "unexpected input"
+    let asked (path : String) := "{\"unit\":\"u\",\"asked\":\"file\",\"path\":\"" ++ path ++ "\"}\n"
+    let unit (text : String) := (Fact.parse "go" ["r"] text).bind (Found.ofFacts <| grounded ·) |>.toOption.map fun f => f.holes.map (·.why)
+    expectEq "a unit without a file is not read" (unit (link ++ done)) (some ["the reader says that it read u, and it asked for no file of it"])
+    expectEq "a unit with a file is" (unit (link ++ done ++ asked "a.go")) (some [])
     refused "a question of a new kind" ("{\"asked\":\"moon\"}\n" ++ done) "nobody can ask for a moon"
     refused "a question with a field too many" ("{\"asked\":\"file\",\"path\":\"a\",\"at\":\"b\"}\n" ++ done) "has `at`"
     let f := Found.fail "reader" "go" ["r", "q"] "gone"
