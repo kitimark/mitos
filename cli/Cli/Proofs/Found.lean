@@ -85,7 +85,9 @@ theorem parts_of {fs : List Fact} {f : Found} (h : Found.ofFacts fs = .ok f) : �
   · next ps hps =>
     split at h
     · cases h
-    · cases h; exact ⟨ps, hps, rfl⟩
+    · split at h
+      · cases h
+      · cases h; exact ⟨ps, hps, rfl⟩
 
 /-- If the lines tell the truth, so does each part. This is what `Ledger.accounted` asks for. -/
 theorem Found.part_true {fs : List Fact} {f : Found} (h : Found.ofFacts fs = .ok f) {g : Groups} {W : World} {p : Part}
@@ -156,7 +158,7 @@ theorem mapM_mem {α β : Type} {g : α → Except String β} : ∀ {xs : List �
 /-- **No line is skipped**: each one is a fact of the result, or there is no result. -/
 theorem Found.parse_lines {name rels text f} (h : Found.parse name rels text = .ok f) :
     ∃ fs, Found.ofFacts fs = .ok f ∧ ∀ l ∈ lines text, ∃ x ∈ fs, (Lean.Json.parse l).bind (Fact.ofJson name rels) = .ok x := by
-  simp only [Found.parse, bind, Except.bind] at h
+  simp only [Found.parse, Fact.parse, bind, Except.bind] at h
   split at h
   · cases h
   · next fs hfs => exact ⟨fs, h, fun l hl => by simpa [bind, Except.bind] using mapM_mem hfs l hl⟩

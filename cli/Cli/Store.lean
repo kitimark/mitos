@@ -25,28 +25,32 @@ def alone {α : Type} (dir : System.FilePath) (name : String) (act : IO α) : IO
 /-- A name that no other call uses. -/
 def ownName : IO String := return s!"{← IO.Process.getPID}-{← IO.monoNanosNow}"
 
-/-- Keep the output of a reader for the exact files that it read. Calls that start together wait for the first one, and
-take what it kept. A kept file that is damaged is as good as none (`Cli/Sealed.lean`). `now` gives the key again: if a file changed while it was read, nobody knows which text was read. -/
-def kept (root name : String) (key : UInt64) (now : IO UInt64) (make : IO String) : IO String := do
+/-- Keep what `make` gives for exactly the files that it read. Calls that start together wait for the first one, and take what it kept.
+`load` gives nothing for a file that is damaged, and that is as good as no file. `now` gives the key again: if a file changed while
+it was read, nobody knows which text was read. -/
+def kept {α : Type} (load : ByteArray → Option α) (save : α → ByteArray) (root name : String) (key : UInt64) (now : IO UInt64) (make : IO α) : IO α := do
   let dir := System.FilePath.mk (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "mitos-read"] root).trimAscii.copy
   let name := name.replace "/" "_"
   let file := s!"{name}-{key}"
   -- Another call can remove the file at any time.
-  let saved : IO (Option String) := try return (Sealed.open? (← IO.FS.readBinFile (dir / file))).bind String.fromUTF8? catch _ => pure none
-  if let some text ← saved then return text
+  let saved : IO (Option α) := try load <$> IO.FS.readBinFile (dir / file) catch _ => pure none
+  if let some x ← saved then return x
   alone dir name do
-    if let some text ← saved then return text
-    let text ← make
-    unless (← now) == key do return text
+    if let some x ← saved then return x
+    let x ← make
+    unless (← now) == key do return x
     try
       IO.FS.createDirAll dir
       -- Only the newest is kept: it can be large, and an old one is of no use. A call that was stopped leaves a `tmp-` file.
       for e in ← dir.readDir do
         if [s!"{name}-", s!"tmp-{name}-"].any (e.fileName.startsWith ·) then IO.FS.removeFile e.path
       let own := dir / s!"tmp-{file}-{← ownName}"
-      IO.FS.writeBinFile own (Sealed.close text.toUTF8)
+      IO.FS.writeBinFile own (save x)
       IO.FS.rename own (dir / file)
     catch e => IO.eprintln s!"mitos: what {name} read could not be kept, so the next question reads it again: {e}"
-    return text
+    return x
+
+/-- The same for a text. -/
+def keptText := kept (fun b => (Sealed.open? b).bind String.fromUTF8?) (Sealed.close ·.toUTF8)
 
 end Cli
