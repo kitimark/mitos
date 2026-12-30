@@ -1,0 +1,19 @@
+== A.lean
+import A.B
+/-- missing doc string for hit -/
+#guard_msgs (substring := true) in
+set_option linter.missingDocs true in
+hit!
+== A/B.lean
+import Lean
+open Lean Linter MissingDocs
+syntax (name := hit) "hit!" : command
+macro_rules | `(hit!) => `(section end)
+@[missing_docs_handler hit] def target : SimpleHandler := fun s => lint s "hit"
+== case
+form: a handler of the linter for missing texts
+true: yes
+truth: hand
+start: A.lean
+cause: lean-elaborator
+note: without target there is no warning, and #guard_msgs fails

@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+theorem start (a b : T) : a + b = a := inst.add_spec a b
+== A/B.lean
+inductive T where | mk
+def target (a _b : T) : T := a
+instance inst : Add T where add := target
+attribute [method_specs] inst
+== case
+form: method_specs makes a theorem from the function of an instance
+true: yes
