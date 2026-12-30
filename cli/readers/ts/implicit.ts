@@ -4,13 +4,19 @@ import { bare, isAssignment, memberName, whole } from "./names.js";
 import { isRequire, type Owner, type Program } from "./program.js";
 
 const iterates = ["@@iterator"];
-const asText = ["@@toPrimitive", "toString", "valueOf"];
+const asText = ["@@toPrimitive", "toString", "valueOf", "@@toStringTag"];
+/** What a text runs of the pattern that it gets: `"a".replace(x, "b")` runs `x[Symbol.replace]`. */
+const ofPattern = new Map([["match", "@@match"], ["matchAll", "@@matchAll"], ["replace", "@@replace"], ["replaceAll", "@@replace"], ["search", "@@search"], ["split", "@@split"]]);
+/** Methods of a list or a promise that make another one, with the class that `Symbol.species` gives. */
+const makesAnother = /^(concat|filter|flat|flatMap|map|slice|splice|then|catch|finally|subarray)$/;
+/** What reads each member of the object that it gets. */
+const readsAll = /^(JSON\.stringify|Object\.(values|entries|assign)|structuredClone)$/;
 /** What a library can run of a value that it gets. */
 const byLibrary = ["@@iterator", "@@asyncIterator", "next", "then", "toJSON", ...asText];
-const watched = new Set([...byLibrary, "return", "throw", "@@dispose", "@@asyncDispose", "@@hasInstance"]);
+const watched = new Set([...byLibrary, "return", "throw", "@@dispose", "@@asyncDispose", "@@hasInstance", "@@species", "@@isConcatSpreadable", ...ofPattern.values()]);
 
 /** A member of the repository that the language can run, with the type of the class or the object that has it. */
-interface Candidate { member: ts.Declaration; type: ts.Type }
+interface Candidate { member: ts.Declaration; type: ts.Type; isStatic: boolean }
 
 export class Implicit {
   private readonly candidates = new Map<string, Candidate[]>();
@@ -21,8 +27,11 @@ export class Implicit {
     const visit = (n: ts.Node): void => {
       if ((ts.isClassElement(n) || ts.isObjectLiteralElement(n)) && (ts.isClassLike(n.parent) || ts.isObjectLiteralExpression(n.parent))) {
         const name = memberName(n.name);
-        if (name !== undefined && watched.has(name) && this.isCalled(n)) this.add(name, n);
+        if (name !== undefined && watched.has(name) && (ts.isAccessor(n) || this.isCalled(n))) this.add(name, n);
+        if (name !== undefined && ts.isAccessor(n)) p.accessors.add(name);
       }
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "defineProperty" && n.arguments[1] && ts.isStringLiteralLike(n.arguments[1])) p.accessors.add(n.arguments[1].text);
+      if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "Proxy" && n.arguments?.[0]) for (const s of p.checker.getPropertiesOfType(p.checker.getTypeAtLocation(n.arguments[0]))) p.accessors.add(s.name);
       ts.forEachChild(n, visit);
     };
     for (const sf of p.program.getSourceFiles()) if (p.names.isInside(sf)) visit(sf);
@@ -38,26 +47,34 @@ export class Implicit {
     const { checker } = this.p;
     const c = member.parent;
     const t = checker.getTypeAtLocation(c);
-    const isStatic = ts.isClassLike(c) && ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Static;
-    const type = ts.isClassLike(c) && !isStatic ? (t.getConstructSignatures()[0]?.getReturnType() ?? (c.name && checker.getSymbolAtLocation(c.name) ? checker.getDeclaredTypeOfSymbol(checker.getSymbolAtLocation(c.name)!) : t)) : t;
+    const isStatic = ts.isClassLike(c) && (ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Static) !== 0;
+    // Who asks a list for its species has the list, and not the class.
+    const type = ts.isClassLike(c) && (!isStatic || name === "@@species") ? (t.getConstructSignatures()[0]?.getReturnType() ?? (c.name && checker.getSymbolAtLocation(c.name) ? checker.getDeclaredTypeOfSymbol(checker.getSymbolAtLocation(c.name)!) : t)) : t;
     const list = this.candidates.get(name);
-    if (list) list.push({ member, type });
-    else this.candidates.set(name, [{ member, type }]);
+    if (list) list.push({ member, type, isStatic });
+    else this.candidates.set(name, [{ member, type, isStatic }]);
   }
 
   read(node: ts.Node, from: Owner): void {
-    if (!this.candidates.size) return;
-    if (ts.isForOfStatement(node)) this.iterate(node.expression, node.awaitModifier !== undefined, from);
+    if (ts.isSpreadAssignment(node) || ts.isJsxSpreadAttribute(node)) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node);
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InKeyword) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.right), node);
+    if (ts.isForInStatement(node)) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node);
+    if (ts.isCallExpression(node) && this.p.accessors.size) this.reads(node, from);
+    if (ts.isForOfStatement(node)) this.loop(node, from);
     else if (ts.isSpreadElement(node)) this.iterate(node.expression, false, from);
     else if (ts.isYieldExpression(node) && node.asteriskToken && node.expression) this.iterate(node.expression, true, from);
     else if (ts.isArrayBindingPattern(node)) this.pattern(node, from);
-    else if (isAssignment(node) && ts.isArrayLiteralExpression(node.left)) this.iterate(node.right, false, from);
+    else if (isAssignment(node) && (ts.isArrayLiteralExpression(node.left) || ts.isObjectLiteralExpression(node.left))) this.takesApart(node.left, this.p.checker.getTypeAtLocation(node.right), from);
     else if (ts.isTemplateExpression(node) && !ts.isTaggedTemplateExpression(node.parent)) for (const s of node.templateSpans) this.run(s.expression, asText, from, "makes a text of");
     else if (ts.isBinaryExpression(node)) this.operator(node, from);
-    else if (ts.isPrefixUnaryExpression(node) && /^[-+~]$/.test(ts.tokenToString(node.operator) ?? "")) this.run(node.operand, asText, from, "makes a number of");
+    else if (ts.isPostfixUnaryExpression(node)) this.run(node.operand, asText, from, "makes a number of");
+    else if (ts.isPrefixUnaryExpression(node) && /^([-+~]|\+\+|--)$/.test(ts.tokenToString(node.operator) ?? "")) this.run(node.operand, asText, from, "makes a number of");
     else if (ts.isElementAccessExpression(node)) this.run(node.argumentExpression, asText, from, "makes a key of");
     else if (ts.isComputedPropertyName(node)) this.run(node.expression, asText, from, "makes a key of");
     else if (ts.isAwaitExpression(node)) this.run(node.expression, ["then"], from, "awaits");
+    else if (ts.isReturnStatement(node) && node.expression) this.given(node, node.expression, from);
+    else if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) this.given(node.body, node.body, from);
+    else if (ts.isYieldExpression(node) && node.expression) this.given(node, node.expression, from);
     else if (ts.isVariableDeclarationList(node)) this.using(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       this.written(node, from);
@@ -74,7 +91,53 @@ export class Implicit {
   private using(node: ts.VariableDeclarationList, from: Owner): void {
     const kind = node.flags & ts.NodeFlags.BlockScoped;
     if (kind !== ts.NodeFlags.Using && kind !== ts.NodeFlags.AwaitUsing) return;
-    for (const d of node.declarations) if (d.initializer) this.run(d.initializer, ["@@dispose", "@@asyncDispose"], from, "disposes of");
+    const members = ["@@dispose", "@@asyncDispose"];
+    for (const d of node.declarations) {
+      if (d.initializer) this.run(d.initializer, members, from, "disposes of");
+      else if (this.has(members)) this.runType(this.p.checker.getTypeAtLocation(d), members, from, d, "disposes of");
+    }
+  }
+
+  private has(members: readonly string[]): boolean { return this.candidates.size > 0 && members.some((m) => this.candidates.has(m)); }
+
+  /** What an `async` function returns or yields is waited for. */
+  private given(at: ts.Node, value: ts.Expression, from: Owner): void {
+    if (!this.has(["then"])) return;
+    let f: ts.Node = at;
+    while (!ts.isFunctionLike(f)) { if (ts.isSourceFile(f)) return; f = f.parent; }
+    if (ts.canHaveModifiers(f) && f.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) this.run(value, ["then"], from, "waits for");
+  }
+
+  private loop(node: ts.ForOfStatement, from: Owner): void {
+    this.iterate(node.expression, node.awaitModifier !== undefined, from);
+    const each = this.p.elementOf(this.p.checker.getTypeAtLocation(node.expression));
+    if (each && node.awaitModifier && this.has(["then"])) this.runType(each, ["then"], from, node.expression, "waits for each of");
+    if (each && !ts.isVariableDeclarationList(node.initializer)) this.takesApart(node.initializer, each, from);
+  }
+
+  /** `[[a], { b: [c] }] = value`: each list on the left goes through what it gets. */
+  private takesApart(to: ts.Expression, t: ts.Type, from: Owner): void {
+    const e = bare(to);
+    if (isAssignment(e)) return this.takesApart(e.left, t, from);
+    const { checker } = this.p;
+    if (ts.isArrayLiteralExpression(e)) {
+      if (this.has(iterates)) this.runType(t, iterates, from, e, "takes apart");
+      const each = this.p.elementOf(t);
+      if (each) for (const x of e.elements) this.takesApart(ts.isSpreadElement(x) ? x.expression : x, ts.isSpreadElement(x) ? t : each, from);
+    } else if (ts.isObjectLiteralExpression(e)) {
+      for (const m of e.properties) {
+        const name = memberName(m.name);
+        const s = name === undefined ? undefined : checker.getPropertyOfType(checker.getNonNullableType(t), name);
+        this.p.member(from, s, m);
+        if (s && ts.isPropertyAssignment(m)) this.takesApart(m.initializer, checker.getTypeOfSymbol(s), from);
+      }
+    }
+  }
+
+  /** `Object.values(x)` and the like run each getter of `x`. */
+  private reads(node: ts.CallExpression, from: Owner): void {
+    const text = bare(node.expression).getText();
+    if (text === "Object.keys" || readsAll.test(text)) for (const a of node.arguments) this.p.allMembers(from, this.p.checker.getTypeAtLocation(bare(a)), a);
   }
 
   private pattern(node: ts.ArrayBindingPattern, from: Owner): void {
@@ -102,11 +165,31 @@ export class Implicit {
     const d = this.p.checker.getResolvedSignature(node)?.declaration;
     if (!d || this.p.names.isInside(d)) return;
     const f = bare(node.expression);
-    for (const e of [...(node.arguments ?? []), ...(ts.isPropertyAccessExpression(f) ? [f.expression] : [])]) {
-      for (const t of this.inside(this.p.checker.getTypeAtLocation(ts.isSpreadElement(e) ? e.expression : e))) {
-        for (const m of byLibrary) this.runAll(this.declared(t, m), m, from, e);
-      }
+    const { checker } = this.p;
+    const method = ts.isPropertyAccessExpression(f) ? f : undefined;
+    for (const e of [...(node.arguments ?? []), ...(method ? [method.expression] : [])]) {
+      const own = checker.getTypeAtLocation(bare(ts.isSpreadElement(e) ? e.expression : e));
+      for (const t of this.inside(own)) for (const m of byLibrary) this.runAll(this.declared(t, m), m, from, e);
+      // `Array.from(x)`, where `x` is any `Iterable`.
+      if (e !== method?.expression) for (const x of parts(this.p, own)) if (x.flags & ts.TypeFlags.Object) for (const m of ["@@iterator", "@@asyncIterator", "then"]) if (this.candidates.has(m)) this.runAll(this.of(x, m, true), m, from, e);
     }
+    if (method) this.method(node, method, from);
+    // What a callback of `then` gives is waited for.
+    if (method && /^(then|catch|finally)$/.test(method.name.text) && this.has(["then"])) {
+      for (const a of node.arguments ?? []) for (const s of checker.getTypeAtLocation(a).getCallSignatures()) this.runType(s.getReturnType(), ["then"], from, a, "waits for what comes from", true);
+    }
+  }
+
+  /** What a method of a text or of a list asks for by a symbol. */
+  private method(node: ts.CallExpression | ts.NewExpression, f: ts.PropertyAccessExpression, from: Owner): void {
+    const name = f.name.text;
+    const t = this.p.checker.getNonNullableType(this.p.checker.getTypeAtLocation(f.expression));
+    const symbol = ofPattern.get(name);
+    const [first] = node.arguments ?? [];
+    if (symbol && first && t.flags & ts.TypeFlags.StringLike) this.run(first, [symbol], from, "looks for");
+    const spreads = "@@isConcatSpreadable";
+    if (name === "concat" && this.candidates.has(spreads)) for (const a of node.arguments ?? []) for (const x of this.inside(this.p.checker.getTypeAtLocation(a))) this.runAll(this.declared(x, spreads), spreads, from, a);
+    if (makesAnother.test(name)) for (const c of this.candidates.get("@@species") ?? []) if (this.p.checker.isTypeAssignableTo(c.type, t)) this.runAll([c.member], "@@species", from, f);
   }
 
   /** The types of the repository that a value has in it, not far down. */
@@ -130,15 +213,19 @@ export class Implicit {
   }
 
   /** Link to each member that can run. `does` is what the code does with the value. */
-  private runType(t: ts.Type, members: readonly string[], from: Owner, node: ts.Node, does: string): void {
+  private runType(t: ts.Type, members: readonly string[], from: Owner, node: ts.Node, does: string, onlyKnown = false): void {
     for (const x of parts(this.p, t)) {
+      if (onlyKnown && !(x.flags & ts.TypeFlags.Object)) continue;
       if (x.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive | ts.TypeFlags.TypeParameter) || isEmpty(this.p, x)) {
         const words = members.filter((m) => this.candidates.has(m));
         if (words.length) this.p.unknown(from, { kind: "code named", words }, `${this.p.at(node)} ${does} ${whole(node).getText().replace(/\\s+/g, " ").slice(0, 40)}, and nobody knows what that is`);
         continue;
       }
       if (!(x.flags & ts.TypeFlags.Object)) continue;
-      for (const m of members) this.runAll(this.of(x, m), m, from, node);
+      for (const m of members) {
+        this.runAll(this.of(x, m), m, from, node);
+        this.outside(x, m, from, node);
+      }
     }
   }
 
@@ -155,15 +242,23 @@ export class Implicit {
     if (result) for (const x of parts(this.p, result)) if (x.flags & ts.TypeFlags.Object) for (const m of ["next", "return"]) for (const y of this.of(x, m)) this.p.link(from, "uses", this.p.declared(y), node);
   }
 
-  /** The members of the repository with this name that a value of this type can have. */
-  private of(t: ts.Type, name: string): ts.Declaration[] {
+  /** A library declares this member, and something of the repository can stand there. */
+  private outside(t: ts.Type, name: string, from: Owner, node: ts.Node): void {
+    if (!this.candidates.has(name)) return;
+    const s = this.p.checker.getPropertiesOfType(t).find((x) => x.declarations?.some((d) => !this.p.names.isInside(d) && memberName(ts.getNameOfDeclaration(d)) === name));
+    this.p.member(from, s, node);
+  }
+
+  /** The members of the repository with this name that a value of this type can have. With `ifThere` only if the type has such a member. */
+  private of(t: ts.Type, name: string, ifThere = false): ts.Declaration[] {
+    if (ifThere && !this.p.checker.getPropertiesOfType(t).some((s) => s.declarations?.some((d) => memberName(ts.getNameOfDeclaration(d)) === name))) return [];
     let byName = this.known.get(t);
     if (!byName) this.known.set(t, (byName = new Map()));
     let all = byName.get(name);
     if (all) return all;
     // What the type declares leads to all that can be there. If it declares nothing, each value that fits the type can have it.
     all = this.declared(t, name);
-    if (!all.length) all = ((this.candidates.get(name) ?? []).filter((c) => this.p.checker.isTypeAssignableTo(c.type, t)).map((c) => c.member));
+    if (!all.length) all = ((this.candidates.get(name) ?? []).filter((c) => !c.isStatic && this.p.checker.isTypeAssignableTo(c.type, t)).map((c) => c.member));
     byName.set(name, all);
     return all;
   }

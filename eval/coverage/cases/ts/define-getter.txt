@@ -1,0 +1,12 @@
+== a.ts
+const box: { size: number } = { size: 1 };
+
+function target() { console.log("HIT"); return 1; }
+
+function start() { return box.size; }
+
+Object.defineProperty(box, "size", { get: () => target() });
+start();
+== case
+form: a getter of Object.defineProperty
+true: yes

@@ -133,9 +133,15 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   the value is known, as in `new Own().get()` and `this.get()`.
   Two classes that only have members with the same names have nothing to do with each other in TypeScript, until a value of the one lands where the other is asked for.
 - **What the language calls** has no name in the code. The reader for TypeScript leads from `for … of`, `...list`, `[a] = list` and `yield*` to
-  `[Symbol.iterator]` and `next`, and from a template, `+`, `<` and the like to `toString`, `valueOf` and `[Symbol.toPrimitive]`. So it does for `then`,
-  `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, and for what a library gets. Only such members of the repository count. Where nothing is
-  known of the value, it is a hole to them.
+  `[Symbol.iterator]` and `next`, and from a template, `+`, `x++`, `<` and the like to `toString`, `valueOf`, `[Symbol.toPrimitive]` and `[Symbol.toStringTag]`. So it does
+  for `then` where a value is waited for, also after `return` in an `async` function, for `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, for the symbols that a
+  text or a list asks for, such as `[Symbol.replace]`, and for `React.createElement` or `jsx` behind `<View />` if the repository has it. Only such members of the
+  repository count. Where nothing is known of the value, it is a hole to them.
+- **A getter behind a plain member:** with `interface I { size: number }` and `class S implements I { get size() {} }`, who reads `x.size` of an `I` leads to `I.size`, and
+  that to `S.size`. So do `{ ...x }`, `const { size } = x`, `JSON.stringify(x)`, `Object.values(x)`, a proxy and `Object.defineProperty(x, "size", { get })`. Such a member has a
+  name only if a getter, a setter or a proxy can stand there.
+- **A member that a library declares** has a name if a class or an object of the repository stands there: `js.Map.get@library` leads to `Cache.get` once a `class Cache extends Map`
+  lands where a `Map` is asked for. A library that gets a value runs those of its members that the types of the library ask for.
 - **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
   member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`.
 - **A whole module as a value** (TypeScript: `import * as users`) is no use of each thing in it. `(users as any).get` names `get`. If an interface or the
@@ -185,7 +191,8 @@ it. Today these are:
 - **Go:** when a library calls what it was given, such as a handler. A library that hands a value on to another one, which looks for an
   interface of its own. What the library of protobuf does with a message. A value of type `any`
   that comes out of a library, or through a call of a function that is a value. Tests, and code for another system.
-- **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
+- **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
+  A getter that a descriptor in a variable makes. A library that keeps an object and calls it later, but for `emit` and `dispatchEvent`, which are holes. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
