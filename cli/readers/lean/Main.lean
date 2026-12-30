@@ -40,7 +40,8 @@ def main (args : List String) : IO Unit := do
     for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
   let registered := acts.registered
   let unfolds := p.unfolds
-  let runners := p.runners
+  let parsers := p.parsers
+  let runners := p.runners parsers
   let running := p.running runners
   let files := p.ordered.map fun (r, i) => let u := p.file r i; (u, p.usages u)
   p.sayRuns (args.headD ".") (files.map (·.1))
@@ -59,4 +60,6 @@ def main (args : List String) : IO Unit := do
         say [("rel", "names"), ("from", r.path), ("to", p.shown u n), ("hole", s!"{r.path} has the word {(n.components.getLast?.map toString).getD ""} in an example or a command, and Lean does not say what it is")]
     p.sayUnfolded acts unfolds u w
     p.sayRan runners running u
-    p.sayCopies u w (← p.sayLinks u w)
+    let seen ← p.sayLinks u w
+    p.sayWritten parsers runners running u seen
+    p.sayCopies u w seen
