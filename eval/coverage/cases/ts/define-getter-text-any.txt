@@ -1,0 +1,14 @@
+== a.ts
+function target() { console.log("HIT"); return "" }
+function start(e: any) { return e.message }
+function main() {
+  const e = new Error("x")
+  Object.defineProperty(e, "message", { get() { return target() } })
+  start(e)
+}
+main()
+== case
+form: a member of an any, and a getter with a written key on a type of a library
+true: yes
+cause: ts-accessor
+note: From Renovate, lib/logger/utils.ts. A hole at each such read would take its complete forward lists from 51.5% to about 40%
