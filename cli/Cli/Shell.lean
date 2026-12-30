@@ -109,6 +109,8 @@ private structure Reading where
   out : Array ShellCommand := #[]
   /-- What nobody can read, with its line. -/
   lost : Array (Nat × String) := #[]
+  /-- Words with a `|` after them, inside of a `case`. They are its patterns if a `)` comes, and else commands. -/
+  held : Array ShellCommand := #[]
   /-- The last command, if it is a shell that gets its script from a here-document. -/
   script : Bool := false
 
@@ -123,13 +125,13 @@ private def Reading.flush (r : Reading) : Reading :=
   let script := match started words with
     | w :: ws => ["bash", "sh"].contains w && ws.all fun a => a.startsWith "-" && a != "-c"
     | [] => false
-  { r with out := r.out.push ⟨f.line, words⟩, script, f := { f with words := #[], drop := false, cases := if words.head? == some "case" then f.cases + 1 else f.cases } }
+  { r with out := (r.out ++ r.held).push ⟨f.line, words⟩, held := #[], script, f := { f with words := #[], drop := false, cases := if words.head? == some "case" then f.cases + 1 else f.cases } }
 
 private def Reading.enter (r : Reading) (f up : Frame) : Reading := { r with f, up := (up, r.line) :: r.up }
 
 private def Reading.leave (r : Reading) : Reading :=
   match r.up with
-  | [] => { r with f := { cases := r.f.cases } } -- the end of a pattern of `case`
+  | [] => { r with f := { cases := r.f.cases }, held := #[] } -- the end of a pattern of `case`
   | (up, line) :: rest =>
     let r := r.flush
     -- The `)` was the end of a pattern, and what comes after it is read as if it were behind the `( )`.
@@ -145,7 +147,11 @@ private def Reading.step (inner : Lex.State → Nat → String → Array ShellCo
     | .single => { r with f := r.f.add ((if raw.startsWith "$" then (raw.drop 1).copy else raw).dropEnd 1).copy }
     | .comment => r
     | .blank => { r with f := r.f.push r.line }
-    | .sep => r.flush
+    | .sep =>
+      let f := r.f.push r.line
+      if raw == "|" && f.cases > 0 && r.up.isEmpty && !f.test && f.words.size == 1 then
+        { r with held := r.held.push ⟨f.line, f.words.toList⟩, f := { f with words := #[], drop := false } }
+      else r.flush
     | .opens .quote => { r with f := { r.f with begun := true } }
     | .opens .brace => { r with f := r.f.add "${" }
     | .opens .subst | .opens .tick => r.enter { shows := some "$()" } r.f
@@ -187,7 +193,7 @@ private def readShell (depth : Nat) (s : Lex.State) (line : Nat) (text : String)
     let r : Reading := { line, f := { list := !s.opened.isEmpty } }
     let r := (ts.foldl (Reading.step (readShell depth)) r).flush
     let open_ := if e.opened == s.opened then [] else [(((r.up.head?.map (·.2)).getD line), "what has no end")]
-    (r.out, r.lost ++ open_.toArray ++ (e.waits.map fun h => (r.line, s!"<<{h.stop}")).toArray)
+    (r.out ++ r.held, r.lost ++ open_.toArray ++ (e.waits.map fun h => (r.line, s!"<<{h.stop}")).toArray)
 
 /-- The commands of a script, and what nobody can read in it, with its line. -/
 def shellAll (text : String) : List ShellCommand × List (Nat × String) :=
@@ -204,6 +210,21 @@ def withTexts (depth : Nat) (cs : List ShellCommand) : List ShellCommand :=
     | some t => (withTexts depth (shell t)).map ({ · with line := c.line })
     | none => []
 
+/-- What nobody can read in these texts. -/
+def lostTexts (depth : Nat) (cs : List ShellCommand) : List (Nat × String) :=
+  cs.flatMap fun c => match c.text?, depth with
+    | none, _ => []
+    | some t, 0 => [(c.line, firstLine t)]
+    | some t, depth + 1 => let (inner, lost) := shellAll t; (lost ++ lostTexts depth inner).map fun (_, t) => (c.line, t)
+
+/-- The functions that a script defines. -/
+def functionsOf (text : String) : List String :=
+  let last (s : String) := ((((s.splitOn "\n").getLast!).splitOn " ").filter (· != "")).getLast?
+  ((text.splitOn "()").dropLast.filterMap last) ++ ((text.splitOn "function ").drop 1).map fun s => (s.takeWhile fun (c : Char) => !c.isWhitespace && c != '(').copy
+
+#guard functionsOf "f() { a; }\nfunction g { b; }\n  h () {\n c\n}" == ["f", "h", "g"]
+#guard lostTexts 3 (shell "bash -c 'a $(case b in b) c ;; esac)'") != [] && lostTexts 3 (shell "bash -c 'a b'") == []
+
 /-- None of them gets lost. -/
 theorem withTexts_all {c : ShellCommand} : ∀ {depth : Nat} {cs : List ShellCommand}, c ∈ cs → c ∈ withTexts depth cs
   | 0, _, h => h
@@ -216,6 +237,7 @@ theorem withTexts_all {c : ShellCommand} : ∀ {depth : Nat} {cs : List ShellCom
 #guard shell "cat <<'E' | a\n$x y\nE\n$z" == [⟨1, ["cat"]⟩, ⟨1, ["a"]⟩, ⟨4, ["$z"]⟩]
 #guard shell "read x < <(a b)\nc d" == [⟨1, ["a", "b"]⟩, ⟨1, ["read", "x"]⟩, ⟨2, ["c", "d"]⟩]
 #guard shell "case $a in\n  \"$b\") c ;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["c"]⟩]
+#guard shell "case $a in\n  b | c) d | e ;;\n  f|g|h) i;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["d"]⟩, ⟨2, ["e"]⟩, ⟨3, ["i"]⟩]
 #guard shell "x=(\"$a\" b)\nf() { g \\\n  h; }\ni" == [⟨2, ["g", "h"]⟩, ⟨4, ["i"]⟩]
 #guard shell "awk '$1 { print }' f\necho $((a + 1)) ${b:-c d}" == [⟨1, ["awk", "'$1 { print }", "f"]⟩, ⟨2, ["echo", "$0", "${b:-c d}"]⟩]
 #guard shell "function f { $X run; }" == [⟨1, ["$X", "run"]⟩]

@@ -8,6 +8,7 @@ public section
 with 1. The test runs the command itself, so it does not take the word of `mitos` for it. -/
 
 namespace CliTest.Suite
+open Lean (Json)
 
 private def fails (file : String) (p : Project) : IO Unit := p.append file "exit 1\n"
 
@@ -35,10 +36,32 @@ private def action (p : Project) : CheckM Unit :=
     (← p.run ["checks", "M.lean"]).says ["COMPLETE", "[to run] lake exe m"]
     (← p.run ["checks", "ci/check"]).says ["COMPLETE", "[to run] ./ci/check"]
 
+/-- What nobody follows is named, or it opens the answer. -/
+private def notUnderstood (p : Project) : CheckM Unit := do
+  let ci (steps : String) := p.write ".github/workflows/ci.yml" s!"jobs:\n  t:\n    steps:\n      - run: lake build\n{steps}"
+  let table := "skip = [\"mitos.toml\"]\n[[check]]\nrun = \"lake build\"\n"
+  for (step, name) in [("run: docker run x make", "docker run x make"), ("run: ./made/here --all", "./made/here --all"), ("run: bash made.sh", "bash made.sh"), ("run: \"! grep -rn sorry A.lean\"", "grep -rn sorry A.lean"),
+      ("run: git diff --exit-code", "git diff --exit-code"), ("run: bash -c 'make x'", "make x"), ("uses: a/docs-action@v1", "uses: a/docs-action@v1"), ("uses: ./gone", "uses: ./gone"),
+      ("run: print(1)\n        shell: python", "a step in python"), ("run: lake env ./made/here", "lake env ./made/here"), ("run: find . -name '*.sh' -exec shellcheck {} +", "find . -name"),
+      ("run: f() { make x; }; f", "make x")] do
+    p.case s!"it names what it does not follow: {step}" do
+      ci s!"      - {step}\n"; p.write "mitos.toml" table
+      let j ← p.answer 0 ["checks", "A.lean"]
+      let names ← (← items j "not_about").mapM (text · "run")
+      expect s!"{name} and nothing else" (names.length == 1 && names.all (·.startsWith name)) s!"{names}"
+  for (step, name) in [("run: lake samply m", "lake samply m"), ("run: /opt/lean/bin/lake test", "/opt/lean/bin/lake test"), ("run: bash -c '$X run'", "$X run")] do
+    p.case s!"it cannot read: {step}" do
+      ci s!"      - {step}\n"; p.write "mitos.toml" table
+      openFor (← p.answer 3 ["checks", "A.lean"]) s!"ci.yml:5 runs `{name}`, which cannot be read"
+  p.case "what checks nothing is not named" do
+    ci "      - uses: actions/checkout@v4\n      - run: |\n          set -e\n          case $X in\n            a|b) echo 1;;\n          esac\n          for f in a b; do cp $f x; done\n          git fetch && cat y | grep -q z\n          lake update && lake cache get\n          if [ -f x ]; then mkdir y; fi\n"
+    p.write "mitos.toml" table
+    expectEq "none" (← items (← p.answer 0 ["checks", "A.lean"]) "not_about").length 0
+
 def redChecks : Suite where
   name := "Red"
   run c := do
     let p ← c.project "one" (one (← IO.FS.readFile (c.cli / "lean-toolchain")))
-    scriptForms p; action p
+    scriptForms p; action p; notUnderstood p
 
 end CliTest.Suite
