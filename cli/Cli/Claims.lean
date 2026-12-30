@@ -58,6 +58,8 @@ structure Honest {ι : Type} (G : Gathered) (real : Groups) (T : String → Worl
   mine : ∀ p ∈ G.mine, p.True real (T p.unit)
   /-- No program has names together of which a reader says that none has. `has i` is what is really in program `i`. -/
   programs : G.assemble.Apart has
+  /-- If each source says that it listed every name, no true link has an end that is not in the list. Only a `NO` of `ask --to` rests on this. -/
+  named : G.assemble.whole = true → ∀ l, (∃ u ∈ G.assemble.graph.ledger.units, T u l) → Listed G.assemble.spots [l] G.assemble.config.wires
   /-- A name that is really in a group passes for one: the groups of the program are never too small. -/
   wide : ∀ g n, real g n = true → G.assemble.graph.ledger.inGroup g n = true
 
@@ -142,7 +144,7 @@ theorem ask_no (h : Honest G real T has) (asked goal : String) (A B : List State
   obtain ⟨out, ho, hg⟩ := Wired.lead_eq hr
   refine ⟨out, ho, fun g hn => ?_⟩
   cases (hg g).1 hn
-  exact Wired.decide_no h.programs hr (listed_assemble G) hA hB (Ledger.accounted _ _ T fun p hp => h.wider p (List.mem_filter.1 hp).1)
+  exact Wired.decide_no h.programs h.named hr (listed_assemble G) hA hB (Ledger.accounted _ _ T fun p hp => h.wider p (List.mem_filter.1 hp).1)
 
 /-- **`mitos uses A --in folder`** and **`ask A --direct`**. A `COMPLETE` answer has each true use from the folder, in one of the ways of `Shown`.
 It is a use of the start, of what it can be when the code runs, or of what can be one of these (`Wired.Counts`). With `signature` it is a use of each thing in the

@@ -292,6 +292,23 @@ theorem tells_of_true {name : String} {p : Part} {g : Groups} {W : World} (h : p
 
 def Fact.isSentence : Fact → Bool | .unless .. => true | _ => false
 
+private theorem all_apart {g : Fact → Bool} (hg : ∀ s hs, g (.unless s hs) = true) (fs : List Fact) : (fs.filter (!·.isSentence)).all g = fs.all g := by
+  rw [List.all_filter]
+  refine congrArg (fs.all ·) (funext fun f => ?_)
+  cases f <;> simp [Fact.isSentence, hg]
+
+private theorem some_apart {β : Type} {g : Fact → Option β} (hg : ∀ s hs, g (.unless s hs) = none) (fs : List Fact) :
+    (fs.filter (!·.isSentence)).filterMap g = fs.filterMap g := by
+  rw [List.filterMap_filter]
+  refine congrArg (List.filterMap · fs) (funext fun f => ?_)
+  cases f <;> simp [Fact.isSentence, hg]
+
+private theorem whole_apart (fs : List Fact) : wholeOf (fs.filter (!·.isSentence)) = wholeOf fs := by
+  unfold wholeOf
+  dsimp only
+  rw [some_apart fun _ _ => rfl, all_apart]
+  intro _ _; rfl
+
 /-- **The sentences of a reader change nothing that an answer is made of.** Without these lines the parts with their links and holes, the groups, the names and
 all else are the same. So they can change neither what is found nor whether something can be missing, but only how that is said. -/
 theorem Found.sentences_apart (fs : List Fact) :
@@ -336,7 +353,7 @@ theorem Found.sentences_apart (fs : List Fact) :
     rw [fm _ fun _ _ => rfl, fm _ fun _ _ => rfl]
   have hf : filesOf (fs.filter (!·.isSentence)) = filesOf fs := fl _ (fun _ _ _ => rfl) _
   unfold Found.ofFacts
-  rw [hp, hg, hu, hf]
+  rw [hp, hg, hu, hf, whole_apart]
   cases partsOf fs with
   | error e => rfl
   | ok ps => cases groupsOf fs with
@@ -350,7 +367,7 @@ theorem Found.sentences_apart (fs : List Fact) :
       refine congrArg Except.ok ?_
       rw [Found.mk.injEq]
       exact ⟨rfl, rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl, rfl, fl _ (fun _ _ _ => rfl) _, fl _ (fun _ _ _ => rfl) _,
-        none_ fs, fl _ (fun _ _ _ => rfl) _, rfl, fj _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl⟩
+        none_ fs, fl _ (fun _ _ _ => rfl) _, rfl, fj _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl, rfl⟩
 
 /-- info: 'Cli.Found.sentences_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Found.sentences_apart

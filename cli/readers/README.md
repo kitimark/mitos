@@ -17,6 +17,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Sentence | `unless` (one line, in words), and `holes` (reasons, as the holes have them) | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts |
 | Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
+| Whole list | `"listed": true` | each end of a true link of this unit is a name that has a line. What has no name of its own counts as its file. Only then can `mitos ask A --to B` say `no` where holes stand at both ends and cannot meet. The reader for Lean says it |
 | Asked | `asked`, and `path`, `ends`, `name` or `run`, and if a unit rests on it `unit` | the reader asked the disk this, [below](#what-a-reader-asks-the-disk) |
 | Lost call | `"call": true`, `hole` (why), and `to`, as the extension asked for it | a call of `to` can be missing here |
 

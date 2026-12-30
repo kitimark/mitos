@@ -191,7 +191,8 @@ shows at most five names: those with the same last part first, and then those th
 
 `--to` answers `yes` with each step of a way and its line of code, `no` if no link can be missing, or `not known`. It shows a way of links that the code writes if there
 is one, also if one that is less sure is shorter. A step with `~` only fits, and one with `≈` is one of many. One end that
-was read whole is enough for a `no`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
+was read whole is enough for a `no`. In Lean, holes at both ends are a `no` too if nothing that they can hide leads from the one end to
+the other. A name with a `*` also stands for names in a file that nobody could read, so then it has to
 be the other end. This goes for a rule too. `yes` says that there is such a way in the code, and not that a run takes it: a function
 can come to the next one only for some inputs. In Go and TypeScript
 only calls count. What goes through a queue, a log, a database or HTTP is not followed, so there it is `no, unless the code hands it on as data`. A `[[link]]` adds it.

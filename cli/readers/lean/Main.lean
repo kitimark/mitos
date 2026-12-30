@@ -25,6 +25,8 @@ def main (args : List String) : IO Unit := do
   let root := args.headD "."
   let p ← Project.load root
   for rel in rels do say [("rel", rel), ("read", true)]
+  -- `sayNames` says each declaration, private and generated ones too. What has no name of its own, or is in a file that is not built, counts as its file.
+  say [("listed", true)]
   let groups ← IO.mkRef ∅
   -- These do not need each other, and each looks at the whole project.
   let acts := Task.spawn fun _ => p.acts

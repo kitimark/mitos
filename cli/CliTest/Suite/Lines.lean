@@ -102,6 +102,21 @@ def lines : Suite where
     opened "a name in both files, the other way round" (← ask c "both-files-2" (main :: name "b.go" :: name "a.go" :: hole ++ base)) "a.go is not built"
     let r ← ask c "same-name" base (some (reads "go" ["publishes"])) "go"
     group "an extension with the name of a reader" do r.code? 1; r.says ["the extension go has the name of a reader"]
+    -- Holes at both ends: one after `p.main`, to `ga`, and one before `p.goal`, from `gb`.
+    let group_ (g : String) (names : List String) := line [("group", g), ("names", .arr (names.map Lean.Json.str).toArray)]
+    let listed := ["p.a", "p.b", "p.goal"].map fun (n : String) => line [("unit", "u"), ("rel", "uses"), ("name", n), ("in", "a.go")]
+    let ends (name : String) (a b : List String) (more : List String) := ask c name (base ++ listed ++ [group_ "ga" a, group_ "gb" b,
+      line [("unit", "u"), ("rel", "uses"), ("from", "p.main"), ("among", "ga"), ("hole", "one end")],
+      line [("unit", "u"), ("rel", "uses"), ("from-among", "gb"), ("to", "p.goal"), ("hole", "other end")]] ++ more) none "ext" ["p.main", "--to", "p.goal"]
+    let all := line [("unit", "u"), ("listed", true)]
+    group "holes that cannot meet" do (← ends "ends-apart" ["p.a"] ["p.b"] [all]).says ["p.goal? no"]
+    let open_ (name file : String) (a b more : List String) : CheckM Unit := do
+      let r ← ends file a b more
+      group name do r.says ["not known", "one end"]
+    open_ "holes that meet" "ends-meet" ["p.a"] ["p.a"] [all]
+    open_ "holes with a known link between them" "ends-link" ["p.a"] ["p.b"] [all, line [("unit", "u"), ("rel", "uses"), ("from", "p.a"), ("to", "p.b"), ("at", "a.go:3")]]
+    open_ "a name that nobody listed can be between them" "ends-unlisted" ["p.a"] ["p.b"] []
+    open_ "another unit without its whole list" "ends-unit" ["p.a"] ["p.b"] (all :: reads "v" go)
     -- Teleport has 5,000 groups and 27,000 names in one answer. To ask of each name if it is in each group took minutes (#1916).
     let many := (List.range 20000).map fun i => line [("unit", "u"), ("rel", "uses"), ("from", "p.main"), ("to", s!"p.f{i}"), ("at", "a.go:1")]
     let groups := (List.range 3000).flatMap fun i =>

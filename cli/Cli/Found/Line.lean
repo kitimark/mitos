@@ -48,6 +48,8 @@ inductive Fact where
   /-- In JSON, for the extensions. -/
   | call (json : String)
   | lostCall (to why : String)
+  /-- Each end of a true link of this unit is a name that the reader listed. -/
+  | listed (unit : String)
   /-- The reader asked the disk this. With a unit, what it says of the unit rests on it. -/
   | asked (unit : Option String) (q : Question)
   deriving DecidableEq
@@ -57,6 +59,7 @@ def fields : List (String × List String) := [
   ("call", ["unit", "call", "from", "to", "at", "args", "path", "line"]),
   ("lost call", ["unit", "call", "hole", "to"]),
   ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
+  ("whole list", ["unit", "listed"]),
   ("list apart", ["apart", "names"]),
   ("sentence", ["unless", "holes"]),
   ("list of files", ["unit", "files"]),
@@ -142,6 +145,9 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
     return .program p own.toList (← j.getObjValAs? (Array String) "without").toList
   if let some kind := Line.get j "asked" then return .asked (Line.get j "unit") (← Question.ofJson kind j)
   let some unit := Line.get j "unit" | throw s!"a line has no unit: {j.compress}"
+  if ← Line.yes j "listed" then
+    Line.only j "whole list"
+    return .listed unit
   let some rel := Line.get j "rel" | throw s!"a line has no relation: {j.compress}"
   unless rels.contains rel do throw s!"a line has an unknown relation: {j.compress}"
   if let some n := Line.get j "name" then

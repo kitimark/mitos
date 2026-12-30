@@ -278,7 +278,7 @@ private def table : CheckM Unit := do
   let big := String.join (List.replicate 40000 "long ")
   let facts : List Fact := places.map (fun at_ => .link "u" ⟨"uses", "a", "b", at_⟩) ++
     [.hole "u" ⟨"uses", .any, .group "g", big⟩, .hole "u" ⟨"uses", .name "a", .name "", "why"⟩, .read "u" "uses" "Go", .name "u" "uses" "a" none none true none,
-      .name "u" "uses" "a" (some "a.go") (some "note") false (some ⟨"a", "a.go", 1, 70000, "00ff"⟩), .call "{\"call\":true}", .lostCall "b" "why", .apart "why" ["a", "b"],
+      .name "u" "uses" "a" (some "a.go") (some "note") false (some ⟨"a", "a.go", 1, 70000, "00ff"⟩), .call "{\"call\":true}", .lostCall "b" "why", .listed "u", .apart "why" ["a", "b"],
       .files ["a.go", "b.go"], .program "cmd/a" ["uses"] ["b"],
       .group { name := "g", under := some ["a/b", "c"], files := some [], registered := true, names := none, words := some ["x"], loosely := true, of := some "h" }]
   let asked : List (Question × UInt64) := [(.file "a", 0), (.there "/b", 18446744073709551615), (.folder "." [".go", ""], 300), (.real "a", 1), (.variable "GO", 2), (.command ["git", "x"] "c", 3)]

@@ -290,6 +290,34 @@ theorem meet_not_both {M : Members G.ledger.inGroup} {q : Query} {A B : List Sta
     {a b : State} {r : List (State × Link)} (ha : a ∈ A) (hb : b ∈ B) : ¬ Linked q G.ledger a r b := fun hl =>
   meet_apart hk h (W := CanBe G.ledger q.rels) (fun _ h _ => h) a ha b hb (hl.reach (.here List.mem_cons_self))
 
+/-! ### With a list of all names -/
+
+/-- The same facts, for sources that list every name: then a name that nobody listed is in no group. -/
+def Ledger.within (L : Ledger) (listed : Name → Bool) : Ledger := { L with inGroup := fun g n => L.inGroup g n && listed n }
+
+/-- **What that takes for granted, beside `Accounted`**: each end of a true link is a listed name. -/
+def Named (listed : Name → Bool) (rels : List String) (W : World) : Prop := ∀ l, W l → l.rel ∈ rels → ∀ e, listed (l.near e) = true
+
+theorem Accounted.within {L : Ledger} {rels : List String} {W : World} {listed : Name → Bool} (ha : Accounted L rels W) (hn : Named listed rels W) :
+    Accounted (L.within listed) rels W := by
+  intro l hl hr
+  refine (ha l hl hr).imp id fun ⟨h, hh, hc⟩ => ⟨h, hh, ?_⟩
+  have side {r : Region} {n : Name} (h : r.has L.inGroup n = true) (hn : listed n = true) : r.has (L.within listed).inGroup n = true := by
+    cases r <;> simp_all [Region.has, Ledger.within]
+  simp only [Hole.covers, Bool.and_eq_true] at hc ⊢
+  exact ⟨⟨hc.1.1, side hc.1.2 (hn l hl hr .src)⟩, side hc.2 (hn l hl hr .dst)⟩
+
+def Graph.within (G : Graph) (listed : Name → Bool) : Graph :=
+  { G with ledger := G.ledger.within listed, keys_ok := fun g ks n hk h => G.keys_ok g ks n hk (Bool.and_eq_true _ _ ▸ h).1 }
+
+/-- And then each group has a list: these names, as far as they are in it. -/
+def Members.of_names (G : Graph) (names : List Name) (listed : Name → Bool) (h : ∀ n, listed n = true → n ∈ names) : Members (G.within listed).ledger.inGroup where
+  of g := some (names.filter ((G.within listed).ledger.inGroup g))
+  all := by
+    intro k ns n hk hn
+    cases hk
+    exact List.mem_filter.2 ⟨h n (Bool.and_eq_true _ _ ▸ hn).2, hn⟩
+
 /-- info: 'Mitos.meet_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms meet_apart
 /-- info: 'Mitos.meet_chain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
