@@ -25,7 +25,7 @@ def run (args : List String) : IO UInt32 := do
   let (commands, reply) ← if o.names.isEmpty then do
       let base ← o.base.getDM (defaultBase root)
       let fs ← changed root base
-      if fs.isEmpty then IO.println "Nothing changed."; return 0
+      if fs.isEmpty then IO.println (unchanged base); return 0
       let r ← answer root base fs
       pure (r.plan.all.map (·.run), some r)
     else pure (o.names, none)
