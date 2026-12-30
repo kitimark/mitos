@@ -50,7 +50,7 @@ def madeUpCase : Suite where
       expectEq "for one system" (goNames ["net/http"] "pkg net/http (linux-386), const StatusOK = 200") ["net", "http", "StatusOK"]
     let p ← c.project "trial" [("a/go.mod", "module a\n\ngo 1.21\n"), ("a/b.go", "package main\n\nfunc h() {}\n"),
       ("a/a.go", "package main\n\nimport \"os/exec\"\n\nfunc main() { g() }\n\nfunc g() { f(exec.Command(\"a\")) }\n\nfunc f(x any) { panic(1) }\n"),
-      ("a/case", "ask: mitos uses f --use grpc\nsays: 7 g\nlacks: 5 main\ntruth: go run .\nshows: main.g\nexit: 1\n")]
+      ("a/case", "ask: mitos uses f --use grpc\nsays: a.g  a.go:7\nlacks: 5 main\ntruth: go run .\nshows: main.g\nexit: 1\n")]
     p.case "nothing runs without --run" do
       let r ← p.run ["trial", "check", "a"]; r.code? 3
       r.says ["NOTHING WAS RUN", "  go run ."]; r.silent "READY"; r.silent "panic: 1\n"
@@ -66,7 +66,7 @@ def madeUpCase : Suite where
       let r ← p.run ["trial", "check", "a"]; r.code? 1; r.says ["x is a link"]
     p.case "a case that is ready" do
       let r ← p.run ["trial", "check", "a", "--run"]; r.code? 0
-      r.says ["$ mitos uses f --use grpc", "[so it is] it prints: 7 g", "[so it is] it does not print: 5 main", "[so it is] it ends with 1", "READY", "Nothing was sent"]
+      r.says ["$ mitos uses f --use grpc", "[so it is] it prints: a.g  a.go:7", "[so it is] it does not print: 5 main", "[so it is] it ends with 1", "READY", "Nothing was sent"]
       let text := (((r.out.splitOn "the text to share:\n\n").getD 1 "").splitOn "\nNothing was sent").headD ""
       expect "the text has each file" (["== a.go", "== b.go", "== case", "== go.mod"].all (has text ·)) text
       p.write "report.txt" text
@@ -75,8 +75,8 @@ def madeUpCase : Suite where
       let r ← p.run ["trial", "check", "report.txt", "--run"]; r.code? 0 "from the text alone"; r.says ["READY"]; r.silent "the text to share"
       expectEq "the user's folder stays" (← p.git #["status", "--short"]) "?? report.txt\n"
     p.case "what the case says is not so" do
-      p.edit "a/case" "says: 7 g" "says: 7 h"
-      let r ← p.run ["trial", "check", "a", "--run"]; r.code? 1; r.says ["[NOT SO] it prints: 7 h", "NOT READY"]; r.silent "the text to share"
+      p.edit "a/case" "says: a.g  a.go:7" "says: a.g  a.go:8"
+      let r ← p.run ["trial", "check", "a", "--run"]; r.code? 1; r.says ["[NOT SO] it prints: a.g  a.go:8", "NOT READY"]; r.silent "the text to share"
     p.case "the truth is not so" do
       p.edit "a/case" "exit: 1" "exit: 0"
       let r ← p.run ["trial", "check", "a", "--run"]; r.code? 1; r.says ["[NOT SO] it ends with 0", "NOT READY"]; r.silent "the text to share"

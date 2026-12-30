@@ -153,7 +153,7 @@ def typescript : Suite where
       noReach j "Orders/Cancel"
       let given ← texts j "given"
       expect "both readers are named" (given.any (has · "TypeScript's type checker") && given.any (has · "Go's type checker")) s!"{given}"
-      (← p.run opens).says ["COMPLETE", "operation shop.orders.v1.Orders/Get  web/src/page.ts:8", "=> server/orders.Server.Get"]
+      (← p.run opens).says ["missing: none", "operation shop.orders.v1.Orders/Get  web/src/page.ts:8", "=> server/orders.Server.Get"]
       expectEq "the project is as it was" (← p.git #["status", "--porcelain"]) ""
     p.case "from the server to the page" do
       let j ← p.answer 0 ["ask", "store.Remove", "--back"]
@@ -212,7 +212,7 @@ export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n
       openFor (← p.answer 3 ["ask", "k.Keys/toString", "--back"]) (why "6" "toString$")
       openFor (← p.answer 3 ["ask", "keys.listKeys"]) (why "3" "listApiKeys")
       let r ← p.run ["ask", "keys.listKeys", "--to", "ListAPIKeys"]
-      r.silent "NO"
+      r.silent "? no,"; r.silent "? no\n"
       -- Another operation is not meant.
       discard <| p.answer 0 ["ask", "Orders/Get", "--back"]
     p.case "a text that spells an operation in another way" do
@@ -322,7 +322,7 @@ export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) 
       expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["ui.Other", "ui.Page", "ui.show"]
       expectEq "and what needs its signature" (← users "ui.Button" ["--signature"]) ["story.run", "ui.Other", "ui.Page", "ui.show"]
       let r ← q.run ["uses", "Client.getApp", "--signature"]
-      r.says ["COMPLETE", "  story.Story.func1  story.ts:3\n", "3 use client.Client.getApp directly:"]; r.silent "ui."
+      r.says ["missing: none", "  story.Story.func1  story.ts:3\n", "client.Client.getApp, what must I edit with a new signature: 3 users"]; r.silent "ui."
     -- Here the whole test file is around the function. The code that it tests does not lead to what the file uses.
     p.case "a function without a name at the top of a file" do
       let q ← c.project "top" [("mitos.toml", "use = [\"grpc\"]\n"),
@@ -330,7 +330,7 @@ export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) 
         ("a.ts", "export interface Api { less(): boolean }\nexport function run(api: Api) { return api.less() }\n"),
         ("reg.ts", "export function secret() { return 1 }\nexport const start = secret()\n"),
         ("a.spec.ts", "import { run } from \"./a\";\nimport { start } from \"./reg\";\nrun({ less: () => true })\nif (start) run({ less() { return false } })\n")]
-      (← q.run ["ask", "a.run", "--to", "reg.secret"]).says ["NO"]
+      (← q.run ["ask", "a.run", "--to", "reg.secret"]).says ["? no"]
       let j ← q.answer 0 ["ask", "a.run"]; reaches j "code:a.spec.func1"; reaches j "code:a.spec.func2"; noReach j "reg.start"
     -- What such a function calls is found through the place that it is in, also if it takes that from the code around it.
     p.case "what a function without a name calls" do
@@ -360,7 +360,7 @@ export function to#() {}\nexport function not#() {}\nexport function call#() { s
           let j ← whole ["ask", s!"v.to{i}", "--back"]; reaches j s!"code:v.one{i}"; reaches j s!"code:v.run{i}"
           if only then
             noReach (← q.answer 0 ["ask", s!"v.one{i}"]) s!"v.not{i}"
-            (← q.run ["ask", s!"v.one{i}", "--to", s!"v.not{i}"]).says ["NO"]
+            (← q.run ["ask", s!"v.one{i}", "--to", s!"v.not{i}"]).says ["? no"]
             noReach (← q.answer 0 ["ask", s!"v.not{i}", "--back"]) s!"v.one{i}"
             let j ← q.answer 0 ["uses", s!"v.one{i}"]
             expectEq "nobody uses the caller" (← (← items j "uses").mapM (text · "name")) []
@@ -400,9 +400,9 @@ export function own() { return new Field().cmp() }
 export function put() { return 6 }
 export function fill(b: Base) { b.cmp = put }
 export const kept = { f: (o: Own) => o.cmp };\n")]
-      for n in ["Own.cmp", "Low.cmp", "Field.cmp", "mixed.own"] do (← q.run ["ask", n, "--to", "a.secret"]).says ["NO"]
+      for n in ["Own.cmp", "Low.cmp", "Field.cmp", "mixed.own"] do (← q.run ["ask", n, "--to", "a.secret"]).says ["? no"]
       -- To the type checker a `Base` can stand where an `Own` is asked for, so who calls an `Own` can come to `Base.cmp`.
-      for n in ["Sup.cmp", "a.viaBase", "a.viaOwn", "mixed.start"] do (← q.run ["ask", n, "--to", "a.secret"]).says ["YES"]
+      for n in ["Sup.cmp", "a.viaBase", "a.viaOwn", "mixed.start"] do (← q.run ["ask", n, "--to", "a.secret"]).says ["? yes"]
       let j ← q.answer 0 ["ask", "a.viaBase"]
       for n in ["a.Base", "a.Own", "a.Low", "a.Sup"] do reaches j s!"code:{n}.cmp"
       reaches (← q.answer 0 ["ask", "mixed.own"]) "code:mixed.put"
@@ -426,8 +426,8 @@ export function giveTwo() { const two = [b, b] as const; runTwo(...two) }
 export function giveAny() { const l: unknown[] = [c]; runAny(...l) }
 export function e() {}\nexport function goesOn(...l: [() => void]) { runAll(...l) }\nexport function giveOn() { goesOn(e) }
 export function giveSet() { runAll(...new Set([d])) }\n")]
-      let r ← q.run ["ask", "a.join", "--direct", "--in", "a.ts"]; r.says ["uses nothing directly"]; r.silent "caller"
-      (← q.run ["ask", "a.join", "--to", "a.caller"]).silent "YES"
+      let r ← q.run ["ask", "a.join", "--direct", "--in", "a.ts"]; r.says ["what does it use in a.ts: nothing\n"]; r.silent "caller"
+      (← q.run ["ask", "a.join", "--to", "a.caller"]).silent "? yes"
       let j ← IO.ofExcept (Lean.Json.parse (← q.run ["uses", "b.e", "--json"]).out)
       expect "the function that calls it in the end counts too" ((← (← items j "same_signature").mapM (text · "name")).contains "b.runAll") j.compress
       -- Functions that are handed over like this are still found.
@@ -444,7 +444,7 @@ export function plain() { for (const x of [1, 2]) void `${x}` }\n")]
           reaches (← q.answer 0 ["ask", s!"v.call{i}"]) s!"code:v.to{i}"
           reaches (← q.answer 0 ["ask", s!"v.to{i}", "--back"]) s!"code:v.call{i}"
       -- A list of numbers has nothing of the repository, and a field is no method.
-      for n in ["plain", "data"] do (← q.run ["ask", s!"v.{n}"]).says ["COMPLETE", "reaches nothing"]
+      for n in ["plain", "data"] do (← q.run ["ask", s!"v.{n}"]).says ["missing: none", "what does it reach: nothing"]
       -- Of `unknown` nobody knows it.
       q.append "v.ts" "export function any(x: unknown) { return `${x}` }\n"
       openFor (← q.answer 3 ["ask", "v.any"]) "makes a text of x, and nobody knows what that is"
@@ -566,11 +566,11 @@ export function callN() { s.i.n(); }\n")]
         ("src/a.ts", "import { m } from \"./gone\";\nexport const kinds = [\"GRPCRoute\"];\nexport function f(): void { m(); }\n"),
         ("docs/report.html", "<p>google.golang.org/grpc: a <script> tag was not escaped</p>\n")]
       let sends := ["ask", "p.S/M", "--back"]
-      let r ← q.run sends; r.code? 0; r.says ["COMPLETE", "a.f"]
+      let r ← q.run sends; r.whole; r.says ["a.f"]
       q.write "docs/report.html" "<p>google.golang.org/grpc</p><script>send()</script>\n"
-      let r ← q.run sends; r.code? 3 "a page with a script"; r.says ["OPEN", "gone"]
+      let r ← q.run sends; r.opens "a page with a script"; r.says ["gone"]
       q.write "docs/report.html" "<p>nothing</p>\n"; q.write "package.json" "{ \"dependencies\": { \"nice-grpc\": \"2\" } }\n"
-      let r ← q.run sends; r.code? 3 "a package"; r.says ["OPEN", "gone"]
+      let r ← q.run sends; r.opens "a package"; r.says ["gone"]
 
     -- Go has a folder `util` too. Nothing in TypeScript leads there, and each name of TypeScript stays open.
     p.case "a folder with Go and TypeScript" do
@@ -581,9 +581,9 @@ export function callN() { s.i.n(); }\n")]
         ("web/top.ts", "export function t(): void {}\n"), ("web/src/low.ts", "export function l(): void {}\n"),
         ("web/a.ts", "import \"gone-package\";\nimport { inspect } from \"util\";\ninspect(1);\nexport function f(x: any, k: string): void { x[k](); }\n")]
       let back (n : String) := q.run ["ask", n, "--back"]
-      let r ← back "util.G"; r.code? 0 "Go"; r.says ["COMPLETE", "util.F"]
+      let r ← back "util.G"; r.whole "Go"; r.says ["util.F"]
       for n in ["util/b.g", "web/top.t", "web/src/low.l", "util.inspect"] do
-        let r ← back n; r.code? 3 n; r.says ["OPEN", "web/a.ts:4"]
+        let r ← back n; r.opens n; r.says ["web/a.ts:4"]
 
     -- Each of these keys is one word, also next to a key with two of them.
     p.case "a key that is no identifier" do
@@ -608,16 +608,16 @@ export function callN() { s.i.n(); }\n")]
         ("static/app.js", "function show() {}\nshow();\n")]
       discard <| must bin "ln" #["-s", (← must c.tmp "which" #["go"]).trimAscii.copy, "go"]
       let ask (n : String) := exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "ask", n, "--back"]
-      let r ← ask "x.G"; r.code? 0; r.says ["COMPLETE, given Go"]
+      let r ← ask "x.G"; r.whole; r.says ["basis: Go"]
       let r ← exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "doctor"]; r.code? 0 "doctor"
       r.says ["`node` does not run here", "No other answer depends on it", "All of the Go code could be read"]
       let r ← ask "app.show"; r.code? 1; r.says ["it is not known if anything is named app.show", "this needs `node`"]
       q.write "docs/a.html" "<p>GRPC and grpc</p>\n"
       let r ← ask "x.G"; r.code? 0 "a page without a script"
       q.write "docs/a.html" "<p>grpc</p>\n<SCRIPT src=\"a.js\"></SCRIPT>\n"
-      let r ← ask "x.G"; r.code? 3 "a page with a script"
+      let r ← ask "x.G"; r.opens "a page with a script"
       q.write "docs/a.html" ""
       q.write "package.json" "{ \"dependencies\": { \"@connectrpc/connect\": \"2\" } }\n"
-      let r ← ask "x.G"; r.code? 3; r.says ["OPEN", "this needs `node`"]
+      let r ← ask "x.G"; r.opens; r.says ["this needs `node`"]
 
 end CliTest.Suite

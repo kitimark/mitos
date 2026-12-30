@@ -79,22 +79,26 @@ def askNamed (args : List String) : IO UInt32 := do
     if starts.isEmpty || goals.isEmpty then throw (.userError s!"{name} and {goal} are the same thing")
     if let some s := starts.find? goals.contains then
       throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
-    let l ← w.lead name goal starts goals o.back
+    let l ← (← w.lead name goal starts goals o.back).sure w root starts goals
     let code ← l.code w root
-    IO.println (if o.json then l.json.pretty else l.text code (if o.all then 100000 else 5))
-    return l.exit
+    let r := l.report w.config code
+    IO.println (if o.json then (l.json r).pretty else r.text o.all)
+    return 0
   let (_, [s]) ← find name false | return 1
   if o.back then refuseFile w s
   if o.direct then
     let d ← w.direct root s o.back o.signature scope
-    let code ← if o.json then pure {} else d.code w root
-    IO.println (if o.json then d.json.pretty else d.text code (if o.all then 100000 else 10))
-    return if d.complete then 0 else 3
+    let code ← d.code w root
+    let r := d.report w.config code o.all
+    IO.println (if o.json then (d.json code r).pretty else r.text o.all)
+    return 0
   let a ← w.walk s o.back
   let homes ← w.homes root
   let a := { a with within := fun n => scope.at_ == "" || homes.inScope scope n, folder := scope.at_ }
-  let code ← if o.json then pure {} else w.code root a
-  IO.println (if o.json then a.json.pretty else a.text w.config code (if o.all then 100000 else 10))
-  return if a.answer.complete then 0 else 3
+  let code ← w.code root a
+  let a := a.judged w code.writes
+  let r := a.report w.config code o.all
+  IO.println (if o.json then (a.json r).pretty else r.text o.all)
+  return 0
 
 end Cli.Commands

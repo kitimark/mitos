@@ -18,7 +18,7 @@ private def two := [("go.mod", "module x\n\ngo 1.24\n"), ("lib/lib.go", lib), pr
 
 private def leads (p : Project) (args : List String) (yes : Bool) : CheckM Unit := do
   let r ← p.run ("ask" :: args ++ ["--use", "grpc"])
-  r.code? 0; r.says [if yes then "YES" else "NO, given"]
+  r.code? 0; r.says [if yes then "? yes" else "? no"]
 
 def programs : Suite where
   name := "Programs"
@@ -60,10 +60,10 @@ def programs : Suite where
         prog "r" "\t_ \"x/nowhere\"\n"] fun p => do
       leads p ["r.main", "--to", "only_far"] true
       -- The import opens each answer of the module.
-      let r ← p.run ["ask", "p.main", "--to", "only_far", "--use", "grpc"]; r.code? 3; r.says ["OPEN", "x/nowhere is not found"]
+      let r ← p.run ["ask", "p.main", "--to", "only_far", "--use", "grpc"]; r.opens; r.says ["? not known", "x/nowhere is not found"]
     -- An error of types takes no import away.
     with_ "an error of types" [("r/more.go", "package main\n\nvar x int = \"\"\n"), prog "r"] fun p => do
-      let r ← p.run ["ask", "r.main", "--to", "only_q", "--use", "grpc"]; r.silent "YES"
+      let r ← p.run ["ask", "r.main", "--to", "only_q", "--use", "grpc"]; r.silent "? yes"
     -- A person can write a link from one program to another.
     let q ← c.project "programs-hand" (two ++ [("mitos.toml", "use = [\"grpc\"]\n\n[[link]]\nrel = \"uses\"\nfrom = \"p.main\"\nto = \"q.main\"\n")])
     q.case "a link that a person wrote" do leads q ["p.main", "--to", "only_q"] true

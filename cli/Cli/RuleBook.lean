@@ -1,0 +1,181 @@
+module
+
+public import Cli.Repo
+meta import Cli.Repo
+
+public section
+
+/-!
+# The rule book: each sentence that an answer of `ask` and `uses` can say about itself
+
+A **rule** says how a link was found, or why one can be missing. An answer has two lines of doubt, and both cite rules:
+
+- **missing**: a rule that `opens` names a place where a link can be missing, and a look at it settles that. A rule with `unless` is a sentence that a person
+  checks once, such as one about a library. An answer with only such rules says "none, unless …".
+- **wrong**: a rule that `finds` links says how sure they are (`Grade`).
+
+No other file has such a sentence. This one knows no graph and no syntax. Which rule a link or a hole has is in `Cli/Graded.lean`.
+-/
+
+namespace Cli.Book
+
+/-- How sure a link is. -/
+inductive Grade where
+  /-- The code names the thing at this place. -/
+  | written
+  /-- A type or a function that is stored fits there, so it can run. Nobody saw that it does. -/
+  | fits
+  /-- One of many that fit, or only something general leads there. -/
+  | wide
+  deriving DecidableEq, Repr, Inhabited
+
+def Grade.word : Grade → String | .written => "written" | .fits => "fits" | .wide => "wide"
+
+def Grade.rank : Grade → Nat | .written => 0 | .fits => 1 | .wide => 2
+
+/-- A way is as sure as its weakest step. -/
+def Grade.with (a b : Grade) : Grade := if a.rank ≤ b.rank then b else a
+
+inductive Effect where
+  | finds (g : Grade)
+  | unless
+  | opens
+  deriving DecidableEq, Repr
+
+structure Rule where
+  id : String
+  says : String
+  effect : Effect
+  /-- What to do about it. -/
+  next : String := ""
+  deriving Repr
+
+/-- So many targets of one source are a group in which few are meant. In etcd 19 of 1,221 sources have more, with a quarter of all links that only fit. -/
+def many : Nat := 10
+
+def names : Rule := ⟨"names", "the code names it", .finds .written, ""⟩
+def fits : Rule := ⟨"fits", "it goes through an interface or a stored function, and this one fits", .finds .fits, ""⟩
+def handed : Rule := ⟨"handed", "the line does not write its name, as where a library gets the value and can call it", .finds .fits, ""⟩
+def oneOfMany : Rule := ⟨"one-of-many", s!"it is one of more than {many} that fit there", .finds .wide, ""⟩
+/-- An interceptor, or code for tests. The reader says what it is. -/
+def general : Rule := ⟨"general", "only something general leads there", .finds .wide, ""⟩
+
+/-- What a value does that leaves the code. One goroutine sends it, and another one acts on it. Which one, no type says. -/
+def data : Rule := ⟨"data", "the code hands it on as data, through a queue, a log, a database or HTTP", .unless, "a [[link]] in mitos.toml adds such a way"⟩
+def noTrace : Rule := ⟨"no-trace", "Lean takes it by itself, as an instance or a `simp` theorem, in a way that leaves no trace", .unless, ""⟩
+
+/-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
+
+private def opened : List (List String × Rule) := [
+  ([" failed: "], ⟨"reader-failed", "a reader did not run", .opens, "repair what the reader misses (`mitos doctor`), then ask again"⟩),
+  (["could not be loaded"], ⟨"not-loaded", "a part of the code could not be loaded", .opens, "make that part load, or read it yourself"⟩),
+  (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
+  (["does not compile"], ⟨"broken", "code does not compile", .opens, "repair that code, or read it yourself"⟩),
+  (["and no reader says anything of it"], ⟨"not-read", "a file that no reader reads has the word", .opens, "read the lines of these files that are listed here as text"⟩),
+  (["nobody read `"], ⟨"nobody-read", "nobody read this relation", .opens, ""⟩)]
+
+def place : Rule := ⟨"place", "a place that could not be followed", .opens, "read the places after `?`"⟩
+
+private def contains (text part : String) : Bool := (text.splitOn part).length > 1
+
+/-- The rule of a hole, by its reason in words. -/
+def ofReason (why : String) : Rule := ((opened.find? fun (signs, _) => signs.any (contains why)).map (·.2)).getD place
+
+def book : List Rule := [names, fits, handed, oneOfMany, general, data, noTrace] ++ opened.map (·.2) ++ [place]
+
+#guard (book.map (·.id)).Nodup
+#guard (ofReason "a.go has the word F, and no reader says anything of it").id == "not-read" && (ofReason "a.ts:4 calls f of a value whose type is any").id == "place"
+#guard (opened.map (·.2)).all fun r => r.effect == .opens
+
+/-! ### The question -/
+
+inductive Asks where
+  | uses | signature | usedBy | reaches | reachedFrom | leads (back : Bool)
+  deriving DecidableEq
+
+def Asks.text : Asks → String
+  | .uses => "who uses it" | .signature => "what must I edit with a new signature" | .usedBy => "what does it use"
+  | .reaches => "what does it reach" | .reachedFrom => "what reaches it" | .leads false => "does it lead there" | .leads true => "does it come from there"
+
+/-! ### The line "missing" -/
+
+/-- Reasons of one rule. -/
+structure Doubt where
+  rule : Rule
+  /-- What the readers say, in their words. -/
+  reasons : List String := []
+
+inductive Word where
+  /-- The walk met no hole, and no sentence is needed. -/
+  | none
+  | unless
+  | canBe
+  deriving DecidableEq
+
+def Word.text : Word → String | .none => "none" | .unless => "unless" | .canBe => "can be"
+
+/-- What an answer says of names that it lacks. -/
+structure Lacks where
+  word : Word
+  /-- What opens it. -/
+  opens : List Doubt := []
+  /-- The sentences that have to be true. -/
+  cites : List Doubt := []
+
+/-- After "missing: none" and after "no": the same words, so the two never say different things. -/
+def Lacks.cited (l : Lacks) : String := if l.cites.isEmpty then "" else s!", unless {", or ".intercalate (l.cites.map (·.rule.says))}"
+
+def Lacks.text (l : Lacks) : String := match l.word with
+  | .none => "missing: none"
+  | .unless => "missing: none" ++ l.cited
+  | .canBe =>
+    let n := (l.opens.map (·.reasons.length)).sum
+    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if l.cites.isEmpty then "" else s!". Else none{l.cited}"}"
+
+/-! ### The line "wrong" -/
+
+/-- How many of the names rest on what. -/
+structure Weak where
+  /-- Who has the names that are sure (`sureBy`). -/
+  by_ : String := "the code writes"
+  of_ : Nat
+  fits : Nat := 0
+  wide : Nat := 0
+
+/-- Where a sure link stands. In Lean it is in a term, also if a tactic put it there and no line writes it. -/
+def sureBy : (readers : List String) → String
+  | [] => "mitos.toml has"
+  | ["lean"] => "the terms that Lean compiled have"
+  | _ => "the code writes"
+
+/-- `what` is "names" or "steps". -/
+def Weak.text (w : Weak) (what : String := "names") : String :=
+  let part (n : Nat) := if n == w.of_ && n > 1 then s!"all {n} {what}" else s!"{n} of {w.of_} {what}"
+  let fits := if w.fits == 0 then [] else [s!"can be for {part w.fits}: the code gets there only through an interface or a stored function, or a library gets the value"]
+  let wide := if w.wide == 0 then [] else [s!"likely for {part w.wide}, each one of many that fit or behind something general"]
+  "wrong: " ++ if w.fits + w.wide == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide)
+
+#guard ({ of_ := 3, fits := 1 } : Weak).text == "wrong: can be for 1 of 3 names: the code gets there only through an interface or a stored function, or a library gets the value"
+
+/-- A way in the code is not a run. -/
+def conditions : String := ". Whether its conditions hold is not checked"
+
+/-! ### The line "basis" -/
+
+/-- What the facts of one source rest on. -/
+private def source (who : String) : String :=
+  if who == "lean" then "what Lean compiled"
+  else if who.startsWith "TypeScript" then who ++ ", whose types a cast can break"
+  else match who.dropSuffix? " (proved)", who.dropSuffix? " (not proved)" with
+    | some n, _ => s!"{n}, with a proof that Lean checked"
+    | _, some n => s!"{n}, without a proof"
+    | _, _ => who
+
+/-- The word "proved" stands only next to the walk: the readers are tested, and nothing more. -/
+def basis (sources : List String) (calls : Bool) : List String :=
+  sources.map source ++ (if calls then ["only what the code calls or names, and no data that goes through a queue, a log, a database or HTTP"] else []) ++
+    [if sources.all (· == "mitos.toml") then "walk proved" else "walk proved, readers tested"]
+
+#guard basis ["acme (proved)"] false == ["acme, with a proof that Lean checked", "walk proved, readers tested"]
+
+end Cli.Book

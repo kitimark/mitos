@@ -54,7 +54,7 @@ private def setup (c : Context) (p : Project) : CheckM Unit := do
     expect "it says why" (has toml "`mitos checks` does not follow the build of Go") toml
     for part in ["Lake", "Lean", "lake"] do expect s!"no word of {part}" (!has toml part) toml
     let r ← Project.only p c ["git", "go"] ["ask", "Status/Check", "--back"]; r.code? 0 "a question"
-    r.says ["COMPLETE", "checkout/cmd/checkout.main"]
+    r.says ["missing: none", "checkout/cmd/checkout.main"]
     let r ← Project.only p c ["git", "go"] ["doctor"]; r.code? 0 "doctor"
     r.says ["mitos.toml lists no check"]
     -- The row of the comment works as it stands.
