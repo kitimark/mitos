@@ -73,6 +73,8 @@ structure Walked where
   only : (Link → Bool) → Option Seen := fun _ => none
   /-- How sure each link is (`Walked.judged`). -/
   grade : Link → Book.Grade := fun _ => .written
+  /-- The rule for each reason. -/
+  ruleOf : String → Book.Rule := Book.ofReason
   /-- The walk over the links that the code writes, and over these and what fits. -/
   written : Option Seen := none
   fits : Option Seen := none
@@ -103,7 +105,7 @@ def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   return { start, back, answer := a.seen holes, hops, doubts := unique (holes.map (·.why)), given := givenOf a
            stuck := unique ((a.stuck fun s => must.contains (plain s).point).map plain), note := w.note start back holes.isEmpty
            only := fun ok => (ask (a.strong ok) asked.query asked.starts).map (·.seen [])
-           why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
+           ruleOf := w.ruleOf, why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
 
 /-- The answer with how sure each name is. -/
 def Walked.judged (a : Walked) (w : Wired) (writes : Link → Bool) : Walked :=

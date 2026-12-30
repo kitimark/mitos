@@ -19,7 +19,7 @@ private def reads (unit : String) (rels : List String) : List String := line [("
 private def go : List String := ["uses", "can-be", "takes", "sends", "serves"]
 
 /-- `mitos ask p.main`, where the reader for Go prints `reader`, and an extension for the calls of `bus.Publish` prints `extension`. -/
-private def ask (c : Context) (name : String) (reader : List String) (extension : Option (List String) := none) (ext : String := "ext") : CheckM Ran := do
+private def ask (c : Context) (name : String) (reader : List String) (extension : Option (List String) := none) (ext : String := "ext") (args : List String := ["p.main"]) : CheckM Ran := do
   let dir := c.tmp / name
   let bin := dir / "bin"
   IO.FS.createDirAll bin
@@ -36,7 +36,7 @@ private def ask (c : Context) (name : String) (reader : List String) (extension 
     IO.FS.createDirAll out
     let wants := line [("name", ext), ("files", .arr #[]), ("calls", .arr #["bus.Publish"]), ("rels", .arr #["publishes"]), ("newCode", false)]
     program (out / "extension") [s!"if [ \"$1\" = wants ]; then echo '{wants}'; else cat {← text "extension.txt" ls}; fi"]
-  exec p.dir "env" #[s!"PATH={bin}:{(← IO.getEnv "PATH").getD ""}", s!"XDG_CACHE_HOME={dir / "cache"}", p.mitos.toString, "ask", "p.main"]
+  exec p.dir "env" (#[s!"PATH={bin}:{(← IO.getEnv "PATH").getD ""}", s!"XDG_CACHE_HOME={dir / "cache"}", p.mitos.toString, "ask"] ++ args.toArray)
 
 private def complete (name : String) (r : Ran) : CheckM Unit := group name do r.whole; r.says ["missing: none"]
 private def opened (name : String) (r : Ran) (why : String) : CheckM Unit := group name do r.opens; r.says [why]
@@ -67,6 +67,25 @@ def lines : Suite where
     complete "a list of names apart" (← ask c "apart" (line [("apart", "why"), ("names", .arr #["p.f"])] :: base))
     bad "a list apart with a unit" "a line is a list apart and has `unit`" [("apart", "why"), ("names", .arr #["p.f"]), ("unit", "u")]
     bad "a list apart without names" "a list apart has no names" [("apart", "why")]
+    -- The sentence of a reader changes how an answer says it, and nothing of the answer.
+    let hole (why : String) := line [("unit", "u"), ("rel", "uses"), ("from", "p.main"), ("hole", .str why)]
+    let says := line [("unless", "a cast lies"), ("holes", .arr #["a.go:2 casts", "a.go:3 casts"])]
+    let casts := hole "a.go:2 casts" :: hole "a.go:3 casts" :: line [("unit", "u"), ("rel", "uses"), ("name", "p.far")] :: base
+    group "a sentence for each hole" do (← ask c "sentence" (says :: casts)).says ["missing: none, unless a cast lies (2 places)\n"]
+    group "a sentence for some holes" do
+      (← ask c "sentence-some" (says :: hole "a.go:4 calls h" :: casts)).says ["missing: can be, for this reason. Else none, unless a cast lies (2 places)\n  ? a.go:4 calls h\n"]
+    group "a no with a sentence" do (← ask c "sentence-no" (says :: casts) none "ext" ["p.main", "--to", "p.far"]).says ["no, unless a cast lies (2 places)"]
+    group "without it" do (← ask c "sentence-without" casts none "ext" ["p.main", "--to", "p.far"]).says ["not known. No way is found"]
+    for (name, args) in [("all", ["p.main"]), ("uses", ["p.main", "--direct"]), ("leads", ["p.main", "--to", "p.f"]), ("not", ["p.f", "--to", "p.main"]), ("unknown", ["p.main", "--to", "p.far"])] do
+      group s!"with a sentence and without one: {name}" do
+        let json (dir : String) (ls : List String) : CheckM Lean.Json := do IO.ofExcept (Lean.Json.parse (← ask c s!"sentence-{name}-{dir}" ls none "ext" (args ++ ["--json"])).out)
+        let (without, with_) := (← json "without" casts, ← json "with" (says :: casts))
+        let rest (j : Lean.Json) := ((j.getObj?.toOption.map (·.toList)).getD []).filter fun (k, _) => !["missing", "next", "result"].contains k
+        expect "it has the answer" ((rest without).length > 3) without.compress
+        expectEq "the rest is the same" ((rest with_).map fun (k, v) => (k, v.compress)) ((rest without).map fun (k, v) => (k, v.compress))
+    bad "a sentence without words" "a sentence has to be one line" [("unless", " "), ("holes", .arr #["why"])]
+    bad "a sentence without holes" "a sentence has no holes" [("unless", "a cast lies")]
+    bad "a sentence with a unit" "a line is a sentence and has `unit`" [("unless", "a cast lies"), ("holes", .arr #["why"]), ("unit", "u")]
     -- A call that can be missing.
     let lost (name : String) (more : List (String × Lean.Json)) := ask c name (line (("unit", "u") :: ("call", true) :: more) :: base) (some (reads "ext" ["publishes"]))
     opened "a lost call by the end of its name" (← lost "end" [("hole", "cannot follow it"), ("to", "bus.Publish")]) "cannot follow it"
