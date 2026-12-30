@@ -1,0 +1,42 @@
+== main.go
+package main
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+	health "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+func target() { println("HIT") }
+
+type server struct {
+	health.UnimplementedHealthServer
+}
+
+func (server) Check(context.Context, *health.HealthCheckRequest) (*health.HealthCheckResponse, error) {
+	return &health.HealthCheckResponse{}, nil
+}
+
+func (server) Watch(_ *health.HealthCheckRequest, s grpc.ServerStreamingServer[health.HealthCheckResponse]) error {
+	target()
+	return s.Send(&health.HealthCheckResponse{})
+}
+
+func count(ctx context.Context, q any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	return next(ctx, q)
+}
+
+func start(c grpc.ClientConnInterface) {
+	health.NewHealthClient(c).Check(context.Background(), &health.HealthCheckRequest{})
+}
+
+func main() {
+	s := grpc.NewServer(grpc.UnaryInterceptor(count))
+	health.RegisterHealthServer(s, server{})
+	start(open(s))
+}
+== case
+form: an interceptor gets the handler of the operation that is called, and only another operation gets there
+true: no
+issue: #1960

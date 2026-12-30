@@ -146,7 +146,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **What Go runs before `main`:** `main` `takes` the start of each package that its program imports, `app.init`. That is each function with this name, and it
   `uses` each variable of the package that is made with a call of code of the repository. So a question that starts at a `main` has what an `init` sets up, such as the commands
   of a program, and one about another function has not.
-- **`sends` and `serves`** both point at the operation, so that neither side has to know the other. Give the function that
+- **`sends` and `serves`** both point at the operation, so that neither side has to know the other. What a server runs around each of its operations, such as an
+  interceptor, serves them too. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.
 
 ## When a hole is needed

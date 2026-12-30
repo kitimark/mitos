@@ -125,7 +125,8 @@ def grpc : Suite where
     for (name, code) in [("such a type that changes the name", wrap options "\"/f.\"+method, a, r, o..."), ("such a type with another shape", wrap "" "method, a, r")] do
       feed name "" (code ++ asks "Conn") do
         openFor (← p.answer 3 ["ask", "checkout.asks", "--use", "grpc"]) "sends an operation whose name is computed"
-    -- `proxy.Open` starts a server of its own, and its interceptor can get the handler of each service.
+    -- `proxy.Open` starts a server of its own. gRPC gives its interceptor the handler of the operation that is called. If the interceptor keeps it,
+    -- nobody knows any more of which one it is, so it can be each.
     let proxy (option code : String) := "package main\nimport (\n\t\"context\"\n\t\"google.golang.org/grpc\"\n)\n" ++ "
 type ProxyServer interface{ Open() }
 type proxy struct{}
@@ -137,7 +138,7 @@ func proxyOpen(srv any, ctx context.Context, _ func(any) error, i grpc.UnaryServ
 var proxyDesc = grpc.ServiceDesc{ServiceName: \"p.Proxy\", HandlerType: (*ProxyServer)(nil), Methods: []grpc.MethodDesc{{MethodName: \"Open\", Handler: proxyOpen}}}
 func serveProxy(s *grpc.Server) { s.RegisterService(&proxyDesc, proxy{}) }
 func (proxy) Open() { grpc.NewServer(" ++ option ++ ") }\n" ++ code
-    let unary := "func logs(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { return h(ctx, req) }\n"
+    let unary := "func logs(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { kept = h; return kept(ctx, req) }\nvar kept grpc.UnaryHandler\n"
     let only (name target own code : String) (program : String := "checkout/cmd/checkout") : CheckM Unit := p.case name do
       p.write s!"{program}/proxy.go" code
       let args := ["ask", target, "--back", "--use", "grpc"]
@@ -153,13 +154,23 @@ func (proxy) Open() { grpc.NewServer(" ++ option ++ ") }\n" ++ code
       let j ← p.answer 0 ["ask", "handler.Status.Check", "--back", "--use", "grpc"]
       reaches j "operation:mitos.status.v1.Status/Check"; noReach j "p.Proxy/Open"
     only "one that an interceptor of streams leads to" "checkout.watch.See" "w.Watch/See" (proxy "grpc.StreamInterceptor(logs)" "
-func logs(srv any, s grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error { return h(srv, s) }
+func logs(srv any, s grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error { kept = h; return kept(srv, s) }
+var kept grpc.StreamHandler
 type WatchServer interface{ See() }
 type watch struct{}
 func (watch) See() {}
 func watchSee(srv any, _ grpc.ServerStream) error { srv.(WatchServer).See(); return nil }
 var watchDesc = grpc.ServiceDesc{ServiceName: \"w.Watch\", HandlerType: (*WatchServer)(nil), Streams: []grpc.StreamDesc{{StreamName: \"See\", Handler: watchSee}}}
 func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
+    p.case "an interceptor that only calls the handler" do
+      p.write "checkout/cmd/checkout/proxy.go" (proxy "grpc.UnaryInterceptor(logs)"
+        "func logs(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { seen(); return h(ctx, req) }\nfunc seen() {}\n")
+      let j ← p.answer 0 ["ask", "handler.Status.Check", "--back", "--use", "grpc"]
+      reaches j "operation:mitos.status.v1.Status/Check"; noReach j "p.Proxy/Open"
+      let j ← p.answer 0 ["ask", "checkout.seen", "--back", "--use", "grpc"]
+      reaches j "operation:p.Proxy/Open"; noReach j "Status/Check"
+      -- Who asks about the interceptor itself gets what it hands on to.
+      reaches (← p.answer 0 ["ask", "checkout.logs", "--use", "grpc"]) "code:status/internal/handler.Status.Check"
     p.case "an operation that also has another way" do
       p.write "checkout/cmd/checkout/proxy.go" (proxy "grpc.UnaryInterceptor(logs)); (serves{}).Check(nil, nil" (unary ++
         "type serves struct { statusv1.UnimplementedStatusServer }\nfunc (serves) Check(context.Context, *statusv1.CheckRequest) (*statusv1.CheckResponse, error) { return nil, nil }\n"))
