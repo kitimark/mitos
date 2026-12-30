@@ -89,6 +89,7 @@ export class Flow {
     const d = this.checker.getResolvedSignature(n)?.declaration;
     const parameters = d && !ts.isJSDocSignature(d) && this.p.names.isInside(d) ? this.p.parametersOf(d) : [];
     const spread = all.findIndex(ts.isSpreadElement);
+    if (d) this.checked(d, all);
     if (bare(n.expression).getText() === "Object.setPrototypeOf" && all[0] && all[1]) this.put(all[1], this.checker.getTypeAtLocation(all[0]));
     if (d && !this.p.names.isInside(d)) for (const a of all) if (!ts.isSpreadElement(a)) this.intoLibrary(a, from);
     for (const [i, a] of all.entries()) {
@@ -105,6 +106,15 @@ export class Flow {
       const to = p.dotDotDotToken ? this.p.elementOf(own) : own;
       if (to) this.put(a, to);
     }
+  }
+
+  /** `isPage(x)` with `x is Page`: from here on `x` is a `Page`, whatever it was. */
+  private checked(d: ts.SignatureDeclaration | ts.JSDocSignature, given: readonly ts.Expression[]): void {
+    const is = d.type;
+    if (!is || !ts.isTypePredicateNode(is) || !is.type || !ts.isIdentifier(is.parameterName) || !this.p.names.isInside(d) || ts.isJSDocSignature(d)) return;
+    const { text } = is.parameterName;
+    const value = given[this.p.parametersOf(d).findIndex((p) => ts.isIdentifier(p.name) && p.name.text === text)];
+    if (value && !ts.isSpreadElement(value)) this.put(value, this.checker.getTypeFromTypeNode(is.type));
   }
 
   /** A library runs those members of what it gets that its own types ask for. */
@@ -257,7 +267,8 @@ export class Flow {
     this.seen.add(pair);
     const t = this.checker.getNonNullableType(to);
     if (this.p.isUnknown(t)) return;
-    const s = this.checker.getNonNullableType(from);
+    // An `unknown` without null is `{}`, which says that it has nothing.
+    const s = this.p.isUnknown(from) ? from : this.checker.getNonNullableType(from);
     this.replaces(s, t);
     if (!this.p.holdsCode(t) && !this.p.hasAccessor(t)) return;
     if (this.p.isUnknown(s)) return this.anything(t, node, 3);
