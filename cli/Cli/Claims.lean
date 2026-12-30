@@ -110,7 +110,7 @@ theorem Honest.wider (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledg
 /-- **`mitos ask A`** and **`--back`**. It always answers, and what a `COMPLETE` answer does not list, nothing that runs comes to: it stays in one program until a
 link such as a call of gRPC leaves it (`Mitos.Runs`). If no reader says anything of programs, this is each way through the code (`Reach.runs`). A thing that is
 followed only from the start (`code at the start`) is listed as itself (`shownState`). Backward, the walk begins at the parts of a generic name too, and they are not
-listed (`Wired.whole`, `isPart`). -/
+listed (`Wired.withParts`, `isPart`). -/
 theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
     (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (back = true → isPart start (shownState t) = false) →
       shownState t ∉ out.reached →
@@ -128,7 +128,7 @@ theorem ask_parts (h : Honest G real T has) (start p : State) (hp : (p.point, p.
   refine ⟨out, ho, fun hc i t h1 hr => Classical.byContradiction fun hn => ?_⟩
   simp only [not_or, Bool.not_eq_true] at hn
   refine hs hc t h1 hn.2.1 (fun _ => hn.2.2) hn.1 i (hr.mono fun s hs => ?_)
-  exact Config.mem_begin.2 ⟨p, Wired.mem_whole.2 (.inr ⟨hp, start, List.mem_cons_self, hpart⟩), hs⟩
+  exact Config.mem_begin.2 ⟨p, Wired.mem_withParts.2 (.inr ⟨hp, start, List.mem_cons_self, hpart⟩), hs⟩
 
 /-- **"missing: none, unless …"** of `mitos ask`. What it does not list, nothing that runs comes to, if no hole that the walk met hides a link. The answer has a sentence for
 each of these holes (`lacks_unless`). That the sentence in words is about the same links as the hole is for a person to judge. -/
@@ -150,10 +150,10 @@ theorem meant_find {w : Wired} {asked : String} {keep : State → Bool} (hs : as
 /-- The same with the parts of what is found, for the end that is led to. `keep` is what the other end leaves of it. A part counts as meant if the name that it is a part of is. -/
 theorem meant_whole {w : Wired} {asked : String} {keep keep' : State → Bool} (hs : asked.contains '*' = true) (hn : ∀ x ∈ w.spots, x.2 ≠ (w.part asked).2)
     (hp : ∀ x ∈ w.spots, onePoint x.1 = x.1) (s : State) :
-    let A := (w.whole ((w.find asked).filter keep)).filter keep'
+    let A := (w.withParts ((w.find asked).filter keep)).filter keep'
     s ∈ A ↔ Meant (fun n s => (w.fits n s && keep s || w.spots.any fun x => w.fits n ⟨x.1, x.2⟩ && keep ⟨x.1, x.2⟩ && isPart ⟨x.1, x.2⟩ s) && keep' s) asked A s ∧
       (s.point, s.name) ∈ w.spots := by
-  simp only [List.mem_filter, Wired.mem_whole, Wired.mem_find hn, Meant, hs, ite_true, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true]
+  simp only [List.mem_filter, Wired.mem_withParts, Wired.mem_find hn, Meant, hs, ite_true, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true]
   constructor
   · rintro ⟨h | ⟨h1, g, ⟨⟨h2, h3⟩, h4⟩, h5⟩, hk⟩
     · exact ⟨⟨hp _ h.1.2, .inl ⟨h.1.1, h.2⟩, hk⟩, h.1.2⟩
@@ -184,7 +184,7 @@ theorem ask_no_part (h : Honest G real T has) {asked goal : String} {a b p : Sta
       ∀ s' ∈ G.assemble.config.begin [a], ∀ t' ∈ G.assemble.config.begin [p], ∀ i, ¬ Runs (G.assemble.query false) (G.Code T) G.assemble.staying has [s'] i t' := by
   have hA := (G.assemble.ends_one [] [b] a).1
   have hB (x : State) := (G.assemble.mem_ends [a] [b] x).1
-  simp only [hA, List.mem_singleton, Wired.mem_whole, exists_eq_left] at hB
+  simp only [hA, List.mem_singleton, Wired.mem_withParts, exists_eq_left] at hB
   have point {x : State} (h : isPart b x = true) : x.point = b.point := by simp only [isPart, Bool.and_eq_true, beq_iff_eq] at h; exact h.1
   obtain ⟨out, ho, hn⟩ := ask_no h asked goal [a] [b] false (fits := fun _ _ => true) (A := (G.assemble.ends [a] [b] false).1) (B := (G.assemble.ends [a] [b] false).2) rfl
     (fun s => by simp only [hA, Meant, ha, Bool.false_eq_true, ite_false, List.mem_singleton]; grind)
