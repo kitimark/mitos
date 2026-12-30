@@ -107,6 +107,9 @@ func (x mentioned) read(f *ast.File, field func(*ast.Ident) string, all func(*as
 
 // givesBack says whether some library takes the value of a field out, and whether one puts a value in.
 func (v *values) givesBack(o *types.Var) (out, in bool) {
+	if v.hasTwin(o) {
+		return true, true
+	}
 	at := v.r.declared(o)
 	for _, p := range v.canUse(o.Pkg()) {
 		named := false // it can say something new
@@ -216,4 +219,42 @@ func (v *values) canUse(to *types.Package) []*packages.Package {
 	}
 	v.reach[to] = at
 	return at
+}
+
+// hasTwin says whether another struct has the same fields as the one that a field is in. A library can convert a value of the one to the other, `B(a)`, and that
+// takes out each field without its name.
+func (v *values) hasTwin(o *types.Var) bool {
+	if v.twins == nil {
+		v.twins = map[*types.Var]bool{}
+		alike := map[string][]*types.Struct{} // by the names of their fields
+		var note func(st *types.Struct, open bool)
+		note = func(st *types.Struct, open bool) {
+			names := ""
+			for f := range st.Fields() {
+				names += f.Name() + " "
+				if in, ok := f.Type().(*types.Struct); ok {
+					note(in, open)
+				}
+			}
+			for _, other := range alike[names] {
+				if other != st && (open || types.IdenticalIgnoreTags(other, st)) {
+					for i := range st.NumFields() {
+						v.twins[st.Field(i)], v.twins[other.Field(i)] = true, true
+					}
+				}
+			}
+			alike[names] = append(alike[names], st)
+		}
+		for _, p := range v.r.all {
+			for _, n := range p.Types.Scope().Names() {
+				if t, ok := p.Types.Scope().Lookup(n).(*types.TypeName); ok && !t.IsAlias() {
+					if st, ok := t.Type().Underlying().(*types.Struct); ok {
+						n := named(t.Type())
+						note(st, n != nil && n.TypeParams().Len() > 0) // the types of two generic ones are never identical
+					}
+				}
+			}
+		}
+	}
+	return v.twins[o.Origin()]
 }

@@ -111,7 +111,7 @@ func made() string { return \"\" }
 that name. -/
 private def outside : List (String × String) := [
   ("go.mod", "module example.test/lib\ngo 1.24\n"),
-  ("cmd/cmd.go", "package cmd\ntype Taken struct{ Run func(int) }\ntype Kept struct{ Do func(int) }\nfunc (k *Kept) Go() { if k.Do != nil { k.Do(1) } }\n"),
+  ("cmd/cmd.go", "package cmd\ntype Taken struct{ Run func(int) }\ntype Kept struct{ Do func(int) }\ntype From struct{ On func(int) }\ntype To struct{ On func(int) }\nfunc Turn(f From) To { return To(f) }\nfunc (k *Kept) Go() { if k.Do != nil { k.Do(1) } }\n"),
   ("last/last.go", "package last\nimport \"example.test/lib/cmd\"\nvar Taken *cmd.Taken\nvar Kept *cmd.Kept\n"),
   ("user/user.go", "package user\nimport \"example.test/lib/last\"\nfunc Give() func(int) { return last.Taken.Run }\n"),
   ("other/other.go", "package other\nimport \"example.test/lib/last\"\ntype T struct{}\nfunc (T) Do(int) {}\nfunc Give() func(int) { last.Kept.Go(); return T{}.Do }\n")]
@@ -130,6 +130,9 @@ func kept(int) {}
 func Fill() { last.Taken = &cmd.Taken{Run: taken}; last.Kept = &cmd.Kept{Do: kept} }
 func Ask() { user.Give()(1) }
 func AskOther() { other.Give()(1) }
+func turned(int) {}
+func From() cmd.From { return cmd.From{On: turned} }
+func AskTurned(f cmd.From) { cmd.Turn(f).On(1) }
 ")]
 
 /-- `x.go` fills a variable and registers a function. `win.go` is for another system, and `y.go` only declares. -/
@@ -160,6 +163,7 @@ def library : Suite where
     let w ← c.project "uses-outside" usesOutside
     w.case "a function in a field of a library" do
       reaches (← w.answer 0 ["ask", "code:w.Ask", "--use", "grpc"]) "code:w.taken"
+      reaches (← w.answer 0 ["ask", "code:w.AskTurned", "--use", "grpc"]) "code:w.turned"
       for f in ["Ask", "AskOther"] do noReach (← w.answer 0 ["ask", s!"code:w.{f}", "--use", "grpc"]) "code:w.kept"
     let t ← c.project "tagged" tagged
     let tells (tag : Bool) (args : List String) : CheckM Unit := do
