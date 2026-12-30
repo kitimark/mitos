@@ -450,6 +450,8 @@ export class Code {
         const to = this.checker.getSymbolAtLocation(module);
         // To load a file runs the code at its top.
         for (const d of to?.declarations ?? []) if (ts.isSourceFile(d) && this.p.names.isInside(d)) this.p.link(from, "uses", this.p.names.one(d), node);
+        // `import()` waits for the module, so it calls a function with the name `then` that this exports.
+        if (imports && to) this.exportedThen(to, node, from);
         if (!to && !isAsset(module.text)) anything(this.imports.notFound(node, module.text));
       }
     } else if (ts.isIdentifier(f) && (f.text === "eval" || f.text === "Function")) {
@@ -458,6 +460,11 @@ export class Code {
     } else if (!isNamed(f) && f.kind !== ts.SyntaxKind.SuperKeyword && this.p.isAny(this.checker.getTypeAtLocation(f)) && !this.isLibrary(f)) {
       anything(`${this.p.at(node)} calls a value whose type is any`);
     }
+  }
+
+  private exportedThen(module: ts.Symbol, node: ts.Node, from: Owner): void {
+    const then = this.checker.getExportsOfModule(module).find((s) => s.name === "then");
+    for (const d of this.p.code(then && this.p.behind(then))) if (this.p.names.isInside(d)) this.p.use(from, d, node);
   }
 
   private isLibrary(e: ts.Expression): boolean { return this.p.fromLibrary(e, this.imports.isLibrary); }
