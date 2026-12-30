@@ -12,6 +12,8 @@ public section
 parameter, and `start` is a user if the compiler then finds an error in it. One of the two is not enough: with another name a call can mean the function
 of an embedded type, and a function that is only put somewhere can have any parameters.
 
+A type and a field of Go get another name too, and in the second try a struct gets one more field. A literal without names is an error then.
+
 The lines that declare the function end with `// target`. That is each line that has to have the same signature, such as in an interface.
 -/
 
@@ -20,19 +22,27 @@ open Cli.Case (File words)
 
 private def mark := "// target"
 
+/-- Change a type or a field on the line that declares it, and nothing if it does not. The one more field that a struct gets is one that nobody uses. -/
+private def editedType (name : String) (another : Bool) (l : String) : Option String := do
+  let isType := l.startsWith s!"type {name} " || l.startsWith s!"type {name}["
+  guard (isType || l.trimAsciiStart.startsWith (name ++ " "))
+  let front :: rest := l.splitOn (if another then "struct{ " else name) | none
+  return if rest.isEmpty then l else front ++ (if another then "struct{ _ int; " else name ++ "Renamed") ++ (if another then "struct{ " else name).intercalate rest
+
 /-- Change the function on the lines that declare it. `with_` gets what stands after the first bracket. There is nothing if a line does not declare it. -/
-private def edited (name : String) (with_ : String → String) (fs : List File) : Option (List File) := do
+private def edited (name : String) (another : Bool) (with_ : String → String) (fs : List File) : Option (List File) := do
   guard (fs.any (·.lines.any (·.endsWith mark)))
   fs.mapM fun f => return { f with lines := ← f.lines.mapM fun l => do
     if !l.endsWith mark then return l
+    if let some new := editedType name another l then return new
     let front :: rest@(_ :: _) := l.splitOn (name ++ "(") | none
     return front ++ with_ ((name ++ "(").intercalate rest) }
 
 /-- The two ways to change it. `parameter` is one that nobody uses, such as `_ int`. -/
 def edits (name parameter : String) (fs : List File) : Option (List (List File)) := do
   let name := (name.splitOn ".").getLastD ""
-  return [← edited name (s!"{name}Renamed({·}") fs,
-    ← edited name (fun rest => s!"{name}({parameter}{if rest.startsWith ")" then "" else ", "}{rest}") fs]
+  return [← edited name false (s!"{name}Renamed({·}") fs,
+    ← edited name true (fun rest => s!"{name}({parameter}{if rest.startsWith ")" then "" else ", "}{rest}") fs]
 
 /-- Where something is declared at the left edge: the file, and its first and last line. A method of Go has its type in front, as in `A.f`. -/
 def declared (name : String) (fs : List File) : Option (String × Nat × Nat) := fs.findSome? fun f => do
@@ -62,6 +72,8 @@ private meta def sample : List File := [⟨"a.go", ["func target() {} // target"
 #guard ((edits "A.target" "_ int" sample).getD []).map (fun fs => (fs.flatMap (·.lines)).filter (·.endsWith "// target")) ==
   [["func targetRenamed() {} // target", "func (A) targetRenamed(x int) {} // target"], ["func target(_ int) {} // target", "func (A) target(_ int, x int) {} // target"]]
 #guard (edits "f" "_ int" sample).isNone && (edits "target" "_ int" [⟨"a.go", ["func target() {}"]⟩]).isNone
+#guard ((edits "target" "_ int" [⟨"a.go", ["type target[T any] struct{ a T } // target", "\ttarget int // target"]⟩]).getD []).map (fun fs => fs.flatMap (·.lines)) ==
+  [["type targetRenamed[T any] struct{ a T } // target", "\ttargetRenamed int // target"], ["type target[T any] struct{ _ int; a T } // target", "\ttarget int // target"]]
 #guard declared "start" sample == some ("a.go", 5, 7)
 #guard declared "start" [⟨"a.ts", ["export const start = target();", "}"]⟩] == some ("a.ts", 1, 1)
 #guard declared "a.A.f" [⟨"a.go", ["func f() {}", "func (a A) f() { // target", "\ta.f()", "}"]⟩] == some ("a.go", 2, 4)
