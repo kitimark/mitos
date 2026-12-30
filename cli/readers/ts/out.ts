@@ -24,6 +24,8 @@ export class Out {
   readonly lines: Line[] = [];
   /** Each name with its file. */
   readonly names = new Map<string, string>();
+  /** Files that load a module and do not say which. */
+  readonly computed = new Set<string>();
   /** The names that an export has besides its own, with what it exports. */
   readonly exportedAs = new Map<string, Set<string>>();
   /** Members that hold a value of type `any`, which can be a function, with the code that puts it there. */

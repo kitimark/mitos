@@ -68,6 +68,12 @@ def spelling (name : String) : String := String.ofList ((name.toList.filter fun 
 
 #guard ["ListAPIKeys", "listApiKeys", "list_api_keys", "listApiKeys$"].all (spelling · == "listapikeys")
 
+/-- No program has code of two of these files, such as two files of tests that a runner gives a program each. -/
+structure Alone where
+  /-- As in `Program`. -/
+  rels : List String
+  files : Std.HashSet String
+
 /-- No program has code of the package `name` and of one of `without`. A package is what is in front of the names in it. -/
 structure Program where
   name : String
@@ -101,6 +107,8 @@ structure Found where
   /-- Files that were read whole, also if no link comes from them. What is not known of one is a hole. -/
   files : List String := []
   programs : List Program := []
+  /-- Files that run alone. No program has code of two of them. -/
+  alone : List Alone := []
   /-- Why it read nothing at all. -/
   failed : Option String := none
 

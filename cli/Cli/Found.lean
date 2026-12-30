@@ -81,6 +81,7 @@ def Found.ofFacts (fs : List Fact) : Except String Found := do
            notes := fs.foldl (init := ∅) fun m f => match f with | .name _ _ n _ (some t) .. => m.insert n t | _ => m
            apart := fs.foldl (init := ∅) fun m f => match f with | .apart why ns => ns.foldl (·.insert · why) m | _ => m
            sentences := fs.foldl (init := ∅) fun m f => match f with | .unless s hs => hs.foldl (·.insertIfNew · s) m | _ => m
+           alone := fs.filterMap fun | .alone rels files => some { rels, files := .ofList files } | _ => none
            programs := fs.filterMap fun | .program name rels without => some { name, rels, without := .ofList without } | _ => none
            registered := fs.foldl (init := ∅) fun s f => match f with | .name _ _ n _ _ true _ => s.insert n | _ => s }
 

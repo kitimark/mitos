@@ -6,6 +6,7 @@
 import { listed as filesOf, questions, type Asked } from "./asked.js"; // before TypeScript
 import fs from "node:fs";
 import ts from "typescript";
+import { alone } from "./alone.js";
 import { Code } from "./code.js";
 import { implementations, inheritance } from "./implementations.js";
 import { relations, type Line, type Read } from "./lines.js";
@@ -163,7 +164,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
   const groups = out.close();
   const reader = `TypeScript's type checker (${ts.version})`;
   const said: Read[] = units.flatMap((unit) => relations.map((rel): Read => ({ unit, rel, reader, read: true })));
-  return [...groups, ...out.lines, ...said, ...questions(root, rests)];
+  return [...groups, ...out.lines, ...alone(out, root, listed, done, clash), ...said, ...questions(root, rests)];
 }
 
 const [root, ...wants] = process.argv.slice(2);
