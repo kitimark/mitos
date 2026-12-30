@@ -7,8 +7,8 @@ public section
 /-!
 # Which checks passed on exactly these files
 
-A pass is kept with the Git tree of the whole working copy, so any edit that Git sees makes it old, also one in a
-submodule. A file that Git ignores is not compared. The passes live under `.git`.
+A pass is kept with the name that `lookAt` gives to the whole working copy, so any edit makes it old, also one in a submodule
+or behind a link. A file that Git ignores is not compared. The passes live under `.git`.
 -/
 
 namespace Cli

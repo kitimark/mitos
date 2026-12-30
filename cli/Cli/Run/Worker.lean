@@ -1,5 +1,6 @@
 module
 
+public import Cli.Look
 public import Cli.Passed
 public import Cli.Run.Job
 
@@ -20,12 +21,15 @@ def work (root : String) (dir : String) : IO UInt32 := do
   -- Lean closes a file after its last use, and that frees the lock. So the last use has to come at the end.
   try steps finally lock.unlock
 where
+  -- A file that goes away in the middle of a look is an edit. Nothing has the empty name.
+  look (at_ : String) : IO Look := try lookAt at_ catch _ => return ⟨"", []⟩
   steps : IO UInt32 := do
     let some all := (← Job.load dir).map (·.todo.length) | return 1
     for _ in [0:all + 1] do
       let some j ← Job.load dir | return 1
       if j.over then return 0
-      match j.next (← treeOf j.at_) with
+      let first ← look j.at_
+      match j.next first.name with
       | .nothing => return 0
       | .stop => put (j.dir / "stopped") ""
       | .run c =>
@@ -34,7 +38,10 @@ where
         put (j.dir / s!"{i}.start") s!"{start}"
         let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -c \"$1\"", (j.log i).toString, c], cwd := some j.at_, stdin := .null }
         let code ← child.wait
-        let e := j.ended code.toNat (((← IO.monoMsNow) - start + 500) / 1000) (← treeOf j.at_)
+        let time := ((← IO.monoMsNow) - start + 500) / 1000
+        let last ← look j.at_
+        let e := j.ended code.toNat time first last
+        unless e.same do put (j.dir / s!"{i}.wrote") ("\n".intercalate (first.wrote last))
         changePasses root (j.pass · c e)
         j.record e
     return 0

@@ -2,6 +2,7 @@ module
 
 public import Cli.Commands.Options
 public import Cli.Show
+public import Cli.Look
 public import Cli.Passed
 
 public section
@@ -17,7 +18,7 @@ def unchanged (base : String) : String := s!"Nothing changed. This compared the 
 
 def answer (root base : String) (fs : List String) : IO Reply := do
   let facts ← gather root fs
-  let some r := reply facts (← passed root (← treeOf root)) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
+  let some r := reply facts (← passed root (← lookAt root).name) (← usesOf root base facts.changed) | throw (.userError "the search did not pass its check")
   return r
 
 partial def checks (args : List String) : IO UInt32 := do
