@@ -454,6 +454,8 @@ export class Flow {
 
   private member(has: ts.Symbol, want: ts.Symbol, node: ts.Node, depth: number): void {
     if (has === want) return;
+    // One method under two types: on the last level that says nothing, and its type is not needed.
+    if (depth <= 2 && isOneMethod(has, want)) return;
     const { p } = this;
     const isOutside = (x: ts.Symbol): boolean => x.declarations?.every((d) => !p.names.isInside(d)) ?? false;
     if (isOutside(has) && isOutside(want)) return;
@@ -467,8 +469,9 @@ export class Flow {
         else this.stands(d, this.held(v), v);
       }
     }
+    if (depth <= 1 && !want.declarations?.some((d) => p.names.isInside(d) && p.isCode(d, want))) return;
     if (this.p.isUnknown(this.checker.getTypeOfSymbol(has)) && !isLibraryValue(has, (e) => this.saysNothing(e))) this.p.vaguePlaces((want.declarations ?? []).filter((d) => p.isCode(d, want)), node);
-    this.relate(this.checker.getTypeOfSymbol(has), this.checker.getTypeOfSymbol(want), node, depth - 1);
+    if (depth > 1) this.relate(this.checker.getTypeOfSymbol(has), this.checker.getTypeOfSymbol(want), node, depth - 1);
   }
 
   /** `f` may be missing where the value comes from, and its type there does not say whether it has one. */
@@ -506,7 +509,8 @@ export class Flow {
   private signatures(from: ts.Signature, to: ts.Signature, node: ts.Node, depth: number): void {
     const [s, t] = [from.declaration, to.declaration];
     if (s && t && s !== t && !ts.isJSDocSignature(s) && !ts.isJSDocSignature(t) && this.p.names.isInside(s) && this.p.names.isInside(t)) this.p.standsAs(t, s, node);
-    if (from === to) return;
+    // Below the last level nothing is compared, and to ask for the types there takes most of the time.
+    if (from === to || depth <= 1) return;
     this.relate(from.getReturnType(), to.getReturnType(), node, depth - 1);
     const gets = from.getParameters();
     for (const [i, x] of to.getParameters().entries()) {
@@ -538,6 +542,12 @@ const isTypeOnly = (t: ts.Type): boolean => t.symbol !== undefined && (t.symbol.
 /** `{}`, which everything fits. */
 const isEmptyType = (c: ts.TypeChecker, t: ts.Type): boolean =>
   (t.flags & ts.TypeFlags.Object) !== 0 && t.symbol !== undefined && (t.symbol.flags & ts.SymbolFlags.TypeLiteral) !== 0 && c.getPropertiesOfType(t).length === 0 && t.getCallSignatures().length === 0;
+
+/** The very same method of a class or an interface, with other type arguments. */
+const isOneMethod = (a: ts.Symbol, b: ts.Symbol): boolean => {
+  const d = a.declarations?.length === 1 ? a.declarations[0] : undefined;
+  return d !== undefined && b.declarations?.length === 1 && b.declarations[0] === d && (ts.isMethodDeclaration(d) || ts.isMethodSignature(d));
+};
 
 /** `{ f: value }`, where the value says itself that no function of the repository is in it. */
 const isLibraryValue = (s: ts.Symbol, saysNothing: (e: ts.Expression) => boolean): boolean =>
