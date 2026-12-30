@@ -1,8 +1,10 @@
 module
 
 public import Cli.Found.Basic
+public import Cli.Names
 public import Cli.Proofs.Unique
 meta import Cli.Found.Basic
+meta import Cli.Names
 
 public section
 
@@ -60,8 +62,19 @@ theorem nearestNames_mem {most : Nat} {asked : String} {names : List (String × 
 theorem nearestNames_length {most : Nat} {asked : String} {names : List (String × String)} : (nearestNames most asked names).length ≤ most := by
   simp [nearestNames, List.length_take]; omega
 
+/-- The names that are right in what was asked for: the methods of a type, or what a package has. -/
+def inside (asked : String) (names : List (String × String)) : List (String × String) :=
+  (unique names).filter fun (_, n) => match n.splitOn "." with
+    | [] | [_] => false
+    | ps => Cli.names asked (".".intercalate ps.dropLast)
+
+theorem inside_mem {asked : String} {names : List (String × String)} {x : String × String} (h : x ∈ inside asked names) : x ∈ names :=
+  mem_unique.1 (List.mem_filter.1 h).1
+
 private meta def some_ := [("code", "a/s.Server.Range"), ("code", "a/s.Server.Get"), ("code", "b.KV.Range"), ("code", "b.Zoo")]
 #guard (nearestNames 3 "Server.Rnge" some_).map (·.2) == ["a/s.Server.Range", "b.KV.Range", "a/s.Server.Get"]
 #guard (nearestNames 1 "server.get" some_).map (·.2) == ["a/s.Server.Get"] && nearestNames 3 "Unrelated" some_ == []
+
+#guard (inside "Server" some_).map (·.2) == ["a/s.Server.Range", "a/s.Server.Get"] && (inside "b" some_).map (·.2) == ["b.Zoo"] && inside "erver" some_ == []
 
 end Cli
