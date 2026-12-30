@@ -102,7 +102,9 @@ def leanUnfolds : Suite where
       ("K/Plain.lean", "import K.Kit\ndef plain (n : Nat) : Nat := n + 1\ndef made (n : Nat) : Mid := Mid.mk n\n"),
       -- A module keeps what is private in another file than what it shows.
       ("K/Base.lean", "module\npublic structure Pub where\n  public n : Nat\npublic instance natPub : Coe Nat Pub := ⟨Pub.mk⟩\n"),
-      ("K/Module.lean", "module\nimport K.Base\ndef usePub (n : Nat) : Pub := n\n")] ++
+      ("K/Module.lean", "module\nimport K.Base\ndef usePub (n : Nat) : Pub := n\n"),
+      -- `simp` makes `useMid.eq_1` here, and this file has a coercion of its own.
+      ("K/Again.lean", "import K.Value\ntheorem again (n : Nat) (m : Mid) (h : m = useMid n) : m.mid = n := by simp [h, useMid]\ndef more (n : Nat) : Mid := n\n")] ++
       users.map fun (f, _, _, text) => (s!"K/{f}.lean", s!"import K.Kit\n\n{text}\n"))
     discard <| must p.dir "lake" #["build"]
     /- The names that use `n`, and those that may. -/
@@ -119,6 +121,10 @@ def leanUnfolds : Suite where
       expect "below it" (← may "natIn" "after")
       expect "a private use in a module" (← may "natPub" "usePub")
       expectEq "what stands above it cannot use it" ((← about "natIn").2.filter (has · "before can")) []
+    p.case "a later file in which Lean made an equation of `useMid`" do
+      reaches (← p.answer 3 ["ask", "again"]) "declaration:useMid"
+      let (_, why) ← about "natMid"
+      expectEq "`useMid` has the hole once, where it is" (why.filter (·.startsWith "useMid can")).length 1
     p.case "what cannot have it" do
       let (_, why) ← about "natMid"
       for d in ["plain", "made", "useFn", "useLift"] do expectEq d (why.filter (·.startsWith s!"{d} can")) []
