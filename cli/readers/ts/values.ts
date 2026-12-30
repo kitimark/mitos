@@ -19,7 +19,10 @@ export class Values {
     const call = f.parent;
     if (ts.isCallExpression(call) && call.expression !== f) {
       const d = this.p.checker.getResolvedSignature(call)?.declaration;
-      if (d && !this.p.names.isInside(d)) return;
+      const by = bare(call.expression);
+      // What listens to an event is called by who raises it.
+      const listens = ts.isPropertyAccessExpression(by) && /^(on|once|addListener|prependListener|addEventListener)$/.test(by.name.text);
+      if (d && !this.p.names.isInside(d) && !listens) return;
     }
     for (const x of from) this.p.out.loose.add(x);
     const own = this.p.names.value(f);
@@ -96,7 +99,11 @@ export class Values {
     const name = f.name.text;
     if ((of === "Object" || of === "Reflect") && name === "defineProperty" && first && second && third) {
       const how = bare(third);
-      for (const m of ts.isObjectLiteralExpression(how) ? how.properties : []) if (memberName(m.name) === "value") this.member(first, second, m);
+      for (const m of ts.isObjectLiteralExpression(how) ? how.properties : []) {
+        const word = memberName(m.name);
+        if (word === "value") this.member(first, second, m);
+        else if (word === "get" || word === "set") this.getter(first, second, m);
+      }
     } else if (of === "Reflect" && name === "set" && first && second && third) {
       if (this.p.isCallable(third)) for (const d of this.slots(first, second)) this.put(d, third);
     } else if (of === "Object" && name === "assign" && first) {
@@ -151,6 +158,15 @@ export class Values {
     if (s) for (const d of this.slots(x, key)) this.fill(d, m, s);
   }
 
+  /** `{ get: f }` in `Object.defineProperty(x, "size", …)`: who reads `x.size` runs `f`. */
+  private getter(x: ts.Expression, key: ts.Expression, m: ts.ObjectLiteralElementLike): void {
+    const { checker } = this.p;
+    const k = checker.getTypeAtLocation(key);
+    const s = k.isStringLiteral() ? checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(x)), k.value) : undefined;
+    const values = ts.isPropertyAssignment(m) ? this.p.functions(m.initializer) : this.p.declared(m);
+    for (const d of s?.declarations ?? []) if (this.p.names.isInside(d) && this.p.isSilent(d, s)) this.p.standsAt(d, values, m);
+  }
+
   /** What the member `m` holds is put into `place`. */
   private fill(place: ts.Declaration, m: ts.Declaration, s: ts.Symbol): void {
     if (place === m || !this.p.names.isInside(place) || !this.p.callable(this.p.checker.getTypeOfSymbol(s))) return;
@@ -161,7 +177,10 @@ export class Values {
   /** Each member of a proxy can be what its handler gives. */
   private proxy(x: ts.Expression, handler: ts.Expression): void {
     const { checker } = this.p;
-    for (const s of checker.getPropertiesOfType(checker.getTypeAtLocation(x))) for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.canBe(d, [this.p.value(handler)], handler);
+    for (const s of checker.getPropertiesOfType(checker.getTypeAtLocation(x))) {
+      for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.canBe(d, [this.p.value(handler)], handler);
+      for (const d of s.declarations ?? []) if (this.p.isSilent(d, s) && this.p.names.isInside(d)) this.p.standsAt(d, [this.p.value(handler)], handler);
+    }
   }
 
   /** A function that is taken and not called here. Somebody else gives it its parameters. */
@@ -229,7 +248,7 @@ export class Values {
       return declared(e.name) ? undefined : unless("and nothing declares it");
     }
     if (any && !ts.isIdentifier(e)) return undefined; // so does the one for a call of an `any`
-    if (ts.isElementAccessExpression(e)) return declared(e.argumentExpression) ? undefined : unless("which was stored under a key");
+    if (ts.isElementAccessExpression(e)) return ts.isStringLiteralLike(e.argumentExpression) && declared(e.argumentExpression) ? undefined : unless("which was stored under a key");
     if (!ts.isIdentifier(e)) return unless("whose value is not followed");
     const s = this.p.meaning(e).symbol;
     for (const d of s?.declarations ?? []) {
