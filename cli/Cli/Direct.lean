@@ -53,6 +53,8 @@ structure Direct where
   given : List String
   /-- What a reader says of the start, if the answer is complete. -/
   note : Option String := none
+  /-- The rule for each reason. -/
+  ruleOf : String → Book.Rule := Book.ofReason
   /-- How sure each link is, if it is known which of them the code writes, and how sure it is that a use of a thing is one of the start. -/
   grades : (Link → Bool) → Std.HashMap Link Book.Grade := fun _ => ∅
   member : State → Book.Grade := fun _ => .written
@@ -216,7 +218,7 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
            siblings := others all (w.listed start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
            holes := missing, blind := unique (missing.filterMap (·.src.name?))
-           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty
+           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty, ruleOf := w.ruleOf
            grades := fun writes => w.grades start links writes back
            member := fun s => if own.contains s then .written else if fits.contains s then .fits else .wide }
 
