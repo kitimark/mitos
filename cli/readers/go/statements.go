@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -101,6 +102,9 @@ func (v *values) declaration(info *types.Info, node ast.Node, owner string, sig 
 		case *ast.RangeStmt:
 			v.ranges(x)
 		case *ast.Ident:
+			if o, ok := v.info.Defs[x].(*types.Var); ok && o.Kind() == types.LocalVar && v.holds(o.Type()) {
+				v.within[o] = fmt.Sprintf("%s(variable %s)", v.around[len(v.around)-1], o.Name())
+			}
 			if i, ok := v.info.Instances[x]; ok {
 				v.instance(v.info.Uses[x], i.TypeArgs, x.Pos())
 			}

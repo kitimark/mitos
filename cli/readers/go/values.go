@@ -64,8 +64,9 @@ type values struct {
 	told    map[*spot]bool            // arguments of a call that an extension reads
 	remote  remote
 	options []option
-	pkg     *packages.Package // the one that is read now
-	rest    map[*spot]string  // a parameter with the rest of a call, and its function
+	pkg     *packages.Package     // the one that is read now
+	rest    map[*spot]string      // a parameter with the rest of a call, and its function
+	within  map[*types.Var]string // see together
 }
 
 // typeOf gives the type of an expression, or the type that says that it is not known.
@@ -98,7 +99,7 @@ func (r *reader) functions() {
 		lits: map[ast.Node]*spot{}, results: map[*ast.CallExpr][]*spot{}, hubs: map[string]*hub{},
 		aligned: map[[2]types.Type]bool{}, edges: map[[2]*spot]int{}, outside: map[*spot]bool{}, others: map[*types.Named]bool{},
 		made: map[*ast.CompositeLit]*spot{}, full: map[*types.TypeParam]bool{}}
-	v.rest = map[*spot]string{}
+	v.rest, v.within = map[*spot]string{}, map[*types.Var]string{}
 	v.params, v.written, v.unknown = map[*spot]*spot{}, map[*spot]bool{}, map[ast.Expr]*spot{}
 	v.about, v.told = map[*spot][]string{}, map[*spot]bool{}
 	v.clients, v.impls = map[ast.Expr]*spot{}, map[*types.Func][]*types.Func{}
@@ -174,4 +175,5 @@ func (r *reader) functions() {
 	}
 	v.solve()
 	v.links()
+	v.together()
 }
