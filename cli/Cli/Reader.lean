@@ -31,8 +31,10 @@ structure Reader where
   the code of another language. Then only questions about names are not known. -/
   meets : Option String := none
   rels : List String
-  /-- The program that it needs, and how to ask for its version. -/
+  /-- The program that it needs, and how to ask for its version. It is asked in the project, which can choose one. -/
   tool : Option (String × String) := none
+  /-- What is built is another program for another version of it. -/
+  compiled : Bool := true
   source : List (String × String)
   build : String × List String
   /-- What to add to the call for a question about direct uses. Then it reads the tests too, if it does not read them like other code. -/
@@ -96,6 +98,7 @@ def readers : List Reader := [
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs"], fits := true
+    tool := some ("lean", "--version")
     source := [("Cli/Registered/Derive.lean", include_str "Registered" / "Derive.lean"),
       ("Cli/Registered/Needs.lean", include_str "Registered" / "Needs.lean"),
       ("Cli/Registered/Quiet.lean", include_str "Registered" / "Quiet.lean"),
@@ -127,7 +130,7 @@ def readers : List Reader := [
       "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
   -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
-    tool := some ("node", "--version")
+    tool := some ("node", "--version"), compiled := false
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
     source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("asked.ts", include_str ".." / "readers" / "ts" / "asked.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
       ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
@@ -153,14 +156,23 @@ def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "HOME" then return System.FilePath.mk d / ".cache"
   throw (.userError "HOME is not set")
 
-/-- Build the reader once for each version of its source. -/
-private def built (r : Reader) (root : String) (onDisk : List String) : IO System.FilePath := do
+/-- With which Go to build: not with an older one than the project has, since its type checker would refuse the code. Who set the variable wants something else. -/
+def goFor (version : String) (set : Option String) : List (String × Option String) :=
+  match set, (version.splitOn " ")[2]? with
+  | none, some v => if v.startsWith "go1." then [("GOTOOLCHAIN", some (v ++ "+auto"))] else []
+  | _, _ => []
+
+#guard goFor "go version go1.27.5 linux/amd64" none == [("GOTOOLCHAIN", some "go1.27.5+auto")]
+#guard goFor "go version go1.27.5 linux/amd64" (some "local") == [] && goFor "go version devel linux/amd64" none == []
+
+/-- Build the reader once for each version of its source and of the program that builds it. A reader that an older Go built cannot read the code of a newer one. -/
+private def built (r : Reader) (root version : String) (onDisk : List String) : IO System.FilePath := do
   -- The one nearest to the root speaks for the project.
   let first := (onDisk.filter (named r)).mergeSort (fun a b => (a.splitOn "/").length ≤ (b.splitOn "/").length) |>.head?
   let source ← match r.fits, first with
     | true, some f => do pure ((r.file, ← IO.FS.readFile s!"{root}/{f}") :: r.source)
     | _, _ => pure r.source
-  let dir := (← home) / "mitos" / s!"{r.name}-{hash source}"
+  let dir := (← home) / "mitos" / s!"{r.name}-{if r.compiled then hash (source, version) else hash source}"
   let exe := dir / "reader"
   if ← exe.pathExists then return exe
   alone dir "build" do
@@ -174,7 +186,9 @@ private def built (r : Reader) (root : String) (onDisk : List String) : IO Syste
         IO.FS.writeFile (own / f) text
       IO.eprintln s!"mitos: building the reader {r.name}, once"
       -- Inside of `lake`, this variable names the Lean of another project.
-      discard <| sh r.build.1 r.build.2.toArray own.toString #[("ELAN_TOOLCHAIN", none)]
+      let chosen ← IO.getEnv "GOTOOLCHAIN"
+      let env := ("ELAN_TOOLCHAIN", none) :: if r.name == "go" then goFor version chosen else []
+      discard <| sh r.build.1 r.build.2.toArray own.toString env.toArray
       IO.FS.rename (own / "reader") exe
     finally IO.FS.removeDirAll own
     return exe
@@ -197,8 +211,8 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
   try
     let facts ← keptByAnswers root (if more.isEmpty then r.name else s!"direct-{r.name}") (hash (r.source, more ++ calls, Kept.version)) do
       -- Without it the reader could only say that a file is not found.
-      if let some (c, version) := r.tool then discard <| sh c #[version] root
-      IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root onDisk).toString (root :: more ++ calls).toArray root))
+      let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
+      IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root version onDisk).toString (root :: more ++ calls).toArray root))
     IO.ofExcept (Found.ofFacts (grounded facts))
   catch e => r.failed root (((toString e).take 600).copy)
 
