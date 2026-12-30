@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+theorem start (n : Nat) (h : n = 3) : n = 3 := by mt; exact h
+== A/B.lean
+def target := 3
+macro "mt" : tactic => `(tactic| show _ = target)
+== case
+form: a tactic macro that unfolds a definition
+true: yes
+truth: hand
+note: without target the file does not compile. The finished proof does not name it

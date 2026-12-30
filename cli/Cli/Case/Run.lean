@@ -61,9 +61,9 @@ and then there is no exit code. -/
 def runFor (seconds : Nat) (dir out err : FilePath) (cmd : String) (args : Array String) (env : Array (String × Option String)) : IO (Option UInt32) := do
   let child ← IO.Process.spawn { cmd := "bash", args := #["-c", ": >\"$0\" >\"$1\"; exec >>\"$0\" 2>>\"$1\"; shift; exec \"$@\"", out.toString, err.toString, cmd] ++ args
                                  cwd := some dir, env, stdin := .null, setsid := true }
-  for _ in [0:seconds * 20] do
+  for _ in [0:seconds * 100] do
     if let some code ← child.tryWait then return code
-    IO.sleep 50
+    IO.sleep 10
   child.kill; discard <| child.wait
   return none
 

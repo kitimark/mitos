@@ -1,0 +1,16 @@
+== A.lean
+import A.B
+def start (n : Nat) := m n n
+== A/B.lean
+structure M where
+  a : Type
+  f : a → a → a
+def q : M := ⟨Nat, Nat.mul⟩
+def m {s : M} (x y : s.a) := s.f x y
+unif_hint target (s : M) where
+  s ≟ q ⊢ s.a ≟ Nat
+== case
+form: a unification hint that Lean uses
+true: yes
+truth: hand
+note: without target the file does not compile. The finished definition does not name it

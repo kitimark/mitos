@@ -2,6 +2,7 @@ module
 
 public import Cli.Case.Words
 public import Coverage.Edit
+public import Coverage.Grpc
 public import Coverage.LeanJudge
 import all Cli.Case.Words
 
@@ -47,9 +48,10 @@ structure Language where
 def languages : List Language := [
   { name := "go", common := go, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "ts", common := ts, judge := .run fun _ _ => ("node", #["--no-warnings", "a.ts"]) },
+  { name := "go-grpc", common := ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩ :: grpcFiles, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "go-uses", common := go, judge := .edit ("go", #["build", "-gcflags=-e", "-o", "/dev/null", "./..."]) "_ int" },
   -- npm keeps the compiler in its own cache. It is the version that the reader of `mitos` has.
-  { name := "ts-uses", common := ts, judge := .edit ("npm", #["exec", "--yes", "--package=typescript@6.0.3", "--", "tsc", "--pretty", "false"]) "_: number" },
+  { name := "ts-uses", common := ts, judge := .edit ("npm", #["exec", "--yes", "--package=typescript@6.0.3", "--", "tsc", "--pretty", "false", "--skipLibCheck"]) "_: number" },
   { name := "lean", judge := .run fun start target => ("bash", #["-c", "lake build && printf %s \"$0\" | START=\"$1\" TARGET=\"$2\" lake env lean --stdin", leanJudge, start, target])
     common := [⟨"lakefile.toml", ["name = \"a\"", "defaultTargets = [\"A\"]", "", "[[lean_lib]]", "name = \"A\""]⟩, ⟨"lean-toolchain", [Lean.toolchain]⟩,
       ⟨".gitignore", [".lake/"]⟩, ⟨"mitos.toml", ["use = [\"lean\"]"]⟩] }]

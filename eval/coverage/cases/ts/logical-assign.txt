@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+let f: (() => void) | undefined
+function setup() { f ??= target }
+function start() { f?.() }
+setup()
+start()
+== case
+form: a function that ??= sets
+true: yes

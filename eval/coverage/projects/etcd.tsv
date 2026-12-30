@@ -32,3 +32,21 @@ storeTxnWrite.put	server/lease.Lessor.Attach	reached
 storeTxnWrite.put	server/lease.Lessor.Detach	reached
 storeTxnWrite.put	server/storage/backend.UnsafeWriter.UnsafeSeqPut	reached
 storeTxnWrite.put	server/storage/mvcc.storeTxnWrite.End	apart
+server/storage.BackendQuota.Cost --back --direct	COMPLETE	reached
+server/storage.BackendQuota.Cost --back --direct	server/etcdserver/apply.applierV3Capped.Txn	reached
+server/storage.BackendQuota.Cost --back --direct	server/storage.BackendQuota.Available	reached
+server/storage.BackendQuota.Cost --back --direct	server/storage.Quota.Cost	missed
+server/storage.BackendQuota.Cost --back --direct	server/storage.passthroughQuota.Cost	missed
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	COMPLETE	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.evaluateEntrytypeFlag	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.listEntriesType	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.passIRRPut	missed
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.passIRRTxn	missed
+client/pkg/types.URLs.String --back --direct	COMPLETE	open
+client/pkg/types.URLs.String --back --direct	server/etcdmain.startEtcdOrProxyV2	reached
+client/pkg/types.URLs.String --back --direct	server/config.ServerConfig.VerifyBootstrap	too-wide
+client/pkg/types.URLs.String --back --direct	server/config.ServerConfig.VerifyJoinExisting	too-wide
+client/pkg/types.URLs.String --back --direct	server/etcdserver/api/etcdhttp.serveVars	too-wide
+client/pkg/types.URLs.String --back --direct	server/etcdserver.bootstrapNewClusterNoWAL	too-wide
+etcdutl.main --all	COMPLETE	reached
+etcdutl.main --all	server/storage/mvcc.BytesToBucketKey	missed

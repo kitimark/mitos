@@ -1,0 +1,19 @@
+== a.ts
+import { createRequire } from "node:module"
+const require = createRequire(import.meta.url)
+const b = require("./b.cjs")
+function start() { b.f() }
+start()
+== b.cjs
+function target() { console.log("HIT") }
+exports.f = function () { target() }
+== node_modules/@types/node/index.d.ts
+declare module "node:module" { export function createRequire(u: string): (n: string) => any }
+interface ImportMeta { url: string }
+== node_modules/@types/node/package.json
+{"name": "@types/node", "version": "22.0.0", "types": "index.d.ts"}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"], "allowJs": true}}
+== case
+form: require of a file of CommonJS
+true: yes

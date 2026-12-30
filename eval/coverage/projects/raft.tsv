@@ -38,3 +38,16 @@ LogStore.GetLog --back --direct	raft.Raft.appendEntries	reached
 LogStore.GetLog --back --direct	raft.Raft.setPreviousLog	reached
 LogStore.GetLog --back --direct	raft.Raft.setNewLogs	reached
 LogStore.GetLog --back --direct	raft.MockMonotonicLogStore.GetLog	reached
+raft.raftState.getLastIndex --back --direct	COMPLETE	open
+raft.raftState.getLastIndex --back --direct	raft.Raft.LastIndex	reached
+raft.raftState.getLastIndex --back --direct	raft.Raft.appendEntries	reached
+raft.raftState.getLastIndex --back --direct	raft.Raft.dispatchLogs	reached
+raft.raftState.getLastIndex --back --direct	raft.Raft.leadershipTransfer	reached
+raft.raftState.getLastIndex --back --direct	raft.Raft.restoreUserSnapshot	reached
+raft.raftState.getLastIndex --back --direct	raft.Raft.setupLeaderState	reached
+raft.raftState.getLastIndex --back --direct	raft.Raft.startStopReplication	reached
+raft.RaftState.String --back --direct	COMPLETE	open
+raft.RaftState.String --back --direct	raft.Raft.Stats	reached
+raft.RaftState.String --back --direct	raft.Raft.String	too-wide
+raft.RaftState.String --back --direct	raft.Raft.setState	too-wide
+raft.RaftState.String --back --direct	raft.cluster.GetInState	too-wide

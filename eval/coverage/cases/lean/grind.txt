@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+theorem start (a : Nat) (h : P a) : Q a := by grind
+== A/B.lean
+opaque P : Nat → Prop
+opaque Q : Nat → Prop
+axiom ax (a : Nat) : P a → Q a
+@[grind .] theorem target (a : Nat) : P a → Q a := ax a
+== case
+form: a grind theorem that nobody names
+true: yes

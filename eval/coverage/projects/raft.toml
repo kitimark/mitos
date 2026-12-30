@@ -33,3 +33,17 @@ why = "What has to change with the signature of GetLog? Every call goes through 
 truth = "compiler"
 has = ["raft.RecoverCluster", "raft.NewRaft", "raft.oldestLog", "raft.LogCache.GetLog", "raft.Raft.liveBootstrap", "raft.Raft.processLogs",
   "raft.Raft.appendEntries", "raft.Raft.setPreviousLog", "raft.Raft.setNewLogs", "raft.MockMonotonicLogStore.GetLog"]
+
+[[question]]
+ask = "raft.raftState.getLastIndex --back --direct"
+why = "Who reads the last index of a server? Each call goes through an embedded type."
+truth = "compiler"
+has = ["raft.Raft.LastIndex", "raft.Raft.appendEntries", "raft.Raft.dispatchLogs", "raft.Raft.leadershipTransfer", "raft.Raft.restoreUserSnapshot",
+  "raft.Raft.setupLeaderState", "raft.Raft.startStopReplication"]
+
+[[question]]
+ask = "raft.RaftState.String --back --direct"
+why = "Who calls String of the state? Others only give the state to a library."
+truth = "compiler"
+has = ["raft.Raft.Stats"]
+lacks = ["raft.Raft.String", "raft.Raft.setState", "raft.cluster.GetInState"]

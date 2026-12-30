@@ -1,0 +1,15 @@
+== main.go
+package main
+import ("os"; "os/exec")
+var hook = func() {}
+func start() { hook() }
+func main() { if len(os.Args) > 1 { start(); return }; c := exec.Command("go", "run", "-tags", "extra", ".", "x"); c.Stdout, c.Stderr = os.Stdout, os.Stderr; c.Run() }
+func target() { println("HIT") }
+== x.go
+//go:build extra
+
+package main
+func init() { hook = target }
+== case
+form: a build tag that the program is built with
+true: yes

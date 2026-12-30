@@ -1,0 +1,40 @@
+== main.go
+package main
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+	health "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/stats"
+)
+
+func target() { println("HIT") }
+
+type server struct {
+	health.UnimplementedHealthServer
+}
+
+func (server) Check(context.Context, *health.HealthCheckRequest) (*health.HealthCheckResponse, error) {
+	return &health.HealthCheckResponse{}, nil
+}
+
+type counter struct{}
+
+func (counter) TagRPC(c context.Context, _ *stats.RPCTagInfo) context.Context   { target(); return c }
+func (counter) HandleRPC(context.Context, stats.RPCStats)                       {}
+func (counter) TagConn(c context.Context, _ *stats.ConnTagInfo) context.Context { return c }
+func (counter) HandleConn(context.Context, stats.ConnStats)                     {}
+
+func start(c grpc.ClientConnInterface) {
+	health.NewHealthClient(c).Check(context.Background(), &health.HealthCheckRequest{})
+}
+
+func main() {
+	s := grpc.NewServer(grpc.StatsHandler(counter{}))
+	health.RegisterHealthServer(s, server{})
+	start(open(s))
+}
+== case
+form: a stats handler of the server gets there
+true: yes

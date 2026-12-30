@@ -108,3 +108,20 @@ why = "Which operations run kubectl in the API server, and not only in the contr
 truth = "hand"
 has = ["application.ApplicationService/ServerSideDiff"]
 lacks = ["application.ApplicationService/RunResourceActionV2", "application.ApplicationService/PatchResource"]
+
+[[question]]
+ask = "gitops-engine/pkg/health.getAPIServiceHealth --back --direct"
+why = "What has to change with its signature? GetHealthCheckFunc gives back one of twelve such functions."
+truth = "hand"
+has = ["gitops-engine/pkg/health.GetHealthCheckFunc", "gitops-engine/pkg/health.GetResourceHealth", "gitops-engine/pkg/health.getArgoWorkflowHealth",
+  "gitops-engine/pkg/health.getDaemonSetHealth", "gitops-engine/pkg/health.getDeploymentHealth", "gitops-engine/pkg/health.getHPAHealth",
+  "gitops-engine/pkg/health.getIngressHealth", "gitops-engine/pkg/health.getJobHealth", "gitops-engine/pkg/health.getPVCHealth",
+  "gitops-engine/pkg/health.getPodHealth", "gitops-engine/pkg/health.getReplicaSetHealth", "gitops-engine/pkg/health.getServiceHealth",
+  "gitops-engine/pkg/health.getStatefulSetHealth"]
+
+[[question]]
+ask = "util/helm.Creds.GetCAPath --back --direct"
+why = "What has to change with this method of an interface with two types?"
+truth = "compiler"
+has = ["util/helm.AzureWorkloadIdentityCreds.GetCAPath", "util/helm.Cmd.Fetch", "util/helm.Cmd.PullOCI", "util/helm.Cmd.RegistryLogin",
+  "util/helm.Cmd.RepoAdd", "util/helm.HelmCreds.GetCAPath", "util/helm.newTLSConfig"]

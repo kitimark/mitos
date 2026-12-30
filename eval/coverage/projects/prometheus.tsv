@@ -1,0 +1,42 @@
+# cli-252c05b18ab7
+# question	name	result
+config.LoadFile --all	COMPLETE	reached
+config.LoadFile --all	config.Load	reached
+config.LoadFile --all	config.Config.UnmarshalYAML	reached
+config.LoadFile --all	config.ScrapeConfig.UnmarshalYAML	reached
+config.LoadFile --all	discovery.UnmarshalYAMLWithInlineConfigs	reached
+config.LoadFile --all	discovery/file.SDConfig.UnmarshalYAML	missed
+discovery/file.SDConfig.UnmarshalYAML --back --all	COMPLETE	reached
+discovery/file.SDConfig.UnmarshalYAML --back --all	discovery.UnmarshalYAMLWithInlineConfigs	missed
+discovery/file.SDConfig.UnmarshalYAML --back --all	config.ScrapeConfig.UnmarshalYAML	missed
+discovery/file.SDConfig.UnmarshalYAML --back --all	config.Config.UnmarshalYAML	missed
+discovery/file.SDConfig.UnmarshalYAML --back --all	config.Load	missed
+discovery/file.SDConfig.UnmarshalYAML --back --all	config.LoadFile	missed
+discovery/file.SDConfig.UnmarshalYAML --back --all	cmd/prometheus.reloadConfig	missed
+discovery/file.SDConfig.UnmarshalYAML --back --all	cmd/prometheus.main	missed
+rules.RecordingRule.Eval --back --all	COMPLETE	reached
+rules.RecordingRule.Eval --back --all	rules.Rule.Eval	reached
+rules.RecordingRule.Eval --back --all	rules.Group.Eval	reached
+rules.RecordingRule.Eval --back --all	rules.DefaultEvalIterationFunc	reached
+rules.RecordingRule.Eval --back --all	rules.Group.run	reached
+rules.RecordingRule.Eval --back --all	rules.Manager.Update	reached
+rules.RecordingRule.Eval --back --all	rules.dependencyMap.dependencies	too-wide
+rules.RecordingRule.Eval --back --all	rules.dependencyMap.isIndependent	too-wide
+rules.RecordingRule.Eval --back --all	rules.ruleDependencyController.AnalyseRules	too-wide
+rules.DefaultEvalIterationFunc --all	COMPLETE	reached
+rules.DefaultEvalIterationFunc --all	rules.Group.Eval	reached
+rules.DefaultEvalIterationFunc --all	rules.EngineQueryFunc.func1	reached
+rules.DefaultEvalIterationFunc --all	promql.query.Exec	reached
+rules.DefaultEvalIterationFunc --all	promql.Engine.exec	reached
+rules.DefaultEvalIterationFunc --all	promql.evaluator.eval	reached
+rules.DefaultEvalIterationFunc --all	promql.funcRate	reached
+web/api/v1.API.snapshot --all	COMPLETE	reached
+web/api/v1.API.snapshot --all	cmd/prometheus.readyStorage.Snapshot	reached
+web/api/v1.API.snapshot --all	tsdb.DB.Snapshot	reached
+web/api/v1.API.snapshot --all	tsdb.LeveledCompactor.write	reached
+web/api/v1.API.snapshot --all	tsdb/index.Writer.AddSeries	reached
+tracing.buildTracerProvider --back --all	COMPLETE	reached
+tracing.buildTracerProvider --back --all	tracing.Manager.ApplyConfig	reached
+tracing.buildTracerProvider --back --all	cmd/prometheus.reloader.reloader	reached
+tracing.buildTracerProvider --back --all	cmd/prometheus.reloadConfig	reached
+tracing.buildTracerProvider --back --all	cmd/prometheus.main	reached

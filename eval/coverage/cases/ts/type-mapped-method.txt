@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): number }
+type P<X> = { [K in keyof X]: X[K] extends () => infer Y ? () => Promise<Y> : never }
+class S { async f() { target(); return 1 } }
+const x: P<I> = new S()
+function start() { return x.f() }
+start()
+== case
+form: a type that maps each method
+true: yes

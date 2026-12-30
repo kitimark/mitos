@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "unsafe"
+
+var p unsafe.Pointer
+
+func setup() { f := target; p = unsafe.Pointer(&f) }
+
+func start() { (*(*func())(p))() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: a function stored through unsafe.Pointer
+true: yes

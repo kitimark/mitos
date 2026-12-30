@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type L[T any] struct{ xs []T }
+
+func (l *L[T]) Push(x T) { l.xs = append(l.xs, x) }
+
+func (l *L[T]) Pop() T { return l.xs[0] }
+
+var a, b L[func()]
+
+func setup() { a.Push(target); b.Push(func() {}) }
+
+func start() { b.Pop()() }
+
+func target() { println("HIT") }
+
+func main() { setup(); start() }
+== case
+form: two containers of its own, and only the other one has the function
+true: no

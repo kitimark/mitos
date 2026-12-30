@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class E { m: Record<string, (() => void)[]> = {}; on(k: string, f: () => void) { (this.m[k] ??= []).push(f) } emit(k: string) { this.m[k]?.forEach(f => f()) } }
+const e = new E()
+function setup() { e.on("a", () => { target() }) }
+function start() { e.emit("a") }
+setup()
+start()
+== case
+form: an emitter of the project
+true: yes
