@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function start<C extends new () => { f(): void }>(c: C) { new c().f() }
+start(S)
+== case
+form: a class for a parameter that asks for something to make
+true: yes
+compile: yes

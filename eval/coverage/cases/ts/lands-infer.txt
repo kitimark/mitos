@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+interface Box { v: { f(): void } }
+type In<T> = T extends { v: infer V } ? V : never
+function start(x: In<Box>) { x.f() }
+start(new S())
+== case
+form: a type that `infer` takes out of another one
+true: yes
+compile: yes

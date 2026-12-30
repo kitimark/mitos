@@ -1,0 +1,19 @@
+== a.ts
+import { AsyncLocalStorage } from "node:async_hooks"
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const store = new AsyncLocalStorage<{ f(): void }>()
+function start() { store.getStore()!.f() }
+store.run(new S(), start)
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"]}}
+== node_modules/@types/node/package.json
+{"name": "@types/node", "version": "22.0.0", "types": "index.d.ts"}
+== node_modules/@types/node/index.d.ts
+declare module "node:async_hooks" {
+  export class AsyncLocalStorage<T> { run<R>(store: T, f: () => R): R; getStore(): T | undefined }
+}
+== case
+form: a value in an `AsyncLocalStorage`
+true: yes
+compile: yes

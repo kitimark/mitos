@@ -1,0 +1,14 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { m = { f() { target() } } }
+type In = { m: { f(): void } }
+const s = new S()
+const deep = { a: { b: { c: { d: { e: s } } } } }
+const wide: { a: { b: { c: { d: { e: In } } } } } = deep
+function start(x: In) { x.m.f() }
+start(s)
+console.log(typeof wide)
+== case
+form: a value lands far down in another one, and then by itself
+true: yes
+compile: yes

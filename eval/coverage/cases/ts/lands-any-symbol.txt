@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+const k = Symbol("k")
+interface R { [k](): void }
+class S { [k](_x?: number) { target() } }
+const any: any = Object.create({ [k]: target })
+function start(x: R) { x[k]() }
+start(any)
+console.log(typeof S)
+== case
+form: an `any` where a method under a symbol is asked for
+true: yes
+compile: yes

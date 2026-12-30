@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const s = new S()
+const r = new WeakRef<{ f(): void }>(s)
+function start() { r.deref()!.f() }
+start()
+== case
+form: a value in a `WeakRef`
+true: yes
+compile: yes

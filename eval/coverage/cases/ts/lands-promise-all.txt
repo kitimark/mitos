@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+async function make() { return new S() }
+async function start() { const all: { f(): void }[] = await Promise.all([make()]); all[0]!.f() }
+void start()
+== case
+form: a value in a list of promises
+true: yes
+compile: yes

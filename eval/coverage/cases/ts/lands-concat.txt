@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+const none: { f(): void }[] = []
+const all = none.concat([new S()])
+function start() { all[0]!.f() }
+start()
+== case
+form: a value that `concat` adds
+true: yes
+compile: yes
