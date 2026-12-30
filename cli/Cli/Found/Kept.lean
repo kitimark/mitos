@@ -54,11 +54,33 @@ def group : Codec GroupLine :=
   (pair text (pair (option texts) (pair (option texts) (pair bool (pair (option texts) (pair (option texts) (pair bool (option text)))))))).of
     (fun g => (g.name, g.under, g.files, g.registered, g.names, g.words, g.loosely, g.of)) (fun (a, b, c, d, e, f, g, h) => ⟨a, b, c, d, e, f, g, h⟩) fun _ => rfl
 
+def question : Codec Question :=
+  (either text (either text (either (pair text texts) (either text (either text (either (pair texts text) text)))))).of
+    (fun
+      | .file p => .inl p
+      | .there p => .inr (.inl p)
+      | .folder p es => .inr (.inr (.inl (p, es)))
+      | .real p => .inr (.inr (.inr (.inl p)))
+      | .variable n => .inr (.inr (.inr (.inr (.inl n))))
+      | .command r d => .inr (.inr (.inr (.inr (.inr (.inl (r, d))))))
+      | .beside p => .inr (.inr (.inr (.inr (.inr (.inr p))))))
+    (fun
+      | .inl p => .file p
+      | .inr (.inl p) => .there p
+      | .inr (.inr (.inl (p, es))) => .folder p es
+      | .inr (.inr (.inr (.inl p))) => .real p
+      | .inr (.inr (.inr (.inr (.inl n)))) => .variable n
+      | .inr (.inr (.inr (.inr (.inr (.inl (r, d)))))) => .command r d
+      | .inr (.inr (.inr (.inr (.inr (.inr p))))) => .beside p)
+    (by intro q; cases q <;> rfl)
+
+def answer : Codec UInt64 := nat.of (·.toNat) (·.toUInt64) (by simp)
+
 /-- The kinds that are most of all lines come first, since they take the fewest bytes then. A new kind of fact, or a new field of one, does not compile until
 it has its place here. -/
 def fact : Codec Fact :=
   (either (pair text link) (either (pair text hole) (either (pair text (pair text (pair text (pair (option text) (pair (option text) (pair bool (option span)))))))
-    (either (pair text (pair text text)) (either group (either (pair text texts) (either text (either (pair text text) (either texts (pair text (pair texts texts))))))))))).of
+    (either (pair text (pair text text)) (either group (either (pair text texts) (either text (either (pair text text) (either texts (either (pair text (pair texts texts)) (pair (option text) question))))))))))).of
     (fun
       | .link u l => .inl (u, l)
       | .hole u h => .inr (.inl (u, h))
@@ -69,7 +91,8 @@ def fact : Codec Fact :=
       | .call j => .inr (.inr (.inr (.inr (.inr (.inr (.inl j))))))
       | .lostCall t w => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (t, w))))))))
       | .files r => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl r))))))))
-      | .program n r w => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (n, r, w))))))))))
+      | .program n r w => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (n, r, w))))))))))
+      | .asked u q => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (u, q)))))))))))
     (fun
       | .inl (u, l) => .link u l
       | .inr (.inl (u, h)) => .hole u h
@@ -80,22 +103,32 @@ def fact : Codec Fact :=
       | .inr (.inr (.inr (.inr (.inr (.inr (.inl j)))))) => .call j
       | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (t, w)))))))) => .lostCall t w
       | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl r)))))))) => .files r
-      | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (n, r, w))))))))) => .program n r w)
+      | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (n, r, w)))))))))) => .program n r w
+      | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (u, q)))))))))) => .asked u q)
     (by intro f; cases f <;> rfl)
 
 /-- It changes with each change of a file that says how the table is written. A table of another version is never read as one of this. -/
-def version : UInt64 := hash [include_str "Kept.lean", include_str "Line.lean", include_str "Basic.lean", include_str ".." / "Codec.lean"]
+def version : UInt64 := hash [include_str "Kept.lean", include_str "Line.lean", include_str "Basic.lean", include_str ".." / "Asked.lean", include_str ".." / "Codec.lean"]
 
 end Kept
 
-def Facts.save (fs : List Fact) : ByteArray := Sealed.close (encode (list Kept.fact) fs)
-def Facts.load (b : ByteArray) : Option (List Fact) := (Sealed.open? b).bind (decode (list Kept.fact))
+/-- What is kept of one reader: each question with the hash of its answer, and what it found. -/
+structure Snapshot where
+  asked : List (Question × UInt64) := []
+  facts : List Fact
+  deriving DecidableEq
+
+def Kept.snapshot : Codec Snapshot :=
+  (pair (list (pair question answer)) (list fact)).of (fun s => (s.asked, s.facts)) (fun (a, f) => ⟨a, f⟩) fun _ => rfl
+
+def Snapshot.save (s : Snapshot) : ByteArray := Sealed.close (encode Kept.snapshot s)
+def Snapshot.load (b : ByteArray) : Option Snapshot := (Sealed.open? b).bind (decode Kept.snapshot)
 
 /-- **What is kept is what the reader said**: the same facts in the same order. That the reader is right, and that its JSON is read right, is not said here. -/
-theorem Facts.load_save (fs : List Fact) : Facts.load (Facts.save fs) = some fs := by
+theorem Snapshot.load_save (s : Snapshot) : load (save s) = some s := by
   rw [load, save, Sealed.open?_iff.2 rfl, Option.bind_some, decode_encode]
 
-/-- info: 'Cli.Facts.load_save' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Facts.load_save
+/-- info: 'Cli.Snapshot.load_save' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Snapshot.load_save
 
 end Cli
