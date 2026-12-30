@@ -235,8 +235,10 @@ export class Out {
     const values = [...this.taken, ...this.loose];
     const takenOperations = values.filter((v) => this.operations.has(v));
     const functions = values.filter((v) => !this.operations.has(v));
+    const functionWords = sorted(functions.map(lastPart));
+    const besideValues = apart.filter((to) => functionWords.includes(lastPart(to)));
     if (functions.length && this.open.some((o) => o.what.kind === "value")) {
-      groups.set(valueGroup, { group: valueGroup, under, words: sorted(functions.map(lastPart)) });
+      groups.set(valueGroup, { group: valueGroup, under, words: functionWords });
     }
 
     for (const { unit, from, what, why } of this.open) {
@@ -265,8 +267,10 @@ export class Out {
           break;
         }
         case "value":
-          if (groups.has(valueGroup)) uses(from, why, valueGroup, functions.map(lastPart));
-          else uses(from, why, typescript());
+          if (groups.has(valueGroup)) {
+            this.hole("uses", from, why, { among: valueGroup });
+            for (const to of besideValues) this.hole("uses", from, why, { to });
+          } else uses(from, why, typescript());
           for (const to of takenOperations) this.hole("sends", from, why, { to });
           break;
         case "named":
