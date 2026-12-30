@@ -157,10 +157,10 @@ func (l *library) late(fit func(*types.Interface, *types.Func) []*types.Func) {
 		l.lose(g.by) // a broken package can make another type an `any`
 		if of[g.who] == nil {
 			of[g.who] = map[*types.Func]bool{}
-			if !slices.Contains(formats, g.who) { // these have their links where the value became `any`
+			if !slices.Contains(formats, g.who) { // these have their links where the value became `any`, and so has who asks for the same
 				for t := range l.loose {
 					for _, f := range l.fits(t) {
-						if f.who == g.who {
+						if f.who == g.who && !f.plain {
 							of[g.who][f.m] = true
 						}
 					}

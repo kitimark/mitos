@@ -43,6 +43,7 @@ type reader struct {
 	general  map[string]set
 	tests    set // see testOnly
 	programs *programs
+	asks     map[*types.Package][]ask
 }
 
 // literal is a function without a name, or the body of a loop over a function.
@@ -126,6 +127,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 		}
 	})
 	r.programs.note(r, pkgs)
+	r.readAsks()
 	r.findBroken(pkgs)
 	r.forget()
 	r.each(func(p *packages.Package, node ast.Node, o types.Object) {
