@@ -77,7 +77,7 @@ def Files.starts (fs : Files) (dirs : List String) (file : String) (words : List
   match started words with
   | [] => []
   | w :: ws =>
-    if interpreters.contains ((w.splitOn "/").getLast!) then (ws.find? (!·.startsWith "-")).elim [] (fs.program dirs file)
+    if interpreters.contains ((w.splitOn "/").getLast!) then (ws.find? fun a => !a.startsWith "-" && a != "<").elim [] (fs.program dirs file)
     else if w.contains '/' then fs.program dirs file w else []
 
 /-- The folders that a script can be in, by its `cd`. -/
