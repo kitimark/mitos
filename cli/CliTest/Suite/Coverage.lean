@@ -67,7 +67,7 @@ def coverage : Suite where
           (direct.replace "a.go" "/a.go", "a file is not below"), (direct.replace "a.go" "b/../../a.go", "a file is not below"),
           (direct.replace "a.go" ".git/hooks/a", "a file is not below"),
           (direct.replace "true: yes" "true: yess", "`true: yess` is neither yes nor no"),
-          (direct ++ "truth: me\n", "`truth: me` can only be hand"),
+          (direct ++ "truth: me\n", "`truth: me` can only be hand"), (direct ++ "truth: change\n", "`truth: change` is only for a case in lean/"),
           (direct ++ "compile: no\n", "`compile: no` can only be yes"), (direct ++ "compile: yes\n", "`compile: yes` is only for a case in ts/"),
           (direct ++ "isue: #1\n", "the row `isue: #1` does not start with one of form, true"),
           (direct ++ "true: no\n", "the row `true` is there twice"), (direct ++ "issue:\n", "nothing stands after `issue:`"),
@@ -113,6 +113,20 @@ def coverage : Suite where
         "BAD CASE: a file is not below", "WORSE, bad or gone: go/by-hand, go/latin, go/liar, go/outside", "Not saved"]
       expect "nothing is saved" (!(← (c.tmp / "today.tsv").pathExists))
       for n in ["liar", "by-hand", "outside", "latin"] do IO.FS.removeFile (own / s!"{n}.txt")
+    group "another number for target decides in Lean" do
+      let lean := c.tmp / "cases" / "lean"
+      IO.FS.createDirAll lean
+      -- The csimp theorem leads the program to `target`, and the kernel sees only `slow`. `far` stands next to it and is not used.
+      let text (start truth : String) := s!"== A.lean\ndef target : Nat := 7\ndef slow (_ : Nat) : Nat := 7\ndef fast (_ : Nat) : Nat := target
+@[csimp] theorem same : @slow = @fast := rfl\ndef start : Nat := {start}\n== A/B.lean\nimport A\ndef far := target\n== case\nform: x\ntrue: {truth}\ntruth: change\n"
+      IO.FS.writeFile (lean / "needs.txt") (text "slow 0" "yes")
+      IO.FS.writeFile (lean / "says-no.txt") (text "slow 0" "no")
+      IO.FS.writeFile (lean / "apart.txt") ("== A/S.lean\ndef target : Nat := 7\n== A.lean\nimport A.S\ndef start : Nat := 7\n== case\nform: x\ntrue: no\ntruth: change\n")
+      let r ← call ["run", "lean/", "--mitos", mitos]; r.code? 1
+      let line (name why : String) := s!"{name.pushn ' ' (34 - name.length)} {why}"
+      r.says [line "lean/apart" "apart     apart", line "lean/says-no" "BAD CASE: it says `true: no`, but the program shows a way"]
+      r.silent (line "lean/needs" "BAD CASE")
+      IO.FS.removeDirAll lean
     group "a case of mitos uses that shows nothing" do
       let uses := c.tmp / "cases" / "go-uses"
       IO.FS.createDirAll uses
