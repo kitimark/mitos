@@ -97,7 +97,7 @@ basis: Go's type checker (go1.27.5, linux/amd64, without tests); walk proved, re
 |---|---|---|
 | `missing: none` | The walk met no place where a link can be missing | Then the code lacks what the answer lacks, if the readers told the truth |
 | `missing: none, unless …` | The same, if this sentence is true. It is about a library or a language, and you check it once | The same, with the sentence |
-| `missing: can be` | A link can be missing at the places after `?` | What is missing is behind one of them |
+| `missing: can be` | A link can be missing at the places after `?`. Those that say the name come first, then those whose line or file has it | What is missing is behind one of them |
 | `wrong: none` | The code writes each name. For Lean: a compiled term has it | A way of such links leads to each |
 | `wrong: can be for …` | Some names need a link that only fits. They are in the group `fits` | They have no way of written links |
 | `wrong: likely for …` | Some need one of more than 10 that fit, an interceptor or code for tests. They are in the group `wide` | They have no better way |
