@@ -61,7 +61,7 @@ def filesOf (fs : List Fact) : HashMap String String × HashMap String (List Str
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
   return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also
-           calls := fs.filterMap fun | .call j => some j | _ => none
+           calls := ← (fs.filterMap fun | .call j => some j | _ => none).mapM Lean.Json.parse
            lostCalls := fs.filterMap fun | .lostCall to why => some (to, why) | _ => none
            names := fs.filterMap fun | .name _ r n .. => some (r, n) | _ => none
            spans := fs.filterMap fun | .name _ _ _ _ _ _ s => s | _ => none
@@ -72,7 +72,9 @@ def Found.ofFacts (fs : List Fact) : Except String Found := do
            registered := fs.foldl (init := ∅) fun s f => match f with | .name _ _ n _ _ true _ => s.insert n | _ => s }
 
 /-- Every line is a link, a hole, a name, a group or "I read this relation". A line that is none of them is an error. -/
-def Found.parse (name : String) (rels : List String) (text : String) : Except String Found := do
-  Found.ofFacts (← (lines text).mapM fun l => do Fact.ofJson name rels (← Lean.Json.parse l))
+def Fact.parse (name : String) (rels : List String) (text : String) : Except String (List Fact) :=
+  (lines text).mapM fun l => do Fact.ofJson name rels (← Lean.Json.parse l)
+
+def Found.parse (name : String) (rels : List String) (text : String) : Except String Found := do Found.ofFacts (← Fact.parse name rels text)
 
 end Cli
