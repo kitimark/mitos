@@ -1,0 +1,12 @@
+== a.go
+package main
+import "net/http"
+type W struct{ http.ResponseWriter }
+func (W) SetReadDeadline(int) error { return nil }
+func (W) Unwrap() http.ResponseWriter { target(); return nil }
+func start(w http.ResponseWriter) { http.NewResponseController(w).EnableFullDuplex() }
+func target() { println("HIT") }
+func main() { defer func() { recover() }(); start(W{}) }
+== case
+form: a handler gives its ResponseWriter to a library, and that asks what is behind it for another interface
+true: yes

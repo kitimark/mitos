@@ -186,8 +186,77 @@ func (a ask) answers(t types.Type) bool { return a.of == nil || types.Implements
 
 // isMessage says that only messages of protobuf fit an interface. What its library does with them is not followed.
 func isMessage(it *types.Interface) bool {
+	return has(it, "ProtoReflect") || has(it, "ProtoMessage")
+}
+
+// behind is a value that is an interface of its own when code outside gets it, such as an `error` that is given to `errors.Is`.
+type behind struct {
+	by    []string
+	it    *types.Interface
+	who   []string
+	at    token.Pos
+	takes bool
+}
+
+// askedBehind leads to what such code asks the value for besides the methods of its interface. The value can be of each type that fits both.
+func (l *library) askedBehind(link func(by []string, m *types.Func, at token.Pos, takes bool)) {
+	type question struct {
+		it  *types.Interface
+		who string
+	}
+	having := l.v.r.having()
+	known := map[question][]*types.Func{}
+	of := map[string][]foreign{}
+	for _, fs := range l.first {
+		for _, f := range fs {
+			of[f.who] = append(of[f.who], f)
+		}
+	}
+	for _, b := range l.behind {
+		for _, who := range b.who {
+			q := question{b.it, who}
+			ms, ok := known[q]
+			if !ok {
+				all := map[*types.Func]bool{}
+				for _, c := range having[types.Id(b.it.Method(0).Pkg(), b.it.Method(0).Name())] {
+					if method(c.t, c.set, b.it, b.it.Method(0)) == nil {
+						continue
+					}
+					for _, f := range of[who] {
+						if f.of != nil && !fitsAll(c, f.of) {
+							continue
+						}
+						for m := range f.it.Methods() {
+							if who == "fmt" && has(b.it, "Error") && m.Name() != "Format" {
+								continue // `fmt` prints an error with `Error`, and never unwraps it
+							}
+							if !has(b.it, m.Name()) {
+								if impl := method(c.t, c.set, f.it, m); impl != nil && l.here(impl.Origin()) {
+									all[impl.Origin()] = true
+								}
+							}
+						}
+					}
+				}
+				for m := range all {
+					ms = append(ms, m)
+				}
+				known[q] = ms
+			}
+			for _, m := range ms {
+				link(b.by, m, b.at, b.takes)
+			}
+		}
+	}
+}
+
+func fitsAll(c candidate, it *types.Interface) bool {
+	return it.NumMethods() == 0 || method(c.t, c.set, it, it.Method(0)) != nil
+}
+
+func has(it *types.Interface, name string) bool {
 	for m := range it.Methods() {
-		if m.Name() == "ProtoReflect" || m.Name() == "ProtoMessage" {
+		if m.Name() == name {
 			return true
 		}
 	}
