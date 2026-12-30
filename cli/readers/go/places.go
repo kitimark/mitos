@@ -93,6 +93,7 @@ func (v *values) function(f *types.Func, expr bool) *spot {
 	if s == nil {
 		s = single(&spot{name: v.r.name(f), fn: f, sig: f.Signature(), expr: expr})
 		m[f] = s
+		v.resultsOf(s)
 		if v.outer(f) {
 			v.foreign(v.who(f.Pkg()), s, s.sig, true)
 		}
@@ -106,6 +107,7 @@ func (v *values) literal(l *ast.FuncLit) *spot {
 		sig, _ := v.typeOf(l).(*types.Signature)
 		s = single(&spot{name: v.r.lits[l].name, lit: l, sig: sig})
 		v.lits[l] = s
+		v.resultsOf(s)
 		for p := range sig.Params().Variables() {
 			if handlerOf(p.Type()) {
 				v.rest[v.variable(p)] = s.name
