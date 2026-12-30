@@ -48,6 +48,8 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
   let keeps (text : String) (isType : Bool) : Bool :=
     let value := ":=".intercalate ((text.splitOn ":=").drop 1)
     !(wordsOf text).any ["by", "show", "from", "calc"].contains && (isType || !value.contains ':')
+  -- What acts in each declaration, whatever it writes, is found once.
+  let before := a.before can (p.here a u.i can)
   for d in u.named do
     -- A later file can have a part of `f` that Lean made there, such as `f.eq_1`. What Lean unfolded in `f` is said where `f` is.
     unless u.spans.contains d || p.homes[d]?.all (·.contains u.i) do continue
@@ -55,8 +57,7 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
     let copies := copying.contains d
     let these := if copies then copied else coercions
     if these.isEmpty then continue
-    let acting := Std.HashSet.ofList (p.acting a u.i can (starts.getD d []))
-    -- Nothing uses what stands below it.
+    let known := a.after can (p.here a u.i can) before (starts.getD d []) []
     let inside := terms.getD d {}
     let isType := (u.spans[d]?).any fun s => types.any fun t => !s.range.pos.lt t.range.pos && !t.range.endPos.lt s.range.endPos
     let all := keeps text isType
@@ -64,7 +65,7 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
     let these := these.filter (!isGone ·)
     let isLater (n : Name) : Bool := match place n, place d with | some x, some y => y.lt x | _, _ => false
     -- Nothing uses what stands below it.
-    let names := these.filter fun n => n != d && (acting.contains n || isLocal.contains n) && !isLater n
+    let names := these.filter fun n => n != d && (known.contains (.act n) || isLocal.contains n) && !isLater n
     -- What a coercion asks for is of no use without one.
     let names := if copies || names.any (!f.asked.contains ·) then names else []
     unless names.isEmpty do
