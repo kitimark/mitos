@@ -1,0 +1,22 @@
+== a.go
+package main
+
+var hook = target
+
+func target(s string) {} // target
+
+func other(s string) {}
+
+func start() {
+	target("")
+	hook = other
+}
+
+func main() {
+	hook("")
+	start()
+}
+== case
+form: a use of a function that shares a variable with another one
+true: yes
+asks: name

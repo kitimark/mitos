@@ -317,10 +317,11 @@ import { show } from \"./ui\";
 export function Story(ctx: { tshd: IClient }) { ctx.tshd.getApp = () => 2; return 1 }
 export const meta = { component: Story };
 export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) }\n")]
-      let users (n : String) : CheckM (List String) := do return (← (← items (← q.answer 0 ["uses", n]) "uses").mapM (text · "name")).eraseDups.mergeSort
+      let users (n : String) (more : List String := []) : CheckM (List String) := do return (← (← items (← q.answer 0 (["uses", n] ++ more)) "uses").mapM (text · "name")).eraseDups.mergeSort
       expectEq "who uses it" (← users "Client.getApp") ["client.realCaller", "story.Story", "story.run"]
-      expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["story.run", "ui.Other", "ui.Page", "ui.show"]
-      let r ← q.run ["uses", "Client.getApp"]
+      expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["ui.Other", "ui.Page", "ui.show"]
+      expectEq "and what needs its signature" (← users "ui.Button" ["--signature"]) ["story.run", "ui.Other", "ui.Page", "ui.show"]
+      let r ← q.run ["uses", "Client.getApp", "--signature"]
       r.says ["COMPLETE", "  story.Story.func1  story.ts:3\n", "3 use client.Client.getApp directly:"]; r.silent "ui."
     -- Here the whole test file is around the function. The code that it tests does not lead to what the file uses.
     p.case "a function without a name at the top of a file" do
@@ -527,8 +528,10 @@ export function callN() { s.i.n(); }\n")]
       reaches (← q.answer 0 ["ask", "app.Page.open"]) "operation:k.v1.Keys/GetAPIKey"
       -- The class is asked for as before. The double implements a type that is made from the interface.
       let j ← q.answer 0 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey"]
+      expectEq "who uses the method" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.setsDouble"]
+      let j ← q.answer 0 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey", "--signature"]
       -- The three generated classes have methods of one shape, so each fits the interfaces of the others.
-      expectEq "by the method" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.byDeclaration", "src/app.setsDouble"]
+      expectEq "with its signature" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.byDeclaration", "src/app.setsDouble"]
       expect "the double has the same signature" ((← (← items j "same_signature").mapM (text · "name")).contains "src/app.Double.getAPIKey") j.compress
     q.case "what a client of protobuf-ts can send without showing it" do
       let ask := sends "k.v1.Keys/Sync"

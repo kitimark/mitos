@@ -21,6 +21,14 @@ def Graph.more (G : Graph) (p : Part) (h : p.links = []) : Graph :=
     idx_ok := by simp [Ledger.links, h, G.idx_ok]
     keys_ok := G.keys_ok }
 
+/-- What the readers say of the real groups holds for the wider ones that the program knows. -/
+theorem Accounted.widen {L : Ledger} {real : Groups} {rels : List String} {W : World} (hg : ∀ g n, real g n = true → L.inGroup g n = true)
+    (h : Accounted { L with inGroup := real } rels W) : Accounted L rels W := by
+  have wide : ∀ (r : Region) n, r.has real n = true → r.has L.inGroup n = true := fun r n h => by
+    cases r <;> simp_all [Region.has]
+  refine fun l hl hr => (h l hl hr).imp id fun ⟨o, ho, hv⟩ => ⟨o, ho, ?_⟩
+  simp only [Hole.covers, Bool.and_eq_true] at hv ⊢; exact ⟨⟨hv.1.1, wide _ _ hv.1.2⟩, wide _ _ hv.2⟩
+
 namespace Answer
 variable {G : Graph} {same : Query} {starts : List State} (a : Answer G same starts) (q : Query) (scope : Region → Bool)
 
@@ -97,8 +105,42 @@ theorem steps_of_given {W : String → World} {real : Groups} {In : Name → Pro
     (hl : ∃ u ∈ G.ledger.units, W u l) (hT : Takes q s t l) (hn : In t.name) : (s, l, t) ∈ a.steps q scope :=
   a.steps_all q scope hc hg hs (Ledger.accounted { G.ledger with inGroup := real } _ W ht) hr hl hT hn
 
+/-- The same in two questions, one after the other: `start` is asked first, and `same` goes on from all that it came to. So the things that count
+as one can be those of a way that turns once. -/
+theorem steps_after {first : Query} {starts : List State} (a₀ : Answer G first starts) (a : Answer G same a₀.states)
+    {W : String → World} {real : Groups} {In : Name → Prop}
+    (hc : a₀.holes ++ a.directHoles q scope = []) (hg : ∀ g n, real g n = true → G.ledger.inGroup g n = true)
+    (hs : ∀ r n, In n → r.has real n = true → scope r = true)
+    (ht : ∀ p ∈ G.ledger.given (first.rels ++ (same.rels ++ q.rels)), p.True real (W p.unit))
+    {m s t : State} {l : Link} (hm : Reach first (fun l => ∃ u ∈ G.ledger.units, W u l) starts m)
+    (hr : Reach same (fun l => ∃ u ∈ G.ledger.units, W u l) [m] s)
+    (hl : ∃ u ∈ G.ledger.units, W u l) (hT : Takes q s t l) (hn : In t.name) : (s, l, t) ∈ a.steps q scope := by
+  obtain ⟨h₀, hc⟩ := List.append_eq_nil_iff.1 hc
+  have hA := Ledger.accounted { G.ledger with inGroup := real } _ W ht
+  have hm : m ∈ a₀.states := Classical.byContradiction fun h =>
+    a₀.not_reached (by simp [complete, h₀]) ((hA.mono fun r hr => List.mem_append_left _ (a₀.rels_sub r hr)).widen hg) h hm
+  exact a.steps_all q scope hc hg hs (hA.mono fun r hr => List.mem_append_right _ hr) (.of_mem hm hr) hl hT hn
+
+/-- A name is in an answer exactly if known links lead there. So two answers to one question have the same names, whoever looked. -/
+theorem mem_states_iff {starts : List State} (a : Answer G q starts) {t : State} : t ∈ a.states ↔ Reach q (· ∈ G.ledger.links) starts t := by
+  constructor
+  · intro h
+    obtain ⟨k, hk⟩ := a.mem_states.1 h
+    exact ⟨_, a.sound (fun _ _ _ _ h hp => a.parent_mem h hp) hk⟩
+  · rintro ⟨n, r⟩
+    exact a.mem_states.2 ((a.least r).imp fun _ h => h.1)
+
+theorem mem_steps {s t : State} {l : Link} : (s, l, t) ∈ a.steps q scope ↔
+    s ∈ a.states ∧ l ∈ G.ledger.links ∧ Takes q s t l ∧ scope (.name t.name) = true := by
+  simp only [steps, List.mem_flatMap, List.mem_map, List.mem_filter, Prod.mk.injEq, Prod.exists]
+  constructor
+  · rintro ⟨_, hs, _, _, ⟨hn, hc⟩, rfl, rfl, rfl⟩; exact ⟨hs, (G.mem_next.1 hn).1, (G.mem_next.1 hn).2, hc⟩
+  · rintro ⟨hs, hl, hT, hc⟩; exact ⟨s, hs, l, t, ⟨G.mem_next.2 ⟨hl, hT⟩, hc⟩, rfl, rfl, rfl⟩
+
 /-- info: 'Mitos.Answer.stepHoles_eq_once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms stepHoles_eq_once
+/-- info: 'Mitos.Answer.steps_after' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms steps_after
 /-- info: 'Mitos.Answer.steps_of_given' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms steps_of_given
 

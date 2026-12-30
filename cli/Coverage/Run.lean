@@ -99,7 +99,7 @@ private def shows (c : Case) (dir : FilePath) (call : String → Array String �
     let built ← call cmd args
     if built.code != some 0 then return .error s!"it does not compile: {built.why}"
     let mut hit := false
-    for fs in edits do
+    for fs in if c.byName then edits.take 1 else edits do
       if hit then break
       write dir fs
       let ran ← call cmd args
@@ -126,11 +126,12 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
     let r ← call mitos (args.push "--json")
     let said := read r.code r.out
     return (judge c.gets said, if said == .error then [r.why] else [])
-  -- What needs the same signature has to be edited too, and `mitos` lists it apart.
-  let both := ["uses", "same_signature"]
+  -- What needs the same signature has to be edited too, and `mitos` lists it apart. A `mitos` without `--signature` always answers for it.
+  let both := if c.byName then ["uses"] else ["uses", "same_signature"]
+  let signature := if !c.byName && ((← call mitos #["--help"]).out.splitOn "--signature").length > 1 then #["--signature"] else #[]
   let ((to, why), (back, whyBack)) ← match c.language.judge with
     | .run _ => pure (← ask #["ask", c.start, "--to", c.target] saidTo, ← ask #["ask", c.target, "--back", "--all"] (saidIn ["reached"] [c.start]))
-    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn both (c.target :: c.same.toList)), ← ask #["uses", c.target] (saidIn both [c.start]))
+    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature) (saidIn both [c.start]))
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack }
 
 /-! ### All cases -/
