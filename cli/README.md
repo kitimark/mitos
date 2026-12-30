@@ -159,7 +159,8 @@ Both stop at code outside of the repository, such as `error.Error`: that one can
 
 [It is proved](Cli/Proofs/Apart.lean) that the two parts of the first answer together have each row of the second one, a row being a user and a line.
 
-A user is there once for each file, with the first line. A function of Go that calls it twice has one line.
+**In Go each line that uses it is there:** `raft.Raft.runCandidate  raft.go:334 (and 369, 383)`. A line in a function without a name counts for the function around it. The lines
+where it calls itself are listed apart, under `itself` in the JSON. In TypeScript and Lean a user is there with the first line only.
 
 **Tests come after the program**, as `2 in tests`. These are the files `_test.go` and packages that only tests import, and in the JSON
 a use has `"test": true`. For TypeScript they stand among the others. Go's tests are read for this question only, since the first answer then takes up to two and a half times as
@@ -170,7 +171,10 @@ these lines. A word that is only in a comment does not count, and neither does o
 
 **Checked on 29 Dec 2026**, for the question with `--signature`, against a Lean script on the compiled files and against `gopls references`, for 30 names each, in all of the project and
 in some folders: no use was missing in the 76 of 101 answers about
-Lean and the 61 of 112 about etcd that had no hole. All that the open ones did not list is in tests of Go.
+Lean and the 61 of 112 about etcd that had no hole. All that the open ones did not list was in tests of Go, which were not read then.
+
+**Checked again on 30 Dec 2026, each line and with tests,** against `gopls references` for 160 functions of raft, etcd and Prometheus: of 1,253 lines, 605 of
+them in tests, all are there but for the calls through an interface of a library, such as `io.Closer`, which the answer names and does not list.
 
 ## Ask how services are wired
 

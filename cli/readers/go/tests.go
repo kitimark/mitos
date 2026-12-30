@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -150,8 +152,35 @@ func testFile(at string) bool {
 	return strings.HasSuffix(filepath.Base(file), "_test.go")
 }
 
+// join puts the places of one use into one line, `pay/pay.go:3,8`, for each file.
+func (r *reader) join() {
+	if !r.withTests {
+		return
+	}
+	type use struct{ rel, from, to, file string }
+	first, all := map[use]int{}, []line{}
+	slices.SortStableFunc(r.lines, func(a, b line) int { return comparePlaces(a.At, b.At) })
+	for _, l := range r.lines {
+		if i := strings.LastIndexByte(l.At, ':'); l.Rel == "uses" && l.To != "" && i > 0 {
+			u := use{l.Rel, l.From, l.To, l.At[:i]}
+			if n, ok := first[u]; ok {
+				all[n].At += "," + l.At[i+1:]
+				continue
+			}
+			first[u] = len(all)
+		}
+		all = append(all, l)
+	}
+	slices.SortStableFunc(all, func(a, b line) int {
+		return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
+	})
+	r.lines = all
+}
+
 // next numbers the functions without a name. Each version of a package starts again, so that one function has one name.
-func (r *reader) next(p *packages.Package, from string) int {
+func (r *reader) next(p *packages.Package, from string) string {
 	r.count[p.ID+" "+from]++
-	return r.count[p.ID+" "+from]
+	name := fmt.Sprintf("%s.func%d", from, r.count[p.ID+" "+from])
+	r.unnamed[name] = true
+	return name
 }

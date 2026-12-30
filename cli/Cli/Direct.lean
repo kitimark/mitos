@@ -40,6 +40,8 @@ structure Direct where
   beyond : List (State × Nat)
   /-- One for each user and place, in the order of the files. -/
   hops : List Hop
+  /-- Where it uses itself. That is no user, and it has to change all the same. -/
+  itself : List Place := []
   /-- Whether a user is a test, or code that only tests have. -/
   inTest : State → Bool := fun _ => false
   /-- Users that no file has, such as an operation. They count in every folder. -/
@@ -206,7 +208,8 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let close ← ask (a.strong likely) above close.states
   let (own, fits) := (Std.HashSet.ofList (starts.map shownState), Std.HashSet.ofList (close.states.map shownState))
   let (anywhere, hops) := all.partition fun h => scope.at_ != "" && homes.unknown h.after.name
-  return { start, back, signature, scope, hops, anywhere, inTest := fun s => w.inTest s.name
+  let itself := (a.steps q region).filter fun (s, _, t) => shownState s == start && shownState t == start
+  return { start, back, signature, scope, hops, anywhere, itself := unique (itself.flatMap fun (_, l, _) => Place.all l.at_), inTest := fun s => w.inTest s.name
            same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
            through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
            siblings := others all (w.listed start starts (group.steps q region))
