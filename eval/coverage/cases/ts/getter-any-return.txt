@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+function mk(): any { return { get size() { return target() } } }
+function main() { start(mk()) }
+main()
+== case
+form: an object with a getter that a function gives back as any
+true: yes
+cause: ts-accessor
