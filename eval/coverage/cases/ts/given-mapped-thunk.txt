@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Config { name: string; fields: number }
+type Thunks<T, K extends keyof T> = { [P in keyof T]: P extends K ? () => void : T[P] }
+type Lazy = Thunks<Config, "fields">
+function start(x: Lazy) { x.fields() }
+function main() { start({ name: "a", fields: () => target() }) }
+main()
+== case
+form: a mapped type that makes a function of a plain member
+true: yes
+note: From graphql-js, where four calls of mapSchemaConfig had a wrong NO
