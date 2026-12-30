@@ -72,9 +72,13 @@ def keptByAnswers (root name : String) (who : UInt64) (make : IO (List Fact)) : 
       let disk := Std.HashMap.ofList ((s.asked.map (·.1)).zip now)
       return if unchanged id s.asked (disk.getD · 0) then some s.facts else none
     catch _ => pure none
+  -- When the kept file was written, if there is one.
+  let written : IO (Option IO.FS.SystemTime) := try some <$> (·.modified) <$> (dir / file).metadata catch _ => pure none
+  let before ← written
   if let some x ← saved then return x
   alone dir name do
-    if let some x ← saved then return x
+    -- Another call can have written it since then. All that was asked is not asked twice for the same file.
+    if (← written) != before then if let some x ← saved then return x
     let now : IO (Option IO.FS.SystemTime) := try some <$> timeAt dir catch _ => pure none
     let first ← now
     let facts ← make
