@@ -54,10 +54,13 @@ the command is no row of the draft, and `mitos doctor` names it.
 If a workflow runs a tool that `mitos checks` does not follow, such as `go test ./...`, and no row has that command, one line of the
 answer names it. The answer stays `COMPLETE` and is not about that command. A row or `ignore` takes it off the line.
 
+Of Lake, `build`, `query`, `test`, `lint`, `exe` and `exec`, `lean`, `env lean`, `check`, `comparator`, `shake` and `run` are checks. `lake lint` also counts for the default
+targets, because a linter often reads what they build. What `lake run <script>` builds is only in Lean code, so give such a row `builds` or `reads`.
+
 A target that only a `lakefile.lean` can say, such as `f.o` in `extraDepTargets` or `moreLinkObjs`, opens the answer of a check that
 builds it. Put its name under `ignore`, and its files under `reads` of that check.
 
-A build is left out if another check builds the same files at least as strictly. That one also has to read the same changed files, and to
+A build is left out if another check builds the same files at least as strictly. That one also has to link the same programs, to read the same changed files, and to
 fail if the build fails: `lake build || true` and `lake lint` stand in for nothing. `lake build --wfail` stays next to `lake test`,
 because the tests pass with a warning. `-K` and `-R` have to be the same on both, and an option that `mitos` does not know, or a
 facet such as `Lib:docs`, keeps both.
