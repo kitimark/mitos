@@ -67,11 +67,11 @@ private def oneWorkspace (c : Context) : CheckM Unit := do
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a module that does not compile" do
     p.append "b/b.go" "func D() { missing() }\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "does not compile"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "missing: can be", "does not compile"]
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a go.mod that cannot be read" do
     p.append "b/go.mod" "require (\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "b/go.mod could not be loaded"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "missing: can be", "b/go.mod could not be loaded"]
 
 /-- After an update of Go the reader is built again, since one that an older Go built refuses newer code. -/
 private def newGo (c : Context) : CheckM Unit := do
@@ -133,7 +133,7 @@ private def edits (p : Project) (reader : String) (ask : List String) (all : Lis
     let r ← exec p.dir "env" (env ++ p.mitos.toString :: ask).toArray
     return { r with command := " ".intercalate ("mitos" :: ask) }
   let written : IO (Option (String × IO.FS.SystemTime)) := do
-    let some e := (← (p.dir / ".git/mitos-read").readDir).find? (·.fileName.startsWith s!"{reader}-") | return none
+    let some e := (← (p.dir / ".git/mitos-read").readDir).find? (fun e => [s!"{reader}-", s!"direct-{reader}-"].any (e.fileName.startsWith ·)) | return none
     return some (e.fileName, (← e.path.metadata).modified)
   let mut last ← run
   for (name, again, edit) in all do
@@ -169,10 +169,13 @@ private def askedByGo (c : Context) : CheckM Unit := do
     ("a new file behind that link", true, IO.FS.writeFile (far / "d/e.go") ("package d\n\n" ++ uses ++ "func E() { f.F() }\n")),
     ("a file that goes", true, IO.FS.removeFile (far / "d/e.go")),
     ("a new file that Git ignores", true, p.write "z/hidden.go" ("package z\n\n" ++ uses ++ "func H() { f.F() }\n")),
-    ("a new test", true, p.write "f/f_test.go" "package f\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n"),
-    ("a change of a test", true, p.write "f/f_test.go" "package f\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F(); F() }\n"),
     ("a new folder", true, p.write "new/new.go" ("package new\n\n" ++ uses ++ "func N() { f.F() }\n")),
-    ("a setting of Go", true, IO.FS.writeFile config "GOFLAGS=-tags=special\n")]
+    ("a setting of Go", true, IO.FS.writeFile config "GOFLAGS=-tags=special\n"),
+    ("a new test", true, p.write "z/z_test.go" "package z\n\nimport (\n\t\"testing\"\n\t\"x/f\"\n)\n\nfunc TestF(t *testing.T) { f.F() }\n"),
+    ("a function in assembly", true, do
+      p.write "z/asm.go" "package z\n\nfunc Asm()\n"
+      p.write "z/asm.s" "TEXT ·Asm(SB), 0, $0-0\n\tCALL x∕f·F(SB)\n\tRET\n"),
+    ("an edit in assembly", true, p.write "z/asm.s" "TEXT ·Asm(SB), 0, $0-0\n\tRET\n")]
   -- Git then counts one more module, which Go reads by itself.
   p.write "other/go.mod" "module other\ngo 1.24\n"
   p.write "other/o.go" "package other\n\nfunc F() {}\n"
@@ -248,8 +251,8 @@ private def noOtherWay (c : Context) : CheckM Unit := do
     ("repair.go", 4, "go.mod, go.work, and what the cache of Go lacks"),
     ("repository.go", 5, "go.mod and go.sum, the settings of Go, and the files of a module"),
     ("testonly.go", 2, "the list of Go files from Git, and each of them"),
-    ("tests.go", 3, "`go list` with and without tests, which is what asked.go follows, and a file of a package"),
-    ("workspace.go", 2, "the go.work at the root, and `go list`")]
+    ("tests.go", 3, "`go list`, which is what asked.go follows"),
+    ("workspace.go", 1, "the go.work at the root")]
   for (f, text) in ← texts "go" ".go" do
     let found := (ways ["os.Read", "os.Open", "os.Stat", "os.Lstat", "exec.Command", "filepath.Walk", "filepath.Glob", "filepath.EvalSymlinks", "parser.ParseFile(token", "packages.Load("] text).length
     expectEq s!"readers/go/{f}: each look at the disk has a question, see `noOtherWay`" found ((known.find? (·.1 == f)).elim 0 (·.2.1))
