@@ -103,16 +103,30 @@ theorem listed_assemble (G : Gathered) : Listed G.assemble.spots G.assemble.grap
 
 `Config.begin` adds the state `code at the start` to each start. -/
 
-theorem onePoint_mark (p : String) : onePoint (p ++ mark) = p := by
-  unfold onePoint
+theorem cutOff_append (x p : String) : cutOff x (p ++ x) = p := by
+  unfold cutOff
   rw [String.dropSuffix?_eq_dropSuffix?_toSlice]
-  cases h : (p ++ mark).toSlice.dropSuffix? mark with
+  cases h : (p ++ x).toSlice.dropSuffix? x with
   | none =>
     rw [String.Slice.dropSuffix?_eq_none_iff, String.Slice.endsWith_string_eq_false_iff] at h
     simp at h
   | some r =>
     have := String.Slice.eq_append_of_dropSuffix?_string_eq_some h
     simpa [String.append_left_inj, eq_comm] using this
+
+/-- A point in the program of the start has no other mark at its end. -/
+theorem cutOff_own_mark (p : String) : cutOff own (p ++ mark) = p ++ mark := by
+  unfold cutOff
+  rw [String.dropSuffix?_eq_dropSuffix?_toSlice]
+  cases h : (p ++ mark).toSlice.dropSuffix? own with
+  | none => rfl
+  | some r =>
+    have := String.Slice.eq_append_of_dropSuffix?_string_eq_some h
+    have := congrArg (fun s : String => s.toList.getLast?) this
+    simp [mark, own, String.toList_append, List.getLast?_append] at this
+
+theorem onePoint_mark (p : String) : onePoint (p ++ mark) = p := by
+  simp [onePoint, cutOff_own_mark, cutOff_append]
 
 theorem Config.mem_begin {c : Config} {A : List State} {x : State} : x ∈ c.begin A ↔ ∃ s ∈ A, x ∈ c.begin [s] := by
   simp only [begin, List.mem_append, List.mem_filter, List.mem_map, List.mem_singleton, List.map_cons, List.map_nil]
