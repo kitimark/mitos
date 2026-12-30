@@ -15,6 +15,7 @@ lake --dir cli exe mitos-coverage run --save <version>   # all cases, and write 
 lake --dir cli exe mitos-coverage project raft           # questions about a project of somebody else
 lake --dir cli exe mitos-coverage list --gaps            # what mitos cannot do, without running anything
 lake --dir cli exe mitos-coverage gaps                   # the same in numbers, and grouped by the reason
+lake --dir cli exe mitos-coverage forms                  # which forms the compilers know, and which of them have no case
 ```
 
 Without `--mitos` it is the first `mitos` on PATH. `lake exe` puts the one of this checkout there, if `lake --dir cli build mitos` has built it.
@@ -51,6 +52,16 @@ each gap is in exactly one group, and that the numbers of the groups, and those 
 A group is a cause: `cause: <id>` in a case names a row of [`causes.tsv`](causes.tsv), which has the issue and one sentence. Two gaps have one cause if
 one repair would close both. Without a cause the `issue` of the case counts, and without both it is "no cause yet". A percentage is about forms, and says
 nothing about how often a form is in real code.
+
+## What the compilers know
+
+A form that nobody thought of has no case. So the compilers are asked: [`list.go`](forms/list.go) reads the nodes, types and built-in functions out of the
+library of Go and the places where a value gets another type out of its compiler, [`list.mjs`](forms/list.mjs) does the same with `SyntaxKind` and the source of
+the checker of TypeScript, and [`List.lean`](forms/List.lean) lists the attributes of Lean. Each form has a row in `forms/<language>.tsv`: a case that has it,
+`none:` and why no code follows from it, or `-` if there is no case yet. The suite `Forms` fails if a compiler knows a form without a row, so a new version
+shows what is new in it. It also looks if the case really has the form, wherever a program can see that. Nobody checks a reason after `none:` but a person.
+
+A row says that a case has the form, and not that it is the only thing the case tests. The attributes are not all of Lean: its 1,098 kinds of syntax are not here.
 
 ## When `mitos` changes
 
