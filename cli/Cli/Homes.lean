@@ -87,7 +87,8 @@ inductive Home where
 
 def Homes.of (h : Homes) (n : String) : List Home :=
   if h.files.contains n then [.file n] else
-  match h.read.flatMap (·.homesOf n) with
+  -- A reader can sort names by a mark in place of a file, such as `/kept`. That says nothing about where they are.
+  match (h.read.flatMap (·.homesOf n)).filter (!·.startsWith "/") with
   | f :: fs => (f :: fs).map .file
   | [] =>
     let parts := n.splitOn "."
