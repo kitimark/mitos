@@ -1,6 +1,7 @@
 import Copies
 import Unfolded
 import Ran
+import Quiet
 
 /-!
 # What the compiled files of a Lean project say about who uses what
@@ -40,12 +41,12 @@ def main (args : List String) : IO Unit := do
   let unfolds := p.unfolds
   let runners := p.runners
   let running := p.running runners
-  let mut quiet : Quiet := {}
-  for (r, i) in p.ordered do
-    let u := p.file r i
+  let files := p.ordered.map fun (r, i) => let u := p.file r i; (u, p.usages u)
+  let silents := p.silents files
+  for (u, w) in files do
+    let (r, i) := (u.r, u.i)
     p.sayNames u registered acts.noted
-    let w := p.usages u
-    quiet ← p.sayQuiet u w.loose quiet
+    p.sayQuiet silents u
     if w.hidden then
       let commands := u.commands.map (·.2)
       let near ← p.acted acts groups i (w.loose.toList.map (fun (n, _) => p.known.owner n.toName) ++ p.untold u w (commands.flatMap wordsOf)) commands
