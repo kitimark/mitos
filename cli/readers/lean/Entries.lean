@@ -50,10 +50,9 @@ where
     | .const n _ | .proj n _ _ => some n
     | _ => none
 
-unsafe def unfoldedFromUnsafe (mod : ModuleData) : Array Name :=
-  match mod.entries.find? fun e => e.1.components.getLast? == some `extraModUses with
-  | some (_, xs) => (unsafeCast xs : Array ExtraModUse).map (·.module)
-  | none => #[]
+unsafe def tookFromUnsafe (mod : ModuleData) : Option (Array Name) :=
+  (mod.entries.find? fun e => e.1.components.getLast? == some `extraModUses).map fun (_, xs) => (unsafeCast xs : Array ExtraModUse).map (·.module)
 
-/-- The other modules that a file has taken something from that can be missing in it. -/
-@[implemented_by unfoldedFromUnsafe] opaque unfoldedFrom (mod : ModuleData) : Array Name
+/-- The other modules that a file has taken something from that can be missing in it, such as a coercion, or what `simp` used without a trace. An
+older Lean does not keep them. -/
+@[implemented_by tookFromUnsafe] opaque tookFrom (mod : ModuleData) : Option (Array Name)
