@@ -136,6 +136,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 	r.descs = r.services()
 	r.registrations(r.descs)
 	r.functions()
+	r.beforeMain()
 	r.brokenHoles()
 	return nil
 }
