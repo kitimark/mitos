@@ -120,7 +120,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "who calls one of them" (← users j) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["uses", "Disk.Save", "--signature"]
     r.says ["With the same signature, so they have to change too:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "disk.Disk.Save, what must I edit with a new signature: 4 users\n",
-      "wrong: can be for 2 of 4 names", "  fits\n    api.Handle  api/api.go:6   if err := s.Save(\"a\"); err != nil {"]
+      "wrong: can be for 2 of 4 names", "  fits\n    api.Handle  api/api.go:6 (and 9)   if err := s.Save(\"a\"); err != nil {"]
   p.case "who uses a method" do
     let j ← p.answer 0 ["uses", "Disk.Save"]
     expectEq "the question" (← text j "question") "who uses it"
@@ -129,8 +129,9 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "who else needs the signature" (← (← items j "only_same_signature").mapM (text · "name")) ["mem.Fill"]
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     let r ← p.run ["uses", "Disk.Save"]
-    r.says ["disk.Disk.Save, who uses it: 3 users\nmissing: none\nwrong: can be for 1 of 3 names", "  written\n    disk.Calls  disk/disk.go:11 ", "  fits\n    api.Handle  api/api.go:6 ", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
+    r.says ["disk.Disk.Save, who uses it: 3 users\nmissing: none\nwrong: can be for 1 of 3 names", "  written\n    disk.Calls  disk/disk.go:11 ", "  fits\n    api.Handle  api/api.go:6 (and 9) ", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
     r.silent "mem.Mem.Save"
+    expectEq "each line" (← (← (← items j "uses").filterM fun u => return (← text u "name") == "api.Handle").mapM (text · "at")) ["api/api.go:6", "api/api.go:9"]
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`"]
   p.case "a name that is not there" do
@@ -327,10 +328,10 @@ private def testCases (c : Context) : CheckM Unit := do
     let of (t : Bool) : IO (List String) := return (← (us.filter fun u => (u.getObjValAs? Bool "test").toOption == some t).mapM (text · "name")).eraseDups.mergeSort
     return (← of false, ← of true)
   p.case "a test in the package, and a function without a name in it" do
-    expectEq "price" (← both "pay.price") (["pay.Run"], ["pay.TestPrice", "pay.TestPrice.func1"])
+    expectEq "price" (← both "pay.price") (["pay.Run"], ["pay.TestPrice"])
     let r ← p.run ["uses", "pay.price"]
-    r.code? 0; r.says ["who uses it: 1 user, and 2 in tests\nmissing: none\n", "  in tests\n    pay.TestPrice  pay/in_test.go:20 ", "with tests)"]
-    expectEq "in the file of the test" (← both "pay.price" ["--in", "pay/in_test.go"]).2 ["pay.TestPrice", "pay.TestPrice.func1"]
+    r.code? 0; r.says ["who uses it: 1 user, and 1 in tests\nmissing: none\n", "  in tests\n    pay.TestPrice  pay/in_test.go:20 (and 23) ", "with tests)"]
+    expectEq "in the file of the test" (← both "pay.price" ["--in", "pay/in_test.go"]).2 ["pay.TestPrice"]
     expectEq "in another folder" (← both "pay.price" ["--in", "cart"]) ([], [])
   p.case "a test next to the package, and a package that only tests have" do
     let j ← p.answer 0 ["uses", "Card.Pay"]
@@ -342,6 +343,12 @@ private def testCases (c : Context) : CheckM Unit := do
     expectEq "loud" (← both "pay.loud") (["pay.Log"], ["pay.TestMain"])
     expectEq "and with the signature" (← both "pay.loud" ["--signature"]) (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
     expectEq "set" (← both "pay.set") (["pay.Box.Call"], ["pay.TestBox"])
+  p.case "a function that calls itself, also in one without a name" do
+    p.write "pay/again.go" "package pay\n\nfunc Again(n int) {\n\tif n > 0 {\n\t\tAgain(n - 1)\n\t}\n\tfunc() { Again(0) }()\n}\n"
+    let j ← p.answer 0 ["uses", "pay.Again"]
+    expectEq "it is no user of its own" (← users j) []
+    expectEq "and its lines are there" (← (← items j "itself").mapM (text · "at")) ["pay/again.go:5", "pay/again.go:7"]
+    (← p.run ["uses", "pay.Again"]).says ["pay.Again, who uses it: nobody\n", "It also uses itself: pay/again.go: 5, 7"]
   p.case "a name that a test has too" do
     expectEq "it is the one of the program" (← both "quiet") (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
     expectEq "and the other one can be asked" (← both "pay_test.quiet") ([], ["pay_test.TestQuiet"])
@@ -353,7 +360,7 @@ private def testCases (c : Context) : CheckM Unit := do
   p.case "a test that does not compile" do
     p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/shop/pay\"\n\nfunc bad() { pay.Only(1, }\n"
     openFor (← p.answer 3 ["uses", "pay.Only"]) "does not compile"
-    expectEq "a question that it has nothing to do with" (← both "pay.price") (["pay.Run"], ["pay.TestPrice", "pay.TestPrice.func1"])
+    expectEq "a question that it has nothing to do with" (← both "pay.price") (["pay.Run"], ["pay.TestPrice"])
   p.case "a test that needs a package that is not there" do
     p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/gone\"\n\nfunc bad() { gone.X() }\n"
     openFor (← p.answer 3 ["uses", "pay.price"]) "pay/in_test.go has the word price, and no reader says anything of it"

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -17,8 +16,7 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 	// somewhere: what calls it there does not run the rest.
 	ast.Inspect(node, func(x ast.Node) bool {
 		if l, ok := x.(*ast.FuncLit); ok && r.lits[l].name == "" {
-			from := r.name(owner)
-			r.lits[l] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.next(p, from))}
+			r.lits[l] = literal{p, owner, r.next(p, r.name(owner))}
 		}
 		return true
 	})
@@ -29,8 +27,7 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 func (r *reader) loops(p *packages.Package, node ast.Node, owner types.Object) {
 	ast.Inspect(node, func(x ast.Node) bool {
 		if l, ok := x.(*ast.RangeStmt); ok && signature(p.TypesInfo.TypeOf(l.X)) != nil && r.lits[l.Body].name == "" {
-			from := r.name(owner)
-			r.lits[l.Body] = literal{p, owner, fmt.Sprintf("%s.func%d", from, r.next(p, from))}
+			r.lits[l.Body] = literal{p, owner, r.next(p, r.name(owner))}
 		}
 		return true
 	})
@@ -72,7 +69,7 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 				if !called[x] {
 					r.stored[from] = true
 				}
-				if _, ok := o.(*types.Func); ok { // it calls itself, and has to change with itself
+				if _, ok := o.(*types.Func); ok || r.withTests { // for a walk this says nothing, and for an edit it does
 					r.emit(line{Rel: "uses", From: from, To: from, At: r.at(x.Pos())})
 				}
 				return true

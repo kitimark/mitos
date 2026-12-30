@@ -7,7 +7,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 
 | Line | Fields | It says |
 |---|---|---|
-| Link | `rel`, `from`, `to`, `at` | `from` does `rel` to `to`, seen at `file:line` |
+| Link | `rel`, `from`, `to`, `at` | `from` does `rel` to `to`, seen at `file:line`, or at each of `file:3,8` |
 | Name | `rel`, `name`, and if known `in` (its file), and `note` (one line) | this name was read, also if it has no link. A complete answer about who uses it shows the note |
 | Hole | `rel`, `hole` (why, in words), and the ends below | links can be missing here |
 | Read | `rel`, `"read": true`, and if useful `reader` | "in this unit, each link of `rel` is above or under one of my holes" |
@@ -204,7 +204,8 @@ it. Today these are:
 ## A question about direct uses
 
 `mitos uses` asks who has to change. For that Mitos adds the words in `direct` of the reader (`Cli/Reader.lean`) after the root, and keeps the output apart.
-The one for Go then reads the tests too. Names in a test are in the list `apart`, the same one that has code which only tests import, so an answer can show
+The one for Go then reads the tests too, and prints each place of a use, also of a function by itself. It leaves out what a function without
+a name uses, since that is a use of the function around it too. Names in a test are in the list `apart`, the same one that has code which only tests import, so an answer can show
 them after the others. The package `api_test` in the folder `api` has the names `api_test.TestGet`. A call in a test is no call for an extension.
 
 ## The calls that an extension wants
