@@ -71,6 +71,21 @@ func (r *reader) implementations(v *values) {
 		}
 		return all
 	})
+	// One that nobody calls has to change with its interface too.
+	for _, p := range r.pkgs {
+		if _, inside := r.dirs[p.Types]; !inside {
+			continue
+		}
+		for _, o := range p.TypesInfo.Defs {
+			if t, ok := o.(*types.TypeName); ok && !t.IsAlias() {
+				if it, ok := t.Type().Underlying().(*types.Interface); ok {
+					for m := range it.ExplicitMethods() {
+						r.dynamic[m.Origin()] = true
+					}
+				}
+			}
+		}
+	}
 	todo := slices.Collect(maps.Keys(r.dynamic))
 	for len(todo) > 0 {
 		m := todo[len(todo)-1]

@@ -242,8 +242,7 @@ def cases : List Case := [
   { name := "a method of a package that is imported through another one"
     edit := (·.edit "run/run.go" "// break" unread)
     want := [(("uses", "run.Go", "deep.Thing.Dive"), "what example.test/m/run "), (("uses", "run.Go", "mid.New"), "what example.test/m/run "),
-      -- Only this package calls it, so nothing else shows that it can be this method.
-      (("can-be", "api.Walker.Walk", "feet.Feet.Walk"), "that example.test/m/run in Go module . can call"),
+      -- The interface is declared in this package too, so nothing else shows that it can be this method.
       (("can-be", "run.own.Swim", "feet.Feet.Swim"), "that example.test/m/run in Go module . can call")] },
   { name := "the package at the root"
     edit := (·.edit "root.go" "// break" unread)
