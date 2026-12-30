@@ -137,6 +137,10 @@ mitos rules                                                  # whether the proje
 
 **An operation can have a dot in place of the slash:** `RepoServerService.GenerateManifest`. If a method has this name too, `mitos` asks which one is meant.
 
+**Other forms of a name** work if nothing has the name as it is typed: `(*Server).Get`, `Server.Get()`, `Server#Get`, the import path of Go
+(`example.com/shop/app.Server.Get`), and a file with a name in it (`web/src/orders.ts:submit`). If more than one thing fits, `mitos` asks which. If nothing does, it
+shows names with the same last part.
+
 `--to` answers `YES` with each step of a shortest way and its line of code, `NO` if no link can be missing, or `OPEN`. One end that
 was read whole is enough for a `NO`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
 be the other end. This goes for a rule too. `YES` says that the code names each next step, and not that a run takes them: a function
