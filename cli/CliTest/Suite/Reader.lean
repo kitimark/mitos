@@ -57,6 +57,22 @@ private def sameOrder (c : Context) : CheckM Unit := do
     outs := outs.push (← ["v.UseA", "v.UseB"].mapM fun n => return (← reached (← p.answer 0 ["ask", n, "--use", "grpc"])))
   expectEq "both orders reach the same" outs[0]! outs[1]!
 
+/-- The modules of a go.work are loaded at once. Each has its own links and its own holes all the same, also if another one is broken. -/
+private def oneWorkspace (c : Context) : CheckM Unit := do
+  let mod (name : String) := s!"module {name}\ngo 1.24\n"
+  let p ← c.project "workspace" [("go.work", "go 1.24\nuse (\n\t./a\n\t./b\n)\n"), ("a/go.mod", mod "a"), ("a/a.go", "package a\n\nfunc F() {}\n\nfunc G() { F() }\n"),
+    ("b/go.mod", mod "b"), ("b/b.go", "package b\n\nimport \"a\"\n\nfunc B() { a.F() }\n"), ("alone/go.mod", mod "alone"), ("alone/c.go", "package alone\n\nfunc A() { C() }\n\nfunc C() {}\n")]
+  p.case "both modules, and one that the go.work does not use" do
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()"]
+    let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
+  p.case "a module that does not compile" do
+    p.append "b/b.go" "func D() { missing() }\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 3; r.says ["func G()", "func B()", "does not compile"]
+    let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
+  p.case "a go.mod that cannot be read" do
+    p.append "b/go.mod" "require (\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 3; r.says ["func G()", "b/go.mod could not be loaded"]
+
 /-- Code that is not in the Git tree of the repository. An edit there has to count too. -/
 private def notInTheTree (c : Context) : CheckM Unit := do
   let one := "package lib\n\nfunc Run(v interface{ A() }) { v.A() }\n"
@@ -369,6 +385,7 @@ def reader : Suite where
     atOnce c
     samePlace c
     sameOrder c
+    oneWorkspace c
     notInTheTree c
     inAFolderOfGo c
     editedWhileItReads c

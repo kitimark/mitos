@@ -94,9 +94,10 @@ func main() {
 	asked := newAsked(repo, deps)
 	asked.git(modules, mods)
 	tests := repo.testOnly(asked)
+	fset, work := token.NewFileSet(), &workspace{}
 	for _, m := range mods {
 		dir := path.Dir(m)
-		r := &reader{root: root, deps: deps, folders: folders, wants: wants, withTests: tested, unnamed: set{}, inTests: map[*types.Info]bool{}, unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
+		r := &reader{work: work, root: root, deps: deps, folders: folders, wants: wants, withTests: tested, unnamed: set{}, inTests: map[*types.Info]bool{}, unit: "Go module " + dir, fset: fset, dirs: map[*types.Package]string{},
 			out: map[link]int{}, dynamic: map[*types.Func]bool{}, bodies: map[*types.Func]body{}, broken: map[*packages.Package]*broken{}, modules: repo.modules, passes: map[string]map[*service]bool{},
 			lits: map[ast.Node]literal{}, kept: map[ast.Node]bool{}, led: map[*types.Func]bool{}, count: map[string]int{}, stored: stored, general: general, tests: tests, programs: progs, sent: map[ast.Node][]line{}}
 		repair := sync.OnceValue(func() repair { return repo.repair(dir) })

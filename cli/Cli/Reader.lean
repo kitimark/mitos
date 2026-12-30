@@ -89,6 +89,7 @@ def readers : List Reader := [
       ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
       ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
+      ("workspace.go", include_str ".." / "readers" / "go" / "workspace.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
     direct := ["--direct"]
