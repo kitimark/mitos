@@ -1,5 +1,6 @@
 module
 
+public import Cli.GoText
 public import Cli.Walked
 meta import Cli.Found
 
@@ -132,11 +133,11 @@ def Code.found (c : Code) (root : String) (words : List String) (files : List St
   let mut any := false
   for f in files do
     -- Not every name at the start of a link is a file.
-    let some t ← (if f.contains '.' then text? root f else pure none) | continue
+    let some t ← (if f.contains '.' then textOf s!"{root}/{f}" else pure none) | continue
     any := true
     let spans := (inside.getD f []).filter (·.of == textHash t)
-    for (l, i) in (t.splitOn "\n").zipIdx 1 do
-      if mentions f words l && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then
+    for ((l, code), i) in ((t.splitOn "\n").zip ((codeText f t).splitOn "\n")).zipIdx 1 do
+      if mentions f words code && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then
         out := out.push (⟨f, i⟩, short l)
   return { c with text := if any then some out.toList else none }
 

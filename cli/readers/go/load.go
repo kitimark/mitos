@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,6 +77,20 @@ func (r *reader) forget() {
 			p.Syntax, p.TypesInfo = nil, nil
 		}
 	}
+}
+
+// filesRead gives the files of the repository that were read, from the root. A file that nobody read is searched for a name as
+// text, and one without a link would look like one.
+func (r *reader) filesRead() []string {
+	all := set{}
+	for _, p := range r.pkgs {
+		for _, f := range p.Syntax {
+			if rel, err := filepath.Rel(r.root, r.fset.File(f.FileStart).Name()); err == nil && filepath.IsLocal(rel) {
+				all[filepath.ToSlash(rel)] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(all))
 }
 
 // speaksGrpc says whether some file in the folder of a package names the library of gRPC or of Connect.
