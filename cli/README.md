@@ -46,7 +46,7 @@ repository, or if Lake, Lean, Go, Node, a C compiler or the shell reads it, such
 package outside of the repository or a submodule reads, a name that a program puts together, and a tool that is not listed there. No value is written down, only a hash of all of them. A pass counts only if nobody wrote a file while the check ran. An edit that was
 taken back is seen, by the time that the system itself writes. If `stat` does not give that time, `mitos run` ends with an error and runs nothing. So a check that writes a file of the repository again, also with the same text,
 never passes here, and the answer names the file. A new file that comes and goes during a run is not seen. It exits 0 only if all passed and the list is complete. Of `lake build | tail` each part has to pass (`pipefail`).
-If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
+If it ran nothing it says so and never `PASSED`, also if one of the commands has nothing to run, as `''` or `# lake build`, and it exits 3 if no check builds or reads one of the files.
 
 `mitos setup` drafts each command of CI with its options, its arguments and the folder of its step (`working-directory` or `cd`),
 and what the inputs of `leanprover/lean-action` make it run. It never drafts a program without one of its arguments, since

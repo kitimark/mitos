@@ -78,6 +78,12 @@ def runs : Suite where
       let r ← slow "b"; r.code? 3 "it is not the same run"; r.says ["[waiting] ./slow.sh"]
       p.write ".git/go" ""
       discard <| p.run ["run", "--stop"]
+    case_ p "a command that runs nothing" do
+      for c in ["", "# lake build", "A=1", "bash -c ''"] do
+        let r ← p.run ["run", c]; r.code? 3 c; r.says [s!"NOTHING RAN for `{c}`, because it has no command."]; r.silent "PASSED"; r.silent "[passed]"
+      let r ← p.run ["run", "true", "# x"]; r.code? 3 "next to one that passes"; r.says ["[passed] true", "NOTHING RAN for `# x`"]; r.silent "PASSED"
+      let r ← p.run ["run", "./bad.sh", "# x"]; r.code? 1 "next to one that fails"
+      let r ← p.run ["run", "--before", "# x"]; r.code? 3 "before the change"; r.silent "passes"
     case_ p "a failure in front of a `|`" do
       let r ← p.run ["run", "./bad.sh | tail -1"]; r.code? 1; r.says ["[FAILED] ./bad.sh | tail -1  (exit 7"]; r.silent "PASSED"
       (← p.run ["run", "./one.sh | tail -1"]).code? 0
