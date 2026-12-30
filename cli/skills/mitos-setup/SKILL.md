@@ -11,7 +11,7 @@ mitos setup    # drafts mitos.toml for the languages that are here, and never re
 mitos doctor   # which programs are missing, what cannot be read, and which Lean files no check builds
 ```
 
-1. `use` says what `mitos ask` follows: `grpc` for Go, with or without gRPC, and `lean` for Lean.
+1. `use` says what `mitos ask` follows: `grpc` for Go and TypeScript, also without gRPC, and `lean` for Lean.
 2. A Lean project has a draft of its checks. Compare each `[[check]]` with the CI files, and correct what is wrong.
    Any other project has none, because `mitos checks` does not follow its build. Write rows only if the user wants them.
 3. Add what no tool can see:

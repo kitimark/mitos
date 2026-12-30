@@ -21,8 +21,8 @@ def usage : String := "mitos: follow the links of a project, and say when some m
       again waits for the rest. `mitos run --stop` ends the run.
   mitos run --before '<command>' [--base <branch>] [--wait <minutes>]
       Whether a check also fails without the change. It runs in a copy of the files from where the change began.
-  mitos setup [--force]
-      Draft mitos.toml for the languages that are here, for Lean also with the checks of CI, and install the skills for
+  mitos setup [--use go|typescript|javascript|lean] [--force]
+      Draft mitos.toml for the languages that are here, so --use is seldom needed. For Lean also with the checks of CI, and install the skills for
       agents. It never replaces a mitos.toml.
   mitos doctor
       What the tool cannot read here, which programs it misses, and which Lean files no check builds.
@@ -35,7 +35,8 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos ask <name> [--back] [--direct] [--in <folder>] [--use grpc] [--json] [--all]
       What a function, an operation or another named thing reaches. With --back: what reaches it.
       --direct stops after one step. --in shows only what is in a folder.
-      The end of a name is enough, such as Server.Get. The wiring is in mitos.toml, or --use names one.
+      The end of a name is enough, such as Server.Get. The wiring is in mitos.toml, or --use names one:
+      `grpc`, `go`, `typescript` and `javascript` are the same one, with or without gRPC. `lean` is for Lean.
   mitos ask <name> --to <name> [--use grpc] [--json]
       Whether the first leads to the second, with each step of a shortest way. `NO` is said only if no link can be missing.
       A name with a * stands for all that it fits, also in a file that cannot be read.
@@ -61,8 +62,10 @@ def main (args : List String) : IO UInt32 := do
     | "run" :: as => run as
     | "trial" :: as => trial as
     | ["run-worker", dir] => work (← root) dir
-    | ["setup"] => setup (← root) false; discard <| doctor (← root); return 0
-    | ["setup", "--force"] => setup (← root) true; discard <| doctor (← root); return 0
+    | "setup" :: as =>
+      let o ← options ["--use", "--force"] as {}
+      unless o.names.isEmpty do throw (.userError s!"setup takes no name. A language stands after --use")
+      setup (← root) o.force o.use; discard <| doctor (← root); return 0
     | ["doctor"] => doctor (← root)
     | ["--help"] | ["help"] | [] => IO.println usage; return 0
     | _ => IO.eprintln usage; return 1
