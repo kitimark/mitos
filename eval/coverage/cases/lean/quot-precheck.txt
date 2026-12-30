@@ -1,0 +1,16 @@
+== A.lean
+import A.B
+open Lean
+def start : MacroM Term := ``(q! x)
+== A/B.lean
+import Lean
+open Lean Elab Term Quotation
+syntax (name := q) "q!" ident : term
+elab_rules : term | `(q! $_) => return mkNatLit 1
+@[quot_precheck q] def target : Precheck := fun _ => pure ()
+== case
+form: a check of a quotation with two backticks
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file does not compile

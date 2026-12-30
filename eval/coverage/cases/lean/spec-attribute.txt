@@ -1,0 +1,15 @@
+== A.lean
+import A.B
+open Std.Do
+theorem start : ⦃⌜True⌝⦄ (do let a ← f; pure (a + 1) : Id Nat) ⦃⇓ r => ⌜r = 2⌝⦄ := by
+  mvcgen
+  simp_all
+== A/B.lean
+import Std.Tactic.Do
+open Std.Do
+opaque f : Id Nat
+axiom ax : ⦃⌜True⌝⦄ f ⦃⇓ r => ⌜r = 1⌝⦄
+@[spec] theorem target : ⦃⌜True⌝⦄ f ⦃⇓ r => ⌜r = 1⌝⦄ := ax
+== case
+form: a specification that mvcgen takes by itself
+true: yes
