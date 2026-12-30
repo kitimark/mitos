@@ -54,6 +54,30 @@ def runs : Suite where
     case_ p "a command of two lines is no pass of the first one" do
       (← p.run ["run", "./bad.sh\ntrue"]).code? 0
       let r ← p.run ["run", "./bad.sh"]; r.code? 1; r.silent "PASSED"
+    case_ p "a pass with other variables" do
+      let with_ (env : Array (String × Option String)) (command : String) := p.runWith env ["run", command]
+      let foo := "test \"$MITOS_FOO\" = 1"
+      (← with_ #[("MITOS_FOO", some "1")] foo).code? 0 "with it"
+      (← with_ #[("MITOS_FOO", some "1")] foo).says ["(before, on these files"]
+      for v in [none, some "2"] do
+        let r ← with_ #[("MITOS_FOO", v)] foo; r.code? 1 s!"{v}"; r.silent "PASSED"
+      -- A program that the command only names reads it, and Git does not know that file yet.
+      p.write "far.py" "import os\nassert os.environ['MITOS_BAR'] == '1'\n"; p.write "near.sh" "python3 far.py\n"
+      (← with_ #[("MITOS_BAR", some "1")] "bash near.sh").code? 0
+      let r ← with_ #[("MITOS_BAR", some "3")] "bash near.sh"; r.code? 1 "read by a file"; r.silent "PASSED"
+      (← with_ #[("GOFLAGS", some "-v")] "true").code? 0
+      (← with_ #[("GOFLAGS", some "-x")] "true").silent "before, on these files"
+      (← with_ #[("GOFLAGS", some "-x"), ("MITOS_OTHER", some "a"), ("SHLVL", some "7")] "true").says ["(before, on these files"]
+      let kept ← IO.FS.readFile (p.dir / ".git/mitos-passed")
+      expect "no value is written down" (!has kept "GOFLAGS" && !has kept "-x") kept
+      p.remove "far.py"; p.remove "near.sh"
+    case_ p "a run that goes on with other variables" do
+      let slow (v : String) := p.runWith #[("GOFLAGS", some v)] ["run", "./slow.sh", "--wait", "0"]
+      (← slow "a").code? 3
+      until_ "it runs" (return (← ran p) == ["slow"])
+      let r ← slow "b"; r.code? 3 "it is not the same run"; r.says ["[waiting] ./slow.sh"]
+      p.write ".git/go" ""
+      discard <| p.run ["run", "--stop"]
     case_ p "a failure in front of a `|`" do
       let r ← p.run ["run", "./bad.sh | tail -1"]; r.code? 1; r.says ["[FAILED] ./bad.sh | tail -1  (exit 7"]; r.silent "PASSED"
       (← p.run ["run", "./one.sh | tail -1"]).code? 0

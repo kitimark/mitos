@@ -80,7 +80,7 @@ def runBefore (root base command : String) (wait : Nat) : IO Verdict := do
   IO.println s!"Before the change, at {(rev.take 8).copy}:"
   let v ← runChecks root [command] wait (at_ := at_)
   match v with
-  | .passed => IO.println (if (← passed root (← nameOf root).1).contains command then "It passes without your change, and with it."
+  | .passed => IO.println (if (← passed root (← nameOf root).1 (← envName root [command])).contains command then "It passes without your change, and with it."
       else "It passes without your change. If it fails with it, then the change breaks it.")
   | .failed => IO.println "It fails without your change too. Compare the errors: the reason can be another one. Files that Git ignores\nare missing there, apart from what Lake built."
   | .unknown => return v

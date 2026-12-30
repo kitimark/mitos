@@ -1,5 +1,6 @@
 module
 
+public import Cli.Around
 public import Cli.Look
 public import Cli.Run.Worker
 public import Cli.Run.Errors
@@ -66,12 +67,13 @@ def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : Strin
   let runs ← runsDir root
   -- A look that is not possible is an error here, where somebody reads it, and never a pass in the worker.
   let tree := (← lookAt at_).name
-  let dir := runs / s!"{hash (tree, at_, commands)}"
+  let env ← envName at_ commands
+  let dir := runs / s!"{hash (tree, env, at_, commands)}"
   if ← (dir / "told").pathExists then IO.FS.removeDirAll dir
-  let j ← match (← Job.load dir).filter fun j => j.tree == tree && j.asked == commands && j.at_ == at_ with
+  let j ← match (← Job.load dir).filter fun j => j.tree == tree && j.env == env && j.asked == commands && j.at_ == at_ with
     | some j => pure j
     | none =>
-      let j : Job := { Folder.new (← passesOf root) tree commands with dir, at_ }
+      let j : Job := { Folder.new (← passesOf root) tree env commands with dir, at_ }
       j.save
       pure j
   for c in commands do unless j.todo.contains c do IO.println s!"[passed] {c}  (before, on these files, apart from what Git ignores)"
@@ -84,6 +86,6 @@ def runChecks (root : String) (commands : List String) (wait : Nat) (at_ : Strin
   for e in ← runs.readDir do
     if e.path != dir && (← (e.path / "told").pathExists) then others := others.push (e.path, (← (e.path / "told").metadata).modified)
   for (p, _) in (others.qsort fun a b => compare a.2 b.2 == .gt).toList.drop 4 do IO.FS.removeDirAll p
-  return (← j.watch root wait).verdict tree commands
+  return (← j.watch root wait).verdict tree env commands
 
 end Cli
