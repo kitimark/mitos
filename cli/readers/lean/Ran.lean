@@ -341,3 +341,50 @@ def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) 
   for (n, ds) in maybe do
     let g ← sayOnce groups s!"signs of {p.shown u n} in {u.r.path}" ds
     say [("rel", "names"), ("from-among", g), ("to", p.shown u n), ("hole", s!"{u.r.path} has the signs of the syntax {p.shown u n}, and Lean has a syntax with them too")]
+
+/-! ## A name that a command gives to something written with a syntax of the project
+
+`register_sym_simp fast where post := mine` keeps the syntax `mine` under the name `fast`, and that is no declaration. Who writes `fast` runs what is behind
+`mine`, and does not write it. -/
+
+/-- The attributes of a syntax that a command keeps under a name. -/
+def keptByName : List Name := [`Lean.Elab.Tactic.Grind.symSimprocElabAttribute, `Lean.Elab.Tactic.Grind.symDSimprocElabAttribute, `Lean.Elab.Tactic.Grind.symDischargerElabAttribute]
+
+/-- A command that is no declaration, with the syntaxes of the project in it and its words that no syntax has: one of them can be a name that it gives. -/
+structure Given where
+  file : Nat
+  line : Nat
+  words : List String
+  syntaxes : List Name
+
+def Project.given (p : Project) (parsers : Std.HashMap Name (List String)) (signs : Std.HashMap Char (List (List Char))) (files : Array File) : List Given := Id.run do
+  let kept := Std.HashSet.ofList (p.reads.toList.flatMap fun r => (keyedEntries keptByName r.mod).toList.map (·.1))
+  let parsers := parsers.filter fun n _ => kept.contains n
+  let mut out := []
+  if parsers.isEmpty then return out
+  for u in files do
+    let used := p.usedIn u
+    let can := parsers.toList.filter fun (n, ts) => used n && !ts.isEmpty
+    if can.isEmpty then continue
+    for (line, text) in u.commands do
+      if quietWords.contains (firstWord text) then continue
+      let text := codeOf text
+      let there := signsIn signs text
+      let ns := (can.filter fun (_, ts) => ts.all there.contains).map (·.1)
+      let words := (wordsOf text).filter fun w => !there.contains w
+      unless ns.isEmpty || words.isEmpty do out := ⟨u.i, line, words.eraseDups, ns⟩ :: out
+  return out
+
+def Project.sayGiven (p : Project) (gifts : List Given) (u : File) : IO Unit := do
+  let near := gifts.filter fun g => u.below.contains g.file
+  if near.isEmpty then return
+  let code := (u.r.code.splitOn "\n").toArray
+  let texts := u.named.toList.filterMap fun d => (u.spans[d]?).map fun s => (d, s.range.pos.line, Std.HashSet.ofList (wordsOf (u.codeOf code d)))
+  for g in near do
+    let ns := (texts.filter fun (_, line, words) => (g.file != u.i || g.line < line) && g.words.any words.contains).map (p.shown u ·.1)
+    unless ns.isEmpty do
+      let at_ := s!"{p.nodes[g.file]!.1}:{g.line}"
+      let group := s!"words of {at_} in {u.r.path}"
+      say [("group", group), ("names", .arr (ns.map Json.str).toArray)]
+      for n in g.syntaxes do
+        say [("rel", "names"), ("from-among", group), ("to", p.shown u n), ("hole", s!"a command at {at_} can have given a name to what it writes with the syntax {p.shown u n}, and {u.r.path} has a word of it")]

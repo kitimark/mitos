@@ -1,0 +1,23 @@
+== A.lean
+import A.B
+theorem start : f 3 = 7 := by
+  sym =>
+    simp var
+== A/B.lean
+import Lean
+open Lean Elab Tactic Grind Meta Sym.Simp
+opaque f : Nat → Nat
+opaque P : Nat → Prop
+axiom ax : P 3
+axiom eq (n : Nat) (h : P n) : f n = 7
+syntax (name := mine) "mine" : sym_discharger
+@[sym_discharger mine] def target : SymDischargerElab := fun _ => return fun e => do
+  if e.isAppOf ``P then return .solved (mkConst ``ax) else return .failed
+register_sym_simp var where
+  post := (rewrite [eq] with mine) >> ground
+== case
+form: what proves a condition for a variant of simp in `sym`
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file with the variant does not compile. The proof does not name it
