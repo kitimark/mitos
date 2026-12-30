@@ -68,8 +68,11 @@ def written : Suite where
     p.case "a wrong key" do
       p.edit "mitos.toml" "\nat = " "\natt = "
       let r ← p.run ["ask", "nightly"]; r.code? 1; r.says ["unknown key att in a link"]
+    p.case "a language that nobody follows here" do
+      p.write "go.mod" "module a\n\ngo 1.24\n"
+      let r ← p.run ["ask", "Serve"]; r.code? 1; r.says ["nothing is named Serve\n", "Go is here, and mitos.toml does not follow it. Add --use grpc"]
     p.case "options" do
       let r ← p.run ["ask", "nightly", "--jsn"]; r.code? 1; r.says ["unknown option --jsn"]
-      let r ← p.run ["ask"]; r.code? 1 "no name"; r.says ["ask takes one name"]
+      let r ← p.run ["ask"]; r.code? 1 "no name"; r.says ["ask takes a name"]
 
 end CliTest.Suite

@@ -5,6 +5,7 @@ public import Cli.Lead
 public import Cli.Spelled
 public import Cli.Ask
 public import Cli.DirectText
+public import Cli.Near
 
 public section
 
@@ -13,6 +14,12 @@ public section
 -/
 
 namespace Cli.Commands
+
+/-- Languages that are here and that no wiring of `mitos.toml` follows. A name of one of them is not found, whatever it is. -/
+def notRead (w : Wired) : List String :=
+  [("go", "Go", "grpc"), ("ts", "TypeScript or JavaScript", "grpc"), ("lean", "Lean", "lean")].filterMap fun (reader, language, use) =>
+    if w.config.readers.contains reader || !(readers.filter (·.name == reader)).any (fun r => w.files.any (named r)) then none
+    else some s!"{language} is here, and mitos.toml does not follow it. Add --use {use}, or `use = [\"{use}\"]` to mitos.toml"
 
 /-- Why nothing is found under a name. -/
 def nothing (w : Wired) (root name : String) : IO String := do
@@ -30,11 +37,17 @@ def nothing (w : Wired) (root name : String) : IO String := do
       let text ← (IO.FS.readFile (root / file)).toBaseIO
       if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
         doubts := doubts ++ [h.why]
-  let hint := match w.near name with
-    | [] => if (name.splitOn ":").getLast?.any (·.isNat) then ["A line is no name. Ask about a function or a type that is there."] else
+  -- Those with the same last part come first, for a wrong folder or type. Then come those that are a letter or two away.
+  let asked : String := (w.part (withDots (tidy name))).2
+  let line : Bool := (name.splitOn ":").getLast?.any (·.isNat)
+  let far (s : Mitos.State) : Nat := (far? asked s.name).getD asked.length
+  let same := (w.near name).mergeSort fun a b => far a ≤ far b
+  let near : List Mitos.State := if line then same else unique (same ++ (nearestNames 5 asked w.spots).map fun (k, n) => ⟨k, n⟩)
+  let hint := match near with
+    | [] => if line then ["A line is no name. Ask about a function or a type that is there."] else
         ["A name is a folder, a type and a function, as in `server/app.Server.Get`, or the end of that. In TypeScript the file stands for the folder: `web/src/orders.Page.submit`."]
-    | near => s!"Named alike:" :: (near.take 5).map (fun s => s!"  {s.point}:{s.name}") ++ if near.length > 5 then [s!"  … and {near.length - 5} more"] else []
-  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·) ++ if name.contains '*' then [] else hint)
+    | near => s!"Named alike:" :: (near.take 5).map (fun s => s!"  {s.point}:{s.name}") ++ if same.length > 5 then [s!"  … and {same.length - 5} more"] else []
+  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·) ++ (if name.contains '*' then [] else hint) ++ notRead w)
 
 def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
   "\n".intercalate <| s!"{found.length} things are named {name}. Which one?" ::
@@ -48,30 +61,32 @@ def refuseFile (w : Wired) (s : Mitos.State) : IO Unit := do
     throw (.userError s!"{s.name} is a file, and who imports it is not followed here. `mitos checks {s.name}` counts the files that import it. \
       Or ask about a name in it")
 
-def askNamed (args : List String) : IO UInt32 := do
-  let o ← options ["--use", "--back", "--to", "--direct", "--signature", "--in", "--json", "--all"] args {}
-  let [name] := o.names | throw (.userError "ask takes one name")
-  let root ← root
-  if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
-  if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
-  let folder ← o.within.mapM (fromRoot root)
-  let w ← wired root o.use
-  let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
-  unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
-  -- With the name as `mitos` writes it, since a `*` in `(*T).M` is no pattern.
-  let find (n : String) (several : Bool) : IO (String × List Mitos.State) := do
-    match w.look n with
-    | [] =>
-      let mods ← (w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
-        return (modulePath (← IO.FS.readFile (root / f))).map (·, folderOf f)
-      match w.others (← w.homes root) mods n with
-      | [] => throw (.userError (← nothing w root n))
-      | [s] => return (s.name, [s])
-      | many => throw (.userError (which n many o.all))
-    | [s] => return (n, [s])
-    | many => if several && n.contains '*' then return (n, many) else throw (.userError (which n many o.all))
+/-- What was asked for, read once for all names. -/
+private structure Asking where
+  o : Options
+  w : Wired
+  root : String
+  scope : Scope
+  homes : Homes
+
+/-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
+private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
+  match a.w.look n with
+  | [] =>
+    let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
+      return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
+    match a.w.others a.homes mods n with
+    | [] => throw (.userError (← nothing a.w a.root n))
+    | [s] => return (s.name, [s])
+    | many => throw (.userError (which n many a.o.all))
+  | [s] => return (n, [s])
+  | many => if several && n.contains '*' then return (n, many) else throw (.userError (which n many a.o.all))
+
+/-- The answer about one name, for people and for programs. -/
+private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json) := do
+  let (o, w, root) := (a.o, a.w, a.root)
   if let some goal := o.to then
-    let ((name, starts), (goal, goals)) := (← find name true, ← find goal true)
+    let ((name, starts), (goal, goals)) := (← a.find name true, ← a.find goal true)
     -- Nobody asks if a thing leads to itself, so a pattern stands for the others.
     let (starts, goals) := if let [g] := goals then (starts.filter (· != g), goals)
       else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
@@ -80,25 +95,44 @@ def askNamed (args : List String) : IO UInt32 := do
     if let some s := starts.find? goals.contains then
       throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
     let l ← (← w.lead name goal starts goals o.back).sure w root starts goals
-    let code ← l.code w root
-    let r := l.report w.config code
-    IO.println (if o.json then (l.json r).pretty else r.text o.all)
-    return 0
-  let (_, [s]) ← find name false | return 1
+    let r := l.report w.config (← l.code w root)
+    return (r, l.json r)
+  let (_, [s]) ← a.find name false | throw (.userError s!"{name} is not one thing")
   if o.back then refuseFile w s
   if o.direct then
-    let d ← w.direct root s o.back o.signature scope
+    let d ← w.direct root s o.back o.signature a.scope
     let code ← d.code w root
     let r := d.report w.config code o.all
-    IO.println (if o.json then (d.json code r).pretty else r.text o.all)
+    return (r, d.json code r)
+  let walked ← w.walk s o.back
+  let walked := { walked with within := fun n => a.scope.at_ == "" || a.homes.inScope a.scope n, folder := a.scope.at_ }
+  let code ← w.code root walked
+  let walked := walked.judged w code.writes
+  let r := walked.report w.config code o.all
+  return (r, walked.json r)
+
+def askNamed (args : List String) : IO UInt32 := do
+  let o ← options ["--use", "--back", "--to", "--direct", "--signature", "--in", "--json", "--all"] args {}
+  if o.names.isEmpty then throw (.userError "ask takes a name")
+  let root ← root
+  if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
+  if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
+  let folder ← o.within.mapM (fromRoot root)
+  let w ← wired root o.use
+  let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
+  unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
+  let asking : Asking := { o, w, root, scope, homes := ← w.homes root }
+  if let [name] := o.names then
+    let (r, j) ← asking.answer name
+    IO.println (if o.json then j.pretty else r.text o.all)
     return 0
-  let a ← w.walk s o.back
-  let homes ← w.homes root
-  let a := { a with within := fun n => scope.at_ == "" || homes.inScope scope n, folder := scope.at_ }
-  let code ← w.code root a
-  let a := a.judged w code.writes
-  let r := a.report w.config code o.all
-  IO.println (if o.json then (a.json r).pretty else r.text o.all)
-  return 0
+  -- With several names, one that is not there takes no answer away from the others.
+  let mut (texts, all, lost) := (#[], #[], false)
+  for name in unique o.names do
+    match ← (asking.answer name).toBaseIO with
+    | .ok (r, j) => (texts, all) := (texts.push (r.text o.all), all.push (j.setObjVal! "asked" name))
+    | .error e => (texts, all, lost) := (texts.push s!"mitos: {e}", all.push (.mkObj [("asked", name), ("error", toString e)]), true)
+  IO.println (if o.json then (Lean.Json.arr all).pretty else "\n\n".intercalate texts.toList)
+  return if lost then 1 else 0
 
 end Cli.Commands
