@@ -2,7 +2,7 @@
 a function lands in ArrayLiteralExpression	ts/function-lands
 a function lands in ArrowFunction	ts/function-lands
 a function lands in AsExpression	ts/function-lands
-a function lands in AwaitExpression	-
+a function lands in AwaitExpression	ts/function-lands-await
 a function lands in BinaryExpression	ts/function-lands
 a function lands in BindingElement	ts/function-lands
 a function lands in CallExpression	ts/callback
@@ -52,13 +52,13 @@ modifier async	ts/await-return
 modifier const	none: it says who may use a name or how, and runs nothing
 modifier declare	ts/unsound-ambient
 modifier default	ts/export-default
-modifier export	none: it says who may use a name or how, and runs nothing
+modifier export	ts/export-then
 modifier in	none: it says who may use a name or how, and runs nothing
 modifier out	none: it says who may use a name or how, and runs nothing
 modifier override	ts/given-library-class
-modifier private	none: it says who may use a name or how, and runs nothing
-modifier protected	none: it says who may use a name or how, and runs nothing
-modifier public	none: it says who may use a name or how, and runs nothing
+modifier private	ts/parameter-modifier-private
+modifier protected	ts/parameter-modifiers
+modifier public	ts/parameter-modifiers
 modifier readonly	ts/given-parameter-property
 modifier static	ts/static-field
 node ArrayBindingPattern	ts/iterate-places
@@ -129,7 +129,7 @@ node JsxClosingFragment	ts/jsx-children
 node JsxElement	ts/jsx-children
 node JsxExpression	ts/jsx-attribute
 node JsxFragment	ts/jsx-children
-node JsxNamespacedName	-
+node JsxNamespacedName	ts/jsx-namespace-name
 node JsxOpeningElement	ts/jsx-children
 node JsxOpeningFragment	ts/jsx-children
 node JsxSelfClosingElement	ts/jsx-component
@@ -146,24 +146,24 @@ node NamedExports	ts/re-export
 node NamedImports	ts/re-export
 node NamedTupleMember	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
 node NamespaceExport	ts/export-namespace
-node NamespaceExportDeclaration	none: it is only in a file of declarations
+node NamespaceExportDeclaration	ts/global-of-module
 node NamespaceImport	ts/import-namespace
 node NewExpression	ts/constructor
 node NonNullExpression	ts/expressions
 node ObjectBindingPattern	ts-uses/destructured
 node ObjectLiteralExpression	ts/member-set
-node OmittedExpression	none: a hole in a list, and it runs nothing
+node OmittedExpression	ts/iterate-hole
 node OptionalType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
 node Parameter	ts/default-parameter
 node ParenthesizedExpression	ts/expressions
-node ParenthesizedType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node ParenthesizedType	ts/type-metadata-union
 node PostfixUnaryExpression	ts/any-postfix
 node PrefixUnaryExpression	ts/expressions
 node PropertyAccessExpression	ts/method
 node PropertyAssignment	ts/member-set
 node PropertyDeclaration	ts/field-initializer
 node PropertySignature	ts/given-getter
-node QualifiedName	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node QualifiedName	ts/type-metadata-namespace
 node RestType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
 node ReturnStatement	ts/expressions
 node SatisfiesExpression	ts/expressions
@@ -191,14 +191,14 @@ node TypeOperator	none: a type, and it runs nothing. What stands behind it has t
 node TypeParameter	ts/given-generic
 node TypePredicate	ts/unsound-predicate
 node TypeQuery	ts-uses/type-only
-node TypeReference	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
-node UnionType	none: a type, and it runs nothing. What stands behind it has the cases of classes and functions
+node TypeReference	ts/type-metadata
+node UnionType	ts/type-metadata-union
 node VariableDeclaration	ts/list-push
 node VariableDeclarationList	ts/statements
 node VariableStatement	ts/statements
 node VoidExpression	ts/expressions
 node WhileStatement	ts/statements
-node WithStatement	-
+node WithStatement	ts/with-statement
 node YieldExpression	ts/generator
 operator !=	ts/operators
 operator !==	none: it compares and asks no value for anything
@@ -258,14 +258,14 @@ symbol isConcatSpreadable	ts/symbol-spreadable
 symbol iterator	ts/iterate-places
 symbol match	ts/symbol-string-methods
 symbol matchAll	ts/symbol-string-methods
-symbol metadata	-
+symbol metadata	ts/symbol-metadata
 symbol replace	ts/given-symbol-replace
 symbol search	ts/symbol-string-methods
 symbol species	ts/symbol-species
 symbol split	ts/symbol-string-methods
 symbol toPrimitive	ts/symbol-to-primitive
 symbol toStringTag	ts/symbol-to-string-tag
-symbol unscopables	-
+symbol unscopables	ts/symbol-unscopables
 waits for, in checkAndAggregateReturnExpressionTypes	ts/await-return
 waits for, in checkAsyncFunctionReturnType	ts/given-await-return
 waits for, in checkAwaitExpression	ts/await-then

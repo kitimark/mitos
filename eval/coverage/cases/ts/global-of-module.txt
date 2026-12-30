@@ -1,0 +1,22 @@
+== a.ts
+/// <reference path="./lib.d.ts" />
+import "./setup.js"
+function start() { Lib.go() }
+start()
+== setup.js
+import * as lib from "./lib.js"
+globalThis.Lib = lib
+== lib.js
+function target() { console.log("HIT") }
+export function go() { target() }
+== lib.d.ts
+export function go(): void
+export as namespace Lib
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "allowJs": true, "allowUmdGlobalAccess": true}}
+== package.json
+{"type": "module"}
+== case
+form: `export as namespace` says which module a global name is
+true: yes
+note: NamespaceExportDeclaration. A file of declarations is all that leads from Lib to the module

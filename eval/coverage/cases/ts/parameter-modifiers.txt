@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+class C {
+  constructor(private a: () => void, protected b: () => void, public c: () => void) {}
+  run() { this.a(); this.b(); this.c() }
+}
+function start(c: C) { c.run() }
+start(new C(() => {}, () => {}, target))
+== case
+form: private, protected and public in a constructor each keep an argument in a field
+true: yes
+compile: yes
+note: only the modifier writes the field. Without it `this.c` is not there
