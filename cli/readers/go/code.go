@@ -74,6 +74,9 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 				if !called[x] {
 					r.stored[from] = true
 				}
+				if _, ok := o.(*types.Func); ok { // it calls itself, and has to change with itself
+					r.emit(line{Rel: "uses", From: from, To: from, At: r.at(x.Pos())})
+				}
 				return true
 			}
 			switch v := o.(type) {
