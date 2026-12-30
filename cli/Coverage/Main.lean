@@ -1,6 +1,7 @@
 module
 
 public import Coverage.Forms
+public import Coverage.LeanCalls
 public import Coverage.RandomLean
 
 public section
@@ -29,6 +30,9 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
       The same in numbers, as Markdown: how much is right for each language and question, and the gaps in groups by their cause.
   mitos-coverage forms [go|ts|lean]
       Ask the compilers of this machine which forms of code they know, and compare with forms/. Exits 1 if one of them has no row there.
+  mitos-coverage calls <folder> [--count <number>] [--mitos <program>]
+      Take the calls between the declarations of a built Lean project from its compiled code, and ask mitos about 300 callers, or another number. Exits 1 if
+      a call is lost: mitos says that its answer is complete, and the call is not in it.
   mitos-coverage random <go|ts|lean> [--seed <number>] [--count <number>] [--keep <folder>] [--mitos <program>]
       Make programs that nobody chose, 300 of them if --count does not say another number, run each to see what is true, and ask mitos.
       The same seed gives the same programs. --keep writes each program with a wrong or open answer to a folder, as a case.
@@ -196,6 +200,14 @@ private def random (o : Options) : IO UInt32 := do
   IO.println s!"{Cli.many ran.length "program"}, seeds {o.seed} to {o.seed + o.count - 1}, in {((← IO.monoMsNow) - began) / 1000} s."
   return if bad.isEmpty then 0 else 1
 
+private def calls (o : Options) : IO UInt32 := do
+  let [folder] := o.words | throw (.userError "say one folder with a Lean project that is built")
+  let c ← leanCalls (← o.program) folder o.count
+  IO.println s!"{Cli.many c.calls "call"} compared: {c.reached} reached, {c.lost.length} lost, {c.open_} open"
+  unless c.noAnswer.isEmpty do IO.println s!"no answer about {Cli.many c.noAnswer.length "caller"}, such as {", ".intercalate (c.noAnswer.take 3)}"
+  for (a, b) in c.lost do IO.println s!"  lost: {a} -> {b}"
+  return if c.lost.isEmpty then 0 else 1
+
 end Coverage
 
 open Coverage in
@@ -210,6 +222,7 @@ public def main (args : List String) : IO UInt32 := do
     match args with
     | "run" :: as => let o ← IO.ofExcept (options {} as); run (← folder o) o
     | "project" :: as => let o ← IO.ofExcept (options {} as); project (← folder o) o
+    | "calls" :: as => calls (← IO.ofExcept (options {} as))
     | "random" :: as => random (← IO.ofExcept (options {} as))
     | "list" :: as => let o ← IO.ofExcept (options {} as); list (← folder o) o.gaps
     | "gaps" :: as => let f ← folder (← IO.ofExcept (options {} as)); IO.print ((← f.gaps) ++ (← f.formsText)); return 0

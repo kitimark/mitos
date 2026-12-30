@@ -162,6 +162,17 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | [typescript](projects/typescript.toml) | TypeScript, its compiler | [what a trial showed](projects/typescript.md). 4.3 GB of memory |
 | [lean4](projects/lean4.toml) | Lean, a part of its compiler | [what a trial showed](projects/lean4.md). Lean 4.37.1, and nothing is built |
 
+## The compiled code of a Lean project as a judge
+
+```bash
+lake --dir cli exe mitos-coverage calls ~/batteries                  # a Lean project that is built. It is not changed
+```
+
+The compiler of Lean keeps each call as the machine runs it. This takes the calls between two declarations, with an `extern` and the `export` with its C name, and
+asks `mitos ask <caller>` about 300 callers, taken evenly (`--count`). A call is `reached`, `open`, or `lost`: the answer says `COMPLETE` and lacks it. Code that Lean makes, such as
+`f.match_1`, which others can share, is followed to what is in it. Nobody can ask about a name that two declarations have, so those are left out. It does not see what an
+`initialize` or a reference runs. [`LeanCalls.lean`](../../cli/Coverage/LeanCalls.lean) shares no code with the reader. No CI runs it on a project.
+
 ## Not covered
 
 - As cases: Connect, gRPC with generated files of a project, other libraries, `mitos checks`, `mitos uses` for Lean and with `--in`.
