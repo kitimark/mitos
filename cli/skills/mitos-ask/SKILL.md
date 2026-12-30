@@ -20,7 +20,7 @@ mitos ask A --to B         # whether A leads to B, with each step
 mitos rules                # whether the project's own rules hold
 ```
 
-The end of a name is enough. Add `--use lean` or `--use grpc` if `mitos.toml` has no `use` line.
+The end of a name is enough. No `use` in `mitos.toml`: add `--use go`, `typescript` or `lean`.
 
 - Build a Lean project first. A file that is not built, or that changed since, opens the answer.
 - For Go and TypeScript, `COMPLETE` and `NO` are about calls. Say so if the code writes to a queue, a log or a database.
