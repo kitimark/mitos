@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"go/types"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
@@ -20,8 +22,8 @@ type workspace struct {
 
 // fromWorkspace gives the packages of a module, if the go.work at the root uses it and Go can load all that it uses.
 func (r *reader) fromWorkspace(dir string, with packages.Config) ([]*packages.Package, bool) {
-	if with.Overlay != nil || r.withTests {
-		return nil, false // It has a go.mod of its own then. And with tests there are more versions of a package, which each module reads by itself.
+	if with.Overlay != nil {
+		return nil, false // It has a go.mod of its own then.
 	}
 	if !r.work.tried {
 		r.work.tried = true
@@ -46,16 +48,25 @@ func (w *workspace) load(r *reader, with packages.Config) {
 		all = append(all, filepath.Join(placeOf(r.root, u.Path), "..."))
 	}
 	with.Dir = r.root
-	roots, err := packages.Load(&with, all...)
-	if err != nil {
-		return // Each module is loaded alone then, and says itself what is wrong.
+	roots, whole, err := r.loads(with, all...)
+	if err != nil || !whole {
+		return // Each module is loaded alone then, says itself what is wrong, and leaves out only its own tests.
 	}
-	pkgs := map[string][]*packages.Package{}
+	pkgs, module := map[string][]*packages.Package{}, map[string]*packages.Module{}
 	for _, p := range roots {
-		if p.Module == nil {
+		if p.Module != nil {
+			module[p.PkgPath] = p.Module
+		}
+	}
+	for _, p := range roots {
+		m := p.Module
+		if m == nil { // the program that runs the tests of a package
+			m = cmp.Or(module[strings.TrimSuffix(p.PkgPath, ".test")], module[strings.TrimSuffix(p.PkgPath, ".test")+"_test"])
+		}
+		if m == nil {
 			return
 		}
-		rel, err := filepath.Rel(r.root, p.Module.Dir)
+		rel, err := filepath.Rel(r.root, m.Dir)
 		if err != nil {
 			return
 		}
