@@ -133,9 +133,10 @@ def unreadPart (homes : Homes) (things : List State) (rels : List String) (texts
   holes := texts.flatMap fun
     | (f, none) => rels.map fun rel => { rel, src := .name f, why := s!"{f} could not be read" }
     | (f, some text) =>
+      let only := (buildTag f text).elim "" (s!". Go builds it only with `{·}`")
       let words := unique ((things.filter fun s => usable homes s.name f text).map (word ·.name))
       match words.find? (writes f text), words.find? fun x => x.any (fun (c : Char) => c.toNat ≥ 128) && text.contains strange with
-      | some x, _ => rels.map fun rel => { rel, src := .name f, why := s!"{f} has the word {x}, and no reader says anything of it" }
+      | some x, _ => rels.map fun rel => { rel, src := .name f, why := s!"{f} has the word {x}, and no reader says anything of it{only}" }
       | none, some x => rels.map fun rel => { rel, src := .name f, why := s!"{f} is not UTF-8 and can have the word {x}" }
       | none, none => []
 
