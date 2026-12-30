@@ -1,0 +1,132 @@
+--- a/lines.ts
++++ b/lines.ts
+@@ -20,7 +20,7 @@
+ 
+ /** A set of names, for holes. A name has to be under one of the folders, and to end with one of the words. `loosely` compares
+  * them without case, `_` and `$`. */
+-export interface Group { group: string; under?: string[]; words?: string[]; loosely?: true }
++export interface Group { group: string; under?: string[]; words?: string[]; names?: string[]; loosely?: true }
+ 
+ /** An argument of a call: a constant text, a function or a variable by its name, or neither. */
+ export type Argument = { text: string } | { name: string } | Record<never, never>;
+--- a/main.ts
++++ b/main.ts
+@@ -7,6 +7,7 @@
+ import fs from "node:fs";
+ import ts from "typescript";
+ import { Code } from "./code.js";
++import { Account, type Owed } from "./account.js";
+ import { implementations, inheritance } from "./implementations.js";
+ import { relations, type Line, type Read } from "./lines.js";
+ import { Names, memberName, posix } from "./names.js";
+@@ -93,6 +94,9 @@
+   const built: { unit: string; file: Built }[] = [];
+   /** Folders of projects whose templates can use the code. */
+   const angular: string[] = [];
++  const owed: Owed[] = [];
++  const met: Record<string, number> = {};
++  let spent = 0;
+ 
+   for (const project of projects) {
+     out.unit = project.unit;
+@@ -103,17 +107,26 @@
+     const p = new Program(out, names, program, repository);
+     const code = new Code(p);
+     const mine = new Set(project.files);
++    const own: ts.SourceFile[] = [];
+     for (const sf of program.getSourceFiles()) {
+       const file = names.inside(sf.fileName);
+       // If another project has this file, that one reads it with its own settings.
+       if (file === undefined || done.has(file) || (!mine.has(sf.fileName) && inProject.has(sf.fileName))) continue;
+       done.add(file);
++      own.push(sf);
+       code.read(sf, file);
+       inheritance(p, sf);
+       for (const e of otherExports(sf)) setOf(out.exportedAs, e.as).add(`${names.module(sf)}.${e.name}`);
+     }
+     implementations(p);
+     code.placed();
++    const t0 = performance.now();
++    const account = new Account(p);
++    account.run(own);
++    code.placed();
++    for (const o of account.owed) owed.push(o);
++    for (const [k, v] of Object.entries(account.met)) met[k] = (met[k] ?? 0) + v;
++    spent += performance.now() - t0;
+     for (const file of p.built.values()) built.push({ unit: project.unit, file });
+     if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
+   }
+@@ -133,6 +146,9 @@
+   }
+   // The groups come first, since a line can only name a group that is there.
+   const groups = out.close();
++  if (process.env["MET"]) console.error(JSON.stringify({ ms: Math.round(spent), ...met }));
++  out.unit = units[0] ?? "";
++  groups.push(...out.settle(owed, process.env["KINDS"]?.split(",")));
+   const reader = `TypeScript's type checker (${ts.version})`;
+   const said: Read[] = units.flatMap((unit) => relations.map((rel): Read => ({ unit, rel, reader, read: true })));
+   return [...groups, ...out.lines, ...said];
+--- a/out.ts
++++ b/out.ts
+@@ -1,4 +1,5 @@
+ // The lines of all units. Holes wait until every name is known, because they say which names they can lead to.
++import type { Owed } from "./account.js";
+ import type { Call, End, Group, Line, Link, Relation, Unknown } from "./lines.js";
+ 
+ export const lastPart = (name: string): string => name.split("/").at(-1)?.split(".").at(-1) ?? name;
+@@ -102,6 +103,8 @@
+     else this.outside.add(to);
+   }
+ 
++  hasUse(from: string, to: string): boolean { return this.printed.has(["uses", from, to].join("\n")); }
++
+   call(call: Omit<Call, "unit" | "call">): void { this.say({ unit: this.unit, call: true, ...call }); }
+ 
+   hole(rel: Relation, from: string | undefined, why: string, end: End = {}): void {
+@@ -237,6 +240,46 @@
+       }
+     }
+     return [...groups.values()];
++  }
++
++  /** Each way that is owed and that the links do not give is a hole. `takes` counts for nothing, since it is not always followed. */
++  settle(owed: readonly Owed[], kinds?: readonly string[]): Group[] {
++    const next = new Map<string, string[]>();
++    for (const l of this.lines) if ("to" in l && !("hole" in l) && (("rel" in l && (l.rel === "uses" || l.rel === "can-be")))) { const f = l.from as string; const list = next.get(f); if (list) list.push(l.to as string); else next.set(f, [l.to as string]); }
++    const reach = new Map<string, Set<string>>();
++    const from = (a: string): Set<string> => {
++      let all = reach.get(a);
++      if (all) return all;
++      all = new Set([a]);
++      for (const x of all) for (const y of next.get(x) ?? []) all.add(y);
++      if (reach.size > 3000) reach.clear();
++      reach.set(a, all);
++      return all;
++    };
++    const groups = new Map<string, Group>();
++    const labels = new Map<readonly string[], string>();
++    const bySource = new Map<string, Owed[]>();
++    for (const o of owed) if (!kinds || kinds.includes(o.kind)) for (const f of new Set(o.from)) if (this.names.has(f)) { const list = bySource.get(f); if (list) list.push(o); else bySource.set(f, [o]); }
++    for (const [f, list] of bySource) {
++      const has = from(f);
++      for (const o of list) {
++        if (o.to.includes("*")) { this.hole("uses", f, `account ${o.kind}: ${o.at} ${o.what}`); continue; }
++        const missing = o.to.filter((t) => !has.has(t));
++        if (!missing.length) continue;
++        const why = `account ${o.kind}: ${o.at} ${o.what}`;
++        if (missing.length === 1) { this.hole("uses", f, why, { to: missing[0]! }); continue; }
++        // One group for all that owe the same, so it can have names that are there already.
++        let label = labels.get(o.to);
++        if (label === undefined) {
++          const key = sorted(o.to).join("\n");
++          let g = groups.get(key);
++          if (!g) groups.set(key, (g = { group: `account ${groups.size}`, names: sorted(o.to) }));
++          labels.set(o.to, (label = g.group));
++        }
++        this.hole("uses", f, why, { among: label });
++      }
++    }
++    return [...groups.values()];
+   }
+ 
+   /** What the names start with. No link leads from TypeScript to the code of another language, but by an operation. So a

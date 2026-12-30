@@ -1,0 +1,1188 @@
+== anon.3.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class D { constructor(readonly g: F) {} go() { this.g() } }; let s: { go(): void } | undefined
+export function setup() { s = new D(({ m() { target() } }).m) }
+export function caller() { { const f = (() => s!.go()); f() } }
+setup()
+caller()
+== anon.6.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class D { constructor(readonly g: F) {} go() { this.g() } }; let s: { go(): void } | undefined
+export function setup() { s = new D((target as unknown as F)) }
+export function caller() { (() => s!.go())() }
+setup()
+caller()
+== any.2.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: any
+export function setup() { s = { f: target.bind(null) } }
+export function caller() { Reflect.apply((s.f as F), undefined, []) }
+setup()
+caller()
+== any.6.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: any
+export function setup() { s = { f: (target as unknown as F) } }
+export function caller() { { const o = { f: (s.f as F) }; o.f() } }
+setup()
+caller()
+== class2.11.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface I { go(): void }; class D implements I { constructor(private g: F) {} go() { this.g() } }; let s: I | undefined
+export function setup() { s = new D(async () => { target() }) }
+export function caller() { (() => s!.go())() }
+setup()
+caller()
+== class2.9.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface I { go(): void }; class D implements I { constructor(private g: F) {} go() { this.g() } }; let s: I | undefined
+export function setup() { s = new D([target][0]!) }
+export function caller() { run((() => s!.go())) }
+setup()
+caller()
+== classfield.0.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class C { private f?: F; set(f: F) { this.f = f } get() { return this.f! } }; const s = new C()
+export function setup() { s.set(target) }
+export function caller() { { const { f } = { f: s.get() }; f() } }
+setup()
+caller()
+== classfield.2.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class C { private f?: F; set(f: F) { this.f = f } get() { return this.f! } }; const s = new C()
+export function setup() { s.set(target.bind(null)) }
+export function caller() { [s.get()].forEach(f => f()) }
+setup()
+caller()
+== closure.6.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+function mk() { let f: F | undefined; return { put(g: F) { f = g }, take() { return f! } } }; const s = mk()
+export function setup() { s.put((target as unknown as F)) }
+export function caller() { [s.take()].forEach(f => f()) }
+setup()
+caller()
+== closure.7.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+function mk() { let f: F | undefined; return { put(g: F) { f = g }, take() { return f! } } }; const s = mk()
+export function setup() { s.put(function () { target() }) }
+export function caller() { s.take()?.() }
+setup()
+caller()
+== concat.10.1
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = s.concat([(class { static z() { target() } }).z]) }
+export function caller() { s.find(x => !!x)!.call(undefined) }
+setup()
+caller()
+== concat.9.9
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = s.concat([[target][0]!]) }
+export function caller() { for (const f of [s.find(x => !!x)!]) f() }
+setup()
+caller()
+== entries.0.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: { [k: string]: F } = {}
+export function setup() { s = Object.fromEntries([['a', target]]) }
+export function caller() { { const { f } = { f: s['a']! }; f() } }
+setup()
+caller()
+== entries.9.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: { [k: string]: F } = {}
+export function setup() { s = Object.fromEntries([['a', [target][0]!]]) }
+export function caller() { { const f = s['a']!; f() } }
+setup()
+caller()
+== field.3.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { f?: F } = {}
+export function setup() { s.f = ({ m() { target() } }).m }
+export function caller() { { const f = s.f!; f() } }
+setup()
+caller()
+== field.5.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { f?: F } = {}
+export function setup() { s.f = (target as any) }
+export function caller() { run(s.f!) }
+setup()
+caller()
+== freeze.3.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: readonly F[] = []
+export function setup() { s = Object.freeze([({ m() { target() } }).m]) }
+export function caller() { { const f = s[0]!; f() } }
+setup()
+caller()
+== freeze.5.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: readonly F[] = []
+export function setup() { s = Object.freeze([(target as any)]) }
+export function caller() { s[0]!() }
+setup()
+caller()
+== gen.3.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: Iterator<F> | undefined
+export function setup() { s = (function* () { yield ({ m() { target() } }).m })() }
+export function caller() { s!.next().value as F() }
+setup()
+caller()
+== gen.3.1
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: Iterator<F> | undefined
+export function setup() { s = (function* () { yield ({ m() { target() } }).m })() }
+export function caller() { s!.next().value as F.call(undefined) }
+setup()
+caller()
+== getter.1.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class D { constructor(private g: F) {} get h() { return this.g } }; let s: { readonly h: F } | undefined
+export function setup() { s = new D(() => { target() }) }
+export function caller() { s!.h.apply(undefined, []) }
+setup()
+caller()
+== getter.8.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class D { constructor(private g: F) {} get h() { return this.g } }; let s: { readonly h: F } | undefined
+export function setup() { s = new D((() => target)()) }
+export function caller() { ((f: F) => f())(s!.h) }
+setup()
+caller()
+== holder.5.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class H<T> { private v?: T; set(v: T) { this.v = v } get() { return this.v! } }; const s = new H<F>()
+export function setup() { s.set((target as any)) }
+export function caller() { Reflect.apply(s.get(), undefined, []) }
+setup()
+caller()
+== holder.6.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class H<T> { private v?: T; set(v: T) { this.v = v } get() { return this.v! } }; const s = new H<F>()
+export function setup() { s.set((target as unknown as F)) }
+export function caller() { { const o = { f: s.get() }; o.f() } }
+setup()
+caller()
+== iface.7.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface I { go(): void }; let s: I | undefined
+export function setup() { { const v = function () { target() }; s = { go() { v() } } } }
+export function caller() { Reflect.apply((() => s!.go()), undefined, []) }
+setup()
+caller()
+== iface.8.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface I { go(): void }; let s: I | undefined
+export function setup() { { const v = (() => target)(); s = { go() { v() } } } }
+export function caller() { { const { f } = { f: (() => s!.go()) }; f() } }
+setup()
+caller()
+== json.2.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { x: unknown[] } = { x: [] }
+export function setup() { s.x = [target.bind(null)] }
+export function caller() { { const { f } = { f: (s.x[0] as F) }; f() } }
+setup()
+caller()
+== json.9.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { x: unknown[] } = { x: [] }
+export function setup() { s.x = [[target][0]!] }
+export function caller() { (s.x[0] as F)?.() }
+setup()
+caller()
+== linked.3.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface N { f: F; next?: N }; let s: N | undefined
+export function setup() { s = { f: () => {}, next: { f: ({ m() { target() } }).m } } }
+export function caller() { { const o = { f: s!.next!.f }; o.f() } }
+setup()
+caller()
+== linked.5.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface N { f: F; next?: N }; let s: N | undefined
+export function setup() { s = { f: () => {}, next: { f: (target as any) } } }
+export function caller() { Reflect.apply(s!.next!.f, undefined, []) }
+setup()
+caller()
+== list-lit.6.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = [(target as unknown as F)] }
+export function caller() { [s[0]!].forEach(f => f()) }
+setup()
+caller()
+== list-lit.7.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = [function () { target() }] }
+export function caller() { { const { f } = { f: s[0]! }; f() } }
+setup()
+caller()
+== map.0.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = new Map<string, F>()
+export function setup() { s.set('a', target) }
+export function caller() { run(s.get('a')!) }
+setup()
+caller()
+== map.7.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = new Map<string, F>()
+export function setup() { s.set('a', function () { target() }) }
+export function caller() { { const o = { f: s.get('a')! }; o.f() } }
+setup()
+caller()
+== mapvals.2.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = new Map<string, F>()
+export function setup() { s.set('a', target.bind(null)) }
+export function caller() { ((f: F) => f())([...s.values()][0]!) }
+setup()
+caller()
+== mapvals.3.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = new Map<string, F>()
+export function setup() { s.set('a', ({ m() { target() } }).m) }
+export function caller() { run([...s.values()][0]!) }
+setup()
+caller()
+== nested.1.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { a: { f?: F } } = { a: {} }
+export function setup() { s.a = { f: () => { target() } } }
+export function caller() { run(s.a.f!) }
+setup()
+caller()
+== nested.9.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { a: { f?: F } } = { a: {} }
+export function setup() { s.a = { f: [target][0]! } }
+export function caller() { Reflect.apply(s.a.f!, undefined, []) }
+setup()
+caller()
+== new-defprop.0.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = {} as { f: F }
+export function setup() { Object.defineProperty(s, 'f', { value: target }) }
+export function caller() { s.f?.() }
+setup()
+caller()
+== new-defprop.0.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = {} as { f: F }
+export function setup() { Object.defineProperty(s, 'f', { value: target }) }
+export function caller() { { const { f } = { f: s.f }; f() } }
+setup()
+caller()
+== new-defprop.10.1
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = {} as { f: F }
+export function setup() { Object.defineProperty(s, 'f', { value: (class { static z() { target() } }).z }) }
+export function caller() { s.f.call(undefined) }
+setup()
+caller()
+== new-defprop.3.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = {} as { f: F }
+export function setup() { Object.defineProperty(s, 'f', { value: ({ m() { target() } }).m }) }
+export function caller() { run(s.f) }
+setup()
+caller()
+== new-destr.2.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { ({ a: s } = { a: target.bind(null) }) }
+export function caller() { s!.apply(undefined, []) }
+setup()
+caller()
+== new-destr.5.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { ({ a: s } = { a: (target as any) }) }
+export function caller() { ((f: F) => f())(s!) }
+setup()
+caller()
+== new-destr.7.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { ({ a: s } = { a: function () { target() } }) }
+export function caller() { [s!].forEach(f => f()) }
+setup()
+caller()
+== new-destr.9.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { ({ a: s } = { a: [target][0]! }) }
+export function caller() { s!.apply(undefined, []) }
+setup()
+caller()
+== new-destrlist.0.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { [s] = [target] }
+export function caller() { { const { f } = { f: s! }; f() } }
+setup()
+caller()
+== new-destrlist.10.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { [s] = [(class { static z() { target() } }).z] }
+export function caller() { { const { f } = { f: s! }; f() } }
+setup()
+caller()
+== new-destrlist.10.9
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { [s] = [(class { static z() { target() } }).z] }
+export function caller() { for (const f of [s!]) f() }
+setup()
+caller()
+== new-destrlist.2.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { [s] = [target.bind(null)] }
+export function caller() { s!?.() }
+setup()
+caller()
+== new-emitter.1.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class E { private h: Record<string, F[]> = {}; on(k: string, f: F) { (this.h[k] ??= []).push(f) } all(k: string) { return this.h[k] ?? [] } }; const s = new E()
+export function setup() { s.on('a', () => { target() }) }
+export function caller() { { const o = { f: s.all('a')[0]! }; o.f() } }
+setup()
+caller()
+== new-emitter.10.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class E { private h: Record<string, F[]> = {}; on(k: string, f: F) { (this.h[k] ??= []).push(f) } all(k: string) { return this.h[k] ?? [] } }; const s = new E()
+export function setup() { s.on('a', (class { static z() { target() } }).z) }
+export function caller() { Reflect.apply(s.all('a')[0]!, undefined, []) }
+setup()
+caller()
+== new-emitter.6.1
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class E { private h: Record<string, F[]> = {}; on(k: string, f: F) { (this.h[k] ??= []).push(f) } all(k: string) { return this.h[k] ?? [] } }; const s = new E()
+export function setup() { s.on('a', (target as unknown as F)) }
+export function caller() { s.all('a')[0]!.call(undefined) }
+setup()
+caller()
+== new-emitter.7.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class E { private h: Record<string, F[]> = {}; on(k: string, f: F) { (this.h[k] ??= []).push(f) } all(k: string) { return this.h[k] ?? [] } }; const s = new E()
+export function setup() { s.on('a', function () { target() }) }
+export function caller() { { const { f } = { f: s.all('a')[0]! }; f() } }
+setup()
+caller()
+== new-enumkey.2.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+enum K { A }; const s: { [k in K]?: F } = {}
+export function setup() { s[K.A] = target.bind(null) }
+export function caller() { ((f: F) => f())(s[K.A]!) }
+setup()
+caller()
+== new-enumkey.6.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+enum K { A }; const s: { [k in K]?: F } = {}
+export function setup() { s[K.A] = (target as unknown as F) }
+export function caller() { s[K.A]!.apply(undefined, []) }
+setup()
+caller()
+== new-enumkey.6.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+enum K { A }; const s: { [k in K]?: F } = {}
+export function setup() { s[K.A] = (target as unknown as F) }
+export function caller() { [s[K.A]!].forEach(f => f()) }
+setup()
+caller()
+== new-enumkey.7.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+enum K { A }; const s: { [k in K]?: F } = {}
+export function setup() { s[K.A] = function () { target() } }
+export function caller() { { const f = s[K.A]!; f() } }
+setup()
+caller()
+== new-fill.0.1
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = new Array<F>(2).fill(target) }
+export function caller() { s[1]!.call(undefined) }
+setup()
+caller()
+== new-fill.8.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = new Array<F>(2).fill((() => target)()) }
+export function caller() { [s[1]!].forEach(f => f()) }
+setup()
+caller()
+== new-fill.9.11
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = new Array<F>(2).fill([target][0]!) }
+export function caller() { { let f: F | undefined; f ??= s[1]!; f() } }
+setup()
+caller()
+== new-fill.9.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = new Array<F>(2).fill([target][0]!) }
+export function caller() { s[1]!?.() }
+setup()
+caller()
+== new-from.2.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = Array.from({ length: 1 }, () => target.bind(null)) }
+export function caller() { s[0]!.apply(undefined, []) }
+setup()
+caller()
+== new-from.4.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = Array.from({ length: 1 }, () => (Math.random() < 2 ? target : () => {})) }
+export function caller() { [s[0]!].forEach(f => f()) }
+setup()
+caller()
+== new-from.7.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = Array.from({ length: 1 }, () => function () { target() }) }
+export function caller() { { const { f } = { f: s[0]! }; f() } }
+setup()
+caller()
+== new-from.9.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = []
+export function setup() { s = Array.from({ length: 1 }, () => [target][0]!) }
+export function caller() { run(s[0]!) }
+setup()
+caller()
+== new-inherit.11.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+abstract class A { abstract h(): F; go() { return this.h() } }; let s: A | undefined
+export function setup() { { const v = async () => { target() }; s = new (class extends A { h() { return v } })() } }
+export function caller() { [s!.go()].forEach(f => f()) }
+setup()
+caller()
+== new-inherit.11.9
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+abstract class A { abstract h(): F; go() { return this.h() } }; let s: A | undefined
+export function setup() { { const v = async () => { target() }; s = new (class extends A { h() { return v } })() } }
+export function caller() { for (const f of [s!.go()]) f() }
+setup()
+caller()
+== new-inherit.4.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+abstract class A { abstract h(): F; go() { return this.h() } }; let s: A | undefined
+export function setup() { { const v = (Math.random() < 2 ? target : () => {}); s = new (class extends A { h() { return v } })() } }
+export function caller() { s!.go()() }
+setup()
+caller()
+== new-inherit.8.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+abstract class A { abstract h(): F; go() { return this.h() } }; let s: A | undefined
+export function setup() { { const v = (() => target)(); s = new (class extends A { h() { return v } })() } }
+export function caller() { Reflect.apply(s!.go(), undefined, []) }
+setup()
+caller()
+== new-memo.10.9
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const cache = new Map<string, { run: F }>(); function reg(k: string, run: F) { cache.set(k, { run }) }
+export function setup() { reg('a', (class { static z() { target() } }).z) }
+export function caller() { for (const f of [cache.get('a')!.run]) f() }
+setup()
+caller()
+== new-memo.8.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const cache = new Map<string, { run: F }>(); function reg(k: string, run: F) { cache.set(k, { run }) }
+export function setup() { reg('a', (() => target)()) }
+export function caller() { ((f: F) => f())(cache.get('a')!.run) }
+setup()
+caller()
+== new-memo.8.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const cache = new Map<string, { run: F }>(); function reg(k: string, run: F) { cache.set(k, { run }) }
+export function setup() { reg('a', (() => target)()) }
+export function caller() { cache.get('a')!.run.apply(undefined, []) }
+setup()
+caller()
+== new-memo.8.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const cache = new Map<string, { run: F }>(); function reg(k: string, run: F) { cache.set(k, { run }) }
+export function setup() { reg('a', (() => target)()) }
+export function caller() { { const f = cache.get('a')!.run; f() } }
+setup()
+caller()
+== new-opts.0.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface O { onDone?: F }; let s: O = {}; function init(o: O) { s = { ...{ onDone: () => {} }, ...o } }
+export function setup() { init({ onDone: target }) }
+export function caller() { s.onDone!.apply(undefined, []) }
+setup()
+caller()
+== new-opts.0.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface O { onDone?: F }; let s: O = {}; function init(o: O) { s = { ...{ onDone: () => {} }, ...o } }
+export function setup() { init({ onDone: target }) }
+export function caller() { { const { f } = { f: s.onDone! }; f() } }
+setup()
+caller()
+== new-opts.10.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface O { onDone?: F }; let s: O = {}; function init(o: O) { s = { ...{ onDone: () => {} }, ...o } }
+export function setup() { init({ onDone: (class { static z() { target() } }).z }) }
+export function caller() { s.onDone!?.() }
+setup()
+caller()
+== new-opts.8.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+interface O { onDone?: F }; let s: O = {}; function init(o: O) { s = { ...{ onDone: () => {} }, ...o } }
+export function setup() { init({ onDone: (() => target)() }) }
+export function caller() { [s.onDone!].forEach(f => f()) }
+setup()
+caller()
+== new-partial.4.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+function curry(a: F) { return (_n: number) => a }; let s: ((n: number) => F) | undefined
+export function setup() { s = curry((Math.random() < 2 ? target : () => {})) }
+export function caller() { s!(1)?.() }
+setup()
+caller()
+== new-partial.4.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+function curry(a: F) { return (_n: number) => a }; let s: ((n: number) => F) | undefined
+export function setup() { s = curry((Math.random() < 2 ? target : () => {})) }
+export function caller() { { const f = s!(1); f() } }
+setup()
+caller()
+== new-partial.8.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+function curry(a: F) { return (_n: number) => a }; let s: ((n: number) => F) | undefined
+export function setup() { s = curry((() => target)()) }
+export function caller() { Reflect.apply(s!(1), undefined, []) }
+setup()
+caller()
+== new-partial.9.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+function curry(a: F) { return (_n: number) => a }; let s: ((n: number) => F) | undefined
+export function setup() { s = curry([target][0]!) }
+export function caller() { run(s!(1)) }
+setup()
+caller()
+== new-queue.4.11
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class Q { #q: F[] = []; add(f: F) { this.#q.push(f); return this } next() { return this.#q.shift() } }; const s = new Q()
+export function setup() { s.add((Math.random() < 2 ? target : () => {})) }
+export function caller() { { let f: F | undefined; f ??= s.next()!; f() } }
+setup()
+caller()
+== new-queue.4.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class Q { #q: F[] = []; add(f: F) { this.#q.push(f); return this } next() { return this.#q.shift() } }; const s = new Q()
+export function setup() { s.add((Math.random() < 2 ? target : () => {})) }
+export function caller() { { const f = s.next()!; f() } }
+setup()
+caller()
+== new-queue.4.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class Q { #q: F[] = []; add(f: F) { this.#q.push(f); return this } next() { return this.#q.shift() } }; const s = new Q()
+export function setup() { s.add((Math.random() < 2 ? target : () => {})) }
+export function caller() { [s.next()!].forEach(f => f()) }
+setup()
+caller()
+== new-queue.7.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class Q { #q: F[] = []; add(f: F) { this.#q.push(f); return this } next() { return this.#q.shift() } }; const s = new Q()
+export function setup() { s.add(function () { target() }) }
+export function caller() { s.next()!.apply(undefined, []) }
+setup()
+caller()
+== new-splice.3.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = [() => {}]
+export function setup() { s.splice(0, 1, ({ m() { target() } }).m) }
+export function caller() { s.slice(0, 1)[0]!.apply(undefined, []) }
+setup()
+caller()
+== new-splice.4.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = [() => {}]
+export function setup() { s.splice(0, 1, (Math.random() < 2 ? target : () => {})) }
+export function caller() { ((f: F) => f())(s.slice(0, 1)[0]!) }
+setup()
+caller()
+== new-splice.6.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = [() => {}]
+export function setup() { s.splice(0, 1, (target as unknown as F)) }
+export function caller() { s.slice(0, 1)[0]!?.() }
+setup()
+caller()
+== new-splice.8.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = [() => {}]
+export function setup() { s.splice(0, 1, (() => target)()) }
+export function caller() { [s.slice(0, 1)[0]!].forEach(f => f()) }
+setup()
+caller()
+== new-spreadargs.1.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined; function put(...a: [number, F]) { s = a[1] }
+export function setup() { put(1, () => { target() }) }
+export function caller() { s!?.() }
+setup()
+caller()
+== new-spreadargs.1.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined; function put(...a: [number, F]) { s = a[1] }
+export function setup() { put(1, () => { target() }) }
+export function caller() { s!.apply(undefined, []) }
+setup()
+caller()
+== new-spreadargs.10.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined; function put(...a: [number, F]) { s = a[1] }
+export function setup() { put(1, (class { static z() { target() } }).z) }
+export function caller() { { const { f } = { f: s! }; f() } }
+setup()
+caller()
+== new-spreadargs.4.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined; function put(...a: [number, F]) { s = a[1] }
+export function setup() { put(1, (Math.random() < 2 ? target : () => {})) }
+export function caller() { { const f = s!; f() } }
+setup()
+caller()
+== new-thrown.0.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { try { throw target } catch (e) { s = e as F } }
+export function caller() { [s!].forEach(f => f()) }
+setup()
+caller()
+== new-thrown.2.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { try { throw target.bind(null) } catch (e) { s = e as F } }
+export function caller() { s!() }
+setup()
+caller()
+== new-thrown.4.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { try { throw (Math.random() < 2 ? target : () => {}) } catch (e) { s = e as F } }
+export function caller() { s!() }
+setup()
+caller()
+== new-thrown.9.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { try { throw [target][0]! } catch (e) { s = e as F } }
+export function caller() { s!() }
+setup()
+caller()
+== new-wref.2.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: WeakRef<F> | undefined
+export function setup() { s = new WeakRef<F>(target.bind(null)) }
+export function caller() { run(s!.deref()!) }
+setup()
+caller()
+== new-wref.4.1
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: WeakRef<F> | undefined
+export function setup() { s = new WeakRef<F>((Math.random() < 2 ? target : () => {})) }
+export function caller() { s!.deref()!.call(undefined) }
+setup()
+caller()
+== new-wref.4.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: WeakRef<F> | undefined
+export function setup() { s = new WeakRef<F>((Math.random() < 2 ? target : () => {})) }
+export function caller() { Reflect.apply(s!.deref()!, undefined, []) }
+setup()
+caller()
+== new-wref.9.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: WeakRef<F> | undefined
+export function setup() { s = new WeakRef<F>([target][0]!) }
+export function caller() { s!.deref()!.apply(undefined, []) }
+setup()
+caller()
+== objassign.5.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { f: F } = { f: () => {} }
+export function setup() { Object.assign(s, { f: (target as any) }) }
+export function caller() { { const f = s.f; f() } }
+setup()
+caller()
+== objassign.8.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { f: F } = { f: () => {} }
+export function setup() { Object.assign(s, { f: (() => target)() }) }
+export function caller() { { const o = { f: s.f }; o.f() } }
+setup()
+caller()
+== param.5.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: ((c: (f: F) => void) => void) | undefined
+export function setup() { { const v = (target as any); s = c => c(v) } }
+export function caller() { { const { f } = { f: (() => { let r: F; s!(f => { r = f }); return r! })() }; f() } }
+setup()
+caller()
+== param.9.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: ((c: (f: F) => void) => void) | undefined
+export function setup() { { const v = [target][0]!; s = c => c(v) } }
+export function caller() { { const { f } = { f: (() => { let r: F; s!(f => { r = f }); return r! })() }; f() } }
+setup()
+caller()
+== push.3.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = []
+export function setup() { s.push(({ m() { target() } }).m) }
+export function caller() { [s.pop()!].forEach(f => f()) }
+setup()
+caller()
+== push.4.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = []
+export function setup() { s.push((Math.random() < 2 ? target : () => {})) }
+export function caller() { { const o = { f: s.pop()! }; o.f() } }
+setup()
+caller()
+== record.11.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: Record<string, F> = {}
+export function setup() { s['a'] = async () => { target() } }
+export function caller() { s['a']!?.() }
+setup()
+caller()
+== record.7.9
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: Record<string, F> = {}
+export function setup() { s['a'] = function () { target() } }
+export function caller() { for (const f of [s['a']!]) f() }
+setup()
+caller()
+== record2.0.1
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: Record<string, F> = {}
+export function setup() { s = { ...s, b: target } }
+export function caller() { Object.values(s)[0]!.call(undefined) }
+setup()
+caller()
+== record2.6.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: Record<string, F> = {}
+export function setup() { s = { ...s, b: (target as unknown as F) } }
+export function caller() { { const f = Object.values(s)[0]!; f() } }
+setup()
+caller()
+== reduce.6.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { s = [(target as unknown as F)].reduce((a, _b) => a) }
+export function caller() { { const o = { f: s! }; o.f() } }
+setup()
+caller()
+== reduce.7.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { s = [function () { target() }].reduce((a, _b) => a) }
+export function caller() { s!() }
+setup()
+caller()
+== set.4.6
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = new Set<F>()
+export function setup() { s.add((Math.random() < 2 ? target : () => {})) }
+export function caller() { { const { f } = { f: [...s][0]! }; f() } }
+setup()
+caller()
+== set.9.9
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s = new Set<F>()
+export function setup() { s.add([target][0]!) }
+export function caller() { for (const f of [[...s][0]!]) f() }
+setup()
+caller()
+== sortcb.1.12
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = [() => {}]
+export function setup() { s = s.map(() => () => { target() }) }
+export function caller() { s[0]!?.() }
+setup()
+caller()
+== sortcb.1.8
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F[] = [() => {}]
+export function setup() { s = s.map(() => () => { target() }) }
+export function caller() { { const o = { f: s[0]! }; o.f() } }
+setup()
+caller()
+== static.11.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class C { static f?: F }
+export function setup() { C.f = async () => { target() } }
+export function caller() { ((f: F) => f())(C.f!) }
+setup()
+caller()
+== static.6.10
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+class C { static f?: F }
+export function setup() { C.f = (target as unknown as F) }
+export function caller() { ((f: F) => f())(C.f!) }
+setup()
+caller()
+== swap.11.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { a?: F; b?: F } = {}
+export function setup() { [s.a, s.b] = [undefined, async () => { target() }] }
+export function caller() { s.b!.apply(undefined, []) }
+setup()
+caller()
+== swap.4.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: { a?: F; b?: F } = {}
+export function setup() { [s.a, s.b] = [undefined, (Math.random() < 2 ? target : () => {})] }
+export function caller() { run(s.b!) }
+setup()
+caller()
+== symbol.2.0
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const K = Symbol(); const s: { [K]?: F } = {}
+export function setup() { s[K] = target.bind(null) }
+export function caller() { s[K]!() }
+setup()
+caller()
+== symbol.4.5
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const K = Symbol(); const s: { [K]?: F } = {}
+export function setup() { s[K] = (Math.random() < 2 ? target : () => {}) }
+export function caller() { Reflect.apply(s[K]!, undefined, []) }
+setup()
+caller()
+== tuple.11.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: [string, F] | undefined
+export function setup() { s = ['a', async () => { target() }] }
+export function caller() { { const f = s![1]; f() } }
+setup()
+caller()
+== tuple.9.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: [string, F] | undefined
+export function setup() { s = ['a', [target][0]!] }
+export function caller() { [s![1]].forEach(f => f()) }
+setup()
+caller()
+== unshift.2.7
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = []
+export function setup() { s.unshift(target.bind(null)) }
+export function caller() { run(s.at(-1)!) }
+setup()
+caller()
+== unshift.8.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const s: F[] = []
+export function setup() { s.unshift((() => target)()) }
+export function caller() { s.at(-1)!.apply(undefined, []) }
+setup()
+caller()
+== var.9.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { s = [target][0]! }
+export function caller() { s!.apply(undefined, []) }
+setup()
+caller()
+== var.9.3
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+let s: F | undefined
+export function setup() { s = [target][0]! }
+export function caller() { { const f = s!; f() } }
+setup()
+caller()
+== weak.10.2
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const k = {}; const s = new WeakMap<object, F>()
+export function setup() { s.set(k, (class { static z() { target() } }).z) }
+export function caller() { s.get(k)!.apply(undefined, []) }
+setup()
+caller()
+== weak.3.4
+type F = () => void
+export function target() { console.log('HIT') }
+function run(f: F) { f() }
+const k = {}; const s = new WeakMap<object, F>()
+export function setup() { s.set(k, ({ m() { target() } }).m) }
+export function caller() { [s.get(k)!].forEach(f => f()) }
+setup()
+caller()

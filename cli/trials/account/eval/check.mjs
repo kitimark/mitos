@@ -1,0 +1,5 @@
+// The evaluator against mitos itself.
+import { load, ask } from "./graph.mjs"; import { execFileSync } from "node:child_process"; const [, , ...args] = process.argv; // pairs: a checkout with a mitos.toml, and the lines of the reader for it
+const pairs = args.flatMap((x, i) => (i % 2 ? [] : [[x, args[i + 1]]])); let same = 0, n = 0; const env = { ...process.env, PATH: process.env.HOME + "/.elan/bin:" + process.env.PATH };
+for (const [r, f] of pairs) { const g = load([f]); const all = [...g.names.keys()].filter((x) => !/func|\(|\/index\.|\.spec|@/.test(x)).sort(); for (let i = 0; i < 9; i++) { const a = all[Math.floor((i + 0.5) * all.length / 9)]; for (const back of [false, true]) { let c = 0; try { execFileSync("mitos", ["ask", a, ...(back ? ["--back"] : [])], { cwd: r, env, stdio: "ignore" }); } catch (e) { c = e.status; } if (c === 1) continue; n++; const o = ask(g, a, back).open.length ? 3 : 0; if (o === c) same++; else console.log("differs", r, a, back, c, o); } } }
+console.log("evaluator agrees with mitos on", same, "of", n);

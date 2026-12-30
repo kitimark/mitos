@@ -1,0 +1,4 @@
+// Names whose old forward answer is complete and that have a hole of these kinds: a real wrong COMPLETE, if the hole is right.
+import { load, ask } from "./graph.mjs"; const [, , f, kinds] = process.argv; const g = load([f], { drop: (h) => h.hole.startsWith("account") && !new RegExp("^account (" + kinds + ")").test(h.hole) });
+let n = 0, wrong = 0; const ex = new Map(); for (const [a, file] of g.names) { if (/\.func|\(|\.(spec|test)|\/test\//.test(a + (file ?? ""))) continue; n++; const x = ask(g, a, false); if (x.open.some((h) => !h.hole.startsWith("account"))) continue; const h = x.open[0]; if (h) { wrong++; const k = h.hole; if (!ex.has(k)) ex.set(k, [a, 0, h]); ex.get(k)[1]++; } }
+console.log(n, "names;", wrong, "complete today with such a hole"); for (const [k, [a, c, h]] of [...ex].sort((x, y) => y[1][1] - x[1][1]).slice(0, 9)) console.log(c, k, "| e.g.", a, "->", h.to ?? g.groups.get(h.among)?.names?.slice(0, 3).join());

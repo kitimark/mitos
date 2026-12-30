@@ -1,0 +1,333 @@
+{
+ "values": [
+  "target",
+  "() => { target() }",
+  "target.bind(null)",
+  "({ m() { target() } }).m",
+  "(Math.random() < 2 ? target : () => {})",
+  "(target as any)",
+  "(target as unknown as F)",
+  "function () { target() }",
+  "(() => target)()",
+  "[target][0]!",
+  "(class { static z() { target() } }).z",
+  "async () => { target() }"
+ ],
+ "calls": [
+  "T()",
+  "T.call(undefined)",
+  "T.apply(undefined, [])",
+  "{ const f = T; f() }",
+  "[T].forEach(f => f())",
+  "Reflect.apply(T, undefined, [])",
+  "{ const { f } = { f: T }; f() }",
+  "run(T)",
+  "{ const o = { f: T }; o.f() }",
+  "for (const f of [T]) f()",
+  "((f: F) => f())(T)",
+  "{ let f: F | undefined; f ??= T; f() }",
+  "T?.()"
+ ],
+ "places": {
+  "anon": {
+   "decl": "class D { constructor(readonly g: F) {} go() { this.g() } }; let s: { go(): void } | undefined",
+   "put": "s = new D(V)",
+   "take": "(() => s!.go())",
+   "set": 1
+  },
+  "any": {
+   "decl": "let s: any",
+   "put": "s = { f: V }",
+   "take": "(s.f as F)",
+   "set": 1
+  },
+  "class2": {
+   "decl": "interface I { go(): void }; class D implements I { constructor(private g: F) {} go() { this.g() } }; let s: I | undefined",
+   "put": "s = new D(V)",
+   "take": "(() => s!.go())",
+   "set": 1
+  },
+  "classfield": {
+   "decl": "class C { private f?: F; set(f: F) { this.f = f } get() { return this.f! } }; const s = new C()",
+   "put": "s.set(V)",
+   "take": "s.get()",
+   "set": 1
+  },
+  "closure": {
+   "decl": "function mk() { let f: F | undefined; return { put(g: F) { f = g }, take() { return f! } } }; const s = mk()",
+   "put": "s.put(V)",
+   "take": "s.take()",
+   "set": 1
+  },
+  "concat": {
+   "decl": "let s: F[] = []",
+   "put": "s = s.concat([V])",
+   "take": "s.find(x => !!x)!",
+   "set": 1
+  },
+  "entries": {
+   "decl": "let s: { [k: string]: F } = {}",
+   "put": "s = Object.fromEntries([['a', V]])",
+   "take": "s['a']!",
+   "set": 1
+  },
+  "field": {
+   "decl": "const s: { f?: F } = {}",
+   "put": "s.f = V",
+   "take": "s.f!",
+   "set": 1
+  },
+  "freeze": {
+   "decl": "let s: readonly F[] = []",
+   "put": "s = Object.freeze([V])",
+   "take": "s[0]!",
+   "set": 1
+  },
+  "gen": {
+   "decl": "let s: Iterator<F> | undefined",
+   "put": "s = (function* () { yield V })()",
+   "take": "s!.next().value as F",
+   "set": 1
+  },
+  "getter": {
+   "decl": "class D { constructor(private g: F) {} get h() { return this.g } }; let s: { readonly h: F } | undefined",
+   "put": "s = new D(V)",
+   "take": "s!.h",
+   "set": 1
+  },
+  "holder": {
+   "decl": "class H<T> { private v?: T; set(v: T) { this.v = v } get() { return this.v! } }; const s = new H<F>()",
+   "put": "s.set(V)",
+   "take": "s.get()",
+   "set": 1
+  },
+  "iface": {
+   "decl": "interface I { go(): void }; let s: I | undefined",
+   "put": "{ const v = V; s = { go() { v() } } }",
+   "take": "(() => s!.go())",
+   "set": 1
+  },
+  "json": {
+   "decl": "const s: { x: unknown[] } = { x: [] }",
+   "put": "s.x = [V]",
+   "take": "(s.x[0] as F)",
+   "set": 1
+  },
+  "linked": {
+   "decl": "interface N { f: F; next?: N }; let s: N | undefined",
+   "put": "s = { f: () => {}, next: { f: V } }",
+   "take": "s!.next!.f",
+   "set": 1
+  },
+  "list-lit": {
+   "decl": "let s: F[] = []",
+   "put": "s = [V]",
+   "take": "s[0]!",
+   "set": 1
+  },
+  "map": {
+   "decl": "const s = new Map<string, F>()",
+   "put": "s.set('a', V)",
+   "take": "s.get('a')!",
+   "set": 1
+  },
+  "mapvals": {
+   "decl": "const s = new Map<string, F>()",
+   "put": "s.set('a', V)",
+   "take": "[...s.values()][0]!",
+   "set": 1
+  },
+  "nested": {
+   "decl": "const s: { a: { f?: F } } = { a: {} }",
+   "put": "s.a = { f: V }",
+   "take": "s.a.f!",
+   "set": 1
+  },
+  "objassign": {
+   "decl": "const s: { f: F } = { f: () => {} }",
+   "put": "Object.assign(s, { f: V })",
+   "take": "s.f",
+   "set": 1
+  },
+  "param": {
+   "decl": "let s: ((c: (f: F) => void) => void) | undefined",
+   "put": "{ const v = V; s = c => c(v) }",
+   "take": "(() => { let r: F; s!(f => { r = f }); return r! })()",
+   "set": 1
+  },
+  "push": {
+   "decl": "const s: F[] = []",
+   "put": "s.push(V)",
+   "take": "s.pop()!",
+   "set": 1
+  },
+  "record": {
+   "decl": "const s: Record<string, F> = {}",
+   "put": "s['a'] = V",
+   "take": "s['a']!",
+   "set": 1
+  },
+  "record2": {
+   "decl": "let s: Record<string, F> = {}",
+   "put": "s = { ...s, b: V }",
+   "take": "Object.values(s)[0]!",
+   "set": 1
+  },
+  "reduce": {
+   "decl": "let s: F | undefined",
+   "put": "s = [V].reduce((a, _b) => a)",
+   "take": "s!",
+   "set": 1
+  },
+  "set": {
+   "decl": "const s = new Set<F>()",
+   "put": "s.add(V)",
+   "take": "[...s][0]!",
+   "set": 1
+  },
+  "sortcb": {
+   "decl": "let s: F[] = [() => {}]",
+   "put": "s = s.map(() => V)",
+   "take": "s[0]!",
+   "set": 1
+  },
+  "static": {
+   "decl": "class C { static f?: F }",
+   "put": "C.f = V",
+   "take": "C.f!",
+   "set": 1
+  },
+  "swap": {
+   "decl": "const s: { a?: F; b?: F } = {}",
+   "put": "[s.a, s.b] = [undefined, V]",
+   "take": "s.b!",
+   "set": 1
+  },
+  "symbol": {
+   "decl": "const K = Symbol(); const s: { [K]?: F } = {}",
+   "put": "s[K] = V",
+   "take": "s[K]!",
+   "set": 1
+  },
+  "tuple": {
+   "decl": "let s: [string, F] | undefined",
+   "put": "s = ['a', V]",
+   "take": "s![1]",
+   "set": 1
+  },
+  "unshift": {
+   "decl": "const s: F[] = []",
+   "put": "s.unshift(V)",
+   "take": "s.at(-1)!",
+   "set": 1
+  },
+  "var": {
+   "decl": "let s: F | undefined",
+   "put": "s = V",
+   "take": "s!",
+   "set": 1
+  },
+  "weak": {
+   "decl": "const k = {}; const s = new WeakMap<object, F>()",
+   "put": "s.set(k, V)",
+   "take": "s.get(k)!",
+   "set": 1
+  },
+  "memo": {
+   "decl": "const cache = new Map<string, { run: F }>(); function reg(k: string, run: F) { cache.set(k, { run }) }",
+   "put": "reg('a', V)",
+   "take": "cache.get('a')!.run",
+   "set": 2
+  },
+  "queue": {
+   "decl": "class Q { #q: F[] = []; add(f: F) { this.#q.push(f); return this } next() { return this.#q.shift() } }; const s = new Q()",
+   "put": "s.add(V)",
+   "take": "s.next()!",
+   "set": 2
+  },
+  "emitter": {
+   "decl": "class E { private h: Record<string, F[]> = {}; on(k: string, f: F) { (this.h[k] ??= []).push(f) } all(k: string) { return this.h[k] ?? [] } }; const s = new E()",
+   "put": "s.on('a', V)",
+   "take": "s.all('a')[0]!",
+   "set": 2
+  },
+  "spreadargs": {
+   "decl": "let s: F | undefined; function put(...a: [number, F]) { s = a[1] }",
+   "put": "put(1, V)",
+   "take": "s!",
+   "set": 2
+  },
+  "opts": {
+   "decl": "interface O { onDone?: F }; let s: O = {}; function init(o: O) { s = { ...{ onDone: () => {} }, ...o } }",
+   "put": "init({ onDone: V })",
+   "take": "s.onDone!",
+   "set": 2
+  },
+  "inherit": {
+   "decl": "abstract class A { abstract h(): F; go() { return this.h() } }; let s: A | undefined",
+   "put": "{ const v = V; s = new (class extends A { h() { return v } })() }",
+   "take": "s!.go()",
+   "set": 2
+  },
+  "partial": {
+   "decl": "function curry(a: F) { return (_n: number) => a }; let s: ((n: number) => F) | undefined",
+   "put": "s = curry(V)",
+   "take": "s!(1)",
+   "set": 2
+  },
+  "splice": {
+   "decl": "const s: F[] = [() => {}]",
+   "put": "s.splice(0, 1, V)",
+   "take": "s.slice(0, 1)[0]!",
+   "set": 2
+  },
+  "fill": {
+   "decl": "let s: F[] = []",
+   "put": "s = new Array<F>(2).fill(V)",
+   "take": "s[1]!",
+   "set": 2
+  },
+  "from": {
+   "decl": "let s: F[] = []",
+   "put": "s = Array.from({ length: 1 }, () => V)",
+   "take": "s[0]!",
+   "set": 2
+  },
+  "destr": {
+   "decl": "let s: F | undefined",
+   "put": "({ a: s } = { a: V })",
+   "take": "s!",
+   "set": 2
+  },
+  "destrlist": {
+   "decl": "let s: F | undefined",
+   "put": "[s] = [V]",
+   "take": "s!",
+   "set": 2
+  },
+  "defprop": {
+   "decl": "const s = {} as { f: F }",
+   "put": "Object.defineProperty(s, 'f', { value: V })",
+   "take": "s.f",
+   "set": 2
+  },
+  "wref": {
+   "decl": "let s: WeakRef<F> | undefined",
+   "put": "s = new WeakRef<F>(V)",
+   "take": "s!.deref()!",
+   "set": 2
+  },
+  "enumkey": {
+   "decl": "enum K { A }; const s: { [k in K]?: F } = {}",
+   "put": "s[K.A] = V",
+   "take": "s[K.A]!",
+   "set": 2
+  },
+  "thrown": {
+   "decl": "let s: F | undefined",
+   "put": "try { throw V } catch (e) { s = e as F }",
+   "take": "s!",
+   "set": 2
+  }
+ }
+}

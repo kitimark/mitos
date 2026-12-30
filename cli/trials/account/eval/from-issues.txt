@@ -1,0 +1,480 @@
+== yes.44-1
+export function target() { console.log('HIT') }
+const cur: (() => void)[] = []
+export function setup() { cur.push(() => { target() }) }
+export function caller() { cur[0]() }
+setup()
+caller()
+== yes.44-10b
+export function target() { console.log('HIT') }
+interface S { run(): void }; let cur: S | undefined
+function wrap(f: () => void): any { return f }
+export function setup() { cur = { run: wrap(target) } }
+export function caller() { cur?.run() }
+setup()
+caller()
+== yes.44-11
+export function target() { console.log('HIT') }
+let cur: (() => void) | undefined
+export function setup() { cur ??= (0 as number) || (() => { target() }) as any }
+export function caller() { cur?.() }
+setup()
+caller()
+== yes.44-2b
+export function target() { console.log('HIT') }
+const l = [() => {}]
+export function setup() { l.splice(0, 1, target) }
+const s = { run: () => { l[0]() } }; export function caller() { s.run() }
+setup()
+caller()
+== yes.44-35
+export function target() { console.log('HIT') }
+function use(o: { n: number }, k: keyof typeof o) { (o[k] as unknown as () => void)() }
+const q = { n: target as unknown as number }
+export function caller() { use(q, "n") }
+caller()
+//ask use
+== yes.44-36
+export function target() { console.log('HIT') }
+function hh(f: (() => void) | { v: () => void }) { typeof f === "function" ? f() : f.v() }
+export function caller() { hh({ v: target }) }
+caller()
+//ask hh
+== yes.44-3b
+export function target() { console.log('HIT') }
+const o = { a: { f: () => {} } }
+export function setup() { const p = o; p.a = { f: target } }
+const s = { run: () => { o.a.f() } }; export function caller() { s.run() }
+setup()
+caller()
+== yes.44-3c
+export function target() { console.log('HIT') }
+const o = { f: () => {} }
+export function setup() { const p: any = o; p["f"] = target }
+const s = { run: () => { o.f() } }; export function caller() { s.run() }
+setup()
+caller()
+== yes.44-4
+export function target() { console.log('HIT') }
+let st: { go(): void }
+function hh(f: () => void) { return { go() { f() } } }
+export function setup() { st = hh(target) }
+export function caller() { st.go() }
+setup()
+caller()
+== yes.44-5
+export function target() { console.log('HIT') }
+let it: Iterable<number> = []
+function* hh(f: () => void) { yield 1; f() }
+export function setup() { it = hh(target) }
+export function caller() { for (const _ of it); }
+setup()
+caller()
+== yes.44-6
+export function target() { console.log('HIT') }
+function hh(f: { (): void; x?: () => void }) { f.x?.() }
+function q() {}
+q.x = target
+export function caller() { hh(q) }
+caller()
+== yes.44-7
+export function target() { console.log('HIT') }
+interface O { f: Function }; interface S { run(): void }; let cur: S | undefined
+function put(o: O) { let f: Function; ({ f } = o); cur = { run: () => { f() } } }
+export function setup() { put({ f: target }) }
+export function caller() { cur?.run() }
+setup()
+caller()
+== yes.44-8
+export function target() { console.log('HIT') }
+interface S { set(o: { f: () => void }): void; run(): void }
+function mk(): S { let f = () => {}; return { set: o => { ({ f } = o) }, run: () => { f() } } }
+const cur = mk(); export function setup() { cur.set({ f: target }) }
+export function caller() { cur.run() }
+setup()
+caller()
+== yes.44-9
+export function target() { console.log('HIT') }
+const K = Symbol(); interface S { [K](): void }; let cur: S | undefined
+export function setup() { cur = { [K]: () => { target() } } }
+export function caller() { cur?.[K]() }
+setup()
+caller()
+== yes.45-12a
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return "a".replace("a", x as any) }
+setup()
+caller()
+== yes.45-12b
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return "abc".includes(x as any) }
+setup()
+caller()
+== yes.45-12c
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return parseInt(x as any) }
+setup()
+caller()
+== yes.45-12d
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return new Error(x as any) }
+setup()
+caller()
+== yes.45-12e
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return encodeURIComponent(x as any) }
+setup()
+caller()
+== yes.45-12f
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return new RegExp(x as any) }
+setup()
+caller()
+== yes.45-12g
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return String.raw`${x}` }
+setup()
+caller()
+== yes.45-13a
+export function target() { console.log('HIT') }
+class K { valueOf() { target(); return 1 } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return Math.max(x as any, 2) }
+setup()
+caller()
+== yes.45-13b
+export function target() { console.log('HIT') }
+class K { valueOf() { target(); return 1 } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return new Date(x as any) }
+setup()
+caller()
+== yes.45-13c
+export function target() { console.log('HIT') }
+class K { valueOf() { target(); return 1 } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return isNaN(x as any) }
+setup()
+caller()
+== yes.45-13d
+export function target() { console.log('HIT') }
+class K { valueOf() { target(); return 1 } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return [1, 2].slice(x as any) }
+setup()
+caller()
+== yes.45-14a
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K[]; export function setup() { x = [new K()] }
+export function caller() { return `${x}` }
+setup()
+caller()
+== yes.45-14b
+export function target() { console.log('HIT') }
+class K { toLocaleString() { target(); return "" } }
+export let x: K[]; export function setup() { x = [new K()] }
+export function caller() { return x.toLocaleString() }
+setup()
+caller()
+== yes.45-15
+export function target() { console.log('HIT') }
+class K { valueOf() { target(); return 1 } }
+export let x: any; export function setup() { x = new K() }
+export function caller() { x++ }
+setup()
+caller()
+== yes.45-16a
+export function target() { console.log('HIT') }
+class K { get [Symbol.toStringTag]() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return `${x}` }
+setup()
+caller()
+== yes.45-16b
+export function target() { console.log('HIT') }
+class K { get [Symbol.toStringTag]() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return Object.prototype.toString.call(x) }
+setup()
+caller()
+== yes.45-18
+export function target() { console.log('HIT') }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { const o: Record<string, number> = {}; return o[x as unknown as string] }
+setup()
+caller()
+== yes.45-19a
+export function target() { console.log('HIT') }
+export let x: { readonly v: number }; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { return ({ ...x }) }
+setup()
+caller()
+== yes.45-19b
+export function target() { console.log('HIT') }
+export let x: { readonly v: number }; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { const { ...r } = x; return r }
+setup()
+caller()
+== yes.45-19c
+export function target() { console.log('HIT') }
+export let x: { readonly v: number }; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { return Object.values(x) }
+setup()
+caller()
+== yes.45-19d
+export function target() { console.log('HIT') }
+export let x: { readonly v: number }; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { return Object.entries(x) }
+setup()
+caller()
+== yes.45-19e
+export function target() { console.log('HIT') }
+export let x: { readonly v: number }; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { return Object.assign({}, x) }
+setup()
+caller()
+== yes.45-19f
+export function target() { console.log('HIT') }
+export let x: { readonly v: number }; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { return structuredClone(x) }
+setup()
+caller()
+== yes.45-19g
+export function target() { console.log('HIT') }
+export let x: { readonly v: number }; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { return JSON.stringify(x) }
+setup()
+caller()
+== yes.45-19h
+export function target() { console.log('HIT') }
+export let x: object; export function setup() { x = { get v() { target(); return 1 } } }
+export function caller() { return JSON.stringify(x) }
+setup()
+caller()
+== yes.45-20
+export function target() { console.log('HIT') }
+export let x: { v: number }; export function setup() { x = { set v(_n: number) { target() } } }
+export function caller() { Object.assign(x, { v: 1 }) }
+setup()
+caller()
+== yes.45-21
+export function target() { console.log('HIT') }
+const cur: { run: number } = { run: 1 }
+export function setup() { Object.defineProperty(cur, "run", { get: () => target() }) }
+export function caller() { return cur.run }
+setup()
+caller()
+== yes.45-22
+export function target() { console.log('HIT') }
+class Q extends Array<number> { static get [Symbol.species]() { target(); return Array } }
+export let x: Q; export function setup() { x = new Q() }
+export function caller() { return x.map(n => n) }
+setup()
+caller()
+== yes.45-23a
+export function target() { console.log('HIT') }
+class K { toJSON() { target(); return 1 } }
+export let x: unknown; export function setup() { x = { q: new K() } }
+export function caller() { return JSON.stringify(x) }
+setup()
+caller()
+== yes.45-23b
+export function target() { console.log('HIT') }
+class K { toJSON() { target(); return 1 } }
+export let x: Record<string, K>; export function setup() { x = { q: new K() } }
+export function caller() { return JSON.stringify({ z: { ...x } }) }
+setup()
+caller()
+== yes.45-24
+export function target() { console.log('HIT') }
+class K extends Date { toISOString() { target(); return "" } }
+export let x: Date; export function setup() { x = new K() }
+export function caller() { return JSON.stringify(x) }
+setup()
+caller()
+== yes.45-25a
+export function target() { console.log('HIT') }
+class K { then(r: (n: number) => void) { target(); r(1) } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return Promise.resolve(x as any) }
+setup()
+caller()
+== yes.45-25b
+export function target() { console.log('HIT') }
+class K { then(r: (n: number) => void) { target(); r(1) } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return (async () => x)() }
+setup()
+caller()
+== yes.45-25c
+export function target() { console.log('HIT') }
+class K { then(r: (n: number) => void) { target(); r(1) } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return (async function* () { yield x })().next() }
+setup()
+caller()
+== yes.45-26
+export function target() { console.log('HIT') }
+class K { get then() { target(); return undefined } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return (async () => { await x })() }
+setup()
+caller()
+== yes.45-27a
+export function target() { console.log('HIT') }
+class K extends Promise<number> { then(a?: any, b?: any): any { target(); return super.then(a, b) } }
+export let x: Promise<number>; export function setup() { x = new K(r => r(1)) }
+export function caller() { return Promise.race([x]) }
+setup()
+caller()
+== yes.45-27b
+export function target() { console.log('HIT') }
+class K extends Promise<number> { then(a?: any, b?: any): any { target(); return super.then(a, b) } }
+export let x: Promise<number>; export function setup() { x = new K(r => r(1)) }
+export function caller() { return x.finally(() => {}) }
+setup()
+caller()
+== yes.45-28
+export function target() { console.log('HIT') }
+const h: ProxyHandler<{ v(): void }> = { get: () => target }, x: { v(): void } = new Proxy({ v() {} }, h)
+export function caller() { x.v() }
+caller()
+== yes.45-29
+export function target() { console.log('HIT') }
+const h = { set: () => { target(); return true } }, x: { v: number } = new Proxy({ v: 1 }, h)
+export function caller() { x.v = 2 }
+caller()
+== yes.45-29b
+export function target() { console.log('HIT') }
+const h = { has: () => { target(); return true } }, x: { v: number } = new Proxy({ v: 1 }, h)
+export function caller() { return "v" in x }
+caller()
+== yes.45-30a
+export function target() { console.log('HIT') }
+const ds = { value: target }; const o = { v() {} }
+export function setup() { Object.defineProperty(o, "v", ds) }
+export function caller() { o.v() }
+setup()
+caller()
+== yes.45-30b
+export function target() { console.log('HIT') }
+const o = { v() {} }
+export function setup() { Object.defineProperties(o, { v: { value: target } }) }
+export function caller() { o.v() }
+setup()
+caller()
+== yes.45-30c
+export function target() { console.log('HIT') }
+const o = { v() {} }
+export function setup() { Reflect.set(o, "v" as string, target) }
+export function caller() { o.v() }
+setup()
+caller()
+== yes.45-31
+export function target() { console.log('HIT') }
+const o = { f: () => {} }; const s = { run: () => { o.f() } }
+export function setup() { delete (o as any).f; Object.setPrototypeOf(o, { f: target }) }
+export function caller() { s.run() }
+setup()
+caller()
+== yes.45-32
+export function target() { console.log('HIT') }
+class K { *[Symbol.iterator](): Generator<number> { target(); yield 1 } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return ([1].values() as any).flatMap(() => x).toArray() }
+setup()
+caller()
+== yes.45-33
+export function target() { console.log('HIT') }
+class K { size = 1; has() { target(); return true } keys() { return [1].values() } }
+export let x: K; export function setup() { x = new K() }
+export function caller() { return (new Set([1]) as any).intersection(x) }
+setup()
+caller()
+== yes.61-6
+export function target() { console.log('HIT') }
+class S { f() { target() } }
+function g<X extends { f(): void }[]>(...x: X) { x[0]!.f() }
+export function caller() { g(new S()) }
+caller()
+== yes.61-7
+export function target() { console.log('HIT') }
+interface I { v: number }
+class S implements I { set v(_: number) { target() } get v() { return 1 } }
+function g(x: I) { x.v = 2 }
+export function caller() { g(new S()) }
+caller()
+== yes.61-8
+export function target() { console.log('HIT') }
+let f: (() => void) | undefined = () => {}
+export function setup() { f &&= target }
+export function caller() { f?.() }
+setup()
+caller()
+== no.no-1
+export function target() { console.log('HIT') }
+const l: (() => void)[] = []
+export function setup() { l.push(target) }
+export function caller() { [1].map(x => x + 1) }
+setup()
+caller()
+== no.no-2
+export function target() { console.log('HIT') }
+const m = new Map<string, (n: number) => number>()
+const l: ((s: { q: string }) => void)[] = []
+export function setup() { l.push(() => target()) }
+export function caller() { m.get("a")?.(1) }
+setup()
+caller()
+== no.no-3
+export function target() { console.log('HIT') }
+class A { f() { target() } }
+class B { g() {} }
+export function setup() { new A() }
+export function caller() { new B().g() }
+setup()
+caller()
+== no.no-4
+export function target() { console.log('HIT') }
+const l: string[] = []
+export function setup() { l.push("a"); target }
+export function caller() { for (const x of l) x.trim() }
+setup()
+caller()
+== no.no-5
+export function target() { console.log('HIT') }
+class A { toString() { target(); return "" } }
+export function setup() { new A() }
+export function caller() { return `${1 + 2}` + String(3) }
+setup()
+caller()
+== no.no-6
+export function target() { console.log('HIT') }
+function run(f: () => void) { f() }
+export function setup() { run(target) }
+export function caller() { run(() => {}) }
+setup()
+caller()
+== no.no-7
+export function target() { console.log('HIT') }
+interface P { name: string }
+export function setup() { const h = [target]; h[0]!() }
+export function caller() { const p: P = { name: "x" }; return JSON.stringify(p) + p.name }
+setup()
+caller()

@@ -1,0 +1,39 @@
+--- a/module.go
++++ b/module.go
+@@ -5,6 +5,7 @@
+ 	"go/ast"
+ 	"go/token"
+ 	"go/types"
++	"os"
+ 	"path"
+ 	"path/filepath"
+ 	"strings"
+@@ -125,6 +126,9 @@
+ 		}
+ 	})
+ 	r.findBroken(pkgs)
++	if os.Getenv("ACCOUNT") != "" {
++		r.unnamed()
++	}
+ 	r.forget()
+ 	r.each(func(p *packages.Package, node ast.Node, o types.Object) {
+ 		if d, ok := node.(*ast.FuncDecl); ok {
+@@ -137,5 +141,8 @@
+ 	r.registrations(r.descs)
+ 	r.functions()
+ 	r.brokenHoles()
++	if os.Getenv("ACCOUNT") != "" {
++		r.account()
++	}
+ 	return nil
+ }
+--- a/out.go
++++ b/out.go
+@@ -34,6 +34,7 @@
+ 	Group     string   `json:"group,omitempty"`
+ 	Under     []string `json:"under,omitempty"`
+ 	Words     []string `json:"words,omitzero"` // an empty one has nobody
++	Names     []string `json:"names,omitempty"`
+ }
+ 
+ // storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.
