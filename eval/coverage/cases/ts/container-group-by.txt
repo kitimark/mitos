@@ -1,0 +1,14 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+let g: Partial<Record<string, F[]>>
+function setup() { g = Object.groupBy([target], () => "a") }
+function start() { g.a![0]!() }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: Object.groupBy
+true: yes
