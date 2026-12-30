@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+function lazy(o: object, key: string, get: () => number) { Object.defineProperty(o, key, { get() { return get() } }) }
+function run(f: (o: object, k: string, g: () => number) => void, o: object) { f(o, "size", () => target()) }
+function main() { const o = {} as I; run(lazy, o); start(o) }
+main()
+== case
+form: who puts the getter there is handed on as a function
+true: yes
+cause: ts-accessor

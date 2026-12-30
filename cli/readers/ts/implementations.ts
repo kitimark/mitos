@@ -27,6 +27,7 @@ export function implementations(p: Program): void {
   const { checker } = p;
   const seen = new Map<string, Seen[]>();
   const held = new Map<string, Held[]>();
+  const plain = new Map<string, Seen[]>();
   const holds = (m: ts.ClassElement | ts.TypeElement | ts.ObjectLiteralElementLike): boolean => {
     if (ts.isMethodDeclaration(m) || ts.isMethodSignature(m) || ts.isAccessor(m)) return true;
     const s = m.name && checker.getSymbolAtLocation(m.name);
@@ -41,7 +42,9 @@ export function implementations(p: Program): void {
   const members = (n: ts.Node, shape: Shape, list: readonly (ts.ClassElement | ts.TypeElement)[]): void => {
     for (const m of list) {
       const name = memberName(m.name);
-      if (name === undefined || ((ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static) !== 0) !== (shape.made !== undefined) || !holds(m)) continue;
+      if (name === undefined || ((ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static) !== 0) !== (shape.made !== undefined)) continue;
+      // `size: number` says nothing of code, and a getter can stand there.
+      if (!holds(m)) { if (p.isSilent(m, m.name && checker.getSymbolAtLocation(m.name))) push(plain, name, { member: m, shape }); continue; }
       push(seen, name, { member: m, shape });
       if (ts.isClassLike(n)) push(held, name, { member: m, to: () => p.declared(m), in: { node: n, shape } });
     }
@@ -124,6 +127,9 @@ export function implementations(p: Program): void {
         else for (const b of to) if (p.names.of(s.member).some((a) => a !== b)) p.out.taken.add(b);
       }
     }
+  }
+  for (const [name, all] of held) {
+    for (const s of plain.get(name) ?? []) for (const h of all) if (ts.isAccessor(h.member) && h.in.node !== s.shape.node && fits(checker, h, s, name)) p.standsAt(s.member, h.to(), h.member);
   }
   // A client of Connect can stand behind an interface too, and it has no code of its own.
   for (const client of p.clients) {
