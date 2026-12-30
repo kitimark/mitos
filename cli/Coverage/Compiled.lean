@@ -209,7 +209,7 @@ def compare (language checkout : String) : IO UInt32 := do
   let some l := languages.find? (·.name == language) | throw (.userError s!"there is no such check for {language}. There is one for {", ".intercalate (languages.map (·.name))}")
   let some r := Cli.readers.find? (·.name == language) | throw (.userError s!"no reader is named {language}")
   let files ← Cli.files root
-  let found ← r.read root (← Cli.treeOf root) files []
+  let found ← r.read root files []
   if let some why := found.failed then throw (.userError s!"the reader failed: {why}")
   let all ← l.calls root files
   let calls := l.named found all
