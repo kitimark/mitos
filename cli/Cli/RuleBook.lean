@@ -81,6 +81,9 @@ private def contains (text part : String) : Bool := (text.splitOn part).length >
 /-- The rule of a hole, by its reason in words. -/
 def ofReason (why : String) : Rule := ((opened.find? fun (signs, _) => signs.any (contains why)).map (·.2)).getD place
 
+/-- What a reader itself says of a hole: a sentence that a person can check once. If it is true, no link is missing there. -/
+def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unless, ""⟩
+
 def book : List Rule := [names, fits, handed, oneOfMany, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
 #guard (book.map (·.id)).Nodup
@@ -123,7 +126,9 @@ structure Lacks where
   cites : List Doubt := []
 
 /-- After "missing: none" and after "no": the same words, so the two never say different things. -/
-def Lacks.cited (l : Lacks) : String := if l.cites.isEmpty then "" else s!", unless {", or ".intercalate (l.cites.map (·.rule.says))}"
+def Lacks.cited (l : Lacks) : String :=
+  let one (d : Doubt) := d.rule.says ++ if d.reasons.length > 1 then s!" ({d.reasons.length} places)" else ""
+  if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map one ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
 
 def Lacks.text (l : Lacks) : String := match l.word with
   | .none => "missing: none"

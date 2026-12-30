@@ -24,6 +24,8 @@ structure Led where
   cites : List Book.Rule := []
   /-- What is general on the way, or nothing. -/
   through : String := ""
+  /-- The rule for each reason. -/
+  ruleOf : String → Book.Rule := Book.ofReason
   /-- How sure each step is. -/
   grade : Link → Book.Grade := fun _ => .written
 
@@ -63,6 +65,7 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
   let r : Leads := match r with | .way t steps => .way (shownState t) (steps.map fun (s, l) => (shownState s, l)) | r => r
   return { asked := whole asked A, goal := whole goal B, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A else B)
            cites := (if w.config.notFollowed.isSome then [Book.data] else []) ++ if (w.notes (if back then A else B)).isEmpty then [] else [Book.noTrace]
+           ruleOf := w.ruleOf
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
 /-- The surest way in place of the shortest one: one of links that the code writes if there is any, else one without a step to one of many. `Mitos.Answer.strong_way`
@@ -93,9 +96,10 @@ def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result w
 /-- What a "no" needs, or where one end is not known. One end that has only sentences is enough for a "no, unless" (`Mitos.leads_unless`). -/
 def Led.lacks (l : Led) : Book.Lacks :=
   let also := l.cites
+  let lacks (hs : List Hole) (also : List Book.Rule := []) := Cli.lacks l.ruleOf hs also
   match l.result with
-  | .unknown near far => if (Cli.lacks near).word != .canBe then Cli.lacks near also else if (Cli.lacks far).word != .canBe then Cli.lacks far also else Cli.lacks (near ++ far) also
-  | _ => Cli.lacks [] also
+  | .unknown near far => if (lacks near).word != .canBe then lacks near also else if (lacks far).word != .canBe then lacks far also else lacks (near ++ far) also
+  | _ => lacks [] also
 
 def Led.report (l : Led) (conf : Config) (c : Code) : Report :=
   let asks : Book.Asks := .leads l.back

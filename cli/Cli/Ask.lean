@@ -135,7 +135,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
     | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer:" :: cutTo (if all then 100000 else 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
   let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length }
-  { asks, head, lacks := some (lacks w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
+  { asks, head, lacks := some (lacks w.ruleOf w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
     weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
     more := stuck ++ text, basis := Book.basis w.given c.notFollowed.isSome }
