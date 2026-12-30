@@ -333,7 +333,15 @@ lean/default-instance	reached	reached
 lean/defeq-attribute	open	open
 lean/delab	open	open
 lean/delab-example	reached	reached
-lean/dependency-registers-deriving	missed	open
+lean/dependency-registers-apart	open	open
+lean/dependency-registers-command	open	open
+lean/dependency-registers-deriving	open	open
+lean/dependency-registers-later	open	open
+lean/dependency-registers-macro	open	open
+lean/dependency-registers-simproc	open	open
+lean/dependency-registers-simproc-holes	open	open
+lean/dependency-registers-tactic	open	open
+lean/dependency-registers-tactic-holes	open	open
 lean/dependency-runs-instance	missed	open
 lean/dependency-runs-instance-later	missed	open
 lean/deprecated-name	reached	reached
@@ -418,6 +426,8 @@ lean/simp-set-own	reached	reached
 lean/simp-set-own-rfl	open	open
 lean/simp-sets-of-lean	reached	reached
 lean/simproc	open	open
+lean/simproc-other	open	open
+lean/simproc-other-apart	open	open
 lean/simproc-own-file	open	open
 lean/spec-attribute	reached	reached
 lean/structure-default-overridden	too-wide	too-wide
@@ -896,6 +906,7 @@ ts/type-metadata-union	reached	reached
 ts/type-without-name-apart	too-wide	too-wide
 ts/unknown-as-twice	missed	missed
 ts/unknown-narrowed-list	open	open
+ts/unknown-narrowed-tuple	open	open
 ts/unknown-parameter-json	open	open
 ts/unrelated	apart	apart
 ts/unsound-ambient	missed	missed
