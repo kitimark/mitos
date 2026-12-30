@@ -16,9 +16,21 @@ open Mitos
 /-- What a line says of a group, before `of` is looked up. -/
 structure GroupLine where
   name : String
-  own : Group
-  of : Option String
+  under : Option (List String) := none
+  files : Option (List String) := none
+  registered : Bool := false
+  names : Option (List String) := none
+  words : Option (List String) := none
+  loosely : Bool := false
+  of : Option String := none
+  deriving DecidableEq
 
+/-- The group itself, so far as this line has it. -/
+def GroupLine.own (g : GroupLine) : Group :=
+  { under := g.under.toList, files := g.files.map .ofList, registered := g.registered, loosely := g.loosely, names := g.names.map .ofList
+    words := g.words.map fun ws => .ofList (if g.loosely then ws.map spelling else ws) }
+
+/-- One line. It is plain data, so that it can be kept as it is (`Cli/Found/Kept.lean`). -/
 inductive Fact where
   | link (unit : String) (l : Link)
   | hole (unit : String) (h : Hole)
@@ -30,8 +42,10 @@ inductive Fact where
   | files (read : List String)
   /-- No program has code of the first package and of one of the last. -/
   | program (name : String) (rels without : List String)
-  | call (j : Lean.Json)
+  /-- In JSON, for the extensions. -/
+  | call (json : String)
   | lostCall (to why : String)
+  deriving DecidableEq
 
 /-- The fields of each kind of line. A line with one that its kind does not have could mean two things, and one of them would be lost. -/
 def fields : List (String × List String) := [
@@ -71,9 +85,8 @@ private def GroupLine.ofJson (whole : String → String) (g : String) (j : Lean.
     if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' then
       throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
   let loosely ← Line.yes j "loosely"
-  return { name := whole g, of := (Line.get j "of").map whole
-           own := { under := under.toList, files := (← list "in").map Std.HashSet.ofList, registered := ← Line.yes j "registered", loosely, names := (← list "names").map .ofList
-                    words := (← list "words").map fun ws => .ofList (if loosely then ws.map spelling else ws) } }
+  return { name := whole g, of := (Line.get j "of").map whole, under, files := ← list "in", registered := ← Line.yes j "registered", loosely
+           names := ← list "names", words := ← list "words" }
 
 /-- One line. `name` is the reader, whose name is in front of each of its groups. -/
 def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except String Fact := do
@@ -82,7 +95,7 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
   if ← Line.yes j "call" then
     unless has "hole" do
       Line.only j "call"
-      return .call j
+      return .call j.compress
     Line.only j "lost call"
     let some to := Line.get j "to" | throw s!"a call that can be missing has no `to`: {j.compress}"
     return .lostCall to (← j.getObjValAs? String "hole")
