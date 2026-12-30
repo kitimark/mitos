@@ -83,6 +83,7 @@ makes an answer wrong.
   such properties of a constant object, as in `web/src/server.orders.get`. A constructor and fields with plain values belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
 - **The code at the top of a file** has the name of the file, `web/src/main`. Who imports the file runs it, and that is a link.
+- **A name that is a symbol:** `[key]` of `class S { [key]() {} }`.
 - **JavaScript before modules and classes:** `exports.get = …` and `module.exports = { get() {} }` are `lib/orders.get`, `X.prototype.get = …` is
   `lib/orders.X.get`, `app.use = …` is `lib/orders.app.use`, and `module.exports = …` of anything else is `lib/orders.default`.
 - **From a package:** the package and the symbol, `@connectrpc/connect.createClient`. What each program has is `js.fetch`. The methods of
@@ -130,6 +131,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   The code of a method that replaces one is not the same: `Own.get` leads to `Base.get` only by `super.get()`. But to the type checker of
   TypeScript a `Base` can stand where an `Own` is asked for, if both have the same members. So who calls `own.get()` gets a link to both, unless
   the value is known, as in `new Own().get()` and `this.get()`.
+  Two classes that only have members with the same names have nothing to do with each other in TypeScript, until a value of the one lands where the other is asked for.
 - **What the language calls** has no name in the code. The reader for TypeScript leads from `for … of`, `...list`, `[a] = list` and `yield*` to
   `[Symbol.iterator]` and `next`, and from a template, `+`, `<` and the like to `toString`, `valueOf` and `[Symbol.toPrimitive]`. So it does for `then`,
   `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, and for what a library gets. Only such members of the repository count. Where nothing is

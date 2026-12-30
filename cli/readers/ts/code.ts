@@ -4,7 +4,7 @@ import { Imports, isAsset } from "./imports.js";
 import { Flow } from "./flow.js";
 import { Implicit } from "./implicit.js";
 import { relations, type Argument, type Unknown } from "./lines.js";
-import { bare, isAssignment, isBody, isFunctionValue, memberName, storedName, whole } from "./names.js";
+import { bare, isAssignment, isBody, isStore, isFunctionValue, memberName, storedName, whole } from "./names.js";
 import { lastPart, setOf } from "./out.js";
 import { isRequire, type Owner, type Program } from "./program.js";
 import { handsOn, inClient, operationAt, operationsOf, register, sendsAny, sentBy } from "./rpc.js";
@@ -105,7 +105,7 @@ export class Code {
 
   /** `only` is the value that the code is read for. Without it, it is read for what it belongs to. */
   private walk(node: ts.Node, only?: Owner): void {
-    if (isOnlyType(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
+    if (isOnlyType(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return this.typed(node, only);
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
     if (ts.isHeritageClause(node) && node.token === ts.SyntaxKind.ImplementsKeyword) return;
     const from = only ?? this.p.names.of(node);
@@ -116,7 +116,7 @@ export class Code {
     else if (ts.isElementAccessExpression(node)) this.element(node, from);
     else if (isFunctionValue(node)) this.values.literal(node, from);
     else if (ts.isObjectBindingPattern(node)) this.pattern(node, from);
-    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) this.values.assigned(node);
+    else if (isStore(node)) this.values.assigned(node);
     else if (ts.isJsxAttribute(node)) this.values.attribute(node);
     else if (ts.isJsxElement(node)) this.values.children(node);
     else if (node.kind === ts.SyntaxKind.ThisKeyword) this.p.capturedThis(node, from);
@@ -124,6 +124,16 @@ export class Code {
     this.implicit.read(node, from);
     if (!only) this.flow.read(node);
     ts.forEachChild(node, (c) => this.walk(c, only));
+  }
+
+  /** `f: typeof get` has to change with `get`. */
+  private typed(node: ts.Node, only: Owner | undefined): void {
+    if (ts.isTypeQueryNode(node)) {
+      const name = ts.isIdentifier(node.exprName) ? node.exprName : ts.isQualifiedName(node.exprName) ? node.exprName.right : undefined;
+      const { symbol } = name ? this.p.meaning(name) : { symbol: undefined };
+      for (const d of this.p.code(symbol)) if (ts.isFunctionLike(d) || ts.isVariableDeclaration(d)) this.p.use(only ?? this.p.names.of(node), d, node);
+    }
+    ts.forEachChild(node, (c) => this.typed(c, only));
   }
 
   /** Code that a member holds under another name than its own. `x.get()` of an `any` can mean it. */
@@ -281,6 +291,14 @@ export class Code {
       for (const s of found) if (s) this.refer(s, node, from);
       if (found.every((s) => s !== undefined)) return;
     }
+    // `x[key]`, where `key` is a symbol of its own.
+    const own = this.checker.getSymbolAtLocation(key);
+    const symbols = own && keys.every((x) => x.flags & ts.TypeFlags.UniqueESSymbol) ? this.checker.getPropertiesOfType(t).filter((s) => s.declarations?.some((d) => {
+      const n = ts.getNameOfDeclaration(d);
+      return n !== undefined && ts.isComputedPropertyName(n) && this.checker.getSymbolAtLocation(n.expression) === own;
+    })) : [];
+    for (const s of symbols) this.refer(s, node, from);
+    if (symbols.length) return;
     if (!any && !this.p.isAny(result) && this.checker.getIndexInfosOfType(t).length) return; // a value that somebody stored
     const text = (ts.isElementAccessExpression(node) ? key : node).getText().replace(/\s+/g, " ").slice(0, 40);
     if (plain) return this.p.unknown(from, { kind: "named", words: texts, how: calls ? "runs" : "takes" }, `${this.p.at(node)} takes ${text} of a value whose type is any`);
@@ -381,7 +399,12 @@ export class Code {
     } else if (imports || (ts.isIdentifier(f) && f.text === "require")) {
       const module = ts.isTaggedTemplateExpression(node) ? undefined : node.arguments?.[0];
       if (!module || !ts.isStringLiteralLike(module)) anything(`${this.p.at(node)} loads a module whose name is computed`);
-      else if (!this.checker.getSymbolAtLocation(module) && !isAsset(module.text)) anything(this.imports.notFound(node, module.text));
+      else {
+        const to = this.checker.getSymbolAtLocation(module);
+        // To load a file runs the code at its top.
+        for (const d of to?.declarations ?? []) if (ts.isSourceFile(d) && this.p.names.isInside(d)) this.p.link(from, "uses", this.p.names.one(d), node);
+        if (!to && !isAsset(module.text)) anything(this.imports.notFound(node, module.text));
+      }
     } else if (ts.isIdentifier(f) && (f.text === "eval" || f.text === "Function")) {
       const d = this.p.meaning(f).symbol?.declarations?.[0];
       if (this.p.names.module((d ?? node).getSourceFile()) === "js") anything(`${this.p.at(node)} runs code from a text`);
