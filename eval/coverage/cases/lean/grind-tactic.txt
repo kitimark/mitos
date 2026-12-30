@@ -11,5 +11,4 @@ syntax (name := hit) "hit!" : grind
 form: a tactic of its own in grind
 true: yes
 truth: hand
-cause: lean-elaborator
 note: without target the file does not compile
