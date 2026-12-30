@@ -118,10 +118,17 @@ func asksByType(c *ast.CallExpr) ast.Expr {
 // readAsks takes the questions out of the packages whose bodies were left out.
 func (r *reader) readAsks() {
 	r.asks = map[*types.Package][]ask{}
+	if r.work.pkgs != nil { // another module can have taken the questions out of the same package
+		r.asks = r.work.asks
+	}
 	for _, p := range r.all {
-		if _, inside := r.dirs[p.Types]; inside || p.Types == nil || p.TypesInfo == nil {
+		if _, done := r.asks[p.Types]; done || p.Types == nil || p.TypesInfo == nil {
 			continue
 		}
+		if _, inside := r.dirs[p.Types]; inside {
+			continue
+		}
+		r.asks[p.Types] = nil
 		whole := !r.dependency(p) // it speaks gRPC, so it keeps its bodies
 		add := func(t, x ast.Expr) {
 			tv := p.TypesInfo.Types[t]
