@@ -34,10 +34,12 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
     if readers.any (·.name == w.name) || (own.filter (·.name == w.name)).length > 1 then
       throw (.userError s!"the extension {w.name} has the name of {if readers.any (·.name == w.name) then "a reader" else "another one"}")
   let calls := (own.flatMap (·.calls)).eraseDups
+  let some rs := c.readers.mapM fun name => readers.find? (·.name == name)
+    | throw (.userError s!"no reader is named {", ".intercalate (c.readers.filter fun n => readers.all (·.name != n))}")
+  -- Each language is read by a program of its own, so they run side by side.
+  let running ← (rs.filter fun r => onDisk.any (named r)).mapM fun r => return (r, ← IO.asTask (r.read root onDisk calls direct) .dedicated)
   let mut read : List Said := []
-  for name in c.readers do
-    let some r := readers.find? (·.name == name) | throw (.userError s!"no reader is named {name}")
-    if onDisk.any (named r) then read := ⟨r.rels, ← r.read root onDisk calls direct⟩ :: read
+  for (r, t) in running do read := ⟨r.rels, ← IO.ofExcept (← IO.wait t)⟩ :: read
   let given := read.flatMap (·.found.calls)
   let wrote ← own.mapM fun w => do return (w, ← w.read root tree onDisk given (hash (given.map (·.compress))))
   return { config := c, read, wrote, files := onDisk }
