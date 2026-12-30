@@ -184,7 +184,7 @@ A reader without such calls ignores these names, as the one for Lean does.
 An entry in `readers` of [`Cli/Reader.lean`](../Cli/Reader.lean) has the file that turns the reader on, its sources, the command
 that builds it, and commands whose output changes when the result can. It is built once for a user, in `~/.cache/mitos`. Of the
 folder that it is built in, only the program `reader` stays, so a build that needs more puts that one folder up. Its output
-is kept under `.git` for exactly the files that it read. For Go these are also what Git ignores, a submodule, and a folder outside that a `go.mod` or a `go.work`
+is kept under `.git` for exactly the files that it read. A kept file that was damaged is read again ([`Cli/Sealed.lean`](../Cli/Sealed.lean)). For Go these are also what Git ignores, a submodule, and a folder outside that a `go.mod` or a `go.work`
 names. If a file changes while a reader runs, its output is not kept. A reader changes nothing in the project. It exits with an error if it could
 not read, and never with half of an output.
 
