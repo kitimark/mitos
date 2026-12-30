@@ -128,10 +128,11 @@ def readers : List Reader := [
       ("Copies.lean", include_str ".." / "readers" / "lean" / "Copies.lean"),
       ("Unfolded.lean", include_str ".." / "readers" / "lean" / "Unfolded.lean"),
       ("Ran.lean", include_str ".." / "readers" / "lean" / "Ran.lean"),
+      ("Outside.lean", include_str ".." / "readers" / "lean" / "Outside.lean"),
       ("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean")]
     -- Each file after the ones that it imports.
     build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Quiet Cli/Registered/Runs Asks Text Commands Entries Built Packages Imports Project Patterns Acts " ++
-      "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
+      "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Outside Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
   -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     tool := some ("node", "--version"), compiled := false

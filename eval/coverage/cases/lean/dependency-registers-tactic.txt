@@ -42,4 +42,5 @@ leanprover/lean4:v4.37.1
 form: a tactic of a required package that runs what an attribute of this package registered, as `positivity` does
 true: yes
 truth: change
+cause: lean-registered
 note: nobody writes `mid` or `target` in the proof. With another number for `target`, `start` does not compile
