@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { class C { static x = target() } return C }
+start()
+== case
+form: a static field of a class
+true: yes
+note: PropertyDeclaration, classFields.ts

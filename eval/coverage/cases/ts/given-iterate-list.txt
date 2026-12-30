@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class It extends Array<number> { *[Symbol.iterator](): any { target() } }
+function start(x: number[]) { for (const y of x) console.log(y) }
+function main() { start(new It()) }
+main()
+== case
+form: for of a list that is a subclass
+true: yes
+note: checker.ts:45711: a list is not asked for its iterator. Only main has the value, and start only its type

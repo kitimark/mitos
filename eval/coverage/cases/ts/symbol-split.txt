@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: any = { [Symbol.split]() { target(); return [] as any } }
+function start() { "a".split(x) }
+start()
+== case
+form: a text calls Symbol.split
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts and es2020.string.d.ts: split

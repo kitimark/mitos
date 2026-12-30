@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function tag(_: TemplateStringsArray, ...all: (() => void)[]) { all[0]!() }
+function start() { tag`${target}` }
+start()
+== case
+form: a tag gets a function
+true: yes
+note: getContextualTypeForSubstitutionExpression

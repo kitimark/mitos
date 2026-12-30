@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = new Proxy({} as { a?: number }, { ownKeys() { target(); return [] } })
+function start() { return Object.keys(p) }
+start()
+== case
+form: a proxy with ownKeys
+true: yes
+note: DeleteExpression, InKeyword, PropertyAccessExpression

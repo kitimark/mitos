@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const k = Symbol()
+const x = { [k]() { target() } }
+function start() { x[k]() }
+start()
+== case
+form: a member with a symbol as its key
+true: yes
+note: ComputedPropertyName with a unique symbol

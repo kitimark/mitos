@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x = { get v() { target(); return 1 } }
+function start() { return Object.values(x) }
+start()
+== case
+form: Object.values runs a getter
+true: yes
+note: no node: a library reads each member

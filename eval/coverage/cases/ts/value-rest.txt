@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function run(...all: (() => void)[]) { all[0]!() }
+function start() { run(target) }
+start()
+== case
+form: a rest parameter
+true: yes
+note: Parameter with dotDotDotToken

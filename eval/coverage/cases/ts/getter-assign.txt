@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x = { get v() { target(); return 1 } }
+function start() { return Object.assign({}, x) }
+start()
+== case
+form: Object.assign runs a getter
+true: yes
+note: emitHelpers.ts:820 assign

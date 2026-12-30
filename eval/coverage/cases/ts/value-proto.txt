@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const base = { f() { target() } }
+const x = { __proto__: base } as unknown as typeof base
+function start() { x.f() }
+start()
+== case
+form: { __proto__: x }
+true: yes
+note: checker.ts checkObjectLiteral, __proto__ is a plain property

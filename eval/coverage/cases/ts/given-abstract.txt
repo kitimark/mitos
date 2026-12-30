@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+abstract class A { abstract f(): void }
+class S extends A { f() { target() } }
+function start(x: A) { x.f() }
+function main() { start(new S()) }
+main()
+== case
+form: an abstract class
+true: yes
+note: ClassDeclaration. Only main has the value, and start only its type

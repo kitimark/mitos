@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function f() {}
+f.g = target
+function start() { f.g() }
+start()
+== case
+form: f.g = h
+true: yes
+note: binder.ts:bindSpecialPropertyAssignment

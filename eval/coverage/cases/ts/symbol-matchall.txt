@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: any = { [Symbol.matchAll]() { target(); return [] as any } }
+function start() { "a".matchAll(x) }
+start()
+== case
+form: a text calls Symbol.matchAll
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts and es2020.string.d.ts: matchAll

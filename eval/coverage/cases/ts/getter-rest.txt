@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x = { get v() { target(); return 1 } }
+function start() { const { ...r } = x; return r }
+start()
+== case
+form: const { ...r } = x runs a getter
+true: yes
+note: emitHelpers.ts:896 rest

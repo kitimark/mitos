@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { new ReadableStream({ start() { target() } }) }
+start()
+== case
+form: a library calls a member of an object
+true: yes
+note: lib.dom.d.ts UnderlyingDefaultSource
