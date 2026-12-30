@@ -42,8 +42,12 @@ def nothing (w : Wired) (root name : String) : IO String := do
   let line : Bool := (name.splitOn ":").getLast?.any (·.isNat)
   let far (s : Mitos.State) : Nat := (far? asked s.name).getD asked.length
   let same := (w.near name).mergeSort fun a b => far a ≤ far b
+  let within := if line then [] else inside asked w.spots
   let near : List Mitos.State := if line then same else unique (same ++ (nearestNames 5 asked w.spots).map fun (k, n) => ⟨k, n⟩)
-  let hint := match near with
+  let hint := if !within.isEmpty then
+      s!"It has {many within.length "name"} in it, so it is a type or a package. Ask about these:" :: ((within.take 10).map fun (k, n) => s!"  {k}:{n}") ++
+        (if within.length > 10 then [s!"  … and {within.length - 10} more"] else []) ++
+        [s!"Who writes {lastPart asked} itself is no link here: git grep -nw {lastPart asked}"] else match near with
     | [] => if line then ["A line is no name. Ask about a function or a type that is there."] else
         ["A name is a folder, a type and a function, as in `server/app.Server.Get`, or the end of that. In TypeScript the file stands for the folder: `web/src/orders.Page.submit`."]
     | near => s!"Named alike:" :: (near.take 5).map (fun s => s!"  {s.point}:{s.name}") ++ if same.length > 5 then [s!"  … and {same.length - 5} more"] else []
