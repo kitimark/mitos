@@ -39,6 +39,39 @@ def Wired.find (w : Wired) (asked : String) : List State :=
   let exact := ok.filter (·.2 == (w.part asked).2)
   (if exact.isEmpty then ok else exact).map fun (p, n) => ⟨p, n⟩
 
+/-! ### A generic name and its parts
+
+A call through a generic interface leads to a name of its own for the arguments of the type, such as `It.At(of int)`. So that call is no link to `It.At`. A question
+about `It.At` is about each of these names too. -/
+
+/-- The generic name of which this one is a part: `It.At` for `It.At(of int)`. -/
+def genericOf (n : String) : Option String := match n.splitOn "(of " with
+  | whole :: _ :: _ => some whole
+  | _ => none
+
+#guard genericOf "a.It.At(of []int, string)" == some "a.It.At" && genericOf "a.It.At" == none
+
+/-- Whether `x` is a part of `s`. -/
+def isPart (s x : State) : Bool := x.point == s.point && genericOf x.name == some s.name
+
+/-- These things and all their parts. Each command that looks for who leads to a thing asks for these. -/
+def Wired.whole (w : Wired) (ss : List State) : List State :=
+  let given := Std.HashSet.ofList ss
+  ss ++ (w.spots.map fun (p, n) => (⟨p, n⟩ : State)).filter fun x => !given.contains x && (genericOf x.name).any fun n => given.contains ⟨x.point, n⟩
+
+/-- Where a walk from these things begins. Backward that is at the parts too. Forward the link `can-be` leads to them. -/
+def Wired.from_ (w : Wired) (back : Bool) (ss : List State) : List State := if back then w.whole ss else ss
+
+/-- The two ends of a question. The one that is led to has its parts, without those that are at the other end. A pattern at the other end stands for the others,
+so it has no part of this one. -/
+def Wired.ends (w : Wired) (A B : List State) (back : Bool) : List State × List State :=
+  let (used, users) := if back then (A, B) else (B, A)
+  let all := w.whole used
+  let others := users.filter (!all.contains ·)
+  let users := if others.isEmpty then users else others
+  let used := all.filter (!users.contains ·)
+  if back then (used, users) else (users, used)
+
 /-- The question, from either end. -/
 def Wired.query (w : Wired) (back : Bool) : Query := if back then Query.flip { wires := w.config.wires } else { wires := w.config.wires }
 

@@ -17,9 +17,9 @@ open Mitos
 def Seen.into (a : Seen) : Std.HashMap State Hop :=
   a.marks.fold (init := ∅) fun m t k => (k.parent.map fun (s, l) => (⟨s, l, t⟩ : Hop)).elim m (m.insert t)
 
-/-- Reached states without the start, nearest first. -/
+/-- Reached states without the start, nearest first. For who leads to a generic name, its parts are the start too. -/
 def Walked.reached (w : Walked) : List State :=
-  (w.answer.nearest.map (·.1)).filter fun s => s != w.start && w.within s.name
+  (w.answer.nearest.map (·.1)).filter fun s => s != w.start && !(w.back && isPart w.start s) && w.within s.name
 
 /-- The nearest of `shown` whose ways fit into `room` lines, at least one, and the others. -/
 private def nearest (ways : List (State × List State)) (room : Nat) : List State × List State := Id.run do
