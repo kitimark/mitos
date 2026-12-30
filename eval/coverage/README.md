@@ -16,6 +16,7 @@ lake --dir cli exe mitos-coverage project raft           # questions about a pro
 lake --dir cli exe mitos-coverage list --gaps            # what mitos cannot do, without running anything
 lake --dir cli exe mitos-coverage gaps                   # the same in numbers, and grouped by the reason
 lake --dir cli exe mitos-coverage forms                  # which forms the compilers know, and which of them have no case
+lake --dir cli exe mitos-coverage random go --seed 7     # 300 programs that nobody chose, and how many answers are wrong
 ```
 
 Without `--mitos` it is the first `mitos` on PATH. `lake exe` puts the one of this checkout there, if `lake --dir cli build mitos` has built it.
@@ -62,6 +63,18 @@ the checker of TypeScript, and [`List.lean`](forms/List.lean) lists the attribut
 shows what is new in it. It also looks if the case really has the form, wherever a program can see that. Nobody checks a reason after `none:` but a person.
 
 A row says that a case has the form, and not that it is the only thing the case tests. The attributes are not all of Lean: its 1,098 kinds of syntax are not here.
+
+## Programs that nobody chose
+
+A person who writes a case knows what `mitos` can do. `mitos-coverage random` puts programs together by chance from a list of steps, places and calls
+([`Random.lean`](../../cli/Coverage/Random.lean)). Each one is run, and what it prints decides what is true. In about a third of them `start` does not get to `target`. The same
+seed gives the same programs, so take a new one to measure and an old one to compare. Then the table shows for each step in how many wrong programs it was.
+
+```bash
+lake --dir cli exe mitos-coverage random ts --seed 5000 --keep /tmp/wrong     # each wrong or open one as a case, to copy into cases/
+```
+
+The list of steps comes from a person, so a rate is about these steps, and not about real code. It is no part of CI, because 300 programs take 1 to 3 minutes.
 
 ## When `mitos` changes
 

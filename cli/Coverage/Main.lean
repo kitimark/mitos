@@ -1,6 +1,7 @@
 module
 
 public import Coverage.Forms
+public import Coverage.Random
 
 public section
 
@@ -28,6 +29,9 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
       The same in numbers, as Markdown: how much is right for each language and question, and the gaps in groups by their cause.
   mitos-coverage forms [go|ts|lean]
       Ask the compilers of this machine which forms of code they know, and compare with forms/. Exits 1 if one of them has no row there.
+  mitos-coverage random <go|ts> [--seed <number>] [--count <number>] [--keep <folder>] [--mitos <program>]
+      Make programs that nobody chose, 300 of them if --count does not say another number, run each to see what is true, and ask mitos.
+      The same seed gives the same programs. --keep writes each program with a wrong or open answer to a folder, as a case.
 
 All take --cases <folder> for another folder than eval/coverage/ of this checkout.
 `run` and `project` exit 1 if a result got worse, if a case is bad, if something is stored that nobody asks any more, or on an error.
@@ -40,13 +44,24 @@ structure Options where
   gaps : Bool := false
   cases : Option String := none
   checkout : Option String := none
+  seed : Nat := 1
+  count : Nat := 300
+  keep : Option String := none
 
 private def options (o : Options) : List String → Except String Options
   | [] => pure o
   | "--gaps" :: as => options { o with gaps := true } as
   | a :: as => do
     if !a.startsWith "-" then return ← options { o with words := o.words ++ [a] } as
+    let number (v : String) : Except String Nat := match v.toNat? with
+      | some (n + 1) => pure (n + 1)
+      | _ => throw s!"{a} needs a number above 0, and not {v}"
+    if a == "--seed" || a == "--count" then
+      let v :: rest := as | throw s!"the value of {a} is missing"
+      let n ← number v
+      return ← options (if a == "--seed" then { o with seed := n } else { o with count := n }) rest
     let set : String → Options ← match a with
+      | "--keep" => pure fun v => { o with keep := some v }
       | "--mitos" => pure fun v => { o with mitos := v }
       | "--save" => pure fun v => { o with save := some v }
       | "--cases" => pure fun v => { o with cases := some v }
@@ -167,6 +182,20 @@ private def list (f : Folder) (gaps : Bool) : IO UInt32 := do
         IO.println s!"{pad 34 name} {pad 9 ((got.map (·.word)).getD "not run")} {" of ".intercalate (asked.splitOn "\t").reverse}"
   return 0
 
+private def random (o : Options) : IO UInt32 := do
+  let [language] := o.words | throw (.userError "say one language: go or ts")
+  let some v := Random.vocabularies.find? (·.language == language) | throw (.userError s!"no programs are made for {language}. There are {", ".intercalate (Random.vocabularies.map (·.language))}")
+  let began ← IO.monoMsNow
+  let (ran, bad) ← Random.tryAll (← o.program) v o.seed o.count
+  if let some dir := o.keep then
+    IO.FS.createDirAll (dir : FilePath)
+    for t in ran do
+      unless t.results.worst.right do IO.FS.writeFile ((dir : FilePath) / s!"{(t.name.splitOn "/").getLastD ""}.txt") t.text
+  IO.println (Random.report language ran)
+  for b in bad do IO.println s!"BAD PROGRAM: {b}"
+  IO.println s!"{Cli.many ran.length "program"}, seeds {o.seed} to {o.seed + o.count - 1}, in {((← IO.monoMsNow) - began) / 1000} s."
+  return if bad.isEmpty then 0 else 1
+
 end Coverage
 
 open Coverage in
@@ -181,6 +210,7 @@ public def main (args : List String) : IO UInt32 := do
     match args with
     | "run" :: as => let o ← IO.ofExcept (options {} as); run (← folder o) o
     | "project" :: as => let o ← IO.ofExcept (options {} as); project (← folder o) o
+    | "random" :: as => random (← IO.ofExcept (options {} as))
     | "list" :: as => let o ← IO.ofExcept (options {} as); list (← folder o) o.gaps
     | "gaps" :: as => let f ← folder (← IO.ofExcept (options {} as)); IO.print ((← f.gaps) ++ (← f.formsText)); return 0
     | "forms" :: as =>

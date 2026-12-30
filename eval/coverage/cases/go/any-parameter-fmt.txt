@@ -1,0 +1,18 @@
+== a.go
+package main
+
+import "fmt"
+
+type P struct{}
+
+func (P) String() string { target(); return "" }
+
+func start(x any) { fmt.Println(x) }
+
+func target() { println("HIT") }
+
+func main() { start(P{}) }
+== case
+form: a function gets an any and prints it
+true: yes
+cause: go-any-parameter
