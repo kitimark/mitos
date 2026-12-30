@@ -126,9 +126,34 @@ export class Code {
     if (ts.isJsxOpeningLikeElement(node) || ts.isJsxOpeningFragment(node)) this.factory(node, from);
     else if (node.kind === ts.SyntaxKind.ThisKeyword) this.p.capturedThis(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
+    if (ts.isClassLike(node) && !only) this.metadata(node, from);
     this.implicit.read(node, from);
     if (!only) this.flow.read(node, from);
     ts.forEachChild(node, (c) => this.walk(c, only));
+  }
+
+  /** `@Injectable() class App { constructor(s: Service) {} }`: with `emitDecoratorMetadata`, and for Angular, the compiler writes `Service` into the
+   * JavaScript, and a container makes one. */
+  private metadata(c: ts.ClassLikeDeclaration, from: Owner): void {
+    const decorators = (n: ts.Node): readonly ts.Decorator[] => (ts.canHaveDecorators(n) ? ts.getDecorators(n) ?? [] : []);
+    const isWritten = (n: ts.Node): boolean => decorators(n).some((d) => {
+      const f = ts.isCallExpression(d.expression) ? d.expression.expression : d.expression;
+      return this.p.options.emitDecoratorMetadata || this.p.named(bare(f))?.declarations?.some((x) => this.p.names.module(x.getSourceFile()) === "@angular/core");
+    });
+    const name = (t: ts.Node | undefined): void => {
+      if (!t) return;
+      if (ts.isParenthesizedTypeNode(t) || ts.isUnionTypeNode(t)) return ts.forEachChild(t, name);
+      if (!ts.isTypeReferenceNode(t)) return;
+      const id = ts.isQualifiedName(t.typeName) ? t.typeName.right : t.typeName;
+      for (const d of this.p.code(this.p.meaning(id).symbol)) if (ts.isClassLike(d)) this.p.use(from, d, t);
+    };
+    const parameters = (f: ts.SignatureDeclaration): void => f.parameters.forEach((p) => name(p.type));
+    for (const m of c.members) {
+      if (ts.isConstructorDeclaration(m)) { if (isWritten(c) || m.parameters.some(isWritten)) parameters(m); continue; }
+      if (!(isWritten(m) || (ts.isMethodDeclaration(m) && m.parameters.some(isWritten)))) continue;
+      if (ts.isPropertyDeclaration(m)) name(m.type);
+      else if (ts.isMethodDeclaration(m) || ts.isAccessor(m)) { parameters(m); name(m.type); }
+    }
   }
 
   /** `<View />` calls what makes elements, such as `React.createElement` or `jsx`. That matters if it is code of the repository. */

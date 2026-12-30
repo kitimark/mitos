@@ -140,6 +140,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   for `then` where a value is waited for, also after `return` in an `async` function, for `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, for the symbols that a
   text or a list asks for, such as `[Symbol.replace]`, and for `React.createElement` or `jsx` behind `<View />` if the repository has it. Only such members of the
   repository count. Where nothing is known of the value, it is a hole to them.
+- **A type that ends up in the JavaScript:** with `emitDecoratorMetadata`, and for Angular, a decorated class uses the classes that the types of its constructor name.
 - **A getter behind a plain member:** with `interface I { size: number }` and `class S implements I { get size() {} }`, who reads `x.size` of an `I` leads to `I.size`, and
   that to `S.size`. So do `{ ...x }`, `const { size } = x`, `JSON.stringify(x)`, `Object.values(x)`, a proxy and `Object.defineProperty(x, "size", { get })`. Such a member has a
   name only if a getter, a setter or a proxy can stand there.
