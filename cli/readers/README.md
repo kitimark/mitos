@@ -137,6 +137,9 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
   uses `run` as a value. In any other case `run` stands for its parameter. `run` also `takes` a function without a name in it, since `run` has the
   same links itself, but for what its callers hand over.
+- **What Go runs before `main`:** `main` `takes` the start of each package that its program imports, `app.init`. That is each function with this name, and it
+  `uses` each variable of the package that is made with a call of code of the repository. So a question that starts at a `main` has what an `init` sets up, such as the commands
+  of a program, and one about another function has not.
 - **`sends` and `serves`** both point at the operation, so that neither side has to know the other. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.
 
@@ -160,7 +163,7 @@ it. Today these are:
 
 - **Go:** when a library calls what it was given, such as a handler. A library that looks for an interface of another library. What the
   library of protobuf does with a message. A method that is called by a name through `reflect`, a function that
-  `reflect.Value.Set` puts into a variable or a field, tests, and code for another system. What Go runs before `main`: an `init` and the variables of each package ([#1862](https://github.com/kitimark/mitos/issues/1862)).
+  `reflect.Value.Set` puts into a variable or a field, tests, and code for another system.
 - **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
