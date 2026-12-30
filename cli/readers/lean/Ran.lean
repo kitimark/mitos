@@ -80,16 +80,79 @@ structure Running where
   computes : Std.HashSet Name := {}
   /-- Those that look a declaration up by a name that they get. -/
   looks : Std.HashSet Name := {}
+  /-- Those that look through all declarations. -/
+  searches : Std.HashSet Name := {}
   /-- Those that read what the project keeps in an extension of its own. -/
   recalls : Std.HashSet Name := {}
 
-/-- What Lean has to get to a declaration by its name. -/
-def lookups : List String := ["getConstInfo", "getConstVal", "getAsyncConstInfo", "getUnfoldEqnFor?", "getEqnsFor?", "evalConst", "evalConstCheck", "evalDecl", "evalExpr", "find?", "findAsync?",
-  "findConstVal?", "contains", "mkConstWithFreshMVarLevels", "mkConstWithLevelParams", "realizeGlobalConst", "realizeGlobalConstNoOverload", "resolveGlobalConst", "resolveGlobalConstNoOverload",
-  "realizeGlobalConstNoOverloadCore", "resolveGlobalConstNoOverloadCore", "realizeGlobalConstNoOverloadWithInfo", "realizeGlobalConstWithInfos"]
+/-- The functions of Lean that take a name and get to its declaration, each with the places of its names, taken from the Lean that builds the reader: those whose
+type says so, `evalConst`, and what takes a name and calls one of them. -/
+elab "lookupsOfLean" : term => do
+  let env ← getEnv
+  let declarations := [``ConstantInfo, ``ConstantVal, ``AsyncConstantInfo, ``DefinitionVal, ``InductiveVal, ``ConstructorVal]
+  let mut users : Std.HashMap Name (List Name) := {}
+  let mut named : Std.HashMap Name (List Nat) := {}
+  let mut todo := [``Environment.evalConst]
+  for (n, c) in env.constants.fold (init := []) fun out n c => if (`Lean).isPrefixOf n || (`_private.Lean).isPrefixOf n then (n, c) :: out else out do
+    if c matches .thmInfo _ | .ctorInfo _ then continue
+    let mut (t, i, at_) := (c.type, 0, [])
+    while t.isForall do
+      if t.bindingDomain!.isConstOf ``Name then at_ := i :: at_
+      (t, i) := (t.bindingBody!, i + 1)
+    if at_.isEmpty then continue
+    named := named.insert n at_
+    if declarations.any t.getUsedConstants.contains then todo := n :: todo
+    if let some v := c.value? (allowOpaque := true) then for u in v.getUsedConstants do users := users.insert u (n :: users.getD u [])
+  let mut found : NameSet := {}
+  while !todo.isEmpty do
+    let n :: rest := todo | break
+    todo := rest
+    unless found.contains n do
+      found := found.insert n
+      todo := users.getD n [] ++ todo
+  return mkStrLit ("\n".intercalate (found.toList.map fun n => s!"{n} {" ".intercalate ((named.getD n []).map toString)}"))
 
-def isLookup (n : Name) : Bool :=
-  lookups.contains ((n.components.getLast?.map toString).getD "") && [`Lean, `Lean.Meta, `Lean.Environment, `Lean.Elab, `Lean.Core, `Lean.Elab.Term, `Lean.Elab.Command].contains n.getPrefix
+def lookupsOfLeanText : String := lookupsOfLean
+
+/-- By the name as a text. -/
+def lookups : Std.HashMap String (List Nat) := .ofList ((lookupsOfLeanText.splitOn "\n").map fun l =>
+  let words := l.splitOn " "
+  (words.headD "", words.tail.filterMap (·.toNat?)))
+
+#guard ["Lean.getConstInfo", "Lean.Environment.find?", "Lean.evalConst", "Lean.Meta.getUnfoldEqnFor?"].all lookups.contains && !lookups.contains "Lean.Meta.inferType" &&
+  !lookups.contains "Lean.Elab.Term.elabTerm" && lookups["Lean.Environment.find?"]? == some [1]
+
+/-- The names that a value looks up: those that it writes out, and whether there is one that it gets from elsewhere. -/
+def looksUp (value : Expr) : List Name × Bool := Id.run do
+  unless value.getUsedConstants.any fun n => lookups.contains (toString n) do return ([], false)
+  let mut seen : Std.HashSet Expr := {}
+  let mut todo := [value]
+  let mut out := []
+  let mut other := false
+  while !todo.isEmpty do
+    let e :: rest := todo | break
+    todo := rest
+    if seen.contains e then continue
+    seen := seen.insert e
+    match e with
+    | .app .. | .const .. =>
+      let args := e.getAppArgs
+      if let some at_ := e.getAppFn.constName?.bind fun n => lookups[toString n]? then
+        for i in at_ do match args[i]?.bind (·.cleanupAnnotations.name?) with
+          | some n => out := n :: out
+          | none => other := true
+      todo := args.toList ++ (if e.isApp && !e.getAppFn.isConst then [e.getAppFn] else []) ++ todo
+    | .lam _ t b _ | .forallE _ t b _ => todo := t :: b :: todo
+    | .letE _ t v b _ => todo := t :: v :: b :: todo
+    | .mdata _ b | .proj _ _ b => todo := b :: todo
+    | _ => pure ()
+  return (out, other)
+
+#guard let look (n : Expr) := looksUp (.lam `n (mkConst ``Name) (mkApp2 (mkConst ``Environment.find?) (mkConst `env) n) .default); look (toExpr `f) == ([`f], false) && look (.bvar 0) == ([], true)
+
+/-- What gives all declarations, and what of Lean looks through them for its caller. -/
+def goesThrough (n : Name) : Bool := [``Environment.constants, ``EnvironmentHeader.moduleData].contains n ||
+  [`Lean.LibrarySuggestions, `Lean.Meta.LibrarySearch, `Lean.Meta.LazyDiscrTree, `Lean.Linter.EnvLinter].any (·.isPrefixOf n)
 
 def isExtension (type : Expr) : Bool := type.getAppFn.constName?.any fun n => let s := (n.components.getLast?.map toString).getD ""; ["Extension", "Attribute", "Ext"].any fun e => s.endsWith e
 
@@ -98,6 +161,7 @@ def Project.running (p : Project) (runners : Array Runner) : Running := Id.run d
   let mut computes : Std.HashSet Name := {}
   let mut uses : Std.HashMap Name (List Name) := {}
   let mut looks : Std.HashSet Name := {}
+  let mut searches : Std.HashSet Name := {}
   let mut extensions : Std.HashSet Name := {}
   let all := Std.HashSet.ofList (runners.toList.map (·.name))
   for (r, i) in p.reads.zipIdx do
@@ -110,9 +174,13 @@ def Project.running (p : Project) (runners : Array Runner) : Running := Id.run d
       let n := p.known.owner c.name
       if isExtension c.type then extensions := extensions.insert n
       if c matches .thmInfo _ then continue
-      let ds := (((c.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]).toList
-      if ds.any isLookup then looks := looks.insert n
-      let ds := ((ds.filter p.own.contains).map p.known.owner).filter (· != n)
+      let some value := c.value? (allowOpaque := true) | continue
+      let ds := value.getUsedConstants.toList
+      if ds.any goesThrough then searches := searches.insert n
+      let (names, other) := looksUp value
+      if other then looks := looks.insert n
+      -- A name that is written out counts as what the elaborator computes with.
+      let ds := (((ds ++ names).filter p.own.contains).map p.known.owner).filter (· != n)
       unless ds.isEmpty do
         uses := uses.insert n (ds ++ uses.getD n [])
         if all.contains n then computes := computes.insert n
@@ -132,6 +200,7 @@ def Project.running (p : Project) (runners : Array Runner) : Running := Id.run d
   for n in all do
     out := { out with runs := out.runs.insert n (reach (next.getD · []) n).toList }
     let inside := reach (uses.getD · []) n
+    if inside.any searches.contains then out := { out with searches := out.searches.insert n }
     if inside.any looks.contains then out := { out with looks := out.looks.insert n }
     if inside.any extensions.contains then out := { out with recalls := out.recalls.insert n }
   return out
@@ -139,7 +208,7 @@ def Project.running (p : Project) (runners : Array Runner) : Running := Id.run d
 /-- An elaborator of the project ran in a declaration, and Lean does not say with what: what it computes with, what the declaration writes if it looks
 something up by a name, and what a command of the project can have kept if it reads an extension of the project. -/
 def Project.sayRan (p : Project) (a : Registered.Acts) (runners : Array Runner) (running : Running) (u : File) : IO Unit := do
-  let isOne (n : Name) : Bool := running.computes.contains n || running.looks.contains n || running.recalls.contains n
+  let isOne (n : Name) : Bool := running.computes.contains n || running.looks.contains n || running.searches.contains n || running.recalls.contains n
   let used := p.usedIn u
   let can := runners.filter fun r => ((running.runs.getD r.name []).any isOne) && (p.homes.getD r.name #[]).any u.below.contains &&
     -- The syntax can be one of a library.
@@ -147,6 +216,7 @@ def Project.sayRan (p : Project) (a : Registered.Acts) (runners : Array Runner) 
   if can.isEmpty then return
   let code := (u.r.code.splitOn "\n").toArray
   let said ← IO.mkRef ∅
+  let near ← IO.mkRef false
   let here (n : Name) : Bool := (p.homes.getD n #[]).any u.below.contains
   let hole (d : Name) (g why : String) : IO Unit := do
     for rel in ["states", "computes", "proves"] do say [("rel", rel), ("from", p.shown u d), ("among", g), ("hole", s!"{p.shown u d} can run an elaborator or a macro of the project, and Lean does not say {why}")]
@@ -164,6 +234,12 @@ def Project.sayRan (p : Project) (a : Registered.Acts) (runners : Array Runner) 
       let names := (words.toList.flatMap fun w => p.byLast.getD w []).filter fun n => n != d && here n
       unless names.isEmpty do
         hole d (← sayOnce said s!"written in {p.shown u d}" (names.map (p.shown u))) "which name that looked up"
+    if ran.any running.searches.contains then
+      let g := s!"in reach of {u.r.path}"
+      unless ← near.get do
+        near.set true
+        say [("group", g), ("in", .arr (u.below.toList.filterMap fun i => (p.reads[i]?).map fun r => (r.path : Json)).toArray)]
+      hole d g "which declarations that looked through"
     if ran.any running.recalls.contains then
       hole d (← sayOnce said s!"registered for {u.r.path}" ((a.always.filter here).map (p.shown u))) "what that found in an extension"
 
