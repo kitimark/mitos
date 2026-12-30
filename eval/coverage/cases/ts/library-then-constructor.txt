@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+let on = false
+class P<T> extends Promise<T> { constructor(f: (a: (x: T | PromiseLike<T>) => void, b: (e: unknown) => void) => void) { super(f); if (on) target() } }
+function start(x: Promise<number>) { on = true; return x.then((y) => y) }
+void start(new P<number>((a) => a(1)))
+== case
+form: `then` makes a promise with the class of the promise
+true: yes
+compile: yes

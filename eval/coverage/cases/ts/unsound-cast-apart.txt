@@ -1,0 +1,12 @@
+== a.ts
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Song { speak(loud: boolean) { if (loud) target() } }
+function target() { console.log("HIT") }
+const x: Animal = new Dog()
+function start() { (x as Dog).speak() }
+start()
+new Song()
+== case
+form: a cast, and a method with this name that the value cannot have
+true: no

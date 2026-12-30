@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class Few { size = 1; has() { return true } *keys() { target(); yield 1 } }
+function start(x: Few) { return new Set([1]).union(x) }
+start(new Few())
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "esnext", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: `union` runs the methods of what it gets
+true: yes
+compile: yes

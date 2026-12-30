@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { toString() { target(); return "" } }
+function start(x: S[]) { x.sort() }
+start([new S(), new S()])
+== case
+form: `sort` makes a text of each value
+true: yes
+compile: yes

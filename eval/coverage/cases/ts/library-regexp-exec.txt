@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class R extends RegExp { override exec(s: string) { target(); return super.exec(s) } }
+function start(r: RegExp) { return r.test("a") }
+start(new R("a"))
+== case
+form: `test` runs the `exec` of the class
+true: yes
+compile: yes
