@@ -1,6 +1,8 @@
 module
 
 public import CliTest.Kit
+-- The proof about what this suite tries out. Nothing else builds it.
+import Cli.Proofs.MayUse
 
 public section
 
@@ -30,6 +32,14 @@ private def using_ (p : Project) (args : List String := []) : CheckM (Option (Li
   if (← key j "uses_not_known_because") != .null then return none
   let all ← (← items j "checks").mapM fun c => return (← texts c "uses") ++ (← texts c "may_use")
   return some (all.flatten.eraseDups.map fun f => (f.splitOn "/").getLast!).mergeSort
+
+/-- A coercion in a file of its own. Who takes it names only its types, and Lean leaves no trace of it. -/
+private def coercion : List (String × String) := [
+  (".gitignore", ".lake/\nlake-manifest.json\n"),
+  ("mitos.toml", String.join (["Take", "Far"].map fun m => s!"[[check]]\nrun = \"lake build A.{m}\"\nwhen = \"every pull request\"\n")),
+  ("lakefile.toml", "name = \"a\"\ndefaultTargets = [\"A\"]\n[[lean_lib]]\nname = \"A\"\nglobs = [\"A.+\"]\n"),
+  ("A/Mid.lean", "structure Mid where\n  mid : Nat\n"), ("A/Coe.lean", "import A.Mid\ninstance natMid : Coe Nat Mid := ⟨Mid.mk⟩\n"),
+  ("A/Take.lean", "import A.Coe\ndef take (n : Nat) : Mid := n\n"), ("A/Far.lean", "import A.Coe\ndef far : Nat := 1\n")]
 
 def uses : Suite where
   name := "Uses"
@@ -78,6 +88,12 @@ def uses : Suite where
     p.case "a file that was edited may use it" do
       p.edit base "Nat := 7" "Nat := 8"; p.append "pkg/Toy/Far.lean" "\ndef now : Nat := alone\n"
       expectEq "uses" (← using_ p [base]) (some ["Far.lean"])
+    let q ← c.project "coercion" (("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")) :: coercion)
+    discard <| must q.dir "lake" #["build"]
+    q.case "a use without a trace, which the reader knows only as a group" do
+      q.edit "A/Coe.lean" "⟨Mid.mk⟩" "⟨fun n => ⟨n + 0⟩⟩"
+      let j ← q.answer 0 ["checks"]
+      expectEq "may use it" (← (← items j "checks").mapM (texts · "may_use")).flatten ["A/Take.lean"]
     p.case "a changed file that is not built" do
       p.write "pkg/Toy/New.lean" "import Toy.Base\n"; p.write "pkg/Toy/Newer.lean" "import Toy.New\n"
       p.edit base "Nat := 7" "Nat := 8"

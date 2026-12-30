@@ -138,6 +138,19 @@ def usersOf (links : List Link) (changed : List String) : Std.HashSet String × 
     now := next
   return (seen, found)
 
+private def groupOf : Region → Option String | .group g => some g | _ => none
+
+/-- The files in which something may use one of the `seen` names, by the holes that say to what they can lead. `places` has the file of each name, and
+what has none is a file itself. A hole that can lead to everything says nothing of these names. -/
+def mayUse (inside : Groups) (places : Std.HashMap String String) (seen : Std.HashSet String) (holes : List Hole) : List String :=
+  -- Many holes lead to one group.
+  let groups := Std.HashSet.ofList (holes.filterMap (groupOf ·.dst))
+  let hit := Std.HashSet.ofList (groups.toList.filter fun g => seen.toList.any (inside g))
+  (holes.filter fun h => match h.dst with | .any => false | .name d => seen.contains d | .group g => hit.contains g).flatMap fun h =>
+    match h.src with
+    | .name n => [places.getD n n]
+    | r => (places.toList.filter fun (n, _) => r.has inside n).map (·.2)
+
 /-- Ask the compiled files who uses what changed. -/
 def usesOf (root base : String) (changed : List String) : IO Uses := do
   let changed := changed.filter (·.endsWith ".lean")
@@ -156,21 +169,14 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
     -- Who imports a file that is not built is not built either, so the reader has a hole for it.
     if let some spans := byFile[f]? then names := (← changedIn root base spans f).getD (spans.map (·.name)) ++ names
   let (seen, found) := usersOf read.links (unique names)
-  let mut unsure : Std.HashSet String := {}
   let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
+  let mut unsure := Std.HashSet.ofList (mayUse read.inside places seen read.holes)
   -- A changed file that is not built has names that nobody knows.
   let known := changed.all byFile.contains
   for h in read.holes do
-    let src := h.src.name?.getD ""
-    match h.dst.name?, places[src]? with
-    -- A use of one name that leaves no trace. A group can stand for those that may use it.
-    | some d, f => if seen.contains d then
-        unsure := if src != "" then unsure.insert (f.getD src) else places.fold (fun s n f => if h.src.has read.inside n then s.insert f else s) unsure
-    -- A file built before a change above it still has its own uses, because its own text is the same.
-    | _, none =>
-      let near := !known || h.dst == .any || seen.any (h.dst.has read.inside)
-      if near && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
-    | _, _ => pure ()
+    if let some src := h.src.name? then
+      -- A file built before a change above it still has its own uses, because its own text is the same.
+      if (!known || h.dst == .any) && !places.contains src && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
   let first := (found.toList.filter (!changed.contains ·.2.2.path)).take 4
   let code ← codeOf root read.spans (first.map (·.2.2.path))
   return { using_ := .ofList (found.toList.map (·.2.2.path)), unsure, first := first.map fun (d, s, p) => code.use d s p "  " }
