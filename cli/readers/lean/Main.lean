@@ -2,6 +2,7 @@ import Copies
 import Unfolded
 import Ran
 import Quiet
+import Settings
 import Runs
 
 /-!
@@ -45,6 +46,7 @@ def main (args : List String) : IO Unit := do
   let running := p.running runners
   let files := p.ordered.map fun (r, i) => let u := p.file r i; (u, p.usages u)
   p.sayRuns (args.headD ".") (files.map (·.1))
+  let settings := p.settings
   let silents := p.silents files
   for (u, w) in files do
     let (r, i) := (u.r, u.i)
@@ -59,7 +61,8 @@ def main (args : List String) : IO Unit := do
       for n in p.untold u w (wordsIn r.text checksOnly) do
         say [("rel", "names"), ("from", r.path), ("to", p.shown u n), ("hole", s!"{r.path} has the word {(n.components.getLast?.map toString).getD ""} in an example or a command, and Lean does not say what it is")]
     p.sayUnfolded acts unfolds u w
-    p.sayRan runners running u
+    p.saySettings settings u w
+    p.sayRan acts runners running u
     let seen ← p.sayLinks u w
     p.sayWritten parsers runners running u seen
     p.sayCopies u w seen
