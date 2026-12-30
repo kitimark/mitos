@@ -378,8 +378,9 @@ export function b() {}
 export function byInterface(i: I) { i.m(b); }\n")]
       openFor (← q.answer 3 ["ask", "v.run"]) "v.ts:1 has the parameter f, and nobody knows all that its function gets"
       reaches (← q.answer 3 ["ask", "v.one"]) "code:v.a"
-      openFor (← q.answer 3 ["ask", "C.m"]) "v.ts:6 has the parameter f, and nobody knows all that its function gets"
-      reaches (← q.answer 3 ["ask", "v.byInterface"]) "code:v.b"
+      -- What the interface gets, the code behind it gets.
+      reaches (← q.answer 0 ["ask", "C.m"]) "code:v.b"
+      reaches (← q.answer 0 ["ask", "v.byInterface"]) "code:v.b"
     p.case "a method that replaces the one of its base class" do
       let q ← c.project "override" [("mitos.toml", "use = [\"grpc\"]\n"),
         ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),

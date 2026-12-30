@@ -260,9 +260,10 @@ export class Names {
     if (ts.isInterfaceDeclaration(p)) return ts.isTypeElement(n);
     if (ts.isTypeLiteralNode(p)) return ts.isTypeElement(n) && (ts.isTypeAliasDeclaration(p.parent) || this.holds(n));
     if (!ts.isObjectLiteralExpression(p)) return false;
-    if (!(ts.isMethodDeclaration(n) || ts.isAccessor(n) || ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && ((ts.isPropertyAssignment(n) && holdsFunction(n.initializer)) || this.holds(n))))) return false;
     const v = whole(p).parent;
-    return (ts.isVariableDeclaration(v) || ts.isExportAssignment(v) || isAssignment(v)) && this.hasOwn(v);
+    if (!((ts.isVariableDeclaration(v) || ts.isExportAssignment(v) || isAssignment(v)) && this.hasOwn(v))) return false;
+    // The type is asked for last, since that takes the longest.
+    return ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyAssignment(n) && holdsFunction(n.initializer)) || ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && this.holds(n));
   }
 
   /** The version of the package that a file outside of the repository is from. */

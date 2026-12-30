@@ -222,8 +222,11 @@ names. If a file changes while a reader runs, its output is not kept. A reader c
 not read, and never with half of an output.
 
 **The one for TypeScript and JavaScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
-installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. It is version 6 because
-TypeScript 7 has no type checker that a program can ask. So the version of the project does not matter. Each `tsconfig.json` is a unit,
+installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. The version of the
+project does not matter. It is version 6 because version 7 is not faster here. Since 7.1 a program can ask its type checker, and that gives the same links. But the checker is a process
+of its own, and each of the million questions about Renovate goes there as a message: with all answers kept and the questions of a file asked at once, the same reader took 162 s
+and 6.6 GB, and 136 s and 5.6 GB with 6.0.3 (one run each, December 2026). Six forms of old JavaScript would also lose the function that a call means. The reader may use three quarters of the memory
+of the machine, unless `NODE_OPTIONS` says a size: Node alone stops at 2 to 4 GB, and all of Renovate needs more than 4. Each `tsconfig.json` is a unit,
 with those that it refers to. TypeScript that none of them has is read too, with common settings. The operation of a call is in the
 comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. So a wrapper around `createClient`,
 a client that is taken apart, and one behind an interface are followed.
