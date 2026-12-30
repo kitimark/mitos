@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("HIT") }
+Error.prepareStackTrace = () => { target(); return "" }
+function start() { return new Error("a").stack }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"]}}
+== node_modules/@types/node/package.json
+{"name": "@types/node", "version": "22.0.0", "types": "index.d.ts"}
+== node_modules/@types/node/index.d.ts
+interface ErrorConstructor { prepareStackTrace?: ((e: Error, at: unknown[]) => any) | undefined }
+== case
+form: to read the stack of an error runs what formats it
+true: yes
+compile: yes
+cause: ts-stored

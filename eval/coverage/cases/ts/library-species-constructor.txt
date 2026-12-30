@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class L extends Array<number> { constructor(n: number) { super(n); target() } }
+function start(x: number[]) { return x.map((y) => y) }
+start(L.prototype.constructor === L ? new L(1) : [])
+== case
+form: `map` of a list makes one with the class of the list
+true: yes
+compile: yes

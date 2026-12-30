@@ -1,0 +1,19 @@
+== a.ts
+import { inspect } from "node:util"
+function target() { console.log("HIT") }
+class S { [inspect.custom]() { target(); return "" } }
+function start(x: S) { console.log(x) }
+start(new S())
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"]}}
+== node_modules/@types/node/package.json
+{"name": "@types/node", "version": "22.0.0", "types": "index.d.ts"}
+== node_modules/@types/node/index.d.ts
+declare module "node:util" {
+  export function inspect(x: any): string
+  export namespace inspect { const custom: unique symbol }
+}
+== case
+form: `console.log` runs a method for `util.inspect`
+true: yes
+compile: yes
