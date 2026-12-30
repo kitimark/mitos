@@ -1,5 +1,4 @@
 # cli-0fed3184a2b1
-# case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
 go-grpc/client-interceptor-stops	too-wide	too-wide
 go-grpc/server-interceptor	reached	reached
@@ -16,17 +15,18 @@ go-uses/embedded	reached	reached
 go-uses/embedded-hides	reached	reached
 go-uses/embedded-hides-apart	apart	apart
 go-uses/field	reached	reached
-go-uses/function-returned	missed	missed
+go-uses/function-returned	missed	reached
 go-uses/function-value	reached	reached
-go-uses/functions-in-map	missed	missed
+go-uses/functions-in-map	missed	reached
 go-uses/generic	reached	reached
 go-uses/generic-not-used	reached	reached
-go-uses/generic-other-signature-apart	apart	too-wide
+go-uses/generic-other-instance-apart	apart	too-wide
+go-uses/generic-other-signature-apart	apart	apart
 go-uses/helper-apart	apart	apart
 go-uses/implementation	reached	reached
 go-uses/interface	reached	reached
 go-uses/interface-in-other-file-apart	apart	apart
-go-uses/interface-not-called	missed	missed
+go-uses/interface-not-called	missed	reached
 go-uses/method	reached	reached
 go-uses/method-expression	reached	reached
 go-uses/other-type-apart	apart	apart
@@ -107,7 +107,8 @@ go/expressions	reached	reached
 go/field	reached	reached
 go/field-tag-method	open	open
 go/finalizer	reached	reached
-go/flag-value	missed	missed
+go/flag-func	reached	reached
+go/flag-value	reached	reached
 go/fmt-string	reached	reached
 go/function-value	reached	reached
 go/generated-protoc-other	reached	reached
@@ -132,11 +133,12 @@ go/generic-method-value	reached	reached
 go/generic-pointer-constraint	reached	reached
 go/generic-to-any	reached	reached
 go/generic-two-parameters	reached	reached
-go/global-library-variable	missed	missed
+go/global-library-variable	reached	reached
 go/go-method	reached	reached
 go/gob-global	reached	reached
 go/goroutine	reached	reached
 go/helper-apart	apart	apart
+go/http-client-transport	reached	reached
 go/http-handler	reached	reached
 go/http-middleware-apart	too-wide	too-wide
 go/import-slash	reached	reached
@@ -150,7 +152,7 @@ go/interface-other-type	too-wide	too-wide
 go/io-copy-concrete	reached	reached
 go/iter-pull	reached	reached
 go/iterator	reached	reached
-go/iterator-apart	too-wide	too-wide
+go/iterator-apart	apart	apart
 go/json-field-any	reached	reached
 go/json-generic-decode	reached	reached
 go/json-map-key	reached	reached
@@ -182,7 +184,9 @@ go/method-value	reached	reached
 go/method-value-interface	reached	reached
 go/name-embedded-hidden	apart	apart
 go/name-embedded-hidden-interface	too-wide	too-wide
-go/name-generic-other-instance	too-wide	too-wide
+go/name-generic-embedded-instance	reached	reached
+go/name-generic-other-instance	apart	apart
+go/name-generic-other-shape-apart	apart	apart
 go/named-result	reached	reached
 go/named-result-defer	reached	reached
 go/net-rpc	reached	reached
@@ -223,14 +227,16 @@ go/reflect-type-in-map	reached	reached
 go/reflect-value-interface	reached	reached
 go/return-any	reached	reached
 go/return-tuple-any	reached	reached
-go/second-helper-apart	too-wide	too-wide
+go/second-helper-apart	apart	apart
 go/select-function	reached	reached
 go/send-any	reached	reached
 go/slice-append	reached	reached
-go/slog-default	missed	missed
+go/slog-default	reached	reached
+go/slog-logger-field	reached	reached
+go/slog-not-default-apart	apart	apart
 go/sort-interface	reached	reached
 go/sort-reverse	reached	reached
-go/sql-driver-init	missed	missed
+go/sql-driver-init	reached	reached
 go/statements	reached	reached
 go/static-false-apart	too-wide	too-wide
 go/stored-generic-container-apart	too-wide	too-wide
@@ -322,8 +328,7 @@ lean/include-str-apart	apart	apart
 lean/inherit-doc	reached	reached
 lean/initialize-before-main	reached	reached
 lean/initialize-before-main-import	reached	reached
-lean/initialize-main	missed	missed
-lean/initialize-main-import	missed	missed
+lean/initialize-not-main-apart	apart	apart
 lean/initialize-ref	reached	reached
 lean/initialize-sets-ref	reached	reached
 lean/initialize-value	reached	reached
