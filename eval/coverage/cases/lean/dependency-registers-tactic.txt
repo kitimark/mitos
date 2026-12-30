@@ -1,0 +1,45 @@
+== A/S.lean
+import Lean
+import D
+def target : Nat := 7
+def other : Nat := 5
+== A/G.lean
+import A.S
+@[mine] def mid : Nat := target
+== A.lean
+import A.G
+theorem start : kd = 5 := by god
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+[[lean_lib]]
+name = "A"
+globs = ["A.*"]
+[[require]]
+name = "d"
+path = ".lake/packages/dep"
+== .lake/packages/dep/lakefile.toml
+name = "d"
+[[lean_lib]]
+name = "D"
+== .lake/packages/dep/D.lean
+import Lean
+open Lean Meta Elab Tactic
+initialize mineExt : SimplePersistentEnvExtension Name (Array Name) ←
+  registerSimplePersistentEnvExtension { addEntryFn := Array.push, addImportedFn := fun as => as.flatMap id }
+initialize registerBuiltinAttribute { name := `mine, descr := "x", add := fun n _ _ => modifyEnv (mineExt.addEntry · n) }
+def runAll : MetaM Nat := do
+  let mut s := 0
+  for n in mineExt.getState (← getEnv) do s := s + (← unsafe evalConst Nat n)
+  return s
+@[irreducible] def kd : Nat := 5
+theorem kd5 : kd = 5 := by unfold kd; rfl
+elab "god" : tactic => do if (← runAll) == 7 then evalTactic (← `(tactic| exact kd5))
+simproc_decl sd (kd) := fun _ => do return .done { expr := mkNatLit ((← runAll) - 2) }
+== .lake/packages/dep/lean-toolchain
+leanprover/lean4:v4.37.1
+== case
+form: a tactic of a required package that runs what an attribute of this package registered, as `positivity` does
+true: yes
+truth: change
+note: nobody writes `mid` or `target` in the proof. With another number for `target`, `start` does not compile
