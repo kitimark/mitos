@@ -49,11 +49,11 @@ def Project.parsers (p : Project) : Std.HashMap Name (List String) := Id.run do
 
 /-- The elaborators and the macros of the project. -/
 def Project.runners (p : Project) (parsers : Std.HashMap Name (List String)) : Array Runner := Id.run do
+  -- An attribute of the project has the name of its declaration too.
+  let own := p.reads.toList.flatMap fun r => (r.mod.constants.toList.filter (·.type.getAppFn.isConstOf ``KeyedDeclsAttribute)).map (·.name)
   let mut out := #[]
   for r in p.reads do
-    for e in scopedEntries Elab.Term.termElabAttribute.ext r.mod ++ scopedEntries Elab.Tactic.tacticElabAttribute.ext r.mod ++
-        scopedEntries Elab.Command.commandElabAttribute.ext r.mod ++ scopedEntries Elab.macroAttribute.ext r.mod do
-      out := out.push ⟨p.known.owner e.declName, e.key, parsers.getD e.key []⟩
+    for (key, d) in keyedEntries (keyed ++ own) r.mod do out := out.push ⟨p.known.owner d, key, parsers.getD key []⟩
   return out
 
 /-- Whether a text has all of the signs. A word has to be there as a word. -/

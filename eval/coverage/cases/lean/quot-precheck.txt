@@ -12,5 +12,4 @@ elab_rules : term | `(q! $_) => return mkNatLit 1
 form: a check of a quotation with two backticks
 true: yes
 truth: hand
-cause: lean-elaborator
 note: without target the file does not compile
