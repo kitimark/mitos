@@ -8,4 +8,5 @@ main()
 == case
 form: x[k]() with K extends keyof I
 true: yes
+cause: ts-computed-member
 note: IndexedAccessType. Only main has the value, and start only its type

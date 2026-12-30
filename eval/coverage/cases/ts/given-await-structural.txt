@@ -7,4 +7,5 @@ main()
 == case
 form: await of an object with then
 true: yes
+cause: ts-type-without-name
 note: checker.ts:43690. Only main has the value, and start only its type

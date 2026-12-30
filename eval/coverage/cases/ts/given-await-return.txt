@@ -7,4 +7,5 @@ main()
 == case
 form: an async function gives back what it got
 true: yes
+cause: ts-await
 note: checker.ts:39446. Only main has the value, and start only its type

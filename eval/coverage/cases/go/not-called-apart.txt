@@ -6,3 +6,4 @@ func main() { start() }
 == case
 form: a function that is only named
 true: no
+cause: go-named-not-called

@@ -35,3 +35,4 @@ func main() {
 == case
 form: an interceptor of the client that main sets
 true: yes
+cause: grpc-interceptors

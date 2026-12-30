@@ -8,4 +8,5 @@ main()
 form: constructor(readonly f) behind a type
 true: yes
 compile: yes
+cause: ts-type-without-name
 note: Parameter with a modifier. Only main has the value, and start only its type

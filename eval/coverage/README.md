@@ -14,6 +14,7 @@ lake --dir cli exe mitos-coverage run --mitos <program>  # another version of mi
 lake --dir cli exe mitos-coverage run --save <version>   # all cases, and write the results to today.tsv
 lake --dir cli exe mitos-coverage project raft           # questions about a project of somebody else
 lake --dir cli exe mitos-coverage list --gaps            # what mitos cannot do, without running anything
+lake --dir cli exe mitos-coverage gaps                   # the same in numbers, and grouped by the reason
 ```
 
 Without `--mitos` it is the first `mitos` on PATH. `lake exe` puts the one of this checkout there, if `lake --dir cli build mitos` has built it.
@@ -40,6 +41,16 @@ A case is bad if it cannot be read, or if its program does not do what the case 
 
 [`Judge.lean`](../../cli/Coverage/Judge.lean) decides these words, and proves that `missed` is said exactly when the program gets there and `mitos` says
 that it cannot, and that a loss in one direction is never hidden by a gain in the other.
+
+## Why `mitos` cannot do it
+
+`mitos-coverage gaps` prints how much is right, missed, open and too wide for each language and question, in percent, and then the gaps in
+groups. It reads `today.tsv` and the `.tsv` of the projects, so no number is written by hand. [`Gaps.lean`](../../cli/Coverage/Gaps.lean) proves that
+each gap is in exactly one group, and that the numbers of the groups, and those of a line, add up.
+
+A group is a cause: `cause: <id>` in a case names a row of [`causes.tsv`](causes.tsv), which has the issue and one sentence. Two gaps have one cause if
+one repair would close both. Without a cause the `issue` of the case counts, and without both it is "no cause yet". A percentage is about forms, and says
+nothing about how often a form is in real code.
 
 ## When `mitos` changes
 
@@ -81,7 +92,7 @@ true: yes
 - In `go-uses/` and `ts-uses/` each line that declares the function ends with `// target`, also the one of an interface, and `start` is declared at the left
   edge. Nothing prints `HIT`.
 - `target: A.target` is for a name that would fit two things. `same: I.target` names the method of an interface that counts as one with it.
-- `start: main` asks from another function. `issue: #1862` and `note: …` can be left out.
+- `start: main` asks from another function. `cause: go-init`, `issue: #1862` and `note: …` can be left out. The cause of a gap is a row of `causes.tsv`.
 - `truth: hand` is for a use that the program cannot show. Say in the `note` how you know it, such as "without target the proof fails". If the program prints
   `HIT` after all, the case is bad.
 - `compile: yes` is for a case in `ts/` that Node cannot run by only taking out the types, such as a decorator, an `enum` or JSX. The compiler

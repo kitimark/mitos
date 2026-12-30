@@ -9,3 +9,4 @@ start()
 == case
 form: a type that maps each method
 true: yes
+cause: ts-type-without-name

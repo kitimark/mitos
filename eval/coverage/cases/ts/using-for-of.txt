@@ -9,4 +9,5 @@ start()
 form: for (using x of list)
 true: yes
 compile: yes
+cause: ts-hidden-call
 note: ForOfStatement with NodeFlags.Using, esnext.ts

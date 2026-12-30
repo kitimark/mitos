@@ -15,4 +15,4 @@ func main() { start() }
 == case
 form: a branch that a fixed argument closes
 true: no
-issue: #1938
+cause: go-constant-branch

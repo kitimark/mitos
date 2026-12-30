@@ -8,4 +8,5 @@ main()
 == case
 form: C.prototype.m = f, behind an interface
 true: yes
+cause: ts-type-without-name
 note: binder.ts bindPrototypePropertyAssignment. Only main has the value, and start only its type

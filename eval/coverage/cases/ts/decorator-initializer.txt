@@ -8,4 +8,5 @@ start()
 form: a decorator adds an initializer
 true: yes
 compile: yes
+cause: ts-hidden-call
 note: emitHelpers.ts:803 runInitializers
