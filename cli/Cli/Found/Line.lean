@@ -28,6 +28,8 @@ inductive Fact where
   /-- Something general leads to these names. No answer rests on it. -/
   | apart (why : String) (names : List String)
   | files (read : List String)
+  /-- No program has code of the first package and of one of the last. -/
+  | program (name : String) (rels without : List String)
   | call (j : Lean.Json)
   | lostCall (to why : String)
 
@@ -38,6 +40,7 @@ def fields : List (String × List String) := [
   ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
   ("list apart", ["apart", "names"]),
   ("list of files", ["unit", "files"]),
+  ("program", ["program", "rels", "without"]),
   ("name", ["unit", "rel", "name", "in", "note", "registered", "file", "of", "first", "last"]),
   ("hole", ["unit", "rel", "hole", "from", "from-among", "to", "among"]),
   ("read", ["unit", "rel", "read", "reader"]),
@@ -91,6 +94,11 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
   if has "files" then
     Line.only j "list of files"
     return .files (← j.getObjValAs? (Array String) "files").toList
+  if let some p := Line.get j "program" then
+    Line.only j "program"
+    let own ← j.getObjValAs? (Array String) "rels"
+    if let some r := own.find? (!rels.contains ·) then throw s!"the program {p} stays in `{r}`, which this reader does not have"
+    return .program p own.toList (← j.getObjValAs? (Array String) "without").toList
   let some unit := Line.get j "unit" | throw s!"a line has no unit: {j.compress}"
   let some rel := Line.get j "rel" | throw s!"a line has no relation: {j.compress}"
   unless rels.contains rel do throw s!"a line has an unknown relation: {j.compress}"
