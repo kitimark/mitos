@@ -9,6 +9,10 @@ func (s set[X]) has(n int) { var h maphash.Hash; s.h.Hash(&h, n) }
 func start() { set[H]{}.has(1) }
 func target() { println("HIT") }
 func main() { start() }
+== go.mod
+module a
+
+go 1.27
 == case
-form: a constraint of a library has a method, and a generic type of this repository calls it
+form: a constraint of a library has a method, and a generic type of this repository calls it (Go 1.27)
 true: yes
