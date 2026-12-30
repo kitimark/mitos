@@ -29,7 +29,7 @@ def run (args : List String) : IO UInt32 := do
       let r ← answer root base fs
       pure (r.plan.all.map (·.run), some r)
     else pure (o.names, none)
-  let more := reply.elim [] fun r => (if r.complete then [] else r.verdict 5) ++ r.unchecked 5
+  let more := reply.elim [] fun r => (if r.complete then [] else r.verdict 5) ++ r.unchecked 5 ++ r.notAbout
   if commands.isEmpty then
     let stuck := reply.any (!·.stuck.isEmpty)
     IO.println (if stuck then "NOTHING RAN, so nothing is known about these files." else "Nothing ran, because no check of mitos.toml needs these files.")

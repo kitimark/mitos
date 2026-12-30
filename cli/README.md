@@ -43,7 +43,7 @@ when the call ends or is cut off, and the same command again waits for them. Wha
 again. A change in a submodule counts too, and so do the line ends on disk, a file behind a link to outside, and a file marked with
 `--assume-unchanged`. One in a file that Git ignores does not. A pass counts only if nobody wrote a file while the check ran. An edit that was
 taken back is seen, by the time that the system itself writes. So a check that writes a file of the repository again, also with the same text,
-never passes here, and the answer names the file. A new file that comes and goes during a run is not seen. It exits 0 only if all passed and the list is complete.
+never passes here, and the answer names the file. A new file that comes and goes during a run is not seen. It exits 0 only if all passed and the list is complete. Of `lake build | tail` each part has to pass (`pipefail`).
 If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
 
 `mitos setup` drafts each command of CI with its options, its arguments and the folder of its step (`working-directory` or `cd`),
