@@ -103,6 +103,8 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.
 
+The first line has two numbers if there are more names than an answer lists and the code writes less than half of them, as in `30 names written, and 3069 names less sure`.
+
 A `written` name can still be wrong for the program: the line is there, and nobody checked its conditions. **The word "proved" stands only next to the walk.** That a
 reader tells the truth is tested.
 
