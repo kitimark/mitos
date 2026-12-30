@@ -1,0 +1,195 @@
+package main
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+)
+
+// Interfaces that code outside of the repository asks a value for: `w.(io.StringWriter)`, `case fmt.Stringer`, `errors.As(err, &t)`.
+//
+// The bodies of such code are left out, since they are most of the memory. But only they say what is asked for, and that can be an
+// interface of another package, or one without a name. So of each body only these questions stay (see `onlyAsks`), and `readAsks` takes
+// them out again before anybody else looks at the code. Where the value in a question has a type that is still known, the question is only for
+// values of that type.
+
+// ask is one question. `of` is the type of the value that is asked, or nil if it is not known.
+type ask struct{ it, of *types.Interface }
+
+// onlyAsks gives a body with nothing but the questions of another one, or nil if it has none. For each it declares a variable of the
+// interface, and after that it asks the value once more.
+func onlyAsks(body *ast.BlockStmt) *ast.BlockStmt {
+	if body == nil {
+		return nil
+	}
+	var inner, out []ast.Stmt
+	blank := func() *ast.Ident { return &ast.Ident{NamePos: body.Pos(), Name: "_"} }
+	add := func(t, x ast.Expr) {
+		out = append(out, &ast.DeclStmt{Decl: &ast.GenDecl{TokPos: t.Pos(), Tok: token.VAR, Specs: []ast.Spec{&ast.ValueSpec{Names: []*ast.Ident{blank()}, Type: t}}}})
+		if x != nil && short(x) {
+			out = append(out, &ast.AssignStmt{Lhs: []ast.Expr{blank()}, TokPos: t.Pos(), Tok: token.ASSIGN, Rhs: []ast.Expr{x}})
+		}
+	}
+	as := false // it has `errors.As(err, &x)`, and the type is at the variable
+	var vars []ast.Expr
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.GenDecl:
+			for _, s := range n.Specs {
+				if s, ok := s.(*ast.ValueSpec); ok && s.Type != nil {
+					vars = append(vars, s.Type)
+				}
+			}
+			if n.Tok == token.TYPE { // a question can name it
+				inner = append(inner, &ast.DeclStmt{Decl: n})
+				return false
+			}
+		case *ast.TypeAssertExpr:
+			if n.Type != nil {
+				add(n.Type, n.X)
+			}
+		case *ast.TypeSwitchStmt:
+			var x ast.Expr
+			switch a := n.Assign.(type) {
+			case *ast.ExprStmt:
+				x = ast.Unparen(a.X).(*ast.TypeAssertExpr).X
+			case *ast.AssignStmt:
+				x = ast.Unparen(a.Rhs[0]).(*ast.TypeAssertExpr).X
+			}
+			for _, c := range n.Body.List {
+				for _, t := range c.(*ast.CaseClause).List {
+					if id, ok := t.(*ast.Ident); !ok || id.Name != "nil" {
+						add(t, x)
+					}
+				}
+			}
+		case *ast.CallExpr:
+			if t := asksByType(n); t != nil {
+				add(t, nil)
+			}
+			id := callee(n.Fun)
+			as = as || id != nil && id.Name == "As" && len(n.Args) == 2
+		}
+		return true
+	})
+	if as {
+		for _, t := range vars {
+			add(t, nil)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return &ast.BlockStmt{Lbrace: body.Lbrace, List: append(inner, out...), Rbrace: body.Rbrace}
+}
+
+// short says that a value is a name or a field, so that nothing else of the body is needed to know its type.
+func short(x ast.Expr) bool {
+	for {
+		switch e := ast.Unparen(x).(type) {
+		case *ast.Ident:
+			return true
+		case *ast.SelectorExpr:
+			x = e.X
+		default:
+			return false
+		}
+	}
+}
+
+// asksByType gives I in `reflect.TypeFor[I]()`, `errors.AsType[I](err)` and `(*I)(nil)`.
+func asksByType(c *ast.CallExpr) ast.Expr {
+	switch f := ast.Unparen(c.Fun).(type) {
+	case *ast.IndexExpr:
+		if id := callee(f.X); id != nil && (id.Name == "TypeFor" || id.Name == "AsType") {
+			return f.Index
+		}
+	case *ast.StarExpr:
+		if len(c.Args) == 1 {
+			if id, ok := c.Args[0].(*ast.Ident); ok && id.Name == "nil" {
+				return f.X
+			}
+		}
+	}
+	return nil
+}
+
+// readAsks takes the questions out of the packages whose bodies were left out.
+func (r *reader) readAsks() {
+	r.asks = map[*types.Package][]ask{}
+	for _, p := range r.all {
+		if p.Types == nil || p.TypesInfo == nil || !r.dependency(p) {
+			continue
+		}
+		add := func(t, x ast.Expr) {
+			tv := p.TypesInfo.Types[t]
+			if !tv.IsType() || open(tv.Type) {
+				return
+			}
+			it, ok := tv.Type.Underlying().(*types.Interface)
+			if !ok || it.NumMethods() == 0 || isMessage(it) {
+				return
+			}
+			a := ask{it: it}
+			if x != nil {
+				if t := p.TypesInfo.TypeOf(x); t != nil && !open(t) {
+					a.of, _ = t.Underlying().(*types.Interface)
+				}
+			}
+			if !slices.ContainsFunc(r.asks[p.Types], func(b ask) bool {
+				return types.Identical(a.it, b.it) && (b.of == nil || a.of != nil && types.Identical(a.of, b.of))
+			}) {
+				r.asks[p.Types] = append(r.asks[p.Types], a)
+			}
+		}
+		for _, f := range p.Syntax {
+			for _, d := range f.Decls {
+				switch d := d.(type) {
+				case *ast.GenDecl:
+					if d.Tok == token.VAR {
+						ast.Inspect(d, func(n ast.Node) bool {
+							if c, ok := n.(*ast.CallExpr); ok {
+								if t := asksByType(c); t != nil {
+									add(t, nil)
+								}
+							}
+							return true
+						})
+					}
+				case *ast.FuncDecl:
+					if d.Body == nil {
+						continue
+					}
+					for i, s := range d.Body.List {
+						v, ok := s.(*ast.DeclStmt)
+						if !ok || v.Decl.(*ast.GenDecl).Tok != token.VAR {
+							continue
+						}
+						var x ast.Expr
+						if i+1 < len(d.Body.List) {
+							if a, ok := d.Body.List[i+1].(*ast.AssignStmt); ok {
+								x = a.Rhs[0]
+							}
+						}
+						add(v.Decl.(*ast.GenDecl).Specs[0].(*ast.ValueSpec).Type, x)
+					}
+					d.Body = nil
+				}
+			}
+		}
+	}
+}
+
+// answers says that a value of type t can be what is asked.
+func (a ask) answers(t types.Type) bool { return a.of == nil || types.Implements(t, a.of) }
+
+// isMessage says that only messages of protobuf fit an interface. What its library does with them is not followed.
+func isMessage(it *types.Interface) bool {
+	for m := range it.Methods() {
+		if m.Name() == "ProtoReflect" || m.Name() == "ProtoMessage" {
+			return true
+		}
+	}
+	return false
+}
