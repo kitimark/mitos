@@ -114,6 +114,8 @@ function read(root: string, wants: string[]): Line[] {
     }
     implementations(p);
     code.placed();
+    out.settle();
+    code.placed();
     for (const file of p.built.values()) built.push({ unit: project.unit, file });
     if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
   }

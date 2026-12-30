@@ -182,7 +182,10 @@ export class Names {
       const name = memberName(n.name);
       if (name !== undefined && assignedPath(holder)?.length === 0) return [`${this.module(n.getSourceFile())}.${name}`];
     }
-    return this.isMember(n) ? under(memberName(ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) || ts.isParameter(n) ? n.name : undefined)) : around;
+    if (!this.isMember(n)) return around;
+    const name = memberName(ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) || ts.isParameter(n) ? n.name : undefined);
+    // Two types without a name in one function can have the same members.
+    return ts.isTypeLiteralNode(n.parent) && !ts.isTypeAliasDeclaration(n.parent.parent) && name !== undefined ? under(`${name}@${this.place(n)}`) : under(name);
   }
 
   /** The name that `exports.get = …`, `X.prototype.get = …` or `module.exports = …` gives, at the top of a file. */
@@ -245,7 +248,7 @@ export class Names {
     if (ts.isConstructorDeclaration(p)) return ts.isParameterPropertyDeclaration(n, p) && isNamedClass(p.parent) && this.holds(n);
     if (ts.isClassLike(p)) return isNamedClass(p) && (ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyDeclaration(n) && (holdsFunction(n.initializer) || this.holds(n))));
     if (ts.isInterfaceDeclaration(p)) return ts.isTypeElement(n);
-    if (ts.isTypeLiteralNode(p)) return ts.isTypeElement(n) && ts.isTypeAliasDeclaration(p.parent);
+    if (ts.isTypeLiteralNode(p)) return ts.isTypeElement(n) && (ts.isTypeAliasDeclaration(p.parent) || this.holds(n));
     if (!ts.isObjectLiteralExpression(p)) return false;
     if (!(ts.isMethodDeclaration(n) || ts.isAccessor(n) || ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && ((ts.isPropertyAssignment(n) && holdsFunction(n.initializer)) || this.holds(n))))) return false;
     const v = whole(p).parent;

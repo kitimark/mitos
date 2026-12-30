@@ -1,13 +1,14 @@
 // What the code of a file names, sends and serves.
 import ts from "typescript";
 import { Imports, isAsset } from "./imports.js";
+import { Flow } from "./flow.js";
 import { Implicit } from "./implicit.js";
 import { relations, type Argument, type Unknown } from "./lines.js";
-import { bare, isAssignment, isFunctionValue, memberName, storedName, whole } from "./names.js";
+import { bare, isAssignment, isBody, isFunctionValue, memberName, storedName, whole } from "./names.js";
 import { lastPart, setOf } from "./out.js";
 import { isRequire, type Owner, type Program } from "./program.js";
 import { handsOn, inClient, operationAt, operationsOf, register, sendsAny, sentBy } from "./rpc.js";
-import { Values } from "./values.js";
+import { Values, isDeclared } from "./values.js";
 
 /** What Node gives to each file. Its types are often not there. */
 const ofNode = new Set(["require", "module", "exports", "process", "Buffer", "global", "__dirname", "__filename", "setImmediate", "clearImmediate"]);
@@ -25,12 +26,14 @@ export class Code {
   private readonly imports: Imports;
   private readonly values: Values;
   private readonly implicit: Implicit;
+  private readonly flow: Flow;
   private readonly checker: ts.TypeChecker;
 
   constructor(private readonly p: Program) {
     this.imports = new Imports(p);
     this.values = new Values(p, (e) => this.isLibrary(e));
     this.implicit = new Implicit(p);
+    this.flow = new Flow(p, (e) => this.isLibrary(e));
     this.checker = p.checker;
   }
 
@@ -55,6 +58,8 @@ export class Code {
     for (let next = this.p.toRead.pop(); next; next = this.p.toRead.pop()) {
       this.p.reading = next.node;
       this.walk(next.node, [next.name]);
+      // Who calls the value runs what an expression gives.
+      if (!isBody(next.node) && ts.isExpression(next.node) && this.p.isCallable(next.node)) this.values.called(next.node, [next.name]);
     }
     this.p.reading = undefined;
   }
@@ -68,8 +73,21 @@ export class Code {
       for (const m of members) if (this.p.isCode(m, m.name && this.checker.getSymbolAtLocation(m.name))) add(m);
       return;
     }
+    if (isOnlyType(n)) return this.listType(n, names);
     add(n);
-    ts.forEachChild(n, (c) => { if (!isOnlyType(c)) this.list(c, names); });
+    ts.forEachChild(n, (c) => this.list(c, names));
+  }
+
+  /** `{ f(): void }` in the type of a parameter or a variable: `f` has a name with its place. */
+  private listType(n: ts.Node, names: Set<string>): void {
+    if (ts.isTypeLiteralNode(n)) {
+      for (const m of n.members) {
+        const word = memberName(m.name);
+        if (word === undefined || !this.p.names.hasOwn(m)) continue;
+        for (const x of this.p.names.of(m)) { names.add(x); setOf(this.p.out.exportedAs, word).add(x); }
+      }
+    }
+    ts.forEachChild(n, (c) => this.listType(c, names));
   }
 
   /** A constant object leads to the functions in it, because whoever has the object can call them. */
@@ -104,6 +122,7 @@ export class Code {
     else if (node.kind === ts.SyntaxKind.ThisKeyword) this.p.capturedThis(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
     this.implicit.read(node, from);
+    if (!only) this.flow.read(node);
     ts.forEachChild(node, (c) => this.walk(c, only));
   }
 
@@ -204,7 +223,7 @@ export class Code {
   private property(node: ts.PropertyAccessExpression, from: Owner): void {
     const { name, expression } = node;
     const s = this.checker.getSymbolAtLocation(name) ?? this.exported(expression, name.text);
-    const declared = (s?.declarations?.length ?? 0) > 0;
+    const declared = isDeclared(s);
     const calls = this.p.isCalled(node);
     if (s && declared && !this.isImplementation(expression)) this.refer(this.p.behind(s), name, from);
     // `f.call(x)` calls `f`.
