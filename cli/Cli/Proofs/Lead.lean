@@ -31,9 +31,9 @@ theorem Wired.no_between {w : Wired} {q : Query} {W : World} {A B : List State} 
   intro s t hFs hTt hne hr
   have ha' : Accounted w.graph.ledger q.flip.rels W := q.flip_rels ▸ ha
   obtain ⟨u, l, hl, ht⟩ := Reach.head hr hne
-  obtain ⟨u', l', hl', ht'⟩ := Reach.head (hr.back hq) hne.symm
+  obtain ⟨u', l', hl', ht'⟩ := Reach.head (hr.back (hq _)) hne.symm
   -- `s` and `t` themselves are in the list wherever the shell relies on it, so ask `leads_no` about just these two.
-  refine leads_no (F := (· = s)) (T := (· = t)) hq h ha (fun h => ⟨?_, ?_⟩) (fun h => ⟨?_, ?_⟩) s t rfl rfl hr
+  refine leads_no (F := (· = s)) (T := (· = t)) (fun _ _ => hq _) (fun _ _ => hq _) (fun _ _ => hq _) h ha (fun h => ⟨?_, ?_⟩) (fun h => ⟨?_, ?_⟩) s t rfl rfl hr
   · rintro _ rfl; exact (hn h).elim (· _ hFs) fun hu => hA _ hFs (w.listed_of_link hs hu ha hl ht)
   · rintro _ rfl hk; exact hB _ hTt (reach_listed hs hAs hk)
   · rintro _ rfl; exact (hf h).elim (· _ hTt) fun hu => hB _ hTt (w.listed_of_link hs.flip hu ha' hl' ht')
