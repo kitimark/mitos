@@ -66,12 +66,14 @@ def stem (f : String) : String :=
 
 def folderOf (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
 
+/-- The path of the module that a `go.mod` describes. -/
+def modulePath (goMod : String) : Option String :=
+  (((lines goMod).map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l =>
+    ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
+
 def Wired.homes (w : Wired) (root : String) : IO Homes := do
   let top ← if w.files.contains "go.mod" then do
-      let rows := lines (← IO.FS.readFile s!"{root}/go.mod")
-      pure <| ((rows.map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l =>
-        let path := ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
-        (path.splitOn "/").getLastD ""
+      pure <| (modulePath (← IO.FS.readFile s!"{root}/go.mod")).map fun path => (path.splitOn "/").getLastD ""
     else pure none
   -- Git can ignore code that was made here. The readers read it all the same.
   let known := Std.HashSet.ofList (w.files.flatMap fun f => [folderOf f, stem f])

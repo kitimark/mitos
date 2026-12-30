@@ -2,6 +2,7 @@ module
 
 public import Cli.Spelled
 public import Cli.Proofs.Names
+public import Cli.Proofs.Unique
 import all Cli.Names
 import all Cli.Spelled
 
@@ -42,6 +43,46 @@ theorem Wired.exact_wins {w : Wired} {asked : String} {x : String × String} (hx
   have : (w.spots.any fun x => x.2 == (w.part asked).2 && w.fits asked ⟨x.1, x.2⟩) = true := List.any_eq_true.2 ⟨x, hx, by simp [h, h ▸ hf]⟩
   simp [look, this]
 
+theorem Wired.look_listed {w : Wired} {asked : String} {s : State} (h : s ∈ w.look asked) : (s.point, s.name) ∈ w.spots := by
+  have find {s : State} (h : s ∈ w.find asked) : (s.point, s.name) ∈ w.spots := by
+    simp only [find, List.mem_map] at h
+    obtain ⟨x, hx, rfl⟩ := h
+    split at hx
+    · exact (List.mem_filter.1 hx).1
+    · exact (List.mem_filter.1 (List.mem_filter.1 hx).1).1
+  simp only [look] at h
+  split at h
+  · exact find h
+  · rcases List.mem_append.1 h with h | h
+    · exact find h
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (List.mem_filter.1 h).1; exact hx
+
+theorem mem_firstOf {α : Type} {ls : List (List α)} {x : α} (h : x ∈ firstOf ls) : ∃ l ∈ ls, x ∈ l := by
+  unfold firstOf at h
+  cases hf : ls.find? (!·.isEmpty) with
+  | none => rw [hf] at h; cases h
+  | some l => exact ⟨l, List.mem_of_find?_eq_some hf, by simpa [hf] using h⟩
+
+/-- **Another form of a name leads only to what is listed.** `mitos` asks for one only if `look` finds nothing. -/
+theorem Wired.others_listed {w : Wired} {homes : Homes} {mods : List (String × String)} {asked : String} {s : State} (h : s ∈ w.others homes mods asked) :
+    (s.point, s.name) ∈ w.spots := by
+  simp only [others] at h
+  split at h
+  · cases h
+  · obtain ⟨l, hl, hs⟩ := mem_firstOf h
+    have look {n : Option String} (h : s ∈ (n.map w.look).getD []) : (s.point, s.name) ∈ w.spots := by
+      cases n with
+      | none => cases h
+      | some n => exact w.look_listed h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+    rcases hl with rfl | rfl | rfl | rfl | rfl | rfl
+    · obtain ⟨x, -, hx⟩ := List.mem_flatMap.1 (mem_unique.1 hs)
+      obtain ⟨f, -, hf⟩ := List.mem_flatMap.1 hx
+      exact w.look_listed (List.mem_filter.1 hf).1
+    all_goals exact look hs
+
+/-- info: 'Cli.Wired.others_listed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.others_listed
 /-- info: 'Cli.Wired.mem_look' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Wired.mem_look
 
