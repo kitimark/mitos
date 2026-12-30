@@ -70,6 +70,11 @@ theorem Part.True.drop {g : Groups} {p : Part} {W : World} (h : p.True g W) (kee
     · exact .inl (List.mem_filter.2 ⟨hk, hb⟩)
   · exact .inr ⟨o, List.mem_append_right _ ho, hc⟩
 
+theorem Chain.mono {q : Query} {L L' : Ledger} (h : ∀ l ∈ L.links, l ∈ L'.links) {t : State} :
+    ∀ {w : List (State × Link)} {s : State}, Chain q L s w t → Chain q L' s w t
+  | [], _, hc => hc
+  | (_, _) :: _, _, ⟨hl, ht, hc⟩ => ⟨h _ hl, ht, Chain.mono h hc⟩
+
 namespace Answer
 variable {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) {W : World}
 
@@ -122,6 +127,15 @@ theorem strong_iff {ok : Link → Bool} (b : Answer (a.strong ok) q starts) {t :
     | hop r hl ht ih =>
       have hs := a.mem_states_iff.2 ⟨_, r.mono fun _ h => h.1⟩
       exact .hop ih (a.mem_strong.2 ⟨⟨_, _, a.mem_hops.2 ⟨hs, hl.1, ht⟩⟩, hl.2⟩) ht
+
+/-- The way that is shown for such a name has only good links, and each is one that a source gave. -/
+theorem strong_way {ok : Link → Bool} (b : Answer (a.strong ok) q starts) {t : State} (h : t ∈ b.states) :
+    ∃ s ∈ starts, Chain q { units := [], parts := [{ unit := "strong", links := G.ledger.links.filter ok }] } s (b.way t) t := by
+  obtain ⟨s, hs, hc, -⟩ := b.way_shortest h
+  refine ⟨s, hs, hc.mono fun l hl => ?_⟩
+  obtain ⟨⟨_, _, hh⟩, ho⟩ := a.mem_strong.1 hl
+  have := (a.mem_hops.1 hh).2.1
+  simpa [Ledger.links, ho] using this
 
 /-- info: 'Mitos.Answer.missing_unless' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms missing_unless

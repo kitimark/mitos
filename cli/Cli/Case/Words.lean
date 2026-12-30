@@ -54,7 +54,7 @@ lean4 lake lakefile toml leanprover toolchain olean lean_lib lean_exe LEAN_PATH 
 Shell: bash sh bin usr env echo exit timeout cat cp mv rm mkdir touch chmod printf sed grep ls git add commit ignore gitignore submodule status rev
 parse HEAD origin branch checkout stash worktree python3 py os system read lock done wait or and not
 CI: github workflows yml ci on push pull_request jobs steps run runs ubuntu latest uses actions build lint checks tests script scripts
-mitos: mitos ask says lacks truth shows back direct directly all before base stop doctor setup rules COMPLETE OPEN YES NO PASSED FAILED DONE NOTHING
+mitos: mitos ask says lacks truth shows back direct directly all before base stop doctor setup rules COMPLETE OPEN YES NO missing none unless wrong written fits wide signature basis next PASSED FAILED DONE NOTHING
 Nothing it holds BROKEN passed failed known code publishes handles topic wire follow link rel to extensions reads builds when skip pr draft dir
 complete extra rule must leads reaches nothing there can be more".toList |> words |>.map String.ofList
 

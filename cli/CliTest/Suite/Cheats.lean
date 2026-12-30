@@ -56,7 +56,7 @@ def cheats : Suite where
       -- The same text in another folder is the same Mitos.
       discard <| p.answer 0 ask
       p.edit "tools/fork/Mitos/Extension.lean" "  p.holes.map (fun h =>" "  ([] : List Hole).map (fun h =>"
-      let r ← p.run ["ask", "web.Refund"]; r.code? 3; r.says ["its Mitos is not the one of this program: Mitos.Extension"]
+      let r ← p.run ["ask", "web.Refund"]; r.opens; r.says ["its Mitos is not the one of this program: Mitos.Extension"]
     p.case "no proof is said to be none" do
       p.edit ext "def extension : Proved where" "def proved : Proved where"
       p.edit ext "def main := extension.main" "def extension : Extension := proved.toExtension\ndef main := extension.main"

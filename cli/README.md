@@ -34,8 +34,8 @@ npm if there is a `tsconfig.json`.
 The main branch is `origin/HEAD`, or else `main` or `master`, of `origin` first. If there is none of them, `checks` and `run` end with an error and
 ask for `--base <branch>`.
 
-An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
-drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos-setup/SKILL.md) explains the rest, and
+An answer of `checks` starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
+drafted `mitos.toml` and deleted `draft = true`. [`ask` and `uses` say more](#what-an-answer-says). [The skill for it](skills/mitos-setup/SKILL.md) explains the rest, and
 [Mitos's own table](../mitos.toml) is an example.
 
 `mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
@@ -71,6 +71,44 @@ facet such as `Lib:docs`, keeps both.
 `--before` runs a command on the files from where the change began, in a Git worktree under `~/.cache/mitos` that is deleted
 afterwards. What Lake built is copied there. The packages of `.lake` are shared, if both sides want the same versions and the same Lean.
 
+## What an answer says
+
+`ask`, `ask --to` and `uses` have one form. This is `mitos uses raft.RaftState.String` on the main module of hashicorp/raft, with some lines left out (`…`):
+
+```text
+raft.RaftState.String, who uses it: 4 users
+missing: can be, for 3 reasons
+  ? log_test.go has the word String, and no reader says anything of it [2 more like this]
+wrong: can be for 3 of 4 names: the code gets there only through an interface or a stored function, or a library gets the value
+  written
+    raft.Raft.Stats  api.go:1215   "state":                r.getState().String(),
+  fits
+    raft.Raft.String  api.go:1171   return fmt.Sprintf("Node at %s [%v]", r.localAddr, r.getState())
+    raft.Raft.setState  raft.go:2180   r.observe(state)
+    …
+Found as text in files that open the answer:
+  log_test.go:154  t.Log(buf.String())
+  …
+next: read the lines of these files that are listed here as text
+basis: Go's type checker (go1.27.5, linux/amd64, without tests); walk proved, readers tested
+```
+
+| Line | It says | What is proved |
+|---|---|---|
+| `missing: none` | The walk met no place where a link can be missing | Then the code lacks what the answer lacks, if the readers told the truth |
+| `missing: none, unless …` | The same, if this sentence is true. It is about a library or a language, and you check it once | The same, with the sentence |
+| `missing: can be` | A link can be missing at the places after `?` | What is missing is behind one of them |
+| `wrong: none` | The code writes each name. For Lean: a compiled term has it | A way of such links leads to each |
+| `wrong: can be for …` | Some names need a link that only fits. They are in the group `fits` | They have no way of written links |
+| `wrong: likely for …` | Some need one of more than 10 that fit, an interceptor or code for tests. They are in the group `wide` | They have no better way |
+
+A `written` name can still be wrong for the program: the line is there, and nobody checked its conditions. **The word "proved" stands only next to the walk.** That a
+reader tells the truth is tested.
+
+`ask` and `uses` end with 0 for each answer, and with 1 on an error. At most 25 names have a line, the surest first. `--all` has no limit. With `--json` the same lines are
+under `question`, `missing`, `wrong`, `groups`, `next` and `basis`, and each name has its `grade`. `complete` is true exactly if the walk met no place where a
+link can be missing. [`RuleBook.lean`](Cli/RuleBook.lean) has each sentence, and [`Graded.lean`](Cli/Graded.lean) says which link and which reason gets which.
+
 ## Ask who uses it, before you change it
 
 ```bash
@@ -79,13 +117,13 @@ mitos uses EtcdServer.Range                  # in all of the project
 mitos uses EtcdServer.Range --signature      # all that you have to edit with a new signature
 ```
 
-One call has every direct use with its file and line. The first ten also have their line of code. `mitos uses X` is short for
+Each direct use has its file, its line and its line of code. `mitos uses X` is short for
 `mitos ask X --back --direct`: while you edit, a longer question is one that nobody asks. `--direct` and `--in` work alone too. `ask X --direct`
-is what X itself uses. `ask X --back --in folder` shows only what is in the folder, and is `COMPLETE` only if the whole walk is,
+is what X itself uses. `ask X --back --in folder` shows only what is in the folder, and says `missing: none` only if that is so for the whole walk,
 because a way can leave the folder and come back.
 
-**`COMPLETE for direct uses in core/Mitos/Core`** says that no direct use from this folder is missing, and nothing about other folders
-or further steps. A file elsewhere that nobody could read does not matter then. One in the folder opens the answer, if it can use the
+**`who uses it in core/Mitos/Core`, with `missing: none`,** says that no direct use from this folder is missing, and nothing about other folders
+or further steps. A file elsewhere that nobody could read does not matter then. One in the folder can hide a use, if it can use the
 name. A name whose file nobody knows counts as in each folder. An operation has no file, so it stands apart.
 
 **What counts as direct in Lean.** What a declaration uses in its type, its value or its proof, also if a tactic put it there.
@@ -118,14 +156,14 @@ Both stop at code outside of the repository, such as `error.Error`: that one can
 
 [It is proved](Cli/Proofs/Apart.lean) that the two parts of the first answer together have each row of the second one, a row being a user and a line.
 
-A user is there once for each function that it uses, with the first line. A function that calls it twice has one line.
+A user is there once for each file, with the first line. A function of Go that calls it twice has one line.
 
-**Tests in Go and code for another system are not read.** If one in the folder has the word of the name, the answer is open and shows
+**Tests in Go and code for another system are not read.** If one in the folder has the word of the name, the answer says that a use can be missing, and shows
 these lines. A word that is only in a comment does not count, and neither does one with a small letter in another folder.
 
 **Checked on 29 Dec 2026**, for the question with `--signature`, against a Lean script on the compiled files and against `gopls references`, for 30 names each, in all of the project and
 in some folders: no use was missing in the 76 of 101 answers about
-Lean and the 61 of 112 about etcd that were `COMPLETE`. All that the open ones did not list is in tests of Go.
+Lean and the 61 of 112 about etcd that had no hole. All that the open ones did not list is in tests of Go.
 
 ## Ask how services are wired
 
@@ -142,11 +180,12 @@ mitos rules                                                  # whether the proje
 (`example.com/shop/app.Server.Get`), and a file with a name in it (`web/src/orders.ts:submit`). If more than one thing fits, `mitos` asks which. If nothing does, it
 shows names with the same last part.
 
-`--to` answers `YES` with each step of a shortest way and its line of code, `NO` if no link can be missing, or `OPEN`. One end that
-was read whole is enough for a `NO`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
-be the other end. This goes for a rule too. `YES` says that the code names each next step, and not that a run takes them: a function
-can come to the next one only for some inputs, and a call through an interface leads to each type that fits. In Go and TypeScript
-only calls count. What goes through a queue, a log, a database or HTTP is not followed, and a `NO` says so. A `[[link]]` adds it.
+`--to` answers `yes` with each step of a way and its line of code, `no` if no link can be missing, or `not known`. It shows a way of links that the code writes if there
+is one, also if one that is less sure is shorter. A step with `~` only fits, and one with `≈` is one of many. One end that
+was read whole is enough for a `no`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
+be the other end. This goes for a rule too. `yes` says that there is such a way in the code, and not that a run takes it: a function
+can come to the next one only for some inputs. In Go and TypeScript
+only calls count. What goes through a queue, a log, a database or HTTP is not followed, so there it is `no, unless the code hands it on as data`. A `[[link]]` adds it.
 
 The configuration is `mitos.toml` and nothing else. gRPC is [five rows](wiring/grpc.toml) in the same form that a project uses:
 
@@ -185,7 +224,7 @@ mitos ask Toy.two_eq --back --use lean   # each theorem and definition that rest
 The answer shows the definition, the line of each direct use, and the names of those that use it through others. If the
 source does not write the name, as with an instance or an inferred type, it is the head of the user. A part of a structure
 counts as the structure. If a file could not be followed, its lines with the same word are listed too, as text and
-not as proof. They never make an answer `COMPLETE`.
+not as proof. They never make an answer say `missing: none`.
 
 The project has to be built. [The reader](readers/lean/Main.lean) takes the names from the compiled files, so a lemma that only a
 tactic used is there too. It is built once with the Lean of your project, since another Lean cannot read its files. In the JSON
@@ -237,8 +276,8 @@ file system, an override, a folder in a clone, or a path put together in its `la
 Two files can have one name, such as the `main` of two programs. Then each is shown with its file: `cli/Main.lean/main`.
 A file with an error in its imports does not count, because Lean does not compile it.
 
-**Lean can use some names without a trace,** such as an instance or a `simp` theorem. A complete answer about who uses one of them says so
-in one line, and in the JSON under `not_followed`. So do a `NO` to such a name and a rule with it under `never`. These ways are followed:
+**Lean can use some names without a trace,** such as an instance or a `simp` theorem. An answer about who uses one of them says
+`missing: none, unless Lean takes it by itself`, and the JSON has it under `not_followed`. So does a `no` to such a name, and a rule with it under `never` has the line of the reader. These ways are followed:
 
 - An `example`, a `#guard` and other commands that Lean checks and forgets, a file that is not built, and a file that Git ignores.
 - `simp` and `norm_cast` by `rfl`, also with a simp set or a `simproc` of the project, `exact?` and others that try each theorem, `#lint` and `#grind_lint`.
@@ -273,8 +312,8 @@ For a private library, another language or a file format of your own. It is a La
 | `Means` | When a link is really there, in your own words. A reviewer reads this |
 | `sound`, `complete` | The proof that `read` reports what `Means` says, and that each one it leaves out is under a hole, also one of a relation that is not in `rels` |
 
-`def extension : Proved` does not compile without the proofs. A proof with `sorry` or another axiom is refused. An answer then
-says `given acme (proved)`. `Extension` has no proofs, and the answer says `(not proved)`.
+`def extension : Proved` does not compile without the proofs. A proof with `sorry` or another axiom is refused. The `basis` of an answer then
+has `acme, with a proof that Lean checked`. `Extension` has no proofs, and the answer says `without a proof`.
 
 **What is refused** next to a proof, because then other code runs than the proved one: `@[implemented_by]`, `@[extern]`, `@[export]`,
 `unsafe`, a `@[csimp]` theorem without a proof, a program that is not `extension.main`, and a Mitos with another text than the one that
@@ -320,13 +359,13 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Answer`](Mitos/Answer.lean) | The check of what the search found, and the holes that open an answer | The fast way to the holes is the plain one (`holes_eq_once`) |
 | [`Find`](Mitos/Find.lean) | The search | Nothing, because no answer rests on it |
 | [`Search`](Mitos/Search.lean) | Why the search always finds an answer | What it finds passes the check, for each ledger and each question (`ask_isSome`) |
-| [`Sound`](Mitos/Sound.lean) | What an answer says is so | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`) |
+| [`Sound`](Mitos/Sound.lean) | What an answer says is so | What an answer without a hole lacks, the code lacks (`true_of_given`) |
 | [`Exact`](Mitos/Exact.lean) | When an answer is complete | Exactly when nothing can be missing (`complete_iff`) |
-| [`Direct`](Mitos/Direct.lean) | One step, from one part of the code | A `COMPLETE` answer for a folder has each direct use of the code from there, whatever nobody read elsewhere (`steps_of_given`, and `steps_after` for two questions in a row). The fast way to its holes is the plain one (`stepHoles_eq_once`) |
+| [`Direct`](Mitos/Direct.lean) | One step, from one part of the code | An answer for a folder without a hole has each direct use of the code from there, whatever nobody read elsewhere (`steps_of_given`, and `steps_after` for two questions in a row). The fast way to its holes is the plain one (`stepHoles_eq_once`) |
 | [`Missing`](Mitos/Missing.lean) | What an answer says about names that it lacks, and which of its names are sure | A name that an answer lacks lies behind a hole that it names (`behind` in `Direct`). With "none, unless …" nothing is missing as long as the printed sentences are true (`missing_unless`, `leads_unless`). A name counts as written exactly if a way of written links leads there (`strong_iff`). A link can be left out if a hole takes its place (`Part.True.drop`) |
 | [`Ways`](Mitos/Ways.lean) | Ways, hops and dead ends | No known way is shorter than the one that is shown (`way_shortest`) |
 | [`Verdict`](Mitos/Verdict.lean) | Rules | `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
-| [`Leads`](Mitos/Leads.lean) | Whether one thing leads to another | A `NO` is one in the code (`leads_no`), and each step of a `YES` is a link that a source gave (`leads_way`) |
+| [`Leads`](Mitos/Leads.lean) | Whether one thing leads to another | A `no` is one in the code (`leads_no`), and each step of a `yes` is a link that a source gave (`leads_way`) |
 | [`Extension/Basic`](Mitos/Extension/Basic.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
 | [`Extension`](Mitos/Extension.lean) | How `mitos` talks to the program of an extension | Nothing |
 
@@ -350,11 +389,12 @@ numbers, and the theorems are about what passes the check. If the check failed, 
 **To review what is claimed, read [`Cli/Claims.lean`](Cli/Claims.lean).** It has what an answer rests on (`Honest`), what is not covered, and what is proved of the functions
 that each command runs, from the lines of the readers to the list that is printed:
 
-- `ask_complete`: what a `COMPLETE` answer of `mitos ask` does not list, nothing that runs comes to. What runs stays in one program until a link such as a
+- `ask_complete`: what an answer of `mitos ask` with `missing: none` does not list, nothing that runs comes to. What runs stays in one program until a link such as a
   call of gRPC leaves it (`Runs` in [`Programs`](Mitos/Programs.lean)). With `--in` the list is shorter, and the answer is
-  still about all of it.
-- `ask_no`: a `NO` of `ask A --to B` is one in the code, in the same sense, also for a name that a pattern fits and nobody listed.
-- `uses_complete`: a `COMPLETE` answer of `mitos uses` has each use from the folder, if the readers told the truth about places too.
+  still about all of it. `ask_unless` says it for `none, unless …`, if the holes with these sentences hide no link.
+- `ask_no`: a `no` of `ask A --to B` is one in the code, in the same sense, also for a name that a pattern fits and nobody listed.
+- `uses_complete`: an answer of `mitos uses` with `missing: none` has each use from the folder, if the readers told the truth about places too. `uses_behind`: in any
+  answer, a use that is not listed goes with a hole that the answer names.
 - `uses_apart`: what `mitos uses` leaves out of the answer for the signature, it counts.
 - `left_out_opens`: a relation that a reader can report and does not say it read opens an answer.
 
@@ -369,10 +409,10 @@ and `Kept` together lead from what was read to what is run.
   that a reader can report and that all sources left out opens the answer (`left_out`).
 - [`Names`](Cli/Proofs/Names.lean): both ends of each known link are among the names that a question can mean (`listed_assemble`), and if no hole is
   left, a name that nobody listed has no link (`listed_of_link`).
-- [`Lead`](Cli/Proofs/Lead.lean): a `NO` of `mitos ask A --to B` is one in the code, also for each name that a pattern fits and nobody listed (`decide_no`).
-- [`Walk`](Cli/Proofs/Walk.lean): `mitos ask` never stops at its own check, and what a `COMPLETE` answer does not list, the code does not reach, if each
+- [`Lead`](Cli/Proofs/Lead.lean): a `no` of `mitos ask A --to B` is one in the code, also for each name that a pattern fits and nobody listed (`decide_no`).
+- [`Walk`](Cli/Proofs/Walk.lean): `mitos ask` never stops at its own check, and what an answer without a hole does not list, the code does not reach, if each
   source that the answer names tells the truth (`walk_sound`).
-- [`Uses`](Cli/Proofs/Uses.lean): a `COMPLETE` answer of `mitos uses` has each direct use from the folder (`direct_all`). It rests on
+- [`Uses`](Cli/Proofs/Uses.lean): an answer of `mitos uses` without a hole has each direct use from the folder (`direct_all`). It rests on
   [`Homes`](Cli/Proofs/Homes.lean): no hole that can have a name of the folder is left out (`region_wide`).
 
 One part of the reader for Lean is proved as well: a registered name acts in a file as soon as the file gets to all that the name needs (`acts_of_needs` in
@@ -383,8 +423,8 @@ One part of the reader for Lean is proved as well: a registered name acts in a f
 [`proofs/`](proofs/MitosProofs/Lts.lean) goes on with Mathlib and CSLib. A question is one of CSLib's labelled transition systems,
 and what CSLib proves about those holds for answers:
 
-- `complete_traces`: every way through the code is a way through a `COMPLETE` answer, link by link.
-- `complete_stable`: a better reader, which finds more links or closes holes, never changes a `COMPLETE` answer.
+- `complete_traces`: every way through the code is a way through an answer without a hole, link by link.
+- `complete_stable`: a better reader, which finds more links or closes holes, never changes such an answer.
 
 It is a package of its own, so neither an install nor an extension fetches the libraries. The proof of an extension can use
 them too, if its package requires them.
@@ -401,7 +441,7 @@ second, and up to 15 seconds in Kubernetes.
 
 **An answer can be right and very wide.** In Argo CD half of the calling functions reach 130 operations, because a command there can
 start the whole server in its own process. So the text shows the nearest operations with their ways. The others are counted by the
-first step to them, and `--all` shows them too. In grpc-go some of the width comes from interfaces that many types fit, such as
+first step to them, and `--all` shows them too. Names that need one of more than 10 that fit are a group of their own with a count. In grpc-go some of the width comes from interfaces that many types fit, such as
 `error`: a call through one leads to each of them.
 
 **A call through gRPC leads to its interceptors and stats handlers too.** Those of a server run for each operation that is registered there, so `ask Status/Check`
@@ -412,13 +452,15 @@ question about the interceptor itself has them all.
 **What only an interceptor that keeps its handler leads to is counted apart.** An interceptor of a gRPC server gets the handler of each call. Which services are on
 that server is not read, so in an answer it leads to the handlers of all services, and with them so does all code that starts a server. The answer
 says how many operations have no other way, as in `644 operations of these only through an interceptor of gRPC, …`, and the JSON has them under
-`apart`. They stay in the list: some of them can be real, namely those of the services on that server. A `YES` of `--to` says
+`apart`. They stay in the list: some of them can be real, namely those of the services on that server. A `yes` of `--to` says
 so if its way goes through one, and a rule does not say it.
 
 **So is what only code for tests leads to.** A mock in a file without `_test` is read like all other code, and product code leads to it through the
 interface. `23 operations of these only through code that nothing but a test of this repository imports` counts those with no other way. It is decided
 from each `import` that is written in the repository, in every module and for every system. Nothing is left out, because a program elsewhere can import
 such a package, as with a driver for a library. In a module that no program of the repository imports, nothing is counted apart.
+
+Both are in the group `wide` of an answer.
 
 **A question stays in one program.** Two programs with a `main` of their own never call each other, also if both use one list in a shared package. Go puts a package into
 a program only if its `main` imports it, also through others. So from `cmd/p.main` a way leads only into such packages, and from any other name it does not lead
