@@ -62,6 +62,11 @@ def actionFiles (e : Entry) : List String := match (e.path.headD "" == "uses", e
 
 #guard ((yaml "steps:\n- uses: ./ci/act\n- uses: a/b@v1").flatMap actionFiles) == ["ci/act/action.yml", "ci/act/action.yaml"]
 
+/-- The files of other systems that run checks. Nobody reads them here. -/
+def otherCi (f : String) : Bool :=
+  [".gitlab-ci.yml", ".circleci/config.yml", ".travis.yml", ".cirrus.yml", ".drone.yml", ".woodpecker.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "appveyor.yml", ".appveyor.yml",
+    "Jenkinsfile"].contains f || [".buildkite/", ".woodpecker/", ".gitea/workflows/", ".forgejo/workflows/", ".gitlab/ci/"].any (f.startsWith ·) && (f.endsWith ".yml" || f.endsWith ".yaml")
+
 def ofCi (f : String) : Bool := f.startsWith ".github/" && (f.endsWith ".yml" || f.endsWith ".yaml")
 
 end Cli

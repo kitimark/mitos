@@ -52,12 +52,13 @@ and what the inputs of `leanprover/lean-action` make it run. It never drafts a p
 the command is no row of the draft, and `mitos doctor` names it.
 
 If a workflow runs something that `mitos checks` does not follow, and no row has that command, one line of the answer names it: a tool such as
-`go test ./...`, a program that a step made, `! grep -r sorry src`, a step in Python or an action of somebody else. The answer stays `COMPLETE`
+`go test ./...`, a program that a step made, `! grep -r sorry src`, `test "$(lake exe m)" = 1`, a step in Python, an action of somebody else, or the file of another system such as `.gitlab-ci.yml`. The answer stays `COMPLETE`
 and is not about that command. A row or `ignore` takes it off the line. Not named is what is on a written list of what checks nothing, such as
-`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test` and `[` too, and a `grep` in a text from another command.
+`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test` and `[` too, and a `grep` in a text from another command, if no program of the project printed that text on the same line.
 
 Of Lake, `build`, `query`, `test`, `lint`, `exe` and `exec`, `lean`, `env lean`, `check`, `comparator`, `shake` and `run` are checks. `lake lint` also counts for the default
-targets, because a linter often reads what they build. What `lake run <script>` builds is only in Lean code, so give such a row `builds` or `reads`.
+targets, because a linter often reads what they build. What `lake run <script>` builds is only in Lean code, and what `lake build $T` builds only CI knows. Such a row opens the answer, until it says
+`targets = […]`, and `builds` or `reads`.
 
 A target that only a `lakefile.lean` can say, such as `f.o` in `extraDepTargets` or `moreLinkObjs`, opens the answer of a check that
 builds it. Put its name under `ignore`, and its files under `reads` of that check.
