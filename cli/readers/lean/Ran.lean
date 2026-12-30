@@ -122,12 +122,14 @@ def lookups : Std.HashMap String (List Nat) := .ofList ((lookupsOfLeanText.split
 #guard ["Lean.getConstInfo", "Lean.Environment.find?", "Lean.evalConst", "Lean.Meta.getUnfoldEqnFor?"].all lookups.contains && !lookups.contains "Lean.Meta.inferType" &&
   !lookups.contains "Lean.Elab.Term.elabTerm" && lookups["Lean.Environment.find?"]? == some [1]
 
-/-- The names that a value looks up: those that it writes out, and whether there is one that it gets from elsewhere. -/
+/-- The names that a value looks up: those that it writes out, also as a text if it looks something up by one, and whether there is one that it gets from
+elsewhere. -/
 def looksUp (value : Expr) : List Name × Bool := Id.run do
   unless value.getUsedConstants.any fun n => lookups.contains (toString n) do return ([], false)
   let mut seen : Std.HashSet Expr := {}
   let mut todo := [value]
   let mut out := []
+  let mut texts := []
   let mut other := false
   while !todo.isEmpty do
     let e :: rest := todo | break
@@ -145,10 +147,12 @@ def looksUp (value : Expr) : List Name × Bool := Id.run do
     | .lam _ t b _ | .forallE _ t b _ => todo := t :: b :: todo
     | .letE _ t v b _ => todo := t :: v :: b :: todo
     | .mdata _ b | .proj _ _ b => todo := b :: todo
+    | .lit (.strVal s) => texts := s.toName :: texts
     | _ => pure ()
-  return (out, other)
+  return (if other then texts ++ out else out, other)
 
-#guard let look (n : Expr) := looksUp (.lam `n (mkConst ``Name) (mkApp2 (mkConst ``Environment.find?) (mkConst `env) n) .default); look (toExpr `f) == ([`f], false) && look (.bvar 0) == ([], true)
+#guard let look (n : Expr) := looksUp (.lam `n (mkConst ``Name) (mkApp2 (mkConst ``Environment.find?) (mkConst `env) n) .default); look (toExpr `f) == ([`f], false) && look (.bvar 0) == ([], true) &&
+  look (mkApp (mkConst ``Name.mkSimple) (mkStrLit "f")) == ([`f], true)
 
 /-- What gives all declarations, and what of Lean looks through them for its caller. -/
 def goesThrough (n : Name) : Bool := [``Environment.constants, ``EnvironmentHeader.moduleData].contains n ||
@@ -314,7 +318,7 @@ def Project.sayWritten (p : Project) (parsers : Std.HashMap Name (List String)) 
     said.modify (·.insert (n, d))
     say [("rel", rel), ("from", p.shown u n), ("to", p.shown u d), ("at", p.place u n line)]
   for c in u.r.mod.constants do
-    if let some v := c.value? then for d in quotedNames v do link "names" c.name d none
+    if let some v := c.value? then for d in quotedNames v ++ (looksUp v).1 do link "names" c.name d none
   for r in runners do
     if parsers.contains r.syntax_ && (p.homes.getD r.syntax_ #[]).contains u.i && !running.computes.contains r.name then link "runs" r.syntax_ r.name none
   let ofLean := Std.HashSet.ofList (tokensOfLeanText.splitOn "\n")
