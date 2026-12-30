@@ -64,6 +64,7 @@ def readers : List Reader := [
       ("implementations.go", include_str ".." / "readers" / "go" / "implementations.go"),
       ("intercept.go", include_str ".." / "readers" / "go" / "intercept.go"),
       ("library.go", include_str ".." / "readers" / "go" / "library.go"),
+      ("linked.go", include_str ".." / "readers" / "go" / "linked.go"),
       ("links.go", include_str ".." / "readers" / "go" / "links.go"),
       ("load.go", include_str ".." / "readers" / "go" / "load.go"),
       ("lost.go", include_str ".." / "readers" / "go" / "lost.go"),
