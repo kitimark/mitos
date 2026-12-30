@@ -6,10 +6,6 @@ func main() { fmt.Print() }
 package p
 func init() { target() }
 func target() { println("HIT") }
-== go.mod
-module a
-
-go 1.27
 == case
 form: the init of a package that is only imported
 true: yes

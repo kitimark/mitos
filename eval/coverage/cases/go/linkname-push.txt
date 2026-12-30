@@ -11,10 +11,6 @@ package p
 func do()
 func Do() { do() }
 == p/e.s
-== go.mod
-module a
-
-go 1.27
 == case
 form: go:linkname gives a function the name that another package declares without a body
 true: yes

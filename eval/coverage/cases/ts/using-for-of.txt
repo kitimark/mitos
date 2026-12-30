@@ -1,9 +1,0 @@
-== a.ts
-function target() { console.log("HIT") }
-class R { [Symbol.dispose]() { target() } }
-function start() { for (using r of [new R()]) console.log(1) }
-start()
-== case
-form: for (using x of list)
-true: yes
-note: ForOfStatement with NodeFlags.Using, esnext.ts

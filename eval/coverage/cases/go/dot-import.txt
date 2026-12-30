@@ -7,10 +7,6 @@ func main() { start() }
 package p
 func Do() { target() }
 func target() { println("HIT") }
-== go.mod
-module a
-
-go 1.27
 == case
 form: a function of a package that is imported with a dot
 true: yes

@@ -12,10 +12,6 @@ package p
 var f func()
 func Set(x func()) { f = x }
 == p/e.s
-== go.mod
-module a
-
-go 1.27
 == case
 form: go:linkname of a variable of another package that has a function
 true: yes
