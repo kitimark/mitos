@@ -78,8 +78,8 @@ makes an answer wrong.
 - **No name, and put somewhere:** in `ctx.getApp = () => 2` in `Story`, `getApp` can be `story.Story.func1`, and not `Story`. This name
   has the links of its own code, and `Story` has them too. Any other expression that is put somewhere, such as `make()`, has its place in
   its name: `story.Story.func@7:12`.
-- **Members with a name of their own:** methods, accessors and fields with a function in them, of a class at the top of a file, and
-  functions in a constant object, such as `web/src/server.orders.get`. A constructor and the fields of a class belong to the
+- **Members with a name of their own:** methods, accessors and fields that can hold a function, of a class at the top of a file, and
+  such properties of a constant object, as in `web/src/server.orders.get`. A constructor and fields with plain values belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
 - **The code at the top of a file** has the name of the file, `web/src/main`. Who imports the file runs it, and that is a link.
 - **JavaScript before modules and classes:** `exports.get = …` and `module.exports = { get() {} }` are `lib/orders.get`, `X.prototype.get = …` is
