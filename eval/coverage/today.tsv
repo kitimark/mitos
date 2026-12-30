@@ -11,6 +11,14 @@ go-grpc/server-stream	reached	reached
 go-grpc/stats-handler	reached	reached
 go-grpc/unary	reached	reached
 go-grpc/unary-apart	apart	apart
+go-tests/in-package	reached	reached
+go-tests/in-package-apart	apart	apart
+go-tests/mock	reached	reached
+go-tests/mock-apart	apart	apart
+go-tests/outside-package	reached	reached
+go-tests/outside-package-apart	apart	apart
+go-tests/test-main	reached	reached
+go-tests/test-main-apart	apart	apart
 go-uses/branch-closed	reached	reached
 go-uses/closure	reached	reached
 go-uses/direct	reached	reached
@@ -36,7 +44,7 @@ go-uses/method-expression	reached	reached
 go-uses/other-type-apart	apart	apart
 go-uses/package	reached	reached
 go-uses/package-variable	reached	reached
-go-uses/recursive	missed	missed
+go-uses/recursive	reached	reached
 go-uses/sibling-apart	apart	apart
 go-uses/sibling-method-apart	apart	apart
 go-uses/sibling-through-variable	reached	reached
