@@ -217,6 +217,8 @@ export class Program {
 
   /** The name of this parameter, if it can hold a function. */
   parameter(p: ts.Node | undefined): string | undefined {
+    // `constructor(private f: () => void)` puts it right into the field.
+    if (p && ts.isParameter(p) && ts.isParameterPropertyDeclaration(p, p.parent) && this.names.hasOwn(p)) return this.names.one(p);
     if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || p.dotDotDotToken || !this.isOfFunction(p)) return undefined;
     const f = this.names.one(p.parent);
     const name = `${f}(${p.name.text})`;
