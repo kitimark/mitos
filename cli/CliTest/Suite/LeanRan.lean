@@ -28,6 +28,23 @@ structure Has where
   plain : Nat
 notation \"plain\" => plainly
 def goal : Nat := 3
+def looked : Nat := 3
+elab \"valueOf\" s:str : term => do
+  let some v := (← getConstInfo (.mkSimple s.getString)).value? | throwError \"no value\"
+  return v
+initialize kept : SimplePersistentEnvExtension Name Name ← registerSimplePersistentEnvExtension {
+  addEntryFn := fun _ n => n, addImportedFn := fun es => es.foldl (fun s e => e.foldl (fun _ n => n) s) .anonymous }
+elab \"keep \" x:ident : command => Command.liftCoreM do
+  let n ← realizeGlobalConstNoOverload x
+  modifyEnv (kept.addEntry · n)
+elab \"recalled\" : term => return mkStrLit (toString (kept.getState (← getEnv)))
+register_option loudly : Bool := { defValue := false }
+class Made (α : Type) where
+  made : Nat
+def maker : Nat := 2
+initialize registerDerivingHandler ``Made fun ns => do
+  for n in ns do Command.elabCommand (← `(instance : Made $(mkIdent n) := ⟨$(quote maker)⟩))
+  return true
 macro \"shown\" : tactic => `(tactic| show _ = goal)
 "
 
@@ -53,7 +70,9 @@ def leanRan : Suite where
   run c := do
     let p ← c.project "ran" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"),
       ("mitos.toml", "use = [\"lean\"]\n"), ("lakefile.toml", "name = \"k\"\ndefaultTargets = [\"K\"]\n[[lean_lib]]\nname = \"K\"\nglobs = [\"K.+\"]\n"),
-      ("K/Syntax.lean", syntaxes), ("K/Use.lean", uses)]
+      ("K/Syntax.lean", syntaxes), ("K/Use.lean", uses), ("K/Kept.lean", "import K.Syntax\ndef noticed : Nat := 1\nkeep noticed\n"),
+      ("K/Last.lean", "import K.Kept\ndef found : Nat := valueOf \"looked\"\ndef remembers : String := recalled\ndef free : Nat := 1\n" ++
+        "structure Two where\n  n : Nat\nderiving Made\nset_option loudly true in\ndef first : Nat := 1\ndef second : Nat := 2\nset_option loudly true\ndef third : Nat := 3\n")]
     discard <| must p.dir "lake" #["build"]
     for (name, value, user) in [("an elaborator of a term", "size", "text"), ("a theorem about what it gave back", "size", "text_eq"), ("a macro that computes", "width", "textWide"),
         ("a macro that writes the syntax of an elaborator", "size", "textWrapped"), ("a tactic with a part that is optional", "depth", "deepest"),
@@ -63,6 +82,15 @@ def leanRan : Suite where
         openFor j "can run an elaborator or a macro of the project"
         openFor (← p.answer 3 ["ask", value, "--back"]) s!"{if user == "text_eq" then "text" else user} can run"
         openFor (← p.answer 3 ["ask", user]) "can run an elaborator"
+    p.case "a name in a text, an extension, and a deriving handler" do
+      for (user, name, why) in [("found", "looked", "which name that looked up"), ("remembers", "noticed", "what that found in an extension"), ("instMadeTwo", "maker", "a deriving handler")] do
+        openFor (← p.answer 3 ["ask", user, "--to", name]) why
+        openFor (← p.answer 3 ["ask", name, "--back"]) s!"{user} can"
+      discard <| p.answer 0 ["ask", "free"]
+    p.case "an option of the project" do
+      reaches (← p.answer 0 ["ask", "first"]) "declaration:loudly"
+      discard <| p.answer 0 ["ask", "second"]
+      openFor (← p.answer 3 ["ask", "third"]) "sets the option loudly above it"
     p.case "a syntax of the project, and what its macro writes" do
       let j ← p.answer 0 ["ask", "behind"]
       reaches j "declaration:tacticShown"; reaches j "declaration:goal"

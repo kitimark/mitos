@@ -197,6 +197,9 @@ value or a reference, and for `main` what `initialize` runs first. The entries o
 | A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count, and in them only a declaration that has what the coercion unfolds to, or a proof or a type in which that can get lost. Lean does not write this down for a `deriving` and a `unif_hint` |
 | An elaborator or a macro of the project that computes with a name, such as `elab "size" : term => return mkStrLit (toString n)`, together with a declaration that has the signs of its syntax | Lean keeps what it gave back, and not that it ran. A macro that only writes other code, such as a `notation`, is no reason: a declaration `names` the syntax that it is written with, and that leads to what the macro writes |
 | An `@[extern]` function that code in C of the project has, together with what is exported and has its C name in such code | C code can call it. Mitos does not read C, only its words |
+| An elaborator of the project that looks a declaration up by a name, together with a declaration that writes such a name, also in a text | Lean does not say what it looked up |
+| An elaborator of the project that reads an extension of the project, together with a declaration that has the signs of its syntax | What a command of the project keeps there can be each name that such a command writes |
+| `set_option` of an option of the project without `in`, together with each declaration below it, and a `deriving` with a deriving handler of the project | Lean does not say if the option changed something, or which handler ran |
 | A declaration that has the signs of a syntax of the project, if Lean itself has a syntax with each of them too, such as `tac <;> [tac]` | Nobody says which of the two it is |
 | A declaration that an attribute made from another one, without a place in the source | Lean does not say what it was made from. With a place, as `@[to_additive]` gives it, the copy depends on the original |
 
@@ -233,6 +236,7 @@ in one line, and in the JSON under `not_followed`. These ways are followed:
 
 - An `example`, a `#guard` and other commands that Lean checks and forgets, a file that is not built, and a file that Git ignores.
 - `simp` and `norm_cast` by `rfl`, also with a simp set or a `simproc` of the project, `exact?` and others that try each theorem, `#lint` and `#grind_lint`.
+- An option of the project, a deriving handler, and an elaborator that looks up a name or reads an extension.
 - The syntax of the project that a declaration is written with, if it has a sign that Lean itself lacks. What a macro, a notation or an elaborator writes, and the default of an argument such as `(h : a = b := by simp)`.
 - A coercion, also a local one, a `unif_hint`, and an instance that `deriving` or `inferInstanceAs` copies.
 
