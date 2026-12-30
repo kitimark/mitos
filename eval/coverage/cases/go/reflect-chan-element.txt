@@ -1,0 +1,13 @@
+== a.go
+package main
+import "reflect"
+type T struct{}
+func (*T) Do() { target() }
+func start() { reflect.New(reflect.TypeFor[chan T]().Elem()).Interface().(interface{ Do() }).Do() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: reflect makes a value from the element of a channel type
+true: yes
+cause: go-reflect
+note: ChanType. No value of T is written anywhere

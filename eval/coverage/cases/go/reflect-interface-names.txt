@@ -1,0 +1,16 @@
+== a.go
+package main
+import "reflect"
+type T struct{}
+func (T) Do() { target() }
+func start() {
+	t := reflect.TypeFor[interface{ Do() }]()
+	for i := range t.NumMethod() { reflect.ValueOf(T{}).MethodByName(t.Method(i).Name).Call(nil) }
+}
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: the methods of an interface type are called by their names
+true: yes
+cause: go-reflect
+note: InterfaceType. Only the type has the name Do
