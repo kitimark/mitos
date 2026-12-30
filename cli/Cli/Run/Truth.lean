@@ -219,6 +219,10 @@ theorem passed_true {w : World} (h : Reachable G w) {n f tree env asked} (hf : w
     · exact (good G h).before n f hf c hc ht
   · cases hv
 
+/-- **PASSED is never said if one of the commands runs nothing**, and else it is what the run says. -/
+theorem with_passed {v : Verdict} {nothing : List String} : v.with nothing = .passed ↔ v = .passed ∧ nothing = [] := by
+  cases v <;> cases nothing <;> simp [Verdict.with]
+
 /-- And a run in which all pass on the same files says so. -/
 theorem passed_said {f : Folder} (hn : f.ends.length = f.todo.length) (h : ∀ e ∈ f.ends, e.good = true) :
     f.verdict f.tree f.env f.asked = .passed := by
