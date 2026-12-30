@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("H"); }
+
+const one = new Map<string, () => void>([["a", () => {}]]);
+const two = new Map<string, () => void>([["a", target]]);
+
+function start() { one.get("a")!(); }
+
+start();
+export const other = () => two.get("a")!();
+== case
+form: another Map, each with its type written out
+true: no

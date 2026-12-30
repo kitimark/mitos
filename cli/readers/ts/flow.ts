@@ -31,6 +31,8 @@ export class Flow {
 
   /** What this node puts somewhere. */
   read(n: ts.Node, from: Owner): void {
+    // `with (x)` can take each member of `x` without saying so.
+    if (ts.isWithStatement(n)) return this.all(this.checker.getTypeAtLocation(n.expression), n.expression, from, 1);
     if (ts.isCallExpression(n) || ts.isNewExpression(n)) return this.call(n, from);
     if (ts.isTaggedTemplateExpression(n)) return ts.isTemplateExpression(n.template) ? n.template.templateSpans.forEach((s) => this.put(s.expression)) : undefined;
     if (isCast(n)) return this.put(n.expression, this.checker.getTypeAtLocation(n));
@@ -90,6 +92,7 @@ export class Flow {
     const parameters = d && !ts.isJSDocSignature(d) && this.p.names.isInside(d) ? this.p.parametersOf(d) : [];
     const spread = all.findIndex(ts.isSpreadElement);
     if (d) this.checked(d, all);
+    if (bare(n.expression).getText() === "Object.assign" && all[0]) for (const a of all.slice(1)) this.fills(all[0], a, n);
     if (bare(n.expression).getText() === "Object.setPrototypeOf" && all[0] && all[1]) this.put(all[1], this.checker.getTypeAtLocation(all[0]));
     if (d && !this.p.names.isInside(d)) for (const a of all) if (!ts.isSpreadElement(a)) this.intoLibrary(a, from);
     for (const [i, a] of all.entries()) {
@@ -106,6 +109,14 @@ export class Flow {
       const to = p.dotDotDotToken ? this.p.elementOf(own) : own;
       if (to) this.put(a, to);
     }
+  }
+
+  /** `Object.assign(this, x)` and `(this as any)[key] = x`, where nobody knows what `x` is: it can be in each member. */
+  private fills(to: ts.Expression, value: ts.Expression, node: ts.Node): void {
+    const e = bare(value);
+    // `this` is a type parameter to the checker.
+    const t = this.checker.getApparentType(this.checker.getNonNullableType(this.checker.getTypeAtLocation(bare(to))));
+    if (!this.p.isUnknown(t) && !ts.isSpreadElement(value) && this.p.isUnknown(this.checker.getTypeAtLocation(e)) && !this.saysNothing(e)) this.anything(t, node, 1);
   }
 
   /** `isPage(x)` with `x is Page`: from here on `x` is a `Page`, whatever it was. */
@@ -145,7 +156,7 @@ export class Flow {
 
   /** All code that an object has. */
   private all(t: ts.Type, node: ts.Node, from: Owner, depth: number): void {
-    if (depth === 0 || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || !this.p.holdsCode(t)) return;
+    if (depth === 0 || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || !(this.p.holdsCode(t) || this.p.hasAccessor(t))) return;
     if (!(t.symbol?.flags & ts.SymbolFlags.ObjectLiteral)) return;
     for (const s of this.checker.getPropertiesOfType(t)) {
       for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.use(from, d, node);
@@ -182,6 +193,7 @@ export class Flow {
       case ts.SyntaxKind.EqualsToken: case ts.SyntaxKind.BarBarEqualsToken: case ts.SyntaxKind.QuestionQuestionEqualsToken: case ts.SyntaxKind.AmpersandAmpersandEqualsToken: {
         const left = bare(n.left);
         if (ts.isArrayLiteralExpression(left) || ts.isObjectLiteralExpression(left)) return this.pattern(left, this.checker.getTypeAtLocation(n.right), n);
+        if (ts.isElementAccessExpression(left) && !ts.isStringLiteralLike(left.argumentExpression)) this.fills(left.expression, n.right, n);
         return this.put(n.right, this.checker.getTypeAtLocation(left));
       }
     }
@@ -345,7 +357,7 @@ export class Flow {
     const { p } = this;
     const isOutside = (x: ts.Symbol): boolean => x.declarations?.every((d) => !p.names.isInside(d)) ?? false;
     if (isOutside(has) && isOutside(want)) return;
-    if (p.accessors.has(want.name)) this.plain(has, want, node);
+    if (p.isAccessorName(want)) this.plain(has, want, node);
     const values = (has.declarations ?? []).filter((d) => p.names.isInside(d) && !want.declarations?.includes(d) && p.isCode(d, has));
     for (const d of want.declarations ?? []) {
       if (!values.length || !p.names.isInside(d) || !p.isCode(d, want)) continue;

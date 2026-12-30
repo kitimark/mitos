@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("H"); }
+
+interface Page { show(): void }
+
+function isPage(x: unknown): x is Page { return typeof x === "object" && x !== null && "show" in x; }
+
+class A implements Page { show() {} hide() { target(); } }
+
+function start(x: unknown) { if (isPage(x)) x.show(); }
+
+start(new A());
+export const other = new A().hide.name;
+== case
+form: another member of what a type predicate finds
+true: no
