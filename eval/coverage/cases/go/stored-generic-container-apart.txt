@@ -19,3 +19,4 @@ func main() { setup(); start() }
 == case
 form: two containers of its own, and only the other one has the function
 true: no
+cause: go-containers-mixed

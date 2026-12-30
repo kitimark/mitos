@@ -7,4 +7,5 @@ start()
 == case
 form: an async generator gives something with then
 true: yes
+cause: ts-await
 note: checker.ts:39350, getAwaitedType of what yield gives

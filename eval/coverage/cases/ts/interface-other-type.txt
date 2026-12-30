@@ -10,3 +10,4 @@ start()
 == case
 form: an interface, and only another class gets there
 true: no
+cause: ts-interface-all-classes

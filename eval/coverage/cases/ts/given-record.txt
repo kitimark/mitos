@@ -6,4 +6,5 @@ main()
 == case
 form: a record of functions
 true: yes
+cause: ts-index-signature
 note: IndexSignature. Only main has the value, and start only its type

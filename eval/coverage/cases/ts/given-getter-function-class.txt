@@ -7,4 +7,5 @@ main()
 == case
 form: a getter of a class gives the function
 true: yes
+cause: ts-type-without-name
 note: GetAccessor. Only main has the value, and start only its type

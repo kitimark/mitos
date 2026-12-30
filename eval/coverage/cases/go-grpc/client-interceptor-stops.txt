@@ -35,3 +35,4 @@ func main() {
 == case
 form: an interceptor of the client that never sends, so the handler does not run
 true: no
+cause: grpc-interceptors

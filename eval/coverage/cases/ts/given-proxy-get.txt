@@ -6,4 +6,5 @@ main()
 == case
 form: a proxy with get
 true: yes
+cause: ts-proxy
 note: lib.es2015.proxy.d.ts ProxyHandler. Only main has the value, and start only its type

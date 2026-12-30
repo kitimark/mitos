@@ -7,3 +7,4 @@ start("a")
 == case
 form: new of a class from a table
 true: yes
+cause: ts-type-without-name

@@ -5,4 +5,5 @@
 form: extern and export with one C name
 true: yes
 truth: hand
+cause: lean-compiled
 note: a linked program that prints start 1 runs target and prints 2

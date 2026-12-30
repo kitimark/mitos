@@ -11,4 +11,5 @@ start()
 == case
 form: a method gets a class that its parameter does not name
 true: yes
+cause: ts-wrong-type
 note: checker.ts:21962, parameters of methods are compared both ways

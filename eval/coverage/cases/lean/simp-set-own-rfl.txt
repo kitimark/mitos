@@ -10,4 +10,5 @@ register_simp_attr my_set
 form: a simp set of the project, with a theorem that holds by rfl
 true: yes
 truth: hand
+cause: lean-simp-no-trace
 note: without target the proof fails, and the finished proof does not name it

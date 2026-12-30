@@ -7,4 +7,5 @@ main()
 == case
 form: Object.values runs a getter
 true: yes
+cause: ts-accessor
 note: the same, by a library. Only main has the value, and start only its type

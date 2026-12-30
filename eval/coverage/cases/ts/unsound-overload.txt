@@ -10,4 +10,5 @@ start()
 == case
 form: a function has more than one declaration
 true: yes
+cause: ts-wrong-type
 note: checker.ts:isImplementationCompatibleWithOverload

@@ -7,4 +7,5 @@ infixl:65 (name := target) " +++ " => Nat.add
 form: the notation that a definition is written with
 true: yes
 truth: hand
+cause: lean-elaborator
 note: without target the file does not compile. Lean keeps what the notation wrote

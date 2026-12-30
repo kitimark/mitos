@@ -20,7 +20,8 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
     target: <name>      a longer name than `target`, such as `A.target`. It can be left out
     same: <name>        the method of an interface that counts as one with `target`. It can be left out
     compile: yes        a form of TypeScript that Node cannot run by only taking out the types, such as a decorator. It can be left out
-    issue: #<number>    can be left out
+    cause: <id>         why `mitos` cannot do it: a row of `causes.tsv`. It can be left out
+    issue: #<number>    can be left out. Not needed next to a cause that has it
     note: <text>        can be left out
 -/
 
@@ -55,6 +56,11 @@ structure Language where
   common : List File
   judge : Judge
 
+/-- What `mitos` is asked about a case, as words. The second question goes the other way. -/
+def Language.questions (l : Language) : String × String := match l.judge with
+  | .run _ => ("ask start --to target", "ask target --back")
+  | .edit .. => ("ask start --direct", "uses target")
+
 def languages : List Language := [
   { name := "go", common := go, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "ts", common := ts, judge := .run fun _ _ => ("node", #["--no-warnings", "a.ts"]) },
@@ -77,6 +83,7 @@ structure Case where
   start : String
   target : String
   same : Option String
+  cause : Option String
   issue : Option String
   files : List File
   /-- So no file is written outside of the folder of the case. -/
@@ -109,7 +116,7 @@ theorem Case.stays (c : Case) {f : File} (hf : f ∈ c.files) (folder : List Str
     simp only [List.all_cons, Bool.and_eq_true] at fits
     simp [step_fits fits.1, ih _ fits.2]
 
-private def known := ["form", "true", "truth", "start", "target", "same", "compile", "issue", "note"]
+private def known := ["form", "true", "truth", "start", "target", "same", "compile", "cause", "issue", "note"]
 
 /-- The rows of the file `case`. A row that is misspelled or there twice is an error, since it would change the case without a word. -/
 def rowsOf (lines : List String) : Except String (List (String × String)) :=
@@ -149,7 +156,7 @@ def readCase (name text : String) : Except String Case := do
   let files := own ++ language.common.filter fun f => own.all (·.path != f.path)
   if h : files.all (Cli.Case.pathFits ·.path) then
     return { name, language := { language with judge }, form := ← need "form", gets, hand, start := (rows.lookup "start").getD "start", target := (rows.lookup "target").getD "target"
-             same := rows.lookup "same", issue := rows.lookup "issue", files
+             same := rows.lookup "same", cause := rows.lookup "cause", issue := rows.lookup "issue", files
              inside := List.all_eq_true.1 h }
   else throw s!"a file is not below the folder of the case: {", ".intercalate ((files.filter (!Cli.Case.pathFits ·.path)).map (·.path))}"
 
