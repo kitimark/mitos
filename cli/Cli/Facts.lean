@@ -29,6 +29,8 @@ structure Facts where
   /-- Changed files that need a check. -/
   changed : List String
   skipped : Nat
+  /-- What each check builds besides modules. -/
+  makes : List (String × List String) := []
   ledger : Ledger
 
 /-- The files that say how Lake builds a package. `elan` takes the `lean-toolchain` of the folder that a command runs in, or the
@@ -77,7 +79,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let work := table.checks.map fun c =>
     let b : Build := c.packages.foldl (init := {}) fun b (dir, targets) => b.add <| match packages.find? (·.dir == dir) with
       | some p => buildOf packages all has p targets
-      | none => if targets.isEmpty then {} else ⟨[], [], [s!"a Lake package in {dir}"]⟩
+      | none => if targets.isEmpty then {} else { unknown := [s!"a Lake package in {dir}"] }
     let extra := all.filter fun f => f.endsWith ".lean" && c.builds.any (globMatch · f)
     let configs := (c.packages.filter (!·.2.isEmpty)).flatMap fun (dir, _) => (closure packages dir).flatMap configsOf
     (c, { b with roots := (b.roots ++ extra).eraseDups, reads := b.reads ++ configs ++ c.reads ++ c.builds })
@@ -111,6 +113,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
                        -- What nobody knows here can also read a changed file.
                        readHoles := buildHoles.map ({ · with rel := "reads" }) }
   return { root, table, packages, headers, written, missing, told := ← toldOf root table.skip changed, others := table.others ci, changed, skipped := asked.length - changed.length
+           makes := work.map fun (c, b) => (c.run, b.makes)
            ledger := read.ledger }
 
 end Cli

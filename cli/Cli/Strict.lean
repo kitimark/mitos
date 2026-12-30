@@ -52,13 +52,13 @@ private def levels : List (String × Nat) := [("error", 0), ("warning", 1), ("wa
 private def Strict.ofWords (s : Strict) : List String → Strict
   | [] | "--" :: _ => s
   -- Nothing after the name of a program is for Lake.
-  | "exe" :: w :: _ => if w.startsWith "-" then { s with known := false } else s
+  | "exe" :: w :: _ | "exec" :: w :: _ => if w.startsWith "-" then { s with known := false } else s
   | "--fail-level" :: l :: ws => level l ws
   | "--log-level" :: _ :: ws | "--dir" :: _ :: ws | "-d" :: _ :: ws => s.ofWords ws
   | "-K" :: o :: ws => { s with config := s.config ++ ["-K" ++ o] }.ofWords ws
   | w :: ws =>
     -- These build nothing, or other modules than the targets of the package.
-    if ["lint", "check-lint", "check-test", "check-build", "comparator"].contains w then { s with known := false }
+    if ["lint", "check-lint", "check-test", "check-build", "comparator", "query", "shake", "lean", "env", "run", "script"].contains w then { s with known := false }
     else if w == "--wfail" then level "warning" ws else if w == "--iofail" then level "info" ws
     else if w.startsWith "--fail-level=" then level (w.drop 13).copy ws
     else if ["-q", "--quiet", "-v", "--verbose", "--ansi", "--no-ansi"].contains w || w.startsWith "--log-level=" || w.startsWith "--dir=" then s.ofWords ws
@@ -97,6 +97,7 @@ def Strict.covers (a b : Strict) : Bool := a.known && b.known && b.fails ≤ a.f
 #guard !(strictOf "timeout 9 lake -Kenv=dev build").covers (strictOf "lake build")
 #guard !(strictOf "lake lint").covers (strictOf "lake build") && !(strictOf "lake --dir a check-test").covers (strictOf "lake --dir a build t")
 #guard !(strictOf "lake build --wfail || true").covers (strictOf "lake build") && !(strictOf "./build.sh | cat").covers (strictOf "lake build")
-#guard strictOf "lake exe a --wfail" == {} && strictOf "lake test -- --wfail" == {} && strictOf "./build.sh --wfail" == {}
+#guard ["lake query A", "lake lean A.lean", "lake env lean A.lean", "lake shake", "lake run t"].all fun r => !(strictOf r).covers (strictOf "lake build")
+#guard strictOf "lake exec a --wfail" == {} && strictOf "lake exe a --wfail" == {} && strictOf "lake test -- --wfail" == {} && strictOf "./build.sh --wfail" == {}
 
 end Cli

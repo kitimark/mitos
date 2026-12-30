@@ -24,7 +24,7 @@ private def ofAction (file : String) (packages : List Package) (es : List Entry)
     let lines := (if input "mk_all-check" == "true" then [s!"lake exe mk_all --check {input "mk_all-args"}"] else []) ++
       (if on "build" true then [s!"lake build {input "build-args"}"] else []) ++
       (if on "test" (has (·.testDriver.isSome)) then [s!"lake test {input "test-args"}"] else []) ++
-      (if on "lint" (has (·.lintDriver.isSome)) then [s!"lake lint {input "lint-args"}"] else []) ++
+      (if on "lint" (has fun p => p.lintDriver.isSome || p.builtinLint) then [s!"lake lint {input "lint-args"}"] else []) ++
       match input "lake-check" with | "true" => ["lake check"] | "paranoid" => ["lake check --paranoid"] | _ => []
     lines.flatMap fun l => callsOfText file true e.line dir l
 
