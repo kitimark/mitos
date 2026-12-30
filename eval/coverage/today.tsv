@@ -392,11 +392,13 @@ ts/enum-initializer	reached	reached
 ts/event	missed	missed
 ts/export-default	reached	reached
 ts/export-namespace	reached	reached
+ts/export-then	missed	missed
 ts/expressions	reached	reached
 ts/field-apart	too-wide	too-wide
 ts/field-initializer	reached	reached
 ts/function-lands	reached	reached
 ts/function-lands-assertion	reached	reached
+ts/function-lands-await	reached	reached
 ts/function-lands-export	reached	reached
 ts/function-lands-template	reached	reached
 ts/function-lands-yield	reached	reached
@@ -485,6 +487,7 @@ ts/given-tuple-pattern	open	open
 ts/given-type-literal	missed	missed
 ts/given-union	reached	reached
 ts/given-weak-object	reached	reached
+ts/global-of-module	missed	missed
 ts/helper-apart	apart	apart
 ts/import-equals	reached	reached
 ts/import-namespace	reached	reached
@@ -493,6 +496,8 @@ ts/interface-getter	missed	missed
 ts/interface-other-type	too-wide	too-wide
 ts/iterate-async	reached	reached
 ts/iterate-for-of-assign	missed	missed
+ts/iterate-hole	reached	reached
+ts/iterate-hole-apart	too-wide	too-wide
 ts/iterate-nested-assign	missed	missed
 ts/iterate-object-assign	missed	missed
 ts/iterate-parameter	reached	reached
@@ -503,6 +508,7 @@ ts/jsx-attribute	reached	reached
 ts/jsx-children	reached	reached
 ts/jsx-component	reached	reached
 ts/jsx-factory	missed	missed
+ts/jsx-namespace-name	reached	reached
 ts/jsx-spread	reached	reached
 ts/library-gets-class	missed	missed
 ts/list-push	missed	missed
@@ -528,6 +534,8 @@ ts/parameter-kept	reached	reached
 ts/parameter-kept-and-called	reached	reached
 ts/parameter-kept-call	reached	reached
 ts/parameter-kept-constructor	reached	reached
+ts/parameter-modifier-private	missed	missed
+ts/parameter-modifiers	missed	missed
 ts/promise-then	reached	reached
 ts/proxy	reached	reached
 ts/proxy-apply	reached	reached
@@ -548,6 +556,7 @@ ts/super	reached	reached
 ts/symbol-has-instance	reached	reached
 ts/symbol-match	reached	reached
 ts/symbol-matchall	reached	reached
+ts/symbol-metadata	reached	reached
 ts/symbol-replace	reached	reached
 ts/symbol-replace-typed	missed	missed
 ts/symbol-search	reached	reached
@@ -557,11 +566,15 @@ ts/symbol-spreadable	missed	missed
 ts/symbol-string-methods	missed	missed
 ts/symbol-to-primitive	reached	reached
 ts/symbol-to-string-tag	missed	missed
+ts/symbol-unscopables	reached	reached
 ts/tagged-template	reached	reached
 ts/to-json	reached	reached
 ts/to-string	reached	reached
 ts/to-string-library	missed	missed
 ts/type-mapped-method	missed	missed
+ts/type-metadata	missed	missed
+ts/type-metadata-namespace	missed	missed
+ts/type-metadata-union	missed	missed
 ts/unknown-parameter-json	missed	missed
 ts/unrelated	apart	apart
 ts/unsound-ambient	missed	missed
@@ -614,3 +627,4 @@ ts/value-throw-far	reached	reached
 ts/value-throw-object	reached	reached
 ts/value-tuple	reached	reached
 ts/value-tuple-pattern	reached	reached
+ts/with-statement	reached	reached
