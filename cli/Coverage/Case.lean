@@ -16,6 +16,7 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
     form: <text>        what kind of code it is
     true: yes           the program gets to `target`, or `no`
     truth: hand         a person decided that, because the program cannot show it. It can be left out
+    truth: change       only in `lean/`: with another number for `target`, `start` is another one or does not compile
     start: <name>       another function than `start`. It can be left out
     target: <name>      a longer name than `target`, such as `A.target`. It can be left out
     same: <name>        the method of an interface that counts as one with `target`. It can be left out
@@ -50,6 +51,16 @@ private def tsc (options : Array String) : String × Array String :=
 private def compiled : String × Array String :=
   let (npm, args) := tsc #["--noEmit", "false", "--allowImportingTsExtensions", "false", "--rewriteRelativeImportExtensions", "--jsx", "react", "--outDir", ".out"]
   ("bash", #["-c", "\"$@\" && node .out/a.js; code=$?; rm -rf .out; exit $code", "compiled", npm] ++ args)
+
+/-- `def target : Nat := 7` gets another number in a copy. `start` needs it if `A.lean` then does not compile, or if the program `o` prints something else. -/
+private def changed : String × Array String := ("bash", #["-c", "set -e
+lake build
+value() { if [ -e O.lean ]; then lake build o >&2 && .lake/build/bin/o; else lake build +A >&2; fi; }
+was=$(value)
+cp -r . ../changed && cd ../changed
+where=$(grep -rlx --include=*.lean 'def target : Nat := 7' .)
+sed -i 's/^def target : Nat := 7$/def target : Nat := 8/' $where
+if now=$(value 2> /dev/null) && [ \"$now\" = \"$was\" ]; then echo the same; else echo HIT; fi"])
 
 /-- A language that a case can be in. Its name is the folder of the case. -/
 structure Language where
@@ -153,13 +164,14 @@ def readCase (name text : String) : Except String Case := do
   let hand ← match rows.lookup "truth" with
     | none => pure false
     | some "hand" => pure true
-    | some v => throw s!"`truth: {v}` can only be hand. Without this row the program decides"
+    | some "change" => if folder == "lean" then pure false else throw "`truth: change` is only for a case in lean/"
+    | some v => throw s!"`truth: {v}` can only be hand or change. Without this row the program decides"
   let byName ← match rows.lookup "asks", language.judge with
     | none, _ => pure false
     | some "name", .edit .. => pure true
     | some v, _ => throw s!"`asks: {v}` can only be name, and only in go-uses/ and ts-uses/"
   let judge ← match rows.lookup "compile" with
-    | none => pure language.judge
+    | none => pure (if rows.lookup "truth" == some "change" then .run fun _ _ => changed else language.judge)
     | some "yes" => if folder == "ts" then pure (.run fun _ _ => compiled) else throw s!"`compile: yes` is only for a case in ts/"
     | some v => throw s!"`compile: {v}` can only be yes. Without this row nothing is compiled first"
   let own := fs.filter (·.path != "case")
