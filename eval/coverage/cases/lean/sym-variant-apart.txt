@@ -1,0 +1,15 @@
+== A.lean
+import A.B
+theorem start : 1 + 2 = 3 := by
+  sym =>
+    simp plain
+theorem other : f 3 = 7 := target
+== A/B.lean
+import Lean
+opaque f : Nat → Nat
+axiom target : f 3 = 7
+register_sym_simp plain where
+  post := ground
+== case
+form: a variant of simp that does not have the theorem
+true: no
