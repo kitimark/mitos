@@ -80,8 +80,8 @@ theorem Wired.mem_find {w : Wired} {asked : String} (h : ∀ x ∈ w.spots, x.2 
   · rintro ⟨h1, h2⟩; exact ⟨_, ⟨h2, h1⟩, rfl⟩
 
 /-- **The things of a question are the names and all of their parts that are listed**, and no other. -/
-theorem Wired.mem_whole {w : Wired} {ss : List State} {x : State} :
-    x ∈ w.whole ss ↔ x ∈ ss ∨ (x.point, x.name) ∈ w.spots ∧ ∃ s ∈ ss, isPart s x = true := by
+theorem Wired.mem_withParts {w : Wired} {ss : List State} {x : State} :
+    x ∈ w.withParts ss ↔ x ∈ ss ∨ (x.point, x.name) ∈ w.spots ∧ ∃ s ∈ ss, isPart s x = true := by
   have hp : (genericOf x.name).any (fun n => (HashSet.ofList ss).contains ⟨x.point, n⟩) = true ↔ ∃ s ∈ ss, isPart s x = true := by
     cases h : genericOf x.name with
     | none => simp [isPart, h]
@@ -95,20 +95,20 @@ theorem Wired.mem_whole {w : Wired} {ss : List State} {x : State} :
     constructor
     · rintro ⟨⟨_, _⟩, h, rfl⟩; exact h
     · intro h; exact ⟨_, h, rfl⟩
-  rw [whole, List.mem_append, List.mem_filter, hl, Bool.and_eq_true, hp]
+  rw [withParts, List.mem_append, List.mem_filter, hl, Bool.and_eq_true, hp]
   simp only [HashSet.contains_ofList, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
   grind
 
 theorem Wired.mem_from {w : Wired} {back : Bool} {start x : State} (h : x ∈ w.from_ back [start]) : x = start ∨ back = true ∧ isPart start x = true := by
   cases back
   · simpa [from_] using h
-  · rcases mem_whole.1 h with h | ⟨-, s, hs, hp⟩
+  · rcases mem_withParts.1 h with h | ⟨-, s, hs, hp⟩
     · exact .inl (List.mem_singleton.1 h)
     · exact .inr ⟨rfl, List.mem_singleton.1 hs ▸ hp⟩
 
 /-- At the end that is led to, a question has all parts of what was asked for, but for those that the other end has. -/
 theorem Wired.mem_ends (w : Wired) (A B : List State) (x : State) :
-    (x ∈ (w.ends A B false).2 ↔ x ∈ w.whole B ∧ x ∉ (w.ends A B false).1) ∧ (x ∈ (w.ends A B true).1 ↔ x ∈ w.whole A ∧ x ∉ (w.ends A B true).2) := by
+    (x ∈ (w.ends A B false).2 ↔ x ∈ w.withParts B ∧ x ∉ (w.ends A B false).1) ∧ (x ∈ (w.ends A B true).1 ↔ x ∈ w.withParts A ∧ x ∉ (w.ends A B true).2) := by
   constructor <;> simp [ends]
 
 /-- The other end has only what was asked for. -/

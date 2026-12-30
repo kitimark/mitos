@@ -23,7 +23,7 @@ def Wired.judge (w : Wired) (r : Rule) : IO Judged := do
   -- A name that is not there would make "never" true for no reason.
   let lost := (r.start :: targets).filter fun t => (w.look t).isEmpty
   unless lost.isEmpty do return ⟨r, .unknown, lost.map fun t => s!"nothing here is named {t}"⟩
-  let goal := Std.HashSet.ofList (w.whole (targets.flatMap w.look))
+  let goal := Std.HashSet.ofList (w.withParts (targets.flatMap w.look))
   -- That a generic name can be one of its parts says nothing, unless the rule names that part.
   let named := (targets.filter (!·.contains '*')).flatMap w.look
   let mut verdict := Verdict.holds

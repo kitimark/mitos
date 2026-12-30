@@ -55,18 +55,18 @@ def genericOf (n : String) : Option String := match n.splitOn "(of " with
 def isPart (s x : State) : Bool := x.point == s.point && genericOf x.name == some s.name
 
 /-- These things and all their parts. Each command that looks for who leads to a thing asks for these. -/
-def Wired.whole (w : Wired) (ss : List State) : List State :=
+def Wired.withParts (w : Wired) (ss : List State) : List State :=
   let given := Std.HashSet.ofList ss
   ss ++ (w.spots.map fun (p, n) => (⟨p, n⟩ : State)).filter fun x => !given.contains x && (genericOf x.name).any fun n => given.contains ⟨x.point, n⟩
 
 /-- Where a walk from these things begins. Backward that is at the parts too. Forward the link `can-be` leads to them. -/
-def Wired.from_ (w : Wired) (back : Bool) (ss : List State) : List State := if back then w.whole ss else ss
+def Wired.from_ (w : Wired) (back : Bool) (ss : List State) : List State := if back then w.withParts ss else ss
 
 /-- The two ends of a question. The one that is led to has its parts, without those that are at the other end. A pattern at the other end stands for the others,
 so it has no part of this one. -/
 def Wired.ends (w : Wired) (A B : List State) (back : Bool) : List State × List State :=
   let (used, users) := if back then (A, B) else (B, A)
-  let all := w.whole used
+  let all := w.withParts used
   let others := users.filter (!all.contains ·)
   let users := if others.isEmpty then users else others
   let used := all.filter (!users.contains ·)
