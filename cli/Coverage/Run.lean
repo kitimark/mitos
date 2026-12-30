@@ -53,6 +53,8 @@ structure Tried where
   results : Except String Results
   /-- What `mitos` printed when it gave no answer. -/
   why : List String := []
+  /-- Whether the program got to `target`. -/
+  gets : Bool := false
 
 /-- The end of what a program printed, in one line. -/
 private def ending (s : String) : String :=
@@ -121,18 +123,19 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
     | .ok hit => pure hit
     | .error why => return bad why
   if c.hand && hit then return bad "it says `truth: hand`, but the program shows the way, so it can decide by itself"
-  if !c.hand && hit != c.gets then return bad s!"it says `true: {if c.gets then "yes" else "no"}`, but the program shows {if hit then "a way" else "no way"}"
+  if c.decided && !c.hand && hit != c.gets then return bad s!"it says `true: {if c.gets then "yes" else "no"}`, but the program shows {if hit then "a way" else "no way"}"
+  let gets := if c.decided then c.gets else hit
   let ask (args : Array String) (read : Option UInt32 → String → Said) : IO (Result × List String) := do
     let r ← call mitos (args.push "--json")
     let said := read r.code r.out
-    return (judge c.gets said, if said == .error then [r.why] else [])
+    return (judge gets said, if said == .error then [r.why] else [])
   -- What needs the same signature has to be edited too, and `mitos` lists it apart. A `mitos` without `--signature` always answers for it.
   let both := if c.byName then ["uses"] else ["uses", "same_signature"]
   let signature := if !c.byName && ((← call mitos #["--help"]).out.splitOn "--signature").length > 1 then #["--signature"] else #[]
   let ((to, why), (back, whyBack)) ← match c.language.judge with
     | .run _ => pure (← ask #["ask", c.start, "--to", c.target] saidTo, ← ask #["ask", c.target, "--back", "--all"] (saidIn ["reached"] [c.start]))
     | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature) (saidIn both [c.start]))
-  return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack }
+  return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack, gets }
 
 /-! ### All cases -/
 

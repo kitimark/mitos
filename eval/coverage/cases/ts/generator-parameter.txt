@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function* all() { target(); yield 1 }
+function start(p: Iterable<number>) { for (const _ of p); }
+start(all())
+== case
+form: a function goes through a generator that another one made
+true: yes
+cause: ts-generator
