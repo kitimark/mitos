@@ -1,0 +1,13 @@
+== a.go
+package main
+import "fmt"
+type E struct{}
+func (E) Error() string { return "" }
+func (E) String() string { target(); return "" }
+var last error
+func start() { fmt.Sprint(last) }
+func target() { println("HIT") }
+func main() { last = E{}; start(); if len(last.Error()) > 0 { E{}.String() } }
+== case
+form: fmt gets a variable of type error, and prints it with Error and not with String
+true: no

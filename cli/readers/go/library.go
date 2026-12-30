@@ -25,7 +25,8 @@ import (
 //
 // If the type of the value is a type parameter, see `generics`.
 //
-// A value that is an interface already leads to the method of the interface, and `can-be` leads on.
+// A value that is an interface already leads to the method of the interface, and `can-be` leads on. Such code can ask it for more, as
+// `errors.Is` does with an `error`: then the methods of each type that fits both (see `askedBehind`).
 //
 // What `any` leads to is a choice. With each interface of each library that a type fits, half of the operations of Argo CD
 // reach five times as much as without this file, and with `formats` 1.4 times.
@@ -61,6 +62,7 @@ type library struct {
 	// `reflect` knows these types, and makes other values of them. The places where such a value becomes `any` are in `remade`.
 	reflected map[types.Type]bool
 	remade    []given
+	behind    []behind // see askedBehind
 	// These hold while `settle` works.
 	forEach, takes bool
 }
