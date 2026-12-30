@@ -22,7 +22,7 @@ The end of a name is enough, a call takes several. Read the two lines after the 
 
 More:
 
-- In Go, one that uses it twice has one line.
+- `(and 9)`: also in line 9. Tests are last.
 - Build a Lean project first.
 - For "does A reach B", ask with `--to`, and read no wide answer.
 - `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
