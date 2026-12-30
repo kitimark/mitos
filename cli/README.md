@@ -333,9 +333,10 @@ numbers, and the theorems are about what passes the check. If the check failed, 
 **To review what is claimed, read [`Cli/Claims.lean`](Cli/Claims.lean).** It has what an answer rests on (`Honest`), what is not covered, and what is proved of the functions
 that each command runs, from the lines of the readers to the list that is printed:
 
-- `ask_complete`: what a `COMPLETE` answer of `mitos ask` does not list, the code does not reach. With `--in` the list is shorter, and the answer is
+- `ask_complete`: what a `COMPLETE` answer of `mitos ask` does not list, nothing that runs comes to. What runs stays in one program until a link such as a
+  call of gRPC leaves it (`Runs` in [`Programs`](Mitos/Programs.lean)). With `--in` the list is shorter, and the answer is
   still about all of it.
-- `ask_no`: a `NO` of `ask A --to B` is one in the code, also for a name that a pattern fits and nobody listed.
+- `ask_no`: a `NO` of `ask A --to B` is one in the code, in the same sense, also for a name that a pattern fits and nobody listed.
 - `uses_complete`: a `COMPLETE` answer of `mitos uses` has each use from the folder, if the readers told the truth about places too.
 - `uses_apart`: what `mitos uses` leaves out of the answer for the signature, it counts.
 - `left_out_opens`: a relation that a reader can report and does not say it read opens an answer.
@@ -396,6 +397,13 @@ so if its way goes through one, and a rule does not say it.
 interface. `23 operations of these only through code that nothing but a test of this repository imports` counts those with no other way. It is decided
 from each `import` that is written in the repository, in every module and for every system. Nothing is left out, because a program elsewhere can import
 such a package, as with a driver for a library. In a module that no program of the repository imports, nothing is counted apart.
+
+**A question stays in one program.** Two programs with a `main` of their own never call each other, also if both use one list in a shared package. Go puts a package into
+a program only if its `main` imports it, also through others. So from `cmd/p.main` a way leads only into such packages, and from any other name it does not lead
+into the `main` of a program that lacks the package of this name. `--back` leaves out the same. A call of gRPC leaves the program, and so does a link of
+a relation of your own: behind it, everything counts again. Nothing is left out for a name with a `*`, for a program with an import that is not found, and if `mitos.toml` or an
+extension has links of `uses`, `can-be` or `takes`. If a program can load plugins of Go, it has the plugins of this repository too: each package `main` whose
+`main` is empty or not there. What a plugin from elsewhere brings is not read.
 
 **A function that is kept somewhere and called there is followed.** A field (`backend.backend.fsyncDir`), a variable of a package and a
 parameter (`cli.RetryUntilSucceed(action)`) have a name in the answer, and `can-be` leads from it to each function that is put there

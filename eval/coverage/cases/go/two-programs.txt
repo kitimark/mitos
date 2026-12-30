@@ -1,0 +1,47 @@
+== lib/lib.go
+package lib
+
+type H interface{ Run() }
+
+var all []H
+
+func Add(h H) { all = append(all, h) }
+
+func Go() {
+	for _, h := range all {
+		h.Run()
+	}
+}
+== q/main.go
+package main
+
+import "a/lib"
+
+type b struct{}
+
+func (b) Run() { target() }
+
+func target() { println("HIT") }
+
+func main() {
+	lib.Add(b{})
+	lib.Go()
+}
+== main.go
+package main
+
+import "a/lib"
+
+type t struct{}
+
+func (t) Run() { println("other") }
+
+func main() {
+	lib.Add(t{})
+	lib.Go()
+}
+== case
+form: a list in a shared package, and what another program puts in its own
+true: no
+start: a.main
+issue: #1963
