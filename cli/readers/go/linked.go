@@ -50,7 +50,7 @@ func (v *values) linked() {
 			for _, g := range f.Comments {
 				for _, c := range g.List {
 					words := strings.Fields(c.Text)
-					if len(words) != 3 || words[0] != "//go:linkname" {
+					if len(words) != 3 || words[0] != "//go:linkname" || strings.HasPrefix(strings.ToLower(words[1]), "_cgo") { // cgo writes some for itself
 						continue
 					}
 					local := p.Types.Scope().Lookup(words[1])
