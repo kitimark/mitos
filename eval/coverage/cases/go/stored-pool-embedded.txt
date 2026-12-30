@@ -1,0 +1,11 @@
+== a.go
+package main
+import "sync"
+type box struct{ sync.Pool }
+var b box
+func start() { b.Get() }
+func target() { println("HIT") }
+func main() { b.New = func() any { target(); return 1 }; start() }
+== case
+form: a struct with a sync.Pool in it takes over Get and New
+true: yes

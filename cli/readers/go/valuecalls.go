@@ -124,12 +124,8 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 			}
 		}
 		v.reflects(f, c)
-		if s, ok := fun.(*ast.SelectorExpr); ok && f.Name() == "Get" && isType(v.typeOf(s.X), "sync", "Pool") {
-			for x := range structOf(named(v.typeOf(s.X))).Fields() {
-				if x.Name() == "New" {
-					v.uses = append(v.uses, use{v.around, v.variable(x), c.Pos()})
-				}
-			}
+		if s, ok := fun.(*ast.SelectorExpr); ok && f.FullName() == "(*sync.Pool).Get" {
+			v.getsFromPool(c, s.X, f)
 		}
 	}
 	return k.results
