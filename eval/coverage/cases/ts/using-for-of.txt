@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+class R { [Symbol.dispose]() { target() } }
+function start() { for (using r of [new R()]) console.log(1) }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "lib": ["esnext", "dom"], "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: for (using x of list)
+true: yes
+compile: yes
+note: ForOfStatement with NodeFlags.Using, esnext.ts
