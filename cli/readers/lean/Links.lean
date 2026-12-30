@@ -6,30 +6,6 @@ set_option autoImplicit false
 
 open Lean
 
-/-- Theorems that hold by `rfl`, and those of them that `simp` can use, by the file that says so. -/
-structure Quiet where
-  byRfl : Std.HashSet Name := {}
-  hushed : Array (Nat × Array Name) := #[]
-
-/-- `simp` leaves no trace of a theorem that holds by `rfl`. Who can use one is known: whoever has a proof and imports it. -/
-def Project.sayQuiet (p : Project) (u : File) (loose : Array (String × Nat)) (q : Quiet) : IO Quiet := do
-  let mine := silent u.r.mod
-  let byRfl := q.byRfl.insertMany mine
-  -- `attribute [simp]` can also name one from another file.
-  let quiet := (mine.filter fun n => p.known.contains n && ["simp", "norm_cast", "push_cast"].any (has (u.textOf n))) ++
-    ((loose.map (·.1.toName)).filter fun n => p.known.contains n && byRfl.contains n)
-  let hushed := if quiet.isEmpty then q.hushed else q.hushed.push (u.i, quiet)
-  let proofs := u.r.mod.constants.foldl (init := (∅ : Std.HashSet Name)) fun s c =>
-    -- Lean makes equations such as `f.eq_1` without a tactic, and `f._proof_1` from a proof inside of `f`.
-    if c matches .thmInfo _ && (p.known.owner c.name == c.name || has (toString c.name) "._proof_") then s.insert (p.known.owner c.name) else s
-  let provers := (u.named.filter fun n => proofs.contains n || has (u.textOf n) "by").toList
-  for (m, quiet) in hushed do
-    if u.below.contains m then
-      for n in quiet do for x in provers do
-        if x != n then say [("rel", "proves"), ("from", p.shown u x), ("to", p.shown u n),
-          ("hole", s!"{p.shown u n} is a simp theorem that holds by rfl, and simp leaves no trace of it")]
-  return { byRfl, hushed }
-
 /-- What `c` uses, by relation. For a shared part of another declaration it is what that part uses. -/
 def Project.usesOf (p : Project) (c : ConstantInfo) : List (String × Name) := Id.run do
   let value := match c with

@@ -3,8 +3,9 @@ module
 public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
--- The reader for Lean has the text of this one, so a change of it has to build this file again.
+-- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
+import Cli.Registered.Quiet
 
 public section
 
@@ -95,6 +96,7 @@ def readers : List Reader := [
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names"], fits := true
     source := [("Cli/Registered/Derive.lean", include_str "Registered" / "Derive.lean"),
       ("Cli/Registered/Needs.lean", include_str "Registered" / "Needs.lean"),
+      ("Cli/Registered/Quiet.lean", include_str "Registered" / "Quiet.lean"),
       ("Text.lean", include_str ".." / "readers" / "lean" / "Text.lean"),
       ("Commands.lean", include_str ".." / "readers" / "lean" / "Commands.lean"),
       ("Entries.lean", include_str ".." / "readers" / "lean" / "Entries.lean"),
@@ -109,6 +111,7 @@ def readers : List Reader := [
       ("Names.lean", include_str ".." / "readers" / "lean" / "Names.lean"),
       ("Usages.lean", include_str ".." / "readers" / "lean" / "Usages.lean"),
       ("Links.lean", include_str ".." / "readers" / "lean" / "Links.lean"),
+      ("Quiet.lean", include_str ".." / "readers" / "lean" / "Quiet.lean"),
       ("Copies.lean", include_str ".." / "readers" / "lean" / "Copies.lean"),
       ("Unfolded.lean", include_str ".." / "readers" / "lean" / "Unfolded.lean"),
       ("Ran.lean", include_str ".." / "readers" / "lean" / "Ran.lean"),
@@ -116,8 +119,8 @@ def readers : List Reader := [
     -- Git ignores what Lake builds, and it can ignore a manifest, what overrides it and generated code. A trace has the hash of each file that it made.
     env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name '*.lean' -not -path '*/.lake/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
     -- Each file after the ones that it imports.
-    build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Text Commands Entries Built Packages Imports Project Patterns Acts " ++
-      "Acting Unfolds Names Usages Links Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
+    build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Quiet Text Commands Entries Built Packages Imports Project Patterns Acts " ++
+      "Acting Unfolds Names Usages Links Quiet Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
   -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"

@@ -190,7 +190,7 @@ source does.
 | A file that is not built and can import the name, also through other files, if its text has the name or if the name can act there without its text, as below | Nobody knows what it uses |
 | A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
 | A file that can import the name and has an `example`, a `#guard` or another command, if the name can act there without its text, as below | Lean checks the command and forgets what it used |
-| A `simp` or `norm_cast` theorem that holds by `rfl`, together with a proof that imports it | `simp` leaves no trace of it |
+| A `simp` or `norm_cast` theorem that holds by `rfl`, one in a simp set of your own, or a `simproc`, together with a proof below it or in a file that took something from its file | `simp` leaves no trace of it. For `shake`, Lean writes down from which file `simp` took one. A Lean that does not write it down has each proof that imports it |
 | A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count, and in them only a declaration that has what the coercion unfolds to, or a proof or a type in which that can get lost. Lean does not write this down for a `deriving` and a `unif_hint` |
 | An elaborator or a macro of the project that computes with a name, such as `elab "size" : term => return mkStrLit (toString n)`, together with a declaration that has the signs of its syntax | Lean keeps what it gave back, and not that it ran. A macro that only writes other code, such as a `notation`, is no reason |
 | A declaration that an attribute made from another one, without a place in the source | Lean does not say what it was made from. With a place, as `@[to_additive]` gives it, the copy depends on the original |
@@ -227,13 +227,13 @@ A file with an error in its imports does not count, because Lean does not compil
 in one line, and in the JSON under `not_followed`. These ways are followed:
 
 - An `example`, a `#guard` and other commands that Lean checks and forgets, a file that is not built, and a file that Git ignores.
-- `simp` and `norm_cast` by `rfl`, `exact?` and others that try each theorem, `#lint` and `#grind_lint`.
+- `simp` and `norm_cast` by `rfl`, also with a simp set or a `simproc` of the project, `exact?` and others that try each theorem, `#lint` and `#grind_lint`.
 - What a macro, a notation or an elaborator of the project writes, and the default of an argument such as `(h : a = b := by simp)`.
 - A coercion, also a local one, a `unif_hint`, and an instance that `deriving` or `inferInstanceAs` copies.
 
 **Not seen, and only that line says so:**
 
-- A changed option in a lakefile, and a `simproc` or a simp set of your own in a declaration.
+- A changed option in a lakefile.
 - A name that a tactic makes from a text while it runs, and a command that goes through all declarations by itself, such as a `run_cmd`
   with `getEnv`.
 - An instance that only a macro of the project copies, and a `@[csimp]` theorem that a compiled program uses.
