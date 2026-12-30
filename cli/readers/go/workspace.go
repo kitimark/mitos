@@ -19,6 +19,7 @@ type workspace struct {
 	pkgs     map[string][]*packages.Package // by the folder of the module, from the root
 	asks     map[*types.Package][]ask       // of each library, once for all modules: see readAsks
 	mentions mentions                       // by all files that were read, for the same reason
+	typed    map[string]bool                // the files whose types were printed: see typeUses
 }
 
 // fromWorkspace gives the packages of a module, if the go.work at the root uses it and Go can load all that it uses.

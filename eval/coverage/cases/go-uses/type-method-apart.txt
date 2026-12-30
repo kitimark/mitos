@@ -1,0 +1,15 @@
+== a.go
+package main
+
+type target struct{ a int } // target
+
+func (target) M() {}
+
+func get() target { return target{} }
+
+func start() { get().M() }
+
+func main() { start() }
+== case
+form: a function that only calls a method of a type
+true: no

@@ -28,7 +28,7 @@ There is no sandbox, so read a case of somebody else before you run it.
 
 Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/`, `go-tests/` (a use in a test) or `ts-uses/` is about direct uses. It
 is asked `mitos ask start --direct` and `mitos uses target --signature`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
-try one more parameter, and `start` is a user if it then has an error. With `asks: name` only the other name counts, and `mitos uses target` is asked.
+try one more parameter, and `start` is a user if it then has an error. A type of Go gets one more field in place of the parameter, and `target` can be a field. With `asks: name` only the other name counts, and `mitos uses target` is asked.
 
 | Result | The program gets there | `mitos` says |
 |---|---|---|

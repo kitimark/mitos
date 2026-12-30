@@ -1,0 +1,11 @@
+== a.go
+package main
+
+type target struct{ a int } // target
+
+func start(x map[string]*target) {}
+
+func main() { start(nil) }
+== case
+form: a type that only a signature names
+true: yes
