@@ -19,7 +19,7 @@ structure Command where
   dir : String
   verb : String
   args : List String
-  deriving BEq, Repr, Inhabited
+  deriving BEq, ReflBEq, LawfulBEq, Repr, Inhabited
 
 def Command.show (c : Command) : String :=
   " ".intercalate (["lake"] ++ (if c.dir == "" then [] else ["--dir", c.dir]) ++ c.verb :: c.args)
