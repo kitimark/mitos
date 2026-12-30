@@ -1,0 +1,15 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **go**. Your branch: `claude/epic-planck-qrgt2n-go`.
+
+Read reports/go-1.md, go-2.md, go-3.md, silent-1.md and silent-2.md. Repair, one commit for each concern, each with its cases:
+1. The reader never ends on an import that starts with "/" (`folders` in cli/readers/go/testonly.go goes up from "/" for ever). Known repro: `import "/foo"` in a file.
+2. If GOROOT is the project itself (Go's own source), all bodies are dropped and a direct call gives a wrong NO. At least an error or an open answer, best a right one.
+3. `main` and the start of a package lead to `init` and to values of package variables (issue 1862), also of imported packages, with only what the program imports.
+4. Interfaces that the library asks for: the standard library asks for an interface at 362 places, our list has 8 packages (cli/readers/go/library.go). Read the library in place of a list where the cost is fine: anonymous interfaces such as http.ResponseController with FlushError, Unwrap, Is and As; asked-* cases; issue 1959 (sort, generic functions, reflect).
+5. The rest of the Go cases with `missed` in the new coverage set, and issue 1958 (forms 1 to 4), issue 1942, issue 1962 forms 1 and 2, issue 1960, as far as a sound rule exists. Where no rule can be exact, print a hole at that place and not a silent NO, but measure how many answers open on etcd, Prometheus and Argo CD. More than about 3% newly open is too many: then leave it as a stored gap and say so.
+There is no proof for the reader. In its place, compare with generated programs that are run, with a new seed (silent-1.md has the method), and with the direct calls of the object files (proto/objreach.go).
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.

@@ -1,0 +1,13 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **ts**. Your branch: `claude/epic-planck-qrgt2n-ts`.
+
+Read reports/ts-1.md, ts-2.md, ts-3.md, ts-7.md and ts-8.md.
+1. Small repairs first, each with cases: a module that is handed on as a value or an `any` gives a use of each export (code.ts near line 157); a caller of a function "uses" what goes into its parameter (the Debug.assert case in ts-8.md); issue 1961 (all five forms, a getter behind an interface, `??=`); issue 1962 form 3; issue 1946. Then the misses of the new TypeScript cases, by cause, as far as a sound rule exists (issues 1944 and 1945). Where no rule can be exact, a hole at that place, if it does not open more than about 3% more answers on Hono and Renovate.
+2. Move the reader to TypeScript 7.1.2 (ts-7.md). Put the checker functions behind one small interface first, with both backends. Compare all printed lines on Hono and Renovate and on all cases. Known traps: `__index` symbols now have a declaration, so a hole could become a wrong NO; an update can keep the old text without an error; six forms of old JavaScript lose their callee. Ask in batches. For a repository with such old JavaScript keep 6.0.3 or print a hole, and say what you chose. If 7.1 is not equal or not faster for the whole reader, stop, say so with numbers, and leave 6.0.3 in place.
+3. Issue 1966 point 3, the memory of Node: measure before and after.
+Correct the line in cli/readers/README.md that says version 7 has no checker for programs.
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.

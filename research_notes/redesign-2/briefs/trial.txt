@@ -1,0 +1,22 @@
+Goal: measure whether `mitos` helps agents, and whether its accepted redesign improves that, on open-source projects, with Opus and Sonnet. The owner of kitimark/mitos is away and asked for this trial and for separate machines. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes`. Read research_notes/redesign-2/design.md on that branch, and eval/coverage/README.md on origin/main. Rules: no PR, no issue, no comment, no push without word from the coordinator. No name of a person. Never use Fable.
+
+**The arms** (`claude -p --output-format json --model opus|sonnet` in a fresh copy of the project for each run, same words of the question in all arms, no arm hears that it is a test):
+- `plain`: grep, rg, sed, find, cat and the read tool.
+- `gopls`: plain and gopls (Go projects only).
+- `mitos-old`: plain and the release cli-0fed3184a2b1 (assets of the GitHub release of kitimark/mitos, with checksum), with its skill `mitos-ask` in the project, and the facts read before.
+- `mitos-new`: plain and the redesigned version, with its own skill. It is not ready. I tell you the branch later. Build the harness so that this arm is run later under the same rules.
+Subjects do not see mitos in `plain`. Check in the transcript that no arm used the tool of another, that nothing was fetched from the network, and that the project was not changed.
+
+**Projects:** raft, etcd, Argo CD, Prometheus (Go), Renovate and Hono (TypeScript), Batteries (Lean). Use the commits in eval/coverage/projects where there is one. If a project cannot be prepared in half an hour, take the next and say so.
+
+**Questions:** 2 or 3 for each project, of the kinds that agents really ask: who uses X and where; can X be deleted; which entry points run X; can A lead to B; what must I edit if the signature of X changes. At least a third have to be hard for a text search (common names, interfaces, stored functions) and at least a third easy for it, so that the trial can show where mitos does not help. The answer is a list or a yes or no, in a fixed JSON form at the end, so that a script grades it.
+
+**Truth first.** Fix the questions, the answers (compiler, a run, or gopls checked by hand; never mitos), the grading script, the number of runs and the rule for "better" BEFORE the first run, write their SHA-256 in a file, and send me the hashes. Show me the questions, not the answers, before you start. Do not wait for my reply.
+
+**Numbers for each run:** right or not, missing names, wrong names, new input tokens, cached tokens, output tokens, cost, turns, seconds, tool calls by kind, whether mitos was used, and whether the agent searched again after its answer. Three runs for each cell. Report medians and ranges, and exact numbers per cell. With three runs, a small difference shows nothing: say so. The setup time of mitos (reading the project) is reported apart and also added in a second table.
+
+**Size:** first one run of each cell of `plain` and `mitos-old` as a check of the harness (these count only if nothing had to be changed). Then the rest. Stop before 120 US dollars in total and tell me at 60. Run 3 or 4 at once, not more.
+
+Then report the results of plain, gopls and mitos-old, with the three most useful observations of how agents used or ignored mitos, each with a quote of the transcript, and wait for the new version. Keep all transcripts. Report with send_message, under 60 lines, answer first.

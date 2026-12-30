@@ -1,0 +1,15 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **judges**. Your branch: `claude/epic-planck-qrgt2n-judges`.
+
+design.md step 7, and the owner's wish: the coverage and the coverage gap have to be measurable, so that the gaps can be researched and repaired later.
+1. **Measure the gap.** `mitos-coverage gaps` (or a better place): for each language and question the number of forms right, missed, open, too wide and error, in percent, and the gaps grouped by cause. A cause is an issue or a short id with one sentence, written in the case. Give each of the new gap cases its cause: for that, group the 229 new cases and the old ones by what is really the same reason, and propose the issues that are missing (send me title and body, I file them). The table has to come from today.tsv and never be written by hand. Prove that the numbers add up: each case is in one group.
+   The same for the projects: true names found, missed, too many.
+2. **The compiler as judge of our lists.** A test that fails if a compiler knows a form that no case and no rule names: Go's node types (go/ast, go/types), TypeScript's `SyntaxKind` (116 node kinds in the source, 69 were named) and the cases of `getContextualType`, Lean's attributes (extern, export, implemented_by, csimp, init and others). A form without a case is listed as "no case yet", so the unknown part is a number too. reports/go-1.md, ts-2.md and lean-2.md have the lists.
+3. **Generated programs** with a new seed: small Go and TypeScript programs that are run and compared with `mitos`. reports/silent-1.md found 42 wrong of 150 on unseen programs. This gives a rate that is not chosen by the person who writes rules. Keep it a command and not a part of CI. Report the rate for the main version with at least 300 programs of each language.
+4. More cases where your lists show a hole. Then the projects go, typescript and lean4: check that a stranger can run them with the README alone.
+Other parts add cases at the same time. The total time of the suite Coverage in CI matters: measure it with the 229 new cases, and make it parallel if it is over 5 minutes.
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.

@@ -1,0 +1,13 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **checks**. Your branch: `claude/epic-planck-qrgt2n-checks`.
+
+Issues 1954, 1955 and 1956: `mitos checks` and `mitos run` can say PASSED or COMPLETE when a check is red or was left out. Read them with `gh api repos/kitimark/mitos/issues/<n>`.
+1. 1956: no main branch found. Say it, ask for --base, no exit 0.
+2. 1955: a pass counts only if the files were the same during the whole run and are really what the check read: edit and edit back during a run, a link to outside, assume-unchanged, line ends. Decide in a pure function and prove it. Never print PASSED for a state that was not run.
+3. 1954: each command of CI is a target, or it is named as not understood. All six forms of the table. Prove that no command is dropped in silence: each command that the parser sees is in one of the two lists.
+4. Then look for more of the same kind with 30 new small set-ups, and repair or report them.
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.

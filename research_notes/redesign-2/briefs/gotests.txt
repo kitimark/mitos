@@ -1,0 +1,15 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **gotests**. Your branch: `claude/epic-planck-qrgt2n-gotests`.
+
+Issue 1814 and issue 1964 (read them with `gh api repos/kitimark/mitos/issues/1814`).
+1. `mitos uses X` reads Go tests and lists the users in tests apart from the others, so that an answer is no longer open only because of tests. In-package tests, external `_test` packages, TestMain, helper packages used only by tests. `ask` from a `main` must not walk through tests. Measure time and memory on raft, etcd, Prometheus and Argo CD: if reading tests costs more than about 30% of the reader's time, read them only for `uses`, or say what else you chose.
+2. Each line that uses the name, not only the first of a function (the second half of 1814).
+3. The needless OPEN of 1964: a file with only an interface, a comment with /* */, a .json file, and a name that only a test calls.
+4. Issue 1896: a file that is not UTF-8.
+Check with `gopls references` for at least 40 drawn functions of etcd and 20 of raft: none missing, tests included.
+The parts "go" and "answer" work at the same time in the same folder and in Direct*.lean, so keep changes there small and separate.
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.

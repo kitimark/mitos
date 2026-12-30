@@ -1,0 +1,15 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **program**. Your branch: `claude/epic-planck-qrgt2n-program`.
+
+Issue 1963 and design.md step 6. Read reports/silent-2.md, design-A.md (theorems in_program and back_skip) and lean/A/Design.lean.
+1. A walk that starts at a `main` enters only packages that this program imports, also through others. The Go reader tells which packages each `main` imports. Prove in Lean that such a walk loses nothing of that program (`in_program`), and that a "no" from the far end is still right (`back_skip`, and `leads_no` in cli/Mitos/Leads.lean, which today asks for a question that skips nothing). A gRPC call leaves the program: code after an operation belongs to the servers, so the skip must not cut there.
+2. A start that is no `main`: the set of programs that hold it. Decide if a skip can be sound there, and leave it out if not.
+3. TypeScript: the same with entry files only if it is cheap and sound.
+4. Measure on Argo CD, etcd and Prometheus: names from each `main` before and after, and that nothing is lost that the linked binary really has (`go tool nm` or the linker's reachable functions are the judge). Known limit: most of the 36% in Argo CD comes from one tool.
+5. After that, issue 1939 (fmt.Stringer and context.Context make answers too wide): find a sound narrowing, for example only types that are turned into that interface in this program, and prove or measure it. The part "answer" prints the group `wide`; you make the walk smaller.
+6. Issue 1938 (a branch that a fixed argument closes) only if a small sound rule exists.
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.

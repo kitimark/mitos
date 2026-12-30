@@ -1,0 +1,14 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **lean**. Your branch: `claude/epic-planck-qrgt2n-lean`.
+
+Read reports/lean-1.md, lean-2.md, lean-3.md and proto/Runs.lean. Ten of the 26 new Lean cases are a wrong NO.
+1. What runs: the union of kernel terms and compiled facts. `@[extern]` with `@[export]` (a join by C name), `initialize` and `builtin_initialize` before `main`, `implemented_by`, `csimp`, and the initializer sets. Warning: loading extensions ran the project's own `initialize` code. Read the raw entries and never run project code. Keep "what does this rest on" apart from "what runs" by the relation, as cli/wiring/lean.toml does now.
+2. The other wrong NOs of the new cases, issue 1831 (an instance or simp theorem without a trace: say it at the name), and issue 1965 (every question about CSLib ends in an error: "described twice", cli/Cli/Found.lean and cli/readers/lean/Unfolded.lean). For 1965 make a small case with the same form.
+3. Speed: the release did not finish `Init` of Lean's own source in 25 minutes, since `sayUnfolded` calls `acting` for each declaration. Measure on Batteries and on Mitos itself, before and after.
+4. If the project of Lean's own source (eval/coverage/projects/lean4.toml) can be run on your machine, run it before and after and say how the 7 missed links change.
+The reader for Lean is written in Lean, so prove the decisions that you add.
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.

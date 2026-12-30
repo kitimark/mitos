@@ -1,0 +1,16 @@
+Goal: build one part of the accepted Mitos redesign, proved as far as possible, for one stack of PRs in the public repository kitimark/mitos. The owner is away and asked for this work, for separate machines and for pushed branches. The coordinator is the session that created you ("@parent" for send_message).
+
+Start: `git fetch origin claude/try-redesign-notes claude/epic-planck-qrgt2n-coverage`. Read research_notes/redesign-2/BUILD.md on origin/claude/try-redesign-notes in full (`git show`, or a worktree). It has the rules, the tools and the form of commits. They hold for you. Then read design.md there.
+
+Your part: **key**. Your branch: `claude/epic-planck-qrgt2n-key`.
+
+Read design.md section 4, reports/data-1.md, data-2.md, data-3.md and design-A.md section 2. Issues 1957, 1966 and 1896.
+1. **`Asked` as the key**, one for each reader: each file with its hash, each path that was looked for and is absent, each folder that was listed, each command with its output. It takes the place of the hash of the whole tree. An edit in Go must not read TypeScript again, and an edit of a README must read nothing. The three stale cases of 1957 have to be right, also a link to outside, a tsconfig base that Git ignores, a new file in a folder, and an environment variable that Go reads. A relation counts as read only if the unit asked for at least one file (today both readers print read:true as a constant). Prove what the pure part decides: if nothing that was asked has changed, the kept facts are used, and else not.
+   A known bug: the reader's `asked` key at cli/readers/go/handover.go:142 depends on the order.
+2. One removed line in a kept file silently drops a user today. A kept file needs a length and a check sum, and a damaged one is read again.
+3. **The binary table** in place of JSON lines in the kept file, with a proved round trip in Lean (reports/data-1.md has a format: 5.5 times smaller, 9 times faster to load). A reader may keep printing JSON if `mitos` turns it into the table once. Then measure size, load time and total time of a repeated question on raft, etcd, Prometheus, Argo CD and Renovate.
+4. Readers in parallel (they run one after the other in cli/Cli/Wired.lean).
+5. Then measure what is still slow after an edit. Go by package (branch claude/try-go-in-parts) is not part of this, but say with numbers whether it is worth a next step.
+Every step needs the same answers as before: compare the digest of all facts on the five projects.
+
+Send a report with send_message to @parent after each pushed unit and at the end. Work until the list is done or a point is shown to be impossible or not worth it. Say which.
