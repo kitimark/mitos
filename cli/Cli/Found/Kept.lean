@@ -80,7 +80,7 @@ def answer : Codec UInt64 := nat.of (·.toNat) (·.toUInt64) (by simp)
 it has its place here. -/
 def fact : Codec Fact :=
   (either (pair text link) (either (pair text hole) (either (pair text (pair text (pair text (pair (option text) (pair (option text) (pair bool (option span)))))))
-    (either (pair text (pair text text)) (either group (either (pair text texts) (either text (either (pair text text) (either texts (either (pair text (pair texts texts)) (pair (option text) question))))))))))).of
+    (either (pair text (pair text text)) (either group (either (pair text texts) (either text (either (pair text text) (either texts (either (pair text (pair texts texts)) (either (pair (option text) question) (pair text texts)))))))))))).of
     (fun
       | .link u l => .inl (u, l)
       | .hole u h => .inr (.inl (u, h))
@@ -92,7 +92,8 @@ def fact : Codec Fact :=
       | .lostCall t w => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (t, w))))))))
       | .files r => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl r))))))))
       | .program n r w => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (n, r, w))))))))))
-      | .asked u q => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (u, q)))))))))))
+      | .asked u q => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (u, q)))))))))))
+      | .unless s hs => .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (s, hs))))))))))))
     (fun
       | .inl (u, l) => .link u l
       | .inr (.inl (u, h)) => .hole u h
@@ -104,7 +105,8 @@ def fact : Codec Fact :=
       | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (t, w)))))))) => .lostCall t w
       | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl r)))))))) => .files r
       | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (n, r, w)))))))))) => .program n r w
-      | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (u, q)))))))))) => .asked u q)
+      | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (u, q))))))))))) => .asked u q
+      | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (s, hs))))))))))) => .unless s hs)
     (by intro f; cases f <;> rfl)
 
 /-- It changes with each change of a file that says how the table is written. A table of another version is never read as one of this. -/
