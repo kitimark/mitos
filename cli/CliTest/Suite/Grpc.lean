@@ -163,13 +163,15 @@ func watchSee(srv any, _ grpc.ServerStream) error { srv.(WatchServer).See(); ret
 var watchDesc = grpc.ServiceDesc{ServiceName: \"w.Watch\", HandlerType: (*WatchServer)(nil), Streams: []grpc.StreamDesc{{StreamName: \"See\", Handler: watchSee}}}
 func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
     p.case "an interceptor that only calls the handler" do
-      p.write "status/cmd/north/proxy.go" (proxy "grpc.UnaryInterceptor(logs)"
+      p.write "checkout/cmd/checkout/proxy.go" (proxy "grpc.UnaryInterceptor(logs)"
         "func logs(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { seen(); return h(ctx, req) }\nfunc seen() {}\n")
       let j ← p.answer 0 ["ask", "handler.Status.Check", "--back", "--use", "grpc"]
       reaches j "operation:mitos.status.v1.Status/Check"; noReach j "p.Proxy/Open"
-      let j ← p.answer 0 ["ask", "north.seen", "--back", "--use", "grpc"]
+      let j ← p.answer 0 ["ask", "checkout.seen", "--back", "--use", "grpc"]
       reaches j "operation:p.Proxy/Open"; noReach j "Status/Check"
-      -- Who asks about the interceptor itself gets what it hands on to.
+      -- Who asks about the interceptor itself gets what it hands on to, if that is in its program.
+      p.write "status/cmd/north/proxy.go" (proxy "grpc.UnaryInterceptor(logs)"
+        "func logs(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { seen(); return h(ctx, req) }\nfunc seen() {}\n")
       reaches (← p.answer 0 ["ask", "north.logs", "--use", "grpc"]) "code:status/internal/handler.Status.Check"
     p.case "an operation that also has another way" do
       p.write "checkout/cmd/checkout/proxy.go" (proxy "grpc.UnaryInterceptor(logs)); (serves{}).Check(nil, nil" (unary ++
