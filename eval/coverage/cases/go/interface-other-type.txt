@@ -1,0 +1,26 @@
+== a.go
+package main
+
+type I interface{ F() }
+
+type S struct{}
+
+func (S) F() { target() }
+
+type Q struct{}
+
+func (Q) F() {}
+
+func start() { g(Q{}) }
+
+func other() { g(S{}) }
+
+func g(i I) { i.F() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: an interface, and only another type gets there
+true: no
+issue: #1939

@@ -1,0 +1,13 @@
+== a.go
+package main
+
+type S struct{ f func() }
+
+func start() { s := S{f: target}; s.f() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function kept in a field
+true: yes

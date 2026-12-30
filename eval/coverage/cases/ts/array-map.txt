@@ -1,0 +1,7 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { [1].map(() => target()) }
+start()
+== case
+form: a method of a list calls the function
+true: yes

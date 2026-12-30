@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { toString() { target(); return "" } }
+let x: K
+function setup() { x = new K() }
+function start() { return "a".concat(x as any) }
+setup()
+start()
+== case
+form: a library makes a text of a value
+true: yes
+issue: #1945

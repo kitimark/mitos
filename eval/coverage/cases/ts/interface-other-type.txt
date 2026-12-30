@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class S implements I { f() { target() } }
+class Q implements I { f() {} }
+function g(i: I) { i.f() }
+function start() { g(new Q()) }
+export function other() { g(new S()) }
+start()
+== case
+form: an interface, and only another class gets there
+true: no

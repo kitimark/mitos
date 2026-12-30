@@ -1,0 +1,25 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func start() {
+	m := http.NewServeMux()
+	m.HandleFunc("/a", h)
+	s := httptest.NewServer(m)
+	defer s.Close()
+	http.Get(s.URL + "/a")
+}
+
+func h(http.ResponseWriter, *http.Request) { target() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: an HTTP request to a handler of the same program
+true: yes
+note: start names the handler itself. The way over HTTP is not followed

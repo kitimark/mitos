@@ -1,0 +1,28 @@
+== a.go
+package main
+
+import (
+	"fmt"
+)
+
+type S struct{}
+
+func (S) String() string { target(); return "" }
+
+type Q struct{}
+
+func (Q) String() string { return "" }
+
+func start() { g(Q{}) }
+
+func other() { g(S{}) }
+
+func g(x fmt.Stringer) string { return x.String() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: fmt.Stringer, and only another type gets there
+true: no
+issue: #1939

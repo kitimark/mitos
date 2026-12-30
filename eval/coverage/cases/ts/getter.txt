@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { get v() { target(); return 1 } }
+function start() { return new S().v }
+start()
+== case
+form: a getter
+true: yes

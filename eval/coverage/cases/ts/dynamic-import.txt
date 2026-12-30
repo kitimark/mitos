@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+async function start() { const m = await import("./b.ts"); m.g(target) }
+await start()
+== b.ts
+export function g(f: () => void) { f() }
+== case
+form: import() while it runs
+true: yes

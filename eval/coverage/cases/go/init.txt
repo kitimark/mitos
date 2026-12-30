@@ -1,0 +1,13 @@
+== a.go
+package main
+
+func init() { target() }
+
+func main() {}
+
+func target() { println("HIT") }
+== case
+form: init runs before main
+true: yes
+start: main
+issue: #1862

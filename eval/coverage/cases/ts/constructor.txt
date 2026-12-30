@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { constructor() { target() } }
+function start() { new S() }
+start()
+== case
+form: a constructor
+true: yes

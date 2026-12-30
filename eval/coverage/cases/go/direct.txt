@@ -1,0 +1,11 @@
+== a.go
+package main
+
+func start() { target() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a plain call
+true: yes

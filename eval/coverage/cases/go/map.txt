@@ -1,0 +1,13 @@
+== a.go
+package main
+
+var m = map[string]func(){"a": target}
+
+func start() { m["a"]() }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a function kept in a map
+true: yes

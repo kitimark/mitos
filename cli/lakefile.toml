@@ -33,7 +33,16 @@ needs = ["readers", "wiring", "skills"]
 name = "mitos"
 root = "Main"
 
-# `lake --dir cli test`. The suites run the program, so it is built first.
+# What `mitos` can follow and what it cannot: `eval/coverage/`. It is no part of the download.
+[[lean_lib]]
+name = "Coverage"
+globs = ["Coverage.+"]
+
+[[lean_exe]]
+name = "mitos-coverage"
+root = "Coverage.Main"
+
+# `lake --dir cli test`. The suites run the programs, so they are built first.
 [[lean_lib]]
 name = "CliTest"
 globs = ["CliTest.+"]
@@ -41,4 +50,4 @@ globs = ["CliTest.+"]
 [[lean_exe]]
 name = "mitos-cli-test"
 root = "CliTest.Main"
-needs = ["mitos", "Mitos", "Cli"]
+needs = ["mitos", "mitos-coverage", "Mitos", "Cli"]
