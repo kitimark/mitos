@@ -166,7 +166,7 @@ where it calls itself are listed apart, under `itself` in the JSON. In TypeScrip
 a use has `"test": true`. For TypeScript they stand among the others. Go's tests are read for this question only, since the first answer then takes up to two and a half times as
 long, and a walk of `mitos ask` must not go through a mock. If a test needs a package that nobody finds, its module is read without tests. `mitos ask TestGet --direct` says what a test uses.
 
-**Code for another system is not read**, and neither is a test that a build tag leaves out. If one in the folder has the word of the name, the answer says that a use can be missing, and shows
+**Code for another system is not read**, and neither is a test that a build tag leaves out. The answer names the tag, and `GOFLAGS=-tags=e2e mitos uses X` reads those tests too. If one in the folder has the word of the name, the answer says that a use can be missing, and shows
 these lines. A word that is only in a comment does not count, and neither does one with a small letter in another folder.
 
 **Checked on 29 Dec 2026**, for the question with `--signature`, against a Lean script on the compiled files and against `gopls references`, for 30 names each, in all of the project and

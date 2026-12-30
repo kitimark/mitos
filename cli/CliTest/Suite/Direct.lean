@@ -225,7 +225,7 @@ func Both(f Few) { f.Go(); a() }\n\nfunc a() { b() }\n\nfunc b() { target() }\n\
   p.case "a test that nobody read, because it is for another system" do
     p.write "disk/disk_test.go" "//go:build plan9\n\npackage disk\n\nimport \"testing\"\n\nfunc TestIt(t *testing.T) {\n\tsmall()\n\tif (&Disk{}).Save(\"\") != nil {\n\t\tt.Fail()\n\t}\n}\n"
     p.write "api/api_test.go" "//go:build plan9\n\npackage api\n\nfunc small() {}\n\n// Save it.\n"
-    let why := "disk/disk_test.go has the word Save, and no reader says anything of it"
+    let why := "disk/disk_test.go has the word Save, and no reader says anything of it. Go builds it only with `plan9`"
     expectEq "what to do" (← texts (← p.answer 3 ["uses", "Disk.Save"]) "next") ["read the lines of these files that are listed here as text"]
     openFor (← p.answer 3 ["uses", "Disk.Save"]) why; openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "disk"]) why
     -- The word of another one with this signature counts too.
@@ -369,6 +369,17 @@ private def testCases (c : Context) : CheckM Unit := do
     openFor (← p.answer 3 ["uses", "pay.price"]) "pay/in_test.go has the word price, and no reader says anything of it"
     expectEq "the rest is as without tests" (← both "pay.Run" ["--in", "main.go"]) (["shop.main"], [])
 
+/-- Tests that only run with a tag, such as those against a real server. -/
+private def tagged (c : Context) : CheckM Unit := do
+  let p ← c.project "tagged" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.25\n"), ("a.go", "package x\n\nfunc F() {}\n\nfunc G() { F() }\n"),
+    ("e2e_test.go", "//go:build e2e\n\npackage x\n\nimport \"testing\"\n\nfunc TestReal(t *testing.T) { F() }\n")]
+  p.case "a test behind a build tag" do
+    openFor (← p.answer 3 ["uses", "x.F"]) "e2e_test.go has the word F, and no reader says anything of it. Go builds it only with `e2e`"
+    (← p.run ["uses", "x.F"]).says ["Found as text in files that open the answer:\n  e2e_test.go:7  func TestReal"]
+    -- The tags of the user are those of the reader, and the answer from before does not stay.
+    let r ← exec p.dir "env" #["GOFLAGS=-tags=e2e", p.mitos.toString, "uses", "x.F"]
+    r.says ["1 user, and 1 in tests\nmissing: none\n", "x.TestReal  e2e_test.go:7"]
+
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
   let link (a b : String) := s!"\n[[link]]\nrel = \"starts\"\nfrom = \"{a}\"\nto = \"{b}\"\nat = \"ci/{a}.yml:3\"\n"
@@ -407,6 +418,6 @@ private def tsFile (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; marked c; handCases c; tsCases c; tsFile c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; tagged c; marked c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite
