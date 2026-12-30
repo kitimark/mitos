@@ -288,4 +288,70 @@ theorem tells_of_true {name : String} {p : Part} {g : Groups} {W : World} (h : p
 /-- info: 'Cli.Found.parse_lines' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Found.parse_lines
 
+/-! ### A sentence changes no answer -/
+
+def Fact.isSentence : Fact → Bool | .unless .. => true | _ => false
+
+/-- **The sentences of a reader change nothing that an answer is made of.** Without these lines the parts with their links and holes, the groups, the names and
+all else are the same. So they can change neither what is found nor whether something can be missing, but only how that is said. -/
+theorem Found.sentences_apart (fs : List Fact) :
+    Found.ofFacts (fs.filter (!·.isSentence)) = (Found.ofFacts fs).map fun f => { f with sentences := ∅ } := by
+  have fm : ∀ {β : Type} {fs : List Fact} (g : Fact → Option β), (∀ s hs, g (.unless s hs) = none) → (fs.filter (!·.isSentence)).filterMap g = fs.filterMap g := by
+    intro β fs g hg
+    induction fs with
+    | nil => rfl
+    | cons f fs ih => cases f <;> simp_all [Fact.isSentence, List.filterMap_cons]
+  have fl : ∀ {β : Type} {fs : List Fact} (g : β → Fact → β), (∀ b s hs, g b (.unless s hs) = b) → ∀ b, (fs.filter (!·.isSentence)).foldl g b = fs.foldl g b := by
+    intro β fs g hg
+    induction fs with
+    | nil => intro b; rfl
+    | cons f fs ih => intro b; cases f <;> simp_all [Fact.isSentence]
+  have fe : ∀ {β : Type} {fs : List Fact} (g : β → Fact → Except String β), (∀ b s hs, g b (.unless s hs) = .ok b) → ∀ b, (fs.filter (!·.isSentence)).foldlM g b = fs.foldlM g b := by
+    intro β fs g hg
+    induction fs with
+    | nil => intro b; rfl
+    | cons f fs ih => intro b; cases f <;> simp_all [Fact.isSentence, List.foldlM_cons, bind, Except.bind]
+  have ff : ∀ {β : Type} {fs : List Fact} (g : Fact → Option β), (∀ s hs, g (.unless s hs) = none) → (fs.filter (!·.isSentence)).findSome? g = fs.findSome? g := by
+    intro β fs g hg
+    induction fs with
+    | nil => rfl
+    | cons f fs ih => cases f <;> simp_all [Fact.isSentence, List.findSome?_cons]
+  have fj : ∀ {β : Type} {fs : List Fact} (g : Fact → List β), (∀ s hs, g (.unless s hs) = []) → (fs.filter (!·.isSentence)).flatMap g = fs.flatMap g := by
+    intro β fs g hg
+    induction fs with
+    | nil => rfl
+    | cons f fs ih => cases f <;> simp_all [Fact.isSentence]
+  have none_ : ∀ fs : List Fact, (fs.filter (!·.isSentence)).foldl (init := (∅ : HashMap String String))
+      (fun m f => match f with | .unless s hs => hs.foldl (·.insertIfNew · s) m | _ => m) = ∅ := by
+    intro fs; induction fs with
+    | nil => rfl
+    | cons f fs ih => cases f <;> simp_all [Fact.isSentence]
+  have hp : partsOf (fs.filter (!·.isSentence)) = partsOf fs := by
+    unfold partsOf
+    dsimp only
+    rw [fm Fact.link? fun _ _ => rfl, fm Fact.hole? fun _ _ => rfl, fm Fact.read? fun _ _ => rfl, ff _ fun _ _ => rfl]
+  have hg : groupsOf (fs.filter (!·.isSentence)) = groupsOf fs := fe _ (fun _ _ _ => rfl) _
+  have hu : unreadUnits (fs.filter (!·.isSentence)) = unreadUnits fs := by
+    unfold unreadUnits
+    rw [fm _ fun _ _ => rfl, fm _ fun _ _ => rfl]
+  have hf : filesOf (fs.filter (!·.isSentence)) = filesOf fs := fl _ (fun _ _ _ => rfl) _
+  have hc : (fs.filter (!·.isSentence)).filterMap Fact.call? = fs.filterMap Fact.call? := fm _ fun _ _ => rfl
+  unfold Found.ofFacts
+  rw [hp, hg, hu, hf, hc]
+  cases partsOf fs with
+  | error e => rfl
+  | ok ps => cases groupsOf fs with
+    | error e => rfl
+    | ok gs => cases hj : (fs.filterMap Fact.call?).mapM Lean.Json.parse with
+      | error e => simp [bind, Except.bind, Except.map]
+      | ok js =>
+        simp only [bind, Except.bind, pure, Except.pure, Except.map]
+        refine congrArg Except.ok ?_
+        rw [Found.mk.injEq]
+        exact ⟨rfl, rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl, rfl, fl _ (fun _ _ _ => rfl) _, fl _ (fun _ _ _ => rfl) _,
+          none_ fs, fl _ (fun _ _ _ => rfl) _, rfl, fj _ fun _ _ => rfl, fm _ fun _ _ => rfl, rfl⟩
+
+/-- info: 'Cli.Found.sentences_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Found.sentences_apart
+
 end Cli
