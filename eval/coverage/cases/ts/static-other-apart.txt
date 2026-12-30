@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { get() {} }
+class B extends A { static make() { return new B() } }
+class C extends A { static make() { target(); return new C() } }
+function start() { B.make() }
+start()
+console.log(typeof C)
+== case
+form: a static method, and another class with the same one below the same class
+true: no
+cause: ts-same-member-name
