@@ -78,7 +78,7 @@ def leanSteps : Array LeanStep := #[
   { name := "coercion", own := "structure K²\ninstance : Coe K² Nat := ⟨fun _ => ³⟩", value := "((K².mk : K²) : Nat)" },
   { name := "coercion to a function", own := "structure K²\ninstance : CoeFun K² (fun _ => Nat → Nat) := ⟨fun _ _ => ³⟩", value := "((K².mk) 0)" },
   { name := "subtype", own := "def v² : { n : Nat // n = ⁴ } := ⟨³, by decide⟩", value := "v².val", needs := .proof },
-  { name := "notation", own := "notation \"nt²\" => ³", value := "nt²" },
+  { name := "notation", own := "set_option quotPrecheck false in\nnotation \"nt²\" => ³", value := "nt²" },
   { name := "macro", own := "macro \"mc²\" : term => `(³)", value := "mc²" },
   { name := "tactic macro", own := "macro \"tc²\" : tactic => `(tactic| exact ³)\ndef v² : Nat := by tc²", value := "v²" },
   { name := "elaborator", own := "elab \"el²\" : term => return Lean.mkNatLit ³", value := "el²", needs := .read },
