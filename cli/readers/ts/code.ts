@@ -91,13 +91,13 @@ export class Code {
     ts.forEachChild(n, (c) => this.listType(c, names));
   }
 
-  /** A constant object leads to the functions in it, because whoever has the object can call them. */
+  /** A constant object has the functions in it, which matters if somebody asks about the object. Who uses it names them, or gives it to a library. */
   private contained(node: ts.Node): void {
     if (ts.isObjectLiteralExpression(node)) {
       for (const m of node.properties) {
         const name = this.p.names.one(m);
         if (name === this.p.names.one(node)) continue;
-        this.p.link([this.p.names.one(node)], "uses", name, m);
+        this.p.link([this.p.names.one(node)], "takes", name, m);
         this.p.out.loose.add(name);
       }
     }
@@ -117,7 +117,10 @@ export class Code {
     else if (ts.isElementAccessExpression(node)) this.element(node, from);
     else if (isFunctionValue(node)) this.values.literal(node, from);
     else if (ts.isObjectBindingPattern(node)) this.pattern(node, from);
-    else if (isStore(node)) this.values.assigned(node);
+    else if (isStore(node)) {
+      this.values.assigned(node);
+      if (ts.isObjectLiteralExpression(node.left)) this.taken(node.left, this.checker.getTypeAtLocation(node.right), from);
+    }
     else if (ts.isJsxAttribute(node)) this.values.attribute(node);
     else if (ts.isJsxElement(node)) this.values.children(node);
     if (ts.isJsxOpeningLikeElement(node) || ts.isJsxOpeningFragment(node)) this.factory(node, from);
@@ -170,7 +173,7 @@ export class Code {
     if (name === undefined || from.every((f) => lastPart(f) === name)) return;
     const value = isAssignment(n) ? n.right : ts.isPropertyAssignment(n) ? n.initializer : n;
     const t = this.checker.getTypeAtLocation(value);
-    if (!this.p.isAny(t) && !this.p.callable(t)) return;
+    if (!ts.isAccessor(n) && !this.p.isAny(t) && !this.p.callable(t)) return;
     for (const f of from) setOf(this.p.isAny(t) ? this.p.out.mayHold : this.p.out.exportedAs, name).add(f);
   }
 
@@ -356,6 +359,19 @@ export class Code {
         if (s) { this.refer(this.p.behind(s), key, from); this.p.member(from, s, key); }
         else if (this.p.isAny(t)) this.p.unknown(from, { kind: "named", words: [key.text], how: "takes" }, `${this.p.at(key)} takes ${key.text} of a value whose type is any`);
       }
+    }
+  }
+
+  /** `({ get, a: { b } } = x)` names the members of `x`. */
+  private taken(to: ts.ObjectLiteralExpression, type: ts.Type, from: Owner): void {
+    const t = this.checker.getNonNullableType(type);
+    for (const m of to.properties) {
+      const name = memberName(m.name);
+      const s = name === undefined || this.p.isAny(t) ? undefined : this.checker.getPropertyOfType(t, name);
+      if (s) this.refer(this.p.behind(s), m, from);
+      else if (name !== undefined && this.p.isAny(t)) this.p.unknown(from, { kind: "named", words: [name], how: "takes" }, `${this.p.at(m)} takes ${name} of a value whose type is any`);
+      const next = ts.isPropertyAssignment(m) ? bare(m.initializer) : undefined;
+      if (s && next && ts.isObjectLiteralExpression(next)) this.taken(next, this.checker.getTypeOfSymbol(s), from);
     }
   }
 

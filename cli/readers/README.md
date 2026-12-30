@@ -150,6 +150,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
   `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
   object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
+- **A constant object** `takes` the functions in it (TypeScript). So an answer about the object has them, and who writes `routes.get` leads to `get` alone. If a library gets
+  the object under a type that does not say what it asks for, that is a use of each function in it.
 - **`takes`** is followed only from what a question is about, and not from code that the walk comes to. With `func run(f func()) { f() }`,
   `func A() { run(x) }` and `func B() { run(y) }`, `can-be` leads from the parameter `run(f)` to `x` and `y`. If `uses` led from `run` to
   `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands

@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+const o = { v() {} }
+export function setup() { Object.defineProperties(o, { v: { value: target } }) }
+export function start() { o.v() }
+setup()
+start()
+== case
+form: Object.defineProperties
+true: yes
+issue: #1945
