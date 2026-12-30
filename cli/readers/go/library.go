@@ -63,6 +63,7 @@ type library struct {
 	reflected map[types.Type]bool
 	remade    []given
 	behind    []behind // see askedBehind
+	named     []byName
 	// These hold while `settle` works.
 	forEach, takes bool
 }

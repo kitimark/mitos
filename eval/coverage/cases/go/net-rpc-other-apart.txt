@@ -1,0 +1,12 @@
+== a.go
+package main
+import "net/rpc"
+type T struct{}
+func (T) Do(int, *int) error { return nil }
+func (T) Close() { target() }
+func start() { rpc.Register(T{}) }
+func target() { println("HIT") }
+func main() { start(); if len(rpc.DefaultRPCPath) == 0 { T{}.Close() } }
+== case
+form: net/rpc offers no method that has not its shape
+true: no

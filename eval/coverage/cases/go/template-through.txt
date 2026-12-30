@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("html/template"; "io")
+type User struct{}
+func (User) Name() string { target(); return "" }
+type page struct{ All []*post }
+type post struct{}
+func (*post) By() (*User, error) { return &User{}, nil }
+func start() { template.Must(template.New("").Parse("{{range .All}}{{.By.Name}}{{end}}")).Execute(io.Discard, page{[]*post{{}}}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a template goes through a list and through what a method gives back
+true: yes
