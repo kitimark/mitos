@@ -107,8 +107,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
 | `proves` | – | – | – | – | a proof that needs `two`, also if only a tactic took it |
-| `names` | – | – | – | – | the source writes `two`, and the compiled file does not keep it |
-| `runs` | – | – | – | – | the compiled program runs `two` for it, or before it, and no term names it: `@[extern "c"]` and `@[export c]`, `implemented_by`, `csimp`, and `initialize` |
+| `names` | – | – | – | – | the source writes `two`, or a sign of a syntax `two` of the project, and the compiled file does not keep it |
+| `runs` | – | – | – | – | the compiled program runs `two` for it, or before it, and no term names it: `@[extern "c"]` and `@[export c]`, `implemented_by`, `csimp`, and `initialize`. A syntax `runs` its macros too |
 
 - **`uses`** says that one names the other. It does not say that a call happens. A function that is stored here and called
   there is found here, and the next point says how it is found there. Lean splits it, because a change to a proof goes no further than the proof,
