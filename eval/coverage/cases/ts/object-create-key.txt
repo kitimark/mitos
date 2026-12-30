@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+function mk(key: string): any { return Object.create(null, { [key]: { get() { return target() } } }) }
+function main() { start(mk("size")) }
+main()
+== case
+form: Object.create with a computed key
+true: yes
+cause: ts-accessor

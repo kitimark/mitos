@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+function copy(o: object, b: object) { for (const k of Reflect.ownKeys(b)) Object.defineProperty(o, k, Object.getOwnPropertyDescriptor(b, k)!) }
+function main() { const o = {} as I; copy(o, { get size() { return target() } }); start(o) }
+main()
+== case
+form: each descriptor of an object is copied
+true: yes
+cause: ts-accessor

@@ -136,6 +136,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
     // Each of its files can be one of another project too, and was read there.
     if (!rests.has(project.unit) && project.config !== undefined && project.files.some((f) => done.has(names.inside(f) ?? ""))) setOf(rests, project.unit).add(project.config);
     implementations(p);
+    code.accessors.link();
     code.placed();
     out.settle();
     code.placed();
