@@ -14,8 +14,11 @@ public section
 /-!
 # `mitos uses A --in folder`: each direct use, from one part of the code
 
-Before an edit, the question is who has to change with it. That is one step and not all of a walk, so a file elsewhere
-that nobody could read does not matter. `Mitos/Direct.lean` has the proof.
+That is one step and not all of a walk, so a file elsewhere that nobody could read does not matter. `Mitos/Direct.lean` has the proof.
+
+There are two questions. **Who uses A** has the users of A, of what A can be when the code runs, and of what can be one of these: a call through an
+interface is a use of the method behind it. **What must I edit with a new signature** also has the users of all else that needs the same signature. The
+first one says how many the second one has more, so nothing is left out in silence (`Cli/Proofs/Apart.lean`).
 -/
 
 namespace Cli
@@ -28,9 +31,15 @@ private def oneSignature := "can-be"
 structure Direct where
   start : State
   back : Bool
+  /-- Whether it was asked what has to change with the signature. -/
+  signature : Bool := false
   scope : Scope
   /-- What has to have the same signature, with its place if a link has it. -/
   same : List (State × Place)
+  /-- Those of them whose users are listed. -/
+  through : List State := []
+  /-- Uses that only something else with this signature has. They are listed if the signature was asked for. -/
+  siblings : List Hop := []
   /-- The same outside of the repository, with the number of its uses in the scope. -/
   beyond : List (State × Nat)
   /-- One for each user and place, in the order of the files. -/
@@ -78,6 +87,21 @@ def Wired.same (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query
   let alike := w.config.wires.filter (·.rel == oneSignature)
   if !back || homes.unknown start.name then { wires := [] } else { wires := alike ++ alike.map (·.flip), skip := fun s => homes.unknown s.name }
 
+/-- What the start can be when the code runs: a method behind this interface, or a function that is put here. -/
+def Wired.below (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query :=
+  if !back || homes.unknown start.name then { wires := [] } else { wires := w.config.wires.filter (·.rel == oneSignature), skip := fun s => homes.unknown s.name }
+
+/-- What can be one of these. -/
+def Wired.above (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query := (w.below homes start back).flip
+
+/-- The two questions that find the things whose users are listed. The second one starts at all that the first one came to. For a signature the
+second one goes in both directions, so the first one has nothing to do. -/
+def Wired.first (w : Wired) (homes : Homes) (start : State) (back signature : Bool) : Query :=
+  if signature then { wires := [] } else w.below homes start back
+
+def Wired.second (w : Wired) (homes : Homes) (start : State) (back signature : Bool) : Query :=
+  if signature then w.same homes start back else w.above homes start back
+
 /-- One step from each of them. -/
 def Wired.step (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query :=
   let q : Query := { wires := w.config.wires }
@@ -116,6 +140,9 @@ def unreadPart (homes : Homes) (things : List State) (rels : List String) (texts
       | none, some x => rels.map fun rel => { rel, src := .name f, why := s!"{f} is not UTF-8 and can have the word {x}" }
       | none, none => []
 
+theorem unreadPart_links {homes : Homes} {things : List State} {rels : List String} {texts : List (String × Option String)} :
+    (unreadPart homes things rels texts).links = [] := by rfl
+
 /-! ### The users -/
 
 /-- What a declaration does with its own parts is no use of it. For a part, such as a function after `where`, the one around it is a user. -/
@@ -141,40 +168,56 @@ def oneLine (hops : List Hop) : List Hop :=
   let lines := Std.HashSet.ofList (hops.map fun h => (h.after.name, h.link.at_))
   hops.filter fun h => !(around h.after.name).any fun n => lines.contains (n, h.link.at_)
 
-/-- The answer, from what was read. It is `none` only if the search did not pass its check. `Cli/Proofs/Uses.lean` proves that a complete one lacks no use. -/
-def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option String)) (start : State) (back : Bool) (scope : Scope) : Option Direct := do
-  let same := w.same homes start back
-  let q := w.step homes start back
-  let starts := w.starts start
-  let first ← ask w.graph same starts
-  let G := w.graph.more (unreadPart homes first.states q.rels texts) rfl
-  let a ← ask G same starts
-  let region := homes.region scope
-  let steps := a.steps q region
+/-- The users that these steps have, in the order of the files. -/
+def Wired.listed (w : Wired) (start : State) (starts : List State) (steps : List (State × Link × State)) : List Hop :=
   -- One line can use two of the names that count as one. Then it is a use of the one that was asked for.
   let (asked, others) := steps.partition fun (s, _, _) => shownState s == start
   let code := w.written
-  let whole (s : State) : State := { s with name := code.whole s.name }
-  let hops := (oneLine (users whole start starts (asked ++ others))).mergeSort fun a b =>
+  (oneLine (users (fun s => { s with name := code.whole s.name }) start starts (asked ++ others))).mergeSort fun a b =>
     let (p, r) := (a.link.place, b.link.place); p.path < r.path || p.path == r.path && p.line ≤ r.line
-  let places := a.states.foldl (init := (∅ : Std.HashMap String Place)) fun m s => (w.graph.next { same with skip := fun _ => false } s).foldl (fun m (l, _) => m.insert l.dst l.place) m
-  let near := unique (a.states.flatMap fun s => ((w.graph.next { same with skip := fun _ => false } s).map (·.2)).filter (homes.unknown ·.name))
-  let missing := a.directHoles q region
-  let (anywhere, hops) := hops.partition fun h => scope.at_ != "" && homes.unknown h.after.name
-  return { start, back, scope, hops, anywhere
-           same := ((a.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
+
+/-- Two rows for one user in one line. -/
+def Hop.key (h : Hop) : State × String := (h.after, h.link.at_)
+
+/-- The rows of `all` that `some_` does not have. -/
+def others (some_ all : List Hop) : List Hop :=
+  let have_ := Std.HashSet.ofList (some_.map (·.key))
+  all.filter fun h => !have_.contains h.key
+
+/-- The answer, from what was read. It is `none` only if the search did not pass its check. `Cli/Proofs/Uses.lean` proves that a complete one lacks no use. -/
+def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option String)) (start : State) (back signature : Bool) (scope : Scope) : Option Direct := do
+  let (below, above) := (w.first homes start back signature, w.second homes start back signature)
+  let q := w.step homes start back
+  let starts := w.starts start
+  let known ← ask w.graph below starts
+  let known ← ask w.graph above known.states
+  let G := w.graph.more (unreadPart homes known.states q.rels texts) unreadPart_links
+  let first ← ask G below starts
+  let a ← ask G above first.states
+  let region := homes.region scope
+  let all := w.listed start starts (a.steps q region)
+  let group ← ask w.graph (w.same homes start back) starts
+  let next (q : Query) (s : State) := w.graph.next { q with skip := fun _ => false } s
+  let places := group.states.foldl (init := (∅ : Std.HashMap String Place)) fun m s => (next (w.same homes start back) s).foldl (fun m (l, _) => m.insert l.dst l.place) m
+  let near := unique ((first.states.flatMap (next below) ++ a.states.flatMap (next above)).map (·.2) |>.filter (homes.unknown ·.name))
+  let missing := first.holes ++ a.directHoles q region
+  let (anywhere, hops) := all.partition fun h => scope.at_ != "" && homes.unknown h.after.name
+  return { start, back, signature, scope, hops, anywhere
+           same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
+           through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
+           siblings := others all (w.listed start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
            doubts := unique (missing.map (·.why)), blind := unique (missing.filterMap (·.src.name?))
-           given := unique ((G.ledger.given (same.rels ++ q.rels)).flatMap (·.who)), note := w.note start back missing.isEmpty }
+           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty }
 
-def Wired.direct (w : Wired) (root : String) (start : State) (back : Bool) (scope : Scope) : IO Direct := do
+def Wired.direct (w : Wired) (root : String) (start : State) (back signature : Bool) (scope : Scope) : IO Direct := do
   let mut texts := #[]
   if back then
     for f in w.unread scope do
       -- A folder can end like a file. What is in it has a line of its own.
       if ← System.FilePath.isDir s!"{root}/{f}" then continue
       texts := texts.push (f, ← textOf s!"{root}/{f}")
-  let some d := w.directOf (← w.homes root) texts.toList start back scope | throw (.userError "the search did not pass its check")
+  let some d := w.directOf (← w.homes root) texts.toList start back signature scope | throw (.userError "the search did not pass its check")
   return d
 
 end Cli
