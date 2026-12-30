@@ -127,7 +127,9 @@ export function implementations(p: Program): void {
         }
         const to = h.to();
         p.canBe(s.member, to, h.member, true);
-        for (const b of to) if (p.names.of(s.member).some((a) => a !== b)) p.out.taken.add(b);
+        // Who calls the member hands over its parameters there, and these lead on.
+        if (ts.isMethodSignature(s.member) && ts.isMethodDeclaration(h.member)) p.parametersFrom(s.member, h.member, h.member);
+        else for (const b of to) if (p.names.of(s.member).some((a) => a !== b)) p.out.taken.add(b);
       }
     }
   }

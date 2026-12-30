@@ -97,6 +97,8 @@ export class Out {
     }
   }
 
+  isMade(name: string): boolean { return this.made.has(name); }
+
   /** Do this once the value is put somewhere, and never if it is not. */
   whenMade(name: string, act: () => void): void {
     const { unit } = this;

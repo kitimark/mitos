@@ -270,13 +270,13 @@ export class Implicit {
 
   /** A library declares this member, and something of the repository can stand there. */
   private outside(t: ts.Type, name: string, from: Owner, node: ts.Node): void {
-    const s = this.p.checker.getPropertiesOfType(t).find((x) => x.declarations?.some((d) => !this.p.names.isInside(d) && memberName(ts.getNameOfDeclaration(d)) === name));
-    this.p.member(from, s, node);
+    const s = this.p.byWord(t, name);
+    if (s?.declarations?.some((d) => !this.p.names.isInside(d))) this.p.member(from, s, node);
   }
 
   /** The members of the repository with this name that a value of this type can have. With `ifThere` only if the type has such a member. */
   private of(t: ts.Type, name: string, ifThere = false): ts.Declaration[] {
-    if (ifThere && !this.p.checker.getPropertiesOfType(t).some((s) => s.declarations?.some((d) => memberName(ts.getNameOfDeclaration(d)) === name))) return [];
+    if (ifThere && !this.p.byWord(t, name)) return [];
     let byName = this.known.get(t);
     if (!byName) this.known.set(t, (byName = new Map()));
     let all = byName.get(name);
@@ -291,7 +291,7 @@ export class Implicit {
   /** The member of the repository that this type has by itself, or from a class above it. */
   private declared(t: ts.Type, name: string): ts.Declaration[] {
     if (!this.candidates.has(name)) return [];
-    const own = this.p.checker.getPropertiesOfType(t).find((s) => s.declarations?.some((d) => memberName(ts.getNameOfDeclaration(d)) === name));
+    const own = this.p.byWord(t, name);
     return (own?.declarations ?? []).filter((d) => this.p.names.isInside(d) && this.p.isCode(d, own));
   }
 }

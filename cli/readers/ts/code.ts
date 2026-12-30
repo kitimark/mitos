@@ -341,7 +341,7 @@ export class Code {
     for (const s of members) for (const to of operationsOf(this.p, s)) this.p.hole(from, "sends", why, { to });
     // `(x as Orders)[key]()` runs something, also if the type has no function.
     if (!members.length && calls) return this.p.unknown(from, { kind: "value" }, why);
-    if (members.length) this.p.unknown(from, { kind: "code named", words: members.map((s) => s.name) }, why);
+    if (members.length) this.p.unknown(from, { kind: "code named", words: members.map((s) => memberName(s.declarations?.[0] && ts.getNameOfDeclaration(s.declarations[0])) ?? s.name) }, why);
   }
 
   /** `const { get, ...rest } = x` names the members of `x`. */
