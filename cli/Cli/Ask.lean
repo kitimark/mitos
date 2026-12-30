@@ -112,7 +112,9 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   let place := (code.spans[start.name]?).elim "" fun s => s!" ({s.file}:{((code.head start.name 1).headD "").splitOn ":" |>.getLastD ""})"
   let asks : Book.Asks := if w.back then .reachedFrom else .reaches
   let head := s!"{start.point} {start.name}{place}, {asks.text}{if w.folder == "" then "" else s!" in {w.folder}"}: " ++
-    if graded.isEmpty then "nothing" else count (shown ++ rest)
+    if graded.isEmpty then "nothing" else
+      let shownFirst (ss : List State) := let (a, b) := ss.partition fun s => main.contains s.point; count (a ++ b)
+      Book.counts rowsShown sure.length (likely.length + wide.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide))
   let part (g : Book.Grade) (seen : Option Seen) (names : List State) (room : Nat) : List Graded :=
     if names.isEmpty then [] else [{ grade := g, names := names.map (·.name), lines := w.lines code (seen.getD w.answer) (fun l => (w.grade l).rank ≤ g.rank) names room all }]
   -- Of many that fit few are meant, so they have a count, where they come from and three names.
