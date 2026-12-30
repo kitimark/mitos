@@ -159,6 +159,16 @@ def Lacks.text (l : Lacks) : String := match l.word with
     let n := (l.opens.map (·.reasons.length)).sum
     s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if l.cites.isEmpty then "" else s!". Else none{l.cited}"}"
 
+/-! ### The first line -/
+
+/-- How many there are. If more are unsure than sure, one number would say too much: in graphql-js 3,099 names were 30 that the code writes. An answer with at most
+`listed` names shows each in its group, and needs no second number. -/
+def counts (listed sure unsure : Nat) (all sureText unsureText : String) : String :=
+  if unsure ≤ sure || sure + unsure ≤ listed then all else s!"{if sure == 0 then "none" else sureText} written, and {unsureText} less sure"
+
+#guard counts 25 20 30 "50 users" "20 users" "30 users" == "20 users written, and 30 users less sure" && counts 25 30 3069 "3099 names" "30 names" "3069 names" == "30 names written, and 3069 names less sure"
+#guard counts 25 0 26 "26 users" "0 users" "26 users" == "none written, and 26 users less sure" && counts 25 0 25 "25 users" "" "" == "25 users" && counts 25 30 30 "60 users" "" "" == "60 users"
+
 /-! ### The line "wrong" -/
 
 /-- How many of the names rest on what. -/
