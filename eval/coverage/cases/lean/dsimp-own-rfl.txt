@@ -6,4 +6,5 @@ theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp only [sev
 form: seval, a simp set of Lean itself, with a theorem that holds by rfl
 true: yes
 truth: hand
+cause: lean-simp-no-trace
 note: without target the proof fails, and the finished proof does not name it

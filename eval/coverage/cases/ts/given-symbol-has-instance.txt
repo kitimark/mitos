@@ -7,4 +7,5 @@ main()
 == case
 form: instanceof asks Symbol.hasInstance
 true: yes
+cause: ts-symbol
 note: checker.ts:40138. Only main has the value, and start only its type

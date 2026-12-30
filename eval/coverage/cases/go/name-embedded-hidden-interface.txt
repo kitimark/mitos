@@ -21,3 +21,4 @@ func main() { start() }
 == case
 form: an interface, and a method of its own hides the one of the embedded type
 true: no
+cause: go-interface-all-types

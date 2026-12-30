@@ -38,3 +38,4 @@ func main() {
 == case
 form: a stats handler of the server gets there
 true: yes
+cause: grpc-interceptors

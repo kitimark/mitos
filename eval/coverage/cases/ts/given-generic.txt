@@ -7,4 +7,5 @@ main()
 == case
 form: T extends { f(): void }
 true: yes
+cause: ts-type-without-name
 note: TypeParameter. Only main has the value, and start only its type

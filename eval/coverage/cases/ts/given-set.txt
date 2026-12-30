@@ -6,4 +6,5 @@ main()
 == case
 form: a Set of functions
 true: yes
+cause: ts-stored
 note: a type argument. Only main has the value, and start only its type

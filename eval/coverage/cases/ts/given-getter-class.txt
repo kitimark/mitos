@@ -8,4 +8,5 @@ main()
 == case
 form: a getter of a class behind a type of a class
 true: yes
+cause: ts-accessor
 note: the same. Only main has the value, and start only its type

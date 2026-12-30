@@ -6,4 +6,5 @@ start()
 == case
 form: a text calls Symbol.replace of a class
 true: yes
+cause: ts-symbol
 note: lib.es2015.symbol.wellknown.d.ts:replace

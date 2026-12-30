@@ -7,4 +7,5 @@ main()
 == case
 form: await of a number or a promise
 true: yes
+cause: ts-await
 note: checker.ts:43690. Only main has the value, and start only its type

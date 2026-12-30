@@ -8,3 +8,4 @@ start()
 == case
 form: two objects of one class with another function each
 true: no
+cause: ts-members-mixed

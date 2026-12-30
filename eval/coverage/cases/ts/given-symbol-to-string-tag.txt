@@ -7,4 +7,5 @@ main()
 == case
 form: a text asks Symbol.toStringTag
 true: yes
+cause: ts-symbol
 note: lib.es2015.symbol.wellknown.d.ts:toStringTag. Only main has the value, and start only its type

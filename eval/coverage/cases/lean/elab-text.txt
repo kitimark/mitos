@@ -13,4 +13,5 @@ def start : Nat := value_of "target"
 form: an elaborator that looks up a name in a text
 true: yes
 truth: hand
+cause: lean-elaborator
 note: start gets the value of target, and not its name

@@ -13,3 +13,4 @@ func target() { println("HIT") }
 == case
 form: a Stringer that is not recovered: the runtime prints it
 true: yes
+cause: go-runtime-prints
