@@ -47,6 +47,7 @@ type reader struct {
 	// what sends with gRPC, and what is registered: see aroundCalls
 	sendings     []sending
 	registerings []registering
+	instances    map[string]*types.Func // see instanceName
 }
 
 // literal is a function without a name, or the body of a loop over a function.
