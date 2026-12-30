@@ -1,0 +1,12 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+function put(g: { v: A }) { g.v = new A() }
+class H { v = new B() }
+function start() { const h = new H(); put(h); h.v.m() }
+start()
+export {}
+== case
+form: two classes with the same members, and a function that fills a field of an object that it gets under another type
+true: yes

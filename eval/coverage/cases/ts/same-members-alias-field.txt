@@ -1,0 +1,10 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+function start() { const h: { v: B } = { v: new B() }; const g: { v: A } = h; g.v = new A(); h.v.m() }
+start()
+export {}
+== case
+form: two classes with the same members, and an object with a field of the one, whose other name has a field of the other
+true: yes

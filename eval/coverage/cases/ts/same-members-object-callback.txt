@@ -1,0 +1,11 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+class E { each(f: (a: A) => void) { f(new A()) } }
+function start() { const x: object = new E(); (x as { each(f: (b: B) => void): void }).each((b) => b.m()) }
+start()
+export {}
+== case
+form: two classes with the same members, and an object that hands a value of the one to a function for the other
+true: yes
