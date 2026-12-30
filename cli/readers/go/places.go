@@ -106,6 +106,11 @@ func (v *values) literal(l *ast.FuncLit) *spot {
 		sig, _ := v.typeOf(l).(*types.Signature)
 		s = single(&spot{name: v.r.lits[l].name, lit: l, sig: sig})
 		v.lits[l] = s
+		for p := range sig.Params().Variables() {
+			if handlerOf(p.Type()) {
+				v.rest[v.variable(p)] = s.name
+			}
+		}
 	}
 	return s
 }

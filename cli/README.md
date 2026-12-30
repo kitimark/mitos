@@ -397,7 +397,12 @@ start the whole server in its own process. So the text shows the nearest operati
 first step to them, and `--all` shows them too. In grpc-go some of the width comes from interfaces that many types fit, such as
 `error`: a call through one leads to each of them.
 
-**What only an interceptor leads to is counted apart.** An interceptor of a gRPC server gets the handler of each call. Which services are on
+**A call through gRPC leads to its interceptors and stats handlers too.** Those of a server run for each operation that is registered there, so `ask Status/Check`
+has the login check that is an interceptor. Those of a client are behind the generated method that sends. Which of two servers an interceptor is for is
+not followed: both count if one of the two packages imports the other. An interceptor that only calls the handler leads to no handler of another operation. A
+question about the interceptor itself has them all.
+
+**What only an interceptor that keeps its handler leads to is counted apart.** An interceptor of a gRPC server gets the handler of each call. Which services are on
 that server is not read, so in an answer it leads to the handlers of all services, and with them so does all code that starts a server. The answer
 says how many operations have no other way, as in `644 operations of these only through an interceptor of gRPC, …`, and the JSON has them under
 `apart`. They stay in the list: some of them can be real, namely those of the services on that server. A `YES` of `--to` says
@@ -445,7 +450,7 @@ without a name around it. If `all` is kept or given back, as `slices.Values(s)` 
 It was compared with VTA on the server, etcdctl and the test tools of etcd and on Argo CD: 4,300 pairs of a caller and a function
 that it calls through a value. The links lack 190 of them. There VTA takes all slices, or all results, of one type for one, and the
 code puts the function somewhere else. No question about 99 operations became open. Half of them reach at least 1.3 times as much as
-before in etcd, and 1.4 times in Argo CD. The widest reach 3,123 and 6,478 names, because an interceptor of gRPC can call every handler.
+before in etcd, and 1.4 times in Argo CD. The widest reach 3,123 and 6,478 names.
 
 If a package does not compile, a function that it keeps in a field of another package can be missing. Then each place that it can fill
 has a hole, and each function that calls what is there.
