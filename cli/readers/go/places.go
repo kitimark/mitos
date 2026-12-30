@@ -151,8 +151,19 @@ func (v *values) variable(o *types.Var) *spot {
 	// Code outside of the repository reads and writes its own variables and fields.
 	if (isGlobal || o.IsField()) && o.Pkg() != nil && !v.read[o.Pkg()] {
 		s.given = v.who(o.Pkg())
-		v.add(s, v.hub(s.given, core(o.Type()), true), o.Pos())
-		v.add(v.hub(s.given, core(o.Type()), false), s, o.Pos())
+		out, in := true, true
+		if _, ok := o.Type().Underlying().(*types.Signature); ok && o.IsField() {
+			out, in = v.givesBack(o)
+		}
+		if in {
+			v.add(s, v.hub(s.given, core(o.Type()), true), o.Pos())
+		}
+		if !in || !out {
+			v.outside[s] = true // it is printed all the same, with what is in it
+		}
+		if out {
+			v.add(v.hub(s.given, core(o.Type()), false), s, o.Pos())
+		}
 	}
 	return s
 }
