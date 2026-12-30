@@ -547,6 +547,7 @@ ts/given-library-class-object	reached	reached
 ts/given-library-object	reached	reached
 ts/given-map-objects	reached	reached
 ts/given-mapped	reached	reached
+ts/given-mapped-thunk	reached	reached
 ts/given-mixin	reached	reached
 ts/given-object-create	open	open
 ts/given-optional	open	open
@@ -575,6 +576,7 @@ ts/given-symbol-key	reached	reached
 ts/given-symbol-replace	reached	reached
 ts/given-symbol-replace-any	open	open
 ts/given-symbol-to-string-tag	open	open
+ts/given-symbol-to-string-tag-read	open	open
 ts/given-template-key	reached	reached
 ts/given-to-string-key	open	open
 ts/given-to-string-unknown	open	open
