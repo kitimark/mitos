@@ -36,7 +36,8 @@ where
         let i := j.ends.length
         let start ← IO.monoMsNow
         put (j.dir / s!"{i}.start") s!"{start}"
-        let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -c \"$1\"", (j.log i).toString, c], cwd := some j.at_, stdin := .null }
+        -- In `lake build | tail` the shell only takes the end of `tail`, if nobody says `pipefail`.
+        let child ← IO.Process.spawn { cmd := "bash", args := #["-c", "exec >\"$0\" 2>&1; exec bash -o pipefail -c \"$1\"", (j.log i).toString, c], cwd := some j.at_, stdin := .null }
         let code ← child.wait
         let time := ((← IO.monoMsNow) - start + 500) / 1000
         let last ← look j.at_
