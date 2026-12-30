@@ -1,0 +1,12 @@
+== a.go
+package main
+import "io"
+type C struct{}
+func (C) Read([]byte) (int, error) { return 0, io.EOF }
+func (C) Close() error { target(); return nil }
+func start(r io.Reader) { io.ReadAll(r) }
+func target() { println("HIT") }
+func main() { start(C{}); if len(io.EOF.Error()) == 0 { C{}.Close() } }
+== case
+form: a library gets a reader that can be closed, and only declares the interface for that
+true: no
