@@ -1,0 +1,17 @@
+== a.go
+package main
+import "reflect"
+type Service struct{}
+func (*Service) Run() { target() }
+func provide(want any) {
+	in := reflect.New(reflect.TypeOf(want).In(0).Elem())
+	in.Interface().(interface{ Run() }).Run()
+}
+func start() { provide((func(*Service))(nil)) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a container makes what a function type has as a parameter
+true: yes
+cause: go-reflect
+note: FuncType. Packages for dependency injection such as dig work like this. The function is nil, so only its type says it

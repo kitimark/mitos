@@ -17,10 +17,10 @@ builtin print	none: like println
 builtin println	go/println-apart
 builtin real	go/expressions
 builtin recover	go/recover-function
-builtin unsafe.Add	-
+builtin unsafe.Add	go/unsafe-offsetof
 builtin unsafe.Alignof	none: a number or a text, and it runs nothing
-builtin unsafe.Offsetof	none: a number or a text, and it runs nothing
-builtin unsafe.Sizeof	none: a number or a text, and it runs nothing
+builtin unsafe.Offsetof	go/unsafe-offsetof
+builtin unsafe.Sizeof	go/unsafe-sizeof
 builtin unsafe.Slice	go/unsafe-slice
 builtin unsafe.SliceData	go/unsafe-slice
 builtin unsafe.String	none: a number or a text, and it runs nothing
@@ -41,21 +41,21 @@ converts in stmt1 ReturnStmt	go/return-any
 converts in stmt1 SendStmt	go/send-any
 converts in structElems	go/struct-any
 converts in switchStmt	go/switch-interface
-node ArrayType	none: a type, and it runs nothing
+node ArrayType	go/json-unmarshal-list
 node AssignStmt	go/variable-set
 node BadDecl	none: this does not compile. The suite GoBroken has such code
 node BadExpr	none: this does not compile. The suite GoBroken has such code
 node BadStmt	none: this does not compile. The suite GoBroken has such code
-node BasicLit	none: it only holds other forms or a text
+node BasicLit	go/field-tag-method
 node BinaryExpr	go/expressions
 node BlockStmt	go/statements
 node BranchStmt	go/statements
 node CallExpr	go/expressions
 node CaseClause	go/statements
-node ChanType	none: a type, and it runs nothing
+node ChanType	go/reflect-chan-element
 node CommClause	go/select-function
-node Comment	none: it only holds other forms or a text
-node CommentGroup	none: it only holds other forms or a text
+node Comment	go/linkname
+node CommentGroup	go/linkname
 node CompositeLit	go/field
 node DeclStmt	none: it only holds other forms or a text
 node DeferStmt	go/defer
@@ -63,13 +63,13 @@ node Directive	go/linkname
 node Ellipsis	go/variadic-function
 node EmptyStmt	go/statements
 node ExprStmt	go/statements
-node Field	none: it only holds other forms or a text
+node Field	go/embedded-fmt
 node FieldList	none: it only holds other forms or a text
 node File	none: it only holds other forms or a text
 node ForStmt	go/statements
 node FuncDecl	go/direct
 node FuncLit	go/closure
-node FuncType	none: a type, and it runs nothing
+node FuncType	go/reflect-parameter-type
 node GenDecl	none: it only holds other forms or a text
 node GoStmt	go/goroutine
 node Ident	none: it only holds other forms or a text
@@ -78,10 +78,10 @@ node ImportSpec	go/package
 node IncDecStmt	go/statements
 node IndexExpr	go/expressions
 node IndexListExpr	go/generic-two-parameters
-node InterfaceType	none: a type, and it runs nothing
+node InterfaceType	go/reflect-interface-names
 node KeyValueExpr	go/field
 node LabeledStmt	go/statements
-node MapType	none: a type, and it runs nothing
+node MapType	go/json-unmarshal-map
 node Package	none: it only holds other forms or a text
 node ParenExpr	go/expressions
 node RangeStmt	go/iterator
@@ -91,7 +91,7 @@ node SelectorExpr	go/method
 node SendStmt	go/channel
 node SliceExpr	go/expressions
 node StarExpr	go/expressions
-node StructType	none: a type, and it runs nothing
+node StructType	go/embedded-fmt
 node SwitchStmt	go/statements
 node TypeAssertExpr	go/assert-function
 node TypeSpec	none: it only holds other forms or a text
@@ -103,7 +103,7 @@ selection MethodExpr	go/method-expression
 selection MethodVal	go/method-value
 type Alias	go/struct-embedded-alias
 type Array	go/convert-slice-array
-type Basic	none: a number or a text, and it runs nothing
+type Basic	go/unsafe-cast-struct
 type Chan	go/channel
 type Interface	go/interface
 type Map	go/map
