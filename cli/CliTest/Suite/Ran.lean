@@ -44,12 +44,11 @@ private def tests := "import * as a from \"./a.ts\"
 a.sync(); await a.wait(); a.loop(); a.make(); await a.fails(); await a.al(); a.field(); a.useDflt(); a.strict(); await a.many()
 "
 
-/-- A getter that the reader does not find, as in `ts/define-getter-key` of the coverage. -/
+/-- A getter that the reader does not find, as in `ts/getter-any-other-member` of the coverage. If the reader learns it, this needs another one. -/
 private def missed := "export function target() { return 1 }
-export interface I { size: number }
-export function lazy(o: object, key: string, get: () => number) { Object.defineProperty(o, key, { get() { return get() } }) }
-export function start(x: I) { return x.size }
-export function main() { const o = {} as I; lazy(o, \"size\", () => target()); start(o) }
+export interface J { size: number; other: string }
+export function start(x: J) { return x.size }
+export function main() { const x: any = { get size() { return target() } }; start(x) }
 "
 
 def ran : Suite where
