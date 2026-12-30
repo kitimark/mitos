@@ -11,7 +11,7 @@ import (
 // Code that looks for a method like this can call each exported one of the value. Two packages of Go do it, and for them the reader leads from
 // who gives the value to these methods. A method with a constant name leads to the methods with this name.
 //
-// If the type of the value is not known where a template or a server gets it, nothing says so in the output. A hole there can end at each
+// If the value is an `any` there, `flowsOfAny` finds its types. What it does not find, nothing says in the output. A hole there can end at each
 // method that is kept anywhere: with 3 of them, 97% of the questions about who reaches something were open in Prometheus.
 
 // byName is a place that gives a value to such code.
@@ -96,7 +96,7 @@ func (v *values) reflects(f *types.Func, c *ast.CallExpr) {
 		v.remote.made = append(v.remote.made, v.of(c.Args[1])...)
 	case path == "reflect" && f.Name() == "Interface":
 		v.lib.remade = append(v.lib.remade, given{by: v.around, at: c.Pos()})
-	case finders[path] != nil && (f.Name() == "Execute" || f.Name() == "ExecuteTemplate" || f.Name() == "Register" || f.Name() == "RegisterName") && len(c.Args) > 0:
+	case finders[path] != nil && findsIn(f) && len(c.Args) > 0:
 		add(v.typeOf(c.Args[len(c.Args)-1]), "", finders[path], "")
 	}
 }
@@ -111,35 +111,53 @@ func (l *library) found(link func(by []string, m *types.Func, at token.Pos, take
 				srcs = append(srcs, t)
 			}
 		}
-		seen := map[types.Type]bool{}
-		done := map[*types.Func]bool{}
-		for len(srcs) > 0 {
-			t := srcs[len(srcs)-1]
-			srcs = srcs[:len(srcs)-1]
-			if t == nil || seen[t] {
-				continue
-			}
-			seen[t] = true
-			for _, p := range append(l.parts(t), t) {
-				for s := range types.NewMethodSet(p).Methods() {
-					m, ok := s.Obj().(*types.Func)
-					if !ok || !m.Exported() || b.name != "" && m.Name() != b.name || !b.fits(m.Signature()) {
-						continue
-					}
-					if m = m.Origin(); done[m] || !l.here(m) {
-						continue
-					}
-					done[m] = true
-					link(b.by, m, b.at, false)
-					if b.name == "" { // a template goes on with what comes back
-						for r := range m.Signature().Results().Variables() {
-							srcs = append(srcs, r.Type())
-						}
+		for _, m := range l.byNames(srcs, b.name, b.fits) {
+			link(b.by, m, b.at, false)
+		}
+	}
+}
+
+// finds gives the methods of a type that a finder can call.
+func (l *library) finds(t types.Type, fits func(*types.Signature) bool) []*types.Func {
+	return l.byNames([]types.Type{t}, "", fits)
+}
+
+// byNames gives the exported methods of these types with a name, or all of them and those of what they give back.
+func (l *library) byNames(srcs []types.Type, name string, fits func(*types.Signature) bool) (all []*types.Func) {
+	seen := map[types.Type]bool{}
+	done := map[*types.Func]bool{}
+	for len(srcs) > 0 {
+		t := srcs[len(srcs)-1]
+		srcs = srcs[:len(srcs)-1]
+		if t == nil || seen[t] {
+			continue
+		}
+		seen[t] = true
+		for _, p := range append(l.parts(t), t) {
+			for s := range types.NewMethodSet(p).Methods() {
+				m, ok := s.Obj().(*types.Func)
+				if !ok || !m.Exported() || name != "" && m.Name() != name || !fits(m.Signature()) {
+					continue
+				}
+				if m = m.Origin(); done[m] || !l.here(m) {
+					continue
+				}
+				done[m] = true
+				all = append(all, m)
+				if name == "" { // a template goes on with what comes back
+					for r := range m.Signature().Results().Variables() {
+						srcs = append(srcs, r.Type())
 					}
 				}
 			}
 		}
 	}
+	return all
+}
+
+// findsIn says that a function of a finder gets the value whose methods are found.
+func findsIn(f *types.Func) bool {
+	return f.Name() == "Execute" || f.Name() == "ExecuteTemplate" || f.Name() == "Register" || f.Name() == "RegisterName"
 }
 
 // remote is what `reflect` does with functions as values.
