@@ -126,7 +126,7 @@ func (v *values) links() {
 			parts = parts[:n-1]
 			for _, u := range runs[by] {
 				rel := "uses"
-				if v.rest[u.s] == by && v.lost == nil {
+				if v.rest[u.s] == by && v.lost == nil || takes[u.s] && u.s.name == "" {
 					rel = "takes"
 				}
 				if u.s.name != "" || u.s.unknown != "" {

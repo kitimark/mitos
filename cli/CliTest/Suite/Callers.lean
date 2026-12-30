@@ -132,9 +132,19 @@ var passV func()
 func passKeep(f func()) { passV = f }
 func passRun(f func()) { f(); passKeep(f) }
 func passLater() { passV() }" [("passLater", "passx"), ("passLater", "passy")],
-  kept "in" "handed on inside of another function" "
+  called "in" "handed on inside of another function" "
 func inDo(f func()) { f() }
-func inRun(f func()) { inDo(func() { f() }) }" [("inDo", "inx"), ("inDo", "iny")],
+func inRun(f func()) { inDo(func() { f() }) }" [("inDo", "inx"), ("inDo", "iny"), ("inRun.func1", "inx")],
+  called "far2" "handed on inside of two other functions, and one of them has a method" "
+type far2T struct{}
+func (far2T) Do(f func()) { func() { f() }() }
+func far2In(f func()) { far2T{}.Do(func() { f() }) }
+func far2Run(f func()) { far2In(func() { f() }) }" [("far2In", "far2x"), ("far2T.Do", "far2x"), ("far2T.Do", "far2y"), ("far2Run.func1", "far2y")],
+  kept "slip" "handed on inside of another function that keeps it" "
+var slipV func()
+func slipDo(f func()) { slipV = f }
+func slipRun(f func()) { slipDo(func() { f() }) }
+func slipLater() { slipV() }" [("slipLater", "slipx"), ("slipLater", "slipy")],
   called "inner" "in a function without a name, that stays in a variable" "func innerRun(f func()) { g := func() { f() }; g(); defer g(); go g() }"
     [("innerRun.func1", "innerx"), ("innerRun.func1", "innery")],
   called "group" "in one for errgroup" "
@@ -159,7 +169,7 @@ func genz() {}" [("genC", "genz"), ("genOf", "genz"), ("genOf", "genx")] [("genA
   kept "beside" "called in a function without a name, by another one" "func besideRun(f func()) { g := func() { f() }; h := func() { g() }; h() }"
     [("besideRun.func2", "besidex"), ("besideRun.func2", "besidey")],
   -- The loop gives its body to `Items`, and that calls it.
-  kept "loop" "called in the body of a loop over a function" "
+  called "loop" "called in the body of a loop over a function" "
 func loopItems(yield func(int) bool) { yield(1) }
 func loopRun(f func()) { for range loopItems { f() } }" [("loopItems", "loopx"), ("loopItems", "loopy")],
   -- The body of a loop over a function is a function that the holder hands over, as `x` and `y` are above.
@@ -196,7 +206,21 @@ func got3() {}"
     yes := [("gotA", "gotx"), ("gotB", "got2"), ("gotC", "gotx"), ("gotD", "got2"), ("gotT.Each", "gotx"), ("gotT.Each", "got2"), ("gotT.Each", "got3"),
       ("gotI.Each", "got3"), ("gotOf", "gotx"), ("gotOf", "got2"), ("gotE", "got3")]
     no := [("gotA", "got2"), ("gotB", "gotx"), ("gotC", "got2"), ("gotD", "gotx"), ("gotE", "gotx")] },
-  -- These iterators are values too, so each loop over one leads to the bodies of all, and not to what comes after a loop.
+  { says := "an iterator that is made of another one, and one that a field keeps", code := "
+type sieveT struct{ all iter.Seq[int] }
+func sieveMake() iter.Seq[int] { return func(yield func(int) bool) { yield(1) } }
+func sieve(s iter.Seq[int]) iter.Seq[int] { return func(yield func(int) bool) { for n := range s { if !yield(n) { return } } } }
+func sieveSet() sieveT { return sieveT{sieve(sieveMake())} }
+func sieveA(t sieveT) { for range t.all { sievex() } }
+func sieveB(t sieveT) { for range t.all { sievey() } }
+func sieveC() { for range sieveMake() { sievez() } }
+func sievex() {}
+func sievey() {}
+func sievez() {}"
+    yes := [("sieveA", "sievex"), ("sieveB", "sievey"), ("sieveC", "sievez"), ("sieveMake", "sievex"), ("sieveMake", "sievey"), ("sieveMake", "sievez"), ("sieve", "sievex"),
+      ("sieveT.all", "sievex"), ("sieveT.all", "sievey"), ("sieve.func1", "sievey"), ("sieveMake.func1", "sievex")]
+    no := [("sieveA", "sievey"), ("sieveB", "sievex"), ("sieveA", "sievez"), ("sieveC", "sievex"), ("sieveSet", "sievex")] },
+  -- `heldAll` is a value too, so a loop over it leads to the bodies of all, and not to what comes after a loop. `heldMake` gives one back, and its loops stay apart.
   { says := "loops over a function that is kept, given back or pulled", code := "
 func heldAll(yield func(int) bool) { yield(1) }
 type heldT struct{ all iter.Seq[int] }
@@ -212,8 +236,8 @@ func heldx() {}
 func held2() {}
 func heldz() {}"
     yes := [("heldAll", "heldx"), ("heldT.Run", "heldx"), ("heldT.Run", "heldAll"), ("heldPull", "heldAll"), ("heldA", "heldMade"), ("heldA", "heldx"), ("heldB", "held2"), ("heldB", "heldMade"),
-      ("heldA", "held2"), ("heldLib", "heldx"), ("heldLib", "held2"), ("heldMake", "heldx")]
-    no := [("heldAll", "heldz"), ("heldB", "heldz"), ("heldMake", "heldz"), ("heldLib", "heldz")] },
+      ("heldMake", "held2"), ("heldMake.func1", "held2"), ("heldLib", "heldx"), ("heldLib", "held2"), ("heldMake", "heldx")]
+    no := [("heldA", "held2"), ("heldB", "heldx"), ("heldAll", "heldz"), ("heldB", "heldz"), ("heldMake", "heldz"), ("heldLib", "heldz")] },
   kept "inset" "changed in a function without a name" "
 func insetRun(f func()) { g := func() { f = insetOwn }; g(); f() }
 func insetOwn() {}" [("insetA", "insetOwn"), ("insetRun", "insetOwn")],
