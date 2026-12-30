@@ -1,0 +1,21 @@
+== a_amd64.s
+#include "textflag.h"
+#define STEP CALL ·second(SB)
+
+TEXT ·f(SB), NOSPLIT, $8-0
+	CALL helper<>(SB)
+	RET
+
+TEXT helper<>(SB), NOSPLIT, $8-0
+	STEP
+	RET
+== a.go
+package main
+func f()
+func start() { f() }
+func second() { target() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function in assembly goes on through one that only its file has, and through a macro
+true: yes
