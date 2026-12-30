@@ -146,6 +146,17 @@ def leanUnfolds : Suite where
       (← p.run ["ask", "lonePal", "--back", "--direct"]).says ["COMPLETE", note]
       for more in [[], ["--direct"]] do
         expectEq "in the JSON" (← texts (← p.answer 0 (["ask", "lonePal", "--back"] ++ more)) "not_followed") [note]
+    p.case "a NO and a rule about such a name say it too" do
+      let note := "Lean can use lonePal without a trace. The known ways are followed (README)."
+      for args in [["ask", "plain", "--to", "lonePal"], ["ask", "lonePal", "--to", "plain", "--back"]] do
+        let r ← p.run args; r.code? 0; r.says ["NO, given lean.", note]
+        expectEq "in the JSON" (← texts (← p.answer 0 args) "not_followed") [note]
+      -- What the way starts with is not used by it.
+      for args in [["ask", "lonePal", "--to", "plain"], ["ask", "plain", "--to", "made"]] do
+        let r ← p.run args; r.code? 0; r.silent "without a trace"
+      p.write "mitos.toml" "use = [\"lean\"]\n[[rule]]\nfrom = \"plain\"\nnever = [\"lonePal\"]\nsays = \"apart\"\n"
+      (← p.run ["rules"]).says ["[holds]", note]
+      p.write "mitos.toml" "use = [\"lean\"]\n"
     p.case "the line about uses without a trace is only there where it says something" do
       -- What it uses itself, a name that acts nowhere by itself, and an answer that is open anyway.
       for (code, args) in [((0 : UInt32), ["ask", "lonePal"]), (0, ["ask", "plain", "--back"]), (3, ["ask", "natMid", "--back"])] do
