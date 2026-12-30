@@ -10,4 +10,4 @@ func target() { println("HIT") }
 form: init runs before main
 true: yes
 start: main
-issue: #1862
+cause: go-init

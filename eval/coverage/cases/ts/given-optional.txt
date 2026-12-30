@@ -8,4 +8,5 @@ main()
 == case
 form: a member that a type between does not have
 true: yes
+cause: ts-type-without-name
 note: checker.ts:24433 propertiesRelatedTo. Only main has the value, and start only its type

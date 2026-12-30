@@ -9,3 +9,4 @@ start()
 == case
 form: an object of a function: only its other method gets there
 true: no
+cause: ts-members-mixed

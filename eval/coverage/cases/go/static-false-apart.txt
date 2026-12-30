@@ -7,5 +7,5 @@ func main() { start() }
 == case
 form: a branch that a constant closes, as the compiler does
 true: no
-issue: #1938
+cause: go-constant-branch
 note: noder/writer.go drops it (staticBool)

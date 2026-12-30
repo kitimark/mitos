@@ -19,3 +19,4 @@ import "C"
 == case
 form: C calls a function that Go exports
 true: yes
+cause: go-outside

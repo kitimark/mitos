@@ -6,4 +6,5 @@ main()
 == case
 form: a promise with a function
 true: yes
+cause: ts-stored
 note: getContextualTypeForAwaitOperand. Only main has the value, and start only its type

@@ -6,4 +6,5 @@ start()
 == case
 form: concat asks Symbol.isConcatSpreadable
 true: yes
+cause: ts-symbol
 note: lib.es2015.symbol.wellknown.d.ts:isConcatSpreadable

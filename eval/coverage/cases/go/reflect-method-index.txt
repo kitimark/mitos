@@ -9,3 +9,4 @@ func main() { start() }
 == case
 form: Method with an index
 true: yes
+cause: go-reflect

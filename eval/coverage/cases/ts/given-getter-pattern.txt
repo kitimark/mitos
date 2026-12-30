@@ -7,4 +7,5 @@ main()
 == case
 form: { v } = x runs a getter
 true: yes
+cause: ts-accessor
 note: BindingElement. Only main has the value, and start only its type

@@ -9,4 +9,5 @@ export {}
 form: <div /> calls the factory
 true: yes
 compile: yes
+cause: ts-hidden-call
 note: jsx.ts: createExpressionForJsxElement

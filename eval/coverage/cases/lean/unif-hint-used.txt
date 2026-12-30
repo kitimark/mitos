@@ -13,4 +13,5 @@ unif_hint target (s : M) where
 form: a unification hint that Lean uses
 true: yes
 truth: hand
+cause: lean-unfolded
 note: without target the file does not compile. The finished definition does not name it

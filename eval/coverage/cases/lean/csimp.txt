@@ -10,4 +10,5 @@ def start (n : Nat) : Nat := f n
 form: a csimp theorem, which changes the compiled program
 true: yes
 truth: hand
+cause: lean-compiled
 note: the compiled program runs g because of target

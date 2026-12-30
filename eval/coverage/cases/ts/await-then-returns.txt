@@ -6,4 +6,5 @@ start()
 == case
 form: a callback of then gives something with then
 true: yes
+cause: ts-await
 note: es2017 awaiter helper, emitHelpers.ts:916: adopt(result.value)

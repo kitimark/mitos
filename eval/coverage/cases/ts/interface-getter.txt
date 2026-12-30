@@ -8,3 +8,4 @@ start()
 == case
 form: a getter of a class behind an interface
 true: yes
+cause: ts-accessor

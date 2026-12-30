@@ -14,3 +14,4 @@ func Do() { do() }
 == case
 form: go:linkname gives a function the name that another package declares without a body
 true: yes
+cause: go-outside

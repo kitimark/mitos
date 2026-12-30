@@ -9,4 +9,5 @@ func main() { start() }
 == case
 form: MethodByName with a constant name
 true: yes
+cause: go-reflect
 note: the linker keeps only methods of this name (R_USENAMEDMETHOD)
