@@ -70,15 +70,15 @@ def writtenIn (reads : Array Read) : Written := Id.run do
   return written
 
 def Project.load (root : String) : IO Project := do
-  let list ← run root "git" #["ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.lean", "lakefile.toml", "*/lakefile.toml"]
+  let list ← git root #["ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.lean", "lakefile.toml", "*/lakefile.toml"]
   let files := ((list.splitOn "\x00").filter (· != "")).eraseDups
   -- Git lists one too that was deleted and not yet committed.
-  let files ← (files ++ (← ignored root files)).filterM fun f => System.FilePath.pathExists s!"{root}/{f}"
+  let files ← (files ++ (← ignored root files)).filterM (isThere root)
   let isLake (f : String) := f == "lakefile.toml" || f == "lakefile.lean" || f.endsWith "/lakefile.toml" || f.endsWith "/lakefile.lean"
   let folder (f : String) := "/".intercalate (f.splitOn "/").dropLast
   -- The nearest package comes first.
   let packages := ((files.filter isLake).map folder).eraseDups.mergeSort fun a b => a.length ≥ b.length
-  let whole := (← IO.FS.realPath root).toString
+  let whole := ← wholeOf root
   let mut reads := #[]
   let mut bad := #[]
   -- Each file is read apart from the others, so all cores can read.
@@ -87,7 +87,7 @@ def Project.load (root : String) : IO Project := do
     match ← IO.ofExcept t.get with
     | .ok r => reads := reads.push r
     | .error e => bad := bad.push (f, e)
-  let header (f : String) := headerOf s!"{root}/{f}"
+  let header (f : String) := headerOf root f
   let package (f : String) := (packageOf packages f).getD ""
   let nodes := (← reads.mapM fun r => do
       let now ← if r.old.isNone then pure (some (r.mod.imports.map (·.module))) else header r.path
@@ -118,9 +118,9 @@ def Project.load (root : String) : IO Project := do
       for n in byLast.getD w [] do
         if (homes.getD n #[]).any below.contains then loud := loud.insert n
   let texts ← bad.foldlM (init := (∅ : Std.HashMap String String)) fun m (f, _) => do
-    match ← (IO.FS.readFile s!"{root}/{f}").toBaseIO with
-    | .ok t => return m.insert f (bare t)
-    | .error _ => return m
+    match ← textOf root f with
+    | some t => return m.insert f (bare t)
+    | none => return m
   let alike := homes.fold (init := (∅ : Std.HashMap Name Nat)) fun m n _ =>
     let u := (privateToUserName? n).getD n
     m.insert u (m.getD u 0 + 1)

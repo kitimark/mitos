@@ -81,9 +81,9 @@ def keptIn (mod : ModuleData) : Kept :=
 /-- The words of each file with code in C or in another language that is linked by C names. -/
 def nativeWords (root : String) : IO (Array (String × Std.HashSet String)) := do
   let endings := ["c", "h", "cc", "hh", "cpp", "hpp", "cxx", "hxx", "inc", "m", "mm", "rs", "zig", "s", "S"]
-  let list ← run root "git" (#["ls-files", "-z", "--cached", "--others", "--exclude-standard"] ++ endings.toArray.map ("*." ++ ·))
+  let list ← git root (#["ls-files", "-z", "--cached", "--others", "--exclude-standard"] ++ endings.toArray.map ("*." ++ ·))
   (((list.splitOn "\x00").filter (· != "")).eraseDups.toArray).filterMapM fun f => do
-    let .ok text ← (IO.FS.readFile s!"{root}/{f}").toBaseIO | return none
+    let some text ← textOf root f | return none
     return some (f, .ofList ((text.split fun c => !(c.isAlphanum || c == '_')).toList.map (·.copy)))
 
 def Project.sayRuns (p : Project) (root : String) (files : Array File) : IO Unit := do
