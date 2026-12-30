@@ -1,0 +1,12 @@
+== a.go
+package main
+import "net/http"
+import "net/url"
+func proxy(*http.Request) (*url.URL, error) { target(); return nil, nil }
+var kept = &http.Transport{Proxy: proxy}
+func start(t *http.Transport) { t.Clone().Proxy(nil) }
+func target() { println("HIT") }
+func main() { start(kept) }
+== case
+form: a library copies a function from one value to another one, and code calls it there
+true: yes
