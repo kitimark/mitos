@@ -95,18 +95,26 @@ variable {rules : α → List (α × List α)} {start : List α}
 structure Sound (rules : α → List (α × List α)) (start : List α) (s : State α) : Prop where
   known : ∀ x ∈ s.known, Derives rules start x
   todo : ∀ x ∈ s.todo, Derives rules start x
-  later : ∀ y m ys, (m, ys) ∈ s.later.getD y [] → Derives rules start y → (∀ z ∈ ys, Derives rules start z) → Derives rules start m
+  /-- Also if more is there than `start`. -/
+  later : ∀ more, start ⊆ more → ∀ y m ys, (m, ys) ∈ s.later.getD y [] → Derives rules more y → (∀ z ∈ ys, Derives rules more z) → Derives rules more m
 
-theorem Sound.take {s : State α} (h : Sound rules start s) {m ys} (hr : (∀ z ∈ ys, Derives rules start z) → Derives rules start m) :
+/-- What the rules give from `start`, they give from more. -/
+theorem _root_.Registered.Derives.mono {more : List α} (h : start ⊆ more) {x : α} (hx : Derives rules start x) : Derives rules more x := by
+  induction hx with
+  | start hx => exact .start (h hx)
+  | rule _ hr _ hx ho => exact .rule hx hr ho
+
+theorem Sound.take {s : State α} (h : Sound rules start s) {m ys}
+    (hr : ∀ more, start ⊆ more → (∀ z ∈ ys, Derives rules more z) → Derives rules more m) :
     Sound rules start (s.take (m, ys)) := by
   unfold State.take
   split
   · next hd =>
     have := all_of_dropWhile hd
-    exact ⟨h.known, by have := hr fun z hz => h.known z (by simpa using this z hz); have := h.todo; grind, h.later⟩
+    exact ⟨h.known, by have := hr start (List.Subset.refl _) fun z hz => h.known z (by simpa using this z hz); have := h.todo; grind, h.later⟩
   · next y zs hd =>
     obtain ⟨_, _, _, h4⟩ := mem_of_dropWhile hd
-    refine ⟨h.known, h.todo, fun a b cs hb ha hc => ?_⟩
+    refine ⟨h.known, h.todo, fun more hm a b cs hb ha hc => ?_⟩
     simp only [later_take] at hb
     split at hb
     · next e =>
@@ -114,16 +122,16 @@ theorem Sound.take {s : State α} (h : Sound rules start s) {m ys} (hr : (∀ z 
       subst e
       rcases List.mem_cons.1 hb with e | hb
       · cases e
-        refine hr fun z hz => ?_
+        refine hr more hm fun z hz => ?_
         rcases h4 z hz with hk | rfl | hz
-        · exact h.known z (by simpa using hk)
+        · exact (h.known z (by simpa using hk)).mono hm
         · exact ha
         · exact hc z hz
-      · exact h.later _ _ _ hb ha hc
-    · exact h.later _ _ _ hb ha hc
+      · exact h.later _ hm _ _ _ hb ha hc
+    · exact h.later _ hm _ _ _ hb ha hc
 
 theorem Sound.fold {l : List (α × List α)} {s : State α} (h : Sound rules start s)
-    (hr : ∀ m ys, (m, ys) ∈ l → (∀ z ∈ ys, Derives rules start z) → Derives rules start m) : Sound rules start (l.foldl State.take s) := by
+    (hr : ∀ m ys, (m, ys) ∈ l → ∀ more, start ⊆ more → (∀ z ∈ ys, Derives rules more z) → Derives rules more m) : Sound rules start (l.foldl State.take s) := by
   induction l generalizing s with
   | nil => exact h
   | cons r l ih => exact ih (h.take (hr r.1 r.2 (by simp))) fun m ys hm => hr m ys (by simp [hm])
@@ -136,29 +144,40 @@ structure Whole (rules : α → List (α × List α)) (start : List α) (s : Sta
 /-- What is left to find. -/
 def left (all : List α) (s : State α) : Nat := all.countP fun x => !s.known.contains x
 
-theorem mem_run {all : List α} (hall : ∀ x, Derives rules start x → x ∈ all) (fuel : Nat) (s : State α)
-    (hs : Sound rules start s) (hw : Whole rules start s) (hf : left all s ≤ fuel) (x : α) :
-    x ∈ run rules fuel s ↔ Derives rules start x := by
-  -- At the end nothing waits for something that is there.
-  have done (s : State α) (hs : Sound rules start s) (hw : Whole rules start s) (ht : ∀ x ∈ s.todo, x ∈ s.known) (x : α) :
-      x ∈ s.known ↔ Derives rules start x := by
-    refine ⟨hs.known x, fun h => ?_⟩
-    induction h with
-    | start h => exact (hw.start _ h).elim id (ht _)
-    | rule _ hr _ hx ho =>
-      rcases hw.rules _ hx _ _ hr with h | h | ⟨y, ys, _, hy, hyn, _⟩
-      · exact h
-      · exact ht _ h
-      · exact absurd (ho y hyn) hy
+/-- Nothing is left to do, so nothing waits for something that is there. -/
+structure Ended (rules : α → List (α × List α)) (start : List α) (s : State α) : Prop where
+  sound : Sound rules start s
+  whole : Whole rules start s
+  todo : ∀ x ∈ s.todo, x ∈ s.known
+
+theorem Ended.mem {s : State α} (h : Ended rules start s) (x : α) : x ∈ s.known ↔ Derives rules start x := by
+  refine ⟨h.sound.known x, fun hx => ?_⟩
+  induction hx with
+  | start hx => exact (h.whole.start _ hx).elim id (h.todo _)
+  | rule _ hr _ hx ho =>
+    rcases h.whole.rules _ hx _ _ hr with h' | h' | ⟨y, ys, _, hy, hyn, _⟩
+    · exact h'
+    · exact h.todo _ h'
+    · exact absurd (ho y hyn) hy
+
+theorem ended_run {all : List α} (hall : ∀ x, Derives rules start x → x ∈ all) (fuel : Nat) (s : State α)
+    (hs : Sound rules start s) (hw : Whole rules start s) (hf : left all s ≤ fuel) : Ended rules start (run rules fuel s) := by
   induction fuel generalizing s with
   | zero =>
-    refine done s hs hw (fun y hy => ?_) x
+    refine ⟨hs, hw, fun y hy => ?_⟩
     have := List.countP_eq_zero.1 (Nat.le_zero.1 hf) y (hall y (hs.todo y hy))
+    show y ∈ s.known
     simpa using this
   | succ fuel ih =>
     unfold run
     split
-    · next hd => exact done s hs hw (fun y hy => by simpa using all_of_dropWhile hd y hy) x
+    · next hd =>
+      have hd (y) (hy : y ∈ s.todo) : y ∈ s.known := by simpa using all_of_dropWhile hd y hy
+      refine ⟨⟨hs.known, by simp, hs.later⟩, ⟨fun y hy => .inl ((hw.start y hy).elim id (hd y)), fun y hy m ys hr => ?_⟩, by simp⟩
+      rcases hw.rules y hy m ys hr with h | h | h
+      · exact .inl h
+      · exact .inl (hd m h)
+      · exact .inr (.inr h)
     · next y rest hd =>
       obtain ⟨hy, hyt, hrest, hsplit⟩ := mem_of_dropWhile hd
       have dy := hs.todo y hyt
@@ -180,10 +199,10 @@ theorem mem_run {all : List α} (hall : ∀ x, Derives rules start x → x ∈ a
           · subst e
             exact has_folded _ (List.mem_append_left _ h1) h4
           · exact has_fold _ (.inr (.inr ⟨a, ys, h1, by simp [e, h2], h3, h4⟩))
-      refine ih _ (hsound.fold fun m ys hm ho => ?_) ⟨fun z hz => ?_, fun z hz m ys hr => ?_⟩ ?_
+      refine ih _ (hsound.fold fun m ys hm more hs' ho => ?_) ⟨fun z hz => ?_, fun z hz m ys hr => ?_⟩ ?_
       · rcases List.mem_append.1 hm with hm | hm
-        · exact hs.later _ _ _ hm dy ho
-        · exact .rule dy hm ho
+        · exact hs.later _ hs' _ _ _ hm (dy.mono hs') ho
+        · exact .rule (dy.mono hs') hm ho
       · have : s.Has z [] := (hw.start z hz).elim .inl fun h => .inr (.inl h)
         rcases keep this with h | h | ⟨_, _, _, _, h, _⟩
         · exact .inl h
@@ -200,7 +219,7 @@ theorem mem_run {all : List α} (hall : ∀ x, Derives rules start x → x ∈ a
         rw [fold_known]
         show all.countP (fun x => !(s.known.insert y).contains x) < all.countP (fun x => !s.known.contains x)
         have hya := hall y dy
-        clear hf ih done keep hsound hall
+        clear hf ih keep hsound hall
         induction all with
         | nil => simp at hya
         | cons a all ih =>
@@ -219,12 +238,33 @@ theorem mem_run {all : List α} (hall : ∀ x, Derives rules start x → x ∈ a
 
 end Derive
 
-/-- `derive` gives exactly what the rules give, if `all` has at least all of that and there is a step for each. -/
-theorem mem_derive {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] {rules : α → List (α × List α)} {start all : List α}
-    (hall : ∀ x, Derives rules start x → x ∈ all) {fuel : Nat} (hf : all.length ≤ fuel) (x : α) :
-    x ∈ derive rules fuel start ↔ Derives rules start x :=
-  Derive.mem_run hall fuel ⟨∅, start, ∅⟩ ⟨by simp, fun _ h => .start h, by simp⟩ ⟨fun _ h => .inr h, by simp⟩
-    (Nat.le_trans List.countP_le_length hf) x
+section
+variable {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] {rules : α → List (α × List α)} {start all : List α}
 
+theorem ended_begin (hall : ∀ x, Derives rules start x → x ∈ all) {fuel : Nat} (hf : all.length ≤ fuel) :
+    Derive.Ended rules start (Derive.begin rules fuel start) :=
+  Derive.ended_run hall fuel ⟨∅, start, ∅⟩ ⟨by simp, fun _ h => .start h, by simp⟩ ⟨fun _ h => .inr h, by simp⟩
+    (Nat.le_trans List.countP_le_length hf)
+
+/-- `derive` gives exactly what the rules give, if `all` has at least all of that and there is a step for each. -/
+theorem mem_derive (hall : ∀ x, Derives rules start x → x ∈ all) {fuel : Nat} (hf : all.length ≤ fuel) (x : α) :
+    x ∈ derive rules fuel start ↔ Derives rules start x := (ended_begin hall hf).mem x
+
+/-- **Adding to what is there gives the same as starting again with all of it.** -/
+theorem mem_add {s : Derive.State α} (hs : Derive.Ended rules start s) {more : List α} (hall : ∀ x, Derives rules (start ++ more) x → x ∈ all)
+    {fuel : Nat} (hf : all.length ≤ fuel) (x : α) : x ∈ s.add rules fuel more ↔ Derives rules (start ++ more) x := by
+  have up : start ⊆ start ++ more := List.subset_append_left ..
+  refine (Derive.ended_run hall fuel { s with todo := more } ⟨fun x h => (hs.sound.known x h).mono up, fun x h => .start (by simp [h]),
+    fun more' h => hs.sound.later more' (List.Subset.trans up h)⟩
+    ⟨fun x h => ?_, fun y hy m ys hr => ?_⟩ (Nat.le_trans List.countP_le_length hf)).mem x
+  · rcases List.mem_append.1 h with h | h
+    · exact .inl ((hs.mem x).2 (.start h))
+    · exact .inr h
+  · rcases hs.whole.rules y hy m ys hr with h | h | h
+    · exact .inl h
+    · exact .inl (hs.todo m h)
+    · exact .inr (.inr h)
+
+end
 
 end Registered
