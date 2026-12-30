@@ -1,0 +1,25 @@
+== a.ts
+interface Api {
+  target(): void; // target
+  name: string;
+}
+
+class One implements Api {
+  name = "one";
+  target() {} // target
+}
+
+const all = new Map<string, Api>([["one", new One()]]);
+
+function get<T extends keyof Api>(which: string, key: T): Api[T] | undefined { return all.get(which)?.[key]; }
+
+function start() {
+  const f = get("one", "target");
+  if (f) f();
+}
+
+start();
+== case
+form: a method that a generic function gives back by its key, as get("one", "target")
+true: yes
+target: Api.target

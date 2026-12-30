@@ -1,0 +1,13 @@
+== a.ts
+interface O { f: () => void; g: number }
+
+function target() { console.log("HIT"); }
+
+function pick<T, K extends keyof T>(x: T, k: K) { return x[k]; }
+
+function start(o: O) { pick(o, "f")(); }
+
+start({ f: target, g: 1 });
+== case
+form: pick(o, "f")() with a type parameter for the object and one for the key
+true: yes
