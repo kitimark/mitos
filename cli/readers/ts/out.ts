@@ -206,6 +206,13 @@ export class Out {
           this.hole("uses", from, why, { among: group });
           break;
         }
+        case "one of": {
+          if (!what.names.length) break;
+          const group = "what " + what.of + " exports";
+          groups.set(group, { group, names: sorted(what.names) });
+          this.hole("uses", from, why, { among: group });
+          break;
+        }
         case "operation in text": {
           const group = operationsNamed("operations in the text of " + what.file, sorted(what.words));
           for (const rel of ["sends", "serves"] as const) this.hole(rel, from, why, { among: group });

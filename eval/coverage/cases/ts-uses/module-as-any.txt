@@ -1,0 +1,10 @@
+== a.ts
+import * as all from "./b.ts";
+
+export function start() { return (all as typeof all).target(); }
+== b.ts
+export function target() {} // target
+export function other() {}
+== case
+form: a member of a whole module under a cast
+true: yes

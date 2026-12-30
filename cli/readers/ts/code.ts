@@ -152,18 +152,44 @@ export class Code {
   private found(id: ts.Identifier, symbol: ts.Symbol, from: Owner): void {
     const parent = id.parent;
     if ((id.text === "exports" || id.text === "module") && /\.[cm]?jsx?$/.test(id.getSourceFile().fileName)) return; // the file itself
-    if (symbol.declarations?.some(ts.isSourceFile)) {
-      // `users.get` names one thing. The module itself, handed on, can give all that it exports.
-      if (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent) || ts.isJsxOpeningLikeElement(parent)) return;
-      for (const e of this.checker.getExportsOfModule(symbol)) this.refer(this.p.behind(e), id, from);
-      return;
-    }
+    if (symbol.declarations?.some(ts.isSourceFile)) return this.module(id, symbol, from);
     this.refer(symbol, id, from);
     this.p.captured(id, symbol, from);
     const calls = this.p.isCalled(id);
     // A parameter that is handed on is called by somebody too.
     if (calls || ts.isJsxOpeningLikeElement(parent) || (symbol.declarations?.some(ts.isParameter) && this.canBeCalled(id))) this.values.called(id, from);
     else this.values.taken(symbol, id);
+  }
+
+  /** A module that stands as a value. `users.get` and `(users as any).get` name one thing in it. Who gets the module under its own type names
+   * what it takes, and `x.get` of an `any` is a hole there. An interface that it is put into leads to what it exports, also in a list of a library. Only a library that gets it as it is says nothing. */
+  private module(id: ts.Identifier, symbol: ts.Symbol, from: Owner): void {
+    const e = whole(id);
+    const { parent } = e;
+    if (((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === e) || ts.isJsxOpeningLikeElement(parent)) return;
+    const all = this.checker.getExportsOfModule(symbol).map((x) => [x.name, this.p.behind(x)] as const);
+    const want = ts.isExpression(e) ? this.checker.getContextualType(e) : undefined;
+    let linked = false;
+    for (const [name, s] of want ? all : []) {
+      const slot = this.checker.getPropertyOfType(this.checker.getNonNullableType(want!), name);
+      for (const d of slot?.declarations ?? []) {
+        if (slot === s || s.declarations?.includes(d) || !this.p.names.isInside(d) || !this.p.isCode(d, slot)) continue;
+        linked = true;
+        for (const to of this.p.code(s)) this.p.canBe(d, this.p.declared(to), id);
+        this.values.taken(s, id);
+      }
+    }
+    if (linked || !(ts.isCallExpression(parent) || ts.isNewExpression(parent)) || parent.expression === e) return;
+    const by = this.checker.getResolvedSignature(parent)?.declaration;
+    if (!by || this.p.names.isInside(by)) return;
+    // `spyOn(users, "get")` says which one it is.
+    const keys = (parent.arguments ?? []).flatMap((a) => (ts.isStringLiteralLike(a) ? [a.text] : []));
+    const named = all.filter(([name]) => keys.includes(name));
+    for (const [, s] of named) this.refer(s, id, from);
+    if (named.length) return;
+    for (const [, s] of all) this.values.taken(s, id);
+    const names = all.flatMap(([, s]) => this.p.code(s).flatMap((d) => [...this.p.names.of(d)]));
+    this.p.unknown(from, { kind: "one of", names, of: this.p.names.one(symbol.declarations![0]!) }, `${this.p.at(id)} gives the whole module ${id.text} to a library`);
   }
 
   /** Whether who gets this parameter can call it. A plain value of type `any` is only looked at where a library asks for a
@@ -177,7 +203,7 @@ export class Code {
   /** `x.name` */
   private property(node: ts.PropertyAccessExpression, from: Owner): void {
     const { name, expression } = node;
-    const s = this.checker.getSymbolAtLocation(name);
+    const s = this.checker.getSymbolAtLocation(name) ?? this.exported(expression, name.text);
     const declared = (s?.declarations?.length ?? 0) > 0;
     const calls = this.p.isCalled(node);
     if (s && declared && !this.isImplementation(expression)) this.refer(this.p.behind(s), name, from);
@@ -193,6 +219,12 @@ export class Code {
     if (!s && !isAny && !this.p.isAny(this.checker.getTypeAtLocation(expression))) return; // a value that somebody stored
     this.p.unknown(from, { kind: "named", words: [name.text], how: calls ? "runs" : this.isHandedOn(node) ? "hands on" : "takes" },
       `${this.p.at(name)} ${calls ? "calls" : "takes"} ${name.text} of a value whose type is any`);
+  }
+
+  /** `get` of `(users as any).get`, where `users` is a whole module. */
+  private exported(e: ts.Expression, name: string): ts.Symbol | undefined {
+    const symbol = bare(e) === e ? undefined : this.p.named(bare(e));
+    return symbol?.declarations?.some(ts.isSourceFile) ? this.checker.getExportsOfModule(symbol).find((x) => x.name === name) : undefined;
   }
 
   /** Whether this value goes to somebody who can call it. Where a plain value is asked for, nobody can. */

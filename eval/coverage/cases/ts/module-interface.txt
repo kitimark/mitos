@@ -1,0 +1,16 @@
+== a.ts
+import * as all from "./b.ts";
+
+interface I { target(): void }
+
+function run(x: I) { x.target(); }
+
+function start() { run(all); }
+
+start();
+== b.ts
+export function target() { console.log("HIT"); }
+== case
+form: a whole module behind an interface
+true: yes
+target: b.target
