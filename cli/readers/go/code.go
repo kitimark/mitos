@@ -79,9 +79,12 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 				}
 				return true
 			}
+			to := r.name(o)
 			switch v := o.(type) {
 			case *types.Func:
-				if recv := v.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+				if n := r.instanceName(v); n != "" {
+					to = n
+				} else if recv := v.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 					r.dynamic[v.Origin()] = true
 				}
 				if !called[x] {
@@ -97,7 +100,7 @@ func (r *reader) names(p *packages.Package, node ast.Node, owner types.Object, f
 			default:
 				return true
 			}
-			r.emit(line{Rel: "uses", From: from, To: r.name(o), At: r.at(x.Pos())})
+			r.emit(line{Rel: "uses", From: from, To: to, At: r.at(x.Pos())})
 		case *ast.CallExpr:
 			f := function(p.TypesInfo, x.Fun)
 			if f != nil {
