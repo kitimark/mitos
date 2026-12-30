@@ -62,6 +62,14 @@ private def oneWorkspace (c : Context) : CheckM Unit := do
   let mod (name : String) := s!"module {name}\ngo 1.24\n"
   let p ← c.project "workspace" [("go.work", "go 1.24\nuse (\n\t./a\n\t./b\n)\n"), ("a/go.mod", mod "a"), ("a/a.go", "package a\n\nfunc F() {}\n\nfunc G() { F() }\n"),
     ("b/go.mod", mod "b"), ("b/b.go", "package b\n\nimport \"a\"\n\nfunc B() { a.F() }\n"), ("alone/go.mod", mod "alone"), ("alone/c.go", "package alone\n\nfunc A() { C() }\n\nfunc C() {}\n")]
+  p.case "the tests of a module, for direct uses" do
+    p.write "b/b_test.go" "package b\n\nimport (\n\t\"a\"\n\t\"testing\"\n)\n\nfunc TestB(t *testing.T) { a.F(); B() }\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.says ["func G()", "func B()", "func TestB("]
+    let r ← p.run ["uses", "b.B", "--use", "grpc"]; r.says ["func TestB("]
+  p.case "a test that lacks a package leaves out only the tests of its module" do
+    p.write "b/b_test.go" "package b\n\nimport _ \"example.com/nowhere\"\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) { B() }\n"
+    p.write "a/a_test.go" "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { F() }\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.says ["func G()", "func B()", "func TestA("]
   p.case "both modules, and one that the go.work does not use" do
     let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()"]
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
