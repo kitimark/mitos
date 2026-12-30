@@ -4,6 +4,7 @@ import { Accessors } from "./accessors.js";
 import { Imports, isAsset } from "./imports.js";
 import { Flow } from "./flow.js";
 import { Implicit } from "./implicit.js";
+import { Library } from "./library.js";
 import { relations, type Argument, type Unknown } from "./lines.js";
 import { bare, isAssignment, isBody, isStore, isFunctionValue, memberName, storedName, whole } from "./names.js";
 import { lastPart, setOf } from "./out.js";
@@ -30,6 +31,7 @@ export class Code {
   private readonly flow: Flow;
   /** Getters that are put somewhere under a key that is not written there. */
   readonly accessors: Accessors;
+  private readonly library: Library;
   private readonly factories = new Map<ts.SourceFile, ts.Symbol[]>();
   private readonly checker: ts.TypeChecker;
 
@@ -39,6 +41,7 @@ export class Code {
     this.implicit = new Implicit(p);
     this.accessors = new Accessors(p);
     this.flow = new Flow(p, (e) => this.isLibrary(e));
+    this.library = new Library(p);
     this.checker = p.checker;
   }
 
@@ -133,6 +136,7 @@ export class Code {
     if (!only && (ts.isParameter(node) || ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node))) this.p.startsWith(node);
     if (ts.isClassLike(node) && !only) this.metadata(node, from);
     this.implicit.read(node, from);
+    this.library.read(node, from);
     if (!only) this.flow.read(node, from);
     ts.forEachChild(node, (c) => this.walk(c, only));
   }
@@ -466,9 +470,6 @@ export class Code {
       register(this.p, node);
       const t = this.checker.getTypeAtLocation(node);
       if (t.aliasSymbol?.name === "Client" && t.aliasTypeArguments?.length === 1) this.p.clients.add(t);
-    }
-    if (ts.isPropertyAccessExpression(f) && /^(emit|dispatchEvent)$/.test(f.name.text) && this.checker.getSymbolAtLocation(f.name)?.declarations?.every((d) => !this.p.names.isInside(d))) {
-      this.p.unknown(from, { kind: "value" }, `${this.p.at(node)} raises an event, and a library kept who listens to it`);
     }
     if (this.p.out.asked) this.asked(node, f, from);
   }

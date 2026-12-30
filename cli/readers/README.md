@@ -151,8 +151,11 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   `Object.getOwnPropertyDescriptors` copies. A getter also stands behind each plain member of a type that its object fits, because the object can go through an `any`.
 - **A member that a library declares** has a name if a class or an object of the repository stands there: `js.Map.get@library` leads to `Cache.get` once a `class Cache extends Map`
   lands where a `Map` is asked for. A library that gets a value runs those of its members that the types of the library ask for.
+- **What a library runs by itself** (`library.ts`): a call of a method of a package leads to all that a class of the repository put in place of a method of that package, if the
+  value can be such a class: `x.resume()` leads to `S._read`. For the language it is a short list, such as `exec` for a `RegExp`. `x.emit("a")`, `controller.abort()` and
+  `stream.push(x)` lead to who listens to that event, and `console.log(x)` to `[inspect.custom]`.
 - **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
-  member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`.
+  member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`. What stands before the dot is `this` too, if the function says what it asks of that.
 - **A whole module as a value** (TypeScript: `import * as users`) is no use of each thing in it. `(users as any).get` names `get`. If an interface or the
   type of a list gets the module, `can-be` leads from its members to what the module exports. If a library gets it under its own type, that is a hole to all
   that it exports, unless a text next to it names one, as in `spyOn(users, "get")`.
@@ -203,7 +206,8 @@ it. Today these are:
   interface of its own. What the library of protobuf does with a message. A value of type `any`
   that comes out of a library, or through a call of a function that is a value. Code for another system. Tests are read only for a question about direct uses.
 - **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
-  A getter under a key that nobody says, such as one that a function gets which was handed on, and one behind an `any` that lacks a member of the type. A library that keeps an object and calls it later, but for `emit` and `dispatchEvent`, which are holes. A function that a library returns and that the
+  A getter under a key that nobody says, such as one that a function gets which was handed on, and one behind an `any` that lacks a member of the type.
+  A library that keeps an object and calls it later, but for who listens to an event. `Error.prepareStackTrace`. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.

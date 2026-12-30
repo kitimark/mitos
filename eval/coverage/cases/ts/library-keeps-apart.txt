@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { [Symbol.replace](s: string, r: string) { target(); return s + r } push() { target() } }
+function start() { const l: X[] = []; l.push(new X()); return new Map([[1, l[0]]]).size }
+start()
+== case
+form: a list only keeps what it gets
+true: no

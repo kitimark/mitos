@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class M extends Map<string, number> { override get(k: string) { target(); return super.get(k) } }
+function start() { return new Set<string>().has("a") || new M().has("a") }
+start()
+== case
+form: another member of a class of the library is replaced
+true: no
