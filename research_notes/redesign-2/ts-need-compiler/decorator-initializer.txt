@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function dec(_v: unknown, c: ClassMethodDecoratorContext) { c.addInitializer(() => target()) }
+class A { @dec m() {} }
+function start() { new A() }
+start()
+== case
+form: a decorator adds an initializer
+true: yes
+note: emitHelpers.ts:803 runInitializers
