@@ -52,29 +52,38 @@ private def outside (root : String) (links : List String) : IO (List (String × 
     return (s!"{l} -> {to}", found.stderr) :: (← stampsOf root true ((found.stdout.splitOn "\x00").filter (· != "")))
   return all.flatten
 
-/-- Look at all files that Git does not ignore. The stamps are taken first. An edit between them and the name shows in the next look. -/
-partial def lookAt (root : String) : IO Look := do
+/-- One name for what is in all files that Git does not ignore, and in what they lead to. The stamps outside are a part of it. -/
+partial def nameOf (root : String) : IO (String × List (String × String)) := do
+  let (tree, all) ← listed root
+  let (links, others) := all.partition (·.mode == "120000")
+  let away ← outside root (links.map (·.path))
+  let bytes ← converted root ((others.filter (·.mode != "160000")).map (·.path))
+  -- A name with a line end, or with a quote at its start, is no line for Git.
+  let (odd, even) := bytes.partition fun p => p.contains '\n' || p.startsWith "\""
+  let raw := (← odd.mapM fun p => sh "git" #["hash-object", "--no-filters", "--", s!"./{p}"] root) ++
+    [← if even.isEmpty then pure "" else sh "git" #["hash-object", "--no-filters", "--stdin-paths"] root (input := some ("\n".intercalate even ++ "\n"))]
+  let modules ← (← modulesOf root all).mapM fun m => return (m, (← nameOf s!"{root}/{m}").1)
+  -- The number is for passes that an older version kept, which looked at less.
+  let more := if away.isEmpty && bytes.isEmpty && modules.isEmpty then "" else s!"-{hash (away, bytes, raw, modules)}"
+  return (s!"2-{tree}{more}", away)
+
+/-- The stamps of all files that Git does not ignore, also in submodules, and of the branch. -/
+private partial def stamps (root : String) : IO (List (String × String)) := do
   let head := (← sh "git" #["rev-parse", "--path-format=absolute", "--git-path", "HEAD"] root).trimAscii.copy
   -- A switch to another branch and back can bring new files and take them away. Then the stamp of `HEAD` is another one.
   let branch := (← stampsOf root false [head]).map fun (_, s) => ("the branch", s)
   let first := (((← sh "git" #["ls-files", "-co", "-z", "--exclude-standard"] root).splitOn "\x00").filter (· != "")).eraseReps
   -- A folder is a submodule. The number of its mode begins with 4, in each of the two forms.
-  let stamps := branch ++ (← stampsOf root false first).filter fun (_, s) => !(((s.splitOn " ").getLast?.getD "").startsWith "4")
+  let (folders, files) := (← stampsOf root false first).partition fun (_, s) => ((s.splitOn " ").getLast?.getD "").startsWith "4"
+  let there ← (folders.map (·.1)).filterM fun m => System.FilePath.pathExists s!"{root}/{m}/.git"
+  return branch ++ files ++ (← there.mapM fun m => return (← stamps s!"{root}/{m}").map fun (p, s) => (s!"{m}/{p}", s)).flatten
+
+/-- Look at all files that Git does not ignore. The stamps are taken first. An edit between them and the name shows in the next look. -/
+def lookAt (root : String) : IO Look := do
+  let first ← stamps root
   -- An older system writes one time for all that happens in some milliseconds.
   IO.sleep 20
-  let (tree, all) ← listed root
-  let (links, others) := all.partition (·.mode == "120000")
-  let away ← outside root (links.map (·.path))
-  let plain := (others.filter (·.mode != "160000")).map (·.path)
-  let bytes ← converted root plain
-  -- A name with a line end, or with a quote at its start, is no line for Git.
-  let (odd, even) := bytes.partition fun p => p.contains '\n' || p.startsWith "\""
-  let raw := (← odd.mapM fun p => sh "git" #["hash-object", "--no-filters", "--", s!"./{p}"] root) ++
-    [← if even.isEmpty then pure "" else sh "git" #["hash-object", "--no-filters", "--stdin-paths"] root (input := some ("\n".intercalate even ++ "\n"))]
-  let modules ← (← modulesOf root all).mapM fun m => return (m, ← lookAt s!"{root}/{m}")
-  -- The number is for passes that an older version kept, which looked at less.
-  let more := if away.isEmpty && bytes.isEmpty && modules.isEmpty then "" else
-    s!"-{hash (away, bytes, raw, modules.map fun (m, l) => (m, l.name))}"
-  return { name := s!"2-{tree}{more}", stamps := stamps ++ away ++ modules.flatMap fun (m, l) => l.stamps.map fun (p, s) => (s!"{m}/{p}", s) }
+  let (name, away) ← nameOf root
+  return { name, stamps := first ++ away }
 
 end Cli

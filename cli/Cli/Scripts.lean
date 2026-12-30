@@ -2,6 +2,7 @@ module
 
 public import Cli.CiCalls
 public import Cli.Shell
+public import Cli.Sorted
 public import Cli.Tracked
 
 public section
@@ -26,7 +27,7 @@ structure Scripts where
   uses : List Call := []
   /-- The commands with which a workflow starts a script, whole, to run from the root of the repository. -/
   starts : List (String × Spot × String) := []
-  /-- The commands of the steps themselves, by their words. -/
+  /-- The commands of the steps themselves that are not understood, by their words. Those of a script belong to who runs the script. -/
   steps : List (Spot × List String) := []
 
 /-- Variables that the script sets to a program of Lake. That line is read where it stands. -/
@@ -83,36 +84,48 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
   let mut out : Scripts := {}
   let mut todo := starts
   -- A workflow gives its scripts, a script gives itself.
-  let look (file : String) (offset : Nat) (dir text : String) (out : Scripts) : Scripts × List (String × Spot) := Id.run do
+  let look (file : String) (offset : Nat) (dir text : String) (language : Option String) (out : Scripts) : Scripts × List (String × Spot) := Id.run do
     let mut out := out
     let mut named := #[]
-    let isShell := ofCi file || workflows.contains file || shellText file text
-    let started := if isShell then (fs.startedBy dir file text).filter (·.1 != file) else []
+    let isShell := language.isNone && (workflows.contains file || shellText file text)
+    let (commands, lost) := if isShell then shellAll text else ([], [])
+    let all := withTexts 3 commands
+    let dirs := foldersOf dir all
+    let started := (fs.startedIn dirs file all).filter (·.1 != file)
     for (f, n) in started do named := named.push (f, n + offset)
     for (n, l) in scriptLines text do
       for (p, part) in pathsIn l do
         for f in fs.from_ dir file p part do if f != file then named := named.push (f, n + offset)
+    let calls := if isShell && (text.splitOn "lake").length > 1 then callsOfText file (workflows.contains file) 1 dir text else []
     -- `callsOfCi` has read the other ones.
-    if !workflows.contains file && !(file.startsWith ".github/" && file.endsWith ".sh") && isShell then out := { out with uses := out.uses ++ callsOfText file false 1 "" text }
+    if !workflows.contains file && !(file.startsWith ".github/" && file.endsWith ".sh") && isShell then out := { out with uses := out.uses ++ calls }
     if isShell then
       let vars := ofLake text
-      let (commands, lost) := shellAll text
-      out := { out with unread := out.unread ++ lost.map fun (n, t) => (⟨file, n + offset⟩, t) }
-      for c in commands do
-        if let some t := hidden fs file vars c then out := { out with unread := out.unread ++ [(⟨file, c.line + offset⟩, t)] }
+      out := { out with unread := out.unread ++ (lost ++ lostTexts 3 commands).map fun (n, t) => (⟨file, n + offset⟩, t) }
+      let known : Known := { calls := calls.map (·.command), vars, functions := functionsOf text
+                             starts := fs.starts dirs file, there := fs.there dirs, hidden := fun ws => hidden fs file vars ⟨0, ws⟩ }
+      for (c, kind) in (sortOut known all).2 do
+        let at_ : Spot := ⟨file, c.line + offset⟩
+        if let .unread t := kind then out := { out with unread := out.unread ++ [(at_, (t.splitOn "\n").headD "")] }
+        else if workflows.contains file then out := { out with steps := out.steps ++ [(at_, Cli.started c.words)] }
     else
       for (n, l) in scriptLines text do
         if ["\"lake\"", "'lake'", "\"lake ", "'lake "].any fun q => (l.splitOn q).length > 1 then
-          out := { out with unread := out.unread ++ [(⟨file, n⟩, l.trimAscii.copy)] }
+          out := { out with unread := out.unread ++ [(⟨file, n + offset⟩, l.trimAscii.copy)] }
     out := { out with names := out.names.insert file (out.names.getD file [] ++ named.toList) }
     return (out, (named.toList.filter fun (f, _) => scriptFile f || started.any (·.1 == f)).map fun (f, n) => (f, ⟨file, n⟩))
   for w in workflows do
     let es := yaml (← IO.FS.readFile s!"{root}/{w}")
     out := { out with unread := out.unread ++ (es.filter (·.closed)).map fun e => (⟨w, e.line⟩, e.value) }
+    -- An action of the repository is in `workflows`, and `callsOfCi` reads the one for Lean projects.
+    for e in es do if e.path.headD "" == "uses" && !(actionFiles e).any workflows.contains && !workflows.contains (clean e.value) &&
+        !e.value.startsWith "leanprover/lean-action" && !idleAction e.value then out := { out with steps := out.steps ++ [(⟨w, e.line⟩, ["uses:", e.value])] }
+    if let some e := es.find? fun e => e.path == ["using", "runs"] && e.value != "composite" then
+      out := { out with steps := out.steps ++ [(⟨w, e.line⟩, ["using:", e.value])] }
     for step in runsOf es do
-      let (o, more) := look w (step.line - 1) step.dir step.run out
-      out := { o with starts := o.starts ++ fs.drafts w step
-                      steps := o.steps ++ (shell step.run).map fun c => (⟨w, c.line + step.line - 1⟩, started c.words) }
+      let (o, more) := look w (step.line - 1) step.dir step.run step.language out
+      out := { o with starts := o.starts ++ if step.language.isNone then fs.drafts w step else []
+                      steps := o.steps ++ step.language.toList.map fun l => (⟨w, step.line⟩, ["a", "step", "in", l]) }
       todo := todo ++ more
   let rec go (todo : List (String × Spot)) (seen : Std.HashSet String) (out : Scripts) : IO Scripts := do
     match todo with
@@ -121,7 +134,7 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
       if seen.contains f then go rest seen out else
       let out := { out with found := out.found ++ [(f, at_)] }
       if testFile f then go rest (seen.insert f) out else
-      let (out, more) := look f 0 "" (← IO.FS.readFile s!"{root}/{f}") out
+      let (out, more) := look f 0 "" (← IO.FS.readFile s!"{root}/{f}") none out
       go (rest ++ more) (seen.insert f) out
   go todo ∅ out
 
