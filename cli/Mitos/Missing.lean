@@ -84,7 +84,8 @@ theorem missing_none {opens : Hole → Bool} (hm : Missing.of opens a.holes = .n
     ¬ Reach q (fun l => ∃ u ∈ G.ledger.units, W u l) starts t :=
   a.true_of_given (by simp [complete, Missing.of_none.1 hm]) W ht h
 
-/-- **"None, unless …" needs the sentences that are printed, and no other.** The sentence of a hole is true if the hole hides no link. -/
+/-- **"None, unless …" needs the sentences that are printed, and no other.** The sentence of a hole is true if the hole hides no link.
+A sentence about links that no source looks for belongs to no hole. It is no part of this and limits what `W` is. -/
 theorem missing_unless {opens : Hole → Bool} {gs : List Hole} (hm : Missing.of opens a.holes = .unless gs) (W : String → World)
     (ht : ∀ p ∈ a.given, p.True G.ledger.inGroup (W p.unit))
     (hi : ∀ g ∈ gs, ∀ l, (∃ u ∈ G.ledger.units, W u l) → g.covers G.ledger.inGroup l = true → l ∈ G.ledger.links)
@@ -145,7 +146,7 @@ theorem strong_way {ok : Link → Bool} (b : Answer (a.strong ok) q starts) {t :
 end Answer
 
 /-- **"No, unless …".** If only written sentences stand at one end, a "not known" is a "no" as long as these are true. `opens` says nothing here: whoever
-prints this has to print each hole of that end. -/
+prints this has to print each hole of that end. A sentence that belongs to no hole is no part of this and limits what `W` is. -/
 theorem leads_unless {G : Graph} {q : Query} {A B : List State} {near far : Bool} {n f : List Hole} (hA : ∀ a ∈ A, q.skip a = false) (hB : ∀ b ∈ B, q.skip b = false)
     (h : leads G q A B near far = some (.unknown n f)) {W : World} (ha : Accounted G.ledger q.rels W)
     (hi : (∀ g ∈ n, ∀ l, W l → g.covers G.ledger.inGroup l = true → l ∈ G.ledger.links) ∨
