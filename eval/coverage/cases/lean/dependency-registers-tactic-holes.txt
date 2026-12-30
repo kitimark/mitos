@@ -55,4 +55,5 @@ theorem rest : kb = 7 := by simp
 form: the same tactic, in a proof with a simproc, and with one more user of `target` that leaves no trace
 true: yes
 truth: change
+cause: lean-registered
 note: nobody writes `mid` or `target` in the proof. With another number for `target`, `start` does not compile
