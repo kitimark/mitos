@@ -119,7 +119,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     expectEq "who calls one of them" (← users j) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["uses", "Disk.Save", "--signature"]
-    r.says ["With the same signature, so they have to change too:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "disk.Disk.Save, what must I edit with a new signature: 4 users\n",
+    r.says ["With the same signature, so they have to change too:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "disk.Disk.Save (disk/disk.go:5), what must I edit with a new signature: 4 users\n",
       "wrong: can be for 2 of 4 names", "  fits\n    api.Handle  api/api.go:6 (and 9)   if err := s.Save(\"a\"); err != nil {"]
   p.case "who uses a method" do
     let j ← p.answer 0 ["uses", "Disk.Save"]
@@ -129,7 +129,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "who else needs the signature" (← (← items j "only_same_signature").mapM (text · "name")) ["mem.Fill"]
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     let r ← p.run ["uses", "Disk.Save"]
-    r.says ["disk.Disk.Save, who uses it: 3 users\nmissing: none\nwrong: can be for 1 of 3 names", "  written\n    disk.Calls  disk/disk.go:11 ", "  fits\n    api.Handle  api/api.go:6 (and 9) ", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
+    r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\nmissing: none\nwrong: can be for 1 of 3 names", "  written\n    disk.Calls  disk/disk.go:11 ", "  fits\n    api.Handle  api/api.go:6 (and 9) ", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
     r.silent "mem.Mem.Save"
     expectEq "each line" (← (← (← items j "uses").filterM fun u => return (← text u "name") == "api.Handle").mapM (text · "at")) ["api/api.go:6", "api/api.go:9"]
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
@@ -146,10 +146,10 @@ private def goCases (c : Context) : CheckM Unit := do
     r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who writes Mem itself is no link here: git grep -nw Mem"]
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
-    r.says ["disk.Disk.Save, who uses it: 3 users\n", "\n\nhook.one, who uses it: 2 users\n"]
+    r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\n", "\n\nhook.one (hook/hook.go:5), who uses it: 2 users\n"]
     expectEq "the basis is said once" ((r.out.splitOn "basis: ").length) 2
     -- One that is not there takes nothing away from the others.
-    let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one, who uses it: 2 users\n"]
+    let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one (hook/hook.go:5), who uses it: 2 users\n"]
     let r ← p.run ["uses", "Disk.Sav", "hook.one", "--json"]; r.code? 1
     let all ← IO.ofExcept (← IO.ofExcept (Lean.Json.parse r.out)).getArr?
     expectEq "each has its name" (← all.toList.mapM (text · "asked")) ["Disk.Sav", "hook.one"]
@@ -268,7 +268,7 @@ private def testOnly (c : Context) : CheckM Unit := do
     ("f_test.go", "package only\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n")]
   p.case "a test is the only user" do
     expectEq "uses" (← users (← p.answer 0 ["uses", "F"])) ["only.TestF"]
-    (← p.run ["uses", "F"]).says ["only.F, who uses it: nobody but 1 test\n", "  in tests\n    only.TestF  f_test.go:5   func TestF(t *testing.T) { F() }"]
+    (← p.run ["uses", "F"]).says ["only.F (f.go:3), who uses it: nobody but 1 test\n", "  in tests\n    only.TestF  f_test.go:5   func TestF(t *testing.T) { F() }"]
     p.write "f_test.go" "//go:build plan9\n\npackage only\n\nfunc f() { F() }\n"
     openFor (← p.answer 3 ["uses", "F"]) "f_test.go has the word F, and no reader says anything of it"
 
@@ -352,7 +352,7 @@ private def testCases (c : Context) : CheckM Unit := do
     let j ← p.answer 0 ["uses", "pay.Again"]
     expectEq "it is no user of its own" (← users j) []
     expectEq "and its lines are there" (← (← items j "itself").mapM (text · "at")) ["pay/again.go:5", "pay/again.go:7"]
-    (← p.run ["uses", "pay.Again"]).says ["pay.Again, who uses it: nobody\n", "It also uses itself: pay/again.go: 5, 7"]
+    (← p.run ["uses", "pay.Again"]).says ["pay.Again (pay/again.go:3), who uses it: nobody\n", "It also uses itself: pay/again.go: 5, 7"]
   p.case "a name that a test has too" do
     expectEq "it is the one of the program" (← both "quiet") (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
     expectEq "and the other one can be asked" (← both "pay_test.quiet") ([], ["pay_test.TestQuiet"])

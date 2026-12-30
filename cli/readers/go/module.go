@@ -151,6 +151,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 			r.bodies[o.(*types.Func)] = body{p, d}
 		}
 	})
+	r.places()
 	r.each(r.code)
 	r.each(r.loops)
 	r.descs = r.services()

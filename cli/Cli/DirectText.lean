@@ -49,7 +49,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let line : Hop × String × Place → String := fun (h, n, p) =>
     let also := match (lines.getD (n, p.path) []).drop 1 with | [] => "" | ls => s!" (and {", ".intercalate (ls.map toString)})"
     -- Lean does not say where a use is that nobody wrote. The head of its user is not worth a line.
-    let unwritten := c.spans.contains h.after.name && !(c.line p).any (hasWord (word h.before.name))
+    let unwritten := p.path.endsWith ".lean" && c.spans.contains h.after.name && !(c.line p).any (hasWord (word h.before.name))
     let sure := sure.getD (n, p.path) .wide
     let mark := if d.inTest h.after && sure != .written then s!" [{sure.word}]" else ""
     s!"  {n}  {p.text}{also}{mark}" ++ if unwritten then "" else (c.line p).elim "" ("   " ++ short · 100)

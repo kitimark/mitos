@@ -22,6 +22,36 @@ func (r *reader) code(p *packages.Package, node ast.Node, owner types.Object) {
 	})
 }
 
+// places says where each function and each variable of a package stands. The methods of an interface and the functions without a name stand inside of something
+// else, and would count as a part of it.
+func (r *reader) places() {
+	r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
+		if _, inside := r.dirs[p.Types]; !inside || owner.Name() == "_" || owner.Name() == "init" && receiverless(owner) {
+			return // a package can have many of these
+		}
+		if v, ok := owner.(*types.Var); ok {
+			node = ast.NewIdent(v.Name())
+			node.(*ast.Ident).NamePos = v.Pos()
+		}
+		r.standsAt(r.name(owner), node)
+	})
+}
+
+func receiverless(o types.Object) bool {
+	f, ok := o.(*types.Func)
+	return ok && f.Signature().Recv() == nil
+}
+
+// standsAt prints a name with its lines.
+func (r *reader) standsAt(name string, node ast.Node) {
+	from, to := r.fset.Position(node.Pos()), r.fset.Position(node.End())
+	l := line{Rel: "uses", Name: name}
+	if file, ok := r.fromRoot(from.Filename); ok {
+		l.File, l.First, l.Last, l.Of = file, from.Line, max(from.Line, to.Line), new(string)
+	}
+	r.emit(l)
+}
+
 // loops names the body of each loop over a function, since that function calls it. Go counts these in another way, so they
 // come after all functions without a name.
 func (r *reader) loops(p *packages.Package, node ast.Node, owner types.Object) {
