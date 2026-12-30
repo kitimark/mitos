@@ -33,6 +33,7 @@ structure Options where
   /-- Minutes. A tool that agents use ends a call after 10. -/
   wait : Nat := 9
   stop : Bool := false
+  force : Bool := false
   before : Option String := none
   direct : Bool := false
   within : Option String := none
@@ -57,6 +58,7 @@ partial def options (known : List String) : List String → Options → IO Optio
       | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
     | "--before", c :: as => options known as { o with before := some c }
     | "--in", [] | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
+    | "--force", _ => options known as { o with force := true }
     | "--stop", _ => options known as { o with stop := true }
     | "--back", _ => options known as { o with back := true }
     | "--json", _ => options known as { o with json := true }

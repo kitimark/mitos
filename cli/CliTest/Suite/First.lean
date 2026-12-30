@@ -72,6 +72,16 @@ private def setup (c : Context) (p : Project) : CheckM Unit := do
       return ((← rows p).find? (·.startsWith "use")).getD "none"
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), ("lakefile.toml", "name = \"a\"\n")]
     let mod (line : String) := ("go.mod", s!"module x\n\nrequire (\n\t{line}\n)\n")
+    let asked (use : String) : IO (Ran × String) := do
+      p.write "go.mod" "module x\n"; if ← (p.dir / "mitos.toml").pathExists then p.remove "mitos.toml"
+      let r ← p.run ["setup", "--use", use]
+      if ← (p.dir / "mitos.toml").pathExists then return (r, ((← rows p).find? (·.startsWith "use")).getD "none")
+      return (r, "no file")
+    let (r, use) ← asked "go"; r.code? 0 "setup --use go"; expectEq "setup --use go" use "use = [\"grpc\"]"
+    let (r, use) ← asked "typescript"; r.code? 0 "setup --use typescript"; expectEq "setup --use typescript" use "use = [\"grpc\"]"
+    let (r, use) ← asked "rust"; r.code? 1 "setup --use rust"; r.says ["Mitos has `grpc` for Go"]; expectEq "nothing is written" use "no file"
+    p.write "mitos.toml" "use = [\"go\"]\n"
+    let r ← p.run ["setup", "--use", "lean"]; r.says ["kept     mitos.toml", "It has no \"lean\" in `use`"]; r.silent "no \"grpc\""
     expectEq "Go without gRPC" (← using_ [("go.mod", "module x\n")]) "use = [\"grpc\"]"
     expectEq "Lean" (← using_ lean) "use = [\"lean\"]"
     expect "Lean has its list" ((← rows p).contains "[[check]]")

@@ -218,6 +218,8 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let r ← p.run ["ask", "nope", "--use", "grpc"]; r.code? 1 "no such name"; r.says ["nothing is named nope"]
     p.case "wirings" do
       let r ← p.run ["ask", "main"]; r.code? 1 "none"; r.says ["nothing says how this project is wired"]
-      let r ← p.run ["ask", "main", "--use", "soap"]; r.code? 1 "an unknown one"; r.says ["Mitos has grpc"]
+      let r ← p.run ["ask", "main", "--use", "soap"]; r.code? 1 "an unknown one"; r.says ["Mitos has `grpc` for Go, TypeScript, JavaScript (with or without gRPC) and `lean` for Lean"]
+      for u in ["go", "typescript", "JavaScript"] do
+        let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", u]; r.code? 0 u; r.says ["YES"]
 
 end CliTest.Suite
