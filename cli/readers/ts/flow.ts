@@ -16,7 +16,9 @@ const isNothing = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Never | ts.T
 const isCast = (n: ts.Node): n is ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression => ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isSatisfiesExpression(n);
 
 export class Flow {
-  private readonly seen = new Map<ts.Type, Set<ts.Type>>();
+  /** The pairs that were compared, each as one number. There are many of them. */
+  private readonly seen = new Set<number>();
+  private readonly numbers = new Map<ts.Type, number>();
   private readonly vague = new Set<ts.Type>();
   /** Members that are open already. One place is enough as the reason. */
   private readonly open = new Set<ts.Symbol>();
@@ -241,13 +243,18 @@ export class Flow {
 
   // ### Two types
 
+  private number(t: ts.Type): number {
+    let n = this.numbers.get(t);
+    if (n === undefined) this.numbers.set(t, (n = this.numbers.size));
+    return n;
+  }
+
   /** A value of type `from` goes where `to` is asked for. */
   relate(from: ts.Type | undefined, to: ts.Type | undefined, node: ts.Node, depth = depthOfTypes): void {
     if (!from || !to || from === to || depth === 0 || isNothing(from) || isNothing(to)) return;
-    let known = this.seen.get(from);
-    if (!known) this.seen.set(from, (known = new Set()));
-    if (known.has(to)) return;
-    known.add(to);
+    const pair = this.number(from) * 2 ** 26 + this.number(to);
+    if (this.seen.has(pair)) return;
+    this.seen.add(pair);
     const t = this.checker.getNonNullableType(to);
     if (this.p.isUnknown(t)) return;
     const s = this.checker.getNonNullableType(from);

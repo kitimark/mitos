@@ -129,7 +129,7 @@ def readers : List Reader := [
     -- Each file after the ones that it imports.
     build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Quiet Cli/Registered/Runs Text Commands Entries Built Packages Imports Project Patterns Acts " ++
       "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
-  -- TypeScript 7 has no type checker that a program can ask, so the reader brings one of version 6.
+  -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
     source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
@@ -138,7 +138,7 @@ def readers : List Reader := [
       ("imports.ts", include_str ".." / "readers" / "ts" / "imports.ts"), ("code.ts", include_str ".." / "readers" / "ts" / "code.ts"),
       ("values.ts", include_str ".." / "readers" / "ts" / "values.ts"), ("implementations.ts", include_str ".." / "readers" / "ts" / "implementations.ts"),
       ("implicit.ts", include_str ".." / "readers" / "ts" / "implicit.ts"), ("flow.ts", include_str ".." / "readers" / "ts" / "flow.ts"), ("rpc.ts", include_str ".." / "readers" / "ts" / "rpc.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
-      ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
+      ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"), ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
     -- Git ignores packages and most generated code. Each installer leaves a file in node_modules that says what is there.
     env := [("node", ["--version"]), ("sh", ["-c", "find . -name .git -prune -o -path '*/node_modules/.*' -type f -exec cksum {} + -o " ++
       "-path '*/node_modules/*' -prune -print -o -type f \\( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.jsx' \\) -exec cksum {} + | sort"])]

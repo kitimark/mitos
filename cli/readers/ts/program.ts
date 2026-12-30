@@ -336,11 +336,37 @@ export class Program {
     return this.names.hasOwn(d) ? this.names.one(d) : `${this.names.one(d)}.${word}@${this.names.place(d)}`;
   }
 
+  /** Who reads, sets or calls such a member, with the first place. Most of them are never printed. */
+  private readonly readers = new Map<string, Map<Owner, ts.Node>>();
+
   /** The code reads, sets or calls this member. */
   member(from: Owner, s: ts.Symbol | undefined, node: ts.Node): void {
     for (const d of s?.declarations ?? []) {
-      if (this.isSilent(d, s)) { const name = this.memberSlot(d); this.out.whenMade(name, () => this.link(from, "uses", name, node)); }
+      if (!this.isSilent(d, s)) continue;
+      const name = this.memberSlot(d);
+      let all = this.readers.get(name);
+      if (!all) {
+        const mine = new Map<Owner, ts.Node>();
+        this.readers.set(name, (all = mine));
+        this.out.whenMade(name, () => { for (const [x, n] of mine) this.link(x, "uses", name, n); });
+      }
+      if (all.has(from)) continue;
+      all.set(from, node);
+      if (this.out.isMade(name)) this.link(from, "uses", name, node);
     }
+  }
+
+  private readonly words = new Map<ts.Type, Map<string, ts.Symbol | undefined>>();
+
+  /** The member of a type by its word: `then`, or `@@iterator` for `[Symbol.iterator]`. */
+  byWord(t: ts.Type, word: string): ts.Symbol | undefined {
+    if (!word.startsWith("@@")) return this.checker.getPropertyOfType(t, word);
+    let all = this.words.get(t);
+    if (!all) {
+      this.words.set(t, (all = new Map()));
+      for (const s of this.checker.getPropertiesOfType(t)) if (s.name.startsWith("__@")) all.set("@@" + s.name.slice(3).replace(/@\d+$/, ""), s);
+    }
+    return all.get(word);
   }
 
   /** Whether nothing else says that this member is used. */
@@ -406,7 +432,7 @@ export class Program {
   }
 
   /** Who calls the member of an interface gives its parameters, and the code that stands there gets them. */
-  private parametersFrom(place: ts.SignatureDeclaration, value: ts.SignatureDeclaration, node: ts.Node): void {
+  parametersFrom(place: ts.SignatureDeclaration, value: ts.SignatureDeclaration, node: ts.Node): void {
     const gets = this.parametersOf(value);
     for (const [i, p] of this.parametersOf(place).entries()) {
       const [from, to] = [this.parameterName(gets[i]), this.parameterName(p)];
