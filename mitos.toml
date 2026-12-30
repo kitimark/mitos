@@ -49,7 +49,8 @@ also = ["lake exe mitos-gate"]
 [[check]]
 run = "lake build --wfail"
 when = "every pull request that changes Lean"
-also = ["lake build mitos-gate"]
+# `ci-lane.sh build` builds the gate and its tests by the names in `targets`. `lake test` below builds the tests.
+also = ["lake build mitos-gate", "lake build \"${targets[@]}\""]
 
 [[check]]
 run = "lake exe mitos-gate imports && lake exe mitos-gate manifests"

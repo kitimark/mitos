@@ -56,9 +56,22 @@ def toldOf (root : String) (skip fs : List String) : IO (List (String × Spot)) 
       ((pathsIn (":".intercalate rest)).filter fun (p, _) => wanted.contains p && p != f).map fun (p, _) => (p, ⟨f, n.toNat?.getD 0⟩)
     | _ => []
 
+/-- The links in the repository that lead to one of these files, or to a folder around one. Who reads such a link reads the file. -/
+def linksTo (root : String) (fs : List String) : IO (List String) := do
+  let all := (← sh "git" #["ls-files", "-s", "-z"] root).splitOn "\x00"
+  let links := all.filterMap fun l => if l.startsWith "120000 " then some ("\t".intercalate ((l.splitOn "\t").drop 1)) else none
+  if links.isEmpty then return []
+  let here := (← IO.FS.realPath root).toString ++ "/"
+  links.filterM fun l => do
+    let to ← (toString <$> IO.FS.realPath s!"{root}/{l}") <|> pure ""
+    return !fs.contains l && match to.dropPrefix? here with
+      | some to => fs.any fun f => f == to.copy || below to.copy f
+      | none => false
+
 /-- `asked` is the changed files. A deleted one still counts as a module, since its users still name it. -/
 def gather (root : String) (asked : List String) : IO Facts := do
   let onDisk ← files root
+  let asked ← (asked ++ ·) <$> linksTo root asked
   let all := (onDisk ++ asked).eraseDupsBy (· == ·)
   let has : FileSet := Std.HashSet.ofList all
   let packages ← readPackages root onDisk
@@ -66,6 +79,7 @@ def gather (root : String) (asked : List String) : IO Facts := do
   let uses ← callsOfCi root onDisk workflows packages
   let tracked := Files.of onDisk
   let ci ← follow root tracked [] workflows
+  let ci := { ci with steps := ci.steps ++ (onDisk.filter otherCi).map fun f => (⟨f, 1⟩, ["all", "of", f]) }
   let uses := uses ++ ci.uses
   let table ← if onDisk.contains "mitos.toml" then Table.parse (← IO.FS.readFile s!"{root}/mitos.toml")
     else pure (Table.drafted packages uses ci)
