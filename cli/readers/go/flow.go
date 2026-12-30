@@ -48,6 +48,7 @@ type spot struct {
 	lit       ast.Node // its text, if it has no name: a function, or the body of a loop over one
 	sig       *types.Signature
 	unknown   string // why nobody knows what it is
+	among     string // then the group of what it can be, if that is not each function that is a value
 	in        []from
 	out       []*spot
 	has       map[*spot]bool // the functions that it can be

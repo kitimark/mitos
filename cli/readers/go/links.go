@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"go/token"
 	"go/types"
 	"slices"
@@ -55,7 +56,7 @@ func (v *values) links() {
 			return
 		}
 		if to.unknown != "" {
-			v.r.emit(line{Rel: rel, From: by, Hole: to.unknown, Among: storable})
+			v.r.emit(line{Rel: rel, From: by, Hole: to.unknown, Among: cmp.Or(to.among, storable)})
 			return
 		}
 		if by != to.name {

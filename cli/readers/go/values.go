@@ -175,6 +175,7 @@ func (r *reader) functions() {
 	v.lib.settle()
 	v.setByReflection()
 	v.linked()
+	v.leftOut()
 	r.implementations(v)
 	v.strangers()
 	if v.lost != nil {
