@@ -121,6 +121,8 @@ def askNamed (args : List String) : IO UInt32 := do
   if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
   let folder ← o.within.mapM (fromRoot root)
   let w ← wired root o.use (direct := o.direct && o.back)
+  -- What a test uses is a fair question too, and only then its facts are needed.
+  let w ← if o.direct && !o.back && o.names.any (w.look · |>.isEmpty) then wired root o.use (direct := true) else pure w
   let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
   unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
   let asking : Asking := { o, w, root, scope, homes := ← w.homes root }
