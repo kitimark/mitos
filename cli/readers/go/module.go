@@ -113,7 +113,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 		r.all = append(r.all, p)
 		inside := false
 		if len(p.GoFiles) > 0 {
-			if rel, err := filepath.Rel(r.root, filepath.Dir(p.GoFiles[0])); err == nil && !strings.HasPrefix(rel, "..") {
+			if rel, err := filepath.Rel(r.root, filepath.Dir(p.GoFiles[0])); err == nil && !strings.HasPrefix(rel, "..") && !r.elsewhere(p.GoFiles[0]) {
 				if inside = true; rel == "." {
 					rel = path.Base(p.PkgPath)
 				}
