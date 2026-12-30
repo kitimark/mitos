@@ -130,6 +130,33 @@ private def askedByGo (c : Context) : CheckM Unit := do
   edits p "go" ["uses", "F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
     ("a file that Git ignores from now on", true, p.write ".git/info/exclude" "other/\n")]
 
+/-- The same for TypeScript, which asks Node for each file that it looks for. -/
+private def askedByTypeScript (c : Context) : CheckM Unit := do
+  let far := c.tmp / "far-ts"
+  IO.FS.createDirAll far
+  IO.FS.writeFile (far / "l.ts") "import { f } from \"./a\";\nexport function l() { f(); }\n"
+  let p ← c.project "asked/ts" [("README.md", "x\n"), ("go/a.go", "package a\n"), (".gitignore", "base.json\nnode_modules/\nhidden/\n"), ("tsconfig.json", "{ \"extends\": \"./base.json\", \"include\": [\"src\", \"hidden\"] }\n"),
+    ("src/a.ts", "export function f() {}\n"), ("src/b.ts", "export function f() {}\n"), ("src/use.ts", "import { f } from \"to\";\nexport function use() { f(); }\n"),
+    ("src/dir/index.ts", "export { f } from \"../a\";\n"), ("src/near.ts", "import { f } from \"./dir\";\nexport function near() { f(); }\n"),
+    ("src/lib.ts", "import { run } from \"lib\";\nimport { f } from \"./a\";\nexport const lib = run({ f });\nexport function called() { lib.f(); }\n")]
+  let base (to : String) := p.write "base.json" ("{ \"compilerOptions\": { \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"paths\": { \"to\": [\"./src/" ++ to ++ "\"] } } }\n")
+  base "b"
+  p.write "node_modules/lib/package.json" "{ \"name\": \"lib\", \"types\": \"index.d.ts\" }\n"
+  p.write "node_modules/lib/index.d.ts" "export function run<T>(x: T): { f(): void };\n"
+  discard <| must p.dir "ln" #["-s", (far / "l.ts").toString, "src/l.ts"]
+  p.commit
+  edits p "ts" ["uses", "a.f", "--use", "grpc"] [
+    ("nothing", false, pure ()),
+    ("a README", false, p.append "README.md" "y\n"),
+    ("a new README", false, p.write "src/README.md" "y\n"),
+    ("a file in Go", false, p.append "go/a.go" "\nfunc A() {}\n"),
+    ("a file behind a link to outside", true, IO.FS.writeFile (far / "l.ts") "import { f } from \"./a\";\nexport function n() { f(); }\n"),
+    ("a base of the settings that Git ignores", true, base "a"),
+    ("a new file that is found first", true, p.write "src/dir.ts" "export { f } from \"./b\";\n"),
+    ("a new file that Git ignores", true, p.write "hidden/h.ts" "import { f } from \"../src/a\";\nexport function h() { f(); }\n"),
+    ("a file that goes", true, p.remove "src/dir.ts"),
+    ("an edited package", true, p.write "node_modules/lib/index.d.ts" "export function run(x: unknown): any;\n")]
+
 /-- What was kept lost a line, or a part of one. The answer is the same, since the file is read again. -/
 private def damaged (c : Context) : CheckM Unit := do
   let p ← c.project "damaged" [("go.mod", "module x\ngo 1.24\n"), ("a.go", "package x\n\nfunc A() { B() }\n\nfunc B() {}\n\nfunc C() { B() }\n")]
@@ -285,5 +312,6 @@ def reader : Suite where
     damaged c
     table
     askedByGo c
+    askedByTypeScript c
 
 end CliTest.Suite
