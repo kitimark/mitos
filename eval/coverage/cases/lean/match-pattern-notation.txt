@@ -10,5 +10,4 @@ notation "nn" => target
 form: a pattern that a notation writes
 true: yes
 truth: hand
-cause: lean-unfolded
 note: without target the file does not compile. Lean unfolds the pattern, and nothing in the compiled file names it

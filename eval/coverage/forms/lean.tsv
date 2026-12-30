@@ -116,7 +116,7 @@ attribute incremental	none: it changes how Lean treats the name itself, and lead
 attribute induction_eliminator	lean/eliminator
 attribute inductive_elab	-
 attribute inherit_doc	none: a text for a person who reads
-attribute init	lean/initialize-main
+attribute init	lean/initialize-before-main
 attribute inline	none: how the compiler writes the code, and the same functions run
 attribute inline_if_reduce	none: how the compiler writes the code, and the same functions run
 attribute instance	lean/instance

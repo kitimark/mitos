@@ -1,0 +1,8 @@
+== A.lean
+def target : IO Unit := IO.println "ran"
+initialize target
+def start : IO Unit := IO.println "main"
+def main : IO Unit := start
+== case
+form: `initialize` next to a function that is not main, and that does not run it
+true: no

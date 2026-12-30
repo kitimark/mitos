@@ -10,4 +10,5 @@ macro_rules
 form: macro_rules of a tactic, apart from its syntax
 true: yes
 truth: hand
+cause: lean-elaborator
 note: without target the file does not compile. The finished proof does not name it
