@@ -58,6 +58,17 @@ def filesOf (fs : List Fact) : HashMap String String × HashMap String (List Str
       | some other => if other == file || (also.getD n []).contains file then (homes, also) else (homes, also.insert n (file :: also.getD n []))
     | _ => (homes, also)
 
+/-- The units that some file was read for. -/
+def groundOf (fs : List Fact) : HashSet String := .ofList (fs.filterMap fun | .asked (some u) (.file _) => some u | _ => none)
+
+/-- Why a unit counts as not read. -/
+def groundless (u : String) : String := s!"the reader says that it read {u}, and it asked for no file of it"
+
+/-- A reader that says of a unit that it read it, and asked for no file of it, can have missed all of it. So that is a hole, and it opens every answer. -/
+def grounded (fs : List Fact) : List Fact :=
+  let ground := groundOf fs
+  fs ++ fs.filterMap fun | .read u rel _ => if ground.contains u then none else some (.hole u { rel, why := groundless u }) | _ => none
+
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
   return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also

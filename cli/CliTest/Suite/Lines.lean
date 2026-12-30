@@ -13,7 +13,8 @@ private def line (fields : List (String × Lean.Json)) : String := (Lean.Json.mk
 
 private def link : String := line [("unit", "u"), ("rel", "uses"), ("from", "p.main"), ("to", "p.f"), ("at", "a.go:1")]
 
-private def reads (unit : String) (rels : List String) : List String := rels.map fun r => line [("unit", unit), ("rel", .str r), ("read", true)]
+private def reads (unit : String) (rels : List String) : List String := line [("unit", unit), ("asked", "file"), ("path", "a.go")] ::
+  rels.map fun r => line [("unit", unit), ("rel", .str r), ("read", true)]
 
 private def go : List String := ["uses", "can-be", "takes", "sends", "serves"]
 
