@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+class K extends Date { toISOString() { target(); return "" } }
+export let x: Date; export function setup() { x = new K() }
+export function start() { return JSON.stringify(x) }
+setup()
+start()
+== case
+form: JSON.stringify of a Date calls toISOString of a subclass
+true: yes
+issue: #1945

@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+class K { toString() { target(); return "" } }
+export let x: K; export function setup() { x = new K() }
+export function start() { const o: Record<string, number> = {}; return o[x as unknown as string] }
+setup()
+start()
+== case
+form: a value that is a key by a cast
+true: yes
+issue: #1945

@@ -60,7 +60,12 @@ export class Values {
       for (const e of targets(node.left)) for (const d of this.p.code(this.p.named(e))) this.put(d, node);
       return;
     }
-    const place = this.p.named(bare(node.left));
+    const left = bare(node.left);
+    if (ts.isElementAccessExpression(left)) {
+      if (this.p.isCallable(node.right)) for (const d of this.slots(left.expression, left.argumentExpression)) this.put(d, node.right);
+      return;
+    }
+    const place = this.p.named(left);
     if (place && this.p.isCallable(node.right)) for (const d of this.p.code(place)) this.put(d, node.right);
   }
 
@@ -98,11 +103,13 @@ export class Values {
     const of = ts.isIdentifier(f.expression) ? f.expression.text : "";
     const name = f.name.text;
     if ((of === "Object" || of === "Reflect") && name === "defineProperty" && first && second && third) {
-      const how = bare(third);
-      for (const m of ts.isObjectLiteralExpression(how) ? how.properties : []) {
-        const word = memberName(m.name);
-        if (word === "value") this.member(first, second, m);
-        else if (word === "get" || word === "set") this.getter(first, second, m);
+      this.descriptor(this.slots(first, second), this.plainSlots(first, second), third);
+    } else if (of === "Object" && name === "defineProperties" && first && second) {
+      const { checker } = this.p;
+      const t = checker.getNonNullableType(checker.getTypeAtLocation(first));
+      for (const s of checker.getPropertiesOfType(checker.getTypeAtLocation(second))) {
+        const own = checker.getPropertyOfType(t, s.name);
+        this.descriptor(this.p.code(own), (own?.declarations ?? []).filter((d) => this.p.names.isInside(d) && this.p.isSilent(d, own)), second, checker.getTypeOfSymbol(s));
       }
     } else if (of === "Reflect" && name === "set" && first && second && third) {
       if (this.p.isCallable(third)) for (const d of this.slots(first, second)) this.put(d, third);
@@ -150,21 +157,30 @@ export class Values {
   private slots(x: ts.Expression, key: ts.Expression): ts.Declaration[] {
     const { checker } = this.p;
     const k = checker.getTypeAtLocation(key);
-    return k.isStringLiteral() ? this.p.code(checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(x)), k.value)) : [];
+    const t = checker.getNonNullableType(checker.getTypeAtLocation(x));
+    const keys = k.isUnion() ? k.types : [k];
+    if (keys.every((y) => y.isStringLiteral())) return keys.flatMap((y) => this.p.code(checker.getPropertyOfType(t, y.value)));
+    // Any of them.
+    return keys.some((y) => y.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Index | ts.TypeFlags.TypeParameter)) && !this.p.isUnknown(t) ? checker.getPropertiesOfType(t).flatMap((s) => this.p.code(s)) : [];
   }
 
-  private member(x: ts.Expression, key: ts.Expression, m: ts.ObjectLiteralElementLike): void {
-    const s = m.name && this.p.checker.getSymbolAtLocation(m.name);
-    if (s) for (const d of this.slots(x, key)) this.fill(d, m, s);
-  }
-
-  /** `{ get: f }` in `Object.defineProperty(x, "size", …)`: who reads `x.size` runs `f`. */
-  private getter(x: ts.Expression, key: ts.Expression, m: ts.ObjectLiteralElementLike): void {
+  private plainSlots(x: ts.Expression, key: ts.Expression): ts.Declaration[] {
     const { checker } = this.p;
     const k = checker.getTypeAtLocation(key);
     const s = k.isStringLiteral() ? checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(x)), k.value) : undefined;
-    const values = ts.isPropertyAssignment(m) ? this.p.functions(m.initializer) : this.p.declared(m);
-    for (const d of s?.declarations ?? []) if (this.p.names.isInside(d) && this.p.isSilent(d, s)) this.p.standsAt(d, values, m);
+    return (s?.declarations ?? []).filter((d) => this.p.names.isInside(d) && this.p.isSilent(d, s));
+  }
+
+  /** `{ value: f }` puts `f` there, and with `{ get: f }` who reads the member runs `f`. */
+  private descriptor(code: readonly ts.Declaration[], plain: readonly ts.Declaration[], node: ts.Expression, type = this.p.checker.getTypeAtLocation(node)): void {
+    for (const word of ["value", "get", "set"]) {
+      const s = this.p.checker.getPropertyOfType(type, word);
+      for (const m of s?.declarations ?? []) {
+        if (!s || !this.p.names.isInside(m)) continue;
+        if (word === "value") for (const d of code) this.fill(d, m, s);
+        else for (const d of plain) this.p.standsAt(d, ts.isPropertyAssignment(m) ? this.p.functions(m.initializer) : this.p.declared(m), m);
+      }
+    }
   }
 
   /** What the member `m` holds is put into `place`. */
@@ -229,7 +245,7 @@ export class Values {
     const t = checker.getTypeAtLocation(e);
     const any = this.p.isAny(t);
     // `(x as () => void)()`, where nobody knows what `x` is.
-    if (this.p.isCalled(value) && !any && !this.p.callable(t) && (t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0) return "whose type says nothing";
+    if (this.p.isCalled(value) && depth === 8 && !any && !this.p.callable(t)) return "whose type says nothing";
     if (any ? this.isLibrary(e) : !this.p.callable(t)) return undefined;
     const next = (x: ts.Expression): string | undefined => this.unfollowed(x, from, depth - 1);
     const unless = (why: string): string | undefined => (this.typeTells(t, from) ? undefined : why);

@@ -58,6 +58,20 @@ export class Flow {
     const t = this.checker.getTypeAtLocation(e);
     if (this.p.isUnknown(t) && this.saysNothing(e)) return;
     this.relate(t, want, value);
+    this.generator(e, want);
+  }
+
+  /** `it = steps()` runs nothing of `function* steps() {}`. Who goes through `it` does. */
+  private generator(e: ts.Expression, want: ts.Type): void {
+    const d = ts.isCallExpression(e) ? this.checker.getResolvedSignature(e)?.declaration : undefined;
+    if (!d || !(ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isFunctionExpression(d)) || !d.asteriskToken || !this.p.names.isInside(d)) return;
+    const t = this.checker.getNonNullableType(want);
+    for (const x of t.isUnion() ? t.types : [t]) {
+      if (!(x.flags & ts.TypeFlags.Object)) continue;
+      for (const s of this.checker.getPropertiesOfType(x)) {
+        for (const m of s.declarations ?? []) if (/^(@@iterator|@@asyncIterator|next)$/.test(memberName(ts.getNameOfDeclaration(m)) ?? "") && this.p.isSilent(m, s)) this.p.standsAt(m, this.p.declared(d), d);
+      }
+    }
   }
 
   /** An `any` in which no function of the repository can be. */
@@ -73,6 +87,7 @@ export class Flow {
     const d = this.checker.getResolvedSignature(n)?.declaration;
     const parameters = d && !ts.isJSDocSignature(d) && this.p.names.isInside(d) ? this.p.parametersOf(d) : [];
     const spread = all.findIndex(ts.isSpreadElement);
+    if (bare(n.expression).getText() === "Object.setPrototypeOf" && all[0] && all[1]) this.put(all[1], this.checker.getTypeAtLocation(all[0]));
     if (d && !this.p.names.isInside(d)) for (const a of all) if (!ts.isSpreadElement(a)) this.intoLibrary(a, from);
     for (const [i, a] of all.entries()) {
       if (ts.isSpreadElement(a)) {
@@ -96,11 +111,15 @@ export class Flow {
     if (ts.isObjectLiteralExpression(e) || isFunctionValue(e)) return; // its code is that of the function around it
     const want = this.checker.getContextualType(whole(a) as ts.Expression);
     const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(e));
-    if (!want || this.p.isUnknown(want) || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || !(this.p.holdsCode(t) || this.p.hasAccessor(t))) return;
+    if (!want || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || !(this.p.holdsCode(t) || this.p.hasAccessor(t))) return;
     const asked = this.checker.getNonNullableType(want);
+    // `new ReadableStream(source)`, where `source` has a type of the library itself: what stands there runs.
+    if (t.symbol?.flags & ts.SymbolFlags.Interface && !t.symbol.declarations?.some((d) => this.p.names.isInside(d)) && !this.checker.getIndexTypeOfType(t, ts.IndexKind.Number)) {
+      for (const m of this.checker.getPropertiesOfType(t)) this.p.member(from, m, a);
+    }
+    // A type parameter is what the value is, so the library knows no more than that.
+    if (this.p.isUnknown(asked) || asked === t || this.checker.getIndexInfosOfType(asked).length) return this.all(t, a, from, 3);
     for (const x of asked.isUnion() ? asked.types : [asked]) {
-      // `new ReadableStream(source)`, where `source` has the type of the library: only what stands there matters.
-      if (x.symbol?.flags & ts.SymbolFlags.Interface && !this.checker.getIndexTypeOfType(x, ts.IndexKind.Number)) for (const m of this.checker.getPropertiesOfType(x)) this.p.member(from, m, a);
       if (!(x.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || x === t) continue;
       for (const has of this.checker.getPropertiesOfType(t)) {
         if (!has.declarations?.some((d) => this.p.names.isInside(d))) continue;
@@ -109,6 +128,16 @@ export class Flow {
         for (const d of this.p.code(has)) this.p.use(from, d, a);
         this.p.member(from, has, a);
       }
+    }
+  }
+
+  /** All code that an object has. */
+  private all(t: ts.Type, node: ts.Node, from: Owner, depth: number): void {
+    if (depth === 0 || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || !this.p.holdsCode(t)) return;
+    if (!(t.symbol?.flags & ts.SymbolFlags.ObjectLiteral)) return;
+    for (const s of this.checker.getPropertiesOfType(t)) {
+      for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.use(from, d, node);
+      this.all(this.checker.getTypeOfSymbol(s), node, from, depth - 1);
     }
   }
 
