@@ -30,18 +30,19 @@ def Wired.more (w : Wired) (asked : String) (q : Query) : List Hole := if asked.
 /-- What is said, before it has its words. `Cli/Proofs/Lead.lean` proves that a `NO` is one in the code. -/
 def Wired.decide (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : Option Leads :=
   let q := w.query back
-  leads w.graph q (w.config.begin A) (w.config.begin B) (w.more asked q).isEmpty (w.more goal q.flip).isEmpty
+  let a := w.asks A B back (asked.contains '*')
+  leads w.graph a.query a.starts a.goals (w.more asked q).isEmpty (w.more goal q.flip).isEmpty
 
 /-- How one of `A` leads to one of `B`. A name with a `*` stands for all that it fits, also for names that nobody listed. -/
 def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : IO Led := do
   let q := w.query back
-  let starts : List State := w.config.begin A
+  let ⟨own, starts, _⟩ := w.asks A B back (asked.contains '*')
   let some r := w.decide asked goal A B back | throw (.userError "the search did not pass its check")
   let r : Leads := match r with | .unknown near far => .unknown (near ++ w.more asked q) (far ++ w.more goal q.flip) | r => r
   -- The first step says where the way begins.
   let start := match r with
     | .way t steps => match steps.head? with
-      | some (u, l) => (starts.find? fun s => q.wires.any fun x =>
+      | some (u, l) => (starts.find? fun s => own.wires.any fun x =>
           x.rel == l.rel && x.source == s.point && x.target == u.point && l.near (if x.back then .dst else .src) == s.name).getD t
       | none => t
     | _ => A.headD ⟨"", asked⟩
