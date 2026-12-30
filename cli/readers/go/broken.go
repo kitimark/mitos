@@ -315,7 +315,7 @@ func (r *reader) reach(p *packages.Package) ([]*packages.Package, bool) {
 
 var asksForGo = regexp.MustCompile(`requires newer Go version go([0-9.]+)`)
 
-// newerGo says what to do if the type checker in this program is older than what a go.mod asks for. The program is built once, with the Go of that day.
+// newerGo says what to do if the type checker in this program is older than what a go.mod asks for. The program is built with the Go that the root of the repository has.
 func newerGo(msg string) string {
 	m := asksForGo.FindStringSubmatch(msg)
 	if m == nil {
