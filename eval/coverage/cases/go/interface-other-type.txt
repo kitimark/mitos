@@ -23,4 +23,4 @@ func main() { start() }
 == case
 form: an interface, and only another type gets there
 true: no
-issue: #1939
+cause: go-interface-all-types

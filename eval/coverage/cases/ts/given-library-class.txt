@@ -7,4 +7,5 @@ main()
 == case
 form: a subclass of a class of a library
 true: yes
+cause: ts-library-calls
 note: ClassDeclaration that extends a class of lib. Only main has the value, and start only its type

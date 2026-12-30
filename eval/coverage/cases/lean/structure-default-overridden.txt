@@ -6,4 +6,5 @@ def start : K := { n := 2 }
 == case
 form: a default of a field that is given
 true: no
+cause: lean-default-given
 note: the type K has target only in its default, and start gives the field, so nothing in start depends on it. The structure K itself does

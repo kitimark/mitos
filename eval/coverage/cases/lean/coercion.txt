@@ -9,4 +9,5 @@ def start (a : Foo) : Nat := a
 form: a coercion
 true: yes
 truth: hand
+cause: lean-unfolded
 note: without target the definition fails. Lean unfolds it

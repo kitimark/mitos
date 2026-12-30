@@ -17,3 +17,4 @@ func main() { start() }
 == case
 form: a function in assembly calls a function of Go
 true: yes
+cause: go-outside

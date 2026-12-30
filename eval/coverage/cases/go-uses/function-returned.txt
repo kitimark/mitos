@@ -17,4 +17,5 @@ func main() { pick(1)(2) }
 form: two functions that one function gives back: the other one needs the same signature
 true: yes
 truth: hand
+cause: go-same-signature
 note: with one more parameter in target alone, pick does not compile until start has it too

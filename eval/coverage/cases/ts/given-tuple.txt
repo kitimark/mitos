@@ -6,4 +6,5 @@ main()
 == case
 form: a function in a tuple
 true: yes
+cause: ts-stored
 note: TupleType. Only main has the value, and start only its type

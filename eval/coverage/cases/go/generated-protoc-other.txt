@@ -13,4 +13,5 @@ func (K) MarshalJSON() ([]byte, error) { target(); return []byte("1"), nil }
 == case
 form: a file of another generator that starts with protoc-gen
 true: yes
+cause: go-files-left-out
 note: cli/README.md says that this is not followed: methods in files that protoc made

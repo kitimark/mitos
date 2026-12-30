@@ -17,4 +17,4 @@ func main() { start() }
 == case
 form: two callers through a second helper
 true: no
-issue: #1942
+cause: go-callers-mixed

@@ -9,4 +9,5 @@ start()
 == case
 form: what a library gives as any
 true: yes
+cause: ts-wrong-type
 note: lib.es5.d.ts JSON.parse

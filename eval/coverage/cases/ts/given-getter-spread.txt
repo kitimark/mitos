@@ -7,4 +7,5 @@ main()
 == case
 form: { ...x } runs a getter
 true: yes
+cause: ts-accessor
 note: emitHelpers.ts:820 assign. Only main has the value, and start only its type

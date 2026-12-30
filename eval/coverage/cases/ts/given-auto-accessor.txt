@@ -8,4 +8,5 @@ main()
 form: accessor f behind a type
 true: yes
 compile: yes
+cause: ts-type-without-name
 note: AccessorKeyword. Only main has the value, and start only its type

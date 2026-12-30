@@ -1,7 +1,7 @@
 module
 
 public import CliTest.Kit
-public import Coverage.Run
+public import Coverage.Project
 
 public section
 
@@ -41,6 +41,11 @@ def coverage : Suite where
     group "each case has its stored result" do
       let no := wrong stored (← folder.run mitos (← folder.names []))
       expect "the same" no.isEmpty ("\n".intercalate (no ++ [hint]))
+    group "each cause is one of causes.tsv" do
+      let causes := (← folder.causes).map (·.id)
+      let named := (← (← folder.names []).filterMapM fun n => return ((← folder.load n).toOption >>= (·.cause)).map (n, ·))
+      expectEq "a case names no other" (named.filter (!causes.contains ·.2)) []
+      expectEq "each is named by a case" (causes.filter fun id => named.all (·.2 != id)) []
     group "a difference shows" do
       let now (to back : Result) : List Tried := [{ name := "go/a", form := "", results := .ok ⟨to, back⟩ }]
       let was (to back : Result) : Stored Results := ⟨"v", [("go/a", ⟨to, back⟩)]⟩
@@ -126,6 +131,20 @@ def coverage : Suite where
       let file := c.tmp / "today.tsv"
       expectEq "the file" (← IO.FS.readFile file) "# v 1\n# case\task start --to target\task target --back\ngo/direct\treached\treached\n"
       IO.FS.writeFile file ((← IO.FS.readFile file).replace "reached\treached" "missed\treached")
+      group "gaps" do
+        let r ← call ["gaps"]; r.code? 0
+        r.says ["| go | ask start --to target | 1 | 0 | 1 (100.0%) | 0 | 0 | 0 |", "| go | ask target --back | 1 | 1 (100.0%) | 0 | 0 | 0 | 0 |",
+          "| no cause yet | - | 1 | 1 | 0 | 0 | 0 |", "- no cause yet: go/direct"]
+        write "direct" (direct ++ "issue: #7\n")
+        let r ← call ["gaps"]; r.code? 0; r.says ["| #7 | #7 | 1 | 1 | 0 | 0 | 0 |", "- #7: go/direct"]; r.silent "no cause yet"
+        write "direct" (direct ++ "cause: lost\n")
+        let r ← call ["gaps"]; r.code? 1; r.says ["go/direct: causes.tsv has no cause lost"]
+        IO.FS.writeFile (c.tmp / "causes.tsv") "# x\nlost\t#8\tNobody looks there\n"
+        let r ← call ["gaps"]; r.code? 0; r.says ["| lost | #8 | 1 | 1 | 0 | 0 | 0 | Nobody looks there |", "| **all** |  | 1 | 1 | 0 | 0 | 0 | 1 groups, and each gap is in one |"]
+        write "new" direct
+        let r ← call ["gaps"]; r.code? 1; r.says ["go/new has no stored result"]
+        IO.FS.removeFile (own / "new.txt")
+        write "direct" direct
       let r ← call ["list", "--gaps"]; r.code? 0; r.says ["go/direct                          missed    reached   a plain call"]
       let r ← call ["run", "dir", "--mitos", mitos]; r.code? 0; r.says ["BETTER", "Nothing got worse"]
       let r ← call ["run", "dir", "--save", "v"]; r.code? 1; r.says ["--save needs all cases"]

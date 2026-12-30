@@ -6,4 +6,5 @@ start()
 == case
 form: a list in a list on the left of =
 true: yes
+cause: ts-hidden-call
 note: checker.ts:40294, checkArrayLiteralAssignment

@@ -7,3 +7,4 @@ target()
 == case
 form: import() runs the code at the top of a file
 true: yes
+cause: ts-hidden-call

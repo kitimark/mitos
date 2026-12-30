@@ -9,4 +9,4 @@ start()
 == case
 form: a library makes a text of a value
 true: yes
-issue: #1945
+cause: ts-to-text
