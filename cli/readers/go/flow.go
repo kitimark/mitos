@@ -13,6 +13,8 @@ import (
 //  1. Each variable that can hold a function is a place: a field, a variable of a package, a parameter, a result, a local one.
 //     All values that it ever has are one set, whatever the order and whatever the struct. A slice, a map, a channel or a
 //     pointer is the same place as what is in it.
+//     A place for a field of each struct that is made, in place of one for its type, was measured and is not worth it: only two fields made answers much wider,
+//     `Run` of cobra (see givesback.go) and `New` of `sync.Pool` (see pools.go). Each other field adds about 1% of the names at most.
 //  2. Each assignment, argument, return and so on lets all that is in one place go on to another one.
 //  3. A call of a value calls each function in that place. Its arguments go to the parameters of each, and their results come
 //     back. This can put functions into more places, so it goes on until nothing is new (`solve`).
@@ -34,6 +36,7 @@ import (
 //
 //   - When code outside of the repository calls what it was given. The function that hands it over has the link.
 //   - A function that is given to one module and comes back from another one.
+//   - A function in a field that a library copies by a conversion of the whole struct to another type.
 //   - A function that is an argument of a call which an extension reads. The extension speaks for it.
 
 // spot is a function or a place for functions.

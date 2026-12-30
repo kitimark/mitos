@@ -1,0 +1,12 @@
+== a.go
+package main
+import "sync"
+type box struct{ p *sync.Pool; list []sync.Pool }
+func fill(p *sync.Pool) { p.New = func() any { target(); return 1 } }
+var b = &box{list: make([]sync.Pool, 1)}
+func start() { b.list[0].Get() }
+func target() { println("HIT") }
+func main() { fill(&b.list[0]); start() }
+== case
+form: a pool in a list, whose New is set through a pointer
+true: yes

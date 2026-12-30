@@ -1,0 +1,11 @@
+== a.go
+package main
+import "sync"
+var p sync.Pool
+func fill(p *sync.Pool) { p.New = func() any { target(); return 1 } }
+func start() { p.Get() }
+func target() { println("HIT") }
+func main() { fill(&p); start() }
+== case
+form: a pool in a variable, whose New is set through a pointer
+true: yes
