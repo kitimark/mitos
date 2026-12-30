@@ -44,10 +44,11 @@ def refuseFile (w : Wired) (s : Mitos.State) : IO Unit := do
       Or ask about a name in it")
 
 def askNamed (args : List String) : IO UInt32 := do
-  let o ← options ["--use", "--back", "--to", "--direct", "--in", "--json", "--all"] args {}
+  let o ← options ["--use", "--back", "--to", "--direct", "--signature", "--in", "--json", "--all"] args {}
   let [name] := o.names | throw (.userError "ask takes one name")
   let root ← root
   if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
+  if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
   let folder ← o.within.mapM (fromRoot root)
   let w ← wired root o.use
   let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
@@ -73,7 +74,7 @@ def askNamed (args : List String) : IO UInt32 := do
   let [s] ← find name false | return 1
   if o.back then refuseFile w s
   if o.direct then
-    let d ← w.direct root s o.back scope
+    let d ← w.direct root s o.back o.signature scope
     let code ← if o.json then pure {} else d.code w root
     IO.println (if o.json then d.json.pretty else d.text code (if o.all then 100000 else 10))
     return if d.complete then 0 else 3

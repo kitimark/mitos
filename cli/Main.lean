@@ -27,9 +27,10 @@ def usage : String := "mitos: follow the links of a project, and say when some m
   mitos doctor
       What the tool cannot read here, which programs it misses, and which Lean files no check builds.
 
-  mitos uses <name> [--in <folder>] [--use grpc] [--json] [--all]
+  mitos uses <name> [--signature] [--in <folder>] [--use grpc] [--json] [--all]
       All that use it directly, in the project or in one folder or file. Ask this before you change it. A function of Go that uses
-      it twice has one line, the first.
+      it twice has one line, the first. With --signature: all that has to change with its signature, so also who uses the other
+      functions and methods that need the same one.
       It is short for `mitos ask <name> --back --direct`. `COMPLETE` is then said of these uses and of this folder.
   mitos ask <name> [--back] [--direct] [--in <folder>] [--use grpc] [--json] [--all]
       What a function, an operation or another named thing reaches. With --back: what reaches it.

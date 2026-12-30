@@ -1,0 +1,18 @@
+== a.ts
+function target(s: string) {} // target
+
+function other(s: string) {}
+
+interface Box { hook: (s: string) => void }
+
+const box: Box = { hook: target };
+
+function start() { other(""); }
+
+box.hook("");
+box.hook = other;
+start();
+== case
+form: a use of another function that is put into the same member
+true: no
+asks: name
