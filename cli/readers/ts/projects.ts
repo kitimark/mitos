@@ -9,6 +9,8 @@ export interface Project {
   unit: string;
   /** The folder from the root. */
   folder: string;
+  /** The path of the tsconfig.json, if it has one. */
+  config: string | undefined;
   files: string[];
   options: ts.CompilerOptions;
   /** Why its settings are not understood. */
@@ -42,7 +44,7 @@ export function projectsOf(root: string, files: readonly string[]): Project[] {
     const folder = path.dirname(from);
     all.set(file, {
       unit: `TypeScript project ${path.basename(from) === "tsconfig.json" ? folder : from}`,
-      folder, files: c?.fileNames ?? [], options: reading(c?.options ?? {}),
+      folder, config: file, files: c?.fileNames ?? [], options: reading(c?.options ?? {}),
       error: bad && `${from} is not understood: ${ts.flattenDiagnosticMessageText(bad.messageText, " ")}`,
     });
     for (const r of c?.projectReferences ?? []) add(r.path);
@@ -58,7 +60,7 @@ export function projectsOf(root: string, files: readonly string[]): Project[] {
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve,
     allowJs: true, checkJs: false, maxNodeModuleJsDepth: 0,
   };
-  return [...all.values(), ...(rest.length ? [{ unit, folder: ".", files: rest, options: reading(plain), error: undefined }] : [])];
+  return [...all.values(), ...(rest.length ? [{ unit, folder: ".", config: undefined, files: rest, options: reading(plain), error: undefined }] : [])];
 }
 
 /** The packages of the repository, by their name. */

@@ -199,7 +199,7 @@ it. Today these are:
 - **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
   A getter that a descriptor in a variable makes. A library that keeps an object and calls it later, but for `emit` and `dispatchEvent`, which are holes. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
-  `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
+  `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## A question about direct uses
@@ -250,7 +250,7 @@ counts does not depend on Git: a file behind a link, one that Git ignores and on
 
 A path is from the root or a whole one. **A question that is left out makes an old answer possible**, so ask too much and not too little. The one for Go follows the rules by which Go
 looks for packages, since Go does not say what it read. It does not ask for what Go keeps in GOROOT and in its cache of modules, which never changes for one
-version. It misses a header of C outside of the package, and a `go` that is replaced by another one with the same version.
+version. The one for TypeScript stands between TypeScript and Node, and notes each path. A new file in Go is a question of it too, since names depend on which folders have Go. The one for Go misses a header of C outside of the package, and a `go` that is replaced by another one with the same version.
 
 **The one for TypeScript and JavaScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
 installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. The version of the
