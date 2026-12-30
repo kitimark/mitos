@@ -67,11 +67,15 @@ export function memberName(n: ts.Node | undefined): string | undefined {
   if (!ts.isComputedPropertyName(n)) return undefined;
   const e = n.expression;
   if (ts.isStringLiteralLike(e)) return memberName(e);
+  if (ts.isIdentifier(e)) return `[${e.text}]`; // `[key]`, where `key` is a symbol or a constant text
   return ts.isPropertyAccessExpression(e) && e.expression.getText() === "Symbol" ? "@@" + e.name.text : undefined;
 }
 
 export type Assignment = ts.BinaryExpression;
 export const isAssignment = (n: ts.Node): n is Assignment => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+/** Also `x ??= f`, `x ||= f` and `x &&= f`. */
+export const isStore = (n: ts.Node): n is Assignment => isAssignment(n) || (ts.isBinaryExpression(n) &&
+  [ts.SyntaxKind.QuestionQuestionEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken].includes(n.operatorToken.kind));
 
 /** `["app", "use"]` for `app.use`, and nothing if a part has no plain name. */
 function pathOf(e: ts.Expression): string[] | undefined {
@@ -159,6 +163,12 @@ export class Names {
 
   private find(n: ts.Node): readonly string[] {
     if (ts.isSourceFile(n)) return [this.module(n)];
+    // `@log get() {}` runs `log` for the class, and not when somebody calls `get`.
+    if (ts.isDecorator(n) && !ts.isClassLike(n.parent)) {
+      let c: ts.Node = n.parent;
+      while (!ts.isClassLike(c) && !ts.isSourceFile(c)) c = c.parent;
+      return this.of(c);
+    }
     const around = this.of(n.parent);
     const under = (name: string | undefined): readonly string[] => (name === undefined ? around : around.map((p) => `${p}.${name}`));
     if (ts.isModuleDeclaration(n)) return ts.isIdentifier(n.name) && n.name.text !== "global" ? under(n.name.text) : around;
