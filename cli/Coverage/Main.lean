@@ -1,5 +1,6 @@
 module
 
+public import Coverage.Compiled
 public import Coverage.Forms
 public import Coverage.LeanCalls
 public import Coverage.RandomLean
@@ -36,6 +37,8 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
   mitos-coverage random <go|ts|lean> [--seed <number>] [--count <number>] [--keep <folder>] [--mitos <program>]
       Make programs that nobody chose, 300 of them if --count does not say another number, run each to see what is true, and ask mitos.
       The same seed gives the same programs. --keep writes each program with a wrong or open answer to a folder, as a case.
+  mitos-coverage compiled go <checkout>
+      Compare the links of the reader with the direct calls that the compiler wrote into its files. Exits 1 if the reader lacks one and has no hole for it.
 
 All take --cases <folder> for another folder than eval/coverage/ of this checkout.
 `run` and `project` exit 1 if a result got worse, if a case is bad, if something is stored that nobody asks any more, or on an error.
@@ -235,6 +238,7 @@ public def main (args : List String) : IO UInt32 := do
       for w in wrong do IO.println w
       IO.println (if wrong.isEmpty then "Each form that a compiler knows has a row." else s!"{Cli.many wrong.length "row"} missing or wrong.")
       return if wrong.isEmpty then 0 else 1
+    | ["compiled", language, root] => Compiled.compare language root
     | ["--help"] | ["help"] | [] => IO.println usage; return 0
     | _ => IO.eprintln usage; return 1
   catch e => IO.eprintln s!"mitos-coverage: {e}"; return 1

@@ -134,6 +134,23 @@ true: yes
 - `go.mod`, `lakefile.toml`, `tsconfig.json`, `package.json` and `mitos.toml` are added if the case has none.
 - A row that is misspelled or there twice, and a file outside of the folder, are refused.
 
+## The calls that a compiler wrote down
+
+```bash
+lake --dir cli exe mitos-coverage compiled go ~/etcd      # builds the checkout, and changes no file that Git tracks
+```
+
+It compares the links of the reader with each direct call in the object files of Go, and ends with 1 if the reader has no way for one and no hole either. Each line can go to
+`mitos ask`. It finds only what the reader lacks. It says nothing of names that are too many, since a branch that a constant closes is in no object file. A call through a
+value, a library and a module that does not build are not in it, and the last one is named. [`Compiled.lean`](../../cli/Coverage/Compiled.lean) proves what is listed.
+
+| Checkout, 30 December 2026, one run each | Direct calls | Lacking |
+|---|---|---|
+| raft, without `fuzzy` and `raft-compat` | 528 | 0 |
+| etcd | 6,816 | 0 |
+| Prometheus | 9,563 | 0 |
+| Argo CD | 15,581 | 0 |
+
 ## Projects of somebody else
 
 The cases are small. [`projects/`](projects) has questions that a person asks about real code: one file for each project with its address, a commit and the
