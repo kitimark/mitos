@@ -79,9 +79,15 @@ export class Flow {
   }
 
   /** An `any` in which no function of the repository can be. */
-  private saysNothing(e: ts.Expression): boolean {
+  private saysNothing(e: ts.Expression, depth = 3): boolean {
     if (this.isLibrary(e) || e.kind === ts.SyntaxKind.NullKeyword) return true;
     const f = ts.isCallExpression(e) ? bare(e.expression) : undefined;
+    if (ts.isCallExpression(e) && depth > 0) {
+      // `const empty = () => Object.create(null)`
+      const d = this.checker.getResolvedSignature(e)?.declaration;
+      if (d && ts.isArrowFunction(d) && !ts.isBlock(d.body) && this.saysNothing(bare(d.body), depth - 1)) return true;
+    }
+    if (ts.isCallExpression(e) && f?.getText() === "Object.create" && e.arguments.length === 1 && e.arguments[0]?.kind === ts.SyntaxKind.NullKeyword) return true;
     return f !== undefined && ts.isPropertyAccessExpression(f) && f.name.text === "parse" && ts.isIdentifier(f.expression) && f.expression.text === "JSON" && (e as ts.CallExpression).arguments.length === 1;
   }
 
@@ -211,6 +217,14 @@ export class Flow {
     }
   }
 
+  /** `x.f = value`, where the value is an `any`. */
+  private nobodyKnows(left: ts.Expression, value: ts.Expression | undefined, node: ts.Node): void {
+    const s = this.p.named(bare(left));
+    if (!s || !this.p.callable(this.checker.getTypeAtLocation(bare(left)))) return;
+    if (value && (!this.p.isUnknown(this.checker.getTypeAtLocation(bare(value))) || this.saysNothing(bare(value)))) return;
+    this.p.vaguePlaces(this.p.code(s), node);
+  }
+
   private join(n: ts.Expression, parts: readonly ts.Expression[]): void {
     const own = this.checker.getContextualType(whole(n) as ts.Expression) ? undefined : this.checker.getTypeAtLocation(n);
     for (const e of parts) this.put(e, own);
@@ -222,6 +236,7 @@ export class Flow {
       case ts.SyntaxKind.EqualsToken: case ts.SyntaxKind.BarBarEqualsToken: case ts.SyntaxKind.QuestionQuestionEqualsToken: case ts.SyntaxKind.AmpersandAmpersandEqualsToken: {
         const left = bare(n.left);
         if (ts.isArrayLiteralExpression(left) || ts.isObjectLiteralExpression(left)) return this.pattern(left, this.checker.getTypeAtLocation(n.right), n);
+        this.nobodyKnows(left, n.right, n);
         if (ts.isElementAccessExpression(left) && !ts.isStringLiteralLike(left.argumentExpression)) this.fills(left.expression, n.right, n);
         return this.put(n.right, this.checker.getTypeAtLocation(left));
       }
@@ -242,6 +257,11 @@ export class Flow {
       for (const m of e.properties) {
         const name = memberName(m.name);
         const s = name === undefined ? undefined : this.checker.getPropertyOfType(this.checker.getNonNullableType(t), name);
+        if (this.p.isUnknown(t)) {
+          if (ts.isPropertyAssignment(m)) this.pattern(m.initializer, t, node);
+          const v = ts.isShorthandPropertyAssignment(m) ? this.checker.getShorthandAssignmentValueSymbol(m) : undefined;
+          if (v && this.p.callable(this.checker.getTypeOfSymbol(v))) this.p.vaguePlaces(this.p.code(v), node);
+        }
         if (!s) continue;
         const has = this.checker.getTypeOfSymbol(s);
         if (ts.isPropertyAssignment(m)) this.pattern(m.initializer, has, node);
@@ -250,7 +270,10 @@ export class Flow {
           if (v) this.relate(has, this.checker.getTypeOfSymbol(v), node);
         }
       }
-    } else this.relate(t, this.checker.getTypeAtLocation(e), node);
+    } else {
+      if (this.p.isUnknown(t)) this.nobodyKnows(e, undefined, node);
+      this.relate(t, this.checker.getTypeAtLocation(e), node);
+    }
   }
 
   private result(e: ts.Expression, at: ts.Node): void {
@@ -398,6 +421,7 @@ export class Flow {
         else this.stands(d, this.held(v), v);
       }
     }
+    if (this.p.isUnknown(this.checker.getTypeOfSymbol(has)) && !isLibraryValue(has, (e) => this.saysNothing(e))) this.p.vaguePlaces((want.declarations ?? []).filter((d) => p.isCode(d, want)), node);
     this.relate(this.checker.getTypeOfSymbol(has), this.checker.getTypeOfSymbol(want), node, depth - 1);
   }
 
@@ -458,6 +482,7 @@ export class Flow {
       if (m.declarations?.some((d) => this.p.names.isInside(d))) this.anything(this.checker.getTypeOfSymbol(m), node, depth - 1);
     }
     for (const x of this.p.typeArguments(t)) this.anything(x, node, depth - 1);
+    for (const i of this.checker.getIndexInfosOfType(t)) this.anything(i.type, node, depth - 1);
   }
 }
 
@@ -467,6 +492,10 @@ const isTypeOnly = (t: ts.Type): boolean => t.symbol !== undefined && (t.symbol.
 /** `{}`, which everything fits. */
 const isEmptyType = (c: ts.TypeChecker, t: ts.Type): boolean =>
   (t.flags & ts.TypeFlags.Object) !== 0 && t.symbol !== undefined && (t.symbol.flags & ts.SymbolFlags.TypeLiteral) !== 0 && c.getPropertiesOfType(t).length === 0 && t.getCallSignatures().length === 0;
+
+/** `{ f: value }`, where the value says itself that no function of the repository is in it. */
+const isLibraryValue = (s: ts.Symbol, saysNothing: (e: ts.Expression) => boolean): boolean =>
+  s.declarations?.every((d) => ts.isPropertyAssignment(d) && saysNothing(bare(d.initializer))) ?? false;
 
 const hasOwnCode = (d: ts.Declaration): boolean => hasCode(d) || (ts.isPropertyDeclaration(d) && d.initializer !== undefined && isFunctionValue(bare(d.initializer)));
 

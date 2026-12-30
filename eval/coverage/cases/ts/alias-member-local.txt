@@ -1,0 +1,10 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const m = new Map<string, F>()
+m.set("a", target)
+function start() { const o = { f: m.get("a")! }; o.f() }
+start()
+== case
+form: the same in an object of a function
+true: yes
