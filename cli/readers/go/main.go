@@ -45,11 +45,15 @@ func main() {
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(6 << 30)
 	}
-	root, err := filepath.EvalSymlinks(os.Args[1])
+	root, err := filepath.Abs(os.Args[1])
+	if err == nil {
+		root, err = filepath.EvalSymlinks(root)
+	}
 	if err != nil {
 		panic(err)
 	}
-	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard", "--", "go.mod", "**/go.mod").Output()
+	modules := []string{"ls-files", "-z", "-co", "--exclude-standard", "--", "go.mod", "**/go.mod"}
+	out, err := exec.Command("git", append([]string{"-C", root}, modules...)...).Output()
 	if err != nil {
 		panic(err)
 	}
@@ -86,8 +90,10 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	tests := repo.testOnly()
 	progs := &programs{map[string]set{}, set{}, set{}, set{}}
+	asked := newAsked(repo, deps)
+	asked.git(modules, mods)
+	tests := repo.testOnly(asked)
 	for _, m := range mods {
 		dir := path.Dir(m)
 		r := &reader{root: root, deps: deps, folders: folders, wants: wants, withTests: tested, unnamed: set{}, inTests: map[*types.Info]bool{}, unit: "Go module " + dir, fset: token.NewFileSet(), dirs: map[*types.Package]string{},
@@ -96,10 +102,13 @@ func main() {
 		repair := sync.OnceValue(func() repair { return repo.repair(dir) })
 		// Without a go.sum, or outside of the go.work around it, Go gives no error for the module. A package that is not
 		// in a folder where Go looks for it is another case, since nothing can find that one.
-		if err := r.module(dir, packages.Config{}, func(name string) bool { return !repair().looks(repo, name) }); err != nil {
+		asked.module(filepath.Join(root, dir), true)
+		err := r.module(dir, packages.Config{}, func(name string) bool { return !repair().looks(repo, name) })
+		if err != nil {
 			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
 			r.unloaded(repo, repair(), dir, m+" could not be loaded: "+strings.TrimSpace(why))
 		}
+		asked.loaded(r, dir, err == nil && !slices.ContainsFunc(r.lines, func(l line) bool { return l.Hole != "" }))
 		for f := range r.bodies {
 			if f.Signature().Recv() == nil {
 				plain[r.name(f)] = r.unit
@@ -137,7 +146,7 @@ func main() {
 			write(map[string]any{"apart": why, "names": slices.Sorted(maps.Keys(general[why]))})
 		}
 	}
-	for _, l := range progs.lines(root) {
+	for _, l := range progs.lines(root, asked) {
 		write(l)
 	}
 	if narrow {
@@ -146,5 +155,8 @@ func main() {
 				write(map[string]string{"unit": plain[n], "rel": "uses", "name": n, "in": called})
 			}
 		}
+	}
+	for _, q := range asked.list {
+		write(q)
 	}
 }

@@ -38,11 +38,15 @@ structure Reader where
   the code of another language. Then only questions about names are not known. -/
   meets : Option String := none
   rels : List String
+  /-- The program that it needs, and how to ask for its version. -/
+  tool : Option (String × String) := none
   source : List (String × String)
   /-- Commands whose output changes when the result can. -/
-  env : List (String × List String)
+  env : List (String × List String) := []
   /-- What it reads that the Git tree of the repository can lack. -/
   besides : Option Besides := none
+  /-- It lists what it asked the disk, so neither `env` nor `besides` nor the tree is needed. -/
+  asks : Bool := false
   build : String × List String
   /-- What to add to the call for a question about direct uses. Then it reads the tests too, if it does not read them like other code. -/
   direct : List String := []
@@ -51,7 +55,10 @@ structure Reader where
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves"]
-    source := [("anyflow.go", include_str ".." / "readers" / "go" / "anyflow.go"), ("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"), ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
+    tool := some ("go", "version")
+    source := [("anyflow.go", include_str ".." / "readers" / "go" / "anyflow.go"), ("asked.go", include_str ".." / "readers" / "go" / "asked.go"),
+      ("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"),
+      ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
       ("brokenends.go", include_str ".." / "readers" / "go" / "brokenends.go"),
       ("brokenholes.go", include_str ".." / "readers" / "go" / "brokenholes.go"),
       ("calls.go", include_str ".." / "readers" / "go" / "calls.go"),
@@ -97,9 +104,7 @@ def readers : List Reader := [
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
-    env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"])]
-    -- Such as generated code that Git ignores, a submodule, and a folder that a `replace` names.
-    besides := some { leads := ["go.mod", "go.work"], names := ["go.sum", "go.work.sum", "modules.txt"], endings := [".go", ".c", ".h", ".s"] }
+    asks := true
     direct := ["--direct"]
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
@@ -136,6 +141,7 @@ def readers : List Reader := [
       "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
   -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
+    tool := some ("node", "--version")
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
     source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
       ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
@@ -241,9 +247,14 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
   -- Git ends with 1 if it found nothing.
   return if code.exitCode == 1 && page.exitCode == 1 then { failed := all.failed } else all
 
+/-- The output of a reader, which is kept for the files that it read. -/
 def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) (direct : Bool := false) : IO Found := do
   let more := if direct then r.direct else []
   try
+    let make : IO (List Fact) := do
+      -- Without it the reader could only say that a file is not found.
+      if let some (c, version) := r.tool then discard <| sh c #[version] root
+      IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root onDisk).toString (root :: more ++ calls).toArray root))
     let key (tree : String) (onDisk : List String) : IO UInt64 := do
       let env ← r.env.mapM fun (c, as) => sh c as.toArray root
       let seen ← match r.besides with
@@ -256,8 +267,10 @@ def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls 
           let all ← (root :: far).foldlM (init := #[]) fun out (d : String) => hashes b d out
           pure (all.qsort (·.1 < ·.1) ++ (work.zip texts).toArray)
       return hash (tree, env, seen, r.source, more ++ calls, Kept.version)
-    let facts ← kept Facts.load Facts.save root (if more.isEmpty then r.name else s!"direct-{r.name}") (← key tree onDisk) (do key (← treeOf root) (← files root)) do
-      IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root onDisk).toString (root :: more ++ calls).toArray root))
+    let load (b : ByteArray) : Option (List Fact) := (Snapshot.load b).map (·.facts)
+    let name := if more.isEmpty then r.name else s!"direct-{r.name}"
+    let facts ← if r.asks then keptByAnswers root name (hash (r.source, more ++ calls, Kept.version)) make else
+      kept load (fun fs => Snapshot.save { facts := fs }) root name (← key tree onDisk) (do key (← treeOf root) (← files root)) make
     IO.ofExcept (Found.ofFacts facts)
   catch e => r.failed root (((toString e).take 600).copy)
 
