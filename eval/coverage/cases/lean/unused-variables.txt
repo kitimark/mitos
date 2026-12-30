@@ -1,0 +1,15 @@
+== A.lean
+import A.B
+#guard_msgs in
+set_option linter.unusedVariables true in
+def g (x : Nat) : Nat := 1
+== A/B.lean
+import Lean
+@[unused_variables_ignore_fn] def target : Lean.Linter.IgnoreFunction := fun _ _ _ => true
+== case
+form: a function that turns off a warning
+true: yes
+truth: hand
+start: A.lean
+cause: lean-elaborator
+note: without target there is a warning, and #guard_msgs fails

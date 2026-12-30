@@ -1,0 +1,18 @@
+== A.lean
+import A.B
+theorem start (a b : T) : a +++ b = a := by rw [inst.op_spec]
+== A/B.lean
+inductive T where | mk
+class Op (α : Type) where op : α → α → α
+def op2 [Op α] (a b : α) : α := Op.op a b
+infix:65 " +++ " => op2
+@[method_specs_simp] theorem target [i : Op α] : @Op.op α i = op2 := rfl
+def opT (a _b : T) : T := a
+instance inst : Op T where op := opT
+attribute [method_specs] inst
+== case
+form: a theorem of method_specs_simp rewrites what method_specs makes
+true: yes
+truth: hand
+cause: lean-simp-no-trace
+note: without target the theorem has another text and the proof fails. target holds by rfl, so nothing keeps it
