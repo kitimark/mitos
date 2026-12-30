@@ -65,6 +65,14 @@ def projects : Suite where
       let r ← call ask; r.code? 0; r.says ["Nothing got worse"]; r.silent "WORSE"
       IO.FS.writeFile file ((← IO.FS.readFile file).replace "a.lost\tmissed" "a.lost\treached")
       let r ← call ask; r.code? 1; r.says ["missed    WORSE   a.lost", "1 result got WORSE"]
+      IO.FS.writeFile file ((← IO.FS.readFile file) ++ s!"{q}\ta.old\treached\n")
+      let r ← call ask; r.code? 1; r.says [s!"GONE: it is stored, and nobody asks it: {q}: a.old"]
+      let stored ← IO.FS.readFile file
+      let broken := c.tmp / "broken"
+      IO.FS.writeFile broken "#!/bin/sh\n[ \"$1\" = --help ]\n"
+      discard <| must c.tmp "chmod" #["+x", broken.toString]
+      let r ← call ["project", "a", "--mitos", broken.toString, "--checkout", p.dir.toString, "--save", "v"]; r.code? 1; r.says ["Not saved, because 4 answers cannot be used"]
+      expectEq "a program that does not work changes nothing" (← IO.FS.readFile file) stored
       expectEq "the checkout stays" (← p.git #["status", "--short"]) ""
     group "what cannot be asked is an error and no result" do
       IO.FS.writeFile (dir / "a.toml") (toml "https://a.invalid/a" ("".pushn 'a' 40))

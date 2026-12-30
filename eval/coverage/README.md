@@ -53,6 +53,9 @@ lake --dir cli exe mitos-coverage run --save <version>
 
 `today.tsv` has what `mitos` does today, and not what it should do.
 
+`missed` and `error` are the two worst. One in place of the other counts as worse. `--save` does not write an `error` that is not stored already, so that a
+`mitos` that does not run cannot replace the results. If the fault is real, write the line by hand.
+
 `mitos` also reads the library of Go, so a result can depend on the version of Go. `json` calls `IsZero` in a way that `mitos` follows in Go 1.24.7 and not in
 1.27.5. A case like this is left out, because one stored result cannot hold for both. CI uses the version in [`.go-version`](../diff/.go-version).
 
