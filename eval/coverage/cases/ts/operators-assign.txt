@@ -1,0 +1,32 @@
+== a.ts
+// @ts-nocheck
+function target() { console.log("HIT") }
+class V0 { valueOf() { f1(); return 1 } }
+function f0() { let x = new V0(); x += 1 }
+class V1 { valueOf() { f2(); return 1 } }
+function f1() { let x = new V1(); x -= 1 }
+class V2 { valueOf() { f3(); return 1 } }
+function f2() { let x = new V2(); x *= 1 }
+class V3 { valueOf() { f4(); return 1 } }
+function f3() { let x = new V3(); x /= 1 }
+class V4 { valueOf() { f5(); return 1 } }
+function f4() { let x = new V4(); x %= 1 }
+class V5 { valueOf() { f6(); return 1 } }
+function f5() { let x = new V5(); x **= 1 }
+class V6 { valueOf() { f7(); return 1 } }
+function f6() { let x = new V6(); x <<= 1 }
+class V7 { valueOf() { f8(); return 1 } }
+function f7() { let x = new V7(); x >>= 1 }
+class V8 { valueOf() { f9(); return 1 } }
+function f8() { let x = new V8(); x >>>= 1 }
+class V9 { valueOf() { f10(); return 1 } }
+function f9() { let x = new V9(); x &= 1 }
+class V10 { valueOf() { f11(); return 1 } }
+function f10() { let x = new V10(); x |= 1 }
+class V11 { valueOf() { target(); return 1 } }
+function f11() { let x = new V11(); x ^= 1 }
+function start() { f0() }
+start()
+== case
+form: each assignment with an operator, one after the other
+true: yes

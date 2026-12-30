@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function dec(_v: unknown, _c: ClassDecoratorContext) { target() }
+function start() { @dec class A {} ; return A }
+start()
+== case
+form: a decorator is called when the class is made
+true: yes
+compile: yes

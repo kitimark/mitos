@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{ n int }
+func (T) String() string { target(); return "" }
+func start() { var x any = 1; switch x { case T{1}: println("x") } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a value is compared with an interface in a switch: no method is called
+true: no

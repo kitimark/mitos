@@ -1,0 +1,8 @@
+== A.lean
+inductive R : Nat → Nat → Prop
+  | mk n : R n n
+@[refl] theorem target (n : Nat) : R n n := .mk n
+theorem start : R 3 3 := by apply_rfl
+== case
+form: a theorem that the tactic rfl takes by itself
+true: yes
