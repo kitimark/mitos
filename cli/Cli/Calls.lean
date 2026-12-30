@@ -95,7 +95,7 @@ private def said (dir line : String) : List (String × Option String) := (callsI
 #guard said "${{ m.dir }}" "lake build && cd $GITHUB_WORKSPACE/b && lake build" == [("lake --dir ${{ m.dir }} build", none), ("lake --dir b build", some "lake --dir b build")]
 #guard said "" "bash -c \"lake exe t \\\"x y\\\"\"" == [("lake exe t", some "lake exe t \"x y\"")]
 #guard said "" "bash -c \"lake exe t 'x y'\" # lake test" == [("lake exe t", some "lake exe t 'x y'")]
-#guard said "" "lake exe t $MODE; lake build --wfail \"${x[@]}\"" == [("lake exe t", none), ("lake build", some "lake build --wfail \"${x[@]}\"")]
+#guard said "" "lake exe t $MODE; lake build --wfail \"${x[@]}\"" == [("lake exe t", none), ("lake build ${x[@]}", some "lake build --wfail \"${x[@]}\"")]
 #guard said "" "lake test -- --out $X; M=$X lake test; echo \"$(lake test) or lake test --x\"" ==
   [("lake test", none), ("lake test", none), ("lake test", none), ("lake test", some "lake test")]
 #guard said "" "\"$PWD/b/.lake/build/bin/t\" --check < c" == [("lake --dir b exe t", some "lake --dir b exe t --check < c")]
@@ -112,11 +112,11 @@ private def programs (text : String) : List (String × String) :=
 from a folder in more ways than that. -/
 def callsOfText (file : String) (step : Bool) (first : Nat) (dir text : String) : List Call := Id.run do
   let vars := programs text
-  let mut at_ := dir
+  let mut at_ := [dir]
   let mut out := #[]
   for (n, l) in scriptLines text do
-    let (cs, next) := callsIn at_ l vars
-    if step then at_ := next
+    let (cs, next) := callsIn (at_.headD dir) l vars
+    if step then at_ := after at_ l next
     out := out ++ (cs.map fun (command, text) => { command, file, line := first + n - 1, text : Call }).toArray
   return out.toList
 

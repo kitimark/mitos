@@ -53,6 +53,31 @@ private def notUnderstood (p : Project) : CheckM Unit := do
     p.case s!"it cannot read: {step}" do
       ci s!"      - {step}\n"; p.write "mitos.toml" table
       openFor (← p.answer 3 ["checks", "A.lean"]) s!"ci.yml:5 runs `{name}`, which cannot be read"
+  for (step, why) in [("run: for t in A m; do lake build $t; done", "`lake build $t` names $t, which no lakefile defines"), ("run: echo m | xargs lake exe", "runs `xargs lake exe`, which cannot be read"),
+      ("run: lake run t", "`lake run t` names the script t")] do
+    p.case s!"the draft cannot know what it builds: {step}" do
+      ci s!"      - {step}\n"; p.remove "mitos.toml"
+      discard <| p.run ["setup"]; p.edit "mitos.toml" "draft = true" "# draft = true"
+      let j ← p.answer 3 ["checks", "A.lean"]
+      expect why ((← texts j "open_because").any (has · why)) s!"{← texts j "open_because"}"
+  for (step, name) in [("test \"$(lake exe m)\" = 1", "test $() = 1"), ("[[ $(lake exe m) == 1 ]]", "[[ $() == 1 ]]"), ("lake exe m | grep 1", "grep 1"), ("lake exe m | diff - A.lean", "diff - A.lean")] do
+    p.case s!"what a program prints is judged: {step}" do
+      ci s!"      - run: |\n          {step}\n"; p.write "mitos.toml" (table ++ "[[check]]\nrun = \"lake exe m\"\n")
+      expectEq "it is named" (← (← items (← p.answer 0 ["checks", "A.lean"]) "not_about").mapM (text · "run")) [name]
+  p.case "another system for CI" do
+    ci ""; p.write ".gitlab-ci.yml" "t:\n  script:\n    - lake exe m\n"; p.write "mitos.toml" table
+    expectEq "it is named" (← (← items (← p.answer 0 ["checks", "A.lean"]) "not_about").mapM (text · "at")) [".gitlab-ci.yml:1"]
+  p.case "links in the repository" do
+    discard <| must p.dir "bash" #["-c", "echo true > ci/real; ln -s real ci/link; ln -s ../A.lean ci/L.lean"]
+    p.write "mitos.toml" (table ++ "[[check]]\nrun = \"bash ci/link\"\n[[check]]\nrun = \"./x\"\nbuilds = [\"ci/*.lean\"]\n"); p.commit
+    (← p.run ["checks", "ci/real"]).says ["[to run] bash ci/link"]
+    (← p.run ["checks", "A.lean"]).says ["[to run] ./x"]
+    p.remove "ci/link"; p.remove "ci/real"; p.remove "ci/L.lean"; p.commit
+  p.case "pushd and popd on lines of their own" do
+    p.write "sub/lakefile.toml" "name = \"s\"\n[[lean_lib]]\nname = \"S\"\n"; p.write "sub/S.lean" "def s := 1\n"; p.write "sub/lean-toolchain" (← p.read "lean-toolchain")
+    ci "      - run: |\n          pushd sub\n          lake build S\n          popd\n          lake exe m\n"; p.write "mitos.toml" table
+    let j ← p.answer 3 ["checks", "A.lean"]
+    openFor j "ci.yml:7 runs `lake --dir sub build S`"; openFor j "ci.yml:9 runs `lake exe m`"
   p.case "what checks nothing is not named" do
     ci "      - uses: actions/checkout@v4\n      - run: |\n          set -e\n          case $X in\n            a|b) echo 1;;\n          esac\n          for f in a b; do cp $f x; done\n          git fetch && cat y | grep -q z\n          lake update && lake cache get\n          if [ -f x ]; then mkdir y; fi\n"
     p.write "mitos.toml" table

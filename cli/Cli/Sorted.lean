@@ -134,7 +134,9 @@ def kindOf (k : Known) (n : Nat) (words : List String) : Kind :=
       else if (w.splitOn "/").getLast! == "lake" then match lakeVerb ws, n with
         | [], _ => .idle
         | v :: vs, n =>
-          if idleVerbs.contains v || v == "script" && vs.head? != some "run" then .idle
+          -- Its targets come from somewhere else.
+          if words.head? == some "xargs" then .unread (" ".intercalate words)
+          else if idleVerbs.contains v || v == "script" && vs.head? != some "run" then .idle
           else if called () then .lake
           else match n with
             | n + 1 => if v == "env" then kindOf k n vs else .unread text
@@ -156,16 +158,28 @@ def idleAction (uses : String) : Bool :=
 
 #guard idleAction "actions/checkout@v4" && idleAction "dorny/paths-filter@v3" && idleAction "docker/setup-buildx-action@v3" && !idleAction "a/docs-action@v1" && !idleAction "docker://x"
 
+/-- What says yes or no to a text. -/
+private def judges : List String := ["test", "[", "[[", "grep", "egrep", "fgrep", "rg"]
+
+/-- Whether a command judges what a program of the project printed, as in `test "$(lake exe m)" = 1`. That the program ends with 0 is
+less than that. `busy` are the lines that run such a program. -/
+def judged (busy : List Nat) (c : ShellCommand) (a : Kind) : Kind :=
+  if a == .idle && busy.contains c.line && (started c.words).head?.any judges.contains then .other else a
+
 /-- The commands with their kinds: those that are understood, and those that are not. -/
 def sortOut (k : Known) (cs : List ShellCommand) : List (ShellCommand × Kind) × List (ShellCommand × Kind) :=
-  (cs.map fun c => (c, kindOf k 3 c.words)).partition (·.2.known)
+  let kinds := cs.map fun c => (c, kindOf k 3 c.words)
+  let busy := kinds.filterMap fun (c, a) => match a with | .lake | .script _ => some c.line | _ => none
+  (kinds.map fun (c, a) => (c, judged busy c a)).partition (·.2.known)
 
 /-- **No command is dropped.** Each one is understood, or it is in the list of those that are not. -/
 theorem sortOut_all (k : Known) {cs : List ShellCommand} {c : ShellCommand} (h : c ∈ cs) :
     (∃ a, (c, a) ∈ (sortOut k cs).1) ∨ ∃ a, (c, a) ∈ (sortOut k cs).2 := by
-  have hm : (c, kindOf k 3 c.words) ∈ cs.map fun c => (c, kindOf k 3 c.words) := List.mem_map.2 ⟨c, h, rfl⟩
   simp only [sortOut, List.partition_eq_filter_filter]
-  cases hk : (kindOf k 3 c.words).known with
+  generalize ((cs.map fun c => (c, kindOf k 3 c.words)).filterMap _) = busy
+  have hm : (c, judged busy c (kindOf k 3 c.words)) ∈ (cs.map fun c => (c, kindOf k 3 c.words)).map fun (c, a) => (c, judged busy c a) :=
+    List.mem_map.2 ⟨_, List.mem_map.2 ⟨c, h, rfl⟩, rfl⟩
+  cases hk : (judged busy c (kindOf k 3 c.words)).known with
   | true => exact .inl ⟨_, List.mem_filter.2 ⟨hm, hk⟩⟩
   | false => exact .inr ⟨_, List.mem_filter.2 ⟨hm, by simp [hk]⟩⟩
 
@@ -179,6 +193,8 @@ theorem sortOut_named (k : Known) {cs : List ShellCommand} {c : ShellCommand} {a
 private def k : Known := { calls := [⟨"", "build", []⟩, ⟨"", "env", ["lean", "A.lean"]⟩], functions := ["f"], starts := fun ws => if ws.head? == some "./a" then ["a"] else [] }
 #guard ["lake build", "lake env lean A.lean", "lake env ./a", "lake env printenv", "lake --dir x update", "lake", "f x", "A=1", "bash -c 'x'"].map (fun t => (shell t).map (kindOf k 3 ·.words)) ==
   [[.lake], [.lake], [.script ["a"]], [.idle], [.idle], [.idle], [.function], [], [.nothing]]
+#guard (sortOut k (shell "test \"$(lake build)\" = 1; [ a ]\ntest a")).2.map (·.1.words.headD "") == ["test", "["]
+#guard ["echo m | xargs lake build"].map (fun t => (shell t).map (kindOf k 3 ·.words)) == [[.idle, .unread "xargs lake build"]]
 #guard ["lake test", "lake samply m", "lake env x", "/opt/lake lint"].map (fun t => (shell t).map (kindOf k 3 ·.words)) ==
   [[.unread "lake test"], [.unread "lake samply m"], [.other], [.unread "/opt/lake lint"]]
 

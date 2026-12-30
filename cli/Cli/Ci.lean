@@ -46,8 +46,9 @@ private partial def ofWords (dir : String) : List String → Option Command
   | w :: ws =>
     if w.startsWith "-" then ofWords dir (if valued.contains w then ws.drop 1 else ws) else
     let v := word w
-    let args := ws.takeWhile (fun w => !["|", "||", "&&", ";", ">", "\\", "--", "--record-dir"].contains w)
-    let plain (args : List String) := ((noOptions args).map word).filter isName
+    let args := ws.takeWhile (fun w => !["|", "||", "&&", ";", ">", ">>", "2>", "2>>", "&>", "<", "\\", "--", "--record-dir"].contains w)
+    -- A name in a variable stays, so that nobody takes the command for one without a name.
+    let plain (args : List String) := ((noOptions args).map word).filter fun a => isName a || a.contains '$' && a != "${{" && !a.contains '>'
     let files := (args.map word).filter fun a => isName a && a.endsWith ".lean"
     -- `lake env` starts any program. What `lean` gets says which file it compiles.
     if v == "env" then if ((args.map word).find? (!·.startsWith "-")) == some "lean" then some ⟨dir, "env", "lean" :: files⟩ else none
@@ -93,7 +94,7 @@ def commandsOf (line : String) : List Command :=
 #guard commandsOf "- run: cd core && lake check" == [⟨"core", "check", []⟩]
 #guard commandsOf "  lake --dir eval/score exe mitos-score --all eval/fixtures > x" == [⟨"eval/score", "exe", ["mitos-score"]⟩]
 #guard commandsOf "step \"run it (lake test)\" lake test -- --jobs 2" == [⟨"", "test", []⟩, ⟨"", "test", []⟩]
-#guard commandsOf "lake build --wfail \"${targets[@]}\"" == [⟨"", "build", []⟩]
+#guard commandsOf "lake build --wfail \"${targets[@]}\" 2> $X" == [⟨"", "build", ["${targets[@]}"]⟩]
 #guard commandsOf "# lake build" == []
 #guard commandsOf "run/.lake/build/bin/mitos scan --repos x" == [⟨"run", "exe", ["mitos"]⟩]
 #guard commandsOf "\"$PWD/.lake/build/bin/mitos-gate\" cheats" == [⟨"", "exe", ["mitos-gate"]⟩]
@@ -116,11 +117,11 @@ def Command.targets (c : Command) : List String :=
   | "test" | "check-test" => ["@test"]
   -- The arguments are modules for the linter that comes with Lean.
   | "lint" | "check-lint" => "@lint" :: c.args
-  | "exe" => c.args
+  | "exe" => if c.args.isEmpty then ["a program that only CI knows"] else c.args
   | "env" => c.args.drop 1
   | "lean" => c.args
   -- What a script of a lakefile builds is only in its code.
-  | "run" => []
+  | "run" => c.args.map ("the script " ++ ·)
   | _ => if c.args.isEmpty then ["@default"] else c.args
 
 end Cli
