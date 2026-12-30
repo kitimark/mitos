@@ -54,6 +54,14 @@ def runs : Suite where
     case_ p "a command of two lines is no pass of the first one" do
       (← p.run ["run", "./bad.sh\ntrue"]).code? 0
       let r ← p.run ["run", "./bad.sh"]; r.code? 1; r.silent "PASSED"
+    case_ p "a failure in front of a `|`" do
+      let r ← p.run ["run", "./bad.sh | tail -1"]; r.code? 1; r.says ["[FAILED] ./bad.sh | tail -1  (exit 7"]; r.silent "PASSED"
+      (← p.run ["run", "./one.sh | tail -1"]).code? 0
+    case_ p "a command of CI that nobody follows" do
+      p.write ".github/workflows/ci.yml" "jobs:\n  t:\n    steps:\n      - run: make x\n"; p.commit
+      p.write "b.txt" "changed\n"
+      let r ← p.run ["run", "--base", "HEAD"]; r.code? 0; r.says ["PASSED", "so this answer is not about them: `make x` (.github/workflows/ci.yml:4)"]
+      p.remove ".github/workflows/ci.yml"; p.write "b.txt" "b\n"; p.commit
     case_ p "a change in a submodule" do
       let lib := s!"{p.dir}/.git/lib"
       discard <| must p.dir "bash" #["-c", s!"git init -q '{lib}' && cd '{lib}' && echo 1 > x && git add x && git -c user.name=t -c user.email=t@example.invalid commit -qm x"]
