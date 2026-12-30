@@ -15,10 +15,6 @@ package r
 var x = made()
 func made() int { target(); return 1 }
 func target() { println("HIT") }
-== go.mod
-module a
-
-go 1.27
 == case
 form: a package variable that only another program of the repository makes
 true: no
