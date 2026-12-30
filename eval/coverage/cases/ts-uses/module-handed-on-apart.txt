@@ -1,0 +1,12 @@
+== a.ts
+import * as all from "./b.ts";
+
+function make(o: { all: typeof all }) { o.all.other(); }
+
+export function start() { make({ all }); }
+== b.ts
+export function target() {} // target
+export function other() {}
+== case
+form: a whole module is handed on under its own type
+true: no
