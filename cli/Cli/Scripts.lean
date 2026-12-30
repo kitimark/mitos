@@ -103,7 +103,7 @@ partial def follow (root : String) (fs : Files) (starts : List (String × Spot))
       let vars := ofLake text
       out := { out with unread := out.unread ++ (lost ++ lostTexts 3 commands).map fun (n, t) => (⟨file, n + offset⟩, t) }
       let known : Known := { calls := calls.map (·.command), vars, functions := functionsOf text
-                             starts := fs.starts dirs file, there := fs.there dirs, hidden := fun ws => hidden fs file vars ⟨0, ws⟩ }
+                             starts := fs.starts dirs file, there := fs.there dirs, sets := setsOf text all, hidden := fun ws => hidden fs file vars ⟨0, ws⟩ }
       for (c, kind) in (sortOut known all).2 do
         let at_ : Spot := ⟨file, c.line + offset⟩
         if let .unread t := kind then out := { out with unread := out.unread ++ [(at_, (t.splitOn "\n").headD "")] }

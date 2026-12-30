@@ -43,7 +43,9 @@ private def notUnderstood (p : Project) : CheckM Unit := do
   for (step, name) in [("run: docker run x make", "docker run x make"), ("run: ./made/here --all", "./made/here --all"), ("run: bash made.sh", "bash made.sh"), ("run: \"! grep -rn sorry A.lean\"", "grep -rn sorry A.lean"),
       ("run: git diff --exit-code", "git diff --exit-code"), ("run: bash -c 'make x'", "make x"), ("uses: a/docs-action@v1", "uses: a/docs-action@v1"), ("uses: ./gone", "uses: ./gone"),
       ("run: print(1)\n        shell: python", "a step in python"), ("run: lake env ./made/here", "lake env ./made/here"), ("run: find . -name '*.sh' -exec shellcheck {} +", "find . -name"),
-      ("run: f() { make x; }; f", "make x")] do
+      ("run: f() { make x; }; f", "make x"), ("run: elan run v4.1.0 lean A.lean", "lean A.lean"), ("run: trap 'lean A.lean' EXIT", "lean A.lean"), ("run: sha256sum -c sums", "sha256sum -c sums"),
+      ("run: awk '/sorry/{exit 1}' A.lean", "awk '/sorry/"), ("run: cat A.lean | grep sorry", "grep sorry"), ("run: grep sorry < A.lean", "grep sorry < A.lean"), ("run: test -z \"$(git diff --name-only)\"", "test -z"),
+      ("run: |\n          n=$(git diff --name-only)\n          [ -z \"$n\" ]", "[ -z $n ]"), ("run: make ci", "make ci"), ("run: git -C . diff --exit-code", "git -C . diff")] do
     p.case s!"it names what it does not follow: {step}" do
       ci s!"      - {step}\n"; p.write "mitos.toml" table
       let j ← p.answer 0 ["checks", "A.lean"]
@@ -64,6 +66,9 @@ private def notUnderstood (p : Project) : CheckM Unit := do
     p.case s!"what a program prints is judged: {step}" do
       ci s!"      - run: |\n          {step}\n"; p.write "mitos.toml" (table ++ "[[check]]\nrun = \"lake exe m\"\n")
       expectEq "it is named" (← (← items (← p.answer 0 ["checks", "A.lean"]) "not_about").mapM (text · "run")) [name]
+  p.case "what checks nothing of the code is not named" do
+    ci "      - run: |\n          test \"$CI\" = true\n          n=$(git rev-parse HEAD); [ -n \"$n\" ]\n          curl x | grep y\n          cat A.lean > b; trap - EXIT; elan show; sha256sum A.lean\n"; p.write "mitos.toml" table
+    expectEq "nothing" (← items (← p.answer 0 ["checks", "A.lean"]) "not_about").length 0
   p.case "another system for CI" do
     ci ""; p.write ".gitlab-ci.yml" "t:\n  script:\n    - lake exe m\n"; p.write "mitos.toml" table
     expectEq "it is named" (← (← items (← p.answer 0 ["checks", "A.lean"]) "not_about").mapM (text · "at")) [".gitlab-ci.yml:1"]

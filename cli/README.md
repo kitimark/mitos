@@ -54,7 +54,9 @@ the command is no row of the draft, and `mitos doctor` names it.
 If a workflow runs something that `mitos checks` does not follow, and no row has that command, one line of the answer names it: a tool such as
 `go test ./...`, a program that a step made, `! grep -r sorry src`, `test "$(lake exe m)" = 1`, a step in Python, an action of somebody else, or the file of another system such as `.gitlab-ci.yml`. The answer stays `COMPLETE`
 and is not about that command. A row or `ignore` takes it off the line. Not named is what is on a written list of what checks nothing, such as
-`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test` and `[` too, and a `grep` in a text from another command, if no program of the project printed that text on the same line.
+`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test`, `[` and a `grep` in a text from another command too, as long as that text comes from outside: `test "$CI" = true` is not named, and
+`cat A.lean | grep sorry` and `n=$(git diff --name-only); [ -z "$n" ]` are. So is a program of the list that an option or its own text makes a judge, as `sha256sum -c` and `awk '/x/ { exit 1 }'`. Not named, and
+so not seen, is a command that fails because a file is gone, as in `cp a b`, or because of a manifest, as in `npm ci`. A judge that gets its text through a file is not seen either.
 
 Of Lake, `build`, `query`, `test`, `lint`, `exe` and `exec`, `lean`, `env lean`, `check`, `comparator`, `shake` and `run` are checks. `lake lint` also counts for the default
 targets, because a linter often reads what they build. What `lake run <script>` builds is only in Lean code, and what `lake build $T` builds only CI knows. Such a row opens the answer, until it says
