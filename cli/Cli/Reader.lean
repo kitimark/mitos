@@ -73,6 +73,7 @@ def readers : List Reader := [
       ("places.go", include_str ".." / "readers" / "go" / "places.go"),
       ("programs.go", include_str ".." / "readers" / "go" / "programs.go"),
       ("reachable.go", include_str ".." / "readers" / "go" / "reachable.go"),
+      ("reflection.go", include_str ".." / "readers" / "go" / "reflection.go"),
       ("registrations.go", include_str ".." / "readers" / "go" / "registrations.go"),
       ("repair.go", include_str ".." / "readers" / "go" / "repair.go"),
       ("repository.go", include_str ".." / "readers" / "go" / "repository.go"),

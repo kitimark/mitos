@@ -62,6 +62,7 @@ type values struct {
 	given   []*call                   // each call that hands something over
 	about   map[*spot][]string        // the names of the functions around a function without a name, and its own
 	told    map[*spot]bool            // arguments of a call that an extension reads
+	remote  remote
 }
 
 // typeOf gives the type of an expression, or the type that says that it is not known.
@@ -157,6 +158,7 @@ func (r *reader) functions() {
 		}
 	}
 	v.lib.settle()
+	v.setByReflection()
 	r.implementations(v)
 	v.strangers()
 	if v.lost != nil {

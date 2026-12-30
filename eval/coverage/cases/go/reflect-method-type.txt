@@ -1,0 +1,13 @@
+== a.go
+package main
+import "reflect"
+type T struct{}
+func (*T) Do() { target() }
+func call(v reflect.Value) { v.Elem().Elem().MethodByName("Do").Call(nil) }
+type box struct{ X any }
+func start() { b := box{&T{}}; call(reflect.ValueOf(&b.X)) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: MethodByName with a constant name, on a value that another function gives
+true: yes
