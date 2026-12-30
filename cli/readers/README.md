@@ -139,7 +139,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   another function can call, or library. A closure that calls the parameter `takes` it too, since a question can start there. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
   interface `takes` the parameters of the methods that it can be. A reader that never prints `takes` is right too.
   The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
-  uses `run` as a value. In any other case `run` stands for its parameter. `run` also `takes` a function without a name in it, since `run` has the
+  uses `run` as a value. In any other case, such as a parameter that goes into a field, `run` uses `run(f)`. Only a list of the rest, `...f`, and a pattern have no
+  name of their own, and there `run` stands for them. The class stands for its constructor, as in `Store(f)`. `run` also `takes` a function without a name in it, since `run` has the
   same links itself, but for what its callers hand over.
 - **What Go runs before `main`:** `main` `takes` the start of each package that its program imports, `app.init`. That is each function with this name, and it
   `uses` each variable of the package that is made with a call of code of the repository. So a question that starts at a `main` has what an `init` sets up, such as the commands

@@ -205,19 +205,28 @@ export class Program {
     if (name !== undefined) this.out.whenMade(name, () => this.link(from, "uses", name, node));
   }
 
-  // ### Parameters that are only called
+  // ### Parameters
   //
-  // `function run(f) { f() }` leads to `run(f)` by `takes`, and that can be what each caller hands over. A caller has a link of its own
-  // to what it hands over. So who comes to `run` from one caller does not get what the others hand over.
+  // What a caller hands over is in the parameter `run(f)`, and not in `run`. So who calls `run` does not use what the others hand over.
+  // If `run` only calls it, `run` leads to it by `takes`: a caller has a link of its own to what it hands over. So who comes to `run` from one caller
+  // does not get what the others hand over. If `run` keeps it, that is a plain use.
 
-  /** The name of this parameter, if the function only calls it. */
+  /** The name of this parameter, if it can hold a function. */
   parameter(p: ts.Node | undefined): string | undefined {
-    if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || !this.isOnlyCalled(p)) return undefined;
+    if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || p.dotDotDotToken || !this.isOfFunction(p)) return undefined;
     const f = this.names.one(p.parent);
     const name = `${f}(${p.name.text})`;
     const file = this.names.inside(p.getSourceFile().fileName);
-    if (file !== undefined && this.out.make(name, file)) this.out.called.push({ unit: this.out.unit, from: f, to: name, at: this.at(p) });
+    if (file !== undefined && this.out.make(name, file)) this.out.called.push({ unit: this.out.unit, from: f, to: name, at: this.at(p), keeps: !this.isOnlyCalled(p) });
     return name;
+  }
+
+  /** Whether this parameter can hold a function, and its function has one name of its own. */
+  private isOfFunction(p: ts.ParameterDeclaration): boolean {
+    const f = p.parent;
+    if (!(isBody(f) || ts.isConstructorDeclaration(f)) || ts.isClassLike(f) || ts.isAccessor(f) || ts.isParameterPropertyDeclaration(p, f) || !this.names.isInside(f) || !this.isNamedFunction(f) || this.names.of(f).length !== 1) return false;
+    const t = this.checker.getTypeAtLocation(p);
+    return this.isAny(t) || this.callable(t);
   }
 
   private isOnlyCalled(p: ts.ParameterDeclaration): boolean {
@@ -230,12 +239,9 @@ export class Program {
 
   private findOnlyCalled(p: ts.ParameterDeclaration): boolean {
     const f = p.parent;
-    if (!isBody(f) || ts.isClassLike(f) || ts.isAccessor(f) || !this.names.isInside(f) || !this.isNamedFunction(f) || this.names.of(f).length !== 1) return false;
-    if (p.dotDotDotToken || !ts.isIdentifier(p.name)) return false;
-    const t = this.checker.getTypeAtLocation(p);
-    if (!this.isAny(t) && !this.callable(t)) return false;
+    if (p.dotDotDotToken || !ts.isIdentifier(p.name) || !this.isOfFunction(p) || ts.isIndexSignatureDeclaration(f)) return false;
     // Next to the function there can be the types of other ways to call it, and nothing else.
-    const own = !isFunctionValue(f) && f.name ? this.checker.getSymbolAtLocation(f.name) : undefined;
+    const own = !isFunctionValue(f) && "name" in f && f.name ? this.checker.getSymbolAtLocation(f.name) : undefined;
     if (own?.declarations?.some((d) => d !== f && (d.kind !== f.kind || isBody(d)))) return false;
     const s = this.checker.getSymbolAtLocation(p.name);
     const { text } = p.name;
