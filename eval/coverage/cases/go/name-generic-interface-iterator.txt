@@ -1,0 +1,39 @@
+== a.go
+package main
+
+type Count interface{ float64 | uint64 }
+
+type Bucket[C Count] struct{ n C }
+
+type It[C Count] interface {
+	Next() bool
+	At() Bucket[C]
+}
+
+type base[C Count] struct{ at int }
+
+func (b *base[C]) At() Bucket[C] { println("HIT"); return Bucket[C]{C(b.at)} }
+
+type forward struct{ base[float64] }
+
+func (f *forward) Next() bool { f.at++; return f.at < 3 }
+
+type H struct{}
+
+func (*H) all() It[float64] { return &forward{} }
+
+func (h *H) String() string {
+	for i := h.all(); i.Next(); {
+		if b := i.At(); b.n > 5 {
+			return "large"
+		}
+	}
+	return ""
+}
+
+func main() { (&H{}).String() }
+== case
+form: an iterator with an argument of the type, as the buckets of a histogram in Prometheus, and a question about its method
+true: yes
+start: H.String
+target: It.At

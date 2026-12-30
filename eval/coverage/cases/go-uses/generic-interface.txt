@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type It[T any] interface {
+	At() T // target
+}
+
+type X struct{}
+
+func (X) At() int { return 1 } // target
+
+func start(i It[int]) int { return i.At() }
+
+func main() { start(X{}) }
+== case
+form: a method of a generic interface, and a call that knows the argument of the type
+true: yes
+target: It.At
+same: It.At(of int)

@@ -91,7 +91,7 @@ def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
 def Wired.why (w : Wired) (s : State) : Option String := w.read.findSome? (·.apart[s.name]?)
 
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
-  let asked := w.asks [start] [] back
+  let asked := w.asks (w.from_ back [start]) [] back
   let some a := ask w.graph asked.query asked.starts | throw (.userError "the search did not pass its check")
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
   -- A project can have half a million holes, so they are looked through once.

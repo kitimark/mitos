@@ -108,12 +108,12 @@ def Wired.step (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query
 
 def Wired.written (w : Wired) : Code := { spans := .ofList (w.spans.map fun s => (s.name, s)) }
 
-/-- The start with its parts. Who uses a field of a structure uses the structure. -/
-def Wired.starts (w : Wired) (start : State) : List State :=
+/-- The start with its parts. Who uses a field of a structure uses the structure, and who uses `It.At(of int)` uses `It.At`. -/
+def Wired.starts (w : Wired) (start : State) (back : Bool) : List State :=
   let code := w.written
   let file := (code.spans[start.name]?).map (·.file)
   let parts := (w.spans.filter fun s => some s.file == file && s.name != start.name && s.name.startsWith (start.name ++ ".") && code.whole s.name == code.whole start.name).map fun s => { start with name := s.name }
-  w.config.begin (start :: parts)
+  w.config.begin (w.from_ back (start :: parts))
 
 /-! ### Files that nobody read -/
 
@@ -188,7 +188,7 @@ def others (some_ all : List Hop) : List Hop :=
 def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option String)) (start : State) (back signature : Bool) (scope : Scope) : Option Direct := do
   let (below, above) := (w.first homes start back signature, w.second homes start back signature)
   let q := w.step homes start back
-  let starts := w.starts start
+  let starts := w.starts start back
   let known ← ask w.graph below starts
   let known ← ask w.graph above known.states
   let G := w.graph.more (unreadPart homes known.states q.rels texts) unreadPart_links
