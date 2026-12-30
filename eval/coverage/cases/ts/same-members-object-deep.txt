@@ -1,0 +1,12 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+type D<T> = { a: { b: { c: { d: { e: { f: T } } } } } }
+function same(x: object): object { return x }
+function start() { const x: D<A> = { a: { b: { c: { d: { e: { f: new A() } } } } } }; const y = same(x) as D<B>; y.a.b.c.d.e.f.m() }
+start()
+export {}
+== case
+form: two classes with the same members, and an object with a value six levels down
+true: yes

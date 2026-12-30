@@ -1,0 +1,10 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+function start() { const b: [number, B] = [1, new B()]; const a: [number, A] = b; a[1] = new A(); b[1].m() }
+start()
+export {}
+== case
+form: two classes with the same members, and a tuple with the one that is also a tuple with the other
+true: yes

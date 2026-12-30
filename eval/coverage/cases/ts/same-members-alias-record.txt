@@ -1,0 +1,10 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+function start() { const b: Record<string, B> = {}; const a: Record<string, A> = b; a["x"] = new A(); b["x"]!.m() }
+start()
+export {}
+== case
+form: two classes with the same members, and a record of the one that is also a record of the other
+true: yes
