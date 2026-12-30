@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { go() { target() } }
+class B { go() {} }
+class A5 { static go() { target() } }
+class B5 { static go() {} }
+const o: { c: typeof B5 } = { c: B5 }
+Object.assign(o, { c: A5 })
+function start() { o.c.go() }
+start()
+== case
+form: a class with the same members: static members, through Object.assign
+true: yes
