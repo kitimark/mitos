@@ -13,16 +13,16 @@ public section
 /-!
 # A question leaves out only what is in other programs
 
-`Wired.Apart` is what is trusted: the lines `program` of the readers. The rest is proved.
+`Wired.Apart` is what is trusted: the lines `program` and `alone` of the readers. The rest is proved.
 -/
 
 namespace Cli
 open Mitos Std
 
-/-- **The trusted sentence, for the lines `program`.** `has i` are the names in program `i`, with the operations that it calls or serves. No program has a name of the
-package of a line and one of a package that the line leaves out. -/
+/-- **The trusted sentence, for the lines `program` and `alone`.** `has i` are the names in program `i`, with the operations that it calls or serves. No program has a name of the
+package of a line and one of a package that the line leaves out, and none has names of two files that run alone. -/
 def Wired.Apart {ι : Type} (w : Wired) (has : ι → Name → Prop) : Prop :=
-  ∀ p ∈ w.programs, ∀ i a b, has i a → has i b → p.name ∈ packagesOf a → ∀ d ∈ packagesOf b, d ∉ p.without
+  (∀ i a b, has i a → has i b → ∀ f g, aloneIn w.read a = some f → aloneIn w.read b = some g → f = g) ∧ ∀ p ∈ w.programs, ∀ i a b, has i a → has i b → p.name ∈ packagesOf a → ∀ d ∈ packagesOf b, d ∉ p.without
 
 theorem strangers_ok {ι : Type} {has : ι → Name → Prop} {w : Wired} (h : w.Apart has) {i : ι} {a b : Name} (ha : has i a) (hb : has i b) :
     ∀ d ∈ packagesOf b, d ∉ strangers w.programs a := by
@@ -30,13 +30,13 @@ theorem strangers_ok {ι : Type} {has : ι → Name → Prop} {w : Wired} (h : w
   obtain ⟨p, hp, hs⟩ := List.mem_flatMap.1 hs
   rcases List.mem_append.1 hs with hs | hs
   · split at hs
-    · next hc => exact h p hp i a b ha hb (by simpa using hc) d hd (HashSet.mem_toList.1 hs)
+    · next hc => exact h.2 p hp i a b ha hb (by simpa using hc) d hd (HashSet.mem_toList.1 hs)
     · cases hs
   · split at hs
     · next hc =>
       simp only [List.mem_singleton] at hs; subst hs
       obtain ⟨e, he, hw⟩ := List.any_eq_true.1 hc
-      exact h p hp i b a hb ha hd e he (HashSet.contains_iff_mem.1 hw)
+      exact h.2 p hp i b a hb ha hd e he (HashSet.contains_iff_mem.1 hw)
     · cases hs
 
 /-- What a question about a name leaves out, no program has together with that name. -/
@@ -50,7 +50,14 @@ theorem Wired.scope_ok {ι : Type} {has : ι → Name → Prop} {w : Wired} (h :
     cases hc
     simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_eq_eq_not] at hn
     refine ⟨rfl, by simpa using hn.2, fun i hi m hm => ?_⟩
-    simpa [HashSet.contains_ofList] using strangers_ok h hi hm
+    have hp : ((packagesOf m).any (HashSet.ofList (strangers w.programs n)).contains) = false := by
+      simpa [HashSet.contains_ofList] using strangers_ok h hi hm
+    have ha : twoAlone w.read n m = false := by
+      unfold twoAlone
+      split
+      · next f g hf hg => simpa using h.1 i n m hi hm f g hf hg
+      · rfl
+    simp [hp, ha]
 
 theorem onePoint_inOwn {p : String} (h : cutOff own p = p) : onePoint (inOwn p) = onePoint p := by
   simp [onePoint, inOwn, cutOff_append, h]
@@ -126,8 +133,8 @@ theorem Wired.scopeOf_all (w : Wired) {A : List State} {c : Scope} (h : w.scopeO
       intro s hm
       have := List.all_eq_true.1 hs s hm
       simp only [Bool.and_eq_true, beq_iff_eq] at this
-      refine ⟨this.1, ?_⟩
-      rw [← h]; simp only [scope, this.2]
+      refine ⟨this.1.1, ?_⟩
+      rw [← h]; simp only [scope, twoAlone, this.1.2, this.2]
     · cases h
 
 theorem Wired.asks_cases (w : Wired) (A B : List State) (back many : Bool) :

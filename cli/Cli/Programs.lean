@@ -10,7 +10,7 @@ public section
 /-!
 # What a question leaves out, because it is in another program
 
-A reader says which packages no program has together (`program` in `readers/README.md`). A walk from a name leaves out what no program has together with
+A reader says which packages no program has together (`program` in `readers/README.md`), and which files run alone (`alone`). A walk from a name leaves out what no program has together with
 that name, until a link leads it to another program. This holds for a `main` and for any other start, and from both ends.
 -/
 
@@ -37,10 +37,21 @@ def strangers (ps : List Program) (n : Name) : List String :=
 #guard strangers [⟨"p", [], .ofList ["q"]⟩] "p.main" == ["q"] && strangers [⟨"p", [], .ofList ["q"]⟩] "q.T.Run" == ["p"]
 #guard strangers [⟨"p", [], .ofList ["q"]⟩] "lib.Go" == []
 
+/-- The file of this name, if it is one of those that run alone. A name that more than one file can have says nothing. -/
+def aloneIn (fs : List Found) (n : Name) : Option String :=
+  fs.findSome? fun f => match f.homesOf n with
+    | [h] => if f.alone.any (·.files.contains h) then some h else none
+    | _ => none
+
+/-- Whether the two are in two files that run alone. -/
+def twoAlone (fs : List Found) (a b : Name) : Bool := match aloneIn fs a, aloneIn fs b with
+  | some f, some g => f != g
+  | _, _ => false
+
 /-- The relations that stay in a program. If a person or an extension has links of one, nothing is known. -/
-def Wired.staying (w : Wired) : List String := match w.programs with
+def Wired.staying (w : Wired) : List String := match w.programs.map (·.rels) ++ (w.read.flatMap (·.alone)).map (·.rels) with
   | [] => []
-  | p :: ps => if p.rels.any w.foreign.contains || ps.any (·.rels != p.rels) then [] else p.rels
+  | r :: rs => if r.any w.foreign.contains || rs.any (· != r) then [] else r
 
 /-- Nobody names a point as the program does. -/
 def Config.unmarked (c : Config) : Bool := c.wires.all fun w => cutOff own w.source == w.source && cutOff own w.target == w.target
@@ -48,9 +59,9 @@ def Config.unmarked (c : Config) : Bool := c.wires.all fun w => cutOff own w.sou
 /-- What a question about this name leaves out, or `none` if that is nothing. -/
 def Wired.scope (w : Wired) (n : Name) : Option Scope :=
   let out := strangers w.programs n
-  if out.isEmpty || w.staying.isEmpty || !w.config.unmarked then none else
+  if (out.isEmpty && (aloneIn w.read n).isNone) || w.staying.isEmpty || !w.config.unmarked then none else
     let out := Std.HashSet.ofList out
-    some { rels := w.staying, cut := fun m => (packagesOf m).any out.contains }
+    some { rels := w.staying, cut := fun m => (!out.isEmpty && (packagesOf m).any out.contains) || twoAlone w.read n m }
 
 def inOwn (p : String) : String := p ++ own
 
@@ -60,12 +71,12 @@ structure Asked where
   starts : List State
   goals : List State
 
-/-- What a question from all of these leaves out. The parts of a generic name have the packages of that name. If one of them has not, nothing is left out. -/
+/-- What a question from all of these leaves out. The parts of a generic name have the packages and the file of that name. If one of them has not, nothing is left out. -/
 def Wired.scopeOf (w : Wired) : List State → Option Scope
   | [] => none
   | s :: ss =>
     let out := strangers w.programs s.name
-    if (s :: ss).all fun x => cutOff own x.point == x.point && strangers w.programs x.name == out then w.scope s.name else none
+    if (s :: ss).all fun x => cutOff own x.point == x.point && strangers w.programs x.name == out && aloneIn w.read x.name == aloneIn w.read s.name then w.scope s.name else none
 
 /-- The question from the things `A` to the things `B`. A name with a `*` can also mean names that nobody listed, so then nothing is left out. -/
 def Wired.asks (w : Wired) (A B : List State) (back : Bool) (many : Bool := false) : Asked :=

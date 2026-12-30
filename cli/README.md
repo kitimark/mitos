@@ -495,6 +495,16 @@ a relation of your own: behind it, everything counts again. Nothing is left out 
 extension has links of `uses`, `can-be` or `takes`. If a program can load plugins of Go, it has the plugins of this repository too: each package `main` whose
 `main` is empty or not there. What a plugin from elsewhere brings is not read.
 
+**A test stays in its file.** Vitest and Jest give each file of tests its own modules and its own `globalThis`, so what one test puts into a shared list, no other
+test finds there. A question about a name in such a file, `x.test.ts` or `x.spec.ts`, leaves out the other ones, and `--back` does the same. A name in any other
+file still reaches all tests, and they reach it, also a setup file. This rests on how the two runners work and not on the code. So
+nothing is left out if a file can share its modules, or if Mitos cannot tell:
+
+- a config sets `isolate`, `singleWorker` or `runner` to anything but `true`, a script has one of the first two, or a config imports a file that is not there or a package of the repository;
+- a test loads code that loads a module whose name is computed;
+- for one file: another file has its name in quotes, it imports another runner such as `bun:test`, or the project has Mocha, Jasmine, Karma or Cypress;
+- for the files that a script gives to another runner, such as `bun test on-bun`. If the script names none, that is the folder of its `package.json`.
+
 **A function that is kept somewhere and called there is followed.** A field (`backend.backend.fsyncDir`), a variable of a package and a
 parameter (`cli.RetryUntilSucceed(action)`) have a name in the answer, and `can-be` leads from it to each function that is put there
 anywhere in the repository. A function without a name has the name of the one around it with a number: `New.func1`. The values of one

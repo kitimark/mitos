@@ -142,7 +142,7 @@ def readers : List Reader := [
       ("projects.ts", include_str ".." / "readers" / "ts" / "projects.ts"), ("program.ts", include_str ".." / "readers" / "ts" / "program.ts"),
       ("imports.ts", include_str ".." / "readers" / "ts" / "imports.ts"), ("code.ts", include_str ".." / "readers" / "ts" / "code.ts"),
       ("values.ts", include_str ".." / "readers" / "ts" / "values.ts"), ("implementations.ts", include_str ".." / "readers" / "ts" / "implementations.ts"),
-      ("accessors.ts", include_str ".." / "readers" / "ts" / "accessors.ts"), ("implicit.ts", include_str ".." / "readers" / "ts" / "implicit.ts"), ("flow.ts", include_str ".." / "readers" / "ts" / "flow.ts"), ("library.ts", include_str ".." / "readers" / "ts" / "library.ts"), ("rpc.ts", include_str ".." / "readers" / "ts" / "rpc.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
+      ("accessors.ts", include_str ".." / "readers" / "ts" / "accessors.ts"), ("alone.ts", include_str ".." / "readers" / "ts" / "alone.ts"), ("implicit.ts", include_str ".." / "readers" / "ts" / "implicit.ts"), ("flow.ts", include_str ".." / "readers" / "ts" / "flow.ts"), ("library.ts", include_str ".." / "readers" / "ts" / "library.ts"), ("rpc.ts", include_str ".." / "readers" / "ts" / "rpc.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
       ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"), ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
     build := ("npm", ["run", "--silent", "build"]) }]
 

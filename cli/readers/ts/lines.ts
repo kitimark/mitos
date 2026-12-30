@@ -28,7 +28,10 @@ export type Argument = { text: string } | { name: string } | Record<never, never
 /** A call that an extension asked for. */
 export interface Call { unit: string; call: true; from: string; to: string; path: string; line: number; args?: Argument[] }
 
-export type Line = Link | Name | Hole | Read | Group | Call;
+/** Files that run alone: no program has code of two of them. A link of `rels` never leaves a program. */
+export interface Alone { alone: string[]; rels: Relation[] }
+
+export type Line = Link | Name | Hole | Read | Group | Call | Alone;
 
 /** What a piece of code can mean when it is not known what it means. */
 export type Unknown =
