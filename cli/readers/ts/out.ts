@@ -42,8 +42,8 @@ export class Out {
   readonly loose = new Set<string>();
   /** Parameters that are called, with the functions that have them. `own` is the name of the parameter, if it has one. */
   readonly parameters: { unit: string; names: string[]; own: string | undefined; why: string }[] = [];
-  /** Functions with the name of a parameter that they only call. */
-  readonly called: { unit: string; from: string; to: string; at: string }[] = [];
+  /** Functions with the name of a parameter. `keeps` says that they do more with it than to call it. */
+  readonly called: { unit: string; from: string; to: string; at: string; keeps: boolean }[] = [];
   private readonly printed = new Set<string>();
   private readonly outside = new Set<string>();
   private readonly operations = new Set<string>();
@@ -182,9 +182,9 @@ export class Out {
       }
     }
     // Who is called through a value may not be named by who hands something over.
-    for (const { unit, from, to, at } of this.called) {
+    for (const { unit, from, to, at, keeps } of this.called) {
       this.unit = unit;
-      this.link(this.taken.has(from) ? "uses" : "takes", from, to, at);
+      this.link(keeps || this.taken.has(from) ? "uses" : "takes", from, to, at);
     }
     const values = [...this.taken, ...this.loose];
     const takenOperations = values.filter((v) => this.operations.has(v));
