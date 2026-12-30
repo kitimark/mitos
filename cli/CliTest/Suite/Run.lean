@@ -157,6 +157,20 @@ def runs : Suite where
       p.write "mitos.toml" ("skip = [\"c.txt\", \"mitos.toml\"]\n" ++ toml)
       let r ← p.run ["run"]; r.code? 0 "a file that needs no check"; r.says ["Nothing ran"]; r.silent "PASSED"
     case_ p "nothing changed" do
-      let r ← p.run ["run"]; r.code? 0; r.says ["Nothing changed."]
+      let r ← p.run ["run"]; r.code? 0; r.says ["Nothing changed. This compared the files with main."]
+    case_ p "a main branch with another name, and no remote" do
+      discard <| p.git #["branch", "-m", "trunk"]
+      discard <| p.git #["switch", "-qc", "feature"]
+      p.write "one.sh" "exit 1\n"; p.write "a.txt" "changed\n"; p.commit
+      for as in [["checks"], ["run"], ["run", "--before", "./one.sh"]] do
+        let r ← p.run as; r.code? 1 s!"{as}"; r.says ["found no main branch", "`--base trunk`"]; r.silent "Nothing changed"
+      -- A tag is a commit, and a tag of a file is none.
+      discard <| p.git #["tag", "main", "HEAD:a.txt"]
+      (← p.run ["run"]).code? 1 "a name that is no commit"
+      let r ← p.run ["run", "--base", "trunk"]; r.code? 1 "with a base"; r.says ["[FAILED] ./one.sh"]
+      let r ← p.run ["checks", "a.txt"]; r.code? 0 "one file needs no base"; r.says ["./one.sh"]
+      discard <| p.git #["tag", "-d", "main"]
+      discard <| p.git #["switch", "-q", "trunk"]
+      discard <| p.git #["branch", "-m", "main"]
 
 end CliTest.Suite
