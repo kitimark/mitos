@@ -63,8 +63,9 @@ def begins (q : Query) (starts : List State) (t : State) (steps : List (State ×
       x.rel == l.rel && x.source == s.point && x.target == u.point && l.near (if x.back then .dst else .src) == s.name).getD t
   | none => t
 
-/-- How one of `A` leads to one of `B`. A name with a `*` stands for all that it fits, also for names that nobody listed. -/
-def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : IO Led := do
+/-- How one of `A` leads to one of `B`, or to a part of it (`Wired.ends`). A name with a `*` stands for all that it fits, also for names that nobody listed. -/
+def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back : Bool) : IO Led := do
+  let (A, B) := w.ends A₀ B₀ back
   let q := w.query back
   let ⟨own, starts, _⟩ := w.asks A B back (asked.contains '*')
   let some r := w.decide asked goal A B back | throw (.userError "the search did not pass its check")
@@ -77,8 +78,8 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
   let r : Leads := match r with | .way t steps => .way (shownState t) (steps.map fun (s, l) => (shownState s, l)) | r => r
-  return { asked := whole asked A, goal := whole goal B, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A else B)
-           cites := (if w.config.notFollowed.isSome then [Book.data] else []) ++ if (w.notes (if back then A else B)).isEmpty then [] else [Book.noTrace]
+  return { asked := whole asked A₀, goal := whole goal B₀, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A₀ else B₀)
+           cites := (if w.config.notFollowed.isSome then [Book.data] else []) ++ if (w.notes (if back then A₀ else B₀)).isEmpty then [] else [Book.noTrace]
            ruleOf := w.ruleOf
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
@@ -86,6 +87,7 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
 says that each step of it is a known link of this kind. It never changes a "yes" or a "no". -/
 def Led.sure (l : Led) (w : Wired) (root : String) (A B : List State) : IO Led := do
   let .way _ steps := l.result | return l
+  let (A, B) := w.ends A B l.back
   let ⟨q, starts, goals⟩ := w.asks A B l.back (l.asked.contains '*')
   let some a := ask w.graph q starts | return l
   let links := a.hops.map (·.2.1)

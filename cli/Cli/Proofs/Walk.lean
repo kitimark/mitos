@@ -70,17 +70,17 @@ theorem Wired.walk_sound {ι : Type} {has : ι → Name → Prop} (w : Wired) (s
       (out.answer.complete = true ∨ ∀ o ∈ out.answer.holes, ∀ l, (∃ u ∈ w.graph.ledger.units, T u l) → o.covers w.graph.ledger.inGroup l = true → l ∈ w.graph.ledger.links) →
       (∀ p ∈ w.graph.ledger.parts, (∃ who ∈ p.who, who ∈ out.given) → p.True w.graph.ledger.inGroup (T p.unit)) →
       (∀ p ∈ w.graph.ledger.parts, p.who = [] → p.True w.graph.ledger.inGroup (T p.unit)) → w.Apart has →
-      ∀ t, (h1 : shownState (shownState t) = shownState t) → shownState t ≠ start → shownState t ∉ out.reached →
-        ∀ i, ¬ Runs (w.query back) (fun l => ∃ u ∈ w.graph.ledger.units, T u l) w.staying has (w.config.begin [start]) i t) := by
-  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph (w.asks [start] [] back).query (w.asks [start] [] back).starts)
+      ∀ t, (h1 : shownState (shownState t) = shownState t) → shownState t ≠ start → (back = true → isPart start (shownState t) = false) → shownState t ∉ out.reached →
+        ∀ i, ¬ Runs (w.query back) (fun l => ∃ u ∈ w.graph.ledger.units, T u l) w.staying has (w.config.begin (w.from_ back [start])) i t) := by
+  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph (w.asks (w.from_ back [start]) [] back).query (w.asks (w.from_ back [start]) [] back).starts)
   unfold Wired.walk
   dsimp only
   rw [ha]
-  refine ⟨_, rfl, fun T hc hn hs hap t h1 hne ht i hr => ?_⟩
+  refine ⟨_, rfl, fun T hc hn hs hap t h1 hne hpart ht i hr => ?_⟩
   obtain ⟨-, -, x, hx, -, -, y, hy, hxy, -⟩ := w.asks_reach hap (B := []) (many := false) (fun _ h => h) hr
   have hi : ∀ o ∈ a.holes, ∀ l, (∃ u ∈ w.graph.ledger.units, T u l) → o.covers w.graph.ledger.inGroup l = true → l ∈ w.graph.ledger.links := hc.elim
     (fun hc o ho => by simp [List.isEmpty_iff.1 (show a.holes.isEmpty = true from hc)] at ho) id
-  suffices ∃ s ∈ a.states, ∃ l u, (∃ u ∈ w.graph.ledger.units, T u l) ∧ l ∉ w.graph.ledger.links ∧ Takes (w.asks [start] [] back).query s u l ∧
+  suffices ∃ s ∈ a.states, ∃ l u, (∃ u ∈ w.graph.ledger.units, T u l) ∧ l ∉ w.graph.ledger.links ∧ Takes (w.asks (w.from_ back [start]) [] back).query s u l ∧
       ∃ o ∈ a.holes, o.covers w.graph.ledger.inGroup l = true by
     obtain ⟨_, _, l, _, hl, hk, _, o, ho, hv⟩ := this
     exact hk (hi o ho l hl hv)
@@ -98,8 +98,8 @@ theorem Wired.walk_sound {ι : Type} {has : ι → Name → Prop} (w : Wired) (s
     obtain ⟨k, hk⟩ := a.mem_states.1 hm
     obtain ⟨s, k', hs, he, hv⟩ := exists_shown a.marks (by rw [hy.shown]; exact h1) hk
     obtain ⟨⟨_, d⟩, hd, rfl⟩ := List.mem_map.1 (near (a.mem_states.2 ⟨k', hs⟩))
-    simp only [Walked.reached, Answer.seen, List.mem_filter, bne_iff_ne, Bool.and_true]
-    refine ⟨List.mem_map.2 ⟨(shownState t, d), List.mem_filterMap.2 ⟨_, hd, ?_⟩, rfl⟩, by simpa using hne⟩
+    simp only [Walked.reached, Answer.seen, List.mem_filter, Bool.and_true]
+    refine ⟨List.mem_map.2 ⟨(shownState t, d), List.mem_filterMap.2 ⟨_, hd, ?_⟩, rfl⟩, by cases back <;> simp_all⟩
     exact (ite_eq_left hv).trans (congrArg (fun x => some (x, d)) (he.trans hy.shown))
 
 /-- info: 'Cli.Wired.walk_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/

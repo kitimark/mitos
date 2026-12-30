@@ -109,19 +109,33 @@ theorem Honest.wider (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledg
 
 /-- **`mitos ask A`** and **`--back`**. It always answers, and what a `COMPLETE` answer does not list, nothing that runs comes to: it stays in one program until a
 link such as a call of gRPC leaves it (`Mitos.Runs`). If no reader says anything of programs, this is each way through the code (`Reach.runs`). A thing that is
-followed only from the start (`code at the start`) is listed as itself (`shownState`). -/
+followed only from the start (`code at the start`) is listed as itself (`shownState`). Backward, the walk begins at the parts of a generic name too, and they are not
+listed (`Wired.whole`, `isPart`). -/
 theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
-    (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → shownState t ∉ out.reached →
-      ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin [start]) i t) := by
+    (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (back = true → isPart start (shownState t) = false) →
+      shownState t ∉ out.reached →
+      ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin (G.assemble.from_ back [start])) i t) := by
   obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
   exact ⟨out, ho, fun hc => hs T (.inl hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
+
+/-- **Whoever leads to a part of a generic name is in the answer about that name.** `p` is a listed part, such as `It.At(of int)` for `It.At`. What leads to it when the code runs is
+in the list of a `COMPLETE` answer to `mitos ask It.At --back`, or it is the name itself or another part of it. -/
+theorem ask_parts (h : Honest G real T has) (start p : State) (hp : (p.point, p.name) ∈ G.assemble.spots) (hpart : isPart start p = true) :
+    ∃ out : Walked, G.assemble.walk start true = pure out ∧ (out.answer.complete = true → ∀ i t, shownState (shownState t) = shownState t →
+      Runs (G.assemble.query true) (G.Code T) G.assemble.staying has (G.assemble.config.begin [p]) i t →
+      shownState t ∈ out.reached ∨ shownState t = start ∨ isPart start (shownState t) = true) := by
+  obtain ⟨out, ho, hs⟩ := ask_complete h start true
+  refine ⟨out, ho, fun hc i t h1 hr => Classical.byContradiction fun hn => ?_⟩
+  simp only [not_or, Bool.not_eq_true] at hn
+  refine hs hc t h1 hn.2.1 (fun _ => hn.2.2) hn.1 i (hr.mono fun s hs => ?_)
+  exact Config.mem_begin.2 ⟨p, Wired.mem_whole.2 (.inr ⟨hp, start, List.mem_cons_self, hpart⟩), hs⟩
 
 /-- **"missing: none, unless …"** of `mitos ask`. What it does not list, nothing that runs comes to, if no hole that the walk met hides a link. The answer has a sentence for
 each of these holes (`lacks_unless`). That the sentence in words is about the same links as the hole is for a person to judge. -/
 theorem ask_unless (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
     ((∀ o ∈ out.answer.holes, ∀ l, G.Code T l → o.covers G.assemble.graph.ledger.inGroup l = true → l ∈ G.assemble.graph.ledger.links) →
-      ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → shownState t ∉ out.reached →
-        ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin [start]) i t) := by
+      ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (back = true → isPart start (shownState t) = false) → shownState t ∉ out.reached →
+        ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin (G.assemble.from_ back [start])) i t) := by
   obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
   exact ⟨out, ho, fun hc => hs T (.inr hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
 
@@ -133,18 +147,52 @@ theorem meant_find {w : Wired} {asked : String} {keep : State → Bool} (hs : as
   simp only [List.mem_filter, Wired.mem_find hn, Meant, hs, ite_true, Bool.and_eq_true]
   exact ⟨fun ⟨⟨h1, h2⟩, h3⟩ => ⟨⟨hp _ h2, h1, h3⟩, h2⟩, fun ⟨⟨_, h1, h3⟩, h2⟩ => ⟨⟨h1, h2⟩, h3⟩⟩
 
+/-- The same with the parts of what is found, for the end that is led to. `keep` is what the other end leaves of it. A part counts as meant if the name that it is a part of is. -/
+theorem meant_whole {w : Wired} {asked : String} {keep keep' : State → Bool} (hs : asked.contains '*' = true) (hn : ∀ x ∈ w.spots, x.2 ≠ (w.part asked).2)
+    (hp : ∀ x ∈ w.spots, onePoint x.1 = x.1) (s : State) :
+    let A := (w.whole ((w.find asked).filter keep)).filter keep'
+    s ∈ A ↔ Meant (fun n s => (w.fits n s && keep s || w.spots.any fun x => w.fits n ⟨x.1, x.2⟩ && keep ⟨x.1, x.2⟩ && isPart ⟨x.1, x.2⟩ s) && keep' s) asked A s ∧
+      (s.point, s.name) ∈ w.spots := by
+  simp only [List.mem_filter, Wired.mem_whole, Wired.mem_find hn, Meant, hs, ite_true, Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true]
+  constructor
+  · rintro ⟨h | ⟨h1, g, ⟨⟨h2, h3⟩, h4⟩, h5⟩, hk⟩
+    · exact ⟨⟨hp _ h.1.2, .inl ⟨h.1.1, h.2⟩, hk⟩, h.1.2⟩
+    · exact ⟨⟨hp _ h1, .inr ⟨_, h3, ⟨h2, h4⟩, h5⟩, hk⟩, h1⟩
+  · rintro ⟨⟨-, h | ⟨x, h3, ⟨h2, h4⟩, h5⟩, hk⟩, h1⟩
+    · exact ⟨.inl ⟨⟨h.1, h1⟩, h.2⟩, hk⟩
+    · exact ⟨.inr ⟨h1, _, ⟨⟨h2, h3⟩, h4⟩, h5⟩, hk⟩
+
 /-- **`mitos ask A --to B`**. It always answers, and a `NO` is one in the code. `Meant` is each name that a pattern with `*` fits, also one that nobody listed, and
-for a name without `*` what was found. `A` and `B` are the listed ones of these. `meant_find` shows that for what the command passes. -/
-theorem ask_no (h : Honest G real T has) (asked goal : String) (A B : List State) (back : Bool) {fits : String → State → Bool}
+for a name without `*` what was found. `A` and `B` are the listed ones of these, where the end that is led to has the parts of a generic name too (`Wired.ends`, `Wired.mem_ends`).
+`meant_find` and `meant_whole` show that for what the command passes. -/
+theorem ask_no (h : Honest G real T has) (asked goal : String) (A₀ B₀ : List State) (back : Bool) {fits : String → State → Bool} {A B : List State} (he : G.assemble.ends A₀ B₀ back = (A, B))
     (hA : ∀ s, s ∈ A ↔ Meant fits asked A s ∧ (s.point, s.name) ∈ G.assemble.spots) (hB : ∀ s, s ∈ B ↔ Meant fits goal B s ∧ (s.point, s.name) ∈ G.assemble.spots) :
-    ∃ out : Led, G.assemble.lead asked goal A B back = pure out ∧ ∀ g, out.result = .no g → ∀ s t, Meant fits asked A s → Meant fits goal B t → s ≠ t →
+    ∃ out : Led, G.assemble.lead asked goal A₀ B₀ back = pure out ∧ ∀ g, out.result = .no g → ∀ s t, Meant fits asked A s → Meant fits goal B t → s ≠ t →
       ∀ s' ∈ G.assemble.config.begin [s], ∀ t' ∈ G.assemble.config.begin [t],
         ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has [s'] i t' := by
   obtain ⟨r, hr⟩ := G.assemble.decide_isSome asked goal A B back
-  obtain ⟨out, ho, hg⟩ := Wired.lead_eq hr
+  obtain ⟨out, ho, hg⟩ := Wired.lead_eq (A₀ := A₀) (B₀ := B₀) (by rw [he]; exact hr)
   refine ⟨out, ho, fun g hn => ?_⟩
   cases (hg g).1 hn
   exact Wired.decide_no h.programs h.named hr (listed_assemble G) hA hB (Ledger.accounted _ _ T fun p hp => h.wider p (List.mem_filter.1 hp).1)
+
+/-- **Whoever leads to a part of a generic name leads to that name.** If `a` leads to `b` is a `NO`, then `a` leads to no listed part `p` of `b` either. -/
+theorem ask_no_part (h : Honest G real T has) {asked goal : String} {a b p : State} (ha : asked.contains '*' = false) (hb : goal.contains '*' = false)
+    (hla : onePoint a.point = a.point ∧ (a.point, a.name) ∈ G.assemble.spots) (hlb : onePoint b.point = b.point ∧ (b.point, b.name) ∈ G.assemble.spots)
+    (hp : (p.point, p.name) ∈ G.assemble.spots) (hpart : isPart b p = true) (hne : a ≠ p) :
+    ∃ out : Led, G.assemble.lead asked goal [a] [b] false = pure out ∧ ∀ g, out.result = .no g →
+      ∀ s' ∈ G.assemble.config.begin [a], ∀ t' ∈ G.assemble.config.begin [p], ∀ i, ¬ Runs (G.assemble.query false) (G.Code T) G.assemble.staying has [s'] i t' := by
+  have hA := (G.assemble.ends_one [] [b] a).1
+  have hB (x : State) := (G.assemble.mem_ends [a] [b] x).1
+  simp only [hA, List.mem_singleton, Wired.mem_whole, exists_eq_left] at hB
+  have point {x : State} (h : isPart b x = true) : x.point = b.point := by simp only [isPart, Bool.and_eq_true, beq_iff_eq] at h; exact h.1
+  obtain ⟨out, ho, hn⟩ := ask_no h asked goal [a] [b] false (fits := fun _ _ => true) (A := (G.assemble.ends [a] [b] false).1) (B := (G.assemble.ends [a] [b] false).2) rfl
+    (fun s => by simp only [hA, Meant, ha, Bool.false_eq_true, ite_false, List.mem_singleton]; grind)
+    (fun s => by simp only [Meant, hb, Bool.false_eq_true, ite_false, hB]; grind)
+  refine ⟨out, ho, fun g hg => hn g hg a p ?_ ?_ hne⟩
+  · simp [Meant, ha, hA, hla.1]
+  · simp only [Meant, hb, Bool.false_eq_true, ite_false, hB]
+    exact ⟨by rw [point hpart]; exact hlb.1, .inr ⟨hp, hpart⟩, hne.symm⟩
 
 /-- **`mitos uses A --in folder`** and **`ask A --direct`**. A `COMPLETE` answer has each true use from the folder, in one of the ways of `Shown`.
 It is a use of the start, of what it can be when the code runs, or of what can be one of these (`Wired.Counts`). With `signature` it is a use of each thing in the
@@ -185,6 +233,10 @@ theorem left_out_opens {u r : String} (h : G.LeftOut u r) (hu : u ∈ G.assemble
 
 /-- info: 'Cli.ask_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ask_complete
+/-- info: 'Cli.ask_parts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_parts
+/-- info: 'Cli.ask_no_part' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_no_part
 /-- info: 'Cli.ask_no' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ask_no
 /-- info: 'Cli.uses_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/

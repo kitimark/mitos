@@ -79,6 +79,47 @@ theorem Wired.mem_find {w : Wired} {asked : String} (h : ∀ x ∈ w.spots, x.2 
   · rintro ⟨x, ⟨h1, h2⟩, rfl⟩; exact ⟨h2, h1⟩
   · rintro ⟨h1, h2⟩; exact ⟨_, ⟨h2, h1⟩, rfl⟩
 
+/-- **The things of a question are the names and all of their parts that are listed**, and no other. -/
+theorem Wired.mem_whole {w : Wired} {ss : List State} {x : State} :
+    x ∈ w.whole ss ↔ x ∈ ss ∨ (x.point, x.name) ∈ w.spots ∧ ∃ s ∈ ss, isPart s x = true := by
+  have hp : (genericOf x.name).any (fun n => (HashSet.ofList ss).contains ⟨x.point, n⟩) = true ↔ ∃ s ∈ ss, isPart s x = true := by
+    cases h : genericOf x.name with
+    | none => simp [isPart, h]
+    | some n =>
+      simp only [Option.any_some, HashSet.contains_ofList, List.contains_iff_mem, isPart, h, Bool.and_eq_true, beq_iff_eq, Option.some.injEq]
+      constructor
+      · intro hm; exact ⟨_, hm, rfl, rfl⟩
+      · rintro ⟨⟨p, m⟩, hs, h1, h2⟩; cases h1; cases h2; exact hs
+  have hl : x ∈ w.spots.map (fun (p, n) => (⟨p, n⟩ : State)) ↔ (x.point, x.name) ∈ w.spots := by
+    simp only [List.mem_map]
+    constructor
+    · rintro ⟨⟨_, _⟩, h, rfl⟩; exact h
+    · intro h; exact ⟨_, h, rfl⟩
+  rw [whole, List.mem_append, List.mem_filter, hl, Bool.and_eq_true, hp]
+  simp only [HashSet.contains_ofList, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
+  grind
+
+theorem Wired.mem_from {w : Wired} {back : Bool} {start x : State} (h : x ∈ w.from_ back [start]) : x = start ∨ back = true ∧ isPart start x = true := by
+  cases back
+  · simpa [from_] using h
+  · rcases mem_whole.1 h with h | ⟨-, s, hs, hp⟩
+    · exact .inl (List.mem_singleton.1 h)
+    · exact .inr ⟨rfl, List.mem_singleton.1 hs ▸ hp⟩
+
+/-- At the end that is led to, a question has all parts of what was asked for, but for those that the other end has. -/
+theorem Wired.mem_ends (w : Wired) (A B : List State) (x : State) :
+    (x ∈ (w.ends A B false).2 ↔ x ∈ w.whole B ∧ x ∉ (w.ends A B false).1) ∧ (x ∈ (w.ends A B true).1 ↔ x ∈ w.whole A ∧ x ∉ (w.ends A B true).2) := by
+  constructor <;> simp [ends]
+
+/-- The other end has only what was asked for. -/
+theorem Wired.ends_sub (w : Wired) (A B : List State) (x : State) :
+    (x ∈ (w.ends A B false).1 → x ∈ A) ∧ (x ∈ (w.ends A B true).2 → x ∈ B) := by
+  constructor <;> (simp only [ends, Bool.false_eq_true, ite_false, ite_true]; split <;> simp +contextual)
+
+/-- A single other end is never lost. -/
+theorem Wired.ends_one (w : Wired) (A B : List State) (s : State) : (w.ends [s] B false).1 = [s] ∧ (w.ends A [s] true).2 = [s] := by
+  constructor <;> (simp only [ends, Bool.false_eq_true, ite_false, ite_true]; split <;> simp_all [List.filter_cons])
+
 /-! ### The list has both ends of each link -/
 
 private theorem mem_foldl_insert {b : String × String} (ys : List (String × String)) (m : HashSet (String × String)) :

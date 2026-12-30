@@ -128,7 +128,7 @@ theorem Wired.apart_all {w : Wired} {homes : Homes} {texts texts' : List (String
   simp only [mem_parts, w.listed_congr same, mem_others]
   constructor
   · intro ⟨h, hh, he⟩
-    by_cases hk : ∃ u ∈ w.listed start (w.starts start) (a.steps (w.step homes start back) (homes.region scope)), u.key = k
+    by_cases hk : ∃ u ∈ w.listed start (w.starts start back) (a.steps (w.step homes start back) (homes.region scope)), u.key = k
     · exact .inl hk
     · exact .inr ⟨h, ⟨hh, he ▸ hk⟩, he⟩
   · rintro ⟨h, ⟨h1, h2⟩, rfl⟩; exact ⟨⟨h, h1, rfl⟩, h2⟩
