@@ -1,0 +1,21 @@
+== a.ts
+type F = () => void
+
+function start(p: [number, F]) { p[1]() }
+
+function give() {
+	const u: unknown = target
+	let v: F = () => {}
+	if (typeof u === "function") v = u as F
+	start([1, v])
+}
+
+function target() { console.log("HIT") }
+
+give()
+
+export {}
+== case
+form: a function out of an unknown, narrowed by typeof, in a tuple
+true: yes
+note: from random ts, seed 91041. Without the tuple it is reached
