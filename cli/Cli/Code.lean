@@ -50,6 +50,23 @@ def Code.line (c : Code) (p : Place) : Option String := do
   guard (p.line != 0 && l != "")
   return l
 
+/-- How the files of each reader end. -/
+def endingsOf : List (String × List String) :=
+  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"])]
+
+/-- What an answer is said to rest on. TypeScript is left out if the answer has names and all of it is code of another language: each link and each reason has a
+place, and none is in a file of TypeScript. A code link never goes from one language to another, only an operation can join them. In JSON `given` still has all. -/
+def said (who kinds : List String) (links reasons : List Place) : List String :=
+  let ts := (endingsOf.lookup "ts").getD []
+  let away (p : Place) := let parts := ((p.path.splitOn "/").getLastD "").splitOn "."; parts.length > 1 && !ts.contains (parts.getLastD "")
+  if !links.isEmpty && kinds.all (· == "code") && (links ++ reasons).all away then who.filter (!·.startsWith "TypeScript") else who
+
+#guard let who := ["Go", "TypeScript's type checker"]
+  said who ["code"] [⟨"a.go", 1⟩] [⟨"b_test.go", 0⟩] == ["Go"] && [
+    -- Nothing is found, an operation is on the way, a line or a reason is of TypeScript, and a reason names no file.
+    said who ["code"] [] [], said who ["code", "operation"] [⟨"a.go", 1⟩] [], said who ["code"] [⟨"a.go", 1⟩, ⟨"b.ts", 1⟩] [],
+    said who ["code"] [⟨"a.go", 1⟩] [⟨"b.tsx", 1⟩], said who ["code"] [⟨"a.go", 1⟩] [⟨"nobody", 0⟩]].all (· == who)
+
 /-- The word that a source has to write to use this. For a parameter, `pkg.Run(f)`, it is the function. -/
 def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
 
