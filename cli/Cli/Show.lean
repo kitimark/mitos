@@ -23,6 +23,13 @@ def Reply.unchecked (r : Reply) (limit : Nat) : List String :=
   part s!"NO CHECK BUILDS OR READS {many r.stuck.length "file"}:" r.stuck ++
     part s!"CHECKS ONLY READ {many r.onlyRead.length "Lean file"}, and none compiles it, so an error in it is not found:" r.onlyRead
 
+/-- What CI runs and this answer is not about. -/
+def Reply.notAbout (r : Reply) : List String :=
+  if r.others.isEmpty then [] else
+    let shown := ", ".intercalate ((r.others.take 3).map fun (c, s) => s!"`{c}` ({s.text})")
+    let more := if r.others.length > 3 then s!" and {r.others.length - 3} more" else ""
+    [s!"CI also runs {many r.others.length "command"} that mitos does not follow and mitos.toml does not list, so this answer is not about them: {shown}{more}"]
+
 /-- The verdict comes first. -/
 def Reply.text (r : Reply) (limit : Nat) : String :=
   let size := many r.changed "changed file" ++ (if r.skipped == 0 then "" else s!" ({r.skipped} more need no check)") ++
@@ -42,15 +49,13 @@ def Reply.text (r : Reply) (limit : Nat) : String :=
     group "These compile files that import a change, and none was found to use it. Run them last:" (fun n => [s!"{mark n} {n.run}"]) p.last ++
     group "These only read a changed file:" (fun n => [s!"{mark n} {n.run}"]) p.reads
   let told := if r.told.isEmpty then [] else [s!"Documents name it too, and nothing checks them: {some_ 3 ((r.told.map (·.2.text)).eraseDups)}"]
-  let others := if r.others.isEmpty then [] else
-    [s!"CI also runs {many r.others.length "command"} that mitos does not follow and mitos.toml does not list, so this answer is not about them: {some_ 3 (r.others.map fun (c, s) => s!"`{c}` ({s.text})")}"]
   let (yes, maybe, failed) := r.uses
   let uses := match failed with
     | some why => if r.reached == 0 then [] else [s!"Who uses what changed is not known, so this follows imports alone: {why}."]
     | none => if r.reached == 0 then [] else if yes + maybe == 0 then ["None of them was found to use what changed."] else
       [s!"{yes} of them use what changed" ++ if maybe == 0 then "." else s!", and of {maybe} more it is not known (not built, or a use that leaves no trace)."] ++
         r.first.map ("  " ++ ·)
-  "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++ others ++
+  "\n".intercalate (r.verdict limit ++ size :: uses ++ r.unchecked limit ++ needs ++ less ++ told ++ r.notAbout ++
     ["Follows imports, Lake targets, mitos.toml and scripts. A folder or a pattern in a script is not followed."])
 
 def Reply.json (r : Reply) : Lean.Json := .mkObj [
