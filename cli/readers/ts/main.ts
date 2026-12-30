@@ -46,6 +46,17 @@ function linkBuilt(out: Out, files: ReadonlySet<string>, { name, last, dir, at }
   if (!sources.length) out.unknown(name, { kind: "named", words: [last], how: "runs" }, `${at} was built from a source that is not found`);
 }
 
+/** `lib.d.ts` beside `lib.js` says what that file has, so what it declares can be the code there. */
+function linkDescribed(out: Out, files: ReadonlySet<string>): void {
+  for (const [name, file] of [...out.names]) {
+    if (!/\.d\.[cm]?ts$/.test(file)) continue;
+    const stem = Names.stem(file);
+    const rest = name.slice((name.startsWith(file + ".") ? file : stem).length);
+    const code = [".js", ".jsx", ".mjs", ".cjs"].map((x) => stem + x).filter((x) => files.has(x));
+    for (const to of code.flatMap((x) => [x + rest, stem + rest])) if (rest.startsWith(".") && to !== name && out.names.has(to)) out.link("can-be", name, to, file);
+  }
+}
+
 /** Files that can use the code and are not read. Such a file can only name what its text has. */
 function readAsText(out: Out, root: string, files: readonly string[]): void {
   /** From a word of a text to the last parts of the names that it can stand for. */
@@ -132,6 +143,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
     if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
   }
   out.linkSubclasses();
+  linkDescribed(out, repository.files);
   for (const b of built) {
     out.unit = b.unit;
     linkBuilt(out, repository.files, b.file);
