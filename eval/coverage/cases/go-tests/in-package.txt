@@ -1,0 +1,18 @@
+== a.go
+package main
+
+func target() {} // target
+
+func other() {}
+
+func main() { target(); other() }
+== a_test.go
+package main
+
+import "testing"
+
+func TestUse(t *testing.T) { target() }
+== case
+form: a test in the package
+true: yes
+start: TestUse
