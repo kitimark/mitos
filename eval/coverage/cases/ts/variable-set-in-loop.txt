@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+type F = () => void;
+
+function start(all: F[]) {
+  let last: F = () => {};
+  for (const f of new Set(all)) last = f;
+  const g = last;
+  g();
+}
+
+start([target]);
+== case
+form: a loop sets a variable, and it is called later
+true: yes

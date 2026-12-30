@@ -1,0 +1,15 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+class S {
+  f!: () => void;
+  constructor(o: any) { Object.assign(this, o); }
+  go() { this.f(); }
+}
+
+function start(s: S) { s.go(); }
+
+start(new S({ f: target }));
+== case
+form: Object.assign(this, x) with an any
+true: yes
