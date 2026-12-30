@@ -1,0 +1,11 @@
+== a.go
+package main
+import "sync"
+var a = sync.Pool{New: func() any { target(); return 1 }}
+var b sync.Pool
+func start() { b.Get() }
+func target() { println("HIT") }
+func main() { b = a; start() }
+== case
+form: a pool is copied to another variable
+true: yes

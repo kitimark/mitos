@@ -1,0 +1,11 @@
+== a.go
+package main
+import "sync"
+var a = sync.Pool{New: func() any { target(); return 1 }}
+var b = sync.Pool{New: func() any { return 1 }}
+func start() { b.Get() }
+func target() { println("HIT") }
+func main() { start(); if b.Get() == nil { a.Get() } }
+== case
+form: two pools in two variables, each with its own New
+true: no

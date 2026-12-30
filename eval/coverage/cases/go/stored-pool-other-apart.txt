@@ -1,0 +1,12 @@
+== a.go
+package main
+import "sync"
+var a = sync.Pool{New: func() any { return 1 }}
+type box struct{ p sync.Pool }
+func newBox() *box { b := &box{}; b.p.New = func() any { target(); return 2 }; return b }
+func start() { a.Get() }
+func target() { println("HIT") }
+func main() { start(); if newBox() == nil { target() } }
+== case
+form: two pools, and only the other one makes its values with this function
+true: no
