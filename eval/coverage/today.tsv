@@ -601,6 +601,7 @@ ts/setter	reached	reached
 ts/statements	reached	reached
 ts/static-block	reached	reached
 ts/static-field	reached	reached
+ts/static-other-apart	too-wide	too-wide
 ts/super	reached	reached
 ts/symbol-has-instance	reached	reached
 ts/symbol-match	reached	reached
