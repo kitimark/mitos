@@ -40,7 +40,7 @@ def reads_ : Suite where
       (← p.run ["checks", "checks/A/Base.lean"]).silent "ONLY READ"
     p.case "a command of CI for another tool" do
       p.write ".github/workflows/ci.yml" "jobs:\n  a:\n    steps:\n    - run: npm ci\n    - run: |\n        go test ./...\n        make lint\n"
-      let note := "CI also runs 2 commands for other tools that mitos.toml does not list, and this answer does not cover: `go test ./...` (.github/workflows/ci.yml:6), `make lint` (.github/workflows/ci.yml:7)"
+      let note := "CI also runs 2 commands that mitos does not follow and mitos.toml does not list, so this answer is not about them: `go test ./...` (.github/workflows/ci.yml:6), `make lint` (.github/workflows/ci.yml:7)"
       (← p.run ["checks", "checks/A.lean"]).says ["COMPLETE", note]
       p.append "mitos.toml" "[[check]]\nrun = \"go test ./...\"\n"
       p.write "mitos.toml" ("ignore = [\"make\"]\n" ++ (← p.read "mitos.toml"))

@@ -31,13 +31,19 @@ not the newest. `cli/install.sh` builds the program from a checkout, in seconds 
 program itself runs without Lean, but `checks` needs the Lean of your project, and `ask --use grpc` needs Go, and Node with
 npm if there is a `tsconfig.json`.
 
+The main branch is `origin/HEAD`, or else `main` or `master`, of `origin` first. If there is none of them, `checks` and `run` end with an error and
+ask for `--base <branch>`.
+
 An answer starts with `COMPLETE` or `OPEN`. An open one says why. A new project starts open, until a person has read the
 drafted `mitos.toml` and deleted `draft = true`. [The skill for it](skills/mitos-setup/SKILL.md) explains the rest, and
 [Mitos's own table](../mitos.toml) is an example.
 
 `mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
 when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
-again. A change in a submodule counts too, and one in a file that Git ignores does not. If files change while a check runs, its pass does not count. It exits 0 only if all passed and the list is complete.
+again. A change in a submodule counts too, and so do the line ends on disk, a file behind a link to outside, and a file marked with
+`--assume-unchanged`. One in a file that Git ignores does not. A pass counts only if nobody wrote a file while the check ran. An edit that was
+taken back is seen, by the time that the system itself writes. If `stat` does not give that time, `mitos run` ends with an error and runs nothing. So a check that writes a file of the repository again, also with the same text,
+never passes here, and the answer names the file. A new file that comes and goes during a run is not seen. It exits 0 only if all passed and the list is complete. Of `lake build | tail` each part has to pass (`pipefail`).
 If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
 
 `mitos setup` drafts each command of CI with its options, its arguments and the folder of its step (`working-directory` or `cd`),
@@ -45,13 +51,19 @@ and what the inputs of `leanprover/lean-action` make it run. It never drafts a p
 `lake exe mk_all` writes files and `lake exe mk_all --check` does not. If only CI knows an argument, as in `lake exe scan $MODE`,
 the command is no row of the draft, and `mitos doctor` names it.
 
-If a workflow runs a tool that `mitos checks` does not follow, such as `go test ./...`, and no row has that command, one line of the
-answer names it. The answer stays `COMPLETE` and is not about that command. A row or `ignore` takes it off the line.
+If a workflow runs something that `mitos checks` does not follow, and no row has that command, one line of the answer names it: a tool such as
+`go test ./...`, a program that a step made, `! grep -r sorry src`, `test "$(lake exe m)" = 1`, a step in Python, an action of somebody else, or the file of another system such as `.gitlab-ci.yml`. The answer stays `COMPLETE`
+and is not about that command. A row or `ignore` takes it off the line. Not named is what is on a written list of what checks nothing, such as
+`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test` and `[` too, and a `grep` in a text from another command, if no program of the project printed that text on the same line.
+
+Of Lake, `build`, `query`, `test`, `lint`, `exe` and `exec`, `lean`, `env lean`, `check`, `comparator`, `shake` and `run` are checks. `lake lint` also counts for the default
+targets, because a linter often reads what they build. What `lake run <script>` builds is only in Lean code, and what `lake build $T` builds only CI knows. Such a row opens the answer, until it says
+`targets = […]`, and `builds` or `reads`.
 
 A target that only a `lakefile.lean` can say, such as `f.o` in `extraDepTargets` or `moreLinkObjs`, opens the answer of a check that
 builds it. Put its name under `ignore`, and its files under `reads` of that check.
 
-A build is left out if another check builds the same files at least as strictly. That one also has to read the same changed files, and to
+A build is left out if another check builds the same files at least as strictly. That one also has to link the same programs, to read the same changed files, and to
 fail if the build fails: `lake build || true` and `lake lint` stand in for nothing. `lake build --wfail` stays next to `lake test`,
 because the tests pass with a warning. `-K` and `-R` have to be the same on both, and an option that `mitos` does not know, or a
 facet such as `Lib:docs`, keeps both.
@@ -251,7 +263,7 @@ right. The lakefile is not checked further than the file that the program is mad
 | Which file imports which | Lean (`lean --deps-json`), with no build | The answer is open |
 | What a build starts from | Lake's parser. A `lakefile.lean` is translated by `lake`, which runs it | The answer is open |
 | When a check runs, and what it reads | `mitos.toml`, written by a person | A `lake` command of `.github/`, or a program under `.lake/build/bin/`, that the table lacks opens the answer |
-| Which scripts CI runs, and which files they name | A search of each `run:` step and of the scripts that it names, one after the other | A command whose name is in a variable, a script that the table lacks, or a text in the shell that has no end here opens the answer |
+| Which scripts CI runs, and which files they name | A search of each `run:` step, also of an action with `uses: ./folder`, and of the scripts that it starts or names, one after the other. What a command starts is a script, whatever its name ends in | A command whose name is in a variable, a script that the table lacks, or a text in the shell that has no end here opens the answer |
 | What changed | Git | Error |
 | Which Go function names, sends or serves what | Go's type checker, by [the reader for Go](readers/go/main.go) | The answer is open |
 | Which Lean declaration uses which | The compiled files and the index of Lean, by [the reader for Lean](readers/lean/Main.lean) | The answer is open |
@@ -295,7 +307,9 @@ And of `mitos checks` and `mitos run`, on the functions that they run:
 | [`Kept`](Cli/Kept.lean) | A build is left out only if one that is run says as much (`Reply.plan_covers`). In a `COMPLETE` answer each check that a change can reach is run or has such a stand-in (`reply_all`), if the ledger has all links. Who uses what changed never takes a check away (`reply_uses`) |
 | [`Built`](Cli/Built.lean) | A build has each file that one of its targets names, also through others, or the answer is open (`buildOf_roots`). Each package that is required by path is looked at (`closure_all`) |
 | [`Accounted`](Cli/Accounted.lean) | What the readers found gets into the ledger, or an answer is open (`Read.accounted`). `Read.Honest` says what the readers have to get right. An import counts for each file that it can mean (`resolver_near`) |
-| [`Run/Truth`](Cli/Run/Truth.lean) | `PASSED` is said only if each check that was asked for ended with 0 on exactly these files, whatever calls, edits and killed processes came before (`passed_true`). That the name of the files tells two states apart is not proved |
+| [`Run/Truth`](Cli/Run/Truth.lean) | `PASSED` is said only if each check that was asked for ended with 0 on exactly these files, and none of them was another one at any moment while it ran, whatever calls, edits and killed processes came before (`passed_true`). That the name of the files tells two states apart is not proved |
+| [`Run/Held`](Cli/Run/Held.lean) | If two looks at the files agree, each file had the same text at every moment between them (`held_still`), and an edit that was taken back is seen (`taken_back`). The clock of the system is trusted |
+| [`Sorted`](Cli/Sorted.lean), [`Table`](Cli/Table.lean) | Each command that the shell reader sees in a step or a script is understood, or it is in the list of those that are not (`sortOut_all`). One of Lake that the table lacks opens each answer (`Table.missing_all`), and one of a step that is not understood is in a row, under `ignore`, or named (`Table.others_all`). That the written lists are right is not proved |
 | [`Lex`](Cli/Lex.lean) | The signs of a shell script together are its text, so none is lost, whatever the rules say (`lex_raw`) |
 
 **The search is not trusted.** Each thing that it found has a number, its distance from the start. A small check looks at these

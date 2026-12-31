@@ -21,9 +21,9 @@ open Mitos
 theorem Need.covers_trans {a b c : Need} (h1 : a.covers b = true) (h2 : b.covers c = true) : a.covers c = true := by
   simp only [Need.covers, Strict.covers, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, decide_eq_true_eq,
     List.contains_iff_mem, beq_iff_eq, Bool.not_eq_true'] at *
-  obtain ⟨⟨⟨p1, r1⟩, d1⟩, ⟨⟨k1, k1'⟩, f1⟩, c1⟩ := h1
-  obtain ⟨⟨⟨p2, r2⟩, d2⟩, ⟨⟨k2, k2'⟩, f2⟩, c2⟩ := h2
-  refine ⟨⟨⟨?_, fun x hx => r1 x (r2 x hx)⟩, fun x hx => d1 x (d2 x hx)⟩, ⟨⟨k1, k2'⟩, Nat.le_trans f2 f1⟩, c1.trans c2⟩
+  obtain ⟨⟨⟨⟨p1, r1⟩, d1⟩, m1⟩, ⟨⟨k1, k1'⟩, f1⟩, c1⟩ := h1
+  obtain ⟨⟨⟨⟨p2, r2⟩, d2⟩, m2⟩, ⟨⟨k2, k2'⟩, f2⟩, c2⟩ := h2
+  refine ⟨⟨⟨⟨?_, fun x hx => r1 x (r2 x hx)⟩, fun x hx => d1 x (d2 x hx)⟩, fun x hx => m1 x (m2 x hx)⟩, ⟨⟨k1, k2'⟩, Nat.le_trans f2 f1⟩, c1.trans c2⟩
   rcases p2 with h | h
   · rcases p1 with h' | h'
     · exact .inl h'
@@ -33,7 +33,7 @@ theorem Need.covers_trans {a b c : Need} (h1 : a.covers b = true) (h2 : b.covers
 theorem Need.covers_self {a b : Need} (h : a.covers b = true) : b.covers b = true := by
   simp only [Need.covers, Strict.covers, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, decide_eq_true_eq,
     List.contains_iff_mem, beq_iff_eq, Bool.not_eq_true'] at *
-  exact ⟨⟨⟨by cases b.pr <;> simp, fun x hx => hx⟩, fun x hx => hx⟩, ⟨⟨h.2.1.1.2, h.2.1.1.2⟩, Nat.le_refl _⟩, trivial⟩
+  exact ⟨⟨⟨⟨by cases b.pr <;> simp, fun x hx => hx⟩, fun x hx => hx⟩, fun x hx => hx⟩, ⟨⟨h.2.1.1.2, h.2.1.1.2⟩, Nat.le_refl _⟩, trivial⟩
 
 /-- Who stands in for the need at `i`. -/
 private def standIn (needs : List Need) (n : Need) (i : Nat) : Option (Need × Nat) :=

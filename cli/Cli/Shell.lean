@@ -47,9 +47,9 @@ private def Frame.push (f : Frame) (line : Nat) : Frame :=
   if !f.begun then f else
   let g := { f with word := "", begun := false, drop := false }
   if f.drop || f.list then g
-  else if f.test then { g with test := f.word != "]]" }
+  else if f.test then { g with test := f.word != "]]", words := f.words.push f.word }
   else if f.words.isEmpty then
-    if f.word == "[[" then { g with test := true }
+    if f.word == "[[" then { g with test := true, words := #["[["], line }
     else if f.word == "esac" then { g with cases := f.cases - 1 }
     -- The next word is the name of what it defines.
     else if f.word == "function" then { g with drop := true }
@@ -87,6 +87,20 @@ where
 #guard started ["env", "-i", "-u", "X", "A=1", "nice", "$X", "run"] == ["$X", "run"]
 #guard started ["command", "-v", "$x"] == [] && started ["exec"] == [] && started ["lake", "build"] == ["lake", "build"]
 
+/-- The text that a shell gets as an argument, as in `bash -ec "…"` and `eval "…"`. -/
+def ShellCommand.text? (c : ShellCommand) : Option String := match started c.words with
+  | "eval" :: ws => if ws.isEmpty then none else some (" ".intercalate ws)
+  | w :: ws => if !shells.contains ((w.splitOn "/").getLast!) then none else
+    match ws.dropWhile fun a => !(a.startsWith "-" && !a.startsWith "--" && a.endsWith "c") with
+    -- A word in single quotes still has the first of them.
+    | _ :: t :: _ => some (((t.dropPrefix? "'").map (·.copy)).getD t)
+    | _ => none
+  | [] => none
+where
+  shells : List String := ["bash", "sh", "zsh", "dash", "ksh"]
+
+#guard (ShellCommand.mk 1 ["bash", "-euo", "pipefail", "-c", "a b", "x"]).text? == some "a b" && (ShellCommand.mk 1 ["sh", "a.sh", "b"]).text? == none
+
 private structure Reading where
   line : Nat := 1
   f : Frame := {}
@@ -95,6 +109,8 @@ private structure Reading where
   out : Array ShellCommand := #[]
   /-- What nobody can read, with its line. -/
   lost : Array (Nat × String) := #[]
+  /-- Words with a `|` after them, inside of a `case`. They are its patterns if a `)` comes, and else commands. -/
+  held : Array ShellCommand := #[]
   /-- The last command, if it is a shell that gets its script from a here-document. -/
   script : Bool := false
 
@@ -109,13 +125,13 @@ private def Reading.flush (r : Reading) : Reading :=
   let script := match started words with
     | w :: ws => ["bash", "sh"].contains w && ws.all fun a => a.startsWith "-" && a != "-c"
     | [] => false
-  { r with out := r.out.push ⟨f.line, words⟩, script, f := { f with words := #[], drop := false, cases := if words.head? == some "case" then f.cases + 1 else f.cases } }
+  { r with out := (r.out ++ r.held).push ⟨f.line, words⟩, held := #[], script, f := { f with words := #[], drop := false, cases := if words.head? == some "case" then f.cases + 1 else f.cases } }
 
 private def Reading.enter (r : Reading) (f up : Frame) : Reading := { r with f, up := (up, r.line) :: r.up }
 
 private def Reading.leave (r : Reading) : Reading :=
   match r.up with
-  | [] => { r with f := { cases := r.f.cases } } -- the end of a pattern of `case`
+  | [] => { r with f := { cases := r.f.cases }, held := #[] } -- the end of a pattern of `case`
   | (up, line) :: rest =>
     let r := r.flush
     -- The `)` was the end of a pattern, and what comes after it is read as if it were behind the `( )`.
@@ -131,7 +147,11 @@ private def Reading.step (inner : Lex.State → Nat → String → Array ShellCo
     | .single => { r with f := r.f.add ((if raw.startsWith "$" then (raw.drop 1).copy else raw).dropEnd 1).copy }
     | .comment => r
     | .blank => { r with f := r.f.push r.line }
-    | .sep => r.flush
+    | .sep =>
+      let f := r.f.push r.line
+      if raw == "|" && f.cases > 0 && r.up.isEmpty && !f.test && f.words.size == 1 then
+        { r with held := r.held.push ⟨f.line, f.words.toList⟩, f := { f with words := #[], drop := false } }
+      else r.flush
     | .opens .quote => { r with f := { r.f with begun := true } }
     | .opens .brace => { r with f := r.f.add "${" }
     | .opens .subst | .opens .tick => r.enter { shows := some "$()" } r.f
@@ -173,7 +193,7 @@ private def readShell (depth : Nat) (s : Lex.State) (line : Nat) (text : String)
     let r : Reading := { line, f := { list := !s.opened.isEmpty } }
     let r := (ts.foldl (Reading.step (readShell depth)) r).flush
     let open_ := if e.opened == s.opened then [] else [(((r.up.head?.map (·.2)).getD line), "what has no end")]
-    (r.out, r.lost ++ open_.toArray ++ (e.waits.map fun h => (r.line, s!"<<{h.stop}")).toArray)
+    (r.out ++ r.held, r.lost ++ open_.toArray ++ (e.waits.map fun h => (r.line, s!"<<{h.stop}")).toArray)
 
 /-- The commands of a script, and what nobody can read in it, with its line. -/
 def shellAll (text : String) : List ShellCommand × List (Nat × String) :=
@@ -182,11 +202,42 @@ def shellAll (text : String) : List ShellCommand × List (Nat × String) :=
 
 def shell (text : String) : List ShellCommand := (shellAll text).1
 
+/-- These commands, and those in the text that one of them gives to a shell. `depth` is how many texts can be in each other. -/
+def withTexts (depth : Nat) (cs : List ShellCommand) : List ShellCommand :=
+  match depth with
+  | 0 => cs
+  | depth + 1 => cs.flatMap fun c => c :: match c.text? with
+    | some t => (withTexts depth (shell t)).map ({ · with line := c.line })
+    | none => []
+
+/-- What nobody can read in these texts. -/
+def lostTexts (depth : Nat) (cs : List ShellCommand) : List (Nat × String) :=
+  cs.flatMap fun c => match c.text?, depth with
+    | none, _ => []
+    | some t, 0 => [(c.line, firstLine t)]
+    | some t, depth + 1 => let (inner, lost) := shellAll t; (lost ++ lostTexts depth inner).map fun (_, t) => (c.line, t)
+
+/-- The functions that a script defines. -/
+def functionsOf (text : String) : List String :=
+  let last (s : String) := ((((s.splitOn "\n").getLast!).splitOn " ").filter (· != "")).getLast?
+  ((text.splitOn "()").dropLast.filterMap last) ++ ((text.splitOn "function ").drop 1).map fun s => (s.takeWhile fun (c : Char) => !c.isWhitespace && c != '(').copy
+
+#guard functionsOf "f() { a; }\nfunction g { b; }\n  h () {\n c\n}" == ["f", "h", "g"]
+#guard lostTexts 3 (shell "bash -c 'a $(case b in b) c ;; esac)'") != [] && lostTexts 3 (shell "bash -c 'a b'") == []
+
+/-- None of them gets lost. -/
+theorem withTexts_all {c : ShellCommand} : ∀ {depth : Nat} {cs : List ShellCommand}, c ∈ cs → c ∈ withTexts depth cs
+  | 0, _, h => h
+  | _ + 1, _, h => List.mem_flatMap.2 ⟨c, h, List.mem_cons_self⟩
+
+#guard (withTexts 3 (shell "bash -c \"sh -c 'a b' && c\"")).map (·.words.headD "") == ["bash", "sh", "a", "c"]
+
 #guard shell "a b; c \"d e\" # f\nX=1 g $(h i) > j 2>&1" == [⟨1, ["a", "b"]⟩, ⟨1, ["c", "d e"]⟩, ⟨2, ["h", "i"]⟩, ⟨2, ["g", "$()"]⟩]
-#guard shell "if [[ $a == \"$b\" && $c ]]; then \"$d/e\" f; fi" == [⟨1, ["$d/e", "f"]⟩]
+#guard shell "if [[ $a == \"$b\" && $c ]]; then \"$d/e\" f; fi" == [⟨1, ["[[", "$a", "==", "$b", "$c", "]]"]⟩, ⟨1, ["$d/e", "f"]⟩]
 #guard shell "cat <<'E' | a\n$x y\nE\n$z" == [⟨1, ["cat"]⟩, ⟨1, ["a"]⟩, ⟨4, ["$z"]⟩]
 #guard shell "read x < <(a b)\nc d" == [⟨1, ["a", "b"]⟩, ⟨1, ["read", "x"]⟩, ⟨2, ["c", "d"]⟩]
 #guard shell "case $a in\n  \"$b\") c ;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["c"]⟩]
+#guard shell "case $a in\n  b | c) d | e ;;\n  f|g|h) i;;\nesac" == [⟨1, ["case", "$a", "in"]⟩, ⟨2, ["d"]⟩, ⟨2, ["e"]⟩, ⟨3, ["i"]⟩]
 #guard shell "x=(\"$a\" b)\nf() { g \\\n  h; }\ni" == [⟨2, ["g", "h"]⟩, ⟨4, ["i"]⟩]
 #guard shell "awk '$1 { print }' f\necho $((a + 1)) ${b:-c d}" == [⟨1, ["awk", "'$1 { print }", "f"]⟩, ⟨2, ["echo", "$0", "${b:-c d}"]⟩]
 #guard shell "function f { $X run; }" == [⟨1, ["$X", "run"]⟩]

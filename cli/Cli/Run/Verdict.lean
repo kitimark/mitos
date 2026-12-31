@@ -1,6 +1,7 @@
 module
 
 public import Cli.Passed
+public import Cli.Run.Held
 meta import Cli.Repo
 
 public section
@@ -14,7 +15,7 @@ These functions decide, and read and write nothing. `Run.Worker` and `Run.Watch`
 
 namespace Cli
 
-/-- How a check ended. A pass counts only if the files were the same before and after it. -/
+/-- How a check ended. A pass counts only if the files stood still from before it until after it. -/
 structure Ended where
   code : Nat
   seconds : Nat
@@ -43,7 +44,7 @@ inductive Verdict where
 
 /-- One run, as its folder on disk has it. -/
 structure Folder where
-  /-- The files that it is about, as `treeOf` names them. -/
+  /-- The files that it is about, as `lookAt` names them. -/
   tree : String
   /-- What the caller asked for. -/
   asked : List String
@@ -66,8 +67,8 @@ def Folder.next (f : Folder) (now : String) : Next :=
   | none => .nothing
   | some c => if now == f.tree then .run c else .stop
 
-/-- How a command ended, with the files after it. -/
-def Folder.ended (f : Folder) (code seconds : Nat) (after : String) : Ended := ⟨code, seconds, after == f.tree⟩
+/-- How a command ended, with a look at the files before it and one after it. -/
+def Folder.ended (f : Folder) (code seconds : Nat) (before after : Look) : Ended := ⟨code, seconds, before.name == f.tree && before.held after⟩
 
 /-- The file of passes, after a command ended like this. -/
 def Folder.pass (f : Folder) (passes command : String) (e : Ended) : String :=

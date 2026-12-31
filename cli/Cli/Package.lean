@@ -21,6 +21,8 @@ structure Target where
   /-- `A` is one module, `A.+` all below it, and `A.*` both. -/
   globs : List String
   needs : List String
+  /-- Whether a build of it makes more than its modules: a program is linked, and a library can have facets of its own. -/
+  makes : Bool := false
   deriving Inhabited
 
 structure Package where
@@ -40,6 +42,8 @@ structure Package where
   defaults : List String := []
   testDriver : Option String := none
   lintDriver : Option String := none
+  /-- Whether `lake lint` also starts the linter of Lean, on the default targets. -/
+  builtinLint : Bool := false
   /-- Why the package could not be read. -/
   bad : Option String := none
   deriving Inhabited
@@ -59,7 +63,7 @@ def Package.ofToml (dir : String) (t : Table) : Except String Package := do
     let roots ← if lib then (·.getD [name]) <$> strictTexts? x `roots else (fun r => [r.getD name]) <$> strictText? x `root
     let globs ← if lib then strictTexts? x `globs else pure none
     let own ← lists x linked
-    return { name, src := join src ((← strictText? x `srcDir).getD ""), needs := (← lists x [`needs, `extraDepTargets]) ++ (if lib then [] else links ++ own), globs := (globs.getD roots).map plain }
+    return { name, makes := !lib || x.contains `defaultFacets || x.contains `precompileModules, src := join src ((← strictText? x `srcDir).getD ""), needs := (← lists x [`needs, `extraDepTargets]) ++ (if lib then [] else links ++ own), globs := (globs.getD roots).map plain }
   let input (dirs : Bool) (x : Table) : Except String (String × String) := do
     let path := join dir ((← strictText? x `path).getD "")
     return ((← strictText? x `name).getD "", if dirs then path ++ "/" else path)
@@ -70,7 +74,8 @@ def Package.ofToml (dir : String) (t : Table) : Except String Package := do
            inputs := (← (← strictTables t `input_file).mapM (input false)) ++ (← (← strictTables t `input_dir).mapM (input true))
            extra := ← lists t [`extraDepTargets]
            defaults := (← strictTexts? t `defaultTargets).getD []
-           testDriver := ← strictText? t `testDriver, lintDriver := ← strictText? t `lintDriver }
+           testDriver := ← strictText? t `testDriver, lintDriver := ← strictText? t `lintDriver
+           builtinLint := ← strictFlag t `builtinLint false }
 
 /-- Every package of the repository. A package that could not be read is kept, with the reason. -/
 def readPackages (root : String) (files : List String) : IO (List Package) := do

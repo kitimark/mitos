@@ -31,6 +31,8 @@ structure Need where
   own : Bool
   /-- The affected files that it starts to build from. It compiles what they import too. -/
   roots : List State
+  /-- What it makes besides modules, such as a program that it links. -/
+  makes : List String
 
 structure Reply where
   complete : Bool
@@ -85,6 +87,7 @@ def reply (f : Facts) (passed : List String) (u : Uses := {}) : Option Reply := 
       using_ := first.filter using_, unsure := first.filter unsure
       direct := unique ((into.filter (·.1.point == "changed")).map (·.1.name))
       own := into.any fun (s, l, _) => s.point == "changed" && l.rel == "builds"
+      makes := (f.makes.filter (·.1 == run)).flatMap (·.2)
       roots := unique ((into.filter (·.2.1.rel == "builds")).map (·.1)) }
   let files := ofKind "file"
   let others := files.filter (!changed.contains ·)

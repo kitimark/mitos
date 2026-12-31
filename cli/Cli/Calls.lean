@@ -33,10 +33,13 @@ private def lakeOptions (dir : String) : List String → String × List String �
       | [] => (dir, [], [])
     else if w.startsWith "--dir=" || w.startsWith "-d=" then lakeOptions (folder dir ("=".intercalate ((w.splitOn "=").drop 1))) ws
     else if w == "-K" then one w
-    else if ["-f", "-o", "--file", "--packages", "--fail-level", "--log-level", "--package"].contains w then one (w ++ "=")
+    else if valued.contains w then one (w ++ "=")
     else if w.startsWith "-" && w != "--" then let (d, os, more) := lakeOptions dir ws; (d, w :: os, more)
     else (dir, [], w :: ws)
   | [] => (dir, [], [])
+
+/-- What comes after these words is for the program and not for Lake. -/
+private def isExe (verb : String) : Bool := ["exe", "exec", "env"].contains (unquote verb)
 
 /-- One command of Lake, from the words after `lake`. -/
 private partial def callOf (at_ : String) (env words : List String) : Option (Command × Option String) := do
@@ -46,19 +49,19 @@ private partial def callOf (at_ : String) (env words : List String) : Option (Co
     let (d, os, more) := lakeOptions dir ws
     match more with
     | [] => (d, os, [])
-    | w :: ws => if w == "--" || unquote verb == "exe" then (d, os, w :: ws) else let (d, os', own) := all d ws; (d, os ++ w :: os', own)
+    | w :: ws => if w == "--" || isExe verb then (d, os, w :: ws) else let (d, os', own) := all d ws; (d, os ++ w :: os', own)
   let (dir, more, own) := all dir rest
   let write (d : String) (ws : List String) := " ".intercalate (env ++ "lake" :: (if d == "" then [] else ["--dir", d]) ++ options ++ verb :: more ++ ws)
   -- The name of a folder can have more words, as in `${{ matrix.dir }}`.
   let command ← (commandsOf (write "" own)).head?
   -- What a program gets can be a path from the folder that it runs in.
-  let args := own.any (· != "--") && !(unquote verb == "exe" && own.length == 1)
+  let args := own.any (· != "--") && !(isExe verb && own.length == 1)
   let text := if at_ != "" && args then
       let (from_, _, _) := all (lakeOptions "" words).1 rest
       s!"cd {at_} && {write from_ own}"
     else write dir own
   -- Without one of its arguments a program can do something else, such as write files that it should only check.
-  let unknown := ciOnly (" ".intercalate (at_ :: dir :: env ++ own)) || unquote verb == "exe" && ciOnly text
+  let unknown := ciOnly (" ".intercalate (at_ :: dir :: env ++ own)) || isExe verb && ciOnly text
   return ({ command with dir }, if unknown then none else some text)
 
 /-- What a line runs of Lake, and the folder that it ends in. `vars` are variables that hold a program of Lake. -/
@@ -92,10 +95,11 @@ private def said (dir line : String) : List (String × Option String) := (callsI
 #guard said "${{ m.dir }}" "lake build && cd $GITHUB_WORKSPACE/b && lake build" == [("lake --dir ${{ m.dir }} build", none), ("lake --dir b build", some "lake --dir b build")]
 #guard said "" "bash -c \"lake exe t \\\"x y\\\"\"" == [("lake exe t", some "lake exe t \"x y\"")]
 #guard said "" "bash -c \"lake exe t 'x y'\" # lake test" == [("lake exe t", some "lake exe t 'x y'")]
-#guard said "" "lake exe t $MODE; lake build --wfail \"${x[@]}\"" == [("lake exe t", none), ("lake build", some "lake build --wfail \"${x[@]}\"")]
+#guard said "" "lake exe t $MODE; lake build --wfail \"${x[@]}\"" == [("lake exe t", none), ("lake build ${x[@]}", some "lake build --wfail \"${x[@]}\"")]
 #guard said "" "lake test -- --out $X; M=$X lake test; echo \"$(lake test) or lake test --x\"" ==
   [("lake test", none), ("lake test", none), ("lake test", none), ("lake test", some "lake test")]
 #guard said "" "\"$PWD/b/.lake/build/bin/t\" --check < c" == [("lake --dir b exe t", some "lake --dir b exe t --check < c")]
+#guard said "" "lake exec m --x; cd a && lake env lean -q B.lean" == [("lake exe m", some "lake exec m --x"), ("lake --dir a env lean B.lean", some "cd a && lake env lean -q B.lean")]
 #guard said "" "t=$(pwd)/.lake/build/bin/t" == [("lake exe t", none)]
 
 /-- Variables that a script sets to a program of Lake, with the program. -/
@@ -108,11 +112,11 @@ private def programs (text : String) : List (String × String) :=
 from a folder in more ways than that. -/
 def callsOfText (file : String) (step : Bool) (first : Nat) (dir text : String) : List Call := Id.run do
   let vars := programs text
-  let mut at_ := dir
+  let mut at_ := [dir]
   let mut out := #[]
   for (n, l) in scriptLines text do
-    let (cs, next) := callsIn at_ l vars
-    if step then at_ := next
+    let (cs, next) := callsIn (at_.headD dir) l vars
+    if step then at_ := after at_ l next
     out := out ++ (cs.map fun (command, text) => { command, file, line := first + n - 1, text : Call }).toArray
   return out.toList
 

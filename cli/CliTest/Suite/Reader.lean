@@ -80,6 +80,28 @@ private def notInTheTree (c : Context) : CheckM Unit := do
   IO.FS.writeFile (work / "go.work") "go 1.24\nuse (\n\t./app\n\t./one\n)\n"
   sees p "a folder of a go.work above" (beside.write "lib.go" two)
 
+/-- What was kept lost a line, or a part of one. The answer is the same, since the file is read again. -/
+private def damaged (c : Context) : CheckM Unit := do
+  let p ← c.project "damaged" [("go.mod", "module x\ngo 1.24\n"), ("a.go", "package x\n\nfunc A() { B() }\n\nfunc B() {}\n\nfunc C() { B() }\n")]
+  let ask := p.run ["uses", "x.B", "--use", "grpc"]
+  let good ← ask
+  good.code? 0; good.says ["x.A", "x.C"]
+  let some file := (← (p.dir / ".git/mitos-read").readDir).find? (·.fileName.startsWith "go-") | throw (.userError "nothing was kept")
+  let kept ← IO.FS.readBinFile file.path
+  let damage (name : String) (bytes : ByteArray) : CheckM Unit := group name do
+    IO.FS.writeBinFile file.path bytes
+    let r ← ask
+    expectEq "the answer" (r.code, r.out) (good.code, good.out)
+    expect "it is whole again" ((← IO.FS.readBinFile file.path) == kept)
+  damage "an empty file" .empty
+  damage "a file that was cut" (kept.extract 0 (kept.size / 2))
+  damage "one changed byte" (kept.set! (kept.size / 2) (kept.get! (kept.size / 2) ^^^ 1))
+  -- The last link goes, with the end of its line.
+  let some text := String.fromUTF8? (kept.extract 16 kept.size) | throw (.userError "it is no text")
+  let less := (text.splitOn "\n").filter fun l => !(CliTest.has l "\"from\":\"x.C\"")
+  expect "a line goes" (less.length < (text.splitOn "\n").length)
+  damage "a missing line" (kept.extract 0 16 ++ ("\n".intercalate less).toUTF8)
+
 /-- The reader reads a file that then goes back to what it was. What it printed is not kept for that. -/
 private def editedWhileItReads (c : Context) : CheckM Unit := do
   let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}\n"
@@ -182,5 +204,6 @@ def reader : Suite where
     samePlace c
     notInTheTree c
     editedWhileItReads c
+    damaged c
 
 end CliTest.Suite

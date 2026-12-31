@@ -68,7 +68,7 @@ partial def pieces (dir line : String) (sure : Bool := true) : List Piece × Str
       cs := rest
     else if ends && !c.isWhitespace then
       out := out.push (⟨dir, words.toList, sure⟩ : Piece)
-      let ws := words.toList.dropWhile (· != "cd")
+      let ws := words.toList.dropWhile fun w => w != "cd" && w != "pushd"
       if let [_, d] := ws then dir := folder dir d
       if c == '(' then up := dir :: up
       if c == ')' then dir := up.headD dir; up := up.drop 1
@@ -87,8 +87,18 @@ partial def pieces (dir line : String) (sure : Bool := true) : List Piece × Str
       cs := rest
   if word != "" && !drop then words := words.push word
   out := out.push ⟨dir, words.toList, sure⟩
-  if let [_, d] := words.toList.dropWhile (· != "cd") then dir := folder dir d
+  if let [_, d] := words.toList.dropWhile (fun w => w != "cd" && w != "pushd") then dir := folder dir d
   -- A command can stand in quotes, as in `bash -c "lake build"`.
   return ((out.toList ++ inner.toList.flatMap fun (i, runs) => (pieces dir i runs).1).filter (!·.words.isEmpty), dir)
+
+/-- The folders after a line that ends in `next`. The first is where the next line runs, and `popd` goes back to the one behind it. -/
+def after (dirs : List String) (line next : String) : List String :=
+  let has (w : String) := (((line.replace ";" " ").replace "&" " ").splitOn " ").contains w
+  match has "pushd", has "popd", dirs with
+  | true, false, _ => next :: dirs
+  | false, true, _ :: d :: ds => d :: ds
+  | true, true, _ => dirs
+  | _, _, _ :: ds => next :: ds
+  | _, _, [] => [next]
 
 end Cli

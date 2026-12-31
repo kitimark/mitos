@@ -13,6 +13,7 @@ All of it is in a folder under `.git`:
 - `job`: the tree of the files, the folder that they are in, what was asked, and the commands that are to run
 - `<n>.start` and `<n>.end`: when command `n` started, and how it ended
 - `<n>.log`: all that it printed
+- `<n>.wrote`: the files that somebody wrote while it ran
 - `pid`: the process that runs it, or waits for its turn
 - `stopped`: the files changed, so the rest was not run
 - `told`: somebody has read the result
