@@ -1,0 +1,30 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func add(m *http.ServeMux, path string, n int) {
+	m.HandleFunc(path, target)
+	if n > 0 {
+		add(m, path+"/a", n-1)
+	}
+}
+
+func main() {
+	m := http.NewServeMux()
+	add(m, "/a", 1)
+	ask(m, "GET", "/a")
+}
+== case
+form: a function that registers a route and calls itself with a longer path
+true: yes
+start: * /a

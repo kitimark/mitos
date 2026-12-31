@@ -85,6 +85,9 @@ def readers : List Reader := [
       ("registrations.go", include_str ".." / "readers" / "go" / "registrations.go"),
       ("repair.go", include_str ".." / "readers" / "go" / "repair.go"),
       ("repository.go", include_str ".." / "readers" / "go" / "repository.go"),
+      ("routepath.go", include_str ".." / "readers" / "go" / "routepath.go"),
+      ("routers.go", include_str ".." / "readers" / "go" / "routers.go"),
+      ("routes.go", include_str ".." / "readers" / "go" / "routes.go"),
       ("rules.go", include_str ".." / "readers" / "go" / "rules.go"),
       ("sites.go", include_str ".." / "readers" / "go" / "sites.go"),
       ("statements.go", include_str ".." / "readers" / "go" / "statements.go"),
@@ -97,6 +100,7 @@ def readers : List Reader := [
       ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
       ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
+      ("whence.go", include_str ".." / "readers" / "go" / "whence.go"),
       ("workspace.go", include_str ".." / "readers" / "go" / "workspace.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]

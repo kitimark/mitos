@@ -133,7 +133,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
 | `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method. For HTTP the function that knows the address, above | – |
-| `serves` | code | operation | the method that a server registers for it | the function that `router.service` or `router.rpc` gets for it | – |
+| `serves` | code | operation | the method that a server registers for it, and the function that a router of HTTP has for a path | the function that `router.service` or `router.rpc` gets for it | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
 | `proves` | – | – | – | – | a proof that needs `two`, also if only a tactic took it |
@@ -227,7 +227,7 @@ Print one for each place where a link can be that you did not print. These are t
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say
 it. Today these are:
 
-- **Go:** when a library calls what it was given, such as a handler. A library that hands a value on to another one, which looks for an
+- **Go:** when a library calls what it was given, such as a handler. A router of HTTP that is not `http.ServeMux`, and a handler that reads the path of a request by itself or changes it for the next one. A library that hands a value on to another one, which looks for an
   interface of its own. What the library of protobuf does with a message. A value of type `any`
   that comes out of a library, or through a call of a function that is a value. Code for another system. Tests are read only for a question about direct uses.
 - **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
