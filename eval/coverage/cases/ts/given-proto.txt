@@ -6,4 +6,5 @@ main()
 == case
 form: { __proto__: x }
 true: yes
+cause: ts-type-without-name
 note: checker.ts checkObjectLiteral. Only main has the value, and start only its type

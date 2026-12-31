@@ -11,4 +11,5 @@ func main() { start() }
 == case
 form: a method behind an interface whose type is never put into one
 true: no
+cause: go-interface-all-types
 note: the linker drops T.M: no R_USEIFACE for T

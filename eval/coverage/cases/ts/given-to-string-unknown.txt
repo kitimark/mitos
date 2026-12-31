@@ -7,4 +7,5 @@ main()
 == case
 form: a text of an unknown
 true: yes
+cause: ts-to-text
 note: checker.ts checkTemplateExpression. Only main has the value, and start only its type

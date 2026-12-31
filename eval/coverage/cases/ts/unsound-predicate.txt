@@ -9,4 +9,5 @@ start()
 == case
 form: a type predicate that is wrong
 true: yes
+cause: ts-wrong-type
 note: TypePredicate, nobody checks the body

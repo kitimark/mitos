@@ -10,4 +10,5 @@ start()
 == case
 form: a call changes what was narrowed
 true: yes
+cause: ts-wrong-type
 note: binder.ts flow nodes: a call does not end a narrowing of a property

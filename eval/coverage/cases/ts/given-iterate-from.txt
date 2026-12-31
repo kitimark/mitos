@@ -7,4 +7,5 @@ main()
 == case
 form: Array.from of an Iterable
 true: yes
+cause: ts-library-calls
 note: lib.es2015.iterable.d.ts. Only main has the value, and start only its type

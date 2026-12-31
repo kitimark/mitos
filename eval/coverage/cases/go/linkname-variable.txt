@@ -15,3 +15,4 @@ func Set(x func()) { f = x }
 == case
 form: go:linkname of a variable of another package that has a function
 true: yes
+cause: go-outside

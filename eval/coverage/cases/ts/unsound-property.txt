@@ -10,4 +10,5 @@ start()
 == case
 form: a property is written through a wider type
 true: yes
+cause: ts-wrong-type
 note: checker.ts:propertiesRelatedTo, a property that can be set is compared one way

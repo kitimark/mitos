@@ -11,4 +11,5 @@ export {}
 == case
 form: declare says another type
 true: yes
+cause: ts-wrong-type
 note: DeclareKeyword

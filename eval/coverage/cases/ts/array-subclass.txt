@@ -7,3 +7,4 @@ start()
 == case
 form: a method of a list that a class replaces
 true: yes
+cause: ts-library-calls

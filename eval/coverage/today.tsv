@@ -42,6 +42,7 @@ go/array-pointer-range	reached	reached
 go/asks-big-word-writer	reached	reached
 go/asks-bufio-reader-from	reached	reached
 go/asks-draw-rgba64	reached	reached
+go/asks-hmac-cloner	reached	reached
 go/asks-http-flush-error	missed	missed
 go/asks-http-read-deadline	missed	missed
 go/asks-httputil-close	reached	reached
@@ -103,7 +104,11 @@ go/generic-dictionary	reached	reached
 go/generic-fmt	missed	missed
 go/generic-library-interface	missed	missed
 go/generic-method	reached	reached
+go/generic-method-1-27	reached	reached
+go/generic-method-expression	reached	reached
+go/generic-method-function	reached	reached
 go/generic-method-of-parameter	reached	reached
+go/generic-method-value	reached	reached
 go/generic-pointer-constraint	reached	reached
 go/generic-to-any	reached	reached
 go/global-library-variable	missed	missed
@@ -130,6 +135,7 @@ go/json-marshal	reached	reached
 go/json-pointer-field	reached	reached
 go/json-unmarshal	reached	reached
 go/json-unmarshal-list	missed	missed
+go/json-v2	reached	reached
 go/library-callback	reached	reached
 go/linkname	missed	missed
 go/linkname-push	missed	missed
@@ -155,6 +161,7 @@ go/name-generic-other-instance	too-wide	too-wide
 go/named-result	reached	reached
 go/named-result-defer	reached	reached
 go/net-rpc	missed	missed
+go/new-function	reached	reached
 go/not-called-apart	too-wide	too-wide
 go/once	reached	reached
 go/once-func	reached	reached
@@ -306,6 +313,7 @@ ts/closure-returned	reached	reached
 ts/computed-key	reached	reached
 ts/constructor	reached	reached
 ts/constructor-inherited	reached	reached
+ts/decorator-initializer	missed	missed
 ts/direct	reached	reached
 ts/dynamic-import	reached	reached
 ts/emitter-own	open	open
@@ -326,6 +334,7 @@ ts/getter-spread	reached	reached
 ts/getter-values	reached	reached
 ts/given-abstract	reached	reached
 ts/given-arguments	reached	reached
+ts/given-auto-accessor	missed	missed
 ts/given-await	missed	missed
 ts/given-await-generic	open	open
 ts/given-await-return	missed	missed
@@ -363,6 +372,7 @@ ts/given-mixin	missed	missed
 ts/given-object-create	missed	missed
 ts/given-optional	missed	missed
 ts/given-overloads	reached	reached
+ts/given-parameter-property	missed	missed
 ts/given-pick	reached	reached
 ts/given-proto	missed	missed
 ts/given-prototype	reached	reached
@@ -404,6 +414,7 @@ ts/iterate-object-assign	missed	missed
 ts/iterate-parameter	reached	reached
 ts/iterate-return	reached	reached
 ts/iterate-throw	reached	reached
+ts/jsx-factory	missed	missed
 ts/library-gets-class	missed	missed
 ts/list-push	missed	missed
 ts/list-set	missed	missed
@@ -456,6 +467,7 @@ ts/unsound-optional	reached	reached
 ts/unsound-overload	missed	missed
 ts/unsound-predicate	missed	missed
 ts/unsound-property	missed	missed
+ts/using-for-of	missed	missed
 ts/value-arguments	reached	reached
 ts/value-async-return	reached	reached
 ts/value-await	reached	reached

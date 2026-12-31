@@ -16,3 +16,4 @@ export class P { go(): void; f(): void }
 == case
 form: a library calls a method of what it is given
 true: yes
+cause: ts-library-calls

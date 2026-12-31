@@ -6,4 +6,5 @@ main()
 == case
 form: a tuple in a pattern
 true: yes
+cause: ts-stored
 note: ArrayBindingPattern. Only main has the value, and start only its type

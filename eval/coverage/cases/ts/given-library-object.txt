@@ -6,4 +6,5 @@ main()
 == case
 form: a library calls a member of an object
 true: yes
+cause: ts-library-calls
 note: lib.dom.d.ts UnderlyingDefaultSource. Only main has the value, and start only its type

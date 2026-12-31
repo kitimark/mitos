@@ -10,4 +10,5 @@ start()
 == case
 form: a list of dogs gets a cat
 true: yes
+cause: ts-wrong-type
 note: checker.ts:getVariances, Array<T> is covariant

@@ -10,4 +10,5 @@ simproc go (f _) := fun e => return .done { expr := target e }
 form: a function that a simproc runs
 true: yes
 truth: hand
+cause: lean-simp-no-trace
 note: without target the simproc does not compile, and without the simproc the proof fails

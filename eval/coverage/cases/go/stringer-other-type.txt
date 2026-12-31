@@ -25,4 +25,4 @@ func main() { start() }
 == case
 form: fmt.Stringer, and only another type gets there
 true: no
-issue: #1939
+cause: go-interface-all-types

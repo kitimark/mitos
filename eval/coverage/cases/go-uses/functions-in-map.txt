@@ -13,4 +13,5 @@ func main() {
 form: two functions in one map: the other one needs the same signature
 true: yes
 truth: hand
+cause: go-same-signature
 note: with one more parameter in target alone, main does not compile until start has it too

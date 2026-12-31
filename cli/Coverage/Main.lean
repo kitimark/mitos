@@ -24,6 +24,9 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
   mitos-coverage list [--gaps]
       What is stored, without running anything. --gaps shows only what mitos cannot do.
 
+  mitos-coverage gaps
+      The same in numbers, as Markdown: how much is right for each language and question, and the gaps in groups by their cause.
+
 All take --cases <folder> for another folder than eval/coverage/ of this checkout.
 `run` and `project` exit 1 if a result got worse, if a case is bad, if something is stored that nobody asks any more, or on an error.
 --save does not write an `error` that is not stored already, since a program that does not work would replace each result."
@@ -152,7 +155,7 @@ private def list (f : Folder) (gaps : Bool) : IO UInt32 := do
     let got := before.rows.lookup name
     unless gaps && got.any fun r => r.to.right && r.back.right do
       let word (way : Results → Result) := (got.map fun r => (way r).word).getD "not run"
-      IO.println s!"{pad 34 name} {pad 9 (word (·.to))} {pad 9 (word (·.back))} {c.form}{(c.issue.map (s!" ({·})")).getD ""}"
+      IO.println s!"{pad 34 name} {pad 9 (word (·.to))} {pad 9 (word (·.back))} {c.form}{((c.cause <|> c.issue).map (s!" ({·})")).getD ""}"
   for name in ← f.projects do
     let p ← f.project name
     let before ← (f.projectResults name).load
@@ -177,6 +180,7 @@ public def main (args : List String) : IO UInt32 := do
     | "run" :: as => let o ← IO.ofExcept (options {} as); run (← folder o) o
     | "project" :: as => let o ← IO.ofExcept (options {} as); project (← folder o) o
     | "list" :: as => let o ← IO.ofExcept (options {} as); list (← folder o) o.gaps
+    | "gaps" :: as => IO.print (← (← folder (← IO.ofExcept (options {} as))).gaps); return 0
     | ["--help"] | ["help"] | [] => IO.println usage; return 0
     | _ => IO.eprintln usage; return 1
   catch e => IO.eprintln s!"mitos-coverage: {e}"; return 1

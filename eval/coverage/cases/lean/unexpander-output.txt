@@ -14,4 +14,5 @@ form: an unexpander, which changes what #check prints
 true: yes
 truth: hand
 start: A.lean
+cause: lean-elaborator
 note: without target the message is another one, and #guard_msgs fails

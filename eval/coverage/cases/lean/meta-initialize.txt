@@ -10,4 +10,5 @@ elab "count_up" : term => do return Lean.mkNatLit ((← store.get) + 1)
 form: an elaborator that reads what an `initialize` put there
 true: yes
 truth: hand
+cause: lean-elaborator
 note: start is 42 because of target. With another target it is another number

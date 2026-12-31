@@ -7,4 +7,5 @@ main()
 == case
 form: a getter behind a plain property
 true: yes
+cause: ts-accessor
 note: PropertySignature: a property with a plain type can be an accessor. Only main has the value, and start only its type

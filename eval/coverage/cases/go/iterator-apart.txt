@@ -27,4 +27,4 @@ func main() { start() }
 == case
 form: two loops over one iterator that is given back
 true: no
-issue: #1942
+cause: go-callers-mixed

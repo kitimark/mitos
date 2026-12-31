@@ -21,3 +21,4 @@ func main() {
 form: a method of a generic type, and an interface with the same name and another signature
 true: no
 target: G.target
+cause: go-generic-by-name

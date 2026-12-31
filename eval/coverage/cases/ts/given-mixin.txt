@@ -7,4 +7,5 @@ main()
 == case
 form: a class that a function makes
 true: yes
+cause: ts-type-without-name
 note: ClassExpression. Only main has the value, and start only its type

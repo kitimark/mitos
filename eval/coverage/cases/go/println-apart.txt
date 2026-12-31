@@ -8,4 +8,5 @@ func main() { start() }
 == case
 form: println calls no method
 true: no
+cause: go-named-not-called
 note: walk/builtin.go turns it into printiface, which prints two addresses

@@ -7,4 +7,5 @@ start()
 == case
 form: an async function returns something with then
 true: yes
+cause: ts-await
 note: checker.ts:39218, getAwaitedType of what an async function returns

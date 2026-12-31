@@ -13,3 +13,4 @@ func init() { hook = target }
 == case
 form: a build tag that the program is built with
 true: yes
+cause: go-files-left-out

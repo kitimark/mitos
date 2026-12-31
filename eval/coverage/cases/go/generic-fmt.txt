@@ -10,3 +10,4 @@ func main() { start() }
 == case
 form: a generic function gives its value to fmt
 true: yes
+cause: go-generic-to-library

@@ -8,4 +8,5 @@ main()
 == case
 form: a mapped type with another value
 true: yes
+cause: ts-type-without-name
 note: MappedType. Only main has the value, and start only its type

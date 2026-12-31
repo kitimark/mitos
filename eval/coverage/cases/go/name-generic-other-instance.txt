@@ -21,3 +21,4 @@ func main() { start() }
 == case
 form: a generic interface for another type argument
 true: no
+cause: go-generic-by-name

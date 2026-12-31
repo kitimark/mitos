@@ -6,4 +6,5 @@ start()
 == case
 form: map of a subclass asks Symbol.species
 true: yes
+cause: ts-symbol
 note: lib.es2015.symbol.wellknown.d.ts:species

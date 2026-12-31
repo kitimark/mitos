@@ -2,6 +2,7 @@ module
 
 public import Cli.Toml
 public import Coverage.Run
+public import Coverage.Gaps
 
 public section
 
@@ -116,6 +117,48 @@ def Folder.project (f : Folder) (name : String) : IO Project := do
   IO.ofExcept ((projectOf name t).mapError fun e => s!"{file}: {e}")
 
 def Folder.projectResults (f : Folder) (name : String) : StoredFile Result := ⟨f.path / "projects" / s!"{name}.tsv", projectFormat⟩
+
+/-- `causes.tsv`. -/
+def Folder.causes (f : Folder) : IO (List Cause) := do
+  let file := f.path / "causes.tsv"
+  if !(← file.pathExists) then return []
+  match causesOf (← IO.FS.readFile file) with
+  | .ok cs => return cs
+  | .error e => throw (.userError s!"{file}: {e}")
+
+/-- What `mitos` cannot do, from the stored results alone. A case without a result, or with a cause that nobody wrote down, is an error. -/
+def Folder.gaps (f : Folder) : IO String := do
+  let stored ← f.today.load
+  let causes ← f.causes
+  let cases ← (← f.names []).mapM fun name => do
+    let c ← match ← f.load name with | .ok c => pure c | .error e => throw (.userError s!"{name}: {e}")
+    let some r := stored.rows.lookup name | throw (.userError s!"{name} has no stored result. Run all cases with --save first")
+    if let some id := c.cause then unless causes.any (·.id == id) do throw (.userError s!"{name}: causes.tsv has no cause {id}")
+    return (c, r)
+  let table (first : List String) (rows : List (List String × List Result)) : String := "\n".intercalate (
+    [cells (first ++ resultColumns), cells (first.map (fun _ => "---") ++ resultColumns.map fun _ => "---:")] ++ rows.map fun (names, rs) => cells (names ++ resultCells rs))
+  let byLanguage := languages.flatMap fun l =>
+    let rs := (cases.filter (·.1.name.startsWith (l.name ++ "/"))).map (·.2)
+    if rs.isEmpty then [] else [([l.name, l.questions.1], rs.map (·.to)), ([l.name, l.questions.2], rs.map (·.back))]
+  let gaps := cases.filterMap fun (c, r) => if r.worst.right then none else some ⟨c.name, r.worst, c.cause <|> c.issue⟩
+  let mut out := s!"# What mitos cannot do ({stored.version})\n\nAll numbers come from the stored results.\n\n## Forms of code\n\n" ++
+    table ["Language", "Question"] (byLanguage ++ [(["**all**", ""], byLanguage.flatMap (·.2))]) ++ s!"\n\n## Why\n\n{causesText causes gaps}\n"
+  let mut rows := []
+  for name in ← f.projects do
+    let p ← f.project name
+    let stored ← (f.projectResults name).load
+    let of (what : String) (pick : Question → List String) : IO (List String × List Result) := do
+      let asked := p.questions.flatMap fun q => (pick q).map fun n => s!"{q.ask}\t{n}"
+      return ([name, what], ← asked.mapM fun a => match stored.rows.lookup a with
+        | some r => pure r
+        | none => throw (.userError s!"{name}: {a.replace "\t" ": "} has no stored result"))
+    rows := rows ++ [← of "names that are there" (·.has), ← of "names that are not there" (·.lacks), ← of "whole answers" fun _ => [whole]]
+  unless rows.isEmpty do
+    let sum (what : String) := (["**all**", what], (rows.filter (·.1.getLast? == some what)).flatMap (·.2))
+    out := out ++ s!"\n## Projects of somebody else\n\nA name that is there is right if it is listed. One that is not there is right if it is not listed and the answer is complete, and
+too wide if it is listed. A whole answer is right if it is `COMPLETE`.\n\n" ++
+      table ["Project", "What"] (rows ++ ["names that are there", "names that are not there", "whole answers"].map sum) ++ "\n"
+  return out
 
 /-- Ask all questions in a clone of `checkout`, or of the repository itself at this one commit. Neither is changed. `each` gets the results of a
 question, and what `mitos` printed if it gave no answer. -/

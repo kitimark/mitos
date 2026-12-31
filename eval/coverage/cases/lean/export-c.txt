@@ -9,4 +9,5 @@ lean_object *a_start(lean_object *n) { return a_target(n); }
 form: C code that calls an exported function
 true: yes
 truth: hand
+cause: lean-compiled
 note: a program that links a.c and prints start 1 runs target and prints 2

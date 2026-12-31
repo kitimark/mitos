@@ -6,4 +6,5 @@ main()
 == case
 form: a promise that was rejected with a function
 true: yes
+cause: ts-stored
 note: CatchClause, lib.es5.d.ts Promise.catch. Only main has the value, and start only its type

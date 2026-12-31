@@ -17,4 +17,5 @@ initialize registerDerivingHandler ``C fun ns => do
 form: a deriving handler of the project
 true: yes
 truth: hand
+cause: lean-elaborator
 note: without target the file does not compile. The number in the instance comes from it while Lean makes the code

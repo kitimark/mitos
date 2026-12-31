@@ -7,4 +7,5 @@ main()
 == case
 form: a text calls Symbol.replace of an any
 true: yes
+cause: ts-symbol
 note: lib.es2015.symbol.wellknown.d.ts:replace. Only main has the value, and start only its type

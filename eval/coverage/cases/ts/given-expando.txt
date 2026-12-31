@@ -8,4 +8,5 @@ main()
 == case
 form: a member that was added to a function
 true: yes
+cause: ts-stored
 note: binder.ts bindSpecialPropertyAssignment. Only main has the value, and start only its type

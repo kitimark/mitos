@@ -6,4 +6,5 @@ await start()
 == case
 form: for await waits for each element
 true: yes
+cause: ts-await
 note: checker.ts:45995, getAwaitedType of the element of a sync iterable

@@ -7,4 +7,5 @@ main()
 == case
 form: a setter behind a plain property
 true: yes
+cause: ts-accessor
 note: checker.ts:24310 propertyRelatedTo does not ask for accessors. Only main has the value, and start only its type

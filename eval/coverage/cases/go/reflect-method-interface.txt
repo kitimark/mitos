@@ -9,3 +9,4 @@ func main() { start() }
 == case
 form: reflect takes a method as an interface, and code calls it
 true: yes
+cause: go-reflect

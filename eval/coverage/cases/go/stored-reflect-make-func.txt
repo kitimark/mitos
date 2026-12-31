@@ -17,3 +17,4 @@ func main() { setup(); start() }
 == case
 form: a function made by reflect.MakeFunc
 true: yes
+cause: go-reflect

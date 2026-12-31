@@ -8,3 +8,4 @@ start()
 == case
 form: a pair of accessors, and only the other one is run
 true: no
+cause: ts-members-mixed

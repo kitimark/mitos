@@ -21,4 +21,5 @@ note_it target
 form: a name that a command of the project keeps in an extension, and an elaborator runs
 true: yes
 truth: hand
+cause: lean-elaborator
 note: start is the number 7 because of target, and 8 if target is 8. The compiled start names nobody

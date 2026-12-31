@@ -8,4 +8,5 @@ start()
 == case
 form: x as unknown as Dog
 true: yes
+cause: ts-wrong-type
 note: checker.ts:checkAssertion, comparable

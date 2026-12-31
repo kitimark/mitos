@@ -13,3 +13,4 @@ func main() { start() }
 == case
 form: if false
 true: no
+cause: go-constant-branch

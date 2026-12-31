@@ -7,3 +7,4 @@ func main() { start() }
 == case
 form: a function that is only compared with nil
 true: no
+cause: go-named-not-called

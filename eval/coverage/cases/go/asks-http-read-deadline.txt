@@ -12,3 +12,4 @@ func main() { start() }
 == case
 form: http.ResponseController asks for SetReadDeadline, an interface without a name
 true: yes
+cause: go-library-asks

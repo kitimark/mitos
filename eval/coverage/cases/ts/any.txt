@@ -9,4 +9,4 @@ start()
 == case
 form: a function through any
 true: yes
-issue: #1944
+cause: ts-through-any

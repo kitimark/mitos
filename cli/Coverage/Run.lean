@@ -180,8 +180,8 @@ def needTools (mitos : String) (languages : List String) : IO Unit := do
   let has (l : String) := languages.any (baseOf · == l)
   if has "go" then discard <| Cli.sh "go" #["version"]
   if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
-  if languages.contains "ts-uses" then discard <| Cli.sh "npm" #["--version"]
   if has "ts" then
+    discard <| Cli.sh "npm" #["--version"]
     let v := (← Cli.sh "node" #["--version"]).trimAscii.copy
     let ns := ((v.drop 1).copy.splitOn ".").map fun n => n.toNat?.getD 0
     unless ([22, 18] : List Nat) ≤ ns do throw (.userError s!"this needs Node 22.18 or later, which runs TypeScript, and `node` is {v}")

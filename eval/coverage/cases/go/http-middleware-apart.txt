@@ -11,3 +11,4 @@ func target() { println("HIT") }
 == case
 form: two chains of http middleware, and the other one gets there
 true: no
+cause: go-callers-mixed

@@ -7,3 +7,4 @@ start()
 == case
 form: a method through a type parameter
 true: yes
+cause: ts-type-without-name

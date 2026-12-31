@@ -10,3 +10,4 @@ func main() { start() }
 == case
 form: a loop over a function puts what it gets into any
 true: yes
+cause: go-range-func

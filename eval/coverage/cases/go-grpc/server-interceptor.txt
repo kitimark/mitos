@@ -35,3 +35,4 @@ func main() {
 == case
 form: an interceptor of the server gets there, and not the handler
 true: yes
+cause: grpc-interceptors

@@ -9,4 +9,5 @@ main()
 == case
 form: a member with a symbol as its key
 true: yes
+cause: ts-computed-member
 note: ComputedPropertyName with a unique symbol. Only main has the value, and start only its type

@@ -8,4 +8,5 @@ initialize target
 form: `initialize` of an imported file runs before main
 true: yes
 truth: hand
+cause: lean-compiled
 note: a program whose main is start prints ran before main
