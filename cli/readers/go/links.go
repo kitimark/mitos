@@ -85,6 +85,11 @@ func (v *values) links() {
 		seen[s] = true
 		todo = append(todo, s)
 	}
+	for _, l := range v.routed {
+		if v.r.keep(l) {
+			parts = append(parts, v.r.lits[l].name)
+		}
+	}
 	runs := map[string][]use{}
 	for _, u := range v.uses {
 		if u.s.byLibrary && types.IsInterface(receiverType(u.s.fn)) && !v.r.led[u.s.fn] && v.lost == nil {
