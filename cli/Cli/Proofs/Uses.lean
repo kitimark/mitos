@@ -180,6 +180,33 @@ theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Op
     Shown w homes start back scope d s t l :=
   (w.direct_or h hg hp hf ht hr hl hT hn).resolve_right (by simp [List.isEmpty_iff.1 hc])
 
+/-- **An answer that says "none", or "none, unless …", lacks no use that writes the name.** `Written` is for a person to choose: the links whose place has the name in its text.
+`hw` is what the reader is trusted for here: a hole with a sentence hides no such link. So all other forms, such as `x[key]()`, have to be under a hole that opens or that
+says so. That is tested on code and not proved, since nothing here knows a language. The things that count as one have to be joined by links that are found or `Written` too. -/
+theorem Wired.direct_written {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
+    (h : w.directOf homes texts start back signature scope = some d) {also : List Book.Rule} (hm : (lacks d.ruleOf d.holes also).word ≠ .canBe)
+    {W : String → World} {real : Groups} {file : Name → Path} {Written : Link → Prop}
+    (hw : ∀ o ∈ d.holes, opens d.ruleOf o = false → ∀ x, (∃ u ∈ w.graph.ledger.units, W u x) → x ∉ w.graph.ledger.links →
+      o.covers w.graph.ledger.inGroup x = true → ¬ Written x)
+    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ c ∈ scope.folders, c.isFile = false → ∀ n, c.path ≠ file n)
+    (ht : ∀ p ∈ w.graph.ledger.parts, p.True real (W p.unit))
+    {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l ∧ (l ∈ w.graph.ledger.links ∨ Written l)) s)
+    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hl' : Written l) (hT : Takes (w.step homes start back) s t l) (hn : scope.Has (file t.name)) :
+    Shown w homes start back scope d s t l := by
+  have closed : ∀ o ∈ d.holes, opens d.ruleOf o = false := by
+    cases hc : (lacks d.ruleOf d.holes also).word
+    · simp [lacks_none hc]
+    · exact lacks_unless hc
+    · exact absurd hc hm
+  obtain ⟨u, hu, hl⟩ := hl
+  -- The same readers tell the truth about the world that has only these links.
+  refine (w.direct_or h (W := fun u l => W u l ∧ (l ∈ w.graph.ledger.links ∨ Written l)) hg hp hf (fun p hp l hl => ht p hp l hl.1) hr ⟨u, hu, hl, .inr hl'⟩ hT hn).resolve_right ?_
+  rintro ⟨o, ho, x, ⟨v, hv, hx, hk⟩, hx', hc⟩
+  exact hw o ho (closed o ho) x ⟨v, hv, hx⟩ hx' hc (hk.resolve_left hx')
+
+/-- info: 'Cli.Wired.direct_written' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.direct_written
+
 /-- info: 'Cli.Wired.direct_all' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Wired.direct_all
 

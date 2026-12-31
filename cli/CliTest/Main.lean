@@ -21,6 +21,7 @@ import CliTest.Suite.Forms
 import CliTest.Suite.Get
 import CliTest.Suite.GoBroken
 import CliTest.Suite.Grpc
+import CliTest.Suite.Hidden
 import CliTest.Suite.Holes
 import CliTest.Suite.Imports
 import CliTest.Suite.Kit
@@ -68,7 +69,7 @@ namespace CliTest
 
 def suites : List Suite := [
   Suite.acme, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.coverage, Suite.direct, Suite.first, Suite.forms, Suite.get,
-  Suite.goBroken, Suite.grpc, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
+  Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
   Suite.lines, Suite.names, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.runs, Suite.scripts, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran,
   Suite.typescript, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
 

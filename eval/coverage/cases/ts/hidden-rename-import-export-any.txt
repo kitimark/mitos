@@ -1,0 +1,13 @@
+== b.ts
+export function target() { console.log("HIT") }
+== c.ts
+import { target as t } from "./b.ts"
+export { t }
+== a.ts
+import * as c from "./c.ts"
+const x: any = c
+function start() { x.t() }
+start()
+== case
+form: an import with another name that is exported again, from an any
+true: yes

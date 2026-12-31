@@ -28,15 +28,23 @@ export type Argument = { text: string } | { name: string } | Record<never, never
 /** A call that an extension asked for. */
 export interface Call { unit: string; call: true; from: string; to: string; path: string; line: number; args?: Argument[] }
 
+/** No link is missing at the holes with these reasons, unless this sentence is true. With `direct` it is only so in a question about who uses a
+ * thing directly: there each use is found that writes the name, and what these holes hide does not. */
+export interface Unless { unless: string; holes: string[]; direct?: true }
+
 /** Files that run alone: no program has code of two of them. A link of `rels` never leaves a program. */
 export interface Alone { alone: string[]; rels: Relation[] }
 
-export type Line = Link | Name | Hole | Read | Group | Call | Alone;
+export type Line = Link | Name | Hole | Read | Group | Call | Alone | Unless;
 
 /** What a piece of code can mean when it is not known what it means. */
 export type Unknown =
-  /** Anything at all, such as `x[key]` of an `any`. */
+  /** Anything at all, such as code in a text. */
   | { kind: "anything" }
+  /** A member whose name is computed: `x[key]` of an `any`. What stands at the top of a module is none, unless somebody has it as a value. */
+  | { kind: "keyed" }
+  /** A module that is not found, of which only members are used that the code names. It runs, and what it has as `default` or `then` is used without a name. */
+  | { kind: "module" }
   /** Something with one of these names. `x.get()` runs it, and `f(x.get)` hands it on. `x.get` alone can be a plain value, so
    * these two only matter if there is code with the name. An operation that is handed on is not known here, so it always matters. */
   | { kind: "named"; words: string[]; how: "runs" | "hands on" | "takes" }

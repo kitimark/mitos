@@ -14,7 +14,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
 | Files | `files` | these files were read whole, also if no line comes from them. What is not known of one is a hole |
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
-| Sentence | `unless` (one line, in words), and `holes` (reasons, as the holes have them) | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts |
+| Sentence | `unless` (one line, in words), `holes` (reasons, as the holes have them), and if so `"direct": true` | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts. With `direct` only a question about who uses a thing directly has it, [below](#what-a-hole-hides-from-a-direct-use) |
 | Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
 | Files that run alone | `alone` (files) and `rels` | no program has code of two of these files, such as two files of tests that Vitest gives a process each. An answer for a name of one leaves out the others |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
@@ -224,6 +224,21 @@ it. Today these are:
 The one for Go then reads the tests too, and prints each place of a use, also of a function by itself. It leaves out what a function without
 a name uses, since that is a use of the function around it too. Names in a test are in the list `apart`, the same one that has code which only tests import, so an answer can show
 them after the others. The package `api_test` in the folder `api` has the names `api_test.TestGet`. A call in a test is no call for an extension.
+
+### What a hole hides from a direct use
+
+A direct use has the name in its text, but for a few forms. So a hole matters to such a question only if its text has the word, or if it is one of these forms. A reader says it by the
+names at the end `to`, or by a sentence with `direct` if the hole hides only uses without the name:
+
+| The hole | In the output |
+|---|---|
+| `x.get()` of an `any`, a file that is not built or not read | `words`: those of the text |
+| A call of a parameter or of another value that nobody follows | a sentence. Who put the function there wrote its name, and that place is found |
+| `x[key]()` of an `any` or of a type parameter, `Reflect.get(x, key)` | a sentence, and to whom it leads: each member, and what stands at the top of a module only if somebody has it, or the module, as a value |
+| A module that is not found or whose path is computed | If the code only names members of it, those have a hole of their own, and this one leads to the file that runs and to what it has as `default` or `then`. If the module goes around as a value, a sentence, and each export can be meant. If a library gets it, everything |
+| Code in a text, as for `eval` | the words of the text if it stands there, or else everything |
+
+That these are all such forms is tested and not proved ([`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean)). [`Wired.direct_written`](../Cli/Proofs/Uses.lean) says what follows if it is so.
 
 ## The calls that an extension wants
 

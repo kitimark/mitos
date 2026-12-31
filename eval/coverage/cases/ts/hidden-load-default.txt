@@ -1,0 +1,9 @@
+== b.ts
+export default function target() { console.log("HIT") }
+== a.ts
+const p: string = "./b" + ".ts"
+async function start() { (await import(p)).default() }
+start()
+== case
+form: the default of a module that is loaded by a computed path
+true: yes

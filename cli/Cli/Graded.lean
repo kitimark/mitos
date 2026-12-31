@@ -41,8 +41,10 @@ def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link �
 def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
   (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide
 
-/-- The rule for the reason of a hole: the sentence of a reader, or what the words say. -/
-def Wired.ruleOf (w : Wired) (why : String) : Book.Rule := ((w.read.findSome? (·.sentences[why]?)).map Book.told).getD (Book.ofReason why)
+/-- The rule for the reason of a hole: the sentence of a reader, or what the words say. A question about who uses a thing directly has sentences of its own. -/
+def Wired.ruleOf (w : Wired) (direct : Bool := false) (why : String) : Book.Rule :=
+  let told := w.read.findSome? fun f => f.sentences[why]?.or (if direct then f.directSentences[why]? else none)
+  (told.map Book.told).getD (Book.ofReason why)
 
 /-- Whether a link can be missing at a hole with this rule, and no written sentence says that none is. -/
 def opens (rule : String → Book.Rule) (h : Hole) : Bool := (rule h.why).effect != .unless

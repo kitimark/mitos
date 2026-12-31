@@ -1,0 +1,9 @@
+== b.ts
+export function target() { console.log("HIT") }
+== a.ts
+const p: string = "./b" + ".ts"
+async function start() { const b = await import(p); for (const f of Object.values(b) as any[]) f() }
+start()
+== case
+form: Object.values of a module that is loaded by a computed path
+true: yes

@@ -38,6 +38,12 @@ export class Imports {
       if (!module || !ts.isStringLiteralLike(module) || this.p.checker.getSymbolAtLocation(module)) return undefined;
       this.missing.set(local, this.lost(local, module.text, this.resolve(local.getSourceFile(), module.text), undefined));
     }
+    // The code of a value can be read before the file that it stands in.
+    const s = local && !this.missing.has(local) ? ts.findAncestor(local, ts.isImportDeclaration) : undefined;
+    if (s?.importClause && ts.isStringLiteral(s.moduleSpecifier) && !this.p.checker.getSymbolAtLocation(s.moduleSpecifier)) {
+      const found = this.resolve(s.getSourceFile(), s.moduleSpecifier.text);
+      if (found || !isAsset(s.moduleSpecifier.text)) this.lose(s, s.importClause, s.moduleSpecifier.text, found);
+    }
     return local && this.missing.get(local);
   }
 
@@ -66,11 +72,12 @@ export class Imports {
     if (otherClients.test(spec)) for (const rel of ["sends", "serves"] as const) p.hole([p.names.one(node.getSourceFile()), ...from], rel, `${p.at(node)} uses ${spec}, and this client of gRPC is not read`);
     const to = p.checker.getSymbolAtLocation(module)?.declarations?.find(ts.isSourceFile);
     if (to && p.names.isInside(to)) p.link(from, "uses", p.names.one(to), node);
+    if (p.moduleGoes(node) !== "nowhere") p.leavesModule(p.checker.getSymbolAtLocation(module));
     if (isAsset(spec)) return;
     const missing = this.of(node);
     if (missing?.kind === "untyped") p.link(from, "uses", missing.name, node);
     else if (missing?.kind === "of package") p.unknown(from, { kind: "of package", name: missing.package }, missing.why);
-    else if (missing) p.unknown(from, { kind: "anything" }, missing.why);
+    else if (missing) p.unknownModule(from, node, missing.why);
   }
 
   /** `names` are all names of the file. */
@@ -95,7 +102,7 @@ export class Imports {
     if (s.importClause) this.lose(s, s.importClause, spec, found);
     else if (!found) {
       const outside = this.outside(spec);
-      p.unknown([p.names.one(sf)], outside === undefined ? { kind: "anything" } : { kind: "of package", name: outside }, this.notFound(s, spec));
+      p.unknown([p.names.one(sf)], outside === undefined ? { kind: "module" } : { kind: "of package", name: outside }, this.notFound(s, spec));
     }
   }
 

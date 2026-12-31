@@ -1,0 +1,11 @@
+== b.ts
+export function target() { console.log("HIT") }
+== a.ts
+import * as b from "./b.ts"
+const k: string = ["tar", "get"].join("")
+const x = new Map<string, any>([["b", b]])
+function start() { x.get("b")[k]() }
+start()
+== case
+form: an export of a module in a Map
+true: yes
