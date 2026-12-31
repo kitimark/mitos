@@ -4,7 +4,7 @@
 
 - **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
 - **Who uses this function or lemma, and what do I have to edit with it?** `mitos uses`, for Lean, Go and TypeScript.
-- **What is the code of this function?** `mitos show`, by its name, for Go, TypeScript and JavaScript.
+- **What is the code of this function?** `mitos show`, by its name, for Go, TypeScript, JavaScript and Lean.
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
   gRPC between Go services comes with it, and so does Lean itself.
 
@@ -205,8 +205,10 @@ mitos show Server.Get app.Config Run  # several in one call, each only once
 
 The names are those of `mitos uses`, and the end of one is enough. If it fits more than one, all are listed with their lines, and the call ends with 1. It works for
 functions, methods, types, constants and variables, for the fields of a type, a class or a constant object, and by a line also for a test such as `it("works", …)`.
+A constructor or a `where` function of Lean has no place of its own, so you get what it is in.
 
-It needs no build, no `mitos.toml` and no `--use`. It reads the files as they are now, and keeps nothing.
+It needs no build, no `mitos.toml` and no `--use`. It reads the files as they are now, and keeps nothing. It has no type checker, so a name that only the compiler makes, such as
+one from `@[to_additive]`, is not found.
 
 **A file that does not compile is no problem.** If it has a syntax error, each declaration is read alone, so the error stays in the one that has it. Where a start or an end is a guess, a line
 with `?` says so. How often that line is lacking was tried with one random change in a correct file, on 31 December 2026:
@@ -215,6 +217,11 @@ with `?` says so. How often that line is lacking was tried with one random chang
 |---|---|---|---|
 | Go | 1,590 | 23,793 | 0 |
 | TypeScript | 2,579 | 24,387 | 0 |
+| Lean | 4,028 changed | 75,002 | 150 |
+
+Nothing here says where an error is in Lean, and a library can add commands, so a strange line alone is no reason for a `?`. In 115 of the 150 the whole first line of the next declaration
+was gone, and its rest is shown as a part of the one before it. No correct file gets a `?` that way: in Mathlib, CSLib, Batteries and Lean's own library, 393,876 declarations and
+commands, what finds damage changes no last line, no name and no `?`.
 
 A declaration of more than 400 lines or 20,000 signs is cut, and `--all` shows the rest. In Prometheus, raft, Renovate and zod one of 200 is longer.
 
@@ -222,6 +229,7 @@ A declaration of more than 400 lines or 20,000 signs is cut, and `--all` shows t
 |---|---|---|
 | Prometheus, 790 files of Go | 0.05 to 0.1 s | 0.3 s |
 | Renovate, 2,994 files of TypeScript | 0.3 s | 0.7 to 1.4 s |
+| Batteries, 301 files of Lean | 0.05 s | 0.1 s |
 
 That is the median of 9 runs on 4 cores. The first call for Go or TypeScript also builds a small reader, which took 4 s and 2 s with a full cache of npm and an empty one of Go.
 The lines were compared with what the compilers say, on 31 December 2026:
@@ -230,6 +238,8 @@ The lines were compared with what the compilers say, on 31 December 2026:
 |---|---|---|
 | Prometheus and raft | `go/ast`, each function | 11,889 of 11,889 |
 | Renovate and zod | the outline of TypeScript's language service, each function, class and interface | 9,714 of 9,795. The rest are functions in an argument or a statement, which have no name in `mitos` |
+| Batteries, and `cli/` here | the ranges that Lean kept | 5,466 of 5,466 |
+| Lean's own library | the same | 85,940 of 85,952. The rest is made by `attribute` and other commands |
 
 ## Ask how services are wired
 
