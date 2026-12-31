@@ -1,0 +1,9 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+const x: any = new C()
+function start() { x[k]() }
+start()
+== case
+form: a method by a computed key of an any
+true: yes

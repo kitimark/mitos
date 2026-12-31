@@ -1,7 +1,7 @@
 // What each step of the reader asks the type checker, and the lines that it prints about a piece of code.
 import path from "node:path";
 import ts from "typescript";
-import type { End, Relation, Unknown } from "./lines.js";
+import type { End, Kind, Relation, Unknown } from "./lines.js";
 import { hasCode } from "./flow.js";
 import { bare, isAssignment, isBody, isFunctionValue, isStore, memberName, whole, type Body, type Names } from "./names.js";
 import type { Out } from "./out.js";
@@ -13,6 +13,8 @@ export interface Repository {
   files: ReadonlySet<string>;
   /** The names of the packages that are in it. */
   packages: ReadonlySet<string>;
+  /** Those that a package.json asks for. */
+  wanted: ReadonlySet<string>;
 }
 
 /** A file that was built. Its code is in another file. */
@@ -74,16 +76,17 @@ export class Program {
   }
 
   /** `exact` says that the value is known, and not only its type. */
-  link(from: Owner, rel: Relation, to: string | Owner, node: ts.Node, exact = false): void {
-    for (const f of from) for (const t of typeof to === "string" ? [to] : to) if (f !== t) this.out.link(rel, f, t, this.at(node), exact);
+  link(from: Owner, rel: Relation, to: string | Owner, node: ts.Node, exact = false, itself = false): void {
+    for (const f of from) for (const t of typeof to === "string" ? [to] : to) if (f !== t || itself) this.out.link(rel, f, t, this.at(node), exact);
   }
 
-  hole(from: Owner, rel: Relation, why: string, end?: End): void {
-    for (const f of from) this.out.hole(rel, f, why, end);
+  hole(from: Owner, rel: Relation, why: string, end?: End, kind?: Kind): void {
+    for (const f of from) this.out.hole(rel, f, why, end, kind);
   }
 
-  unknown(from: Owner, what: Unknown, why: string): void {
-    for (const f of from) this.out.unknown(f, what, why);
+  /** With `only` it is a place for a question about direct uses, and a walk goes on without it. */
+  unknown(from: Owner, what: Unknown, why: string, kind?: Kind, only?: boolean): void {
+    for (const f of from) this.out.unknown(f, what, why, kind, only);
   }
 
   // ### Types
@@ -234,7 +237,10 @@ export class Program {
       if (!ts.isFunctionDeclaration(d) && !ts.isClassLike(d)) for (const to of this.around(d)) this.link(from, "uses", to, node);
       return;
     }
-    for (const to of this.names.of(d)) this.link(from, "uses", to, node, exact);
+    // A function that calls itself has a line for that too.
+    const put = whole(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node);
+    const calls = node !== d && !(isStore(put.parent) && put.parent.left === put); // `exports.get = …` is no use of `get`
+    for (const to of this.names.of(d)) this.link(from, "uses", to, node, exact, calls);
     for (const to of this.computed(d) ?? []) this.link(from, "uses", to, node);
     const name = b && this.names.value(b);
     if (name !== undefined) this.out.whenMade(name, () => this.link(from, "uses", name, node));

@@ -178,7 +178,29 @@ theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Op
     {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l) s)
     (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.Has (file t.name)) :
     Shown w homes start back scope d s t l :=
-  (w.direct_or h hg hp hf ht hr hl hT hn).resolve_right (by simp [List.isEmpty_iff.1 hc])
+  (w.direct_or h hg hp hf ht hr hl hT hn).resolve_right (by simp [Direct.complete] at hc; simp [hc.1])
+
+/-- **What a type checker resolves is listed, whatever else is not known.** `Resolved` stands for the links that it resolves, and `hk` says that the reader prints each of them.
+`ht` says that the reader tells the truth, with a hole for what it leaves out, and `hp` that it tells the truth about places. All three are tested on code and not proved. The
+things that count as one have to be joined by such links too. Nothing is said here of a use that the checker does not resolve: an answer lists the places where one can be, as far
+as the reader sees them (`lacks_resolved`). -/
+theorem Wired.direct_resolved {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
+    (h : w.directOf homes texts start back signature scope = some d)
+    {W : String → World} {real : Groups} {file : Name → Path} {Resolved : Link → Prop}
+    (hk : ∀ x, (∃ u ∈ w.graph.ledger.units, W u x) → Resolved x → x ∈ w.graph.ledger.links)
+    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ c ∈ scope.folders, c.isFile = false → ∀ n, c.path ≠ file n)
+    (ht : ∀ p ∈ w.graph.ledger.parts, p.True real (W p.unit))
+    {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l ∧ Resolved l) s)
+    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hl' : Resolved l) (hT : Takes (w.step homes start back) s t l) (hn : scope.Has (file t.name)) :
+    Shown w homes start back scope d s t l := by
+  obtain ⟨u, hu, hl⟩ := hl
+  -- The same readers tell the truth about the world that has only these links.
+  refine (w.direct_or h (W := fun u l => W u l ∧ Resolved l) hg hp hf (fun p hp l hl => ht p hp l hl.1) hr ⟨u, hu, hl, hl'⟩ hT hn).resolve_right ?_
+  rintro ⟨_, _, x, ⟨v, hv, hx, hx'⟩, hn, _⟩
+  exact hn (hk x ⟨v, hv, hx⟩ hx')
+
+/-- info: 'Cli.Wired.direct_resolved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.direct_resolved
 
 /-- info: 'Cli.Wired.direct_all' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Wired.direct_all

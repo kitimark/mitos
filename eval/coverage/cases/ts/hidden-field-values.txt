@@ -1,0 +1,7 @@
+== a.ts
+class C { target = () => { console.log("HIT") } }
+function start() { const x: any = new C(); for (const f of Object.values(x) as any[]) f() }
+start()
+== case
+form: a field with a function out of Object.values of an any
+true: yes

@@ -1,0 +1,9 @@
+== b.ts
+export default function target() { console.log("HIT") }
+== a.ts
+import other from "./b.ts"
+function start() { other() }
+start()
+== case
+form: a default import with another name
+true: yes

@@ -1,0 +1,9 @@
+== a.ts
+class B { a() {} }
+class C extends B { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+function start(o: B = new C()) { o[k as keyof B]() }
+start()
+== case
+form: the same, with a cast of the key
+true: yes

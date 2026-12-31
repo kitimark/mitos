@@ -1,0 +1,9 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+const { get } = Reflect
+function start() { get(new C(), k)() }
+start()
+== case
+form: get of a pattern on Reflect
+true: yes

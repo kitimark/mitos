@@ -1,0 +1,13 @@
+== b.ts
+export function target() { console.log("HIT") }
+== c.ts
+import * as b from "./b.ts"
+export { b }
+== a.ts
+import { b } from "./c.ts"
+const k: string = ["tar", "get"].join("")
+function start() { (b as any)[k]() }
+start()
+== case
+form: an export of a module that another one exports by a name
+true: yes

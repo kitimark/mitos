@@ -1,0 +1,10 @@
+== a.ts
+class target {
+  constructor() { console.log("HIT") }
+  static start() { return new this() }
+}
+target.start()
+== case
+form: a static method that makes one of its own class
+start: target.start
+true: yes
