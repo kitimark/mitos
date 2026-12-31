@@ -174,7 +174,8 @@ def Config.load (file text : String) (extra : List String := []) : IO Config := 
   let mut used := []
   for u in own.uses ++ extra do
     let some n := wiringOf u | throw (.userError s!"{file}: `use` names {u}. Mitos has {wirings}")
-    used := used ++ [n]
+    -- The same readers find both, so whoever asks for gRPC gets the routes too. Without them each page would end at the operation that it sends.
+    used := used ++ if n == "grpc" then ["grpc", "http"] else [n]
   for u in used.eraseDups do
     let some (_, text) := builtIn.find? (·.1 == u) | throw (.userError s!"{file}: no wiring is named {u}")
     c := (← parseConfig u text [`readers]).append c

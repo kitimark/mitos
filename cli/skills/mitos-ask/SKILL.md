@@ -1,17 +1,18 @@
 ---
 name: mitos-ask
-description: "Shows a function by its name, and lists every place that uses a Lean declaration, a function of Go or TypeScript or a gRPC operation. Use to read a function, before you change, rename or remove one, and for 'who calls X', 'what rests on this lemma', 'what does this handler reach'. Use mitos-checks for which tests to run."
+description: "Shows a function by name, and lists every place that uses a Lean declaration, a Go or TypeScript function or a gRPC or HTTP operation. Use to read a function, before you change, rename or remove one, and for 'who calls X', 'what rests on this lemma', 'what does this handler reach'. Use mitos-checks for which tests to run."
 ---
 
 # What is this, who uses it, and what does it reach?
 
 ```bash
-mitos show Name a.go:120   # its code, by name or a line in it
-mitos uses Name --in some/folder   # who uses it directly there. No --in: everywhere. Several: any
+mitos show Name a.go:120   # its code
+mitos uses Name --in some/folder   # who uses it directly there. No --in: everywhere.
 mitos uses Name --signature        # also what needs the same signature
 mitos ask Name --back      # all that rests on it
-mitos ask Server.Get       # what a function reaches, through each service
+mitos ask Server.Get       # what it reaches
 mitos ask A --to B         # whether A leads to B
+mitos ask "GET /api/5" --back  # who sends it
 ```
 
 The end of a name is enough, a call takes several. For `uses` and `ask` read the lines after the first:

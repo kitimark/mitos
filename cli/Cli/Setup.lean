@@ -36,7 +36,7 @@ def draft (f : Facts) (uses : List String) (go : Bool) : String :=
   let ask := if uses.isEmpty then "# Mitos reads Go, Lean, TypeScript and JavaScript, and none of them is here. `mitos ask` needs a [[wire]] and an extension of your own.\n" else
     "# What `mitos ask` follows:\n" ++
     (if uses.contains "lean" then "# lean     which Lean declaration uses which. Build the project first\n" else "") ++
-    (if uses.contains "grpc" then "# grpc     which function of Go, TypeScript or JavaScript uses which, and gRPC from a call to the code that serves it\n" else "") ++
+    (if uses.contains "grpc" then "# grpc     which function of Go, TypeScript or JavaScript uses which, and gRPC and HTTP from a call to the code that serves it\n" else "") ++
     s!"use = [{", ".intercalate (uses.map fun u => s!"\"{u}\"")}]\n"
   let build := if go then "the build of Go" else "the build of this project"
   if !f.packages.isEmpty then
@@ -109,8 +109,8 @@ def doctorCode (root : String) (onDisk : List String) (reader language without :
     if f.parts.isEmpty then IO.println "No other answer depends on it, because nothing there has to do with gRPC."
     return f.parts.isEmpty
   let size (xs : List String) := (Std.HashSet.ofList xs).size
-  let operations := (f.links.filter fun l => l.rel == "sends" || l.rel == "serves").map (·.dst)
-  IO.println s!"{read f}, {size (f.names.map (·.2))} functions and variables, {many (size operations) "gRPC operation"}"
+  let (http, grpc) := ((f.links.filter fun l => l.rel == "sends" || l.rel == "serves").map (·.dst)).partition Route.isHttp
+  IO.println s!"{read f}, {size (f.names.map (·.2))} functions and variables, {many (size grpc) "gRPC operation"}{if http.isEmpty then "" else s!", {many (size http) "HTTP operation"}"}"
   let holes := alike (f.holes.map (·.why)).eraseDups
   if holes.isEmpty then IO.println s!"All of the {language} code could be read{without}." else
     IO.println s!"This {language} code could not be read. An answer that can depend on it is open:"
