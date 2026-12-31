@@ -37,7 +37,9 @@ type origin struct {
 	at      types.Object
 	env     *env
 	unknown bool
-	passed  ast.Expr // for a call that gives a function a router: that function
+	// It is a parameter of a function that nothing calls or keeps.
+	uncalled bool
+	passed   ast.Expr // for a call that gives a function a router: that function
 }
 
 func (o origin) typeOf() types.Type {
@@ -457,7 +459,8 @@ func (w *whence) chances(of any, e *env) []map[*types.Var]origin {
 		}
 	}
 	if len(all) == 0 { // nobody here calls it
-		all = append(all, w.bind(of, origin{unknown: true}))
+		f, named := of.(*types.Func)
+		all = append(all, w.bind(of, origin{unknown: true, uncalled: named && !w.v.r.stored[w.v.r.name(f)]}))
 	}
 	return all
 }
@@ -485,7 +488,7 @@ func (w *whence) bind(of any, c origin) map[*types.Var]origin {
 	}
 	call, _ := c.expr.(*ast.CallExpr)
 	for i := range sig.Params().Len() {
-		o := origin{unknown: true}
+		o := origin{unknown: true, uncalled: c.uncalled}
 		if c.passed != nil {
 			if routerOf(sig.Params().At(i).Type()) != nil {
 				o = origin{info: c.info, expr: call}

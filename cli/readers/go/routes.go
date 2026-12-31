@@ -58,6 +58,7 @@ type placed struct {
 	// These are of a part of it: what its paths start with, and the only method.
 	prefix, method string
 	below          bool
+	called         bool // without an id: something calls or keeps the function that gets it
 }
 
 // route is a handler with its path in one router.
@@ -67,6 +68,7 @@ type route struct {
 	method, path string
 	below, mount bool
 	to           answers
+	forwards     []string // operations of gRPC
 	at           token.Pos
 }
 
@@ -80,13 +82,16 @@ type location struct {
 
 type routing struct {
 	*values
-	w       *whence
-	routes  []route
-	tops    map[any][]location // for a router that a server has
-	places  map[any][]location
-	runs    map[any][]server                // what a router runs around each handler
-	over    map[*ast.CallExpr]*ast.CallExpr // the call of a method on what this one gives
-	fit     map[*types.Interface]*router
+	w      *whence
+	routes []route
+	tops   map[any][]location // for a router that a server has
+	places map[any][]location
+	runs   map[any][]server                // what a router runs around each handler
+	over   map[*ast.CallExpr]*ast.CallExpr // the call of a method on what this one gives
+	fit    map[*types.Interface]*router
+	// see gateway.go
+	sends   map[string][]string
+	offers  map[*types.Func][]string
 	parting map[*ast.CallExpr]bool
 	wraps   []string // the reasons of holes for `aroundRoutes`
 }
@@ -276,8 +281,17 @@ func (g *routing) found(f found, e *env, once set) {
 		return
 	}
 	paths, verbs := []string{""}, []string{f.row.verb}
+	var forwards []string
+	if f.router.pkg == gateway && len(f.call.Args) == 3 {
+		if l, ok := ast.Unparen(arg(3)).(*ast.FuncLit); ok {
+			forwards = g.forwarded(l)
+			g.r.gateway = g.r.gateway || len(forwards) > 0
+		}
+	}
 	if pair(f) {
 		paths = g.w.part(origin{info: f.info, expr: f.call.Args[0], part: 1, env: e})
+	} else if f.row.path > 0 && !isText(f.info.TypeOf(arg(f.row.path))) {
+		paths = g.w.compiledPath(f.info, arg(f.row.path), e)
 	} else if f.row.path > 0 {
 		paths = g.w.known(f.info, arg(f.row.path), e)
 	}
@@ -300,6 +314,9 @@ func (g *routing) found(f found, e *env, once set) {
 		in = []placed{{router: f.router, method: "*"}}
 	}
 	for _, r := range in {
+		if r.id == nil && !r.called && g.lib.messages[g.r.fset.PositionFor(f.call.Pos(), false).Filename] {
+			continue
+		}
 		for _, path := range paths {
 			for _, verb := range verbs {
 				if f.row.verb == "" && f.row.method == 0 {
@@ -308,7 +325,7 @@ func (g *routing) found(f found, e *env, once set) {
 				if verb = both(r.method, verb); verb == "" {
 					continue
 				}
-				new := route{f.router, r.id, verb, f.router.joined(r.prefix, path), f.row.below || r.below && f.row.path == 0, f.row.kind == aMount, to, f.call.Lparen}
+				new := route{f.router, r.id, verb, f.router.joined(r.prefix, path), f.row.below || r.below && f.row.path == 0, f.row.kind == aMount, to, forwards, f.call.Lparen}
 				if k := g.key(new); !once[k] {
 					once[k] = true
 					g.routes = append(g.routes, new)
@@ -416,7 +433,7 @@ func (g *routing) which(info *types.Info, e ast.Expr, env *env) []placed {
 		case o.expr != nil && routerOf(o.info.TypeOf(o.expr)) != nil:
 			id = o.expr
 		}
-		one := placed{id: id, router: cmp.Or(routerOf(info.TypeOf(e)), routerOf(o.typeOf())), method: "*"}
+		one := placed{id: id, called: !o.uncalled, router: cmp.Or(routerOf(info.TypeOf(e)), routerOf(o.typeOf())), method: "*"}
 		if c, ok := o.expr.(*ast.CallExpr); ok && id != nil {
 			if s, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok && o.info.Selections[s] != nil {
 				all = append(all, g.part(o, c, s)...)
@@ -806,7 +823,9 @@ func (g *routing) print(r route) {
 			continue // the router around it never gives it such a request
 		}
 		by := r.to.by
-		if r.to.unknown {
+		if len(r.forwards) > 0 {
+			by = nil // the generated function does nothing else
+		} else if r.to.unknown {
 			by = append(slices.Clone(by), server{})
 		}
 		for _, f := range by {
@@ -824,7 +843,18 @@ func (g *routing) print(r route) {
 				}
 			}
 		}
-		if computed || len(by) == 0 {
+		if computed {
+			for _, to := range r.forwards {
+				g.r.emit(line{Rel: "forwards", FromAmong: g.r.httpGroup(s.method, tail(s)), To: to, Hole: g.r.at(r.at) + " serves a path that is computed"})
+			}
+			continue
+		}
+		for _, to := range r.forwards {
+			for _, op := range s.names() {
+				g.r.emit(line{Rel: "forwards", From: op, To: to, At: g.r.at(r.at)})
+			}
+		}
+		if len(by)+len(r.forwards) == 0 {
 			continue
 		}
 		for _, f := range slices.Concat(l.around, r.to.around, g.runs[r.in]) {

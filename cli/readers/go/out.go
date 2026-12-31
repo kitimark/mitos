@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-var relations = []string{"uses", "can-be", "takes", "sends", "serves"}
+var relations = []string{"uses", "can-be", "takes", "sends", "serves", "forwards"}
 
 // line is what `mitos` reads: a link, a hole, a group of names or "I read all of this relation".
 type line struct {

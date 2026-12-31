@@ -62,6 +62,9 @@ func (r *reader) brokenHoles() {
 			if r.routes || hasAny(words, "Handle", "HandleFunc") { // it can have a route, or a part of one that another package registers
 				hole("serves", uses, r.httpOperations())
 			}
+			if r.gateway || hasAny(words, "MustPattern") {
+				hole("forwards", r.httpOperations(), "")
+			}
 			// It can call a method of an interface, and then any type that fits is called.
 			calls := words
 			if words != nil && known {
