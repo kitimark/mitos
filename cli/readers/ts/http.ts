@@ -54,6 +54,10 @@ export class Http {
           else {
             const name = this.clients.unread(n);
             if (name !== undefined) this.hole(n, `${this.p.at(n)} sends an HTTP request with ${name}, and this client is not read`, undefined, []);
+            else {
+              const by = this.clients.foreign(n.expression, this.texts);
+              if (by !== undefined && n.arguments?.some((a) => !ts.isSpreadElement(a) && this.isAddress(n, this.texts.of(a)))) this.hole(n, `${this.p.at(n)} gives an address to ${by}, which is not installed or has no types, so nobody knows what it sends`, undefined, []);
+            }
           }
         }
         // A client can have any name, so each value is asked for its type.
@@ -64,6 +68,16 @@ export class Http {
       };
       visit(sf);
     }
+  }
+
+  /** Whether a text begins as an address does, `/` or `http`, also if a caller gives it. */
+  private isAddress(at: ts.Node, all: readonly Option[], depth = deepest): boolean {
+    return all.some((o) => {
+      const first = o.all[0]!.bits?.[0];
+      if (typeof first === "string") return /^(\/|http)/i.test(first);
+      const f = first && isSlot(first) ? this.nextFunction({ at, option: o, way: [], depth: 0 }) : undefined;
+      return f !== undefined && depth > 0 && this.callersOf(f).calls.some((c) => this.isAddress(c, this.texts.through([o], f, c), depth - 1));
+    });
   }
 
   // ### From the client to who knows the address

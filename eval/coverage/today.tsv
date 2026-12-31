@@ -798,6 +798,7 @@ ts/http-swr	reached	reached
 ts/http-swr-given	reached	reached
 ts/http-template	reached	reached
 ts/http-unknown	open	open
+ts/http-untyped	open	open
 ts/http-websocket	open	open
 ts/http-wrapper	reached	reached
 ts/import-described	reached	reached
