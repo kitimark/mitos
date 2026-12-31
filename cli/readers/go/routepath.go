@@ -15,6 +15,9 @@ const anyPart, anyParts = "{}", "{**}"
 // unknown stands in a text for any other text, also for one with a `/` in it.
 const unknown = "\x00"
 
+// another stands in front of a path that is not the one of the request, because something changed it on the way. Then its end says nothing either.
+const another = unknown + unknown
+
 // methods are those that a hole counts for, if the method is not known.
 var methods = []string{"*", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE", "QUERY"}
 
@@ -132,6 +135,9 @@ func both(outer, inner string) string {
 
 // tail gives what a computed path is known to end with: the last part, if nothing of it is unknown.
 func tail(s taken) string {
+	if strings.Contains(s.path, another) {
+		return ""
+	}
 	i := strings.LastIndex(s.path, unknown)
 	_, after, ok := strings.Cut(s.path[i+len(unknown):], "/")
 	if after = last(after); s.below || !ok || after == "" || strings.HasSuffix(after, anyPart) {

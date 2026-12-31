@@ -1,0 +1,29 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func wrap(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { h(w, r) }
+}
+
+func main() {
+	m := http.NewServeMux()
+	m.Handle("/a", wrap(target))
+	ask(m, "GET", "/a")
+}
+== case
+form: a handler inside of a function that gives a handler
+true: yes
+start: * /a

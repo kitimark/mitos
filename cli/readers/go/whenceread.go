@@ -16,7 +16,7 @@ import (
 
 func newWhence(v *values) *whence {
 	w := &whence{v: v, puts: map[*types.Var][]put{}, leaked: map[*types.Var]bool{}, without: map[*types.Var]bool{}, nested: map[*types.Var]bool{}, mixed: map[*types.Var]bool{}, homes: map[*types.Var]any{}, params: map[*types.Var]any{},
-		loops: map[*types.Var]*loop{}, ranges: map[*ast.RangeStmt]*loop{}, callers: map[any][]caller{}, returns: map[any][]result{}, infos: map[any]*types.Info{},
+		loops: map[*types.Var]*loop{}, ranges: map[*ast.RangeStmt]*loop{}, callers: map[any][]caller{}, returns: map[any][]result{}, infos: map[any]*types.Info{}, serving: map[any][]origin{},
 		within: map[any][]*ast.FuncLit{}, exits: map[any][]exit{}, stands: map[*ast.CallExpr][]step{}, entered: map[string]*frame{}, walking: map[string]bool{}}
 	v.r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
 		r := &whenceReader{whence: w, info: p.TypesInfo}
@@ -61,7 +61,35 @@ func newWhence(v *values) *whence {
 	}
 	slices.SortFunc(w.functions, func(a, b funcAt) int { return cmp.Compare(a.node.Pos(), b.node.Pos()) })
 	w.changedElsewhere()
+	w.handsOn()
 	return w
+}
+
+// handsOn is for a function that gives the request and a handler to another one, which calls it: `m.check(w, r, next)`.
+func (w *whence) handsOn() {
+	for news := true; news; {
+		news = false
+		for of, calls := range w.callers {
+			f, ok := of.(*types.Func)
+			if !ok || len(w.serving[of]) == 0 || !isAsked(f.Signature()) {
+				continue
+			}
+			for _, s := range w.serving[of] {
+				p, ok := object(s.info, s.expr).(*types.Var)
+				if !ok || w.params[p] != of {
+					continue
+				}
+				for _, c := range calls {
+					o := w.bind(of, c)[p]
+					by := w.owner(c.expr.Pos())
+					if o.expr == nil || by == nil || slices.ContainsFunc(w.serving[by], func(s origin) bool { return s.expr == o.expr }) {
+						continue
+					}
+					w.serving[by], news = append(w.serving[by], o), true
+				}
+			}
+		}
+	}
 }
 
 // changedElsewhere finds the lists and maps that another function or another name of them changes: `fill(routes)`, `maps.Copy(routes, more)`, `x := routes; x[0] = r`.
@@ -488,11 +516,15 @@ func (r *whenceReader) call(x *ast.CallExpr) {
 			}
 		}
 	}
+	if s := signature(typeIn(r.info, x.Fun)); f == nil && s != nil && isAsked(s) && object(r.info, x.Fun) != nil { // `next(w, r)`
+		r.serving[r.of] = append(r.serving[r.of], origin{info: r.info, expr: x.Fun})
+	}
 	if f != nil {
 		r.callers[f.Origin()] = append(r.callers[f.Origin()], caller{origin: origin{info: r.info, expr: x}})
 		if s, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && f.Name() == "ServeHTTP" && len(x.Args) == 2 {
-			if !r.asked { // it made the request itself
-				r.drives = append(r.drives, origin{info: r.info, expr: s.X})
+			o := origin{info: r.info, expr: s.X}
+			if r.serving[r.of] = append(r.serving[r.of], o); !r.asked { // it made the request itself
+				r.drives = append(r.drives, o)
 			}
 		}
 	}

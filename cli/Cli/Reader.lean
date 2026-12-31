@@ -78,6 +78,7 @@ def readers : List Reader := [
       ("onlycalled.go", include_str ".." / "readers" / "go" / "onlycalled.go"),
       ("out.go", include_str ".." / "readers" / "go" / "out.go"),
       ("overlay.go", include_str ".." / "readers" / "go" / "overlay.go"),
+      ("pathuse.go", include_str ".." / "readers" / "go" / "pathuse.go"),
       ("places.go", include_str ".." / "readers" / "go" / "places.go"),
       ("pools.go", include_str ".." / "readers" / "go" / "pools.go"),
       ("programs.go", include_str ".." / "readers" / "go" / "programs.go"),
