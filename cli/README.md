@@ -1,9 +1,10 @@
 # mitos
 
-`mitos` follows the links of a project and says when some may be missing. It answers three questions:
+`mitos` follows the links of a project and says when some may be missing. It answers four questions:
 
 - **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
 - **Who uses this function or lemma, and what do I have to edit with it?** `mitos uses`, for Lean, Go and TypeScript.
+- **What is the code of this function?** `mitos show`, by its name, for Go.
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
   gRPC between Go services comes with it, and so does Lean itself.
 
@@ -186,6 +187,39 @@ Lean and the 61 of 112 about etcd that had no hole. All that the open ones did n
 
 **Checked again on 30 Dec 2026, each line and with tests,** against `gopls references` for 160 functions of raft, etcd and Prometheus: of 1,253 lines, 605 of
 them in tests, all are there but for the calls through an interface of a library, such as `io.Closer`, which the answer names and does not list.
+
+## Read a function by its name
+
+```bash
+mitos show Server.Get                 # the whole function, with its comment, its attributes and line numbers
+mitos show app/server.go:120          # the declaration around this line
+mitos show Server.Get app.Config Run  # several in one call, each only once
+```
+
+The names are those of `mitos uses`, and the end of one is enough. If it fits more than one, all are listed with their lines, and the call ends with 1. It works for
+functions, methods, types, constants and variables and for the fields of a type.
+
+It needs no build, no `mitos.toml` and no `--use`. It reads the files as they are now, and keeps nothing.
+
+**A file that does not compile is no problem.** If it has a syntax error, each declaration is read alone, so the error stays in the one that has it. Where a start or an end is a guess, a line
+with `?` says so. How often that line is lacking was tried with one random change in a correct file, on 31 December 2026:
+
+| Language | Files with an error | Shown without `?` | Of these, with other lines than before |
+|---|---|---|---|
+| Go | 1,590 | 23,793 | 0 |
+
+A declaration of more than 400 lines or 20,000 signs is cut, and `--all` shows the rest. In Prometheus and raft one of 200 is longer.
+
+| Project | One name, or a line | A name in hundreds of files |
+|---|---|---|
+| Prometheus, 790 files of Go | 0.05 to 0.1 s | 0.3 s |
+
+That is the median of 9 runs on 4 cores. The first call also builds a small reader, which took 4 s with an empty cache of Go.
+The lines were compared with what the compilers say, on 31 December 2026:
+
+| Project | Who says it | The same |
+|---|---|---|
+| Prometheus and raft | `go/ast`, each function | 11,889 of 11,889 |
 
 ## Ask how services are wired
 
@@ -407,6 +441,12 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Leads`](Mitos/Leads.lean) | Whether one thing leads to another | A `no` is one in the code (`leads_no`), and each step of a `yes` is a link that a source gave (`leads_way`) |
 | [`Extension/Basic`](Mitos/Extension/Basic.lean) | What an extension is | A proved one tells the truth about its part (`Proved.part_true`) |
 | [`Extension`](Mitos/Extension.lean) | How `mitos` talks to the program of an extension | Nothing |
+
+And of `mitos show`:
+
+| File | What is proved |
+|---|---|
+| [`Declared`](Cli/Declared.lean) | The declaration around a line has the line, and none that has it is smaller (`around_innermost`). What is shown is exactly the lines of the file from its first to its last one (`mem_text`), and what is cut is counted (`cut_all`). Each answer has the name that was asked for (`meant_fits`), nothing is lost of several (`once_all`), and nothing is there twice (`once_apart`). That a reader gives the right first and last line is tested and not proved |
 
 And of `mitos checks` and `mitos run`, on the functions that they run:
 
