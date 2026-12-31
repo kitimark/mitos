@@ -1,5 +1,5 @@
 // The lines of all units. Holes wait until every name is known, because they say which names they can lead to.
-import type { Call, End, Group, Line, Link, Relation, Unknown } from "./lines.js";
+import { kinds, type Call, type End, type Group, type Kind, type Line, type Link, type Relation, type Unknown } from "./lines.js";
 
 export const lastPart = (name: string): string => name.split("/").at(-1)?.split(".").at(-1) ?? name;
 
@@ -15,7 +15,18 @@ export function setOf<K, V>(map: Map<K, Set<V>>, key: K): Set<V> {
 /** Words for the name of a group. A key such as `x["get or put"]` is one word, and two groups never get one name. */
 const quoted = (words: readonly string[]): string[] => words.map((w) => (/^[\w$]+$/.test(w) ? w : JSON.stringify(w)));
 
-interface Open { unit: string; from: string; what: Unknown; why: string }
+/** `a.ts:3,8` as the file and its lines. */
+function splitPlace(at: string): [string, number[]] {
+  const [, file = at, lines] = /^(.*):([\d,]+)$/.exec(at) ?? [];
+  return [file, lines?.split(",").map(Number) ?? []];
+}
+
+interface Open { unit: string; from: string; what: Unknown; why: string; kind: Kind; only: boolean }
+
+/** The kind of a hole, if the place does not say another one. */
+const usual: Record<Unknown["kind"], Kind> = {
+  anything: "text", named: "written", "code named": "written", "operation in text": "unread", "of package": "package", "one of": "library", value: "stored",
+};
 
 const valueGroup = "functions that are used as values";
 
@@ -127,24 +138,40 @@ export class Out {
     }
   }
 
-  /** A link is one fact, also if it is seen in two places or by two units. */
+  private readonly linked = new Map<string, Link>();
+
+  /** A link is one fact, also if two units see it. Another line in the same file is one more place of it. */
   link(rel: Relation, from: string, to: string, at: string, exact = false): void {
     const line = { unit: this.unit, rel, from, to, at };
-    this.say(line, [rel, from, to].join("\n"));
-    if (!exact) this.byType.add(line);
+    const key = [rel, from, to].join("\n");
+    const known = this.linked.get(key);
+    if (known) {
+      const [file, lines] = splitPlace(known.at);
+      const [other, more] = splitPlace(at);
+      if (file === other && lines.length && more.length) known.at = `${file}:${[...new Set([...lines, ...more])].sort((a, b) => a - b).join(",")}`;
+    } else {
+      this.linked.set(key, line);
+      this.lines.push(line);
+    }
+    if (!exact) this.byType.add(known ?? line);
     if (rel === "sends" || rel === "serves") this.operations.add(to);
     else this.outside.add(to);
   }
 
   call(call: Omit<Call, "unit" | "call">): void { this.say({ unit: this.unit, call: true, ...call }); }
 
-  hole(rel: Relation, from: string | undefined, why: string, end: End = {}): void {
+  /** The kinds of each reason, and whether a hole with it matters to more than direct uses. */
+  private readonly reasons = new Map<string, { kind: Kind; only: boolean }>();
+
+  hole(rel: Relation, from: string | undefined, why: string, end: End = {}, kind: Kind = "operation", only = false): void {
+    const known = this.reasons.get(why);
+    this.reasons.set(why, { kind: known?.kind ?? kind, only: (known?.only ?? true) && only });
     if (!this.carries && (rel === "sends" || rel === "serves")) return;
     this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), ...end, hole: why });
   }
 
   /** The code of `from` means something, and it is not known what. */
-  unknown(from: string, what: Unknown, why: string): void { this.open.push({ unit: this.unit, from, what, why }); }
+  unknown(from: string, what: Unknown, why: string, kind: Kind = usual[what.kind], only = false): void { this.open.push({ unit: this.unit, from, what, why, kind, only }); }
 
   /** `animal.speak()` can be `Dog.speak`, also if a class between them has none. */
   linkSubclasses(): void {
@@ -193,9 +220,9 @@ export class Out {
 
     const { under, apart } = this.folders();
     // A name that no folder can stand for has a hole of its own.
-    const uses = (from: string, why: string, group: string, words?: readonly string[]): void => {
-      this.hole("uses", from, why, { among: group });
-      for (const to of apart) if (!words || words.includes(lastPart(to))) this.hole("uses", from, why, { to });
+    const uses = ({ from, why, kind, only }: Open, group: string, words?: readonly string[]): void => {
+      this.hole("uses", from, why, { among: group }, kind, only);
+      for (const to of apart) if (!words || words.includes(lastPart(to))) this.hole("uses", from, why, { to }, kind, only);
     };
     const groups = new Map<string, Group>();
     const typescript = (): string => {
@@ -217,14 +244,14 @@ export class Out {
     };
 
     // Each call of a function gives its parameters, unless somebody else can call it too.
-    const anybody = this.open.some((o) => o.what.kind === "anything");
+    const anybody = this.open.some((o) => o.what.kind === "anything" && !o.only);
     const byName = new Set(this.open.flatMap((o) => (o.what.kind === "named" && o.what.how === "runs" ? o.what.words : [])).flatMap((w) => [...(byWord.get(w) ?? [])]));
     for (const { unit, names, own, why } of this.parameters) {
       this.unit = unit;
       for (const n of names) {
         if (!(anybody || this.taken.has(n) || this.vague.has(n) || byName.has(n))) continue;
-        this.unknown(n, { kind: "value" }, why);
-        if (own !== undefined) this.unknown(own, { kind: "value" }, why);
+        this.unknown(n, { kind: "value" }, why, "stored");
+        if (own !== undefined) this.unknown(own, { kind: "value" }, why, "stored");
       }
     }
     // Who is called through a value may not be named by who hands something over.
@@ -241,37 +268,38 @@ export class Out {
       groups.set(valueGroup, { group: valueGroup, under, words: functionWords });
     }
 
-    for (const { unit, from, what, why } of this.open) {
+    for (const o of this.open) {
+      const { unit, from, what, why, kind, only } = o;
       this.unit = unit;
       switch (what.kind) {
         case "anything":
-          uses(from, why, typescript());
-          this.hole("sends", from, why);
+          uses(o, typescript());
+          if (!only) this.hole("sends", from, why, {}, kind);
           break;
         case "of package": {
           const group = "the package " + what.name;
           groups.set(group, { group, under: [what.name] });
-          this.hole("uses", from, why, { among: group });
+          this.hole("uses", from, why, { among: group }, kind, only);
           break;
         }
         case "one of": {
           if (!what.names.length) break;
           const group = "what " + what.of + " exports";
           groups.set(group, { group, names: sorted(what.names) });
-          this.hole("uses", from, why, { among: group });
+          this.hole("uses", from, why, { among: group }, kind, only);
           break;
         }
         case "operation in text": {
           const group = operationsNamed("operations in the text of " + what.file, sorted(what.words));
-          for (const rel of ["sends", "serves"] as const) this.hole(rel, from, why, { among: group });
+          for (const rel of ["sends", "serves"] as const) this.hole(rel, from, why, { among: group }, kind, only);
           break;
         }
         case "value":
           if (groups.has(valueGroup)) {
-            this.hole("uses", from, why, { among: valueGroup });
-            for (const to of besideValues) this.hole("uses", from, why, { to });
-          } else uses(from, why, typescript());
-          for (const to of takenOperations) this.hole("sends", from, why, { to });
+            this.hole("uses", from, why, { among: valueGroup }, kind, only);
+            for (const to of besideValues) this.hole("uses", from, why, { to }, kind, only);
+          } else uses(o, typescript());
+          for (const to of takenOperations) this.hole("sends", from, why, { to }, kind, only);
           break;
         case "named":
         case "code named": {
@@ -279,20 +307,29 @@ export class Out {
           if (!words.length) break;
           const operations = (): string => operationsNamed("operations: " + quoted(words).join(" "), words);
           if (what.kind === "named" && what.how !== "runs" && !words.some((w) => byWord.has(w) || (what.how === "hands on" && this.mayHold.has(w)))) {
-            if (what.how === "hands on") this.hole("sends", from, why, { among: operations() });
+            if (what.how === "hands on") this.hole("sends", from, why, { among: operations() }, kind, only);
             break;
           }
-          uses(from, why, named(words), words);
+          uses(o, named(words), words);
           // An export can have another name where it is used.
           for (const w of words) {
             const held = what.kind === "named" && what.how !== "takes" ? this.mayHold.get(w) : undefined;
-            for (const to of [...(byWord.get(w) ?? []), ...(held ?? [])]) if (lastPart(to) !== w) this.hole("uses", from, why, { to });
+            for (const to of [...(byWord.get(w) ?? []), ...(held ?? [])]) if (lastPart(to) !== w) this.hole("uses", from, why, { to }, kind, only);
           }
-          if (what.kind === "named") this.hole("sends", from, why, { among: operations() });
+          if (what.kind === "named") this.hole("sends", from, why, { among: operations() }, kind, only);
           break;
         }
       }
     }
+    this.lines.push({ resolves: "TypeScript" });
+    const byKind = new Map<string, { kind: Kind; only: boolean; holes: string[] }>();
+    for (const [why, { kind, only }] of this.reasons) {
+      const key = kind + String(only);
+      const all = byKind.get(key);
+      if (all) all.holes.push(why);
+      else byKind.set(key, { kind, only, holes: [why] });
+    }
+    for (const { kind, only, holes } of byKind.values()) this.lines.push({ unless: kinds[kind], holes: sorted(holes), direct: true, ...(only && { only: true as const }) });
     return [...groups.values()];
   }
 

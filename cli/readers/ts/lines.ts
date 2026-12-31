@@ -28,10 +28,34 @@ export type Argument = { text: string } | { name: string } | Record<never, never
 /** A call that an extension asked for. */
 export interface Call { unit: string; call: true; from: string; to: string; path: string; line: number; args?: Argument[] }
 
+/** Why the checker does not say what a place means. `uses` lists these places by kind, and none of them opens its answer: what the checker resolves is listed, and
+ * nobody can know all the ways by which JavaScript gets to a thing. */
+export const kinds = {
+  written: "the name is written there, and the type does not say of what",
+  stored: "a function is called there that was stored or handed over",
+  made: "something is taken there by a name that the code makes, or without a name",
+  module: "a module is not found",
+  path: "the path of a module is made there when the code runs",
+  text: "code in a text runs there",
+  library: "a library gets a whole module there",
+  itself: "the language or a library can run it there by itself",
+  package: "a package is not installed",
+  unread: "a file is not read, and its text has the name",
+  broken: "code or settings with an error",
+  operation: "an operation is not known there",
+} as const;
+export type Kind = keyof typeof kinds;
+
+/** The holes with these reasons are of one kind. With `only` nobody but a question about direct uses has them. */
+export interface Unless { unless: string; holes: string[]; direct: true; only?: true }
+
+/** What this reader finds is what TypeScript resolves. An answer about who uses a name of it says no more than that. */
+export interface Resolves { resolves: string }
+
 /** Files that run alone: no program has code of two of them. A link of `rels` never leaves a program. */
 export interface Alone { alone: string[]; rels: Relation[] }
 
-export type Line = Link | Name | Hole | Read | Group | Call | Alone;
+export type Line = Link | Name | Hole | Read | Group | Call | Alone | Unless | Resolves;
 
 /** What a piece of code can mean when it is not known what it means. */
 export type Unknown =

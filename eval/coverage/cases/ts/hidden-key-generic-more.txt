@@ -1,0 +1,9 @@
+== a.ts
+interface I { a: number }
+class C implements I { a = 1; target() { console.log("HIT") } }
+function call<T extends I>(o: T, k: keyof T) { (o[k] as any)() }
+function start() { call(new C(), "target") }
+start()
+== case
+form: a member that the limit of a type parameter does not have, by a key
+true: yes

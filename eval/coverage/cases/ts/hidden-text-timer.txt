@@ -1,0 +1,8 @@
+== a.ts
+(globalThis as any).run = target
+function target() { console.log("HIT") }
+function start() { eval("run()") }
+start()
+== case
+form: a text that is run and names a global
+true: yes

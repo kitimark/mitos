@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: any = { f: target }
+function start() { x.f() }
+start()
+== case
+form: a function under another name in an any
+true: yes

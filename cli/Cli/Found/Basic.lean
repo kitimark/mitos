@@ -101,6 +101,10 @@ structure Found where
   apart : Std.HashMap String String := {}
   /-- For the reason of a hole, the sentence that has to be true so that no link is missing there. It only changes how an answer says it. -/
   sentences : Std.HashMap String String := {}
+  /-- The same for a question about who uses a thing directly. -/
+  directSentences : Std.HashMap String String := {}
+  /-- What resolved all that is here, if an answer about who uses a name can say no more than that. -/
+  resolves : Option String := none
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
   groups : Std.HashMap String Group := {}
@@ -144,6 +148,9 @@ def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=
   let why := s!"the {what} {name} failed: {why}"
   { parts := [{ unit := name, read := rels, holes := rels.map fun rel => { rel, why } }], failed := some why }
+
+/-- Whether the reader says something of this name. -/
+def Found.knows (f : Found) (n : Name) : Bool := f.homes.contains n || f.names.any (·.2 == n) || f.spans.any (·.name == n) || f.parts.any (·.links.any fun l => l.src == n || l.dst == n)
 
 def Found.links (f : Found) : List Link := f.parts.flatMap (·.links)
 def Found.holes (f : Found) : List Hole := f.parts.flatMap (·.holes)
