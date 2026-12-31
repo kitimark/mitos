@@ -24,7 +24,7 @@ def acme : Suite where
       let j ← p.answer 0 ["ask", "POST /checkout"]
       let given ← texts j "given"; expect "the extension is named as proved" (given.contains "acme (proved)") s!"{given}"
       reaches j "topic:order.created"; reaches j "code:billing.Service.Charge"
-      (← p.run ["ask", "POST /checkout"]).says ["COMPLETE, given Go's type checker", "acme (proved).", "topic order.created", "=> billing.Service.Charge"]
+      (← p.run ["ask", "POST /checkout"]).says ["missing: none", "basis: Go's type checker", "acme, with a proof that Lean checked", "topic order.created", "=> billing.Service.Charge"]
     p.case "a computed topic" do
       openFor (← p.answer 3 ["ask", "web.Refund"]) "web/web.go:9 publishes to a topic that is computed"
     p.case "a package with a call of the bus does not compile" do

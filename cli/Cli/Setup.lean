@@ -74,12 +74,20 @@ skip = []    # files that need no check, such as \"docs/\"
 ignore = []  # scripts of CI that check nothing
 "
 
-def setup (root : String) (force : Bool) : IO Unit := do
+/-- `asked` are names of `--use`. They are written too, also if the draft would leave the language out. -/
+def setup (root : String) (force : Bool) (asked : List String := []) : IO Unit := do
+  let mut more := []
+  for u in asked do
+    let some n := wiringOf u | throw (.userError s!"--use names {u}. Mitos has {wirings}")
+    more := more ++ [n]
   let f ← gather root []
   -- A table that a person improved is never replaced.
   let onDisk ← files root
-  if !f.written then discard <| place root "mitos.toml" (draft f (← usesFor root onDisk) (reads onDisk "go")) false
-  else IO.println "  kept     mitos.toml"
+  if !f.written then discard <| place root "mitos.toml" (draft f ((← usesFor root onDisk) ++ more).eraseDups (reads onDisk "go")) false
+  else
+    IO.println "  kept     mitos.toml"
+    let has := (← Config.load "mitos.toml" (← IO.FS.readFile s!"{root}/mitos.toml")).uses.filterMap wiringOf
+    for u in more.eraseDups do unless has.contains u do IO.println s!"           It has no \"{u}\" in `use`. Add it there"
   let dirs := [".claude/skills"] ++ (if ← System.FilePath.pathExists s!"{root}/.agents" then [".agents/skills"] else [])
   for d in dirs do for (name, text) in skills do discard <| place root s!"{d}/{name}/SKILL.md" text force
 

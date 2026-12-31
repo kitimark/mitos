@@ -112,7 +112,16 @@ theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : �
     (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → shownState t ∉ out.reached →
       ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin [start]) i t) := by
   obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
-  exact ⟨out, ho, fun hc => hs hc T (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
+  exact ⟨out, ho, fun hc => hs T (.inl hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
+
+/-- **"missing: none, unless …"** of `mitos ask`. What it does not list, nothing that runs comes to, if no hole that the walk met hides a link. The answer has a sentence for
+each of these holes (`lacks_unless`). That the sentence in words is about the same links as the hole is for a person to judge. -/
+theorem ask_unless (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
+    ((∀ o ∈ out.answer.holes, ∀ l, G.Code T l → o.covers G.assemble.graph.ledger.inGroup l = true → l ∈ G.assemble.graph.ledger.links) →
+      ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → shownState t ∉ out.reached →
+        ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin [start]) i t) := by
+  obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
+  exact ⟨out, ho, fun hc => hs T (.inr hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
 
 /-- What the command passes for a pattern: all that is found, without the thing at the other end if that is only one (`keep`). It is all that is listed of what is
 meant, if no listed name is the pattern letter by letter. -/
@@ -148,6 +157,17 @@ theorem uses_complete (h : Honest G real T has) {homes : Homes} {texts : List (S
     Shown G.assemble homes start back scope d s t l :=
   Wired.direct_all hd hc h.wide hp hf h.parts hr hl ht hn
 
+/-- **"missing: can be" and "none, unless …"** of `mitos uses`. A true use that is not in the answer goes with a hole that the answer names: that one hides a true link
+which nobody found. So if the sentences of all holes hold, no use is missing. -/
+theorem uses_behind (h : Honest G real T has) {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
+    (hd : G.assemble.directOf homes texts start back signature scope = some d)
+    {file : Name → Path} (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
+    {s t : State} {l : Link} (hr : G.assemble.Counts homes start back signature (G.Code T) s)
+    (hl : G.Code T l) (ht : Takes (G.assemble.step homes start back) s t l) (hn : scope.path <+: file t.name) :
+    Shown G.assemble homes start back scope d s t l ∨ ∃ o ∈ d.holes, ∃ x, G.Code T x ∧ x ∉ G.assemble.graph.ledger.links ∧
+      o.covers G.assemble.graph.ledger.inGroup x = true :=
+  Wired.direct_or hd h.wide hp hf h.parts hr hl ht hn
+
 /-- **Nothing goes without a word.** Each row of the answer for the signature is a row of the answer to "who uses it", or it is one of those that this one
 counts. And it counts no other. -/
 theorem uses_apart {w : Wired} {homes : Homes} {texts texts' : List (String × Option String)} {start : State} {back : Bool} {scope : Scope} {d all : Direct}
@@ -167,6 +187,10 @@ theorem left_out_opens {u r : String} (h : G.LeftOut u r) (hu : u ∈ G.assemble
 #guard_msgs in #print axioms ask_no
 /-- info: 'Cli.uses_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms uses_complete
+/-- info: 'Cli.ask_unless' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_unless
+/-- info: 'Cli.uses_behind' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms uses_behind
 /-- info: 'Cli.uses_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms uses_apart
 /-- info: 'Cli.left_out_opens' depends on axioms: [propext, Classical.choice, Quot.sound] -/

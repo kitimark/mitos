@@ -62,10 +62,12 @@ decreasing_by
 
 /-- **`mitos ask` never stops at its own check, and what a COMPLETE answer does not list, nothing that runs from the start comes to.** `T u` is what
 is true in the unit `u`, and `has i` are the names in program `i`. Three things are asked: each source that the answer names tells the truth, so does each part that
-nobody signs, and no program has names together of which a reader says so (`Wired.Apart`). `code at the start` is `code` in what is printed. `h1` is the one thing that
+nobody signs, and no program has names together of which a reader says so (`Wired.Apart`). An answer with holes says the same if none of them hides a link that nobody found: that is
+what "none, unless …" rests on. `code at the start` is `code` in what is printed. `h1` is the one thing that
 the text of a mark does not give: no point has it twice. -/
 theorem Wired.walk_sound {ι : Type} {has : ι → Name → Prop} (w : Wired) (start : State) (back : Bool) : ∃ out : Walked, w.walk start back = pure out ∧
-    (out.answer.complete = true → ∀ T : String → World,
+    (∀ T : String → World,
+      (out.answer.complete = true ∨ ∀ o ∈ out.answer.holes, ∀ l, (∃ u ∈ w.graph.ledger.units, T u l) → o.covers w.graph.ledger.inGroup l = true → l ∈ w.graph.ledger.links) →
       (∀ p ∈ w.graph.ledger.parts, (∃ who ∈ p.who, who ∈ out.given) → p.True w.graph.ledger.inGroup (T p.unit)) →
       (∀ p ∈ w.graph.ledger.parts, p.who = [] → p.True w.graph.ledger.inGroup (T p.unit)) → w.Apart has →
       ∀ t, (h1 : shownState (shownState t) = shownState t) → shownState t ≠ start → shownState t ∉ out.reached →
@@ -74,9 +76,15 @@ theorem Wired.walk_sound {ι : Type} {has : ι → Name → Prop} (w : Wired) (s
   unfold Wired.walk
   dsimp only
   rw [ha]
-  refine ⟨_, rfl, fun hc T hn hs hap t h1 hne ht i hr => ?_⟩
+  refine ⟨_, rfl, fun T hc hn hs hap t h1 hne ht i hr => ?_⟩
   obtain ⟨-, -, x, hx, -, -, y, hy, hxy, -⟩ := w.asks_reach hap (B := []) (many := false) (fun _ h => h) hr
-  refine a.true_of_given hc T (fun p hp => ?_) (t := y) (fun hm => ht ?_) (.of_mem hx hxy)
+  have hi : ∀ o ∈ a.holes, ∀ l, (∃ u ∈ w.graph.ledger.units, T u l) → o.covers w.graph.ledger.inGroup l = true → l ∈ w.graph.ledger.links := hc.elim
+    (fun hc o ho => by simp [List.isEmpty_iff.1 (show a.holes.isEmpty = true from hc)] at ho) id
+  suffices ∃ s ∈ a.states, ∃ l u, (∃ u ∈ w.graph.ledger.units, T u l) ∧ l ∉ w.graph.ledger.links ∧ Takes (w.asks [start] [] back).query s u l ∧
+      ∃ o ∈ a.holes, o.covers w.graph.ledger.inGroup l = true by
+    obtain ⟨_, _, l, _, hl, hk, _, o, ho, hv⟩ := this
+    exact hk (hi o ho l hl hv)
+  refine a.behind (w.graph.ledger.accounted _ T fun p hp => ?_) (t := y) (.of_mem hx hxy) fun hm => ht ?_
   · have hp' := (List.mem_filter.1 hp).1
     cases hw : p.who with
     | nil => exact hs p hp' hw

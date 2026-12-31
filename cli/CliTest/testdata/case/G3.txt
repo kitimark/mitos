@@ -50,7 +50,7 @@ module google.golang.org/grpc
 go 1.21
 == case
 ask: mitos ask a.S/F --use grpc
-says: COMPLETE
+says: missing: none
 lacks: T.F
 truth: go run .
 shows: main.T.F

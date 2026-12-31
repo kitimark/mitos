@@ -1,0 +1,77 @@
+module
+
+public import Cli.Names
+public import Cli.RuleBook
+public import Mitos.Missing
+
+public section
+
+/-!
+# Which rule of the book each link and each hole has
+
+**Readers do not print a rule yet.** So it follows from what they do print: the relation of a link, how many targets its source has, the names that only something
+general leads to (`apart` in `readers/README.md`), and the words of a reason. When a reader gives the rule itself, only this file changes.
+-/
+
+namespace Cli
+open Mitos
+
+/-- This relation joins things with one signature: a method with that of an interface, and a function with the field or
+the parameter that it is put into. Nothing in the code says that the one is the other at this place. -/
+def oneSignature := "can-be"
+
+/-- The rule by which each of these links was found. `writes` says if the line of a link has the name. What only something general leads to is wide, but
+not in a question about that thing itself. It is a table and no function: an answer asks for a link many times, and a function would work it all out each time. -/
+def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link → Bool) : Std.HashMap Link Book.Rule :=
+  let targets (n : Name) := (Std.HashSet.ofList ((w.graph.idx.look (oneSignature, .src, n)).map (·.dst))).size
+  let crowded := Std.HashSet.ofList ((unique ((links.filter (·.rel == oneSignature)).map (·.src))).filter fun n => targets n > Book.many)
+  let general := w.read.foldl (init := (∅ : Std.HashSet Name)) fun s f => f.apart.fold (fun s n _ => if n == start.name then s else s.insert n) s
+  Answer.memo (ks := links) fun l =>
+    if general.contains l.src || general.contains l.dst then Book.general
+    else if l.rel != oneSignature then if writes l then Book.names else Book.handed
+    else if crowded.contains l.src then Book.oneOfMany else Book.fits
+
+def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) : Std.HashMap Link Book.Grade :=
+  (w.found start links writes).map fun _ r => match r.effect with | .finds g => g | _ => .wide
+
+/-- The rule of a hole. -/
+def ruleOf (h : Hole) : Book.Rule := Book.ofReason h.why
+
+/-- Whether a link can be missing at this hole, and no written sentence says that none is. -/
+def opens (h : Hole) : Bool := (ruleOf h).effect != .unless
+
+private def doubtsOf (rule : String → Book.Rule) (hs : List Hole) : List Book.Doubt :=
+  let rows := unique (hs.map (·.why)) |>.map fun why => (rule why, why)
+  let own := rows.foldr (init := (∅ : Std.HashMap String (List String))) fun (r, why) m => m.insert r.id (why :: m.getD r.id [])
+  let rules := rows.foldl (init := (∅ : Std.HashMap String Book.Rule)) fun m (r, _) => m.insertIfNew r.id r
+  (unique (rows.map (·.1.id))).filterMap fun id => (rules[id]?).map fun r => ⟨r, own.getD id []⟩
+
+/-- The line "missing" of an answer with these holes. `also` are sentences that the answer needs whatever the walk met. -/
+def lacks (hs : List Hole) (also : List Book.Rule := []) : Book.Lacks :=
+  let more := also.map (⟨·, []⟩)
+  -- An answer can have 100,000 holes with one of 1,000 reasons, so the words of each reason are looked at once.
+  let rule := Answer.fromTable Book.ofReason (Answer.memo Book.ofReason (hs.map (·.why)))
+  match Missing.of (fun h => (rule h.why).effect != .unless) hs with
+  | .none => { word := if also.isEmpty then .none else .unless, cites := more }
+  | .unless gs => { word := .unless, cites := doubtsOf rule gs ++ more }
+  | .canBe os gs => { word := .canBe, opens := doubtsOf rule os, cites := doubtsOf rule gs ++ more }
+
+/-- **An answer says "none" and nothing more only if the walk met no hole.** -/
+theorem lacks_none {hs : List Hole} {also : List Book.Rule} (h : (lacks hs also).word = .none) : hs = [] := by
+  unfold lacks at h
+  dsimp only at h
+  split at h
+  · next hm => exact Missing.of_none.1 hm
+  · cases h
+  · cases h
+
+/-- And "unless" only if no hole of the walk opens. -/
+theorem lacks_unless {hs : List Hole} {also : List Book.Rule} (h : (lacks hs also).word = .unless) : ∀ x ∈ hs, opens x = false := by
+  unfold lacks at h
+  dsimp only at h
+  split at h
+  · next hm => simp [Missing.of_none.1 hm]
+  · next hm => exact fun x hx => by simpa [Answer.fromTable_memo, opens, ruleOf] using (Missing.of_unless hm x hx).2
+  · cases h
+
+end Cli

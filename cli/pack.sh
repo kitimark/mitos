@@ -21,7 +21,7 @@ printf '%s\n' '[[wire]]' 'from = "job"' 'follow = "starts"' 'to = "job"' \
 git init -q .
 answer=$(bare ./mitos ask nightly)
 case "$answer" in
-  COMPLETE*"backup  crontab"*) ;;
+  *"missing: none"*"backup  crontab"*) ;;
   *) echo "pack.sh: the packed program gave a wrong answer: $answer" >&2; exit 1 ;;
 esac
 echo "packed: $out/mitos-$target.tar.gz, $(($(wc -c < "$out/mitos-$target.tar.gz") / 1000000)) MB"

@@ -6,7 +6,7 @@ plugins that read files, with proofs that they read them right. The two share th
 ## The program
 
 ```text
-source ─ readers ─ links + holes ─ ledger ─ walk ─ check ─ answer: COMPLETE or OPEN
+source ─ readers ─ links + holes ─ ledger ─ walk ─ check ─ answer: names, what can be missing, what can be wrong
                                              │
                       question: a table of wires (mitos.toml)
 ```
@@ -20,9 +20,10 @@ source ─ readers ─ links + holes ─ ledger ─ walk ─ check ─ answer: C
 | The walk | Follows the wires from a start |
 | The check | Accepts what the walk found, or stops with an error |
 
-- **The join is proved, the reading is not.** If the readers tell the truth, a `COMPLETE` answer lacks nothing. The answer names
+- **The join is proved, the reading is not.** If the readers tell the truth, an answer that met no hole lacks nothing. The answer names
   the readers. [What is proved](../cli/README.md#what-is-proved) lists the theorems.
-- **Silence is a hole.** What nobody read, or what changed since, opens the answer.
+- **Silence is a hole.** What nobody read, or what changed since, stands in the line `missing` of the answer.
+- **A link that only fits is not one that the code writes.** The line `wrong` says how many names need one.
 - **Questions, protocols and languages are data.** `cli/Mitos/` knows none of them.
 - **A project can add a reader** in Lean, with or without a proof.
 

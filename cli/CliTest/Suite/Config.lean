@@ -42,7 +42,7 @@ def config : Suite where
     refused "a link that no wire follows" (wire ++ "[[link]]\nrel = \"q\"\nfrom = \"x\"\nto = \"y\"\n") "a link says `q`, which no wire follows"
     refused "a complete relation that no wire follows" ("complete = [\"q\"]\n" ++ wire) "`complete` names `q`"
     refused "a point that no wire touches" (wire ++ "[[point]]\nname = \"z\"\n") "no wire touches the point `z`"
-    refused "an unknown wiring" "use = [\"soap\"]\n" "Mitos has grpc"
+    refused "an unknown wiring" "use = [\"soap\"]\n" "Mitos has `grpc` for Go"
     -- A value of the wrong kind would be left out without a word, and a link that is lost makes an answer wrong.
     let link := "rel = \"r\"\nfrom = \"x\"\nto = \"y\"\n"
     refused "a link with one bracket" (wire ++ "[link]\n" ++ link) "each row starts with [[link]]"

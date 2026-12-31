@@ -209,7 +209,7 @@ def leanActs : Suite where
       expectEq "what opens the last one" ((← opens "Acts.Pair.ext").map (·.startsWith "Acts/Lint.lean")) [true]
       p.write "Acts/Lint.lean" "import Acts.Kit\n"
       discard <| must p.dir "lake" #["build"]
-      (← p.run ["ask", "Acts.Pair.ext", "--back"]).says ["COMPLETE"]
+      (← p.run ["ask", "Acts.Pair.ext", "--back"]).whole
     p.case "a doubt counts as a use" do
       for n in always do
         let why ← opens n

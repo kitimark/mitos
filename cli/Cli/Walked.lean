@@ -1,5 +1,6 @@
 module
 
+public import Cli.Graded
 public import Cli.Programs
 public import Mitos.Find
 public import Mitos.Verdict
@@ -68,6 +69,13 @@ structure Walked where
   folder and come back. -/
   folder : String := ""
   within : String → Bool := fun _ => true
+  /-- The same walk over some of its links. `Mitos.Answer.strong_iff` says what it has. -/
+  only : (Link → Bool) → Option Seen := fun _ => none
+  /-- How sure each link is (`Walked.judged`). -/
+  grade : Link → Book.Grade := fun _ => .written
+  /-- The walk over the links that the code writes, and over these and what fits. -/
+  written : Option Seen := none
+  fits : Option Seen := none
 
 /-- Who an answer trusts. -/
 def givenOf {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : List String :=
@@ -94,6 +102,21 @@ def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   let plain (s : State) := { s with point := cutOff own s.point }
   return { start, back, answer := a.seen holes, hops, doubts := unique (holes.map (·.why)), given := givenOf a
            stuck := unique ((a.stuck fun s => must.contains (plain s).point).map plain), note := w.note start back holes.isEmpty
+           only := fun ok => (ask (a.strong ok) asked.query asked.starts).map (·.seen [])
            why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
+
+/-- The answer with how sure each name is. -/
+def Walked.judged (a : Walked) (w : Wired) (writes : Link → Bool) : Walked :=
+  let grades := w.grades a.start (a.hops.map (·.link)) writes
+  let grade (l : Link) := grades.getD l .wide
+  { a with grade, written := a.only (grade · == .written), fits := a.only (grade · != .wide) }
+
+/-- The surest walk that has this, and how sure it is. -/
+def Walked.best (w : Walked) (s : State) : Book.Grade × Seen :=
+  let has (x : Option Seen) := x.filter (·.marks.contains s)
+  match has w.written, has w.fits with
+  | some x, _ => (.written, x)
+  | none, some x => (.fits, x)
+  | none, none => (.wide, w.answer)
 
 end Cli

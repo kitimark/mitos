@@ -2,8 +2,8 @@
 
 *Follow the thread across your codebase.*
 
-`mitos` follows the links of a project and says when some may be missing. An answer starts with `COMPLETE` or `OPEN`, and an
-open one says why. It answers two questions:
+`mitos` follows the links of a project and says when some may be missing. An answer of `checks` starts with `COMPLETE` or `OPEN`, and an
+open one says why. One of `ask` and `uses` says [what can be missing and what can be wrong](cli/README.md#what-an-answer-says). It answers two questions:
 
 | Question | Command | For |
 |---|---|---|

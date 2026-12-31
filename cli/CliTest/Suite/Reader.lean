@@ -35,7 +35,7 @@ private def atOnce (c : Context) : CheckM Unit := do
     let tasks ← (List.range 6).mapM fun i => IO.asTask (ask (if i % 2 == 0 then "p.main" else "p.other") "once-cache") .dedicated
     for t in tasks do
       let r ← IO.ofExcept t.get
-      r.code? 0; r.says ["COMPLETE"]; r.silent "nothing is named"; r.silent "failed"
+      r.whole; r.says ["missing: none"]; r.silent "nothing is named"; r.silent "failed"
     expectEq "one of them builds and reads, and the others wait for it" (← IO.FS.readFile log) "build\nread\n"
     let left := (← (p.dir / ".git/mitos-read").readDir).filter (·.fileName.startsWith "tmp-")
     expectEq "no temporary file is left" (left.map (·.fileName)) #[]
@@ -44,7 +44,7 @@ private def atOnce (c : Context) : CheckM Unit := do
     -- A file in the place of the folder stops root too, and a folder without rights does not.
     p.write ".git/mitos-read" ""
     let r ← ask "p.main" "once-cache"
-    r.code? 0; r.says ["COMPLETE", "could not be kept"]
+    r.whole; r.says ["missing: none", "could not be kept"]
 
 /-- Code that is not in the Git tree of the repository. An edit there has to count too. -/
 private def notInTheTree (c : Context) : CheckM Unit := do
@@ -55,7 +55,7 @@ private def notInTheTree (c : Context) : CheckM Unit := do
   -- `edit` changes the library. Then it calls `B` too.
   let sees (p : Project) (name : String) (edit : IO Unit) : CheckM Unit := do
     let reaches (r : Ran) (b : Bool) := do
-      r.code? 0; r.says ["COMPLETE", "x.V.A"]
+      r.whole; r.says ["missing: none", "x.V.A"]
       expect s!"{if b then "leads" else "does not lead"} to B" (has r.out "x.V.B" == b) r.show
     group name do
       reaches (← p.run ["ask", "x.main", "--use", "grpc"]) false
@@ -119,9 +119,9 @@ private def editedWhileItReads (c : Context) : CheckM Unit := do
   let path := (← IO.getEnv "PATH").getD ""
   let ask := exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "race-cache"}", p.mitos.toString, "ask", "p.main", "--use", "grpc"]
   group "an edit while the reader runs" do
-    let r ← ask; r.code? 0; r.says ["reaches nothing"]
+    let r ← ask; r.code? 0; r.says ["what does it reach: nothing"]
     p.write "lines" whole
-    let r ← ask; r.code? 0; r.says ["p.other"]; r.silent "reaches nothing"
+    let r ← ask; r.code? 0; r.says ["p.other"]; r.silent "reach: nothing"
 
 private def link := "{\"unit\":\"u\",\"rel\":\"r\",\"from\":\"a\",\"to\":\"b\",\"at\":\"f.go:7\"}\n"
 private def hole := "{\"unit\":\"u\",\"rel\":\"r\",\"hole\":\"why\",\"from\":\"a\"}\n"
@@ -143,8 +143,8 @@ private def inAFolderOfGo (c : Context) : CheckM Unit := do
   IO.FS.removeDirAll (p.dir / ".git/mitos-read")
   let ask (to : String) := exec p.dir "env" #[s!"GOMODCACHE={c.tmp / "ofgo"}", p.mitos.toString, "ask", "x.main", "--to", to, "--use", "grpc"]
   group "a repository in a folder where Go keeps libraries" do
-    let r ← ask "x.target"; r.code? 0; r.says ["YES"]
-    let r ← ask "x.other"; r.code? 0; r.says ["NO"]
+    let r ← ask "x.target"; r.code? 0; r.says ["? yes"]
+    let r ← ask "x.other"; r.code? 0; r.says ["? no"]
 
 /-- Two methods of interfaces that can be each other have two places for one link. Go keeps them in no order. -/
 private def samePlace (c : Context) : CheckM Unit := do

@@ -74,6 +74,25 @@ def Config.keys : List Lean.Name := [`use, `extensions, `wire, `point, `link, `c
 def builtIn : List (String × String) := [
   ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("lean", include_str ".." / "wiring" / "lean.toml")]
 
+/-- What each wiring reads, in the words that people type. `grpc` also follows code without gRPC, so its name alone misleads. -/
+def languages : List (String × List String) := [("grpc", ["Go", "TypeScript", "JavaScript"]), ("lean", ["Lean"])]
+
+/-- The wiring that a name in `use` means: its own name, or a language that it reads. -/
+def wiringOf (asked : String) : Option String :=
+  let a := asked.toLower
+  if builtIn.any (·.1 == a) then some a else
+    let a := ([("golang", "go"), ("ts", "typescript"), ("js", "javascript"), ("lean4", "lean")].lookup a).getD a
+    (languages.find? (·.2.any (·.toLower == a))).map (·.1)
+
+#guard ["go", "Go", "golang", "typescript", "ts", "javascript", "JS", "grpc"].all (wiringOf · == some "grpc")
+#guard ["lean", "Lean", "lean4"].all (wiringOf · == some "lean") && ["soap", "", "rust"].all (wiringOf · == none)
+-- Each wiring says what it reads, and only the wirings that are there are named.
+#guard languages.map (·.1) == builtIn.map (·.1)
+
+/-- The names for `use`, each with its languages. -/
+def wirings : String := " and ".intercalate (languages.map fun (n, ls) =>
+  s!"`{n}` for {", ".intercalate ls}{if n == "grpc" then " (with or without gRPC)" else ""}")
+
 /-! Each of these reads one key, and a value of another kind is an error. `Lake.lean` leaves such a value out, which is right for a
 file that Lake has checked. Here a link would be lost without a word. -/
 
@@ -143,9 +162,12 @@ def Config.load (file text : String) (extra : List String := []) : IO Config := 
       | .ok c => pure c
   let own ← parse file text [`check, `skip, `ignore, `draft]
   let mut c := own
-  for u in (own.uses ++ extra).eraseDups do
-    let some (_, text) := builtIn.find? (·.1 == u) |
-      throw (.userError s!"{file}: `use` names {u}. Mitos has {", ".intercalate (builtIn.map (·.1))}")
+  let mut used := []
+  for u in own.uses ++ extra do
+    let some n := wiringOf u | throw (.userError s!"{file}: `use` names {u}. Mitos has {wirings}")
+    used := used ++ [n]
+  for u in used.eraseDups do
+    let some (_, text) := builtIn.find? (·.1 == u) | throw (.userError s!"{file}: no wiring is named {u}")
     c := (← parse u text [`readers]).append c
   -- A row that no reader and no person can fill is a slip of the pen.
   for w in c.links do

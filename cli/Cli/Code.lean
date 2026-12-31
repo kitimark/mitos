@@ -48,6 +48,11 @@ def Code.line (c : Code) (p : Place) : Option String := do
   guard (p.line != 0 && l != "")
   return l
 
+/-- The word that a source has to write to use this. For a parameter, `pkg.Run(f)`, it is the function. -/
+def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
+
+#guard word "a/b.T.Get" == "Get" && word "a/b.Run(f)" == "Run"
+
 private def wordChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '\''
 
 /-- Whether a line has the name as a whole word. A name of Lean can end with `!` or `?`. Before a name they are never a part of it. -/
@@ -71,6 +76,22 @@ def mentions (file : String) (words : List String) (line : String) : Bool :=
 
 #guard mentions "a.go" ["cut"] "cut() // it" && !mentions "a.go" ["cut"] "\t// cut" && mentions "a.go" ["cut"] "//go:linkname cut x.y"
 #guard mentions "a.ts" ["cut"] "cut?.()" && mentions "a.ts" ["cut"] "this.cut!()" && !mentions "a.lean" ["cut"] "cut! xs"
+
+/-- Some names are never written where they are used: a function without a name, what a file exports as `default`, a constructor, the parameter `run(f)` of the
+function itself, and a file, which an import names by its path. -/
+private def unwritable (n : String) : Bool :=
+  let w := word n
+  w == "" || w == "default" || w == "constructor" || n.contains '(' || !(lastFile n).contains '.' || (w.startsWith "func" && w.length > 4 && (w.drop 4).all Char.isDigit)
+where lastFile (n : String) : String := (n.splitOn "/").getLastD ""
+
+#guard unwritable "a.New.func1" && unwritable "src/a" && unwritable "a.run(f)" && !unwritable "a.function" && !unwritable "src/a.f"
+
+/-- Whether the code writes the name that a link leads to, at the place of the link. A call can go on in the next line. Only Go and TypeScript are looked at,
+with the relation of their readers: Lean says itself that a term has a name, also if a tactic put it there. A file that cannot be shown counts as one that does. -/
+def Code.writes (c : Code) (l : Link) : Bool :=
+  l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst || match c.files[l.place.path]? with
+    | none => true
+    | some ls => mentions l.place.path [word l.dst] ((ls[l.place.line - 1]?).getD "") || mentions l.place.path [word l.dst] ((ls[l.place.line]?).getD "")
 
 /-- The lines of a declaration without its comment, and the number of the first. -/
 private def Code.lines (c : Code) (s : Span) : List (String × Nat) :=

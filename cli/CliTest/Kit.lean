@@ -75,6 +75,10 @@ def Ran.code? (r : Ran) (want : UInt32) (name : String := "exit code") : CheckM 
 def Ran.says (r : Ran) (parts : List String) : CheckM Unit :=
   for p in parts do expect s!"says {p}" (has (r.out ++ r.err) p) r.show
 
+/-- What `ask` and `uses` say when nothing can be missing, and when something can. Both are answers, so both end with 0. -/
+def Ran.whole (r : Ran) (name : String := "nothing can be missing") : CheckM Unit := do r.code? 0; expect name (!has r.out "missing: can be" && !has r.out "not known.") r.show
+def Ran.opens (r : Ran) (name : String := "something can be missing") : CheckM Unit := do r.code? 0; expect name (has r.out "missing: can be") r.show
+
 def Ran.silent (r : Ran) (part : String) : CheckM Unit :=
   expect s!"does not say {part}" (!has (r.out ++ r.err) part) r.show
 
@@ -175,14 +179,18 @@ def Project.run (p : Project) (args : List String) (folder : String := ".") : IO
   let r ← exec (p.dir / folder) p.mitos.toString args.toArray
   return { r with command := "mitos " ++ " ".intercalate args }
 
-/-- Run with `--json`, check the exit code, and give the answer. -/
+/-- Run with `--json`, and give the answer. `code` is 0 if nothing can be missing, and 3 if something can be. `mitos checks` ends with it. `ask` and `uses` end with 0
+for each answer, and say it in the answer. -/
 def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM Json := do
   let r ← p.run (args ++ ["--json"])
-  r.code? code
+  let asks := ["ask", "uses"].contains (args.headD "")
+  r.code? (if asks then 0 else code)
   match Json.parse r.out with
   | .ok j =>
-    -- The exit code and the answer have to say the same.
-    expect "exit code agrees with `complete`" ((← flag j "complete") == (r.code == 0)) r.show
+    expect s!"is {if code == 0 then "complete" else "open"}" ((← flag j "complete") == (code == 0)) r.show
+    -- The line for people and the field for programs have to say the same.
+    if asks then
+      if let .ok w := (← key j "missing").getObjValAs? String "word" then expect "`missing` agrees with `complete`" ((w == "can be") == (code != 0)) r.show
     return j
   | .error e => throw (.userError s!"no JSON: {e}\n{r.show}")
 
