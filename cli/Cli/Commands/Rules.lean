@@ -13,7 +13,7 @@ public section
 namespace Cli.Commands
 
 def rules (args : List String) : IO UInt32 := do
-  let o ← options ["--use", "--all"] args {}
+  let o ← options "rules" args
   let w ← wired (← root) o.use
   if w.config.rules.isEmpty then throw (.userError "mitos.toml has no [[rule]]")
   let js ← w.config.rules.mapM w.judge

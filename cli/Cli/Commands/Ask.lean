@@ -117,9 +117,11 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let r := walked.report w.config code o.all
   return (r, walked.json r)
 
-def askNamed (args : List String) : IO UInt32 := do
-  let o ← options ["--use", "--back", "--to", "--direct", "--signature", "--in", "--json", "--all"] args {}
-  if o.names.isEmpty then throw (.userError "ask takes a name")
+/-- `mitos uses` is `mitos ask --back --direct`. -/
+def askNamed (command : String) (args : List String) : IO UInt32 := do
+  let uses := command == "uses"
+  let o ← options command args { back := uses, direct := uses } (also := if uses then ["--back", "--direct", "--to"] else ["--signature"])
+  if o.names.isEmpty then throw (.userError s!"{command} takes a name")
   let root ← root
   if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
   if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")

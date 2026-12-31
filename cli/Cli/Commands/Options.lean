@@ -1,5 +1,6 @@
 module
 
+public import Cli.Commands.Help
 public import Cli.Repo
 
 public section
@@ -41,28 +42,32 @@ structure Options where
   names : List String := []
   deriving Inhabited
 
-partial def options (known : List String) : List String → Options → IO Options
+/-- The words after `mitos <command>`. Its help says which options it has. `also` are more, for a command that has its own answer to them. -/
+partial def options (command : String) (args : List String) (o : Options := {}) (also : List String := []) : IO Options :=
+  go (((commands.find? (·.name == command)).map (·.options)).getD [] ++ also) args o
+where
+  go (known : List String) : List String → Options → IO Options
   | [], o => pure o
   | a :: as, o => do
-    if a.startsWith "-" && !known.contains a then throw (.userError s!"unknown option {a}")
+    if a.startsWith "-" && !known.contains a then throw (.userError (unknownOption command a))
     match a, as with
-    | "--use", u :: as => options known as { o with use := o.use ++ [u] }
+    | "--use", u :: as => go known as { o with use := o.use ++ [u] }
     | "--use", [] => throw (.userError "--use needs a name")
-    | "--in", f :: as => options known as { o with within := some f }
-    | "--signature", _ => options known as { o with signature := true }
-    | "--direct", _ => options known as { o with direct := true }
-    | "--to", t :: as => options known as { o with to := some t }
-    | "--base", b :: as => options known as { o with base := some b }
+    | "--in", f :: as => go known as { o with within := some f }
+    | "--signature", _ => go known as { o with signature := true }
+    | "--direct", _ => go known as { o with direct := true }
+    | "--to", t :: as => go known as { o with to := some t }
+    | "--base", b :: as => go known as { o with base := some b }
     | "--wait", n :: as => match n.toNat? with
-      | some n => options known as { o with wait := n }
+      | some n => go known as { o with wait := n }
       | none => throw (.userError s!"--wait needs a number of minutes, not {n}")
-    | "--before", c :: as => options known as { o with before := some c }
+    | "--before", c :: as => go known as { o with before := some c }
     | "--in", [] | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
-    | "--force", _ => options known as { o with force := true }
-    | "--stop", _ => options known as { o with stop := true }
-    | "--back", _ => options known as { o with back := true }
-    | "--json", _ => options known as { o with json := true }
-    | "--all", _ => options known as { o with all := true }
-    | _, _ => options known as { o with names := o.names ++ [a] }
+    | "--force", _ => go known as { o with force := true }
+    | "--stop", _ => go known as { o with stop := true }
+    | "--back", _ => go known as { o with back := true }
+    | "--json", _ => go known as { o with json := true }
+    | "--all", _ => go known as { o with all := true }
+    | _, _ => go known as { o with names := o.names ++ [a] }
 
 end Cli.Commands
