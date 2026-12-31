@@ -81,6 +81,7 @@ func main() {
 			panic(err)
 		}
 	}
+	places, unnamed := set{}, false
 	stored, plain, narrow, general := map[string]bool{}, map[string]string{}, false, map[string]set{throughInterceptor: {}, onlyTests: {}}
 	mods := slices.DeleteFunc(strings.Split(string(out), "\x00"), func(m string) bool {
 		_, err := os.Stat(filepath.Join(root, m)) // Git lists one too that was deleted and not yet committed
@@ -107,7 +108,7 @@ func main() {
 		err := r.module(dir, packages.Config{}, func(name string) bool { return !repair().looks(repo, name) })
 		if err != nil {
 			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
-			r.unloaded(repo, repair(), dir, m+" could not be loaded: "+strings.TrimSpace(why))
+			r.unloaded(repo, repair(), dir, m+" could not be loaded: "+strings.TrimSpace(why), func(folder string) { asked.folder(folder) })
 		}
 		asked.loaded(r, dir, err == nil && !slices.ContainsFunc(r.lines, func(l line) bool { return l.Hole != "" }))
 		for f := range r.bodies {
@@ -125,7 +126,9 @@ func main() {
 		if read := r.filesRead(); len(read) > 0 {
 			write(line{Unit: r.unit, Files: read})
 		}
+		placeWords(r.lines, places)
 		for _, l := range r.lines {
+			unnamed = unnamed || l.FromAmong == unwritten
 			if l.Among == storable && !narrow {
 				narrow = true
 				write(map[string]any{"group": storable, "in": []string{kept}})
@@ -156,6 +159,9 @@ func main() {
 				write(map[string]string{"unit": plain[n], "rel": "uses", "name": n, "in": called})
 			}
 		}
+	}
+	if unnamed {
+		write(line{Group: unwritten, Words: append([]string{}, slices.Sorted(maps.Keys(places))...)})
 	}
 	for _, q := range asked.list {
 		write(q)

@@ -141,9 +141,8 @@ func (r *reader) group(name string, under []string, words set) string {
 		l.Words = slices.AppendSeq([]string{}, maps.Keys(words))
 		slices.Sort(l.Words)
 	}
-	slices.Sort(under)
 	has := set{}
-	for _, u := range slices.Compact(under) {
+	for _, u := range slices.Compact(slices.Sorted(slices.Values(under))) { // a caller can use its list again
 		// The folder above has it already.
 		in := false
 		for d := path.Dir(u); d != "." && d != "/"; d = path.Dir(d) {

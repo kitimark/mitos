@@ -260,6 +260,7 @@ private def noOtherWay (c : Context) : CheckM Unit := do
     ("repository.go", 5, "go.mod and go.sum, the settings of Go, and the files of a module"),
     ("testonly.go", 2, "the list of Go files from Git, and each of them"),
     ("tests.go", 3, "`go list`, which is what asked.go follows"),
+    ("words.go", 4, "each folder of the repository, which it asks for"),
     ("workspace.go", 1, "the go.work at the root")]
   for (f, text) in ← texts "go" ".go" do
     let found := (ways ["os.Read", "os.Open", "os.Stat", "os.Lstat", "exec.Command", "filepath.Walk", "filepath.Glob", "filepath.EvalSymlinks", "parser.ParseFile(token", "packages.Load("] text).length

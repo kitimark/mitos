@@ -232,10 +232,11 @@ names at the end `to`, or by a sentence with `direct` if the hole hides only use
 
 | The hole | In the output |
 |---|---|
-| `x.get()` of an `any`, a file that is not built or not read | `words`: those of the text |
+| `x.get()` of an `any`, a file that is not built or not read, a module of Go that is not loaded | `words`: those of the text. With them go the names that such code can use without writing them: for Go the fields in `T{1, 2}`, the methods of an embedded type, and `init` |
 | A call of a parameter or of another value that nobody follows | a sentence. Who put the function there wrote its name, and that place is found |
 | `x[key]()` of an `any` or of a type parameter, `Reflect.get(x, key)` | a sentence, and to whom it leads: each member, and what stands at the top of a module only if somebody has it, or the module, as a value |
 | A module that is not found or whose path is computed | If the code only names members of it, those have a hole of their own, and this one leads to the file that runs and to what it has as `default` or `then`. If the module goes around as a value, a sentence, and each export can be meant. If a library gets it, everything |
+| A name that is computed in a module of Go that is not loaded, with `reflect`, a template, `net/rpc`, `plugin` or C | everything |
 | Code in a text, as for `eval` | the words of the text if it stands there, or else everything |
 
 That these are all such forms is tested and not proved ([`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean)). [`Wired.direct_written`](../Cli/Proofs/Uses.lean) says what follows if it is so.
