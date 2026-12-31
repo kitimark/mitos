@@ -1,0 +1,26 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+hit("GET /next")
+class Turn {
+  first = true
+  go() { const url = this.first ? "/first" : "/next"; this.first = false; return fetch(url, { method: this.first ? "GET" : "POST" }) }
+}
+function start() { return new Turn().go() }
+export function other() { return fetch("/next") }
+start()
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: an HTTP request: a condition is asked twice, and has another answer then
+true: no
+target: GET /next
+cause: http-computed

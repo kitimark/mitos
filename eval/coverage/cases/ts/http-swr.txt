@@ -1,0 +1,29 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+import useSWR from "swr"
+hit("GET /users")
+const load = (url: string) => fetch(url)
+function start(on: boolean) { return useSWR(on ? ["/users"] : null, ([url]) => load(url)) }
+start(true)
+== node_modules/swr/package.json
+{"name": "swr", "version": "2.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/swr/index.js
+export default (key, load) => { if (key) load(key) }
+== node_modules/swr/index.d.ts
+declare const useSWR: <T>(key: any, load: (key: any) => T) => T
+export default useSWR
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: useSWR calls a function with its key as the address
+true: yes
+target: GET /users

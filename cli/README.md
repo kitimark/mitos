@@ -112,8 +112,9 @@ Code that looks a name up by a text, a script in a page and a file outside of th
 An answer about Go says `none that Go resolves` in the same way if a file or a package is missing or has an error. Else a plain "none" has one limit: what a library finds by a name in a text, with `reflect`, `plugin.Lookup`,
 `json.Unmarshal` or a template, is followed only in [some forms](#how-good-the-grpc-reader-is).
 
-`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client such as `fetch`, `axios` or `http.Client`, with the first place and its line of code.
+`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client of Go such as `http.Client`, with the first place and its line of code.
 "None" is then about what the walk can come to. The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
+In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a reason under `missing`.
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.

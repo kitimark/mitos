@@ -1,0 +1,23 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+hit("DELETE /api/b")
+function send(path: string, init?: RequestInit) { return fetch("/api" + path, { cache: "no-store", ...init }) }
+function drop(path: string) { return send(path, { method: "DELETE" }) }
+function other() { return send("/a") }
+function start() { return drop("/b") }
+other(); start()
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: an HTTP request through two functions that get the address
+true: yes
+target: DELETE /api/b
