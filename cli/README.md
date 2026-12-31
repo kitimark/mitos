@@ -28,8 +28,8 @@ mitos doctor           # what it cannot read, and the Lean files that no check b
 The download is for Linux (x64, arm64) and macOS (arm64), and has a release for each change of `cli/` on `main`. The file for
 macOS can come some hours later, and until then you get the last release that has one. `MITOS_VERSION=cli-…` takes one of them and
 not the newest. `cli/install.sh` builds the program from a checkout, in seconds and without Mathlib. The
-program itself runs without Lean, but `checks` needs the Lean of your project, and `ask --use grpc` needs Go, and Node with
-npm if there is a `tsconfig.json`.
+program itself runs without Lean, but `checks` needs the Lean of your project, and `ask` and `uses` need Go for Go code, and Node with
+npm for TypeScript and JavaScript. If one is missing, only questions about its language have no answer.
 
 The main branch is `origin/HEAD`, or else `main` or `master`, of `origin` first. If there is none of them, `checks` and `run` end with an error and
 ask for `--base <branch>`.
@@ -190,10 +190,10 @@ them in tests, all are there but for the calls through an interface of a library
 ## Ask how services are wired
 
 ```bash
-mitos ask server/application.Server.Get --use grpc          # what it reaches, through each service
-mitos ask RepoServerService/GenerateManifest --back --use grpc   # what reaches it
-mitos ask GenerateManifest --to lsLargeFiles --use grpc      # whether the first leads to the second, and how
-mitos rules                                                  # whether the project's own rules hold
+mitos ask server/application.Server.Get                     # what it reaches, through each service
+mitos ask RepoServerService/GenerateManifest --back         # what reaches it
+mitos ask GenerateManifest --to lsLargeFiles                # whether the first leads to the second, and how
+mitos rules                                                 # whether the project's own rules hold
 ```
 
 **An operation can have a dot in place of the slash:** `RepoServerService.GenerateManifest`. If a method has this name too, `mitos` asks which one is meant.
@@ -208,6 +208,18 @@ was read whole is enough for a `no`. A name with a `*` also stands for names in 
 be the other end. This goes for a rule too. `yes` says that there is such a way in the code, and not that a run takes it: a function
 can come to the next one only for some inputs. In Go and TypeScript
 only calls count. What goes through a queue, a log, a database or HTTP is not followed, so there it is `no, unless the code hands it on as data`. A `[[link]]` adds it.
+
+**No `mitos.toml` is needed to ask.** If neither its `use` nor `--use` says what to read, `mitos` takes the languages that are here, and one line on stderr says which.
+One with less than a tenth of the files of the largest waits, so a small helper program makes no question slow. It is read if a name is not found without it or has a `*`, and
+the line says when it was not. `mitos rules` always reads all. The rule is in [`Cli/Languages.lean`](Cli/Languages.lean): what a person says wins, and no file
+of a language that has a reader is left out without a word: it is read, or the line names the language and says why not, such as `Lean (no lean-toolchain)`. It is also read if `--in` names a folder or file with code of it. If the name was found and
+stands as a word in a file of the language that waits, the answer is about the other language, and the line names that file. One that Git ignores is not searched.
+If both were read and both have the name, `mitos` asks which one is meant: `declaration:two` or `code:tool.two`.
+**What nobody read is no `none`.** With `--in`, each file there that no reader has read and that has the word is named, and the answer says `missing: can be`: Python, a script
+without an ending, Go that `use = ["lean"]` leaves out, or Lean that is not built. So it does if no file of the folder was read. Left out are only files that are no code, such as
+Markdown and JSON ([`noCode`](Cli/Languages.lean)). This holds with a `use` line too ([`Cli/Unread.lean`](Cli/Unread.lean)). It does not hold with an extension of your own, since that
+can read any file. Without `--in`, such files are in `--json` (`files_not_read`, and `not_read` for the languages), and the answer names a file that could not be read, such as Lean that is not
+built, and a reader that failed. A name that is not found and stands in such a file is "not known". TypeScript needs no `tsconfig.json`.
 
 The configuration is `mitos.toml` and nothing else. gRPC is [five rows](wiring/grpc.toml) in the same form that a project uses:
 
@@ -240,7 +252,7 @@ relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[n
 ## Ask what uses a Lean declaration
 
 ```bash
-mitos ask Toy.two_eq --back --use lean   # each theorem and definition that rests on it, in every package
+mitos ask Toy.two_eq --back   # each theorem and definition that rests on it, in every package
 ```
 
 The answer shows the definition, the line of each direct use, and the names of those that use it through others. If the

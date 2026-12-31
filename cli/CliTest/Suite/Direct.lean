@@ -382,7 +382,7 @@ private def testCases (c : Context) : CheckM Unit := do
   p.case "a walk from the program does not come to a test" do
     let j ← p.answer 0 ["ask", "shop.main"]
     expect "no mock" (!(← reached j).any fun n => has n "mock" || has n "other" || has n "loud") j.compress
-    let r ← p.run ["ask", "pay.mock.Pay"]; r.code? 1; r.says ["nothing is named pay.mock.Pay"]
+    let r ← p.run ["ask", "pay.mock.Pay"]; r.code? 1; r.says ["it is not known if anything is named pay.mock.Pay", "pay/in_test.go has the word Pay, and was not read: this question does not read it, such as a test"]
   p.case "a module that has only tests" do
     p.write "suite/go.mod" "module suite\n\ngo 1.24\n"
     p.write "suite/a_test.go" "package suite\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"

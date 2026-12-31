@@ -152,15 +152,19 @@ def Config.ofToml (file text : String) (more : List Lean.Name) (t : Lake.Toml.Ta
   return { uses := ← texts file t `use, readers := ← texts file t `readers, extensions := (← texts file t `extensions).map clean, wires, points, links
            complete := ← texts file t `complete, rules }
 
+private def parseConfig (file text : String) (more : List Lean.Name) : IO Config := do
+  match ← parseToml file text with
+  | .error e => throw (.userError e)
+  | .ok t => match Config.ofToml file text more t with
+    | .error e => throw (.userError e)
+    | .ok c => pure c
+
+/-- What the file itself says, without the wirings that it uses. -/
+def Config.said (file text : String) : IO Config := parseConfig file text [`check, `skip, `ignore, `draft]
+
 /-- The file, with the wirings that it uses. -/
 def Config.load (file text : String) (extra : List String := []) : IO Config := do
-  let parse (file text : String) (more : List Lean.Name) : IO Config := do
-    match ← parseToml file text with
-    | .error e => throw (.userError e)
-    | .ok t => match Config.ofToml file text more t with
-      | .error e => throw (.userError e)
-      | .ok c => pure c
-  let own ← parse file text [`check, `skip, `ignore, `draft]
+  let own ← Config.said file text
   let mut c := own
   let mut used := []
   for u in own.uses ++ extra do
@@ -168,7 +172,7 @@ def Config.load (file text : String) (extra : List String := []) : IO Config := 
     used := used ++ [n]
   for u in used.eraseDups do
     let some (_, text) := builtIn.find? (·.1 == u) | throw (.userError s!"{file}: no wiring is named {u}")
-    c := (← parse u text [`readers]).append c
+    c := (← parseConfig u text [`readers]).append c
   -- A row that no reader and no person can fill is a slip of the pen.
   for w in c.links do
     unless c.wires.any (·.rel == w.rel) do throw (.userError s!"{file}: a link says `{w.rel}`, which no wire follows")
