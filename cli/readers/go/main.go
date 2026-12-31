@@ -94,7 +94,7 @@ func main() {
 	asked := newAsked(repo, deps)
 	asked.git(modules, mods)
 	tests := repo.testOnly(asked)
-	fset, work := token.NewFileSet(), &workspace{}
+	fset, work := token.NewFileSet(), &workspace{typed: map[string]bool{}}
 	for _, m := range mods {
 		dir := path.Dir(m)
 		r := &reader{work: work, root: root, deps: deps, folders: folders, wants: wants, withTests: tested, unnamed: set{}, inTests: map[*types.Info]bool{}, unit: "Go module " + dir, fset: fset, dirs: map[*types.Package]string{},

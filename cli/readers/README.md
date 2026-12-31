@@ -72,6 +72,9 @@ makes an answer wrong.
 - A function without a name belongs to the named one around it. Two things that would get one name are told apart by their
   place, such as `server/app.box@server/app/box.go:12.Get` for a type inside of a function.
 
+- **A type and a field of Go** are names only with `--direct`, for `mitos uses`: `server/app.Server` and `server/app.Server.Addr`. `uses` leads to them from each declaration
+  that writes the type, builds a value of it or selects the field. A call of a method is no use of its type, and a walk has neither of the two.
+
 ### Names in TypeScript
 
 - The folder is the path of the file from the root without its ending, then the symbol: `web/src/orders.OrderPage.submit`. If two
@@ -97,7 +100,9 @@ makes an answer wrong.
 - A type and a field with a plain value have no name here, because nobody says who uses them.
 
 A line of a name can also say `"registered": true`, if code can use the name without writing it, and where its text is:
-`file`, `first` and `last` (lines), and `of`, the hash of the text that was read. Only the reader for Lean does this today.
+`file`, `first` and `last` (lines), and `of`, the hash of the text that was read. It is empty if the text is the one on the disk, as for Go. A name whose lines are inside of those of
+another one, as `Server.Addr` and `Server`, is a part of it: who uses the part uses the whole. So the reader for Go gives no lines to a method of an interface, a field that can
+hold a function, and a function without a name. The one for TypeScript gives none at all today.
 
 ## Relations
 

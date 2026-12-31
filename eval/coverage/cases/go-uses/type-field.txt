@@ -1,0 +1,16 @@
+== a.go
+package main
+
+type T struct {
+	target int // target
+}
+
+func get() *T { return &T{} }
+
+func start() int { return get().target }
+
+func main() { start() }
+== case
+form: a field of a struct gets another name
+true: yes
+target: T.target

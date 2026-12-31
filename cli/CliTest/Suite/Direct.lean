@@ -119,7 +119,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     expectEq "who calls one of them" (← users j) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["uses", "Disk.Save", "--signature"]
-    r.says ["With the same signature, so they have to change too:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "disk.Disk.Save, what must I edit with a new signature: 4 users\n",
+    r.says ["With the same signature, so they have to change too:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "disk.Disk.Save (disk/disk.go:5), what must I edit with a new signature: 4 users\n",
       "wrong: can be for 2 of 4 names", "  fits\n    api.Handle  api/api.go:6 (and 9)   if err := s.Save(\"a\"); err != nil {"]
   p.case "who uses a method" do
     let j ← p.answer 0 ["uses", "Disk.Save"]
@@ -129,7 +129,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "who else needs the signature" (← (← items j "only_same_signature").mapM (text · "name")) ["mem.Fill"]
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     let r ← p.run ["uses", "Disk.Save"]
-    r.says ["disk.Disk.Save, who uses it: 3 users\nmissing: none\nwrong: can be for 1 of 3 names", "  written\n    disk.Calls  disk/disk.go:11 ", "  fits\n    api.Handle  api/api.go:6 (and 9) ", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
+    r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\nmissing: none\nwrong: can be for 1 of 3 names", "  written\n    disk.Calls  disk/disk.go:11 ", "  fits\n    api.Handle  api/api.go:6 (and 9) ", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
     r.silent "mem.Mem.Save"
     expectEq "each line" (← (← (← items j "uses").filterM fun u => return (← text u "name") == "api.Handle").mapM (text · "at")) ["api/api.go:6", "api/api.go:9"]
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
@@ -141,15 +141,16 @@ private def goCases (c : Context) : CheckM Unit := do
       expect s!"{asked}: at most five" (0 < lines.length && (lines.filter (·.startsWith "  code:")).length ≤ 5) r.show
       expectEq s!"{asked}: the nearest" ((lines.headD "").trimAscii.copy) near
     let r ← p.run ["uses", "Unrelated"]; r.code? 1; r.says ["nothing is named Unrelated"]; r.silent "Named alike"
-    -- A type of Go is no name of its own.
-    let r ← p.run ["uses", "mem.Mem"]; r.code? 1; r.silent "Named alike"
-    r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who writes Mem itself is no link here: git grep -nw Mem"]
+    -- Only `mitos uses` knows a type of Go.
+    expectEq "a type" (← users (← p.answer 0 ["uses", "mem.Mem"])) ["mem.Fill", "mem.Mem.Save"]
+    let r ← p.run ["ask", "mem.Mem", "--back"]; r.code? 1; r.silent "Named alike"
+    r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who uses Mem itself: `mitos uses mem.Mem` for a type of Go, else git grep -nw Mem"]
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
-    r.says ["disk.Disk.Save, who uses it: 3 users\n", "\n\nhook.one, who uses it: 2 users\n"]
+    r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\n", "\n\nhook.one (hook/hook.go:5), who uses it: 2 users\n"]
     expectEq "the basis is said once" ((r.out.splitOn "basis: ").length) 2
     -- One that is not there takes nothing away from the others.
-    let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one, who uses it: 2 users\n"]
+    let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one (hook/hook.go:5), who uses it: 2 users\n"]
     let r ← p.run ["uses", "Disk.Sav", "hook.one", "--json"]; r.code? 1
     let all ← IO.ofExcept (← IO.ofExcept (Lean.Json.parse r.out)).getArr?
     expectEq "each has its name" (← all.toList.mapM (text · "asked")) ["Disk.Sav", "hook.one"]
@@ -268,7 +269,7 @@ private def testOnly (c : Context) : CheckM Unit := do
     ("f_test.go", "package only\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n")]
   p.case "a test is the only user" do
     expectEq "uses" (← users (← p.answer 0 ["uses", "F"])) ["only.TestF"]
-    (← p.run ["uses", "F"]).says ["only.F, who uses it: nobody but 1 test\n", "  in tests\n    only.TestF  f_test.go:5   func TestF(t *testing.T) { F() }"]
+    (← p.run ["uses", "F"]).says ["only.F (f.go:3), who uses it: nobody but 1 test\n", "  in tests\n    only.TestF  f_test.go:5   func TestF(t *testing.T) { F() }"]
     p.write "f_test.go" "//go:build plan9\n\npackage only\n\nfunc f() { F() }\n"
     openFor (← p.answer 3 ["uses", "F"]) "f_test.go has the word F, and no reader says anything of it"
 
@@ -352,7 +353,7 @@ private def testCases (c : Context) : CheckM Unit := do
     let j ← p.answer 0 ["uses", "pay.Again"]
     expectEq "it is no user of its own" (← users j) []
     expectEq "and its lines are there" (← (← items j "itself").mapM (text · "at")) ["pay/again.go:5", "pay/again.go:7"]
-    (← p.run ["uses", "pay.Again"]).says ["pay.Again, who uses it: nobody\n", "It also uses itself: pay/again.go: 5, 7"]
+    (← p.run ["uses", "pay.Again"]).says ["pay.Again (pay/again.go:3), who uses it: nobody\n", "It also uses itself: pay/again.go: 5, 7"]
   p.case "a name that a test has too" do
     expectEq "it is the one of the program" (← both "quiet") (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
     expectEq "and the other one can be asked" (← both "pay_test.quiet") ([], ["pay_test.TestQuiet"])
@@ -387,6 +388,28 @@ private def tagged (c : Context) : CheckM Unit := do
     -- The tags of the user are those of the reader, and the answer from before does not stay.
     let r ← exec p.dir "env" #["GOFLAGS=-tags=e2e", p.mitos.toString, "uses", "x.F"]
     r.says ["1 user, and 1 in tests\nmissing: none\n", "x.TestReal  e2e_test.go:7"]
+
+/-- Types of Go and their fields. -/
+private def goTypes (c : Context) : CheckM Unit := do
+  let p ← c.project "types" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.25\n"),
+    ("box/box.go", "package box\n\ntype Box struct {\n\tSize int\n\tDone func()\n\tnext *Box\n}\n\nfunc (b *Box) Grow() { b.Size++ }\n\nfunc New() *Box { return &Box{Size: 1} }\n\n" ++
+      "type Saver interface {\n\tSave()\n}\n\nfunc all(s Saver) { s.Save() }\n"),
+    ("a.go", "package x\n\nimport \"x/box\"\n\nconst n = 1\n\nvar kept box.Box\n\nfunc size() int { return box.New().Size }\n\nfunc grow() { box.New().Grow() }\n\n" ++
+      "func done() { box.New().Done = clean }\n\nfunc clean() {}\n\nfunc cleans() { clean() }\n\ntype disk struct{}\n\nfunc (disk) Save() {}\n\nfunc saves() { disk{}.Save() }\n")]
+  p.case "a type of Go" do
+    let j ← p.answer 0 ["uses", "box.Box"]
+    -- `grow` only calls a method, and `cleans` only calls what is put into a field.
+    expectEq "who uses it" (← users j) ["box.Box.Grow", "box.New", "x.done", "x.kept", "x.size"]
+    expectEq "and it uses itself" (← (← items j "itself").mapM (text · "at")) ["box/box.go:6"]
+    expectEq "a field" (← users (← p.answer 0 ["uses", "Box.Size"])) ["box.Box.Grow", "box.New", "x.size"]
+    (← p.run ["uses", "Box.Size"]).says ["box.Box.Size (box/box.go:4), who uses it: 3 users\nmissing: none\nwrong: none"]
+    expectEq "an interface does not lead on to its methods" (← users (← p.answer 0 ["uses", "box.Saver"])) ["box.all"]
+  p.case "a walk does not know it" do
+    let r ← p.run ["ask", "box.Box", "--back"]; r.code? 1; r.says ["nothing is named box.Box"]
+  p.case "a type of Go, and a package that does not compile" do
+    p.write "bad/bad.go" "package bad\n\nimport \"x/box\"\n\nfunc f() { missing(); _ = []box.Box{} }\n"
+    openFor (← p.answer 3 ["uses", "box.Box"]) "does not compile"
+    expectEq "a type that it does not name" (← users (← p.answer 0 ["uses", "x.disk"])) ["x.disk.Save", "x.saves"]
 
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
@@ -424,6 +447,6 @@ private def tsFile (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; tagged c; marked c; handCases c; tsCases c; tsFile c
+  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; tagged c; goTypes c; marked c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite
