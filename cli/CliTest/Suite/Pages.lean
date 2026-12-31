@@ -69,7 +69,8 @@ def pages : Suite where
       expectEq "nothing wrong and nothing silent" bad []
       expect s!"it knows some" (known ≥ least) s!"{known} of {seen.length} requests are known, and {least} were"
     try_ "one page for each form" ["0"] 100
-    try_ "the same pages, with what they use in another file" ["0", "two"] 100
+    for (files, what) in [("2", "in another file"), ("3", "behind an index file"), ("4", "behind an index file, and each class in a file of its own")] do
+      try_ s!"the same pages, with what they use {what}" ["0", files] 100
     try_ "one page for each form that writes to an object without the name of a member" ["0", "fills"] 0
     for seed in ["11", "12"] do try_ s!"by chance, seed {seed}" [seed, "120"] 50
     for (what, least) in [("interceptorUrl", 0), ("interceptorOther", 0), ("interceptorKeeps", 1), ("interceptorCopies", 1), ("interceptorForgets", 0), ("interceptorReplaces", 0),

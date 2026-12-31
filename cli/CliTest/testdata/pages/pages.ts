@@ -261,6 +261,11 @@ const senders: Record<string, Sender> = {
   axiosListed: { top: `import axios from "axios"; const kept: any[] = [axios];`, send: `await kept[0].get(String(@))` },
   axiosHeld: { top: `import axios from "axios"; const held = { http: axios.create({ baseURL: "/v0" }) };`, send: `await held.http.get(String(@)); await held.http({ url: String(@) })` },
   axiosField: { top: `import axios, { type AxiosInstance } from "axios"; class Http { inner: AxiosInstance; constructor(x: AxiosInstance) { this.inner = x } load(u: string) { return this.inner.get(u) } }`, send: `await new Http(axios).load(String(@))` },
+  axiosClass: { top: `import axios, { type AxiosInstance } from "axios"; const client = axios.create({ baseURL: "/v0" });\nclass Http { inner: AxiosInstance; constructor(x: AxiosInstance) { this.inner = x } load(u: string) { return this.inner.get(u) } }\nconst http = new Http(client);`, send: `await http.load(String(@)); await new Http(client).load(String(@))` },
+  axiosClassOptions: { top: `import axios, { type AxiosInstance } from "axios"; const client = axios.create({ baseURL: "/v0" });\nclass Http { inner: AxiosInstance; constructor(o: { client: AxiosInstance }) { this.inner = o.client } send(u: string) { return this.inner({ url: u, method: "put" }) } }\nconst http = new Http({ client });`, send: `await http.send(String(@))` },
+  axiosClassAny: { top: `import axios from "axios"; const client = axios.create({ baseURL: "/v0" });\nclass Http { inner: any; constructor(x: any) { this.inner = x } load(u: string) { return this.inner.get(u) } }\nconst http = new Http(client);`, send: `await http.load(String(@))` },
+  axiosClassMade: { top: `import axios from "axios";\nclass Http { inner = axios.create({ baseURL: "/v0" }); load(u: string) { return this.inner.get(u) } }\nconst http = new Http();`, send: `await http.load(String(@))` },
+  fetchClass: { top: `const load = fetch;\nclass Http { inner: typeof fetch; constructor(x: typeof fetch) { this.inner = x } load(u: string) { const f = this.inner; return f(u) } }\nconst http = new Http(load);`, send: `await http.load(String(@))` },
   axiosDirect: { top: `import axios from "axios"; const client = axios.create({ baseURL: "/v0" });`, send: `await client(String(@)); await client({ url: String(@), method: "put" })` },
   fetchKept: { top: `const load = fetch;`, send: `await load(@)` },
   fetchHeld: { top: `const held = { load: fetch };`, send: `await held.load(@)` },
@@ -297,8 +302,9 @@ let state = Number(seed) * 7919 + 1;
 const next = (n: number): number => { state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff; return (state >> 8) % n; };
 const pick = <T>(xs: readonly T[]): T => xs[next(xs.length)]!;
 
-/** The page, and the file beside it that has what stands at the top, if the page is in two files. */
-function page(id: string, a: Form, s: Sender, isTwo: boolean): Record<string, string> {
+/** The page, and with `files` 2 a file beside it that has what stands at the top. With 3 the page gets that through an index: the first name is its default, and the others have
+ * their own name or another one. With 4 each class is in a file of its own too. */
+function page(id: string, a: Form, s: Sender, files: number): Record<string, string> {
   // The address and the code that sends it can have names in common.
   const own = (x: string | undefined): string | undefined => x?.replace(/(?<![\w"/])(o|p|c|r|m|x|all|api|Api|Turn|make|move|one|two|look|kept|give|send|run)(?![\w"/])/g, "$1_");
   a = { is: own(a.is)!, ...(a.top && { top: own(a.top)! }), ...(a.before && { before: own(a.before)! }) };
@@ -311,11 +317,26 @@ function page(id: string, a: Form, s: Sender, isTwo: boolean): Record<string, st
   for (let last = ""; last !== flat;) { last = flat; flat = flat.replace(/\{[^{}]*\}/g, ";"); }
   const names = [...flat.matchAll(/\b(?:async function|function|const|let|class) (?:(\w+)|<([\w, ]+)>)/g)].flatMap((m) => m[1] ?? m[2]!.split(", "));
   const types = [...top.matchAll(/\binterface (\w+)/g)].map((m) => m[1]!);
-  if (!isTwo || !names.length) return { [id]: done([imports, top, ...body]) };
-  return {
-    [id + ".lib"]: done([imports, top, `export { ${names.join(", ")} };`, types.length ? `export type { ${types.join(", ")} };` : ""]),
-    [id]: done([/\b(axios|agent)\b/.test(body.join("\n")) ? imports : "", `import { ${names.join(", ")} } from "./${id}.lib.ts";`, types.length ? `import type { ${types.join(", ")} } from "./${id}.lib.ts";` : "", ...body]),
+  if (files < 2 || !names.length) return { [id]: done([imports, top, ...body]) };
+  const isClient = /\b(axios|agent)\b/;
+  const typed = types.length ? `import type { ${types.join(", ")} } from "./${id}.lib.ts";` : "";
+  // A class has one line, and needs no other name of the top but a class or a type.
+  const classes = files === 4 ? top.split("\n").flatMap((l) => l.match(/\bclass \w+[^{]*\{.*?\}(?= class | const | interface | function |$)/g) ?? []) : [];
+  const moved = classes.map((c) => /class (\w+)/.exec(c)![1]!);
+  const rest = classes.reduce((t, c) => t.replace(c, ""), top);
+  const out: Record<string, string> = {
+    [id + ".lib"]: done([imports, moved.length ? `import { ${moved.join(", ")} } from "./${id}.more.ts";` : "", rest, `export { ${names.join(", ")} };`, types.length ? `export type { ${types.join(", ")} };` : ""]),
   };
+  if (moved.length) out[id + ".more"] = done([imports, typed, ...classes, `export { ${moved.join(", ")} };`]);
+  let uses = `import { ${names.join(", ")} } from "./${id}.lib.ts";`;
+  if (files > 2) {
+    const [first = "", ...more] = names;
+    const other = more.filter((_, k) => k % 2 === 0);
+    out[id + ".index"] = done([`export * from "./${id}.lib.ts";`, `export { ${[first + " as default", ...other.map((n) => `${n} as ${n}Too`)].join(", ")} } from "./${id}.lib.ts";`]);
+    uses = `import ${first}${more.length ? `, { ${more.map((n) => (other.includes(n) ? `${n}Too as ${n}` : n)).join(", ")} }` : ""} from "./${id}.index.ts";`;
+  }
+  out[id] = done([isClient.test(body.join("\n")) ? imports : "", uses, typed, ...body]);
+  return out;
 }
 
 // Code that writes to an object without the name of a member makes the fields of each class unknown that it can mean, also in other pages. So these pages are apart, or a fault
@@ -333,7 +354,7 @@ const pages: [string, Form, Sender][] = seed === "0"
   });
 fs.mkdirSync(folder + "/src", { recursive: true });
 const names: Record<string, string> = {};
-pages.forEach(([name, a, s], i) => { names["k" + i] = name; for (const [f, text] of Object.entries(page("k" + i, a, s, seed === "0" ? count === "two" || (fills(a) || fills(s)) && i % 2 === 0 : next(2) === 0))) fs.writeFileSync(`${folder}/src/${f}.ts`, text); });
+pages.forEach(([name, a, s], i) => { names["k" + i] = name; for (const [f, text] of Object.entries(page("k" + i, a, s, seed !== "0" ? 1 + next(4) : Number(count) || (count === "fills" ? 1 + (i % 4) : 1)))) fs.writeFileSync(`${folder}/src/${f}.ts`, text); });
 if (seed === "0" && count in changed) {
   fs.rmSync(folder + "/src", { recursive: true });
   fs.mkdirSync(folder + "/src", { recursive: true });
