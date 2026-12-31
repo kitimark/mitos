@@ -130,7 +130,7 @@ func main() {
 				narrow = true
 				write(map[string]any{"group": storable, "in": []string{kept}})
 			}
-			if !l.Call && !l.Read && l.Hole == "" && l.Group == "" && l.Unless == "" {
+			if !l.Call && !l.Read && l.Hole == "" && l.Group == "" && l.Unless == "" && l.Resolves == "" {
 				key := r.key(l)
 				if printed[key] {
 					continue

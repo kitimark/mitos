@@ -75,11 +75,11 @@ private def oneWorkspace (c : Context) : CheckM Unit := do
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a module that does not compile" do
     p.append "b/b.go" "func D() { missing() }\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "missing: can be", "does not compile"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "missing: none that Go resolves. Not resolved", "does not compile"]
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a go.mod that cannot be read" do
     p.append "b/go.mod" "require (\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "missing: can be", "b/go.mod could not be loaded"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "missing: none that Go resolves. Not resolved", "b/go.mod could not be loaded"]
 
 /-- After an update of Go the reader is built again, since one that an older Go built refuses newer code. -/
 private def newGo (c : Context) : CheckM Unit := do
