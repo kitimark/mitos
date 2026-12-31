@@ -108,8 +108,9 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 one that calls a parameter which nobody follows can be missing. "Its name is put together when the code runs": `x[key]()` can mean it, where `x` is an `any`. Each names one of its places, the nearest first. A plain
 `missing: none` needs neither.
 
-`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client such as `fetch`, `axios` or `http.Client`, with the first place and its line of code.
+`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client of Go such as `http.Client`, with the first place and its line of code.
 "None" is then about what the walk can come to. The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
+In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a reason under `missing`.
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.

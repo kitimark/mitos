@@ -1,0 +1,22 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+hit("GET /a")
+function send(method: string, path: string) { if (method === "GET") return fetch(path); return fetch(path, { method: "POST" }) }
+function start() { return send("GET", "/a") }
+export function other() { return send("PUT", "/b") }
+start()
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: a function that sends in one of two ways, by its parameter
+true: yes
+target: GET /a

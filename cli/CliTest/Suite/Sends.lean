@@ -1,12 +1,20 @@
 module
 
-public import CliTest.Kit
+public import CliTest.Suite.Grpc
 
 public section
 
-/-! Which HTTP operation a function of TypeScript sends. -/
+/-! Which HTTP operation a function of TypeScript sends. The forms of code are cases of `eval/coverage/cases/ts/http-*`. -/
 
 namespace CliTest.Suite
+open Lean (Json)
+
+private def webFiles : List (String × String) := [("package.json", "{\"type\": \"module\"}\n"), ("mitos.toml", "use = [\"grpc\"]\n"),
+  ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
+  ("api.ts", "export function get(url: string, init?: RequestInit) { return fetch(\"/api\" + url, init); }
+export const user = (id: string) => get(`/users/${id}`);
+export const drop = () => get(\"/users\", { method: \"DELETE\" });
+export const own = (name: string) => fetch(name);\n")]
 
 def sends : Suite where
   name := "Sends"
@@ -15,5 +23,28 @@ def sends : Suite where
       for seed in ["1", "2", "3"] do
         let r ← exec c.cli "node" #["CliTest/testdata/route.ts", seed, "20000"]
         r.code? 0; r.says ["wrong 0"]; r.silent "named 0,"
+    let p ← c.project "web" webFiles
+    p.case "the caller that makes the address known sends it" do
+      let j ← p.answer 0 ["ask", "api.user"]
+      reaches j "operation:GET /api/users/{}"; noReach j "DELETE"
+    p.case "a question about the function between them has what each caller sends" do
+      let j ← p.answer 0 ["ask", "api.get"]
+      reaches j "operation:GET /api/users/{}"; reaches j "operation:DELETE /api/users"
+    p.case "a default export is called through its file" do
+      p.write "gone.ts" "export default function del(url: string) { return fetch(url, { method: \"DELETE\" }); }\n"
+      p.write "late.ts" "export const late = () => import(\"./gone.js\").then((m) => m.default(\"/late\"));\n"
+      reaches (← p.answer 0 ["ask", "late.late"]) "operation:DELETE /late"
+    p.case "an address that is not known is a place, and only for the methods that it can have" do
+      openFor (← p.answer 3 ["ask", "GET /api/users/{}", "--back"]) "api.ts:4 sends an HTTP request whose operation is not known"
+      reaches (← p.answer 0 ["ask", "DELETE /api/users", "--back"]) "code:api.drop"
+    p.case "a hole of HTTP opens no answer about gRPC" do
+      p.append "mitos.toml" "[[link]]\nrel = \"sends\"\nfrom = \"api.drop\"\nto = \"k.Keys/Get\"\n"
+      expectEq "only the one that sends it" ((← texts (← p.answer 0 ["ask", "k.Keys/Get", "--back"]) "open_because")) []
+      openFor (← p.answer 3 ["ask", "api.own"]) "whose operation is not known"
+    p.case "a method of a client whose name is computed" do
+      p.write "node_modules/axios/index.d.ts" "export interface Axios { getUri(): string; get(url: string): Promise<any>; post(url: string): Promise<any> }\ndeclare const axios: Axios;\nexport default axios;\n"
+      p.write "node_modules/axios/package.json" "{\"name\": \"axios\", \"type\": \"module\", \"types\": \"index.d.ts\"}\n"
+      p.write "verb.ts" "import axios from \"axios\";\nexport const verb = (m: \"get\" | \"post\") => axios[m](\"/x\");\n"
+      openFor (← p.answer 3 ["ask", "verb.verb"]) "axios[m] is a client that is not followed"
 
 end CliTest.Suite
