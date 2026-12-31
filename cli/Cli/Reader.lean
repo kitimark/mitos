@@ -30,6 +30,8 @@ structure Reader where
   /-- If it fails and no text of a package, a lock file or a source has this pattern, it could not have found anything about
   the code of another language. Then only questions about names are not known. -/
   meets : Option String := none
+  /-- The same for HTTP, in a source. Then only an HTTP operation can have a link that is missing. -/
+  web : Option String := none
   rels : List String
   /-- The program that it needs, and how to ask for its version. It is asked in the project, which can choose one. -/
   tool : Option (String × String) := none
@@ -138,6 +140,9 @@ def readers : List Reader := [
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     tool := some ("node", "--version"), compiled := false
     endings := [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
+    -- `readers/ts/clients.ts` has the same words.
+    web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
+      "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client)[\"']|[\"'](node:)?https?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
     source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("asked.ts", include_str ".." / "readers" / "ts" / "asked.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
       ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
       ("projects.ts", include_str ".." / "readers" / "ts" / "projects.ts"), ("program.ts", include_str ".." / "readers" / "ts" / "program.ts"),
@@ -205,12 +210,17 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
   let all := Found.fail "reader" r.name r.rels why
   let some pattern := r.meets | return all
   let grep (args : Array String) := IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "-qIE"] ++ args }
-  let code ← grep (#[pattern, "--", "*package.json", "*package-lock.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"] ++
-    [".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".mdx"].toArray.map ("*" ++ ·))
-  -- A page runs only a script that has an end.
-  let page ← grep #["--all-match", "-e", pattern, "-e", "</[sS][cC][rR][iI][pP][tT]", "--", "*.html"]
-  -- Git ends with 1 if it found nothing.
-  return if code.exitCode == 1 && page.exitCode == 1 then { failed := all.failed } else all
+  let sources := [".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".mdx"].toArray.map ("*" ++ ·)
+  let has (pattern : String) (more : Array String := #[]) : IO Bool := do
+    let code ← grep (#[pattern, "--"] ++ more ++ sources)
+    -- A page runs only a script that has an end.
+    let page ← grep #["--all-match", "-e", pattern, "-e", "</[sS][cC][rR][iI][pP][tT]", "--", "*.html"]
+    -- Git ends with 1 if it found nothing.
+    return !(code.exitCode == 1 && page.exitCode == 1)
+  if ← has pattern #["*package.json", "*package-lock.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"] then return all
+  match r.web with
+  | some web => return if ← has web then .failHttp "reader" r.name r.rels why else { failed := all.failed }
+  | none => return { failed := all.failed }
 
 /-- What a reader finds, which is kept for as long as what it asked the disk has the same answers. -/
 def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : List String) (direct : Bool := false) : IO Found := do
