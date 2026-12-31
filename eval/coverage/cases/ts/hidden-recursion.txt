@@ -1,0 +1,7 @@
+== a.ts
+export function target(n: number) { if (n) target(n - 1); else console.log("HIT") }
+function start() { target(1) }
+start()
+== case
+form: a function that calls itself
+true: yes

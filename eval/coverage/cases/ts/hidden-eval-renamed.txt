@@ -1,0 +1,9 @@
+== b.ts
+export function target() { console.log("HIT") }
+== a.ts
+import { target as t } from "./b.ts"
+function start() { const x = t; eval("x()") }
+start()
+== case
+form: a text that is run and names a variable
+true: yes

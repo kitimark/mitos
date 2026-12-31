@@ -44,7 +44,7 @@ function otherExports(sf: ts.SourceFile): { as: string; name: string }[] {
 function linkBuilt(out: Out, files: ReadonlySet<string>, { name, last, dir, at }: Built): void {
   const sources = [...out.names].filter(([n, f]) => n !== name && f.startsWith(dir) && files.has(f) && lastPart(n) === last);
   for (const [n] of sources) out.link("uses", name, n, at);
-  if (!sources.length) out.unknown(name, { kind: "named", words: [last], how: "runs" }, `${at} was built from a source that is not found`);
+  if (!sources.length) out.unknown(name, { kind: "named", words: [last], how: "runs" }, `${at} was built from a source that is not found`, "module");
 }
 
 /** `lib.d.ts` beside `lib.js` says what that file has, so what it declares can be the code there. */
@@ -75,7 +75,7 @@ function readAsText(out: Out, root: string, files: readonly string[]): void {
     const text = fs.readFileSync(`${root}/${f}`, "utf8").match(/[\w$#-]+/g) ?? [];
     const words = new Set(text.flatMap((w) => [w, ...w.split("-")]));
     const why = `${f} is not read, and its text has the name`;
-    out.unknown(f, { kind: "code named", words: [...words].flatMap((w) => [...(meant.get(w) ?? [])]) }, why);
+    out.unknown(f, { kind: "code named", words: [...words].flatMap((w) => [...(meant.get(w) ?? [])]) }, why, "unread");
     out.unknown(f, { kind: "operation in text", file: f, words: [...words].filter((w) => /^[A-Za-z_]\w*$/.test(w)) }, why);
   }
 }
@@ -99,7 +99,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
   const listed = filesOf(root, patterns);
   const projects = projectsOf(root, listed);
   const workspace = new Workspace(root, listed);
-  const repository: Repository = { root, files: new Set(listed), packages: workspace.names };
+  const repository: Repository = { root, files: new Set(listed), packages: workspace.names, wanted: workspace.wanted };
   const clash = clashes(root, projects);
   const inProject = new Set(projects.flatMap((p) => p.files));
   const out = new Out(wants);
@@ -114,7 +114,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
 
   for (const project of projects) {
     out.unit = project.unit;
-    if (project.error !== undefined) for (const rel of relations) out.hole(rel, undefined, project.error);
+    if (project.error !== undefined) for (const rel of relations) out.hole(rel, undefined, project.error, {}, "broken");
     if (!project.files.length) {
       if (project.config !== undefined) setOf(rests, project.unit).add(project.config);
       continue;

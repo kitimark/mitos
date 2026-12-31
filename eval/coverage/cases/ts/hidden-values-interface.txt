@@ -1,0 +1,8 @@
+== a.ts
+interface I { a: () => void }
+class C implements I { a = () => {}; target = () => { console.log("HIT") } }
+function start(x: I = new C()) { for (const f of Object.values(x)) f() }
+start()
+== case
+form: Object.values of an interface that lacks the member
+true: yes

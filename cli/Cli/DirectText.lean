@@ -14,7 +14,8 @@ open Mitos
 
 def Direct.doubts (d : Direct) : List String := unique (d.holes.map (·.why))
 
-def Direct.complete (d : Direct) : Bool := d.holes.isEmpty
+/-- An answer about code that only a type checker resolves is never complete. -/
+def Direct.complete (d : Direct) : Bool := d.holes.isEmpty && d.resolves.isEmpty
 
 def Direct.words (d : Direct) : List String := unique ((d.start :: d.through).map (word ·.name))
 
@@ -47,7 +48,10 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let rows := every.filter fun (_, n, p) => (lines.getD (n, p.path) []).head? == some p.line
   let rows := (unique (rows.map fun (_, n, p) => (n, p))).filterMap fun (n, p) => rows.find? fun (_, m, q) => m == n && q == p
   let line : Hop × String × Place → String := fun (h, n, p) =>
-    let also := match (lines.getD (n, p.path) []).drop 1 with | [] => "" | ls => s!" (and {", ".intercalate (ls.map toString)})"
+    let others := (lines.getD (n, p.path) []).drop 1
+    let shown := if all then others else others.take 8
+    let more := if others.length > shown.length then s!" and {others.length - shown.length} more lines" else ""
+    let also := if others.isEmpty then "" else s!" (and {", ".intercalate (shown.map toString)}{more})"
     -- Lean does not say where a use is that nobody wrote. The head of its user is not worth a line.
     let unwritten := p.path.endsWith ".lean" && c.spans.contains h.after.name && !(c.line p).any (hasWord (word h.before.name))
     let sure := sure.getD (n, p.path) .wide
@@ -92,7 +96,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let countOf (what : String) := Book.counts rowsShown written.length (fits.length + wide.length) (many own.length what) (many written.length what) (many (fits.length + wide.length) what)
   let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := count .fits, wide := count .wide }
   { asks := d.asks, head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if !d.back && tests.isEmpty then countOf "name" else if !d.back then many n "name" else if tests.isEmpty then countOf "user" else if own.isEmpty then s!"nobody but {many n "test"}" else s!"{countOf "user"}, and {tests.length} in tests"}"
-    lacks := some ((lacks d.ruleOf d.holes (if d.note.isSome then [Book.noTrace] else [])).sorted (c.far d.words)), weak := if n == 0 then none else some (weak, weak.text)
+    lacks := some ((lacks d.ruleOf d.holes (if d.note.isSome then [Book.noTrace] else []) d.resolves).sorted (c.far d.words)), weak := if n == 0 then none else some (weak, weak.text)
     groups := group .written written (room (roomOf fits.length wide.length)) ++ group .fits fits (room (roomLeft written.length wide.length)) ++ wideGroup ++ testGroup
     more := itself ++ notHere ++ anywhere ++ same ++ beyond ++ siblings ++ text, basis := Book.basis (said d.given (d.start.point :: (d.hops ++ d.anywhere).flatMap fun h => [h.before.point, h.after.point]) ((d.hops ++ d.anywhere).flatMap (Place.all ·.link.at_)) (d.doubts.map placeOf)) false }
 

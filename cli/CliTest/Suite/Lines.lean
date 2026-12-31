@@ -71,10 +71,10 @@ def lines : Suite where
     let hole (why : String) := line [("unit", "u"), ("rel", "uses"), ("from", "p.main"), ("hole", .str why)]
     let says := line [("unless", "a cast lies"), ("holes", .arr #["a.go:2 casts", "a.go:3 casts"])]
     let casts := hole "a.go:2 casts" :: hole "a.go:3 casts" :: line [("unit", "u"), ("rel", "uses"), ("name", "p.far")] :: base
-    group "a sentence for each hole" do (← ask c "sentence" (says :: casts)).says ["missing: none, unless a cast lies (2 places)\n"]
+    group "a sentence for each hole" do (← ask c "sentence" (says :: casts)).says ["missing: none, unless a cast lies (2 places, such as a.go:2)\n"]
     group "a sentence for some holes" do
-      (← ask c "sentence-some" (says :: hole "a.go:4 calls h" :: casts)).says ["missing: can be, for this reason. Else none, unless a cast lies (2 places)\n  ? a.go:4 calls h\n"]
-    group "a no with a sentence" do (← ask c "sentence-no" (says :: casts) none "ext" ["p.main", "--to", "p.far"]).says ["no, unless a cast lies (2 places)"]
+      (← ask c "sentence-some" (says :: hole "a.go:4 calls h" :: casts)).says ["missing: can be, for this reason. Else none, unless a cast lies (2 places, such as a.go:2)\n  ? a.go:4 calls h\n"]
+    group "a no with a sentence" do (← ask c "sentence-no" (says :: casts) none "ext" ["p.main", "--to", "p.far"]).says ["no, unless a cast lies (2 places, such as a.go:2)"]
     group "without it" do (← ask c "sentence-without" casts none "ext" ["p.main", "--to", "p.far"]).says ["not known. No way is found"]
     for (name, args) in [("all", ["p.main"]), ("uses", ["p.main", "--direct"]), ("leads", ["p.main", "--to", "p.f"]), ("not", ["p.f", "--to", "p.main"]), ("unknown", ["p.main", "--to", "p.far"])] do
       group s!"with a sentence and without one: {name}" do

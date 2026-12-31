@@ -69,10 +69,16 @@ def Report.body (r : Report) (all : Bool) : List String :=
   let reasons := match r.lacks with
     | none => []
     | some l => cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
+  -- One line for each kind, with its nearest place. `--all` has all of them.
+  let kind := fun (d : Book.Doubt) => match d.reasons with
+    | [] => [s!"  ? {d.rule.says}"]
+    | r :: rs => if all then s!"  ? {d.rule.says}:" :: (r :: rs).map ("    " ++ ·) else
+      [s!"  ? {d.rule.says}{if rs.isEmpty then "" else s!" ({rs.length + 1} places)"}: {brief all r}"]
+  let places := match r.lacks with | some l => if l.word == .resolved || !l.by_.isEmpty then l.cites.flatMap kind else [] | none => []
   let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (·.text)).toList
   let groups := r.groups.flatMap fun g =>
     s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
-  r.head :: doubt ++ reasons ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more
+  r.head :: doubt ++ reasons ++ places ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more
 
 def Report.nextLines (r : Report) : List String := (r.next.take 3).map ("next: " ++ ·)
 def Report.basisLines (r : Report) : List String := if r.basis.isEmpty then [] else ["basis: " ++ "; ".intercalate r.basis]
