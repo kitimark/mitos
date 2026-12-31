@@ -56,6 +56,7 @@ export class Implicit {
   }
 
   read(node: ts.Node, from: Owner): void {
+    if (ts.isSpreadAssignment(node) || ts.isJsxSpreadAttribute(node)) this.p.takesAll(from, node.expression, node);
     if (ts.isSpreadAssignment(node) || ts.isJsxSpreadAttribute(node)) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InKeyword) this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.right), node);
     if (ts.isWithStatement(node)) { this.p.allMembers(from, this.p.checker.getTypeAtLocation(node.expression), node); this.run(node.expression, ["@@unscopables"], from, "takes the names from"); }
@@ -148,6 +149,7 @@ export class Implicit {
     for (const a of node.arguments) {
       const t = this.p.checker.getTypeAtLocation(bare(a));
       this.p.allMembers(from, t, a);
+      if (readsAll.test(text) && !/assign|values|entries/.test(text)) this.p.takesAll(from, a, a);
       // Nobody knows what it has. A getter without a line of its own cannot be there unnoticed.
       if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) this.p.unknown(from, { kind: "code named", words: [...this.p.accessors, "toJSON"] }, `${this.p.at(a)} reads each member of ${a.getText().slice(0, 40)}, and nobody knows what that is`, "itself");
     }

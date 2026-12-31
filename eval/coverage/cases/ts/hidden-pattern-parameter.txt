@@ -1,0 +1,8 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+function take({ target }: Record<string, () => void>) { target!() }
+function start() { take(new C() as unknown as Record<string, () => void>) }
+start()
+== case
+form: a pattern in a parameter
+true: yes

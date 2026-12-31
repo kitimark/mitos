@@ -176,6 +176,8 @@ def Code.found (c : Code) (root : String) (words : List String) (files : List St
     -- Not every name at the start of a link is a file.
     let some t ← (if f.contains '.' then textOf s!"{root}/{f}" else pure none) | continue
     any := true
+    -- Most files have none of them.
+    unless words.any fun x => (t.splitOn x).length > 1 do continue
     let spans := (inside.getD f []).filter (·.of == textHash t)
     for ((l, code), i) in ((t.splitOn "\n").zip ((codeText f t).splitOn "\n")).zipIdx 1 do
       if mentions f words code && !shown.contains ⟨f, i⟩ && !spans.any fun s => s.first ≤ i && i ≤ s.last then

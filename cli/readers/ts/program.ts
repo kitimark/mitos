@@ -15,6 +15,8 @@ export interface Repository {
   packages: ReadonlySet<string>;
   /** Those that a package.json asks for. */
   wanted: ReadonlySet<string>;
+  /** The names of all getters, setters and members that the top of a file sets, by the text. One can stand for a member that another project asks for. */
+  getters: ReadonlySet<string>;
 }
 
 /** A file that was built. Its code is in another file. */
@@ -36,6 +38,13 @@ export type Owner = readonly string[];
 /** `require("x")` */
 export const isRequire = (n: ts.Node): n is ts.CallExpression => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "require" && n.arguments.length === 1;
 
+/** Whether the value has nothing but what its type says: an object that is written in place, or a module. */
+export const hasWhatItSays = (e: ts.Expression, t: ts.Type): boolean =>
+  bare(e) === e && t.symbol !== undefined && (t.symbol.flags & (ts.SymbolFlags.ObjectLiteral | ts.SymbolFlags.ValueModule | ts.SymbolFlags.Enum)) !== 0;
+
+/** The start of some code, for a reason. */
+export const short = (n: ts.Node): string => n.getText().replace(/\s+/g, " ").slice(0, 40);
+
 export class Program {
   readonly checker: ts.TypeChecker;
   readonly options: ts.CompilerOptions;
@@ -49,7 +58,7 @@ export class Program {
   /** The one that is read now. */
   reading: ts.Node | undefined;
   /** The names of what runs code when a plain member is read or set: a getter, a setter, and each member of a proxy. */
-  readonly accessors = new Set<string>();
+  readonly accessors: Set<string>;
   private readonly holding = new Map<ts.Type, boolean>();
   private readonly plain = new Map<ts.Type, boolean>();
   /** Whether a parameter is only called, and nothing if that is looked for now. */
@@ -61,6 +70,7 @@ export class Program {
   constructor(readonly out: Out, readonly names: Names, readonly program: ts.Program, readonly repository: Repository) {
     this.checker = program.getTypeChecker();
     this.options = program.getCompilerOptions();
+    this.accessors = new Set(repository.getters);
     names.holds = (m) => {
       const t = this.checker.getTypeAtLocation(m);
       return !this.isAny(t) && this.callable(t);
@@ -86,8 +96,14 @@ export class Program {
 
   /** With `only` it is a place for a question about direct uses, and a walk goes on without it. */
   unknown(from: Owner, what: Unknown, why: string, kind?: Kind, only?: boolean): void {
+    if (what.kind === "named") for (const w of what.words) this.said.add(`${why.split(" ", 1)[0]} ${w}`);
     for (const f of from) this.out.unknown(f, what, why, kind, only);
   }
+
+  private readonly said = new Set<string>();
+
+  /** Whether a hole names this word at this place. */
+  hasSaid(at: string, word: string): boolean { return this.said.has(`${at} ${word}`); }
 
   // ### Types
 
@@ -386,24 +402,31 @@ export class Program {
     return this.names.hasOwn(d) ? this.names.one(d) : `${this.names.one(d)}.${word}@${this.names.place(d)}`;
   }
 
-  /** Who reads, sets or calls such a member, with the first place. Most of them are never printed. */
-  private readonly readers = new Map<string, Map<Owner, ts.Node>>();
+  /** Who reads, sets or calls such a member, with each place. Most of them are never printed. */
+  private readonly readers = new Map<string, Map<Owner, ts.Node[]>>();
 
   /** The code reads, sets or calls this member. */
   member(from: Owner, s: ts.Symbol | undefined, node: ts.Node): void {
     for (const d of s?.declarations ?? []) {
       if (!this.isSilent(d, s)) continue;
       const name = this.memberSlot(d);
-      let all = this.readers.get(name);
-      if (!all) {
-        const mine = new Map<Owner, ts.Node>();
-        this.readers.set(name, (all = mine));
-        this.out.whenMade(name, () => { for (const [x, n] of mine) this.link(x, "uses", name, n); });
-      }
-      if (all.has(from)) continue;
-      all.set(from, node);
-      if (this.out.isMade(name)) this.link(from, "uses", name, node);
+      // `X.last = ""` at the top of a file gives `last` a name that its declaration does not have.
+      this.reader(name, from, node);
+      if (this.names.isInside(d) && !this.names.hasOwn(d)) this.reader(name.slice(0, name.lastIndexOf("@")), from, node);
     }
+  }
+
+  private reader(name: string, from: Owner, node: ts.Node): void {
+    let all = this.readers.get(name);
+    if (!all) {
+      const mine = new Map<Owner, ts.Node[]>();
+      this.readers.set(name, (all = mine));
+      this.out.whenMade(name, () => { for (const [x, ns] of mine) for (const n of ns) this.link(x, "uses", name, n); });
+    }
+    const known = all.get(from);
+    if (known) known.push(node);
+    else all.set(from, [node]);
+    if (this.out.isMade(name)) this.link(from, "uses", name, node);
   }
 
   private readonly words = new Map<ts.Type, Map<string, ts.Symbol | undefined>>();
@@ -436,6 +459,11 @@ export class Program {
   /** `size`, or `@@unscopables` for `[Symbol.unscopables]`. */
   isAccessorName(s: ts.Symbol): boolean {
     return this.accessors.size > 0 && this.accessors.has(s.name.startsWith("__@") ? "@@" + s.name.slice(3).replace(/@\d+$/, "") : s.name);
+  }
+
+  /** `{ ...x }` runs each getter that `x` has, and `x` can have one that its type does not say. */
+  takesAll(from: Owner, e: ts.Expression, node: ts.Node): void {
+    if (!hasWhatItSays(e, this.checker.getTypeAtLocation(e))) this.unknown(from, { kind: "getter" }, `${this.at(node)} takes all that ${short(e)} has`, "made", true);
   }
 
   /** The members of a value that are read all at once, as by `{ ...x }`. Only a getter, a setter or a proxy matters. */

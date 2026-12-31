@@ -1,0 +1,8 @@
+== a.ts
+class B { a = 1 }
+class C extends B { target = () => { console.log("HIT") } }
+function start(o: B = new C()) { for (const x in o) { const f = o[x as keyof B] as unknown; if (typeof f === "function") f() } }
+start()
+== case
+form: for-in with a cast of the key
+true: yes

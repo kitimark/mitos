@@ -92,6 +92,9 @@ def mostRead : Nat := 20000
 /-- The lines of an answer for people. `share` is for how many answers there is room. -/
 def readable (all : Bool) (share : Nat) (ls : List String) : List String := if all then ls else fit (max 2000 (mostRead / share)) (ls.map cutLine)
 
+/-- In how many places these reasons are. One place can have two of them. -/
+private def placesIn (reasons : List String) : Nat := (unique (reasons.map fun r => (r.splitOn " ").headD "")).length
+
 /-- All but the last lines, `next` and `basis`. -/
 def Report.body (r : Report) (all : Bool) : List String :=
   let reasons := match r.lacks with
@@ -101,7 +104,7 @@ def Report.body (r : Report) (all : Bool) : List String :=
   let kind := fun (d : Book.Doubt) => match d.reasons with
     | [] => [s!"  ? {d.rule.says}"]
     | r :: rs => if all then s!"  ? {d.rule.says}:" :: (r :: rs).map ("    " ++ ·) else
-      [s!"  ? {d.rule.says}{if rs.isEmpty then "" else s!" ({rs.length + 1} places)"}: {brief all r}"]
+      [s!"  ? {d.rule.says}{let n := placesIn (r :: rs); if n < 2 then "" else s!" ({n} places)"}: {brief all r}"]
   let places := match r.lacks with | some l => if l.word == .resolved || !l.by_.isEmpty then l.cites.flatMap kind else [] | none => []
   let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (·.text)).toList
   let groups := r.groups.flatMap fun g =>
