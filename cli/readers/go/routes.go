@@ -285,7 +285,7 @@ func (v *values) serveRoutes() {
 // away is a hole for a router that a library gets, because that can register more: `prom.Use(engine)`.
 func (g *routing) away(f found) {
 	of, once := function(f.info, f.call.Fun), set{}
-	g.w.each(func() {
+	whole := g.w.each(func() {
 		in := g.which(origin{info: f.info, expr: f.call.Args[f.row.handler]})
 		if g.w.question != nil || in.nothing || !g.w.happens(f.call) || once[in.id.String()] {
 			return
@@ -293,6 +293,9 @@ func (g *routing) away(f found) {
 		once[in.id.String()] = true
 		g.routes = append(g.routes, route{router: in.router, in: in.id, method: "*", path: unknown, to: answers{by: []server{{name: g.r.name(of), of: of}}}, at: f.call.Lparen, why: "gives the router to a library, which can register more"})
 	})
+	if !whole {
+		g.lose(f.call.Lparen, "gives a router to a library in too many ways to follow", taken{method: "*", path: unknown}, server{name: g.r.name(of)})
+	}
 }
 
 // imports gives the place where a package imports another one.
