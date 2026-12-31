@@ -80,10 +80,13 @@ private structure Asking where
   w : Wired
   root : String
   scope : Scope
-  homes : Homes
+  /-- Where the names are. Few questions need it, and it looks at each link. -/
+  homes : IO Homes
   /-- Nobody said which languages are meant. A folder after `--in` leaves that open too, if several are read. -/
   unsaid : Bool
   reading : Reading
+  /-- The search for each word of the question, which began before the code was read. -/
+  found : List (String × Task (Except IO.Error (Option (List String))))
   /-- Whether the tests of Go were read. -/
   tests : Bool
 
@@ -91,7 +94,8 @@ private structure Asking where
 private def Asking.missed (a : Asking) (name : String) : IO (List (String × String)) := do
   let x := word (a.w.part (withDots (tidy name))).2
   -- If Git could not look, each of them can have it.
-  let has := (← having a.root x []).map Std.HashSet.ofList
+  let found ← match a.found.lookup x with | some t => IO.ofExcept (← IO.wait t) | none => having a.root x []
+  let has := found.map Std.HashSet.ofList
   (a.w.files.filterMap fun f => if has.all (·.contains f) then (a.reading.why f).map (f, ·) else none).filterM fun (f, _) => do
     -- In these languages it is known what a comment is.
     if !spoken.any (codeFor ·.1 f) then return true
@@ -105,7 +109,7 @@ private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String 
   | [] =>
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
       return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
-    match first (a.w.others a.homes mods n) with
+    match first (a.w.others (← a.homes) mods n) with
     | [] => do
       throw (.userError (← nothing a.w a.root n (← if n.contains '*' then pure [] else a.missed n) (unique (a.w.files.filterMap a.reading.why))))
     | [s] => return (s.name, [s])
@@ -113,19 +117,21 @@ private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String 
   | [s] => return (n, [s])
   | many =>
     if several && n.contains '*' then return (n, many)
-    let more := (← a.missed n).filter fun (f, _) => a.reading.skipped.contains f
+    let more := (← a.missed n).filter fun (f, _) => a.reading.skipped.get.contains f
     throw (.userError ("\n".intercalate (which n many a.o.all :: more.map fun (f, why) => s!"  ? {f} has the word too, and was not read: {why}")))
 
 /-- What of the project is not in an answer about these names, for people and for programs. A reader that was asked for and failed is always said, and so is a file
 of another language that could not be read and has the word. -/
 private def Asking.lacking (a : Asking) (names : List (String × String)) (r : Report) (j : Lean.Json) : IO (Report × Lean.Json) := do
   let missed := unique (← names.mapM fun (_, n) => a.missed n).flatten
-  let strange := missed.filter fun (f, _) => a.reading.skipped.contains f && a.o.within.isEmpty && !names.any fun (point, _) => sameKind point f
+  let strange := missed.filter fun (f, _) => a.reading.skipped.get.contains f && a.o.within.isEmpty && !names.any fun (point, _) => sameKind point f
   let failed := if a.w.lost.isEmpty then [] else [s!"Not read, and not in this answer: {reasons (a.w.lost.map (·.2))}"]
   let notes := if strange.isEmpty then [] else [s!"The word is in files that were not read, and not in this answer: {"; ".intercalate ((strange.take 3).map fun (f, why) => s!"{f}, {why}")}{if strange.length > 3 then s!"; and {strange.length - 3} more" else ""}"]
   for n in notes do IO.eprintln s!"mitos: {n}"
   let rows (k : String) (xs : List (String × String)) : Lean.Json := .arr (xs.map fun (x, why) => .mkObj [(k, .str x), ("why", .str why)]).toArray
-  return ({ r with more := r.more ++ failed ++ notes }, (j.setObjVal! "not_read" (rows "language" (if a.w.config.extensions.isEmpty then a.w.darkHere else a.w.lost.map (·.2)))).setObjVal! "files_not_read" (rows "file" missed))
+  let r := { r with more := r.more ++ failed ++ notes }
+  if !a.o.json then return (r, j)
+  return (r, (j.setObjVal! "not_read" (rows "language" (if a.w.config.extensions.isEmpty then a.w.darkHere else a.w.lost.map (·.2)))).setObjVal! "files_not_read" (rows "file" missed))
 
 /-- The answer about one name, for people and for programs. -/
 private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json) := do
@@ -147,9 +153,9 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let w ← if o.within.isEmpty then pure w else do
     let has := Std.HashSet.ofList ((← a.missed s.name).map (·.1))
     -- Of some of these files the answer speaks by itself: tests, and what is not built, if the name is of the same language.
-    let told := Std.HashSet.ofList (if o.direct && o.back then w.unread a.scope else [])
+    let told := Std.HashSet.ofList (if o.direct && o.back && has.any a.scope.hasFile then w.unread a.scope else [])
     pure (w.blind (missedIn a.tests o.back a.reading.why w.files a.scope.folders (word s.name) fun f =>
-      has.contains f && !told.contains f && !(a.reading.skipped.contains f && sameKind s.point f)))
+      has.contains f && !told.contains f && !(a.reading.skipped.get.contains f && sameKind s.point f)))
   if o.back then refuseFile w s
   if o.direct then
     let d ← w.direct root s o.back o.signature a.scope
@@ -157,7 +163,9 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let r := d.report w.config code o.all
     return ← a.lacking [(s.point, s.name)] r (d.json code r)
   let walked ← w.walk s o.back
-  let walked := { walked with within := fun n => a.homes.inScope a.scope n, folder := a.scope.text }
+  let walked ← if a.scope.all then pure walked else do
+    let homes ← a.homes
+    pure { walked with within := fun n => homes.inScope a.scope n, folder := a.scope.text }
   let code ← w.code root walked
   let walked := walked.judged w code.writes
   let r := walked.report w.config code o.all
@@ -172,6 +180,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   if o.to.isSome && (o.direct || !o.within.isEmpty) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
   if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
   let folders := (← o.within.mapM (fromRoot root)).eraseDups
+  let found ← (unique ((o.names ++ o.to.toList).map fun n => word (withDots (tidy ((n.splitOn ":").getLastD ""))))).mapM fun x => return (x, ← IO.asTask (having root x []) .dedicated)
   let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f
   let w ← wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back)
   -- A name that is not there can be one of a language that was not read. One with a `*` stands for names of each.
@@ -193,7 +202,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
-  let asking : Asking := { o, w, root, scope, homes := ← w.homes root, unsaid := took.isSome, reading := w.reading, tests := o.direct && o.back || inTests }
+  let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests }
   if let [name] := o.names then
     let (r, j) ← asking.answer name
     IO.println (if o.json then j.pretty else r.text o.all)

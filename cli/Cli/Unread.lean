@@ -19,26 +19,32 @@ is a place where a use can be missing. Only what is no code at all is left out (
 namespace Cli
 open Mitos Std
 
-/-- Each file that a reader has read. It gives a name or a link of it, or it says so. -/
-def Wired.readFiles (w : Wired) : HashSet String := w.read.foldl (init := ∅) fun s f =>
-  let s := f.links.foldl (fun s l => s.insert l.place.path) (s.insertMany f.files)
-  let s := f.homes.fold (fun s _ file => s.insert file) s
-  f.also.fold (fun s _ files => s.insertMany files) s
+/-- Each file that a reader gives a name of, or says that it has read. -/
+def Wired.namedFiles (w : Wired) : HashSet String := w.read.foldl (init := ∅) fun s f =>
+  f.also.fold (fun s _ files => s.insertMany files) (f.homes.fold (fun s _ file => s.insert file) (s.insertMany f.files))
+
+/-- Each file with a link. Links of one file stand together, so the path is taken out of the first of them. -/
+def Wired.linkedFiles (w : Wired) : HashSet String := (w.read.foldl (init := (∅, "\n")) fun a f => f.links.foldl (init := a) fun (s, last) l =>
+  if l.at_.startsWith last then (s, last) else let path := l.place.path; (s.insert path, path ++ ":")).1
 
 /-- Files that a reader looked at and could not read, such as one that is not built, with what it says. -/
 def Wired.skipped (w : Wired) : HashMap String String :=
   let onDisk := HashSet.ofList w.files
-  let folders := w.files.foldl (init := (∅ : HashMap String (List String))) fun m f => m.insert (folderOf f) (f :: m.getD (folderOf f) [])
+  let folders : Thunk (HashMap String (List String)) := .mk fun _ => w.files.foldl (init := ∅) fun m f => m.insert (folderOf f) (f :: m.getD (folderOf f) [])
   w.read.foldl (init := ∅) fun m f =>
-    -- A project can have half a million holes, and few reasons.
-    let reasons := (HashSet.ofList (f.holes.map (·.why))).toList.filter fun why => ["not-built", "broken", "not-loaded"].contains (Book.ofReason why).id
+    -- A project can have half a million holes, and few are at a file. To read each reason would take a second.
+    let holes := f.parts.foldl (init := #[]) fun a p => p.holes.foldl (init := a) fun a h => match h.src with
+      | .name n => if onDisk.contains n then a.push h else a
+      | .group _ => a.push h
+      | .any => a
+    let reasons := (holes.foldl (init := (∅ : HashSet String)) (·.insert ·.why)).toList.filter fun why => ["not-built", "broken", "not-loaded"].contains (Book.ofReason why).id
     if reasons.isEmpty then m else
     let reasons := HashSet.ofList reasons
-    (unique ((f.holes.filter fun h => reasons.contains h.why).map fun h => (h.src, h.why))).foldl (init := m) fun m (src, why) =>
+    (unique ((holes.toList.filter fun h => reasons.contains h.why).map fun h => (h.src, h.why))).foldl (init := m) fun m (src, why) =>
     let there := match src with
-      | .name n => if onDisk.contains n then [n] else []
+      | .name n => [n]
       | .group g => match f.groups[g]? with
-        | some g => (g.files.elim [] (·.toList.filter onDisk.contains)) ++ g.under.flatten.flatMap fun d => folders.getD d []
+        | some g => (g.files.elim [] (·.toList.filter onDisk.contains)) ++ g.under.flatten.flatMap fun d => folders.get.getD d []
         | none => []
       | .any => []
     there.foldl (fun m x => m.insertIfNew x why) m
@@ -71,17 +77,20 @@ theorem whyUnread_none {read : String → Bool} {skipped : String → Option Str
   · simp_all
   · split <;> (try split) <;> simp_all
 
-/-- What was read, found once for all files and names. A function in its place would find it again for each file. -/
+/-- What was read, found once for all files and names, and only if somebody asks. Few questions have a word in a file without a name. -/
 structure Reading where
-  read : HashSet String
-  skipped : HashMap String String
-  dark : List (String × String × String)
+  named : Thunk (HashSet String)
+  linked : Thunk (HashSet String)
+  skipped : Thunk (HashMap String String)
+  dark : Thunk (List (String × String × String))
   /-- An extension of the project can read any file, so then nothing is said of one. -/
   silent : Bool
 
-def Wired.reading (w : Wired) : Reading := { read := w.readFiles, skipped := w.skipped, dark := w.dark, silent := !w.config.extensions.isEmpty }
+def Wired.reading (w : Wired) : Reading :=
+  { named := .mk fun _ => w.namedFiles, linked := .mk fun _ => w.linkedFiles, skipped := .mk fun _ => w.skipped, dark := .mk fun _ => w.dark, silent := !w.config.extensions.isEmpty }
 
-def Reading.why (r : Reading) (f : String) : Option String := if r.silent then none else whyUnread r.read.contains (r.skipped[·]?) (whyNot r.dark) f
+def Reading.why (r : Reading) (f : String) : Option String :=
+  if r.silent then none else whyUnread (fun f => r.named.get.contains f || r.linked.get.contains f) (r.skipped.get[·]?) (fun f => whyNot r.dark.get f) f
 
 /-- Whether a file can hide something from this question. Without `tests` the tests of Go stay out on purpose, and the last line of the answer says so. -/
 def meant (tests : Bool) (f : String) : Bool := tests || !f.endsWith "_test.go"
