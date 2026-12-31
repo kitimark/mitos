@@ -2,6 +2,7 @@ module
 
 public import CliTest.Kit
 meta import CliTest.Kit
+import Cli.LeanText
 import Cli.DeclaredIn
 
 public section
@@ -22,12 +23,12 @@ private structure Mark where
   last : Nat
 
 /-- The text without the marks, and what they say. A line `// [name` starts a declaration and a line `// ]` ends the last one that is open. -/
-private def marked (text : String) : String × List Mark := Id.run do
+private def marked (text : String) (sign : String := "//") : String × List Mark := Id.run do
   let mut (out, opened, all) := (#[], ([] : List (String × Nat)), #[])
   for l in text.splitOn "\n" do
     let t := l.trimAscii.copy
-    if t.startsWith "// [" then opened := ((t.drop 4).copy, out.size + 1) :: opened
-    else if t == "// ]" then
+    if t.startsWith s!"{sign} [" then opened := ((t.drop (sign.length + 2)).copy, out.size + 1) :: opened
+    else if t == s!"{sign} ]" then
       if let (n, first) :: rest := opened then (all, opened) := (all.push ⟨n, first, out.size⟩, rest)
     else out := out.push l
   return ("\n".intercalate out.toList, all.toList)
@@ -368,10 +369,185 @@ private def ts (c : Context) : CheckM Unit := do
     p.edit "web/s.ts" "): unknown {" "): unknown {{"
     let r ← p.run ["show", "eq"]; r.code? 0; r.says ["web/s.eq  web/s.ts:1-11\n? "]
 
+/-! ### Lean -/
+
+private def leanText := "module
+
+public import Lean
+
+/-!
+# A part
+def wrong := 1
+-/
+
+namespace A.B
+
+-- [A.B.two
+/-- Two. It has `/- a comment -/` in it. -/
+@[simp, inline]
+private def two : Nat :=
+  2
+-- ]
+
+-- [A.B.text
+def text := \"
+def wrong := 1
+theorem wrong2 : \\\"True\\\"
+\" ++ s!\"{\"a\" ++ \"b\"}\" ++ toString '\"' ++ r#\"a \" b\"#
+-- ]
+
+-- [A.B.two_eq
+set_option maxHeartbeats 1000 in
+/-- With what stands before it. -/
+theorem two_eq : two = 2 := by
+  rfl
+-- ]
+
+section C
+
+-- [A.B.Tree
+inductive Tree where
+| leaf
+| node (l r : Tree)
+deriving Repr
+-- ]
+
+variable (n : Nat)
+
+mutual
+  -- [A.B.even
+  def even : Nat → Bool
+    | 0 => true
+    | n + 1 => odd n
+  -- ]
+  -- [A.B.odd
+  def odd : Nat → Bool
+    | 0 => false
+    | n + 1 => even n
+  -- ]
+end
+
+end C
+
+-- [A.B.run
+def run (n : Nat) : Nat := go n
+where
+  go : Nat → Nat
+    | 0 => 0
+    | n + 1 => go n
+termination_by n
+-- ]
+
+end A.B
+
+-- [Top
+structure _root_.Top where
+  x : Nat
+-- ]
+
+namespace A
+
+-- [A.named
+instance (priority := low) named : Inhabited Top := ⟨⟨1⟩⟩
+-- ]
+
+instance : ToString Top where
+  toString _ := \"\"
+
+-- [A.mac
+syntax (name := mac) \"mac\" : term
+-- ]
+
+macro_rules
+  | `(mac) => `(1)
+
+#guard mac == 1
+
+end A
+"
+
+/-- What Lean kept: each module, name, first and last line of what has a place. -/
+private def keptRanges := "import Lean
+open Lean
+def main (args : List String) : IO Unit := do
+  initSearchPath (← findSysroot) [args[0]!]
+  let mods := (args.drop 1).toArray.map fun a => { module := a.toName, importAll := true : Import }
+  let env ← importModules mods {} (level := .private)
+  for m in env.header.moduleNames, i in [0:env.header.moduleNames.size] do
+    if m.getRoot == `Cli || m.getRoot == `Mitos then
+      for (n, r) in declRangeExt.getModuleEntries (level := .server) env i do
+        IO.println s!\"{m}\\t{privateToUserName n}\\t{r.range.pos.line}\\t{r.range.endPos.line}\"
+"
+
+private def lean (c : Context) : CheckM Unit := do
+  let (text, marks) := marked leanText "--"
+  let p ← c.project "lean" [("A.lean", text)]
+  p.case "each form of Lean is shown whole" do whole p "A.lean" text marks
+  p.case "what has no place of its own is shown with its owner" do
+    let r ← p.run ["show", "run.go"]; r.code? 0; r.says ["nothing is declared as run.go. This is what it can be a part of:", "A.B.run  A.lean:"]
+    let r ← p.run ["show", "Top.mk"]; r.code? 0; r.says ["Top  A.lean:"]
+    let r ← p.run ["show", "Tree.nope"]; r.code? 1; r.says ["nothing is named Tree.nope"]
+  p.case "a line in a command without a name" do
+    let at_ (part : String) : IO Nat := return ((((← p.read "A.lean").splitOn "\n").findIdx (has · part)) + 1)
+    let r ← p.run ["show", s!"A.lean:{← at_ "toString _"}"]; r.code? 0; r.says ["instance : ToString Top where  A.lean:"]
+    let r ← p.run ["show", s!"A.lean:{← at_ "`(mac) =>"}"]; r.code? 0; r.says ["macro_rules  A.lean:"]
+  p.case "an error in one declaration changes no other one, and is told" do
+    for (what, new) in [("a bracket", "  2 + (3"), ("a quote", "  2 + `(a"), ("a text", "  2 ++ \"abc"), ("a comment", "  2 /- abc")] do
+      p.write "A.lean" text; p.edit "A.lean" "Nat :=\n  2\n" s!"Nat :=\n{new}\n"
+      let r ← p.run ["show", "B.two", "Tree", "A.named"]; r.code? 0 what
+      let want := marks.filter fun m => ["A.B.two", "A.B.Tree", "A.named"].contains m.name
+      -- Where a text without an end stops is a guess, and the answer says so.
+      let want := want.filter fun m => what != "a text" || m.name != "A.B.two"
+      for m in want do expect s!"{what}: {m.name}" (has r.out s!"{m.name}  A.lean:{m.first}" && (has r.out s!"A.lean:{m.first}-{m.last}\n" || m.first == m.last)) r.show
+      if what == "a text" || what == "a comment" || what == "a quote" then r.says ["? A.lean has a syntax error in line "] else r.silent "? A.lean"
+  group "one damaged line at a time" (eachLineDamaged c "lean-each" "A.lean" text marks)
+  p.case "a damaged start is not taken for a part of the one before it in silence" do
+    for (what, start) in [("an attribute without its `@[`", "@simp]\ntheorem b"), ("one without its `[`", "@simp] theorem b"), ("one without its `]`", "@[simp theorem b"), ("a word without its first letter", "heorem b")] do
+      p.write "B.lean" s!"theorem a : True :=\n  trivial\n\n{start} : 1 = 1 :=\n  rfl\n\ntheorem c : True :=\n  trivial\n"
+      let r ← p.run ["show", "a", "c"]; r.code? 0 what
+      let first := if has start "\n" then 8 else 7
+      r.says [s!"c  B.lean:{first}-{first + 1}\n{first}\t"]
+      expect s!"{what}: it is told, or a ends where it ends" (has r.out "a  B.lean:1-2\n1\t" || has r.out "\n? B.lean has a syntax error in line 4") r.show
+      let r ← p.run ["show", "b"]
+      expect s!"{what}: b is not found, or marked" (r.code == 1 || has r.out "\n? B.lean") r.show
+  p.case "a correct file is no broken one, whatever stands at the margin" do
+    p.write "B.lean" "/-- one -/\n@[to_additive\n/-- other\ntheorem of words -/]\ntheorem t : True := trivial\n\n/-- two -/\n@[to_additive /-- one\ntwo -/]\ntheorem u : True :=\n  trivial\n\n/-- three -/\ndef pow := 1\n@[inherit_doc] scoped[PF] infixr:82 \" ^^ \" => pow\n\n#adaptation_note\n/-- note -/\n/-- four -/\ntheorem v : f [1]\n(x) := by\nexact g\n"
+    let r ← p.run ["show", "t", "u", "pow", "v"]; r.code? 0
+    r.says ["t  B.lean:1-5\n1\t", "u  B.lean:7-11\n7\t", "pow  B.lean:13-15\n13\t", "v  B.lean:19-22\n19\t"]
+  p.case "a comment right above a declaration belongs to it" do
+    p.write "B.lean" "def a := 1\n\n/- Why.\n\nMore. -/\n-- And this.\ndef b := 2\n\n/-\ndef old := 3\n-/\n\ndef c := 4\n"
+    let r ← p.run ["show", "b", "c"]; r.code? 0; r.says ["b  B.lean:3-7", "c  B.lean:13\n13\t"]
+    let r ← p.run ["show", "old"]; r.code? 1; r.says ["nothing is named old"]
+  group "the ranges are those that Lean kept, for each module of this package" do
+    let mods := (← (c.cli / "Cli").walkDir).toList.filterMap fun f => (f.toString.dropPrefix? (c.cli.toString ++ "/")).bind fun f => (f.copy.dropSuffix? ".lean").map (·.copy)
+    -- Two proofs have a name that a module of the program has too, and one import cannot have both.
+    let mods := mods.filter fun m => !m.startsWith "Cli/Proofs/" && m != "Cli/Claims"
+    IO.FS.writeFile (c.tmp / "Kept.lean") keptRanges
+    let args := #["--run", (c.tmp / "Kept.lean").toString, (c.cli / ".lake/build/lib/lean").toString] ++ (mods.map (·.replace "/" ".")).toArray
+    let kept := (Cli.lines (← must c.cli "lean" args)).map (·.splitOn "\t")
+    let mut (count, wrong) := (0, [])
+    let files := kept.foldl (init := (∅ : Std.HashMap String (List (Nat × Nat)))) fun m l => match l with
+      | [m', _, a, b] => m.insert m' ((a.toNat!, b.toNat!) :: m.getD m' [])
+      | _ => m
+    for (m, all) in files.toList do
+      let file := m.replace "." "/" ++ ".lean"
+      let text ← IO.FS.readFile (c.cli / file)
+      let ds := (Cli.LeanText.decls file text).toList
+      let ls := (text.splitOn "\n").toArray
+      -- What Lean made for another one, such as a field, is in the range of that one.
+      for (a, b) in all.eraseDups.filter fun (a, b) => !all.any fun (x, y) => x ≤ a && b ≤ y && (x, y) != (a, b) do
+        count := count + 1
+        -- `open A in` is a command around it, and a comment that is not for the declaration is none, so Lean does not count these.
+        let before (d : Cli.Decl) := (List.range (a - d.first)).all fun k => let l := ls.getD (d.first - 1 + k) ""; l.endsWith " in" || l.startsWith "--"
+        unless ds.any fun d => d.first ≤ a && d.last == b && before d do wrong := s!"{file}:{a}-{b}" :: wrong
+    expect "there are many" (count > 1000) s!"{count}"
+    expectEq "each is found" wrong []
+
 def show_ : Suite where
   name := "Show"
   run c := do
     go c
     ts c
+    lean c
 
 end CliTest.Suite

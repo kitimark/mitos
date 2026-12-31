@@ -106,11 +106,11 @@ private def called (root asked : String) : IO (List Decl × List String) := do
   -- A name can have several declarations: one for each system in Go, a type and a value in TypeScript.
   if kinds.length == 1 && found.length ≤ 4 then return (found, notes)
   if !found.isEmpty then throw (.userError ("\n".intercalate (s!"{found.length} declarations are named {asked}. Which one? Give more of its name, or its line." :: list found ++ notes)))
-  -- What has no place of its own here, such as a field in a struct without a name, is in what it belongs to.
+  -- A constructor of Lean or a function behind `where` has no place of its own here. It is in what it belongs to.
   if owner != "" then
     if let [d] := own (meant (readings mods owner) (← declsOf root (← withWord root (asked.contains '*') (wordOf owner)) (if asked.contains '*' then "" else wordOf owner)).decls) then
       let has := (d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).any (hasWord word ·.2)
-      if has then return ([d], s!"nothing is declared as {asked}. This is what it can be a part of:" :: notes)
+      if has || d.file.endsWith ".lean" && word == "mk" then return ([d], s!"nothing is declared as {asked}. This is what it can be a part of:" :: notes)
   let all ← if near.length == files.length then pure all else declsOf root files ends
   let broken := unique (all.decls.filterMap fun d => d.broken.map fun n => s!"? {d.file} has a syntax error in line {n}, or a text that looks like one, so {asked} can be in it")
   let alike := own (all.decls.filter fun d => d.kind != .unnamed && lastPart (plain d.name) == word)
