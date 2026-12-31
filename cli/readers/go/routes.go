@@ -30,7 +30,6 @@ import (
 // Left out, and nothing says so in the output:
 //
 //   - A variable that the linker sets, with `-ldflags -X`.
-//   - A call that gives a path together with its handler, as the code of Connect does. What a function gives is not followed yet.
 //   - A route that a library registers when it is imported. Only `net/http/pprof` and `expvar` are known.
 //   - A handler for what no route has, if a field or a function of the router sets it: `NotFoundHandler` of gorilla, `HTTPErrorHandler` of echo.
 
@@ -54,13 +53,40 @@ type placed struct {
 	uncalled bool // nobody calls the function that gets it
 }
 
-// ident tells routers apart: by the expression or the variable that made one.
+// ident tells routers apart: by the expression, the variable or the field that made one, and by the calls and the turns of loops in which that ran. Not all of these
+// are known at each place.
 type ident struct {
-	node any // nil if nobody knows which one it is
+	node   any    // nil if nobody knows which one it is
+	in     string // for a field: which struct
+	levels []level
+}
+
+type level struct {
+	of    any // the function
+	turns map[*loop]int
+	call  *ast.CallExpr // of this function
 }
 
 // is says that both can be one router.
-func (a ident) is(b ident) bool { return a.node != nil && a.node == b.node }
+func (a ident) is(b ident) bool {
+	if a.node == nil || a.node != b.node || a.in != "" && b.in != "" && a.in != b.in {
+		return false
+	}
+	for i := range min(len(a.levels), len(b.levels)) {
+		x, y := a.levels[i], b.levels[i]
+		for l, n := range x.turns {
+			if m, ok := y.turns[l]; ok && m != n {
+				return false
+			}
+		}
+		if x.of != y.of || x.call == nil || y.call == nil {
+			break
+		} else if x.call != y.call {
+			return false
+		}
+	}
+	return true
+}
 
 func (a ident) String() string {
 	at := func(x any) string {
@@ -69,12 +95,48 @@ func (a ident) String() string {
 		}
 		return fmt.Sprint(x)
 	}
-	return at(a.node)
+	s := at(a.node) + " " + a.in
+	for _, l := range a.levels {
+		if l.call != nil {
+			s += fmt.Sprint(" ", l.call.Pos())
+		}
+		turns := []string{}
+		for l, n := range l.turns {
+			turns = append(turns, fmt.Sprint(l.stmt.Pos(), "=", n))
+		}
+		slices.Sort(turns)
+		s += fmt.Sprint(turns)
+	}
+	return s
 }
 
 // ident is for a router that was made at this place.
 func (g *routing) ident(o origin, node any, at token.Pos) ident {
-	return ident{node: node}
+	id := ident{node: node, in: o.path}
+	f := o.frame
+	for range mostCalls {
+		of := g.w.owner(at)
+		if of == nil {
+			break
+		}
+		l := level{of: of, turns: map[*loop]int{}}
+		for t, n := range g.w.turns {
+			if around(t.loop.stmt.Body, at) && t.path == f.base().name() {
+				l.turns[t.loop] = n
+			}
+		}
+		if f = f.base(); f != nil && f.of == of {
+			l.call, f = f.call, f.from
+		} else if c, ok := g.w.calls[of]; f == nil && ok {
+			l.call, _ = c.expr.(*ast.CallExpr)
+			f = c.frame
+		}
+		if id.levels = append(id.levels, l); l.call == nil {
+			break
+		}
+		at = l.call.Pos()
+	}
+	return id
 }
 
 // route is a handler with its path in one router.
@@ -183,9 +245,6 @@ func (g *routing) register(f found) {
 		return // `Group("/v1")`, with nothing to run around it
 	} else if !f.kept && !pair(f) && n < max(f.row.path, f.row.handler) || f.call.Ellipsis.IsValid() && f.row.handler < n {
 		g.loseAll(f, "registers a route with arguments that are not read")
-		return
-	}
-	if pair(f) {
 		return
 	}
 	once, some := set{}, false
@@ -461,7 +520,7 @@ func (g *routing) key(r route) string {
 func (g *routing) receiver(info *types.Info, s *ast.SelectorExpr, f *frame) placed {
 	o := origin{info: info, expr: s.X, frame: f}
 	if sel := info.Selections[s]; len(sel.Index()) > 1 && routerOf(sel.Recv()) == nil {
-		return placed{router: routerOf(receiverType(sel.Obj().(*types.Func))), methods: []string{"*"}}
+		return g.router(g.w.follow(g.w.field(g.w.follow(o, never), sel.Recv(), sel.Index()[:len(sel.Index())-1], s.Sel.Pos(), f), never), routerOf(receiverType(sel.Obj().(*types.Func))))
 	}
 	return g.which(o)
 }
