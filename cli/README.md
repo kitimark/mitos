@@ -4,7 +4,7 @@
 
 - **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
 - **Who uses this function or lemma, and what do I have to edit with it?** `mitos uses`, for Lean, Go and TypeScript.
-- **What is the code of this function?** `mitos show`, by its name, for Go.
+- **What is the code of this function?** `mitos show`, by its name, for Go, TypeScript and JavaScript.
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
   gRPC between Go services comes with it, and so does Lean itself.
 
@@ -196,25 +196,27 @@ mitos show Server.Get app.Config Run  # several in one call, each only once
 ```
 
 The names are those of `mitos uses`, and the end of one is enough. If it fits more than one, all are listed with their lines, and the call ends with 1. It works for
-functions, methods, types, constants and variables and for the fields of a type.
+functions, methods, types, constants and variables, for the fields of a type, a class or a constant object, and by a line also for a test such as `it("works", …)`.
 
 It needs no build, no `mitos.toml` and no `--use`. It reads the files as they are now, and keeps nothing.
 
 **A file that does not compile is no problem.** If it has a syntax error, each declaration is read alone, so the error stays in the one that has it. There the end is a guess, and a line
 with `?` says so.
 
-A declaration of more than 400 lines is cut, and `--all` shows the rest. In Prometheus and raft one of 200 is longer.
+A declaration of more than 400 lines is cut, and `--all` shows the rest. In Prometheus, raft, Renovate and zod one of 200 is longer.
 
 | Project | One name, or a line | A name in hundreds of files |
 |---|---|---|
 | Prometheus, 790 files of Go | 0.05 to 0.1 s | 0.3 s |
+| Renovate, 2,994 files of TypeScript | 0.3 s | 0.7 to 1.3 s |
 
-That is the median of 9 runs on 4 cores. The first call also builds a small reader, which took 4 s with an empty cache of Go.
+That is the median of 9 runs on 4 cores. The first call for Go or TypeScript also builds a small reader, which took 4 s and 2 s with a full cache of npm and an empty one of Go.
 The lines were compared with what the compilers say, on 31 December 2026:
 
 | Project | Who says it | The same |
 |---|---|---|
 | Prometheus and raft | `go/ast`, each function | 11,889 of 11,889 |
+| Renovate and zod | the outline of TypeScript's language service, each function, class and interface | 9,714 of 9,795. The rest are functions in an argument or a statement, which have no name in `mitos` |
 
 ## Ask how services are wired
 
