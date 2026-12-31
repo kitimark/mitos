@@ -1,0 +1,245 @@
+module
+
+public import CliTest.Kit
+meta import CliTest.Kit
+import Cli.DeclaredIn
+
+public section
+
+/-!
+# `mitos show`
+
+A source here says itself what is right: `«name` stands before the first line of a declaration and `»` behind its last one. Both are taken out, and then
+`mitos show name` has to give exactly the lines between them.
+-/
+
+namespace CliTest.Suite
+
+/-- A declaration that a source marks. -/
+private structure Mark where
+  name : String
+  first : Nat
+  last : Nat
+
+/-- The text without the marks, and what they say. A line `// [name` starts a declaration and a line `// ]` ends the last one that is open. -/
+private def marked (text : String) : String × List Mark := Id.run do
+  let mut (out, opened, all) := (#[], ([] : List (String × Nat)), #[])
+  for l in text.splitOn "\n" do
+    let t := l.trimAscii.copy
+    if t.startsWith "// [" then opened := ((t.drop 4).copy, out.size + 1) :: opened
+    else if t == "// ]" then
+      if let (n, first) :: rest := opened then (all, opened) := (all.push ⟨n, first, out.size⟩, rest)
+    else out := out.push l
+  return ("\n".intercalate out.toList, all.toList)
+
+/-- What `show` has to print for these lines. -/
+private def shown (text : String) (first last : Nat) : String :=
+  "\n".intercalate (((((text.splitOn "\n").drop (first - 1)).take (last + 1 - first)).zipIdx first).map fun (l, i) => s!"{i}\t{l}")
+
+/-- Each marked declaration is shown by its name and by its first and its last line, whole and with nothing else. -/
+private def whole (p : Project) (file text : String) (marks : List Mark) : CheckM Unit := do
+  expect "the source has marks" (!marks.isEmpty)
+  for m in marks do
+    let want := shown text m.first m.last
+    let ok (r : Ran) := r.code == 0 && (r.out.splitOn "\n").length == m.last - m.first + 3 && has r.out s!"  {file}:{m.first}" && r.out.trimAsciiEnd.copy.endsWith want.trimAsciiEnd.copy
+    let r ← p.run ["show", m.name]
+    expect s!"{m.name} is lines {m.first} to {m.last}" (ok r) r.show
+
+/-- The part of a name behind the file. -/
+private def ownName (n : String) : String := ".".intercalate (((n.splitOn "/").getLastD "").splitOn "." |>.drop 1)
+
+/-- One sign too many or too few in each line of a source, one at a time. Each declaration that is not marked as unsure has its own lines, whatever is
+damaged. No line is added or taken away, so these stay the same. -/
+private def eachLineDamaged (c : Context) (name file text : String) (marks : List Mark) : CheckM Unit := do
+  let ways : List (String × (String → String)) := [("a `(` at the end", (· ++ "(")), ("a `{` at the end", (· ++ "{")), ("a quote at the end", (· ++ "\"")),
+    ("a `)` at the start", (")" ++ ·)), ("a `]` after the space", fun l => (l.takeWhile (· == ' ')).copy ++ "]" ++ (l.dropWhile (· == ' ')).copy)]
+  let ls := text.splitOn "\n"
+  let mut all : List (String × String) := []
+  for (l, i) in ls.zipIdx do
+    if l.trimAscii.isEmpty then continue
+    for ((what, change), k) in ways.zipIdx do
+      -- Where a text starts or ends, one quote more makes another text and no error.
+      if what == "a quote at the end" && (l.splitOn "\"").length % 2 == 0 then continue
+      let path := s!"v{i}x{k}/{file}"
+      let at_ := c.tmp / name / path
+      if let some d := at_.parent then IO.FS.createDirAll d
+      IO.FS.writeFile at_ ("\n".intercalate (ls.set i (change l)))
+      all := (path, s!"line {i + 1}, {what}: {l}") :: all
+  let read ← Cli.declsOf (← IO.FS.realPath (c.tmp / name)).toString (all.map (·.1))
+  expectEq "each file is read" read.unread []
+  let of_ := read.decls.foldl (init := (∅ : Std.HashMap String (List Cli.Decl))) fun m d => m.insert d.file (d :: m.getD d.file [])
+  let mut (sure, wrong) := (0, [])
+  for (path, what) in all do
+    for d in of_.getD path [] do
+      if d.kind == .named && d.broken.isNone then
+        if let some m := marks.find? (fun m => m.name == d.name || m.name == ownName d.name) then
+          sure := sure + 1
+          unless d.first == m.first && d.last == m.last do wrong := s!"{what}: {d.name} is {d.first}-{d.last}, and not {m.first}-{m.last}" :: wrong
+  expect "most stay sure" (sure > all.length) s!"{sure} in {all.length} files"
+  expectEq "each sure one has its lines" (wrong.take 5) []
+
+/-! ### Go -/
+
+private def goText := "// Package a is a part.
+package a
+
+import \"fmt\"
+
+// [Kind
+// Kind counts.
+type Kind int
+// ]
+
+// [Blue
+const (
+	Red Kind = iota
+	Blue
+)
+// ]
+
+const (
+	// [Size
+	// Size is one of its own.
+	Size = 3
+	// ]
+	Name = \"n\"
+)
+
+// [Server
+/*
+Server has a comment of the other form.
+*/
+type Server struct {
+	// [Server.addr
+	// addr is where it is.
+	addr string // here
+	// ]
+	*Base
+}
+// ]
+
+// Not a comment of what follows.
+
+// [Server.Get
+// Get gets.
+//
+//go:noinline
+func (s *Server) Get(
+	id string,
+) string {
+	text := `
+func Wrong() {
+}
+`
+	return fmt.Sprint(s.addr, text, func() int { return 1 }())
+}
+// ]
+
+type Base struct{}
+
+// [Map.Put
+func (m Map[K, V]) Put(k K, v V) { m[k] = v }
+// ]
+
+type Map[K comparable, V any] map[K]V
+
+// [Getter
+type Getter interface {
+	// [Getter.Get
+	Get(id string) string
+	// ]
+}
+// ]
+
+// [after
+//line other.go:900
+func after() {}
+// ]
+"
+
+private def go (c : Context) : CheckM Unit := do
+  let (text, marks) := marked goText
+  let p ← c.project "go" [("go.mod", "module x.dev/shop\n\ngo 1.24\n"), ("a/a.go", text), ("a/a_test.go", "package a\n\nfunc (s *Server) Get2() {}\n\nfunc Size2() {}\n"),
+    ("b/b.go", "package b\n\n// Server is another one.\ntype Server struct{}\n\nfunc (Server) Put() {}\n"), ("root.go", "package shop\n\nfunc Run() {}\n")]
+  p.case "each form of Go is shown whole" do whole p "a/a.go" text (marks.map fun m => { m with name := s!"a.{m.name}" })
+  p.case "the forms of a name that `uses` takes" do
+    for n in ["a.Server.Get", "a/a.go:Server.Get", "(*Server).Get", "Server.Get()", "x.dev/shop/a.Server.Get", "Server#Get", "./a/a.go:Server.Get"] do
+      let r ← p.run ["show", n]; r.code? 0 n; r.says ["a.Server.Get  a/a.go:"]
+    let r ← p.run ["show", "shop.Run"]; r.code? 0; r.says ["shop.Run  root.go:3\n3\tfunc Run() {}"]
+    let r ← p.run ["show", "a.go:Server.Get"] "a"; r.code? 0 "from a folder"
+  p.case "a line means the smallest declaration around it" do
+    let some get := marks.find? (·.name == "Server.Get") | throw (.userError "no mark")
+    for l in [get.first, get.first + 9, get.last] do
+      let r ← p.run ["show", s!"a/a.go:{l}"]; r.code? 0; r.says [s!"a.Server.Get  a/a.go:{get.first}-{get.last}\n"]
+    let some addr := marks.find? (·.name == "Server.addr") | throw (.userError "no mark")
+    let r ← p.run ["show", s!"a.go:{addr.last}:5"]; r.code? 0 "in a field"; r.says ["a.Server  a/a.go:"]
+    let r ← p.run ["show", "a/a.go:1"]; r.code? 1; r.says ["no declaration has line 1 of a/a.go. The next one is import"]
+    let r ← p.run ["show", "a/a.go:999"]; r.code? 1; r.says ["and no line 999"]
+  p.case "two with one name are listed, and several names are answered in one call" do
+    let r ← p.run ["show", "Server"]; r.code? 1; r.says ["2 declarations are named Server. Which one?", "a.Server  a/a.go:", "b.Server  b/b.go:3-4"]
+    let r ← p.run ["show", "b.Server", "NoSuch", "Kind"]; r.code? 1
+    r.says ["// Server is another one.", "nothing is named NoSuch", "type Kind int"]
+  p.case "what is in another answer is not shown again" do
+    let r ← p.run ["show", "Server.Get", "Server.Get", "a/a.go:Server.Get", "Blue", "Red"]; r.code? 0
+    expectEq "each once" ((r.out.splitOn "\n").filter (has · "  a/a.go:")).length 2
+  p.case "a test is named only if nothing else fits" do
+    p.write "a/more_test.go" "package a\n\nfunc (b *Base) after() {}\n"
+    let r ← p.run ["show", "after"]; r.code? 0; r.says ["a.after"]
+    let r ← p.run ["show", "Server.Get2"]; r.code? 0; r.says ["a/a_test.go:3"]
+  p.case "a long one is cut, and says so" do
+    p.write "c/c.go" ("package c\n\nfunc Long() {\n" ++ String.join (List.replicate 500 "\tprintln()\n") ++ "}\n")
+    let r ← p.run ["show", "Long"]; r.code? 0; r.says ["402\tprintln()".replace "\t" "\t\t", "… 102 more lines, up to line 504. --all shows them"]; r.silent "403\t"
+    p.write "c/w.go" ("package c\n\nvar Wide = \"" ++ String.join (List.replicate 30000 "x") ++ "\"\n\nfunc Wider() {\n\tprintln(Wide)\n\tprintln(\"" ++ String.join (List.replicate 30000 "y") ++ "\")\n}\n")
+    let r ← p.run ["show", "Wide", "Wider"]; r.code? 0; expect "it is short" (r.out.length < 3000) s!"{r.out.length}"
+    r.says ["more signs in this line\n… --all shows it", "6\t\tprintln(Wide)\n… 2 more lines, up to line 8. --all shows them"]
+    let r ← p.run ["show", "Long", "--all"]; r.code? 0; r.says ["504\t}"]; r.silent "more lines"
+  p.case "the text of now is read, also in a new file" do
+    p.edit "root.go" "func Run() {}" "// Run runs.\nfunc Run() { println(1) }"
+    p.write "n/n.go" "package n\n\nfunc Fresh() {}\n"
+    let r ← p.run ["show", "Run", "Fresh"]; r.code? 0; r.says ["root.go:3-4", "println(1)", "n.Fresh  n/n.go:3"]
+  p.case "an error in one declaration changes no other one, and is told" do
+    let ruin (what old new : String) : CheckM Unit := do
+      p.write "a/a.go" text; p.edit "a/a.go" old new
+      let now ← p.read "a/a.go"
+      let r ← p.run ["show", "a.Server.Get", "Map.Put"]
+      r.code? 0 what
+      -- The method that is broken goes up to the next one, and the answer says that this is a guess.
+      r.says ["? a/a.go has a syntax error in line ", "func (s *Server) Get(", "func (m Map[K, V]) Put(k K, v V) { m[k] = v }"]
+      expectEq s!"{what}: one of them is a guess" ((r.out.splitOn "\n").filter (·.startsWith "? ")).length 1
+      expect s!"{what}: a line of the file" ((now.splitOn "\n").any (has · "Put(k K")) now
+    ruin "without its end" "func() int { return 1 }())\n}" "func() int { return 1 }())\n"
+    ruin "without its start" ") string {" ") string"
+    ruin "with a bracket too many" "text := `" "if true {\n\ttext := `"
+    p.write "a/a.go" (text ++ "\nvar (\n\tLost = 1\n\tLast = \n)\n")
+    let r ← p.run ["show", "Lost"]; r.code? 1; r.says ["nothing is named Lost", "a/a.go has a syntax error in line", "Lost can be in it"]
+  group "one damaged line at a time" (eachLineDamaged c "go-each" "a.go" (text.replace "/*\nServer has a comment of the other form.\n*/" "// Server has one.\n// And more.\n//") marks)
+  p.case "what is in a comment or in a text is not shown, also next to an error" do
+    p.write "f/f.go" "package f\n\n/*\nfunc Save(x int) error {\n\treturn oldSave(x)\n}\n\nfunc Load() {}\n*/\n\nfunc Save(x int, sync bool) error {\n\treturn nil\n}\n\nfunc typing() { x. }\n"
+    let r ← p.run ["show", "f.Save"]; r.code? 0; r.says ["f.Save  f/f.go:11-13\n11\t"]; r.silent "oldSave"
+    let r ← p.run ["show", "f.Load"]; r.code? 1; r.says ["nothing is named f.Load", "f/f.go has a syntax error in line 15"]
+  p.case "a type wins over the field that has its name" do
+    p.write "e/e.go" "package e\n\ntype common struct{ a int }\n\ntype page struct {\n\tcommon\n\tb int\n}\n"
+    let r ← p.run ["show", "common"]; r.code? 0; r.says ["e.common  e/e.go:3"]
+    let r ← p.run ["show", "page.common"]; r.code? 0; r.says ["This is what it can be a part of:", "e.page  e/e.go:5-8"]
+  p.case "a file that Git takes for a binary one, one with a tab in its name, and a submodule" do
+    p.write ".gitattributes" "*.pb.go -diff\n"
+    p.write "a/x.pb.go" "package a\n\nfunc Generated() {}\n"
+    p.write "a/odd\tname.go" "package a\n\nfunc Odd() {}\n"
+    let inner ← c.project "inner" [("lib/l.go", "package lib\n\nfunc Inner() {}\n")]
+    discard <| p.git #["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", inner.dir.toString, "sub"]
+    let r ← p.run ["show", "Generated", "Odd", "Inner", "l.go:3"]; r.code? 0
+    r.says ["a.Generated  a/x.pb.go:3", "a.Odd  a/odd\tname.go:3", "sub/lib.Inner  sub/lib/l.go:3"]
+    let r ← p.run ["show", "Nowhere"]; r.code? 1; r.says ["No file of Go"]
+  p.case "without Go the answer says what was not read" do
+    let r ← p.runWith #[("PATH", some "/nowhere")] ["show", "Run"]; r.code? 1 "no git"
+    let bin := c.tmp / "only-git"
+    IO.FS.createDirAll bin
+    discard <| must c.tmp "ln" #["-s", (← must c.tmp "sh" #["-c", "command -v git"]).trimAscii.copy, (bin / "git").toString]
+    let r ← p.runWith #[("PATH", some bin.toString)] ["show", "Run"]; r.code? 1; r.says ["1 file of Go was not read", "needs `go`"]
+
+def show_ : Suite where
+  name := "Show"
+  run c := do
+    go c
+
+end CliTest.Suite

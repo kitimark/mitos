@@ -3,6 +3,7 @@ module
 public import Cli.Commands.Ask
 public import Cli.Commands.Rules
 public import Cli.Commands.Run
+public import Cli.Commands.Show
 public import Cli.Commands.Trial
 public import Cli.Setup
 
@@ -21,6 +22,7 @@ def main (args : List String) : IO UInt32 := do
       match name with
       | "checks" => checks as
       | "ask" | "uses" => askNamed name as
+      | "show" => showNamed as
       | "rules" => rules as
       | "run" => run as
       | "trial" => trial as
