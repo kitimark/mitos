@@ -28,7 +28,7 @@ func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
 			}
 		}
 	}
-	r.lines = slices.DeleteFunc(r.lines, func(l line) bool { return l.Hole != "" || l.Group != "" })
+	r.lines = slices.DeleteFunc(r.lines, func(l line) bool { return l.Hole != "" || l.Group != "" || l.Direct || l.Resolves != "" })
 	clear(r.out)
 	for i, l := range r.lines {
 		if !l.Call {
@@ -42,6 +42,9 @@ func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
 		r.lostCall(w, why)
 	}
 	r.bound(near)
+	if r.withTests {
+		r.resolved([]string{why})
+	}
 }
 
 // bound keeps the holes of a module inside of what it can lead to. A link that its code brings about is between two such

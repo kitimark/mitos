@@ -93,6 +93,7 @@ def readers : List Reader := [
       ("together.go", include_str ".." / "readers" / "go" / "together.go"),
       ("types.go", include_str ".." / "readers" / "go" / "types.go"),
       ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
+      ("unsure.go", include_str ".." / "readers" / "go" / "unsure.go"),
       ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
       ("workspace.go", include_str ".." / "readers" / "go" / "workspace.go"),

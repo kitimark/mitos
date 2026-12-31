@@ -25,11 +25,22 @@ import (
 const direct = "--direct"
 
 // load asks Go for the packages of a module. If only a test needs a package that is not found, the tests are left out: a hole
-// for all that such a package can bring together would open each answer. Then nobody has read these files, and Mitos looks
+// for all that such a package can bring together would open each answer. Then nobody has read these files. An answer says so, and Mitos looks
 // for the name in their text.
 func (r *reader) load(with packages.Config) ([]*packages.Package, error) {
 	pkgs, whole, err := r.loads(with, "./...")
+	r.testless = ""
 	if !whole {
+		why := ""
+		if err != nil {
+			why, _, _ = strings.Cut(err.Error(), "\n")
+		}
+		packages.Visit(pkgs, nil, func(p *packages.Package) {
+			if missing(p) && (why == "" || p.PkgPath+" is not found" < why) {
+				why = p.PkgPath + " is not found"
+			}
+		})
+		r.testless = "no test of " + r.unit + " is read: " + why
 		with.Tests = false
 		return packages.Load(&with, "./...")
 	}

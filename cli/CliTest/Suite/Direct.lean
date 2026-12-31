@@ -268,7 +268,8 @@ func Both(f Few) { f.Go(); a() }\n\nfunc a() { b() }\n\nfunc b() { target() }\n\
     openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "disk"]) "disk/disk_plan9.go has the word Save"
   p.case "a package that does not compile" do
     p.append "mem/mem.go" "\nfunc bad() { Disk.Save( }\n"
-    discard <| p.answer 0 ["uses", "disk.small", "--in", "disk"]
+    -- What does not compile is a place of each answer, also of a name that its text does not have.
+    openFor (← p.answer 3 ["uses", "disk.small", "--in", "disk"]) "does not compile"
     openFor (← p.answer 3 ["uses", "Disk.Save", "--in", "mem"]) "does not compile"
 
 /-- The names of a package at the root start with the end of the module path, and that can have a dot itself. -/
@@ -347,8 +348,8 @@ func quiet() {}\n\nfunc TestQuiet(t *testing.T) { quiet() }\n")]
 private def testCases (c : Context) : CheckM Unit := do
   let p ← c.project "tested" tested
   -- The users in the program, and those in tests.
-  let both (name : String) (more : List String := []) : CheckM (List String × List String) := do
-    let us ← items (← p.answer 0 (["uses", name] ++ more)) "uses"
+  let both (name : String) (more : List String := []) (code : UInt32 := 0) : CheckM (List String × List String) := do
+    let us ← items (← p.answer code (["uses", name] ++ more)) "uses"
     let of (t : Bool) : IO (List String) := return (← (us.filter fun u => (u.getObjValAs? Bool "test").toOption == some t).mapM (text · "name")).eraseDups.mergeSort
     return (← of false, ← of true)
   p.case "a test in the package, and a function without a name in it" do
@@ -391,11 +392,12 @@ private def testCases (c : Context) : CheckM Unit := do
   p.case "a test that does not compile" do
     p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/shop/pay\"\n\nfunc bad() { pay.Only(1, }\n"
     openFor (← p.answer 3 ["uses", "pay.Only"]) "does not compile"
-    expectEq "a question that it has nothing to do with" (← both "pay.price") (["pay.Run"], ["pay.TestPrice"])
+    expectEq "a question that it has nothing to do with" (← both "pay.price" (code := 3)) (["pay.Run"], ["pay.TestPrice"])
   p.case "a test that needs a package that is not there" do
     p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/gone\"\n\nfunc bad() { gone.X() }\n"
     openFor (← p.answer 3 ["uses", "pay.price"]) "pay/in_test.go has the word price, and no reader says anything of it"
-    expectEq "the rest is as without tests" (← both "pay.Run" ["--in", "main.go"]) (["shop.main"], [])
+    openFor (← p.answer 3 ["uses", "pay.Run", "--in", "main.go"]) "no test of Go module . is read: example.test/gone is not found"
+    expectEq "the rest is as without tests" (← both "pay.Run" ["--in", "main.go"] 3) (["shop.main"], [])
 
 /-- Tests that only run with a tag, such as those against a real server. -/
 private def tagged (c : Context) : CheckM Unit := do
@@ -428,7 +430,7 @@ private def goTypes (c : Context) : CheckM Unit := do
   p.case "a type of Go, and a package that does not compile" do
     p.write "bad/bad.go" "package bad\n\nimport \"x/box\"\n\nfunc f() { missing(); _ = []box.Box{} }\n"
     openFor (← p.answer 3 ["uses", "box.Box"]) "does not compile"
-    expectEq "a type that it does not name" (← users (← p.answer 0 ["uses", "x.disk"])) ["x.disk.Save", "x.saves"]
+    expectEq "a type that it does not name" (← users (← p.answer 3 ["uses", "x.disk"])) ["x.disk.Save", "x.saves"]
 
 /-- A name whose file nobody knows is in each folder. -/
 private def handCases (c : Context) : CheckM Unit := do
