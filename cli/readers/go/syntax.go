@@ -147,6 +147,9 @@ func structOf(t types.Type) *types.Struct {
 }
 
 func isText(t types.Type) bool {
+	if t == nil { // of code that does not compile
+		return false
+	}
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Info()&types.IsString != 0
 }
