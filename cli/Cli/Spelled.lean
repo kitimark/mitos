@@ -39,6 +39,12 @@ def Wired.look (w : Wired) (asked : String) : List State :=
   if asked.contains '*' || w.spots.any (fun x => x.2 == (w.part asked).2 && w.fits asked ⟨x.1, x.2⟩) then found else
     found ++ (w.spots.map fun (p, n) => (⟨p, n⟩ : State)).filter fun s => w.fitsDotted asked s && !w.fits asked s
 
+/-- What fits too, of a kind that nothing found has. `two` is a whole name in Lean and wins there, and the end of `tool.two` in Go. If nobody said which
+language is meant, that is no reason to take the first one. -/
+def Wired.hidden (w : Wired) (asked : String) : List State :=
+  if asked.contains '*' then [] else
+    (w.spots.map fun (p, n) => (⟨p, n⟩ : State)).filter fun s => w.fits asked s && !(w.look asked).any (·.point == s.point)
+
 /-! ### Forms that count only if nothing else fits -/
 
 /-- A name without what only its language needs: `(*T).M`, `Map[K].Get`, `T.M()`, `T.prototype.m` and `./a`. -/

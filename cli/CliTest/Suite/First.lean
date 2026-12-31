@@ -30,10 +30,10 @@ private def doctor (c : Context) (p : Project) : CheckM Unit := do
     r.says ["could not be read", "status/internal/handler does not compile"]; r.silent "All of the Go code"
   p.case "doctor names a tool that is missing, and what it stops" do
     let r ← Project.only p c ["git"] ["doctor"]; r.code? 1 "no Go"
-    r.says ["`go` does not run here, so `mitos ask --use grpc` cannot answer", "https://go.dev/dl"]; r.silent "`lean`"
+    r.says ["`go` does not run here, so `mitos ask` about Go cannot answer", "https://go.dev/dl"]; r.silent "`lean`"
     p.write "lean-toolchain" "x\n"; p.write "lakefile.toml" "name = \"a\"\n"
     let r ← Project.only p c ["git"] ["doctor"]; r.code? 1 "no Lean in a project with both"
-    r.says ["`lean` does not run here, so `mitos checks` and `mitos ask --use lean` cannot answer", "Install Lean"]
+    r.says ["`lean` does not run here, so `mitos checks` and `mitos ask` about Lean cannot answer", "Install Lean"]
     -- Nothing says that somebody asks about the Go code.
     r.silent "`go`"
     p.write "mitos.toml" "use = [\"grpc\"]\n"
@@ -91,6 +91,137 @@ private def setup (c : Context) (p : Project) : CheckM Unit := do
     expectEq "neither" (← using_ [("a.txt", "")]) "none"
     expect "and says so" (has (← p.read "mitos.toml") "Mitos reads Go, Lean, TypeScript and JavaScript, and none of them is here")
 
+/-- A question before anybody wrote a `mitos.toml`. -/
+private def unsaid (c : Context) : CheckM Unit := do
+  let go := [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("main.go", "package main\n\nfunc main() { save() }\n\nfunc save() {}\n")]
+  let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"),
+    ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"A\"]\n[[lean_lib]]\nname = \"A\"\n"), ("A.lean", "def two : Nat := 2\n")]
+  let below (d : String) (fs : List (String × String)) := fs.map fun (f, t) => (s!"{d}/{f}", t)
+  let line := "no mitos.toml says what to read"
+  let p ← c.project "both" (go ++ below "proofs" lean ++ [("docs/find.js", "function find(x) { return hit(x); }\nfunction hit(x) { return x; }\n")])
+  let q (tools args : List String) := Project.only p c tools args
+  p.case "each language that is here, also if the tool of another one is missing" do
+    let r ← q ["git", "go"] ["uses", "save"]; r.code? 0
+    r.says ["1 user", "missing: none", "app.main  main.go:3", s!"{line}, so this took Go, TypeScript or JavaScript, Lean (`use = [\"grpc\", \"lean\"]`). Not read: TypeScript or JavaScript (its reader failed, see `mitos doctor`), Lean (its reader failed, see `mitos doctor`).\n"]
+    r.silent "Here too"
+    -- The folder has code that this computer cannot read.
+    for (f, language) in [("docs", "TypeScript or JavaScript"), ("proofs", "Lean")] do
+      let r ← q ["git", "go"] ["uses", "save", "--in", f]; r.code? 0; r.says ["nobody", "missing: can be", s!"? {f} has code, and no reader says anything of it: {language} (its reader failed"]
+    -- The line is on stderr, so the answer is the same as with `--use`, also for a program.
+    for more in [[], ["--json"]] do
+      let s ← q ["git", "go"] (["uses", "save", "--use", "go", "--use", "lean"] ++ more)
+      s.silent line; expectEq s!"the same answer {more}" ((← q ["git", "go"] (["uses", "save"] ++ more)).out) s.out
+    let r ← q ["git", "go"] ["uses", "hit"]; r.code? 1 "no Node"; r.says ["it is not known if anything is named hit", "this needs `node`"]
+    let r ← q ["git", "go"] ["uses", "two"]; r.code? 1 "no Lean"; r.says ["it is not known if anything is named two", "this needs `lean`"]
+  p.case "what is written wins" do
+    p.write "mitos.toml" "skip = []\n"; (← q ["git", "go"] ["uses", "save"]).says [line, "missing: none"]
+    p.write "mitos.toml" "use = [\"lean\"]\n"
+    let r ← q ["git", "go"] ["uses", "save"]; r.code? 1; r.silent line
+    -- A link of the project's own needs a wire, and the languages that are here bring it.
+    p.write "mitos.toml" "[[link]]\nrel = \"uses\"\nfrom = \"app.save\"\nto = \"app.main\"\n"
+    let r ← q ["git", "go"] ["uses", "main"]; r.code? 0; r.says [line, "app.save"]
+    p.append "mitos.toml" "[[rule]]\nsays = \"s\"\nfrom = \"app.main\"\nmust = [\"app.save\"]\n"
+    let r ← q ["git", "go"] ["rules"]; r.code? 0 "rules"; r.says [line, "[holds] s"]
+  let p ← c.project "small" (lean ++ (List.range 20).map (fun i => (s!"B{i}.lean", "\n")) ++ below "tool" go)
+  p.case "a small helper program waits until somebody asks for it" do
+    discard <| must p.dir "lake" #["build"]
+    let r ← p.run ["uses", "two"]; r.code? 0 "the large one"; r.says ["who uses it: nobody", "so this took Lean (`use = [\"lean\"]`). Here too and not read: Go (--use grpc)."]
+    r.silent "The word"
+    -- Who names its folder or file asks for it, also next to another one.
+    for f in [["tool"], ["tool/main.go"], ["A.lean", "tool"]] do
+      let r ← p.run (["uses", "two"] ++ f.flatMap (["--in", ·])); r.code? 0 s!"{f}"; r.says ["so this took Go, Lean"]; r.silent "not read"
+    let r ← p.run ["uses", "two", "--in", "A.lean"]; r.code? 0 "another file"; r.says ["took Lean (", "not read: Go"]
+    -- Go has the name too, in a file that is not in Git yet. The answer is about Lean, and says that.
+    p.write "tool/more.go" "package main\n\nfunc two() {}\n\nfunc more() { two() }\n"
+    for args in [["uses", "two"], ["uses", "two", "--json"], ["ask", "two", "--back"]] do
+      let r ← p.run args; r.code? 0 s!"{args}"; r.says ["Here too and not read: Go (--use grpc). The word two is there too, in tool/more.go."]
+    let r ← p.run ["uses", "two", "--in", "tool"]; r.code? 1 "two things"; r.says ["2 things are named two. Which one?", "code:tool.two"]
+    let r ← p.run ["uses", "declaration:two", "--in", "tool"]; r.code? 0 "the one in Lean"; r.says ["nobody"]
+    let r ← p.run ["uses", "tool.two"]; r.code? 0 "the one in Go"; r.says ["tool.more"]
+    p.remove "tool/more.go"
+    let q := Project.only p c ["git", "go"]
+    let r ← q ["uses", "nothing.at.all"]; r.code? 1; r.says ["so this took Go, Lean"]
+    let r ← q ["uses", "save"]; r.code? 0; r.says ["missing: none", "tool.main"]; r.silent "not read"
+    let r ← q ["ask", "tool.main", "--to", "tool.s*"]; r.code? 0; r.says ["? yes"]
+  let p ← c.project "unread" (go ++ [("web/w.ts", "export function w() { return v(); }\nfunction v() { return 1; }\n"), ("web/package.json", "{}\n"), ("py/a.py", "def p():\n  return save()\n"), ("py/b.py", "x = 1\n"),
+    ("mixed/m.go", "package mixed\n\nfunc M() {}\n"), ("mixed/m.py", "save()\n"), ("lib/Z.lean", "def z : Nat := 1\n"), ("doc/save.md", "save\n")])
+  p.case "TypeScript without a tsconfig.json is read" do
+    let r ← p.run ["uses", "w.v"]; r.code? 0; r.says ["missing: none", "web/w.w  web/w.ts:1", "so this took Go, TypeScript or JavaScript (`use = [\"grpc\"]`). Not read: Lean (no lean-toolchain)."]; r.silent "Python"
+    let r ← p.run ["uses", "save", "--in", "web"]; r.code? 0; r.says ["nobody", "missing: none", "TypeScript's type checker"]
+  p.case "code that no reader reads is no plain none" do
+    let why (f : String) := s!"{f}, and no reader says anything of it: Python (mitos has no reader for it)"
+    for (args, want) in [(["--in", "py"], [why "py has code", why "py/a.py has the word save", "py/a.py:2"]), (["--in", "py/b.py"], [why "py/b.py has code"]), (["--in", "mixed"], [why "mixed/m.py has the word save"]),
+        (["--in", "main.go", "--in", "py"], ["app.main", why "py has code"]), (["--in", "lib"], ["lib has code, and no reader says anything of it: Lean (no lean-toolchain)"])] do
+      let r ← p.run (["uses", "save"] ++ args); r.code? 0; r.says ("missing: can be" :: want); r.silent "missing: none"
+      let r ← p.run (["ask", "save", "--back"] ++ args); r.code? 0 "ask"; r.silent "missing: none"
+    let j ← p.answer 3 ["uses", "save", "--in", "py"]; openFor j (why "py has code")
+    -- What is no code hides nothing, and neither does such code elsewhere.
+    let r ← p.run ["uses", "save", "--in", ".", "--all"]; r.says ["app.main", why "py/a.py has the word save"]; r.silent "the repository has code"
+    for args in [[], ["--in", "doc"]] do
+      let r ← p.run (["uses", "save"] ++ args); r.code? 0; r.says ["missing: none"]; r.silent "Python"
+  p.case "each file that nobody read counts, whatever it is and whatever is next to it" do
+    p.write "both/w.go" "package both\n\n// save\n"; p.write "both/s.py" "save()\n"
+    for f in ["a.jl", "b.pl", "X.PY", "n.ipynb"] do p.write s!"odd/{f}" "save()\n"
+    p.write "tools/bin/run" "#!/usr/bin/env python3\nsave()\n"; p.write "odd/a \"b\".py" "save()\n"
+    for (f, names) in [("both", ["both/s.py"]), ("odd", ["odd/a.jl", "odd/b.pl", "odd/X.PY", "odd/n.ipynb", "odd/a \"b\".py"]), ("tools", ["tools/bin/run"])] do
+      let r ← p.run ["uses", "save", "--in", f, "--all"]; r.code? 0; r.says ("missing: can be" :: names.map (s!"? {·} has the word save, and no reader says anything of it")); r.silent "? both/w.go"
+    -- A program never sees stderr.
+    let j ← p.answer 0 ["uses", "save"]
+    let files ← (← items j "files_not_read").mapM (text · "file")
+    for f in ["both/s.py", "odd/X.PY", "tools/bin/run", "py/a.py"] do expect s!"JSON has {f}" (files.contains f) s!"{files}"
+    expectEq "and the languages" (← (← items j "not_read").mapM fun x => return (← text x "language", ← text x "why")) [("Lean", "no lean-toolchain")]
+    let r ← p.run ["uses", "py*"]; r.code? 1; r.says ["A pattern stands for names that were read. It does not look in: ", "Python (mitos has no reader for it)"]
+  p.case "a file with the word hides nothing if the question left it out on purpose, or goes forward" do
+    p.write "mixed/m_test.go" "package mixed\n\nimport \"testing\"\n\nfunc TestM(t *testing.T) { M() }\n"
+    p.write "mixed/other.go" "//go:build other\n\npackage mixed\n\nfunc Other() { N() }\n"; p.write "mixed/n.go" "package mixed\n\nfunc N() { M() }\n"
+    p.write "only/only_test.go" "package only\n\n// M\n"
+    for args in [["ask", "mixed.M", "--back"], ["ask", "mixed.M"], ["ask", "mixed.N"], ["uses", "mixed.M"]] do
+      let r ← p.run (args ++ ["--in", "mixed"]); r.code? 0; r.says ["missing: none"]
+    (← p.run ["ask", "mixed.M", "--back", "--in", "only"]).says ["missing: none", "without tests"]
+    -- Any other file that has the word still counts, for who uses it.
+    for args in [["ask", "mixed.N", "--back"], ["uses", "mixed.N"]] do
+      let r ← p.run (args ++ ["--in", "mixed"]); r.code? 0; r.says ["missing: can be", "mixed/other.go has the word N, and no reader says anything of it"]
+    -- And forward, a folder of which nobody read a file.
+    let r ← p.run ["ask", "mixed.N", "--in", "py"]; r.code? 0; r.says ["missing: can be", "py has code, and no reader says anything of it: Python"]
+  p.case "a translation of Qt is no TypeScript" do
+    p.write "de.ts" "<?xml version=\"1.0\"?>\n<!DOCTYPE TS><TS><source>save</source></TS>\n"
+    let r ← p.run ["uses", "save"]; r.code? 0; r.says ["missing: none"]; r.silent "de.ts"
+  p.case "Lean that is not built" do
+    p.write "lean-toolchain" (← IO.FS.readFile (c.cli / "lean-toolchain")); p.write "lakefile.toml" "name = \"p\"\n[[lean_lib]]\nname = \"P\"\nglobs = [\"P.+\"]\n"
+    p.write "P/A.lean" "def save := 1\ndef user := save\n"
+    for f in ["P", "P/A.lean"] do
+      let r ← p.run ["uses", "save", "--in", f]; r.code? 0; r.says ["missing: can be", "P/A.lean has the word save, and no reader says anything of it: it is not built", "P/A.lean:2"]
+    let r ← p.run ["uses", "save"]; r.code? 0; r.says ["app.main"]
+    for out in [r.out, r.err] do expect "in the answer and on stderr" (has out "The word is in files that were not read, and not in this answer: P/A.lean, it is not built") r.show
+    let r ← p.run ["uses", "user"]; r.code? 1; r.says ["it is not known if anything is named user", "P/A.lean is not built, and has the word user"]
+  p.case "a reader that was asked for and has no tool is always said" do
+    for args in [["--use", "lean", "--use", "go"], []] do
+      p.write "lean-toolchain" "x\n"; if args.isEmpty then p.write "mitos.toml" "use = [\"lean\", \"grpc\"]\n"
+      let r ← Project.only p c ["git", "go"] (["uses", "save"] ++ args); r.code? 0
+      expect "in the answer" (has r.out "Not read, and not in this answer: " && has r.out "Lean (its reader failed, see `mitos doctor`)") r.show; expect "on stderr" (has r.err "Not read: " && has r.err "Lean (its reader failed") r.show
+      let r ← Project.only p c ["git", "go"] (["uses", "save", "--json"] ++ args); r.says ["\"language\": \"Lean\""]
+    p.write "mitos.toml" "use = [\"grpc\"]\n"
+    let r ← p.run ["uses", "p", "--in", "py"]; r.code? 1; r.says ["it is not known if anything is named p", "py/a.py has the word p"]
+  p.case "a folder of a language that mitos.toml does not name" do
+    p.write "lean-toolchain" (← IO.FS.readFile (c.cli / "lean-toolchain")); p.write ".gitignore" ".lake/\nlake-manifest.json\n"
+    p.write "lakefile.toml" "name = \"toy\"\ndefaultTargets = [\"A\"]\n[[lean_lib]]\nname = \"A\"\n"
+    p.write "A.lean" "def save : Nat := 2\n"; p.write "mitos.toml" "use = [\"lean\"]\n"; discard <| must p.dir "lake" #["build"]
+    let r ← p.run ["uses", "save"]; r.code? 0; r.says ["save (A.lean:1)", "missing: none"]
+    let r ← p.run ["uses", "save", "--in", "mixed"]; r.code? 0
+    r.says ["save (A.lean:1)", "missing: can be", "mixed has code, and no reader says anything of it: Go (--use grpc reads it); Python (mitos has no reader for it)"]
+    -- With both, the name is the one of Lean or the one of Go, and the folder has no Lean.
+    for more in [["--use", "grpc"], ["--use", "grpc", "--json"]] do
+      let r ← p.run (["uses", "save", "--in", "main.go"] ++ more); r.code? 1; r.says ["2 things are named save. Which one?", "code:app.save", "declaration:save"]
+    let r ← p.run ["uses", "app.save", "--in", "main.go", "--use", "grpc"]; r.code? 0; r.says ["app.main", "missing: none"]
+    let r ← p.run ["uses", "save", "--use", "grpc"]; r.code? 0 "without a folder a whole name wins, as before"; r.says ["save (A.lean:1)"]
+  p.case "a name that stands only in such code" do
+    let r ← p.run ["uses", "p"]; r.code? 1; r.says ["it is not known if anything is named p", "py/a.py has the word p, and was not read: Python (mitos has no reader for it)"]; r.silent "nothing is named"
+    let r ← p.run ["uses", "z"]; r.code? 1; r.says ["it is not known if anything is named z", "lib/Z.lean has the word z, and was not read: Lean (no lean-toolchain)"]
+    let r ← p.run ["uses", "gone"]; r.code? 1; r.says ["nothing is named gone"]; r.silent "?"
+  let p ← c.project "none" [("a.py", "x = 1\n")]
+  p.case "nothing that can be read" do
+    let r ← p.run ["uses", "x"]; r.code? 1; r.says ["there is nothing here that mitos reads. Not read: Python (mitos has no reader for it)."]; r.silent line
+
 /-- What a person or an agent types first. It needs no project. -/
 private def help (c : Context) : CheckM Unit := do
   let run (args : List String) := do
@@ -117,6 +248,7 @@ def first : Suite where
     let p ← c.shop
     doctor c p
     setup c p
+    unsaid c
     help c
 
 end CliTest.Suite
