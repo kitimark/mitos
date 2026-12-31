@@ -43,7 +43,7 @@ structure Reader where
   fits : Bool := false
 
 def readers : List Reader := [
-  { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves"]
+  { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"]
     tool := some ("go", "version")
     source := [("anyflow.go", include_str ".." / "readers" / "go" / "anyflow.go"), ("asked.go", include_str ".." / "readers" / "go" / "asked.go"),
       ("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"),
@@ -55,6 +55,7 @@ def readers : List Reader := [
       ("connect.go", include_str ".." / "readers" / "go" / "connect.go"),
       ("expressions.go", include_str ".." / "readers" / "go" / "expressions.go"),
       ("flow.go", include_str ".." / "readers" / "go" / "flow.go"),
+      ("gateway.go", include_str ".." / "readers" / "go" / "gateway.go"),
       ("generic.go", include_str ".." / "readers" / "go" / "generic.go"),
       ("givesback.go", include_str ".." / "readers" / "go" / "givesback.go"),
       ("grpc.go", include_str ".." / "readers" / "go" / "grpc.go"),

@@ -50,6 +50,7 @@ type reader struct {
 	registerings []registering
 	instances    map[string]*types.Func // see instanceName
 	routes       bool                   // some code registers a route of HTTP
+	gateway      bool                   // some route leads to an operation of gRPC
 	// see tests.go
 	withTests bool
 	unnamed   set                  // the names of functions without a name
