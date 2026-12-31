@@ -34,6 +34,8 @@ export class Out {
   readonly subclasses = new Map<string, Set<string>>();
   /** Whether something of the repository can have to do with gRPC. If not, no code can send an operation. */
   carries = true;
+  /** Whether something of it can send an HTTP request. */
+  web = false;
   /** Folders that have code in Go, themselves or below. */
   readonly withGo = new Set<string>();
   /** Functions that get a value of type `any`, which can be a function. */
@@ -139,12 +141,15 @@ export class Out {
   call(call: Omit<Call, "unit" | "call">): void { this.say({ unit: this.unit, call: true, ...call }); }
 
   hole(rel: Relation, from: string | undefined, why: string, end: End = {}): void {
-    if (!this.carries && (rel === "sends" || rel === "serves")) return;
+    if (!this.carries && (rel === "sends" || rel === "serves")) {
+      if (this.web && rel === "sends" && !("to" in end || "among" in end)) this.httpHole(from, why, undefined);
+      return;
+    }
     this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), ...end, hole: why });
   }
 
   /** An HTTP request whose operation is not known. It is none of gRPC, and with its `method` it is one of these. */
-  httpHole(from: string, why: string, method: string | undefined): void {
+  httpHole(from: string | undefined, why: string, method: string | undefined): void {
     const all = method === undefined ? ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "CONNECT", "TRACE"] : [method];
     const group = method === undefined ? "HTTP operations" : `HTTP operations with ${method}`;
     // Several projects can have one file.
@@ -152,7 +157,7 @@ export class Out {
     if (this.printed.has(key)) return;
     this.printed.add(key);
     this.http.set(group, { group, under: [...all, "*"].map((m) => m + " ") });
-    this.say({ unit: this.unit, rel: "sends", from, among: group, hole: why });
+    this.say({ unit: this.unit, rel: "sends", ...(from !== undefined && { from }), among: group, hole: why });
   }
   private readonly http = new Map<string, Group>();
 
@@ -259,7 +264,8 @@ export class Out {
       switch (what.kind) {
         case "anything":
           uses(from, why, typescript());
-          this.hole("sends", from, why);
+          // The hole in `uses` leads to each function that sends, so for HTTP one more says nothing new.
+          if (this.carries) this.hole("sends", from, why);
           break;
         case "of package": {
           const group = "the package " + what.name;

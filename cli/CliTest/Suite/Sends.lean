@@ -1,0 +1,55 @@
+module
+
+public import CliTest.Suite.Grpc
+
+public section
+
+/-! Which HTTP operation a function of TypeScript sends. The forms of code are cases of `eval/coverage/cases/ts/http-*`. -/
+
+namespace CliTest.Suite
+open Lean (Json)
+
+private def webFiles : List (String × String) := [("package.json", "{\"type\": \"module\"}\n"), ("mitos.toml", "use = [\"grpc\"]\n"),
+  ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
+  ("api.ts", "export function get(url: string, init?: RequestInit) { return fetch(\"/api\" + url, init); }
+export const user = (id: string) => get(`/users/${id}`);
+export const drop = () => get(\"/users\", { method: \"DELETE\" });
+export const own = (name: string) => fetch(name);\n")]
+
+def sends : Suite where
+  name := "Sends"
+  run c := do
+    group "the name of an operation fits what the parser of Node makes of the address" do
+      for seed in ["1", "2", "3"] do
+        let r ← exec c.cli "node" #["CliTest/testdata/route.ts", seed, "20000"]
+        r.code? 0; r.says ["wrong 0"]; r.silent "named 0,"
+    let p ← c.project "web" webFiles
+    p.case "the caller that makes the address known sends it" do
+      let j ← p.answer 0 ["ask", "api.user"]
+      reaches j "operation:GET /api/users/{}"; noReach j "DELETE"
+    p.case "a question about the function between them has what each caller sends" do
+      let j ← p.answer 0 ["ask", "api.get"]
+      reaches j "operation:GET /api/users/{}"; reaches j "operation:DELETE /api/users"
+    p.case "an address that is not known is a place, and only for the methods that it can have" do
+      openFor (← p.answer 3 ["ask", "GET /api/users/{}", "--back"]) "api.ts:4 sends an HTTP request whose operation is not known"
+      reaches (← p.answer 0 ["ask", "DELETE /api/users", "--back"]) "code:api.drop"
+    p.case "a hole of HTTP opens no answer about gRPC" do
+      p.append "mitos.toml" "[[link]]\nrel = \"sends\"\nfrom = \"api.drop\"\nto = \"k.Keys/Get\"\n"
+      expectEq "only the one that sends it" ((← texts (← p.answer 0 ["ask", "k.Keys/Get", "--back"]) "open_because")) []
+      openFor (← p.answer 3 ["ask", "api.own"]) "whose operation is not known"
+    p.case "a method of a client whose name is computed" do
+      p.write "node_modules/axios/index.d.ts" "export interface Axios { getUri(): string; get(url: string): Promise<any>; post(url: string): Promise<any> }\ndeclare const axios: Axios;\nexport default axios;\n"
+      p.write "node_modules/axios/package.json" "{\"name\": \"axios\", \"type\": \"module\", \"types\": \"index.d.ts\"}\n"
+      p.write "verb.ts" "import axios from \"axios\";\nexport const verb = (m: \"get\" | \"post\") => axios[m](\"/x\");\n"
+      openFor (← p.answer 3 ["ask", "verb.verb"]) "with a method whose name is computed, and this client is not read"
+    p.case "code that is only read as text, or not at all" do
+      let users := ["ask", "GET /api/users/{}", "--back"]
+      p.edit "api.ts" "export const own = (name: string) => fetch(name);\n" ""
+      discard <| p.answer 0 users
+      p.write "page.vue" "<script>export default { mounted() { fetch('/api/users/1') } }</script>\n"
+      openFor (← p.answer 3 users) "page.vue is not read, and its text can send an HTTP request"
+      p.remove "page.vue"
+      p.write "bad.ts" "export function broken( { fetch('/api/users/1') }\n"
+      openFor (← p.answer 3 users) "bad.ts does not compile"
+
+end CliTest.Suite

@@ -43,6 +43,9 @@ const others: readonly { from: readonly string[]; names?: RegExp }[] = [
   { from: ["ky", "got", "node-fetch", "cross-fetch", "isomorphic-fetch", "ofetch", "openapi-fetch", "wretch", "needle", "request", "phin", "bent", "jquery"] },
 ];
 
+/** What a text has that can send an HTTP request, where nobody reads the code. `Cli/Reader.lean` asks the same if this reader does not run. */
+export const web = /\bfetch\b|\bfetchEventSource\b|\bEventSource\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\b|superagent|axios|["'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|ofetch|openapi-fetch|wretch|needle|request|phin|bent)["']|["'](node:)?https?["']|(\$|jQuery)\.(ajax|get|post|getJSON)\b/;
+
 /** A member that no code has: the base address of a client. */
 export const baseOf = "#base";
 
@@ -152,6 +155,8 @@ export class Clients {
   unread(n: ts.CallExpression | ts.NewExpression): string | undefined {
     const f = bare(n.expression);
     const d = this.p.checker.getResolvedSignature(n)?.declaration;
+    // `axios[method](url)`
+    if (ts.isElementAccessExpression(f)) return this.objectOf(f.expression, d) && "a method whose name is computed";
     const isAny = this.p.isAny(this.p.checker.getTypeAtLocation(f));
     if (d && this.p.names.isInside(d) && !isAny) return undefined;
     const first = isAny ? this.importOf(f) : undefined;

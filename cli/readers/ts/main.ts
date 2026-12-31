@@ -10,6 +10,7 @@ import { alone } from "./alone.js";
 import { Code } from "./code.js";
 import { implementations, inheritance } from "./implementations.js";
 import { relations, type Line, type Read } from "./lines.js";
+import { web } from "./clients.js";
 import { Http, Waiting } from "./http.js";
 import { Names, memberName, posix } from "./names.js";
 import { Out, lastPart, setOf } from "./out.js";
@@ -73,7 +74,9 @@ function readAsText(out: Out, root: string, files: readonly string[]): void {
   for (const f of files) {
     if (!fs.existsSync(`${root}/${f}`)) continue;
     out.name(f, f);
-    const text = fs.readFileSync(`${root}/${f}`, "utf8").match(/[\w$#-]+/g) ?? [];
+    const all = fs.readFileSync(`${root}/${f}`, "utf8");
+    if (web.test(all)) out.httpHole(f, `${f} is not read, and its text can send an HTTP request`, undefined);
+    const text = all.match(/[\w$#-]+/g) ?? [];
     const words = new Set(text.flatMap((w) => [w, ...w.split("-")]));
     const why = `${f} is not read, and its text has the name`;
     out.unknown(f, { kind: "code named", words: [...words].flatMap((w) => [...(meant.get(w) ?? [])]) }, why);
@@ -105,6 +108,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
   const inProject = new Set(projects.flatMap((p) => p.files));
   const out = new Out(wants);
   out.carries = carries(root, listed);
+  out.web = listed.some((f) => /\.([cm]?[jt]sx?|vue|svelte|astro|mdx|html)$/.test(f) && fs.existsSync(`${root}/${f}`) && web.test(fs.readFileSync(`${root}/${f}`, "utf8")));
   for (const f of filesOf(root, ["*.go"])) for (let i = f.indexOf("/"); i >= 0; i = f.indexOf("/", i + 1)) out.withGo.add(f.slice(0, i));
   const done = new Set<string>();
   /** The files that each unit was read from. */

@@ -109,7 +109,8 @@ hold a function, and a function without a name. The one for TypeScript gives non
 ### Names of HTTP operations
 
 - The method is in upper case. There is no host, no query and no `/` at the end. A server that takes each method has `*` in its place.
-- **`{}`** is one part of the path whose text is not known. A client that writes `/users/${id}` has it there: the reader for TypeScript takes it that such a value has no `/` in it.
+- **`{}`** is one part of the path whose text is not known. A client that writes `/users/${id}` has it there, also if the value is not encoded.
+  **That such a value has no `/` in it and is not empty is assumed**, and nothing checks it.
   If a text stands next to the value, as in `/v${n}`, that has to be sure, by its type or by `encodeURIComponent`. In any other case the call is a hole.
 - **`{prefix}`** as the first part, `GET /{prefix}/api/users`, is zero or more parts that only a run knows, for a client: a path prefix, a base address or the folder of a relative address. It is also
   right where nothing comes first. Such a prefix does not end with `/`.
@@ -120,6 +121,7 @@ templates, conditions, what a variable gets, and functions of the repository. A 
 `get = (url) => fetch("/api" + url)`, who calls `get("/users")` sends `GET /api/users`. What `get` sends for all of its callers is at `get(url)`, and `get` leads there by `takes`, so a question about `get` has it and
 one about a caller has only its own. A caller that is not known is a hole at that caller. The hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
 A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
+So is a file that is only read as text or does not compile, if it has a word of a client.
 
 ## Relations
 
