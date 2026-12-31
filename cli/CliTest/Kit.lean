@@ -78,8 +78,10 @@ def Ran.says (r : Ran) (parts : List String) : CheckM Unit :=
 /-- Whether an answer says that something can be missing. "None that TypeScript resolves" says so only if a place comes after it. -/
 def openText (out : String) : Bool := has out "missing: can be" || has out "Not resolved, and" || has out "Links can be missing there"
 
-/-- What `ask` and `uses` say when nothing can be missing, and when something can. Both are answers, so both end with 0. -/
-def Ran.whole (r : Ran) (name : String := "nothing can be missing") : CheckM Unit := do r.code? 0; expect name (!openText r.out && !has r.out "not known.") r.show
+/-- What `ask` and `uses` say when nothing can be missing, and when something can. Both are answers, so both end with 0. A walk through TypeScript nearly always meets a place that
+is not resolved, so for `ask` only another hole counts. -/
+def Ran.whole (r : Ran) (name : String := "nothing can be missing") : CheckM Unit := do
+  r.code? 0; expect name (!openText (if r.command.startsWith "mitos ask" then r.out.replace "Not resolved, and" "" else r.out) && !has r.out "not known.") r.show
 def Ran.opens (r : Ran) (name : String := "something can be missing") : CheckM Unit := do r.code? 0; expect name (openText r.out) r.show
 
 def Ran.silent (r : Ran) (part : String) : CheckM Unit :=
@@ -206,8 +208,12 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
       | .ok m => pure ((m.getObjValAs? String "word").toOption == some "resolved")
       | .error _ => pure false
     let places ← if resolved then do pure !(← items (← key j "missing") "unless").isEmpty else pure false
+    let opened := (← (overHttp j).mapM (text · "missing")) == some "can be"
     let http := (← (overHttp j).mapM (flag · "complete")).getD true
-    expect s!"is {if code == 0 then "complete" else "open"}" (if resolved then !complete && (places || !http) == (code != 0) else (complete && http) == (code == 0)) r.show
+    -- A walk through TypeScript nearly always meets such a place. So there 0 says that no other hole is there, and 3 that at least a place is.
+    let isWalk := args.headD "" == "ask" && !args.contains "--direct"
+    expect s!"is {if code == 0 then "complete" else "open"}" (if resolved then !complete && (if isWalk then if code == 0 then !opened else places || !http else (places || !http) == (code != 0))
+      else (complete && (http || code == 0 && !opened)) == (code == 0)) r.show
     -- The line for people and the field for programs have to say the same.
     if asks then
       if let .ok w := (← key j "missing").getObjValAs? String "word" then

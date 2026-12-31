@@ -88,11 +88,14 @@ def parse (text : String) : IO Output := do
   let mut links := {}
   let mut holes := #[]
   let mut groups : Std.HashMap String Group := {}
+  let mut aside : Std.HashSet String := {}
   for l in text.splitOn "\n" do
     if l.isEmpty then continue
     let j ← IO.ofExcept (Json.parse l)
     let get (k : String) := (j.getObjValAs? String k).toOption
     let set (k : String) := (j.getObjValAs? (Array String) k).toOption.map (Std.HashSet.ofArray ·)
+    -- What code that is not there can use is a place of its own. This suite is about what the text of the broken code says.
+    if (get "unless").isSome && (j.getObjValAs? Bool "only").toOption == some true then aside := aside.insertMany ((set "holes").getD {})
     if let some g := get "group" then
       groups := groups.insert g ⟨set "under", set "words"⟩
     else if let some why := get "hole" then
@@ -105,7 +108,7 @@ def parse (text : String) : IO Output := do
         | _, _ => throw (.userError s!"an end is given twice: {l}")
       holes := holes.push ⟨(get "rel").getD "", ← side "from" "from-among", ← side "to" "among", why⟩
     else if let (some rel, some a, some b) := (get "rel", get "from", get "to") then links := links.insert (rel, a, b)
-  return ⟨text, links, holes.toList⟩
+  return ⟨text, links, holes.toList.filter (!aside.contains ·.why)⟩
 
 def readAt (reader : FilePath) (root : FilePath) : IO Output := do
   parse (← must root reader.toString #[(← IO.FS.realPath root).toString])
@@ -122,7 +125,7 @@ def allUnder (whole broken : Output) (deleted : Option String := none) : CheckM 
 /-- The program reads the same holes as this suite. It refuses a group that is not written as `readers/README.md` says. -/
 def understood (o : Output) : CheckM Unit := do
   match Cli.Found.parse "go" ["uses", "can-be", "takes", "sends", "serves", "forwards"] o.text with
-  | .ok f => expectEq "the program finds each hole" f.holes.length o.holes.length
+  | .ok f => expectEq "the program finds each hole" (f.holes.filter (!f.aside.contains ·.why)).length o.holes.length
   | .error e => expect "the program understands each line" false e
 
 /-! ### A small module -/

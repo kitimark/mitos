@@ -42,7 +42,7 @@ inductive Fact where
   /-- Something general leads to these names. No answer rests on it. -/
   | apart (why : String) (names : List String)
   /-- What a person has to know so that no link is missing at the holes with these reasons. No answer rests on it. With `direct` it is about who uses a
-  thing directly, and no other question has it. With `only` the holes themselves are for such a question alone. -/
+  thing directly, and no other question has it. With `only` they are places where a name can be used and nobody resolved it, and they open no walk. -/
   | unless (sentence : String) (reasons : List String) (direct only : Bool)
   /-- What the reader finds is what this resolves, such as a type checker. An answer about who uses a name of it says no more. -/
   | resolves (by_ : String)

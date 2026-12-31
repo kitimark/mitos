@@ -176,7 +176,7 @@ theorem Doubt.sorted_mem {far : String → Nat} {d : Doubt} {r : String} : r ∈
 
 /-- The rule with the nearest reason comes first. -/
 def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
-  let near (d : Doubt) := (d.reasons.head?.map far).getD 0
+  let near (d : Doubt) := (d.reasons.head?.map far).getD 1000000000 -- a sentence without a place comes last
   { l with opens := (l.opens.map (·.sorted far)).mergeSort (fun a b => near a ≤ near b), cites := (l.cites.map (·.sorted far)).mergeSort fun a b => near a ≤ near b }
 
 #guard let far (s : String) := if s == "near" then 0 else 1
@@ -185,6 +185,7 @@ def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
 
 /-- After "missing: none" and after "no": the same words, so the two never say different things. -/
 def Lacks.cited (l : Lacks) : String :=
+  if l.word == .resolved then s!", as far as {" and ".intercalate l.by_} resolves" else
   -- One place that can be read says more than a number, and a reason starts with its place.
   let at_ (d : Doubt) := ((d.reasons.headD "").splitOn " ").headD "" |> fun p => if p.contains ':' then some p else none
   let one (d : Doubt) := d.rule.says ++ match d.reasons.length, at_ d with

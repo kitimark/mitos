@@ -34,9 +34,10 @@ try one more parameter, and `start` is a user if it then has an error. A type of
 |---|---|---|
 | `reached` | yes | yes |
 | `apart` | no | no |
-| `open` | either | that it does not know |
+| `resolved` | no | no, as far as TypeScript resolves. Worse than `apart`, and better than `open` |
+| `open` | either | that it does not know. Or no, as far as TypeScript resolves, with a place of the case that was not resolved |
 | `too-wide` | no | yes. A name too many |
-| `missed` | yes | no, or `COMPLETE` without it. **The worst one** |
+| `missed` | yes | no, or `COMPLETE` without it, or no as far as TypeScript resolves without a place of the case. **The worst one** |
 | `error` | either | nothing that can be used |
 
 A case is bad if it cannot be read, or if its program does not do what the case says. Then `mitos` is not asked, and the case has to be fixed.

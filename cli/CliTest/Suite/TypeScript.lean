@@ -345,7 +345,7 @@ export function to#() {}\nexport function not#() {}\nexport function call#() { s
         group says do
           let j ← reached ["ask", s!"v.call{i}"]
           reaches j s!"code:v.to{i}"
-          if i < slots.length then expect "complete" (← flag j "complete") j.compress; noReach j s!"v.not{i}"
+          if i < slots.length then expect "no other hole" ((← text (← key j "missing") "word") != "can be") j.compress; noReach j s!"v.not{i}"
           reaches (← reached ["ask", s!"v.to{i}", "--back"]) s!"code:v.call{i}"
     for (says, list, only) in [("a function that only calls its parameter", onlyCalls, true), ("a function that keeps its parameter", keeps, false)] do p.case says do
       let q ← c.project s!"calls{only}" [("mitos.toml", "use = [\"grpc\"]\n"),

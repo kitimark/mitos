@@ -132,15 +132,15 @@ def percent (n all : Nat) : String :=
 def cells (cs : List String) : String := s!"| {" | ".intercalate cs} |"
 
 /-- The columns after the first ones: how many are right, and how many of each other result. -/
-def resultColumns : List String := ["all", "right", "missed", "open", "too wide", "error"]
+def resultColumns : List String := ["all", "right", "missed", "resolved", "open", "too wide", "error"]
 
 def resultCells (rs : List Result) : List String :=
   let each (n : Nat) := if n == 0 then "0" else s!"{n} ({percent n rs.length})"
-  toString rs.length :: each (rs.countP (·.right)) :: [Result.missed, .open_, .tooWide, .error].map fun r => each (rs.count r)
+  toString rs.length :: each (rs.countP (·.right)) :: [Result.missed, .resolved, .open_, .tooWide, .error].map fun r => each (rs.count r)
 
 /-- **The columns of a line add up to its first number.** -/
 theorem columns_sum (rs : List Result) :
-    rs.countP (·.right) + rs.count .missed + rs.count .open_ + rs.count .tooWide + rs.count .error = rs.length := by
+    rs.countP (·.right) + rs.count .missed + rs.count .resolved + rs.count .open_ + rs.count .tooWide + rs.count .error = rs.length := by
   induction rs with
   | nil => simp
   | cons r rs ih =>
@@ -165,11 +165,11 @@ def causesText (causes : List Cause) (gaps : List Gap) : String :=
   let line := fun ((c, gs) : Option String × List Gap) =>
     let (id, issue, says) := about c
     let n (r : Result) := toString (gs.countP (·.result == r))
-    cells [id, issue, toString gs.length, n .missed, n .open_, n .tooWide, n .error, says]
+    cells [id, issue, toString gs.length, n .missed, n .resolved, n .open_, n .tooWide, n .error, says]
   let all (r : Result) := toString (gaps.countP (·.result == r))
   "\n".intercalate (
-    [cells ["Cause", "Issue", "Gaps", "missed", "open", "too wide", "error", "What is really the reason"], cells (["---", "---"] ++ List.replicate 5 "---:" ++ ["---"])] ++
-    groups.map line ++ [cells ["**all**", "", toString gaps.length, all .missed, all .open_, all .tooWide, all .error, s!"{groups.length} groups, and each gap is in one"], ""] ++
+    [cells ["Cause", "Issue", "Gaps", "missed", "resolved", "open", "too wide", "error", "What is really the reason"], cells (["---", "---"] ++ List.replicate 6 "---:" ++ ["---"])] ++
+    groups.map line ++ [cells ["**all**", "", toString gaps.length, all .missed, all .resolved, all .open_, all .tooWide, all .error, s!"{groups.length} groups, and each gap is in one"], ""] ++
     groups.map fun (c, gs) => s!"- {(about c).1}: {", ".intercalate (gs.map (·.asked))}")
 
 end Coverage

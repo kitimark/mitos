@@ -295,7 +295,7 @@ def Fact.isSentence : Fact → Bool | .unless .. => true | _ => false
 /-- **The sentences of a reader change nothing that an answer is made of.** Without these lines the parts with their links and holes, the groups, the names and
 all else are the same. So they can change neither what is found nor whether something can be missing, but only how that is said. -/
 theorem Found.sentences_apart (fs : List Fact) :
-    Found.ofFacts (fs.filter (!·.isSentence)) = (Found.ofFacts fs).map fun f => { f with sentences := ∅, directSentences := ∅ } := by
+    Found.ofFacts (fs.filter (!·.isSentence)) = (Found.ofFacts fs).map fun f => { f with sentences := ∅, directSentences := ∅, aside := ∅ } := by
   have fm : ∀ {β : Type} {fs : List Fact} (g : Fact → Option β), (∀ s hs d o, g (.unless s hs d o) = none) → (fs.filter (!·.isSentence)).filterMap g = fs.filterMap g := by
     intro β fs g hg
     induction fs with
@@ -350,7 +350,8 @@ theorem Found.sentences_apart (fs : List Fact) :
       refine congrArg Except.ok ?_
       rw [Found.mk.injEq]
       exact ⟨rfl, rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, rfl, rfl, fl _ (fun _ _ _ _ _ => rfl) _, fl _ (fun _ _ _ _ _ => rfl) _,
-        none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, ff _ fun _ _ _ _ => rfl, fl _ (fun _ _ _ _ _ => rfl) _, rfl, rfl, fj _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, rfl⟩
+        none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs,
+        none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, ff _ fun _ _ _ _ => rfl, fl _ (fun _ _ _ _ _ => rfl) _, rfl, rfl, fj _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, rfl⟩
 
 /-- info: 'Cli.Found.sentences_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Found.sentences_apart

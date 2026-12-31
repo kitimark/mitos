@@ -179,7 +179,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     match near.sureNo, l.result with
     | true, .unknown a b =>
       let r := { r with head := r.head.replace "? no" "? no without HTTP", more := s!"over HTTP: not known, for {many (unique ((a ++ b).map (·.why))).length "reason"}" :: r.more }
-      return ← done r ((l.json full).setObjVal! "leads_but_http" "no")
+      return ← done r ((l.json full).setObjVal! "leads_but_http" (if near.resolves.isEmpty then "no" else "unknown"))
     | _, _ => return ← done full (l.json full)
   let (_, [s]) ← a.find name false | throw (.userError s!"{name} is not one thing")
   -- Who names a folder asks about its code. If nobody reads that, the answer is no plain `none`.

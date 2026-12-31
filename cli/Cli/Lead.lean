@@ -22,6 +22,9 @@ structure Led where
   limits : List String
   /-- The sentences that a "no" needs. -/
   cites : List Book.Rule := []
+  /-- See `Wired.unresolved` and `Wired.resolvers`. -/
+  aside : String → Bool := fun _ => false
+  resolves : List String := []
   /-- What is general on the way, or nothing. -/
   through : String := ""
   /-- The rule for each reason. -/
@@ -71,9 +74,11 @@ def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back 
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
   let r : Leads := match r with | .way t steps => .way (shownState t) ((ownPlaces steps).map fun (s, l) => (shownState s, l)) | r => r
+  -- Both ends count, and each name that the search came to.
+  let met := match r with | .way .. => [] | _ => ((ask w.graph q starts).elim [] (·.states)) ++ ((ask w.graph q.flip (w.asks A B back (asked.contains '*')).goals).elim [] (·.states)) ++ A₀ ++ B₀
   return { asked := whole asked A₀, goal := whole goal B₀, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A₀ else B₀)
            cites := (if w.config.notFollowed.isSome then [Book.data w.config.http] else []) ++ if (w.notes (if back then A₀ else B₀)).isEmpty then [] else [Book.noTrace]
-           ruleOf := w.ruleOf
+           ruleOf := w.ruleOf, aside := w.unresolved, resolves := if met.isEmpty then [] else w.resolvers start.name (met.map (·.name))
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
 /-- The surest way in place of the shortest one: one of links that the code writes if there is any, else one without a step to one of many. `Mitos.Answer.strong_way`
@@ -105,7 +110,7 @@ def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result w
 /-- What a "no" needs, or where one end is not known. One end that has only sentences is enough for a "no, unless" (`Mitos.leads_unless`). -/
 def Led.lacks (l : Led) : Book.Lacks :=
   let also := l.cites
-  let lacks (hs : List Hole) (also : List Book.Rule := []) := Cli.lacks l.ruleOf hs also
+  let lacks (hs : List Hole) (also : List Book.Rule := []) := walkLacks l.ruleOf l.aside hs also l.resolves
   match l.result with
   | .unknown near far => if (lacks near).word != .canBe then lacks near also else if (lacks far).word != .canBe then lacks far also else lacks (near ++ far) also
   | _ => lacks [] also
@@ -144,7 +149,8 @@ def Led.json (l : Led) (r : Report) : Lean.Json :=
   .mkObj <| r.json ++ match l.result with
     | .way t steps => [("complete", true), ("leads", "yes"), ("through", if l.through == "" then .null else l.through), ("start", s l.start), ("end", s t),
         ("way", .arr (steps.map fun (u, k) => .mkObj [("rel", k.rel), ("to", s u), ("at", k.at_), ("grade", (l.grade k).word)]).toArray)]
-    | .no given => [("complete", true), ("leads", "no"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limits)]
+    -- A program that reads this may not take it for a "no".
+    | .no given => [("complete", l.resolves.isEmpty), ("leads", if l.resolves.isEmpty then "no" else "unknown"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limits)]
     | .unknown near far => [("complete", false), ("leads", "unknown"), ("open_because", strs ((near ++ far).map (·.why)))]
 
 end Cli

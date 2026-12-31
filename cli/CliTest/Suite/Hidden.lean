@@ -10,7 +10,7 @@ public section
 
 `mitos uses` lists what a type checker resolves. A use can also be made without the name, or of a value whose type does not say what it is. Nobody can list all these forms, so for
 TypeScript the answer never says a plain `missing: none`. Here each of the forms that are known hides a use of `target`. The answer has to list it, or to name the place.
-The cases `ts/hidden-…` of `eval/coverage/` have the forms of TypeScript, and running them shows that `start` gets to `target`. Those of Go stand here, because the module
+The cases `ts/hidden-…` of `eval/coverage/` have the forms of TypeScript, and running them shows that `start` gets to `target`. `mitos ask` is asked for each too, since it may not be surer. Those of Go stand here, because the module
 that hides the use needs a package that is not there, so nobody can run it.
 -/
 
@@ -106,6 +106,22 @@ private def Asked.wrong (a : Asked) : IO (Option String) := do
   let listed := users.any fun u => u == start || u.startsWith (start ++ ".")
   return if listed || places.any (·.startsWith "a.") then none else some s!"the use is not listed, and neither is its place\n{r.show}"
 
+/-- `mitos ask` is never surer than `mitos uses`: where this one says no plain "none", a walk says none either, and `--to` no plain "no". -/
+private def Asked.surer (a : Asked) : IO (Option String) := do
+  let r ← a.project.run ["ask", a.target, "--back", "--json"]
+  -- A field of Go has no name for a walk, and a file alone is no function.
+  if has r.err "is named" then return none
+  let .ok j := Lean.Json.parse r.out | return some r.show
+  let word ← text (← key j "missing") "word"
+  -- A walk through Go reads no tests, and its line `basis` says so. So a doubt that is only about tests is none of its own.
+  if a.name.startsWith "a test that" && has r.out "without tests" then return none
+  if word == "none" || word == "unless" || (← flag j "complete") then return some s!"`--back` says {word}\n{r.show}"
+  let some start := a.start | return none
+  let r ← a.project.run ["ask", start, "--to", a.target, "--json"]
+  if has r.err "is named" then return none
+  let .ok j := Lean.Json.parse r.out | return some r.show
+  return if (← text j "leads") == "no" then some s!"`--to` says no\n{r.show}" else none
+
 def hidden : Suite where
   name := "Hidden"
   run c := do
@@ -127,8 +143,8 @@ def hidden : Suite where
     expect "has the cases" (ts.length > 30) (toString ts.length)
     -- Each one reads a project of its own, so four of them go side by side.
     let parts := (List.range 4).map fun i => (ts ++ go).zipIdx.filterMap fun (a, k) => if k % 4 == i then some a else none
-    let tasks ← parts.mapM fun as => IO.asTask (prio := .dedicated) (as.mapM fun a => return (a.name, ← a.wrong))
-    for t in tasks do for (name, wrong) in ← IO.ofExcept t.get do expect name wrong.isNone (wrong.getD "")
+    let tasks ← parts.mapM fun as => IO.asTask (prio := .dedicated) (as.mapM fun a => return [(a.name, ← a.wrong), (a.name ++ ", with ask", ← if a.whole then pure none else a.surer)])
+    for t in tasks do for (name, wrong) in (← IO.ofExcept t.get).flatten do expect name wrong.isNone (wrong.getD "")
     -- The type stands in one project, and another one puts a getter where a plain value is asked for.
     group "a getter of another project" do
       let of (more : String) := "{ \"compilerOptions\": { \"strict\": true, \"module\": \"esnext\", \"moduleResolution\": \"bundler\" }" ++ more ++ " }\n"
@@ -136,6 +152,15 @@ def hidden : Suite where
         ("a/use.ts", "import type { Api } from \"./api\";\nexport function start(x: Api) {\n  void x.size;\n  return x.size;\n}\n"), ("b/tsconfig.json", of ""),
         ("b/b.ts", "import type { Api } from \"../a/api\";\nimport { start } from \"../a/use\";\nconst made: Api = Object.defineProperty({ size: 0 }, \"size\", { get() { return 1; } });\nexport const run = () => start(made);\nexport const other: Api = { get size() { return 2; } };\n")]
       let r ← p.run ["uses", "Api.size"]; r.says ["a/use.start  a/use.ts:3 (and 4)"]
+    -- A rule rests on the same walk, so it says the same words.
+    group "a rule over TypeScript" do
+      let rule (kind : String) := s!"\n[[rule]]\nfrom = \"a.start\"\n{kind} = [\"b.target\"]\nsays = \"it is a rule\"\n"
+      let p ← c.project "rule" [("mitos.toml", "use = [\"grpc\"]\n" ++ rule "never"), ("b.ts", "export function target() {}\n"), ("c.ts", "import { target } from \"./b\";\nexport const run = () => target();\n"),
+        ("a.ts", "export function start(x: Record<string, number>, k: string) { return x[k as \"a\"]; }\n")]
+      let r ← p.run ["rules"]; r.code? 0; r.says ["[holds, as far as TypeScript resolves] it is a rule"]
+      p.write "mitos.toml" ("use = [\"grpc\"]\n" ++ rule "must")
+      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN, as far as TypeScript resolves] it is a rule"]
+      let r ← p.run ["ask", "a.start", "--to", "b.target"]; r.code? 0; r.says ["? no, as far as TypeScript resolves"]
     group "a module of Go without an error" do
       let files := (unloaded "func x() { _ = a.T{} }").map fun (f, t) => (f, (t.replace "\t_ \"example.invalid/gone\"\n" "").replace "\texample.invalid/gone v1.0.0\n" "")
       let j ← (← c.project "whole" files).answer 0 ["uses", "a.Fn"]
