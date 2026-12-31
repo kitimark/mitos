@@ -45,8 +45,28 @@ const others: readonly { from: readonly string[]; names?: RegExp }[] = [
   { from: ["ky", "got", "node-fetch", "cross-fetch", "isomorphic-fetch", "ofetch", "openapi-fetch", "wretch", "needle", "request", "phin", "bent", "jquery", "tus-js-client"] },
 ];
 
+/** Packages of a server. Nobody reads its routes, so each file that has one is a hole. `next` has a server in the files that `isRouteFile` names. */
+const servers = /^(express|fastify|koa|koa-router|@koa\/router|hono(\/.*)?|@hono\/.*|@?hapi(\/hapi)?|restify|polka|h3|itty-router|elysia|@nestjs\/(common|core)|@trpc\/server(\/.*)?)$/;
+/** The same in a text that nobody reads. */
+export const serving = /["'](express|fastify|koa|koa-router|@koa\/router|hono(\/[^"']*)?|@hono\/[^"']*|@?hapi(\/hapi)?|restify|polka|h3|itty-router|elysia|@nestjs\/(common|core)|@trpc\/server(\/[^"']*)?)["']|\bcreate(Secure)?Server\b/;
+const isRouteFile = (file: string): boolean => /(^|\/)(app\/(.*\/)?route|pages\/api\/.*)\.[cm]?[jt]sx?$/.test(file);
+
+/** Why this file can serve HTTP operations, or nothing. */
+export function serves(sf: ts.SourceFile, file: string, hasNext: boolean): { at: ts.Node; what: string } | undefined {
+  if (hasNext && isRouteFile(file)) return { at: sf, what: "a route of next" };
+  let found: { at: ts.Node; what: string } | undefined;
+  const visit = (n: ts.Node): void => {
+    const from = ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly && ts.isStringLiteral(n.moduleSpecifier) ? n.moduleSpecifier.text : isRequire(n) && ts.isStringLiteralLike(n.arguments[0]!) ? n.arguments[0].text :
+      ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]) ? n.arguments[0].text : undefined;
+    if (from !== undefined && (servers.test(from) || (/^(node:)?(http|https|http2)$/.test(from) && /\bcreate(Secure)?Server\b/.test(sf.text)))) found ??= { at: n, what: from };
+    if (!found) ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found;
+}
+
 /** What a text has that can send an HTTP request, where nobody reads the code. `Cli/Reader.lean` asks the same if this reader does not run. */
-export const web = /\bfetch\b|\bfetchEventSource\b|\bEventSource\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\b|superagent|axios|["'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client)["']|["'](node:)?https?["']|(\$|jQuery)\.(ajax|get|post|getJSON)\b/;
+export const web = /\bfetch\b|\bfetchEventSource\b|\bEventSource\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\b|superagent|axios|["'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client)["']|["'](node:)?https?2?["']|(\$|jQuery)\.(ajax|get|post|getJSON)\b/;
 
 /** Members that no code has: the base address and the method that `axios.create` gave a client, and the address and the method of what `fetch` gets, a text or a `Request`. */
 const baseOf = "#base", verbOf = "#verb", urlOf = "#url", methodOf = "#method";

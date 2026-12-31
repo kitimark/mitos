@@ -148,16 +148,16 @@ export class Out {
     this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), ...end, hole: why });
   }
 
-  /** An HTTP request whose operation is not known. It is none of gRPC, and with its `method` it is one of these. */
-  httpHole(from: string | undefined, why: string, method: string | undefined): void {
+  /** An HTTP request whose operation is not known, or a server whose routes are not. It is none of gRPC, and with its `method` it is one of these. */
+  httpHole(from: string | undefined, why: string, method: string | undefined, rel: "sends" | "serves" = "sends"): void {
     const all = method === undefined ? ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "CONNECT", "TRACE"] : method === "HEAD" ? ["HEAD", "GET"] : [method]; // a server answers HEAD where it has GET
     const group = method === undefined ? "HTTP operations" : `HTTP operations with ${method}`;
     // Several projects can have one file.
-    const key = [from, group, why].join("\n");
+    const key = [rel, from, group, why].join("\n");
     if (this.printed.has(key)) return;
     this.printed.add(key);
     this.http.set(group, { group, under: [...all, "*"].map((m) => m + " ") });
-    this.say({ unit: this.unit, rel: "sends", ...(from !== undefined && { from }), among: group, hole: why });
+    this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), among: group, hole: why });
   }
   private readonly http = new Map<string, Group>();
 

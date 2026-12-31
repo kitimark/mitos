@@ -45,7 +45,7 @@ inductive Truly (real : Groups) (T : String → World) (f : Found) : Prop where
   | failed (what name : String) (rels : List String) (why : String) (h : f = .fail what name rels why)
   /-- or that each HTTP operation can be missing, and what it did not read has no other link that matters. The answer says that names can be unknown. -/
   | failedHttp (what name : String) (rels : List String) (why : String) (h : f = .failHttp what name rels why)
-      (ht : ∀ l, T name l → l.rel ∈ rels → l.rel = "sends" ∧ real httpOperations.1 l.dst = true)
+      (ht : ∀ l, T name l → l.rel ∈ rels → (l.rel = "sends" ∨ l.rel = "serves") ∧ real httpOperations.1 l.dst = true)
   /-- or that it has nothing to say. -/
   | nothing (h : f.parts = [])
 
@@ -89,8 +89,8 @@ theorem Truly.parts {f : Found} (h : Truly real T f) : ∀ p ∈ f.parts, p.True
     subst hp
     intro l hl hr
     obtain ⟨hs, hd⟩ := ht l hl hr
-    exact .inr ⟨{ rel := "sends", dst := .group httpOperations.1, why := s!"the {what} {name} failed: {why}" },
-      by simp, by simp [Hole.covers, Region.has, hs, hd]⟩
+    exact .inr ⟨{ rel := l.rel, dst := .group httpOperations.1, why := s!"the {what} {name} failed: {why}" },
+      by rcases hs with h | h <;> simp [h], by simp [Hole.covers, Region.has, hd]⟩
   | nothing h => simp [h] at hp
 
 /-- Then each part of the ledger is true. -/

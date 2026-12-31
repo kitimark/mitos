@@ -67,15 +67,20 @@ export function projectsOf(root: string, files: readonly string[]): Project[] {
 export class Workspace {
   private readonly packages = new Map<string, { dir: string; exports: unknown }>();
   private readonly files: ReadonlySet<string>;
+  private readonly asked = new Set<string>();
 
   constructor(private readonly root: string, files: readonly string[]) {
     this.files = new Set(files);
     for (const f of files) {
       const j = path.basename(f) === "package.json" ? readJson(`${root}/${f}`) : undefined;
+      for (const k of ["dependencies", "devDependencies", "peerDependencies"]) if (isRecord(j) && isRecord(j[k])) for (const x of Object.keys(j[k])) this.asked.add(x);
       if (!isRecord(j) || typeof j["name"] !== "string" || !j["name"]) continue;
       this.packages.set(j["name"], { dir: path.posix.dirname(f), exports: j["exports"] ?? { ".": [j["types"] ?? j["typings"], j["main"]] } });
     }
   }
+
+  /** Whether a package.json asks for this package. */
+  uses(name: string): boolean { return this.asked.has(name); }
 
   get names(): ReadonlySet<string> { return new Set(this.packages.keys()); }
 

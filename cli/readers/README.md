@@ -135,6 +135,7 @@ A hole goes to a group of HTTP operations, those with its method if that is know
 
 `useSWR("/users", get)` counts as the call `get("/users")`. A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
 So is a file that is only read as text or does not compile, if it has a word of a client or the name of a function that sends for its callers.
+**A server in TypeScript is not read yet.** Each file that imports one, such as `express`, `fastify` or `@nestjs/core`, or calls `createServer` of `node:http`, and each route of Next.js, is a hole in `serves` to the HTTP operations.
 
 ## Relations
 
@@ -230,6 +231,7 @@ Print one for each place where a link can be that you did not print. These are t
 | Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole in each relation, from each name of the file. An error of types only is no hole, but a name that is not found is one | a hole from the file, to what its text names |
 | A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known, to each function that is used as a value if the type has none, and to everything if the type is not known | `#eval` that makes a name from a text: a hole from the file |
 | An address that only a run knows | not read yet | `fetch(url)`, where nobody says what `url` is: a hole in `sends`, to the HTTP operations with this method. `HEAD` opens those with `GET` too, since a server answers it there | – |
+| A server that is not read | not read yet | a file that imports `express` or the like: a hole in `serves`, to the HTTP operations | – |
 | A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl`, a `simproc`, and what an attribute of a library registers, as for `positivity` of Mathlib: each declaration that has something of a library can run it |
 | A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
@@ -248,7 +250,7 @@ it. Today these are:
   A library that keeps an object and calls it later, but for who listens to an event under a plain name, and for `emit` and `dispatchEvent`, which are holes. `Error.prepareStackTrace`. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
-  A package that sends HTTP requests and that `clients.ts` does not name.
+  A package that sends HTTP requests or serves them, and that `clients.ts` does not name.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## A question about direct uses
