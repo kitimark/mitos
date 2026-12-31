@@ -1,4 +1,4 @@
-# cli-fe6bdca479fb
+# cli-197347c5dbf6
 # case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
 go-grpc/client-interceptor-joined-in-main	reached	reached
@@ -670,6 +670,7 @@ ts/given-union	reached	reached
 ts/given-weak-object	reached	reached
 ts/global-of-module	reached	reached
 ts/helper-apart	apart	apart
+ts/hidden-call-key-generic	open	open
 ts/hidden-decorated-container	open	open
 ts/hidden-default-other-name	reached	reached
 ts/hidden-descriptor	open	open
@@ -692,8 +693,8 @@ ts/hidden-key-cast	missed	missed
 ts/hidden-key-cast-unknown	missed	missed
 ts/hidden-key-class-any	open	open
 ts/hidden-key-for-in	missed	missed
-ts/hidden-key-generic	missed	missed
-ts/hidden-key-generic-more	missed	missed
+ts/hidden-key-generic	open	open
+ts/hidden-key-generic-more	open	open
 ts/hidden-key-never	missed	missed
 ts/hidden-key-object	open	open
 ts/hidden-key-pattern	open	open
@@ -736,7 +737,9 @@ ts/hidden-stored-any	open	open
 ts/hidden-text-argument	missed	missed
 ts/hidden-text-narrowed	missed	missed
 ts/hidden-text-timer	open	open
-ts/hidden-values-interface	missed	missed
+ts/hidden-values-class	open	open
+ts/hidden-values-each	open	open
+ts/hidden-values-interface	open	open
 ts/import-described	reached	reached
 ts/import-equals	reached	reached
 ts/import-namespace	reached	reached

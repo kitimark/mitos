@@ -1,0 +1,8 @@
+== a.ts
+class B { a = () => {} }
+class C extends B { target = () => { console.log("HIT") } }
+function start(x: B = new C()) { Object.values(x).forEach((f) => f()) }
+start()
+== case
+form: forEach of Object.values with the class above
+true: yes
