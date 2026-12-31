@@ -17,14 +17,150 @@ import (
 type typeUses struct {
 	*values
 	info   *types.Info
-	fields map[*types.Var]*types.TypeName // the type that each field is declared in
+	fields map[*types.Var]*types.TypeName    // the type that each field is declared in
+	given  map[*types.TypeParam][]types.Type // what each type parameter is somewhere
+}
+
+// structs gives the structs that a type can be: a type parameter is each type that somebody gives it.
+func (u typeUses) structs(t types.Type) (all []*types.Struct) {
+	if t == nil {
+		return nil
+	}
+	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+		for _, a := range u.given[p] {
+			if _, again := types.Unalias(a).(*types.TypeParam); !again {
+				all = append(all, u.structs(a)...)
+			}
+		}
+		return all
+	}
+	if st := structOf(t); st != nil {
+		all = append(all, st)
+	}
+	return all
+}
+
+// meetings calls visit for each place where a value goes to where a type is asked for.
+func (u typeUses) meetings(node ast.Node, visit func(to, from types.Type, at token.Pos)) {
+	put := func(to types.Type, e ast.Expr) { visit(to, u.info.TypeOf(e), e.Pos()) }
+	var walk func(n ast.Node, results *types.Tuple)
+	walk = func(n ast.Node, results *types.Tuple) {
+		ast.Inspect(n, func(x ast.Node) bool {
+			switch x := x.(type) {
+			case *ast.FuncDecl:
+				if f, ok := u.info.Defs[x.Name].(*types.Func); ok && x.Body != nil {
+					walk(x.Body, f.Signature().Results())
+				}
+				return false
+			case *ast.FuncLit:
+				if s, ok := u.info.TypeOf(x).(*types.Signature); ok {
+					walk(x.Body, s.Results())
+				}
+				return false
+			case *ast.ReturnStmt:
+				if len(x.Results) == results.Len() {
+					for i, e := range x.Results {
+						put(results.At(i).Type(), e)
+					}
+				}
+			case *ast.AssignStmt:
+				if len(x.Lhs) == len(x.Rhs) && x.Tok == token.ASSIGN {
+					for i, e := range x.Rhs {
+						put(u.info.TypeOf(x.Lhs[i]), e)
+					}
+				}
+			case *ast.ValueSpec:
+				if x.Type != nil {
+					for _, e := range x.Values {
+						put(u.info.TypeOf(x.Type), e)
+					}
+				}
+			case *ast.SendStmt:
+				if c, ok := u.info.TypeOf(x.Chan).Underlying().(*types.Chan); ok {
+					put(c.Elem(), x.Value)
+				}
+			case *ast.CompositeLit:
+				u.elements(x, put)
+			case *ast.CallExpr:
+				if to, ok := u.info.Types[x.Fun]; ok && to.IsType() && len(x.Args) == 1 {
+					put(to.Type, x.Args[0])
+				} else if s, ok := u.info.TypeOf(x.Fun).(*types.Signature); ok {
+					for i, e := range x.Args {
+						switch last := s.Params().Len() - 1; {
+						case i < last || i == last && (!s.Variadic() || x.Ellipsis.IsValid()):
+							put(s.Params().At(i).Type(), e)
+						case s.Variadic():
+							if l, ok := s.Params().At(last).Type().(*types.Slice); ok {
+								put(l.Elem(), e)
+							}
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	walk(node, nil)
+}
+
+// elements puts each value of a literal into its place.
+func (u typeUses) elements(x *ast.CompositeLit, put func(types.Type, ast.Expr)) {
+	t := u.info.TypeOf(x)
+	if t == nil {
+		return
+	}
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	for i, e := range x.Elts {
+		pair, keyed := e.(*ast.KeyValueExpr)
+		value := e
+		if keyed {
+			value = pair.Value
+		}
+		switch t := t.Underlying().(type) {
+		case *types.Struct:
+			if keyed {
+				if id, ok := pair.Key.(*ast.Ident); ok && u.info.Uses[id] != nil {
+					put(u.info.Uses[id].Type(), value)
+				}
+			} else if i < t.NumFields() {
+				put(t.Field(i).Type(), value)
+			}
+		case *types.Slice:
+			put(t.Elem(), value)
+		case *types.Array:
+			put(t.Elem(), value)
+		case *types.Map:
+			put(t.Elem(), value)
+			if keyed {
+				put(t.Key(), pair.Key)
+			}
+		}
+	}
 }
 
 func (v *values) typeUses() {
 	if !v.r.withTests {
 		return
 	}
-	u := typeUses{v, nil, map[*types.Var]*types.TypeName{}}
+	u := typeUses{v, nil, map[*types.Var]*types.TypeName{}, map[*types.TypeParam][]types.Type{}}
+	for _, p := range v.r.pkgs {
+		for id, i := range p.TypesInfo.Instances {
+			var params *types.TypeParamList
+			switch o := p.TypesInfo.Uses[id].(type) {
+			case *types.Func:
+				params = o.Origin().Signature().TypeParams()
+			case *types.TypeName:
+				if n, ok := types.Unalias(o.Type()).(*types.Named); ok {
+					params = n.Origin().TypeParams()
+				}
+			}
+			for k := range min(params.Len(), i.TypeArgs.Len()) {
+				u.given[params.At(k)] = append(u.given[params.At(k)], i.TypeArgs.At(k))
+			}
+		}
+	}
 	// A file is in the package with its tests and in the one without them, and other modules read it too. It says the same each time.
 	news := map[*ast.File]bool{}
 	inside := func(visit func(*packages.Package, *ast.File, ast.Decl)) {
@@ -75,6 +211,7 @@ func (v *values) typeUses() {
 						from := v.r.name(types.NewVar(n.Pos(), p.Types, n.Name, nil))
 						if s.Type != nil {
 							u.in(s.Type, from)
+							u.meets(s, from)
 						}
 						if len(s.Values) == len(s.Names) {
 							u.in(s.Values[i], from)
@@ -124,6 +261,32 @@ func (u typeUses) declares(x ast.Node, news bool) bool {
 	return true
 }
 
+// ofField says that a declaration uses a field.
+func (u typeUses) ofField(from string, o *types.Var, at token.Pos) {
+	if t := u.fields[o.Origin()]; t != nil {
+		u.r.emit(line{Rel: "uses", From: from, To: u.r.owner(t) + "." + o.Name(), At: u.r.at(at)})
+		if u.holds(o.Origin().Type()) {
+			u.r.emit(line{Rel: "uses", From: from, To: u.r.owner(t), At: u.r.at(at)})
+		}
+	}
+}
+
+// meets says which fields a declaration uses because a struct goes where another type is asked for: both need the same ones.
+func (u typeUses) meets(node ast.Node, by string) {
+	u.meetings(node, func(to, from types.Type, at token.Pos) {
+		if to == nil || from == nil || types.Identical(to, from) {
+			return
+		}
+		if a, b := u.structs(to), u.structs(from); len(a) > 0 && len(b) > 0 {
+			for _, st := range append(a, b...) {
+				for f := range st.Fields() {
+					u.ofField(by, f, at)
+				}
+			}
+		}
+	})
+}
+
 // in prints what one declaration uses.
 func (u typeUses) in(node ast.Node, from string) {
 	use := func(to string, at token.Pos) { u.r.emit(line{Rel: "uses", From: from, To: to, At: u.r.at(at)}) }
@@ -138,14 +301,8 @@ func (u typeUses) in(node ast.Node, from string) {
 			use(u.r.owner(t), at)
 		}
 	}
-	ofField := func(o *types.Var, at token.Pos) {
-		if t := u.fields[o.Origin()]; t != nil {
-			use(u.r.owner(t)+"."+o.Name(), at)
-			if u.holds(o.Origin().Type()) {
-				use(u.r.owner(t), at)
-			}
-		}
-	}
+	ofField := func(o *types.Var, at token.Pos) { u.ofField(from, o, at) }
+	u.meets(node, from)
 	ast.Inspect(node, func(x ast.Node) bool {
 		switch x := x.(type) {
 		case *ast.Ident:
@@ -160,6 +317,16 @@ func (u typeUses) in(node ast.Node, from string) {
 		case *ast.CompositeLit: // in `[]T{{…}}` nothing names the type
 			if t := u.info.TypeOf(x); t != nil && named(t) != nil {
 				ofType(named(t).Origin().Obj(), x.Pos())
+			}
+			// `T{1, 2}` sets each field by its place.
+			if len(x.Elts) > 0 {
+				if _, keyed := x.Elts[0].(*ast.KeyValueExpr); !keyed {
+					for _, st := range u.structs(u.info.TypeOf(x)) {
+						for i, e := range x.Elts[:min(len(x.Elts), st.NumFields())] {
+							ofField(st.Field(i), e.Pos())
+						}
+					}
+				}
 			}
 		case *ast.SelectorExpr: // the fields on the way that are only there because a struct is embedded. The last step has its name in the code.
 			if s := u.info.Selections[x]; s != nil {
