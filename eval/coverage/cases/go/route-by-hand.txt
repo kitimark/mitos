@@ -1,0 +1,31 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func main() {
+	ask(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/a":
+			target(w, r)
+		default:
+			other(w, r)
+		}
+	}), "GET", "/a")
+}
+== case
+form: a handler that compares the path by itself
+true: yes
+start: * /a
+cause: http-by-hand

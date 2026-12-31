@@ -33,5 +33,7 @@ lean-unfolded	-	Lean unfolded an instance, a coercion or a definition while it c
 lean-elaborator	-	A program or a notation of the project ran while Lean read the file, and only its result is kept
 lean-default-given	-	A default of a structure counts, though the field is given
 lean-registered	-	Code of a library or of the project runs what an attribute or a command registered, and Lean keeps no word of it
+http-around	-	A function around a handler gets the handlers of other routes too, so its own code is a hole and no link
+http-by-hand	-	A handler reads the path of the request by itself, and no router knows the route
 http-computed	-	The address of an HTTP request is computed, so only a run knows the operation
 http-client	-	The reader does not follow this client, or `fetch` goes somewhere as a value
