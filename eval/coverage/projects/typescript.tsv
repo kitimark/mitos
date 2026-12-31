@@ -14,9 +14,9 @@ src/compiler/scanner.createScanner --back --direct	src/services/classifier.getEn
 src/compiler/scanner.createScanner --back --direct	src/services/organizeImports.groupByNewlineContiguous	reached
 src/compiler/scanner.createScanner --back --direct	src/services/formatting/formattingScanner.standardScanner	reached
 src/compiler/scanner.createScanner --back --direct	src/services/formatting/formattingScanner.jsxScanner	reached
-src/compiler/scanner.createScanner --back --direct	src/compiler/utilities.setTextRangeEnd	open
-src/compiler/scanner.createScanner --back --direct	src/compiler/utilities.isExternalOrCommonJsModule	open
-src/compiler/scanner.createScanner --back --direct	src/compiler/utilities.maybeSetLocalizedDiagnosticMessages	open
+src/compiler/scanner.createScanner --back --direct	src/compiler/utilities.setTextRangeEnd	resolved
+src/compiler/scanner.createScanner --back --direct	src/compiler/utilities.isExternalOrCommonJsModule	resolved
+src/compiler/scanner.createScanner --back --direct	src/compiler/utilities.maybeSetLocalizedDiagnosticMessages	resolved
 src/services/utilities.getTouchingPropertyName --back --direct	COMPLETE	open
 src/services/utilities.getTouchingPropertyName --back --direct	src/services/services.createLanguageService	reached
 src/services/utilities.getTouchingPropertyName --back --direct	src/services/goToDefinition.getDefinitionAndBoundSpan	reached
@@ -26,9 +26,9 @@ src/services/utilities.getTouchingPropertyName --back --direct	src/server/sessio
 src/services/utilities.getTouchingPropertyName --back --direct	src/services/refactors/inferFunctionReturnType.getInfo	reached
 src/services/utilities.getTouchingPropertyName --back --direct	src/services/findAllReferences.Core.getReferencesAtLocation	reached
 src/services/utilities.getTouchingPropertyName --back --direct	src/services/completions.continuePreviousIncompleteResponse	reached
-src/services/utilities.getTouchingPropertyName --back --direct	src/services/completions.toUpperCharCode	open
-src/services/utilities.getTouchingPropertyName --back --direct	src/services/services.isArgumentOfElementAccessExpression	open
-src/services/utilities.getTouchingPropertyName --back --direct	src/services/findAllReferences.isDeclarationOfSymbol	open
+src/services/utilities.getTouchingPropertyName --back --direct	src/services/completions.toUpperCharCode	resolved
+src/services/utilities.getTouchingPropertyName --back --direct	src/services/services.isArgumentOfElementAccessExpression	resolved
+src/services/utilities.getTouchingPropertyName --back --direct	src/services/findAllReferences.isDeclarationOfSymbol	resolved
 src/compiler/parser.forEachChild --back --direct	COMPLETE	open
 src/compiler/parser.forEachChild --back --direct	src/services/documentHighlights.DocumentHighlights.traverseWithoutCrossingFunction	reached
 src/compiler/parser.forEachChild --back --direct	src/compiler/parser.IncrementalParser.moveElementEntirelyPastChangeRange	reached
@@ -38,17 +38,17 @@ src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.createNa
 src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.forEachReturnStatement	reached
 src/compiler/parser.forEachChild --back --direct	src/compiler/checker.createTypeChecker	reached
 src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.getLastChild	reached
-src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.isHoistedVariable	too-wide
-src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.isShorthandAmbientModule	open
-src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.attachFileToDiagnostic	too-wide
+src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.isHoistedVariable	resolved
+src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.isShorthandAmbientModule	resolved
+src/compiler/parser.forEachChild --back --direct	src/compiler/utilities.attachFileToDiagnostic	resolved
 src/compiler/factory/nodeFactory.createNodeFactory --back --direct	COMPLETE	open
 src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/compiler/factory/nodeFactory.factory	reached
 src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/compiler/parser.parseNodeFactory	reached
 src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/compiler/parser.Parser.factory	reached
 src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/services/textChanges.textChangesTransformationContext	reached
-src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/compiler/parser.forEachChildInBlock	open
-src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/services/textChanges.getAdjustedStartPosition	open
-src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/compiler/factory/nodeFactory.addNodeFactoryPatcher	open
+src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/compiler/parser.forEachChildInBlock	resolved
+src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/services/textChanges.getAdjustedStartPosition	resolved
+src/compiler/factory/nodeFactory.createNodeFactory --back --direct	src/compiler/factory/nodeFactory.addNodeFactoryPatcher	resolved
 src/compiler/moduleNameResolver.resolveModuleName --back --direct	COMPLETE	open
 src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/moduleNameResolver.resolveLibrary	reached
 src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/moduleSpecifiers.getAllModulePathsWorker	reached
@@ -58,34 +58,34 @@ src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/r
 src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/services/getEditsForFileRename.updateImports	reached
 src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/services/codefixes/addMissingResolutionModeImportAttribute.makeChange	reached
 src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/typingsInstallerCore/typingsInstaller.typingToFileName	reached
-src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/program.findConfigFile	open
-src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/program.getEmitSyntaxForUsageLocationWorker	open
-src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/program.createGetSourceFile	open
+src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/program.findConfigFile	resolved
+src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/program.getEmitSyntaxForUsageLocationWorker	resolved
+src/compiler/moduleNameResolver.resolveModuleName --back --direct	src/compiler/program.createGetSourceFile	resolved
 src/compiler/factory/emitNode.getEmitHelpers --back --direct	COMPLETE	open
 src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/factory/utilities.getImportedHelpers	reached
 src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/emitter.createPrinter	reached
-src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/factory/utilities.formatIdentifierWorker	open
-src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/factory/utilities.isQuestionOrPlusOrMinusToken	open
-src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/emitter.getTsBuildInfoEmitOutputFilePath	open
+src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/factory/utilities.formatIdentifierWorker	resolved
+src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/factory/utilities.isQuestionOrPlusOrMinusToken	resolved
+src/compiler/factory/emitNode.getEmitHelpers --back --direct	src/compiler/emitter.getTsBuildInfoEmitOutputFilePath	resolved
 src/compiler/transformer.transformNodes --back --direct	COMPLETE	open
 src/compiler/transformer.transformNodes --back --direct	src/compiler/transformers/declarations.getDeclarationDiagnostics	reached
 src/compiler/transformer.transformNodes --back --direct	src/compiler/emitter.emitFiles	reached
 src/compiler/transformer.transformNodes --back --direct	src/services/transform.transform	reached
-src/compiler/transformer.transformNodes --back --direct	src/compiler/emitter.forEachEmittedFile	open
-src/compiler/transformer.transformNodes --back --direct	src/compiler/transformers/declarations.maskModifiers	open
-src/compiler/transformer.transformNodes --back --direct	src/compiler/transformers/declarations.isAlwaysType	open
+src/compiler/transformer.transformNodes --back --direct	src/compiler/emitter.forEachEmittedFile	resolved
+src/compiler/transformer.transformNodes --back --direct	src/compiler/transformers/declarations.maskModifiers	resolved
+src/compiler/transformer.transformNodes --back --direct	src/compiler/transformers/declarations.isAlwaysType	resolved
 src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	COMPLETE	open
 src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.isJSDocSatisfiesExpression	reached
 src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.tryGetJSDocSatisfiesTypeNode	reached
-src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.isSideEffectImport	open
-src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.getLanguageVariant	open
-src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.escapeRegExpCharacter	open
+src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.isSideEffectImport	resolved
+src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.getLanguageVariant	resolved
+src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct	src/compiler/utilities.escapeRegExpCharacter	resolved
 src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	COMPLETE	open
 src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.getSymbolOfCallHierarchyDeclaration	reached
 src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.getIncomingCalls	reached
-src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.isNamedExpression	open
-src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.collectCallSitesOfClassLikeDeclaration	open
-src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.getCallHierarchyItemName	open
+src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.isNamedExpression	resolved
+src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.collectCallSitesOfClassLikeDeclaration	resolved
+src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct	src/services/callHierarchy.getCallHierarchyItemName	resolved
 src/server/editorServices.convertCompilerOptions --back --direct	COMPLETE	open
 src/server/editorServices.convertCompilerOptions --back --direct	src/server/editorServices.ProjectService.setCompilerOptionsForInferredProjects	reached
 src/server/editorServices.convertCompilerOptions --back --direct	src/server/editorServices.ProjectService.createExternalProject	reached
@@ -95,39 +95,39 @@ src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/serv
 src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.transformFinally	reached
 src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.transformCatch	reached
 src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.transformThen	reached
-src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.silentFail	open
-src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.createSynthBindingPattern	open
-src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.isPromiseTypedExpression	open
+src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.silentFail	resolved
+src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.createSynthBindingPattern	resolved
+src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct	src/services/codefixes/convertToAsyncFunction.isPromiseTypedExpression	resolved
 src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	COMPLETE	open
 src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.getRefactorActionsToConvertFunctionExpressions	reached
 src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.getRefactorEditsToConvertFunctionExpressions	reached
-src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.canBeConvertedToExpression	open
-src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.convertToBlock	open
-src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.isSingleVariableDeclaration	open
+src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.canBeConvertedToExpression	resolved
+src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.convertToBlock	resolved
+src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct	src/services/refactors/convertArrowFunctionOrFunctionExpression.isSingleVariableDeclaration	resolved
 src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	COMPLETE	open
 src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/visitorPublic.visitEachChildTable	reached
 src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/transformers/ts.transformTypeScript	reached
-src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/visitorPublic.visitLexicalEnvironment	too-wide
-src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/visitorPublic.addDefaultValueAssignmentIfNeeded	too-wide
-src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/visitorPublic.addDefaultValueAssignmentsIfNeeded	open
+src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/visitorPublic.visitLexicalEnvironment	resolved
+src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/visitorPublic.addDefaultValueAssignmentIfNeeded	resolved
+src/compiler/utilitiesPublic.isNamedExportBindings --back --direct	src/compiler/visitorPublic.addDefaultValueAssignmentsIfNeeded	resolved
 src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	COMPLETE	open
 src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.isUnaryExpression	reached
 src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.isExpressionKind	reached
-src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.hasRestParameter	open
-src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.isJsxTagNameExpression	open
-src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.textChangeRangeNewSpan	open
+src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.hasRestParameter	resolved
+src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.isJsxTagNameExpression	resolved
+src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct	src/compiler/utilitiesPublic.textChangeRangeNewSpan	resolved
 src/compiler/utilities.readJsonOrUndefined --back --direct	COMPLETE	open
 src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/utilities.readJson	reached
 src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/emitter.getBuildInfo	reached
-src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/utilities.insertStatementAfterStandardPrologue	open
-src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/utilities.compilerOptionsAffectEmit	open
-src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/utilities.isStringANonContextualKeyword	open
+src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/utilities.insertStatementAfterStandardPrologue	resolved
+src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/utilities.compilerOptionsAffectEmit	resolved
+src/compiler/utilities.readJsonOrUndefined --back --direct	src/compiler/utilities.isStringANonContextualKeyword	resolved
 src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	COMPLETE	open
 src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.updateModuleSpecifier	reached
 src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.getModuleSpecifier	reached
-src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.getAllModulePathsWorker	open
-src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.isPathRelativeToParent	open
-src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.getModuleSpecifiersWithCacheInfo	open
+src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.getAllModulePathsWorker	resolved
+src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.isPathRelativeToParent	resolved
+src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct	src/compiler/moduleSpecifiers.getModuleSpecifiersWithCacheInfo	resolved
 src/compiler/scanner.computeLineStarts --back --direct	COMPLETE	open
 src/compiler/scanner.computeLineStarts --back --direct	src/compiler/scanner.computePositionOfLineAndCharacter	reached
 src/compiler/scanner.computeLineStarts --back --direct	src/compiler/scanner.getLineStarts	reached
@@ -136,24 +136,24 @@ src/compiler/scanner.computeLineStarts --back --direct	src/compiler/emitter.crea
 src/compiler/scanner.computeLineStarts --back --direct	src/server/scriptInfo.TextStorage.getLineMap	reached
 src/compiler/scanner.computeLineStarts --back --direct	src/server/session.getLocationInNewDocument	reached
 src/compiler/scanner.computeLineStarts --back --direct	src/server/scriptVersionCache.LineIndex.linesFromText	reached
-src/compiler/scanner.computeLineStarts --back --direct	src/compiler/utilities.containsIgnoredPath	open
-src/compiler/scanner.computeLineStarts --back --direct	src/compiler/utilities.moveRangePastModifiers	open
-src/compiler/scanner.computeLineStarts --back --direct	src/compiler/utilities.isVarConstLike	open
+src/compiler/scanner.computeLineStarts --back --direct	src/compiler/utilities.containsIgnoredPath	resolved
+src/compiler/scanner.computeLineStarts --back --direct	src/compiler/utilities.moveRangePastModifiers	resolved
+src/compiler/scanner.computeLineStarts --back --direct	src/compiler/utilities.isVarConstLike	resolved
 src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	COMPLETE	open
 src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.doTypeAliasChange	reached
 src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.doInterfaceChange	reached
-src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.rangeContainsSkipTrivia	open
-src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.getFirstTypeAt	open
-src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.flattenTypeLiteralNodeReference	open
+src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.rangeContainsSkipTrivia	resolved
+src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.getFirstTypeAt	resolved
+src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct	src/services/refactors/extractType.flattenTypeLiteralNodeReference	resolved
 src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	COMPLETE	open
 src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.getTextOfIdentifierOrLiteral	reached
 src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.tryGetPropertyAccessOrIdentifierToString	reached
 src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.getTextOfJsxAttributeName	reached
 src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.intrinsicTagNameToString	reached
 src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/emitter.createPrinter	reached
-src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.getFirstChild	open
-src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.isAnyImportOrBareOrAccessedRequire	open
-src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.getJSXRuntimeImport	open
+src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.getFirstChild	resolved
+src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.isAnyImportOrBareOrAccessedRequire	resolved
+src/compiler/utilities.getTextOfJsxNamespacedName --back --direct	src/compiler/utilities.getJSXRuntimeImport	resolved
 src/compiler/core.singleOrUndefined --back --direct	COMPLETE	open
 src/compiler/core.singleOrUndefined --back --direct	src/compiler/core.single	reached
 src/compiler/core.singleOrUndefined --back --direct	src/compiler/utilities.getRestParameterElementType	reached
@@ -169,9 +169,9 @@ src/compiler/core.singleOrUndefined --back --direct	src/services/codefixes/fixAd
 src/compiler/core.singleOrUndefined --back --direct	src/services/codefixes/inferFromUsage.inferTypeFromReferences	reached
 src/compiler/core.singleOrUndefined --back --direct	src/services/textChanges.ChangeTracker.createJSDocText	reached
 src/compiler/core.singleOrUndefined --back --direct	src/services/smartSelection.getSmartSelectionRange	reached
-src/compiler/core.singleOrUndefined --back --direct	src/compiler/utilities.findConstructorDeclaration	open
-src/compiler/core.singleOrUndefined --back --direct	src/compiler/utilities.isInitializedVariable	open
-src/compiler/core.singleOrUndefined --back --direct	src/compiler/utilities.getStrictOptionValue	open
+src/compiler/core.singleOrUndefined --back --direct	src/compiler/utilities.findConstructorDeclaration	resolved
+src/compiler/core.singleOrUndefined --back --direct	src/compiler/utilities.isInitializedVariable	resolved
+src/compiler/core.singleOrUndefined --back --direct	src/compiler/utilities.getStrictOptionValue	resolved
 src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	COMPLETE	open
 src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/compiler/factory/nodeConverters.createNodeConverters	reached
 src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/compiler/checker.createTypeChecker	reached
@@ -181,29 +181,29 @@ src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/service
 src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/codefixes/fixMissingTypeAnnotationOnExports.withContext	reached
 src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/inlayHints.provideInlayHints	reached
 src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/signatureHelp.getAdjustedNode	reached
-src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/utilities.copyComments	open
-src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/utilities.rangeContainsRangeExclusive	open
-src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/utilities.getMeaningFromLocation	too-wide
+src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/utilities.copyComments	resolved
+src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/utilities.rangeContainsRangeExclusive	resolved
+src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct	src/services/utilities.getMeaningFromLocation	resolved
 src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	COMPLETE	open
 src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.getDirectoryToWatchFailedLookupLocation	reached
 src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.getDirectoryToWatchFromFailedLookupLocationDirectory	reached
-src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.canWatchDirectoryOrFilePath	open
-src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.getDirectoryToWatchFailedLookupLocationFromTypeRoot	open
-src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.getModuleResolutionHost	open
+src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.canWatchDirectoryOrFilePath	resolved
+src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.getDirectoryToWatchFailedLookupLocationFromTypeRoot	resolved
+src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct	src/compiler/resolutionCache.getModuleResolutionHost	resolved
 src/compiler/tsbuildPublic.reportErrorSummary --back --direct	COMPLETE	open
 src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.buildWorker	reached
 src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.buildNextInvalidatedProject	reached
-src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.build	open
-src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.updateOutputTimestampsWorker	open
-src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.createUpdateOutputFileStampsProject	open
+src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.build	resolved
+src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.updateOutputTimestampsWorker	resolved
+src/compiler/tsbuildPublic.reportErrorSummary --back --direct	src/compiler/tsbuildPublic.createUpdateOutputFileStampsProject	resolved
 src/compiler/utilities.indexOfNode --back --direct	COMPLETE	open
 src/compiler/utilities.indexOfNode --back --direct	src/compiler/checker.createTypeChecker	reached
 src/compiler/utilities.indexOfNode --back --direct	src/services/utilities.findListItemInfo	reached
 src/compiler/utilities.indexOfNode --back --direct	src/services/textChanges.ChangeTracker.insertNodeInListAfter	reached
 src/compiler/utilities.indexOfNode --back --direct	src/services/textChanges.deleteNodeInList	reached
-src/compiler/utilities.indexOfNode --back --direct	src/services/utilities.textPart	open
-src/compiler/utilities.indexOfNode --back --direct	src/services/utilities.getDefaultLikeExportNameFromDeclaration	open
-src/compiler/utilities.indexOfNode --back --direct	src/services/utilities.mapToDisplayParts	open
+src/compiler/utilities.indexOfNode --back --direct	src/services/utilities.textPart	resolved
+src/compiler/utilities.indexOfNode --back --direct	src/services/utilities.getDefaultLikeExportNameFromDeclaration	resolved
+src/compiler/utilities.indexOfNode --back --direct	src/services/utilities.mapToDisplayParts	resolved
 ModuleResolutionHost.fileExists --back --direct	COMPLETE	open
 ModuleResolutionHost.fileExists --back --direct	src/compiler/types.ParseConfigHost.fileExists	reached
 ModuleResolutionHost.fileExists --back --direct	src/compiler/program.createCompilerHostWorker	reached
@@ -351,27 +351,27 @@ src/compiler/watch.getSourceFileVersionAsHashFromText --back --all	src/compiler/
 src/compiler/watch.getSourceFileVersionAsHashFromText --back --all	src/compiler/core.forEach	reached
 src/compiler/watch.getSourceFileVersionAsHashFromText --back --all	src/compiler/tsbuildPublic.createBuildOrUpdateInvalidedProject	reached
 src/compiler/watch.getSourceFileVersionAsHashFromText --back --all	src/compiler/executeCommandLine.executeCommandLine	reached
-src/compiler/scanner.isWhiteSpaceLike --all	COMPLETE	reached
+src/compiler/scanner.isWhiteSpaceLike --all	COMPLETE	open
 src/compiler/scanner.isWhiteSpaceLike --all	src/compiler/scanner.isLineBreak	reached
-src/compiler/scanner.isWhiteSpaceLike --all	src/compiler/checker.createTypeChecker	apart
-src/compiler/scanner.isWhiteSpaceLike --all	src/compiler/program.createProgram	apart
-src/compiler/scanner.isWhiteSpaceLike --all	src/compiler/emitter.createPrinter	apart
-src/compiler/scanner.isIdentifierStart --all	COMPLETE	reached
+src/compiler/scanner.isWhiteSpaceLike --all	src/compiler/checker.createTypeChecker	resolved
+src/compiler/scanner.isWhiteSpaceLike --all	src/compiler/program.createProgram	resolved
+src/compiler/scanner.isWhiteSpaceLike --all	src/compiler/emitter.createPrinter	resolved
+src/compiler/scanner.isIdentifierStart --all	COMPLETE	open
 src/compiler/scanner.isIdentifierStart --all	src/compiler/scanner.isUnicodeIdentifierStart	reached
-src/compiler/scanner.isIdentifierStart --all	src/compiler/checker.createTypeChecker	apart
-src/compiler/scanner.isIdentifierStart --all	src/compiler/program.createProgram	apart
-src/compiler/scanner.isIdentifierStart --all	src/compiler/emitter.createPrinter	apart
-src/compiler/path.getRootLength --all	COMPLETE	reached
+src/compiler/scanner.isIdentifierStart --all	src/compiler/checker.createTypeChecker	resolved
+src/compiler/scanner.isIdentifierStart --all	src/compiler/program.createProgram	resolved
+src/compiler/scanner.isIdentifierStart --all	src/compiler/emitter.createPrinter	resolved
+src/compiler/path.getRootLength --all	COMPLETE	open
 src/compiler/path.getRootLength --all	src/compiler/path.getEncodedRootLength	reached
-src/compiler/path.getRootLength --all	src/compiler/checker.createTypeChecker	apart
-src/compiler/path.getRootLength --all	src/compiler/program.createProgram	apart
-src/compiler/path.getRootLength --all	src/compiler/emitter.createPrinter	apart
-src/compiler/path.getPathComponents --all	COMPLETE	reached
+src/compiler/path.getRootLength --all	src/compiler/checker.createTypeChecker	resolved
+src/compiler/path.getRootLength --all	src/compiler/program.createProgram	resolved
+src/compiler/path.getRootLength --all	src/compiler/emitter.createPrinter	resolved
+src/compiler/path.getPathComponents --all	COMPLETE	open
 src/compiler/path.getPathComponents --all	src/compiler/path.getRootLength	reached
 src/compiler/path.getPathComponents --all	src/compiler/path.pathComponents	reached
-src/compiler/path.getPathComponents --all	src/compiler/checker.createTypeChecker	apart
-src/compiler/path.getPathComponents --all	src/compiler/program.createProgram	apart
-src/compiler/path.getPathComponents --all	src/compiler/emitter.createPrinter	apart
+src/compiler/path.getPathComponents --all	src/compiler/checker.createTypeChecker	resolved
+src/compiler/path.getPathComponents --all	src/compiler/program.createProgram	resolved
+src/compiler/path.getPathComponents --all	src/compiler/emitter.createPrinter	resolved
 src/compiler/utilities.convertToBase64 --all	COMPLETE	open
 src/compiler/utilities.convertToBase64 --all	src/compiler/utilities.getExpandedCharCodes	reached
 src/compiler/utilities.convertToBase64 --all	src/compiler/checker.createTypeChecker	too-wide
