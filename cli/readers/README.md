@@ -69,6 +69,7 @@ makes an answer wrong.
 - Code from outside has its import path in place of the folder.
 - A gRPC operation is `package.Service/Method`, as in the `.proto` file, in every language. This is how a client in one
   language meets a server in another one.
+- An HTTP operation is `METHOD /path`, such as `GET /api/users/{}`, below.
 
 - A function without a name belongs to the named one around it. Two things that would get one name are told apart by their
   place, such as `server/app.box@server/app/box.go:12.Get` for a type inside of a function.
@@ -104,6 +105,15 @@ A line of a name can also say `"registered": true`, if code can use the name wit
 `file`, `first` and `last` (lines), and `of`, the hash of the text that was read. It is empty if the text is the one on the disk, as for Go. A name whose lines are inside of those of
 another one, as `Server.Addr` and `Server`, is a part of it: who uses the part uses the whole. So the reader for Go gives no lines to a method of an interface, a field that can
 hold a function, and a function without a name. The one for TypeScript gives none at all today.
+
+### Names of HTTP operations
+
+- The method is in upper case. There is no host, no query and no `/` at the end. A server that takes each method has `*` in its place.
+- **`{}`** is one part of the path whose text is not known. A client that writes `/users/${id}` has it there. It is taken that such a value has no `/` in it.
+  If a text stands next to the value, as in `/v${n}`, that has to be sure, by its type or by `encodeURIComponent`. In any other case the call is a hole.
+- **`{prefix}`** as the first part, `GET /{prefix}/api/users`, is zero or more parts that only a run knows, for a client: a path prefix, a base address or the folder of a relative address. It is also
+  right where nothing comes first. Such a prefix does not end with `/`.
+- Each side prints what its own code writes. No reader says that two operations meet.
 
 ## Relations
 
