@@ -120,6 +120,32 @@ hold a function, and a function without a name. The one for TypeScript gives non
   right where nothing comes first. Such a prefix does not end with `/`.
 - Each side prints what its own code writes. No reader says that two operations meet.
 
+**What the reader for TypeScript does** (`http.ts`). It starts at each place that has a client of the table in `clients.ts`, which it knows by its declaration, and works out the text of the address (`texts.ts`).
+**An address, a method or a caller is known only by a form on this short list. Everything else is a hole with its place**:
+
+- A text, a template, `+`, a constant, a member of an enum, `a ? b : c`, `a || b`, `a ?? b`, `String`, `encodeURIComponent`, `new URL`, `new Request`, `join` and `map` of a list that is written there, and a few more functions of a text.
+- A variable that is a `const`, or that is written before this place and only below `if`, and that no function inside writes.
+- A member of an object that is written there. **Each other name of the object, or of a part of it, counts like its own**: `const p = o`, `const { at } = o`, `{ ...o }`, `for (const x of list)`, the `x` of
+  `list.forEach((x) => …)`, what `list.find(…)` gives, and the parameter of a function that gets it. If one of them is written, or goes to somebody who is not followed, the member is not known from there on.
+- A field of a class that has one write, at its start or in the constructor, if no code writes to an object of this type without the name of the member, as `Object.assign(api, x)` and `api[key] = x` do.
+- A condition can turn out both ways. If the value asks twice for something that can change in between, such as `this.first`, it is not known.
+- A function of the repository that surely is the one that runs, and that has only `if` and `return` around its results. A type is never a value: with `m: "get" | "post"` the method is not known.
+- A client that no code of the repository changes. After `window.fetch = f`, or an interceptor that gives another address, its calls are holes. An interceptor that only replaces a word in the address makes
+  holes of the addresses with this word. A change of the defaults, as in `client.defaults = x`, makes the base address unknown, so `{prefix}` is there. A change counts for the client that it is made to, and for each one
+  if that is not known. A test does not count here: a file with `.test.` or `.spec.` in its name or in `__tests__`, one that uses a library for tests, and one that the settings of a test runner name.
+
+A parameter leads on to each caller, and **the operation is at the function that makes it known**. With `get = (url) => fetch("/api" + url)`, who calls `get("/users")` sends `GET /api/users`.
+What `get` sends for all of its callers is at `get(url)`, and `get` leads there by `takes`, so a question about `get` has it and one about a caller has only its own.
+For that each mention of `get` is looked at, not only the calls. One that takes it out of an object, gives it another name, or hands it on is followed or is a hole there, and so is a call of `x.get()` where `x` is `any`.
+An object of a client counts in each file that gets it. If it goes to a place whose type says something else, as in `run(axios)` with `run = (c: any) => …`, that is a hole.
+A hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
+
+`useSWR("/users", get)` counts as the call `get("/users")`. Without a function it calls one that `SWRConfig` has, so it is a hole. A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
+So is a file that does not compile.
+
+The reason of a hole has what is known: `no part of its path is known: …user` is a base address with `user` behind it. The base can end in the middle of a part, so this is no `/{prefix}/user`. The most common holes in real
+code are this one, `/api/files${path}` where `path` can have a `/`, and an address that a loop puts together.
+
 ## Relations
 
 A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../wiring) follow these:
@@ -129,7 +155,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in five parts, below |
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
-| `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method | – |
+| `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method. For HTTP the function that knows the address, above | – |
 | `serves` | code | operation | the method that a server registers for it | the function that `router.service` or `router.rpc` gets for it | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
@@ -213,6 +239,8 @@ Print one for each place where a link can be that you did not print. These are t
 |---|---|---|---|
 | Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole in each relation, from each name of the file. An error of types only is no hole, but a name that is not found is one | a hole from the file, to what its text names |
 | A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known, to each function that is used as a value if the type has none, and to everything if the type is not known | `#eval` that makes a name from a text: a hole from the file |
+| An address that only a run knows | not read yet | `fetch(url)`, where nobody says what `url` is: a hole in `sends`, to the HTTP operations with this method. `HEAD` opens those with `GET` too, since a server answers it there | – |
+| A file of the repository that is not there, such as one that a tool makes | – | `import { run } from "./gen"`: a hole in `sends` from who uses it, to the HTTP operations, since that file can send any request | – |
 | A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl`, a `simproc`, and what an attribute of a library registers, as for `positivity` of Mathlib: each declaration that has something of a library can run it |
 | A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
@@ -231,6 +259,7 @@ it. Today these are:
   A library that keeps an object and calls it later, but for who listens to an event under a plain name, and for `emit` and `dispatchEvent`, which are holes. `Error.prepareStackTrace`. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
+  A package that sends HTTP requests and that `clients.ts` does not name. One that gets a client of axios and changes its requests, such as a cache.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## A question about direct uses

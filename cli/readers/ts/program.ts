@@ -105,6 +105,9 @@ export class Program {
   /** Whether a hole names this word at this place. */
   hasSaid(at: string, word: string): boolean { return this.said.has(`${at} ${word}`); }
 
+  /** Code uses something of a file of the repository that is not here, such as one that a tool makes. That file can send any HTTP request itself. */
+  missingFile(from: Owner, why: string): void { for (const f of from) this.out.httpHole(f, why, undefined); }
+
   // ### Types
 
   isAny(t: ts.Type): boolean { return (t.flags & ts.TypeFlags.Any) !== 0; }

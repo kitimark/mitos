@@ -68,16 +68,13 @@ it (`lacks_also`). -/
 def data : Rule := ⟨"data", "the code hands it on as data, through a queue, a log, a database or HTTP", .unless, "a [[link]] in mitos.toml adds such a way"⟩
 def noTrace : Rule := ⟨"no-trace", "Lean takes it by itself, as an instance or a `simp` theorem, in a way that leaves no trace", .unless, ""⟩
 
-/-- Whether a function of a library sends a request over HTTP, by the names that the readers give. It is a written list: a client that is not on it is not seen. -/
+/-- Whether a function of a library sends a request over HTTP, by the names that the readers give. It is a written list: a client that is not on it is not seen.
+TypeScript is not on it, since its reader says of each request which operation it is, or that this is not known. -/
 def sendsHttp (name : String) : Bool :=
-  ["js.fetch", "js.XMLHttpRequest", "js.EventSource", "node:http.request", "node:http.get", "node:https.request", "node:https.get",
-    -- With the types of Node installed each of its modules is `node`.
-    "node.request", "node.get", "node.fetch", "http.request", "http.get", "https.request", "https.get",
-    "net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm", "net/http.RoundTripper.RoundTrip", "net/http.Transport.RoundTrip",
-    "net/http/httputil.ReverseProxy.ServeHTTP", "net/http/httputil.NewSingleHostReverseProxy"].contains name ||
-  ["net/http.Client.", "axios.", "ky.", "got.", "undici.", "node-fetch.", "cross-fetch.", "superagent."].any (name.startsWith ·)
+  ["net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm", "net/http.RoundTripper.RoundTrip", "net/http.Transport.RoundTrip",
+    "net/http/httputil.ReverseProxy.ServeHTTP", "net/http/httputil.NewSingleHostReverseProxy"].contains name || name.startsWith "net/http.Client."
 
-#guard sendsHttp "js.fetch" && sendsHttp "axios.default" && sendsHttp "net/http.Client.Do" && !sendsHttp "net/http.NewRequest" && !sendsHttp "web/axios.get"
+#guard sendsHttp "net/http.Get" && sendsHttp "net/http.Client.Do" && !sendsHttp "net/http.NewRequest" && !sendsHttp "js.fetch"
 
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 

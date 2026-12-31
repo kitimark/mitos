@@ -10,6 +10,8 @@ import { alone } from "./alone.js";
 import { Code } from "./code.js";
 import { implementations, inheritance } from "./implementations.js";
 import { relations, type Line, type Read } from "./lines.js";
+import { web } from "./clients.js";
+import { Http, Waiting } from "./http.js";
 import { Names, memberName, posix } from "./names.js";
 import { Out, lastPart, setOf } from "./out.js";
 import { Program, type Built, type Repository } from "./program.js";
@@ -115,6 +117,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
   const inProject = new Set(projects.flatMap((p) => p.files));
   const out = new Out(wants);
   out.carries = carries(root, listed);
+  out.web = listed.some((f) => /\.([cm]?[jt]sx?|vue|svelte|astro|mdx|html)$/.test(f) && fs.existsSync(`${root}/${f}`) && web.test(fs.readFileSync(`${root}/${f}`, "utf8")));
   for (const f of filesOf(root, ["*.go"])) for (let i = f.indexOf("/"); i >= 0; i = f.indexOf("/", i + 1)) out.withGo.add(f.slice(0, i));
   const done = new Set<string>();
   /** The files that each unit was read from. */
@@ -122,6 +125,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
   const built: { unit: string; file: Built }[] = [];
   /** Folders of projects whose templates can use the code. */
   const angular: string[] = [];
+  const waiting = new Waiting();
 
   for (const project of projects) {
     out.unit = project.unit;
@@ -152,9 +156,11 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
     code.placed();
     out.settle();
     code.placed();
+    new Http(p, waiting).read();
     for (const file of p.built.values()) built.push({ unit: project.unit, file });
     if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
   }
+  waiting.print();
   out.linkSubclasses();
   linkDescribed(out, repository.files);
   for (const b of built) {

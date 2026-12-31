@@ -117,8 +117,9 @@ And if a file that somebody generates is not there and nothing asks for a name o
 `mitos ask` leaves out the places that are for direct uses alone, or nearly each walk would be open. So it can say `no` past these: `o[k as keyof T]()` with a cast of the key, a member of a value that has more than its type says,
 such as `(x as unknown as Record<string, F>).run`, a getter where the type has a plain value, `Reflect.get`, `Object.getOwnPropertyDescriptors`, and `Object.values(x as any)`.
 
-`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client such as `fetch`, `axios` or `http.Client`, with the first place and its line of code.
+`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client of Go such as `http.Client`, with the first place and its line of code.
 "None" is then about what the walk can come to. The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
+In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a reason under `missing`.
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.
