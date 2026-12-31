@@ -397,6 +397,12 @@ export class Code {
         const isPlainValue = !isCast && !calls && !this.p.isUnknown(result) && !this.p.callable(result) && !(result.flags & ts.TypeFlags.Instantiable);
         this.p.unknown(from, { kind: isPlainValue ? "getter" : "anything" }, `${this.p.at(node)} takes a member by a name that the code makes, and the value can have more than its type says: ${text}`, "made", true);
       }
+      // `call<T>(o: T, k: keyof T) { o[k]() }` runs any member of what it gets.
+      const p = whole(node).parent;
+      const runs = calls || (ts.isPropertyAccessExpression(p) && /^(call|apply)$/.test(p.name.text) && this.p.isCalled(p));
+      if (runs && ts.isElementAccessExpression(node) && k.flags & (ts.TypeFlags.Index | ts.TypeFlags.TypeParameter) && this.checker.getTypeAtLocation(node.expression).flags & ts.TypeFlags.Instantiable) {
+        this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} calls a member of what it gets, by a name that it gets: ${text}`, "made");
+      }
     }
     if (keys.every((x) => x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.Never))) {
       if (!any || !calls) return;
@@ -536,7 +542,9 @@ export class Code {
     const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(x));
     if (key && /^(get|getOwnPropertyDescriptor)$/.test(by!)) this.computed(node, key, t, this.checker.getAnyType(), true, from);
     else if (/^(values|entries|getOwnPropertyDescriptors)$/.test(by!) && !hasWhatItSays(x, t)) {
-      this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} takes all that ${short(x)} has`, "made", true);
+      // `Object.values(x).forEach((f) => f())`, and nobody put each of them under a name that the code makes.
+      const runs = by !== "getOwnPropertyDescriptors" && !this.p.isAny(t) && !this.checker.getIndexInfosOfType(t).length && this.checker.getPropertiesOfType(t).some((s) => this.p.callable(this.checker.getTypeOfSymbol(s)));
+      this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} takes all that ${short(x)} has`, "made", !runs);
     } else if (by === "assign" && ts.isCallExpression(node)) for (const a of node.arguments.slice(1)) this.p.takesAll(from, a, node);
   }
 
