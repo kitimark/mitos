@@ -4,6 +4,7 @@ public import Cli.Commands.Options
 public import Cli.Declared
 public import Cli.Reader
 import Cli.Code
+import Cli.LeanText
 
 public section
 
@@ -16,15 +17,15 @@ It needs no facts of a reader. Git finds the files with the word, their text is 
 namespace Cli.Commands
 open Decl
 
-/-- Who says where the declarations of some files are. -/
+/-- Who says where the declarations of some files are. `none` is this program itself. -/
 private structure Shower where
   language : String
   endings : List String
-  reader : Reader
+  reader : Option Reader
 
 private def shower (name language : String) (endings : List String) (tool : String × String) (compiled : Bool) (source : List (String × String))
     (build : String × List String) : Shower :=
-  ⟨language, endings, { name, file := "", rels := [], tool := some tool, compiled, source, build }⟩
+  ⟨language, endings, some { name, file := "", rels := [], tool := some tool, compiled, source, build }⟩
 
 private def showers : List Shower := [
   shower "show-go" "Go" [".go"] ("go", "version") true
@@ -35,7 +36,8 @@ private def showers : List Shower := [
     [("main.ts", include_str ".." / ".." / "readers" / "ts" / "show.ts"), ("start.sh", include_str ".." / ".." / "readers" / "ts" / "show.sh"),
       ("names.ts", include_str ".." / ".." / "readers" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / ".." / "readers" / "ts" / "tsconfig.json"),
       ("package.json", include_str ".." / ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / ".." / "readers" / "ts" / "package-lock.json")]
-    ("npm", ["run", "--silent", "build"])]
+    ("npm", ["run", "--silent", "build"]),
+  ⟨"Lean", [".lean"], none⟩]
 
 private def languages : String := ", ".intercalate (showers.map (·.language))
 
@@ -62,9 +64,19 @@ private structure Shown where
 private def Shower.decls (s : Shower) (root word : String) (files : List String) : IO Shown := do
   if files.isEmpty then return {}
   try
-    let version ← if s.reader.compiled then sh "go" #["version"] root else pure ""
-    let rows ← IO.ofExcept ((lines (← sh (← built s.reader root version []).toString #[root, word] root (input := some ("\n".intercalate files ++ "\n")))).mapM row)
-    return { decls := rows.filterMap (·.getLeft?), unread := (rows.filterMap (·.getRight?)).map (· ++ " cannot be read") }
+    match s.reader with
+    | none =>
+      let mut out : Shown := {}
+      let mut all := #[]
+      for f in files do
+        match ← (IO.FS.readFile s!"{root}/{f}").toBaseIO with
+        | .ok text => all := all ++ (LeanText.decls f text).filter fun d => d.broken.isSome || (plain d.name).endsWith word
+        | .error e => out := { out with unread := out.unread ++ [s!"{f} cannot be read: {e}"] }
+      return { out with decls := all.toList }
+    | some r =>
+      let version ← if r.compiled then sh "go" #["version"] root else pure ""
+      let rows ← IO.ofExcept ((lines (← sh (← built r root version []).toString #[root, word] root (input := some ("\n".intercalate files ++ "\n")))).mapM row)
+      return { decls := rows.filterMap (·.getLeft?), unread := (rows.filterMap (·.getRight?)).map (· ++ " cannot be read") }
   catch e => return { unread := [s!"{many files.length "file"} of {s.language} {if files.length == 1 then "was" else "were"} not read: {((toString e).take 600).copy}"] }
 
 private def declsOf (root : String) (files : List String) (word : String := "") : IO Shown := do
@@ -146,11 +158,11 @@ private def called (root asked : String) : IO (List Decl × List String) := do
   -- A name can have several declarations: one for each system in Go, a type and a value in TypeScript.
   if kinds.length == 1 && found.length ≤ 4 then return (found, notes)
   if !found.isEmpty then throw (.userError ("\n".intercalate (s!"{found.length} declarations are named {asked}. Which one? Give more of its name, or its line." :: list found ++ notes)))
-  -- What has no place of its own here, such as a field in a struct without a name, is in what it belongs to.
+  -- A constructor of Lean or a function behind `where` has no place of its own here. It is in what it belongs to.
   if owner != "" then
     if let [d] := own (meant (readings mods owner) (← declsOf root (← withWord root (asked.contains '*') (wordOf owner)) (if asked.contains '*' then "" else wordOf owner)).decls) then
       let has := (d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).any (hasWord word ·.2)
-      if has then return ([d], s!"nothing is declared as {asked}. This is what it can be a part of:" :: notes)
+      if has || d.file.endsWith ".lean" && word == "mk" then return ([d], s!"nothing is declared as {asked}. This is what it can be a part of:" :: notes)
   let all ← if near.length == files.length then pure all else declsOf root files ends
   let broken := unique (all.decls.filterMap fun d => d.broken.map fun n => s!"? {d.file} has a syntax error in line {n}, or a text that looks like one, so {asked} can be in it")
   let alike := own (all.decls.filter fun d => d.kind != .unnamed && lastPart (plain d.name) == word)
