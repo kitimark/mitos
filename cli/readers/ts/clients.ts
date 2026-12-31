@@ -45,7 +45,7 @@ const others: readonly { from: readonly string[]; names?: RegExp }[] = [
   { from: ["ky", "got", "node-fetch", "cross-fetch", "isomorphic-fetch", "ofetch", "openapi-fetch", "wretch", "needle", "request", "phin", "bent", "jquery", "tus-js-client"] },
 ];
 
-/** What a text has that can send an HTTP request, where nobody reads the code. */
+/** What a text has that can send an HTTP request, where nobody reads the code. `Cli/Reader.lean` asks the same if this reader does not run. */
 export const web = /\bfetch\b|\bfetchEventSource\b|\bEventSource\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\b|superagent|axios|["'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client)["']|["'](node:)?https?["']|(\$|jQuery)\.(ajax|get|post|getJSON)\b/;
 
 /** Members that no code has: the base address and the method that `axios.create` gave a client, and the address and the method of what `fetch` gets, a text or a `Request`. */

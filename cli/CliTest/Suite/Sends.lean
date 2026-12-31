@@ -37,6 +37,11 @@ def sends : Suite where
     p.case "an address that is not known is a place, and only for the methods that it can have" do
       openFor (← p.answer 3 ["ask", "GET /api/users/{}", "--back"]) "api.ts:4 sends an HTTP request whose operation is not known"
       reaches (← p.answer 0 ["ask", "DELETE /api/users", "--back"]) "code:api.drop"
+    p.case "code that is not read can call a function that sends for its callers" do
+      let users := ["ask", "DELETE /api/users", "--back"]
+      discard <| p.answer 0 users
+      p.write "list.vue" "<script>import { get } from './api'; export default { mounted() { get('/items') } }</script>\n"
+      openFor (← p.answer 3 users) "list.vue is not read, and its text can call api.get, which sends an HTTP request"
     p.case "a hole of HTTP opens no answer about gRPC" do
       p.append "mitos.toml" "[[link]]\nrel = \"sends\"\nfrom = \"api.drop\"\nto = \"k.Keys/Get\"\n"
       expectEq "only the one that sends it" ((← texts (← p.answer 0 ["ask", "k.Keys/Get", "--back"]) "open_because")) []
@@ -46,5 +51,14 @@ def sends : Suite where
       p.write "node_modules/axios/package.json" "{\"name\": \"axios\", \"type\": \"module\", \"types\": \"index.d.ts\"}\n"
       p.write "verb.ts" "import axios from \"axios\";\nexport const verb = (m: \"get\" | \"post\") => axios[m](\"/x\");\n"
       openFor (← p.answer 3 ["ask", "verb.verb"]) "axios[m] is a client that is not followed"
+    p.case "code that is only read as text, or not at all" do
+      let users := ["ask", "GET /api/users/{}", "--back"]
+      p.edit "api.ts" "export const own = (name: string) => fetch(name);\n" ""
+      discard <| p.answer 0 users
+      p.write "page.vue" "<script>export default { mounted() { fetch('/api/users/1') } }</script>\n"
+      openFor (← p.answer 3 users) "page.vue is not read, and its text can send an HTTP request"
+      p.remove "page.vue"
+      p.write "bad.ts" "export function broken( { fetch('/api/users/1') }\n"
+      openFor (← p.answer 3 users) "bad.ts does not compile"
 
 end CliTest.Suite

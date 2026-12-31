@@ -145,6 +145,15 @@ def Found.fail (what name : String) (rels : List String) (why : String) : Found 
   let why := s!"the {what} {name} failed: {why}"
   { parts := [{ unit := name, read := rels, holes := rels.map fun rel => { rel, why } }], failed := some why }
 
+/-- The HTTP operations. The name of one starts with its method, or with `*` if a server takes each. -/
+def httpOperations : String × Group :=
+  ("HTTP operations", { under := [["GET ", "HEAD ", "OPTIONS ", "POST ", "PUT ", "PATCH ", "DELETE ", "CONNECT ", "TRACE ", "* "]] })
+
+/-- A reader that fails where the code can send HTTP requests, and nothing else that code of another language can see. An answer about gRPC does not need it. -/
+def Found.failHttp (what name : String) (rels : List String) (why : String) : Found :=
+  let why := s!"the {what} {name} failed: {why}"
+  { parts := [{ unit := name, read := rels, holes := [{ rel := "sends", dst := .group httpOperations.1, why }] }], groups := .ofList [httpOperations], failed := some why }
+
 def Found.links (f : Found) : List Link := f.parts.flatMap (·.links)
 def Found.holes (f : Found) : List Hole := f.parts.flatMap (·.holes)
 

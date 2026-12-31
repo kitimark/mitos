@@ -614,6 +614,15 @@ export function callN() { s.i.n(); }\n")]
       let r ← exec q.dir "env" #[s!"PATH={bin}", q.mitos.toString, "doctor"]; r.code? 0 "doctor"
       r.says ["`node` does not run here", "No other answer depends on it", "All of the Go code could be read"]
       let r ← ask "app.show"; r.code? 1; r.says ["it is not known if anything is named app.show", "this needs `node`"]
+      -- One that sends an HTTP request opens the questions about HTTP, and no other.
+      let row (op : String) := s!"[[link]]\nrel = \"serves\"\nfrom = \"x.F\"\nto = \"{op}\"\n"
+      q.write "mitos.toml" ("use = [\"grpc\"]\n" ++ row "GET /users" ++ row "k.Keys/Get")
+      let r ← ask "GET /users"; r.whole "no client"
+      q.write "static/app.js" "function show() { fetch('/users') }\nshow();\n"
+      let r ← ask "GET /users"; r.opens "a client of HTTP"; r.says ["the reader ts failed: this needs `node`"]
+      let r ← ask "k.Keys/Get"; r.whole "gRPC has nothing to do with it"
+      let r ← ask "x.G"; r.opens "what an HTTP operation leads to"
+      q.write "static/app.js" "function show() {}\nshow();\n"
       q.write "docs/a.html" "<p>GRPC and grpc</p>\n"
       let r ← ask "x.G"; r.code? 0 "a page without a script"
       q.write "docs/a.html" "<p>grpc</p>\n<SCRIPT src=\"a.js\"></SCRIPT>\n"

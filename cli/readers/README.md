@@ -134,7 +134,7 @@ For that each mention of `get` is looked at, not only the calls. One that takes 
 A hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
 
 `useSWR("/users", get)` counts as the call `get("/users")`. A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
-So is a file that does not compile.
+So is a file that is only read as text or does not compile, if it has a word of a client or the name of a function that sends for its callers.
 
 ## Relations
 
