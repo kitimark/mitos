@@ -65,12 +65,25 @@ def field (h : Has) : Nat := h.plain
 def apart (mysizeText : Nat) : Nat := mysizeText
 "
 
+/-- What an attribute of Lean ties to a syntax, and what it makes run for everything. -/
+private def stages : String := "import Lean
+open Lean Elab Term Quotation Meta Sym.Simp
+syntax (name := q) \"q!\" ident : term
+elab_rules : term | `(q! $_) => return mkNatLit 1
+@[quot_precheck q] def checked : Precheck := fun _ => pure ()
+opaque sealed : Nat → Nat
+axiom sealed_eq : sealed 3 = 7
+cbv_simproc cbvSealed (sealed 3) := fun _ => return .step (mkNatLit 7) (mkConst ``sealed_eq)
+"
+
 def leanRan : Suite where
   name := "LeanRan"
   run c := do
     let p ← c.project "ran" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"),
       ("mitos.toml", "use = [\"lean\"]\n"), ("lakefile.toml", "name = \"k\"\ndefaultTargets = [\"K\"]\n[[lean_lib]]\nname = \"K\"\nglobs = [\"K.+\"]\n"),
-      ("K/Syntax.lean", syntaxes), ("K/Use.lean", uses), ("K/Kept.lean", "import K.Syntax\ndef noticed : Nat := 1\nkeep noticed\n"),
+      ("K/Syntax.lean", syntaxes), ("K/Use.lean", uses), ("K/Stages.lean", stages),
+      ("K/Staged.lean", "import K.Stages\nopen Lean\ndef quoted : MacroM Term := ``(q! x)\ntheorem byCbv : sealed 3 = 7 := by cbv\ntheorem bySimp (n : Nat) : n + 0 = n := by simp\n"),
+      ("K/Kept.lean", "import K.Syntax\ndef noticed : Nat := 1\nkeep noticed\n"),
       ("K/Last.lean", "import K.Kept\ndef found : Nat := valueOf \"looked\"\ndef remembers : String := recalled\ndef free : Nat := 1\n" ++
         "structure Two where\n  n : Nat\nderiving Made\nset_option loudly true in\ndef first : Nat := 1\ndef second : Nat := 2\nset_option loudly true\ndef third : Nat := 3\n")]
     discard <| must p.dir "lake" #["build"]
@@ -87,6 +100,10 @@ def leanRan : Suite where
         openFor (← p.answer 3 ["ask", user, "--to", name]) why
         openFor (← p.answer 3 ["ask", name, "--back"]) s!"{user} can"
       discard <| p.answer 0 ["ask", "free"]
+    p.case "what an attribute of Lean ties to a syntax or to a stage" do
+      reaches (← p.answer 0 ["ask", "quoted"]) "declaration:checked"
+      openFor (← p.answer 3 ["ask", "byCbv", "--to", "cbvSealed"]) "cbvSealed is a cbv_simproc"
+      discard <| p.answer 0 ["ask", "bySimp"]
     p.case "an option of the project" do
       reaches (← p.answer 0 ["ask", "first"]) "declaration:loudly"
       discard <| p.answer 0 ["ask", "second"]

@@ -1,0 +1,21 @@
+== A.lean
+import A.B
+theorem start : f 3 = 7 := by
+  sym =>
+    simp var
+== A/B.lean
+import Lean
+open Lean Elab Tactic Grind Meta Sym.Simp
+opaque f : Nat → Nat
+axiom ax : f 3 = 7
+syntax (name := mine) "mine" : sym_simproc
+@[sym_simproc mine] def target : SymSimprocElab := fun _ => return fun e => do
+  if e.isAppOf ``f then return .step (mkNatLit 7) (mkConst ``ax) else return .rfl
+register_sym_simp var where
+  post := mine >> ground
+== case
+form: a step of its own for a variant of simp in `sym`
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file with the variant does not compile. The proof does not name it

@@ -1,0 +1,17 @@
+== A.lean
+import A.B
+point start
+== A/B.lean
+import Lean
+open Lean Elab Command
+syntax (name := mine) "point " ident : command
+@[inductive_elab mine] def target : InductiveElabDescr where
+  mkInductiveView mods stx := do
+    let s ← `(command| inductive $(⟨stx[1]⟩):ident : Type | $(mkIdent `only):ident)
+    elabInductiveCommand.mkInductiveView mods s.raw[1]
+@[command_elab mine] def go : CommandElab := fun stx => elabInductives #[({}, stx)]
+== case
+form: a command of its own that makes an inductive type
+true: yes
+truth: hand
+note: without target the file does not compile

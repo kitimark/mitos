@@ -1,0 +1,21 @@
+== A.lean
+import A.B
+theorem start (P : Nat → Prop) (h : P 7) : P (f 3) := by
+  sym =>
+    dsimp var
+    exact h
+== A/B.lean
+import Lean
+open Lean Elab Tactic Grind Meta Sym.DSimp
+def f (_ : Nat) : Nat := 7
+syntax (name := mine) "mine" : sym_dsimproc
+@[sym_dsimproc mine] def target : SymDSimprocElab := fun _ => return fun e => do
+  if e.isAppOf ``f then return .step (mkNatLit 7) else return .rfl
+register_sym_dsimp var where
+  post := mine
+== case
+form: a step of its own for a variant of dsimp in `sym`
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file with the variant does not compile. The proof does not name it

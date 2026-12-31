@@ -1,0 +1,12 @@
+== A.lean
+import A.B
+def start (target : Nat) : Nat := target + the_name
+def other : Nat := target
+== A/B.lean
+import Lean
+def target : Nat := 7
+open Lean in
+elab "the_name" : term => do return mkNatLit (← getConstInfo ``Nat.add).name.toString.length
+== case
+form: an elaborator that looks up a name of its own, next to a word that is a declaration
+true: no

@@ -32,6 +32,30 @@ unsafe def entriesUnsafe {α β σ : Type} (ext : PersistentEnvExtension α β �
 /-- What a file has registered with `ext`. The type of the entries is the one of the extension. -/
 @[implemented_by entriesUnsafe] opaque entries {α β σ : Type} (ext : PersistentEnvExtension α β σ) (mod : ModuleData) : Array α
 
+unsafe def entriesNamedUnsafe (α : Type) (ext : Name) (mod : ModuleData) : Array α :=
+  match mod.entries.find? (·.1 == ext) with
+  | some (_, xs) => unsafeCast xs
+  | none => #[]
+
+/-- The same for an extension that only has a name here, such as one that an older Lean lacks or that the project itself registers. The caller has to know the
+type of its entries. -/
+@[implemented_by entriesNamedUnsafe] opaque entriesNamed (α : Type) (ext : Name) (mod : ModuleData) : Array α
+
+/-- The attributes of Lean that tie a declaration to a syntax, such as `term_elab` and `doElem_elab`, taken from the Lean that builds the reader. What
+only prints a term is left out: no declaration comes from it. -/
+elab "keyedOfLean" : term => do
+  let names := (← getEnv).constants.fold (init := []) fun out n c =>
+    if c.type.getAppFn.isConstOf ``KeyedDeclsAttribute && c.type.isApp && !(`Lean.PrettyPrinter).isPrefixOf n then n :: out else out
+  return toExpr names
+
+def keyed : List Name := keyedOfLean
+
+#guard [``Elab.Term.termElabAttribute, ``Elab.Tactic.tacticElabAttribute, ``Elab.Command.commandElabAttribute, ``Elab.macroAttribute].all keyed.contains
+
+/-- What a file ties to a syntax, by one of these attributes: the syntax, and the declaration. -/
+def keyedEntries (attributes : List Name) (mod : ModuleData) : Array (Name × Name) :=
+  attributes.toArray.flatMap fun a => (entriesNamed (ScopedEnvExtension.Entry KeyedDeclsAttribute.OLeanEntry) a mod).map fun | .global e | .scoped _ e => (e.key, e.declName)
+
 def scopedEntries {α β σ : Type} (ext : ScopedEnvExtension α β σ) (mod : ModuleData) : Array α :=
   (entries ext.ext mod).map fun | .global e | .scoped _ e => e
 

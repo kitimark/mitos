@@ -32,7 +32,8 @@ def main (args : List String) : IO Unit := do
   let settings := Task.spawn fun _ => p.settings
   let ran := Task.spawn fun _ => let parsers := p.parsers; let runners := p.runners parsers; (parsers, runners, p.running runners)
   let files := (p.ordered.map fun (r, i) => Task.spawn fun _ => let u := p.file r i; (u, p.usages u)).map (·.get)
-  let silents := Task.spawn fun _ => p.silents files
+  let inLakefile ← IO.Process.output { cmd := "git", args := #["grep", "--untracked", "-qF", useBackward, "--", "*lakefile.toml", "*lakefile.lean"], cwd := some root }
+  let silents := Task.spawn fun _ => p.silents files (inLakefile.exitCode == 0)
   let runs ← apart (p.sayRuns root (files.map (·.1)))
   -- The known words of each file that is not built.
   let written := p.texts.map fun _ code => (Std.HashSet.ofList (wordsIn code)).toList.filter p.byLast.contains
@@ -57,6 +58,7 @@ def main (args : List String) : IO Unit := do
   let (parsers, runners, running) := ran.get
   let signs := byStart (parsers.toList.flatMap (·.2) ++ tokensOfLeanText.splitOn "\n").eraseDups
   let (unfolds, settings, silents) := (unfolds.get, settings.get, silents.get)
+  let given := p.given parsers signs (files.map (·.1))
   let said ← files.mapM fun (u, w) => apart do
     let r := u.r
     p.sayNames u registered acts.noted
@@ -73,6 +75,7 @@ def main (args : List String) : IO Unit := do
     p.saySettings settings u w
     p.sayRan acts runners running u
     let seen ← p.sayLinks u w
+    p.sayGiven given u
     p.sayWritten parsers runners running signs u seen
     p.sayCopies u w seen
   for t in said do tell t

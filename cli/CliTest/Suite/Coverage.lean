@@ -2,6 +2,7 @@ module
 
 public import CliTest.Kit
 public import Coverage.Project
+public import Coverage.Forms
 
 public section
 
@@ -41,6 +42,15 @@ def coverage : Suite where
     group "each case has its stored result" do
       let no := wrong stored (← folder.run mitos (← folder.names []))
       expect "the same" no.isEmpty ("\n".intercalate (no ++ [hint]))
+    group "each attribute that Lean registers has a row in forms/lean.tsv" do
+      -- A new Lean that brings one more fails here, until somebody has looked at it. The version of the other compilers is the one of the machine.
+      expectEq "missing or wrong" (← folder.checkForms ["lean"]) []
+      -- So this fails with a list that lacks one.
+      IO.FS.withTempDir fun tmp => do
+        discard <| Cli.sh "cp" #["-r", (repo / "eval" / "coverage" / "forms").toString, (repo / "eval" / "coverage" / "cases").toString, tmp.toString]
+        let rows := ((← IO.FS.readFile (tmp / "forms" / "lean.tsv")).splitOn "\n").filter (!·.startsWith "attribute simp\t")
+        IO.FS.writeFile (tmp / "forms" / "lean.tsv") ("\n".intercalate rows)
+        expect "one that nobody has looked at" ((← Folder.checkForms ⟨tmp⟩ ["lean"]).any (has · "attribute simp"))
     group "each cause is one of causes.tsv" do
       let causes := (← folder.causes).map (·.id)
       let named := (← (← folder.names []).filterMapM fun n => return ((← folder.load n).toOption >>= (·.cause)).map (n, ·))

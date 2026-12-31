@@ -114,7 +114,7 @@ attribute implemented_by	lean/implemented-by
 attribute implicit_reducible	none: it changes how Lean treats the name itself, and leads to no other
 attribute incremental	none: it changes how Lean treats the name itself, and leads to no other
 attribute induction_eliminator	lean/eliminator
-attribute inductive_elab	-
+attribute inductive_elab	lean/inductive-elab
 attribute inherit_doc	lean/inherit-doc
 attribute init	lean/initialize-before-main
 attribute inline	none: how the compiler writes the code, and the same functions run
@@ -178,14 +178,14 @@ attribute spec_invariant_type	-
 attribute specialize	none: how the compiler writes the code, and the same functions run
 attribute stx_parser	lean/parser-categories
 attribute suggest_for	lean/suggest-for
-attribute sym_discharger	-
+attribute sym_discharger	lean/sym-discharger
 attribute sym_discharger_parser	lean/parser-categories
 attribute sym_dsimp_field_parser	lean/parser-categories
-attribute sym_dsimproc	-
+attribute sym_dsimproc	lean/sym-dsimproc
 attribute sym_dsimproc_parser	lean/parser-categories
 attribute sym_simp	lean/sym-simp
 attribute sym_simp_field_parser	lean/parser-categories
-attribute sym_simproc	-
+attribute sym_simproc	lean/sym-simproc
 attribute sym_simproc_parser	lean/parser-categories
 attribute symm	lean/symm-attribute
 attribute tactic	lean/option
@@ -197,7 +197,7 @@ attribute tagged_return	none: how the compiler writes the code, and the same fun
 attribute term_elab	lean/elab-function
 attribute term_parser	lean/parser-function
 attribute try_suggestion	lean/try-suggestion
-attribute try_tactic	-
+attribute try_tactic	lean/try-tactic
 attribute unbox	none: how the compiler writes the code, and the same functions run
 attribute unification_hint	lean/unif-hint-used
 attribute univ_out_params	none: it changes how Lean treats the name itself, and leads to no other

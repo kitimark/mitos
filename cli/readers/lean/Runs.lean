@@ -13,6 +13,13 @@ open Lean Registered
 /-- Types that hold a value which code can change. -/
 def cells : List Name := [``ST.Ref, ``IO.Ref, `IO.Mutex, `Std.Mutex, `Std.BaseMutex, `IO.Promise, `IO.CancelToken]
 
+/-- The references of Lean itself, taken from the Lean that builds the reader. A `builtin_` attribute puts a function of the project into one of them. -/
+elab "cellsOfLean" : term => do
+  let names := (← getEnv).constants.fold (init := []) fun out n c => if c.type.isAppOf ``IO.Ref || c.type.isAppOf ``ST.Ref then n :: out else out
+  return toExpr names
+
+def cellsOfLeanList : List Name := cellsOfLean
+
 /-- Data of Lean with no code in it, if its arguments have none. -/
 def isData (n : Name) : Bool := [``Nat, ``Int, ``Fin, ``Bool, ``Char, ``String, ``Unit, ``PUnit, ``Float, ``UInt8, ``UInt16, ``UInt32, ``UInt64, ``USize, ``Name, ``Level, ``Expr,
   ``Syntax, ``List, ``Array, ``ByteArray, ``Option, ``Prod, ``Sum, ``Except, ``NameSet, ``NameMap, ``Json, ``Std.HashSet, ``Std.HashMap, ``Std.TreeMap, ``BEq, ``Hashable,
@@ -114,6 +121,8 @@ def Project.sayRuns (p : Project) (root : String) (files : Array File) : IO Unit
   let refs := Std.HashSet.ofList ((all (·.made)).map (·.1) |>.filter fun r => (infos[r]?).any fun c =>
     let (parts, code) := partsOfType (infos[·]?) c.type
     cells.any parts.contains && (code || parts.any fun n => !isData n && !infos.contains n))
+  let inits := Std.HashSet.ofList (all (·.first))
+  let refs := refs.insertMany cellsOfLeanList
   let mut uses := #[]
   for u in files do
     for c in u.r.mod.constants do
@@ -126,7 +135,17 @@ def Project.sayRuns (p : Project) (root : String) (files : Array File) : IO Unit
             | some a, some b => a.range.pos.lt b.range.pos
             | _, _ => true
           if (p.homes.getD t #[]).any u.below.contains && below then link u c.name t
-  for (r, user) in filled uses.toList do near r (link · r user)
+  let ofLean := Std.HashSet.ofList cellsOfLeanList
+  for (r, user) in filled uses.toList do
+    if !ofLean.contains r then near r (link · r user)
+    -- A reference of Lean has no name here, so who reads it leads to who fills it. Only `initialize` counts: any function of Lean could.
+    else if inits.contains user then for (reader, q, _) in uses do if q == r && reader != user then near reader (link · reader user)
+  -- A `builtin_` attribute gives a function of the project to one of Lean, and that puts it into a reference.
+  let given := (all (·.first)).filter fun f => (toString f |>.splitOn "_regBuiltin").length > 1
+  unless given.isEmpty do
+    say [("group", "given to Lean"), ("names", .arr (given.map fun f => (Json.str ((homeOf f).elim (toString f) (p.shown · (p.known.owner f))))).toArray)]
+    for reader in Std.HashSet.ofList ((uses.toList.filter fun (_, r, _) => ofLean.contains r).map fun (n, _, _) => p.known.owner n) do
+      near reader fun u => say [("rel", "runs"), ("from", p.shown u reader), ("among", "given to Lean"), ("hole", s!"{p.shown u reader} uses a reference of Lean, and an attribute can have put a function of the project there")]
   -- A program runs what `initialize` has in each file that it imports, and then `main`.
   for u in files do
     if u.r.mod.constNames.contains `main then

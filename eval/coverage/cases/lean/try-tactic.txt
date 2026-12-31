@@ -1,0 +1,23 @@
+== A.lean
+import A.B
+/-- exact hidden! -/
+#guard_msgs (substring := true) in
+example : Q 2 := by try?
+== A/B.lean
+import Lean
+import Lean.Elab.Tactic.Try
+open Lean Meta Elab Tactic
+opaque Q : Nat → Prop
+private axiom hidden : Q 2
+macro "hidden!" : term => ``(hidden)
+syntax (name := mine) "mine!" : tactic
+macro_rules | `(tactic| mine!) => `(tactic| exact hidden!)
+@[try_tactic mine] def target : Try.TryTactic := fun _ => do evalTactic (← `(tactic| exact hidden!)); `(tactic| exact hidden!)
+@[try_suggestion] def add (_ : MVarId) (_ : Try.Info) : MetaM (Array (TSyntax `tactic)) := return #[← `(tactic| mine!)]
+== case
+form: how try? runs a tactic of its own
+true: yes
+truth: hand
+cause: lean-elaborator
+start: A.lean
+note: without target try? shows the tactic and not what it stands for, and #guard_msgs fails

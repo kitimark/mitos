@@ -1,0 +1,17 @@
+== A.lean
+import A.B
+def start : Nat := first_of
+== A/B.lean
+import Lean
+def target : Nat := 7
+open Lean in
+elab "first_of" : term => do
+  let env ← getEnv
+  let all := env.constants.fold (fun s n _ => if n.toString.startsWith "targ" then n :: s else s) []
+  return (← getConstInfo all.head!).value!
+== case
+form: an elaborator that looks through all declarations
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file does not compile. The compiled start is the number 7
