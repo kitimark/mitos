@@ -2,6 +2,7 @@ module
 
 public import Cli.Config
 public import Cli.Facts
+public import Cli.Languages
 public import Cli.Passed
 public import Cli.Reader
 
@@ -30,31 +31,10 @@ def place (root path text : String) (force : Bool) : IO Bool := do
   IO.println s!"  written  {path}"
   return true
 
-/-- Whether the repository has a file that turns this reader on. -/
-def reads (onDisk : List String) (reader : String) : Bool :=
-  readers.any fun r => r.name == reader && onDisk.any (named r)
-
-/-- Whether the repository has Lean code that some command would need `lean` for. -/
-def hasLean (onDisk : List String) : Bool :=
-  onDisk.any fun f => ["lean-toolchain", "lakefile.toml", "lakefile.lean"].contains (f.splitOn "/").getLast!
-
-/-- Whether a `go.mod` asks for gRPC itself, and not only through something else. -/
-def needsGrpc (goMod : String) : Bool :=
-  (goMod.splitOn "\n").any fun l =>
-    let ws := (l.replace "\t" " ").splitOn " " |>.filter (· != "")
-    (if ws.head? == some "require" then ws.drop 1 else ws).head? == some "google.golang.org/grpc" && !ws.contains "indirect"
-
-/-- The wirings for the languages and protocols that are there. -/
-def usesFor (root : String) (onDisk : List String) : IO (List String) := do
-  let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").mapM fun f => IO.FS.readFile s!"{root}/{f}"
-  -- `grpc` also follows Go code without gRPC. In a Lean project a small Go program is no reason for each question to need Go.
-  let grpc := reads onDisk "go" && (!hasLean onDisk || mods.any needsGrpc) || reads onDisk "ts" && !hasLean onDisk
-  return (if reads onDisk "lean" then ["lean"] else []) ++ if grpc then ["grpc"] else []
-
 /-- The first `mitos.toml`. A list of checks is drafted only where Lake says what each of them builds. -/
 def draft (f : Facts) (uses : List String) (go : Bool) : String :=
   let ask := if uses.isEmpty then "# Mitos reads Go, Lean, TypeScript and JavaScript, and none of them is here. `mitos ask` needs a [[wire]] and an extension of your own.\n" else
-    "# What `mitos ask` follows, so that no question needs `--use`:\n" ++
+    "# What `mitos ask` follows:\n" ++
     (if uses.contains "lean" then "# lean     which Lean declaration uses which. Build the project first\n" else "") ++
     (if uses.contains "grpc" then "# grpc     which function of Go, TypeScript or JavaScript uses which, and gRPC from a call to the code that serves it\n" else "") ++
     s!"use = [{", ".intercalate (uses.map fun u => s!"\"{u}\"")}]\n"
@@ -99,9 +79,9 @@ structure Tool where
   /-- What `sh` does not say by itself. -/
   install : String := ""
 
-def leanTool : Tool := ⟨"lean", "--version", "`mitos checks` and `mitos ask --use lean`", ""⟩
-def goTool : Tool := ⟨"go", "version", "`mitos ask --use grpc`", "Install Go (https://go.dev/dl), or add it to PATH."⟩
-def nodeTool : Tool := ⟨"node", "--version", "`mitos ask --use grpc` about TypeScript and JavaScript", "Install Node.js 20 or newer (https://nodejs.org), or add it to PATH."⟩
+def leanTool : Tool := ⟨"lean", "--version", "`mitos checks` and `mitos ask` about Lean", ""⟩
+def goTool : Tool := ⟨"go", "version", "`mitos ask` about Go", "Install Go (https://go.dev/dl), or add it to PATH."⟩
+def nodeTool : Tool := ⟨"node", "--version", "`mitos ask` about TypeScript and JavaScript", "Install Node.js 20 or newer (https://nodejs.org), or add it to PATH."⟩
 
 /-- Print the version, or what stays without an answer. -/
 def Tool.found (t : Tool) (root : String) : IO Bool := do

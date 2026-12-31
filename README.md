@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/kitimark/mitos/main/cli/get.sh | ba
 cd <your project>
 mitos setup                                              # drafts mitos.toml, and installs small skills for agents
 mitos checks                                             # what the changes since the main branch can break
-mitos ask server/application.Server.Get --use grpc       # what a function reaches, through each service
+mitos ask server/application.Server.Get                  # what a function reaches, through each service
 ```
 
 [The guide](cli/README.md) has all commands, what is proved, and what `mitos` does not see. This is an experiment: names and

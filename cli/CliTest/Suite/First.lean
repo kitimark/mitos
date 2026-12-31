@@ -30,10 +30,10 @@ private def doctor (c : Context) (p : Project) : CheckM Unit := do
     r.says ["could not be read", "status/internal/handler does not compile"]; r.silent "All of the Go code"
   p.case "doctor names a tool that is missing, and what it stops" do
     let r ← Project.only p c ["git"] ["doctor"]; r.code? 1 "no Go"
-    r.says ["`go` does not run here, so `mitos ask --use grpc` cannot answer", "https://go.dev/dl"]; r.silent "`lean`"
+    r.says ["`go` does not run here, so `mitos ask` about Go cannot answer", "https://go.dev/dl"]; r.silent "`lean`"
     p.write "lean-toolchain" "x\n"; p.write "lakefile.toml" "name = \"a\"\n"
     let r ← Project.only p c ["git"] ["doctor"]; r.code? 1 "no Lean in a project with both"
-    r.says ["`lean` does not run here, so `mitos checks` and `mitos ask --use lean` cannot answer", "Install Lean"]
+    r.says ["`lean` does not run here, so `mitos checks` and `mitos ask` about Lean cannot answer", "Install Lean"]
     -- Nothing says that somebody asks about the Go code.
     r.silent "`go`"
     p.write "mitos.toml" "use = [\"grpc\"]\n"
@@ -91,6 +91,46 @@ private def setup (c : Context) (p : Project) : CheckM Unit := do
     expectEq "neither" (← using_ [("a.txt", "")]) "none"
     expect "and says so" (has (← p.read "mitos.toml") "Mitos reads Go, Lean, TypeScript and JavaScript, and none of them is here")
 
+/-- A question before anybody wrote a `mitos.toml`. -/
+private def unsaid (c : Context) : CheckM Unit := do
+  let go := [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("main.go", "package main\n\nfunc main() { save() }\n\nfunc save() {}\n")]
+  let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"),
+    ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"A\"]\n[[lean_lib]]\nname = \"A\"\n"), ("A.lean", "def two : Nat := 2\n")]
+  let below (d : String) (fs : List (String × String)) := fs.map fun (f, t) => (s!"{d}/{f}", t)
+  let line := "no mitos.toml says what to read"
+  let p ← c.project "both" (go ++ below "proofs" lean ++ [("docs/find.js", "function find(x) { return hit(x); }\nfunction hit(x) { return x; }\n")])
+  let q (tools args : List String) := Project.only p c tools args
+  p.case "each language that is here, also if the tool of another one is missing" do
+    let r ← q ["git", "go"] ["uses", "save"]; r.code? 0
+    r.says ["1 user", "missing: none", "app.main  main.go:3", s!"{line}, so this took Go, TypeScript or JavaScript, Lean (`use = [\"grpc\", \"lean\"]`).\n"]
+    r.silent "not read"
+    -- The line is on stderr, so the answer is the same as with `--use`, also for a program.
+    for more in [[], ["--json"]] do
+      let s ← q ["git", "go"] (["uses", "save", "--use", "go", "--use", "lean"] ++ more)
+      s.silent line; expectEq s!"the same answer {more}" ((← q ["git", "go"] (["uses", "save"] ++ more)).out) s.out
+    let r ← q ["git", "go"] ["uses", "hit"]; r.code? 1 "no Node"; r.says ["it is not known if anything is named hit", "this needs `node`"]
+    let r ← q ["git", "go"] ["uses", "two"]; r.code? 1 "no Lean"; r.says ["it is not known if anything is named two", "this needs `lean`"]
+  p.case "what is written wins" do
+    p.write "mitos.toml" "skip = []\n"; (← q ["git", "go"] ["uses", "save"]).says [line, "missing: none"]
+    p.write "mitos.toml" "use = [\"lean\"]\n"
+    let r ← q ["git", "go"] ["uses", "save"]; r.code? 1; r.silent line
+    -- A link of the project's own needs a wire, and the languages that are here bring it.
+    p.write "mitos.toml" "[[link]]\nrel = \"uses\"\nfrom = \"app.save\"\nto = \"app.main\"\n"
+    let r ← q ["git", "go"] ["uses", "main"]; r.code? 0; r.says [line, "app.save"]
+    p.append "mitos.toml" "[[rule]]\nsays = \"s\"\nfrom = \"app.main\"\nmust = [\"app.save\"]\n"
+    let r ← q ["git", "go"] ["rules"]; r.code? 0 "rules"; r.says [line, "[holds] s"]
+  let p ← c.project "small" (lean ++ (List.range 20).map (fun i => (s!"B{i}.lean", "\n")) ++ below "tool" go)
+  p.case "a small helper program waits until somebody asks for it" do
+    discard <| must p.dir "lake" #["build"]
+    let r ← p.run ["uses", "two"]; r.code? 0 "the large one"; r.says ["who uses it: nobody", "so this took Lean (`use = [\"lean\"]`). Here too and not read: Go (--use grpc)."]
+    let q := Project.only p c ["git", "go"]
+    let r ← q ["uses", "nothing.at.all"]; r.code? 1; r.says ["so this took Go, Lean"]
+    let r ← q ["uses", "save"]; r.code? 0; r.says ["missing: none", "tool.main"]; r.silent "not read"
+    let r ← q ["ask", "tool.main", "--to", "tool.s*"]; r.code? 0; r.says ["? yes"]
+  let p ← c.project "none" [("a.py", "x = 1\n")]
+  p.case "nothing that can be read" do
+    let r ← p.run ["uses", "x"]; r.code? 1; r.says ["there is nothing here that mitos reads"]; r.silent line
+
 /-- What a person or an agent types first. It needs no project. -/
 private def help (c : Context) : CheckM Unit := do
   let run (args : List String) := do
@@ -117,6 +157,7 @@ def first : Suite where
     let p ← c.shop
     doctor c p
     setup c p
+    unsaid c
     help c
 
 end CliTest.Suite

@@ -27,4 +27,4 @@ More:
 - For "does A reach B", ask with `--to`, and read no wide answer.
 - `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
 - For what `Further away` or `more` counts, ask about that step, or add `--all`.
-- `mitos rules` says whether the project's own rules hold. Without a `use` line in `mitos.toml`, add `--use go`, `typescript` or `lean`.
+- `mitos rules` says whether the project's own rules hold. `Here too and not read` names the option that reads it.

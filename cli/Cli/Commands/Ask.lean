@@ -1,6 +1,7 @@
 module
 
 public import Cli.Commands.Options
+public import Cli.Languages
 public import Cli.Lead
 public import Cli.Spelled
 public import Cli.Ask
@@ -17,7 +18,7 @@ namespace Cli.Commands
 
 /-- Languages that are here and that no wiring of `mitos.toml` follows. A name of one of them is not found, whatever it is. -/
 def notRead (w : Wired) : List String :=
-  [("go", "Go", "grpc"), ("ts", "TypeScript or JavaScript", "grpc"), ("lean", "Lean", "lean")].filterMap fun (reader, language, use) =>
+  spoken.filterMap fun (reader, language, use) =>
     if w.config.readers.contains reader || !(readers.filter (·.name == reader)).any (fun r => w.files.any (named r)) then none
     else some s!"{language} is here, and mitos.toml does not follow it. Add --use {use}, or `use = [\"{use}\"]` to mitos.toml"
 
@@ -126,9 +127,16 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
   if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
   let folder ← o.within.mapM (fromRoot root)
-  let w ← wired root o.use (direct := o.direct && o.back)
+  let took ← tookAt root o.use
+  let w ← wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back)
+  -- A name that is not there can be one of a language that was not read. One with a `*` stands for names of each.
+  let more := took.any fun t => !t.rest.isEmpty && (o.names ++ o.to.toList).any fun n => n.contains '*' || (w.look n).isEmpty
+  let took := if more then took.map (·.all) else took
+  let use := took.elim o.use (·.uses)
+  let w ← if more then wired root use (direct := o.direct && o.back) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
-  let w ← if o.direct && !o.back && o.names.any (w.look · |>.isEmpty) then wired root o.use (direct := true) else pure w
+  let w ← if o.direct && !o.back && o.names.any (w.look · |>.isEmpty) then wired root use (direct := true) else pure w
+  if let some t := took then unless t.uses.isEmpty do IO.eprintln s!"mitos: {t.line w.files}"
   let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
   unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
   let asking : Asking := { o, w, root, scope, homes := ← w.homes root }
