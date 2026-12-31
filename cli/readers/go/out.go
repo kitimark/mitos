@@ -43,6 +43,9 @@ type line struct {
 	// A sentence, and the reasons of holes that it is for.
 	Unless string   `json:"unless,omitempty"`
 	Holes  []string `json:"holes,omitempty"`
+	Direct bool     `json:"direct,omitempty"`
+	// Who resolved all that is here, if an answer can say no more than that.
+	Resolves string `json:"resolves,omitempty"`
 }
 
 // storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.

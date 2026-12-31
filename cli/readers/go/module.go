@@ -51,6 +51,7 @@ type reader struct {
 	instances    map[string]*types.Func // see instanceName
 	// see tests.go
 	withTests bool
+	testless  string               // why the tests are left out
 	unnamed   set                  // the names of functions without a name
 	inTests   map[*types.Info]bool // what is known of the code of a version that only a test has
 }
@@ -159,5 +160,6 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 	r.functions()
 	r.beforeMain()
 	r.brokenHoles()
+	r.unsure()
 	return nil
 }
