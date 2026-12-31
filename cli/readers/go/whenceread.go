@@ -230,6 +230,27 @@ func (w *whence) keeps(f *types.Func) bool {
 	return false
 }
 
+// passes notes that a call of a router runs a function with a part of that router, as in `r.Route("/users", func(r chi.Router) { … })`.
+func (w *whence) passes(info *types.Info, c *ast.CallExpr, f ast.Expr) {
+	e := ast.Unparen(f)
+	of := any(nil)
+	if l, ok := e.(*ast.FuncLit); ok {
+		of = l
+	} else if g := function(info, e); g != nil {
+		of = g.Origin()
+	} else {
+		w.bound = map[*types.Var]origin{}
+		if o := w.quiet(origin{info: info, expr: e}); o.expr != nil {
+			if l, ok := o.expr.(*ast.FuncLit); ok {
+				of = l
+			}
+		}
+	}
+	if of != nil {
+		w.callers[of] = append(w.callers[of], caller{origin: origin{info: info, expr: c}, passed: e})
+	}
+}
+
 func (w *whence) declares(info *types.Info, f any, sig *types.Signature) {
 	w.infos[f] = info
 	for p := range sig.Params().Variables() {

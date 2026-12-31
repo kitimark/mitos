@@ -54,6 +54,8 @@ type placed struct {
 	// These are of a part of it: what its paths start with, and the only methods.
 	prefix   string
 	methods  []string
+	has      bool // a route of gorilla has a path. Without one it takes each path
+	held     bool // other statements change this route, so more of it is not known
 	below    bool
 	nothing  bool // it is nil
 	uncalled bool // nobody calls the function that gets it
@@ -155,6 +157,7 @@ type route struct {
 	at           token.Pos
 	ways         map[string]bool // the conditions that it needs
 	quiet        bool            // it says nothing if the place of its router is not known
+	why          string          // if the path is not known
 }
 
 // location is a place of a router: what stands before its paths, what is taken away from the path of a request, and what the routers around it let through. The first two differ
@@ -174,6 +177,13 @@ type top struct {
 	loc location
 }
 
+// inFront is what a router runs around each handler.
+type inFront struct {
+	id    ident
+	by    []server
+	first bool // before it looks for a route
+}
+
 type routing struct {
 	*values
 	w      *whence
@@ -181,12 +191,18 @@ type routing struct {
 	tops   []top // the routers that a server has
 	asked  []top // those that get a request which the program made itself. This counts only for a router that is nowhere else
 	places map[string][]location
+	runs   []inFront
+	over   map[*ast.CallExpr]*ast.CallExpr // the call of a method on what this one gives
+	fit    map[*types.Interface]*router
 	owns   map[*types.Func]bool // see hasRouter
 	looked map[[2]any]pathUse
-	old    bool     // before Go 1.22 a pattern had no method and no parameter. What it is there is not known.
-	wraps  []string // the reasons of holes for `aroundRoutes`
-	itself bool     // the program asks a handler itself
-	nobody bool     // a server has no handler, so it takes the default router
+	old    bool                   // before Go 1.22 a pattern had no method and no parameter. What it is there is not known.
+	wraps  []string               // the reasons of holes for `aroundRoutes`
+	uses   map[*types.Var]int     // how many statements change the route of gorilla in this variable
+	given  []found                // calls of a library that get a router
+	drops  map[*ast.CallExpr]bool // calls whose value nobody takes
+	itself bool                   // the program asks a handler itself
+	nobody bool                   // a server has no handler, so it takes the default router
 }
 
 // found is a call of a method of a router.
@@ -200,7 +216,7 @@ type found struct {
 
 // serveRoutes finds each route, and prints what serves it.
 func (v *values) serveRoutes() {
-	g := &routing{values: v, places: map[string][]location{}, looked: map[[2]any]pathUse{}, owns: map[*types.Func]bool{}}
+	g := &routing{values: v, places: map[string][]location{}, looked: map[[2]any]pathUse{}, over: map[*ast.CallExpr]*ast.CallExpr{}, fit: map[*types.Interface]*router{}, owns: map[*types.Func]bool{}, drops: map[*ast.CallExpr]bool{}, uses: map[*types.Var]int{}}
 	all, tops := g.scan()
 	if len(tops) == 0 && !g.itself && !slices.ContainsFunc(all, func(f found) bool { return f.row.kind == aRoute || f.row.kind == aMount }) {
 		return
@@ -213,7 +229,15 @@ func (v *values) serveRoutes() {
 	}
 	g.w = newWhence(v)
 	for _, f := range all {
+		if n := f.row.router; n > 0 && n <= len(f.call.Args) {
+			g.w.passes(f.info, f.call, f.call.Args[n-1])
+		}
+	}
+	for _, f := range all {
 		g.register(f)
+	}
+	for _, f := range g.given {
+		g.away(f)
 	}
 	for _, t := range tops {
 		g.serveAll(t, true)
@@ -230,10 +254,40 @@ func (v *values) serveRoutes() {
 	for _, r := range g.routes {
 		g.print(r)
 	}
+	for _, m := range g.runs {
+		if !m.first {
+			continue
+		}
+		for _, l := range g.locations(m.id, nil) {
+			if s := (taken{method: l.method, path: "/"}).under(l.prefix); !strings.Contains(s.path, unknown) {
+				g.decides(m.by, s)
+			} else {
+				for _, f := range m.by {
+					if g.usesPath(f.of, nil).decides {
+						g.keep(f)
+						g.lose(token.NoPos, "a function that looks at the path by itself runs in a router whose place is computed", s, f)
+					}
+				}
+			}
+		}
+	}
 	if len(g.wraps) > 0 {
 		slices.Sort(g.wraps)
 		v.r.lines = append(v.r.lines, line{Unless: aroundRoutes, Holes: slices.Compact(g.wraps)})
 	}
+}
+
+// away is a hole for a router that a library gets, because that can register more: `prom.Use(engine)`.
+func (g *routing) away(f found) {
+	of, once := function(f.info, f.call.Fun), set{}
+	g.w.each(func() {
+		in := g.which(origin{info: f.info, expr: f.call.Args[f.row.handler]})
+		if g.w.question != nil || in.nothing || !g.w.happens(f.call) || once[in.id.String()] {
+			return
+		}
+		once[in.id.String()] = true
+		g.routes = append(g.routes, route{router: in.router, in: in.id, method: "*", path: unknown, to: answers{by: []server{{name: g.r.name(of), of: of}}}, at: f.call.Lparen, why: "gives the router to a library, which can register more"})
+	})
 }
 
 // imports gives the place where a package imports another one.
@@ -266,12 +320,12 @@ func (g *routing) register(f found) {
 	}
 	once, some := set{}, false
 	whole := g.w.each(func() {
-		n := len(g.routes)
+		n := len(g.routes) + len(g.runs)
 		done := g.found(f, once)
 		if g.w.question != nil { // it is read again with an answer
 			return
 		}
-		some = some || done || n != len(g.routes)
+		some = some || done || n != len(g.routes)+len(g.runs)
 	})
 	switch {
 	case !whole:
@@ -352,13 +406,35 @@ func (g *routing) scan() (all []found, tops []origin) {
 		}
 		ast.Inspect(node, func(x ast.Node) bool {
 			switch x := x.(type) {
+			case *ast.ExprStmt:
+				if c, ok := x.X.(*ast.CallExpr); ok {
+					g.drops[c] = true
+				}
 			case *ast.CallExpr:
 				f := function(info, x.Fun)
 				if f == nil {
 					return true
 				}
 				g.itself = g.itself || f.Name() == "ServeHTTP"
-				if r, row, ok := registers(f); ok {
+				if s, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok {
+					if c, ok := ast.Unparen(s.X).(*ast.CallExpr); ok {
+						g.over[c] = x
+					}
+				}
+				if s, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && slices.Contains([]string{"Path", "PathPrefix", "Methods", "Handler", "HandlerFunc"}, f.Name()) {
+					if v, ok := object(info, s.X).(*types.Var); ok {
+						g.uses[v.Origin()]++
+					}
+				}
+				if g.outer(f) && f.Pkg() != nil && !routerPackage(f.Pkg()) && f.Pkg().Path() != "net/http" {
+					ps := f.Signature().Params()
+					for i, a := range x.Args {
+						if ps.Len() > 0 && routerOf(ps.At(min(i, ps.Len()-1)).Type()) != nil && routerOf(typeIn(info, a)) != nil {
+							g.given = append(g.given, found{info: info, call: x, router: routerOf(typeIn(info, a)), row: row{handler: i}})
+						}
+					}
+				}
+				if r, row, ok := g.registers(f); ok {
 					all = append(all, found{info, x, r, row, false})
 				} else if g.outer(f) && sinks.MatchString(f.Name()) && f.Name() != "ServeHTTP" { // `http.ListenAndServe(":80", h)`, `engine.Run()`
 					if s, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && f.Signature().Recv() != nil && routerOf(receiverType(f)) != nil {
@@ -413,6 +489,33 @@ func (g *routing) scan() (all []found, tops []origin) {
 	}
 	g.nobody = g.nobody || bare && !set
 	return all, tops
+}
+
+// registers is for a method of an interface of the repository too, if a router fits it.
+func (g *routing) registers(f *types.Func) (*router, row, bool) {
+	it, ok := receiverType(f).Underlying().(*types.Interface)
+	if !ok || g.outer(f) {
+		return registers(f)
+	}
+	if _, ok := g.fit[it]; !ok {
+		g.fit[it] = nil
+		for _, p := range g.r.all {
+			for _, r := range routers {
+				if r.isAt(p.PkgPath) {
+					for _, n := range r.names {
+						if t, ok := p.Types.Scope().Lookup(n).(*types.TypeName); ok && types.Implements(types.NewPointer(t.Type()), it) {
+							g.fit[it] = r
+						}
+					}
+				}
+			}
+		}
+	}
+	if r := g.fit[it]; r != nil {
+		x, ok := r.rows[f.Name()]
+		return r, x, ok
+	}
+	return nil, row{}, false
 }
 
 // pair says that one call gives both the path and the handler, as in `mux.Handle(shopconnect.NewOrdersHandler(orders))`.
@@ -477,6 +580,12 @@ func (g *routing) found(f found, once set) bool {
 	if w.question != nil {
 		return false
 	}
+	if f.row.kind != aRoute && f.row.kind != aMount {
+		if f.row.handler > 0 {
+			g.runs = append(g.runs, inFront{in.id, slices.Concat(to.around, to.by), f.row.first})
+		}
+		return true
+	}
 	path, verbs := "", []string{f.row.verb}
 	if pair(f) {
 		path = w.text(origin{info: f.info, expr: args[0], part: 1})
@@ -486,6 +595,29 @@ func (g *routing) found(f found, once set) bool {
 		path = w.text(arg(f.row.path))
 	}
 	below := f.row.below || in.below && f.row.path == 0
+	if f.row.path == 0 && f.router.rows["Path"].kind == aPart && !in.has { // `r.Methods("OPTIONS").HandlerFunc(h)`
+		if below = true; in.held {
+			path = unknown
+		}
+	}
+	why := ""
+	if f.row.other {
+		path, why = unknown, "answers each path that has no route for the method"
+	}
+	if f.row.method > 0 {
+		verbs = g.words(origin{info: f.info}, args[f.row.method-1:f.row.method])
+	}
+	last := f.call
+	for c := g.over[f.call]; c != nil; c = g.over[c] { // `r.HandleFunc("/a", a).Methods("GET")`
+		if last = c; f.row.verb == "*" {
+			if _, x, ok := registers(function(f.info, c.Fun)); ok && x.kind == allows {
+				verbs = g.words(origin{info: f.info}, c.Args)
+			}
+		}
+	}
+	if f.router.rows["Methods"].kind == allows && !g.drops[last] && verbs[0] == "*" { // `route := r.HandleFunc("/a", a)`, and then `route.Methods("GET")`
+		verbs = []string{unknown}
+	}
 	if w.question != nil {
 		return false
 	}
@@ -511,7 +643,7 @@ func (g *routing) found(f found, once set) bool {
 			if verb == "" {
 				continue
 			}
-			new := route{f.router, in.id, verb, f.router.joined(in.prefix, path), below, f.row.kind == aMount, to, f.call.Lparen, maps.Clone(w.chosen), false}
+			new := route{f.router, in.id, verb, f.router.joined(in.prefix, path), below, f.row.kind == aMount, to, f.call.Lparen, maps.Clone(w.chosen), false, why}
 			if k := g.key(new); !once[k] {
 				once[k] = true
 				g.routes = append(g.routes, new)
@@ -519,6 +651,30 @@ func (g *routing) found(f found, once set) bool {
 		}
 	}
 	return true
+}
+
+// words gives each method of HTTP in some arguments, which can be lists. One that is not known can be any.
+func (g *routing) words(o origin, args []ast.Expr) []string {
+	var all []string
+	for _, a := range args {
+		a := origin{info: o.info, expr: a, frame: o.frame}
+		if isText(typeIn(a.info, a.expr)) {
+			all = append(all, g.w.text(a))
+			continue
+		}
+		list, known := g.w.elements(a)
+		for _, e := range list {
+			all = append(all, g.w.text(e))
+		}
+		if !known {
+			all = append(all, unknown)
+		}
+	}
+	for i := range all {
+		all[i] = strings.ToUpper(all[i]) // chi and gorilla do so too
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // key tells two ways to one registration apart, if they differ in anything that is printed.
@@ -550,6 +706,9 @@ func (g *routing) receiver(info *types.Info, s *ast.SelectorExpr, f *frame) plac
 // which gives the router that an expression is.
 func (g *routing) which(o origin) placed {
 	one := g.router(g.w.follow(o, never), routerOf(typeIn(o.info, o.expr)))
+	if v, ok := object(o.info, o.expr).(*types.Var); ok && g.uses[v.Origin()] > 1 && named(v.Type()) != nil && named(v.Type()).Obj().Name() == "Route" {
+		one.held, one.methods = true, []string{unknown}
+	}
 	return one
 }
 
@@ -574,9 +733,42 @@ func (g *routing) router(o origin, r *router) placed {
 			one.id = g.ident(o, o.at, o.at.Pos())
 		}
 	case o.expr != nil && routerOf(typeIn(o.info, o.expr)) != nil:
+		if c, ok := o.expr.(*ast.CallExpr); ok {
+			if s, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok && o.info.Selections[s] != nil {
+				return g.part(o, c, s)
+			}
+		}
 		one.id = g.ident(o, o.expr, o.expr.Pos())
 	}
 	return one
+}
+
+// part is for a method of a router that gives a router: the same one, or a part of it.
+func (g *routing) part(o origin, c *ast.CallExpr, s *ast.SelectorExpr) placed {
+	in := g.receiver(o.info, s, o.frame)
+	r, x, ok := registers(function(o.info, c.Fun))
+	if s.Sel.Name == "Subrouter" {
+		in.below, in.has = false, false
+	}
+	if !ok || x.kind != aPart && x.kind != allows || len(c.Args) < max(x.path, x.method) {
+		return in
+	}
+	switch {
+	case x.kind == allows:
+		var all []string
+		for _, m := range g.words(origin{info: o.info, frame: o.frame}, c.Args) {
+			for _, outer := range in.methods {
+				if m := both(outer, m); m != "" {
+					all = append(all, m)
+				}
+			}
+		}
+		in.methods = all
+	case x.path > 0:
+		in.prefix, in.below = r.joined(in.prefix, g.w.text(origin{info: o.info, expr: c.Args[x.path-1], frame: o.frame})), x.below
+		in.has = true
+	}
+	return in
 }
 
 // locations gives each place of a router. `within` has the routers whose places are looked for now.
@@ -611,7 +803,7 @@ func (g *routing) locations(id ident, within []ident) []location {
 					shut = true
 					continue
 				}
-				in := location{prefix: l.cut + p.strip, cut: l.cut + p.strip, method: m, within: slices.Clone(l.within), around: slices.Concat(l.around, r.to.around), ways: merged(l.ways, r.ways), why: l.why}
+				in := location{prefix: l.cut + p.strip, cut: l.cut + p.strip, method: m, within: slices.Clone(l.within), around: slices.Concat(l.around, r.to.around, g.inFront(r.in)), ways: merged(l.ways, r.ways), why: l.why}
 				if r.mount && p.router == r.router {
 					if in.prefix, in.cut = g.taken(r, l).path, l.cut; p.lost {
 						in.prefix, in.cut = another, another
@@ -633,6 +825,13 @@ func (g *routing) locations(id ident, within []ident) []location {
 	if len(all) == 0 && !shut { // nothing here puts it anywhere, or only into itself
 		all = []location{{prefix: unknown, cut: unknown, method: "*", why: "serves a path in a router whose place is not seen"}}
 	}
+	if slices.ContainsFunc(g.runs, func(f inFront) bool {
+		return f.first && f.id.is(id) && slices.ContainsFunc(f.by, func(s server) bool { return g.usesPath(s.of, nil).changes })
+	}) {
+		for i := range all {
+			all[i].prefix, all[i].cut = another, another
+		}
+	}
 	if within == nil {
 		g.places[k] = all
 	}
@@ -646,6 +845,16 @@ func (g *routing) beside(r route, l location, s taken) (all []taken) {
 			if t := g.taken(q, l); t.method != "" && !strings.Contains(t.path+t.method, unknown) && t.above(s) {
 				all = append(all, t)
 			}
+		}
+	}
+	return all
+}
+
+// inFront gives what a router runs around each handler.
+func (g *routing) inFront(id ident) (all []server) {
+	for _, f := range g.runs {
+		if f.id.is(id) {
+			all = append(all, f.by...)
 		}
 	}
 	return all
@@ -708,7 +917,7 @@ func (g *routing) print(r route) {
 			switch {
 			case computed:
 				if !r.quiet {
-					g.lose(r.at, cmp.Or(l.why, "serves a path that is computed"), s, f)
+					g.lose(r.at, cmp.Or(r.why, l.why, "serves a path that is computed"), s, f)
 				}
 			case f.why != "":
 				for _, op := range s.names() {
@@ -733,7 +942,7 @@ func (g *routing) print(r route) {
 		if len(by) == 0 {
 			continue
 		}
-		for _, f := range slices.Concat(l.around, r.to.around) {
+		for _, f := range slices.Concat(l.around, r.to.around, g.inFront(r.in)) {
 			if slices.ContainsFunc(by, func(b server) bool { return b.name == f.name }) {
 				continue // it has the link already
 			}
