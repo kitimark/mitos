@@ -73,12 +73,14 @@ private structure Asking where
   root : String
   scope : Scope
   homes : Homes
+  /-- Nobody said which languages are meant. -/
+  unsaid : Bool
 
 /-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
 private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
   -- A test has names of its own, and few questions are about them.
   let first (all : List Mitos.State) := if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
-  match first (a.w.look n) with
+  match first (a.w.look n ++ if a.unsaid then a.w.hidden n else []) with
   | [] =>
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
       return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
@@ -127,20 +129,26 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   if o.to.isSome && (o.direct || !o.within.isEmpty) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
   if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
   let folders := (← o.within.mapM (fromRoot root)).eraseDups
-  let took ← tookAt root o.use
+  let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f
   let w ← wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back)
   -- A name that is not there can be one of a language that was not read. One with a `*` stands for names of each.
   let more := took.any fun t => !t.rest.isEmpty && (o.names ++ o.to.toList).any fun n => n.contains '*' || (w.look n).isEmpty
+  -- Else it can still have the same name, or use it. Then the line on stderr says so, and nobody waits.
+  let seen ← match took with
+    | some t => if more || t.rest.isEmpty then pure (some []) else
+        (unique ((o.names ++ o.to.toList).map word)).mapM (m := OptionT IO) (fun x => do return (x, ← OptionT.mk (t.having root x))) |>.run
+    | none => pure (some [])
+  let more := more || seen.isNone
   let took := if more then took.map (·.all) else took
   let use := took.elim o.use (·.uses)
   let w ← if more then wired root use (direct := o.direct && o.back) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
   let w ← if o.direct && !o.back && o.names.any (w.look · |>.isEmpty) then wired root use (direct := true) else pure w
-  if let some t := took then unless t.uses.isEmpty do IO.eprintln s!"mitos: {t.line w.files}"
+  if let some t := took then unless t.uses.isEmpty do IO.eprintln s!"mitos: {t.line w.files (seen.getD [])}"
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
-  let asking : Asking := { o, w, root, scope, homes := ← w.homes root }
+  let asking : Asking := { o, w, root, scope, homes := ← w.homes root, unsaid := took.isSome }
   if let [name] := o.names then
     let (r, j) ← asking.answer name
     IO.println (if o.json then j.pretty else r.text o.all)

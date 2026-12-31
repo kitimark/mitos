@@ -46,12 +46,15 @@ def spoken : List (String × String × String) := [("go", "Go", "grpc"), ("ts", 
 /-- Every wiring that has something to read here. -/
 def usesHere (onDisk : List String) : List String := (spoken.filter fun (r, _, _) => reads onDisk r).map (·.2.2) |>.eraseDups
 
+/-- Whether a file is code that this wiring reads. -/
+def codeOfUse (use file : String) : Bool :=
+  let ends := (spoken.filter (·.2.2 == use)).flatMap fun (r, _, _) => (endingsOf.lookup r).getD []
+  ends.contains (((file.splitOn "/").getLastD "").splitOn "." |>.getLastD "")
+
 /-- How many files of code each of these wirings has to read. Code that others wrote does not count, and neither does test data. -/
 def sizes (onDisk : List String) (uses : List String) : List (String × Nat) :=
   let own := onDisk.filter fun f => !(f.splitOn "/").any ["node_modules", "testdata", "vendor"].contains
-  uses.map fun u =>
-    let ends := (spoken.filter (·.2.2 == u)).flatMap fun (r, _, _) => (endingsOf.lookup r).getD []
-    (u, (own.filter fun f => ends.contains (((f.splitOn "/").getLastD "").splitOn "." |>.getLastD "")).length)
+  uses.map fun u => (u, (own.filter (codeOfUse u)).length)
 
 /-- What a question takes when nobody says how the project is wired. -/
 structure Took where
@@ -102,25 +105,54 @@ theorem took_some {asked : List String} {own : Config} {here : List (String × N
 /-- Read the rest too. -/
 def Took.all (t : Took) : Took := ⟨t.uses ++ t.rest, []⟩
 
-def Took.line (t : Took) (onDisk : List String) : String :=
+/-- Who names a folder says where to look. So if it has a file of a language that would wait, nothing waits. -/
+def Took.within (t : Took) (inside : String → Bool) (onDisk : List String) : Took :=
+  if t.rest.any fun u => onDisk.any fun f => inside f && codeOfUse u f then t.all else t
+
+/-- **What still waits has no file in the folders of the question.** A file is known by its ending, and one that Git ignores is not in `onDisk`. -/
+theorem Took.within_rest {t : Took} {inside : String → Bool} {onDisk : List String} {u f : String} (h : u ∈ (t.within inside onDisk).rest)
+    (hf : f ∈ onDisk) (hi : inside f = true) : codeOfUse u f = false := by
+  unfold within at h
+  split at h
+  · simp [all] at h
+  · next hn => exact Bool.eq_false_iff.2 fun hc => hn (List.any_eq_true.2 ⟨u, h, List.any_eq_true.2 ⟨f, hf, by simp [hi, hc]⟩⟩)
+
+/-- And it leaves nothing out: all is still read or named. -/
+theorem Took.within_all {t : Took} {inside : String → Bool} {onDisk : List String} {u : String} (h : u ∈ t.uses ∨ u ∈ t.rest) :
+    u ∈ (t.within inside onDisk).uses ∨ u ∈ (t.within inside onDisk).rest := by
+  unfold within; split
+  · exact .inl (List.mem_append.2 h)
+  · exact h
+
+/-- The files of what waits that have this word, in code or in a comment. Git ends with 1 if there is none, and with more if it could not look. -/
+def Took.having (t : Took) (root word : String) : IO (Option (List String)) := do
+  let ends := (spoken.filter fun x => t.rest.contains x.2.2).flatMap fun (r, _, _) => (endingsOf.lookup r).getD []
+  let out ← IO.Process.output { cmd := "git", cwd := some root, args := #["-c", "core.quotePath=false", "grep", "--untracked", "--full-name", "-lwF", "-e", word, "--"] ++ (ends.map ("*." ++ ·)).toArray }
+  return if out.exitCode == 0 then some (lines out.stdout) else if out.exitCode == 1 then some [] else none
+
+/-- `seen` has the words of the question that also stand in files of what was not read. -/
+def Took.line (t : Took) (onDisk : List String) (seen : List (String × List String) := []) : String :=
   let called (us : List String) := ", ".intercalate ((spoken.filter fun (r, _, u) => us.contains u && reads onDisk r).map (·.2.1))
   let row := s!"use = [{", ".intercalate (t.uses.map fun u => s!"\"{u}\"")}]"
   s!"no mitos.toml says what to read, so this took {called t.uses} (`{row}`)." ++
-    if t.rest.isEmpty then "" else s!" Here too and not read: {called t.rest} (--use {" --use ".intercalate t.rest})."
+    if t.rest.isEmpty then "" else s!" Here too and not read: {called t.rest} (--use {" --use ".intercalate t.rest})." ++
+      String.join (seen.filterMap fun (w, fs) => fs.head?.map fun f => s!" The word {w} is there too, in {f}{if fs.length > 1 then s!" and {fs.length - 1} more" else ""}.")
 
 private meta def someFiles := ["lean-toolchain", "a/go.mod"]
 #guard (⟨["lean"], ["grpc"]⟩ : Took).line someFiles ==
   "no mitos.toml says what to read, so this took Lean (`use = [\"lean\"]`). Here too and not read: Go (--use grpc)."
+#guard (⟨["lean"], ["grpc"]⟩ : Took).line someFiles [("x", []), ("f", ["a/b.go", "a/c.go"])] ==
+  "no mitos.toml says what to read, so this took Lean (`use = [\"lean\"]`). Here too and not read: Go (--use grpc). The word f is there too, in a/b.go and 1 more."
 
 #guard took [] {} [("grpc", 9), ("lean", 100)] == some ⟨["lean"], ["grpc"]⟩ && took [] {} [("grpc", 10), ("lean", 100)] == some ⟨["grpc", "lean"], []⟩ && took ["go"] {} [("grpc", 9)] == none
 
 /-- What to read, if neither `asked` nor `mitos.toml` says it. -/
-def tookAt (root : String) (asked : List String) : IO (Option Took) := do
+def tookAt (root : String) (asked : List String) (inside : String → Bool := fun _ => false) : IO (Option Took) := do
   unless asked.isEmpty do return none
   let file := s!"{root}/mitos.toml"
   let own ← Config.said "mitos.toml" (← if ← System.FilePath.pathExists file then IO.FS.readFile file else pure "")
   unless own.uses.isEmpty && own.wires.isEmpty do return none
   let onDisk ← files root
-  return took asked own (sizes onDisk (usesHere onDisk))
+  return (took asked own (sizes onDisk (usesHere onDisk))).map (·.within inside onDisk)
 
 end Cli

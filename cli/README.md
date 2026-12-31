@@ -212,7 +212,9 @@ only calls count. What goes through a queue, a log, a database or HTTP is not fo
 **No `mitos.toml` is needed to ask.** If neither its `use` nor `--use` says what to read, `mitos` takes the languages that are here, and one line on stderr says which.
 One with less than a tenth of the files of the largest waits, so a small helper program makes no question slow. It is read if a name is not found without it or has a `*`, and
 the line says when it was not. `mitos rules` always reads all. The rule is in [`Cli/Languages.lean`](Cli/Languages.lean): what a person says wins, and nothing that is
-here is left out without a word. If two languages have the same name and one of them waits, the answer is about the other one.
+here is left out without a word. It is also read if `--in` names a folder or file with code of it. If the name was found and
+stands as a word in a file of the language that waits, the answer is about the other language, and the line names that file. One that Git ignores is not searched.
+If both were read and both have the name, `mitos` asks which one is meant: `declaration:two` or `code:tool.two`.
 
 The configuration is `mitos.toml` and nothing else. gRPC is [five rows](wiring/grpc.toml) in the same form that a project uses:
 

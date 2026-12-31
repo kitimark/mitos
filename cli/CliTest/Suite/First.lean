@@ -123,6 +123,19 @@ private def unsaid (c : Context) : CheckM Unit := do
   p.case "a small helper program waits until somebody asks for it" do
     discard <| must p.dir "lake" #["build"]
     let r ← p.run ["uses", "two"]; r.code? 0 "the large one"; r.says ["who uses it: nobody", "so this took Lean (`use = [\"lean\"]`). Here too and not read: Go (--use grpc)."]
+    r.silent "The word"
+    -- Who names its folder or file asks for it, also next to another one.
+    for f in [["tool"], ["tool/main.go"], ["A.lean", "tool"]] do
+      let r ← p.run (["uses", "two"] ++ f.flatMap (["--in", ·])); r.code? 0 s!"{f}"; r.says ["so this took Go, Lean"]; r.silent "not read"
+    let r ← p.run ["uses", "two", "--in", "A.lean"]; r.code? 0 "another file"; r.says ["took Lean (", "not read: Go"]
+    -- Go has the name too, in a file that is not in Git yet. The answer is about Lean, and says that.
+    p.write "tool/more.go" "package main\n\nfunc two() {}\n\nfunc more() { two() }\n"
+    for args in [["uses", "two"], ["uses", "two", "--json"], ["ask", "two", "--back"]] do
+      let r ← p.run args; r.code? 0 s!"{args}"; r.says ["Here too and not read: Go (--use grpc). The word two is there too, in tool/more.go."]
+    let r ← p.run ["uses", "two", "--in", "tool"]; r.code? 1 "two things"; r.says ["2 things are named two. Which one?", "code:tool.two"]
+    let r ← p.run ["uses", "declaration:two", "--in", "tool"]; r.code? 0 "the one in Lean"; r.says ["nobody"]
+    let r ← p.run ["uses", "tool.two"]; r.code? 0 "the one in Go"; r.says ["tool.more"]
+    p.remove "tool/more.go"
     let q := Project.only p c ["git", "go"]
     let r ← q ["uses", "nothing.at.all"]; r.code? 1; r.says ["so this took Go, Lean"]
     let r ← q ["uses", "save"]; r.code? 0; r.says ["missing: none", "tool.main"]; r.silent "not read"
