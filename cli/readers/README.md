@@ -159,7 +159,7 @@ A project follows a relation with a `[[wire]]`. The three files in [`wiring/`](.
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
 | `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method. For HTTP the function that knows the address, above | – |
-| `serves` | code | operation | the method that a server registers for it, and the function that a router of HTTP has for a path | the function that `router.service` or `router.rpc` gets for it | – |
+| `serves` | code | operation | the method that a server registers for it, and the function that a router of HTTP has for a path, with the one that gives it, `planHandler(s)` | the function that `router.service` or `router.rpc` gets for it | – |
 | `forwards` | operation | operation | a gateway that turns a request of HTTP into a call of gRPC (`http.toml`) | – | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
