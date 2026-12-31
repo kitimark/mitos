@@ -1,0 +1,10 @@
+== A.lean
+import A.B
+theorem start : f 1 = 1 := by cbv
+== A/B.lean
+import Lean
+@[cbv_opaque] def f (n : Nat) : Nat := 0 + n
+@[cbv_eval] theorem target (n : Nat) : f n = n := Nat.zero_add n
+== case
+form: a theorem that cbv takes to compute
+true: yes

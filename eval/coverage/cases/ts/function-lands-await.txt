@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const wait = async () => { const f: () => void = await target; return f }
+async function start() { (await wait())() }
+await start()
+export {}
+== case
+form: a function waits for itself in `await`
+true: yes
+note: AwaitExpression gives the function a type

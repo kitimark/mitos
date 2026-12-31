@@ -1,0 +1,22 @@
+== A.lean
+import A.B
+set_option doc.verso true
+/--
+A text.
+
+:::hit
+x
+:::
+-/
+def start : Nat := 1
+== A/B.lean
+import Lean
+open Lean Doc
+def hit : Unit := ()
+@[doc_directive hit] def target (_ : TSyntaxArray ``Lean.Doc.Parser.block) : DocM (Block ElabInline ElabBlock) := return .empty
+== case
+form: a directive in a text for documentation
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file does not compile

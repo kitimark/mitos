@@ -1,0 +1,16 @@
+== A.lean
+import A.B
+/-- info: hit -/
+#guard_msgs in
+def start (n : Nat) : Nat := n + 1
+== A/B.lean
+import Lean
+open Lean Compiler LCNF
+def target (ds : Array (Decl .pure)) : CompilerM (Array (Decl .pure)) := do logInfo "hit"; return ds
+@[cpass] def add : PassInstaller := PassInstaller.append .base #[{ phase := .base, phaseOut := .base, name := `hit, run := target }]
+== case
+form: a pass of the compiler
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the message is not there, and #guard_msgs fails

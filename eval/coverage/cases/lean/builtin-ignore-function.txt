@@ -1,0 +1,13 @@
+== A.lean
+import Lean
+def target : Lean.Linter.IgnoreFunction := fun stx _ _ => stx.isMissing
+@[builtin_unused_variables_ignore_fn] def add : Lean.Linter.IgnoreFunction := target
+def start : IO Unit := do
+  let fs ← Lean.Linter.builtinUnusedVariablesIgnoreFnsRef.get
+  if fs.any (· .missing [] { toOptions := {}, linterSets := {} }) then IO.println "ran"
+== case
+form: a builtin_ attribute in a program of its own
+true: yes
+truth: hand
+cause: lean-compiled
+note: a program whose main is start prints ran. No source of Lean is needed for that

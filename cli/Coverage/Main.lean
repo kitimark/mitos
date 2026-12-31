@@ -1,7 +1,7 @@
 module
 
 public import Coverage.Forms
-public import Coverage.Random
+public import Coverage.RandomLean
 
 public section
 
@@ -29,7 +29,7 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
       The same in numbers, as Markdown: how much is right for each language and question, and the gaps in groups by their cause.
   mitos-coverage forms [go|ts|lean]
       Ask the compilers of this machine which forms of code they know, and compare with forms/. Exits 1 if one of them has no row there.
-  mitos-coverage random <go|ts> [--seed <number>] [--count <number>] [--keep <folder>] [--mitos <program>]
+  mitos-coverage random <go|ts|lean> [--seed <number>] [--count <number>] [--keep <folder>] [--mitos <program>]
       Make programs that nobody chose, 300 of them if --count does not say another number, run each to see what is true, and ask mitos.
       The same seed gives the same programs. --keep writes each program with a wrong or open answer to a folder, as a case.
 
@@ -183,8 +183,8 @@ private def list (f : Folder) (gaps : Bool) : IO UInt32 := do
   return 0
 
 private def random (o : Options) : IO UInt32 := do
-  let [language] := o.words | throw (.userError "say one language: go or ts")
-  let some v := Random.vocabularies.find? (·.language == language) | throw (.userError s!"no programs are made for {language}. There are {", ".intercalate (Random.vocabularies.map (·.language))}")
+  let [language] := o.words | throw (.userError "say one language: go, ts or lean")
+  let some v := Random.makers.find? (·.language == language) | throw (.userError s!"no programs are made for {language}. There are {", ".intercalate (Random.makers.map (·.language))}")
   let began ← IO.monoMsNow
   let (ran, bad) ← Random.tryAll (← o.program) v o.seed o.count
   if let some dir := o.keep then

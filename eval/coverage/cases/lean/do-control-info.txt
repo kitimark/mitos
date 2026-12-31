@@ -1,0 +1,21 @@
+== A.lean
+import A.B
+set_option backward.do.legacy false
+def start (b : Bool) : IO Nat := do
+  let mut n := 0
+  if b then
+    hit!
+    n := 1
+  return n
+== A/B.lean
+import Lean
+open Lean Elab Do
+syntax (name := hit) "hit!" : doElem
+@[doElem_control_info hit] def target : ControlInfoHandler := fun _ => return ControlInfo.pure
+@[doElem_elab hit] def run : DoElab := fun _ k => k.continueWithUnit
+== case
+form: what an element of `do` says about its way out
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file does not compile

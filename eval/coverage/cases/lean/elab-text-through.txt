@@ -1,0 +1,33 @@
+== A.lean
+import Lean
+
+def target : Nat := 7
+
+elab "made" : term => return Lean.mkNatLit target
+
+def middle : Nat := made
+
+elab "copied" : term => do
+  let some v := (← Lean.getConstInfo (.mkSimple "middle")).value? | throwError "no value"
+  return v
+
+def start : Nat := copied
+
+def main : IO Unit := IO.println start
+== O.lean
+import A
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+
+[[lean_lib]]
+name = "A"
+
+[[lean_exe]]
+name = "o"
+root = "O"
+== case
+form: an elaborator that looks up a name in a text, and another elaborator made what stands there
+true: yes
+truth: change
+cause: lean-elaborator

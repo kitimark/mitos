@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function* items() { target(); yield 1 }
+function start() { const [] = items() }
+start()
+== case
+form: an empty pattern takes no value from a generator
+true: no

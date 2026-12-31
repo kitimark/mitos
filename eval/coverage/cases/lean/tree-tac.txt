@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+theorem start : f 1 = 1 := by simp only [Std.Internal.tree_tac]
+== A/B.lean
+import Lean
+import Std
+def f (n : Nat) : Nat := 0 + n
+@[Std.Internal.tree_tac] theorem target (n : Nat) : f n = n := Nat.zero_add n
+== case
+form: a theorem in a simp set of the library
+true: yes

@@ -1,0 +1,16 @@
+== A.lean
+import A.B
+theorem start : f 1 = 1 ∧ f 2 = 2 ∧ f 3 = 3 ∧ f 4 = 4 := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp only [bool_to_prop]
+  · simp only [bitvec_to_nat]
+  · simp only [mvcgen_simp]
+  · push_cast
+== A/B.lean
+import Lean
+import Std.Tactic.Do
+def f (n : Nat) : Nat := 0 + n
+@[bool_to_prop, bitvec_to_nat, mvcgen_simp, push_cast] theorem target (n : Nat) : f n = n := Nat.zero_add n
+== case
+form: theorems in the simp sets that Lean itself has
+true: yes

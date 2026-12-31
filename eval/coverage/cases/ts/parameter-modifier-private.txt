@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+class C {
+  constructor(private f: () => void) {}
+  run() { this.f() }
+}
+function start(c: C) { c.run() }
+start(new C(target))
+== case
+form: `private` in a constructor keeps an argument in a field
+true: yes
+compile: yes

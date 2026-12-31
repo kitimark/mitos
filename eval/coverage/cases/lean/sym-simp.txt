@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+theorem start (a : Nat) : f a = a := by sym => simp
+== A/B.lean
+import Lean
+opaque f : Nat → Nat
+axiom ax (a : Nat) : f a = a
+@[sym_simp] theorem target (a : Nat) : f a = a := ax a
+== case
+form: a theorem that simp takes in a sym block
+true: yes

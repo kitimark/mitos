@@ -1,0 +1,18 @@
+== a.ts
+function target() { console.log("HIT") }
+const Reflect_ = Reflect as unknown as { metadata: unknown }
+const kept = new Map<unknown, any[]>()
+Reflect_.metadata = (k: string, v: any) => (t: unknown) => { if (k === "design:paramtypes") kept.set(t, v) }
+function Injectable(_: unknown) {}
+function make(C: any): any { return new C(...(kept.get(C) ?? []).map(make)) }
+class Service { constructor() { target() } }
+@Injectable class App { constructor(readonly s: (Service) | null) {} }
+function start() { make(App) }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": false, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "experimentalDecorators": true, "emitDecoratorMetadata": true}}
+== case
+form: the same with a type in brackets and a union
+true: yes
+compile: yes
+note: ParenthesizedType and UnionType. The compiler writes the class and leaves null out, if strictNullChecks is off. With emitDecoratorMetadata the type is in the JavaScript

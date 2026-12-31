@@ -1,0 +1,13 @@
+== A.lean
+import A.B
+theorem start (g : Nat → Nat) (h : g 3 = 5) : g (f 3) = 5 := by dsimp; exact h
+== A/B.lean
+@[irreducible] def f (n : Nat) : Nat := n
+unseal f in
+@[simp, defeq] theorem target (n : Nat) : f n = n := rfl
+== case
+form: a theorem with the attribute defeq that dsimp takes
+true: yes
+truth: hand
+cause: lean-simp-no-trace
+note: without target dsimp makes no progress, and the finished proof does not name it

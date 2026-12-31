@@ -1,0 +1,15 @@
+== A.lean
+import A.B
+def start : Nat := num! 5
+== A/B.lean
+import Lean
+open Lean Parser
+def target : Parser := numLit
+@[term_parser] def five := leading_parser "num! " >> target
+macro_rules | `(five| num! $n:num) => `($n)
+== case
+form: a function of a parser says what a term can be
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target start is no Lean code. The parser runs while Lean reads the file, and nothing keeps it

@@ -1,0 +1,13 @@
+== a.go
+package main
+import "fmt"
+type B struct{}
+func (B) String() string { target(); return "" }
+type S struct{ B }
+func start() { fmt.Sprint(S{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an embedded field gives a method that only a library calls
+true: yes
+note: Field and StructType. No line but `struct{ B }` leads from S to String

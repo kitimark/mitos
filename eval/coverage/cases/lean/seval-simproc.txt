@@ -1,0 +1,13 @@
+== A.lean
+import A.B
+theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp only [seval]; exact h
+== A/B.lean
+import Lean
+def f (_ : Nat) : Nat := 0
+simproc [seval] target (f _) := fun _ => return .done { expr := Lean.mkNatLit 0 }
+== case
+form: a simproc for ground terms
+true: yes
+truth: hand
+cause: lean-simp-no-trace
+note: without target the proof fails, and the finished proof does not name it

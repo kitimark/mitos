@@ -1,0 +1,98 @@
+== A.lean
+import A.B
+def start : List Nat := [in_attr hit! k_attr, in_binderPred hit! k_binderPred, in_command hit! k_command, in_conv hit! k_conv, in_doElem hit! k_doElem, in_grind hit! k_grind, in_grind_filter hit! k_grind_filter, in_grind_mod hit! k_grind_mod, in_grind_ref hit! k_grind_ref, in_json hit! k_json, in_mcasesPat hit! k_mcasesPat, in_mintroPat hit! k_mintroPat, in_mrefinePat hit! k_mrefinePat, in_mrevertPat hit! k_mrevertPat, in_prec hit! k_prec, in_prio hit! k_prio, in_rawStx hit! k_rawStx, in_rcasesPat hit! k_rcasesPat, in_rintroPat hit! k_rintroPat, in_stx hit! k_stx, in_sym_discharger hit! k_sym_discharger, in_sym_dsimp_field hit! k_sym_dsimp_field, in_sym_dsimproc hit! k_sym_dsimproc, in_sym_simp_field hit! k_sym_simp_field, in_sym_simproc hit! k_sym_simproc, in_tactic hit! k_tactic, in_term hit! k_term, in_vcgenDischarge hit! k_vcgenDischarge]
+== A/B.lean
+import Lean
+import Std.Tactic.Do
+open Lean Parser
+def target : Parser := symbol "hit!"
+@[attr_parser] def p_attr := leading_parser target >> "k_attr"
+syntax "in_attr" ppSpace attr : term
+macro_rules | `(in_attr $_) => `(1)
+@[binderPred_parser] def p_binderPred := leading_parser target >> "k_binderPred"
+syntax "in_binderPred" ppSpace binderPred : term
+macro_rules | `(in_binderPred $_) => `(1)
+@[command_parser] def p_command := leading_parser target >> "k_command"
+syntax "in_command" ppSpace command : term
+macro_rules | `(in_command $_) => `(1)
+@[conv_parser] def p_conv := leading_parser target >> "k_conv"
+syntax "in_conv" ppSpace conv : term
+macro_rules | `(in_conv $_) => `(1)
+@[doElem_parser] def p_doElem := leading_parser target >> "k_doElem"
+syntax "in_doElem" ppSpace doElem : term
+macro_rules | `(in_doElem $_) => `(1)
+@[grind_parser] def p_grind := leading_parser target >> "k_grind"
+syntax "in_grind" ppSpace grind : term
+macro_rules | `(in_grind $_) => `(1)
+@[grind_filter_parser] def p_grind_filter := leading_parser target >> "k_grind_filter"
+syntax "in_grind_filter" ppSpace grind_filter : term
+macro_rules | `(in_grind_filter $_) => `(1)
+@[grind_mod_parser] def p_grind_mod := leading_parser target >> "k_grind_mod"
+syntax "in_grind_mod" ppSpace grind_mod : term
+macro_rules | `(in_grind_mod $_) => `(1)
+@[grind_ref_parser] def p_grind_ref := leading_parser target >> "k_grind_ref"
+syntax "in_grind_ref" ppSpace grind_ref : term
+macro_rules | `(in_grind_ref $_) => `(1)
+@[json_parser] def p_json := leading_parser target >> "k_json"
+syntax "in_json" ppSpace json : term
+macro_rules | `(in_json $_) => `(1)
+@[mcasesPat_parser] def p_mcasesPat := leading_parser target >> "k_mcasesPat"
+syntax "in_mcasesPat" ppSpace mcasesPat : term
+macro_rules | `(in_mcasesPat $_) => `(1)
+@[mintroPat_parser] def p_mintroPat := leading_parser target >> "k_mintroPat"
+syntax "in_mintroPat" ppSpace mintroPat : term
+macro_rules | `(in_mintroPat $_) => `(1)
+@[mrefinePat_parser] def p_mrefinePat := leading_parser target >> "k_mrefinePat"
+syntax "in_mrefinePat" ppSpace mrefinePat : term
+macro_rules | `(in_mrefinePat $_) => `(1)
+@[mrevertPat_parser] def p_mrevertPat := leading_parser target >> "k_mrevertPat"
+syntax "in_mrevertPat" ppSpace mrevertPat : term
+macro_rules | `(in_mrevertPat $_) => `(1)
+@[prec_parser] def p_prec := leading_parser target >> "k_prec"
+syntax "in_prec" ppSpace prec : term
+macro_rules | `(in_prec $_) => `(1)
+@[prio_parser] def p_prio := leading_parser target >> "k_prio"
+syntax "in_prio" ppSpace prio : term
+macro_rules | `(in_prio $_) => `(1)
+@[rawStx_parser] def p_rawStx := leading_parser target >> "k_rawStx"
+syntax "in_rawStx" ppSpace rawStx : term
+macro_rules | `(in_rawStx $_) => `(1)
+@[rcasesPat_parser] def p_rcasesPat := leading_parser target >> "k_rcasesPat"
+syntax "in_rcasesPat" ppSpace rcasesPat : term
+macro_rules | `(in_rcasesPat $_) => `(1)
+@[rintroPat_parser] def p_rintroPat := leading_parser target >> "k_rintroPat"
+syntax "in_rintroPat" ppSpace rintroPat : term
+macro_rules | `(in_rintroPat $_) => `(1)
+@[stx_parser] def p_stx := leading_parser target >> "k_stx"
+syntax "in_stx" ppSpace stx : term
+macro_rules | `(in_stx $_) => `(1)
+@[sym_discharger_parser] def p_sym_discharger := leading_parser target >> "k_sym_discharger"
+syntax "in_sym_discharger" ppSpace sym_discharger : term
+macro_rules | `(in_sym_discharger $_) => `(1)
+@[sym_dsimp_field_parser] def p_sym_dsimp_field := leading_parser target >> "k_sym_dsimp_field"
+syntax "in_sym_dsimp_field" ppSpace sym_dsimp_field : term
+macro_rules | `(in_sym_dsimp_field $_) => `(1)
+@[sym_dsimproc_parser] def p_sym_dsimproc := leading_parser target >> "k_sym_dsimproc"
+syntax "in_sym_dsimproc" ppSpace sym_dsimproc : term
+macro_rules | `(in_sym_dsimproc $_) => `(1)
+@[sym_simp_field_parser] def p_sym_simp_field := leading_parser target >> "k_sym_simp_field"
+syntax "in_sym_simp_field" ppSpace sym_simp_field : term
+macro_rules | `(in_sym_simp_field $_) => `(1)
+@[sym_simproc_parser] def p_sym_simproc := leading_parser target >> "k_sym_simproc"
+syntax "in_sym_simproc" ppSpace sym_simproc : term
+macro_rules | `(in_sym_simproc $_) => `(1)
+@[tactic_parser] def p_tactic := leading_parser target >> "k_tactic"
+syntax "in_tactic" ppSpace tactic : term
+macro_rules | `(in_tactic $_) => `(1)
+@[term_parser] def p_term := leading_parser target >> "k_term"
+syntax "in_term" ppSpace term : term
+macro_rules | `(in_term $_) => `(1)
+@[vcgenDischarge_parser] def p_vcgenDischarge := leading_parser target >> "k_vcgenDischarge"
+syntax "in_vcgenDischarge" ppSpace vcgenDischarge : term
+macro_rules | `(in_vcgenDischarge $_) => `(1)
+== case
+form: one parser in each category of syntax
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target start is no Lean code. Each category has its own attribute

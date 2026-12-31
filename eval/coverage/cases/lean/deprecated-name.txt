@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+@[deprecated target (since := "2026-01-01")] def start : Nat := 1
+== A/B.lean
+def target : Nat := 1
+== case
+form: deprecated names what to take instead
+true: yes
+truth: hand
+cause: lean-elaborator
+note: with another name for target the file does not compile

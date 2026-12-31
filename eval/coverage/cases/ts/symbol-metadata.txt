@@ -1,0 +1,14 @@
+== a.ts
+function target() { console.log("HIT") }
+(Symbol as { metadata: symbol }).metadata ??= Symbol("metadata")
+function keep(f: () => void) { return (_: unknown, c: ClassDecoratorContext) => { c.metadata!.f = f } }
+@keep(target) class A {}
+function start() { (A as any)[Symbol.metadata].f() }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "lib": ["es2022", "dom", "esnext.decorators"], "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: a decorator keeps a function in Symbol.metadata of the class
+true: yes
+compile: yes
+note: symbol metadata

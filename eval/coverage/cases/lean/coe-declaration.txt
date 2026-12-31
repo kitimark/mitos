@@ -1,0 +1,19 @@
+== A.lean
+import A.B
+theorem start (b : Box) : (b : Nat) = b.n := by
+  show Box.n b = b.n
+  rfl
+== A/B.lean
+structure Box where
+  n : Nat
+class Inner (α : Type) where
+  get : α → Nat
+@[coe_decl, reducible] def target {α : Type} [Inner α] (a : α) : Nat := Inner.get a
+instance : Inner Box := ⟨Box.n⟩
+instance (b : Box) : CoeT Box b Nat := ⟨target b⟩
+== case
+form: coe_decl, which is unfolded where a coercion is
+true: yes
+truth: hand
+cause: lean-unfolded
+note: Lean unfolds it, so only the names behind it are left

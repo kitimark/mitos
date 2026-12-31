@@ -1,0 +1,12 @@
+== A.lean
+import A.B
+@[inherit_doc target] def start : Nat := 1
+== A/B.lean
+/-- Counts. -/
+def target : Nat := 1
+== case
+form: inherit_doc takes the text of another name
+true: yes
+truth: hand
+cause: lean-elaborator
+note: with another name for target the file does not compile. Only the text of target goes to start

@@ -1,0 +1,13 @@
+== A.lean
+import A.B
+open Std.WP
+theorem start : ⦃ True ⦄ (pure (g 1) : Id Nat) ⦃ fun r => r = 1 ⦄ := by
+  vcgen
+== A/B.lean
+import Std.WP
+opaque g : Nat → Nat
+axiom ax (a : Nat) : g a = a
+@[vcgen_simp] theorem target (a : Nat) : g a = a := ax a
+== case
+form: a theorem that vcgen takes to make a condition simpler
+true: yes

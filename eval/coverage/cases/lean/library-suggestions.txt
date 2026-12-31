@@ -1,0 +1,18 @@
+== A.lean
+import A.B
+theorem start (a : Nat) (h : P a) : Q a := by grind +suggestions
+== A/B.lean
+import Lean
+import Lean.LibrarySuggestions.Basic
+open Lean LibrarySuggestions
+opaque P : Nat → Prop
+opaque Q : Nat → Prop
+axiom ax (a : Nat) : P a → Q a
+def pick : Suggestion := { name := ``ax, score := 1 }
+@[library_suggestions] def target : Selector := fun _ _ => return #[pick]
+== case
+form: a function that suggests theorems to grind
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the proof fails, and the finished proof names only what it suggested

@@ -74,7 +74,10 @@ seed gives the same programs, so take a new one to measure and an old one to com
 lake --dir cli exe mitos-coverage random ts --seed 5000 --keep /tmp/wrong     # each wrong or open one as a case, to copy into cases/
 ```
 
-The list of steps comes from a person, so a rate is about these steps, and not about real code. It is no part of CI, because 300 programs take 1 to 3 minutes.
+In Lean there is nothing to call, so a number goes from step to step, such as an instance, a default, a macro, an option or a simp theorem
+([`RandomLean.lean`](../../cli/Coverage/RandomLean.lean)), and `truth: change` decides.
+
+The list of steps comes from a person, so a rate is about these steps, and not about real code. It is no part of CI, because 300 programs take 1 to 3 minutes, and about 10 in Lean.
 
 ## When `mitos` changes
 
@@ -120,6 +123,8 @@ true: yes
 - `start: main` asks from another function. `cause: go-init`, `issue: #1862` and `note: …` can be left out. The cause of a gap is a row of `causes.tsv`.
 - `truth: hand` is for a use that the program cannot show. Say in the `note` how you know it, such as "without target the proof fails". If the program prints
   `HIT` after all, the case is bad.
+- `truth: change` is for a case in `lean/` with the line `def target : Nat := 7`. A copy gets another number there, and `start` needs `target` if it then does not
+  compile, or if the program `o` (`O.lean`, which can be left out) prints something else. That also finds a use of which Lean leaves no trace.
 - `compile: yes` is for a case in `ts/` that Node cannot run by only taking out the types, such as a decorator, an `enum` or JSX. The compiler
   writes JavaScript first, which `mitos` does not see.
 - A case in Go is run with the version that `go.mod` asks for. A form that is newer than Go 1.24 needs a `go.mod` of its own, such as `go 1.27`.

@@ -87,7 +87,14 @@ private def fill (number new value text : String) : String :=
 
 structure Made where
   steps : List String
-  file : File
+  files : List File
+  /-- Who decides, if it is not the program itself: the row `truth` of the case. -/
+  truth : Option String := none
+
+/-- Who makes the programs of a language, one for each seed. -/
+structure Maker where
+  language : String
+  program : Nat → Made
 
 /-- The program of one seed. -/
 def program (v : Vocabulary) (seed : Nat) : Made := Id.run do
@@ -117,7 +124,7 @@ def program (v : Vocabulary) (seed : Nat) : Made := Id.run do
     let top := (steps.zipIdx.map fun (s, i) => fill (toString i) "" "" s.top) ++ [fill (toString n) "" "" place.top, fill (toString (n + 1)) "" "" last.top]
     let all := top ++ pair (if gets then "target" else "other") "give" "start" "a" ++ pair (if gets then "other" else "target") "never" "rest" "b"
     return ⟨s!"place: {place.name}" :: steps.map (·.name) ++ [s!"end: {last.name}"],
-      v.file ((place.imports ++ steps.flatMap (·.imports) ++ last.imports).mergeSort.eraseDups) ("\n\n".intercalate (all.filter (· != "")))⟩
+      [v.file ((place.imports ++ steps.flatMap (·.imports) ++ last.imports).mergeSort.eraseDups) ("\n\n".intercalate (all.filter (· != "")))], none⟩
   return (act.run seed).1
 
 /-! ### Go -/
@@ -322,10 +329,14 @@ def vocabularies : List Vocabulary := [go, ts]
 
 /-! ### Running them -/
 
+private def textOf (files : List File) (steps : List String) (gets : Bool) (truth : Option String) : String :=
+  String.join (files.map fun f => s!"== {f.path}\n{"\n".intercalate f.lines}\n") ++
+    s!"== case\nform: {", ".intercalate steps}\ntrue: {if gets then "yes" else "no"}\n" ++ ((truth.map (s!"truth: {·}\n")).getD "")
+
 /-- A program as a case. Nobody knows yet if it gets to `target`, so the run decides. -/
-def caseOf (v : Vocabulary) (seed : Nat) : Except String (Case × List String) := do
-  let made := program v seed
-  let text := s!"== {made.file.path}\n{"\n".intercalate made.file.lines}\n== case\nform: {", ".intercalate made.steps}\ntrue: yes\n"
+def caseOf (v : Maker) (seed : Nat) : Except String (Case × List String) := do
+  let made := v.program seed
+  let text := textOf made.files made.steps true made.truth
   return ({ ← readCase s!"{v.language}/random-{seed}" text with decided := false }, made.steps)
 
 /-- What came of each program: its steps, what is true, and the two results. -/
@@ -334,10 +345,11 @@ structure Tried where
   steps : List String
   gets : Bool
   results : Results
-  case : Case
+  /-- The program as the text of a case, so that one that shows a gap can go into `cases/`. -/
+  text : String
 
 /-- `count` programs with the seeds from `seed` on. A program that does not run is an error of ours, and never a result. -/
-def tryAll (mitos : String) (v : Vocabulary) (seed count : Nat) : IO (List Tried × List String) := do
+def tryAll (mitos : String) (v : Maker) (seed count : Nat) : IO (List Tried × List String) := do
   needTools mitos [v.language]
   let one (n : Nat) : IO (Except String Tried) := do
     match caseOf v n with
@@ -346,15 +358,10 @@ def tryAll (mitos : String) (v : Vocabulary) (seed count : Nat) : IO (List Tried
       let r ← runCase mitos c
       match r.results with
       | .error e => return .error s!"seed {n}, {", ".intercalate steps}: {e}"
-      | .ok results => return .ok ⟨c.name, steps, r.gets, results, c⟩
+      | .ok results => return .ok ⟨c.name, steps, r.gets, results, let made := v.program n; textOf made.files steps r.gets made.truth⟩
   let seeds := (List.range count).map (seed + ·)
   let ran := (← (seeds.take 1).mapM one) ++ (← pool 4 (seeds.drop 1) one)
   return ((ran.filterMap (·.toOption)).mergeSort fun a b => a.name ≤ b.name, ran.filterMap fun | .error e => some e | .ok _ => none)
-
-/-- A program as the text of a case, so that one that shows a gap can go into `cases/`. -/
-def Tried.text (t : Tried) : String :=
-  let files := t.case.files.filter fun f => f.path.startsWith "a."
-  String.join (files.map fun f => s!"== {f.path}\n{"\n".intercalate f.lines}\n") ++ s!"== case\nform: {", ".intercalate t.steps}\ntrue: {if t.gets then "yes" else "no"}\n"
 
 /-- The rate, and then for each step how many of the programs with it went wrong. A step that is often in a wrong program is where to look first. -/
 def report (language : String) (ts : List Tried) : String :=

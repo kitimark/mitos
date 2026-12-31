@@ -1,0 +1,12 @@
+== a.ts
+async function start() { await import("./b.ts") }
+await start()
+export {}
+== b.ts
+function target() { console.log("HIT") }
+export function then(done: (v: unknown) => void) { target(); done(1) }
+== case
+form: import() calls an exported function with the name then
+true: yes
+cause: ts-await
+note: the module object counts as a promise. Without `export` nothing runs

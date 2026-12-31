@@ -1,0 +1,15 @@
+== a.go
+package main
+import "unsafe"
+type A struct{ f func() }
+type B struct{ g func() }
+var p unsafe.Pointer
+func setup() { p = unsafe.Pointer(&A{target}) }
+func start() { (*B)(p).g() }
+func target() { println("HIT") }
+func main() { setup(); start() }
+== case
+form: unsafe.Pointer gives a struct another type
+true: yes
+cause: go-outside
+note: Basic, since unsafe.Pointer is a basic type. The field that is called is not the one that was set

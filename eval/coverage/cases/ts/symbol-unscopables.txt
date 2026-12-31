@@ -1,0 +1,13 @@
+== a.ts
+import "./b.cjs"
+== b.cjs
+function target() { console.log("HIT") }
+const o = { x: 1, get [Symbol.unscopables]() { target(); return {} } }
+function start() { with (o) { x } }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": false, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "allowJs": true}}
+== case
+form: Symbol.unscopables is asked for in a with
+true: yes
+note: symbol unscopables

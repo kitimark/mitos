@@ -1,0 +1,10 @@
+== A.lean
+import A.B
+def start : target → Nat := target.ctorIdx
+== A/B.lean
+set_option genCtorIdx false in
+inductive target where | a | b
+attribute [gen_constructor_elims] target
+== case
+form: gen_constructor_elims makes functions for a type
+true: yes

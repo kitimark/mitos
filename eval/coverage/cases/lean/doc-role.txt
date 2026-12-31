@@ -1,0 +1,18 @@
+== A.lean
+import A.B
+set_option doc.verso true
+/-- A {hit}`x`. -/
+def start : Nat := 1
+== A/B.lean
+import Lean
+open Lean Doc
+set_option doc.verso true
+def hit : Unit := ()
+@[doc_role hit] def target (xs : TSyntaxArray ``Parser.inline) : DocM (Inline ElabInline) := do
+  return .empty
+== case
+form: a role in a text for documentation
+true: yes
+truth: hand
+cause: lean-elaborator
+note: without target the file does not compile

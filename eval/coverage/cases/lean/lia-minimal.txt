@@ -1,0 +1,10 @@
+== A.lean
+import A.B
+theorem start (a : Nat) (h : a = 1) : g a < 3 := by lia
+== A/B.lean
+opaque g : Nat → Nat
+axiom ax (a : Nat) : a = 1 → g a < 3
+@[lia! .] theorem target (a : Nat) : a = 1 → g a < 3 := ax a
+== case
+form: @[lia! .]
+true: yes
