@@ -68,6 +68,14 @@ it (`lacks_also`). -/
 def data : Rule := ⟨"data", "the code hands it on as data, through a queue, a log, a database or HTTP", .unless, "a [[link]] in mitos.toml adds such a way"⟩
 def noTrace : Rule := ⟨"no-trace", "Lean takes it by itself, as an instance or a `simp` theorem, in a way that leaves no trace", .unless, ""⟩
 
+/-- Whether a function of a library sends a request over HTTP, by the names that the readers give. It is a written list: a client that is not on it is not seen. -/
+def sendsHttp (name : String) : Bool :=
+  ["js.fetch", "js.XMLHttpRequest", "js.EventSource", "node:http.request", "node:http.get", "node:https.request", "node:https.get",
+    "net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm", "net/http.RoundTripper.RoundTrip", "net/http.Transport.RoundTrip"].contains name ||
+  ["net/http.Client.", "axios.", "ky.", "got.", "undici.", "node-fetch.", "cross-fetch.", "superagent."].any (name.startsWith ·)
+
+#guard sendsHttp "js.fetch" && sendsHttp "axios.default" && sendsHttp "net/http.Client.Do" && !sendsHttp "net/http.NewRequest" && !sendsHttp "web/axios.get"
+
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 
 private def opened : List (List String × Rule) := [
@@ -79,7 +87,7 @@ private def opened : List (List String × Rule) := [
   (["There is no node_modules"], ⟨"no-packages", "the packages are not installed", .opens, "install the packages, then ask again: without them many types are `any`"⟩),
   (["nobody read `"], ⟨"nobody-read", "nobody read this relation", .opens, ""⟩)]
 
-def place : Rule := ⟨"place", "a place that could not be followed", .opens, "read the places after `?`"⟩
+def place : Rule := ⟨"place", "a place that could not be followed", .opens, ""⟩
 
 private def contains (text part : String) : Bool := (text.splitOn part).length > 1
 

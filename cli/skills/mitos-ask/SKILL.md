@@ -16,15 +16,15 @@ mitos ask A --to B         # whether A leads to B, with each step
 The end of a name is enough, a call takes several. Read the two lines after the first one:
 
 - `missing: none`: no name is missing, so do not search again. `none, unless …`: check that sentence once.
-- `missing: can be`: read the places after `?`, or do what `next:` says.
+- `missing: can be`: read the first `?` place.
 - `written` names are in the code at that line. For one under `fits`, read the line before you count it. One under `wide` is most often wrong.
-- `not known` is no "no".
+- `not known` is no "no". `ends at HTTP`: see the server.
 
 More:
 
 - `(and 9)`: also in line 9. Tests are last.
 - Build a Lean project first.
 - For "does A reach B", ask with `--to`, and read no wide answer.
-- `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
+- `=>` comes after an operation. `DEAD END` is an operation that nothing serves here.
 - For what `Further away` or `more` counts, ask about that step, or add `--all`.
 - `mitos rules` says whether the project's own rules hold. Without a `use` line in `mitos.toml`, add `--use go`, `typescript` or `lean`.
