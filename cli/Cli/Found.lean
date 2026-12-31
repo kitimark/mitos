@@ -43,7 +43,7 @@ def groupsOf (fs : List Fact) : Except String (HashMap String Group) :=
       let of ← match g.of with
         | some o => match m[o]? with | some o => pure o | none => throw s!"the group {g.name} is made of {o}, which is not described before it"
         | none => pure {}
-      return m.insert g.name { g.own with under := g.own.under ++ of.under, files := g.own.files.or of.files }
+      return m.insert g.name { g.alone with under := g.alone.under ++ of.under, files := g.alone.files.or of.files, own := g.own || of.own }
     | _ => pure m
 
 /-- Where a reader lists a name and says of no relation that it read it, nothing was read. -/

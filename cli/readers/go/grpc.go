@@ -81,7 +81,7 @@ func (r *reader) service(p *packages.Package, l *ast.CompositeLit) *service {
 		r.hole("serves", "", "", r.at(l.Pos())+" describes a service whose name is computed")
 		return s
 	}
-	ofService := func() string { return r.group("operations of "+name+" in "+r.unit, []string{name}, nil) }
+	ofService := func() string { return r.operations("operations of "+name+" in "+r.unit, []string{name}, nil) }
 	if pt, ok := p.TypesInfo.TypeOf(fs["HandlerType"]).(*types.Pointer); ok {
 		s.handler, _ = pt.Elem().Underlying().(*types.Interface)
 	}

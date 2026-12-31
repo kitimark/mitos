@@ -36,8 +36,8 @@ def commands : List Command := [
   { name := "doctor", rows := [("mitos doctor",
 "      What the tool cannot read here, which programs it misses, and which Lean files no check builds.")] },
   { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--use grpc] [--json] [--all]",
-"      All that use it directly, in the project or in the folders and files after each --in. Ask this before you change it. A function of Go that uses
-      it twice has one line, the first. With --signature: all that has to change with its signature, so also who uses the other
+"      All that use it directly, in the project or in the folders and files after each --in. Ask this before you change it. In Go and TypeScript
+      each line that uses it is there. With --signature: all that has to change with its signature, so also who uses the other
       functions and methods that need the same one.
       It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of these folders.")] },
   { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--use grpc] [--json] [--all]",

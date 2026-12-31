@@ -58,6 +58,7 @@ A group says who is in it in one or more of these ways. A name has to pass all t
 | `registered` | it was listed with `"registered": true`. With `words` or `names`, one of them is enough |
 | `names` | it is one of these. A name whose file nobody listed counts too |
 | `loosely` | with `"loosely": true`, `words` are compared without case, `_` and `$`. An operation needs that: for `ListAPIKeys` one generator of clients writes `listAPIKeys`, another one `listApiKeys` |
+| `own` | with `"own": true`, it is a name of the language of this reader: not one that only another reader lists. An operation of gRPC or HTTP is a name of each |
 | `of` | it is in this other group too |
 
 **If you are not sure, say more and not less.** A name that a group may have has to be in it. A name whose file nobody

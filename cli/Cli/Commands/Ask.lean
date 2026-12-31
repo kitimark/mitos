@@ -1,5 +1,7 @@
 module
 
+meta import Mitos.Walk
+meta import Cli.Found.Basic
 public import Cli.Commands.Options
 public import Cli.Unread
 public import Cli.Lead
@@ -101,10 +103,18 @@ private def Asking.missed (a : Asking) (name : String) (only : String → Bool :
     if !spoken.any (codeFor ·.1 f) then return true
     match ← textOf s!"{a.root}/{f}" with | some text => return !isXml f text && writes f text x | none => return true
 
+/-- `useRules.ts` that has `useRules`, as each hook and each component does: the end of both names is the same, and the function is meant. The file has a name of its own,
+`web/useRules`, and who writes that gets it, since nothing else is named so. -/
+def withoutItsFile (all : List Mitos.State) : List Mitos.State :=
+  let has := Std.HashSet.ofList (all.map (·.name))
+  all.filter fun s => !has.contains s!"{s.name}.{lastPart s.name}"
+
+#guard (withoutItsFile [⟨"code", "web/useRules"⟩, ⟨"code", "web/useRules.useRules"⟩, ⟨"code", "web/b.useRules"⟩]).map (·.name) == ["web/useRules.useRules", "web/b.useRules"]
+
 /-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
 private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
   -- A test has names of its own, and few questions are about them.
-  let first (all : List Mitos.State) := if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
+  let first (all : List Mitos.State) := withoutItsFile <| if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
   match first (a.w.look n ++ if a.unsaid || !a.o.within.isEmpty then a.w.hidden n else []) with
   | [] =>
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>

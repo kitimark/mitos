@@ -189,7 +189,7 @@ Both stop at code outside of the repository, such as `error.Error`: that one can
 fields, and `mitos uses app.Server.Addr` only those of the field. Who only calls a method of the type is not there. Other questions than `mitos uses` do not know types of Go.
 
 **In Go each line that uses it is there:** `raft.Raft.runCandidate  raft.go:334 (and 369, 383)`. A line in a function without a name counts for the function around it. The lines
-where it calls itself are listed apart, under `itself` in the JSON. In TypeScript and Lean a user is there with the first line only.
+where it calls itself are listed apart, under `itself` in the JSON. In TypeScript each line is there too. In Lean a user is there with the first line only.
 
 **Tests come after the program**, as `2 in tests`. These are the files `_test.go` and packages that only tests import, and in the JSON
 a use has `"test": true`. For TypeScript they stand among the others. Go's tests are read for this question only, since the first answer then takes up to two and a half times as

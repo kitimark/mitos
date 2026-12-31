@@ -46,6 +46,8 @@ type line struct {
 	Direct bool     `json:"direct,omitempty"`
 	// Who resolved all that is here, if an answer can say no more than that.
 	Resolves string `json:"resolves,omitempty"`
+	// A group has only names of Go.
+	Own bool `json:"own,omitempty"`
 }
 
 // storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.
@@ -136,10 +138,19 @@ func (r *reader) hole(rel, from, to, why string) {
 // group prints a set of names: those in one of the folders `under`, whose last part is in words. Without one of the
 // two, that does not matter. Without both it is every name, and the end of the hole stays open.
 func (r *reader) group(name string, under []string, words set) string {
+	return r.groupOf(name, under, words, true)
+}
+
+// operations prints a set of operations, which code of another language can have too.
+func (r *reader) operations(name string, under []string, words set) string {
+	return r.groupOf(name, under, words, false)
+}
+
+func (r *reader) groupOf(name string, under []string, words set, own bool) string {
 	if under == nil && words == nil {
 		return ""
 	}
-	l := line{Group: name}
+	l := line{Group: name, Own: own}
 	if words != nil {
 		l.Words = slices.AppendSeq([]string{}, maps.Keys(words))
 		slices.Sort(l.Words)
@@ -169,5 +180,5 @@ func (r *reader) end(o operation) string {
 	if o.last == "" {
 		return ""
 	}
-	return r.group("operations named "+o.last+" in "+r.unit, nil, set{o.last: true})
+	return r.operations("operations named "+o.last+" in "+r.unit, nil, set{o.last: true})
 }
