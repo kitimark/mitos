@@ -1,0 +1,22 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rules/{id}", target)
+	serve(mux)
+}
+== web/page.ts
+export async function near() { await fetch("/rules/5"); }
+
+export async function start() { await fetch("/rules/7", { method: JSON.parse(process.env.HOW ?? '"GET"') }); }
+
+await start();
+== case
+form: a method out of data
+true: yes
+cause: http-computed

@@ -43,8 +43,13 @@ def endOf (name full : String) : Bool := full == name || full.endsWith s!".{name
 def saidIn (lists : List String) (names : List String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
   let lists := lists.filter fun l => l != "itself" || (j.getObjVal? l).toOption.isSome -- a `mitos` from before has none
   let listed ← (← lists.toArray.flatMapM (j.getObjValAs? (Array Json) ·)).mapM (·.getObjValAs? String "name")
-  let complete ← j.getObjValAs? Bool "complete"
-  return if listed.any fun full => names.any (endOf · full) then .yes else if complete then .no else .unknown
+  -- What comes over HTTP stands apart, and so does whether it is whole. A program does not care which way it went.
+  let over := (j.getObjVal? "over_http").toOption
+  let http ← match over with
+    | some h => (← h.getObjValAs? (Array Json) "reached").mapM (·.getObjValAs? String "name")
+    | none => pure #[]
+  let complete := (← j.getObjValAs? Bool "complete") && (← over.mapM (·.getObjValAs? Bool "complete")).getD true
+  return if (listed ++ http).any fun full => names.any (endOf · full) then .yes else if complete then .no else .unknown
 
 /-! ### One case -/
 
@@ -183,7 +188,8 @@ def baseOf (language : String) : String := (language.splitOn "-").headD ""
 /-- Without its tools no case can be judged. So a missing one is an error, and never a result. -/
 def needTools (mitos : String) (languages : List String) : IO Unit := do
   for (cmd, args) in [("git", #["--version"]), (mitos, #["--help"])] do discard <| Cli.sh cmd args
-  let has (l : String) := languages.any (baseOf · == l)
+  -- A case in `http/` has both.
+  let has (l : String) := languages.any fun x => baseOf x == l || x == "http" && l != "lean"
   if has "go" then discard <| Cli.sh "go" #["version"]
   if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
   if has "ts" then

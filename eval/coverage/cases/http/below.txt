@@ -1,0 +1,21 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func other(w http.ResponseWriter, r *http.Request) { println("other") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/static/", target)
+	serve(mux)
+}
+== web/page.ts
+export async function start() { await fetch("/static/js/a.js"); }
+
+await start();
+== case
+form: a route for all that is below a folder, with no method
+true: yes
