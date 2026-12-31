@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class T { then(r: (v: number) => void) { target(); r(1) } }
+function start() { Promise.resolve().then(() => new T()) }
+start()
+== case
+form: a callback of then gives something with then
+true: yes
+note: es2017 awaiter helper, emitHelpers.ts:916: adopt(result.value)

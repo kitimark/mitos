@@ -1,0 +1,12 @@
+== a.go
+package main
+import (. "a/p")
+func start() { Do() }
+func main() { start() }
+== p/p.go
+package p
+func Do() { target() }
+func target() { println("HIT") }
+== case
+form: a function of a package that is imported with a dot
+true: yes

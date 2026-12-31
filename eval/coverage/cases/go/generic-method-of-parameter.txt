@@ -1,0 +1,12 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+func f[P I](p P) { g := P.M; g(p) }
+func start() { f(T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method expression of a type parameter
+true: yes

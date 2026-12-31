@@ -114,10 +114,14 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | [argo-cd](projects/argo-cd.toml) | Go, gRPC | [what a trial showed](projects/argo-cd.md) |
 | [batteries](projects/batteries.toml) | Lean | [what a trial showed](projects/batteries.md) |
 | [cslib](projects/cslib.toml) | Lean, Mathlib | [what a trial showed](projects/cslib.md) |
+| [go](projects/go.toml), the source of Go itself | Go | [what a trial showed](projects/go.md) |
+| [typescript](projects/typescript.toml), the compiler itself | TypeScript | [what a trial showed](projects/typescript.md) |
+| [lean4](projects/lean4.toml), Lean itself | Lean | [what a trial showed](projects/lean4.md) |
 
 ## Not covered
 
 - As cases: Connect, gRPC with generated files of a project, other libraries, `mitos checks`, `mitos uses` for Lean and with `--in`, and tests in Go.
+- Forms that need a newer Go than [`.go-version`](../diff/.go-version), such as a generic method, and TypeScript that Node does not run, such as a decorator.
 - `true: no` is shown by one run. That is enough only because these programs have no input.
 - `today.tsv` and CI say nothing about the projects. Somebody has to run them.
 - A pull request that changes only this folder does not run the suite, because CI runs it for a change of `cli/`. The run on `main` does.

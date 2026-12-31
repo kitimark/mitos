@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("io")
+type R struct{}
+func (R) Read([]byte) (int, error) { return 0, io.EOF }
+func (R) WriteTo(io.Writer) (int64, error) { target(); return 0, nil }
+func start() { io.Copy(io.Discard, R{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: io.Copy looks for WriteTo in a reader
+true: yes

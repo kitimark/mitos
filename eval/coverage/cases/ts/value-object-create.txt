@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const base = { f() { target() } }
+function start() { Object.create(base).f() }
+start()
+== case
+form: Object.create(x)
+true: yes
+note: no node: a library gives an any

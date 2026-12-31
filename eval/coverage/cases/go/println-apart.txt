@@ -1,0 +1,11 @@
+== a.go
+package main
+type E struct{}
+func (E) Error() string { target(); return "e" }
+func start() { println(error(E{})) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: println calls no method
+true: no
+note: walk/builtin.go turns it into printiface, which prints two addresses

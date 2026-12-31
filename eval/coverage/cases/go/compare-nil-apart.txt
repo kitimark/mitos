@@ -1,0 +1,9 @@
+== a.go
+package main
+var f = target
+func start() { if f != nil { println("x") } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function that is only compared with nil
+true: no

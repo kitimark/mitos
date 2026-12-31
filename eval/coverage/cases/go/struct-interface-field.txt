@@ -1,0 +1,9 @@
+== a.go
+package main
+type T struct{ f func() }
+func start() { var x any = T{target}; x.(T).f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a struct in an interface with a function in a field
+true: yes

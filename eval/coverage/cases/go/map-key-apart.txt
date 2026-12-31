@@ -1,0 +1,11 @@
+== a.go
+package main
+type K struct{ a any }
+func (K) Equal(K) bool { target(); return true }
+func (K) Hash() uint64 { target(); return 1 }
+func start() { m := map[any]int{K{1}: 1}; _ = m[K{1}]; _ = any(K{1}) == any(K{2}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a map hashes and compares its keys without a method
+true: no

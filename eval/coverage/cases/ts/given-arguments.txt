@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(..._: unknown[]) { arguments[0]() }
+function main() { start(target) }
+main()
+== case
+form: arguments[0]()
+true: yes
+note: checker.ts argumentsSymbol. Only main has the value, and start only its type

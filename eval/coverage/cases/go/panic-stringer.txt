@@ -1,0 +1,15 @@
+== a.go
+package main
+import ("os"; "os/exec")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func start() { panic(S{}) }
+func main() {
+	if len(os.Args) > 1 { start(); return }
+	b, _ := exec.Command(os.Args[0], "x").CombinedOutput()
+	os.Stdout.Write(b)
+}
+func target() { println("HIT") }
+== case
+form: a Stringer that is not recovered: the runtime prints it
+true: yes

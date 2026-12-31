@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+function h() {}
+h.g = target
+function start(x: { g(): void }) { x.g() }
+function main() { start(h) }
+main()
+== case
+form: a member that was added to a function
+true: yes
+note: binder.ts bindSpecialPropertyAssignment. Only main has the value, and start only its type

@@ -1,0 +1,17 @@
+== a.go
+package main
+
+const debug = false
+
+func target() {} // target
+
+func start() {
+	if debug {
+		target()
+	}
+}
+
+func main() { start() }
+== case
+form: a use in a branch that a constant closes: it has to be edited, and no object file has it
+true: yes

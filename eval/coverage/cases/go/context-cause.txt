@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("context")
+type C struct{ context.Context }
+func (C) Value(k any) any { target(); return nil }
+func start() { p, _ := context.WithCancel(context.Background()); _, stop := context.WithCancel(C{p}); stop() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a cancel function that a library makes calls code of a context type
+true: yes

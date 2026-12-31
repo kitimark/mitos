@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const all = new Set<() => void>()
+function start() { all.add(target); for (const f of all) f() }
+start()
+== case
+form: a function in a Set
+true: yes
+note: getContextualTypeForArgument of a library

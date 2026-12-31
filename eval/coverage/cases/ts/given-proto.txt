@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: { f(): void }) { x.f() }
+function main() { start({ __proto__: { f() { target() } } } as any) }
+main()
+== case
+form: { __proto__: x }
+true: yes
+note: checker.ts checkObjectLiteral. Only main has the value, and start only its type

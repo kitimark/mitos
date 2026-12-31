@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt"; "math/big")
+type T struct{}
+func (T) Write(b []byte) (int, error) { target(); return 0, nil }
+func start() { fmt.Fprint(T{}, big.NewInt(1)) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: fmt gives a big.Int its state, and big calls a method of it: no code of the program
+true: yes

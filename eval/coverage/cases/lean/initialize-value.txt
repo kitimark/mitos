@@ -1,0 +1,9 @@
+== A.lean
+def target : IO Nat := do IO.println "ran"; return 3
+initialize r : Nat ← target
+def start : IO Unit := IO.println (toString r)
+== case
+form: a value that `initialize` makes, and that is read
+true: yes
+truth: hand
+note: a program that prints r prints ran first. The kernel sees r as an opaque constant with a made-up value

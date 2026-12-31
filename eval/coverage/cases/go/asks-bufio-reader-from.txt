@@ -1,0 +1,15 @@
+== a.go
+package main
+import ("bufio"; "io")
+type W struct{}
+func (W) Write(b []byte) (int, error) { return len(b), nil }
+func (W) ReadFrom(io.Reader) (int64, error) { target(); return 0, nil }
+func start() { bufio.NewWriter(W{}).ReadFrom(R{}) }
+type R struct{}
+func (R) Read([]byte) (int, error) { return 0, io.EOF }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: bufio asks its writer for io.ReaderFrom, which another package declares
+true: yes
+note: asks.tsv: bufio asks for io.ReaderFrom

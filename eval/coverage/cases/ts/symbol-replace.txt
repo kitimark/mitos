@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: any = { [Symbol.replace]() { target(); return [] as any } }
+function start() { "a".replace(x, "b") }
+start()
+== case
+form: a text calls Symbol.replace
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts and es2020.string.d.ts: replace

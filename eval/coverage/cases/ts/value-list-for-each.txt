@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { [target].forEach((f) => f()) }
+start()
+== case
+form: a list of functions and forEach
+true: yes
+note: getContextualTypeForElementExpression

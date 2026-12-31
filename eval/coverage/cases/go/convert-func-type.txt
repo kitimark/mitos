@@ -1,0 +1,10 @@
+== a.go
+package main
+type F func()
+func (f F) Do() { f() }
+func start() { F(target).Do() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a named type of functions with a method
+true: yes

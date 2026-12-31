@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f: number }
+class S { f() { target() } }
+function start(x: { [K in keyof I]: () => void }) { x.f() }
+function main() { start(new S()) }
+main()
+== case
+form: a mapped type with another value
+true: yes
+note: MappedType. Only main has the value, and start only its type

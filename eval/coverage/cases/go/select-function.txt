@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { c := make(chan func(), 1); c <- target; select { case f := <-c: f() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a select receives a function
+true: yes

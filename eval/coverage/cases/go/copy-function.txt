@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { a := []func(){target}; b := make([]func(), 1); copy(b, a); b[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: copy of a list of functions
+true: yes

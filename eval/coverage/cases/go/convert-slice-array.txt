@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { l := []func(){target}; a := ([1]func())(l); a[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a slice of functions becomes an array
+true: yes

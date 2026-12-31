@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+const box: { a: Dog } = { a: new Dog() }
+const wide: { a: Animal } = box
+function start() { wide.a = new Cat(); box.a.speak() }
+start()
+== case
+form: a property is written through a wider type
+true: yes
+note: checker.ts:propertiesRelatedTo, a property that can be set is compared one way

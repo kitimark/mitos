@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+async function start(p: Promise<() => void>) { (await p)() }
+function main() { start(Promise.resolve(target)) }
+main()
+== case
+form: a promise with a function
+true: yes
+note: getContextualTypeForAwaitOperand. Only main has the value, and start only its type

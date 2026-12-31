@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { pull() { target() } }
+function start() { new ReadableStream(new S()) }
+start()
+== case
+form: a library calls a member of a class
+true: yes
+note: lib.dom.d.ts UnderlyingDefaultSource

@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { s := struct{ f func() }{target}; s.f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a struct type without a name
+true: yes

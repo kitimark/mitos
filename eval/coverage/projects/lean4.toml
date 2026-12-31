@@ -1,0 +1,367 @@
+# Mitos on Lean itself: 687 files of the compiler, the type checker of the elaborator and its tactics. See lean4.md for what stops the rest.
+# Check: `lake --dir cli exe mitos-coverage project lean4`, with Lean v4.37.1 on PATH
+repo = "https://github.com/leanprover/lean4"
+commit = "6be762c4573d467cf3159beda61a8e74cc269a36"
+prepare = '''
+set -e
+# Lean ships the compiled files of its own sources, so nothing is built. This keeps a part of the sources and puts the
+# compiled files of the toolchain where Lake would, each with a trace that has the hash of its source.
+part="Lean/Compiler Lean/Compiler.lean Lean/Meta Lean/Util Lean/AddDecl.lean Lean/Environment.lean Lean/Declaration.lean Lean/Expr.lean Lean/CoreM.lean Lean/Replay.lean Lean/MonadEnv.lean Lean/Attributes.lean Lean/ResolveName.lean Lean/ExtraModUses.lean"
+echo leanprover/lean4:v4.37.1 > lean-toolchain
+mkdir keep
+(cd src && for f in $part; do mkdir -p ../keep/$(dirname $f); mv $f ../keep/$f; done)
+find . -mindepth 1 -maxdepth 1 ! -name .git ! -name keep ! -name lean-toolchain -exec rm -rf {} +
+mv keep src
+find src -type f ! -name '*.lean' -delete
+printf 'name = "lean4"\nsrcDir = "src"\ndefaultTargets = ["Lean"]\n\n[[lean_lib]]\nname = "Lean"\n' > lakefile.toml
+echo .lake > .gitignore
+lib=$(lean --print-prefix)/lib/lean
+[ "$(lean --githash)" = 6be762c4573d467cf3159beda61a8e74cc269a36 ]
+cat > ../Traces.lean << 'END'
+def main (args : List String) : IO Unit := do
+  let [root, lib] := args | throw (.userError "root lib")
+  let out ← IO.Process.output { cmd := "find", args := #["src", "-name", "*.lean"], cwd := root }
+  for f in (out.stdout.splitOn "\n").filter (· != "") do
+    let m := ((f.drop 4).dropEnd 5).copy
+    unless ← System.FilePath.pathExists s!"{lib}/{m}.olean" do continue
+    unless (← IO.FS.readFile s!"{lib}/../../src/lean/{m}.lean") == (← IO.FS.readFile s!"{root}/{f}") do throw (.userError s!"{f} is another text than in the toolchain")
+    let digits := String.ofList (Nat.toDigits 16 (mixHash 1723 (hash (← IO.FS.readFile s!"{root}/{f}"))).toNat)
+    let to := s!"{root}/.lake/build/lib/lean/{m}"
+    if let some d := (System.FilePath.mk to).parent then IO.FS.createDirAll d
+    IO.FS.writeFile (to ++ ".trace") ("{\"inputs\":[[\"" ++ s!"{root}/{f}" ++ "\",\"" ++ "".pushn '0' (16 - digits.length) ++ digits ++ "\"]]}")
+    for e in ["olean", "olean.server", "olean.private", "ilean", "ir"] do
+      if ← System.FilePath.pathExists s!"{lib}/{m}.{e}" then
+        discard <| IO.Process.run { cmd := "ln", args := #["-sf", s!"{lib}/{m}.{e}", s!"{to}.{e}"] }
+END
+lean --run ../Traces.lean "$PWD" "$lib"
+'''
+config = '''
+[[check]]
+run = "lake build"
+when = "never: the toolchain has the compiled files already"
+'''
+
+# truth = "run":      gdb stopped `lean -c T.c T.lean` at the function, and these are above it on the stack. T.lean has 10 lines with simp, omega and grind.
+# truth = "compiler": a Lean script asked the environment for the used constants. For `lacks` the compiled code (.ir, extern with export, init)
+#                     does not get there either.
+
+[[question]]
+ask = "Lean.Meta.whnfImp --back --use lean"
+why = "What runs Lean.Meta.whnfImp when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.whnfForall"]
+
+[[question]]
+ask = "Lean.Meta.isExprDefEqAuxImpl --back --use lean"
+why = "What runs Lean.Meta.isExprDefEqAuxImpl when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.isExprDefEq"]
+
+[[question]]
+ask = "Lean.Meta.reduceNat? --back --use lean"
+why = "What runs Lean.Meta.reduceNat? when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.whnfImp.whnfUncached", "Lean.Meta.whnfImp", "Lean.Meta.whnfForall"]
+
+[[question]]
+ask = "Lean.Meta.unfoldDefinition? --back --use lean"
+why = "What runs Lean.Meta.unfoldDefinition? when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.whnfImp.whnfUncached", "Lean.Meta.whnfImp", "Lean.Meta.whnfForall"]
+
+[[question]]
+ask = "Lean.Meta.synthInstance? --back --use lean"
+why = "What runs Lean.Meta.synthInstance? when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.trySynthInstance"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.main --back --use lean"
+why = "What runs Lean.Compiler.LCNF.main when Lean reads a small file?"
+truth = "run"
+has = ["Lean.compileDecls.doCompile", "Lean.compileDecls"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.toDecl --back --use lean"
+why = "What runs Lean.Compiler.LCNF.toDecl when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Compiler.LCNF.PassManager.run", "Lean.Compiler.LCNF.main", "Lean.compileDecls.doCompile", "Lean.compileDecls"]
+
+[[question]]
+ask = "Lean.Compiler.CSimp.replaceConstant? --back --use lean"
+why = "What runs Lean.Compiler.CSimp.replaceConstant? when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Compiler.LCNF.ToLCNF.constantReplacer.csimp", "Lean.Compiler.LCNF.ToLCNF.constantReplacer", "Lean.Compiler.LCNF.ToLCNF.toLCNF.visitApp", "Lean.Compiler.LCNF.ToLCNF.toLCNF.visitCore", "Lean.Compiler.LCNF.ToLCNF.toLCNF.visit", "Lean.Compiler.LCNF.ToLCNF.toLCNF.visitLambda", "Lean.Compiler.LCNF.ToLCNF.toLCNF.visitLet"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.Decl.extractClosed --back --use lean"
+why = "What runs Lean.Compiler.LCNF.Decl.extractClosed when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Compiler.LCNF.extractClosed", "Lean.Compiler.LCNF.PassManager.run", "Lean.Compiler.LCNF.main", "Lean.compileDecls.doCompile", "Lean.compileDecls"]
+
+[[question]]
+ask = "Lean.Meta.Simp.simpImpl --back --use lean"
+why = "What runs Lean.Meta.Simp.simpImpl when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.Simp.mainCore", "Lean.Meta.simpCore", "Lean.Meta.simp", "Lean.Meta.simpTargetCore", "Lean.Meta.simpTarget"]
+
+[[question]]
+ask = "Lean.Meta.Simp.dsimpImpl --back --use lean"
+why = "What runs Lean.Meta.Simp.dsimpImpl when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.Simp.simpAppUsingCongr.visit", "Lean.Meta.Simp.simpAppUsingCongr", "Lean.Meta.Simp.congrDefault", "Lean.Meta.Simp.simpStep", "Lean.Meta.Simp.simpLoop.visitPreContinue", "Lean.Meta.Simp.simpLoop", "Lean.Meta.Simp.simpImpl", "Lean.Meta.Simp.mainCore"]
+
+[[question]]
+ask = "Lean.Meta.Grind.internalizeImpl --back --use lean"
+why = "What runs Lean.Meta.Grind.internalizeImpl when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.Grind.internalizeLocalDecl", "Lean.Meta.Grind.processHypotheses.go", "Lean.Meta.Grind.processHypotheses", "Lean.Meta.Grind.initCore", "Lean.Meta.Grind.GrindM.runAtGoal", "Lean.Meta.Grind.GrindM.run"]
+
+[[question]]
+ask = "Lean.Meta.Grind.preprocessImpl --back --use lean"
+why = "What runs Lean.Meta.Grind.preprocessImpl when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.Grind.preprocessHypothesis", "Lean.Meta.Grind.processHypotheses.go", "Lean.Meta.Grind.processHypotheses", "Lean.Meta.Grind.initCore", "Lean.Meta.Grind.GrindM.runAtGoal", "Lean.Meta.Grind.GrindM.run"]
+
+[[question]]
+ask = "Lean.Meta.Grind.mkEqProofImpl --back --use lean"
+why = "What runs Lean.Meta.Grind.mkEqProofImpl when Lean reads a small file?"
+truth = "run"
+has = ["Lean.Meta.Grind.propagateEqUp", "Lean.Meta.Grind.mkMethods", "Lean.Meta.Grind.processToDoImpl", "Lean.Meta.Grind.addEqCore", "Lean.Meta.Grind.addFactStep.goEq", "Lean.Meta.Grind.addFactStep.go", "Lean.Meta.Grind.addFactStep"]
+
+[[question]]
+ask = "Lean.Compiler.getImplementedBy? --back --direct --use lean"
+why = "What has to change if the type of Lean.Compiler.getImplementedBy? changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.Code.toMono", "Lean.Compiler.LCNF.PassManager.run", "Lean.Compiler.LCNF.Simp.applyImplementedBy?", "Lean.Compiler.LCNF.ToLCNF.checkComputable", "Lean.Compiler.LCNF.shouldGenerateCode", "Lean.elabTestExtern"]
+lacks = ["Lean.Compiler.hasInlineAttrCore", "Lean.Compiler.elabSpecArgs"]
+
+[[question]]
+ask = "Lean.Compiler.CSimp.replaceConstant? --back --direct --use lean"
+why = "What has to change if the type of Lean.Compiler.CSimp.replaceConstant? changes?"
+truth = "compiler"
+has = ["Lean.Compiler.CSimp.replaceConstant", "Lean.Compiler.LCNF.ToLCNF.constantReplacer"]
+lacks = ["Lean.Compiler.CSimp.ext", "Lean.Compiler.CSimp.Entry"]
+
+[[question]]
+ask = "Lean.getExternAttrData? --back --direct --use lean"
+why = "What has to change if the type of Lean.getExternAttrData? changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.emitLetDecl", "Lean.Compiler.LCNF.toDecl", "Lean.getExternNameFor", "Lean.isExtern", "Lean.isExternC"]
+lacks = ["Lean.MethodSpecsAttrData", "Lean.profileitIOUnsafe"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.toDecl --back --direct --use lean"
+why = "What has to change if the type of Lean.Compiler.LCNF.toDecl changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.PassManager.run"]
+lacks = ["Lean.Compiler.LCNF.addDecIfNeeded", "Lean.Compiler.LCNF.mkAuxJpDecl'"]
+
+[[question]]
+ask = "Lean.Meta.Simp.recordSimpTheorem --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.Simp.recordSimpTheorem changes?"
+truth = "compiler"
+has = ["Lean.Meta.Simp.dsimprocCore", "Lean.Meta.Simp.reduceFVar", "Lean.Meta.Simp.reduceProjFn?", "Lean.Meta.Simp.reduceStep", "Lean.Meta.Simp.simprocCore", "Lean.Meta.Simp.tryTheoremCore"]
+lacks = ["Lean.Meta.Simp.sevalGround", "Lean.Meta.Simp.Simproc"]
+
+[[question]]
+ask = "Lean.Meta.recordSynthPendingFailure --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.recordSynthPendingFailure changes?"
+truth = "compiler"
+has = ["Lean.Meta.synthPendingImp"]
+lacks = ["Lean.Meta.smartUnfoldingReduce?", "Lean.Meta.getSparseCasesOnInfo"]
+
+[[question]]
+ask = "Lean.Meta.synthInstance? --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.synthInstance? changes?"
+truth = "compiler"
+has = ["Lean.Meta.Grind.getLawfulBEqInst?", "Lean.Meta.Grind.propagateUnitConstFuns", "Lean.Meta.finalize", "Lean.Meta.synthInstance", "Lean.Meta.synthPendingImp", "Lean.Meta.trySynthInstance"]
+lacks = ["Lean.Meta.ParamInfo", "Lean.Meta.canUnfoldDefault"]
+
+[[question]]
+ask = "Lean.Meta.getUnfoldableConst? --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.getUnfoldableConst? changes?"
+truth = "compiler"
+has = ["Lean.Meta.getConstInfo?", "Lean.Meta.isDeltaCandidate?", "Lean.Meta.unfoldProjInst?"]
+lacks = ["Lean.Meta.mkSizeOfSpecTheorems", "Lean.Meta.mkPProdMk"]
+
+[[question]]
+ask = "Lean.Meta.Simp.simprocCore --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.Simp.simprocCore changes?"
+truth = "compiler"
+has = ["Lean.Meta.Simp.simprocArrayCore"]
+lacks = ["Lean.Meta.Simp.SimprocEntry", "Lean.Meta.Simp.dsimpImpl"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.Decl.save --back --direct --use lean"
+why = "What has to change if the type of Lean.Compiler.LCNF.Decl.save changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.LambdaLifting.mkAuxDecl"]
+lacks = ["Lean.Compiler.LCNF.Decl.check", "Lean.Compiler.LCNF.Decl.noinlineAttr"]
+
+[[question]]
+ask = "Lean.recordExtraModUseFromDecl --back --direct --use lean"
+why = "What has to change if the type of Lean.recordExtraModUseFromDecl changes?"
+truth = "compiler"
+has = ["Lean.Compiler.CSimp.replaceConstant?", "Lean.Compiler.LCNF.checkTemplateVisibility.go", "Lean.Meta.Grind.detectGeneralizedPatterns?", "Lean.Meta.Grind.getExtension?", "Lean.Meta.Grind.mkGrindAttr", "Lean.Meta.Simp.recordSimpUses", "Lean.Meta.Sym.Simp.getSymSimpExtension?", "Lean.Meta.expandCoe", "Lean.Meta.getSimpExtension?", "Lean.Meta.wrapInstance.go"]
+lacks = ["Lean.mkFreshMVarId", "Lean.ImportedModule"]
+
+[[question]]
+ask = "Lean.Environment.addDeclCore --back --direct --use lean"
+why = "What has to change if the type of Lean.Environment.addDeclCore changes?"
+truth = "compiler"
+has = ["Lean.Environment.addDeclAux"]
+lacks = ["Lean.Environment.replay", "Lean.Environment.base"]
+
+[[question]]
+ask = "Lean.addAndCompile --back --direct --use lean"
+why = "What has to change if the type of Lean.addAndCompile changes?"
+truth = "compiler"
+has = ["Lean.Elab.Command.reproveDecl", "Lean.Meta.Tactic.BVDecide.LratCert.toReflectionProof", "Lean.Meta.evalExprCore", "Lean.Meta.nativeEqTrue", "Lean.declareBuiltin", "Lean.mkConstructorElim", "Lean.mkCtorElimType", "Lean.mkIndCtorElim"]
+lacks = ["Lean.getConstInfo", "Lean.unresolveNameGlobal?"]
+
+[[question]]
+ask = "Lean.Meta.whnfMatcher --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.whnfMatcher changes?"
+truth = "compiler"
+has = ["Lean.Meta.reduceMatcher?", "Lean.Meta.unfoldDefinition?"]
+lacks = ["Lean.Meta.withImplicitConfig", "Lean.Meta.abstractMVars"]
+
+[[question]]
+ask = "Lean.Meta.reduceNat? --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.reduceNat? changes?"
+truth = "compiler"
+has = ["Lean.Meta.isDefEqNat", "Lean.Meta.whnfImp"]
+lacks = ["Lean.Meta.withCanUnfoldPred", "Lean.Meta.withInstImplicitAsImplicit"]
+
+[[question]]
+ask = "Lean.getExportNameFor? --back --direct --use lean"
+why = "What has to change if the type of Lean.getExportNameFor? changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.toCInitName", "Lean.Compiler.LCNF.toCName", "Lean.IR.EmitLLVM.toCInitName", "Lean.IR.EmitLLVM.toCName", "Lean.isExport"]
+lacks = ["Lean.mkConstWithLevelParams", "Lean.ExtraModUse"]
+
+[[question]]
+ask = "Lean.Meta.mkCongrSimp? --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.mkCongrSimp? changes?"
+truth = "compiler"
+has = ["Lean.MVarId.congr?", "Lean.Meta.NormCast.getSimpArgs"]
+lacks = ["Lean.Meta.getUInt8Value?", "Lean.Meta.SimpExtensionMap"]
+
+[[question]]
+ask = "Lean.Meta.whnfImp --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.whnfImp changes?"
+truth = "compiler"
+has = ["Lean.Meta.whnfImp.whnfUncached"]
+lacks = ["Lean.Meta.unfoldTarget", "Lean.Meta.evalExpr'"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.shouldGenerateCode --back --direct --use lean"
+why = "What has to change if the type of Lean.Compiler.LCNF.shouldGenerateCode changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.PassManager.run"]
+lacks = ["Lean.Compiler.LCNF.checkWithPtrEqType", "Lean.Compiler.LCNF.baseExt"]
+
+[[question]]
+ask = "Lean.Expr.getUsedConstants --back --direct --use lean"
+why = "What has to change if the type of Lean.Expr.getUsedConstants changes?"
+truth = "compiler"
+has = ["Lean.CollectAxioms.collect", "Lean.Meta.Sym.mkProofInstInfoMapFor", "Lean.Meta.evalExprCore"]
+lacks = ["Lean.Expr.updateLet!", "Lean.Expr.int?"]
+
+[[question]]
+ask = "Lean.Compiler.isUnsafeRecName? --back --direct --use lean"
+why = "What has to change if the type of Lean.Compiler.isUnsafeRecName? changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.ToLCNF.constantReplacer", "Lean.Compiler.LCNF.toDecl"]
+lacks = ["Lean.Compiler.hasSpecializeAttribute", "Lean.Compiler.specializeAttr"]
+
+[[question]]
+ask = "Lean.Meta.Grind.Goal.getENode --back --direct --use lean"
+why = "What has to change if the type of Lean.Meta.Grind.Goal.getENode changes?"
+truth = "compiler"
+has = ["Lean.Meta.Grind.Arith.Cutsat.getAssignment?", "Lean.Meta.Grind.Arith.Cutsat.mkModel", "Lean.Meta.Grind.Arith.Linear.mkModel", "Lean.Meta.Grind.Arith.assignUnassigned", "Lean.Meta.Grind.Goal.getNext", "Lean.Meta.Grind.Goal.getRoot", "Lean.Meta.Grind.Goal.ppENodeDecl", "Lean.Meta.Grind.Goal.ppState", "Lean.Meta.Grind.getENode"]
+lacks = ["Lean.Meta.Grind.Goal.getRoot?", "Lean.Meta.Grind.Goal.getENode?"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.getPassManager --back --direct --use lean"
+why = "What has to change if the type of Lean.Compiler.LCNF.getPassManager changes?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.PassManager.run", "Lean.Compiler.LCNF.addPass"]
+lacks = ["Lean.Compiler.LCNF.emitCForDecls", "Lean.Compiler.LCNF.mkFixedParamsMap"]
+
+[[question]]
+ask = "Lean.Meta.whnfCore --use lean"
+why = "Does Lean.Meta.whnfCore get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Meta.whnfCore.go"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.toDecl --use lean"
+why = "Does Lean.Compiler.LCNF.toDecl get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.BinderInfo.implicit", "Lean.Compiler.LCNF.Code.cases", "Lean.Compiler.LCNF.Code.dec", "Lean.Compiler.LCNF.Code.del"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Meta.Simp.recordSimpTheorem --use lean"
+why = "Does Lean.Meta.Simp.recordSimpTheorem get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Meta.Origin.decl", "Lean.Meta.Origin.fvar", "Lean.Meta.Origin.other", "Lean.Meta.Origin.stx"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Compiler.LCNF.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.addAndCompile", "Lean.Meta.synthInstance?", "Lean.Compiler.LCNF.toDecl", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.emitC --use lean"
+why = "Does Lean.Compiler.LCNF.emitC get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.emitCForDecls", "Lean.Compiler.LCNF.getLocalImpureDecls"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Meta.Simp.main", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Meta.reduceNat? --use lean"
+why = "Does Lean.Meta.reduceNat? get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Expr.app", "Lean.Expr.bvar", "Lean.Expr.const", "Lean.Expr.forallE"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Environment.addDeclCore --use lean"
+why = "Does Lean.Environment.addDeclCore get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.AsyncConst.mk", "Lean.AsyncConstantInfo.ofConstantInfo", "Lean.AsyncConsts.add", "Lean.AsyncContext.declPrefix"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Compiler.LCNF.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.addAndCompile", "Lean.Meta.synthInstance?", "Lean.Compiler.LCNF.toDecl", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.toposort --use lean"
+why = "Does Lean.Compiler.LCNF.toposort get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.Decl.toSignature", "Lean.Compiler.LCNF.Signature.name", "Lean.Compiler.LCNF.TopoCtx.mk", "Lean.Compiler.LCNF.TopoState.mk"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Expr.getUsedConstants --use lean"
+why = "Does Lean.Expr.getUsedConstants get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Expr.foldConsts"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Compiler.LCNF.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.addAndCompile", "Lean.Meta.synthInstance?", "Lean.Compiler.LCNF.toDecl", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Meta.instantiateForall --use lean"
+why = "Does Lean.Meta.instantiateForall get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Meta.instantiateForallAux"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.Compiler.LCNF.Decl.extractClosed --use lean"
+why = "Does Lean.Compiler.LCNF.Decl.extractClosed get to other parts of Lean that it should not need?"
+truth = "compiler"
+has = ["Lean.Compiler.LCNF.Decl.elimDeadVars", "Lean.Compiler.LCNF.Decl.toSignature", "Lean.Compiler.LCNF.ExtractClosed.Context.mk", "Lean.Compiler.LCNF.ExtractClosed.State.decls"]
+lacks = ["Lean.Meta.Grind.main", "Lean.Meta.Simp.main", "Lean.Compiler.LCNF.emitC", "Lean.Meta.mkCongrSimp?", "Lean.Meta.Closure.mkValueTypeClosure", "Lean.Kernel.Environment.replay"]
+
+[[question]]
+ask = "Lean.compileDecls --use lean"
+why = "Does asking for code run the new code generator?"
+truth = "run"  # the stack at Lean.Compiler.LCNF.main has Lean.compileDecls. It goes through a reference that an initializer sets (CoreM.lean:968, LCNF/Main.lean:242)
+has = ["Lean.compileDeclsRef", "Lean.Compiler.LCNF.main", "Lean.Compiler.LCNF.PassManager.run", "Lean.Compiler.LCNF.toDecl"]

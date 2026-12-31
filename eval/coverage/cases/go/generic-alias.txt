@@ -1,0 +1,10 @@
+== a.go
+package main
+type Box[V any] struct{ v V }
+type A[V any] = Box[V]
+func start() { a := A[func()]{target}; a.v() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an alias with a type parameter
+true: yes

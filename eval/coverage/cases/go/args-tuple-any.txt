@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func two() (S, S) { return S{}, S{} }
+func start() { fmt.Sprint(two()) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: f(g()) makes an interface of each value
+true: yes

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { #f = target; run() { this.#f() } }
+function start() { new C().run() }
+start()
+== case
+form: a private field
+true: yes
+note: PrivateIdentifier

@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { onA(): void; onB(): void }
+class S implements I { onA() { target() } onB() {} }
+function start(x: I, k: "A" | "B") { x[`on${k}`]() }
+function main() { start(new S(), "A") }
+main()
+== case
+form: x[`on${k}`]()
+true: yes
+note: TemplateLiteralType. Only main has the value, and start only its type

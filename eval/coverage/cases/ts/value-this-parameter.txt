@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class S { f() { target() } go = go }
+function go(this: I) { this.f() }
+function start() { new S().go() }
+start()
+== case
+form: this of a function that is called as a member
+true: yes
+note: getThisTypeOfSignature

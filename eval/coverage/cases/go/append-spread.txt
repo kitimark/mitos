@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { a := []func(){target}; var b []func(); b = append(b, a...); b[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: append with ...
+true: yes

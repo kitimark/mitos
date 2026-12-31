@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { a = 1; f() { target() } }
+const y: { a: number } = new S()
+function start(z: { a: number; f?(): void }) { z.f?.() }
+function main() { start(y) }
+main()
+== case
+form: a member that a type between does not have
+true: yes
+note: checker.ts:24433 propertiesRelatedTo. Only main has the value, and start only its type

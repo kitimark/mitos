@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: Record<string, () => void>) { for (const k in x) x[k]!() }
+function main() { start({ a: target }) }
+main()
+== case
+form: a record of functions
+true: yes
+note: IndexSignature. Only main has the value, and start only its type

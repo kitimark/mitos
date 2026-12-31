@@ -1,0 +1,12 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (*T) M() { target() }
+type O struct{ *T }
+func start() { var i I = O{&T{}}; i.M() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a promoted method through an embedded pointer, behind an interface
+true: yes

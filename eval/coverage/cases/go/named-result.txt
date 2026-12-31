@@ -1,0 +1,9 @@
+== a.go
+package main
+func get() (f func()) { f = target; return }
+func start() { get()() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a result with a name
+true: yes

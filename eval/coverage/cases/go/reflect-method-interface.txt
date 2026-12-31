@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("reflect")
+type T struct{}
+func (T) Do() { target() }
+func start() { reflect.ValueOf(T{}).MethodByName("Do").Interface().(func())() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: reflect takes a method as an interface, and code calls it
+true: yes

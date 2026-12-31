@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("net/http")
+type W struct{}
+func (W) Write(b []byte) (int, error) { return len(b), nil }
+func (W) Header() http.Header { return nil }
+func (W) WriteHeader(int) {}
+func (W) FlushError() error { target(); return nil }
+func start() { http.NewResponseController(W{}).Flush() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: http.ResponseController asks for FlushError, an interface without a name
+true: yes

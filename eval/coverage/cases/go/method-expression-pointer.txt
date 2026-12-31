@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{}
+func (*T) M() { target() }
+func start() { f := (*T).M; f(&T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method expression of a pointer type
+true: yes

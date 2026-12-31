@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class V { valueOf() { target(); return 1 } }
+function start() { let x: any = new V(); x++ }
+start()
+== case
+form: x++ of an any
+true: yes
+note: checker.ts checkPostfixUnaryExpression: any is allowed

@@ -1,0 +1,11 @@
+== a.go
+package main
+const debug = false
+func start() { if debug { target() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a branch that a constant closes, as the compiler does
+true: no
+issue: #1938
+note: noder/writer.go drops it (staticBool)

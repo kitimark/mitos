@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: [() => void]) { x[0]() }
+function main() { start([target]) }
+main()
+== case
+form: a function in a tuple
+true: yes
+note: TupleType. Only main has the value, and start only its type

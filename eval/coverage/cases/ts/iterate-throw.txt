@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class It { [Symbol.iterator]() { return { next() { return { done: false, value: 1 } }, throw() { target(); return { done: true, value: 1 } } } } }
+function* g() { yield* new It() }
+function start() { const i = g(); i.next(); i.throw(1) }
+start()
+== case
+form: yield* hands throw on
+true: yes
+note: checker.ts getIterationTypesOfIterator: next, return and throw

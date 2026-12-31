@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("bufio"; "io")
+type R struct{}
+func (R) Read([]byte) (int, error) { target(); return 0, io.EOF }
+var b = bufio.NewReader(R{})
+func start() { b.ReadByte() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a library keeps a reader and calls it later
+true: yes

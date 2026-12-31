@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func start() { var i any; for _, i = range []S{{}} { }; fmt.Sprint(i) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a loop puts its element into a variable of type any, and fmt prints it
+true: yes

@@ -1,0 +1,7 @@
+== A.lean
+def target : String := "x"
+def other : Nat := target.length
+def start : String := "target"
+== case
+form: a text with the name in it
+true: no

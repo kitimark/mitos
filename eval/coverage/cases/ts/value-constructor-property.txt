@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { run() { (this.constructor as typeof B).make() } static make() {} }
+class D extends B { static override make() { target() } }
+function start() { new D().run() }
+start()
+== case
+form: this.constructor
+true: yes
+note: PropertyAccessExpression of Function

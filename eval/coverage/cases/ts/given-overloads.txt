@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface F { (x: string): void; (x: number): void }
+function start(f: F) { f(1) }
+function main() { start(target) }
+main()
+== case
+form: an interface with two calls
+true: yes
+note: CallSignature. Only main has the value, and start only its type

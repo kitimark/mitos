@@ -1,0 +1,9 @@
+== a.go
+package main
+func f[F ~func()](g F) { g() }
+func start() { f(target) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a call of a value whose type is a parameter with a function as its core
+true: yes

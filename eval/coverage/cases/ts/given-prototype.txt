@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { m() {} }
+C.prototype.m = target
+function start(x: C) { x.m() }
+function main() { start(new C()) }
+main()
+== case
+form: C.prototype.m = f
+true: yes
+note: binder.ts bindPrototypePropertyAssignment. Only main has the value, and start only its type

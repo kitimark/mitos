@@ -1,0 +1,13 @@
+== A.lean
+import A.B
+def start : Nat := count_up
+== A/B.lean
+import Lean
+def target : Nat := 41
+initialize store : IO.Ref Nat ← IO.mkRef target
+elab "count_up" : term => do return Lean.mkNatLit ((← store.get) + 1)
+== case
+form: an elaborator that reads what an `initialize` put there
+true: yes
+truth: hand
+note: start is 42 because of target. With another target it is another number

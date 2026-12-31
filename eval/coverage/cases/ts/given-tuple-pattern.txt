@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start([f]: [() => void]) { f() }
+function main() { start([target]) }
+main()
+== case
+form: a tuple in a pattern
+true: yes
+note: ArrayBindingPattern. Only main has the value, and start only its type

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { v: number }
+function start(x: I) { const { ...r } = x; return r }
+function main() { start({ get v() { target(); return 1 } }) }
+main()
+== case
+form: { ...r } = x runs a getter
+true: yes
+note: emitHelpers.ts:896 rest. Only main has the value, and start only its type

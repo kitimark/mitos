@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("fmt")
+type S struct{}
+func (S) String() string { target(); return "s" }
+func two() (S, S) { return S{}, S{} }
+func get() (any, any) { return two() }
+func start() { a, _ := get(); fmt.Sprint(a) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a return of a call with two values makes an interface of each
+true: yes

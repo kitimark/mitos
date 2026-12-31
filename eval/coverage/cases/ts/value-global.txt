@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+declare global { interface Array<T> { own(): void } }
+Array.prototype.own = function () { target() }
+function start() { [1].own() }
+start()
+export {}
+== case
+form: Array.prototype.own = f
+true: yes
+note: ModuleDeclaration declare global

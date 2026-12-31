@@ -1,0 +1,9 @@
+== A.lean
+def target (n : Nat) : Nat := n + 1
+initialize table : IO.Ref (Nat → Nat) ← IO.mkRef target
+def start : IO Unit := do IO.println (toString ((← table.get) 1))
+== case
+form: a function in a reference that `initialize` fills, and that is called
+true: yes
+truth: hand
+note: a program that runs start calls target and prints 2

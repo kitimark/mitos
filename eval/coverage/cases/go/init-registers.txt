@@ -1,0 +1,10 @@
+== a.go
+package main
+var reg func()
+func init() { reg = target }
+func start() { reg() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: init puts a function into a variable, and start calls it
+true: yes

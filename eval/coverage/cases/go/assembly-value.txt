@@ -1,0 +1,17 @@
+== a.go
+package main
+func f(fn func())
+func start() { f(target) }
+func target() { println("HIT") }
+func main() { start() }
+== a_amd64.s
+#include "textflag.h"
+
+TEXT ·f(SB), NOSPLIT, $8-8
+	MOVQ fn+0(FP), DX
+	MOVQ (DX), AX
+	CALL AX
+	RET
+== case
+form: assembly calls the function that it gets
+true: yes

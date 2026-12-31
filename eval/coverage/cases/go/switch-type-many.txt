@@ -1,0 +1,13 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+type U struct{}
+func (U) M() {}
+func start() { var i I = T{}; switch v := i.(type) { case T, U: v.M() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a case with two types keeps the interface
+true: yes

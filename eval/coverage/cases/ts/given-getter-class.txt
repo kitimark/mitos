@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { v = 1 }
+class D { get v() { target(); return 1 } }
+function start(x: B) { return x.v }
+function main() { start(new D()) }
+main()
+== case
+form: a getter of a class behind a type of a class
+true: yes
+note: the same. Only main has the value, and start only its type

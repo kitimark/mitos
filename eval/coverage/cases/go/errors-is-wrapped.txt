@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("errors")
+type E struct{}
+func (E) Error() string { return "" }
+func (E) Is(error) bool { target(); return false }
+func get() error { return E{} }
+func start() { errors.Is(get(), errors.ErrUnsupported) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: errors.Is calls Is of an error that a function gave back
+true: yes

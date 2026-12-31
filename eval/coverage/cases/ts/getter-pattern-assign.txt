@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x = { get v() { target(); return 1 } }
+function start() { let v; ({ v } = x); return v }
+start()
+== case
+form: ({ v } = x) runs a getter
+true: yes
+note: checker.ts checkObjectLiteralAssignment

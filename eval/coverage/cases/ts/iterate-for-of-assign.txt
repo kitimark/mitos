@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class It { [Symbol.iterator]() { target(); return [1][Symbol.iterator]() } }
+function start() { let a; for ([a] of [new It()]) console.log(a) }
+start()
+== case
+form: for ([a] of list)
+true: yes
+note: checker.ts:40294 by checkForOfStatement

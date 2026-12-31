@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { constructor() { target() } }
+class D extends B {}
+function start() { new D() }
+start()
+== case
+form: new of a class whose constructor is in its base
+true: yes
+note: es2015.ts:addConstructor, a class without one calls super(...arguments)

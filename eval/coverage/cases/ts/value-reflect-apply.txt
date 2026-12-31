@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { Reflect.apply(target, undefined, []) }
+start()
+== case
+form: Reflect.apply
+true: yes
+note: no node: a library calls

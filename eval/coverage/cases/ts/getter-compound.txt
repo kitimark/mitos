@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { get v() { return 1 } set v(n: number) { target() } }
+const x = new X()
+function start() { x.v += 1 }
+start()
+== case
+form: x.v += 1 runs the getter and the setter
+true: yes
+note: checker.ts getAssignmentTargetKind Compound

@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { n = 1; f() { target() } }
+function start(x: { f(): void } & { n: number }) { x.f() }
+function main() { start(new S()) }
+main()
+== case
+form: an intersection
+true: yes
+note: IntersectionType. Only main has the value, and start only its type

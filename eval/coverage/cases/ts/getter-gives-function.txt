@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x = { get f() { return target } }
+function start() { x.f() }
+start()
+== case
+form: a getter gives the function that is called
+true: yes
+note: GetAccessor

@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class B { constructor() { target() } }
+class D extends B {}
+function start(C: new () => object) { new C() }
+function main() { start(D) }
+main()
+== case
+form: new of a class whose base has the constructor
+true: yes
+note: ConstructSignature. Only main has the value, and start only its type

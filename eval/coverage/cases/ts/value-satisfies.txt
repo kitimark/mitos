@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+const x = { f: target } satisfies I
+function g(i: I) { i.f() }
+function start() { g(x) }
+start()
+== case
+form: an object that satisfies a type
+true: yes
+note: SatisfiesExpression

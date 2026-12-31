@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class It { [Symbol.iterator]() { target(); return [1][Symbol.iterator]() } }
+function f([a]: It) { return a }
+function start() { f(new It()) }
+start()
+== case
+form: a list pattern in a parameter
+true: yes
+note: checker.ts:45155

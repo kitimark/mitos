@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function run(f?: () => void) { (f ?? target)() }
+function start() { run() }
+start()
+== case
+form: (x ?? f)()
+true: yes
+note: getContextualTypeForBinaryOperand

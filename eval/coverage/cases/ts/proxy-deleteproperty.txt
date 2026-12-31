@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = new Proxy({} as { a?: number }, { deleteProperty() { target(); return true } })
+function start() { delete p.a }
+start()
+== case
+form: a proxy with deleteProperty
+true: yes
+note: DeleteExpression, InKeyword, PropertyAccessExpression

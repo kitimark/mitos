@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { static [Symbol.hasInstance](v: unknown) { target(); return !!v } }
+function start(X: new () => object) { return {} instanceof X }
+function main() { start(X) }
+main()
+== case
+form: instanceof asks Symbol.hasInstance
+true: yes
+note: checker.ts:40138. Only main has the value, and start only its type

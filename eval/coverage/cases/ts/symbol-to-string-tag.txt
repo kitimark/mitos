@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { get [Symbol.toStringTag]() { target(); return "X" } }
+function start() { return `${new X()}` }
+start()
+== case
+form: a text of an object asks Symbol.toStringTag
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts:toStringTag

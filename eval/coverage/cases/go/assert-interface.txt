@@ -1,0 +1,13 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+type J interface{ N() }
+func (T) N() {}
+func start() { var j J = T{}; j.(I).M() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an assertion from one interface to another
+true: yes

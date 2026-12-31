@@ -1,0 +1,11 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+func start() { var i I; for _, i = range []T{{}} { }; i.M() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a loop puts its element into a variable that is an interface
+true: yes

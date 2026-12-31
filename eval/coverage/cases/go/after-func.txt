@@ -1,0 +1,9 @@
+== a.go
+package main
+import ("time")
+func start() { d := make(chan int); time.AfterFunc(1, func() { target(); d <- 1 }); <-d }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: time.AfterFunc
+true: yes

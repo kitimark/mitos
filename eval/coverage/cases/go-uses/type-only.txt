@@ -1,0 +1,16 @@
+== a.go
+package main
+
+type T struct{}
+
+func (T) M() {} // target
+
+type I interface{ M() }
+
+func start() bool { _, ok := any(T{}).(I); return ok }
+
+func main() { start() }
+== case
+form: a type assertion that says something else after the edit: the compiler accepts both
+true: no
+target: T.M

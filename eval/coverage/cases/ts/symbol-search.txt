@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: any = { [Symbol.search]() { target(); return [] as any } }
+function start() { "a".search(x) }
+start()
+== case
+form: a text calls Symbol.search
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts and es2020.string.d.ts: search

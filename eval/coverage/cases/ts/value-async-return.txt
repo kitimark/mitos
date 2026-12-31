@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+async function g() { return target }
+async function start() { (await g())() }
+await start()
+== case
+form: an async function gives a function
+true: yes
+note: getContextualTypeForReturnExpression

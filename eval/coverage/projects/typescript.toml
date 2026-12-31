@@ -1,0 +1,408 @@
+# The compiler of TypeScript 6.0.3, without its tests: the reader runs out of memory with them. `typescript.md` says how the truth was found.
+repo = "https://github.com/microsoft/TypeScript"
+commit = "050880ce59e30b356b686bd3144efe24f875ebc8"
+prepare = "rm -rf tests src/testRunner src/harness src/lib src/loc lib && node scripts/processDiagnosticMessages.mjs src/compiler/diagnosticMessages.json && rm -rf scripts && git add -A"
+config = 'use = ["grpc"]'
+
+[[question]]
+ask = "src/compiler/scanner.createScanner --back --direct"
+why = "Who has to change with createScanner?"
+truth = "compiler"
+has = ["src/compiler/utilities.getSpanOfTokenAtPosition", "src/compiler/utilities.scanTokenAtPosition", "src/compiler/utilities.getErrorSpanForNode", "src/compiler/utilities.isValidBigIntString", "src/compiler/factory/nodeFactory.getCookedText", "src/compiler/parser.Parser.scanner", "src/compiler/checker.createTypeChecker", "src/services/utilities.scanner", "src/services/classifier.createClassifier", "src/services/classifier.getEncodedSyntacticClassifications", "src/services/organizeImports.groupByNewlineContiguous", "src/services/formatting/formattingScanner.standardScanner", "src/services/formatting/formattingScanner.jsxScanner"]
+lacks = ["src/compiler/utilities.setTextRangeEnd", "src/compiler/utilities.isExternalOrCommonJsModule", "src/compiler/utilities.maybeSetLocalizedDiagnosticMessages"]
+
+[[question]]
+ask = "src/services/utilities.getTouchingPropertyName --back --direct"
+why = "Who has to change with getTouchingPropertyName?"
+truth = "compiler"
+has = ["src/services/services.createLanguageService", "src/services/goToDefinition.getDefinitionAndBoundSpan", "src/services/completions.getCompletionData", "src/services/rename.getRenameInfo", "src/server/session.Session.findSourceDefinition", "src/services/refactors/inferFunctionReturnType.getInfo", "src/services/findAllReferences.Core.getReferencesAtLocation", "src/services/completions.continuePreviousIncompleteResponse"]
+lacks = ["src/services/completions.toUpperCharCode", "src/services/services.isArgumentOfElementAccessExpression", "src/services/findAllReferences.isDeclarationOfSymbol"]
+
+[[question]]
+ask = "src/compiler/parser.forEachChild --back --direct"
+why = "Who has to change with forEachChild?"
+truth = "compiler"
+has = ["src/services/documentHighlights.DocumentHighlights.traverseWithoutCrossingFunction", "src/compiler/parser.IncrementalParser.moveElementEntirelyPastChangeRange", "src/compiler/parser.gatherPossibleChildren", "src/services/navigationBar.addNodeWithRecursiveInitializer", "src/compiler/utilities.createNameResolver", "src/compiler/utilities.forEachReturnStatement", "src/compiler/checker.createTypeChecker", "src/compiler/utilities.getLastChild"]
+lacks = ["src/compiler/utilities.isHoistedVariable", "src/compiler/utilities.isShorthandAmbientModule", "src/compiler/utilities.attachFileToDiagnostic"]
+
+[[question]]
+ask = "src/compiler/factory/nodeFactory.createNodeFactory --back --direct"
+why = "Who has to change with createNodeFactory?"
+truth = "compiler"
+has = ["src/compiler/factory/nodeFactory.factory", "src/compiler/parser.parseNodeFactory", "src/compiler/parser.Parser.factory", "src/services/textChanges.textChangesTransformationContext"]
+lacks = ["src/compiler/parser.forEachChildInBlock", "src/services/textChanges.getAdjustedStartPosition", "src/compiler/factory/nodeFactory.addNodeFactoryPatcher"]
+
+[[question]]
+ask = "src/compiler/moduleNameResolver.resolveModuleName --back --direct"
+why = "Who has to change with resolveModuleName?"
+truth = "compiler"
+has = ["src/compiler/moduleNameResolver.resolveLibrary", "src/compiler/moduleSpecifiers.getAllModulePathsWorker", "src/compiler/program.createModuleResolutionLoader", "src/compiler/resolutionCache.resolveModuleNameUsingGlobalCache", "src/compiler/resolutionCache.createResolutionCache", "src/services/getEditsForFileRename.updateImports", "src/services/codefixes/addMissingResolutionModeImportAttribute.makeChange", "src/typingsInstallerCore/typingsInstaller.typingToFileName"]
+lacks = ["src/compiler/program.findConfigFile", "src/compiler/program.getEmitSyntaxForUsageLocationWorker", "src/compiler/program.createGetSourceFile"]
+
+[[question]]
+ask = "src/compiler/factory/emitNode.getEmitHelpers --back --direct"
+why = "Who has to change with getEmitHelpers?"
+truth = "compiler"
+has = ["src/compiler/factory/utilities.getImportedHelpers", "src/compiler/emitter.createPrinter"]
+lacks = ["src/compiler/factory/utilities.formatIdentifierWorker", "src/compiler/factory/utilities.isQuestionOrPlusOrMinusToken", "src/compiler/emitter.getTsBuildInfoEmitOutputFilePath"]
+
+[[question]]
+ask = "src/compiler/transformer.transformNodes --back --direct"
+why = "Who has to change with transformNodes?"
+truth = "compiler"
+has = ["src/compiler/transformers/declarations.getDeclarationDiagnostics", "src/compiler/emitter.emitFiles", "src/services/transform.transform"]
+lacks = ["src/compiler/emitter.forEachEmittedFile", "src/compiler/transformers/declarations.maskModifiers", "src/compiler/transformers/declarations.isAlwaysType"]
+
+[[question]]
+ask = "src/compiler/utilitiesPublic.getJSDocSatisfiesTag --back --direct"
+why = "Who has to change with getJSDocSatisfiesTag?"
+truth = "compiler"
+has = ["src/compiler/utilities.isJSDocSatisfiesExpression", "src/compiler/utilities.tryGetJSDocSatisfiesTypeNode"]
+lacks = ["src/compiler/utilities.isSideEffectImport", "src/compiler/utilities.getLanguageVariant", "src/compiler/utilities.escapeRegExpCharacter"]
+
+[[question]]
+ask = "src/services/callHierarchy.getCallHierarchyDeclarationReferenceNode --back --direct"
+why = "Who has to change with getCallHierarchyDeclarationReferenceNode?"
+truth = "compiler"
+has = ["src/services/callHierarchy.getSymbolOfCallHierarchyDeclaration", "src/services/callHierarchy.getIncomingCalls"]
+lacks = ["src/services/callHierarchy.isNamedExpression", "src/services/callHierarchy.collectCallSitesOfClassLikeDeclaration", "src/services/callHierarchy.getCallHierarchyItemName"]
+
+[[question]]
+ask = "src/server/editorServices.convertCompilerOptions --back --direct"
+why = "Who has to change with convertCompilerOptions?"
+truth = "compiler"
+has = ["src/server/editorServices.ProjectService.setCompilerOptionsForInferredProjects", "src/server/editorServices.ProjectService.createExternalProject", "src/server/editorServices.ProjectService.openExternalProject"]
+
+[[question]]
+ask = "src/services/codefixes/convertToAsyncFunction.hasFailed --back --direct"
+why = "Who has to change with hasFailed?"
+truth = "compiler"
+has = ["src/services/codefixes/convertToAsyncFunction.convertToAsyncFunction", "src/services/codefixes/convertToAsyncFunction.transformFinally", "src/services/codefixes/convertToAsyncFunction.transformCatch", "src/services/codefixes/convertToAsyncFunction.transformThen"]
+lacks = ["src/services/codefixes/convertToAsyncFunction.silentFail", "src/services/codefixes/convertToAsyncFunction.createSynthBindingPattern", "src/services/codefixes/convertToAsyncFunction.isPromiseTypedExpression"]
+
+[[question]]
+ask = "src/services/refactors/convertArrowFunctionOrFunctionExpression.getFunctionInfo --back --direct"
+why = "Who has to change with getFunctionInfo?"
+truth = "compiler"
+has = ["src/services/refactors/convertArrowFunctionOrFunctionExpression.getRefactorActionsToConvertFunctionExpressions", "src/services/refactors/convertArrowFunctionOrFunctionExpression.getRefactorEditsToConvertFunctionExpressions"]
+lacks = ["src/services/refactors/convertArrowFunctionOrFunctionExpression.canBeConvertedToExpression", "src/services/refactors/convertArrowFunctionOrFunctionExpression.convertToBlock", "src/services/refactors/convertArrowFunctionOrFunctionExpression.isSingleVariableDeclaration"]
+
+[[question]]
+ask = "src/compiler/utilitiesPublic.isNamedExportBindings --back --direct"
+why = "Who has to change with isNamedExportBindings?"
+truth = "compiler"
+has = ["src/compiler/visitorPublic.visitEachChildTable", "src/compiler/transformers/ts.transformTypeScript"]
+lacks = ["src/compiler/visitorPublic.visitLexicalEnvironment", "src/compiler/visitorPublic.addDefaultValueAssignmentIfNeeded", "src/compiler/visitorPublic.addDefaultValueAssignmentsIfNeeded"]
+
+[[question]]
+ask = "src/compiler/utilitiesPublic.isUnaryExpressionKind --back --direct"
+why = "Who has to change with isUnaryExpressionKind?"
+truth = "compiler"
+has = ["src/compiler/utilitiesPublic.isUnaryExpression", "src/compiler/utilitiesPublic.isExpressionKind"]
+lacks = ["src/compiler/utilitiesPublic.hasRestParameter", "src/compiler/utilitiesPublic.isJsxTagNameExpression", "src/compiler/utilitiesPublic.textChangeRangeNewSpan"]
+
+[[question]]
+ask = "src/compiler/utilities.readJsonOrUndefined --back --direct"
+why = "Who has to change with readJsonOrUndefined?"
+truth = "compiler"
+has = ["src/compiler/utilities.readJson", "src/compiler/emitter.getBuildInfo"]
+lacks = ["src/compiler/utilities.insertStatementAfterStandardPrologue", "src/compiler/utilities.compilerOptionsAffectEmit", "src/compiler/utilities.isStringANonContextualKeyword"]
+
+[[question]]
+ask = "src/compiler/moduleSpecifiers.getModuleSpecifierWorker --back --direct"
+why = "Who has to change with getModuleSpecifierWorker?"
+truth = "compiler"
+has = ["src/compiler/moduleSpecifiers.updateModuleSpecifier", "src/compiler/moduleSpecifiers.getModuleSpecifier"]
+lacks = ["src/compiler/moduleSpecifiers.getAllModulePathsWorker", "src/compiler/moduleSpecifiers.isPathRelativeToParent", "src/compiler/moduleSpecifiers.getModuleSpecifiersWithCacheInfo"]
+
+[[question]]
+ask = "src/compiler/scanner.computeLineStarts --back --direct"
+why = "Who has to change with computeLineStarts?"
+truth = "compiler"
+has = ["src/compiler/scanner.computePositionOfLineAndCharacter", "src/compiler/scanner.getLineStarts", "src/compiler/utilities.createTextWriter", "src/compiler/emitter.createPrinter", "src/server/scriptInfo.TextStorage.getLineMap", "src/server/session.getLocationInNewDocument", "src/server/scriptVersionCache.LineIndex.linesFromText"]
+lacks = ["src/compiler/utilities.containsIgnoredPath", "src/compiler/utilities.moveRangePastModifiers", "src/compiler/utilities.isVarConstLike"]
+
+[[question]]
+ask = "src/compiler/factory/emitNode.ignoreSourceNewlines --back --direct"
+why = "Who has to change with ignoreSourceNewlines?"
+truth = "compiler"
+has = ["src/services/refactors/extractType.doTypeAliasChange", "src/services/refactors/extractType.doInterfaceChange"]
+lacks = ["src/services/refactors/extractType.rangeContainsSkipTrivia", "src/services/refactors/extractType.getFirstTypeAt", "src/services/refactors/extractType.flattenTypeLiteralNodeReference"]
+
+[[question]]
+ask = "src/compiler/utilities.getTextOfJsxNamespacedName --back --direct"
+why = "Who has to change with getTextOfJsxNamespacedName?"
+truth = "compiler"
+has = ["src/compiler/utilities.getTextOfIdentifierOrLiteral", "src/compiler/utilities.tryGetPropertyAccessOrIdentifierToString", "src/compiler/utilities.getTextOfJsxAttributeName", "src/compiler/utilities.intrinsicTagNameToString", "src/compiler/emitter.createPrinter"]
+lacks = ["src/compiler/utilities.getFirstChild", "src/compiler/utilities.isAnyImportOrBareOrAccessedRequire", "src/compiler/utilities.getJSXRuntimeImport"]
+
+[[question]]
+ask = "src/compiler/core.singleOrUndefined --back --direct"
+why = "Who has to change with singleOrUndefined?"
+truth = "compiler"
+has = ["src/compiler/core.single", "src/compiler/utilities.getRestParameterElementType", "src/compiler/factory/nodeFactory.createNodeFactory", "src/compiler/visitorPublic.extractSingleNode", "src/compiler/transformers/jsx.transformJsx", "src/compiler/transformers/es2015.transformES2015", "src/compiler/emitter.createPrinter", "src/services/utilities.getAdjustedLocationForImportDeclaration", "src/services/utilities.getAdjustedLocationForExportDeclaration", "src/services/refactors/extractSymbol.extractConstantInScope", "src/services/codefixes/fixAddMissingMember.isObjectLiteralType", "src/services/codefixes/inferFromUsage.inferTypeFromReferences", "src/services/textChanges.ChangeTracker.createJSDocText", "src/services/smartSelection.getSmartSelectionRange"]
+lacks = ["src/compiler/utilities.findConstructorDeclaration", "src/compiler/utilities.isInitializedVariable", "src/compiler/utilities.getStrictOptionValue"]
+
+[[question]]
+ask = "src/compiler/factory/nodeTests.isArrayBindingPattern --back --direct"
+why = "Who has to change with isArrayBindingPattern?"
+truth = "compiler"
+has = ["src/compiler/factory/nodeConverters.createNodeConverters", "src/compiler/checker.createTypeChecker", "src/services/utilities.isFirstDeclarationOfSymbolParameter", "src/services/codefixes/addNameToNamelessParameter.tryGetNextParam", "src/services/codefixes/fixUnusedIdentifier", "src/services/codefixes/fixMissingTypeAnnotationOnExports.withContext", "src/services/inlayHints.provideInlayHints", "src/services/signatureHelp.getAdjustedNode"]
+lacks = ["src/services/utilities.copyComments", "src/services/utilities.rangeContainsRangeExclusive", "src/services/utilities.getMeaningFromLocation"]
+
+[[question]]
+ask = "src/compiler/resolutionCache.getDirectoryOfFailedLookupWatch --back --direct"
+why = "Who has to change with getDirectoryOfFailedLookupWatch?"
+truth = "compiler"
+has = ["src/compiler/resolutionCache.getDirectoryToWatchFailedLookupLocation", "src/compiler/resolutionCache.getDirectoryToWatchFromFailedLookupLocationDirectory"]
+lacks = ["src/compiler/resolutionCache.canWatchDirectoryOrFilePath", "src/compiler/resolutionCache.getDirectoryToWatchFailedLookupLocationFromTypeRoot", "src/compiler/resolutionCache.getModuleResolutionHost"]
+
+[[question]]
+ask = "src/compiler/tsbuildPublic.reportErrorSummary --back --direct"
+why = "Who has to change with reportErrorSummary?"
+truth = "compiler"
+has = ["src/compiler/tsbuildPublic.buildWorker", "src/compiler/tsbuildPublic.buildNextInvalidatedProject"]
+lacks = ["src/compiler/tsbuildPublic.build", "src/compiler/tsbuildPublic.updateOutputTimestampsWorker", "src/compiler/tsbuildPublic.createUpdateOutputFileStampsProject"]
+
+[[question]]
+ask = "src/compiler/utilities.indexOfNode --back --direct"
+why = "Who has to change with indexOfNode?"
+truth = "compiler"
+has = ["src/compiler/checker.createTypeChecker", "src/services/utilities.findListItemInfo", "src/services/textChanges.ChangeTracker.insertNodeInListAfter", "src/services/textChanges.deleteNodeInList"]
+lacks = ["src/services/utilities.textPart", "src/services/utilities.getDefaultLikeExportNameFromDeclaration", "src/services/utilities.mapToDisplayParts"]
+
+[[question]]
+ask = "ModuleResolutionHost.fileExists --back --direct"
+why = "Who has to change with fileExists of ModuleResolutionHost?"
+truth = "compiler"
+has = ["src/compiler/types.ParseConfigHost.fileExists", "src/compiler/program.createCompilerHostWorker", "src/services/stringCompletions.enumerateNodeModulesVisibleToScript", "src/server/project.Project.fileExists", "src/services/utilities.getPackageJsonsVisibleToFile", "src/services/types.LanguageServiceHost.fileExists"]
+
+[[question]]
+ask = "LanguageServiceHost.getScriptVersion --back --direct"
+why = "Who has to change with getScriptVersion of LanguageServiceHost?"
+truth = "compiler"
+has = ["src/services/services.createLanguageService", "src/server/project.Project.getScriptVersion", "src/services/services.SyntaxTreeCache.getCurrentSourceFile"]
+
+[[question]]
+ask = "ParenthesizerRules.parenthesizeLeftSideOfAccess --back --direct"
+why = "Who has to change with parenthesizeLeftSideOfAccess of ParenthesizerRules?"
+truth = "compiler"
+has = ["src/compiler/factory/parenthesizerRules.createParenthesizerRules", "src/compiler/factory/parenthesizerRules.nullParenthesizerRules.parenthesizeLeftSideOfAccess", "src/compiler/factory/nodeFactory.createNodeFactory", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "ServerHost.setImmediate --back --direct"
+why = "Who has to change with setImmediate of ServerHost?"
+truth = "compiler"
+has = ["src/tsserver/nodeServer.initializeNodeSystem", "src/server/session.MultistepOperation.immediate", "src/tsserver/nodeServer.startNodeSession"]
+
+[[question]]
+ask = "EmitHost.writeFile --back --direct"
+why = "Who has to change with writeFile of EmitHost?"
+truth = "compiler"
+has = ["src/compiler/program.createProgram"]
+
+[[question]]
+ask = "src/compiler/emitter.emitFiles --all"
+why = "What does emitFiles run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/transformers/destructuring.bindingOrAssignmentPatternContainsNonLiteralComputedName", "src/compiler/scanner.forEachLeadingCommentRange", "src/compiler/utilities.getDeclarationEmitOutputFilePathWorker", "src/compiler/utilitiesPublic.getJSDocParameterTagsWorker"]
+
+[[question]]
+ask = "src/compiler/transformer.transformNodes --all"
+why = "What does transformNodes run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/transformers/esDecorators.transformESDecorators", "src/compiler/utilities.moveRangePastDecorators", "src/compiler/utilities.nodeIsSynthesized", "src/compiler/factory/emitHelpers.createEmitHelperFactory"]
+
+[[question]]
+ask = "src/compiler/binder.bindSourceFile --all"
+why = "What does bindSourceFile run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/utilities.filterOwnedJSDocTags", "src/compiler/utilities.getElementOrPropertyAccessArgumentExpressionOrName", "src/compiler/utilities.isAsyncFunction", "src/compiler/utilitiesPublic.findAncestor"]
+
+[[question]]
+ask = "src/compiler/emitter.createPrinter --all"
+why = "What does createPrinter run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/transformers/module/impliedNodeFormatDependent.transformImpliedNodeFormatDependentModule", "src/compiler/factory/nodeTests.isJSDocTypeExpression", "src/compiler/factory/utilities.createBinaryExpressionTrampoline", "src/compiler/path.getRelativePathToDirectoryOrUrl"]
+
+[[question]]
+ask = "src/compiler/moduleNameResolver.resolveModuleName --all"
+why = "What does resolveModuleName run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/moduleNameResolver.withPackageId", "src/compiler/program.createCompilerHostWorker", "src/compiler/path.simpleNormalizePath", "src/compiler/program.changeCompilerHostLikeToUseCache"]
+
+[[question]]
+ask = "src/compiler/transformers/generators.transformGenerators --all"
+why = "What does transformGenerators run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/visitorPublic.visitFunctionBody", "src/compiler/utilities.getExpressionPrecedence", "src/compiler/core.map", "src/compiler/factory/nodeFactory.setOriginalNode"]
+
+[[question]]
+ask = "src/compiler/transformers/esDecorators.transformESDecorators --all"
+why = "What does transformESDecorators run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/utilities.forEachEntry", "src/compiler/core.sameMap", "src/compiler/factory/utilities.isCommaSequence", "src/compiler/factory/baseNodeFactory.createBaseNodeFactory"]
+
+[[question]]
+ask = "src/compiler/transformers/declarations.transformDeclarations --all"
+why = "What does transformDeclarations run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/utilities.isLiteralImportTypeNode", "src/compiler/factory/nodeFactory.aggregateChildrenFlags", "src/compiler/utilities.getSourceFilePathInNewDir", "src/compiler/visitorPublic.visitArrayWorker"]
+
+[[question]]
+ask = "src/compiler/executeCommandLine.executeCommandLine --all"
+why = "What does executeCommandLine run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/utilities.isNodeWithPossibleHoistedDeclaration", "src/compiler/utilities.isInTypeQuery", "src/compiler/transformer.getScriptTransformers", "src/compiler/factory/emitNode.setEmitFlags"]
+
+[[question]]
+ask = "src/compiler/program.createProgram --all"
+why = "What does createProgram run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/utilities.tryParseJson", "src/compiler/scanner.isWhiteSpaceSingleLine", "src/compiler/utilities.isBindableStaticAccessExpression", "src/compiler/utilities.diagnosticsEqualityComparer"]
+
+[[question]]
+ask = "src/compiler/parser.createSourceFile --all"
+why = "What does createSourceFile run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/path.fileExtensionIs", "src/compiler/core.endsWith", "src/compiler/utilities.isFileForcedToBeModuleByFormat", "src/compiler/scanner.isIdentifierPart"]
+
+[[question]]
+ask = "src/compiler/tsbuildPublic.createSolutionBuilder --all"
+why = "What does createSolutionBuilder run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/core.memoize", "src/compiler/moduleNameResolver.createPerDirectoryResolutionCache", "src/compiler/watchUtilities.getWatchFactory", "src/compiler/watch.createWatchFactory"]
+
+[[question]]
+ask = "src/compiler/checker.createTypeChecker --all"
+why = "What does createTypeChecker run? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/utilitiesPublic.hasJSDocNodes", "src/compiler/utilitiesPublic.idText", "src/compiler/utilitiesPublic.isFunctionOrModuleBlock", "src/compiler/parser.forEachChildInJsxOpeningOrSelfClosingElement"]
+
+[[question]]
+ask = "src/compiler/moduleNameResolver.forEachAncestorDirectoryStoppingAtGlobalCache --back --all"
+why = "What can end in forEachAncestorDirectoryStoppingAtGlobalCache? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/tsbuildPublic.buildWorker", "src/compiler/tsbuildPublic.createSolutionBuilderWorker", "src/compiler/program.getImpliedNodeFormatForFileWorker", "src/compiler/builderPublic.createEmitAndSemanticDiagnosticsBuilderProgram"]
+
+[[question]]
+ask = "src/compiler/utilities.isAssignmentExpression --back --all"
+why = "What can end in isAssignmentExpression? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/utilities.getEffectiveTypeAnnotationNode", "src/compiler/builder.getBinderAndCheckerDiagnosticsOfFile", "src/compiler/utilitiesPublic.getJSDocEnumTag", "src/compiler/builder.getSemanticDiagnosticsOfFile"]
+
+[[question]]
+ask = "src/compiler/commandLineParser.getOptionsNameMap --back --all"
+why = "What can end in getOptionsNameMap? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/watchPublic.readBuilderProgram", "src/compiler/tsbuildPublic.getOldProgram", "src/compiler/tsbuildPublic.createSolutionBuilderWorker", "src/compiler/executeCommandLine.executeCommandLine"]
+
+[[question]]
+ask = "src/compiler/scanner.computeLineStarts --back --all"
+why = "What can end in computeLineStarts? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/builder.getBinderAndCheckerDiagnosticsOfFile", "src/compiler/emitter.emitFiles", "src/compiler/emitter.forEachEmittedFile", "src/compiler/tsbuildPublic.build"]
+
+[[question]]
+ask = "src/compiler/utilities.hasEffectiveReadonlyModifier --back --all"
+why = "What can end in hasEffectiveReadonlyModifier? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/executeCommandLine.performCompilation", "src/compiler/executeCommandLine.executeCommandLine"]
+
+[[question]]
+ask = "src/compiler/utilities.Token --back --all"
+why = "What can end in Token? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/tsbuildPublic.build", "src/compiler/executeCommandLine.performBuild", "src/compiler/builderPublic.createEmitAndSemanticDiagnosticsBuilderProgram", "src/compiler/executeCommandLine.updateCreateProgram"]
+
+[[question]]
+ask = "src/compiler/core.binarySearch --back --all"
+why = "What can end in binarySearch? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/tsbuildPublic.build", "src/compiler/emitter.emitListItemWithParenthesizerRule", "src/compiler/scanner.getLineAndCharacterOfPosition", "src/compiler/emitter.emitFiles"]
+
+[[question]]
+ask = "src/compiler/tsbuildPublic.createStateBuildOrder --back --all"
+why = "What can end in createStateBuildOrder? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/tsbuildPublic.getBuildOrderFor", "src/compiler/executeCommandLine.performBuild", "src/compiler/executeCommandLine.executeCommandLine", "src/compiler/tsbuildPublic.buildWorker"]
+
+[[question]]
+ask = "src/compiler/commandLineParser.convertToOptionsWithAbsolutePaths --back --all"
+why = "What can end in convertToOptionsWithAbsolutePaths? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/tsbuildPublic.getOldProgram", "src/compiler/tsbuildPublic.buildWorker", "src/compiler/tsbuildPublic.createSolutionBuilderWorker", "src/compiler/tsbuildPublic.createBuildOrUpdateInvalidedProject"]
+
+[[question]]
+ask = "src/compiler/utilities.isExportsIdentifier --back --all"
+why = "What can end in isExportsIdentifier? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/program.createProgram", "src/compiler/executeCommandLine.performCompilation", "src/compiler/checker.createTypeChecker", "src/compiler/executeCommandLine.executeCommandLineWorker"]
+
+[[question]]
+ask = "src/compiler/utilitiesPublic.hasOnlyExpressionInitializer --back --all"
+why = "What can end in hasOnlyExpressionInitializer? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/executeCommandLine.performBuild", "src/compiler/tsbuildPublic.build", "src/compiler/checker.createTypeChecker", "src/compiler/builder.getBinderAndCheckerDiagnosticsOfFile"]
+
+[[question]]
+ask = "src/compiler/watch.getSourceFileVersionAsHashFromText --back --all"
+why = "What can end in getSourceFileVersionAsHashFromText? Seen in a profile of tsc."
+truth = "run"
+has = ["src/compiler/builderPublic.createEmitAndSemanticDiagnosticsBuilderProgram", "src/compiler/core.forEach", "src/compiler/tsbuildPublic.createBuildOrUpdateInvalidedProject", "src/compiler/executeCommandLine.executeCommandLine"]
+
+[[question]]
+ask = "src/compiler/scanner.isWhiteSpaceLike --all"
+why = "Is isWhiteSpaceLike a leaf, away from the checker?"
+truth = "hand"
+has = ["src/compiler/scanner.isLineBreak"]
+lacks = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "src/compiler/scanner.isIdentifierStart --all"
+why = "Is isIdentifierStart a leaf, away from the checker?"
+truth = "hand"
+has = ["src/compiler/scanner.isUnicodeIdentifierStart"]
+lacks = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "src/compiler/path.getRootLength --all"
+why = "Is getRootLength a leaf, away from the checker?"
+truth = "hand"
+has = ["src/compiler/path.getEncodedRootLength"]
+lacks = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "src/compiler/path.getPathComponents --all"
+why = "Is getPathComponents a leaf, away from the checker?"
+truth = "hand"
+has = ["src/compiler/path.getRootLength", "src/compiler/path.pathComponents"]
+lacks = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "src/compiler/utilities.convertToBase64 --all"
+why = "Is convertToBase64 a leaf, away from the checker?"
+truth = "hand"
+has = ["src/compiler/utilities.getExpandedCharCodes"]
+lacks = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "src/compiler/utilities.base64encode --all"
+why = "Is base64encode a leaf, away from the checker?"
+truth = "hand"
+has = ["src/compiler/utilities.convertToBase64"]
+lacks = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "src/compiler/scanner.computeLineOfPosition --all"
+why = "Is computeLineOfPosition a leaf, away from the checker?"
+truth = "hand"
+has = ["src/compiler/core.binarySearch"]
+lacks = ["src/compiler/checker.createTypeChecker", "src/compiler/program.createProgram", "src/compiler/emitter.createPrinter"]
+
+[[question]]
+ask = "src/compiler/checker.createTypeChecker --back --all"
+why = "Who can make a checker, and who cannot?"
+truth = "hand"
+has = ["src/compiler/program.createProgram"]
+lacks = ["src/compiler/scanner.isWhiteSpaceLike", "src/compiler/path.getRootLength", "src/compiler/utilities.convertToBase64"]

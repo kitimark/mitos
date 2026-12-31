@@ -1,0 +1,14 @@
+== A.lean
+import A.B
+structure S where
+  t : T
+deriving instance BEq for S
+def start (a b : S) : Bool := a == b
+== A/B.lean
+structure T where
+  n : Nat
+def target (a b : T) : Bool := a.n == b.n
+instance : BEq T := ⟨target⟩
+== case
+form: a deriving in a command of its own
+true: yes

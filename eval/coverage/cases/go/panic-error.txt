@@ -1,0 +1,15 @@
+== a.go
+package main
+import ("os"; "os/exec")
+type E struct{}
+func (E) Error() string { target(); return "e" }
+func start() { panic(E{}) }
+func main() {
+	if len(os.Args) > 1 { start(); return }
+	b, _ := exec.Command(os.Args[0], "x").CombinedOutput()
+	os.Stdout.Write(b)
+}
+func target() { println("HIT") }
+== case
+form: an error that is not recovered: the runtime prints it
+true: yes

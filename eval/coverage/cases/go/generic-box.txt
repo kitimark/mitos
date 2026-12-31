@@ -1,0 +1,10 @@
+== a.go
+package main
+type Box[V any] struct{ v V }
+func (b Box[V]) Get() V { return b.v }
+func start() { Box[func()]{target}.Get()() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function in a field whose type is a parameter
+true: yes

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x = { "a-b"() { target() } }
+function start() { x["a-b"]() }
+start()
+== case
+form: x["a-b"]()
+true: yes
+note: ElementAccessExpression with a literal

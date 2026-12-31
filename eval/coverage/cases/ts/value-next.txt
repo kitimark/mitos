@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function* g(): Generator<void, void, () => void> { const f = yield; f() }
+function start() { const i = g(); i.next(); i.next(target) }
+start()
+== case
+form: next(f) gives a function to yield
+true: yes
+note: getContextualTypeForYieldOperand

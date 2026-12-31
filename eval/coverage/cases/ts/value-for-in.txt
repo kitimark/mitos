@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const x: Record<string, () => void> = { a: target }
+function start() { for (const k in x) x[k]!() }
+start()
+== case
+form: for (k in x) x[k]()
+true: yes
+note: ForInStatement

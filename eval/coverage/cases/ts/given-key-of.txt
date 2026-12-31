@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class S implements I { f() { target() } }
+function start<K extends keyof I>(x: I, k: K) { x[k]() }
+function main() { start(new S(), "f") }
+main()
+== case
+form: x[k]() with K extends keyof I
+true: yes
+note: IndexedAccessType. Only main has the value, and start only its type

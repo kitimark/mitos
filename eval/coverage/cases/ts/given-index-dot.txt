@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: { [k: string]: () => void }) { x.a!() }
+function main() { start({ a: target }) }
+main()
+== case
+form: x.a where only an index signature declares it
+true: yes
+note: IndexSignature. Only main has the value, and start only its type

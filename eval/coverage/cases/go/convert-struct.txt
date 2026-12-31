@@ -1,0 +1,10 @@
+== a.go
+package main
+type A struct{ f func() }
+type B struct{ f func() }
+func start() { a := A{target}; b := B(a); b.f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a conversion between two struct types with a function in a field
+true: yes

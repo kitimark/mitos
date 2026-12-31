@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class X { get [Symbol.toStringTag]() { target(); return "X" } }
+function start(x: object) { return `${x}` }
+function main() { start(new X()) }
+main()
+== case
+form: a text asks Symbol.toStringTag
+true: yes
+note: lib.es2015.symbol.wellknown.d.ts:toStringTag. Only main has the value, and start only its type

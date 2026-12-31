@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { a := [1]func(){target}; for _, f := range &a { f() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a loop over a pointer to an array
+true: yes

@@ -1,0 +1,10 @@
+== a.go
+package main
+import ("sync/atomic")
+var p atomic.Value
+func start() { p.Store(target); p.Load().(func())() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function goes through atomic.Value
+true: yes

@@ -1,0 +1,14 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+declare global { var pet: Dog }
+(globalThis as any).pet = new Cat()
+function start() { pet.speak() }
+start()
+export {}
+== case
+form: declare says another type
+true: yes
+note: DeclareKeyword

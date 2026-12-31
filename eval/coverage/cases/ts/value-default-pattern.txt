@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function run({ f = target }: { f?: () => void }) { f() }
+function start() { run({}) }
+start()
+== case
+form: a default in a pattern
+true: yes
+note: getContextualTypeForInitializerExpression, BindingElement

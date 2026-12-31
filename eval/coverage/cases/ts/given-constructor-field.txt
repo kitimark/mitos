@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class D { x = target() }
+function start(C: new () => object) { new C() }
+function main() { start(D) }
+main()
+== case
+form: new of a class with a field that calls
+true: yes
+note: ConstructSignature, PropertyDeclaration. Only main has the value, and start only its type

@@ -1,0 +1,9 @@
+== a.go
+package main
+func run(fs ...func()) { for _, f := range fs { f() } }
+func start() { run(target) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a variadic parameter with functions
+true: yes

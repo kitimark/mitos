@@ -1,0 +1,11 @@
+== a.go
+package main
+var a = b()
+func b() int { target(); return 1 }
+func main() { _ = a }
+func target() { println("HIT") }
+== case
+form: a package variable is made with a function that another one needs
+true: yes
+start: main
+issue: #1862

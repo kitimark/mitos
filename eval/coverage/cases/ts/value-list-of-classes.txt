@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class S implements I { f() { target() } }
+const all: I[] = [new S()]
+function start() { for (const x of all) x.f() }
+start()
+== case
+form: a list of objects of a class
+true: yes
+note: getContextualTypeForElementExpression

@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+interface Animal { speak(): void }
+class Dog implements Animal { speak() {} bark() {} }
+class Cat implements Animal { speak() { target() } }
+const x: Animal = new Cat()
+function start() { (x as Dog).speak() }
+start()
+== case
+form: x as Dog
+true: yes
+note: checker.ts:checkAssertion, comparable

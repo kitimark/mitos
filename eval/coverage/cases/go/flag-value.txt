@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("flag")
+type V struct{}
+func (V) String() string { return "" }
+func (V) Set(string) error { target(); return nil }
+func init() { flag.Var(V{}, "v", "") }
+func start() { flag.CommandLine.Parse([]string{"-v=1"}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: flag calls Set of a value that init gave
+true: yes

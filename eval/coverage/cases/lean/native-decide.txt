@@ -1,0 +1,9 @@
+== A.lean
+def target (_ : Nat) : Nat := 7
+@[implemented_by target] def f (n : Nat) : Nat := n
+theorem start : f 1 = 7 := by native_decide
+== case
+form: native_decide runs the code that implemented_by puts there
+true: yes
+truth: hand
+note: the theorem is only accepted because of target. Without the attribute it fails

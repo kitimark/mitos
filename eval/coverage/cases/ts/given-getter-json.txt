@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { v: number }
+function start(x: I) { return JSON.stringify(x) }
+function main() { start({ get v() { target(); return 1 } }) }
+main()
+== case
+form: JSON.stringify runs a getter
+true: yes
+note: the same, by a library. Only main has the value, and start only its type

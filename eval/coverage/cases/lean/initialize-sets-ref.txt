@@ -1,0 +1,15 @@
+== A.lean
+import A.B
+import A.C
+def start : IO Unit := do (← hook.get) 1
+== A/B.lean
+initialize hook : IO.Ref (Nat → IO Unit) ← IO.mkRef fun _ => throw (.userError "nobody set it")
+== A/C.lean
+import A.B
+def target (n : Nat) : IO Unit := IO.println s!"ran {n}"
+initialize hook.set target
+== case
+form: a reference that the `initialize` of another file sets, and that is called
+true: yes
+truth: hand
+note: a program that runs start prints ran 1. Lean does this itself: compileDeclsRef in CoreM.lean, set in LCNF/Main.lean

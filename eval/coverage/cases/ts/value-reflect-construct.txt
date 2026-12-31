@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { constructor() { target() } }
+function start() { Reflect.construct(C, []) }
+start()
+== case
+form: Reflect.construct
+true: yes
+note: no node: a library makes it

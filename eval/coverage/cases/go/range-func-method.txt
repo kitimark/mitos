@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{}
+func (T) All(yield func(int) bool) { target(); yield(1) }
+func start() { for range (T{}).All { } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a loop over a method that is an iterator
+true: yes

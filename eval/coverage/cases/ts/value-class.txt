@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface I { f(): void }
+class K { f() { target() } }
+function make(C: new () => I) { return new C() }
+function start() { make(K).f() }
+start()
+== case
+form: a class is a value
+true: yes
+note: getContextualTypeForInitializerExpression

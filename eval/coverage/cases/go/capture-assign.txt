@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { var f func(); set := func() { f = target }; set(); f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a closure changes a variable around it
+true: yes

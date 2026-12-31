@@ -1,0 +1,12 @@
+== A.lean
+import A.B
+opaque f : Nat → Nat
+axiom fax (n : Nat) : f n = 0
+@[my_set] theorem target (n : Nat) : f n = 0 := fax n
+theorem start (g : Nat → Nat) (h : g 0 = 5) : g (f 3) = 5 := by simp only [my_set, h]
+== A/B.lean
+import Lean
+register_simp_attr my_set
+== case
+form: a simp set of the project
+true: yes

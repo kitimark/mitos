@@ -1,0 +1,365 @@
+# cli-0fed3184a2b1
+# question	name	result
+src/cmd/compile/internal/syntax.Parse --back --direct	COMPLETE	open
+src/cmd/compile/internal/syntax.Parse --back --direct	src/cmd/compile/internal/noder.LoadPackage	reached
+src/cmd/compile/internal/syntax.Parse --back --direct	src/cmd/compile/internal/syntax.ParseFile	reached
+src/cmd/compile/internal/types2.Checker.infer --back --direct	COMPLETE	open
+src/cmd/compile/internal/types2.Checker.infer --back --direct	src/cmd/compile/internal/types2.Checker.arguments	reached
+src/cmd/compile/internal/types2.Checker.infer --back --direct	src/cmd/compile/internal/types2.Checker.funcInst	reached
+src/cmd/compile/internal/types2.Checker.infer --back --direct	src/cmd/compile/internal/types2.Checker.builtin	open
+src/cmd/compile/internal/types2.Checker.infer --back --direct	src/cmd/compile/internal/types2.Checker.nonGeneric	open
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	COMPLETE	open
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.Checker.ident	reached
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.Checker.missingMethod	reached
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.Checker.packageObjects	reached
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.Checker.selector	reached
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.Named.expandMethod	reached
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.unifier.nify	reached
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.Checker.checkFiles	open
+src/cmd/compile/internal/types2.Checker.objDecl --back --direct	src/cmd/compile/internal/types2.Checker.hasAllMethods	open
+src/cmd/compile/internal/types2.Checker.recordSelection --back --direct	COMPLETE	open
+src/cmd/compile/internal/types2.Checker.recordSelection --back --direct	src/cmd/compile/internal/types2.Checker.builtin	reached
+src/cmd/compile/internal/types2.Checker.recordSelection --back --direct	src/cmd/compile/internal/types2.Checker.selector	reached
+src/cmd/compile/internal/types2.Checker.recordSelection --back --direct	src/cmd/compile/internal/types2.Checker.callExpr	open
+src/cmd/compile/internal/types2.Checker.recordSelection --back --direct	src/cmd/compile/internal/types2.Checker.exprInternal	open
+src/cmd/compile/internal/types2.Checker.implements --back --direct	COMPLETE	open
+src/cmd/compile/internal/types2.Checker.implements --back --direct	src/cmd/compile/internal/types2.Checker.newAssertableTo	reached
+src/cmd/compile/internal/types2.Checker.implements --back --direct	src/cmd/compile/internal/types2.Checker.verify	reached
+src/cmd/compile/internal/types2.Checker.implements --back --direct	src/cmd/compile/internal/types2.Implements	reached
+src/cmd/compile/internal/types2.Checker.implements --back --direct	src/cmd/compile/internal/types2.Satisfies	reached
+src/cmd/compile/internal/types2.Checker.implements --back --direct	src/cmd/compile/internal/types2.operand.assignableTo	reached
+src/cmd/compile/internal/types2.Checker.implements --back --direct	src/cmd/compile/internal/types2.Checker.comparison	open
+src/cmd/compile/internal/types2.Checker.implements --back --direct	src/cmd/compile/internal/types2.Checker.builtin	open
+src/cmd/compile/internal/noder.writer.convertExpr --back --direct	COMPLETE	open
+src/cmd/compile/internal/noder.writer.convertExpr --back --direct	src/cmd/compile/internal/noder.writer.expr	reached
+src/cmd/compile/internal/noder.writer.convertExpr --back --direct	src/cmd/compile/internal/noder.writer.implicitConvExpr	reached
+src/cmd/compile/internal/noder.writer.convertExpr --back --direct	src/cmd/compile/internal/noder.writer.pkgInitOrder	open
+src/cmd/compile/internal/noder.writer.convertExpr --back --direct	src/cmd/compile/internal/noder.writer.arrayElems	open
+src/cmd/compile/internal/noder.writer.convRTTI --back --direct	COMPLETE	open
+src/cmd/compile/internal/noder.writer.convRTTI --back --direct	src/cmd/compile/internal/noder.writer.convertExpr	reached
+src/cmd/compile/internal/noder.writer.convRTTI --back --direct	src/cmd/compile/internal/noder.writer.forStmt	reached
+src/cmd/compile/internal/noder.writer.convRTTI --back --direct	src/cmd/compile/internal/noder.writer.multiExpr	reached
+src/cmd/compile/internal/noder.writer.convRTTI --back --direct	src/cmd/compile/internal/noder.writer.expr	open
+src/cmd/compile/internal/noder.writer.convRTTI --back --direct	src/cmd/compile/internal/noder.writer.stmt1	open
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	COMPLETE	open
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.arrayElems	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.compLit	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.expr	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.mapElems	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.multiExpr	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.stmt1	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.structElems	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.switchStmt	reached
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.optExpr	open
+src/cmd/compile/internal/noder.writer.implicitConvExpr --back --direct	src/cmd/compile/internal/noder.writer.recvExpr	open
+src/cmd/compile/internal/noder.methodWrapper --back --direct	COMPLETE	reached
+src/cmd/compile/internal/noder.methodWrapper --back --direct	src/cmd/compile/internal/noder.wrapType	reached
+src/cmd/compile/internal/noder.methodWrapper --back --direct	src/cmd/compile/internal/noder.MakeWrappers	apart
+src/cmd/compile/internal/ir.NewClosureFunc --back --direct	COMPLETE	reached
+src/cmd/compile/internal/ir.NewClosureFunc --back --direct	src/cmd/compile/internal/noder.reader.inlClosureFunc	reached
+src/cmd/compile/internal/ir.NewClosureFunc --back --direct	src/cmd/compile/internal/typecheck.normalizeGoDeferCall	reached
+src/cmd/compile/internal/ir.NewClosureFunc --back --direct	src/cmd/compile/internal/typecheck.tcGoDefer	apart
+src/cmd/compile/internal/ir.NewClosureFunc --back --direct	src/cmd/compile/internal/noder.reader.syntheticClosure	apart
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	COMPLETE	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/escape.escape.call	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/escape.resolveAssignedCallees	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/inline.inlineCallCheck	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/inline/inlheur.isExitCall	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/inline/inlheur.nameFinder.funcName	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/slice.argLeak	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/typecheck.normalizeGoDeferCall	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/walk.walkCall	reached
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/inline/inlheur.resultsAnalyzer.deriveReturnFlagsFromCallee	apart
+src/cmd/compile/internal/ir.StaticCalleeName --back --direct	src/cmd/compile/internal/inline/inlheur.callSiteTableBuilder.propsForArg	apart
+src/cmd/compile/internal/devirtualize.StaticCall --back --direct	COMPLETE	reached
+src/cmd/compile/internal/devirtualize.StaticCall --back --direct	src/cmd/compile/internal/inline/interleaved.inlClosureState.resolve	reached
+src/cmd/compile/internal/devirtualize.StaticCall --back --direct	src/cmd/compile/internal/inline/interleaved.DevirtualizeAndInlinePackage	apart
+src/cmd/compile/internal/devirtualize.StaticCall --back --direct	src/cmd/compile/internal/inline/interleaved.inlClosureState.edit	apart
+src/cmd/compile/internal/inline.CanInline --back --direct	COMPLETE	reached
+src/cmd/compile/internal/inline.CanInline --back --direct	src/cmd/compile/internal/inline.CanInlineFuncs	reached
+src/cmd/compile/internal/inline.CanInline --back --direct	src/cmd/compile/internal/inline.analyzeFuncProps	reached
+src/cmd/compile/internal/inline.CanInline --back --direct	src/cmd/compile/internal/inline.inlCallee	reached
+src/cmd/compile/internal/inline.CanInline --back --direct	src/cmd/compile/internal/inline.hairyVisitor.doNode	apart
+src/cmd/compile/internal/inline.CanInline --back --direct	src/cmd/compile/internal/inline.TryInlineCall	apart
+src/cmd/compile/internal/inline.mkinlcall --back --direct	COMPLETE	reached
+src/cmd/compile/internal/inline.mkinlcall --back --direct	src/cmd/compile/internal/inline.TryInlineCall	reached
+src/cmd/compile/internal/inline.mkinlcall --back --direct	src/cmd/compile/internal/inline/interleaved.inlClosureState.edit	apart
+src/cmd/compile/internal/escape.Batch --back --direct	COMPLETE	open
+src/cmd/compile/internal/escape.Batch --back --direct	src/cmd/compile/internal/escape.Funcs	reached
+src/cmd/compile/internal/escape.Batch --back --direct	src/cmd/compile/internal/gc.Main	open
+src/cmd/compile/internal/walk.walkExpr1 --back --direct	COMPLETE	reached
+src/cmd/compile/internal/walk.walkExpr1 --back --direct	src/cmd/compile/internal/walk.walkExpr	reached
+src/cmd/compile/internal/walk.walkExpr1 --back --direct	src/cmd/compile/internal/walk.walkExprList	apart
+src/cmd/compile/internal/walk.walkExpr1 --back --direct	src/cmd/compile/internal/walk.walkIndex	apart
+src/cmd/compile/internal/walk.usemethod --back --direct	COMPLETE	reached
+src/cmd/compile/internal/walk.usemethod --back --direct	src/cmd/compile/internal/walk.walkCall	reached
+src/cmd/compile/internal/walk.usemethod --back --direct	src/cmd/compile/internal/walk.walkStmt	reached
+src/cmd/compile/internal/walk.usemethod --back --direct	src/cmd/compile/internal/walk.arrayClear	apart
+src/cmd/compile/internal/walk.usemethod --back --direct	src/cmd/compile/internal/walk.walkPrint	apart
+src/cmd/compile/internal/walk.mkcall1 --back --direct	COMPLETE	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkCompare	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkDelete	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkUnsafeSlice	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.appendSlice	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkUnsafeString	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkLenCap	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkAssignMapRead	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkMakeSliceCopy	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkGrowslice	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkMakeMap	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkRecv	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkMakeChan	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkIndexMap	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkMakeSlice	reached
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkSelect	apart
+src/cmd/compile/internal/walk.mkcall1 --back --direct	src/cmd/compile/internal/walk.walkStmt	apart
+src/cmd/compile/internal/reflectdata.MarkTypeUsedInInterface --back --direct	COMPLETE	reached
+src/cmd/compile/internal/reflectdata.MarkTypeUsedInInterface --back --direct	src/cmd/compile/internal/noder.pkgReader.dictNameOf	reached
+src/cmd/compile/internal/reflectdata.MarkTypeUsedInInterface --back --direct	src/cmd/compile/internal/staticinit.Schedule.StaticAssign	reached
+src/cmd/compile/internal/reflectdata.MarkTypeUsedInInterface --back --direct	src/cmd/compile/internal/walk.walkConvInterface	reached
+src/cmd/compile/internal/reflectdata.MarkTypeUsedInInterface --back --direct	src/cmd/compile/internal/walk.walkExpr1	apart
+src/cmd/compile/internal/reflectdata.MarkTypeUsedInInterface --back --direct	src/cmd/compile/internal/walk.orderState.addrTemp	apart
+src/cmd/compile/internal/reflectdata.MarkUsedIfaceMethod --back --direct	COMPLETE	reached
+src/cmd/compile/internal/reflectdata.MarkUsedIfaceMethod --back --direct	src/cmd/compile/internal/walk.walkCall	reached
+src/cmd/compile/internal/reflectdata.MarkUsedIfaceMethod --back --direct	src/cmd/compile/internal/walk.walkStmt	reached
+src/cmd/compile/internal/reflectdata.MarkUsedIfaceMethod --back --direct	src/cmd/compile/internal/walk.walkStmtList	apart
+src/cmd/compile/internal/reflectdata.MarkUsedIfaceMethod --back --direct	src/cmd/compile/internal/walk.walkExpr1	apart
+src/cmd/compile/internal/reflectdata.genhash --back --direct	COMPLETE	reached
+src/cmd/compile/internal/reflectdata.genhash --back --direct	src/cmd/compile/internal/reflectdata.writeMapType	reached
+src/cmd/compile/internal/reflectdata.genhash --back --direct	src/cmd/compile/internal/reflectdata.writeType	apart
+src/cmd/compile/internal/reflectdata.geneq --back --direct	COMPLETE	reached
+src/cmd/compile/internal/reflectdata.geneq --back --direct	src/cmd/compile/internal/reflectdata.dcommontype	reached
+src/cmd/compile/internal/reflectdata.geneq --back --direct	src/cmd/compile/internal/reflectdata.writeType	apart
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	COMPLETE	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkPrint	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/reflectdata.eqFunc	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkMakeMap	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkCopy	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkGrowslice	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.dataWord	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkAddString	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.mapfn	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/noder.reader.expr	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.mapClear	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/pkginit.MakeTask	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkLenCap	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkMakeSlice	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkCompare	reached
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkStmt	apart
+src/cmd/compile/internal/typecheck.LookupRuntime --back --direct	src/cmd/compile/internal/walk.walkRuneToString	apart
+src/cmd/compile/internal/pkginit.MakeTask --back --direct	COMPLETE	reached
+src/cmd/compile/internal/pkginit.MakeTask --back --direct	src/cmd/compile/internal/gc.Main	reached
+src/cmd/compile/internal/staticdata.FuncLinksym --back --direct	COMPLETE	reached
+src/cmd/compile/internal/staticdata.FuncLinksym --back --direct	src/cmd/compile/internal/ssagen.state.exprCheckPtr	reached
+src/cmd/compile/internal/staticdata.FuncLinksym --back --direct	src/cmd/compile/internal/staticinit.Schedule.StaticAssign	reached
+src/cmd/compile/internal/staticdata.FuncLinksym --back --direct	src/cmd/compile/internal/staticinit.Schedule.staticcopy	reached
+src/cmd/compile/internal/staticdata.FuncLinksym --back --direct	src/cmd/compile/internal/walk.genAsStatic	reached
+src/cmd/compile/internal/staticdata.FuncLinksym --back --direct	src/cmd/compile/internal/staticinit.Schedule.tryStaticInit	apart
+src/cmd/compile/internal/staticdata.FuncLinksym --back --direct	src/cmd/compile/internal/walk.fixedlit	apart
+src/cmd/compile/internal/ssagen.buildssa --back --direct	COMPLETE	open
+src/cmd/compile/internal/ssagen.buildssa --back --direct	src/cmd/compile/internal/ssagen.Compile	reached
+src/cmd/compile/internal/ssagen.buildssa --back --direct	src/cmd/compile/internal/gc.compileFunctions	open
+src/cmd/compile/internal/ssa.Compile --back --direct	COMPLETE	open
+src/cmd/compile/internal/ssa.Compile --back --direct	src/cmd/compile/internal/ssagen.buildssa	reached
+src/cmd/compile/internal/ssagen.state.call --back --direct	COMPLETE	open
+src/cmd/compile/internal/ssagen.state.call --back --direct	src/cmd/compile/internal/ssagen.state.callAddr	reached
+src/cmd/compile/internal/ssagen.state.call --back --direct	src/cmd/compile/internal/ssagen.state.callResult	reached
+src/cmd/compile/internal/ssagen.state.call --back --direct	src/cmd/compile/internal/ssagen.state.stmt	reached
+src/cmd/compile/internal/ssagen.state.call --back --direct	src/cmd/compile/internal/ssagen.state.addr	open
+src/cmd/compile/internal/ssagen.state.call --back --direct	src/cmd/compile/internal/ssagen.state.stmtList	open
+src/cmd/link/internal/ld.deadcodePass.mark --back --direct	COMPLETE	open
+src/cmd/link/internal/ld.deadcodePass.mark --back --direct	src/cmd/link/internal/ld.deadcodePass.flood	reached
+src/cmd/link/internal/ld.deadcodePass.mark --back --direct	src/cmd/link/internal/ld.deadcodePass.init	reached
+src/cmd/link/internal/ld.deadcodePass.mark --back --direct	src/cmd/link/internal/ld.deadcodePass.markMethod	reached
+src/cmd/link/internal/ld.deadcodePass.mark --back --direct	src/cmd/link/internal/ld.deadcode	open
+src/cmd/link/internal/ld.deadcodePass.markMethod --back --direct	COMPLETE	open
+src/cmd/link/internal/ld.deadcodePass.markMethod --back --direct	src/cmd/link/internal/ld.deadcode	reached
+src/cmd/link/internal/ld.deadcodePass.markMethod --back --direct	src/cmd/link/internal/ld.Main	open
+src/cmd/link/internal/ld.deadcode --back --direct	COMPLETE	open
+src/cmd/link/internal/ld.deadcode --back --direct	src/cmd/link/internal/ld.Main	reached
+src/cmd/link/internal/loader.Loader.IsReflectMethod --back --direct	COMPLETE	open
+src/cmd/link/internal/loader.Loader.IsReflectMethod --back --direct	src/cmd/link/internal/ld.deadcodePass.dumpDepAddFlags	reached
+src/cmd/link/internal/loader.Loader.IsReflectMethod --back --direct	src/cmd/link/internal/ld.deadcodePass.flood	reached
+src/cmd/link/internal/loader.Loader.IsReflectMethod --back --direct	src/cmd/link/internal/ld.deadcodePass.mark	open
+src/cmd/link/internal/loader.Loader.IsReflectMethod --back --direct	src/cmd/link/internal/ld.deadcode	open
+src/cmd/go/internal/work.Builder.buildActionID --back --direct	COMPLETE	open
+src/cmd/go/internal/work.Builder.buildActionID --back --direct	src/cmd/go/internal/work.Builder.checkCacheForBuild	reached
+src/cmd/go/internal/work.Builder.buildActionID --back --direct	src/cmd/go/internal/work.checkCacheActor.Act	open
+src/cmd/internal/obj.Flushplist --back --direct	COMPLETE	open
+src/cmd/internal/obj.Flushplist --back --direct	src/cmd/compile/internal/objw.Progs.Flush	reached
+src/cmd/internal/obj.Flushplist --back --direct	src/cmd/compile/internal/ssagen.CreateWasmImportWrapper	open
+src/cmd/internal/obj.Flushplist --back --direct	src/cmd/compile/internal/ssagen.GenWasmExportWrapper	open
+src/cmd/compile/internal/syntax.Parse --all	COMPLETE	open
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.parser.simpleStmt	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.scanner.number	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.parser.header	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.parser.name	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.parser.typeDecl	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.parser.varDecl	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.parser.bare_complitexpr	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/syntax.parser.complitexpr	reached
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/ssa.Compile	open
+src/cmd/compile/internal/syntax.Parse --all	src/cmd/compile/internal/types2.Checker.infer	too-wide
+src/cmd/compile/internal/types2.Checker.checkFiles --all	COMPLETE	open
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/strconv.appendQuotedWith	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/types2.Context.update	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/go/version.Compare	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/types2.Checker.validVarType	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/types2.Checker.implicitTypeAndValue	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/syntax.printer.printRawNode	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/types2.Checker.objDecl	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/types2.Checker.convertUntyped	reached
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/ssagen.Compile	open
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/escape.Batch	open
+src/cmd/compile/internal/types2.Checker.checkFiles --all	src/cmd/compile/internal/walk.Walk	open
+src/cmd/compile/internal/noder.writePkgStub --all	COMPLETE	open
+src/cmd/compile/internal/noder.writePkgStub --all	src/strings.Reader.Read	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/cmd/compile/internal/types2.Checker.checkFiles	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/cmd/compile/internal/noder.writer.pos	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/strconv.unquote	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/cmd/compile/internal/types2.Checker.collectObjects	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/cmd/compile/internal/noder.writer.funcExt	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/cmd/compile/internal/syntax.String	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/fmt.fmt.fmtQ	reached
+src/cmd/compile/internal/noder.writePkgStub --all	src/cmd/compile/internal/ssagen.Compile	open
+src/cmd/compile/internal/noder.writePkgStub --all	src/cmd/compile/internal/escape.Batch	open
+src/cmd/compile/internal/inline.TryInlineCall --all	COMPLETE	open
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/typecheck.typecheck	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/ir.Func.Linksym	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/inline.parsePos	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/typecheck.tcArith	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/typecheck.convlit1	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/typecheck.tcDot	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/typecheck.assignOp	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/noder.pkgReader.objIdx	reached
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/ssa.Compile	open
+src/cmd/compile/internal/inline.TryInlineCall --all	src/cmd/compile/internal/syntax.Parse	open
+src/cmd/compile/internal/escape.Batch --all	COMPLETE	open
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/escape.batch.walkAll	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/ir.Visit	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/ir.AssignListStmt.doChildren	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/escape.escape.newLoc	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/escape.escape.exprSkipInit	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/types.Type.HasPointers	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/escape.batch.outlives	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/escape.escape.teeHole	reached
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/ssa.Compile	open
+src/cmd/compile/internal/escape.Batch --all	src/cmd/compile/internal/types2.Checker.infer	too-wide
+src/cmd/compile/internal/walk.Walk --all	COMPLETE	open
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/walk.walkLenCap	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/walk.orderState.stmt	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/ir.Func.doChildren	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/ir.CaseClause.doChildren	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/walk.appendWalkStmt	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/ir.ConvExpr.doChildren	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/ir.InitExpr	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/walk.walkAssign	reached
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/ssa.Compile	open
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/types2.Checker.infer	too-wide
+src/cmd/compile/internal/walk.Walk --all	src/cmd/compile/internal/syntax.Parse	open
+src/cmd/compile/internal/ssagen.buildssa --all	COMPLETE	open
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.rewriteValueAMD64	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.addBranchRestrictions	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.stackalloc	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.cse	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.regAllocState.init	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.rewriteValueAMD64_OpAMD64SETEQ	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.deadcode	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/ssa.Cache.freeBoolSlice	reached
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/types2.Checker.infer	too-wide
+src/cmd/compile/internal/ssagen.buildssa --all	src/cmd/compile/internal/syntax.Parse	open
+src/cmd/compile/internal/ssa.Compile --all	COMPLETE	open
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/ssa.Func.dominatorsLTOrig	reached
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/ssa.fuseLate	reached
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/ssa.copyelim	reached
+src/cmd/compile/internal/ssa.Compile --all	src/container/heap.up	open
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/ssa.newFactsTable	reached
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/ssa.rewriteValueAMD64_OpAMD64SETEQ	reached
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/ssa.factsTable.cleanup	reached
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/ssa.regalloc	reached
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/types2.Checker.infer	too-wide
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/syntax.Parse	open
+src/cmd/compile/internal/ssa.Compile --all	src/cmd/compile/internal/walk.Walk	open
+src/cmd/compile/internal/pkginit.MakeTask --all	COMPLETE	open
+src/cmd/compile/internal/pkginit.MakeTask --all	src/cmd/compile/internal/ir.Name.Linksym	reached
+src/cmd/compile/internal/pkginit.MakeTask --all	src/cmd/compile/internal/staticdata.InitConst	reached
+src/cmd/compile/internal/pkginit.MakeTask --all	src/cmd/compile/internal/types.Sym.LinksymABI	reached
+src/cmd/compile/internal/pkginit.MakeTask --all	src/cmd/compile/internal/staticinit.Schedule.StaticAssign	reached
+src/cmd/compile/internal/pkginit.MakeTask --all	src/cmd/compile/internal/staticinit.Schedule.tryStaticInit	reached
+src/cmd/compile/internal/pkginit.MakeTask --all	src/cmd/compile/internal/staticinit.Schedule.StaticInit	reached
+src/cmd/compile/internal/pkginit.MakeTask --all	src/cmd/compile/internal/ssa.Compile	open
+src/cmd/compile.main --all	COMPLETE	open
+src/cmd/compile.main --all	src/cmd/compile/internal/types2.Checker.varDecl	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/syntax.NewFileBase	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.rewriteValueAMD64_OpAMD64LoweredPanicBoundsRR	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/noder.splitAlias	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.Func.freeBlock	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/abt.node32.iterator	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.uses	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/types2.operand.mode	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/types2.Config.offsetof	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ir.NewNameOffsetExpr	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.stackAllocState.buildInterferenceGraph	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/inline.TryInlineCall	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/syntax.labelScope.blockBranches	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/rttype.FromReflect	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/types2.Checker.isComplete	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/types.Sym.SetSiggen	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/reflectdata.ConvIfaceTypeWord	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/rttype.Cursor.WritePtr	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.maybeRewriteLoopToDownwardCountingLoop	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ir.ClosureDebugRuntimeCheck	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/noder.CloseHTMLWriters	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/noder.reader.pkgInit	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/types2.term.includes	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ir.InlinedCallExpr.SingleResult	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/syntax.parser.funcResult	reached
+src/cmd/compile.main --all	src/cmd/compile/internal/ir.checkReassignedResult	too-wide
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.moveAllValues	open
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.canValuesBeMoved	open
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.createConditionalParamsByBlockKind	open
+src/cmd/compile.main --all	src/cmd/compile/internal/ssagen.state.Warnl	open
+src/cmd/compile.main --all	src/cmd/compile/internal/ir.DumpAny	open
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.isComparisonOperation	open
+src/cmd/compile.main --all	src/cmd/compile/internal/ssa.checkSameValuesInPhiNodes	open
+src/cmd/compile.main --all	src/cmd/go/internal/work.Builder.build	open
+src/cmd/compile.main --all	src/cmd/link/internal/ld.deadcode	open
+src/cmd/compile.main --all	src/cmd/go/internal/modload.LoadPackages	open
+src/cmd/link.main --all	COMPLETE	open
+src/cmd/link.main --all	src/cmd/link/internal/ld.dwctxt.defptrto	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.decodetypeKind	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.dodataState.makeRelroForSharedLib	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.Link.computeTLSOffset	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.appendString	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.BuildMode.Set	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.dwctxt.findprotodie	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.Link.dostrdata	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.dwctxt.addDwarfAddrField	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.elfnote	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.OutBuf.purgeSignatureCache	reached
+src/cmd/link.main --all	src/cmd/link/internal/ld.GCProg.writeByte	reached
+src/cmd/link.main --all	src/cmd/compile/internal/ssa.Compile	open
+src/cmd/link.main --all	src/cmd/compile/internal/types2.Checker.infer	too-wide
+src/cmd/compile/internal/types2.Checker.infer --back --all	COMPLETE	open
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile.main	reached
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile/internal/gc.Main	reached
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile/internal/noder.LoadPackage	reached
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile/internal/types2.Checker.checkFiles	reached
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile/internal/types2.Checker.funcBody	reached
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile/internal/ssa.Compile	too-wide
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile/internal/escape.Batch	too-wide
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/compile/internal/walk.Walk	too-wide
+src/cmd/compile/internal/types2.Checker.infer --back --all	src/cmd/link.main	too-wide
+src/cmd/link/internal/ld.deadcodePass.mark --back --all	COMPLETE	open
+src/cmd/link/internal/ld.deadcodePass.mark --back --all	src/cmd/link/internal/ld.deadcode	reached
+src/cmd/link/internal/ld.deadcodePass.mark --back --all	src/cmd/link/internal/ld.Main	reached
+src/cmd/link/internal/ld.deadcodePass.mark --back --all	src/cmd/link.main	reached
+src/cmd/link/internal/ld.deadcodePass.mark --back --all	src/cmd/link/internal/ld.deadcodePass.flood	reached
+src/cmd/link/internal/ld.deadcodePass.mark --back --all	src/cmd/compile.main	open
+src/cmd/link/internal/ld.deadcodePass.mark --back --all	src/cmd/compile/internal/ssa.Compile	open
+src/cmd/compile/internal/walk.usemethod --back --all	COMPLETE	open
+src/cmd/compile/internal/walk.usemethod --back --all	src/cmd/compile/internal/walk.Walk	reached
+src/cmd/compile/internal/walk.usemethod --back --all	src/cmd/compile/internal/walk.walkCall	reached
+src/cmd/compile/internal/walk.usemethod --back --all	src/cmd/compile/internal/gc.Main	reached
+src/cmd/compile/internal/walk.usemethod --back --all	src/cmd/link.main	open
+src/cmd/compile/internal/walk.usemethod --back --all	src/cmd/compile/internal/types2.Checker.infer	open

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: UnderlyingDefaultSource) { new ReadableStream(x) }
+function main() { start({ start() { target() } }) }
+main()
+== case
+form: a library calls a member of an object
+true: yes
+note: lib.dom.d.ts UnderlyingDefaultSource. Only main has the value, and start only its type

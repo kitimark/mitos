@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const M = (B: new () => object) => class extends B { f() { target() } }
+function start() { new (M(Object))().f() }
+start()
+== case
+form: a class that a function makes
+true: yes
+note: ClassExpression in ReturnStatement

@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("reflect")
+type T struct{}
+func (T) Do() { target() }
+func start() { reflect.ValueOf(T{}).MethodByName("Do").Call(nil) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: MethodByName with a constant name
+true: yes
+note: the linker keeps only methods of this name (R_USENAMEDMETHOD)

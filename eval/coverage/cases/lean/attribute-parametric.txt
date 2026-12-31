@@ -1,0 +1,17 @@
+== A.lean
+import A.B
+@[calls target] def f : Nat := 1
+def start : Nat := use_of f
+== A/B.lean
+import Lean
+open Lean Elab Term
+def target : Nat := 5
+initialize callsAttr : ParametricAttribute Name ← registerParametricAttribute {
+  name := `calls, descr := "x", getParam := fun _ s => do Attribute.Builtin.getIdent s >>= realizeGlobalConstNoOverload }
+elab "use_of " x:ident : term => do
+  let n ← realizeGlobalConstNoOverload x
+  let some t := callsAttr.getParam? (← getEnv) n | throwError "none"
+  return mkConst t
+== case
+form: an attribute of the project that holds a name
+true: yes
