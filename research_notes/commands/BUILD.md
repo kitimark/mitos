@@ -26,9 +26,11 @@ One session builds each part on its own machine. The coordinator ("@parent" for 
 Build `mitos` from `origin/main` first, keep that binary outside of your checkout, and use it for your own questions about this source: `uses` before you change a name, `checks` for what a change needs, `ask --to` for whether one part leads to another. Build the Lean packages first. Keep `dogfood.tsv` outside of the repository, one line for each question: `question | first tool | mitos right, wrong, open or could not | seconds | what came after (nothing, grep, read) | why`. Write a line too when you chose `grep`, with the honest reason. Do not use `mitos` where it is no help only to fill the list. Send the counts and the three most useful lines in your last report.
 
 ## Names of routes (contract of the three HTTP parts)
-- An HTTP operation is `METHOD /path`, such as `GET /api/v1/rules`. The method is in upper case, or `*` if the server takes each method. No host, no query, no fragment, no `/` at the end but for `/` itself.
+- An HTTP operation is `METHOD /path`, such as `GET /api/v1/rules`. The method is in upper case, or `*` if the server takes each method. No host, no query, no fragment. A server writes no `/` at the end but for `/` itself. A client keeps one that it sends, and that request meets a route without it only as "can be".
 - `{}` is exactly one part of the path whose text is not known (a parameter of a server, a value of a client). `{**}` at the end is one or more parts (Go's `{x...}` and `/prefix/`, a gateway's `**`).
 - A part that is only partly known, such as `v${n}`, is unknown as a whole at a client: write `{}` only if the value cannot have a `/` in it, or if it is encoded (`encodeURIComponent`). Otherwise the call is a hole.
+- Parts are written decoded (`a:b`, not `a%3Ab`). One whose decoded text has a `/` is `{}` at a client and a hole at a server.
+- **Known means known.** A text, a method, a caller or a router is known only by a form that the reader understands completely. All else is a hole with its place.
 - `{prefix}` as the first part, such as `GET /{prefix}/api/v1/rules`, is zero or more parts that are only known at run time (a path prefix, a base URL, the folder of a relative URL). Only a client writes it. The parts after it are read as usual, and it never meets a route surely.
 - A client may write `{}` for a whole part that is not encoded. That its value has no `/` and is not empty is an assumption, and is documented.
 - A hole about HTTP leads only to HTTP operations, so it opens no answer about gRPC.
