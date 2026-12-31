@@ -323,7 +323,7 @@ mitos uses "GET /api/v1/rules/{}" --use http                 # only who sends it
 ```
 
 An operation is the method and the path: `GET /api/v1/rules/{}`. `{}` is one part that only the run knows, `{**}` one or more parts, and `*` in place of the method each
-method. The reader of each language prints what its own side sends or serves, and [`Cli/Route.lean`](Cli/Route.lean) decides which of them meet:
+method. A question can also write it as code does (`/rules/:id`, `GET /rules/{id}`), or give a path that comes to it (`/rules/5`). The reader of each language prints what its own side sends or serves, and [`Cli/Route.lean`](Cli/Route.lean) decides which of them meet:
 
 | The page sends | The server has | The answer |
 |---|---|---|
