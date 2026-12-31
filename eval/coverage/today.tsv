@@ -1,4 +1,4 @@
-# cli-2340e229f905
+# cli-09bd6feaf3fb
 # case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
 go-grpc/client-interceptor-joined-in-main	reached	reached
@@ -55,6 +55,8 @@ go-uses/type-apart	apart	apart
 go-uses/type-field	missed	reached
 go-uses/type-field-added	missed	reached
 go-uses/type-field-apart	apart	apart
+go-uses/type-field-by-place	missed	reached
+go-uses/type-field-converted	missed	reached
 go-uses/type-field-promoted	missed	reached
 go-uses/type-generic	missed	reached
 go-uses/type-in-signature	missed	reached
