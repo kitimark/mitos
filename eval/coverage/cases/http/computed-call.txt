@@ -1,0 +1,21 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func other(w http.ResponseWriter, r *http.Request) { println("other") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rules", target)
+	serve(mux)
+}
+== web/page.ts
+export async function start() { await fetch(process.env.PAGE ?? ["", "rules"].join("/")); }
+
+await start();
+== case
+form: a path that only the run knows
+true: yes

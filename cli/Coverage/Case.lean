@@ -3,6 +3,7 @@ module
 public import Cli.Case.Words
 public import Coverage.Edit
 public import Coverage.Grpc
+public import Coverage.Http
 public import Coverage.LeanJudge
 import all Cli.Case.Words
 
@@ -62,6 +63,16 @@ where=$(grep -rlx --include=*.lean 'def target : Nat := 7' .)
 sed -i 's/^def target : Nat := 7$/def target : Nat := 8/' $where
 if now=$(value 2> /dev/null) && [ \"$now\" = \"$was\" ]; then echo the same; else echo HIT; fi"])
 
+/-- Start the server in Go, and then run `web/page.ts` against it. In a browser a path without a host goes to the server of the page, so `fetch` gets one here. That is no
+file, since `mitos` would read it. `serve` in `Coverage/Http.lean` prints the address. -/
+private def visited : String × Array String := ("bash", #["-c", "set -e
+go build -o .out/server .
+.out/server > .out/said 2>&1 &
+trap 'kill $! 2> /dev/null; rm -rf .out' EXIT
+for i in $(seq 200); do grep -q ^http .out/said && break; sleep 0.05; done
+ORIGIN=$(grep -m1 ^http .out/said) node --no-warnings --import 'data:text/javascript,const f = fetch; globalThis.fetch = (u, o) => f(new URL(u, process.env.ORIGIN), o)' web/page.ts
+cat .out/said"])
+
 /-- A language that a case can be in. Its name is the folder of the case. -/
 structure Language where
   name : String
@@ -78,6 +89,7 @@ def languages : List Language := [
   { name := "go", common := go, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "ts", common := ts, judge := .run fun _ _ => ("node", #["--no-warnings", "a.ts"]) },
   { name := "go-grpc", common := ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩ :: grpcFiles, judge := .run fun _ _ => ("go", #["run", "."]) },
+  { name := "http", common := go ++ ts.filter (·.path != "mitos.toml") ++ httpFiles, judge := .run fun _ _ => visited },
   { name := "go-uses", common := go, judge := .edit ("go", #["build", "-gcflags=-e", "-o", "/dev/null", "./..."]) "_ int" },
   -- `go build` leaves out tests, and `go vet` stops at the first error. No test runs, but `TestMain` does.
   { name := "go-tests", common := go, judge := .edit ("go", #["test", "-run", "^$", "-vet=off", "-gcflags=-e", "./..."]) "_ int" },
