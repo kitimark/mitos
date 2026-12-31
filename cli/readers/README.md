@@ -137,6 +137,8 @@ A hole goes to a group of HTTP operations, those with its method if that is know
 So is a file that is only read as text or does not compile, if it has a word of a client or the name of a function that sends for its callers.
 **A server in TypeScript is not read yet.** Each file that imports one, such as `express`, `fastify` or `@nestjs/core`, or calls `createServer` of `node:http`, and each route of Next.js, is a hole in `serves` to the HTTP operations.
 
+`CliTest/testdata/pages` makes small pages with such forms, runs them in Node, and compares the output with what a server saw (suite `Pages`).
+
 ## Relations
 
 A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../wiring) follow these:
