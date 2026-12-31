@@ -41,10 +41,12 @@ drafted `mitos.toml` and deleted `draft = true`. [`ask` and `uses` say more](#wh
 `mitos run` shows one line for a pass. For a failure it shows the first errors and where the whole log is. Its checks go on
 when the call ends or is cut off, and the same command again waits for them. What passed on exactly these files is not run
 again. A change in a submodule counts too, and so do the line ends on disk, a file behind a link to outside, and a file marked with
-`--assume-unchanged`. One in a file that Git ignores does not. A pass counts only if nobody wrote a file while the check ran. An edit that was
+`--assume-unchanged`. One in a file that Git ignores does not. A variable of the environment counts if its name is a word in the command or in a file of the
+repository, or if Lake, Lean, Go, Node, a C compiler or the shell reads it, such as `PATH` and `GOFLAGS` ([`Cli/Around.lean`](Cli/Around.lean)): with another value the check runs again. Not seen is one that only a
+package outside of the repository or a submodule reads, a name that a program puts together, and a tool that is not listed there. No value is written down, only a hash of all of them. A pass counts only if nobody wrote a file while the check ran. An edit that was
 taken back is seen, by the time that the system itself writes. If `stat` does not give that time, `mitos run` ends with an error and runs nothing. So a check that writes a file of the repository again, also with the same text,
 never passes here, and the answer names the file. A new file that comes and goes during a run is not seen. It exits 0 only if all passed and the list is complete. Of `lake build | tail` each part has to pass (`pipefail`).
-If it ran nothing it says so and never `PASSED`, and it exits 3 if no check builds or reads one of the files.
+If it ran nothing it says so and never `PASSED`, also if one of the commands has nothing to run, as `''` or `# lake build`, and it exits 3 if no check builds or reads one of the files.
 
 `mitos setup` drafts each command of CI with its options, its arguments and the folder of its step (`working-directory` or `cd`),
 and what the inputs of `leanprover/lean-action` make it run. It never drafts a program without one of its arguments, since
@@ -54,7 +56,9 @@ the command is no row of the draft, and `mitos doctor` names it.
 If a workflow runs something that `mitos checks` does not follow, and no row has that command, one line of the answer names it: a tool such as
 `go test ./...`, a program that a step made, `! grep -r sorry src`, `test "$(lake exe m)" = 1`, a step in Python, an action of somebody else, or the file of another system such as `.gitlab-ci.yml`. The answer stays `COMPLETE`
 and is not about that command. A row or `ignore` takes it off the line. Not named is what is on a written list of what checks nothing, such as
-`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test` and `[` too, and a `grep` in a text from another command, if no program of the project printed that text on the same line.
+`mkdir`, `curl` or `git fetch` ([`Cli/Sorted.lean`](Cli/Sorted.lean)). On that list are `test`, `[` and a `grep` in a text from another command too, as long as that text comes from outside: `test "$CI" = true` is not named, and
+`cat A.lean | grep sorry` and `n=$(git diff --name-only); [ -z "$n" ]` are. So is a program of the list that an option or its own text makes a judge, as `sha256sum -c` and `awk '/x/ { exit 1 }'`. Not named, and
+so not seen, is a command that fails because a file is gone, as in `cp a b`, or because of a manifest, as in `npm ci`. A judge that gets its text through a file is not seen either.
 
 Of Lake, `build`, `query`, `test`, `lint`, `exe` and `exec`, `lean`, `env lean`, `check`, `comparator`, `shake` and `run` are checks. `lake lint` also counts for the default
 targets, because a linter often reads what they build. What `lake run <script>` builds is only in Lean code, and what `lake build $T` builds only CI knows. Such a row opens the answer, until it says

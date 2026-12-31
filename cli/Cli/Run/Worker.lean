@@ -1,5 +1,6 @@
 module
 
+public import Cli.Around
 public import Cli.Look
 public import Cli.Passed
 public import Cli.Run.Job
@@ -24,12 +25,14 @@ where
   -- A file that goes away in the middle of a look is an edit. Nothing has the empty name.
   look (at_ : String) : IO Look := try lookAt at_ catch _ => return ⟨"", []⟩
   steps : IO UInt32 := do
-    let some all := (← Job.load dir).map (·.todo.length) | return 1
-    for _ in [0:all + 1] do
+    let some first ← Job.load dir | return 1
+    -- The commands get the variables of this process.
+    let env ← try envName first.at_ first.asked catch _ => pure ""
+    for _ in [0:first.todo.length + 1] do
       let some j ← Job.load dir | return 1
       if j.over then return 0
       let first ← look j.at_
-      match j.next first.name with
+      match j.next first.name env with
       | .nothing => return 0
       | .stop => put (j.dir / "stopped") ""
       | .run c =>
