@@ -137,7 +137,7 @@ def readers : List Reader := [
   -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     tool := some ("node", "--version"), compiled := false
-    endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
+    endings := [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
     source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("asked.ts", include_str ".." / "readers" / "ts" / "asked.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
       ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
       ("projects.ts", include_str ".." / "readers" / "ts" / "projects.ts"), ("program.ts", include_str ".." / "readers" / "ts" / "program.ts"),

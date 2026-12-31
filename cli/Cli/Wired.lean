@@ -19,8 +19,7 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
   let text ← if ← System.FilePath.pathExists file then IO.FS.readFile file else pure ""
   let c ← Config.load "mitos.toml" text use
   if c.wires.isEmpty then
-    throw (.userError ("there is nothing here that mitos reads: no go.mod, lean-toolchain or tsconfig.json, and no file of JavaScript. \
-      Another language needs a [[wire]] in mitos.toml and an extension"))
+    throw (.userError "mitos.toml has no [[wire]], so nothing says what its extensions lead to")
   let onDisk ← files root
   let rels := (c.wires.map (·.rel)).eraseDups
   -- An extension can read every file.

@@ -1,7 +1,7 @@
 module
 
 public import Cli.Commands.Options
-public import Cli.Languages
+public import Cli.Unread
 public import Cli.Lead
 public import Cli.Spelled
 public import Cli.Ask
@@ -22,8 +22,8 @@ def notRead (w : Wired) : List String :=
     if w.config.readers.contains reader || !(readers.filter (·.name == reader)).any (fun r => w.files.any (named r)) then none
     else some s!"{language} is here, and mitos.toml does not follow it. Add --use {use}, or `use = [\"{use}\"]` to mitos.toml"
 
-/-- Why nothing is found under a name. -/
-def nothing (w : Wired) (root name : String) : IO String := do
+/-- Why nothing is found under a name. With `unsaid`, code that no reader reads counts too. -/
+def nothing (w : Wired) (root name : String) (unsaid : Bool) : IO String := do
   -- With a reader that read nothing, nobody knows what is there.
   unless w.failed.isEmpty do return s!"it is not known if anything is named {name}: {"; ".intercalate w.failed}"
   -- A file that cannot be read can only have it if its text has each part of the name.
@@ -52,7 +52,16 @@ def nothing (w : Wired) (root name : String) : IO String := do
     | [] => if line then ["A line is no name. Ask about a function or a type that is there."] else
         ["A name is a folder, a type and a function, as in `server/app.Server.Get`, or the end of that. In TypeScript the file stands for the folder: `web/src/orders.Page.submit`."]
     | near => s!"Named alike:" :: (near.take 5).map (fun s => s!"  {s.point}:{s.name}") ++ if same.length > 5 then [s!"  … and {same.length - 5} more"] else []
-  return "\n".intercalate (s!"nothing is named {name}" :: doubts.map ("  ? " ++ ·) ++ (if name.contains '*' then [] else hint) ++ notRead w)
+  let off := stopped w.files
+  let dark ← if !unsaid || name.contains '*' then pure [] else do
+    let files := w.files.filter fun f => (whyNot off f).isSome
+    if files.isEmpty then pure [] else
+      let has ← having root (word asked) allEnds
+      pure (files.filter fun f => has.all (·.contains f))
+  let dark := (dark.take 5).map (fun f => s!"  ? {f} has the word {word asked}, and was not read: {reasons (whyNot off f).toList}") ++
+    if dark.length > 5 then [s!"  … and {dark.length - 5} more files"] else []
+  let head := if dark.isEmpty then s!"nothing is named {name}" else s!"it is not known if anything is named {name}"
+  return "\n".intercalate (head :: dark ++ doubts.map ("  ? " ++ ·) ++ (if name.contains '*' then [] else hint) ++ notRead w)
 
 def which (name : String) (found : List Mitos.State) (all : Bool) : String :=
   "\n".intercalate <| s!"{found.length} things are named {name}. Which one?" ::
@@ -73,19 +82,19 @@ private structure Asking where
   root : String
   scope : Scope
   homes : Homes
-  /-- Nobody said which languages are meant. -/
+  /-- Nobody said which languages are meant. A folder after `--in` leaves that open too, if several are read. -/
   unsaid : Bool
 
 /-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
 private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
   -- A test has names of its own, and few questions are about them.
   let first (all : List Mitos.State) := if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
-  match first (a.w.look n ++ if a.unsaid then a.w.hidden n else []) with
+  match first (a.w.look n ++ if a.unsaid || !a.o.within.isEmpty then a.w.hidden n else []) with
   | [] =>
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
       return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
     match first (a.w.others a.homes mods n) with
-    | [] => throw (.userError (← nothing a.w a.root n))
+    | [] => throw (.userError (← nothing a.w a.root n a.unsaid))
     | [s] => return (s.name, [s])
     | many => throw (.userError (which n many a.o.all))
   | [s] => return (n, [s])
@@ -107,6 +116,11 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let r := l.report w.config (← l.code w root)
     return (r, l.json r)
   let (_, [s]) ← a.find name false | throw (.userError s!"{name} is not one thing")
+  -- Who names a folder asks about its code. If nobody reads that, the answer is no plain `none`.
+  -- An extension of the project can read any language.
+  let w ← if o.within.isEmpty || !w.config.extensions.isEmpty then pure w else do
+    let has ← having root (word s.name) allEnds
+    pure (w.blind (unreadIn w.dark w.files a.scope.folders (word s.name) (has.getD w.files)))
   if o.back then refuseFile w s
   if o.direct then
     let d ← w.direct root s o.back o.signature a.scope
@@ -136,7 +150,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   -- Else it can still have the same name, or use it. Then the line on stderr says so, and nobody waits.
   let seen ← match took with
     | some t => if more || t.rest.isEmpty then pure (some []) else
-        (unique ((o.names ++ o.to.toList).map word)).mapM (m := OptionT IO) (fun x => do return (x, ← OptionT.mk (t.having root x))) |>.run
+        (unique ((o.names ++ o.to.toList).map word)).mapM (m := OptionT IO) (fun x => do return (x, ← OptionT.mk (having root x t.ends))) |>.run
     | none => pure (some [])
   let more := more || seen.isNone
   let took := if more then took.map (·.all) else took
@@ -144,7 +158,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let w ← if more then wired root use (direct := o.direct && o.back) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
   let w ← if o.direct && !o.back && o.names.any (w.look · |>.isEmpty) then wired root use (direct := true) else pure w
-  if let some t := took then unless t.uses.isEmpty do IO.eprintln s!"mitos: {t.line w.files (seen.getD [])}"
+  if let some t := took then IO.eprintln s!"mitos: {t.said w (seen.getD [])}"
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
