@@ -29,6 +29,9 @@ Build `mitos` from `origin/main` first, keep that binary outside of your checkou
 - An HTTP operation is `METHOD /path`, such as `GET /api/v1/rules`. The method is in upper case, or `*` if the server takes each method. No host, no query, no fragment, no `/` at the end but for `/` itself.
 - `{}` is exactly one part of the path whose text is not known (a parameter of a server, a value of a client). `{**}` at the end is one or more parts (Go's `{x...}` and `/prefix/`, a gateway's `**`).
 - A part that is only partly known, such as `v${n}`, is unknown as a whole at a client: write `{}` only if the value cannot have a `/` in it, or if it is encoded (`encodeURIComponent`). Otherwise the call is a hole.
+- `{prefix}` as the first part, such as `GET /{prefix}/api/v1/rules`, is zero or more parts that are only known at run time (a path prefix, a base URL, the folder of a relative URL). Only a client writes it. The parts after it are read as usual, and it never meets a route surely.
+- A client may write `{}` for a whole part that is not encoded. That its value has no `/` and is not empty is an assumption, and is documented.
+- A hole about HTTP leads only to HTTP operations, so it opens no answer about gRPC.
 - A client that sends prints `sends` from the function to its operation. A server prints `serves` from the handler to its operation, in the direction that gRPC has. Both keep the real place.
 - The web part and the server part print what their own side writes. **Only the joining part decides if two operations meet**, in Lean, with a theorem.
 - A gateway that turns HTTP into gRPC prints relation `forwards` from the HTTP operation to `package.Service/Method`.
