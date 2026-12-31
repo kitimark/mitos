@@ -323,7 +323,7 @@ it, also not through a library: Go would read a copy of that module, and its nam
 
 ## What `mitos show` asks
 
-`mitos show` has readers of its own, [`show/`](show) for Go, since it asks for something else: where the declarations of some files are. They only parse. One gets the root and maybe a word, and on its
+`mitos show` has readers of its own, [`show/`](show) for Go and [`ts/show.ts`](ts/show.ts), since it asks for something else: where the declarations of some files are. They only parse. One gets the root and maybe a word, and on its
 input the files, with a zero byte between them. With a word it can leave out each name that does not end with it.
 
 A line has six parts with a tab between them: kind, name, the number of the file in the input, first line, last line, and the line of a syntax error if the place can be wrong because of it.
@@ -332,10 +332,10 @@ A line has six parts with a tab between them: kind, name, the number of the file
 |---|---|
 | `named` | A declaration. Its lines have its comment and its attributes |
 | `part` | A field or a method of an interface. Only a question with its name means it. A line in it means what it is a part of |
-| `unnamed` | A group such as `const (…)`. Only a question with a line means it |
+| `unnamed` | A group such as `const (…)`, a test or a command. Only a question with a line means it |
 | `unread` | A file that cannot be read |
 
-The names are those of the reader for the same language.
+The names are those of the reader for the same language. For TypeScript both get them from [`names.ts`](ts/names.ts).
 
 ## The test that every reader passes
 

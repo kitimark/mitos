@@ -237,9 +237,141 @@ private def go (c : Context) : CheckM Unit := do
     discard <| must c.tmp "ln" #["-s", (← must c.tmp "sh" #["-c", "command -v git"]).trimAscii.copy, (bin / "git").toString]
     let r ← p.runWith #[("PATH", some bin.toString)] ["show", "Run"]; r.code? 1; r.says ["1 file of Go was not read", "needs `go`"]
 
+/-! ### TypeScript and JavaScript -/
+
+private def tsText := "#!/usr/bin/env node
+import { log } from './log';
+
+// [limits
+/** All limits. */
+export const limits = {
+  // [limits.short
+  short: 1,
+  // ]
+  // [limits.check
+  /** Checks one. */
+  check(n: number) {
+    return n < 3;
+  },
+  // ]
+} as const;
+// ]
+
+// [parse
+// The signatures belong to it.
+export function parse(a: string): string;
+export function parse(a: number): number;
+export function parse(a: unknown): unknown {
+  return `
+function wrong() {
+}
+${a}`;
+}
+// ]
+
+// [Page
+@log
+export default class Page<T> extends Base {
+  // [Page.size
+  size = 3;
+  // ]
+
+  // [Page.constructor
+  constructor(private readonly name: string) {
+    super();
+  }
+  // ]
+
+  // [Page.submit
+  /**
+   * Sends it.
+   */
+  @log
+  async submit(): Promise<void> {
+    await send(this.#key());
+  }
+  // ]
+
+  // [Page.#key
+  #key = () => {
+    return 1;
+  };
+  // ]
+}
+// ]
+
+// [Shape
+export interface Shape {
+  // [Shape.area
+  area(): number;
+  // ]
+}
+// ]
+
+// [Id
+type Id = string | number;
+// ]
+
+// [Color
+enum Color {
+  Red,
+}
+// ]
+
+// [Button
+export const Button = ({ text }: { text: string }) => {
+  return text;
+};
+// ]
+
+const one = 1, two = 2;
+"
+
+private def ts (c : Context) : CheckM Unit := do
+  let (text, marks) := marked tsText
+  let p ← c.project "ts" [("web/a.ts", text), ("web/b.tsx", "export const View = () => (\n  <p>\n    hi\n  </p>\n);\n"),
+    ("web/c.js", "function f() {\n  return 1;\n}\nexports.run = function () {\n  return f();\n};\n"),
+    ("web/a.test.ts", "describe('page', () => {\n  // Why.\n  it('submits', () => {\n    parse('');\n    done();\n  });\n\n  it('stops', () => {});\n});\n")]
+  p.case "each form of TypeScript is shown whole" do whole p "web/a.ts" text (marks.map fun m => { m with name := s!"a.{m.name}" })
+  p.case "TSX and JavaScript" do
+    let r ← p.run ["show", "View", "c.f", "c.run"]; r.code? 0
+    r.says ["web/b.View  web/b.tsx:1-5", "web/c.f  web/c.js:1-3", "web/c.run  web/c.js:4-6"]
+  p.case "a line in a test means the test" do
+    let r ← p.run ["show", "web/a.test.ts:5"]; r.code? 0; r.says ["it('submits', () => {  web/a.test.ts:2-6\n2\t  // Why."]; r.silent "stops"
+  p.case "an error in one declaration changes no other one, and is told" do
+    let guesses (r : Ran) := ((r.out.splitOn "\n").filter (·.startsWith "? ")).length
+    for (what, old, new) in [("without its end", "${a}`;\n}", "${a}`;\n"), ("without its start", "(a: unknown): unknown {", "(a: unknown): unknown")] do
+      p.write "web/a.ts" text; p.edit "web/a.ts" old new
+      let r ← p.run ["show", "a.parse", "Page.submit", "Button"]; r.code? 0 what
+      r.says ["? web/a.ts has a syntax error in line ", "async submit()", "export const Button"]; expectEq s!"{what}: one is a guess" (guesses r) 1
+    p.write "web/a.ts" text; p.edit "web/a.ts" "#key());\n  }" "#key());\n"
+    let r ← p.run ["show", "Page.submit", "Page.#key", "a.parse"]; r.code? 0 "a method without its end"
+    r.says ["* Sends it.", "#key = () => {", "export function parse(a: unknown)"]; expectEq "one method is a guess" (guesses r) 1
+  group "one damaged line at a time" (eachLineDamaged c "ts-each" "a.ts" text marks)
+  p.case "what is in a comment is not shown, also next to an error" do
+    p.write "web/k.ts" "/*\nexport function gone() {}\n*/\n\nexport class K {\n  /* old\n  get() { return 1; }\n  drop() {}\n  */\n\n  get() {\n    return 2;\n  }\n\n  bad() { x. }\n}\n"
+    let r ← p.run ["show", "K.get"]; r.code? 0; r.says ["web/k.K.get  web/k.ts:11-13\n11\t"]
+    let r ← p.run ["show", "k.gone", "K.drop"]; r.silent "web/k.gone"; r.silent "web/k.K.drop"; r.says ["nothing is named k.gone"]
+  p.case "a member of a broken class takes in no other one" do
+    p.write "web/m.js" "class A {\n  static { boot(); }\n  one() { return 1; }\n  \"two\"() { return 2; }\n   shifted() { return 3; }\n  last() { x. }\n\n}\n"
+    let r ← p.run ["show", "A.one", "A.last"]; r.code? 0; r.says ["web/m.A.one  web/m.js:3\n3\t", "web/m.A.last  web/m.js:6\n?"]
+    let r ← p.run ["show", "web/m.js:3"]; r.says ["web/m.A.one  web/m.js:3\n"]
+    let r ← p.run ["show", "A.two"]; r.code? 0; r.says ["web/m.A.two  web/m.js:4-5\n? "]
+    let r ← p.run ["show", "A.static"]; r.silent "web/m.A.static"
+  p.case "the signatures stay with their function, also next to an error" do
+    p.write "web/o.ts" "export class O {\n  put(a: string): void;\n  /** The other one. */\n  put(\n    a: number,\n  ): void;\n  put(a: unknown): void {\n    log(a);\n  }\n\n  bad() { x. }\n}\n"
+    let r ← p.run ["show", "O.put"]; r.code? 0; r.says ["web/o.O.put  web/o.ts:2-9\n2\t"]
+
+  p.case "signatures without a semicolon and with a comment between them stay together too" do
+    p.write "web/s.ts" "export function eq(a: string): string\n/** Another one. */\nexport function eq(a: number): number\n\n// And this.\n\nexport function eq(\n  a: unknown,\n): unknown {\n  return a\n}\n\nexport function bad() { x. }\n"
+    let r ← p.run ["show", "eq"]; r.code? 0; r.says ["web/s.eq  web/s.ts:1-11\n1\t"]
+    p.edit "web/s.ts" "): unknown {" "): unknown {{"
+    let r ← p.run ["show", "eq"]; r.code? 0; r.says ["web/s.eq  web/s.ts:1-11\n? "]
+
 def show_ : Suite where
   name := "Show"
   run c := do
     go c
+    ts c
 
 end CliTest.Suite
