@@ -104,8 +104,8 @@ variable (G : Gathered)
 
 /-- The relations that a wire follows. -/
 def rels : List String := (G.config.wires.map (·.rel)).eraseDups
-/-- What the readers of code found. -/
-def founds : List Found := G.read.map (·.found)
+/-- What the readers of code found. With HTTP all know the group of its operations, for `unnamed`. -/
+def founds : List Found := G.read.map (·.found) ++ if G.config.http then [{ groups := .ofList [httpOperations] }] else []
 def calls : List Lean.Json := G.founds.flatMap (·.calls)
 
 /-! ### Parts that say what nobody has to read -/
@@ -210,7 +210,7 @@ def told (K := G.known) : List Part := (G.all K).flatMap (·.parts) ++ G.mine K
 def routed (K := G.known) (told := G.told K) : List Part := if !G.config.http then [] else
   let (ls, hs) := (operations told, told.flatMap fun p => p.holes.filter fun h => h.rel == "sends" || h.rel == "serves" || h.rel == "forwards")
   let (sent, served) := (sent ls, served ls)
-  { unit := byRoute, read := G.rels, links := meetings sent served, holes := unmet ls hs sent served } ::
+  { unit := byRoute, read := G.rels, links := meetings sent served, holes := unmet ls hs sent served ++ unnamed (told.flatMap (·.links)) } ::
     ((G.units K).filter fun u => u != byRoute && u != byHand && !(G.all K).any fun f => f.parts.any fun p => p.unit == u && p.read.contains meets).map fun u => { unit := u, read := [meets] }
 
 /-- What all sources say, as one ledger. -/

@@ -69,7 +69,7 @@ def general : Rule := ⟨"general", "only something general leads there", .finds
 it (`lacks_also`). -/
 
 /-- Where data goes that nobody follows. With HTTP followed, this is a library that no reader knows. -/
-def away (http : Bool) : String := "a queue, a log, a database or " ++ if http then "an HTTP library that mitos does not know" else "HTTP"
+def away (http : Bool) : String := "a queue, a log, a database or " ++ if http then "HTTP that mitos does not know" else "HTTP"
 
 /-- What a value does that leaves the code. One goroutine sends it, and another one acts on it. Which one, no type says. -/
 def data (http : Bool := false) : Rule := ⟨"data", s!"the code hands it on as data, through {away http}", .unless, "a [[link]] in mitos.toml adds such a way"⟩
@@ -82,6 +82,13 @@ def sendsHttp (name : String) : Bool :=
     "net/http/httputil.ReverseProxy.ServeHTTP", "net/http/httputil.NewSingleHostReverseProxy"].contains name || name.startsWith "net/http.Client."
 
 #guard sendsHttp "net/http.Get" && sendsHttp "net/http.Client.Do" && !sendsHttp "net/http.NewRequest" && !sendsHttp "js.fetch"
+
+/-- The same, and what only makes a request: another function can send it, or a test hands it to a server itself. No reader for Go says which operation it is, so each one is a doubt. -/
+def asksHttp (name : String) : Bool :=
+  -- Few names of a project are of this library.
+  name.startsWith "net/http" && (sendsHttp name || ["net/http.NewRequest", "net/http.NewRequestWithContext", "net/http/httptest.NewRequest", "net/http/httptest.NewRequestWithContext"].contains name)
+
+#guard asksHttp "net/http.Get" && asksHttp "net/http/httptest.NewRequest" && asksHttp "net/http/httputil.ReverseProxy.ServeHTTP" && !asksHttp "net/http.HandleFunc"
 
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 

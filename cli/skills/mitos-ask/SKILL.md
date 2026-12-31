@@ -21,7 +21,7 @@ The end of a name is enough, a call takes several. For `uses` and `ask` read the
 - `none that TypeScript resolves`: each resolved use is here. A `?` place can hide more.
 - `can be`: read the first `?` place.
 - `written` names are in the code at that line. Read a line under `fits` before you count it. `wide` is mostly wrong.
-- `not known` is no "no". `ends at HTTP`: see the server.
+- `not known` is no "no". `over HTTP` with `?`: see the server.
 
 More:
 

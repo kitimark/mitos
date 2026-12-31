@@ -4,6 +4,8 @@ public import CliTest.Kit
 public import CliTest.Suite.Grpc
 public import Cli.Ask
 public import Cli.Wired
+public import Cli.Lead
+public import Cli.Rules
 
 public section
 
@@ -97,6 +99,21 @@ def meets_ : Suite where
       but "who calls the handler is not known" [hole "web" "uses" "x" "not known" "web.page", hole "server" "uses" "y" "not known" "srv.main"] false false
       -- With one method that is no method the group can have other names too.
       but "a group with more than HTTP" ["{\"group\": \"more\", \"under\": [\"GET \", \"app\"]}", (http "serves" "srv.rules").replace "HTTP" "more"] false false
+    -- A request in the code of which no reader says what it is.
+    group "a client in Go" do
+      let code := [link "server" "uses" "shop.ping" "net/http.Get", serves "srv.rules" "GET /rules", link "server" "uses" "srv.main" "srv.rules"]
+      let opens (name : String) (w : Wired) (asked : String) (still full : Bool) : CheckM Unit := do
+        let [s] := w.find asked | throw (.userError asked)
+        expectEq name ((← w.butHttp.walk s true).answer.complete, (← w.walk s true).answer.complete) (still, full)
+      let w ← ledgerOf code
+      opens "the route has a client that nobody knows" w "GET /rules" true false
+      opens "so has its handler, and without HTTP nothing is missing" w "srv.rules" true false
+      opens "other code has not" w "srv.main" true true
+      let ([s], [t]) := (w.find "shop.ping", w.find "srv.rules") | throw (.userError "shop.ping")
+      expect "it can lead to the handler" ((← w.lead "a" "b" [s] [t] false).result matches .unknown ..) ""
+      opens "who names the operation at the same place closes it" (← ledgerOf (code ++ [link "server" "sends" "shop.ping" "GET /else"])) "srv.rules" true true
+      let r := ({ says := "", start := "shop.ping", never := ["srv.rules"] } : Rule)
+      expect "a rule says so" ((← w.judge r).text 5 |> (has · "over HTTP it is not known")) ((← w.judge r).text 5)
     group "a place in a page is named" do
       let w ← ledgerOf [sends "web.one" "GET /rules", hole "web" "sends" "web.one" "web.ts:9 sends a computed path" "GET /{**}", serves "srv.rules" "GET /rules"]
       let lines (name : String) (back : Bool) : IO (List String) := do
@@ -118,13 +135,13 @@ def meets_ : Suite where
       for back in [[], ["--back"]] do
         let (a, b) := if back.isEmpty then ("page.two", "srv.rule") else ("srv.rule", "page.two")
         let r ← p.run (["ask", a, "--to", b] ++ back); r.code? 0; r.says ["  GET /rules/{}  ", "  GET /rules/5  "]; r.silent "web/page.txt:1"
-      let r ← p.run ["ask", "page.one"]; r.code? 0; r.says ["missing: none", "operation GET /rules/{}", "=> srv.rule  srv/main.txt:1", "or an HTTP library that mitos does not know"]
-      r.silent "DEAD END"; r.silent "a database or HTTP"
+      let r ← p.run ["ask", "page.one"]; r.code? 0; r.says ["missing: none", "operation GET /rules/{}", "=> srv.rule  srv/main.txt:1", "or HTTP that mitos does not know"]
+      r.silent "DEAD END"; r.silent "a database or HTTP;"
       let r ← p.run ["ask", "page.gone"]; r.code? 0; r.says ["what does it reach: nothing without HTTP\n", "over HTTP: 1 operation more (--all)\n  operation GET /gone  web/page.txt:2\nDEAD END, no code that was read serves it:\n  ! operation GET /gone"]
       -- A function that the page calls sends it.
       p.append "mitos.toml" (row "uses" "web/page.all" "web/page.one" "web/page.txt:1")
       let r ← p.run ["ask", "page.all"]; r.code? 0; r.says ["over HTTP: 2 operations, 1 name more (--all)\n  operation GET /rules/5  web/page.txt:1\n    operation GET /rules/{}  web/page.txt:1\n      => srv.rule"]
-      let r ← p.run ["ask", "page.gone", "--to", "srv.rule"]; r.code? 0; r.says ["? no, unless the code hands it on as data, through a queue, a log, a database or an HTTP library that mitos does not know\n"]
+      let r ← p.run ["ask", "page.gone", "--to", "srv.rule"]; r.code? 0; r.says ["? no, unless the code hands it on as data, through a queue, a log, a database or HTTP that mitos does not know\n"]
       -- As people type it: without the method, with the name of a parameter, and a path that no code writes.
       for n in ["GET /rules/{id}", "get /rules/:id", "/rules/{}", "/rules/:id/", "GET /rules/77?x=1"] do
         let r ← p.run ["ask", n, "--back"]; r.code? 0 n; r.says ["operation GET /rules/{}, what reaches it: "]

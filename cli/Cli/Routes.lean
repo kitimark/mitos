@@ -2,6 +2,7 @@ module
 
 public import Cli.Found.Basic
 public import Cli.Route
+public import Cli.RuleBook
 
 public section
 
@@ -48,6 +49,14 @@ theorem splitHttp_fst {fs : List Found} {ps : List Part} : (ps.map (splitHttp fs
   simp only [List.map_map]
   refine List.map_congr_left fun p _ => ?_
   simp [splitHttp, Part.butHttp, List.partition_eq_filter_filter, Function.comp_def]
+
+/-! ### Requests that no reader names -/
+
+/-- Each request in the code of which no `sends` says what it is. It can be each operation of HTTP, so who asks for a route or goes on to one gets the place. An answer without HTTP does not. -/
+def unnamed (ls : List Link) : List Hole :=
+  let named := Std.HashSet.ofList ((ls.filter (·.rel == "sends")).map fun l => (l.src, l.at_))
+  unique ((ls.filter fun l => Book.asksHttp l.dst && l.rel != "sends" && !named.contains (l.src, l.at_)).map fun l =>
+    { rel := "sends", src := .name l.src, dst := .group httpOperations.1, why := s!"{l.at_} sends an HTTP request with {l.dst}, and which operation that is, is not known" })
 
 /-! ### Who meets whom -/
 

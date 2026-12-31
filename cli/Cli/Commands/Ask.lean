@@ -97,10 +97,11 @@ private def Asking.missed (a : Asking) (name : String) (only : String → Bool :
   let x := word (a.w.part (withDots (tidy name))).2
   -- If Git could not look, each of them can have it.
   let found ← match a.found.lookup x with | some t => IO.ofExcept (← IO.wait t) | none => having a.root x []
-  let has := found.map Std.HashSet.ofList
+  -- An operation such as `GET /{}` has no word that a file can be asked for.
+  let has := if x == "" then none else found.map Std.HashSet.ofList
   (a.w.files.filterMap fun f => if has.all (·.contains f) && only f then (a.reading.why f).map (f, ·) else none).filterM fun (f, _) => do
     -- In these languages it is known what a comment is.
-    if !spoken.any (codeFor ·.1 f) then return true
+    if x == "" || !spoken.any (codeFor ·.1 f) then return true
     match ← textOf s!"{a.root}/{f}" with | some text => return !isXml f text && writes f text x | none => return true
 
 /-- `useRules.ts` that has `useRules`, as each hook and each component does: the end of both names is the same, and the function is meant. The file has a name of its own,
@@ -137,6 +138,7 @@ private def Asking.lacking (a : Asking) (names : List (String × String)) (r : R
   let strange := missed.filter fun (f, _) => a.reading.skipped.get.contains f && a.o.within.isEmpty && !names.any fun (point, _) => sameKind point f
   let failed := if a.w.lost.isEmpty then [] else [s!"Not read, and not in this answer: {reasons (a.w.lost.map (·.2))}"]
   let notes := if strange.isEmpty then [] else [s!"The word is in files that were not read, and not in this answer: {"; ".intercalate ((strange.take 3).map fun (f, why) => s!"{f}, {why}")}{if strange.length > 3 then s!"; and {strange.length - 3} more" else ""}"]
+  let notes := notes ++ (a.o.names ++ a.o.to.toList).filterMap fun n => a.w.wider n (names.map (·.2))
   for n in notes do IO.eprintln s!"mitos: {n}"
   let rows (k : String) (xs : List (String × String)) : Lean.Json := .arr (xs.map fun (x, why) => .mkObj [(k, .str x), ("why", .str why)]).toArray
   let r := { r with more := r.more ++ failed ++ notes }

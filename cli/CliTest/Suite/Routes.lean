@@ -109,7 +109,10 @@ def routes : Suite where
         let r ← k.run (ask name ["--back", "--json"])
         let .ok j := Json.parse r.out | throw (.userError r.show)
         reaches j "operation:GET /api/plan"; reaches j "operation:GET /api/wrapped"; reaches j "operation:GET /api/second"
-      noReach (← k.answer 0 (ask "shop.newPage" ["--back"])) "operation:GET /api/plan"
+      -- `main` sends requests to its own server, and which ones is not known.
+      let j ← k.answer 3 (ask "shop.newPage" ["--back"])
+      openFor j "main.go:74 sends an HTTP request with net/http/httptest.NewRequest"
+      noReach j "operation:GET /api/plan"
       let r ← k.run (ask "shop.check" ["--back"]); r.says ["over HTTP: nothing more. Links can be missing there, for 1 reason"]
     let p ← c.copy "shop" (c.cli / "CliTest/testdata/routes")
     p.case "the router of Go says the same" do compare p servers ask ofGo
@@ -117,7 +120,9 @@ def routes : Suite where
       expect "Go does not serve it" (has (← must p.dir "go" #["run", ".", "GET /other"]) "404")
       noReach (← p.answer 0 (ask "shop.hidden" ["--back"])) "operation:"
     p.case "from the code back to the operation" do
-      let j ← p.answer 0 (ask "api.API.get" ["--back"])
+      -- `main` sends requests to its own server, and which ones is not known.
+      let j ← p.answer 3 (ask "api.API.get" ["--back"])
+      openFor j "server.go:80 sends an HTTP request with net/http.NewRequest"
       reaches j "operation:GET /api/v1/items/{}"; reaches j "code:shop.main"
       expectEq "one operation" ((← reached j).filter (has · "operation:")).length 1
     p.case "a computed path is a hole with its place" do

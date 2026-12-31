@@ -1,8 +1,10 @@
 module
 
 public import Cli.GoText
+public import Cli.Route
 public import Cli.Walked
 meta import Cli.Found
+meta import Cli.Route
 
 public section
 
@@ -67,10 +69,12 @@ def said (who kinds : List String) (links reasons : List Place) : List String :=
     said who ["code"] [] [], said who ["code", "operation"] [⟨"a.go", 1⟩] [], said who ["code"] [⟨"a.go", 1⟩, ⟨"b.ts", 1⟩] [],
     said who ["code"] [⟨"a.go", 1⟩] [⟨"b.tsx", 1⟩], said who ["code"] [⟨"a.go", 1⟩] [⟨"nobody", 0⟩]].all (· == who)
 
-/-- The word that a source has to write to use this. For a parameter, `pkg.Run(f)`, it is the function. -/
-def word (n : String) : String := lastPart ((n.splitOn "(").headD "")
+/-- The word that a source has to write to use this. For a parameter, `pkg.Run(f)`, it is the function. For an operation of HTTP it is the last part of the path that is written, and
+there can be none. -/
+def word (n : String) : String :=
+  if Route.isHttp n then (((n.splitOn " ").getLastD "").splitOn "/").foldl (fun w p => if p == "" || p.startsWith "{" then w else p) "" else lastPart ((n.splitOn "(").headD "")
 
-#guard word "a/b.T.Get" == "Get" && word "a/b.Run(f)" == "Run"
+#guard word "a/b.T.Get" == "Get" && word "a/b.Run(f)" == "Run" && word "GET /api/filters/{}/" == "filters" && word "* /{**}" == "" && word "shop.v1.Orders/Get" == "Get"
 
 private def wordChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '\''
 
@@ -218,6 +222,6 @@ def Wired.code (w : Wired) (root : String) (a : Walked) : IO Code := do
   let c ← codeOf root w.spans (own.toList ++ places.map (·.path))
   if !a.back then return c
   let blind := (a.answer.holes.filterMap (·.src.name?)).eraseDups
-  c.found root [lastPart a.start.name] blind (.ofList places)
+  c.found root [word a.start.name] blind (.ofList places)
 
 end Cli

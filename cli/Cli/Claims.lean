@@ -108,7 +108,11 @@ theorem Honest.parts (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledg
     refine hk.1 ▸ hk.part_true ?_
     obtain ⟨f, hf, hq⟩ := List.mem_flatMap.1 hq
     rcases List.mem_append.1 hf with hf | hf
-    · obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hf; exact (h.read s hs).parts q hq
+    · rcases List.mem_append.1 hf with hf | hf
+      · obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hf; exact (h.read s hs).parts q hq
+      · split at hf
+        · cases List.mem_singleton.1 hf; cases hq
+        · cases hf
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hf; exact (h.wrote x hx).parts q hq
   · exact h.filled p hp
   · exact h.apart p hp

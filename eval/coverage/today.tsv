@@ -1,4 +1,4 @@
-# cli-e13dca322e22
+# cli-1bd3649b3d9d
 # case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
 go-grpc/client-interceptor-joined-in-main	reached	reached
@@ -266,12 +266,13 @@ go/route-around	open	open
 go/route-below	reached	reached
 go/route-by-hand	error	open
 go/route-computed	reached	reached
-go/route-helper-apart	apart	apart
+go/route-go-client	open	open
+go/route-helper-apart	apart	open
 go/route-pattern	reached	reached
 go/route-plain	reached	reached
 go/route-recursive	reached	reached
 go/route-router-in-router	reached	reached
-go/route-table-apart	apart	apart
+go/route-table-apart	apart	open
 go/route-wrapped	reached	reached
 go/second-helper-apart	apart	apart
 go/select-function	reached	reached
