@@ -7,7 +7,7 @@ import (
 )
 
 // unloaded reads a module that Go does not load whole. It says where links can be missing, if some can.
-func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
+func (r *reader) unloaded(o *repository, p repair, dir string, why string, ask func(folder string)) {
 	imports, known := o.imports(dir)
 	p.known = p.known && known
 	near := o.reachable(p, imports)
@@ -42,6 +42,51 @@ func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
 		r.lostCall(w, why)
 	}
 	r.bound(near)
+	if r.withTests {
+		r.written(dir, near, ask)
+	}
+}
+
+// written says that a direct use in a module that is not loaded has a word of its text. A walk can also go on through a function without a name, so it is not for that.
+func (r *reader) written(dir string, near []string, ask func(folder string)) {
+	w := r.wordsOf(dir, ask)
+	if w == nil {
+		return
+	}
+	text := r.group("what the text of "+r.unit+" names", near, w.text)
+	methods := r.group("methods that types of "+r.unit+" can have", near, w.methods)
+	serving := r.group("methods that "+r.unit+" can register", near, w.serving)
+	for i := range r.lines { // without what is added here
+		l := &r.lines[i]
+		if l.Hole == "" || l.Call {
+			continue
+		}
+		switch l.Rel {
+		case "uses", "takes":
+			l.Among = text
+		case "can-be":
+			places := *l
+			places.FromAmong, places.Among = unwritten, methods
+			l.FromAmong, l.Among = methods, methods
+			r.lines = append(r.lines, places)
+		case "serves":
+			l.FromAmong = serving
+		}
+	}
+}
+
+// unwritten are the places for a function that no code writes the name of, such as the parameter `run(f)`. Who writes `run` can put something there.
+const unwritten = "places for a function that have no name of their own"
+
+// placeWords gives the last parts of the names of such places.
+func placeWords(all []line, to set) {
+	for _, l := range all {
+		for _, n := range []string{l.From, l.To} {
+			if strings.Contains(n, "(") {
+				to[last(n)] = true
+			}
+		}
+	}
 }
 
 // bound keeps the holes of a module inside of what it can lead to. A link that its code brings about is between two such
