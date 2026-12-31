@@ -15,8 +15,6 @@ export interface Repository {
   packages: ReadonlySet<string>;
   /** Those that a package.json asks for. */
   wanted: ReadonlySet<string>;
-  /** The names of all getters, setters and members that the top of a file sets, by the text. One can stand for a member that another project asks for. */
-  getters: ReadonlySet<string>;
 }
 
 /** A file that was built. Its code is in another file. */
@@ -58,7 +56,7 @@ export class Program {
   /** The one that is read now. */
   reading: ts.Node | undefined;
   /** The names of what runs code when a plain member is read or set: a getter, a setter, and each member of a proxy. */
-  readonly accessors: Set<string>;
+  readonly accessors = new Set<string>();
   private readonly holding = new Map<ts.Type, boolean>();
   private readonly plain = new Map<ts.Type, boolean>();
   /** Whether a parameter is only called, and nothing if that is looked for now. */
@@ -70,7 +68,6 @@ export class Program {
   constructor(readonly out: Out, readonly names: Names, readonly program: ts.Program, readonly repository: Repository) {
     this.checker = program.getTypeChecker();
     this.options = program.getCompilerOptions();
-    this.accessors = new Set(repository.getters);
     names.holds = (m) => {
       const t = this.checker.getTypeAtLocation(m);
       return !this.isAny(t) && this.callable(t);
@@ -448,7 +445,7 @@ export class Program {
   /** Whether nothing else says that this member is used. */
   isSilent(d: ts.Declaration, s: ts.Symbol | undefined): boolean {
     if (!(ts.isClassElement(d) || ts.isTypeElement(d) || ts.isObjectLiteralElement(d) || ts.isParameter(d))) return false;
-    return this.names.isInside(d) ? s !== undefined && this.isAccessorName(s) && !this.isCode(d, s) : this.names.module(d.getSourceFile()) === "js";
+    return this.names.isInside(d) ? s !== undefined && !this.isCode(d, s) : this.names.module(d.getSourceFile()) === "js";
   }
 
   /** `values` can stand for this member. */

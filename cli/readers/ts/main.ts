@@ -98,17 +98,6 @@ function carries(root: string, files: readonly string[]): boolean {
     fs.existsSync(`${root}/${f}`) && names(f));
 }
 
-/** `get size()`, `set "size"(x)`, and `X.size = …` at the top of a file, as they are written in all files. */
-function gettersOf(root: string, files: readonly string[]): Set<string> {
-  const all = new Set<string>();
-  for (const f of files) {
-    if (!/\.[cm]?[jt]sx?$/.test(f) || !fs.existsSync(`${root}/${f}`)) continue;
-    const text = fs.readFileSync(`${root}/${f}`, "utf8");
-    for (const form of [/\b[gs]et\s+["'`]?([\w$]+)["'`]?\s*\(/g, /^[A-Za-z_$][\w$.]*\.([\w$]+)\s*=(?!=)/gm]) for (const [, name] of text.matchAll(form)) if (name !== undefined) all.add(name);
-  }
-  return all;
-}
-
 /** The files that this reader looks at. Another one that comes or goes changes nothing. */
 const patterns = [...["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "mdx", "html"].map((e) => `*.${e}`),
   "*.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"];
@@ -117,7 +106,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
   const listed = filesOf(root, patterns);
   const projects = projectsOf(root, listed);
   const workspace = new Workspace(root, listed);
-  const repository: Repository = { root, files: new Set(listed), packages: workspace.names, wanted: workspace.wanted, getters: gettersOf(root, listed) };
+  const repository: Repository = { root, files: new Set(listed), packages: workspace.names, wanted: workspace.wanted };
   const clash = clashes(root, projects);
   const inProject = new Set(projects.flatMap((p) => p.files));
   const out = new Out(wants);

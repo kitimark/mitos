@@ -129,6 +129,13 @@ def hidden : Suite where
     let parts := (List.range 4).map fun i => (ts ++ go).zipIdx.filterMap fun (a, k) => if k % 4 == i then some a else none
     let tasks ← parts.mapM fun as => IO.asTask (prio := .dedicated) (as.mapM fun a => return (a.name, ← a.wrong))
     for t in tasks do for (name, wrong) in ← IO.ofExcept t.get do expect name wrong.isNone (wrong.getD "")
+    -- The type stands in one project, and another one puts a getter where a plain value is asked for.
+    group "a getter of another project" do
+      let of (more : String) := "{ \"compilerOptions\": { \"strict\": true, \"module\": \"esnext\", \"moduleResolution\": \"bundler\" }" ++ more ++ " }\n"
+      let p ← c.project "two" [("a/tsconfig.json", of ""), ("a/api.ts", "export interface Api { size: number }\n"),
+        ("a/use.ts", "import type { Api } from \"./api\";\nexport function start(x: Api) {\n  void x.size;\n  return x.size;\n}\n"), ("b/tsconfig.json", of ""),
+        ("b/b.ts", "import type { Api } from \"../a/api\";\nimport { start } from \"../a/use\";\nconst made: Api = Object.defineProperty({ size: 0 }, \"size\", { get() { return 1; } });\nexport const run = () => start(made);\nexport const other: Api = { get size() { return 2; } };\n")]
+      let r ← p.run ["uses", "Api.size"]; r.says ["a/use.start  a/use.ts:3 (and 4)"]
     group "a module of Go without an error" do
       let files := (unloaded "func x() { _ = a.T{} }").map fun (f, t) => (f, (t.replace "\t_ \"example.invalid/gone\"\n" "").replace "\texample.invalid/gone v1.0.0\n" "")
       let j ← (← c.project "whole" files).answer 0 ["uses", "a.Fn"]
