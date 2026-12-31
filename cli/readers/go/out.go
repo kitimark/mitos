@@ -88,8 +88,16 @@ func (r *reader) before(a, b token.Pos) bool {
 func (r *reader) at(p token.Pos) string {
 	at := r.fset.PositionFor(p, false)
 	file := at.Filename
-	if rel, err := filepath.Rel(r.root, file); err == nil && !strings.HasPrefix(rel, "..") {
-		file = filepath.ToSlash(rel)
+	rel, ok := r.fromRoot(file)
+	if !ok { // what cgo makes of a file is elsewhere, and says which line it is from
+		if from := r.fset.Position(p); from.Filename != file {
+			if rel, ok = r.fromRoot(from.Filename); ok {
+				at = from
+			}
+		}
+	}
+	if ok {
+		file = rel
 	} else if _, after, ok := strings.Cut(filepath.ToSlash(file), "/pkg/mod/"); ok {
 		file = after
 	}

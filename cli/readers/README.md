@@ -138,7 +138,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands
   over**, also if that is a field or a result, and if nothing keeps what is in the parameter: no field, variable, result, closure that
   another function can call, or library. A closure that calls the parameter `takes` it too, since a question can start there. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
-  interface `takes` the parameters of the methods that it can be. A reader that never prints `takes` is right too.
+  interface `takes` the parameters of the methods that it can be. If a closure goes to a function that only calls it, as in `func run(f func()) { do(func() { f() }) }`,
+  then `do` `takes` `run(f)` too, since a question can start at `do` and nothing of `uses` leads on. So does each place that keeps such a closure. A reader that never prints `takes` is right too.
   The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
   uses `run` as a value. In any other case, such as a parameter that goes into a field, `run` uses `run(f)`. Only a list of the rest, `...f`, and a pattern have no
   name of their own, and there `run` stands for them. The class stands for its constructor, as in `Store(f)`. `run` also `takes` a function without a name in it, since `run` has the
@@ -146,7 +147,10 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **What Go runs before `main`:** `main` `takes` the start of each package that its program imports, `app.init`. That is each function with this name, and it
   `uses` each variable of the package that is made with a call of code of the repository. So a question that starts at a `main` has what an `init` sets up, such as the commands
   of a program, and one about another function has not.
-- **`sends` and `serves`** both point at the operation, so that neither side has to know the other. Give the function that
+- **What no expression of Go names** is followed where the source says it: `//go:linkname`, the names in the assembly of a package, and C, which can call each
+  function that Go exports to it.
+- **`sends` and `serves`** both point at the operation, so that neither side has to know the other. What a server runs around each of its operations, such as an
+  interceptor, serves them too. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.
 
 ## When a hole is needed
@@ -167,9 +171,9 @@ Print one for each place where a link can be that you did not print. These are t
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say
 it. Today these are:
 
-- **Go:** when a library calls what it was given, such as a handler. A library that looks for an interface of another library. What the
-  library of protobuf does with a message. A method that is called by a name through `reflect`, a function that
-  `reflect.Value.Set` puts into a variable or a field, tests, and code for another system.
+- **Go:** when a library calls what it was given, such as a handler. A library that hands a value on to another one, which looks for an
+  interface of its own. What the library of protobuf does with a message. A value of type `any` that
+  a function gives to a template, whose methods the template calls by their names. Tests, and code for another system.
 - **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.

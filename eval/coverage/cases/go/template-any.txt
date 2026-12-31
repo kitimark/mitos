@@ -1,0 +1,13 @@
+== a.go
+package main
+import ("text/template"; "io")
+type T struct{}
+func (T) Do() string { target(); return "" }
+func show(text string, data any) { template.Must(template.New("").Parse(text)).Execute(io.Discard, data) }
+func start() { show("{{.Do}}", T{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function gives an any to text/template, and its caller has the type
+true: yes
+note: a hole at each such place opened 97% of the questions about who reaches something in Prometheus, so none is there

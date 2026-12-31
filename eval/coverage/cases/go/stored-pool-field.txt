@@ -1,0 +1,12 @@
+== a.go
+package main
+import "sync"
+type box struct{ p sync.Pool }
+func newBox() *box { return &box{p: sync.Pool{New: func() any { target(); return 1 }}} }
+func (b *box) take() { b.p.Get() }
+func start(b *box) { b.take() }
+func target() { println("HIT") }
+func main() { start(newBox()) }
+== case
+form: a sync.Pool in a field, whose New another function gives
+true: yes

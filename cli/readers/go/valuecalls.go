@@ -95,6 +95,8 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 		}
 	}
 	if f != nil && v.outer(f) {
+		v.option(f, c)
+		v.callOfKeeper(f, c.Pos())
 		// What such code calls is not read. So the caller runs what it hands over, and so does what comes back.
 		for i, a := range c.Args {
 			if n := sig.Params().Len(); n > 0 {
@@ -121,8 +123,13 @@ func (v *values) call(c *ast.CallExpr) []*spot {
 				}
 			}
 		}
-		if f.Pkg() != nil && f.Pkg().Path() == "reflect" && (f.Name() == "Call" || f.Name() == "CallSlice") {
-			v.hole(c.Pos(), "calls a function through reflection")
+		v.reflects(f, c)
+		if s, ok := fun.(*ast.SelectorExpr); ok && f.Name() == "Get" && isType(v.typeOf(s.X), "sync", "Pool") {
+			for x := range structOf(named(v.typeOf(s.X))).Fields() {
+				if x.Name() == "New" {
+					v.uses = append(v.uses, use{v.around, v.variable(x), c.Pos()})
+				}
+			}
 		}
 	}
 	return k.results

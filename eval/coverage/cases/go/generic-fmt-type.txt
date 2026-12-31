@@ -1,0 +1,15 @@
+== a.go
+package main
+import "fmt"
+type T struct{}
+func (T) String() string { target(); return "" }
+type box[V any] struct{ v V }
+func (b box[X]) show() string { return fmt.Sprint(b.v) }
+var one = box[T]{}
+func start() { one.show() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method of a generic type gives a field to fmt, and another place made the value
+true: yes
+issue: #1959

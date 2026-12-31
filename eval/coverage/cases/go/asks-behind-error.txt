@@ -1,0 +1,13 @@
+== a.go
+package main
+import "errors"
+type E struct{}
+func (E) Error() string { return "" }
+func (E) Is(error) bool { target(); return true }
+var last error
+func start() { errors.Is(last, errors.New("a")) }
+func target() { println("HIT") }
+func main() { last = E{}; start() }
+== case
+form: errors.Is gets a variable of type error, and calls a method that error does not have
+true: yes

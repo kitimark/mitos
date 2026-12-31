@@ -1,0 +1,12 @@
+== a.go
+package main
+import ("context"; "log/slog"; "io")
+type H struct{ slog.Handler }
+func (H) Handle(context.Context, slog.Record) error { target(); return nil }
+func start() { slog.Info("a") }
+func other() *slog.Logger { return slog.New(H{slog.NewTextHandler(io.Discard, nil)}) }
+func target() { println("HIT") }
+func main() { start(); other() }
+== case
+form: a slog.Handler that nobody makes the default
+true: no

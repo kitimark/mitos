@@ -29,7 +29,7 @@ func generated(p *packages.Package) bool {
 	return false
 }
 
-// parse leaves out the bodies of the functions of dependencies, which are most of the memory. Only code of the repository
+// parse leaves out the bodies of the functions of dependencies, which are most of the memory, but for what they ask a value. Only code of the repository
 // and packages with gRPC code of their own are read. Such a package keeps all of its bodies: with half of them, its
 // imports would look unused, as in a package that does not compile.
 func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
@@ -42,7 +42,7 @@ func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File,
 	}
 	for _, d := range f.Decls {
 		if d, ok := d.(*ast.FuncDecl); ok {
-			d.Body = nil
+			d.Body = onlyAsks(d.Body)
 		}
 	}
 	return f, err

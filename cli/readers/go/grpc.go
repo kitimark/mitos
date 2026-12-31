@@ -44,6 +44,7 @@ func handsOn(info *types.Info, owner types.Object, name ast.Expr) bool {
 type service struct {
 	handler *types.Interface
 	ops     map[string]*types.Func
+	streams map[string]bool // whether an operation is a stream
 }
 
 func (r *reader) services() map[types.Object]*service {
@@ -73,7 +74,7 @@ func isDesc(t types.Type) bool {
 }
 
 func (r *reader) service(p *packages.Package, l *ast.CompositeLit) *service {
-	s := &service{ops: map[string]*types.Func{}}
+	s := &service{ops: map[string]*types.Func{}, streams: map[string]bool{}}
 	fs := fields(l)
 	name, ok := text(p.TypesInfo, fs["ServiceName"])
 	if !ok {
@@ -109,6 +110,7 @@ func (r *reader) service(p *packages.Package, l *ast.CompositeLit) *service {
 			h := function(p.TypesInfo, mf["Handler"])
 			r.intercepted(h)
 			s.ops[op] = r.called(h, s.handler)
+			s.streams[op] = list == "Streams"
 			if s.ops[op] == nil {
 				r.hole("serves", "", op, r.at(e.Pos())+" does not show which method serves "+op)
 			}

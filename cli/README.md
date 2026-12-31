@@ -107,8 +107,9 @@ The answer has one line with their number, and in the JSON they are under `only_
 **`--signature` asks what you have to edit with a new signature.** Then all that needs the same signature counts as one:
 
 - A method, each method of an interface that it is behind, and each other method behind one of these, and so on. The answer lists them, and then
-  who calls any of them. A method of an interface that nobody calls is not listed.
-- A function, and the field, variable or parameter that it is put into, with the other functions that are put there. In TypeScript the function
+  who calls any of them.
+- A function, and the field, variable or parameter that it is put into, with the other functions that are put there. In Go so do two functions that one
+  function gives back, or that one of its variables can hold: `pick(result)`, `main(variable m)`. In TypeScript the function
   with the parameter stands for it, unless it only calls the parameter, so there the list can be longer than what you have to edit.
   A function without a name that is put there counts by itself, such as `Story.func1`, and the one around it is listed as its user.
 
@@ -387,7 +388,12 @@ start the whole server in its own process. So the text shows the nearest operati
 first step to them, and `--all` shows them too. In grpc-go some of the width comes from interfaces that many types fit, such as
 `error`: a call through one leads to each of them.
 
-**What only an interceptor leads to is counted apart.** An interceptor of a gRPC server gets the handler of each call. Which services are on
+**A call through gRPC leads to its interceptors and stats handlers too.** Those of a server run for each operation that is registered there, so `ask Status/Check`
+has the login check that is an interceptor. Those of a client are behind the generated method that sends. Which of two servers an interceptor is for is
+not followed: both count if one of the two packages imports the other. An interceptor that only calls the handler leads to no handler of another operation. A
+question about the interceptor itself has them all.
+
+**What only an interceptor that keeps its handler leads to is counted apart.** An interceptor of a gRPC server gets the handler of each call. Which services are on
 that server is not read, so in an answer it leads to the handlers of all services, and with them so does all code that starts a server. The answer
 says how many operations have no other way, as in `644 operations of these only through an interceptor of gRPC, …`, and the JSON has them under
 `apart`. They stay in the list: some of them can be real, namely those of the services on that server. A `YES` of `--to` says
@@ -415,14 +421,15 @@ field are one set, whatever the struct and the order. So an answer can name a fu
 `ask y --back` lists `B`, `run(f)` and `run`, and stops there. Nothing is lost by that: a caller that hands `y` over has a link to `y` itself,
 or to the field, the variable or the result that has it, so it is in the list without the way through `run`. This holds only
 if `run` calls `f` before it is left behind: a call, `defer`, `go`, or another function that does the same with it. It can also call `f` in a
-function without a name that stays inside: `run` calls that one, or gives it to `sync` or `errgroup`, as in `g.Go(func() error { return f() })`.
+function without a name that stays inside: `run` calls that one, gives it to `sync` or `errgroup`, as in `g.Go(func() error { return f() })`, or hands it to
+another function of yours that only calls it. A question about that other function shows `x` and `y` too.
 If `run` keeps `f` or such a function in a field, a variable of a package or a channel of another function, returns it, changes `f` or gives it to
-another library, or if `run` is a value itself, then each caller of `run` leads to what all of them hand over, as before. So it does if `run` hands
-the function without a name to another function of yours, and if `f` is called in the body of a loop over a function of yours.
+another library, or if `run` is a value itself, then each caller of `run` leads to what all of them hand over, as before.
 
 **The body of a loop over a function is a function without a name.** With `for range all { x() }` the function `all` calls the body, and so the holder
 hands it over: `all` leads to `x`, and not to what the holder does after the loop. The number of such a body comes after those of the functions
-without a name around it. If `all` is kept or given back, as `slices.Values(s)` in code of your own, each loop over it leads to the bodies of all loops over it.
+without a name around it. An iterator that is given back or kept in a field, as `slices.Values(s)` is in code of your own, is such a function too, so each loop over it has only its own
+body. If a function with a name is kept as a value, each loop over it leads to the bodies of all loops over it.
 
 | Where a function goes | What the answer has |
 |---|---|
@@ -435,7 +442,7 @@ without a name around it. If `all` is kept or given back, as `slices.Values(s)` 
 It was compared with VTA on the server, etcdctl and the test tools of etcd and on Argo CD: 4,300 pairs of a caller and a function
 that it calls through a value. The links lack 190 of them. There VTA takes all slices, or all results, of one type for one, and the
 code puts the function somewhere else. No question about 99 operations became open. Half of them reach at least 1.3 times as much as
-before in etcd, and 1.4 times in Argo CD. The widest reach 3,123 and 6,478 names, because an interceptor of gRPC can call every handler.
+before in etcd, and 1.4 times in Argo CD. The widest reach 3,123 and 6,478 names.
 
 If a package does not compile, a function that it keeps in a field of another package can be missing. Then each place that it can fill
 has a hole, and each function that calls what is there.
@@ -445,16 +452,22 @@ has a hole, and each function that calls what is there.
 
 | The library gets it as | Methods that count |
 |---|---|
-| An interface | Those of the interface, and of other interfaces of the same module that the type fits, such as `http.Flusher` |
-| `any` | Those of `error` and of the interfaces of `fmt`, `encoding`, `encoding/json`, `encoding/xml`, `encoding/gob`, `database/sql` and `log/slog`, also of its exported fields, and those of the module that gets it |
+| An interface | Those of the interface, and of other interfaces that the type fits and that the same module declares, such as `http.Flusher`, or asks for in its code. `http.ResponseController` asks for `interface{ FlushError() error }` |
+| `any` | Those of `error` and of the interfaces of `fmt`, `encoding`, `encoding/json`, `encoding/xml`, `encoding/gob`, `database/sql` and `log/slog`, also of its exported fields, and those that the module that gets it declares or asks for |
+
+A value that is an interface already can be asked for more: `errors.Is(err, …)` leads to the `Is` and `Unwrap` of each error of the repository.
+
+In a generic function the types come from who calls it: with `func show[V any](v V) { fmt.Sprint(v) }`, `show(T{})` leads to `T.String`, and another caller does
+not. A question about `show` itself has all of them. For the elements of a list or a map, methods with a pointer count too, since `json.Unmarshal` makes them.
 
 With every interface of every library, half of the operations of Argo CD reached 3,684 names or more. With this choice it is 1,026, and 730 with none.
 
 **Not seen, and the answer does not say so:**
 
 - When a library calls what it was given. `mux.HandleFunc("/", f)` leads to `f` from the function that has this line, and not from the
-  one that starts the server.
-- A library that gets a value and looks for an interface of another library. In Argo CD that is 6 methods of those that VTA knows.
+  one that starts the server. A few packages of Go are followed further: who logs with `log/slog` leads to the handlers, who parses flags to `Set` of
+  the values, who sends with an `http.Client` to the transports, and who opens a database to the drivers.
+- A library that gets a value and hands it on to another library, which asks for an interface that is not in the table.
 - What the protobuf library does with a message: methods in files that `protoc` made, and calls from there.
 - The inside of dependencies, tests, and code for another system than the one it runs on.
 

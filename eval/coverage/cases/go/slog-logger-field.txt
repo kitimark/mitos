@@ -1,0 +1,14 @@
+== a.go
+package main
+import ("context"; "log/slog")
+type H struct{ slog.Handler }
+func (H) Enabled(context.Context, slog.Level) bool { return true }
+func (H) Handle(context.Context, slog.Record) error { target(); return nil }
+type server struct{ log *slog.Logger }
+func newServer() *server { return &server{slog.New(H{})} }
+func start(s *server) { s.log.Info("a") }
+func target() { println("HIT") }
+func main() { start(newServer()) }
+== case
+form: a slog.Logger in a field, whose handler another function gives
+true: yes

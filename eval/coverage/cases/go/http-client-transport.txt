@@ -1,0 +1,12 @@
+== a.go
+package main
+import "net/http"
+type T struct{ next http.RoundTripper }
+func (T) RoundTrip(*http.Request) (*http.Response, error) { target(); return nil, http.ErrServerClosed }
+func client() *http.Client { return &http.Client{Transport: T{http.DefaultTransport}} }
+func start(c *http.Client) { c.Get("http://a.invalid") }
+func target() { println("HIT") }
+func main() { start(client()) }
+== case
+form: a client of HTTP, whose transport another function sets
+true: yes

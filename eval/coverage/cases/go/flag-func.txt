@@ -1,0 +1,11 @@
+== a.go
+package main
+import "flag"
+var set = flag.NewFlagSet("a", flag.ContinueOnError)
+func init() { set.Func("v", "", func(string) error { target(); return nil }) }
+func start() { set.Parse([]string{"-v=1"}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: flag calls a function that init gave
+true: yes

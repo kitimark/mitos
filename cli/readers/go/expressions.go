@@ -217,6 +217,7 @@ func (v *values) flows(to *spot, t types.Type, vals []*spot, src types.Type, at 
 
 // assign says that the value of an expression is put where another expression points to.
 func (v *values) assign(to ast.Expr, vals []*spot, src types.Type, at token.Pos) {
+	v.setOfKeeper(to)
 	t := v.typeOf(to)
 	if id, ok := to.(*ast.Ident); ok && id.Name == "_" {
 		return
@@ -303,6 +304,12 @@ func (v *values) builtin(c *ast.CallExpr, fun ast.Expr) []*spot {
 		}
 	case "panic": // `recover` gives it back as an interface
 		v.flow(nil, types.Universe.Lookup("any").Type(), c.Args[0])
+		for _, p := range v.r.all { // if nothing does, the runtime prints it with its methods. One that is `any` already became it somewhere else
+			if it, ok := v.typeOf(c.Args[0]).Underlying().(*types.Interface); p.PkgPath == "runtime" && (!ok || it.NumMethods() > 0) {
+				v.lib.becomes(types.Universe.Lookup("any").Type(), v.typeOf(c.Args[0]), p.Types, c.Args[0].Pos())
+				break
+			}
+		}
 	case "copy":
 		v.assign(c.Args[0], v.of(c.Args[1]), v.typeOf(c.Args[1]), c.Pos())
 	}

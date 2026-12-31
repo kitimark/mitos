@@ -1,0 +1,21 @@
+== a.go
+package main
+import (_ "a/p"; _ "unsafe")
+//go:linkname run a/p.(*T).run
+func run(*int)
+func start() { run(nil) }
+func main() { start() }
+== p/p.go
+package p
+type T struct{}
+func (*T) run() { target() }
+func target() { println("HIT") }
+var _ = (*T).run
+== e.s
+== go.mod
+module a
+
+go 1.27
+== case
+form: go:linkname of a method of another package
+true: yes
