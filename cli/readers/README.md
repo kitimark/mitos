@@ -3,7 +3,7 @@
 A reader is a program that turns code into links for `mitos ask`. Mitos runs it with the root of the repository, and
 reads one JSON object per line from its output. The core knows no language: a new language is a new reader.
 
-Every line has `unit`, the thing that was read as one, such as one Go module, except a group and `apart`.
+Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, and a group can leave it out.
 
 | Line | Fields | It says |
 |---|---|---|
@@ -12,6 +12,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Hole | `rel`, `hole` (why, in words), and the ends below | links can be missing here |
 | Read | `rel`, `"read": true`, and if useful `reader` | "in this unit, each link of `rel` is above or under one of my holes" |
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
+| Files | `files` | these files were read whole, also if no line comes from them. What is not known of one is a hole |
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
 | Lost call | `"call": true`, `hole` (why), and `to`, as the extension asked for it | a call of `to` can be missing here |
@@ -137,6 +138,9 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
   uses `run` as a value. In any other case `run` stands for its parameter. `run` also `takes` a function without a name in it, since `run` has the
   same links itself, but for what its callers hand over.
+- **What Go runs before `main`:** `main` `takes` the start of each package that its program imports, `app.init`. That is each function with this name, and it
+  `uses` each variable of the package that is made with a call of code of the repository. So a question that starts at a `main` has what an `init` sets up, such as the commands
+  of a program, and one about another function has not.
 - **`sends` and `serves`** both point at the operation, so that neither side has to know the other. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.
 
@@ -160,7 +164,7 @@ it. Today these are:
 
 - **Go:** when a library calls what it was given, such as a handler. A library that looks for an interface of another library. What the
   library of protobuf does with a message. A method that is called by a name through `reflect`, a function that
-  `reflect.Value.Set` puts into a variable or a field, tests, and code for another system. What Go runs before `main`: an `init` and the variables of each package ([#1862](https://github.com/kitimark/mitos/issues/1862)).
+  `reflect.Value.Set` puts into a variable or a field, tests, and code for another system.
 - **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.

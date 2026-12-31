@@ -129,7 +129,7 @@ func (o *repository) moduleOf(dir string) string {
 
 // folders gives the folders in this repository that an import can be.
 func (o *repository) folders(name string) (all []string) {
-	for m := name; m != "."; m = path.Dir(m) {
+	for m := name; m != "." && m != "/"; m = path.Dir(m) { // Go does not take an import like "/foo", and a file can have one
 		for _, d := range o.modules[m] {
 			all = append(all, path.Join(d, strings.TrimPrefix(name[len(m):], "/")))
 		}

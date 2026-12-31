@@ -83,6 +83,8 @@ structure Found where
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
   groups : Std.HashMap String Group := {}
+  /-- Files that were read whole, also if no link comes from them. What is not known of one is a hole. -/
+  files : List String := []
   /-- Why it read nothing at all. -/
   failed : Option String := none
 

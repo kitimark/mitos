@@ -1,0 +1,26 @@
+== a.go
+package main
+import _ "a/p"
+func main() {}
+== p/p.go
+package p
+func init() { ready() }
+func ready() {}
+== q/q.go
+package main
+import _ "a/r"
+func main() {}
+== r/r.go
+package r
+var x = made()
+func made() int { target(); return 1 }
+func target() { println("HIT") }
+== go.mod
+module a
+
+go 1.27
+== case
+form: a package variable that only another program of the repository makes
+true: no
+start: a.main
+issue: #1862

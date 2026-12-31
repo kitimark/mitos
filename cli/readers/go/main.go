@@ -64,7 +64,7 @@ func main() {
 	// Modules of one repository read each other, and a link is the same fact in each. So it is printed once. Each module
 	// still has its own holes, and says itself what it has read.
 	printed := map[link]bool{}
-	const kept, called = "kept", "only called"
+	const kept, called = "/kept", "/only called" // no file: see `Homes.of`
 	write := func(l any) {
 		if err := enc.Encode(l); err != nil {
 			panic(err)
@@ -103,6 +103,9 @@ func main() {
 		slices.SortStableFunc(r.lines, func(a, b line) int {
 			return cmp.Or(cmp.Compare(a.Rel, b.Rel), cmp.Compare(a.Name, b.Name), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 		})
+		if read := r.filesRead(); len(read) > 0 {
+			write(line{Unit: r.unit, Files: read})
+		}
 		for _, l := range r.lines {
 			if l.Among == storable && !narrow {
 				narrow = true

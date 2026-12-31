@@ -134,6 +134,18 @@ private def refused (name text why : String) : CheckM Unit :=
   | .ok _ => expect name false "it was accepted"
   | .error e => expect name (has e why) s!"no \"{why}\" in: {e}"
 
+/-- Go's own source is in GOROOT, and code there is a library for everybody else. Its bodies are read all the same. Here GOMODCACHE stands
+for GOROOT, since the reader treats both alike and a GOROOT needs a whole Go. -/
+private def inAFolderOfGo (c : Context) : CheckM Unit := do
+  let code := "package main\n\nfunc main() { start() }\nfunc start() { target() }\nfunc target() {}\nfunc other() {}\n"
+  let p ← c.project "ofgo/app" [("go.mod", "module x\ngo 1.24\n"), ("main.go", code)]
+  discard <| p.run ["ask", "x.main", "--use", "grpc"] -- builds the reader with the real folder
+  IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+  let ask (to : String) := exec p.dir "env" #[s!"GOMODCACHE={c.tmp / "ofgo"}", p.mitos.toString, "ask", "x.main", "--to", to, "--use", "grpc"]
+  group "a repository in a folder where Go keeps libraries" do
+    let r ← ask "x.target"; r.code? 0; r.says ["YES"]
+    let r ← ask "x.other"; r.code? 0; r.says ["NO"]
+
 /-- Two methods of interfaces that can be each other have two places for one link. Go keeps them in no order. -/
 private def samePlace (c : Context) : CheckM Unit := do
   let code := (List.range 20).map fun i => s!"type A{i} interface \{ M{i}(fs ...func()) }\ntype B{i} interface \{ M{i}(fs ...func()) }\n" ++
@@ -203,6 +215,7 @@ def reader : Suite where
     atOnce c
     samePlace c
     notInTheTree c
+    inAFolderOfGo c
     editedWhileItReads c
     damaged c
 

@@ -1,0 +1,14 @@
+== a.go
+package main
+func start() { target() }
+func target() { println("HIT") }
+func main() { start() }
+== x/x.go
+//go:build ignore
+
+package x
+import _ "/foo"
+== case
+form: a file that Go leaves out imports a path that starts with a slash
+true: yes
+note: the test files of Go have one. It was a question that never ended

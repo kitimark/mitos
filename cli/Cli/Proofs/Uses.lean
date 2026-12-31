@@ -115,7 +115,7 @@ inductive Shown (w : Wired) (homes : Homes) (start : State) (back : Bool) (scope
 /-- **A `COMPLETE` answer of `mitos uses` lacks no use.** `W u` is what is true in the unit `u`, `real` who is really in each group, and `file n` the file
 that `n` is really written in. If the parts that read one of these relations tell the truth, and the readers tell the truth about places, then each true
 use from the folder is in the answer. -/
-theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × String)} {start : State} {back : Bool} {scope : Scope} {d : Direct}
+theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back : Bool} {scope : Scope} {d : Direct}
     (h : w.directOf homes texts start back scope = some d) (hc : d.complete = true)
     {W : String → World} {real : Groups} {file : Name → Path}
     (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)

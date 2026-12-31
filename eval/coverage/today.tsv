@@ -23,6 +23,7 @@ go-uses/generic-other-signature-apart	apart	too-wide
 go-uses/helper-apart	apart	apart
 go-uses/implementation	reached	reached
 go-uses/interface	reached	reached
+go-uses/interface-in-other-file-apart	apart	apart
 go-uses/interface-not-called	missed	missed
 go-uses/method	reached	reached
 go-uses/method-expression	reached	reached
@@ -118,9 +119,11 @@ go/goroutine	reached	reached
 go/helper-apart	apart	apart
 go/http-handler	reached	reached
 go/http-middleware-apart	too-wide	too-wide
-go/init	missed	missed
-go/init-import	missed	missed
+go/import-slash	reached	reached
+go/init	reached	reached
+go/init-import	reached	reached
 go/init-order	reached	reached
+go/init-other-program-apart	open	open
 go/init-registers	reached	reached
 go/interface	reached	reached
 go/interface-other-type	too-wide	too-wide
@@ -166,7 +169,7 @@ go/not-called-apart	too-wide	too-wide
 go/once	reached	reached
 go/once-func	reached	reached
 go/package	reached	reached
-go/package-variable	missed	missed
+go/package-variable	reached	reached
 go/panic-error	reached	reached
 go/panic-stringer	missed	missed
 go/pointer-to-function	reached	reached

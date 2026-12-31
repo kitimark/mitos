@@ -174,7 +174,7 @@ func (b *broken) note(where []ast.Node) {
 
 // dependency says whether the bodies of functions are left out. See parse.
 func (r *reader) dependency(p *packages.Package) bool {
-	return slices.ContainsFunc(r.deps, func(d string) bool { return strings.HasPrefix(p.Dir+string(filepath.Separator), d) }) && !r.speaksGrpc(p.Dir)
+	return r.elsewhere(p.Dir+string(filepath.Separator)) && !r.speaksGrpc(p.Dir)
 }
 
 // position finds the nodes around the place `file:line:column` of an error.
