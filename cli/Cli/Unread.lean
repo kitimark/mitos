@@ -61,7 +61,7 @@ def whyUnread (read : String → Bool) (skipped : String → Option String) (lan
   | some why => some (((why.dropPrefix? (f ++ " ")).map fun rest => s!"it {rest}").getD why)
   | none => if read f then none else some (match language f with
     | some (l, why) => s!"{l} ({why})"
-    | none => "this question does not read it, such as a test")
+    | none => "this question does not read it, such as a test or a file with a build tag")
 
 /-- **A file goes without a word only if it is no code or a reader has read it.** -/
 theorem whyUnread_none {read : String → Bool} {skipped : String → Option String} {language : String → Option (String × String)} {f : String} :
@@ -82,6 +82,9 @@ structure Reading where
 def Wired.reading (w : Wired) : Reading := { read := w.readFiles, skipped := w.skipped, dark := w.dark, silent := !w.config.extensions.isEmpty }
 
 def Reading.why (r : Reading) (f : String) : Option String := if r.silent then none else whyUnread r.read.contains (r.skipped[·]?) (whyNot r.dark) f
+
+/-- Whether a file can hide something from this question. Without `tests` the tests of Go stay out on purpose, and the last line of the answer says so. -/
+def meant (tests : Bool) (f : String) : Bool := tests || !f.endsWith "_test.go"
 
 def wordText (word f why : String) : String := s!"{f} has the word {word}, and no reader says anything of it: {why}"
 
@@ -118,6 +121,17 @@ theorem unreadIn_folder {why : String → Option String} {onDisk : List String} 
   · simp at h
   · simp [h] at hm
 
+/-- What a question about a word can miss in these folders. One that goes forward does not depend on who writes the name, so there only a folder of which nobody
+read a file can hide what it would list. -/
+def missedIn (tests back : Bool) (why : String → Option String) (onDisk : List String) (areas : List Area) (word : String) (has : String → Bool) : List (String × String) :=
+  unreadIn why (onDisk.filter (meant tests)) areas word fun f => back && has f
+
+/-- **If the question is who uses the name, each file that is meant and that nobody read is named**, as in `unreadIn_word`. -/
+theorem missedIn_back {tests : Bool} {why : String → Option String} {onDisk : List String} {areas : List Area} {word y : String} {has : String → Bool} {a : Area} {f : String}
+    (ha : a ∈ areas) (hf : f ∈ onDisk) (hi : a.hasFile f = true) (hc : noCode f = false) (hm : meant tests f = true) (hw : why f = some y) (hh : has f = true) :
+    (f, wordText word f y) ∈ missedIn tests true why onDisk areas word has :=
+  unreadIn_word ha (List.mem_filter.2 ⟨hf, hm⟩) hi hc hw (by simp [hh])
+
 /-- A hole at each of these files, from both sides. -/
 def unreadHoles (rels : List String) (files : List (String × String)) : Part where
   unit := "code that no reader reads"
@@ -139,6 +153,8 @@ private def why_ : String → Option String :=
   whyUnread ["a/a.go", "c/c.lean"].contains (fun f => if f == "c/c.lean" then some "c/c.lean is not built" else none) (whyNot (stopped ["go.mod"]))
 private def in_ (at_ : String) (has : List String) := (unreadIn why_ ["go.mod", "a/a.go", "a/b.py", "a/run", "c/c.lean", "docs/d.md"] [⟨at_, false⟩] "F" has.contains).map (·.1)
 #guard why_ "c/c.lean" == some "it is not built" && why_ "X.PY" == some "Python (mitos has no reader for it)" && why_ "x.jl" == some "jl files (mitos has no reader for it)" && why_ "d.lean" == some "Lean (no lean-toolchain)"
+private def missed_ (tests back : Bool) := (missedIn tests back why_ ["go.mod", "a/a.go", "a/a_test.go", "a/b.py", "t/t_test.go", "p/p.py", "p/p_test.go"] [⟨"a", false⟩, ⟨"t", false⟩, ⟨"p", false⟩] "F" fun f => !f.startsWith "p").map (·.1)
+#guard missed_ false true == ["a/b.py", "p/p.py"] && missed_ false false == ["p/p.py"] && missed_ true true == ["a/a_test.go", "a/b.py", "t/t_test.go", "t/t_test.go", "p/p.py"]
 #guard in_ "a" ["a/a.go", "a/b.py", "a/run"] == ["a/b.py", "a/run"] && in_ "a" [] == [] && in_ "c" [] == ["c/c.lean"] && in_ "docs" ["docs/d.md"] == []
 
 end Cli

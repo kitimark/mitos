@@ -264,7 +264,8 @@ stands as a word in a file of the language that waits, the answer is about the o
 If both were read and both have the name, `mitos` asks which one is meant: `declaration:two` or `code:tool.two`.
 **What nobody read is no `none`.** With `--in`, each file there that no reader has read and that has the word is named, and the answer says `missing: can be`: Python, a script
 without an ending, Go that `use = ["lean"]` leaves out, or Lean that is not built. So it does if no file of the folder was read. Left out are only files that are no code, such as
-Markdown and JSON ([`noCode`](Cli/Languages.lean)). This holds with a `use` line too ([`Cli/Unread.lean`](Cli/Unread.lean)). It does not hold with an extension of your own, since that
+Markdown and JSON ([`noCode`](Cli/Languages.lean)), and the tests of Go where the last line of the answer says `without tests`. `ask X` goes forward and does not depend on who
+writes `X`, so there only a folder of which no file was read counts. This holds with a `use` line too ([`Cli/Unread.lean`](Cli/Unread.lean)). It does not hold with an extension of your own, since that
 can read any file. Without `--in`, such files are in `--json` (`files_not_read`, and `not_read` for the languages), and the answer names a file that could not be read, such as Lean that is not
 built, and a reader that failed. A name that is not found and stands in such a file is "not known". TypeScript needs no `tsconfig.json`.
 

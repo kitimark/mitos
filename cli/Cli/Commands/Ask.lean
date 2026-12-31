@@ -84,6 +84,8 @@ private structure Asking where
   /-- Nobody said which languages are meant. A folder after `--in` leaves that open too, if several are read. -/
   unsaid : Bool
   reading : Reading
+  /-- Whether the tests of Go were read. -/
+  tests : Bool
 
 /-- The files that nobody read and that have the word of this name, each with the reason. -/
 private def Asking.missed (a : Asking) (name : String) : IO (List (String × String)) := do
@@ -146,7 +148,8 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let has := Std.HashSet.ofList ((← a.missed s.name).map (·.1))
     -- Of some of these files the answer speaks by itself: tests, and what is not built, if the name is of the same language.
     let told := Std.HashSet.ofList (if o.direct && o.back then w.unread a.scope else [])
-    pure (w.blind (unreadIn a.reading.why w.files a.scope.folders (word s.name) fun f => has.contains f && !told.contains f && !(a.reading.skipped.contains f && sameKind s.point f)))
+    pure (w.blind (missedIn a.tests o.back a.reading.why w.files a.scope.folders (word s.name) fun f =>
+      has.contains f && !told.contains f && !(a.reading.skipped.contains f && sameKind s.point f)))
   if o.back then refuseFile w s
   if o.direct then
     let d ← w.direct root s o.back o.signature a.scope
@@ -183,13 +186,14 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let use := took.elim o.use (·.uses)
   let w ← if more then wired root use (direct := o.direct && o.back) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
-  let w ← if o.direct && !o.back && o.names.any (w.look · |>.isEmpty) then wired root use (direct := true) else pure w
+  let inTests := o.direct && !o.back && o.names.any (w.look · |>.isEmpty)
+  let w ← if inTests then wired root use (direct := true) else pure w
   if let some t := took then IO.eprintln s!"mitos: {t.said w (seen.getD [])}"
   else unless w.lost.isEmpty do IO.eprintln s!"mitos: Not read: {reasons (w.lost.map (·.2))}"
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
-  let asking : Asking := { o, w, root, scope, homes := ← w.homes root, unsaid := took.isSome, reading := w.reading }
+  let asking : Asking := { o, w, root, scope, homes := ← w.homes root, unsaid := took.isSome, reading := w.reading, tests := o.direct && o.back || inTests }
   if let [name] := o.names then
     let (r, j) ← asking.answer name
     IO.println (if o.json then j.pretty else r.text o.all)

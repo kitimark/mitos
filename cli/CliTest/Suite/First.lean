@@ -171,6 +171,18 @@ private def unsaid (c : Context) : CheckM Unit := do
     for f in ["both/s.py", "odd/X.PY", "tools/bin/run", "py/a.py"] do expect s!"JSON has {f}" (files.contains f) s!"{files}"
     expectEq "and the languages" (← (← items j "not_read").mapM fun x => return (← text x "language", ← text x "why")) [("Lean", "no lean-toolchain")]
     let r ← p.run ["uses", "py*"]; r.code? 1; r.says ["A pattern stands for names that were read. It does not look in: ", "Python (mitos has no reader for it)"]
+  p.case "a file with the word hides nothing if the question left it out on purpose, or goes forward" do
+    p.write "mixed/m_test.go" "package mixed\n\nimport \"testing\"\n\nfunc TestM(t *testing.T) { M() }\n"
+    p.write "mixed/other.go" "//go:build other\n\npackage mixed\n\nfunc Other() { N() }\n"; p.write "mixed/n.go" "package mixed\n\nfunc N() { M() }\n"
+    p.write "only/only_test.go" "package only\n\n// M\n"
+    for args in [["ask", "mixed.M", "--back"], ["ask", "mixed.M"], ["ask", "mixed.N"], ["uses", "mixed.M"]] do
+      let r ← p.run (args ++ ["--in", "mixed"]); r.code? 0; r.says ["missing: none"]
+    (← p.run ["ask", "mixed.M", "--back", "--in", "only"]).says ["missing: none", "without tests"]
+    -- Any other file that has the word still counts, for who uses it.
+    for args in [["ask", "mixed.N", "--back"], ["uses", "mixed.N"]] do
+      let r ← p.run (args ++ ["--in", "mixed"]); r.code? 0; r.says ["missing: can be", "mixed/other.go has the word N, and no reader says anything of it"]
+    -- And forward, a folder of which nobody read a file.
+    let r ← p.run ["ask", "mixed.N", "--in", "py"]; r.code? 0; r.says ["missing: can be", "py has code, and no reader says anything of it: Python"]
   p.case "a translation of Qt is no TypeScript" do
     p.write "de.ts" "<?xml version=\"1.0\"?>\n<!DOCTYPE TS><TS><source>save</source></TS>\n"
     let r ← p.run ["uses", "save"]; r.code? 0; r.says ["missing: none"]; r.silent "de.ts"
