@@ -1,0 +1,14 @@
+== a.ts
+const t = new EventTarget()
+class L { handleEvent() { target() } }
+function target() { console.log("HIT") }
+function setup() { t.addEventListener("a", new L()) }
+function start() { t.dispatchEvent(new Event("a")) }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: an object of a class with `handleEvent` listens to an event
+true: yes

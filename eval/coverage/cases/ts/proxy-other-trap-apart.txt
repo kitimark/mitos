@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(p: { a?: number }) { return p.a }
+start(new Proxy({} as { a?: number }, { set() { target(); return true } }))
+== case
+form: a proxy with set, and somebody who only reads
+true: no
+cause: ts-proxy

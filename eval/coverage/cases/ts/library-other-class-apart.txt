@@ -1,0 +1,25 @@
+== a.ts
+import { Readable, Writable } from "node:stream"
+function target() { console.log("HIT") }
+class S extends Readable { override _read() { target(); this.push(null) } }
+class W extends Writable { constructor() { super({ write(_x, _how, done) { done() } }) } }
+function start(x: Writable) { x.write("a") }
+start(new W())
+console.log(typeof S)
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"]}}
+== node_modules/@types/node/package.json
+{"name": "@types/node", "version": "22.0.0", "types": "index.d.ts"}
+== node_modules/@types/node/index.d.ts
+declare module "node:stream" {
+  import { EventEmitter } from "node:events"
+  export class Readable extends EventEmitter { constructor(o?: { read?(this: Readable, size: number): void }); _read(size: number): void; push(x: unknown): boolean; resume(): this; destroy(e?: Error): this }
+  export class Writable extends EventEmitter { constructor(o?: { write?(this: Writable, x: any, how: string, done: (e?: Error | null) => void): void }); write(x: unknown): boolean }
+}
+declare module "node:events" {
+  export class EventEmitter { on(name: string | symbol, f: (...all: any[]) => void): this; emit(name: string | symbol, ...all: any[]): boolean }
+}
+== case
+form: a stream of another kind
+true: no
+compile: yes

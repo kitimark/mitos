@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const o = { get() { target(); return 1 } }
+function start() { Object.defineProperty({}, "a", { value: 1 }) }
+function other() { Object.defineProperty({}, "b", o) }
+start()
+export { other }
+== case
+form: a descriptor of another property
+true: no

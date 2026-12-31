@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+class R { f() {} }
+function start(x: { f(): void }) { x.f() }
+start(new R())
+console.log(new S() instanceof S)
+== case
+form: a value of a type that nobody gives to `start`
+true: no
+compile: yes
+cause: ts-same-member-name

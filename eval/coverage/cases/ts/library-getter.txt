@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class M extends Map<string, number> { override get size() { target(); return 0 } }
+function start(x: Map<string, number>) { return x.size }
+start(new M())
+== case
+form: a getter in place of the one of a class of the library
+true: yes

@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+class C { declare size: number }
+function start(x: C) { return x.size }
+function lazy(o: object, key: string, get: () => number) { const p = Object.getPrototypeOf(o); Object.defineProperty(p, key, { get() { return get() } }) }
+function main() { const c = new C(); lazy(c, "size", () => target()); start(c) }
+main()
+== case
+form: Object.defineProperty with a key of a parameter, on the prototype
+true: yes
+cause: ts-accessor

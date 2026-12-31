@@ -1,0 +1,39 @@
+== A/S.lean
+import Lean
+def target : Nat := 7
+def other : Nat := 5
+== A/G.lean
+import A.T
+import A.S
+@[mine] def mid : Nat := target
+== A.lean
+import A.G
+theorem start : kd = 5 := by god
+== A/H.lean
+import A.S
+@[irreducible] def kb : Nat := 7
+simproc sb (kb) := fun _ => return .done { expr := Lean.mkNatLit target }
+== A/R.lean
+import A.H
+theorem rest : kb = 7 := by simp
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+[[lean_lib]]
+name = "A"
+globs = ["A.*"]
+== A/T.lean
+import Lean
+open Lean Meta Elab Tactic
+register_label_attr mine
+def runTag : MetaM Nat := do
+  let mut s := 0
+  for n in ← labelled `mine do s := s + (← unsafe evalConst Nat n)
+  return s
+@[irreducible] def kd : Nat := 5
+theorem kd5 : kd = 5 := by unfold kd; rfl
+elab "god" : tactic => do if (← runTag) == 7 then evalTactic (← `(tactic| exact kd5))
+== case
+form: a tactic that runs each name of a `register_label_attr` of the project
+true: yes
+truth: change

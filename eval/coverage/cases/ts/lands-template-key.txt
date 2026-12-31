@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+type On = { [k: `on${string}`]: () => void }
+const all: On = { onEnd: target }
+function start(k: `on${string}`) { all[k]!() }
+start("onEnd")
+== case
+form: a member whose name fits a pattern
+true: yes
+compile: yes

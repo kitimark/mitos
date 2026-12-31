@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function start(x: unknown) { if (typeof x === "function") x() }
+start(target)
+== case
+form: a check with `typeof` finds a function
+true: yes
+compile: yes

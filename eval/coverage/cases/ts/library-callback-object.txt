@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class Handler { handleEvent() { target() } }
+const e = new EventTarget()
+function start() { e.addEventListener("a", new Handler()); e.dispatchEvent(new Event("a")) }
+start()
+== case
+form: an object that listens to an event
+true: yes

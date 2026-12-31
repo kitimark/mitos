@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class M extends Map<string, number> { override set(k: string, v: number) { target(); return super.set(k, v) } }
+function start() { return new M([["a", 1]]) }
+start()
+== case
+form: the constructor of `Map` runs the `set` of the class
+true: yes
+compile: yes

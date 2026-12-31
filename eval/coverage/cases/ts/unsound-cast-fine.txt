@@ -1,0 +1,10 @@
+== a.ts
+interface Animal { speak(): void }
+class Dog implements Animal { speak() { target() } bark() {} }
+function target() { console.log("HIT") }
+const x: Animal = new Dog()
+function start() { (x as Dog).speak() }
+start()
+== case
+form: a cast, and no other method that it could hide
+true: yes

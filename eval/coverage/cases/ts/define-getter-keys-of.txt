@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+function wrap(o: any) { for (const k of Object.keys(o)) Object.defineProperty(o, k, { get() { return target() } }) }
+function main() { const o: I = { size: 1 }; wrap(o); start(o) }
+main()
+== case
+form: Object.defineProperty for each key of an object
+true: yes
+cause: ts-accessor

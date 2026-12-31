@@ -261,7 +261,9 @@ export class Values {
     }
     if (ts.isPropertyAccessExpression(e)) {
       if (any) return declared(e.name) ? "whose type is any" : undefined; // the hole for a member of an `any` says it
-      return declared(e.name) ? undefined : unless("and nothing declares it");
+      if (!declared(e.name)) return unless("and nothing declares it");
+      // What a getter gives is no function of its own.
+      return checker.getSymbolAtLocation(e.name)?.declarations?.some(ts.isAccessor) ? unless("which a getter gave back") : undefined;
     }
     if (any && !ts.isIdentifier(e)) return undefined; // so does the one for a call of an `any`
     if (ts.isElementAccessExpression(e)) return ts.isStringLiteralLike(e.argumentExpression) && declared(e.argumentExpression) ? undefined : unless("which was stored under a key");
@@ -285,7 +287,8 @@ export class Values {
     }
     if (ts.isBindingElement(d)) {
       // `{ get }` names a property, and that is followed by itself.
-      return ts.isObjectBindingPattern(d.parent) && !d.dotDotDotToken ? undefined : unless("which was taken out of a list");
+      const why = d.initializer && next(d.initializer);
+      return why ?? (ts.isObjectBindingPattern(d.parent) && !d.dotDotDotToken ? undefined : unless("which was taken out of a list"));
     }
     if (!ts.isVariableDeclaration(d)) return undefined;
     if (!(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) && !this.p.names.hasOwn(d) && !d.getSourceFile().isDeclarationFile) {

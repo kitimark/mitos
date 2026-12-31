@@ -1,8 +1,10 @@
 // What the code of a file names, sends and serves.
 import ts from "typescript";
+import { Accessors } from "./accessors.js";
 import { Imports, isAsset } from "./imports.js";
 import { Flow } from "./flow.js";
 import { Implicit } from "./implicit.js";
+import { Library } from "./library.js";
 import { relations, type Argument, type Unknown } from "./lines.js";
 import { bare, isAssignment, isBody, isStore, isFunctionValue, memberName, storedName, whole } from "./names.js";
 import { lastPart, setOf } from "./out.js";
@@ -27,6 +29,9 @@ export class Code {
   private readonly values: Values;
   private readonly implicit: Implicit;
   private readonly flow: Flow;
+  /** Getters that are put somewhere under a key that is not written there. */
+  readonly accessors: Accessors;
+  private readonly library: Library;
   private readonly factories = new Map<ts.SourceFile, ts.Symbol[]>();
   private readonly checker: ts.TypeChecker;
 
@@ -34,7 +39,9 @@ export class Code {
     this.imports = new Imports(p);
     this.values = new Values(p, (e) => this.isLibrary(e));
     this.implicit = new Implicit(p);
+    this.accessors = new Accessors(p);
     this.flow = new Flow(p, (e) => this.isLibrary(e));
+    this.library = new Library(p);
     this.checker = p.checker;
   }
 
@@ -126,8 +133,10 @@ export class Code {
     if (ts.isJsxOpeningLikeElement(node) || ts.isJsxOpeningFragment(node)) this.factory(node, from);
     else if (node.kind === ts.SyntaxKind.ThisKeyword) this.p.capturedThis(node, from);
     else if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)) this.call(node, from);
+    if (!only && (ts.isParameter(node) || ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node))) this.p.startsWith(node);
     if (ts.isClassLike(node) && !only) this.metadata(node, from);
     this.implicit.read(node, from);
+    this.library.read(node, from);
     if (!only) this.flow.read(node, from);
     ts.forEachChild(node, (c) => this.walk(c, only));
   }
@@ -453,6 +462,7 @@ export class Code {
   private call(node: CallLike, from: Owner): void {
     const f = callee(node);
     this.special(node, f, from);
+    if (!ts.isTaggedTemplateExpression(node)) this.byKey(node, from);
     this.values.passed(node);
     this.values.defined(node);
     if (!isNamed(f)) this.values.called(f, from);
@@ -461,10 +471,42 @@ export class Code {
       const t = this.checker.getTypeAtLocation(node);
       if (t.aliasSymbol?.name === "Client" && t.aliasTypeArguments?.length === 1) this.p.clients.add(t);
     }
+    // `library.ts` leads to who listens, where it sees that. A listener can also be added in a way that it does not see, such as `e[name](k, f)` or by an `any`.
     if (ts.isPropertyAccessExpression(f) && /^(emit|dispatchEvent)$/.test(f.name.text) && this.checker.getSymbolAtLocation(f.name)?.declarations?.every((d) => !this.p.names.isInside(d))) {
       this.p.unknown(from, { kind: "value" }, `${this.p.at(node)} raises an event, and a library kept who listens to it`);
     }
     if (this.p.out.asked) this.asked(node, f, from);
+  }
+
+  /** `get(api, "update")` with `get<K extends keyof Api>(a: Api, key: K): Api[K]` takes `update` of an `Api`. */
+  private byKey(node: ts.CallExpression | ts.NewExpression, from: Owner): void {
+    const { checker } = this;
+    const d = checker.getResolvedSignature(node)?.declaration;
+    if (!d || ts.isJSDocSignature(d) || !d.typeParameters?.length || !node.arguments?.some((a) => checker.getTypeAtLocation(a).flags & (ts.TypeFlags.StringLiteral | ts.TypeFlags.Union))) return;
+    const own = checker.getSignatureFromDeclaration(d);
+    if (!own) return;
+    const parameters = this.p.parametersOf(d);
+    /** What a type parameter is in this call, by the argument that has it as its type. */
+    const here = (t: ts.Type): ts.Type => {
+      if (!(t.flags & ts.TypeFlags.TypeParameter)) return t;
+      const i = parameters.findIndex((p) => checker.getTypeAtLocation(p) === t);
+      const a = i < 0 ? undefined : node.arguments?.[i];
+      return a && !ts.isSpreadElement(a) ? checker.getTypeAtLocation(a) : checker.getBaseConstraintOfType(t) ?? t;
+    };
+    const visit = (t: ts.Type, depth: number): void => {
+      if (depth === 0) return;
+      if (t.isUnionOrIntersection()) return t.types.forEach((x) => visit(x, depth));
+      if (t.flags & ts.TypeFlags.IndexedAccess) {
+        const { objectType, indexType } = t as ts.IndexedAccessType;
+        const keys = here(indexType);
+        for (const k of keys.isUnion() ? keys.types : [keys]) {
+          const s = k.isStringLiteral() ? checker.getPropertyOfType(checker.getNonNullableType(here(objectType)), k.value) : undefined;
+          if (s) this.refer(this.p.behind(s), node, from);
+        }
+      }
+      for (const x of this.p.typeArguments(t)) visit(x, depth - 1);
+    };
+    visit(checker.getReturnTypeOfSignature(own), 3);
   }
 
   /** Calls that can run what their text does not say. */

@@ -1,0 +1,14 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+let l: F[]
+function setup() { const u: unknown = target; let v: F = () => {}; if (typeof u === "function") v = u as F; l = [v] }
+function start() { l.forEach((f) => f()) }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: a function out of an unknown, narrowed by typeof, in a list
+true: yes

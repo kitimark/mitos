@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { get length() { target(); return 0 } }
+function start(x: ArrayLike<number>) { return Array.from(x) }
+start(new S() as unknown as ArrayLike<number>)
+== case
+form: `Array.from` reads the length of an object
+true: yes
+compile: yes

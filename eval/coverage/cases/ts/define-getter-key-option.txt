@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+function lazy(c: { o: object; key: string; get: () => number }) { Object.defineProperty(c.o, c.key, { get: c.get }) }
+function main() { const o = {} as I; lazy({ o, key: "size", get: () => target() }); start(o) }
+main()
+== case
+form: Object.defineProperty with a key of an object of options
+true: yes
+cause: ts-accessor

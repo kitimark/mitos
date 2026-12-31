@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+function start(x: I) { return x.size }
+class Lazy { constructor(o: object, key: string, get: () => number) { Object.defineProperty(o, key, { get }) } }
+function main() { const o = {} as I; new Lazy(o, "size", () => target()); start(o) }
+main()
+== case
+form: Object.defineProperty with a key of a parameter of a constructor
+true: yes
+cause: ts-accessor

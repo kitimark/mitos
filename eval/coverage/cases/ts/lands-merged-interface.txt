@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+interface S { f(): void }
+class S {}
+S.prototype.f = target
+function start(x: S) { x.f() }
+start(new S())
+== case
+form: a class and an interface of one name, and the method comes later
+true: yes
+compile: yes

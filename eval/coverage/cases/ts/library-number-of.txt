@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { valueOf() { target(); return 1 } }
+function start(x: S) { return Math.max(x as unknown as number) }
+start(new S())
+== case
+form: `Math.max` makes a number of what it gets
+true: yes
+compile: yes

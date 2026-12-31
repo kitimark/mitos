@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = new Proxy({} as { a: number }, { get() { target(); return 1 } })
+function start(x: { b: string }) { return x.b }
+start({ b: "" })
+export { p }
+== case
+form: a value that a proxy does not fit
+true: no

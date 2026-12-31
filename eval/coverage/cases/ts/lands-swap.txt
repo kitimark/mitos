@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+const a = { f() {} }
+const b = { f() { target() } };
+[a.f, b.f] = [b.f, a.f]
+function start() { a.f() }
+start()
+== case
+form: two members change places
+true: yes
+compile: yes

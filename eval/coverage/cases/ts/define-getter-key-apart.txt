@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface I { size: number }
+interface K { b: number; size: number }
+function start(x: K) { return x.b }
+function lazy(o: object, key: string, get: () => number) { Object.defineProperty(o, key, { get() { return get() } }) }
+function main() { const o = {} as K; lazy(o, "size", () => target()); start(o) }
+main()
+== case
+form: a getter with a key of a parameter, and only another member is read
+true: no
+cause: ts-accessor

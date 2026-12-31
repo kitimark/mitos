@@ -1,0 +1,15 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+interface I { n: number }
+let i: I
+function setup() { i = Object.assign({ n: 1 }, { f: target }) }
+function start() { (i as I & { f: F }).f() }
+setup()
+start()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: a cast to a type with one more member
+true: yes

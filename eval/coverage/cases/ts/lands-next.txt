@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class S { f() { target() } }
+function* start(): Generator<void, void, { f(): void }> { const x = yield; x.f() }
+const g = start()
+g.next()
+g.next(new S())
+== case
+form: a value that goes into a generator by `next`
+true: yes
+compile: yes

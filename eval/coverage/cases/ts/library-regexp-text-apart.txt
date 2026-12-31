@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class R extends RegExp { override exec(s: string) { target(); return super.exec(s) } }
+function start(r: RegExp) { return r.toString() }
+start(new R("a"))
+== case
+form: the text of a pattern does not run `exec`
+true: no
+compile: yes

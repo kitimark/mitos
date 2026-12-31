@@ -1,0 +1,12 @@
+== a.ts
+function start(this: { f(): void }) { this.f() }
+function target() { console.log("HIT") }
+function setup() { Reflect.apply(start, { f: target }, []) }
+setup()
+export {}
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2024", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: `Reflect.apply(start, x, [])` with a `this`
+true: yes
+start: start

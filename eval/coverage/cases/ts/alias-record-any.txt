@@ -1,0 +1,11 @@
+== a.ts
+type F = () => void
+function target() { console.log("HIT") }
+const bag: any = { a: target }
+function get(): any { return target }
+const r: Record<string, F> = bag
+function start() { r["a"]!() }
+start()
+== case
+form: an any goes into a record of a named function type
+true: yes

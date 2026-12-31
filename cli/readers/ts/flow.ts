@@ -16,8 +16,8 @@ const isNothing = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Never | ts.T
 const isCast = (n: ts.Node): n is ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression => ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isSatisfiesExpression(n);
 
 export class Flow {
-  /** The pairs that were compared, each as one number. There are many of them. */
-  private readonly seen = new Set<number>();
+  /** The pairs that were compared, each as one number, and how far down from there. There are many of them. */
+  private readonly seen = new Map<number, number>();
   private readonly numbers = new Map<ts.Type, number>();
   private readonly vague = new Set<ts.Type>();
   /** Members that are open already. One place is enough as the reason. */
@@ -35,7 +35,7 @@ export class Flow {
     if (ts.isWithStatement(n)) return this.all(this.checker.getTypeAtLocation(n.expression), n.expression, from, 1);
     if (ts.isCallExpression(n) || ts.isNewExpression(n)) return this.call(n, from);
     if (ts.isTaggedTemplateExpression(n)) return ts.isTemplateExpression(n.template) ? n.template.templateSpans.forEach((s) => this.put(s.expression)) : undefined;
-    if (isCast(n)) return this.put(n.expression, this.checker.getTypeAtLocation(n));
+    if (isCast(n)) { this.claims(n); return this.put(n.expression, this.checker.getTypeAtLocation(n)); }
     if (ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isPropertyDeclaration(n)) return n.initializer && this.put(n.initializer, this.checker.getTypeAtLocation(n.name));
     if (ts.isBindingElement(n)) return n.initializer && this.put(n.initializer, this.checker.getTypeAtLocation(n.name));
     if (ts.isPropertyAssignment(n)) return this.put(n.initializer);
@@ -65,6 +65,19 @@ export class Flow {
     this.generator(e, want);
   }
 
+  /** `(globalThis as unknown as { h: H }).h` says that there is an `h`, and the type of the value has none. So nobody knows what is there. */
+  private claims(n: ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression): void {
+    if (bare(n.expression) === n.expression) return;
+    const has = this.checker.getNonNullableType(this.checker.getTypeAtLocation(bare(n.expression)));
+    const says = this.checker.getTypeAtLocation(n);
+    if (this.p.isUnknown(has) || !(has.flags & ts.TypeFlags.Object) || !(says.flags & ts.TypeFlags.Object)) return;
+    for (const m of this.checker.getPropertiesOfType(says)) {
+      if (m.flags & ts.SymbolFlags.Optional || !m.declarations?.some((d) => this.p.names.isInside(d)) || this.p.sameMember(has, m)) continue;
+      this.anything(this.checker.getTypeOfSymbol(m), n, 3);
+      this.unseen(m, n);
+    }
+  }
+
   /** `it = steps()` runs nothing of `function* steps() {}`. Who goes through `it` does. */
   private generator(e: ts.Expression, want: ts.Type): void {
     const d = ts.isCallExpression(e) ? this.checker.getResolvedSignature(e)?.declaration : undefined;
@@ -79,9 +92,15 @@ export class Flow {
   }
 
   /** An `any` in which no function of the repository can be. */
-  private saysNothing(e: ts.Expression): boolean {
+  private saysNothing(e: ts.Expression, depth = 3): boolean {
     if (this.isLibrary(e) || e.kind === ts.SyntaxKind.NullKeyword) return true;
     const f = ts.isCallExpression(e) ? bare(e.expression) : undefined;
+    if (ts.isCallExpression(e) && depth > 0) {
+      // `const empty = () => Object.create(null)`
+      const d = this.checker.getResolvedSignature(e)?.declaration;
+      if (d && ts.isArrowFunction(d) && !ts.isBlock(d.body) && this.saysNothing(bare(d.body), depth - 1)) return true;
+    }
+    if (ts.isCallExpression(e) && f?.getText() === "Object.create" && e.arguments.length === 1 && e.arguments[0]?.kind === ts.SyntaxKind.NullKeyword) return true;
     return f !== undefined && ts.isPropertyAccessExpression(f) && f.name.text === "parse" && ts.isIdentifier(f.expression) && f.expression.text === "JSON" && (e as ts.CallExpression).arguments.length === 1;
   }
 
@@ -89,7 +108,10 @@ export class Flow {
     const all = n.arguments ?? [];
     const d = this.checker.getResolvedSignature(n)?.declaration;
     if (d && this.promises(d)) this.anything(this.checker.getTypeAtLocation(n), n, 3);
+    const f = bare(n.expression);
+    if (d && ts.isPropertyAccessExpression(f)) this.before(f.expression, d);
     if (!all.length) return;
+    if (d && ts.isPropertyAccessExpression(f)) this.byName(f, all);
     const parameters = d && !ts.isJSDocSignature(d) && this.p.names.isInside(d) ? this.p.parametersOf(d) : [];
     const spread = all.findIndex(ts.isSpreadElement);
     if (d) this.checked(d, all);
@@ -148,6 +170,34 @@ export class Flow {
     return is;
   }
 
+  /** What stands before the dot is `this`, and a function can say what it asks of that. */
+  private before(value: ts.Expression, d: ts.SignatureDeclaration | ts.JSDocSignature): void {
+    const own = ts.isJSDocSignature(d) || !this.p.names.isInside(d) ? undefined : thisOf(d);
+    if (own?.type) this.put(value, this.checker.getTypeFromTypeNode(own.type));
+  }
+
+  /** `run.bind(x, y)`, `run.call(x, y)` and `run.apply(x, [y])` hand over parameters of `run`. */
+  private byName(f: ts.PropertyAccessExpression, all: readonly ts.Expression[]): void {
+    const name = f.name.text;
+    if (name === "assign" && f.expression.getText() === "Object" && all[0]) {
+      // `{ start() { this.f() } }` with the type `ThisType<X>`: its `this` is what it is put on.
+      for (const a of all.slice(1)) {
+        const t = this.checker.getTypeAtLocation(a);
+        for (const x of t.isIntersection() ? t.types : [t]) if (x.symbol?.name === "ThisType") this.put(all[0], this.p.typeArguments(x)[0]);
+      }
+    }
+    if (!/^(call|apply|bind)$/.test(name)) return;
+    const d = this.checker.getTypeAtLocation(f.expression).getCallSignatures()[0]?.declaration;
+    if (!d || ts.isJSDocSignature(d) || !this.p.names.isInside(d)) return;
+    if (all[0] && !ts.isSpreadElement(all[0])) this.before(all[0], d);
+    const gets = this.p.parametersOf(d);
+    for (const [i, a] of all.slice(1).entries()) {
+      if (ts.isSpreadElement(a)) return;
+      if (name === "apply") for (const p of gets) this.relate(this.p.elementOf(this.checker.getTypeAtLocation(a)), this.checker.getTypeAtLocation(p), a);
+      else if (gets[i] && !gets[i].dotDotDotToken) this.put(a, this.checker.getTypeAtLocation(gets[i]));
+    }
+  }
+
   /** `isPage(x)` with `x is Page`: from here on `x` is a `Page`, whatever it was. */
   private checked(d: ts.SignatureDeclaration | ts.JSDocSignature, given: readonly ts.Expression[]): void {
     const is = d.type;
@@ -163,12 +213,13 @@ export class Flow {
     if (ts.isObjectLiteralExpression(e) || isFunctionValue(e)) return; // its code is that of the function around it
     const want = this.checker.getContextualType(whole(a) as ts.Expression);
     const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(e));
-    if (!want || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || !(this.p.holdsCode(t) || this.p.hasAccessor(t))) return;
-    const asked = this.checker.getNonNullableType(want);
-    // `new ReadableStream(source)`, where `source` has a type of the library itself: what stands there runs.
-    if (t.symbol?.flags & ts.SymbolFlags.Interface && !t.symbol.declarations?.some((d) => this.p.names.isInside(d)) && !this.checker.getIndexTypeOfType(t, ts.IndexKind.Number)) {
+    if (!want || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection))) return;
+    // `new ReadableStream(source)`, where `source` has a type of the library itself: what stands there runs. `defineProperty` only puts it somewhere.
+    if (!/PropertyDescriptor$/.test(t.symbol?.name ?? "") && t.symbol?.flags & ts.SymbolFlags.Interface && !t.symbol.declarations?.some((d) => this.p.names.isInside(d)) && !this.checker.isArrayLikeType(t)) {
       for (const m of this.checker.getPropertiesOfType(t)) this.p.member(from, m, a);
     }
+    if (!(this.p.holdsCode(t) || this.p.hasAccessor(t))) return;
+    const asked = this.checker.getNonNullableType(want);
     // A type parameter is what the value is, so the library knows no more than that.
     if (this.p.isUnknown(asked) || asked === t || this.checker.getIndexInfosOfType(asked).length) return this.all(t, a, from, 3);
     for (const x of asked.isUnion() ? asked.types : [asked]) {
@@ -211,6 +262,14 @@ export class Flow {
     }
   }
 
+  /** `x.f = value`, where the value is an `any`. */
+  private nobodyKnows(left: ts.Expression, value: ts.Expression | undefined, node: ts.Node): void {
+    const s = this.p.named(bare(left));
+    if (!s || !this.p.callable(this.checker.getTypeAtLocation(bare(left)))) return;
+    if (value && (!this.p.isUnknown(this.checker.getTypeAtLocation(bare(value))) || this.saysNothing(bare(value)))) return;
+    this.p.vaguePlaces(this.p.code(s), node);
+  }
+
   private join(n: ts.Expression, parts: readonly ts.Expression[]): void {
     const own = this.checker.getContextualType(whole(n) as ts.Expression) ? undefined : this.checker.getTypeAtLocation(n);
     for (const e of parts) this.put(e, own);
@@ -222,6 +281,7 @@ export class Flow {
       case ts.SyntaxKind.EqualsToken: case ts.SyntaxKind.BarBarEqualsToken: case ts.SyntaxKind.QuestionQuestionEqualsToken: case ts.SyntaxKind.AmpersandAmpersandEqualsToken: {
         const left = bare(n.left);
         if (ts.isArrayLiteralExpression(left) || ts.isObjectLiteralExpression(left)) return this.pattern(left, this.checker.getTypeAtLocation(n.right), n);
+        this.nobodyKnows(left, n.right, n);
         if (ts.isElementAccessExpression(left) && !ts.isStringLiteralLike(left.argumentExpression)) this.fills(left.expression, n.right, n);
         return this.put(n.right, this.checker.getTypeAtLocation(left));
       }
@@ -242,6 +302,11 @@ export class Flow {
       for (const m of e.properties) {
         const name = memberName(m.name);
         const s = name === undefined ? undefined : this.checker.getPropertyOfType(this.checker.getNonNullableType(t), name);
+        if (this.p.isUnknown(t)) {
+          if (ts.isPropertyAssignment(m)) this.pattern(m.initializer, t, node);
+          const v = ts.isShorthandPropertyAssignment(m) ? this.checker.getShorthandAssignmentValueSymbol(m) : undefined;
+          if (v && this.p.callable(this.checker.getTypeOfSymbol(v))) this.p.vaguePlaces(this.p.code(v), node);
+        }
         if (!s) continue;
         const has = this.checker.getTypeOfSymbol(s);
         if (ts.isPropertyAssignment(m)) this.pattern(m.initializer, has, node);
@@ -250,7 +315,10 @@ export class Flow {
           if (v) this.relate(has, this.checker.getTypeOfSymbol(v), node);
         }
       }
-    } else this.relate(t, this.checker.getTypeAtLocation(e), node);
+    } else {
+      if (this.p.isUnknown(t)) this.nobodyKnows(e, undefined, node);
+      this.relate(t, this.checker.getTypeAtLocation(e), node);
+    }
   }
 
   private result(e: ts.Expression, at: ts.Node): void {
@@ -304,8 +372,9 @@ export class Flow {
   relate(from: ts.Type | undefined, to: ts.Type | undefined, node: ts.Node, depth = depthOfTypes): void {
     if (!from || !to || from === to || depth === 0 || isNothing(from) || isNothing(to)) return;
     const pair = this.number(from) * 2 ** 26 + this.number(to);
-    if (this.seen.has(pair)) return;
-    this.seen.add(pair);
+    // Far down in another pair only a part of it was looked at.
+    if ((this.seen.get(pair) ?? 0) >= depth) return;
+    this.seen.set(pair, depth);
     const t = this.checker.getNonNullableType(to);
     // A place that says nothing, such as an `any`, an `object` or a type parameter without a limit.
     if (this.p.isUnknown(t) || (t.flags & (ts.TypeFlags.NonPrimitive | ts.TypeFlags.TypeParameter)) !== 0 || isEmptyType(this.checker, t)) this.p.hide(from);
@@ -314,7 +383,7 @@ export class Flow {
     const s = this.p.isUnknown(from) ? from : this.checker.getNonNullableType(from);
     this.replaces(s, t);
     if (!this.p.holdsCode(t) && !this.p.hasAccessor(t)) return;
-    if (this.p.isUnknown(s)) return this.anything(t, node, 3);
+    if (this.p.isUnknown(s) || isAnyFunction(s)) return this.anything(t, node, 3);
     if (!this.p.holdsCode(s) && !this.p.hasAccessor(s)) {
       if (isTypeOnly(s) && t.flags & ts.TypeFlags.Object) for (const m of this.checker.getPropertiesOfType(t)) if (!this.checker.getPropertyOfType(s, m.name)) this.unseen(m, node);
       return;
@@ -352,7 +421,8 @@ export class Flow {
   private objects(s: ts.Type, t: ts.Type, node: ts.Node, depth: number): void {
     const parts = this.p.typeArguments(s);
     const wants = this.p.typeArguments(t);
-    const outside = (x: ts.Type): boolean => !x.isIntersection() && (x.symbol?.declarations?.every((d) => !this.p.names.isInside(d)) ?? false);
+    // `Record<string, F>` is written in the library, and what is in it is not.
+    const outside = (x: ts.Type): boolean => !x.isIntersection() && !isMapped(x) && (x.symbol?.declarations?.every((d) => !this.p.names.isInside(d)) ?? false);
     if (parts.length && parts.length === wants.length && ((s as ts.TypeReference).target === (t as ts.TypeReference).target || (outside(s) && outside(t)))) {
       parts.forEach((x, i) => this.relate(x, wants[i], node, depth - 1));
       return;
@@ -385,6 +455,8 @@ export class Flow {
 
   private member(has: ts.Symbol, want: ts.Symbol, node: ts.Node, depth: number): void {
     if (has === want) return;
+    // One method under two types: on the last level that says nothing, and its type is not needed.
+    if (depth <= 2 && isOneMethod(has, want)) return;
     const { p } = this;
     const isOutside = (x: ts.Symbol): boolean => x.declarations?.every((d) => !p.names.isInside(d)) ?? false;
     if (isOutside(has) && isOutside(want)) return;
@@ -398,14 +470,16 @@ export class Flow {
         else this.stands(d, this.held(v), v);
       }
     }
-    this.relate(this.checker.getTypeOfSymbol(has), this.checker.getTypeOfSymbol(want), node, depth - 1);
+    if (depth <= 1 && !want.declarations?.some((d) => p.names.isInside(d) && p.isCode(d, want))) return;
+    if (this.p.isUnknown(this.checker.getTypeOfSymbol(has)) && !isLibraryValue(has, (e) => this.saysNothing(e))) this.p.vaguePlaces((want.declarations ?? []).filter((d) => p.isCode(d, want)), node);
+    if (depth > 1) this.relate(this.checker.getTypeOfSymbol(has), this.checker.getTypeOfSymbol(want), node, depth - 1);
   }
 
   /** `f` may be missing where the value comes from, and its type there does not say whether it has one. */
   private unseen(want: ts.Symbol, node: ts.Node): void {
     if (this.open.has(want)) return;
     this.open.add(want);
-    for (const d of want.declarations ?? []) if (this.p.names.isInside(d) && this.p.isCode(d, want)) this.p.unknown(this.p.names.of(d), { kind: "named", words: [want.name], how: "runs" }, `${this.p.at(node)} puts a value where ${want.name} can be, and its type does not say that it has one`);
+    for (const d of want.declarations ?? []) if (this.p.names.isInside(d) && this.p.isCode(d, want)) this.p.unknown(this.p.names.of(d), { kind: "named", words: [wordOf(want)], how: "runs" }, `${this.p.at(node)} puts a value where ${wordOf(want)} can be, and its type does not say that it has one`);
   }
 
   /** A getter stands where a plain member is asked for, or one plain member stands for another one, and a getter can be behind that. */
@@ -436,7 +510,8 @@ export class Flow {
   private signatures(from: ts.Signature, to: ts.Signature, node: ts.Node, depth: number): void {
     const [s, t] = [from.declaration, to.declaration];
     if (s && t && s !== t && !ts.isJSDocSignature(s) && !ts.isJSDocSignature(t) && this.p.names.isInside(s) && this.p.names.isInside(t)) this.p.standsAs(t, s, node);
-    if (from === to) return;
+    // Below the last level nothing is compared, and to ask for the types there takes most of the time.
+    if (from === to || depth <= 1) return;
     this.relate(from.getReturnType(), to.getReturnType(), node, depth - 1);
     const gets = from.getParameters();
     for (const [i, x] of to.getParameters().entries()) {
@@ -454,22 +529,49 @@ export class Flow {
     for (const x of [...t.getCallSignatures(), ...t.getConstructSignatures()]) if (x.declaration && !ts.isJSDocSignature(x.declaration) && this.p.names.isInside(x.declaration)) this.p.vagueSlot(x.declaration, `${why} a function is asked for`);
     if (!(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection))) return;
     for (const m of this.checker.getPropertiesOfType(t)) {
-      for (const d of m.declarations ?? []) if (this.p.names.isInside(d) && this.p.isCode(d, m)) this.p.unknown(this.p.names.of(d), { kind: "named", words: [m.name], how: "runs" }, `${why} ${m.name} is asked for`);
+      for (const d of m.declarations ?? []) if (this.p.names.isInside(d) && this.p.isCode(d, m)) this.p.unknown(this.p.names.of(d), { kind: "named", words: [wordOf(m)], how: "runs" }, `${why} ${wordOf(m)} is asked for`);
       if (m.declarations?.some((d) => this.p.names.isInside(d))) this.anything(this.checker.getTypeOfSymbol(m), node, depth - 1);
     }
     for (const x of this.p.typeArguments(t)) this.anything(x, node, depth - 1);
+    for (const i of this.checker.getIndexInfosOfType(t)) this.anything(i.type, node, depth - 1);
   }
 }
 
 /** A type that somebody wrote. A value of it can have more members than it says, and one that is written in place cannot. */
 const isTypeOnly = (t: ts.Type): boolean => t.symbol !== undefined && (t.symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeLiteral)) !== 0;
 
+/** What `typeof x === "function"` leaves of an `unknown`. It says as little. */
+const isAnyFunction = (t: ts.Type): boolean => t.symbol?.name === "Function" && (t.symbol.flags & ts.SymbolFlags.Interface) !== 0;
+
+const isMapped = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.Object) !== 0 && ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped) !== 0;
+
 /** `{}`, which everything fits. */
 const isEmptyType = (c: ts.TypeChecker, t: ts.Type): boolean =>
   (t.flags & ts.TypeFlags.Object) !== 0 && t.symbol !== undefined && (t.symbol.flags & ts.SymbolFlags.TypeLiteral) !== 0 && c.getPropertiesOfType(t).length === 0 && t.getCallSignatures().length === 0;
+
+/** The very same method of a class or an interface, with other type arguments. */
+const isOneMethod = (a: ts.Symbol, b: ts.Symbol): boolean => {
+  const d = a.declarations?.length === 1 ? a.declarations[0] : undefined;
+  return d !== undefined && b.declarations?.length === 1 && b.declarations[0] === d && (ts.isMethodDeclaration(d) || ts.isMethodSignature(d));
+};
+
+/** `{ f: value }`, where the value says itself that no function of the repository is in it. */
+const isLibraryValue = (s: ts.Symbol, saysNothing: (e: ts.Expression) => boolean): boolean =>
+  s.declarations?.every((d) => ts.isPropertyAssignment(d) && saysNothing(bare(d.initializer))) ?? false;
 
 const hasOwnCode = (d: ts.Declaration): boolean => hasCode(d) || (ts.isPropertyDeclaration(d) && d.initializer !== undefined && isFunctionValue(bare(d.initializer)));
 
 /** Whether this is a function with its code, and not only the type of one. */
 export const hasCode = (d: ts.Node): boolean =>
   isFunctionValue(d) || ((ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isAccessor(d) || ts.isConstructorDeclaration(d)) && d.body !== undefined);
+
+const thisOf = (d: ts.SignatureDeclaration): ts.ParameterDeclaration | undefined => d.parameters.find((p) => ts.isIdentifier(p.name) && p.name.text === "this");
+
+/** The word of a member as the code has it. The checker calls `[Symbol.dispose]` something with a number, which is another one in each run. */
+function wordOf(s: ts.Symbol): string {
+  for (const d of s.declarations ?? []) {
+    const word = memberName(ts.getNameOfDeclaration(d));
+    if (word !== undefined) return word;
+  }
+  return s.name;
+}
