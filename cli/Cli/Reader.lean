@@ -172,7 +172,7 @@ def goFor (version : String) (set : Option String) : List (String × Option Stri
 #guard goFor "go version go1.27.5 linux/amd64" (some "local") == [] && goFor "go version devel linux/amd64" none == []
 
 /-- Build the reader once for each version of its source and of the program that builds it. A reader that an older Go built cannot read the code of a newer one. -/
-private def built (r : Reader) (root version : String) (onDisk : List String) : IO System.FilePath := do
+def built (r : Reader) (root version : String) (onDisk : List String) : IO System.FilePath := do
   -- The one nearest to the root speaks for the project.
   let first := (onDisk.filter (named r)).mergeSort (fun a b => (a.splitOn "/").length ≤ (b.splitOn "/").length) |>.head?
   let source ← match r.fits, first with
