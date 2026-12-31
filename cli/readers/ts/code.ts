@@ -1,7 +1,7 @@
 // What the code of a file names, sends and serves.
 import ts from "typescript";
 import { Accessors } from "./accessors.js";
-import { Imports, isAsset } from "./imports.js";
+import { Imports, canSend, isAsset } from "./imports.js";
 import { Flow } from "./flow.js";
 import { Implicit } from "./implicit.js";
 import { Library } from "./library.js";
@@ -232,6 +232,12 @@ export class Code {
 
   // ### Names
 
+  /** Whether an import takes this from code. */
+  private isFromCode(local: ts.Node | undefined): boolean {
+    const by = local && ts.findAncestor(local, ts.isImportDeclaration)?.moduleSpecifier;
+    return !by || !ts.isStringLiteral(by) || canSend(by.text);
+  }
+
   private identifier(id: ts.Identifier | ts.PrivateIdentifier, from: Owner): void {
     const parent = id.parent;
     if (ts.isPropertyAccessExpression(parent) && parent.name === id) return this.property(parent, from);
@@ -245,6 +251,7 @@ export class Code {
         if (!isNamespaceAccess(local, parent)) this.p.unknown(from, { kind: "of package", name: missing.package }, missing.why);
         return;
       case "lost":
+        if (this.isFromCode(local)) this.p.missingFile(from, missing.why);
         if (isNamespaceAccess(local, parent)) return;
         // `lost.get` of `import lost from "./lost"` names the member, and `lost()` and `<Lost />` run what the module has as `default`.
         this.p.unknown(from, local && ts.isImportClause(local) && (this.p.isCalled(id) || ts.isJsxOpeningLikeElement(parent) || (ts.isPropertyAccessExpression(parent) && parent.expression === id)) ? { kind: "module" } : meantBy(missing.name), missing.why);
@@ -259,7 +266,10 @@ export class Code {
     if (id.text === "undefined" || id.text === "arguments" || ts.isJsxClosingElement(parent)) return;
     if (ts.isJsxOpeningLikeElement(parent) && /^[a-z]/.test(id.text)) return;
     const name = imported ? memberName(imported.propertyName ?? imported.name) : local ? undefined : id.text;
-    this.p.unknown(from, meantBy(name), `${this.p.at(id)} uses ${id.text}, which is not found`);
+    const why = `${this.p.at(id)} uses ${id.text}, which is not found`;
+    this.p.unknown(from, meantBy(name), why);
+    // A file between here and there can take it from one that is not here.
+    if (local && this.isFromCode(local)) this.p.missingFile(from, why);
   }
 
   /** An identifier that something declares. */
@@ -579,7 +589,10 @@ export class Code {
         // `import()` waits for the module, so it calls a function with the name `then` that this exports.
         if (imports && to) this.exportedThen(to, node, from);
         if (imports && this.p.moduleGoes(node) !== "nowhere") this.p.leavesModule(to);
-        if (!to && !isAsset(module.text)) this.p.unknownModule(from, node, this.imports.notFound(node, module.text));
+        if (!to && !isAsset(module.text)) {
+          this.p.unknownModule(from, node, this.imports.notFound(node, module.text));
+          if (this.imports.isOwn(module.text)) this.p.missingFile(from, this.imports.notFound(node, module.text));
+        }
       }
     } else if (ts.isIdentifier(f) && (f.text === "eval" || f.text === "Function")) {
       const d = this.p.meaning(f).symbol?.declarations?.[0];

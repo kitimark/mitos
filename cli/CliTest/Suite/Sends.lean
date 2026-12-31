@@ -58,6 +58,25 @@ def sends : Suite where
       p.write "node_modules/axios/package.json" "{\"name\": \"axios\", \"type\": \"module\", \"types\": \"index.d.ts\"}\n"
       p.write "verb.ts" "import axios from \"axios\";\nexport const verb = (m: \"get\" | \"post\") => axios[m](\"/x\");\n"
       openFor (← p.answer 3 ["ask", "verb.verb"]) "axios[m] is a client that is not followed"
+    -- A project without gRPC. What runs has no name in the code, or is in a file that is not here.
+    let q ← c.project "none" [("package.json", "{\"type\": \"module\"}\n"), ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
+      ("api.ts", "export function load() { return fetch(\"/a\"); }\n"), ("page.ts", "export function Page() { return 1; }\n")]
+    let both (what why : String) (files : List (String × String)) : CheckM Unit := q.case what do
+      for (f, text) in files do q.write f text
+      openFor (← q.answer 3 ["ask", "GET /a", "--back"]) why
+      openFor (← q.answer 3 ["ask", "page.Page"]) why
+      for (f, _) in files do q.remove f
+    q.case "nothing is missing" do
+      discard <| q.answer 0 ["ask", "GET /a", "--back"]; discard <| q.answer 0 ["ask", "page.Page"]
+    both "a key of an any" "page.ts:1 takes a member whose name is computed: key" [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("table.ts", "import { load } from \"./api.js\";\nexport const table = { load };\n")]
+    both "a key of an any that can be a module" "page.ts:1 takes a member whose name is computed: key"
+      [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("start.ts", "import * as api from \"./api.js\";\nimport { Page } from \"./page.js\";\nPage(api, \"load\");\n")]
+    let gone := "page.ts:1 imports ./gen.js, which is not found"
+    both "a file that is not here" gone [("page.ts", "import { run } from \"./gen.js\";\nexport function Page() { return run(); }\n")]
+    both "all of such a file" gone [("page.ts", "import * as gen from \"./gen.js\";\nexport function Page() { return gen.run(); }\n")]
+    both "its default" gone [("page.ts", "import run from \"./gen.js\";\nexport function Page() { return run(); }\n")]
+    both "one that is loaded later" gone [("page.ts", "export async function Page() { return (await import(\"./gen.js\")).run(); }\n")]
+    both "one behind another file" "page.ts:2 uses run, which is not found" [("via.ts", "export * from \"./gen.js\";\n"), ("page.ts", "import { run } from \"./via.js\";\nexport function Page() { return run(); }\n")]
     p.case "code that is only read as text, or not at all" do
       let users := ["ask", "GET /api/users/{}", "--back"]
       p.edit "api.ts" "export const own = (name: string) => fetch(name);\n" ""

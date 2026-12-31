@@ -8,6 +8,8 @@ import { isRequire, type Owner, type Program } from "./program.js";
 
 const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|json|html|md|txt|wasm|graphql|sql)(\?.*)?$/;
 export const isAsset = (spec: string): boolean => asset.test(spec);
+/** Whether a file that is not found can send something that no other hole shows. Data sends nothing, and a page is read as text. */
+export const canSend = (spec: string): boolean => !isAsset(spec) && !/\.(json|ya?ml|toml|csv|txt|md|graphql|gql|vue|svelte|astro|mdx)(\?.*)?$/i.test(spec);
 
 /** Clients of gRPC that are not read. A file that imports one can send and serve operations that nobody shows. */
 const otherClients = new RegExp(
@@ -77,7 +79,7 @@ export class Imports {
     const missing = this.of(node);
     if (missing?.kind === "untyped") p.link(from, "uses", missing.name, node);
     else if (missing?.kind === "of package") p.unknown(from, { kind: "of package", name: missing.package }, missing.why);
-    else if (missing) p.unknownModule(from, node, missing.why);
+    else if (missing) { p.unknownModule(from, node, missing.why); if (canSend(spec)) p.missingFile(from, missing.why); }
   }
 
   /** `names` are all names of the file. */
@@ -102,6 +104,7 @@ export class Imports {
     if (s.importClause) this.lose(s, s.importClause, spec, found);
     else if (!found) {
       const outside = this.outside(spec);
+      if (outside === undefined && canSend(spec)) p.missingFile([p.names.one(sf)], this.notFound(s, spec));
       p.unknown([p.names.one(sf)], outside === undefined ? { kind: "module" } : { kind: "of package", name: outside }, this.notFound(s, spec));
     }
   }
@@ -119,6 +122,9 @@ export class Imports {
     if (b && ts.isNamespaceImport(b)) this.missing.set(b, missing(undefined));
     if (b && ts.isNamedImports(b)) for (const e of b.elements) this.missing.set(e, missing(memberName(e.propertyName ?? e.name)));
   }
+
+  /** Whether a file of the repository should be there. */
+  isOwn(spec: string): boolean { return canSend(spec) && !isBuiltin(spec) && this.outside(spec) === undefined; }
 
   /** The package that an import names, unless the repository has one of that name or a path of its own for it. */
   private outside(spec: string): string | undefined {
