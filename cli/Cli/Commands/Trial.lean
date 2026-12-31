@@ -19,7 +19,7 @@ Make a small project that gives the same wrong answer. Write it from nothing, an
 of code misled mitos. Each name is one letter, or one letter and one digit: `f`, `T1`, `a/b.go`. That goes for paths, texts and
 comments too. At most 12 files and 120 lines. Add a file `case` that says what to ask and what is true:
 
-  ask: mitos uses f --use grpc
+  ask: mitos uses f
   says: missing: none
   lacks: a.go
   truth: go run .

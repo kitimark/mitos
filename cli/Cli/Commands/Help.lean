@@ -43,8 +43,8 @@ def commands : List Command := [
   { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--use grpc] [--json] [--all]",
 "      What a function, an operation or another named thing reaches. With --back: what reaches it.
       --direct stops after one step. --in shows only what is in a folder or file, and several show what is in any of them.
-      The end of a name is enough, such as Server.Get, and several names are answered one after the other. The wiring is in mitos.toml, or --use names one:
-      `grpc`, `go`, `typescript` and `javascript` are the same one, with or without gRPC. `lean` is for Lean."),
+      The end of a name is enough, such as Server.Get, and several names are answered one after the other. If neither mitos.toml nor
+      --use says what to read, it takes the languages that are here and says which. For --use, `grpc`, `go`, `typescript` and `javascript` are the same one, with or without gRPC. `lean` is for Lean."),
     ("mitos ask <name>... --to <name> [--use grpc] [--json]",
 "      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
       that rests on, such as `no, unless …`. Else it says `not known`.

@@ -216,7 +216,7 @@ def lean : Suite where
       let r ← p.run ["ask", "Toy.near.missing"]
       r.code? 1; r.says ["nothing is named Toy.near.missing"]; r.silent "is not built"
       let r ← p.run ["ask", "hushed"]
-      r.code? 1; r.says ["nothing is named hushed", "cases/Quiet.lean is not built"]; r.silent "Late"
+      r.code? 1; r.says ["it is not known if anything is named hushed", "cases/Quiet.lean is not built"]; r.silent "Late"
       expectEq "both are in the full answer" (((← p.run ["ask", "Toy.alone", "--back", "--all"]).out.splitOn "is not built").length) 3
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       expectEq "one that does not write it does not matter" ((← texts j "open_because").filter (has · "Quiet")) []
@@ -350,6 +350,6 @@ def page : String := \"\n# In a text\n#guard nothing\nexample of a text\n\"\n"
       for e in ← built.readDir do
         if has e.fileName ".olean" then IO.FS.removeFile e.path
       let r ← p.run ["ask", "Toy.two", "--back"]
-      r.code? 1; r.says ["nothing is named Toy.two", "pkg/src/Toy/Base.lean is not built"]
+      r.code? 1; r.says ["it is not known if anything is named Toy.two", "pkg/src/Toy/Base.lean is not built"]
 
 end CliTest.Suite
