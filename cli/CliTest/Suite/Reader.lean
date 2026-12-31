@@ -1,6 +1,7 @@
 module
 
 public import CliTest.Kit
+public import CliTest.Suite.Grpc
 public import Cli.Reader
 
 public section
@@ -15,7 +16,7 @@ write to `log` that they ran. -/
 private def slowGo (log : System.FilePath) : String :=
   let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}"
   let out := [line "\"rel\":\"uses\",\"name\":\"p.main\"", line "\"rel\":\"uses\",\"name\":\"p.other\""] ++
-    ["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true"
+    ["uses", "can-be", "takes", "sends", "serves"].map (fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ [line "\"asked\":\"file\",\"path\":\"go.mod\""]
   "\n".intercalate ["#!/bin/sh", "[ \"$1\" = build ] || exit 0", s!"echo build >> '{log}'",
     "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", "cat > reader <<'END'", "#!/bin/sh",
     s!"echo read >> '{log}'", "sleep 1", "cat <<'LINES'"] ++ "\n" ++ "\n".intercalate out ++ "\nLINES\nEND\n"
@@ -45,6 +46,60 @@ private def atOnce (c : Context) : CheckM Unit := do
     p.write ".git/mitos-read" ""
     let r ← ask "p.main" "once-cache"
     r.whole; r.says ["missing: none", "could not be kept"]
+
+/-- Two types with one interface go to a library. The order of the functions that give them away decides nothing. -/
+private def sameOrder (c : Context) : CheckM Unit := do
+  let start := "package v\n\nimport \"io\"\n\ntype A interface{ Read(p []byte) (int, error) }\ntype B A\n\ntype T struct{}\n\nfunc (T) Read(p []byte) (int, error) { return 0, io.EOF }\n\n"
+  let uses := ["func UseA(a A) { io.Copy(io.Discard, a) }\n", "func UseB(b B) { io.Copy(io.Discard, b) }\n"]
+  let mut outs := #[]
+  for (i, uses) in [(0, uses), (1, uses.reverse)] do
+    let p ← c.project s!"order{i}" [("go.mod", "module v\n\ngo 1.24\n"), ("v.go", start ++ String.join uses)]
+    outs := outs.push (← ["v.UseA", "v.UseB"].mapM fun n => return (← reached (← p.answer 0 ["ask", n, "--use", "grpc"])))
+  expectEq "both orders reach the same" outs[0]! outs[1]!
+
+/-- The modules of a go.work are loaded at once. Each has its own links and its own holes all the same, also if another one is broken. -/
+private def oneWorkspace (c : Context) : CheckM Unit := do
+  let mod (name : String) := s!"module {name}\ngo 1.24\n"
+  let p ← c.project "workspace" [("go.work", "go 1.24\nuse (\n\t./a\n\t./b\n)\n"), ("a/go.mod", mod "a"), ("a/a.go", "package a\n\nfunc F() {}\n\nfunc G() { F() }\n"),
+    ("b/go.mod", mod "b"), ("b/b.go", "package b\n\nimport \"a\"\n\nfunc B() { a.F() }\n"), ("alone/go.mod", mod "alone"), ("alone/c.go", "package alone\n\nfunc A() { C() }\n\nfunc C() {}\n")]
+  p.case "the tests of a module, for direct uses" do
+    p.write "b/b_test.go" "package b\n\nimport (\n\t\"a\"\n\t\"testing\"\n)\n\nfunc TestB(t *testing.T) { a.F(); B() }\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.says ["func G()", "func B()", "func TestB("]
+    let r ← p.run ["uses", "b.B", "--use", "grpc"]; r.says ["func TestB("]
+  p.case "a test that lacks a package leaves out only the tests of its module" do
+    p.write "b/b_test.go" "package b\n\nimport _ \"example.com/nowhere\"\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) { B() }\n"
+    p.write "a/a_test.go" "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { F() }\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.says ["func G()", "func B()", "func TestA("]
+  p.case "both modules, and one that the go.work does not use" do
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()"]
+    let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
+  p.case "a module that does not compile" do
+    p.append "b/b.go" "func D() { missing() }\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "missing: can be", "does not compile"]
+    let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
+  p.case "a go.mod that cannot be read" do
+    p.append "b/go.mod" "require (\n"
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "missing: can be", "b/go.mod could not be loaded"]
+
+/-- After an update of Go the reader is built again, since one that an older Go built refuses newer code. -/
+private def newGo (c : Context) : CheckM Unit := do
+  let p ← c.project "newgo" [("go.mod", "module x\n")]
+  let bin := c.tmp / "newgo-bin"
+  let log := c.tmp / "newgo-log"
+  IO.FS.createDirAll bin
+  let go (version : String) := do
+    IO.FS.writeFile (bin / "go") (s!"#!/bin/sh\nif [ \"$1\" = version ]; then echo 'go version {version} linux/amd64'; exit; fi\n" ++ (slowGo log).replace "echo build" "echo build $GOTOOLCHAIN" |>.replace "sleep 1" ":")
+    discard <| must bin "chmod" #["+x", "go"]
+  let path := (← IO.getEnv "PATH").getD ""
+  let ask : CheckM Unit := do
+    -- What was kept is still right. So it goes, and the reader has to run.
+    if ← (p.dir / ".git/mitos-read").pathExists then IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+    let r ← exec p.dir "env" #["-u", "GOTOOLCHAIN", s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "newgo-cache"}", p.mitos.toString, "ask", "p.main", "--use", "grpc"]
+    r.code? 0
+  p.case "an update of Go" do
+    go "go1.90.1"; ask; ask
+    go "go1.91.0"; ask
+    expectEq "one build for each Go, with this Go or a newer one" (← IO.FS.readFile log) "build go1.90.1+auto\nread\nread\nbuild go1.91.0+auto\nread\n"
 
 /-- Code that is not in the Git tree of the repository. An edit there has to count too. -/
 private def notInTheTree (c : Context) : CheckM Unit := do
@@ -80,6 +135,136 @@ private def notInTheTree (c : Context) : CheckM Unit := do
   IO.FS.writeFile (work / "go.work") "go 1.24\nuse (\n\t./app\n\t./one\n)\n"
   sees p "a folder of a go.work above" (beside.write "lib.go" two)
 
+/-- One edit after the other. After each one the answer is the one that a reader gives that knows nothing of before, and `again` says whether it had to read. -/
+private def edits (p : Project) (reader : String) (ask : List String) (all : List (String × Bool × IO Unit)) (env : List String := []) : CheckM Unit := do
+  let run : IO Ran := do
+    let r ← exec p.dir "env" (env ++ p.mitos.toString :: ask).toArray
+    return { r with command := " ".intercalate ("mitos" :: ask) }
+  let written : IO (Option (String × IO.FS.SystemTime)) := do
+    let some e := (← (p.dir / ".git/mitos-read").readDir).find? (fun e => [s!"{reader}-", s!"direct-{reader}-"].any (e.fileName.startsWith ·)) | return none
+    return some (e.fileName, (← e.path.metadata).modified)
+  let mut last ← run
+  for (name, again, edit) in all do
+    let before ← written
+    edit
+    let r ← run
+    expect s!"{name}: {if again then "it reads again" else "it reads nothing"}" (((← written) != before) == again) r.show
+    if again then expect s!"{name}: the edit matters" (r.out != last.out) s!"{last.show}\n{r.show}"
+    IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+    let fresh ← run
+    expect s!"{name}: the answer is the one of a new read" (r.code == fresh.code && r.out == fresh.out) s!"{r.show}\nand a new read says\n{fresh.show}"
+    last := fresh
+
+/-- What Go asks the disk, and each thing that can change under it (#1957). -/
+private def askedByGo (c : Context) : CheckM Unit := do
+  let far := c.tmp / "far-go"
+  IO.FS.createDirAll (far / "d")
+  IO.FS.writeFile (far / "d/d.go") "package d\n\nfunc D() {}\n"
+  let p ← c.project "asked-go" [("go.mod", "module x\ngo 1.24\n"), ("README.md", "x\n"), ("web/a.ts", "export const a = 1;\n"), ("f/f.go", "package f\n\nfunc F() {}\n"),
+    ("z/z.go", "package z\n\nimport \"x/d\"\n\nfunc Z() { d.D() }\n"), ("z/tagged.go", "//go:build special\n\npackage z\n\nimport \"x/f\"\n\nfunc init() { f.F() }\n\nfunc T() { f.F() }\n"),
+    (".gitignore", "hidden.go\n")]
+  discard <| must p.dir "ln" #["-s", (far / "d").toString, "d"]
+  p.commit
+  let config := c.tmp / "goenv"
+  IO.FS.writeFile config ""
+  let uses := " import \"x/f\"\n\n"
+  edits p "direct-go" ["uses", "f.F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+    ("nothing", false, pure ()),
+    ("a README", false, p.append "README.md" "y\n"),
+    ("a new README", false, p.write "f/README.md" "y\n"),
+    ("a file of another language", false, p.append "web/a.ts" "export const b = 2;\n"),
+    ("a file behind a link to outside", true, IO.FS.writeFile (far / "d/d.go") ("package d\n\n" ++ uses ++ "func D() { f.F() }\n")),
+    ("a new file behind that link", true, IO.FS.writeFile (far / "d/e.go") ("package d\n\n" ++ uses ++ "func E() { f.F() }\n")),
+    ("a file that goes", true, IO.FS.removeFile (far / "d/e.go")),
+    ("a new file that Git ignores", true, p.write "z/hidden.go" ("package z\n\n" ++ uses ++ "func H() { f.F() }\n")),
+    ("a new folder", true, p.write "new/new.go" ("package new\n\n" ++ uses ++ "func N() { f.F() }\n")),
+    ("a setting of Go", true, IO.FS.writeFile config "GOFLAGS=-tags=special\n"),
+    ("a new test", true, p.write "z/z_test.go" "package z\n\nimport (\n\t\"testing\"\n\t\"x/f\"\n)\n\nfunc TestF(t *testing.T) { f.F() }\n"),
+    ("a function in assembly", true, do
+      p.write "z/asm.go" "package z\n\nfunc Asm()\n"
+      p.write "z/asm.s" "TEXT ·Asm(SB), 0, $0-0\n\tCALL x∕f·F(SB)\n\tRET\n"),
+    ("an edit in assembly", true, p.write "z/asm.s" "TEXT ·Asm(SB), 0, $0-0\n\tRET\n")]
+  -- Git then counts one more module, which Go reads by itself.
+  p.write "other/go.mod" "module other\ngo 1.24\n"
+  p.write "other/o.go" "package other\n\nfunc F() {}\n"
+  edits p "direct-go" ["uses", "F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+    ("a file that Git ignores from now on", true, p.write ".git/info/exclude" "other/\n")]
+
+/-- The same for TypeScript, which asks Node for each file that it looks for. -/
+private def askedByTypeScript (c : Context) : CheckM Unit := do
+  let far := c.tmp / "far-ts"
+  IO.FS.createDirAll far
+  IO.FS.writeFile (far / "l.ts") "import { f } from \"./a\";\nexport function l() { f(); }\n"
+  let p ← c.project "asked/ts" [("README.md", "x\n"), ("go/a.go", "package a\n"), (".gitignore", "base.json\nnode_modules/\nhidden/\n"), ("tsconfig.json", "{ \"extends\": \"./base.json\", \"include\": [\"src\", \"hidden\"] }\n"),
+    ("src/a.ts", "export function f() {}\n"), ("src/b.ts", "export function f() {}\n"), ("src/use.ts", "import { f } from \"to\";\nexport function use() { f(); }\n"),
+    ("src/dir/index.ts", "export { f } from \"../a\";\n"), ("src/near.ts", "import { f } from \"./dir\";\nexport function near() { f(); }\n"),
+    ("src/lib.ts", "import { run } from \"lib\";\nimport { f } from \"./a\";\nexport const lib = run({ f });\nexport function called() { lib.f(); }\n")]
+  let base (to : String) := p.write "base.json" ("{ \"compilerOptions\": { \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"paths\": { \"to\": [\"./src/" ++ to ++ "\"] } } }\n")
+  base "b"
+  p.write "node_modules/lib/package.json" "{ \"name\": \"lib\", \"types\": \"index.d.ts\" }\n"
+  p.write "node_modules/lib/index.d.ts" "export function run<T>(x: T): { f(): void };\n"
+  discard <| must p.dir "ln" #["-s", (far / "l.ts").toString, "src/l.ts"]
+  p.commit
+  edits p "ts" ["uses", "a.f", "--use", "grpc"] [
+    ("nothing", false, pure ()),
+    ("a README", false, p.append "README.md" "y\n"),
+    ("a new README", false, p.write "src/README.md" "y\n"),
+    ("a file in Go", false, p.append "go/a.go" "\nfunc A() {}\n"),
+    ("a file behind a link to outside", true, IO.FS.writeFile (far / "l.ts") "import { f } from \"./a\";\nexport function n() { f(); }\n"),
+    ("a base of the settings that Git ignores", true, base "a"),
+    ("a new file that is found first", true, p.write "src/dir.ts" "export { f } from \"./b\";\n"),
+    ("a new file that Git ignores", true, p.write "hidden/h.ts" "import { f } from \"../src/a\";\nexport function h() { f(); }\n"),
+    ("a file that goes", true, p.remove "src/dir.ts"),
+    ("an edited package", true, p.write "node_modules/lib/index.d.ts" "export function run(x: unknown): any;\n")]
+
+/-- And for Lean, whose reader asks for what Lake built. -/
+private def askedByLean (c : Context) : CheckM Unit := do
+  let toolchain ← IO.FS.readFile (c.cli / "lean-toolchain")
+  let p ← c.project "asked-lean" [("lean-toolchain", toolchain), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"Toy\"]\n[[lean_lib]]\nname = \"Toy\"\nglobs = [\"Toy.+\"]\n"), (".gitignore", ".lake/\n*.log\ngen/\n"),
+    ("README.md", "x\n"), ("Toy/A.lean", "def two := 2\n"), ("Toy/B.lean", "import Toy.A\ndef four := two + two\n")]
+  let build := discard <| must p.dir "lake" #["build"]
+  build
+  p.commit
+  edits p "lean" ["uses", "two", "--use", "lean"] [
+    ("nothing", false, pure ()),
+    ("a README", false, p.append "README.md" "y\n"),
+    ("a new file of another language", false, p.write "a.go" "package a\n"),
+    ("a new file that Git ignores", false, p.write "x.log" "x\n"),
+    ("an edit", true, p.append "Toy/B.lean" "def six := four + two\n"),
+    ("its build", true, build),
+    ("a new file", true, do p.write "Toy/C.lean" "import Toy.A\ndef eight := two\n"; build),
+    ("a build that is gone", true, p.remove ".lake/build/lib/lean/Toy/C.olean")]
+
+/-- A read without a question would make an old answer possible, and nobody would see it. So all of Lean's go through one file, and TypeScript's through the one
+that stands in front of Node. Go does not say what it reads, so each place where the reader itself looks at the disk is listed here with the reason why
+`asked.go` has it. A new one fails until somebody looks. -/
+private def noOtherWay (c : Context) : CheckM Unit := do
+  let texts (folder ending : String) : IO (List (String × String)) := do
+    let es := (← (c.cli / "readers" / folder).readDir).toList.filter (·.fileName.endsWith ending)
+    es.mapM fun e => return (e.fileName, ← IO.FS.readFile e.path)
+  let ways (words : List String) (text : String) := (text.splitOn "\n").filter fun l => !l.trimAscii.startsWith "//" && words.any (CliTest.has l ·)
+  for (f, text) in ← texts "lean" ".lean" do unless f == "Asks.lean" do
+    expectEq s!"readers/lean/{f} reads through Asks.lean" (ways ["IO.FS.", "pathExists", "IO.Process", "readDir", "isDir", "etadata", "realPath"] text |>.filter (!CliTest.has · "IO.FS.Stream")) []
+  for (f, text) in ← texts "ts" ".ts" do unless f == "asked.ts" do
+    expectEq s!"readers/ts/{f} reads through asked.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
+  let known : List (String × Nat × String) := [
+    ("asked.go", 4, "it is the list itself"),
+    ("broken.go", 1, "a file of a package, whose folder is a question"),
+    ("brokenends.go", 2, "the same"),
+    ("linked.go", 1, "assembly of a package"),
+    ("load.go", 3, "a folder of a package, and where Go keeps its code"),
+    ("main.go", 3, "the root, and the list of each go.mod from Git"),
+    ("programs.go", 1, "the question `beside`"),
+    ("reachable.go", 2, "a folder of a module, and one of GOROOT"),
+    ("repair.go", 4, "go.mod, go.work, and what the cache of Go lacks"),
+    ("repository.go", 5, "go.mod and go.sum, the settings of Go, and the files of a module"),
+    ("testonly.go", 2, "the list of Go files from Git, and each of them"),
+    ("tests.go", 3, "`go list`, which is what asked.go follows"),
+    ("workspace.go", 1, "the go.work at the root")]
+  for (f, text) in ← texts "go" ".go" do
+    let found := (ways ["os.Read", "os.Open", "os.Stat", "os.Lstat", "exec.Command", "filepath.Walk", "filepath.Glob", "filepath.EvalSymlinks", "parser.ParseFile(token", "packages.Load("] text).length
+    expectEq s!"readers/go/{f}: each look at the disk has a question, see `noOtherWay`" found ((known.find? (·.1 == f)).elim 0 (·.2.1))
+
 /-- What was kept lost a line, or a part of one. The answer is the same, since the file is read again. -/
 private def damaged (c : Context) : CheckM Unit := do
   let p ← c.project "damaged" [("go.mod", "module x\ngo 1.24\n"), ("a.go", "package x\n\nfunc A() { B() }\n\nfunc B() {}\n\nfunc C() { B() }\n")]
@@ -96,16 +281,29 @@ private def damaged (c : Context) : CheckM Unit := do
   damage "an empty file" .empty
   damage "a file that was cut" (kept.extract 0 (kept.size / 2))
   damage "one changed byte" (kept.set! (kept.size / 2) (kept.get! (kept.size / 2) ^^^ 1))
-  -- The last link goes, with the end of its line.
-  let some text := String.fromUTF8? (kept.extract 16 kept.size) | throw (.userError "it is no text")
-  let less := (text.splitOn "\n").filter fun l => !(CliTest.has l "\"from\":\"x.C\"")
-  expect "a line goes" (less.length < (text.splitOn "\n").length)
-  damage "a missing line" (kept.extract 0 16 ++ ("\n".intercalate less).toUTF8)
+  damage "a missing part" (kept.extract 0 (kept.size / 2) ++ kept.extract (kept.size / 2 + 5) kept.size)
+
+/-- A place is a path and a line, but a reader can print any text. The table gives each fact back as it was. -/
+private def table : CheckM Unit := do
+  let places := ["a.go:1", "a.go:300", "a.go", "", "a:b.go:07", "C:/é/x.go:12", ":", "a.go:0"]
+  let big := String.join (List.replicate 40000 "long ")
+  let facts : List Fact := places.map (fun at_ => .link "u" ⟨"uses", "a", "b", at_⟩) ++
+    [.hole "u" ⟨"uses", .any, .group "g", big⟩, .hole "u" ⟨"uses", .name "a", .name "", "why"⟩, .read "u" "uses" "Go", .name "u" "uses" "a" none none true none,
+      .name "u" "uses" "a" (some "a.go") (some "note") false (some ⟨"a", "a.go", 1, 70000, "00ff"⟩), .call "{\"call\":true}", .lostCall "b" "why", .apart "why" ["a", "b"],
+      .files ["a.go", "b.go"], .program "cmd/a" ["uses"] ["b"],
+      .group { name := "g", under := some ["a/b", "c"], files := some [], registered := true, names := none, words := some ["x"], loosely := true, of := some "h" }]
+  let asked : List (Question × UInt64) := [(.file "a", 0), (.there "/b", 18446744073709551615), (.folder "." [".go", ""], 300), (.real "a", 1), (.variable "GO", 2), (.command ["git", "x"] "c", 3)]
+  let all : Snapshot := { asked, facts := facts ++ [.asked (some "u") (.file "a"), .asked none (.there "b")] }
+  let kept := all.save
+  expect "each fact comes back" (Snapshot.load kept == some all)
+  expect "a file without facts" (Snapshot.load ({ facts := [] } : Snapshot).save == some { facts := [] })
+  expect "every cut is noticed" ((List.range 400).all fun k => (Snapshot.load (kept.extract 0 k)).isNone && (Snapshot.load (kept.extract 0 (kept.size - 1 - k))).isNone)
+  expect "a table with something behind it" (Snapshot.load (Sealed.close ((kept.extract 16 kept.size).push 0))).isNone
 
 /-- The reader reads a file that then goes back to what it was. What it printed is not kept for that. -/
 private def editedWhileItReads (c : Context) : CheckM Unit := do
   let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}\n"
-  let read := String.join (["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true")
+  let read := String.join (["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ line "\"asked\":\"file\",\"path\":\"lines\""
   let names := line "\"rel\":\"uses\",\"name\":\"p.main\"" ++ line "\"rel\":\"uses\",\"name\":\"p.other\""
   let whole := names ++ line "\"rel\":\"uses\",\"from\":\"p.main\",\"to\":\"p.other\",\"at\":\"a.go:1\"" ++ read
   let p ← c.project "race" [("go.mod", "module x\n"), ("lines", whole)]
@@ -199,6 +397,12 @@ def reader : Suite where
     refused "no unit" "{\"rel\":\"r\",\"read\":true}\n" "no unit"
     refused "a link without an end" ("{\"unit\":\"u\",\"rel\":\"r\",\"from\":\"a\"}\n" ++ done) "no end"
     refused "no JSON" "panic: out of memory\n" "unexpected input"
+    let asked (path : String) := "{\"unit\":\"u\",\"asked\":\"file\",\"path\":\"" ++ path ++ "\"}\n"
+    let unit (text : String) := (Fact.parse "go" ["r"] text).bind (Found.ofFacts <| grounded ·) |>.toOption.map fun f => f.holes.map (·.why)
+    expectEq "a unit without a file is not read" (unit (link ++ done)) (some ["the reader says that it read u, and it asked for no file of it"])
+    expectEq "a unit with a file is" (unit (link ++ done ++ asked "a.go")) (some [])
+    refused "a question of a new kind" ("{\"asked\":\"moon\"}\n" ++ done) "nobody can ask for a moon"
+    refused "a question with a field too many" ("{\"asked\":\"file\",\"path\":\"a\",\"at\":\"b\"}\n" ++ done) "has `at`"
     let f := Found.fail "reader" "go" ["r", "q"] "gone"
     expectEq "a reader that failed is a hole in each relation" (f.holes.map (·.rel)) ["r", "q"]
     -- A `go` that builds a reader which the system stops in the middle of its output.
@@ -214,9 +418,17 @@ def reader : Suite where
       r.silent "nothing is named"; r.silent "half of a line"
     atOnce c
     samePlace c
+    sameOrder c
+    newGo c
+    oneWorkspace c
     notInTheTree c
     inAFolderOfGo c
     editedWhileItReads c
+    noOtherWay c
     damaged c
+    table
+    askedByGo c
+    askedByTypeScript c
+    askedByLean c
 
 end CliTest.Suite

@@ -44,7 +44,7 @@ private def program (root dir : String) : String := s!"{root}/{dir}/.lake/build/
 
 /-- Build the package in `dir`. Lean checks its proofs here. -/
 def extension (root tree dir : String) : IO Wants := do
-  let text ← kept root s!"wants-{dir}" (hash (tree, dir)) (return hash (← treeOf root, dir)) do
+  let text ← keptText root s!"wants-{dir}" (hash (tree, dir)) (return hash (← treeOf root, dir)) do
     if (← IO.Process.output { cmd := "git", args := #["check-ignore", "-q", s!"{dir}/.lake/"], cwd := some root }).exitCode != 0 then
       throw (.userError s!"add `.lake/` to .gitignore, or each build of the extension {dir} counts as a change")
     let out ← IO.Process.output { cmd := "lake", args := #["build", "extension"], cwd := some s!"{root}/{dir}" }
@@ -72,7 +72,7 @@ private def refused (root dir : String) (onDisk : List String) : IO (List String
 
 def Wants.read (w : Wants) (root tree : String) (onDisk : List String) (calls : List Lean.Json) (salt : UInt64) : IO Found := do
   try
-    let text ← kept root s!"extension-{w.dir}" (hash (tree, w.dir, salt)) (return hash (← treeOf root, w.dir, salt)) do
+    let text ← keptText root s!"extension-{w.dir}" (hash (tree, w.dir, salt)) (return hash (← treeOf root, w.dir, salt)) do
       let mut files : Array Lean.Json := #[]
       for f in onDisk do
         if w.files.any (globMatch · f) then

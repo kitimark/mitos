@@ -20,6 +20,7 @@ structure Span where
   first : Nat
   last : Nat
   of : String
+  deriving DecidableEq
 
 /-- As Lake makes it: line ends do not count. The reader for Lean has the same. -/
 def textHash (text : String) : String :=

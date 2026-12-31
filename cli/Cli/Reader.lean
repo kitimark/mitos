@@ -3,6 +3,7 @@ module
 public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
+public import Cli.Found.Kept
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
 import Cli.Registered.Quiet
@@ -13,19 +14,12 @@ public section
 /-!
 # The readers that come with Mitos and are not written in Lean
 
-The program carries their source. A reader is built once for a user, and its output is kept under `.git` for the
-exact files that it read.
+The program carries their source. A reader is built once for a user, and what it found is kept under `.git`
+until something that it asked the disk has another answer.
 -/
 
 namespace Cli
 open Mitos
-
-/-- Files that a reader reads wherever they are. -/
-structure Besides where
-  /-- Files with these names count, and they can name folders outside of the repository that are read too. -/
-  leads : List String
-  names : List String
-  endings : List String
 
 structure Reader where
   name : String
@@ -37,11 +31,11 @@ structure Reader where
   the code of another language. Then only questions about names are not known. -/
   meets : Option String := none
   rels : List String
+  /-- The program that it needs, and how to ask for its version. It is asked in the project, which can choose one. -/
+  tool : Option (String × String) := none
+  /-- What is built is another program for another version of it. -/
+  compiled : Bool := true
   source : List (String × String)
-  /-- Commands whose output changes when the result can. -/
-  env : List (String × List String)
-  /-- What it reads that the Git tree of the repository can lack. -/
-  besides : Option Besides := none
   build : String × List String
   /-- What to add to the call for a question about direct uses. Then it reads the tests too, if it does not read them like other code. -/
   direct : List String := []
@@ -50,7 +44,10 @@ structure Reader where
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves"]
-    source := [("anyflow.go", include_str ".." / "readers" / "go" / "anyflow.go"), ("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"), ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
+    tool := some ("go", "version")
+    source := [("anyflow.go", include_str ".." / "readers" / "go" / "anyflow.go"), ("asked.go", include_str ".." / "readers" / "go" / "asked.go"),
+      ("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"),
+      ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
       ("brokenends.go", include_str ".." / "readers" / "go" / "brokenends.go"),
       ("brokenholes.go", include_str ".." / "readers" / "go" / "brokenholes.go"),
       ("calls.go", include_str ".." / "readers" / "go" / "calls.go"),
@@ -94,19 +91,19 @@ def readers : List Reader := [
       ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
       ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
+      ("workspace.go", include_str ".." / "readers" / "go" / "workspace.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
-    env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"])]
-    -- Such as generated code that Git ignores, a submodule, and a folder that a `replace` names.
-    besides := some { leads := ["go.mod", "go.work"], names := ["go.sum", "go.work.sum", "modules.txt"], endings := [".go", ".c", ".h", ".s"] }
     direct := ["--direct"]
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs"], fits := true
+    tool := some ("lean", "--version")
     source := [("Cli/Registered/Derive.lean", include_str "Registered" / "Derive.lean"),
       ("Cli/Registered/Needs.lean", include_str "Registered" / "Needs.lean"),
       ("Cli/Registered/Quiet.lean", include_str "Registered" / "Quiet.lean"),
       ("Cli/Registered/Runs.lean", include_str "Registered" / "Runs.lean"),
+      ("Asks.lean", include_str ".." / "readers" / "lean" / "Asks.lean"),
       ("Text.lean", include_str ".." / "readers" / "lean" / "Text.lean"),
       ("Commands.lean", include_str ".." / "readers" / "lean" / "Commands.lean"),
       ("Entries.lean", include_str ".." / "readers" / "lean" / "Entries.lean"),
@@ -128,24 +125,20 @@ def readers : List Reader := [
       ("Unfolded.lean", include_str ".." / "readers" / "lean" / "Unfolded.lean"),
       ("Ran.lean", include_str ".." / "readers" / "lean" / "Ran.lean"),
       ("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean")]
-    -- Git ignores what Lake builds, and it can ignore a manifest, what overrides it and generated code. A trace has the hash of each file that it made.
-    env := [("sh", ["-c", "find . -not -path '*/.lake/packages/*' '(' -name '*.trace' -path '*/.lake/build/lib/*' -o -name '*.lean' -not -path '*/.lake/*' -o -name lake-manifest.json -o -path '*/.lake/package-overrides.json' ')' -exec cksum {} + | sort"])]
     -- Each file after the ones that it imports.
-    build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Quiet Cli/Registered/Runs Text Commands Entries Built Packages Imports Project Patterns Acts " ++
+    build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Quiet Cli/Registered/Runs Asks Text Commands Entries Built Packages Imports Project Patterns Acts " ++
       "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
   -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
+    tool := some ("node", "--version"), compiled := false
     endings := [".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
-    source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
+    source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("asked.ts", include_str ".." / "readers" / "ts" / "asked.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
       ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
       ("projects.ts", include_str ".." / "readers" / "ts" / "projects.ts"), ("program.ts", include_str ".." / "readers" / "ts" / "program.ts"),
       ("imports.ts", include_str ".." / "readers" / "ts" / "imports.ts"), ("code.ts", include_str ".." / "readers" / "ts" / "code.ts"),
       ("values.ts", include_str ".." / "readers" / "ts" / "values.ts"), ("implementations.ts", include_str ".." / "readers" / "ts" / "implementations.ts"),
       ("implicit.ts", include_str ".." / "readers" / "ts" / "implicit.ts"), ("flow.ts", include_str ".." / "readers" / "ts" / "flow.ts"), ("rpc.ts", include_str ".." / "readers" / "ts" / "rpc.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
       ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"), ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
-    -- Git ignores packages and most generated code. Each installer leaves a file in node_modules that says what is there.
-    env := [("node", ["--version"]), ("sh", ["-c", "find . -name .git -prune -o -path '*/node_modules/.*' -type f -exec cksum {} + -o " ++
-      "-path '*/node_modules/*' -prune -print -o -type f \\( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.jsx' \\) -exec cksum {} + | sort"])]
     build := ("npm", ["run", "--silent", "build"]) }]
 
 /-- Whether this file turns the reader on. -/
@@ -163,14 +156,23 @@ def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "HOME" then return System.FilePath.mk d / ".cache"
   throw (.userError "HOME is not set")
 
-/-- Build the reader once for each version of its source. -/
-private def built (r : Reader) (root : String) (onDisk : List String) : IO System.FilePath := do
+/-- With which Go to build: not with an older one than the project has, since its type checker would refuse the code. Who set the variable wants something else. -/
+def goFor (version : String) (set : Option String) : List (String × Option String) :=
+  match set, (version.splitOn " ")[2]? with
+  | none, some v => if v.startsWith "go1." then [("GOTOOLCHAIN", some (v ++ "+auto"))] else []
+  | _, _ => []
+
+#guard goFor "go version go1.27.5 linux/amd64" none == [("GOTOOLCHAIN", some "go1.27.5+auto")]
+#guard goFor "go version go1.27.5 linux/amd64" (some "local") == [] && goFor "go version devel linux/amd64" none == []
+
+/-- Build the reader once for each version of its source and of the program that builds it. A reader that an older Go built cannot read the code of a newer one. -/
+private def built (r : Reader) (root version : String) (onDisk : List String) : IO System.FilePath := do
   -- The one nearest to the root speaks for the project.
   let first := (onDisk.filter (named r)).mergeSort (fun a b => (a.splitOn "/").length ≤ (b.splitOn "/").length) |>.head?
   let source ← match r.fits, first with
     | true, some f => do pure ((r.file, ← IO.FS.readFile s!"{root}/{f}") :: r.source)
     | _, _ => pure r.source
-  let dir := (← home) / "mitos" / s!"{r.name}-{hash source}"
+  let dir := (← home) / "mitos" / s!"{r.name}-{if r.compiled then hash (source, version) else hash source}"
   let exe := dir / "reader"
   if ← exe.pathExists then return exe
   alone dir "build" do
@@ -184,49 +186,12 @@ private def built (r : Reader) (root : String) (onDisk : List String) : IO Syste
         IO.FS.writeFile (own / f) text
       IO.eprintln s!"mitos: building the reader {r.name}, once"
       -- Inside of `lake`, this variable names the Lean of another project.
-      discard <| sh r.build.1 r.build.2.toArray own.toString #[("ELAN_TOOLCHAIN", none)]
+      let chosen ← IO.getEnv "GOTOOLCHAIN"
+      let env := ("ELAN_TOOLCHAIN", none) :: if r.name == "go" then goFor version chosen else []
+      discard <| sh r.build.1 r.build.2.toArray own.toString env.toArray
       IO.FS.rename (own / "reader") exe
     finally IO.FS.removeDirAll own
     return exe
-
-/-- Folders that a `go.mod` or a `go.work` names: each word outside of a comment that is written like a path. -/
-def foldersIn (text : String) : List String :=
-  let words (l : String) := ((l.splitOn "//").head!.split fun c => c.isWhitespace || ['"', '`', '(', ')'].contains c).toList.map (·.copy)
-  ((text.splitOn "\n").flatMap words).filter fun w => ["/", "./", "../"].any (w.startsWith ·) || w == "." || w == ".."
-
-#guard foldersIn "module x // ../no\nreplace (\n\ta => ../a\n\tb => \"/my/b\"\n)\nrequire c/../d v1.0.0\nuse ..\n" == ["../a", "/my/b", ".."]
-
-/-- The folders outside of `root` that the files of these names lead to, also through a file that is outside itself. -/
-private def outside (root : String) (leads start : List String) : IO (List String) := do
-  let root ← IO.FS.realPath root
-  let mut todo : List System.FilePath := start.map fun (f : String) => root / (f : System.FilePath)
-  let mut seen : Std.HashSet String := {}
-  let mut out := #[]
-  while true do
-    let file :: rest := todo | break
-    todo := rest
-    let text ← try IO.FS.readFile file catch _ => pure ""
-    for f in foldersIn text do
-      let path := System.FilePath.mk f
-      -- Nothing is there, or it is no folder. If that changes, the folder is found then.
-      let some dir ← (try some <$> IO.FS.realPath (if path.isAbsolute then path else file.parent.getD root / path) catch _ => pure none) | continue
-      if dir == root || dir.toString.startsWith s!"{root}/" || seen.contains dir.toString || !(← dir.isDir) then continue
-      seen := seen.insert dir.toString
-      out := out.push dir.toString
-      todo := todo ++ leads.map fun (f : String) => dir / (f : System.FilePath)
-  return out.toList
-
-/-- The hash of each file of a folder that counts, with its path. This needs no other program: a machine can have Go and no `sh`. -/
-private partial def hashes (b : Besides) (dir : System.FilePath) (out : Array (String × UInt64)) : IO (Array (String × UInt64)) := do
-  let mut out := out
-  for e in (← try dir.readDir catch _ => pure #[]) do
-    let name := e.fileName
-    if name == ".git" then continue
-    -- A link to a folder is not followed, as in Go. It can go in a circle.
-    if (← try some <$> e.path.symlinkMetadata catch _ => pure none).any (·.type == .dir) then out ← hashes b e.path out
-    else if b.leads.contains name || b.names.contains name || b.endings.any (name.endsWith ·) then
-      out := out.push (e.path.toString, ← try hash <$> IO.FS.readBinFile e.path catch _ => pure 0)
-  return out
 
 /-- What it means that a reader did not run. A few files of JavaScript next to a program in Go must not need Node. -/
 private def Reader.failed (r : Reader) (root why : String) : IO Found := do
@@ -240,25 +205,15 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
   -- Git ends with 1 if it found nothing.
   return if code.exitCode == 1 && page.exitCode == 1 then { failed := all.failed } else all
 
-def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) (direct : Bool := false) : IO Found := do
+/-- What a reader finds, which is kept for as long as what it asked the disk has the same answers. -/
+def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : List String) (direct : Bool := false) : IO Found := do
   let more := if direct then r.direct else []
   try
-    let key (tree : String) (onDisk : List String) : IO UInt64 := do
-      let env ← r.env.mapM fun (c, as) => sh c as.toArray root
-      let seen ← match r.besides with
-        | none => pure #[]
-        | some b =>
-          -- A `go.work` can be in a folder above, and Go says where.
-          let work := (env.flatMap lines).filter fun l => b.leads.any fun f => l.endsWith s!"/{f}"
-          let far ← outside root b.leads (onDisk.filter (fun f => b.leads.contains (f.splitOn "/").getLast!) ++ work)
-          let texts ← work.mapM fun (f : String) => try hash <$> IO.FS.readBinFile f catch _ => pure 0
-          let all ← (root :: far).foldlM (init := #[]) fun out (d : String) => hashes b d out
-          pure (all.qsort (·.1 < ·.1) ++ (work.zip texts).toArray)
-      return hash (tree, env, seen, r.source, more ++ calls)
-    let text ← kept root (if more.isEmpty then r.name else s!"direct-{r.name}") (← key tree onDisk) (do key (← treeOf root) (← files root)) do sh (← built r root onDisk).toString (root :: more ++ calls).toArray root
-    match Found.parse r.name r.rels text with
-    | .ok f => return f
-    | .error e => r.failed root e
+    let facts ← keptByAnswers root (if more.isEmpty then r.name else s!"direct-{r.name}") (hash (r.source, more ++ calls, Kept.version)) do
+      -- Without it the reader could only say that a file is not found.
+      let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
+      IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root version onDisk).toString (root :: more ++ calls).toArray root))
+    IO.ofExcept (Found.ofFacts (grounded facts))
   catch e => r.failed root (((toString e).take 600).copy)
 
 end Cli

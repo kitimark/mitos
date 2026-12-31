@@ -7,7 +7,7 @@ public section
 /-!
 # One name for all files of the working copy
 
-What is kept for these files, such as a pass or what a reader found, is kept with this name.
+What is kept for these files, such as a pass or what an extension found, is kept with this name.
 -/
 
 namespace Cli

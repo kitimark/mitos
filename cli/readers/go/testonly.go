@@ -23,14 +23,16 @@ const onlyTests = "code that nothing but a test of this repository imports"
 // What counts is each import that is written in a file, also if a build tag leaves the file out, and in any module of the
 // repository. A test in the folder of a package itself says nothing about who uses it. A module that no program of the
 // repository imports is a library, so none of its packages is in the result.
-func (o *repository) testOnly() set {
-	out, err := exec.Command("git", "-C", o.root, "ls-files", "-z", "-co", "--exclude-standard", "--", "*.go").Output()
+func (o *repository) testOnly(a *asked) set {
+	args := []string{"ls-files", "-z", "-co", "--exclude-standard", "--", "*.go"}
+	out, err := exec.Command("git", append([]string{"-C", o.root}, args...)...).Output()
 	if err != nil {
 		return nil
 	}
 	files := slices.DeleteFunc(strings.Split(string(out), "\x00"), func(f string) bool {
 		return f == "" || strings.Contains("/"+f, "/testdata/") || strings.Contains("/"+f, "/vendor/")
 	})
+	a.git(args, files)
 	type file struct {
 		imports []string
 		main    bool

@@ -43,6 +43,7 @@ type reader struct {
 	general  map[string]set
 	tests    set // see testOnly
 	programs *programs
+	work     *workspace // the same one for each module
 	asks     map[*types.Package][]ask
 	// what sends with gRPC, and what is registered: see aroundCalls
 	sendings     []sending
@@ -101,7 +102,11 @@ func (r *reader) each(visit func(*packages.Package, ast.Node, types.Object)) {
 // module reads one module. It stops before that if a package is not found and gives says that Go could find it.
 func (r *reader) module(dir string, with packages.Config, gives func(name string) bool) error {
 	with.Dir, with.Fset, with.Mode, with.ParseFile = filepath.Join(r.root, dir), r.fset, packages.LoadAllSyntax|packages.NeedModule, r.parse
-	pkgs, err := r.load(with)
+	pkgs, ok := r.fromWorkspace(dir, with)
+	var err error
+	if !ok {
+		pkgs, err = r.load(with)
+	}
 	if err != nil {
 		return err
 	}

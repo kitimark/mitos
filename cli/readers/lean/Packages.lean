@@ -11,8 +11,9 @@ def plainName (m : Name) : String := m.toString (escape := false)
 
 /-- What a file imports now, or `none` if that is not known. Lean does not compile a file with an error in its imports,
 so such a file uses nothing. It does compile one with a byte in a comment that is no UTF-8. -/
-def headerOf (file : String) : IO (Option (Array Name)) := do
-  let some bytes ← (some <$> IO.FS.readBinFile file) <|> pure none | return none
+def headerOf (root path : String) : IO (Option (Array Name)) := do
+  let some bytes ← bytesOf root path | return none
+  let file := s!"{root}/{path}"
   let text := (String.fromUTF8? bytes).getD (String.ofList (bytes.toList.map fun b => if b < 128 then Char.ofNat b.toNat else '?'))
   if let some h ← (some <$> parseImports' text file) <|> pure none then return some (h.imports.map (·.module))
   let (_, _, log) ← Parser.parseHeader (Parser.mkInputContext text file)
@@ -28,13 +29,11 @@ def inRepo (root dir path : String) : Option String := do
 /-- What a package says about where its modules come from: whether it has a manifest, and folders of packages of this
 repository. `none` if one thing in it is not understood. -/
 def saysNeeds (root : String) (packages : List String) (p : String) : IO (Option (Bool × List String)) := do
-  let dir := if p == "" then root else s!"{root}/{p}"
-  let read (f : String) : IO (Option String) := do return (← (IO.FS.readFile s!"{dir}/{f}").toBaseIO).toOption
+  let short (f : String) := if p == "" then f else s!"{p}/{f}"
+  let read (f : String) : IO (Option String) := textOf root (short f)
   -- A link can lead to another folder than its name says.
-  let real (d : String) : IO Bool := do
-    let f := if d == "" then root else s!"{root}/{d}"
-    return ((← (IO.FS.realPath f).toBaseIO).toOption.map toString) == some f
-  if ← System.FilePath.pathExists s!"{dir}/.lake/package-overrides.json" then return none
+  let real (d : String) : IO Bool := isReal root (if d == "" then "." else d)
+  if ← isThere root (short ".lake/package-overrides.json") then return none
   let toml ← read "lakefile.toml"
   let lean := (← read "lakefile.lean").map bare
   if toml.isNone && lean.isNone then return none
@@ -67,7 +66,7 @@ def saysNeeds (root : String) (packages : List String) (p : String) : IO (Option
     | none => if t.startsWith "/" || t.startsWith ".." then return none
     | some d =>
       -- What Lake fetched is not of this repository.
-      if t != "" && d != p && !(d.splitOn "/").contains ".lake" && (← System.FilePath.isDir (if d == "" then root else s!"{root}/{d}")) then
+      if t != "" && d != p && !(d.splitOn "/").contains ".lake" && (← isFolder root (if d == "" then "." else d)) then
         unless ← real d do return none
         let some q := packageOf packages (d ++ "/") | return none
         out := q :: packages.filter (·.startsWith (d ++ "/")) ++ out
@@ -96,19 +95,19 @@ def neededBy (root : String) (packages : List String) : IO (Std.HashMap String (
 /-- The Lean files that Git ignores and that a file imports, such as generated code. What Lake fetched and another repository are not
 looked at. -/
 partial def ignored (root : String) (files : List String) : IO (List String) := do
-  let list ← run root "git" #["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]
+  let list ← git root #["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", "*.lean"]
   let outside (f : String) : Bool := (f.splitOn "/").any [".lake", ".git", "node_modules"].contains
   let rec below (f : String) : IO (List String) := do
-    if outside f || (← System.FilePath.pathExists s!"{root}/{f}/.git") then return []
-    let real := System.FilePath.mk s!"{root}/{f}"
-    if (← real.symlinkMetadata).type == .dir then
-      return (← (← real.readDir).toList.mapM fun e => below s!"{f}/{e.fileName}").flatten
+    if outside f then return []
+    if let some names ← namesIn root f then
+      if ← isThere root s!"{f}/.git" then return []
+      return (← names.mapM fun n => below s!"{f}/{n}").flatten
     return if f.endsWith ".lean" then [f] else []
   let mut rest ← ((list.splitOn "\x00").filter fun f => f != "" && !outside f).flatMapM fun f => below (if f.endsWith "/" then (f.dropEnd 1).copy else f)
   let mut out := []
   let mut todo := files.filter (·.endsWith ".lean")
   while !rest.isEmpty && !todo.isEmpty do
-    let headers ← todo.mapM fun f => headerOf s!"{root}/{f}"
+    let headers ← todo.mapM fun f => headerOf root f
     let wanted := (headers.flatMap fun h => (h.getD #[]).toList).map fun m => "/" ++ "/".intercalate ((plainName m).splitOn ".") ++ ".lean"
     let (now, later) := rest.partition fun f => wanted.any fun w => ("/" ++ f).endsWith w
     (rest, todo, out) := (later, now, now ++ out)

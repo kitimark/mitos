@@ -28,10 +28,20 @@ const direct = "--direct"
 // for all that such a package can bring together would open each answer. Then nobody has read these files, and Mitos looks
 // for the name in their text.
 func (r *reader) load(with packages.Config) ([]*packages.Package, error) {
+	pkgs, whole, err := r.loads(with, "./...")
+	if !whole {
+		with.Tests = false
+		return packages.Load(&with, "./...")
+	}
+	return pkgs, err
+}
+
+// loads gives the packages of these folders. It is not whole if only the tests keep Go from it, or lack a package.
+func (r *reader) loads(with packages.Config, folders ...string) (pkgs []*packages.Package, whole bool, err error) {
 	with.Tests, with.Mode = r.withTests, with.Mode|packages.NeedForTest
-	pkgs, err := packages.Load(&with, "./...")
+	pkgs, err = packages.Load(&with, folders...)
 	if !r.withTests {
-		return pkgs, err
+		return pkgs, true, err
 	}
 	reaches := func(test bool) (all int) {
 		roots := slices.DeleteFunc(slices.Clone(pkgs), func(p *packages.Package) bool { return !test && isTest(p) })
@@ -42,11 +52,7 @@ func (r *reader) load(with packages.Config) ([]*packages.Package, error) {
 		})
 		return
 	}
-	if err != nil || reaches(true) > reaches(false) {
-		with.Tests = false
-		return packages.Load(&with, "./...")
-	}
-	return pkgs, nil
+	return pkgs, err == nil && reaches(true) <= reaches(false), err
 }
 
 // isTest says whether a package is one that only a test has: a version of another one, `p_test`, or the program that Go makes.

@@ -1,3 +1,4 @@
+import Asks
 import Text
 
 /-!
@@ -28,11 +29,6 @@ structure Read where
   /-- The hash of the text that it was built from. -/
   of : String
 
-def run (root cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd, args, cwd := some root }
-  if out.exitCode != 0 then throw (.userError s!"{cmd}: {out.stderr}")
-  return out.stdout
-
 /-- Lake's trace of a file: the path and the hash of the source that it was built from. -/
 def traced (trace : Json) : Option (String × String) := do
   let inputs ← (trace.getObjVal? "inputs").toOption.bind (·.getArr?.toOption)
@@ -57,9 +53,9 @@ def compiled (root package rel : String) (files : List String) : IO (Option (Str
   let full := if package == "" then rel else s!"{package}/{rel}"
   let mut parts := rel.splitOn "/"
   while !parts.isEmpty do
-    let base := s!"{root}/{if package == "" then "" else package ++ "/"}.lake/build/lib/lean/{((("/".intercalate parts).dropEnd 5).copy)}"
-    if ← System.FilePath.pathExists (base ++ ".trace") then
-      if let some (p, h) := (Json.parse (← IO.FS.readFile (base ++ ".trace"))).toOption.bind traced then
+    let base := s!"{if package == "" then "" else package ++ "/"}.lake/build/lib/lean/{((("/".intercalate parts).dropEnd 5).copy)}"
+    if let some trace ← textOf root (base ++ ".trace") then
+      if let some (p, h) := (Json.parse trace).toOption.bind traced then
         if builtFrom root p files == some full then return some (base, h)
     parts := parts.tail
   return none
@@ -80,11 +76,11 @@ def load (root : String) (packages files : List String) (path : String) : IO (Ex
   let some (base, h) ← compiled root package rel files | return .error "is not built"
   try
     let parts ← [".olean", ".olean.server", ".olean.private"].filterMapM fun e => do
-      let f := System.FilePath.mk (base ++ e)
-      return if ← f.pathExists then some f else none
+      return if ← isThere root (base ++ e) then some (System.FilePath.mk s!"{root}/{base}{e}") else none
     let mods ← readModuleDataParts parts.toArray
     let some mod := mods.back? | return .error "is not built"
-    let index ← Server.Ilean.load (base ++ ".ilean")
-    let text ← IO.FS.readFile s!"{root}/{path}"
+    discard <| isThere root (base ++ ".ilean")
+    let index ← Server.Ilean.load s!"{root}/{base}.ilean"
+    let some text ← textOf root path | return .error "cannot be read"
     return .ok ⟨path, package, mod.1, index, if textHash text == h then none else some "changed since it was built", text, bare text, h⟩
   catch e => return .error s!"cannot be read: {((toString e).take 200).copy}"

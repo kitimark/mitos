@@ -65,7 +65,7 @@ func (r *reader) elsewhere(name string) bool {
 // forget drops the text of the packages that are not read, and what Go knows of each expression in it. For Teleport this is a
 // gigabyte. Their types stay. If a package does not compile, its holes need the text of others.
 func (r *reader) forget() {
-	if len(r.broken) > 0 {
+	if len(r.broken) > 0 || r.work.broken {
 		return
 	}
 	read := map[*packages.Package]bool{}

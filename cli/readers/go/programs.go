@@ -78,9 +78,9 @@ func (o *programs) has(p string) (set, bool) {
 }
 
 // lines gives one line for each program, with the packages that it does not have.
-func (o *programs) lines(root string) (all []map[string]any) {
+func (o *programs) lines(root string, a *asked) (all []map[string]any) {
 	// A name of another language can start in the same way, and it says nothing of a program in Go.
-	maps.DeleteFunc(o.starts, func(s string, _ bool) bool { return s == "any" || s == "given" || besides(root, s) })
+	maps.DeleteFunc(o.starts, func(s string, _ bool) bool { return s == "any" || s == "given" || a.besides(root, s) })
 	// `v1.beta.Get` is in the package `v1.beta`, or a method of the type `beta` in `v1`. So neither of the two is left out.
 	packages := maps.Clone(o.starts)
 	for _, holds := range o.holds {
@@ -105,7 +105,8 @@ func (o *programs) lines(root string) (all []map[string]any) {
 }
 
 // besides says whether a file has the name of a folder and an ending, as `web/app.ts` next to `web/app`.
-func besides(root, folder string) bool {
+func (a *asked) besides(root, folder string) bool {
+	a.list = append(a.list, question{Asked: "beside", Path: folder})
 	es, _ := os.ReadDir(filepath.Join(root, path.Dir(folder)))
 	return slices.ContainsFunc(es, func(e os.DirEntry) bool { return !e.IsDir() && strings.HasPrefix(e.Name(), path.Base(folder)+".") })
 }
