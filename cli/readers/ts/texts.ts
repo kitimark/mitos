@@ -15,11 +15,11 @@ import { here, joined, slash } from "./route.js";
 export interface Slot { param: ts.ParameterDeclaration; path: readonly string[]; or?: readonly ts.Expression[] }
 export type Bit = string | { unknown: "part" | "any" } | Slot;
 /** A text in pieces, or nothing. `is` says that it counts as true or not, where the pieces do not. `number` keeps `0` apart from `"0"`, and `gone` is
- * `undefined` for a member that is not there at all. */
-export type Value = { bits: readonly Bit[]; is?: boolean; number?: true; nil?: never } | { nil: "null" | "undefined" | "gone"; bits?: never; is?: never; number?: never };
+ * `undefined` for a member that is not there at all. `given` says that the type of a text allows no `undefined`. */
+export type Value = { bits: readonly Bit[]; is?: boolean; number?: true; given?: true; nil?: never } | { nil: "null" | "undefined" | "gone"; bits?: never; is?: never; number?: never; given?: never };
 
 /** What a condition asks of a value. */
-type Ask = "true" | "nullish" | "null" | "undefined" | "gone" | { text: string; number: boolean };
+type Ask = "true" | "filled" | "nullish" | "null" | "undefined" | "gone" | { text: string; number: boolean };
 /** How a condition has to turn out. `test` can be decided once it is known what a caller hands over. `instead` marks what stands for a value that is not there: if the value
  * is not known, that says enough. */
 interface Choice { is: string; in: ts.Node; test?: { slot: Slot; ask: Ask }; instead?: true }
@@ -88,7 +88,7 @@ export const keyOf = (o: Option): string =>
   o.all.map((v) => (v.bits ? v.bits.map(keyOfBit).join("+") + (v.is ?? "") + (v.number ?? "") : v.nil)).join("|") + [...o.when].map(([k, c]) => `;${k}=${c.is}`).sort().join("");
 
 /** More than this many texts of one expression are as good as none. */
-const most = 32;
+const most = 64;
 
 const within = (n: ts.Node, root: ts.Node): boolean => n.getSourceFile() === root.getSourceFile() && n.pos >= root.pos && n.end <= root.end;
 export function functionOf(n: ts.Node): ts.Node {
@@ -120,6 +120,8 @@ export class Texts {
   private readonly events = new Map<ts.Symbol, Event[]>();
   private readonly asked = new Set<ts.Symbol>();
   private readonly running = new Set<ts.Node>();
+  /** The call for which the code of a function is read. */
+  private readonly calls = new Map<ts.SignatureDeclaration, Call>();
   private depth = 0;
 
   /** `special` knows the forms of a client, such as `axios.create`. `isClient` says that a call only sends what it gets. */
@@ -151,21 +153,40 @@ export class Texts {
     const number = ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike;
     return [one(unknown((t.isUnion() ? t.types : [t]).every((x) => x.flags & number) ? "part" : "any"))];
   }
-  private opaque(e: ts.Node, path: readonly string[] = []): Option[] { return path.length ? lost() : this.ofType(this.checker.getTypeAtLocation(e)); }
+  private opaque(e: ts.Node, path: readonly string[] = []): Option[] {
+    if (path.length) return lost();
+    const t = this.checker.getTypeAtLocation(e);
+    return this.isStrict && isText(t) ? [one({ ...unknown("any"), given: true })] : this.ofType(t);
+  }
 
   private ofSlot(s: Slot): Option[] {
+    const t = this.typeOfSlot(s);
+    return t ? this.ofType(t) : lost();
+  }
+
+  /** Whether the type of a parameter allows no such answer: `undefined` for a text that is always given. */
+  private isAgainstType({ slot, ask }: { slot: Slot; ask: Ask }, yes: boolean): boolean {
+    if (slot.or || !this.isStrict || !isText(this.typeOfSlot(slot))) return false;
+    return ask === "filled" ? !yes : typeof ask === "string" && ask !== "true" && yes;
+  }
+
+  private get isStrict(): boolean { return this.p.options.strictNullChecks ?? this.p.options.strict ?? false; }
+
+  private typeOfSlot(s: Slot): ts.Type | undefined {
     let t: ts.Type | undefined = this.checker.getTypeAtLocation(s.param);
     for (const x of s.path) {
       const m: ts.Symbol | undefined = t && this.checker.getPropertyOfType(this.checker.getNonNullableType(t), x);
       t = m && this.checker.getTypeOfSymbol(m);
     }
-    return t ? this.ofType(t) : lost();
+    return t;
   }
 
   /** A parameter of a function that nobody follows here is not known. The functions around `inside` are followed. */
   settle(all: readonly Option[], inside?: ts.Node): Option[] {
     const stays = (s: Slot): boolean => inside !== undefined && within(inside, s.param.parent);
     return this.limit(all.flatMap((o) => {
+      // A text that is always given counts as one that is not empty, as `{}` does.
+      if ([...o.when.values()].some((c) => c.test && !stays(c.test.slot) && this.isAgainstType(c.test, c.is === "yes"))) return [];
       let now: Option[] = [{ all: [], when: new Map([...o.when].filter(([, c]) => !c.test || stays(c.test.slot))) }];
       for (const v of o.all) {
         let bits: Option[] = [one(v.bits ? { ...v, bits: [] } : v)];
@@ -220,6 +241,29 @@ export class Texts {
     return ids;
   }
 
+  private readonly moments = new Map<ts.Node, readonly { end: number; name: string | undefined }[]>();
+  /** Two places of a function have the same moment if no code between them can change something: no call, no `await` and no write to a member. */
+  private momentOf(e: ts.Node): string {
+    const f = functionOf(e);
+    let all = this.moments.get(f);
+    if (!all) {
+      const ends: { end: number; name: string | undefined }[] = [];
+      const visit = (n: ts.Node): void => {
+        if (ts.isFunctionLike(n) && n !== f) return;
+        const isCall = (ts.isCallExpression(n) && !/^(encodeURI(Component)?|String|Number|Boolean|JSON\.stringify|Array\.isArray|Object\.(keys|entries|values))$/.test(n.expression.getText())) || ts.isNewExpression(n) || ts.isAwaitExpression(n) || ts.isYieldExpression(n) || ts.isTaggedTemplateExpression(n) || ts.isDeleteExpression(n) || (ts.isForOfStatement(n) && !!n.awaitModifier);
+        const isWrite = (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) || ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && /\+\+|--/.test(n.getText()));
+        const to = isWrite ? (ts.isBinaryExpression(n) ? n.left : (n as ts.PrefixUnaryExpression).operand) : undefined;
+        if (isCall || isWrite) ends.push({ end: n.end, name: to && ts.isIdentifier(to) ? to.text : undefined });
+        ts.forEachChild(n, visit);
+      };
+      ts.forEachChild(f, visit);
+      this.moments.set(f, (all = ends));
+    }
+    // Who writes a variable changes no condition without it.
+    const words = new Set(e.getText().match(/[\w$]+/g));
+    return `${idOf(f)}@${all.filter((x) => x.end <= e.getStart() && (x.name === undefined || words.has(x.name))).map((x) => x.end).at(-1) ?? 0}`;
+  }
+
   /** The same, with the member: `first` of `this`. */
   private changingIn(e: ts.Node): string[] {
     const all = new Set<string>();
@@ -243,18 +287,22 @@ export class Texts {
     const op = ts.isBinaryExpression(e) ? /^([!=])=(=?)$/.exec(e.operatorToken.getText()) : null;
     const turn = op?.[1] === "!" ? !holds : holds;
     // What can change is asked once at most. A second place that asks the same thing makes the value unsure.
-    const loose: When = new Map(this.isStable(e) ? [] : this.changingIn(e).map((x): [string, Choice] => ["~" + x, { is: String(idOf(x.endsWith("()") ? e : topOf(e))), in: functionOf(e) }]));
-    const choice = (key: string, test?: Choice["test"]): When => new Map([[key, { is: turn ? "yes" : "!yes", in: functionOf(e), ...(test && { test }) }], ...loose]);
-    const ask = (all: readonly Option[], a: Ask, key: string): When[] => all.flatMap((o) => {
+    const loose: When = new Map(this.isStable(e) ? [] : this.changingIn(e).map((x): [string, Choice] => ["~" + x, { is: x.endsWith("()") ? String(idOf(e)) : this.momentOf(topOf(e)), in: functionOf(e) }]));
+    const choice = (key: string, test?: Choice["test"], to = turn): When => new Map([[key, { is: to ? "yes" : "!yes", in: test ? test.slot.param.parent : functionOf(e), ...(test && { test }) }], ...loose]);
+    const ask = (all: readonly Option[], a: Ask, key: string, to = turn): When[] => all.flatMap((o) => {
       const v = o.all[0]!;
       const is = decided(v, a);
-      if (is !== undefined) { const when = is === turn ? both(o.when, loose) : undefined; return when ? [when] : []; }
+      if (is !== undefined) { const when = is === to ? both(o.when, loose) : undefined; return when ? [when] : []; }
       const slot = soleSlot(v);
-      const when = both(o.when, slot && !slot.or ? choice(keyOfAsk(slot, a), { slot, ask: a }) : choice(key));
+      const when = both(o.when, slot && !slot.or ? choice(keyOfAsk(slot, a), { slot, ask: a }, to) : choice(key, undefined, to));
       return when ? [when] : [];
     });
+    const filled = this.askedLength(e);
+    const written = filled && !this.isTextOf(filled.of) ? this.written(filled.of, (l) => l.elements.length > 0) : undefined;
+    if (written !== undefined) return written === (filled!.not ? !holds : holds) ? [always] : [];
+    if (filled && this.isTextOf(filled.of)) return ask(this.of(filled.of), "filled", (this.isStable(filled.of) ? this.textOf(filled.of) : this.keyNow(filled.of)) + ".length", filled.not ? !holds : holds);
     if (op && ts.isBinaryExpression(e)) {
-      const key = this.isStable(e) ? `${this.textOf(e.left)}=${this.textOf(e.right)}` : String(idOf(e));
+      const key = this.isStable(e) ? `${this.textOf(e.left)}=${this.textOf(e.right)}` : this.keyNow(e);
       const sides = [this.of(e.left), this.of(e.right)] as const;
       for (const [v, w] of [sides, [sides[1], sides[0]] as const]) {
         const only = w.length === 1 && !w[0]!.when.size ? w[0]!.all[0]! : undefined;
@@ -276,7 +324,52 @@ export class Texts {
       const d = this.p.meaning(e).symbol?.valueDeclaration;
       if (d && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer && ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && functionOf(d) === functionOf(e) && this.isStable(d.initializer) && !ts.isLiteralExpression(bare(d.initializer))) return this.condition(d.initializer, holds);
     }
-    return ask(this.of(e), "true", this.isStable(e) ? this.textOf(e) : String(idOf(e)));
+    return ask(this.of(e), "true", this.isStable(e) ? this.textOf(e) : this.keyNow(e));
+  }
+
+  private isTextOf(e: ts.Expression): boolean { return (this.checker.getNonNullableType(this.checker.getTypeAtLocation(e)).flags & ts.TypeFlags.StringLike) !== 0; }
+
+  /** What `use` says of the list that this is, if the list is written in place, or in the call that is looked at: `more` of `build({ more: ["a"] })`. */
+  private written<T>(value: ts.Expression, use: (list: ts.ArrayLiteralExpression) => T): T | undefined {
+    const e = bare(value);
+    const list = this.list(e);
+    if (list) return use(list);
+    const way: string[] = [];
+    let root = e;
+    for (; ts.isPropertyAccessExpression(root); root = bare(root.expression)) way.unshift(root.name.text);
+    const s = ts.isIdentifier(root) ? this.p.meaning(root).symbol : undefined;
+    const d = s?.valueDeclaration;
+    const f = d && ts.isParameter(d) ? d.parent as ts.SignatureDeclaration : undefined;
+    const call = f && this.calls.get(f);
+    if (!s || !d || !f || !call || ts.isJsxOpeningLikeElement(call) || this.eventsOf(s, d, (root as ts.Identifier).text).length) return undefined;
+    let at: ts.Expression | undefined = call.arguments?.some(ts.isSpreadElement) ? undefined : call.arguments?.[this.p.parametersOf(f).indexOf(d as ts.ParameterDeclaration)];
+    for (const name of way) {
+      const o = at && bare(at);
+      const m = o && ts.isObjectLiteralExpression(o) && !o.properties.some((x) => ts.isSpreadAssignment(x) || (x.name && ts.isComputedPropertyName(x.name))) ? o.properties.find((x) => x.name && memberName(x.name) === name) : undefined;
+      at = m && ts.isPropertyAssignment(m) ? m.initializer : undefined;
+    }
+    if (!at) return undefined;
+    this.calls.delete(f);
+    try { return this.written(at, use); } finally { this.calls.set(f, call); }
+  }
+
+  /** The text in `x.length`, `x.length > 0` and the like, which asks whether it is empty. A list too. */
+  private askedLength(e: ts.Expression): { of: ts.Expression; not: boolean } | undefined {
+    const of = (x: ts.Expression): ts.Expression | undefined => {
+      const f = bare(x);
+      const t = ts.isPropertyAccessExpression(f) && f.name.text === "length" ? this.checker.getNonNullableType(this.checker.getTypeAtLocation(f.expression)) : undefined;
+      return t && (t.flags & ts.TypeFlags.StringLike || this.checker.isArrayLikeType(t)) ? (f as ts.PropertyAccessExpression).expression : undefined;
+    };
+    if (!ts.isBinaryExpression(e)) { const x = of(e); return x && { of: x, not: false }; }
+    const x = of(e.left);
+    const way = x && `${e.operatorToken.getText()}${bare(e.right).getText()}`;
+    return !way ? undefined : /^(>|!==?)0$|^>=1$/.test(way) ? { of: x, not: false } : /^(===?|<=)0$|^<1$/.test(way) ? { of: x, not: true } : undefined;
+  }
+
+  /** What can change has one answer at one moment, if no call is in the question. */
+  private keyNow(e: ts.Expression): string {
+    const asks = (n: ts.Node): boolean => ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isAwaitExpression(n) || !!ts.forEachChild(n, asks);
+    return asks(e) ? String(idOf(e)) : `${this.textOf(e)} ${this.momentOf(topOf(e))}`;
   }
 
   private meetAll(a: readonly When[], b: readonly When[]): When[] { return a.flatMap((x) => b.flatMap((y) => { const w = both(x, y); return w ? [w] : []; })); }
@@ -331,13 +424,14 @@ export class Texts {
       if (ts.isArrayLiteralExpression(e)) {
         const i = Number(path[0]);
         const x = Number.isInteger(i) && !e.elements.slice(0, i + 1).some(ts.isSpreadElement) ? e.elements[i] : undefined;
+        if (i >= e.elements.length && !e.elements.some(ts.isSpreadElement)) return [one({ nil: path.length > 1 ? "gone" : "undefined" })];
         return x && !ts.isOmittedExpression(x) ? this.of(x, path.slice(1)) : lost();
       }
     } else {
       if (ts.isStringLiteralLike(e)) return [one(text(e.text))];
       if (ts.isNumericLiteral(e)) return [one(text(e.text, { number: true }))];
       if (e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword) return [one(text(e.getText(), { is: e.kind === ts.SyntaxKind.TrueKeyword }))];
-      if (ts.isTemplateExpression(e)) return e.templateSpans.reduce((now, s) => this.limit(concat(concat(now, this.of(s.expression)), [one(text(s.literal.text))])), [one(text(e.head.text))]);
+      if (ts.isTemplateExpression(e)) return e.templateSpans.reduce((now, s, i) => this.limit(concat(i || e.head.text ? concat(now, this.of(s.expression)) : asBase(this.of(s.expression)), [one(text(s.literal.text))])), [one(text(e.head.text))]);
       if (ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e) || isFunctionValue(e) || ts.isRegularExpressionLiteral(e)) return [one(unknown("any", true))];
     }
     if (e.kind === ts.SyntaxKind.NullKeyword) return [one({ nil: path.length ? "gone" : "null" })];
@@ -365,7 +459,7 @@ export class Texts {
     switch (e.operatorToken.kind) {
       case ts.SyntaxKind.PlusToken:
         // Only with a text on one side it puts texts together.
-        return !path.length && this.checker.getTypeAtLocation(e).flags & ts.TypeFlags.StringLike ? concat(this.of(e.left), this.of(e.right)) : this.opaque(e, path);
+        return !path.length && this.checker.getTypeAtLocation(e).flags & ts.TypeFlags.StringLike ? concat(ts.isBinaryExpression(bare(e.left)) ? this.of(e.left) : asBase(this.of(e.left)), this.of(e.right)) : this.opaque(e, path);
       case ts.SyntaxKind.BarBarToken: case ts.SyntaxKind.QuestionQuestionToken: {
         const ask = e.operatorToken.kind === ts.SyntaxKind.BarBarToken ? "true" as const : "nullish" as const;
         return this.of(e.left).flatMap((o) => {
@@ -436,7 +530,7 @@ export class Texts {
     const root = bare(e.expression);
     if (root.kind === ts.SyntaxKind.ThisKeyword || this.checker.getTypeAtLocation(root).flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike)) return this.opaque(e, path);
     const all = this.of(root, [name, ...path]);
-    return all.length === 1 && all[0]!.all[0]!.bits?.length === 1 && keyOfBit(all[0]!.all[0]!.bits[0]!) === "any" ? this.opaque(e, path) : all;
+    return all.length === 1 && all[0]!.all[0]!.is === undefined && all[0]!.all[0]!.bits?.length === 1 && keyOfBit(all[0]!.all[0]!.bits[0]!) === "any" ? this.opaque(e, path) : all;
   }
 
   /** A field of a class: what it starts with if nobody changes it, or what the constructor puts into it once. */
@@ -509,7 +603,7 @@ export class Texts {
   /** `new URL("/users", base)`, as the runtime puts the two together. */
   private made(e: ts.NewExpression): Option[] {
     const [a, b] = e.arguments ?? [];
-    if (!this.isGlobal(e.expression, "URL") || !a) return this.opaque(e);
+    if (!this.isGlobal(e.expression, "URL") || !a) return [one(unknown("any", true))];
     return pairs(this.of(a), b ? this.of(b) : [one(missing)], ([x], [y]) => {
       const [first, base] = [known(x!), y!.nil ? undefined : known(y!)];
       const start = x!.bits?.[0];
@@ -530,8 +624,9 @@ export class Texts {
     const f = bare(e.expression);
     const [a, b] = e.arguments;
     if (!path.length && !e.arguments.some(ts.isSpreadElement)) {
-      if (a && (this.isGlobal(f, "String") || this.isGlobal(f, "encodeURI"))) return this.of(a);
-      if (a && this.isGlobal(f, "encodeURIComponent")) return this.of(a).map((o) => { const t = known(o.all[0]!); return one(t === undefined ? unknown("part") : text(encodeURIComponent(t)), o.when); });
+      const isGiven = (all: Option[]): Option[] => all.map((o) => (o.all[0]!.bits ? { ...o, all: [{ ...o.all[0]!, given: true as const }] } : o));
+      if (a && (this.isGlobal(f, "String") || this.isGlobal(f, "encodeURI"))) return isGiven(this.of(a));
+      if (a && this.isGlobal(f, "encodeURIComponent")) return this.of(a).map((o) => { const t = known(o.all[0]!); return one(t === undefined ? { ...unknown("part"), given: true } : text(encodeURIComponent(t)), o.when); });
       if (ts.isPropertyAccessExpression(f)) {
         const name = f.name.text;
         const { flags } = this.checker.getTypeAtLocation(f.expression);
@@ -542,6 +637,11 @@ export class Texts {
           if (name === "concat") return e.arguments.reduce((now, x) => this.limit(concat(now, this.of(x))), this.of(f.expression));
           if (/^replace(All)?$/.test(name) && a && b) return this.replaced(this.of(f.expression), a, b, name === "replaceAll");
         }
+        // A list that is not known can have several parts.
+        const by = name === "join" ? (a ? this.plain(a) : text(",")) : undefined;
+        const put = by && this.written(f.expression, (l) => l.elements.reduce<Option[]>((now, x, i) => this.limit(i ? concat(concat(now, [one(by)]), this.of(x)) : this.of(x)), [one(text(""))]));
+        if (put) return put;
+        if (by && (known(by) ?? "/").includes("/") && !ts.isArrayLiteralExpression(bare(f.expression))) return [one({ bits: [{ unknown: "any" }, { unknown: "any" }] })];
         const list = bare(f.expression);
         if (name === "join" && a && ts.isArrayLiteralExpression(list) && !list.elements.some((x) => ts.isSpreadElement(x) || ts.isOmittedExpression(x))) {
           return list.elements.reduce<Option[]>((now, x, i) => this.limit(i ? concat(concat(now, this.of(a)), this.of(x)) : this.of(x)), [one(text(""))]);
@@ -551,8 +651,13 @@ export class Texts {
     const code = this.oneFunction(f);
     // Without `await` it is a promise.
     if (!code || (!awaited && ts.canHaveModifiers(code) && ts.getModifiers(code)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword))) return this.opaque(e, path);
-    const all = this.through(this.returned(code, path), code, e);
-    return all.length ? all : lost();
+    if (this.calls.has(code)) return lost();
+    // With what this call gives most conditions have one answer.
+    this.calls.set(code, e);
+    try {
+      const all = this.through(this.returned(code, path), code, e);
+      return all.length ? all : lost();
+    } finally { this.calls.delete(code); }
   }
 
   /** The function that a call runs, if the code leaves no doubt: a declared function, a constant that holds one, a member of a constant object or a module, or a method of `this`. */
@@ -770,10 +875,12 @@ export class Texts {
       }), more);
     };
     if (ts.isJsxOpeningLikeElement(call)) return i || !s.path.length ? lost() : or(this.inObject(call.attributes.properties, s.path));
+    if (this.isEach(f, call) && !(i === 0 && this.listOf(f, call as ts.CallExpression))) return this.ofSlot(s);
     const list = ts.isCallExpression(call) && i === 0 ? this.listOf(f, call) : undefined;
     if (list) return or(this.each(list, call, s.path));
     const key = this.keyFor(call);
-    if (key) return i ? lost() : or(this.key(key, s.path));
+    // Version 1 gives each of a list, and version 2 the list.
+    if (key) return !i ? or(this.key(key, s.path)) : this.isListKey(key) ? lost() : or([one({ nil: s.path.length ? "gone" : "undefined" })]);
     const args = call.arguments ?? [];
     if (args.slice(0, i + 1).some(ts.isSpreadElement)) return lost();
     const a = args[i];
@@ -785,11 +892,23 @@ export class Texts {
     return or(a ? this.of(a, s.path) : [one({ nil: s.path.length ? "gone" : "undefined" })]);
   }
 
+  private isListKey(e: ts.Expression): boolean {
+    const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(e));
+    return (t.isUnion() ? t.types : [t]).some((x) => this.p.isUnknown(x) || this.checker.isArrayLikeType(x) || x.getCallSignatures().some((c) => this.checker.isArrayLikeType(this.checker.getNonNullableType(c.getReturnType()))));
+  }
+
   /** What a function gets for the key of `useSWR(key, f)`. The first of a list is the address. Without a key nothing is called. */
   key(e: ts.Expression, path: readonly string[] = []): Option[] {
-    const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(e));
+    const f = this.p.isCallable(e) ? this.oneFunction(e) : undefined;
+    if (!f && this.p.isCallable(e)) return lost();
+    const sig = f && this.checker.getSignatureFromDeclaration(f);
+    const t = this.checker.getNonNullableType(sig ? this.checker.getReturnTypeOfSignature(sig) : this.checker.getTypeAtLocation(e));
     const isList = (t.isUnion() ? t.types : [t]).some((x) => this.checker.isArrayLikeType(x));
-    return this.of(e, isList && !path.length ? ["0"] : path).filter((o) => decided(o.all[0]!, "true") !== false);
+    const way = isList && !path.length ? ["0"] : path;
+    const at = (x: readonly string[]): Option[] => (f ? this.settle(this.returned(f, x), e) : this.of(e, x));
+    const isThere = (o: Option): boolean => decided(o.all[0]!, "true") !== false;
+    // Without a key there is no call, also where a member of it is asked for.
+    return way.length ? pairs(at([]).filter(isThere), at(way), second).filter((o) => path.length > 0 || isThere(o)) : at([]).filter(isThere);
   }
 
   /** `[a, b].map((x) => …)`: the list that is written there, if `f` gets each of it. */
@@ -797,6 +916,13 @@ export class Texts {
     const by = bare(call.expression);
     if (!call.arguments[0] || bare(call.arguments[0]) !== f || !ts.isPropertyAccessExpression(by) || !/^(map|forEach|filter|flatMap)$/.test(by.name.text)) return undefined;
     return this.list(by.expression);
+  }
+
+  /** `all.map((x) => …)`, also of a list that is not known. */
+  isEach(f: ts.Node, call: ts.Node): boolean {
+    if (!ts.isCallExpression(call) || !call.arguments[0] || bare(call.arguments[0]) !== f) return false;
+    const by = bare(call.expression);
+    return ts.isPropertyAccessExpression(by) && /^(map|forEach|filter|flatMap)$/.test(by.name.text) && this.checker.isArrayLikeType(this.checker.getNonNullableType(this.checker.getTypeAtLocation(by.expression)));
   }
 
   private list(value: ts.Expression): ts.ArrayLiteralExpression | undefined {
@@ -824,9 +950,19 @@ export class Texts {
       if (!d.initializer && ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Ambient) return this.opaque(use, path);
       return this.changed(s, d, d.name.text, use, path, () => (d.initializer ? this.of(d.initializer, path) : [one(missing)]));
     }
-    if (ts.isParameter(d) && ts.isIdentifier(d.name)) return this.changed(s, d, d.name.text, use, path, () => (d.dotDotDotToken ? undefined : [one({ bits: [{ param: d, path }] })]));
+    if (ts.isParameter(d) && ts.isIdentifier(d.name)) return this.changed(s, d, d.name.text, use, path, () => (d.dotDotDotToken ? undefined : this.parameter({ param: d, path })));
     if (ts.isBindingElement(d) && ts.isIdentifier(d.name)) return this.changed(s, d, d.name.text, use, path, () => this.bound(d, path));
     return this.opaque(use, path);
+  }
+
+  /** A parameter: what the call that is looked at gives, or a piece that waits for a caller. */
+  private parameter(s: Slot): Option[] {
+    const f = s.param.parent as ts.SignatureDeclaration;
+    const call = this.calls.get(f);
+    if (!call) return [one({ bits: [s] })];
+    // What the call gives stands in the code around it.
+    this.calls.delete(f);
+    try { return this.argument(f, call, s); } finally { this.calls.set(f, call); }
   }
 
   /** `{ a: { b = "x" } }` of a parameter or of an expression, and `...rest`, which has what no other name took. */
@@ -850,7 +986,7 @@ export class Texts {
       n = pattern.parent;
     }
     if (path.length && d.initializer) return undefined;
-    if (ts.isParameter(n)) return n.dotDotDotToken ? undefined : [one({ bits: [{ param: n, path: [...way, ...path], ...(d.initializer && { or: [d.initializer] }) }] })];
+    if (ts.isParameter(n)) return n.dotDotDotToken ? undefined : this.parameter({ param: n, path: [...way, ...path], ...(d.initializer && { or: [d.initializer] }) });
     if (!ts.isVariableDeclaration(n) || !n.initializer) return undefined;
     return this.of(n.initializer, [...way, ...path]).flatMap((o) => {
       const v = o.all[0]!;
@@ -1061,8 +1197,7 @@ export class Texts {
       if (ts.isSourceFile(up) || (ts.isBlock(up) && within(place, up))) return all;
       if (ts.isIfStatement(up) && n !== up.expression) all.unshift({ cond: up.expression, holds: n === up.thenStatement });
       else if (!ts.isBlock(up) || !(ts.isBlock(up.parent) || ts.isIfStatement(up.parent) || ts.isSourceFile(up.parent))) return undefined;
-      // Another statement before it can leave the block.
-      if (ts.isBlock(up) && up.statements.some((s) => s.pos < n.pos && canLeave(s))) return undefined;
+      // Code before it that leaves the block does not come to the place either, since no `try` and no label stands between the two.
     }
   }
 
@@ -1152,6 +1287,8 @@ const isUndefined = (v: Value): boolean => v.nil === "undefined" || v.nil === "g
 export function decided(v: Value, ask: Ask): boolean | undefined {
   const t = known(v);
   if (ask === "true") return v.nil ? false : v.is ?? (t !== undefined ? t !== "" && !(v.number && Number(t) === 0) : v.bits!.some((b) => typeof b === "string" && b !== "") ? true : undefined);
+  if (ask === "filled") return v.nil ? false : t !== undefined ? t !== "" : v.given || v.bits!.some((b) => (typeof b === "string" ? b !== "" : !isSlot(b) && b.unknown === "part")) ? true : undefined;
+  if (typeof ask === "string" && v.given) return false;
   if (typeof ask === "string") return v.nil ? ask === "nullish" || ask === v.nil || (ask === "undefined" && v.nil === "gone") : v.is !== undefined || t !== undefined || v.bits!.some((b) => typeof b === "string" && b !== "") ? false : undefined;
   if (v.nil) return false;
   return t !== undefined && v.is === undefined && (v.number ?? false) === ask.number ? t === ask.text : undefined;
@@ -1176,16 +1313,20 @@ function topOf(e: ts.Node): ts.Node {
 const leaves = (s: ts.Statement): boolean => ts.isReturnStatement(s) || ts.isThrowStatement(s) || (ts.isBlock(s) && s.statements.length > 0 && leaves(s.statements.at(-1)!)) ||
   (ts.isIfStatement(s) && !!s.elseStatement && leaves(s.thenStatement) && leaves(s.elseStatement));
 
+/** Whether a type is a text, and never `undefined` or `null`. */
+const isText = (t: ts.Type | undefined): boolean => !!t && (t.isUnion() ? t.types : [t]).every((x) => (x.flags & ts.TypeFlags.StringLike) !== 0);
+
+/** The start of an address. If one of its texts ends with `/`, as in `base || "/"`, the code puts the next part right behind it, so one that is not known ends with `/` too. */
+function asBase(all: Option[]): Option[] {
+  const ends = all.some((o) => { const b = o.all[0]!.bits?.at(-1); return typeof b === "string" && b.endsWith("/"); });
+  return ends ? all.map((o) => { const v = o.all[0]!; const b = v.bits?.at(-1); return typeof b === "object" && !isSlot(b) && b.unknown === "any" ? { ...o, all: [{ bits: [...v.bits!, slash] }] } : o; }) : all;
+}
+
 /** An object that nobody else has yet. */
 const isFresh = (value: ts.Expression): boolean => {
   const e = bare(value);
   return ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e) || ts.isLiteralExpression(e) || e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === "undefined");
 };
-
-/** Whether a statement can end the block that it stands in. */
-function canLeave(n: ts.Node): boolean {
-  return ts.isReturnStatement(n) || ts.isThrowStatement(n) || ts.isBreakOrContinueStatement(n) || (!ts.isFunctionLike(n) && !ts.isClassLike(n) && !!ts.forEachChild(n, canLeave));
-}
 
 /** The loop around a node that does not have the declaration in it. */
 function loopOf(n: ts.Node, d: ts.Node): ts.Node | undefined {
