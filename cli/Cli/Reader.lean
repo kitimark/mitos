@@ -145,7 +145,7 @@ def readers : List Reader := [
       ("written.ts", include_str ".." / "readers" / "ts" / "written.ts"),
       ("values.ts", include_str ".." / "readers" / "ts" / "values.ts"), ("implementations.ts", include_str ".." / "readers" / "ts" / "implementations.ts"),
       ("accessors.ts", include_str ".." / "readers" / "ts" / "accessors.ts"), ("alone.ts", include_str ".." / "readers" / "ts" / "alone.ts"), ("implicit.ts", include_str ".." / "readers" / "ts" / "implicit.ts"), ("flow.ts", include_str ".." / "readers" / "ts" / "flow.ts"), ("library.ts", include_str ".." / "readers" / "ts" / "library.ts"), ("rpc.ts", include_str ".." / "readers" / "ts" / "rpc.ts"),
-      ("texts.ts", include_str ".." / "readers" / "ts" / "texts.ts"), ("route.ts", include_str ".." / "readers" / "ts" / "route.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
+      ("http.ts", include_str ".." / "readers" / "ts" / "http.ts"), ("clients.ts", include_str ".." / "readers" / "ts" / "clients.ts"), ("texts.ts", include_str ".." / "readers" / "ts" / "texts.ts"), ("route.ts", include_str ".." / "readers" / "ts" / "route.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
       ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"), ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
     build := ("npm", ["run", "--silent", "build"]) }]
 

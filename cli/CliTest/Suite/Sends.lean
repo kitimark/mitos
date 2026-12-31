@@ -1,12 +1,20 @@
 module
 
-public import CliTest.Kit
+public import CliTest.Suite.Grpc
 
 public section
 
-/-! Which HTTP operation a function of TypeScript sends. -/
+/-! Which HTTP operation a function of TypeScript sends. The forms of code are cases of `eval/coverage/cases/ts/http-*`. -/
 
 namespace CliTest.Suite
+open Lean (Json)
+
+private def webFiles : List (String × String) := [("package.json", "{\"type\": \"module\"}\n"), ("mitos.toml", "use = [\"grpc\"]\n"),
+  ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
+  ("api.ts", "export function get(url: string, init?: RequestInit) { return fetch(\"/api\" + url, init); }
+export const user = (id: string) => get(`/users/${id}`);
+export const drop = () => get(\"/users\", { method: \"DELETE\" });
+export const own = (name: string) => fetch(name);\n")]
 
 def sends : Suite where
   name := "Sends"
@@ -15,5 +23,47 @@ def sends : Suite where
       for seed in ["1", "2", "3"] do
         let r ← exec c.cli "node" #["CliTest/testdata/route.ts", seed, "20000"]
         r.code? 0; r.says ["wrong 0"]; r.silent "named 0,"
+    let p ← c.project "web" webFiles
+    p.case "the caller that makes the address known sends it" do
+      let j ← p.answer 0 ["ask", "api.user"]
+      reaches j "operation:GET /api/users/{}"; noReach j "DELETE"
+    p.case "a question about the function between them has what each caller sends" do
+      let j ← p.answer 0 ["ask", "api.get"]
+      reaches j "operation:GET /api/users/{}"; reaches j "operation:DELETE /api/users"
+    p.case "a default export is called through its file" do
+      p.write "gone.ts" "export default function del(url: string) { return fetch(url, { method: \"DELETE\" }); }\n"
+      p.write "late.ts" "export const late = () => import(\"./gone.js\").then((m) => m.default(\"/late\"));\n"
+      reaches (← p.answer 0 ["ask", "late.late"]) "operation:DELETE /late"
+    p.case "an address that is not known is a place, and only for the methods that it can have" do
+      openFor (← p.answer 3 ["ask", "GET /api/users/{}", "--back"]) "api.ts:4 sends an HTTP request whose operation is not known"
+      reaches (← p.answer 0 ["ask", "DELETE /api/users", "--back"]) "code:api.drop"
+    p.case "a hole of HTTP opens no answer about gRPC" do
+      p.append "mitos.toml" "[[link]]\nrel = \"sends\"\nfrom = \"api.drop\"\nto = \"k.Keys/Get\"\n"
+      expectEq "only the one that sends it" ((← texts (← p.answer 0 ["ask", "k.Keys/Get", "--back"]) "open_because")) []
+      openFor (← p.answer 3 ["ask", "api.own"]) "whose operation is not known"
+    p.case "a method of a client whose name is computed" do
+      p.write "node_modules/axios/index.d.ts" "export interface Axios { getUri(): string; get(url: string): Promise<any>; post(url: string): Promise<any> }\ndeclare const axios: Axios;\nexport default axios;\n"
+      p.write "node_modules/axios/package.json" "{\"name\": \"axios\", \"type\": \"module\", \"types\": \"index.d.ts\"}\n"
+      p.write "verb.ts" "import axios from \"axios\";\nexport const verb = (m: \"get\" | \"post\") => axios[m](\"/x\");\n"
+      openFor (← p.answer 3 ["ask", "verb.verb"]) "axios[m] is a client that is not followed"
+    -- A project without gRPC. What runs has no name in the code, or is in a file that is not here.
+    let q ← c.project "none" [("package.json", "{\"type\": \"module\"}\n"), ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
+      ("api.ts", "export function load() { return fetch(\"/a\"); }\n"), ("page.ts", "export function Page() { return 1; }\n")]
+    let both (what why : String) (files : List (String × String)) : CheckM Unit := q.case what do
+      for (f, text) in files do q.write f text
+      openFor (← q.answer 3 ["ask", "GET /a", "--back"]) why
+      openFor (← q.answer 3 ["ask", "page.Page"]) why
+      for (f, _) in files do q.remove f
+    q.case "nothing is missing" do
+      discard <| q.answer 0 ["ask", "GET /a", "--back"]; discard <| q.answer 0 ["ask", "page.Page"]
+    both "a key of an any" "page.ts:1 takes a member whose name is computed: key" [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("table.ts", "import { load } from \"./api.js\";\nexport const table = { load };\n")]
+    both "a key of an any that can be a module" "page.ts:1 takes a member whose name is computed: key"
+      [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("start.ts", "import * as api from \"./api.js\";\nimport { Page } from \"./page.js\";\nPage(api, \"load\");\n")]
+    let gone := "page.ts:1 imports ./gen.js, which is not found"
+    both "a file that is not here" gone [("page.ts", "import { run } from \"./gen.js\";\nexport function Page() { return run(); }\n")]
+    both "all of such a file" gone [("page.ts", "import * as gen from \"./gen.js\";\nexport function Page() { return gen.run(); }\n")]
+    both "its default" gone [("page.ts", "import run from \"./gen.js\";\nexport function Page() { return run(); }\n")]
+    both "one that is loaded later" gone [("page.ts", "export async function Page() { return (await import(\"./gen.js\")).run(); }\n")]
+    both "one behind another file" "page.ts:2 uses run, which is not found" [("via.ts", "export * from \"./gen.js\";\n"), ("page.ts", "import { run } from \"./via.js\";\nexport function Page() { return run(); }\n")]
 
 end CliTest.Suite

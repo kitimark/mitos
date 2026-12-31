@@ -1,0 +1,17 @@
+== a.ts
+import agent from "superagent"
+const requests = { agent }
+function start() { return requests.agent.del("/users") }
+start()
+== node_modules/superagent/package.json
+{"name": "superagent", "version": "1.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/superagent/index.js
+export default { del(url) { if (url === "/users") console.log("HIT") }, get() {} }
+== node_modules/superagent/index.d.ts
+interface Agent { del(url: string): Promise<any>; get(url: string): Promise<any> }
+declare const agent: Agent
+export default agent
+== case
+form: superagent behind a member of an object
+true: yes
+target: DELETE /users

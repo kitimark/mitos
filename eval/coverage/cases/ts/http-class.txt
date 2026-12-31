@@ -1,0 +1,27 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+hit("GET /api/users")
+interface Api { get(path: string): Promise<Response> }
+class Client implements Api {
+  private readonly base: string
+  constructor(base: string) { this.base = base }
+  get(path: string) { return fetch(this.base + path) }
+}
+const api: Api = new Client("/api")
+function start() { return api.get("/users") }
+start()
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: an HTTP client that is a class behind an interface
+true: yes
+target: GET /{prefix}/users

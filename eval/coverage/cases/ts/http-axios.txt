@@ -1,0 +1,20 @@
+== a.ts
+import axios from "axios"
+const api = axios.create({ baseURL: "/api" })
+function start() { return api.post("/users", {}) }
+start()
+== node_modules/axios/package.json
+{"name": "axios", "version": "1.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/axios/index.js
+const make = (base) => Object.assign((c) => {}, { getUri() {}, create: (c) => make(c.baseURL), post: (url) => { if (base + url === "/api/users") console.log("HIT") } })
+export default make("")
+== node_modules/axios/index.d.ts
+export interface Config { baseURL?: string; url?: string; method?: string }
+export class Axios { getUri(c?: Config): string; post(url: string, data?: any, c?: Config): Promise<any> }
+export interface Instance extends Axios { (c: Config): Promise<any> }
+declare const axios: Instance & { create(c?: Config): Instance }
+export default axios
+== case
+form: axios with a base address
+true: yes
+target: POST /api/users
