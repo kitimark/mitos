@@ -83,11 +83,14 @@ makes an answer wrong.
   such properties of a constant object, as in `web/src/server.orders.get`. A constructor and fields with plain values belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
 - **The code at the top of a file** has the name of the file, `web/src/main`. Who imports the file runs it, and that is a link.
+- **A name that is a symbol:** `[key]` of `class S { [key]() {} }`.
 - **JavaScript before modules and classes:** `exports.get = …` and `module.exports = { get() {} }` are `lib/orders.get`, `X.prototype.get = …` is
   `lib/orders.X.get`, `app.use = …` is `lib/orders.app.use`, and `module.exports = …` of anything else is `lib/orders.default`.
 - **From a package:** the package and the symbol, `@connectrpc/connect.createClient`. What each program has is `js.fetch`. The methods of
   its values, such as `map` of an array, are left out.
 - **From a package of the repository itself** that has to be built: the source, `src/v2.ts` for `./dist/v2.d.ts`. So it needs no build.
+- **A type without a name** gives its members their place: `web/src/orders.view.show@7:12` for `show` in `view(x: { show(): void })`. A function type that
+  somebody calls, and that belongs to no named place, is `web/src/orders.all.type@3:24`.
 - A type and a field with a plain value have no name here, because nobody says who uses them.
 
 A line of a name can also say `"registered": true`, if code can use the name without writing it, and where its text is:
@@ -115,8 +118,11 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   and because what a declaration rests on is not all that runs for it.
 - **A call through a value** is the easy one to lose: `b.sync()` where `sync` is a field, or `f()` where `f` is a parameter. A reader that says
   `read` for `uses` has to lead to each function that can be there, or give a hole ([#1769](https://github.com/kitimark/mitos/issues/1769)).
-  The one for TypeScript follows the place: `can-be` leads from the field, the property or the function with the parameter to what is put
-  there. What was in a list, or comes from a function that is itself handed on, is a hole that leads to each function that is used as a value.
+  The one for TypeScript follows the place: `can-be` leads from the field, the property or the parameter to what is put there.
+- **Where a value lands**, the reader for TypeScript compares its type with the type that is asked for, member by member, as the type checker does. In `view(new Page())`
+  with `view(x: { show(): void })`, `show` of the type leads to `Page.show`. A list, a `Map`, a promise and a cast are places like any other. A function type that stands in no
+  named place, as in `Map<string, () => void>`, leads to each function that is put there. An `any` that lands where members of the repository are asked for is a hole
+  from these members, to what has their name. All this holds as long as no value has another type than the checker says.
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.
@@ -125,10 +131,19 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   The code of a method that replaces one is not the same: `Own.get` leads to `Base.get` only by `super.get()`. But to the type checker of
   TypeScript a `Base` can stand where an `Own` is asked for, if both have the same members. So who calls `own.get()` gets a link to both, unless
   the value is known, as in `new Own().get()` and `this.get()`.
+  Two classes that only have members with the same names are linked too, by their form. In TypeScript each can stand where the other is asked for, and one object can have
+  both types, so nobody sees each place where a value of the one lands. Such a link only fits, and an answer does not call it written.
 - **What the language calls** has no name in the code. The reader for TypeScript leads from `for … of`, `...list`, `[a] = list` and `yield*` to
-  `[Symbol.iterator]` and `next`, and from a template, `+`, `<` and the like to `toString`, `valueOf` and `[Symbol.toPrimitive]`. So it does for `then`,
-  `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, and for what a library gets. Only such members of the repository count. Where nothing is
-  known of the value, it is a hole to them.
+  `[Symbol.iterator]` and `next`, and from a template, `+`, `x++`, `<` and the like to `toString`, `valueOf`, `[Symbol.toPrimitive]` and `[Symbol.toStringTag]`. So it does
+  for `then` where a value is waited for, also after `return` in an `async` function, for `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, for the symbols that a
+  text or a list asks for, such as `[Symbol.replace]`, and for `React.createElement` or `jsx` behind `<View />` if the repository has it. Only such members of the
+  repository count. Where nothing is known of the value, it is a hole to them.
+- **A type that ends up in the JavaScript:** with `emitDecoratorMetadata`, and for Angular, a decorated class uses the classes that the types of its constructor name.
+- **A getter behind a plain member:** with `interface I { size: number }` and `class S implements I { get size() {} }`, who reads `x.size` of an `I` leads to `I.size`, and
+  that to `S.size`. So do `{ ...x }`, `const { size } = x`, `JSON.stringify(x)`, `Object.values(x)`, a proxy and `Object.defineProperty(x, "size", { get })`. Such a member has a
+  name only if a getter, a setter or a proxy can stand there.
+- **A member that a library declares** has a name if a class or an object of the repository stands there: `js.Map.get@library` leads to `Cache.get` once a `class Cache extends Map`
+  lands where a `Map` is asked for. A library that gets a value runs those of its members that the types of the library ask for.
 - **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
   member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`.
 - **A whole module as a value** (TypeScript: `import * as users`) is no use of each thing in it. `(users as any).get` names `get`. If an interface or the
@@ -137,6 +152,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
   `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
   object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
+- **A constant object** `takes` the functions in it (TypeScript). So an answer about the object has them, and who writes `routes.get` leads to `get` alone. If a library gets
+  the object under a type that does not say what it asks for, that is a use of each function in it.
 - **`takes`** is followed only from what a question is about, and not from code that the walk comes to. With `func run(f func()) { f() }`,
   `func A() { run(x) }` and `func B() { run(y) }`, `can-be` leads from the parameter `run(f)` to `x` and `y`. If `uses` led from `run` to
   `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands
@@ -178,7 +195,8 @@ it. Today these are:
 - **Go:** when a library calls what it was given, such as a handler. A library that hands a value on to another one, which looks for an
   interface of its own. What the library of protobuf does with a message. A value of type `any`
   that comes out of a library, or through a call of a function that is a value. Tests, and code for another system.
-- **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
+- **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
+  A getter that a descriptor in a variable makes. A library that keeps an object and calls it later, but for `emit` and `dispatchEvent`, which are holes. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
@@ -206,8 +224,11 @@ names. If a file changes while a reader runs, its output is not kept. A reader c
 not read, and never with half of an output.
 
 **The one for TypeScript and JavaScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
-installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. It is version 6 because
-TypeScript 7 has no type checker that a program can ask. So the version of the project does not matter. Each `tsconfig.json` is a unit,
+installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. The version of the
+project does not matter. It is version 6 because version 7 is not faster here. Since 7.1 a program can ask its type checker, and that gives the same links. But the checker is a process
+of its own, and each of the million questions about Renovate goes there as a message: with all answers kept and the questions of a file asked at once, the same reader took 162 s
+and 6.6 GB, and 136 s and 5.6 GB with 6.0.3 (one run each, December 2026). Six forms of old JavaScript would also lose the function that a call means. The reader may use three quarters of the memory
+of the machine, unless `NODE_OPTIONS` says a size: Node alone stops at 2 to 4 GB, and all of Renovate needs more than 4. Each `tsconfig.json` is a unit,
 with those that it refers to. TypeScript that none of them has is read too, with common settings. The operation of a call is in the
 comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. So a wrapper around `createClient`,
 a client that is taken apart, and one behind an interface are followed.

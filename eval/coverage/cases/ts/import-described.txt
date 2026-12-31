@@ -1,0 +1,14 @@
+== a.ts
+import { go } from "./lib.js"
+function start() { go() }
+start()
+== lib.js
+function target() { console.log("HIT") }
+export function go() { target() }
+== lib.d.ts
+export function go(): void
+== package.json
+{"type": "module"}
+== case
+form: a file of declarations beside the code in JavaScript
+true: yes

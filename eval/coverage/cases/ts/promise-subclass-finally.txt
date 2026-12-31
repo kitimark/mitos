@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+class K extends Promise<number> { then(a?: any, b?: any): any { target(); return super.then(a, b) } }
+export let x: Promise<number>; export function setup() { x = new K(r => r(1)) }
+export function start() { return x.finally(() => {}) }
+setup()
+await start()
+== case
+form: finally of a promise calls then of a subclass
+true: yes
+issue: #1945

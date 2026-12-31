@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+interface D { shape: number }
+function merge(a: object, b: object): any {
+  const o = { ...a }
+  Object.defineProperties(o, Object.getOwnPropertyDescriptors(b))
+  return o
+}
+function start(d: D) { return d.shape }
+function main() { start(merge({}, { get shape() { return target() } })) }
+main()
+== case
+form: a getter that is copied with its descriptor
+true: yes
+cause: ts-accessor
+note: From zod, whose mergeDefs does this

@@ -1,0 +1,13 @@
+== a.ts
+interface Page { show(): void }
+
+function target() { console.log("HIT"); }
+
+function isPage(x: unknown): x is Page { return typeof x === "object" && x !== null && "show" in x; }
+
+function start(x: unknown) { if (isPage(x)) x.show(); }
+
+start({ show: target });
+== case
+form: a type predicate about an unknown
+true: yes

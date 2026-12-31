@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function* texts() { target(); yield "a" }
+function* numbers() { yield 1 }
+export function start(p: Iterable<number>) { for (const _ of p); }
+start(numbers())
+export const other = texts
+== case
+form: a function goes through a list of numbers, and a generator gives texts
+true: no

@@ -1,0 +1,15 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+type F = () => void;
+
+const all = new Set<F>([target]);
+
+function first(...fs: F[]): F { return fs[0]!; }
+
+function start() { first([...all][0]!)(); }
+
+start();
+== case
+form: a function gives back one of the rest
+true: yes

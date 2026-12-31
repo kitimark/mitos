@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+const o = { f: () => {} }
+export function setup() { const p = o; p["f"] = target }
+const s = { run: () => { o.f() } }; export function start() { s.run() }
+setup()
+start()
+== case
+form: x["f"] = target
+true: yes
+issue: #1944

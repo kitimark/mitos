@@ -1,0 +1,18 @@
+== a.ts
+interface I { size: number; name: string }
+
+class S implements I {
+  name = "";
+  get size() { target(); return 1; }
+}
+
+function target() { console.log("H"); }
+
+function start(x: I) { return x.name; }
+
+export const other = (x: I) => x.size;
+
+start(new S());
+== case
+form: a plain member next to a getter behind an interface
+true: no

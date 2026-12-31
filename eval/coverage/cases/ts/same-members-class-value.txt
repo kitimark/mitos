@@ -1,0 +1,11 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+const K: typeof B = A
+function start() { new K().m() }
+start()
+export {}
+== case
+form: two classes with the same members, and the one as a value of `typeof` the other
+true: yes

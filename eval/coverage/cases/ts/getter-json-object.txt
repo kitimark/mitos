@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+
+export let x: object; export function setup() { x = { get v() { target(); return 1 } } }
+export function start() { return JSON.stringify(x) }
+setup()
+start()
+== case
+form: JSON.stringify of an object of which nothing is known
+true: yes
+issue: #1945

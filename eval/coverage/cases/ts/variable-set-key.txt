@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+type F = () => void;
+
+function start(x: Record<string, F>) {
+  let f: F | undefined;
+  f ??= x["a"]!;
+  const g: F | undefined = f;
+  g?.();
+}
+
+start({ a: target });
+== case
+form: a member under a key, through ??= and a variable
+true: yes

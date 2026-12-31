@@ -1,0 +1,19 @@
+== a.ts
+class A {
+  static target() {} // target
+}
+
+class B {
+  static target() {}
+}
+
+function use(c: typeof B) { c.target(); }
+
+function start() { use(B); B.target(); }
+
+start();
+A.target();
+== case
+form: a static method with the same name of another class
+true: no
+target: A.target

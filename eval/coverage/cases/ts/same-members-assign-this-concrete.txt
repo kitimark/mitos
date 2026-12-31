@@ -1,0 +1,10 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+class H { b!: B; constructor(p: Partial<H>) { Object.assign(this, p); } }
+export function start() { new H({ b: new A() }).b.go(); }
+start();
+== case
+form: a class with the same members goes through Object.assign(this, p), and p is a Partial of the class
+true: yes
+target: A.go

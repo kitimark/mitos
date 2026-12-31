@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function dec(on: boolean) { return (_v: unknown, c: ClassMethodDecoratorContext) => { if (on) c.addInitializer(() => target()) } }
+class A { @dec(true) m() {} }
+function start() { new A() }
+start()
+== case
+form: a call that gives a decorator, and the decorator adds an initializer
+true: yes
+compile: yes

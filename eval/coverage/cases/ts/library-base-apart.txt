@@ -1,0 +1,15 @@
+== a.ts
+class M extends Map<string, number> {
+  override get(k: string) { target(); return super.get(k); }
+}
+
+function target() { console.log("H"); }
+
+function start(x: Map<string, number>) { return x.has("a"); }
+
+export const other = (x: Map<string, number>) => x.get("a");
+
+start(new M());
+== case
+form: a method of a Map, and a subclass that replaces another one
+true: no

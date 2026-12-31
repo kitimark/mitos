@@ -1,0 +1,16 @@
+== a.ts
+class A { run() { target(); } }
+
+class B { run() {} }
+
+const all: B[] = [];
+
+function target() { console.log("HIT"); }
+
+function start() { all[0]!.run(); }
+
+all.push(new A());
+start();
+== case
+form: a class in a list of another one with the same members
+true: yes

@@ -67,11 +67,15 @@ export function memberName(n: ts.Node | undefined): string | undefined {
   if (!ts.isComputedPropertyName(n)) return undefined;
   const e = n.expression;
   if (ts.isStringLiteralLike(e)) return memberName(e);
+  if (ts.isIdentifier(e)) return `[${e.text}]`; // `[key]`, where `key` is a symbol or a constant text
   return ts.isPropertyAccessExpression(e) && e.expression.getText() === "Symbol" ? "@@" + e.name.text : undefined;
 }
 
 export type Assignment = ts.BinaryExpression;
 export const isAssignment = (n: ts.Node): n is Assignment => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+/** Also `x ??= f`, `x ||= f` and `x &&= f`. */
+export const isStore = (n: ts.Node): n is Assignment => isAssignment(n) || (ts.isBinaryExpression(n) &&
+  [ts.SyntaxKind.QuestionQuestionEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken].includes(n.operatorToken.kind));
 
 /** `["app", "use"]` for `app.use`, and nothing if a part has no plain name. */
 function pathOf(e: ts.Expression): string[] | undefined {
@@ -159,6 +163,12 @@ export class Names {
 
   private find(n: ts.Node): readonly string[] {
     if (ts.isSourceFile(n)) return [this.module(n)];
+    // `@log get() {}` runs `log` for the class, and not when somebody calls `get`.
+    if (ts.isDecorator(n) && !ts.isClassLike(n.parent)) {
+      let c: ts.Node = n.parent;
+      while (!ts.isClassLike(c) && !ts.isSourceFile(c)) c = c.parent;
+      return this.of(c);
+    }
     const around = this.of(n.parent);
     const under = (name: string | undefined): readonly string[] => (name === undefined ? around : around.map((p) => `${p}.${name}`));
     if (ts.isModuleDeclaration(n)) return ts.isIdentifier(n.name) && n.name.text !== "global" ? under(n.name.text) : around;
@@ -182,7 +192,10 @@ export class Names {
       const name = memberName(n.name);
       if (name !== undefined && assignedPath(holder)?.length === 0) return [`${this.module(n.getSourceFile())}.${name}`];
     }
-    return this.isMember(n) ? under(memberName(ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) || ts.isParameter(n) ? n.name : undefined)) : around;
+    if (!this.isMember(n)) return around;
+    const name = memberName(ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) || ts.isParameter(n) ? n.name : undefined);
+    // Two types without a name in one function can have the same members.
+    return ts.isTypeLiteralNode(n.parent) && !ts.isTypeAliasDeclaration(n.parent.parent) && name !== undefined ? under(`${name}@${this.place(n)}`) : under(name);
   }
 
   /** The name that `exports.get = …`, `X.prototype.get = …` or `module.exports = …` gives, at the top of a file. */
@@ -245,11 +258,12 @@ export class Names {
     if (ts.isConstructorDeclaration(p)) return ts.isParameterPropertyDeclaration(n, p) && isNamedClass(p.parent) && this.holds(n);
     if (ts.isClassLike(p)) return isNamedClass(p) && (ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyDeclaration(n) && (holdsFunction(n.initializer) || this.holds(n))));
     if (ts.isInterfaceDeclaration(p)) return ts.isTypeElement(n);
-    if (ts.isTypeLiteralNode(p)) return ts.isTypeElement(n) && ts.isTypeAliasDeclaration(p.parent);
+    if (ts.isTypeLiteralNode(p)) return ts.isTypeElement(n) && (ts.isTypeAliasDeclaration(p.parent) || this.holds(n));
     if (!ts.isObjectLiteralExpression(p)) return false;
-    if (!(ts.isMethodDeclaration(n) || ts.isAccessor(n) || ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && ((ts.isPropertyAssignment(n) && holdsFunction(n.initializer)) || this.holds(n))))) return false;
     const v = whole(p).parent;
-    return (ts.isVariableDeclaration(v) || ts.isExportAssignment(v) || isAssignment(v)) && this.hasOwn(v);
+    if (!((ts.isVariableDeclaration(v) || ts.isExportAssignment(v) || isAssignment(v)) && this.hasOwn(v))) return false;
+    // The type is asked for last, since that takes the longest.
+    return ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyAssignment(n) && holdsFunction(n.initializer)) || ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && this.holds(n));
   }
 
   /** The version of the package that a file outside of the repository is from. */

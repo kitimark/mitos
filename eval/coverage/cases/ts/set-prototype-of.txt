@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+const o = { f: () => {} }; const s = { run: () => { o.f() } }
+export function setup() { delete (o as any).f; Object.setPrototypeOf(o, { f: target }) }
+export function start() { s.run() }
+setup()
+start()
+== case
+form: Object.setPrototypeOf
+true: yes
+issue: #1945

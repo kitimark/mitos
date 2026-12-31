@@ -1,0 +1,15 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+class Disk {
+  constructor(private go: () => void) {}
+  flush() { this.go(); }
+}
+
+function start(d: Disk) { d.flush(); }
+
+start(new Disk(target));
+== case
+form: constructor(private f) keeps what it gets
+true: yes
+compile: yes

@@ -1,0 +1,9 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+export function start() { const xs: B[] = Array.of<B>(new A()); xs[0]!.go(); }
+start();
+== case
+form: a class with the same members goes through Array.of
+true: yes
+target: A.go

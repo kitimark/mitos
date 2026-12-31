@@ -1,0 +1,17 @@
+== a.ts
+function target() { console.log("HIT"); }
+
+interface O { f: () => void }
+
+class S {
+  o: O;
+  constructor(o: Partial<O>) { this.o = { f() {}, ...o }; }
+  go() { this.o.f(); }
+}
+
+function start(s: S) { s.go(); }
+
+start(new S({ f: target }));
+== case
+form: a spread fills a member
+true: yes

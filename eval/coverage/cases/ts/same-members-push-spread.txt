@@ -1,0 +1,10 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+const xs: B[] = [];
+export function start() { xs.push(...[new A()]); xs[0]!.go(); }
+start();
+== case
+form: a class with the same members goes through push(...list)
+true: yes
+target: A.go

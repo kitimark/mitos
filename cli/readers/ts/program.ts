@@ -2,7 +2,8 @@
 import path from "node:path";
 import ts from "typescript";
 import type { End, Relation, Unknown } from "./lines.js";
-import { bare, isAssignment, isBody, isFunctionValue, memberName, whole, type Body, type Names } from "./names.js";
+import { hasCode } from "./flow.js";
+import { bare, isAssignment, isBody, isFunctionValue, isStore, memberName, whole, type Body, type Names } from "./names.js";
 import type { Out } from "./out.js";
 
 /** The repository, as far as each program needs it. */
@@ -45,7 +46,10 @@ export class Program {
   readonly toRead: { node: ts.Node; name: string }[] = [];
   /** The one that is read now. */
   reading: ts.Node | undefined;
+  /** The names of what runs code when a plain member is read or set: a getter, a setter, and each member of a proxy. */
+  readonly accessors = new Set<string>();
   private readonly holding = new Map<ts.Type, boolean>();
+  private readonly plain = new Map<ts.Type, boolean>();
   /** Whether a parameter is only called, and nothing if that is looked for now. */
   private readonly calledOnly = new Map<ts.ParameterDeclaration, boolean | undefined>();
   private readonly leaving = new Map<ts.Node, Map<ts.Symbol, boolean>>();
@@ -217,20 +221,26 @@ export class Program {
 
   /** The name of this parameter, if it can hold a function. */
   parameter(p: ts.Node | undefined): string | undefined {
-    // `constructor(private f: () => void)` puts it right into the field.
     if (p && ts.isParameter(p) && ts.isParameterPropertyDeclaration(p, p.parent) && this.names.hasOwn(p)) return this.names.one(p);
-    if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || p.dotDotDotToken || !this.isOfFunction(p)) return undefined;
-    const f = this.names.one(p.parent);
-    const name = `${f}(${p.name.text})`;
+    const name = this.parameterName(p);
+    if (name === undefined || !p || !ts.isParameter(p)) return undefined;
     const file = this.names.inside(p.getSourceFile().fileName);
-    if (file !== undefined && this.out.make(name, file)) this.out.called.push({ unit: this.out.unit, from: f, to: name, at: this.at(p), keeps: !this.isOnlyCalled(p) });
+    // The member of an interface has no code that could keep it.
+    if (file !== undefined && this.out.make(name, file)) this.out.called.push({ unit: this.out.unit, from: this.names.one(p.parent), to: name, at: this.at(p), keeps: !ts.isMethodSignature(p.parent) && !this.isOnlyCalled(p) });
     return name;
+  }
+
+  private parameterName(p: ts.Node | undefined): string | undefined {
+    if (!p || !ts.isParameter(p) || !ts.isIdentifier(p.name) || p.dotDotDotToken || !this.isOfFunction(p)) return undefined;
+    return `${this.names.one(p.parent)}(${p.name.text})`;
   }
 
   /** Whether this parameter can hold a function, and its function has one name of its own. */
   private isOfFunction(p: ts.ParameterDeclaration): boolean {
     const f = p.parent;
-    if (!(isBody(f) || ts.isConstructorDeclaration(f)) || ts.isClassLike(f) || ts.isAccessor(f) || ts.isParameterPropertyDeclaration(p, f) || !this.names.isInside(f) || !this.isNamedFunction(f) || this.names.of(f).length !== 1) return false;
+    if (ts.isMethodSignature(f)) {
+      if (!this.names.isInside(f) || !this.names.hasOwn(f)) return false;
+    } else if (!(isBody(f) || ts.isConstructorDeclaration(f)) || ts.isClassLike(f) || ts.isAccessor(f) || ts.isParameterPropertyDeclaration(p, f) || !this.names.isInside(f) || !this.isNamedFunction(f) || this.names.of(f).length !== 1) return false;
     const t = this.checker.getTypeAtLocation(p);
     return this.isAny(t) || this.callable(t);
   }
@@ -313,6 +323,163 @@ export class Program {
     if (name !== undefined) this.out.whenMade(name, () => { for (const to of values) this.link([name], "can-be", to, node, exact); });
   }
 
+  /** Types whose values went where nobody says what is asked for. */
+  private readonly hidden = new Set<ts.Type>();
+
+  /** A value of this type goes into an `any`, an `object`, or a library that takes what it gets. Who gets an object can call what is in it, by any name.
+   * Only objects that are written in place are looked into: to ask for each member of each type takes more memory than a machine has. */
+  hide(t: ts.Type, depth = 4): void {
+    if (depth === 0 || this.hidden.has(t) || !(t.flags & (ts.TypeFlags.Object | ts.TypeFlags.UnionOrIntersection))) return;
+    this.hidden.add(t);
+    if (t.isUnionOrIntersection()) return t.types.forEach((x) => this.hide(x, depth));
+    for (const x of this.typeArguments(t)) this.hide(x, depth - 1);
+    if (!((t.symbol?.flags ?? 0) & ts.SymbolFlags.ObjectLiteral) || !t.symbol.declarations?.some((d) => this.names.isInside(d))) return;
+    for (const s of this.checker.getPropertiesOfType(t)) {
+      this.hide(this.checker.getTypeOfSymbol(s), depth - 1);
+      for (const d of this.code(s)) if (this.names.isInside(d) && this.names.hasOwn(d)) for (const n of this.names.of(d)) this.out.taken.add(n);
+    }
+  }
+
+  // ### Plain members and members of a library
+  //
+  // `x.size` runs nothing if `size` is a number, but a getter can stand there. And `list.push()` runs code of the library, unless a class of the
+  // repository replaces `push`. Such a member is only printed if something of the repository stands there.
+
+  /** The name of a member that has none in the reader's lists. */
+  memberSlot(d: ts.Declaration): string {
+    // Who asks for `get` means one of the repository.
+    if (!this.names.isInside(d)) return `${this.names.one(d)}@library`;
+    const word = memberName(ts.getNameOfDeclaration(d)) ?? "member";
+    return this.names.hasOwn(d) ? this.names.one(d) : `${this.names.one(d)}.${word}@${this.names.place(d)}`;
+  }
+
+  /** Who reads, sets or calls such a member, with the first place. Most of them are never printed. */
+  private readonly readers = new Map<string, Map<Owner, ts.Node>>();
+
+  /** The code reads, sets or calls this member. */
+  member(from: Owner, s: ts.Symbol | undefined, node: ts.Node): void {
+    for (const d of s?.declarations ?? []) {
+      if (!this.isSilent(d, s)) continue;
+      const name = this.memberSlot(d);
+      let all = this.readers.get(name);
+      if (!all) {
+        const mine = new Map<Owner, ts.Node>();
+        this.readers.set(name, (all = mine));
+        this.out.whenMade(name, () => { for (const [x, n] of mine) this.link(x, "uses", name, n); });
+      }
+      if (all.has(from)) continue;
+      all.set(from, node);
+      if (this.out.isMade(name)) this.link(from, "uses", name, node);
+    }
+  }
+
+  private readonly words = new Map<ts.Type, Map<string, ts.Symbol | undefined>>();
+
+  /** The member of a type by its word: `then`, or `@@iterator` for `[Symbol.iterator]`. */
+  byWord(t: ts.Type, word: string): ts.Symbol | undefined {
+    if (!word.startsWith("@@")) return this.checker.getPropertyOfType(t, word);
+    let all = this.words.get(t);
+    if (!all) {
+      this.words.set(t, (all = new Map()));
+      for (const s of this.checker.getPropertiesOfType(t)) if (s.name.startsWith("__@")) all.set("@@" + s.name.slice(3).replace(/@\d+$/, ""), s);
+    }
+    return all.get(word);
+  }
+
+  /** Whether nothing else says that this member is used. */
+  isSilent(d: ts.Declaration, s: ts.Symbol | undefined): boolean {
+    if (!(ts.isClassElement(d) || ts.isTypeElement(d) || ts.isObjectLiteralElement(d) || ts.isParameter(d))) return false;
+    return this.names.isInside(d) ? s !== undefined && this.isAccessorName(s) && !this.isCode(d, s) : this.names.module(d.getSourceFile()) === "js";
+  }
+
+  /** `values` can stand for this member. */
+  standsAt(d: ts.Declaration, values: Owner, node: ts.Node): void {
+    const name = this.memberSlot(d);
+    this.out.stand(name, this.names.inside(d.getSourceFile().fileName));
+    // Who calls a method hands over its parameters itself.
+    for (const to of values) { this.link([name], "can-be", to, node, true); if (!ts.isMethodDeclaration(node)) this.out.taken.add(to); }
+  }
+
+  /** `size`, or `@@unscopables` for `[Symbol.unscopables]`. */
+  isAccessorName(s: ts.Symbol): boolean {
+    return this.accessors.size > 0 && this.accessors.has(s.name.startsWith("__@") ? "@@" + s.name.slice(3).replace(/@\d+$/, "") : s.name);
+  }
+
+  /** The members of a value that are read all at once, as by `{ ...x }`. Only a getter, a setter or a proxy matters. */
+  allMembers(from: Owner, t: ts.Type, node: ts.Node): void {
+    if (!this.accessors.size || !this.hasAccessor(t)) return;
+    for (const s of this.checker.getPropertiesOfType(this.checker.getNonNullableType(t))) {
+      if (!this.isAccessorName(s)) continue;
+      this.member(from, s, node);
+      for (const d of s.declarations ?? []) if (ts.isAccessor(d) && this.names.isInside(d)) this.use(from, d, node);
+    }
+  }
+
+  /** Whether a getter or the like can stand for a member of this type. */
+  hasAccessor(t: ts.Type): boolean {
+    if (!this.accessors.size) return false;
+    let is = this.plain.get(t);
+    if (is === undefined) this.plain.set(t, (is = this.checker.getPropertiesOfType(t).some((s) => this.isAccessorName(s) && s.declarations?.some((d) => this.names.isInside(d)))));
+    return is;
+  }
+
+  // ### The type of a function
+  //
+  // `Map<string, () => void>` asks for a function in a place that has no name. So the type has one, for who calls what is there.
+
+  /** The name of the places with this type. A type that is written for one named place is that place. */
+  slot(d: ts.SignatureDeclaration): string {
+    let up = d.parent;
+    while (ts.isParenthesizedTypeNode(up) || ts.isUnionTypeNode(up)) up = up.parent; // `(() => void) | undefined`
+    if (ts.isMethodSignature(d) && this.names.hasOwn(d)) return this.names.one(d);
+    if (ts.isFunctionTypeNode(d) && (ts.isPropertySignature(up) || ts.isPropertyDeclaration(up) || ts.isVariableDeclaration(up)) && this.names.hasOwn(up) && this.names.of(up).length === 1) return this.names.one(up);
+    const own = ts.isFunctionTypeNode(d) && ts.isParameter(up) ? this.parameter(up) : undefined;
+    return own ?? `${this.names.one(d)}.type@${this.names.place(d)}`;
+  }
+
+  /** A function of type `value` goes where one of type `place` is asked for. */
+  standsAs(place: ts.SignatureDeclaration, value: ts.SignatureDeclaration, node: ts.Node): void {
+    const name = this.slot(place);
+    this.parametersFrom(place, value, node);
+    if (ts.isMethodSignature(place)) return; // the member leads on by itself
+    const own = this.slot(value);
+    const lead = (): void => {
+      if (hasCode(value)) for (const to of this.declared(value)) { this.link([name], "can-be", to, node, true); this.out.taken.add(to); }
+      if (this.isOwnSlot(own)) this.out.whenPut(own, () => this.link([name], "can-be", this.called(value), node, true));
+      else this.link([name], "can-be", own, node, true);
+    };
+    // Only a place that somebody calls matters.
+    if (this.isOwnSlot(name)) this.out.whenMade(name, lead);
+    else lead();
+  }
+
+  /** Who calls the member of an interface gives its parameters, and the code that stands there gets them. */
+  parametersFrom(place: ts.SignatureDeclaration, value: ts.SignatureDeclaration, node: ts.Node): void {
+    const gets = this.parametersOf(value);
+    for (const [i, p] of this.parametersOf(place).entries()) {
+      const [from, to] = [this.parameterName(gets[i]), this.parameterName(p)];
+      if (from !== undefined && to !== undefined && from !== to) this.out.whenMade(to, () => { this.parameter(gets[i]); this.link([from], "can-be", to, node, true); });
+    }
+  }
+
+  private isOwnSlot(name: string): boolean { return name.includes(".type@"); }
+
+  /** The code calls what is in a place with this type. */
+  called(d: ts.SignatureDeclaration): string {
+    const name = this.slot(d);
+    const file = this.names.inside(d.getSourceFile().fileName);
+    if (file !== undefined && this.isOwnSlot(name)) this.out.make(name, file);
+    return name;
+  }
+
+  /** An `any` goes where this type is asked for. */
+  vagueSlot(d: ts.SignatureDeclaration, why: string): void {
+    const name = this.slot(d);
+    const open = (): void => this.unknown([name], { kind: "value" }, why);
+    if (this.isOwnSlot(name)) this.out.whenMade(name, open);
+    else open();
+  }
+
   /** The functions that an expression can be. If that is not plain, it is a value of its own. */
   functions(value: ts.Expression, depth = 8): Owner {
     const e = bare(value);
@@ -350,7 +517,13 @@ export class Program {
   }
 
   /** What is put into a variable of a function, if each place says it plainly. */
-  private stored(d: ts.VariableDeclaration): ts.Expression[] | undefined {
+  stored(d: ts.VariableDeclaration): ts.Expression[] | undefined {
+    if (!this.kept.has(d)) this.kept.set(d, this.findStored(d));
+    return this.kept.get(d);
+  }
+  private readonly kept = new Map<ts.VariableDeclaration, ts.Expression[] | undefined>();
+
+  private findStored(d: ts.VariableDeclaration): ts.Expression[] | undefined {
     if (!ts.isIdentifier(d.name) || ts.isForOfStatement(d.parent.parent) || ts.isForInStatement(d.parent.parent)) return undefined;
     const all = d.initializer ? [d.initializer] : [];
     if (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) return all;
@@ -362,7 +535,7 @@ export class Program {
       if (ts.isShorthandPropertyAssignment(n) && n.name.text === text) plain = false;
       if (ts.isIdentifier(n) && n.text === text && n !== d.name && this.checker.getSymbolAtLocation(n) === s) {
         const p = whole(n).parent;
-        if (isAssignment(p) && bare(p.left) === n) all.push(p.right);
+        if (isStore(p) && bare(p.left) === n) all.push(p.right);
         else if (ts.isArrayLiteralExpression(p) || ts.isPropertyAssignment(p) || ts.isSpreadElement(p) || ts.isForOfStatement(p) || ts.isForInStatement(p) || (ts.isBinaryExpression(p) && bare(p.left) === n)) plain = false;
       }
       ts.forEachChild(n, visit);
@@ -529,6 +702,17 @@ export class Program {
     return parts.every((p) => !isFunctionType(p) && [...p.getCallSignatures(), ...p.getConstructSignatures()].every(({ declaration: d }) => d !== undefined && !this.names.isInside(d)));
   }
 
+  /** The member of a type that has the name of `s`, also if that is a symbol. */
+  sameMember(t: ts.Type, s: ts.Symbol): ts.Symbol | undefined {
+    return s.name.startsWith("__@") ? this.checker.getPropertiesOfType(t).find((x) => x.escapedName === s.escapedName) : this.checker.getPropertyOfType(t, s.name);
+  }
+
+  /** What a list, a `Set` or the like has in it. */
+  elementOf(t: ts.Type): ts.Type | undefined {
+    const x = this.checker.getNonNullableType(t);
+    return this.checker.getIndexTypeOfType(x, ts.IndexKind.Number) ?? this.typeArguments(x)[0];
+  }
+
   /** `Own` of `Promise<Own>`. Only such a type can be asked for them. */
   typeArguments(t: ts.Type): readonly ts.Type[] {
     return t.flags & ts.TypeFlags.Object && (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? this.checker.getTypeArguments(t as ts.TypeReference) : [];
@@ -543,7 +727,7 @@ export class Program {
   canHoldCode(list: ts.Expression): boolean { return this.holdsCode(this.checker.getTypeAtLocation(list)); }
 
   /** Whether a value of this type can have code in it. Only plain data has none. */
-  private holdsCode(t: ts.Type): boolean {
+  holdsCode(t: ts.Type): boolean {
     const known = this.holding.get(t);
     if (known !== undefined) return known;
     const seen = new Set<ts.Type>();
@@ -596,7 +780,8 @@ export const isFunctionType = (t: ts.Type): boolean =>
 
 /** `super.get`, `new Own().get`, and `this.get` in a class: the value is known, or it is a class below this one. */
 function isExact(name: ts.Node): boolean {
-  const e = ts.isPropertyAccessExpression(name.parent) && name.parent.name === name ? bare(name.parent.expression) : undefined;
+  let e: ts.Expression | undefined = ts.isPropertyAccessExpression(name.parent) && name.parent.name === name ? name.parent.expression : undefined;
+  while (e && (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e))) e = e.expression; // a cast says something else
   if (e?.kind === ts.SyntaxKind.SuperKeyword || (e && ts.isNewExpression(e))) return true;
   if (e?.kind !== ts.SyntaxKind.ThisKeyword) return false;
   let up: ts.Node = e;

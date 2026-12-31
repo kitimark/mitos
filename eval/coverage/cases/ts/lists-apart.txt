@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("H"); }
+
+const one: (() => void)[] = [];
+const two: ((n: number) => void)[] = [];
+
+one.push(() => {});
+two.push(target);
+
+function start() { one[0]!(); }
+
+start();
+export const other = () => two[0]!(1);
+== case
+form: another list, with another type
+true: no

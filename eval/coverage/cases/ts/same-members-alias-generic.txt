@@ -1,0 +1,11 @@
+== a.ts
+class A { m() { target() } }
+class B { m() {} }
+function target() { console.log("HIT") }
+class Box<T> { v: T; constructor(v: T) { this.v = v } set(v: T) { this.v = v } }
+function start() { const b = new Box<B>(new B()); const a: Box<A> = b; a.set(new A()); b.v.m() }
+start()
+export {}
+== case
+form: two classes with the same members, and a generic class for the one that is also one for the other
+true: yes

@@ -1,0 +1,12 @@
+== a.tsx
+/** @jsx h */
+function target() { console.log("HIT") }
+declare global { namespace JSX { interface IntrinsicElements { [k: string]: any } } }
+function h(..._: any[]): any { target() }
+function start() { return <div /> }
+start()
+export {}
+== case
+form: a comment names the factory that <div /> calls
+true: yes
+compile: yes

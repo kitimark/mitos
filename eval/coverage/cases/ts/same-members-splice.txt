@@ -1,0 +1,10 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+const xs: B[] = [new B()];
+export function start() { xs.splice(0, 1, new A()); xs[0]!.go(); }
+start();
+== case
+form: a class with the same members goes through splice
+true: yes
+target: A.go

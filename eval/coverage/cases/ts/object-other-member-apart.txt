@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("H"); return "x" as any }
+const o = { v() {}, w() {} }
+Object.assign(o, { v: target })
+export function start() { o.w() }
+start()
+== case
+form: another member of an object that gets the function
+true: no
+issue: #1946

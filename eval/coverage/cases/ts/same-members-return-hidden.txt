@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { go() { target() } }
+class B { go() {} }
+const f: any = () => new A()
+const b: B = f()
+function start(x: B) { x.go() }
+start(b)
+== case
+form: a class with the same members: a function in an any makes it
+true: yes

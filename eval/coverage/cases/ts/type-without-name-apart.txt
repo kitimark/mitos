@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("H"); }
+
+class A { f() { target(); } }
+class B { f() {} }
+
+function one(x: { f(): void }) { x.f(); }
+function two(x: { f(): void }) { x.f(); }
+
+function start() { one(new B()); }
+
+start();
+export const other = () => two(new A());
+== case
+form: two functions, each with a type without a name
+true: no

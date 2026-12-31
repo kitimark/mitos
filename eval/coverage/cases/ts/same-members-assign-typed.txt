@@ -1,0 +1,10 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+const o: { b?: B } = {};
+export function start() { Object.assign(o, { b: new A() }); o.b!.go(); }
+start();
+== case
+form: a class with the same members goes through Object.assign into an object with a type
+true: yes
+target: A.go

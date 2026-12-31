@@ -1,0 +1,15 @@
+== a.ts
+function target() { console.log("H"); }
+
+type F = () => void;
+
+const one: F[] = [() => {}];
+const two: F[] = [target];
+
+function start() { one[0]!(); }
+
+start();
+export const other = () => two[0]!();
+== case
+form: two lists that share the name of a function type
+true: no

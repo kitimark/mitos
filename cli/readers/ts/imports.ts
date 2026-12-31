@@ -47,7 +47,7 @@ export class Imports {
     return kind === "untyped" || kind === "of package";
   };
 
-  private resolve(sf: ts.SourceFile, spec: string): ts.ResolvedModuleFull | undefined {
+  resolve(sf: ts.SourceFile, spec: string): ts.ResolvedModuleFull | undefined {
     return ts.resolveModuleName(spec, sf.fileName, this.p.options, ts.sys, this.cache).resolvedModule;
   }
 

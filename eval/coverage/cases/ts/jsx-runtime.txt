@@ -1,0 +1,22 @@
+== a.tsx
+/** @jsxRuntime automatic */
+/** @jsxImportSource a */
+import "./types.js"
+function start() { return <div /> }
+start()
+== types.ts
+declare global { namespace JSX { interface IntrinsicElements { [k: string]: any } } }
+export {}
+== rt.js
+function target() { console.log("HIT") }
+export function jsx() { target() }
+== rt.d.ts
+export function jsx(...a: any[]): any
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "allowJs": true}}
+== package.json
+{"name": "a", "type": "module", "exports": {"./jsx-runtime": "./rt.js"}}
+== case
+form: <div /> calls the function jsx of the module that a comment names
+true: yes
+compile: yes

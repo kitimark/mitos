@@ -1,0 +1,10 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+const k = {}; const m = new WeakMap<object, B>();
+export function start() { m.set(k, new A()); m.get(k)!.go(); }
+start();
+== case
+form: a class with the same members goes through WeakMap.set and get
+true: yes
+target: A.go

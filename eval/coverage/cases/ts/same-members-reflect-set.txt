@@ -1,0 +1,10 @@
+== a.ts
+class A { go() { console.log("HIT"); } }
+class B { go() { return; } }
+const o: { b?: B } = {};
+export function start() { Reflect.set(o, "b", new A()); o.b!.go(); }
+start();
+== case
+form: a class with the same members goes through Reflect.set
+true: yes
+target: A.go

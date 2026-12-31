@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+function start(o: { n: number }, k: keyof typeof o) { (o[k] as unknown as () => void)() }
+const q = { n: target as unknown as number }
+export function main() { start(q, "n") }
+main()
+== case
+form: a function in a number, and a cast
+true: yes
+issue: #1944

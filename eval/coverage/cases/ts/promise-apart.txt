@@ -1,0 +1,13 @@
+== a.ts
+function target() { console.log("H"); }
+
+async function one(p: Promise<() => void>) { (await p)(); }
+async function two(p: Promise<() => void>) { (await p)(); }
+
+async function start() { await one(Promise.resolve(() => {})); }
+
+await start();
+export const other = () => two(Promise.resolve(target));
+== case
+form: the promise of another function
+true: no

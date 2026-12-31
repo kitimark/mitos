@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+let it: Iterable<number> = []
+function* hh(f: () => void) { yield 1; f() }
+export function setup() { it = hh(target) }
+export function start() { for (const _ of it); }
+setup()
+start()
+== case
+form: a generator that is kept and gone through later
+true: yes
+issue: #1944

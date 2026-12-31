@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class T { then(r: (v: number) => void) { target(); r(1) } }
+function g() { return new T() }
+function start() { g() }
+start()
+== case
+form: a plain function returns something with then
+true: no

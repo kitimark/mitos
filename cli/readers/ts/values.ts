@@ -19,7 +19,10 @@ export class Values {
     const call = f.parent;
     if (ts.isCallExpression(call) && call.expression !== f) {
       const d = this.p.checker.getResolvedSignature(call)?.declaration;
-      if (d && !this.p.names.isInside(d)) return;
+      const by = bare(call.expression);
+      // What listens to an event is called by who raises it.
+      const listens = ts.isPropertyAccessExpression(by) && /^(on|once|addListener|prependListener|addEventListener)$/.test(by.name.text);
+      if (d && !this.p.names.isInside(d) && !listens) return;
     }
     for (const x of from) this.p.out.loose.add(x);
     const own = this.p.names.value(f);
@@ -57,7 +60,12 @@ export class Values {
       for (const e of targets(node.left)) for (const d of this.p.code(this.p.named(e))) this.put(d, node);
       return;
     }
-    const place = this.p.named(bare(node.left));
+    const left = bare(node.left);
+    if (ts.isElementAccessExpression(left)) {
+      if (this.p.isCallable(node.right)) for (const d of this.slots(left.expression, left.argumentExpression)) this.put(d, node.right);
+      return;
+    }
+    const place = this.p.named(left);
     if (place && this.p.isCallable(node.right)) for (const d of this.p.code(place)) this.put(d, node.right);
   }
 
@@ -95,8 +103,14 @@ export class Values {
     const of = ts.isIdentifier(f.expression) ? f.expression.text : "";
     const name = f.name.text;
     if ((of === "Object" || of === "Reflect") && name === "defineProperty" && first && second && third) {
-      const how = bare(third);
-      for (const m of ts.isObjectLiteralExpression(how) ? how.properties : []) if (memberName(m.name) === "value") this.member(first, second, m);
+      this.descriptor(this.slots(first, second), this.plainSlots(first, second), third);
+    } else if (of === "Object" && name === "defineProperties" && first && second) {
+      const { checker } = this.p;
+      const t = checker.getNonNullableType(checker.getTypeAtLocation(first));
+      for (const s of checker.getPropertiesOfType(checker.getTypeAtLocation(second))) {
+        const own = checker.getPropertyOfType(t, s.name);
+        this.descriptor(this.p.code(own), (own?.declarations ?? []).filter((d) => this.p.names.isInside(d) && this.p.isSilent(d, own)), second, checker.getTypeOfSymbol(s));
+      }
     } else if (of === "Reflect" && name === "set" && first && second && third) {
       if (this.p.isCallable(third)) for (const d of this.slots(first, second)) this.put(d, third);
     } else if (of === "Object" && name === "assign" && first) {
@@ -143,12 +157,30 @@ export class Values {
   private slots(x: ts.Expression, key: ts.Expression): ts.Declaration[] {
     const { checker } = this.p;
     const k = checker.getTypeAtLocation(key);
-    return k.isStringLiteral() ? this.p.code(checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(x)), k.value)) : [];
+    const t = checker.getNonNullableType(checker.getTypeAtLocation(bare(x)));
+    const keys = k.isUnion() ? k.types : [k];
+    if (keys.every((y) => y.isStringLiteral())) return keys.flatMap((y) => this.p.code(checker.getPropertyOfType(t, y.value)));
+    // Any of them.
+    return keys.some((y) => y.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Index | ts.TypeFlags.TypeParameter)) && !this.p.isUnknown(t) ? checker.getPropertiesOfType(t).flatMap((s) => this.p.code(s)) : [];
   }
 
-  private member(x: ts.Expression, key: ts.Expression, m: ts.ObjectLiteralElementLike): void {
-    const s = m.name && this.p.checker.getSymbolAtLocation(m.name);
-    if (s) for (const d of this.slots(x, key)) this.fill(d, m, s);
+  private plainSlots(x: ts.Expression, key: ts.Expression): ts.Declaration[] {
+    const { checker } = this.p;
+    const k = checker.getTypeAtLocation(key);
+    const s = k.isStringLiteral() ? checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(x)), k.value) : undefined;
+    return (s?.declarations ?? []).filter((d) => this.p.names.isInside(d) && this.p.isSilent(d, s));
+  }
+
+  /** `{ value: f }` puts `f` there, and with `{ get: f }` who reads the member runs `f`. */
+  private descriptor(code: readonly ts.Declaration[], plain: readonly ts.Declaration[], node: ts.Expression, type = this.p.checker.getTypeAtLocation(node)): void {
+    for (const word of ["value", "get", "set"]) {
+      const s = this.p.checker.getPropertyOfType(type, word);
+      for (const m of s?.declarations ?? []) {
+        if (!s || !this.p.names.isInside(m)) continue;
+        if (word === "value") for (const d of code) this.fill(d, m, s);
+        else for (const d of plain) this.p.standsAt(d, ts.isPropertyAssignment(m) ? this.p.functions(m.initializer) : this.p.declared(m), m);
+      }
+    }
   }
 
   /** What the member `m` holds is put into `place`. */
@@ -161,7 +193,10 @@ export class Values {
   /** Each member of a proxy can be what its handler gives. */
   private proxy(x: ts.Expression, handler: ts.Expression): void {
     const { checker } = this.p;
-    for (const s of checker.getPropertiesOfType(checker.getTypeAtLocation(x))) for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.canBe(d, [this.p.value(handler)], handler);
+    for (const s of checker.getPropertiesOfType(checker.getTypeAtLocation(x))) {
+      for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.canBe(d, [this.p.value(handler)], handler);
+      for (const d of s.declarations ?? []) if (this.p.isSilent(d, s) && this.p.names.isInside(d)) this.p.standsAt(d, [this.p.value(handler)], handler);
+    }
   }
 
   /** A function that is taken and not called here. Somebody else gives it its parameters. */
@@ -210,26 +245,26 @@ export class Values {
     const t = checker.getTypeAtLocation(e);
     const any = this.p.isAny(t);
     // `(x as () => void)()`, where nobody knows what `x` is.
-    if (this.p.isCalled(value) && !any && !this.p.callable(t) && (t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0) return "whose type says nothing";
+    if (this.p.isCalled(value) && depth === 8 && !any && !this.p.callable(t)) return "whose type says nothing";
     if (any ? this.isLibrary(e) : !this.p.callable(t)) return undefined;
     const next = (x: ts.Expression): string | undefined => this.unfollowed(x, from, depth - 1);
     const unless = (why: string): string | undefined => (this.typeTells(t, from) ? undefined : why);
-    const declared = (n: ts.Node): boolean => (checker.getSymbolAtLocation(n)?.declarations?.length ?? 0) > 0;
+    const declared = (n: ts.Node): boolean => isDeclared(checker.getSymbolAtLocation(n));
 
     if (ts.isConditionalExpression(e)) return next(e.whenTrue) ?? next(e.whenFalse);
     if (ts.isBinaryExpression(e)) return next(e.left) ?? next(e.right);
-    if (ts.isAwaitExpression(e)) return next(e.expression);
+    if (ts.isAwaitExpression(e)) return next(e.expression) ?? unless("which was waited for");
     if (ts.isCallExpression(e)) {
       // A function of the repository names what it returns.
       const d = checker.getResolvedSignature(e)?.declaration;
-      return d && this.p.names.isInside(d) ? next(e.expression) : unless("which a library returned");
+      return (d && this.p.names.isInside(d) ? next(e.expression) : undefined) ?? unless("which a library returned");
     }
     if (ts.isPropertyAccessExpression(e)) {
       if (any) return declared(e.name) ? "whose type is any" : undefined; // the hole for a member of an `any` says it
       return declared(e.name) ? undefined : unless("and nothing declares it");
     }
     if (any && !ts.isIdentifier(e)) return undefined; // so does the one for a call of an `any`
-    if (ts.isElementAccessExpression(e)) return declared(e.argumentExpression) ? undefined : unless("which was stored under a key");
+    if (ts.isElementAccessExpression(e)) return ts.isStringLiteralLike(e.argumentExpression) && declared(e.argumentExpression) ? undefined : unless("which was stored under a key");
     if (!ts.isIdentifier(e)) return unless("whose value is not followed");
     const s = this.p.meaning(e).symbol;
     for (const d of s?.declarations ?? []) {
@@ -253,6 +288,13 @@ export class Values {
       return ts.isObjectBindingPattern(d.parent) && !d.dotDotDotToken ? undefined : unless("which was taken out of a list");
     }
     if (!ts.isVariableDeclaration(d)) return undefined;
+    if (!(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) && !this.p.names.hasOwn(d) && !d.getSourceFile().isDeclarationFile) {
+      // `let f = a; f = b`: each of them, and what a loop or a pattern puts there has the type of the variable.
+      const all = this.p.stored(d);
+      if (!all) return (d.initializer && next(d.initializer)) ?? (this.p.isAny(this.p.checker.getTypeAtLocation(d)) ? "whose type is any" : unless("which is set in a loop or a pattern"));
+      for (const e of all) { const why = next(e); if (why !== undefined) return why; }
+      return undefined;
+    }
     if (d.initializer) return next(d.initializer);
     if (this.p.isAny(this.p.checker.getTypeAtLocation(d)) && !d.getSourceFile().isDeclarationFile) return "whose type is any";
     // What is put into a variable of a function is named in that function, unless a loop gives it.
@@ -268,12 +310,18 @@ export class Values {
     return parts.every((x) => !isFunctionType(x) && [...x.getCallSignatures(), ...x.getConstructSignatures()].every(({ declaration: d }) => {
       if (!d) return false;
       if (!this.p.names.isInside(d)) return true;
-      if (!hasBody(d)) return false;
-      this.p.use(from, d, d);
+      if (ts.isJSDocSignature(d)) return false;
+      // A function without a name is that function, and not all of the code around it.
+      if (isFunctionValue(d) && !this.p.names.isNamed(d)) this.p.link(from, "uses", this.p.value(d), d);
+      else if (hasBody(d)) this.p.use(from, d, d);
+      this.p.link(from, "uses", this.p.called(d), d);
       return true;
     }));
   }
 }
+
+/** Whether something declares this very member. `x.a` can also be there because `[key: string]` allows each name, and that says nothing of `a`. */
+export const isDeclared = (s: ts.Symbol | undefined): s is ts.Symbol => s !== undefined && s.name !== "__index" && (s.declarations?.length ?? 0) > 0;
 
 /** What a pattern on the left of `=` puts something into. */
 function targets(e: ts.Expression): ts.Expression[] {

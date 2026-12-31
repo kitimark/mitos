@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT"); return "x" as any }
+interface O { f: Function }; interface S { run(): void }; let cur: S | undefined
+function put(o: O) { let f: Function; ({ f } = o); cur = { run: () => { f() } } }
+export function setup() { put({ f: target }) }
+export function start() { cur?.run() }
+setup()
+start()
+== case
+form: ({ f } = x) and a call of f
+true: yes
+issue: #1944
