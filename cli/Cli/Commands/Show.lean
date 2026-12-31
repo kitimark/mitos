@@ -57,7 +57,7 @@ private def lineOf (asked : String) : Option (String × Nat) :=
 
 /-- A test has names of its own, and few questions are about them. -/
 private def inTest (file : String) : Bool :=
-  file.endsWith "_test.go"
+  file.endsWith "_test.go" || ([".test.", ".spec."].any fun e => (((file.splitOn "/").getLastD "").splitOn e).length > 1) || (file.splitOn "/").contains "__tests__"
 
 private def placeOf (d : Decl) : String := s!"{d.file}:{d.first}" ++ if d.last == d.first then "" else s!"-{d.last}"
 
@@ -103,7 +103,7 @@ private def called (root asked : String) : IO (List Decl × List String) := do
   let found := own (meant rs all.decls)
   let kinds := unique (found.map (·.name))
   let notes := all.unread.map ("? " ++ ·)
-  -- A name can have several declarations: one for each system in Go.
+  -- A name can have several declarations: one for each system in Go, a type and a value in TypeScript.
   if kinds.length == 1 && found.length ≤ 4 then return (found, notes)
   if !found.isEmpty then throw (.userError ("\n".intercalate (s!"{found.length} declarations are named {asked}. Which one? Give more of its name, or its line." :: list found ++ notes)))
   -- What has no place of its own here, such as a field in a struct without a name, is in what it belongs to.
@@ -119,7 +119,7 @@ private def called (root asked : String) : IO (List Decl × List String) := do
     else [s!"{many files.length "file"} {if files.length == 1 then "has" else "have"} the word {word}, and none declares it: {", ".intercalate (files.take 3)}{if files.length > 3 then ", …" else ""}"]
   throw (.userError ("\n".intercalate (s!"nothing is named {asked}" :: notes ++ broken ++ why)))
 
-/-- More lines than this are cut. In Prometheus and raft one of 200 declarations is longer. -/
+/-- More lines than this are cut. In Prometheus, raft, Renovate and zod one of 200 declarations is longer. -/
 private def limit : Nat := 400
 
 /-- What is shown of one, in lines and in signs, as in an answer of `ask` (`mostRead`). -/
