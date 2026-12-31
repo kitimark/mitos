@@ -13,7 +13,7 @@ open Lean (Json)
 def Context.shop (c : Context) : IO Project := c.copy "shop" (c.cli / ".." / "eval/oracle/trace/testdata/status/repos")
 
 /-- What an answer reached, as `kind:name`. -/
-def reached (j : Json) : IO (List String) := do (← items j "reached").mapM fun x => return s!"{← text x "kind"}:{← text x "name"}"
+def reached (j : Json) : IO (List String) := do (← allItems j "reached").mapM fun x => return s!"{← text x "kind"}:{← text x "name"}"
 
 def reaches (j : Json) (want : String) : CheckM Unit := do
   let all ← reached j; expect s!"reaches {want}" (all.contains want) s!"{all}"
@@ -23,7 +23,7 @@ def noReach (j : Json) (part : String) : CheckM Unit := do
 
 /-- One step of the walk leads to `to` at this place. -/
 def step (j : Json) (to place : String) : CheckM Unit := do
-  let hops ← (← items j "hops").mapM fun h => return (← text (← key h "to") "name", ← text h "at")
+  let hops ← (← allItems j "hops").mapM fun h => return (← text (← key h "to") "name", ← text h "at")
   expect s!"a step to {to} at {place}" (hops.contains (to, place)) s!"{hops}"
 
 namespace Suite

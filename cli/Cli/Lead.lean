@@ -49,6 +49,13 @@ def begins (q : Query) (starts : List State) (t : State) (steps : List (State ×
       x.rel == l.rel && x.source == s.point && x.target == u.point && l.near (if x.back then .dst else .src) == s.name).getD t
   | none => t
 
+/-- Two pages can send one operation, and there is a link to the route for each place. A way shows the one of its own page. -/
+def ownPlaces (steps : List (State × Link)) : List (State × Link) :=
+  let sends := steps.filter (·.2.rel == "sends")
+  steps.map fun (s, l) => if l.rel != meets then (s, l) else match sends.find? (·.2.dst == l.src) with
+    | some (_, k) => (s, { l with at_ := k.at_ })
+    | none => (s, l)
+
 /-- How one of `A` leads to one of `B`, or to a part of it (`Wired.ends`). A name with a `*` stands for all that it fits, also for names that nobody listed. -/
 def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back : Bool) : IO Led := do
   let (A, B) := w.ends A₀ B₀ back
@@ -63,7 +70,7 @@ def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back 
   let whole (name : String) : List State → String
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
-  let r : Leads := match r with | .way t steps => .way (shownState t) (steps.map fun (s, l) => (shownState s, l)) | r => r
+  let r : Leads := match r with | .way t steps => .way (shownState t) ((ownPlaces steps).map fun (s, l) => (shownState s, l)) | r => r
   return { asked := whole asked A₀, goal := whole goal B₀, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A₀ else B₀)
            cites := (if w.config.notFollowed.isSome then [Book.data w.config.http] else []) ++ if (w.notes (if back then A₀ else B₀)).isEmpty then [] else [Book.noTrace]
            ruleOf := w.ruleOf
@@ -87,7 +94,7 @@ def Led.sure (l : Led) (w : Wired) (root : String) (A B : List State) : IO Led :
   match try_ (· == .written) <|> try_ (· != .wide) with
   | none => return { l with grade }
   | some (u, way) =>
-    let shown := way.map fun (s, k) => (shownState s, k)
+    let shown := (ownPlaces way).map fun (s, k) => (shownState s, k)
     if way.length == steps.length && way.all fun (_, k) => steps.any (·.2 == k) then return { l with grade }
     return { l with grade, result := .way (shownState u) shown, start := shownState (begins q starts u way), through := w.general (shown.map (·.1)) }
 
@@ -102,6 +109,9 @@ def Led.lacks (l : Led) : Book.Lacks :=
   match l.result with
   | .unknown near far => if (lacks near).word != .canBe then lacks near also else if (lacks far).word != .canBe then lacks far also else lacks (near ++ far) also
   | _ => lacks [] also
+
+/-- Whether it is a "no", also one that needs a sentence. -/
+def Led.sureNo (l : Led) : Bool := match l.result with | .way .. => false | _ => l.lacks.word != .canBe
 
 def Led.report (l : Led) (conf : Config) (c : Code) : Report :=
   let asks : Book.Asks := .leads l.back

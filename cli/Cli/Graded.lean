@@ -37,6 +37,7 @@ def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link â
   Answer.memo (ks := links) fun l =>
     if general.contains l.src || general.contains l.dst then Book.general
     else if l.rel == meets && w.clear.contains (l.src, l.dst) then Book.route
+    else if l.rel == meets && (strangeTo l.src l.dst || w.fallback.contains (l.src, l.dst)) then Book.strangeRoute
     else if crowded.contains (l.rel, l.src) then Book.oneOfMany
     else if l.rel == meets then Book.oneRoute
     else if l.rel == oneSignature then Book.fits else if writes l then Book.names else Book.handed

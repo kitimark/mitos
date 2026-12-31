@@ -145,9 +145,20 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     if starts.isEmpty || goals.isEmpty then throw (.userError s!"{name} and {goal} are the same thing")
     if let some s := starts.find? goals.contains then
       throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
-    let l ← (← w.lead name goal starts goals o.back).sure w root starts goals
-    let r := l.report w.config (← l.code w root)
-    return ← a.lacking ([starts, goals].filterMap fun | [s] => some (s.point, s.name) | _ => none) r (l.json r)
+    let done (r : Report) (j : Lean.Json) := a.lacking ([starts, goals].filterMap fun | [s] => some (s.point, s.name) | _ => none) r j
+    let ask (w : Wired) : IO (Led × Report) := do
+      let l ← (← w.lead name goal starts goals o.back).sure w root starts goals
+      return (l, l.report w.config (← l.code w root))
+    if w.still.isNone || (starts ++ goals).any (overHttp ·.name) then let (l, r) ← ask w; return ← done r (l.json r)
+    -- A "no" without HTTP stays one, also if nobody knows what goes over HTTP.
+    let (near, r) ← ask w.butHttp
+    if near.result matches .way .. then return ← done r (near.json r)
+    let (l, full) ← ask w
+    match near.sureNo, l.result with
+    | true, .unknown a b =>
+      let r := { r with head := r.head.replace "? no" "? no without HTTP", more := s!"over HTTP: not known, for {many (unique ((a ++ b).map (·.why))).length "reason"}" :: r.more }
+      return ← done r ((l.json full).setObjVal! "leads_but_http" "no")
+    | _, _ => return ← done full (l.json full)
   let (_, [s]) ← a.find name false | throw (.userError s!"{name} is not one thing")
   -- Who names a folder asks about its code. If nobody reads that, the answer is no plain `none`.
   let w ← if o.within.isEmpty then pure w else do
@@ -157,19 +168,29 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     pure (w.blind (missedIn a.tests o.back a.reading.why w.files a.scope.folders (word s.name) fun f =>
       has.contains f && !told.contains f && !(a.reading.skipped.get.contains f && sameKind s.point f)))
   if o.back then refuseFile w s
+  let full := w
+  let w := if overHttp s.name then w else w.butHttp
   if o.direct then
     let d ← w.direct root s o.back o.signature a.scope
     let code ← d.code w root
     let r := d.report w.config code o.all
     return ← a.lacking [(s.point, s.name)] r (d.json code r)
-  let walked ← w.walk s o.back
-  let walked ← if a.scope.all then pure walked else do
-    let homes ← a.homes
-    pure { walked with within := fun n => homes.inScope a.scope n, folder := a.scope.text }
-  let code ← w.code root walked
-  let walked := walked.judged w code.writes
+  let homes ← if a.scope.all then pure none else some <$> a.homes
+  -- With `short` the answer shows only steps to operations. Their grade needs no text, so no other file is read.
+  let ask (w : Wired) (short : Option Code := none) : IO (Walked × Code) := do
+    let walked ← w.walk s o.back
+    let walked := homes.elim walked fun homes => { walked with within := fun n => homes.inScope a.scope n, folder := a.scope.text }
+    if let some code := short then return (walked.withGrades w code.writes, code)
+    let code ← w.code root walked
+    return (walked.judged w code.writes, code)
+  let (walked, code) ← ask w
   let r := walked.report w.config code o.all
-  a.lacking [(s.point, s.name)] r (walked.json r)
+  if full.still.isNone || overHttp s.name || !full.meetsHttp o.back (.ofList (s.name :: walked.answer.nearest.map (·.1.name))) then return ← a.lacking [(s.point, s.name)] r (walked.json r)
+  let (http, code) ← ask full (if o.all || o.json then none else some code)
+  let over := http.overHttp walked code o.all
+  -- What is followed does not end there. Each client that a reader knows is a link or a doubt over HTTP.
+  let r := { r with more := r.more ++ over, ends := if over.isEmpty then r.ends else [], head := if walked.reached.isEmpty && !http.reached.isEmpty then r.head ++ " without HTTP" else r.head }
+  a.lacking [(s.point, s.name)] r (walked.json r http)
 
 /-- `mitos uses` is `mitos ask --back --direct`. -/
 def askNamed (command : String) (args : List String) : IO UInt32 := do

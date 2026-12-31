@@ -5,6 +5,7 @@ public import Cli.Proofs.Route
 public import Cli.Proofs.Unique
 import all Cli.Assemble
 import all Cli.Routes
+import all Cli.Found.Basic
 
 public section
 
@@ -72,6 +73,63 @@ theorem routed_true {W : String → World} {g : Groups}
       · exact absurd h h2
       · exact absurd (List.any_eq_true.2 ⟨q, hq, by simp [hu, hm]⟩) (h3 f hf)
 
+/-! ### What is known without HTTP -/
+
+theorem overHttp_of {fs : List Found} {g : Groups} (hg : ∀ k n, g k n = true → fs.all (·.inside k n) = true) {r : Region} {n : Name}
+    (hr : onlyHttp fs r = true) (h : r.has g n = true) : overHttp n = true := by
+  cases r with
+  | any => cases hr
+  | name m => simp only [Region.has, beq_iff_eq] at h; exact h ▸ hr
+  | group k =>
+    obtain ⟨f, hf, hr⟩ := List.any_eq_true.1 hr
+    have hi := List.all_eq_true.1 (hg k n h) f hf
+    obtain ⟨r, he, hr⟩ := (Option.any_eq_true ..).1 hr
+    obtain ⟨u, hu, hr⟩ := List.any_eq_true.1 hr
+    simp only [Found.inside, he, Bool.and_eq_true] at hi
+    obtain ⟨m, hm, hi⟩ := List.any_eq_true.1 (List.all_eq_true.1 hi.1.1 u hu)
+    exact List.any_eq_true.2 ⟨m, List.contains_iff_mem.1 (List.all_eq_true.1 hr m hm), hi⟩
+
+/-- **Without what is about HTTP, a part still tells the truth about each other link.** So all that is proved of an answer holds for one from these parts, with the world `W` without the
+links of HTTP. -/
+theorem but_true {fs : List Found} {g : Groups} (hg : ∀ k n, g k n = true → fs.all (·.inside k n) = true) {p : Part} {W : World} (h : p.True g W) :
+    (p.butHttp fs).True g fun l => W l ∧ httpLink l = false := by
+  intro l ⟨hl, hn⟩ hr
+  rcases h l hl hr with h | ⟨o, ho, hc⟩
+  · exact .inl (List.mem_filter.2 ⟨h, by simp [hn]⟩)
+  · refine .inr ⟨o, List.mem_filter.2 ⟨ho, ?_⟩, hc⟩
+    rw [Bool.not_eq_true', Bool.eq_false_iff]
+    intro hh
+    simp only [httpHole, Bool.and_eq_true, Bool.or_eq_true] at hh
+    simp only [Hole.covers, Bool.and_eq_true, beq_iff_eq] at hc
+    have : httpLink l = true := by
+      simp only [httpLink, Bool.and_eq_true, Bool.or_eq_true]
+      exact ⟨hc.1.1 ▸ hh.1, hh.2.imp (overHttp_of hg · hc.1.2) (overHttp_of hg · hc.2)⟩
+    simp [this] at hn
+
+/-- **The walk with HTTP is only left out if it would find no step and no doubt.** A link of HTTP that starts at one of these names is seen, -/
+theorem meets_link {w : Wired} {back : Bool} {names : HashSet String} {x : Wire} {l : Link} (hx : x ∈ w.config.wires) (hl : l ∈ w.overWire) (hr : l.rel = x.rel)
+    (hn : l.near (standsAt x back) ∈ names) : w.meetsHttp back names = true := by
+  refine List.any_eq_true.2 ⟨x, hx, ?_⟩
+  simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+  exact .inl ⟨l, hl, hr, by simpa using hn⟩
+
+/-- and so is a hole of HTTP that can have a link from one of them. -/
+theorem meets_hole {w : Wired} {back : Bool} {names : HashSet String} {x : Wire} {h : Hole} {g : Groups} {n : Name} (hg : ∀ k n, g k n = true → w.read.all (·.inside k n) = true)
+    (hx : x ∈ w.config.wires) (ho : h ∈ w.openWire) (hr : h.rel = x.rel) (hc : (h.side (standsAt x back)).has g n = true) (hn : n ∈ names) (hh : overHttp n = false) :
+    w.meetsHttp back names = true := by
+  refine List.any_eq_true.2 ⟨x, hx, ?_⟩
+  simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+  refine .inr ⟨h, ho, hr, ?_⟩
+  split
+  · next m e => rw [e] at hc; simp only [Region.has, beq_iff_eq] at hc; simpa [hc] using hn
+  · rw [Bool.not_eq_true', Bool.eq_false_iff]
+    intro ho
+    simp [overHttp_of hg ho hc] at hh
+
+/-- info: 'Cli.Gathered.meets_hole' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms meets_hole
+/-- info: 'Cli.Gathered.but_true' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms but_true
 /-- info: 'Cli.Gathered.mem_meetings' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms mem_meetings
 /-- info: 'Cli.Gathered.routed_true' depends on axioms: [propext, Classical.choice, Quot.sound] -/
