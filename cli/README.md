@@ -108,6 +108,9 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 one that calls a parameter which nobody follows can be missing. "Its name is put together when the code runs": `x[key]()` can mean it, where `x` is an `any`. Each names one of its places, the nearest first. A plain
 `missing: none` needs neither.
 
+`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client such as `fetch`, `axios` or `http.Client`, with the first place and its line of code.
+"None" is then about what the walk can come to. The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
+
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.
 
@@ -116,7 +119,7 @@ The first line has two numbers if there are more names than an answer lists and 
 A `written` name can still be wrong for the program: the line is there, and nobody checked its conditions. **The word "proved" stands only next to the walk.** That a
 reader tells the truth is tested.
 
-`ask` and `uses` end with 0 for each answer, and with 1 on an error. At most 25 names of the program and 5 of tests have a line, the surest first. `--all` has no limit. With `--json` the same lines are
+`ask` and `uses` end with 0 for each answer, and with 1 on an error. At most 25 names of the program and 5 of tests have a line, the surest first. An answer has at most 20,000 characters, and says how many lines are left. `--all` has no limit. With `--json` the same lines are
 under `question`, `missing`, `wrong`, `groups`, `next` and `basis`, and each name has its `grade`. `complete` is true exactly if the walk met no place where a
 link can be missing. [`RuleBook.lean`](Cli/RuleBook.lean) has each sentence, and [`Graded.lean`](Cli/Graded.lean) says which link and which reason gets which.
 
