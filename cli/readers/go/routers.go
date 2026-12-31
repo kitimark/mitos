@@ -41,6 +41,8 @@ type row struct {
 	other                 bool // it answers a path that has a route, and none for the method
 }
 
+const gateway = "github.com/grpc-ecosystem/grpc-gateway/runtime"
+
 // withVerbs adds a row for each method of Go that has the name of a method of HTTP.
 func withVerbs(rows map[string]row, names ...string) map[string]row {
 	for _, n := range names {
@@ -79,6 +81,9 @@ var routers = []*router{
 		"StaticFile": {verb: "GET", path: 1}, "StaticFileFS": {verb: "GET", path: 1},
 		"Group": {kind: aPart, path: 1, handler: 2}, "Use": {kind: runs, handler: 1, first: true}, "NoRoute": {verb: "*", handler: 1, below: true}, "NoMethod": {verb: "*", handler: 1, other: true},
 	}, methods[1:]...), colonPath, true, false},
+	{gateway, []string{"ServeMux"}, map[string]row{
+		"Handle": {method: 1, path: 2, handler: 3}, "HandlePath": {method: 1, path: 2, handler: 3},
+	}, gatewayPath, false, false},
 	{"github.com/labstack/echo", []string{"Echo", "Group"}, withVerbs(map[string]row{
 		"Add": {method: 1, path: 2, handler: 3}, "Match": {method: 1, path: 2, handler: 3}, "Any": {verb: "*", path: 1, handler: 2},
 		"Static": {verb: "GET", path: 1, below: true}, "StaticFS": {verb: "GET", path: 1, below: true},
