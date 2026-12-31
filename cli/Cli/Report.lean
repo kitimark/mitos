@@ -109,4 +109,7 @@ def Report.json (r : Report) : List (String × Lean.Json) :=
     ("groups", .arr (r.groups.map fun g => .mkObj [("grade", g.word), ("through", g.through), ("count", g.names.length), ("names", strs g.names)]).toArray),
     ("next", strs r.next), ("basis", strs r.basis)]
 
+/-- So many characters are an answer that somebody reads. One with 209,000 has happened. -/
+def mostRead : Nat := 20000
+
 end Cli
