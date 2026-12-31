@@ -19,13 +19,13 @@ The end of a name is enough, a call takes several. For `uses` and `ask` read the
 - `missing: none`: no name is missing, so do not search again. `none, unless …`: check that sentence once.
 - `none that TypeScript resolves`: each resolved use is here. A `?` place can hide more.
 - `can be`: read the first `?` place.
-- `written` names are in the code at that line. Read a line under `fits` before you count it. `wide` is most often wrong.
-- `not known` is no "no".
+- `written` names are in the code at that line. Read a line under `fits` before you count it. `wide` is mostly wrong.
+- `not known` is no "no". `ends at HTTP`: see the server.
 
 More:
 
 - Build a Lean project first, but not for `show`.
-- For "does A reach B" use `--to`, not a wide answer.
+- For "does A reach B" use `--to`.
 - `=>` comes after an operation. `DEAD END`: nothing here serves it.
 - `Further away` or `more`: ask about that step, or add `--all`.
 - `mitos rules` says whether the project's own rules hold. `Here too and not read` names the option that reads it.

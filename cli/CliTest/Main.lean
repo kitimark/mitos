@@ -16,6 +16,7 @@ import CliTest.Suite.Connect
 import CliTest.Suite.Contract
 import CliTest.Suite.Coverage
 import CliTest.Suite.Direct
+import CliTest.Suite.Ends
 import CliTest.Suite.First
 import CliTest.Suite.Forms
 import CliTest.Suite.Get
@@ -69,7 +70,7 @@ It needs Lean, Git, Go, Node with npm, and Python with PyYAML. A tool that is mi
 namespace CliTest
 
 def suites : List Suite := [
-  Suite.acme, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.coverage, Suite.direct, Suite.first, Suite.forms, Suite.get,
+  Suite.acme, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.coverage, Suite.direct, Suite.ends, Suite.first, Suite.forms, Suite.get,
   Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
   Suite.lines, Suite.names, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.runs, Suite.scripts, Suite.show_, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran,
   Suite.typescript, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
