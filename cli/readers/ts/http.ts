@@ -2,8 +2,9 @@
 // on to each caller. The operation stands at the function that makes it known. The links `uses` lead there from the client, through each function between them.
 import ts from "typescript";
 import { Clients, type Request } from "./clients.js";
-import { bare, isBody, isFunctionValue, memberName, whole } from "./names.js";
+import { Names, bare, isBody, isFunctionValue, memberName, whole } from "./names.js";
 import type { Program } from "./program.js";
+import { setOf } from "./out.js";
 import { based, route, type Piece } from "./route.js";
 import { Texts, functionOf, idOf, isSlot, keyOf, known, replaces, unsure, type Call, type Option, type Slot } from "./texts.js";
 
@@ -23,6 +24,8 @@ interface Callers { calls: Call[]; perhaps: { at: ts.Node; why: string }[]; unse
 export class Waiting {
   readonly holes = new Map<string, () => void>();
   readonly called = new Set<string>();
+  /** The words by which code that is not read can call a function that sends for its callers. */
+  readonly words = new Map<string, Set<string>>();
   print(): void { for (const [k, act] of this.holes) if (!this.called.has(k)) act(); }
 }
 
@@ -161,6 +164,7 @@ export class Http {
     const look = (declared: ts.Declaration, name: string): void => {
       if (seen.has(declared)) return;
       seen.add(declared);
+      setOf(this.waiting.words, name === "default" ? stemOf(declared) : name).add(this.p.names.one(f));
       const member = isMember(declared) ? declared : undefined;
       const owner = member && this.ownerOf(member);
       const object = member && ts.isObjectLiteralExpression(member.parent) ? member.parent : undefined;
@@ -484,3 +488,6 @@ const isMember = (d: ts.Node): d is ts.MethodDeclaration | ts.PropertyDeclaratio
 function isExported(d: ts.Declaration): boolean {
   return ts.isExportAssignment(d) || (ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Export) !== 0 || d.getSourceFile().statements.some((s) => ts.isExportDeclaration(s) && !s.moduleSpecifier) || /\.[cm]?jsx?$/.test(d.getSourceFile().fileName);
 }
+
+/** The word that an import of a default export has most often: the name of its file. */
+const stemOf = (d: ts.Node): string => Names.stem(d.getSourceFile().fileName).split("/").filter((x) => x !== "index").at(-1) ?? "";
