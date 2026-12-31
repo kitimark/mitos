@@ -1,0 +1,8 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+function start() { const g = Reflect.get(new C(), k); g() }
+start()
+== case
+form: Reflect.get, kept in a variable
+true: yes

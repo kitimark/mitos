@@ -1,0 +1,14 @@
+== b.ts
+export function target() { console.log("HIT") }
+== c.ts
+export { target as other } from "./b.ts"
+== d.ts
+export { other as last } from "./c.ts"
+== a.ts
+import * as c from "./d.ts"
+const x: any = c
+function start() { x.last() }
+start()
+== case
+form: an export with another name twice, from an any
+true: yes

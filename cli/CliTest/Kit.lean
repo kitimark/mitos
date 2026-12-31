@@ -195,7 +195,10 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
     expect s!"is {if code == 0 then "complete" else "open"}" ((← flag j "complete") == (code == 0)) r.show
     -- The line for people and the field for programs have to say the same.
     if asks then
-      if let .ok w := (← key j "missing").getObjValAs? String "word" then expect "`missing` agrees with `complete`" ((w == "can be") == (code != 0)) r.show
+      if let .ok w := (← key j "missing").getObjValAs? String "word" then
+        -- An answer that needs only sentences is open if one of them belongs to a hole.
+        let held ← (← items (← key j "missing") "unless").anyM fun u => return !(← texts u "reasons").isEmpty
+        expect "`missing` agrees with `complete`" ((w == "can be" || w == "unless" && held) == (code != 0)) r.show
     return j
   | .error e => throw (.userError s!"no JSON: {e}\n{r.show}")
 

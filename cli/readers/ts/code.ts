@@ -55,10 +55,29 @@ export class Code {
       const why = `${file} does not compile: ${ts.flattenDiagnosticMessageText(bad.messageText, " ")}`;
       for (const rel of relations) this.p.hole([...names], rel, why);
     }
+    this.top(sf);
     this.imports.read(sf, [...names]);
     this.contained(sf);
     this.walk(sf);
     this.placed();
+  }
+
+  /** What stands at the top of a module and belongs to no object, and what the module exports under another name or as a module. */
+  private top(sf: ts.SourceFile): void {
+    if (!ts.isExternalModule(sf)) return;
+    for (const s of sf.statements) {
+      const own = ts.isVariableStatement(s) ? s.declarationList.declarations : ts.isFunctionDeclaration(s) || ts.isEnumDeclaration(s) || (ts.isClassDeclaration(s) && !ts.getDecorators(s)?.length) ? [s] : [];
+      for (const d of own) for (const n of this.p.names.of(d)) this.p.out.atTop.add(n);
+      if (!ts.isExportDeclaration(s) || !s.exportClause) continue;
+      const module = s.moduleSpecifier && this.checker.getSymbolAtLocation(s.moduleSpecifier);
+      if (ts.isNamespaceExport(s.exportClause)) { this.p.leavesModule(module); continue; }
+      for (const e of s.exportClause.elements) {
+        const to = this.checker.getSymbolAtLocation(e.name);
+        const is = to && this.p.behind(to);
+        this.p.leavesModule(is);
+        for (const d of this.p.code(is)) for (const n of this.p.names.of(d)) if (lastPart(n) !== e.name.text) setOf(this.p.out.exportedAs, e.name.text).add(n);
+      }
+    }
   }
 
   /** Read the code of each value that got a name because it was put somewhere. That can find more of them. */
@@ -226,7 +245,9 @@ export class Code {
         if (!isNamespaceAccess(local, parent)) this.p.unknown(from, { kind: "of package", name: missing.package }, missing.why);
         return;
       case "lost":
-        if (!isNamespaceAccess(local, parent)) this.p.unknown(from, meantBy(missing.name), missing.why);
+        if (isNamespaceAccess(local, parent)) return;
+        // `lost.get` of `import lost from "./lost"` names the member, and `lost()` and `<Lost />` run what the module has as `default`.
+        this.p.unknown(from, local && ts.isImportClause(local) && (this.p.isCalled(id) || ts.isJsxOpeningLikeElement(parent) || (ts.isPropertyAccessExpression(parent) && parent.expression === id)) ? { kind: "module" } : meantBy(missing.name), missing.why);
         return;
       case undefined: break;
     }
@@ -259,7 +280,10 @@ export class Code {
   private module(id: ts.Identifier, symbol: ts.Symbol, from: Owner): void {
     const e = whole(id);
     const { parent } = e;
-    if (((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === e) || ts.isJsxOpeningLikeElement(parent)) return;
+    const takes = (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === e;
+    // The type of `users` says what `users[key]` can be, and that of `(users as any)[key]` does not.
+    if (!(takes && (ts.isPropertyAccessExpression(parent) || e === id)) && !ts.isJsxOpeningLikeElement(parent)) this.p.leavesModule(symbol);
+    if (takes || ts.isJsxOpeningLikeElement(parent)) return;
     const all = this.checker.getExportsOfModule(symbol).map((x) => [x.name, this.p.behind(x)] as const);
     const want = ts.isExpression(e) ? this.checker.getContextualType(e) : undefined;
     let linked = false;
@@ -375,7 +399,9 @@ export class Code {
     const why = `${this.p.at(node)} takes a member whose name is computed: ${text}`;
     const all = any ? [] : this.checker.getPropertiesOfType(t);
     // What an empty object got under a key is a function that somebody used as a value.
-    if (!all.length) return this.p.unknown(from, any ? { kind: "anything" } : { kind: "value" }, why);
+    // A type parameter says only what its values have to have, so each member can be meant there too.
+    if (any || isGeneric(t)) return this.p.unknown(from, { kind: "keyed" }, why);
+    if (!all.length) return this.p.unknown(from, { kind: "value" }, why);
     const members = all.filter((s) => this.p.callable(this.checker.getTypeOfSymbol(s)));
     for (const s of members) for (const to of operationsOf(this.p, s)) this.p.hole(from, "sends", why, { to });
     // `(x as Orders)[key]()` runs something, also if the type has no function.
@@ -475,7 +501,31 @@ export class Code {
     if (ts.isPropertyAccessExpression(f) && /^(emit|dispatchEvent)$/.test(f.name.text) && this.checker.getSymbolAtLocation(f.name)?.declarations?.every((d) => !this.p.names.isInside(d))) {
       this.p.unknown(from, { kind: "value" }, `${this.p.at(node)} raises an event, and a library kept who listens to it`);
     }
+    this.given(node, f);
+    this.looksUp(node, f, from);
     if (this.p.out.asked) this.asked(node, f, from);
+  }
+
+  /** `Reflect.get(x, key)` is `x[key]`, and the descriptors of `x` have its code too. */
+  private looksUp(node: CallLike, f: ts.Expression, from: Owner): void {
+    const by = ts.isCallExpression(node) ? /^(?:Reflect|Object)\.(get|getOwnPropertyDescriptors?)$/.exec(f.getText())?.[1] : undefined;
+    const [x, key] = by !== undefined && ts.isCallExpression(node) ? node.arguments : [];
+    if (!x) return;
+    const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(x));
+    if (key) return this.computed(node, key, t, this.checker.getTypeAtLocation(node), true, from);
+    const members = this.checker.getPropertiesOfType(t).filter((s) => this.p.callable(this.checker.getTypeOfSymbol(s))).map((s) => memberName(s.declarations?.[0] && ts.getNameOfDeclaration(s.declarations[0])) ?? s.name);
+    this.p.unknown(from, this.p.isUnknown(t) || isGeneric(t) ? { kind: "keyed" } : { kind: "code named", words: members }, `${this.p.at(node)} takes what each member of ${x.getText().replace(/\s+/g, " ").slice(0, 40)} holds`);
+  }
+
+  /** `vi.importActual("./users")` and `jest.mock("./users")` have the module as a value, and `import.meta.glob("./*.ts")` has each that fits. */
+  private given(node: CallLike, f: ts.Expression): void {
+    if (ts.isPropertyAccessExpression(f) && ((f.name.text.startsWith("glob") && ts.isMetaProperty(f.expression)) || (f.name.text === "context" && f.expression.getText() === "require"))) this.p.out.givesModules = true;
+    if (ts.isTaggedTemplateExpression(node) || !isNamed(f) || isRequire(node)) return;
+    const [first] = node.arguments ?? [];
+    if (!first || !ts.isStringLiteralLike(first) || !(first.text.startsWith(".") || /mock|actual|require|import/i.test(f.getText().split(".").at(-1) ?? ""))) return;
+    const to = this.imports.resolve(node.getSourceFile(), first.text)?.resolvedFileName;
+    const file = to === undefined ? undefined : this.p.program.getSourceFile(to);
+    if (file) this.p.leavesModule(this.checker.getSymbolAtLocation(file));
   }
 
   /** `get(api, "update")` with `get<K extends keyof Api>(a: Api, key: K): Api[K]` takes `update` of an `Api`. */
@@ -518,7 +568,7 @@ export class Code {
     } else if (imports || (ts.isIdentifier(f) && f.text === "require")) {
       const module = ts.isTaggedTemplateExpression(node) ? undefined : node.arguments?.[0];
       if (!module || !ts.isStringLiteralLike(module)) {
-        anything(`${this.p.at(node)} loads a module whose name is computed`);
+        this.p.unknownModule(from, node, `${this.p.at(node)} loads a module whose name is computed`);
         // `./${x}/index.ts` can be many files, and all have the name that the text has.
         if (!module || !ts.isTemplateExpression(module) || !module.templateSpans.at(-1)!.literal.text.includes("/")) this.p.out.computed.add(this.p.names.one(node.getSourceFile()));
       }
@@ -528,11 +578,18 @@ export class Code {
         for (const d of to?.declarations ?? []) if (ts.isSourceFile(d) && this.p.names.isInside(d)) this.p.link(from, "uses", this.p.names.one(d), node);
         // `import()` waits for the module, so it calls a function with the name `then` that this exports.
         if (imports && to) this.exportedThen(to, node, from);
-        if (!to && !isAsset(module.text)) anything(this.imports.notFound(node, module.text));
+        if (imports && this.p.moduleGoes(node) !== "nowhere") this.p.leavesModule(to);
+        if (!to && !isAsset(module.text)) this.p.unknownModule(from, node, this.imports.notFound(node, module.text));
       }
     } else if (ts.isIdentifier(f) && (f.text === "eval" || f.text === "Function")) {
       const d = this.p.meaning(f).symbol?.declarations?.[0];
-      if (this.p.names.module((d ?? node).getSourceFile()) === "js") anything(`${this.p.at(node)} runs code from a text`);
+      if (this.p.names.module((d ?? node).getSourceFile()) !== "js") return;
+      // A text that stands there has the words of all that it uses, unless it computes a name itself.
+      const given = ts.isTaggedTemplateExpression(node) ? [] : node.arguments ?? [];
+      const text = given.map((a) => (ts.isStringLiteralLike(a) ? a.text : "[")).join(" ");
+      const why = `${this.p.at(node)} runs code from a text`;
+      if (/[[\\]|\b(eval|Function|import|require)\b/.test(text)) anything(why);
+      else this.p.unknown(from, { kind: "code named", words: text.match(/[\w$#]+/g) ?? [] }, why);
     } else if (!isNamed(f) && f.kind !== ts.SyntaxKind.SuperKeyword && this.p.isAny(this.checker.getTypeAtLocation(f)) && !this.isLibrary(f)) {
       anything(`${this.p.at(node)} calls a value whose type is any`);
     }
@@ -569,6 +626,9 @@ export class Code {
     return name === undefined ? {} : { name };
   }
 }
+
+/** Whether this is a type parameter, which without null is `T & {}`. */
+const isGeneric = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.TypeParameter) !== 0 || (t.isIntersection() && t.types.some(isGeneric));
 
 /** `x.get = f` puts something there, and calls nothing. */
 function isPut(node: ts.Node): boolean {

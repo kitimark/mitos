@@ -1,0 +1,11 @@
+== b.ts
+export function target() { console.log("HIT") }
+== a.ts
+import * as b from "./b.ts"
+const all = [b]
+const k: string = ["tar", "get"].join("")
+function start() { for (const m of all) (m as any)[k]() }
+start()
+== case
+form: an export of a module in a list
+true: yes

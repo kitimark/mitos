@@ -580,12 +580,14 @@ export function callN() { s.i.n(); }\n")]
         ("util/u.go", "package util\n\nfunc F() { G() }\n\nfunc G() {}\n"), ("web/embed.go", "package web\n"),
         ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" }, \"include\": [\"web\", \"util\"] }\n"),
         ("util/b.ts", "export function g(): void {}\nexport const kept = [g];\n"),
-        ("web/top.ts", "export function t(): void {}\n"), ("web/src/low.ts", "export function l(): void {}\n"),
+        ("web/top.ts", "export function t(): void {}\nexport const top = [t];\n"), ("web/src/low.ts", "export function l(): void {}\nexport const low = [l];\nexport function plain(): void {}\n"),
         ("web/a.ts", "import \"gone-package\";\nimport { inspect } from \"util\";\ninspect(1);\nexport function f(x: any, k: string): void { x[k](); }\n")]
       let back (n : String) := q.run ["ask", n, "--back"]
       let r ← back "util.G"; r.whole "Go"; r.says ["util.F"]
       for n in ["util/b.g", "web/top.t", "web/src/low.l", "util.inspect"] do
         let r ← back n; r.opens n; r.says ["web/a.ts:4"]
+      -- What stands at the top of a module and is no value anywhere is no member of any object.
+      (← back "web/src/low.plain").whole "a function that nobody has as a value"
 
     -- Each of these keys is one word, also next to a key with two of them.
     p.case "a key that is no identifier" do

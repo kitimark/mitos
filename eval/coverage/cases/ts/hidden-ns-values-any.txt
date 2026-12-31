@@ -1,0 +1,10 @@
+== b.ts
+export function target() { console.log("HIT") }
+== a.ts
+import * as b from "./b.ts"
+function all(x: any): any[] { return Object.values(x) }
+function start() { for (const f of all(b)) f() }
+start()
+== case
+form: an export out of Object.values of the module as an any
+true: yes

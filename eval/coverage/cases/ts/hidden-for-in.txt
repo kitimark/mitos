@@ -1,0 +1,7 @@
+== a.ts
+class C { target = () => { console.log("HIT") } }
+function start() { const x: any = new C(); for (const k in x) x[k]() }
+start()
+== case
+form: a field with a function, by the key of a for-in
+true: yes

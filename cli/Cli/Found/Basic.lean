@@ -101,6 +101,8 @@ structure Found where
   apart : Std.HashMap String String := {}
   /-- For the reason of a hole, the sentence that has to be true so that no link is missing there. It only changes how an answer says it. -/
   sentences : Std.HashMap String String := {}
+  /-- The same for a question about who uses a thing directly. -/
+  directSentences : Std.HashMap String String := {}
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
   groups : Std.HashMap String Group := {}

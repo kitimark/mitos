@@ -104,6 +104,10 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 | `wrong: can be for …` | Some names need a link that only fits. They are in the group `fits` | They have no way of written links |
 | `wrong: likely for …` | Some need one of more than 10 that fit, an interceptor or code for tests. They are in the group `wide` | They have no better way |
 
+`mitos uses` for TypeScript has two such sentences. "Something calls it through a function that was stored or handed over": the places that write the name are all there, and
+one that calls a parameter which nobody follows can be missing. "Its name is put together when the code runs": `x[key]()` can mean it, where `x` is an `any`. Each names one of its places, the nearest first. A plain
+`missing: none` needs neither.
+
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.
 

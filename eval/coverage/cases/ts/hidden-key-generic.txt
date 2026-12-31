@@ -1,0 +1,8 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+function call<T>(o: T, k: keyof T) { (o[k] as any)() }
+function start() { call(new C(), "target") }
+start()
+== case
+form: a member by a key of a type parameter
+true: yes

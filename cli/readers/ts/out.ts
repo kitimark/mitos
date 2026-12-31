@@ -19,6 +19,13 @@ interface Open { unit: string; from: string; what: Unknown; why: string }
 
 const valueGroup = "functions that are used as values";
 
+/** What each kind of hole hides that nobody writes the name for. A use that writes the name is no part of these holes: it stands where somebody
+ * put the function there, and that is found. */
+const hidden = {
+  value: "something calls it through a function that was stored or handed over",
+  keyed: "its name is put together when the code runs",
+};
+
 export class Out {
   unit = "";
   readonly lines: Line[] = [];
@@ -38,6 +45,10 @@ export class Out {
   readonly withGo = new Set<string>();
   /** Functions that get a value of type `any`, which can be a function. */
   readonly vague = new Set<string>();
+  /** Names at the top of a module. No object has them, but for the module itself. */
+  readonly atTop = new Set<string>();
+  /** Whether the code has whole modules as values, and nobody knows which. */
+  givesModules = false;
   /** Functions and operations that are handed on, so that others call them. */
   readonly taken = new Set<string>();
   /** Whose code has functions without a name that go around as values. */
@@ -217,7 +228,7 @@ export class Out {
     };
 
     // Each call of a function gives its parameters, unless somebody else can call it too.
-    const anybody = this.open.some((o) => o.what.kind === "anything");
+    const anybody = this.open.some((o) => o.what.kind === "anything" || o.what.kind === "keyed" || o.what.kind === "module");
     const byName = new Set(this.open.flatMap((o) => (o.what.kind === "named" && o.what.how === "runs" ? o.what.words : [])).flatMap((w) => [...(byWord.get(w) ?? [])]));
     for (const { unit, names, own, why } of this.parameters) {
       this.unit = unit;
@@ -232,20 +243,39 @@ export class Out {
       this.unit = unit;
       this.link(keeps || this.taken.has(from) ? "uses" : "takes", from, to, at);
     }
-    const values = [...this.taken, ...this.loose];
+    const values = [...this.taken, ...this.loose, ...(this.givesModules ? this.atTop : [])];
     const takenOperations = values.filter((v) => this.operations.has(v));
     const functions = values.filter((v) => !this.operations.has(v));
-    const functionWords = sorted(functions.map(lastPart));
-    const besideValues = apart.filter((to) => functionWords.includes(lastPart(to)));
+    // An `apart` one is under no folder, and has a hole of its own.
+    const isValue = new Set(functions);
+    const besideValues = apart.filter((to) => isValue.has(to));
     if (functions.length && this.open.some((o) => o.what.kind === "value")) {
-      groups.set(valueGroup, { group: valueGroup, under, words: functionWords });
+      groups.set(valueGroup, { group: valueGroup, under, names: sorted(functions) });
     }
+    const only = (label: string, has: (name: string) => boolean): ((from: string, why: string) => void) => (from, why) => {
+      if (!groups.has(label)) groups.set(label, { group: label, under, names: sorted([...this.names.keys()].filter(has)) });
+      this.hole("uses", from, why, { among: label });
+      for (const to of apart) if (!this.names.has(to) || has(to)) this.hole("uses", from, why, { to });
+    };
+    const keyed = only("what a computed name can mean", (n) => this.givesModules || !this.atTop.has(n) || this.taken.has(n));
+    const files = new Set([...this.names].flatMap(([n, f]) => (n === f || f.startsWith(n + ".") ? [n] : [])));
+    const unnamed = new Set(["default", "then"].flatMap((w) => [...(byWord.get(w) ?? [])]));
+    const module = only("what a module runs or gives without a name", (n) => files.has(n) || unnamed.has(n));
+    /** The reasons of each kind. One that also stands at another hole can hide more. */
+    const reasons = { value: new Set<string>(), keyed: new Set<string>() };
+    for (const { what, why } of this.open) if (what.kind === "value" || what.kind === "keyed") reasons[what.kind].add(why);
+    for (const { what, why } of this.open) for (const kind of ["value", "keyed"] as const) if (what.kind !== kind) reasons[kind].delete(why);
+    for (const kind of ["value", "keyed"] as const) if (reasons[kind].size) this.lines.push({ unless: hidden[kind], holes: sorted(reasons[kind]), direct: true });
 
     for (const { unit, from, what, why } of this.open) {
       this.unit = unit;
       switch (what.kind) {
         case "anything":
           uses(from, why, typescript());
+          this.hole("sends", from, why);
+          break;
+        case "keyed": case "module":
+          (what.kind === "keyed" ? keyed : module)(from, why);
           this.hole("sends", from, why);
           break;
         case "of package": {

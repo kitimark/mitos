@@ -1,0 +1,8 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+function start() { const d = Object.getOwnPropertyDescriptor(C.prototype, k)!; d.value() }
+start()
+== case
+form: a method out of its descriptor
+true: yes

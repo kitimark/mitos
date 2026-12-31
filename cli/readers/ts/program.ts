@@ -3,7 +3,7 @@ import path from "node:path";
 import ts from "typescript";
 import type { End, Relation, Unknown } from "./lines.js";
 import { hasCode } from "./flow.js";
-import { bare, isAssignment, isBody, isFunctionValue, isStore, memberName, whole, type Body, type Names } from "./names.js";
+import { bare, holdsFunction, isAssignment, isBody, isFunctionValue, isStore, memberName, whole, type Body, type Names } from "./names.js";
 import type { Out } from "./out.js";
 
 /** The repository, as far as each program needs it. */
@@ -360,11 +360,62 @@ export class Program {
     this.hidden.add(t);
     if (t.isUnionOrIntersection()) return t.types.forEach((x) => this.hide(x, depth));
     for (const x of this.typeArguments(t)) this.hide(x, depth - 1);
+    // `Object.values(new Own())` has the functions that its fields hold, and none of its methods.
+    if ((t.symbol?.flags ?? 0) & ts.SymbolFlags.Class) for (const c of t.symbol.declarations ?? []) if (ts.isClassLike(c) && this.names.isInside(c)) {
+      for (const m of c.members) if (ts.isPropertyDeclaration(m) && holdsFunction(m.initializer) && this.names.hasOwn(m)) for (const n of this.names.of(m)) this.out.taken.add(n);
+    }
     if (!((t.symbol?.flags ?? 0) & ts.SymbolFlags.ObjectLiteral) || !t.symbol.declarations?.some((d) => this.names.isInside(d))) return;
     for (const s of this.checker.getPropertiesOfType(t)) {
       this.hide(this.checker.getTypeOfSymbol(s), depth - 1);
       for (const d of this.code(s)) if (this.names.isInside(d) && this.names.hasOwn(d)) for (const n of this.names.of(d)) this.out.taken.add(n);
     }
+  }
+
+  /** Somebody has this module as a value, and can take each thing out of it that it exports, by any name. */
+  leavesModule(module: ts.Symbol | undefined): void {
+    if (!module?.declarations?.some((d) => ts.isSourceFile(d) && this.names.isInside(d))) return;
+    for (const s of this.checker.getExportsOfModule(module)) for (const d of this.code(this.behind(s))) for (const n of this.names.of(d)) this.out.taken.add(n);
+  }
+
+  /** What the code does with a module that nobody can tell. It can only name members of it: `(await import(x)).get()`, `const { get } = require(x)`, and nothing
+   * at all. Or it is a value that goes around, and what takes something out of that has a hole of its own. A library can run all that it gets. */
+  unknownModule(from: Owner, value: ts.Node, why: string): void {
+    const goes = this.moduleGoes(value);
+    if (goes === "around") this.out.givesModules = true;
+    this.unknown(from, { kind: goes === "nowhere" ? "module" : goes === "around" ? "keyed" : "anything" }, why);
+  }
+
+  /** Where a module goes as a value. */
+  moduleGoes(value: ts.Node, depth = 4): "nowhere" | "around" | "to a library" {
+    let e = whole(value);
+    if (ts.isAwaitExpression(e.parent)) e = whole(e.parent);
+    const p = e.parent;
+    if (ts.isExpressionStatement(p)) return "nowhere";
+    let given: ts.Node = e; // `run([x])` and `run({ x })` give `x` too
+    while (ts.isArrayLiteralExpression(given.parent) || ts.isObjectLiteralElement(given.parent) || ts.isObjectLiteralExpression(given.parent) || ts.isConditionalExpression(given.parent)) given = whole(given.parent);
+    const call = given.parent;
+    if ((ts.isCallExpression(call) || ts.isNewExpression(call)) && call.expression !== given) {
+      // What JavaScript itself gives back is a value like any other.
+      const by = this.checker.getResolvedSignature(call)?.declaration;
+      return !by || (!this.names.isInside(by) && this.names.module(by.getSourceFile()) !== "js") ? "to a library" : "around";
+    }
+    if (ts.isPropertyAccessExpression(p) && p.expression === e) return ts.isCallExpression(p.parent) && /^(then|catch|finally)$/.test(p.name.text) ? "around" : "nowhere";
+    if (!ts.isVariableDeclaration(p) || p.initializer !== e || !(ts.getCombinedNodeFlags(p) & ts.NodeFlags.Const) || depth === 0) return "around";
+    if (ts.isObjectBindingPattern(p.name)) return p.name.elements.every((x) => !x.dotDotDotToken && !(x.propertyName && ts.isComputedPropertyName(x.propertyName))) ? "nowhere" : "around";
+    if (!ts.isIdentifier(p.name)) return "around";
+    const { text } = p.name;
+    const s = this.checker.getSymbolAtLocation(p.name);
+    let all: "nowhere" | "around" | "to a library" = ts.getCombinedModifierFlags(p) & ts.ModifierFlags.Export ? "around" : "nowhere";
+    const visit = (n: ts.Node): void => {
+      if (ts.isIdentifier(n) && n.text === text && n !== p.name) {
+        const own = ts.isShorthandPropertyAssignment(n.parent) ? this.checker.getShorthandAssignmentValueSymbol(n.parent) : ts.isExportSpecifier(n.parent) ? s : this.checker.getSymbolAtLocation(n);
+        const goes = own === s ? this.moduleGoes(n, depth - 1) : "nowhere";
+        if (goes !== "nowhere" && all !== "to a library") all = goes;
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(scopeOf(p));
+    return all;
   }
 
   // ### Plain members and members of a library

@@ -1,0 +1,7 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+function start() { for (const d of Object.values(Object.getOwnPropertyDescriptors(C.prototype))) if (d.value !== C) d.value() }
+start()
+== case
+form: methods out of all descriptors
+true: yes
