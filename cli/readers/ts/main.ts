@@ -10,7 +10,7 @@ import { alone } from "./alone.js";
 import { Code } from "./code.js";
 import { implementations, inheritance } from "./implementations.js";
 import { relations, type Line, type Read } from "./lines.js";
-import { web } from "./clients.js";
+import { serves, serving, web } from "./clients.js";
 import { Http, Waiting } from "./http.js";
 import { Names, memberName, posix } from "./names.js";
 import { Out, lastPart, setOf } from "./out.js";
@@ -77,6 +77,7 @@ function readAsText(out: Out, root: string, files: readonly string[], senders: R
     const all = fs.readFileSync(`${root}/${f}`, "utf8");
     const text = all.match(/[\w$#-]+/g) ?? [];
     const by = text.find((w) => senders.has(w));
+    if (serving.test(all)) out.httpHole(f, `${f} is not read, and its text can serve HTTP`, undefined, "serves");
     if (web.test(all)) out.httpHole(f, `${f} is not read, and its text can send an HTTP request`, undefined);
     else if (by !== undefined) out.httpHole(f, `${f} is not read, and its text can call ${[...senders.get(by)!][0]}, which sends an HTTP request`, undefined);
     const words = new Set(text.flatMap((w) => [w, ...w.split("-")]));
@@ -139,6 +140,8 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
       done.add(file);
       setOf(rests, project.unit).add(sf.fileName);
       code.read(sf, file);
+      const server = serves(sf, file, workspace.wanted.has("next"));
+      if (server) out.httpHole(names.module(sf), `${p.at(server.at)} has ${server.what}, and what it serves is not read`, undefined, "serves");
       inheritance(p, sf);
       for (const e of otherExports(sf)) setOf(out.exportedAs, e.as).add(`${names.module(sf)}.${e.name}`);
     }
