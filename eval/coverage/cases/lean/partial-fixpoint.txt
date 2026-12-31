@@ -1,0 +1,10 @@
+== A.lean
+def twice (x : Option Nat) : Option Nat := x >>= fun n => some (n + n)
+open Lean.Order in
+@[partial_fixpoint_monotone] theorem target {α : Sort _} [PartialOrder α] (f : α → Option Nat) (h : monotone f) : monotone fun x => twice (f x) :=
+  monotone_bind Option f (fun _ n => some (n + n)) h (monotone_const _)
+def start (n : Nat) : Option Nat := twice (start (n + 1))
+partial_fixpoint
+== case
+form: a theorem that partial_fixpoint takes to show that a function is monotone
+true: yes

@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function tag(_: TemplateStringsArray, f: () => void) { f() }
+function start() { tag`${target}` }
+start()
+== case
+form: a function in a tagged template
+true: yes

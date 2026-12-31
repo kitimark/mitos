@@ -1,0 +1,117 @@
+# form	the case, or `none:` and why no code follows from it, or `-` if nobody has written a case yet
+builtin append	go/slice-append
+builtin cap	go/expressions
+builtin clear	go/expressions
+builtin close	none: it calls no code, and what waits for the channel is followed as `go` or a receive
+builtin complex	go/expressions
+builtin copy	go/copy-function
+builtin delete	go/expressions
+builtin imag	go/expressions
+builtin len	go/expressions
+builtin make	go/expressions
+builtin max	go/expressions
+builtin min	go/expressions
+builtin new	go/new-function
+builtin panic	go/panic-error
+builtin print	none: like println
+builtin println	go/println-apart
+builtin real	go/expressions
+builtin recover	go/recover-function
+builtin unsafe.Add	-
+builtin unsafe.Alignof	none: a number or a text, and it runs nothing
+builtin unsafe.Offsetof	none: a number or a text, and it runs nothing
+builtin unsafe.Sizeof	none: a number or a text, and it runs nothing
+builtin unsafe.Slice	go/unsafe-slice
+builtin unsafe.SliceData	go/unsafe-slice
+builtin unsafe.String	none: a number or a text, and it runs nothing
+builtin unsafe.StringData	none: a number or a text, and it runs nothing
+converts in arrayElems	go/literal-any
+converts in assignStmt	go/interface
+converts in compLit	none: it is the same as arrayElems, mapElems and structElems
+converts in convertExpr	none: the function that all the others use
+converts in expr CallExpr	go/fmt-string
+converts in expr IndexExpr	go/map-key-any
+converts in expr Operation	none: `x == y` with an interface compares, and calls no method
+converts in forStmt	go/range-assign-any
+converts in implicitConvExpr	none: the function that all the others use
+converts in mapElems	go/map-of-functions-key
+converts in multiExpr	go/return-tuple-any
+converts in stmt1 AssignStmt stmt.Op != 0 && stmt.Op != syntax.Def	none: `x += y` is for numbers and texts, which have no method to call
+converts in stmt1 ReturnStmt	go/return-any
+converts in stmt1 SendStmt	go/send-any
+converts in structElems	go/struct-any
+converts in switchStmt	go/switch-interface
+node ArrayType	none: a type, and it runs nothing
+node AssignStmt	go/variable-set
+node BadDecl	none: this does not compile. The suite GoBroken has such code
+node BadExpr	none: this does not compile. The suite GoBroken has such code
+node BadStmt	none: this does not compile. The suite GoBroken has such code
+node BasicLit	none: it only holds other forms or a text
+node BinaryExpr	go/expressions
+node BlockStmt	go/statements
+node BranchStmt	go/statements
+node CallExpr	go/expressions
+node CaseClause	go/statements
+node ChanType	none: a type, and it runs nothing
+node CommClause	go/select-function
+node Comment	none: it only holds other forms or a text
+node CommentGroup	none: it only holds other forms or a text
+node CompositeLit	go/field
+node DeclStmt	none: it only holds other forms or a text
+node DeferStmt	go/defer
+node Directive	go/linkname
+node Ellipsis	go/variadic-function
+node EmptyStmt	go/statements
+node ExprStmt	go/statements
+node Field	none: it only holds other forms or a text
+node FieldList	none: it only holds other forms or a text
+node File	none: it only holds other forms or a text
+node ForStmt	go/statements
+node FuncDecl	go/direct
+node FuncLit	go/closure
+node FuncType	none: a type, and it runs nothing
+node GenDecl	none: it only holds other forms or a text
+node GoStmt	go/goroutine
+node Ident	none: it only holds other forms or a text
+node IfStmt	go/statements
+node ImportSpec	go/package
+node IncDecStmt	go/statements
+node IndexExpr	go/expressions
+node IndexListExpr	go/generic-two-parameters
+node InterfaceType	none: a type, and it runs nothing
+node KeyValueExpr	go/field
+node LabeledStmt	go/statements
+node MapType	none: a type, and it runs nothing
+node Package	none: it only holds other forms or a text
+node ParenExpr	go/expressions
+node RangeStmt	go/iterator
+node ReturnStmt	go/statements
+node SelectStmt	go/select-function
+node SelectorExpr	go/method
+node SendStmt	go/channel
+node SliceExpr	go/expressions
+node StarExpr	go/expressions
+node StructType	none: a type, and it runs nothing
+node SwitchStmt	go/statements
+node TypeAssertExpr	go/assert-function
+node TypeSpec	none: it only holds other forms or a text
+node TypeSwitchStmt	go/type-switch
+node UnaryExpr	go/expressions
+node ValueSpec	go/package-variable
+selection FieldVal	go/field
+selection MethodExpr	go/method-expression
+selection MethodVal	go/method-value
+type Alias	go/struct-embedded-alias
+type Array	go/convert-slice-array
+type Basic	none: a number or a text, and it runs nothing
+type Chan	go/channel
+type Interface	go/interface
+type Map	go/map
+type Named	go/convert-func-type
+type Pointer	go/pointer-to-function
+type Signature	go/function-value
+type Slice	go/slice-append
+type Struct	go/anonymous-struct
+type Tuple	go/args-tuple-any
+type TypeParam	go/generic-method
+type Union	go/union-method

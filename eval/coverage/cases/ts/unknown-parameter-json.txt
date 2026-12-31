@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class P { toJSON() { target(); return 1 } }
+function start(p: unknown) { return JSON.stringify(p) }
+start(new P())
+== case
+form: a function gets an unknown and writes it as JSON
+true: yes
+cause: ts-library-calls

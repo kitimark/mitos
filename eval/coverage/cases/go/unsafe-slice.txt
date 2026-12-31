@@ -1,0 +1,9 @@
+== a.go
+package main
+import "unsafe"
+func start() { fs := []func(){target}; unsafe.Slice(unsafe.SliceData(fs), 1)[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a function goes through unsafe.Slice and unsafe.SliceData
+true: yes

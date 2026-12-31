@@ -1,0 +1,11 @@
+== A.lean
+structure W where
+  n : Nat
+@[coe] def mk (n : Nat) : W := ⟨n⟩
+instance : Coe Nat W := ⟨mk⟩
+theorem inj {a b : Nat} (h : mk a = mk b) : a = b := congrArg W.n h
+@[norm_cast] theorem target (a b : Nat) : ((a : W) = (b : W)) ↔ a = b := ⟨inj, fun h => by rw [h]⟩
+theorem start (a b : Nat) (h : a = b) : (a : W) = (b : W) := by norm_cast
+== case
+form: a theorem that the tactic norm_cast takes by itself
+true: yes

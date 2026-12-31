@@ -82,6 +82,8 @@ structure Case where
   gets : Bool
   /-- A person says so, and the program shows nothing. -/
   hand : Bool
+  /-- Whether `gets` is known before the program runs. It is not for a program that a seed made. -/
+  decided : Bool := true
   start : String
   target : String
   same : Option String

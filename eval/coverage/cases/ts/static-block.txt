@@ -1,0 +1,7 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { class A { static { target() } }; return A }
+start()
+== case
+form: a static block of a class
+true: yes

@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+interface F { (): void; n?: number }
+function g(f: F) { f() }
+function start() { g(target) }
+start()
+== case
+form: an interface that can be called
+true: yes

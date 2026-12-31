@@ -1,0 +1,8 @@
+== A.lean
+structure P where
+  x : Nat
+@[ext] theorem target {a b : P} (h : a.x = b.x) : a = b := by cases a; cases b; cases h; rfl
+theorem start (a : P) : a = ⟨a.x⟩ := by ext; rfl
+== case
+form: a theorem that the tactic ext takes by itself
+true: yes

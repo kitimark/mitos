@@ -1,0 +1,10 @@
+== a.ts
+import f from "./b.ts"
+function start() { f() }
+start()
+== b.ts
+function target() { console.log("HIT") }
+export default target
+== case
+form: a function is the default export of a file
+true: yes

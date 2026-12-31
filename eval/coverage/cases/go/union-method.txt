@@ -1,0 +1,13 @@
+== a.go
+package main
+type A int
+func (A) Do() { target() }
+type B int
+func (B) Do() {}
+func do[T interface{ A | B; Do() }](t T) { t.Do() }
+func start() { do(A(1)) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method of a type parameter with a list of types
+true: yes

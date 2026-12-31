@@ -1,0 +1,16 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { [Symbol.match]() { b(); return null } }
+function a() { "a".match(new A()) }
+class B { [Symbol.matchAll]() { c(); return [][Symbol.iterator]() } get flags() { return "g" } }
+function b() { "a".matchAll(new B() as any) }
+class C { [Symbol.search]() { d(); return 0 } }
+function c() { "a".search(new C()) }
+class D { [Symbol.split]() { target(); return [] } }
+function d() { "a".split(new D()) }
+function start() { a() }
+start()
+== case
+form: the methods of a text that ask for a symbol: match, matchAll, search and split
+true: yes
+cause: ts-symbol

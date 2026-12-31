@@ -1,0 +1,7 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { class A { static x = target() }; return A }
+start()
+== case
+form: a static field of a class is made with a call
+true: yes

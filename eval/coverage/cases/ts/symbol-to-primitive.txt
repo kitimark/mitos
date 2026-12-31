@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { [Symbol.toPrimitive]() { target(); return "" } }
+function start() { return `${new K()}` }
+start()
+== case
+form: Symbol.toPrimitive of a value in a text
+true: yes

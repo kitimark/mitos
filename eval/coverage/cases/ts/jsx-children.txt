@@ -1,0 +1,12 @@
+== a.tsx
+function target() { console.log("HIT") }
+declare global { namespace JSX { interface IntrinsicElements { [k: string]: any } interface ElementChildrenAttribute { children: {} } } }
+const React = { Fragment: "f" as any, createElement(k: any, p: any, ...children: any[]): any { return typeof k === "function" ? k({ ...p, children }) : null } }
+function C(p: { children: (() => void)[] }) { p.children[0]!(); return null }
+function start() { return <><C>{target as any}</C></> }
+start()
+export {}
+== case
+form: a component calls a function that stands between its tags
+true: yes
+compile: yes

@@ -1,0 +1,11 @@
+== a.ts
+function target() { console.log("HIT") }
+let f: (() => void) | undefined, g: (() => void) | undefined = () => {}
+function setup() { f ||= () => { g?.() }; g &&= target }
+function start() { f?.() }
+setup()
+start()
+== case
+form: a function that ||= sets, and one that &&= sets
+true: yes
+cause: ts-logical-assign

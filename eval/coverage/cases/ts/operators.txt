@@ -1,0 +1,44 @@
+== a.ts
+// @ts-nocheck
+function target() { console.log("HIT") }
+class V0 { valueOf() { f1(); return 1 } }
+function f0() { new V0() - 1 }
+class V1 { valueOf() { f2(); return 1 } }
+function f1() { new V1() * 1 }
+class V2 { valueOf() { f3(); return 1 } }
+function f2() { new V2() / 1 }
+class V3 { valueOf() { f4(); return 1 } }
+function f3() { new V3() % 1 }
+class V4 { valueOf() { f5(); return 1 } }
+function f4() { new V4() ** 1 }
+class V5 { valueOf() { f6(); return 1 } }
+function f5() { new V5() < 1 }
+class V6 { valueOf() { f7(); return 1 } }
+function f6() { new V6() > 1 }
+class V7 { valueOf() { f8(); return 1 } }
+function f7() { new V7() <= 1 }
+class V8 { valueOf() { f9(); return 1 } }
+function f8() { new V8() >= 1 }
+class V9 { valueOf() { f10(); return 1 } }
+function f9() { new V9() == 1 }
+class V10 { valueOf() { f11(); return 1 } }
+function f10() { new V10() != 1 }
+class V11 { valueOf() { f12(); return 1 } }
+function f11() { new V11() << 1 }
+class V12 { valueOf() { f13(); return 1 } }
+function f12() { new V12() >> 1 }
+class V13 { valueOf() { f14(); return 1 } }
+function f13() { new V13() >>> 1 }
+class V14 { valueOf() { f15(); return 1 } }
+function f14() { new V14() & 1 }
+class V15 { valueOf() { f16(); return 1 } }
+function f15() { new V15() | 1 }
+class V16 { valueOf() { target(); return 1 } }
+function f16() { new V16() ^ 1 }
+class W { valueOf() { f0(); return 1 } }
+function w() { new W() + 1 }
+function start() { w() }
+start()
+== case
+form: each operator that asks a value for its number, one after the other
+true: yes

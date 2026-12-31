@@ -1,0 +1,15 @@
+== a.ts
+// @ts-nocheck
+function target() { console.log("HIT") }
+class V0 { valueOf() { f1(); return 1 } }
+function f0() { let x = new V0(); ++x }
+class V1 { valueOf() { f2(); return 1 } }
+function f1() { let x = new V1(); --x }
+class V2 { valueOf() { target(); return 1 } }
+function f2() { let x = new V2(); x-- }
+function start() { f0() }
+start()
+== case
+form: ++x, --x and x--, one after the other
+true: yes
+cause: ts-hidden-call

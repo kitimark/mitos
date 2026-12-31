@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+abstract class A { abstract f(): void; g() { this.f() } }
+class B extends A { f() { target() } }
+function start() { new B().g() }
+start()
+== case
+form: an abstract method
+true: yes

@@ -1,0 +1,12 @@
+== a.go
+package main
+type B struct{}
+func (B) F() { target() }
+type C = B
+type S struct{ C }
+func start() { S{}.F() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a method of an embedded type that has another name
+true: yes

@@ -1,0 +1,30 @@
+== a.ts
+function target() { console.log("HIT") }
+function a() { return true ? b() : 0 }
+function b() { return void c() }
+function c() { return typeof d() }
+function d() { return (e(), 1) }
+function e() { return 1 && f() }
+function f() { return 0 || g() }
+function g() { return null ?? h() }
+function h() { return [i()] }
+function i() { return { x: j() } }
+function j() { return !l() }
+function l() { return m() as number }
+function m() { return n()! }
+function n() { return o() satisfies unknown }
+function o() { return `${p()}` }
+function p() { return [1][q()] }
+function q() { delete ({} as any)[r()]; return 0 }
+function r() { return -s() }
+function s() { return (t()) }
+function t() { return ~[...u()].length }
+function u() { return [v()] as const }
+function v() { let x = 1; x = z(); return x }
+function z() { if (new Object(y())) return 1; return 2 }
+function y() { target() }
+function start() { a() }
+start()
+== case
+form: each expression that can hold a call, one after the other
+true: yes

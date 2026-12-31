@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+function n() { target(); return 1 }
+function start() { enum E { A = n() }; return E.A }
+start()
+== case
+form: a member of an enum is computed
+true: yes
+compile: yes

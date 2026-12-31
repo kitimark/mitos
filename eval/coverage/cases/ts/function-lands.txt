@@ -1,0 +1,22 @@
+== a.ts
+function target() { console.log("HIT") }
+type F = () => void
+const no = () => {}
+function a() { (() => b)()() }
+function b() { (c as F)() }
+function c() { d!() }
+function d() { (e)() }
+function e() { (f satisfies F)() }
+function f() { (Math.random() < 2 ? g : no)() }
+function g() { const o = { h }; o.h() }
+function h() { const o = { ...{ i } }; o.i() }
+function i() { const { x = j }: { x?: F } = {}; x() }
+function j(x: F = l) { x() }
+function l() { const [x] = [m]; x!() }
+function m() { class K { x = n }; new K().x() }
+function n() { (no && target)() }
+function start() { a() }
+start()
+== case
+form: each place where a function can become a value, one after the other
+true: yes

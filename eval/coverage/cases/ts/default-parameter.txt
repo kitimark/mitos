@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+function g(_ = target()) {}
+function start() { g() }
+start()
+== case
+form: a call in the default of a parameter
+true: yes
