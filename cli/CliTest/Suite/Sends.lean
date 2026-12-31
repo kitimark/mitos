@@ -76,6 +76,14 @@ def sends : Suite where
       let j ← q.answer 0 ["ask", "GET /none", "--back"]
       reaches j "code:all.none"
       q.remove "named.ts"; q.remove "all.ts"
+    q.case "a package that is not installed is a hole where it gets an address, and nowhere else" do
+      q.write "package.json" "{\"type\": \"module\", \"dependencies\": {\"gone\": \"1\"}}\n"
+      q.write "page.ts" "import { run } from \"gone\";\nexport function Page() { return run(\"a\"); }\n"
+      discard <| q.answer 0 ["ask", "GET /a", "--back"]
+      q.write "page.ts" "import { run } from \"gone\";\nconst base = \"/\";\nexport function Page(id: number) { return run(`${base}b/${id}`); }\n"
+      openFor (← q.answer 3 ["ask", "GET /a", "--back"]) "page.ts:3 gives an address to gone, which is not installed or has no types"
+      q.write "page.ts" "export function Page() { return 1; }\n"
+      q.write "package.json" "{\"type\": \"module\"}\n"
     both "a key of an any" "page.ts:1 takes a member whose name is computed: key" [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("table.ts", "import { load } from \"./api.js\";\nexport const table = { load };\n")]
     both "a key of an any that can be a module" "page.ts:1 takes a member whose name is computed: key"
       [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("start.ts", "import * as api from \"./api.js\";\nimport { Page } from \"./page.js\";\nPage(api, \"load\");\n")]

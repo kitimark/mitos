@@ -690,6 +690,7 @@ ts/http-library	reached	reached
 ts/http-library-other	open	open
 ts/http-library-whole	open	open
 ts/http-own-client	reached	reached
+ts/http-untyped	open	open
 ts/import-described	reached	reached
 ts/import-equals	reached	reached
 ts/import-namespace	reached	reached

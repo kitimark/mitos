@@ -290,6 +290,9 @@ const senders: Record<string, Sender> = {
   axiosByName: { top: `import axios from "axios"; const both = { axios, other: { get: (u: string) => fetch(u, { method: "PUT" }) } };`, send: `await both[on ? "axios" : "other"].get(String(@))` },
   axiosAwaited: { top: `import axios from "axios"; const later = async () => axios; const run = (x: any, u: string) => x.get(u);`, send: `await run(await later(), String(@))` },
   axiosInAny: { top: `import axios from "axios"; class Api { client = axios } const run = (x: any, u: string) => x.client.get(u);`, send: `await run(new Api(), String(@))` },
+  // A package without types. It is a hole only if the start of the address is known, and that is not so for each address here.
+  plain: { top: `import { send } from "sends-without-types";`, send: `await send("/v1" + String(@))` },
+  plainBehind: { top: `import * as lib from "sends-without-types"; const client = lib.make("PUT"); const go = (u: string) => client.send(u);`, send: `await go("/v1" + String(@))` },
   libraryStar: { top: `import * as lib from "sends-for-you"; const run = (f: any, u: string) => f(u);`, send: `await lib.load(String(@), { method: "PUT" }); await run(lib.fetchJson, String(@))` },
   libraryWhole: { top: `import * as lib from "sends-for-you"; const run = (x: any, u: string) => x.fetchJson(u);`, send: `await run(lib, String(@))` },
   libraryOtherGiven: { top: `import { byMethod } from "sends-for-you"; const run = (f: any, u: string) => f(u);`, send: `await run(byMethod, String(@))` },
@@ -434,6 +437,9 @@ export declare function byMethod(u: string, o?: RequestInit): Promise<Response>;
   },
   react: { "index.js": "export const createElement = (c, p) => c(p);\n", "index.d.ts": "export declare const createElement: (c: (p: any) => unknown, p: object) => unknown;\n" },
 };
+fs.mkdirSync(`${folder}/node_modules/sends-without-types`, { recursive: true });
+fs.writeFileSync(`${folder}/node_modules/sends-without-types/package.json`, JSON.stringify({ name: "sends-without-types", version: "1.0.0", type: "module", main: "index.js" }));
+fs.writeFileSync(`${folder}/node_modules/sends-without-types/index.js`, `export const send = (u) => fetch(u);\nexport const make = (method) => ({ send: (u) => fetch(u, { method }) });\n`);
 for (const [n, files] of Object.entries(small)) {
   fs.mkdirSync(`${folder}/node_modules/${n}`, { recursive: true });
   const more = n === "swr" ? { "./infinite": { types: "./infinite.d.ts", default: "./infinite.js" } } : {};
