@@ -1,4 +1,4 @@
-# cli-664fddc16966
+# cli-e13dca322e22
 # case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
 go-grpc/client-interceptor-joined-in-main	reached	reached
@@ -779,7 +779,10 @@ ts/http-foreign	reached	reached
 ts/http-handed	open	open
 ts/http-helper	reached	reached
 ts/http-helper-other	apart	apart
+ts/http-library	reached	reached
+ts/http-library-other	open	open
 ts/http-list	reached	reached
+ts/http-own-client	reached	reached
 ts/http-own-fetch	apart	apart
 ts/http-partly	open	open
 ts/http-replaced	open	open
@@ -788,7 +791,7 @@ ts/http-set-if	reached	reached
 ts/http-superagent	reached	reached
 ts/http-switch	open	open
 ts/http-swr	reached	reached
-ts/http-swr-given	open	open
+ts/http-swr-given	reached	reached
 ts/http-template	reached	reached
 ts/http-unknown	open	open
 ts/http-websocket	open	open

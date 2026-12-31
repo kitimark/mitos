@@ -3,8 +3,9 @@
 // what `mitos` says: an operation that it calls known has to be among them, and a request that it does not know has to be at a hole.
 import fs from "node:fs";
 
-/** An address: the code before it and the expression. `$` is a number that no other page has. */
-interface Form { before?: string; is: string; top?: string }
+/** An address: the code before it and the expression. `isAlone` is for one that has a page of its own only: it has a `/` where `{}` is said to have none, so more text behind it is no test. `isHidden` is for one that asks something else that
+ * depends on `on`, such as `this.first`. Nobody can see that in the code, so it only goes with code that does not ask `on` too. `$` is a number that no other page has. */
+interface Form { before?: string; is: string; top?: string; isAlone?: true; isHidden?: true }
 /** Code that sends. `@` is the address. */
 interface Sender { before?: string; top?: string; send: string }
 
@@ -160,12 +161,22 @@ const addresses: Record<string, Form> = {
   none: { before: `const o: { u?: string } = {};`, is: "`/$/${o.u}`" },
   equal: { before: `const k: number = on ? 1 : 2;`, is: `k === 1 ? "/$/one" : k === 2 ? "/$/two" : "/$/none"` },
   notEqual: { before: `const k = on ? null : "x";`, is: `k != null ? "/$/" + k : "/$/none"` },
-  either3: { before: `const a = on; const b = !on;`, is: `a && b ? "/$/both" : a || b ? "/$/one" : "/$/none"` },
+  either3: { before: `const yes = on; const no = !on;`, is: `yes && no ? "/$/both" : yes || no ? "/$/one" : "/$/none"` },
   early: { top: `function make(on: boolean) { if (on) { if (!on) return "/$/never"; return "/$/a" } else { return "/$/b" } }`, is: `make(on)` },
+  // What own clients of real projects have.
+  baseOrRoot: { top: `const settings: { base?: string } = {}; function root() { let base = "/"; if (settings.base) { if (settings.base === "{{.Base}}") { base = "/" } else { base = settings.base } } return base }`, before: `settings.base = on ? atob("L3AvcS8=") : "";`, is: "`${root()}§/a/b`" },
+  baseOrRootSlash: { top: `const settings: { base?: string } = {}; const root = () => settings.base || "";`, before: `settings.base = on ? atob("L3AvcQ==") : "";`, is: "`${root()}/$/a`" },
+  baseTrimmed: { top: `const trim = (x: string) => x.endsWith("/") ? x.slice(0, -1) : x; const root = trim(atob("L3AvcS8=") || "");`, is: "`${root}/$/a`" },
+  rootOnly: { top: `const whole = (x: string) => "/" + x;`, is: `whole(["$", "a", "b"].reduce((a, x) => a + "/" + x))`, isAlone: true },
+  built: { top: `function build(o: { kind: string; name?: string; under?: string; query?: URLSearchParams; root?: string }) { let u = o.root === undefined ? "/v1" : o.root; if (o.under !== undefined && o.under.length > 0) { u = u + "/in/" + encodeURIComponent(o.under) } u = u + "/$/" + o.kind; if (o.name !== undefined && o.name.length > 0) u = u + "/" + encodeURIComponent(o.name); if (o.query !== undefined) u = u + "?" + o.query.toString(); return u }`, is: `build({ kind: on ? "one" : "two", name: String(on), query: new URLSearchParams() })` },
+  builtShort: { top: `function build(o: { kind: string; name?: string; under?: string }) { let u = ""; if (o.under && o.under.length > 0) u = u + "/in/" + o.under; u = u + "/$/" + o.kind; if (o.name?.length) u += "/" + o.name; return u }`, is: `build({ kind: "one", under: on ? "x" : "" })` },
+  builtSuffix: { top: `function build(o: { kind: string; more?: string[] }) { let u = "/$/" + o.kind; if (o.more && o.more.length > 0) u = u + "/" + o.more.join("/"); return u }`, is: `build({ kind: "one", more: on ? ["a", "b"] : [] })`, isHidden: true },
+  addedAfterLoop: { top: `function add(u: string, q?: Record<string, string | undefined>) { if (q) { const all: string[] = []; for (const [k, v] of Object.entries(q)) { if (v === undefined) continue; all.push(k + "=" + v) } if (all.length) { u += "?" + all.join("&") } } return u }`, is: `add("/$/a", on ? { x: "1", y: undefined } : undefined)` },
+  askedNearTwice: { top: `const settings: { kind?: string } = {};`, before: `settings.kind = on ? "x" : ""; let u = "/$/none"; if (settings.kind) { u = "/$/some"; if (settings.kind) u += "/b"; else u += "/c" }`, is: `u`, isHidden: true },
   // A condition that is asked twice, and has another answer then.
   thisTwice: { top: `class Turn { first = true; at() { const u = this.first ? "/$/first" : "/$/next"; this.first = false; return u + (this.first ? "/again" : "/then") } }`, is: `new Turn().at()` },
   thisTwiceBehind: { top: `class Turn { first = true; bump() { this.first = false } at() { const u = this.first ? "/$/first" : "/$/next"; this.bump(); return u + (this.first ? "/again" : "/then") } }`, is: `new Turn().at()` },
-  thisOnce: { top: `class Turn { readonly first: boolean; constructor(first: boolean) { this.first = first } at() { return (this.first ? "/$/first" : "/$/next") + (this.first ? "/again" : "/then") } }`, is: `new Turn(on).at()` },
+  thisOnce: { top: `class Turn { readonly first: boolean; constructor(first: boolean) { this.first = first } at() { return (this.first ? "/$/first" : "/$/next") + (this.first ? "/again" : "/then") } }`, is: `new Turn(on).at()`, isHidden: true },
   callTwice: { before: `let n = 0; const flip = () => n++ === 0;`, is: `(flip() ? "/$/a" : "/$/b") + (flip() ? "/c" : "/d")` },
   memberTwice: { before: `const o = { first: on }; const turn = (x: { first: boolean }) => { x.first = !x.first }; const u = o.first ? "/$/a" : "/$/b"; turn(o);`, is: `u + (o.first ? "/c" : "/d")` },
   // A field that somebody writes without its name.
@@ -252,6 +263,15 @@ const senders: Record<string, Sender> = {
   otherObjectKept: { top: api + `\nconst v2 = (x: typeof api): typeof api => ({ ...x, get: (u) => x.del(u) }); const newer = v2(api);`, send: `await newer.get(String(@))` },
   assignedSender: { top: api, send: `Object.assign(api, { get: (u: string) => send("PATCH", u) }); await api.get(String(@))` },
   axiosBelow: { top: `import axios from "axios"; const client = axios.create({ baseURL: "/v0" }); const below = (client as any).create({ timeout: 100000 });`, send: `await below.get(String(@))` },
+  ownClient: { top: `interface Config { method?: string; body?: object; query?: Record<string, string> } async function own(u: string, c: Config = {}) { const init: RequestInit = { method: c.method!, headers: { a: "b" } }; if (c.body) { init.body = JSON.stringify(c.body); if (typeof c.body === "object") { init.headers = { ...init.headers, c: "d" } } } if (c.query) { u += "?" + new URLSearchParams(c.query).toString() } const back = await fetch(u, init); if (back.status !== 500) { await fetch("/$/health") } return back } const app = { Get: (u: string, c: Config = {}) => own(u, { ...c, method: "GET" }), Delete: (u: string, c: Config = {}) => own(u, { ...c, method: "DELETE" }), Put: (u: string, c: Config = {}) => own(u, { ...c, method: "PUT" }) }; const calls = { users: { list: (u: string) => app.Get(u), put: (u: string) => app.Put(u, { body: { a: 1 } }), drop: (u: string) => app.Delete(u, { query: { a: "b" } }) } };`, send: `await calls.users.list(String(@)); await calls.users.put(String(@)); await calls.users.drop(String(@))` },
+  library: { top: `import { fetchJson, load } from "sends-for-you";`, send: `await fetchJson(@); await load(String(@), { method: "PUT" })` },
+  libraryBehind: { top: `import { fetchJson } from "sends-for-you"; const get = (u: string) => fetchJson(u, { method: "GET" });`, send: `await get(String(@))` },
+  libraryOther: { top: `import { alsoOther, withPrefix, byMethod } from "sends-for-you";`, send: `await alsoOther(String(@)); await withPrefix(String(@)); await byMethod(String(@))` },
+  libraryGiven: { top: `import { fetchJson } from "sends-for-you"; const run = (f: (u: string) => Promise<unknown>, u: string) => f(u);`, send: `await run(fetchJson, String(@))` },
+  swr: { top: `import useSWR from "swr"; const load = (u: string) => fetch(u);`, send: `await useSWR(String(@), load)` },
+  swrFunction: { top: `import useSWR from "swr"; const load = (u: string) => fetch(u);`, send: `await useSWR(() => (on ? String(@) : null), load)` },
+  swrList: { top: `import useSWR from "swr"; async function many(key: unknown) { const [base, all] = key as [string, string[]]; if (!all) return; return Promise.all(all.map((x) => { const u = base + "/" + x; return fetch(u) })) }`, send: `await useSWR(() => [String(@), ["one", "two"]], many)` },
+  swrInfinite: { top: `import useSWRInfinite from "swr/infinite"; const load = (u: string) => fetch(u, { method: "PUT" });`, send: `const key = (page: number, last: { data?: unknown[] } | null): string | null => { if (last && !last.data?.length) return null; return String(@) + "?page=" + page }; await useSWRInfinite(key, load)` },
   axiosGiven: { top: `import axios from "axios"; const run = (c: { get(u: string): Promise<unknown> }, u: string) => c.get(u);`, send: `await run(axios, String(@))` },
   axiosGivenAny: { top: `import axios from "axios"; const run = (c: any, u: string) => c.get(u);`, send: `await run(axios, String(@))` },
   axiosTyped: { top: `import axios from "axios"; interface Http { get(u: string): Promise<unknown> } const http: Http = axios;`, send: `await http.get(String(@))` },
@@ -294,6 +314,13 @@ export const changed: Record<string, string> = {
   defaultsApart: `import axios from "axios"; const { defaults } = axios; defaults.baseURL = "/base";`,
   defaultsReplaced: `import axios from "axios"; axios.defaults = { ...axios.defaults, baseURL: "/base", method: "put" };`,
   fetchAssigned: `const real = globalThis.fetch; Object.assign(globalThis, { fetch: (u: string, o?: RequestInit) => real("/other" + u, o) });`,
+  fetchPassedOn: `const real = globalThis.fetch; globalThis.fetch = async (...args) => { const back = await real(...args); if (back.status === 401) return real(...args); return back };`,
+  fetchPassedOnNamed: `const real = globalThis.fetch; globalThis.fetch = (u, o) => real(u, o);`,
+  fetchPassedOnProxy: `globalThis.fetch = new Proxy(globalThis.fetch, { apply: async function (target, that, args: Parameters<typeof fetch>) { return target.apply(that, args).then((back) => (back.status === 401 ? target.apply(that, args) : back)) } });`,
+  fetchPassedOnOther: `const real = globalThis.fetch; globalThis.fetch = (u, o) => { o = { ...o, method: "PUT" }; return real(u, o) };`,
+  fetchPassedOnTurned: `globalThis.fetch = new Proxy(globalThis.fetch, { apply: (target, that, args: any) => { args[0] = "/other" + args[0]; return target.apply(that, args) } });`,
+  swrGiven: `import useSWR, { SWRConfig } from "swr"; import { createElement } from "react"; const load = (u: string) => fetch("/v0" + u, { method: "PUT" }); createElement(SWRConfig, { value: { fetcher: load } }); const send = (u: string) => useSWR(u);`,
+  swrGivenTwo: `import useSWR, { SWRConfig } from "swr"; import { createElement } from "react"; const load = (u: string) => fetch("/v0" + u); const other = (u: string) => fetch("/v1" + u); createElement(SWRConfig, { value: { fetcher: load } }); createElement(SWRConfig, { value: { fetcher: other } }); const send = (u: string) => useSWR(u);`,
   fetchReplaced: `const real = globalThis.fetch; globalThis.fetch = (u, o) => real("/other" + u, o);`,
 };
 
@@ -311,7 +338,7 @@ function page(id: string, a: Form, s: Sender, files: number): Record<string, str
   const imports = /^import .*?;/.exec(s.top ?? "")?.[0] ?? "";
   const top = [a.top, (s.top ?? "").slice(imports.length)].filter(Boolean).join("\n");
   const body = ["export async function page(on: boolean): Promise<void> {", "  void on;", a.before, s.before, `  ${s.send.replaceAll("@", a.is)}`, "}"];
-  const done = (lines: (string | undefined)[]): string => lines.filter(Boolean).join("\n").replaceAll("/$", "/" + id).replaceAll('"$"', `"${id}"`) + "\n";
+  const done = (lines: (string | undefined)[]): string => lines.filter(Boolean).join("\n").replaceAll("/$", "/" + id).replaceAll('"$"', `"${id}"`).replaceAll("§", id) + "\n";
   // Only what stands outside of all braces, but for a pattern: `{ get: g }` declares `g`.
   let flat = top.replace(/(const|let) \{([^{}]*)\} = /g, (_, k: string, x: string) => `${k} <${x.replace(/\w+: /g, "").trim()}> = `);
   for (let last = ""; last !== flat;) { last = flat; flat = flat.replace(/\{[^{}]*\}/g, ";"); }
@@ -348,11 +375,41 @@ for (const all of [addresses, senders]) for (const [n, f] of Object.entries(all)
 const pages: [string, Form, Sender][] = seed === "0"
   ? [...Object.entries(addresses).map(([n, a]): [string, Form, Sender] => ["address " + n, a, { send: `await fetch(@)` }]), ...Object.entries(senders).map(([n, s]): [string, Form, Sender] => ["sender " + n, { is: `"/$/a"` }, s])]
   : Array.from({ length: Number(count) }, () => { 
-    const [a, w, s] = [pick(Object.keys(addresses)), pick(Object.keys(ways)), pick(Object.keys(senders))];
+    const [a, w, s] = [pick(Object.keys(addresses).filter((x) => !addresses[x]!.isAlone)), pick(Object.keys(ways)), pick(Object.keys(senders))];
     const [f, way] = [addresses[a]!, ways[w]!];
+    const asks = (x: Form | Sender): boolean => /\bon\b/.test(JSON.stringify(x));
+    if (f.isHidden && (asks(way) || asks(senders[s]!))) return [`${a} none fetch`, f, senders["fetch"]!];
     return [`${a} ${w} ${s}`, { ...f, is: way.is.replace("@", () => f.is), top: [f.top, way.top].filter(Boolean).join("\n") }, senders[s]!];
   });
 fs.mkdirSync(folder + "/src", { recursive: true });
+// Small packages: one that sends for who calls it, and the parts of `swr` and `react` that count here.
+const small: Record<string, Record<string, string>> = {
+  "sends-for-you": {
+    "index.js": `export async function load(...args) { const back = await globalThis.fetch(...args); if (!back.ok) throw new Error("no"); return back }
+export async function fetchJson(...args) { const back = await load(...args); return back.text() }
+export const withPrefix = (u, o) => load("/lib" + u, o);
+export async function alsoOther(...args) { await load("/other/" + 1); return load(...args) }
+export async function byMethod(u, o) { return fetch(u, { ...o, method: "PATCH" }) }\n`,
+    "index.d.ts": `export declare function load(...args: Parameters<typeof globalThis.fetch>): Promise<Response>;
+export declare function fetchJson<T>(...args: Parameters<typeof globalThis.fetch>): Promise<T>;
+export declare const withPrefix: (u: string, o?: RequestInit) => Promise<Response>;
+export declare function alsoOther(...args: Parameters<typeof globalThis.fetch>): Promise<Response>;
+export declare function byMethod(u: string, o?: RequestInit): Promise<Response>;\n`,
+  },
+  swr: {
+    "index.js": `let given;\nexport const SWRConfig = (p) => { given = p.value.fetcher };\nexport default (key, f) => { const k = typeof key === "function" ? key() : key; return k ? (typeof f === "function" ? f : given)(k) : undefined };\n`,
+    "index.d.ts": `declare const useSWR: (key: any, f?: ((key: any) => unknown) | null, o?: object) => any;\nexport default useSWR;\nexport declare const SWRConfig: (p: { value: { fetcher?: (key: any) => unknown } }) => null;\n`,
+    "infinite.js": `export default (key, f) => { const k = key(0, null); return k ? f(k) : undefined };\n`,
+    "infinite.d.ts": `declare const useSWRInfinite: (key: (page: number, last: any) => any, f: (key: any) => unknown) => any;\nexport default useSWRInfinite;\n`,
+  },
+  react: { "index.js": "export const createElement = (c, p) => c(p);\n", "index.d.ts": "export declare const createElement: (c: (p: any) => unknown, p: object) => unknown;\n" },
+};
+for (const [n, files] of Object.entries(small)) {
+  fs.mkdirSync(`${folder}/node_modules/${n}`, { recursive: true });
+  const more = n === "swr" ? { "./infinite": { types: "./infinite.d.ts", default: "./infinite.js" } } : {};
+  files["package.json"] = JSON.stringify({ name: n, version: "1.0.0", type: "module", types: "index.d.ts", exports: { ".": { types: "./index.d.ts", default: "./index.js" }, ...more } });
+  for (const [f, text] of Object.entries(files)) fs.writeFileSync(`${folder}/node_modules/${n}/${f}`, text);
+}
 const names: Record<string, string> = {};
 pages.forEach(([name, a, s], i) => { names["k" + i] = name; for (const [f, text] of Object.entries(page("k" + i, a, s, seed !== "0" ? 1 + next(4) : Number(count) || (count === "fills" ? 1 + (i % 4) : 1)))) fs.writeFileSync(`${folder}/src/${f}.ts`, text); });
 if (seed === "0" && count in changed) {

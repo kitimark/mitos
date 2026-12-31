@@ -42,7 +42,7 @@ export class Http {
   read(): void {
     const files = this.p.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && this.p.names.inside(sf.fileName) !== undefined);
     // A client can go from one file to each other one, under any name.
-    if (!files.some((sf) => Clients.words.test(sf.text))) return;
+    if (!files.some((sf) => Clients.words.test(sf.text)) && !this.clients.library.size) return;
     for (const sf of files) {
       const visit = (n: ts.Node): void => {
         if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return;
@@ -149,7 +149,7 @@ export class Http {
     const holder = this.holderOf(f);
     if (!holder) {
       const call = isFunctionValue(f) ? whole(f).parent : undefined;
-      const isRun = call && ts.isCallExpression(call) && (call.expression === whole(f) || this.texts.listOf(f, call) || this.clients.keyFor(call, f));
+      const isRun = call && ts.isCallExpression(call) && (call.expression === whole(f) || this.texts.isEach(f, call) || this.clients.keyFor(call, f));
       return isRun ? { calls: [call], perhaps: [], unseen: undefined } : { calls: [], perhaps: [], unseen: `${this.p.at(f)} is a function that somebody else calls` };
     }
     const calls = new Set<Call>();
@@ -218,6 +218,7 @@ export class Http {
         else if (ts.isExportAssignment(at)) look(at, "default");
         else if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name) && !at.type && ts.getCombinedNodeFlags(at) & ts.NodeFlags.Const) look(at, at.name.text);
         else if (ts.isShorthandPropertyAssignment(at)) look(at, at.name.text);
+        else if (ts.isPropertyAssignment(at) && memberName(at.name) === "fetcher" && this.clients.given(texts)?.f === f) continue;
         else if (ts.isPropertyAssignment(at) && memberName(at.name) !== undefined) look(at, memberName(at.name)!);
         else lost(n, `gives ${word} to somebody who can call it`);
       }
@@ -225,6 +226,8 @@ export class Http {
       for (const [node, object] of this.byKey()) if (names(this.p.checker.getTypeAtLocation(object), name)) lost(node, `takes a member by a key that is computed, and it can be ${name}`);
     };
     look(holder, ts.isClassLike(holder) ? holder.name?.text ?? "default" : memberName((holder as ts.NamedDeclaration).name) ?? "default");
+    const given = this.clients.given(this.texts);
+    if (given?.f === f) for (const c of given.calls) calls.add(c);
     return { calls: [...calls], perhaps: [...perhaps].map(([at, why]) => ({ at, why })), unseen };
   }
 
@@ -437,6 +440,9 @@ export class Http {
     if (ts.isPropertyAccessExpression(up) || ts.isTypeOfExpression(up) || ts.isExpressionStatement(up) || ts.isIfStatement(up) || ts.isPrefixUnaryExpression(up) || this.onlyLooks(up) || this.texts.isWritten(x)) return;
     if (ts.isBinaryExpression(up) && (/^[!=]==?$/.test(up.operatorToken.getText()) || (up.left === e && up.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken))) return;
     if (!this.clients.isFunction(x)) return;
+    // `window.fetch = new Proxy(window.fetch, …)` that only passes the request on.
+    const set = ts.isNewExpression(up) ? whole(up).parent : undefined;
+    if (set && ts.isBinaryExpression(set) && set.right === whole(up) && this.clients.isSameFetch(set.left)) return;
     const key = this.clients.keyFor(up, bare(e));
     if (key) {
       const sent = this.clients.readKeyed(x, this.texts.key(key), this.texts);
