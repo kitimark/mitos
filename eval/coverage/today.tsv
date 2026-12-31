@@ -329,14 +329,14 @@ http/below	reached	reached
 http/computed-call	open	open
 http/computed-route	open	open
 http/gateway	reached	reached
-http/gateway-apart	resolved	apart
+http/gateway-apart	apart	apart
 http/head	reached	reached
-http/method-apart	resolved	apart
+http/method-apart	apart	apart
 http/narrowest	reached	reached
 http/parameter	reached	reached
 http/post	reached	reached
 http/route	reached	reached
-http/route-apart	resolved	apart
+http/route-apart	apart	apart
 http/text-for-parameter	reached	reached
 http/unknown-call	open	open
 http/unknown-method	open	open
@@ -594,7 +594,7 @@ ts/field-initializer	reached	reached
 ts/field-key-any	open	open
 ts/field-spread	reached	reached
 ts/field-subclass	reached	reached
-ts/fill-for-of-member	missed	missed
+ts/fill-for-of-member	open	missed
 ts/fill-list-pattern-field	missed	missed
 ts/function-lands	reached	reached
 ts/function-lands-assertion	reached	reached
@@ -892,7 +892,7 @@ ts/library-regexp-text-apart	resolved	resolved
 ts/library-set-like	reached	reached
 ts/library-sort-text	reached	reached
 ts/library-species-constructor	reached	reached
-ts/library-stack-trace	missed	missed
+ts/library-stack-trace	open	missed
 ts/library-stream-push	reached	reached
 ts/library-stream-read	reached	reached
 ts/library-stream-write	reached	reached

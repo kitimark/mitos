@@ -115,7 +115,7 @@ An answer about Go says `none that Go resolves` in the same way if a file or a p
 And if a file that somebody generates is not there and nothing asks for a name of it, such as one with only a `func init()`, Go gives no error, and nobody sees that it is gone.
 
 **`mitos ask` is never surer.** A walk that goes through a name of TypeScript says the same words, with the places that it met, the nearest first, and `mitos uses <name>` has those of one name. `mitos ask A --to B` says `no, as far as TypeScript
-resolves`. In the JSON `leads` is `unknown` then and `complete` is false, so a program does not take it for a "no". If the walk also meets a hole of another kind, such as a call of a value whose type is `any`, the answer is `can be`, and one line
+resolves`, if both ends come to a name of TypeScript or to an open place. One end that comes to neither is enough for a plain `no` (`settle_plain`, `side_settled`). In the JSON `leads` is `unknown` then and `complete` is false, so a program does not take it for a "no". If the walk also meets a hole of another kind, such as a call of a value whose type is `any`, the answer is `can be`, and one line
 counts the places that were not resolved.
 
 In some forms the words are all that `ask` says: a call `x.f()` comes to something that the type of `x` does not say, and no place is named, since each call of a member is such a place. 19 cases in `eval/coverage/cases/ts/` have them, and count as `missed`:

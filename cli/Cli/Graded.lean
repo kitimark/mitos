@@ -59,6 +59,15 @@ def Wired.resolvers (w : Wired) (start : Name) (names : List Name) : List String
     let listed := Std.HashSet.ofList (f.names.map (·.2))
     names.any listed.contains)
 
+/-- **If nobody is in it, no name is one of a reader that only resolves.** -/
+theorem Wired.resolvers_none {w : Wired} {start : Name} {names : List Name} (h : w.resolvers start names = []) {f : Found} (hf : f ∈ w.read) (hr : f.resolves.isSome = true) :
+    f.knows start = false ∧ ∀ n ∈ names, n ∉ f.names.map (·.2) := by
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 hr
+  have hn : b ∉ w.resolvers start names := by rw [h]; exact List.not_mem_nil
+  have := fun hk => hn (mem_unique.2 (List.mem_filterMap.2 ⟨f, hf, by rw [hb]; exact Option.filter_some_pos hk⟩))
+  simp only [Bool.or_eq_true, List.any_eq_true, Std.HashSet.contains_ofList, List.contains_iff_mem] at this
+  exact ⟨by simpa using fun hk => this (.inl hk), fun n hn hm => this (.inr ⟨n, hn, hm⟩)⟩
+
 /-- **What `mitos uses` does not know all of, `mitos ask` does not either.** -/
 theorem Wired.resolvers_start {w : Wired} {start : Name} {names : List Name} {f : Found} {b : String} (hf : f ∈ w.read) (hr : f.resolves = some b) (hk : f.knows start = true) :
     b ∈ w.resolvers start names :=

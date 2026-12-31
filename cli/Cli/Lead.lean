@@ -12,6 +12,15 @@ public section
 namespace Cli
 open Mitos
 
+/-- What the search met from one end. -/
+structure Side where
+  holes : List Hole := []
+  /-- Who resolved a name that it came to, if nobody can know more than that (`Wired.resolvers`). -/
+  by_ : List String := []
+
+/-- Whether this end alone settles a "no": the search met no hole, and no name of a reader that only resolves. -/
+def Side.settled (s : Side) : Bool := s.holes.isEmpty && s.by_.isEmpty
+
 structure Led where
   asked : String
   goal : String
@@ -22,9 +31,11 @@ structure Led where
   limits : List String
   /-- The sentences that a "no" needs. -/
   cites : List Book.Rule := []
-  /-- See `Wired.unresolved` and `Wired.resolvers`. -/
+  /-- See `Wired.unresolved`. -/
   aside : String → Bool := fun _ => false
-  resolves : List String := []
+  /-- What is known after the start, and before the end. -/
+  near : Side := {}
+  far : Side := {}
   /-- What is general on the way, or nothing. -/
   through : String := ""
   /-- The rule for each reason. -/
@@ -59,11 +70,17 @@ def ownPlaces (steps : List (State × Link)) : List (State × Link) :=
     | some (_, k) => (s, { l with at_ := k.at_ })
     | none => (s, l)
 
+/-- What a search from these states meets. `asked` are the names of the question: one of them can be a name that only a link has. -/
+def Wired.side (w : Wired) (q : Query) (from_ asked : List State) (more : List Hole) : Side := match ask w.graph q from_ with
+  -- That is a bug of the search, and it settles nothing.
+  | none => { holes := [{ rel := "", why := "the search did not pass its check" }] }
+  | some a => { holes := a.holes ++ more, by_ := unique (w.resolvers "" (a.states.map (·.name)) ++ asked.flatMap fun s => w.resolvers s.name []) }
+
 /-- How one of `A` leads to one of `B`, or to a part of it (`Wired.ends`). A name with a `*` stands for all that it fits, also for names that nobody listed. -/
 def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back : Bool) : IO Led := do
   let (A, B) := w.ends A₀ B₀ back
   let q := w.query back
-  let ⟨own, starts, _⟩ := w.asks A B back (asked.contains '*')
+  let ⟨own, starts, goals⟩ := w.asks A B back (asked.contains '*')
   let some r := w.decide asked goal A B back | throw (.userError "the search did not pass its check")
   let r : Leads := match r with | .unknown near far => .unknown (near ++ w.more asked q) (far ++ w.more goal q.flip) | r => r
   let start := match r with
@@ -74,11 +91,13 @@ def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back 
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
   let r : Leads := match r with | .way t steps => .way (shownState t) ((ownPlaces steps).map fun (s, l) => (shownState s, l)) | r => r
-  -- Both ends count, and each name that the search came to.
-  let met := match r with | .way .. => [] | _ => ((ask w.graph q starts).elim [] (·.states)) ++ ((ask w.graph q.flip (w.asks A B back (asked.contains '*')).goals).elim [] (·.states)) ++ A₀ ++ B₀
+  let (near, far) : Side × Side := match r with
+    | .way .. => ({}, {})
+    -- With the query of the decision itself (`lead_unknown`). Another one can start at points that no wire has, and then it meets nothing.
+    | _ => (w.side own starts A₀ (w.more asked q), w.side own.flip goals B₀ (w.more goal q.flip))
   return { asked := whole asked A₀, goal := whole goal B₀, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A₀ else B₀)
            cites := (if w.config.notFollowed.isSome then [Book.data w.config.http] else []) ++ if (w.notes (if back then A₀ else B₀)).isEmpty then [] else [Book.noTrace]
-           ruleOf := w.ruleOf, aside := w.unresolved, resolves := if met.isEmpty then [] else w.resolvers start.name (met.map (·.name))
+           ruleOf := w.ruleOf, aside := w.unresolved, near, far
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
 /-- The surest way in place of the shortest one: one of links that the code writes if there is any, else one without a step to one of many. `Mitos.Answer.strong_way`
@@ -107,13 +126,24 @@ def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result w
   | .way _ steps => codeOf root w.spans (steps.map (·.2.place.path))
   | _ => pure {}
 
-/-- What a "no" needs, or where one end is not known. One end that has only sentences is enough for a "no, unless" (`Mitos.leads_unless`). -/
-def Led.lacks (l : Led) : Book.Lacks :=
-  let also := l.cites
-  let lacks (hs : List Hole) (also : List Book.Rule := []) := walkLacks l.ruleOf l.aside hs also l.resolves
-  match l.result with
-  | .unknown near far => if (lacks near).word != .canBe then lacks near also else if (lacks far).word != .canBe then lacks far also else lacks (near ++ far) also
-  | _ => lacks [] also
+/-- The line of a "no" from what both ends met. **One end is enough**, so the surest one speaks: first one without a reader that only resolves and without a hole that opens (it can need
+written sentences, `Mitos.leads_unless`), then one "as far as" a reader resolves. If both ends are open, the line has the holes of both. -/
+def settle (ruleOf : String → Book.Rule) (aside : String → Bool) (near far : Side) (also : List Book.Rule) : Book.Lacks :=
+  let of (s : Side) := walkLacks ruleOf aside s.holes also s.by_
+  let sides := (if near.settled then [near, far] else if far.settled then [far, near] else [near, far]).map of
+  match sides.find? fun l => l.word == .none || l.word == .unless with
+  | some l => l
+  | none => match sides.find? (·.word == .resolved) with
+    | some l => l
+    | none => { walkLacks ruleOf aside (near.holes ++ far.holes) also (unique (near.by_ ++ far.by_)) with word := .canBe }
+
+/-- What a "no" needs, or where one end is not known. -/
+def Led.lacks (l : Led) : Book.Lacks := match l.result with
+  | .way .. => walkLacks l.ruleOf l.aside [] l.cites []
+  | _ => settle l.ruleOf l.aside l.near l.far l.cites
+
+/-- Whether one end alone settles the "no". -/
+def Led.settled (l : Led) : Bool := l.near.settled || l.far.settled
 
 /-- Whether it is a "no", also one that needs a sentence. -/
 def Led.sureNo (l : Led) : Bool := match l.result with | .way .. => false | _ => l.lacks.word != .canBe
@@ -150,7 +180,7 @@ def Led.json (l : Led) (r : Report) : Lean.Json :=
     | .way t steps => [("complete", true), ("leads", "yes"), ("through", if l.through == "" then .null else l.through), ("start", s l.start), ("end", s t),
         ("way", .arr (steps.map fun (u, k) => .mkObj [("rel", k.rel), ("to", s u), ("at", k.at_), ("grade", (l.grade k).word)]).toArray)]
     -- A program that reads this may not take it for a "no".
-    | .no given => [("complete", l.resolves.isEmpty), ("leads", if l.resolves.isEmpty then "no" else "unknown"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limits)]
+    | .no given => [("complete", l.settled), ("leads", if l.settled then "no" else "unknown"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limits)]
     | .unknown near far => [("complete", false), ("leads", "unknown"), ("open_because", strs ((near ++ far).map (·.why)))]
 
 end Cli
