@@ -37,6 +37,10 @@ private def compare (p : Project) (links : Json → String → IO (List String))
 private def direct : List (String × String) := [
   ("GET /items", "GET /items"), ("GET /v1/items/7", "GET /v1/items/{}"), ("GET /files/a/b", "* /files/{**}"), ("GET /page", "* /page"), ("GET /first", "* /first"), ("GET /second", "* /second")]
 
+/-- Those of a helper, a table, a map and an interface. -/
+private def ofValues : List (String × String) :=
+  ["/here", "/v1/one", "/v1/two", "/v2/one", "/index/one", "/index/two", "/map/one", "/map/two", "/part/a", "/part/b", "/late/one", "/late/two"].map fun p => ("GET " ++ p, "* " ++ p)
+
 end Routes
 
 open Routes in
@@ -48,5 +52,7 @@ def routes : Suite where
     d.case "a path and a handler that stand at the call" do
       compare d servers ask direct
       openFor (← d.answer 3 (ask "shop.other" ["--back"])) "main.go:23 serves a path in a router that is not known"
+    let v ← c.copy "values" (c.cli / "CliTest/testdata/values")
+    v.case "a path and a handler that come from somewhere else" do compare v servers ask ofValues
 
 end CliTest.Suite
