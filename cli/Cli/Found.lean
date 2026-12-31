@@ -70,6 +70,33 @@ def grounded (fs : List Fact) : List Fact :=
   let ground := groundOf fs
   fs ++ fs.filterMap fun | .read u rel _ => if ground.contains u then none else some (.hole u { rel, why := groundless u }) | _ => none
 
+/-- What a question that is not about direct uses has of these facts. The holes for direct uses go, and of the lines of a link the first one stays. -/
+def forWalk (fs : List Fact) : List Fact :=
+  let gone : HashSet String := .ofList (fs.flatMap fun | .unless _ hs _ true => hs | _ => [])
+  fs.filterMap fun
+    | .hole u h => if gone.contains h.why then none else some (.hole u h)
+    | .link u l => some (.link u (if l.at_.contains ',' then { l with at_ := (Place.of l.at_).text } else l))
+    | f => some f
+
+/-- **A walk loses no link and no other hole.** Each link has its ends, and a hole goes only if its reason is said to be for direct uses. -/
+theorem forWalk_keeps {fs : List Fact} :
+    (∀ u l, .link u l ∈ fs → ∃ l', .link u l' ∈ forWalk fs ∧ l'.rel = l.rel ∧ l'.src = l.src ∧ l'.dst = l.dst) ∧
+    ∀ u h, .hole u h ∈ fs → (∀ s hs d, .unless s hs d true ∈ fs → h.why ∉ hs) → .hole u h ∈ forWalk fs := by
+  constructor
+  · intro u l hl
+    refine ⟨if l.at_.contains ',' then { l with at_ := (Place.of l.at_).text } else l, List.mem_filterMap.2 ⟨_, hl, rfl⟩, ?_⟩
+    split <;> simp
+  · intro u h hh hn
+    refine List.mem_filterMap.2 ⟨_, hh, ?_⟩
+    have : (HashSet.ofList (fs.flatMap fun | .unless _ hs _ true => hs | _ => [])).contains h.why = false := by
+      rw [HashSet.contains_ofList, Bool.eq_false_iff]
+      intro hc
+      obtain ⟨f, hf, hw⟩ := List.mem_flatMap.1 (List.contains_iff_mem.1 hc)
+      split at hw
+      · next s hs d => exact hn s hs d hf hw
+      · cases hw
+    simp only [this]; rfl
+
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
   return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also
@@ -80,7 +107,9 @@ def Found.ofFacts (fs : List Fact) : Except String Found := do
            files := fs.flatMap fun | .files r => r | _ => []
            notes := fs.foldl (init := ∅) fun m f => match f with | .name _ _ n _ (some t) .. => m.insert n t | _ => m
            apart := fs.foldl (init := ∅) fun m f => match f with | .apart why ns => ns.foldl (·.insert · why) m | _ => m
-           sentences := fs.foldl (init := ∅) fun m f => match f with | .unless s hs => hs.foldl (·.insertIfNew · s) m | _ => m
+           sentences := fs.foldl (init := ∅) fun m f => match f with | .unless s hs false _ => hs.foldl (·.insertIfNew · s) m | _ => m
+           directSentences := fs.foldl (init := ∅) fun m f => match f with | .unless s hs true _ => hs.foldl (·.insertIfNew · s) m | _ => m
+           resolves := fs.findSome? fun | .resolves b => some b | _ => none
            alone := fs.filterMap fun | .alone rels files => some { rels, files := .ofList files } | _ => none
            programs := fs.filterMap fun | .program name rels without => some { name, rels, without := .ofList without } | _ => none
            registered := fs.foldl (init := ∅) fun s f => match f with | .name _ _ n _ _ true _ => s.insert n | _ => s }

@@ -200,7 +200,7 @@ export class Library {
       if (s.of === "" || shows ? !inspects : s.of !== of) continue;
       for (const a of n.arguments ?? []) {
         const t = checker.getNonNullableType(checker.getTypeAtLocation(bare(a)));
-        if (this.p.isUnknown(t)) this.p.unknown(from, { kind: "code named", words: [s.name] }, `${this.p.at(a)} gives ${a.getText().replace(/\s+/g, " ").slice(0, 40)} to a library, and nobody knows what that is`);
+        if (this.p.isUnknown(t)) this.p.unknown(from, { kind: "code named", words: [s.name] }, `${this.p.at(a)} gives ${a.getText().replace(/\s+/g, " ").slice(0, 40)} to a library, and nobody knows what that is`, "itself");
         else if (t.flags & (ts.TypeFlags.Object | ts.TypeFlags.UnionOrIntersection) && (t.isUnion() ? t.types : [t]).some((x) => x.flags & ts.TypeFlags.Object && checker.isTypeAssignableTo(s.holder, x))) this.p.link(from, "uses", this.p.declared(s.member), a);
       }
     }

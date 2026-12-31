@@ -1,0 +1,11 @@
+== a.ts
+const all: Record<string, any> = {}
+function keep(c: any) { all[c.name] = c }
+export class target { constructor() { console.log("HIT") } }
+keep(target)
+const k: string = ["tar", "get"].join("")
+function start() { new all[k]() }
+start()
+== case
+form: a class that a container keeps by its name
+true: yes

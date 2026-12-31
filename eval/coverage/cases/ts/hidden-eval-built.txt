@@ -1,0 +1,7 @@
+== a.ts
+function target() { console.log("HIT") }
+function start() { eval("tar" + "get()") }
+start()
+== case
+form: a text that is put together and run
+true: yes

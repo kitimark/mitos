@@ -3,6 +3,7 @@ module
 public import Cli.Names
 public import Cli.RuleBook
 public import Mitos.Missing
+import Cli.Proofs.Unique
 
 public section
 
@@ -41,8 +42,10 @@ def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link �
 def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
   (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide
 
-/-- The rule for the reason of a hole: the sentence of a reader, or what the words say. -/
-def Wired.ruleOf (w : Wired) (why : String) : Book.Rule := ((w.read.findSome? (·.sentences[why]?)).map Book.told).getD (Book.ofReason why)
+/-- The rule for the reason of a hole: the sentence of a reader, or what the words say. A question about who uses a thing directly has sentences of its own. -/
+def Wired.ruleOf (w : Wired) (direct : Bool := false) (why : String) : Book.Rule :=
+  let told := w.read.findSome? fun f => f.sentences[why]?.or (if direct then f.directSentences[why]? else none)
+  (told.map Book.told).getD (Book.ofReason why)
 
 /-- Whether a link can be missing at a hole with this rule, and no written sentence says that none is. -/
 def opens (rule : String → Book.Rule) (h : Hole) : Bool := (rule h.why).effect != .unless
@@ -53,8 +56,20 @@ private def doubtsOf (rule : String → Book.Rule) (hs : List Hole) : List Book.
   let rules := rows.foldl (init := (∅ : Std.HashMap String Book.Rule)) fun m (r, _) => m.insertIfNew r.id r
   (unique (rows.map (·.1.id))).filterMap fun id => (rules[id]?).map fun r => ⟨r, own.getD id []⟩
 
+/-- These reasons, one row for each rule. -/
+def kindsOf (rule : String → Book.Rule) (whys : List String) : List Book.Doubt :=
+  (unique (whys.map rule)).map fun r => ⟨r, whys.filter (rule · == r)⟩
+
+/-- A reader that did not run resolved nothing. -/
+def resolvedNothing (rule : String → Book.Rule) (why : String) : Bool := ["reader-failed", "nobody-read"].contains (rule why).id
+
 /-- The line "missing" of an answer with these holes. `also` are sentences that the answer needs whatever the walk met. -/
-def lacks (ruleOf : String → Book.Rule) (hs : List Hole) (also : List Book.Rule := []) : Book.Lacks :=
+def lacks (ruleOf : String → Book.Rule) (hs : List Hole) (also : List Book.Rule := []) (by_ : List String := []) : Book.Lacks :=
+  if !by_.isEmpty then
+    let whys := unique (hs.map (·.why))
+    let (lost, places) := (whys.filter (resolvedNothing ruleOf), whys.filter (!resolvedNothing ruleOf ·))
+    { word := if lost.isEmpty then .resolved else .canBe, opens := kindsOf ruleOf lost, cites := kindsOf ruleOf places ++ also.map (⟨·, []⟩), by_ }
+  else
   let more := also.map (⟨·, []⟩)
   -- An answer can have 100,000 holes with one of 1,000 reasons, so the words of each reason are looked at once.
   let rule := Answer.fromTable ruleOf (Answer.memo ruleOf (hs.map (·.why)))
@@ -63,6 +78,23 @@ def lacks (ruleOf : String → Book.Rule) (hs : List Hole) (also : List Book.Rul
   | .unless gs => { word := .unless, cites := doubtsOf rule gs ++ more }
   | .canBe os gs => { word := .canBe, opens := doubtsOf rule os, cites := doubtsOf rule gs ++ more }
 
+/-- **What a type checker resolves is never called all.** With somebody in `by_` the answer says no plain "none", and each place that can hide a use is in it. -/
+theorem lacks_resolved {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} {by_ : List String} (hb : by_ ≠ []) :
+    (lacks r hs also by_).word ≠ .none ∧ (lacks r hs also by_).word ≠ .unless ∧
+      ∀ h ∈ hs, ∃ d ∈ (lacks r hs also by_).opens ++ (lacks r hs also by_).cites, h.why ∈ d.reasons := by
+  have hb : by_.isEmpty = false := by cases by_ <;> simp_all
+  have kept : ∀ (ws : List String) w, w ∈ ws → ∃ d ∈ kindsOf r ws, w ∈ d.reasons := fun ws w hw =>
+    ⟨⟨r w, ws.filter (r · == r w)⟩, List.mem_map.2 ⟨r w, mem_unique.2 (List.mem_map.2 ⟨w, hw, rfl⟩), rfl⟩, List.mem_filter.2 ⟨hw, by simp⟩⟩
+  unfold lacks
+  simp only [hb, Bool.not_false, ite_true]
+  refine ⟨by split <;> simp, by split <;> simp, fun h hh => ?_⟩
+  have hw : h.why ∈ unique (hs.map (·.why)) := mem_unique.2 (List.mem_map.2 ⟨h, hh, rfl⟩)
+  cases hl : resolvedNothing r h.why
+  · obtain ⟨d, hd, hr⟩ := kept ((unique (hs.map (·.why))).filter (!resolvedNothing r ·)) h.why (List.mem_filter.2 ⟨hw, by simp [hl]⟩)
+    exact ⟨d, List.mem_append_right _ (List.mem_append_left _ hd), hr⟩
+  · obtain ⟨d, hd, hr⟩ := kept ((unique (hs.map (·.why))).filter (resolvedNothing r)) h.why (List.mem_filter.2 ⟨hw, hl⟩)
+    exact ⟨d, List.mem_append_left _ hd, hr⟩
+
 /-- **An exception is never left out.** Each sentence of `also` is in the answer, and with one the answer does not say a plain "none". Such a sentence is about links that no
 reader looks for, so it is no hole, and `missing_unless`, `leads_unless` and `ask_unless` say nothing of it. -/
 theorem lacks_also {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} {x : Book.Rule} (hx : x ∈ also) :
@@ -70,7 +102,7 @@ theorem lacks_also {r : String → Book.Rule} {hs : List Hole} {also : List Book
   have hm : (⟨x, []⟩ : Book.Doubt) ∈ also.map (⟨·, []⟩) := List.mem_map.2 ⟨x, hx, rfl⟩
   have hn : also.isEmpty = false := by cases also <;> simp_all
   unfold lacks
-  dsimp only
+  simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false]
   split
   · exact ⟨⟨_, hm, rfl⟩, by simp [hn]⟩
   · exact ⟨⟨_, List.mem_append_right _ hm, rfl⟩, by simp⟩
@@ -79,7 +111,7 @@ theorem lacks_also {r : String → Book.Rule} {hs : List Hole} {also : List Book
 /-- **An answer says "none" and nothing more only if the walk met no hole.** -/
 theorem lacks_none {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} (h : (lacks r hs also).word = .none) : hs = [] := by
   unfold lacks at h
-  dsimp only at h
+  simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false] at h
   split at h
   · next hm => exact Missing.of_none.1 hm
   · cases h
@@ -88,7 +120,7 @@ theorem lacks_none {r : String → Book.Rule} {hs : List Hole} {also : List Book
 /-- And "unless" only if no hole of the walk opens. -/
 theorem lacks_unless {r : String → Book.Rule} {hs : List Hole} {also : List Book.Rule} (h : (lacks r hs also).word = .unless) : ∀ x ∈ hs, opens r x = false := by
   unfold lacks at h
-  dsimp only at h
+  simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false] at h
   split at h
   · next hm => simp [Missing.of_none.1 hm]
   · next hm => exact fun x hx => by simpa [Answer.fromTable_memo, opens] using (Missing.of_unless hm x hx).2

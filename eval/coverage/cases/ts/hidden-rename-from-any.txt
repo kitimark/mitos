@@ -1,0 +1,12 @@
+== b.ts
+export function target() { console.log("HIT") }
+== c.ts
+export { target as other } from "./b.ts"
+== a.ts
+import * as c from "./c.ts"
+const x: any = c
+function start() { x.other() }
+start()
+== case
+form: an export with another name, from an any
+true: yes

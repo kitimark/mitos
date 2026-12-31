@@ -1,0 +1,13 @@
+== b.ts
+export function target() { console.log("HIT") }
+== c.ts
+import * as b from "./b.ts"
+export default b
+== a.ts
+import c from "./c.ts"
+const k: string = ["tar", "get"].join("")
+function start() { (c as any)[k]() }
+start()
+== case
+form: an export of a module that is the default of another one
+true: yes

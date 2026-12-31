@@ -38,6 +38,12 @@ export class Imports {
       if (!module || !ts.isStringLiteralLike(module) || this.p.checker.getSymbolAtLocation(module)) return undefined;
       this.missing.set(local, this.lost(local, module.text, this.resolve(local.getSourceFile(), module.text), undefined));
     }
+    // The code of a value can be read before the file that it stands in.
+    const s = local && !this.missing.has(local) ? ts.findAncestor(local, ts.isImportDeclaration) : undefined;
+    if (s?.importClause && ts.isStringLiteral(s.moduleSpecifier) && !this.p.checker.getSymbolAtLocation(s.moduleSpecifier)) {
+      const found = this.resolve(s.getSourceFile(), s.moduleSpecifier.text);
+      if (found || !isAsset(s.moduleSpecifier.text)) this.lose(s, s.importClause, s.moduleSpecifier.text, found);
+    }
     return local && this.missing.get(local);
   }
 
@@ -47,6 +53,12 @@ export class Imports {
     return kind === "untyped" || kind === "of package";
   };
 
+  /** Whether this is the name for a picture, a style or other data that a tool brings in. No code is in it. */
+  isData(local: ts.Node | undefined): boolean {
+    const s = local && ts.findAncestor(local, ts.isImportDeclaration);
+    return s !== undefined && ts.isStringLiteral(s.moduleSpecifier) && isAsset(s.moduleSpecifier.text) && !this.of(local);
+  }
+
   resolve(sf: ts.SourceFile, spec: string): ts.ResolvedModuleFull | undefined {
     return ts.resolveModuleName(spec, sf.fileName, this.p.options, ts.sys, this.cache).resolvedModule;
   }
@@ -55,7 +67,7 @@ export class Imports {
     // Node brings its own modules, also where its types are not installed.
     if (isBuiltin(spec) || (found && this.p.names.inside(found.resolvedFileName) === undefined)) return { kind: "untyped", name: `${spec}.${name ?? "default"}` };
     const outside = this.outside(spec);
-    const why = this.notFound(node, spec);
+    const why = found ? `${this.p.at(node)} loads ${spec}, and TypeScript does not say what that gives` : this.notFound(node, spec);
     return outside === undefined ? { kind: "lost", name, why } : { kind: "of package", package: outside, why };
   }
 
@@ -70,7 +82,7 @@ export class Imports {
     const missing = this.of(node);
     if (missing?.kind === "untyped") p.link(from, "uses", missing.name, node);
     else if (missing?.kind === "of package") p.unknown(from, { kind: "of package", name: missing.package }, missing.why);
-    else if (missing) p.unknown(from, { kind: "anything" }, missing.why);
+    else if (missing) p.unknown(from, { kind: "anything" }, missing.why, "module");
   }
 
   /** `names` are all names of the file. */
@@ -95,7 +107,7 @@ export class Imports {
     if (s.importClause) this.lose(s, s.importClause, spec, found);
     else if (!found) {
       const outside = this.outside(spec);
-      p.unknown([p.names.one(sf)], outside === undefined ? { kind: "anything" } : { kind: "of package", name: outside }, this.notFound(s, spec));
+      p.unknown([p.names.one(sf)], outside === undefined ? { kind: "anything" } : { kind: "of package", name: outside }, this.notFound(s, spec), outside === undefined ? "module" : "package");
     }
   }
 
@@ -113,12 +125,13 @@ export class Imports {
     if (b && ts.isNamedImports(b)) for (const e of b.elements) this.missing.set(e, missing(memberName(e.propertyName ?? e.name)));
   }
 
-  /** The package that an import names, unless the repository has one of that name or a path of its own for it. */
+  /** The package that an import names, if a package.json asks for it, and the repository has none of that name and no path of its own for it. */
   private outside(spec: string): string | undefined {
     if (/^[./#~]/.test(spec) || this.p.options.baseUrl) return undefined;
     const own = Object.keys(this.p.options.paths ?? {}).some((x) => (x.includes("*") ? spec.startsWith(x.slice(0, x.indexOf("*"))) : spec === x));
     const name = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
-    return own || this.p.repository.packages.has(name) ? undefined : name;
+    // `@/users` is a path that some tool knows, and no package.
+    return own || this.p.repository.packages.has(name) || !this.p.repository.wanted.has(name) ? undefined : name;
   }
 
   notFound(node: ts.Node, spec: string): string {
