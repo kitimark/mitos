@@ -62,6 +62,8 @@ structure Group where
   words : Option (Std.HashSet String) := none
   /-- The words are compared by their `spelling`. -/
   loosely : Bool := false
+  /-- It has only names of the language that the reader reads: what another reader lists and this one does not is no such name. -/
+  own : Bool := false
 
 /-- A name without what a generator of code changes in it: `ListAPIKeys`, `listApiKeys` and `list_api_keys` are one. -/
 def spelling (name : String) : String := String.ofList ((name.toList.filter fun c => c != '_' && c != '$').map Char.toLower)
@@ -108,6 +110,8 @@ structure Found where
   /-- Names that a source can use without writing them. -/
   registered : Std.HashSet String := {}
   groups : Std.HashMap String Group := {}
+  /-- The names that each of the other readers lists and this one does not. -/
+  strangers : Std.HashSet String := {}
   /-- Files that were read whole, also if no link comes from them. What is not known of one is a hole. -/
   files : List String := []
   programs : List Program := []
@@ -140,9 +144,29 @@ def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   match f.groups[group]? with
   | none => true
   | some g => let homes := f.homesOf n
-    g.under.all (·.any (inFolder n)) && (homes.isEmpty || homes.any fun h => g.files.all (·.contains h)) &&
+    !(g.own && f.strangers.contains n) && g.under.all (·.any (inFolder n)) && (homes.isEmpty || homes.any fun h => g.files.all (·.contains h)) &&
       (g.words.isNone && !g.registered && g.names.isNone || g.registered && (homes.isEmpty || f.registered.contains n) ||
         g.names.any (fun ns => homes.isEmpty || ns.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
+
+/-- **A place of one language hides nothing of another one.** A group that has only names of its own language does not have a name that this reader does not list and another one
+does. So `x.check()` in TypeScript is no place where a `check` of Go can be used. Over HTTP or gRPC it can, and those groups have operations. -/
+theorem Found.inside_own {f : Found} {k : String} {g : Group} {n : Name} (hg : f.groups[k]? = some g) (ho : g.own = true) (hn : f.strangers.contains n = true) : f.inside k n = false := by
+  simp only [Found.inside, hg, ho, hn, Bool.and_self, Bool.not_true, Bool.false_and]
+
+/-- info: 'Cli.Found.inside_own' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Found.inside_own
+
+/-- Each reader gets to know what only other ones list. -/
+def apartFrom (fs : List Found) : List Found :=
+  if fs.length < 2 then fs else
+  let all := fs.map fun f => (f, f.names.map (·.2))
+  all.map fun (f, own) =>
+    let own := Std.HashSet.ofList own
+    { f with strangers := .ofList ((all.flatMap (·.2)).filter (!own.contains ·)) }
+
+private def two_ := apartFrom [{ names := [("uses", "web/c.f"), ("uses", "both")], groups := .ofList [("ts", { own := true }), ("operations", {})] }, { names := [("uses", "shop.check"), ("uses", "both")] }]
+#guard two_.map (fun f => ["web/c.f", "both", "shop.check", "nobody"].map (f.inside "ts")) == [[true, true, false, true], [true, true, true, true]]
+#guard (two_.map (·.inside "operations" "shop.check")).all id
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=

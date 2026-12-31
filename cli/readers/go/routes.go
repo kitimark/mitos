@@ -1010,7 +1010,7 @@ func (r *reader) httpGroup(method, end string) string {
 	if end != "" {
 		name, words = name+" that end with "+end, set{end: true, "": true, anyPart: true, anyParts: true}
 	}
-	return r.group(name+" in "+r.unit, folders, words)
+	return r.operations(name+" in "+r.unit, folders, words)
 }
 
 // lose is a hole for a path that is not known, or only in parts.

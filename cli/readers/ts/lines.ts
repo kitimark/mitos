@@ -20,7 +20,7 @@ export interface Read { unit: string; rel: Relation; reader: string; read: true 
 
 /** A set of names, for holes. A name has to be under one of the folders, and to end with one of the words. `loosely` compares
  * them without case, `_` and `$`. */
-export interface Group { group: string; under?: string[]; words?: string[]; names?: string[]; loosely?: true }
+export interface Group { group: string; under?: string[]; words?: string[]; names?: string[]; loosely?: true; own?: true }
 
 /** An argument of a call: a constant text, a function or a variable by its name, or neither. */
 export type Argument = { text: string } | { name: string } | Record<never, never>;

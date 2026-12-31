@@ -40,6 +40,7 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
   let running ← (rs.filter fun r => onDisk.any (named r)).mapM fun r => return (r, ← IO.asTask (r.read root onDisk calls direct) .dedicated)
   let mut read : List Said := []
   for (r, t) in running do read := ⟨r.rels, ← IO.ofExcept (← IO.wait t)⟩ :: read
+  read := (read.zip (apartFrom (read.map (·.found)))).map fun (s, found) => { s with found }
   let given := read.flatMap (·.found.calls)
   let wrote ← own.mapM fun w => do return (w, ← w.read root tree onDisk given (hash (given.map (·.compress))))
   return { config := c, read, wrote, files := onDisk }

@@ -300,7 +300,7 @@ def cases : List Case := [
     edit := (·.remove "old")
     want := [(("uses", "late.Late", "old.Old.Age"), "what example.test/m/late "),
       (("uses", "both.Both", "old.Old.Stop"), "what example.test/m/both "),
-      (("can-be", "api.Runner.Run", "old.Old.Run"), "every name -> every name")]
+      (("can-be", "api.Runner.Run", "old.Old.Run"), "all of Go -> all of Go")]
     deleted := some "old", open_ := true, wide := true },
   { name := "a type that is made from one that is not there"
     edit := (·.remove "mold")

@@ -86,7 +86,7 @@ theorem overHttp_of {fs : List Found} {g : Groups} (hg : ∀ k n, g k n = true �
     obtain ⟨r, he, hr⟩ := (Option.any_eq_true ..).1 hr
     obtain ⟨u, hu, hr⟩ := List.any_eq_true.1 hr
     simp only [Found.inside, he, Bool.and_eq_true] at hi
-    obtain ⟨m, hm, hi⟩ := List.any_eq_true.1 (List.all_eq_true.1 hi.1.1 u hu)
+    obtain ⟨m, hm, hi⟩ := List.any_eq_true.1 (List.all_eq_true.1 hi.1.1.2 u hu)
     exact List.any_eq_true.2 ⟨m, List.contains_iff_mem.1 (List.all_eq_true.1 hr m hm), hi⟩
 
 /-- **Without what is about HTTP, a part still tells the truth about each other link.** So all that is proved of an answer holds for one from these parts, with the world `W` without the
