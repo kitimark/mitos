@@ -141,7 +141,7 @@ An object of a client counts in each file that gets it. If it goes to a place wh
 A hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
 
 `useSWR("/users", get)` counts as the call `get("/users")`. Without a function it calls one that `SWRConfig` has, so it is a hole. A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
-So is a file that does not compile.
+So is a file that is only read as text or does not compile, if it has a word of a client or the name of a function that sends for its callers.
 
 The reason of a hole has what is known: `no part of its path is known: …user` is a base address with `user` behind it. The base can end in the middle of a part, so this is no `/{prefix}/user`. The most common holes in real
 code are this one, `/api/files${path}` where `path` can have a `/`, and an address that a loop puts together.
