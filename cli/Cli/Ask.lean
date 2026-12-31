@@ -136,8 +136,13 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
     | none => []
     | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer:" :: cutTo (if all then 100000 else 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
+  -- A reader that knows the operation of a request has a link `sends` from the same place, and then the walk goes on.
+  let sent := Std.HashSet.ofList ((w.hops.filter (·.link.rel == "sends")).map fun h => (h.before, h.link.at_))
+  let ends := if w.back then [] else unique <| (w.hops.filter fun h => Book.sendsHttp h.after.name && !sent.contains (h.before, h.link.at_)).map fun h =>
+    let p := h.link.place
+    (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
   let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length }
-  { asks, head, lacks := some (lacks w.ruleOf w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
+  { asks, head, ends, lacks := some (lacks w.ruleOf w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
     weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
     more := stuck ++ text, basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome }
