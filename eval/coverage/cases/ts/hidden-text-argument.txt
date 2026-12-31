@@ -1,0 +1,8 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+function run(o: object, n: string) { (Reflect.get(o, n) as () => void).call(o) }
+function start() { run(new C(), "target") }
+start()
+== case
+form: a function that gets the name as a text
+true: yes

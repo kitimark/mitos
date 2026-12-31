@@ -237,6 +237,8 @@ With `"only": true` the holes with these reasons are for direct uses alone, and 
 **What the checker resolves has to be printed, always, and with each line.** That is what `uses` promises ([`Wired.direct_resolved`](../Cli/Proofs/Uses.lean)). It is compared with `findReferences` of TypeScript, and with
 [`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean), where each program hides a use that has to be listed or named as a place.
 
+For TypeScript [`written.ts`](ts/written.ts) goes through all code once more, and names each place that has the text of a name and that the checker does not resolve, whatever the form of the code around it.
+
 ## The calls that an extension wants
 
 Mitos passes names after the root, such as `bus.Client.Publish`. For each call of a function whose name is one of them or ends

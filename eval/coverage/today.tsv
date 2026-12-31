@@ -1,4 +1,4 @@
-# cli-09bd6feaf3fb
+# cli-fe6bdca479fb
 # case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
 go-grpc/client-interceptor-joined-in-main	reached	reached
@@ -677,12 +677,24 @@ ts/hidden-descriptors	missed	missed
 ts/hidden-eval-built	open	open
 ts/hidden-eval-renamed	reached	reached
 ts/hidden-eval-text	open	open
+ts/hidden-extends-any	open	open
+ts/hidden-extends-any-this	open	open
+ts/hidden-field-static	reached	reached
 ts/hidden-field-values	missed	missed
 ts/hidden-for-in	open	open
+ts/hidden-getter-assign	missed	missed
+ts/hidden-getter-key	missed	missed
+ts/hidden-getter-lines	reached	reached
+ts/hidden-getter-member	missed	missed
+ts/hidden-getter-pattern	missed	missed
+ts/hidden-getter-spread	missed	missed
 ts/hidden-key-cast	missed	missed
+ts/hidden-key-cast-unknown	missed	missed
 ts/hidden-key-class-any	open	open
+ts/hidden-key-for-in	missed	missed
 ts/hidden-key-generic	missed	missed
 ts/hidden-key-generic-more	missed	missed
+ts/hidden-key-never	missed	missed
 ts/hidden-key-object	open	open
 ts/hidden-key-pattern	open	open
 ts/hidden-key-wider	open	open
@@ -694,6 +706,8 @@ ts/hidden-load-key	open	open
 ts/hidden-load-known-key	open	open
 ts/hidden-load-then	open	open
 ts/hidden-load-values-kept	open	open
+ts/hidden-lookup-getter	open	open
+ts/hidden-member-narrowed	missed	missed
 ts/hidden-module-in-list	open	open
 ts/hidden-new-key	open	open
 ts/hidden-new-this	reached	reached
@@ -705,6 +719,11 @@ ts/hidden-ns-spread	open	open
 ts/hidden-ns-star	open	open
 ts/hidden-ns-star-as	open	open
 ts/hidden-ns-values-any	missed	missed
+ts/hidden-pattern-assigned	missed	missed
+ts/hidden-pattern-loop	missed	missed
+ts/hidden-pattern-loop-assigned	reached	reached
+ts/hidden-pattern-parameter	missed	missed
+ts/hidden-pattern-record	missed	missed
 ts/hidden-record-named	reached	reached
 ts/hidden-recursion	reached	reached
 ts/hidden-reflect-get-kept	open	open
@@ -714,6 +733,8 @@ ts/hidden-rename-from-any	open	open
 ts/hidden-rename-import-export-any	open	open
 ts/hidden-rename-twice-any	open	open
 ts/hidden-stored-any	open	open
+ts/hidden-text-argument	missed	missed
+ts/hidden-text-narrowed	missed	missed
 ts/hidden-text-timer	open	open
 ts/hidden-values-interface	missed	missed
 ts/import-described	reached	reached

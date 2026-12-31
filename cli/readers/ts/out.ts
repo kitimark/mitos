@@ -25,7 +25,7 @@ interface Open { unit: string; from: string; what: Unknown; why: string; kind: K
 
 /** The kind of a hole, if the place does not say another one. */
 const usual: Record<Unknown["kind"], Kind> = {
-  anything: "text", named: "written", "code named": "written", "operation in text": "unread", "of package": "package", "one of": "library", value: "stored",
+  anything: "text", named: "written", "code named": "written", "operation in text": "unread", "of package": "package", "one of": "library", value: "stored", getter: "made",
 };
 
 const valueGroup = "functions that are used as values";
@@ -41,6 +41,7 @@ export class Out {
   readonly exportedAs = new Map<string, Set<string>>();
   /** Members that hold a value of type `any`, which can be a function, with the code that puts it there. */
   readonly mayHold = new Map<string, Set<string>>();
+  readonly getters = new Set<string>();
   /** From a function that makes objects to those that inherit from it. */
   readonly subclasses = new Map<string, Set<string>>();
   /** Whether something of the repository can have to do with gRPC. If not, no code can send an operation. */
@@ -140,15 +141,16 @@ export class Out {
 
   private readonly linked = new Map<string, Link>();
 
-  /** A link is one fact, also if two units see it. Another line in the same file is one more place of it. */
+  /** A link is one fact, also if two units see it. Another line in the same file is one more place of it, and another file has a line of its own: a type that stands
+   * in one file can lead to a link of a function in another one, and the lines of that function count too. */
   link(rel: Relation, from: string, to: string, at: string, exact = false): void {
     const line = { unit: this.unit, rel, from, to, at };
-    const key = [rel, from, to].join("\n");
+    const [file, more] = splitPlace(at);
+    const key = [rel, from, to, file].join("\n");
     const known = this.linked.get(key);
     if (known) {
-      const [file, lines] = splitPlace(known.at);
-      const [other, more] = splitPlace(at);
-      if (file === other && lines.length && more.length) known.at = `${file}:${[...new Set([...lines, ...more])].sort((a, b) => a - b).join(",")}`;
+      const [, lines] = splitPlace(known.at);
+      if (lines.length && more.length) known.at = `${file}:${[...new Set([...lines, ...more])].sort((a, b) => a - b).join(",")}`;
     } else {
       this.linked.set(key, line);
       this.lines.push(line);
@@ -213,6 +215,8 @@ export class Out {
 
   /** Print the holes that waited, and give the groups that they name. */
   close(): Group[] {
+    // A plain field has a name if the top of a file puts something into it, as `X.last = ""` does.
+    for (const [name, acts] of [...this.waits]) if (this.names.has(name)) { this.waits.delete(name); for (const act of acts) act(); }
     this.linkBeside();
     const byWord = new Map<string, Set<string>>();
     for (const n of this.names.keys()) setOf(byWord, lastPart(n)).add(n);
@@ -283,9 +287,10 @@ export class Out {
           break;
         }
         case "one of": {
-          if (!what.names.length) break;
+          const known = what.names.filter((n) => this.names.has(n));
+          if (!known.length) break;
           const group = "what " + what.of + " exports";
-          groups.set(group, { group, names: sorted(what.names) });
+          groups.set(group, { group, names: sorted(known) });
           this.hole("uses", from, why, { among: group }, kind, only);
           break;
         }
@@ -301,6 +306,13 @@ export class Out {
           } else uses(o, typescript());
           for (const to of takenOperations) this.hole("sends", from, why, { to }, kind, only);
           break;
+        case "getter": {
+          if (!this.getters.size) break;
+          const group = "getters";
+          groups.set(group, { group, names: sorted(this.getters) });
+          this.hole("uses", from, why, { among: group }, kind, only);
+          break;
+        }
         case "named":
         case "code named": {
           const words = sorted(what.words);

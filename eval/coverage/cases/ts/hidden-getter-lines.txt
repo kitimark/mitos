@@ -1,0 +1,11 @@
+== a.ts
+const o: { value: number } = { get value() { return 1 } }
+class C { get target() { console.log("HIT"); return 1 } }
+function start(c = new C()) {
+  void c.target
+  return c.target + 1
+}
+start()
+== case
+form: a getter in two lines of one function
+true: yes

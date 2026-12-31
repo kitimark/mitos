@@ -1,0 +1,8 @@
+== a.ts
+interface I { a: number }
+const c = { a: 1, get target() { console.log("HIT"); return 1 } }
+function start(x: I = c) { return { ...x } }
+start()
+== case
+form: a spread of an interface that lacks the getter
+true: yes

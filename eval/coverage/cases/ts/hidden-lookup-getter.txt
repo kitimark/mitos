@@ -1,0 +1,7 @@
+== a.ts
+class C { get target() { console.log("HIT"); return 1 } }
+function start() { (new C() as any).__lookupGetter__("target")() }
+start()
+== case
+form: __lookupGetter__
+true: yes

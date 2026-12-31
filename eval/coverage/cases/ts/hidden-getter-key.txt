@@ -1,0 +1,8 @@
+== a.ts
+class C { get target() { console.log("HIT"); return 1 } }
+const k: string = ["tar", "get"].join("")
+function start() { return (new C() as unknown as Record<string, number>)[k] }
+start()
+== case
+form: a getter behind a record of numbers, by a key
+true: yes

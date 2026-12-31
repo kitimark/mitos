@@ -34,9 +34,9 @@ export const kinds = {
   written: "the name is written there, and the type does not say of what",
   stored: "a function is called there that was stored or handed over",
   made: "something is taken there by a name that the code makes, or without a name",
-  module: "a module is not found",
-  path: "the path of a module is made there when the code runs",
+  module: "a module is loaded there, and nobody knows which one or what is in it",
   text: "code in a text runs there",
+  given: "something is put there where a type asks for it",
   library: "a library gets a whole module there",
   itself: "the language or a library can run it there by itself",
   package: "a package is not installed",
@@ -73,4 +73,6 @@ export type Unknown =
   /** One of these names, which are all that a module exports. */
   | { kind: "one of"; names: string[]; of: string }
   /** A function that somebody uses as a value. */
-  | { kind: "value" };
+  | { kind: "value" }
+  /** A getter. It runs where only a plain value is asked for. */
+  | { kind: "getter" };
