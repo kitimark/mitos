@@ -53,15 +53,13 @@ structure Direct where
   given : List String
   /-- What a reader says of the start, if the answer is complete. -/
   note : Option String := none
+  /-- The rule for each reason. -/
+  ruleOf : String → Book.Rule := Book.ofReason
   /-- How sure each link is, if it is known which of them the code writes, and how sure it is that a use of a thing is one of the start. -/
   grades : (Link → Bool) → Std.HashMap Link Book.Grade := fun _ => ∅
   member : State → Book.Grade := fun _ => .written
 
-/-- How the files of each reader end. -/
-private def sources : List (String × List String) :=
-  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"])]
-
-#guard readers.all fun r => sources.any (·.1 == r.name)
+#guard readers.all fun r => endingsOf.any (·.1 == r.name)
 
 /-- Files that look like those that were read, and of which no reader says anything: tests, and code for another system. -/
 private def Wired.unread (w : Wired) (c : Scope) : List String :=
@@ -74,7 +72,7 @@ private def Wired.unread (w : Wired) (c : Scope) : List String :=
   -- TypeScript can import data. No text in another file of data is a use.
   let endings := (Std.HashSet.ofList (files.map ending)).erase "json"
   -- Code without a single link has no file that a reader names. Then each file of its language is one of which nobody says anything.
-  let ran := sources.filter fun (r, es) => w.config.readers.contains r && (readers.filter (·.name == r)).any (w.files.any <| named ·) && !es.any endings.contains
+  let ran := endingsOf.filter fun (r, es) => w.config.readers.contains r && (readers.filter (·.name == r)).any (w.files.any <| named ·) && !es.any endings.contains
   let endings := endings.insertMany (ran.flatMap (·.2))
   w.files.filter fun f => c.hasFile f && !told.contains f && endings.contains (ending f)
 
@@ -216,7 +214,7 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
            siblings := others all (w.listed start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
            holes := missing, blind := unique (missing.filterMap (·.src.name?))
-           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty
+           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty, ruleOf := w.ruleOf
            grades := fun writes => w.grades start links writes back
            member := fun s => if own.contains s then .written else if fits.contains s then .fits else .wide }
 

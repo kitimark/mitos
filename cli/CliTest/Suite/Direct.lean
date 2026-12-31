@@ -141,9 +141,13 @@ private def goCases (c : Context) : CheckM Unit := do
       expect s!"{asked}: at most five" (0 < lines.length && (lines.filter (·.startsWith "  code:")).length ≤ 5) r.show
       expectEq s!"{asked}: the nearest" ((lines.headD "").trimAscii.copy) near
     let r ← p.run ["uses", "Unrelated"]; r.code? 1; r.says ["nothing is named Unrelated"]; r.silent "Named alike"
+    -- A type of Go is no name of its own.
+    let r ← p.run ["uses", "mem.Mem"]; r.code? 1; r.silent "Named alike"
+    r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who writes Mem itself is no link here: git grep -nw Mem"]
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
     r.says ["disk.Disk.Save, who uses it: 3 users\n", "\n\nhook.one, who uses it: 2 users\n"]
+    expectEq "the basis is said once" ((r.out.splitOn "basis: ").length) 2
     -- One that is not there takes nothing away from the others.
     let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one, who uses it: 2 users\n"]
     let r ← p.run ["uses", "Disk.Sav", "hook.one", "--json"]; r.code? 1
@@ -359,6 +363,10 @@ private def testCases (c : Context) : CheckM Unit := do
     let j ← p.answer 0 ["ask", "shop.main"]
     expect "no mock" (!(← reached j).any fun n => has n "mock" || has n "other" || has n "loud") j.compress
     let r ← p.run ["ask", "pay.mock.Pay"]; r.code? 1; r.says ["nothing is named pay.mock.Pay"]
+  p.case "a module that has only tests" do
+    p.write "suite/go.mod" "module suite\n\ngo 1.24\n"
+    p.write "suite/a_test.go" "package suite\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
+    (← p.run ["ask", "pay.price"]).says ["missing: none"]
     let r ← p.run ["ask", "pay.price", "--back"]; r.code? 0; r.silent "TestPrice"; r.says ["without tests"]
   p.case "a test that does not compile" do
     p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/shop/pay\"\n\nfunc bad() { pay.Only(1, }\n"

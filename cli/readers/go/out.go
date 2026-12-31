@@ -35,6 +35,9 @@ type line struct {
 	Group     string   `json:"group,omitempty"`
 	Under     []string `json:"under,omitempty"`
 	Words     []string `json:"words,omitzero"` // an empty one has nobody
+	// A sentence, and the reasons of holes that it is for.
+	Unless string   `json:"unless,omitempty"`
+	Holes  []string `json:"holes,omitempty"`
 }
 
 // storable is the group of functions that a value can be. A function that is only ever called by its name is not in it.

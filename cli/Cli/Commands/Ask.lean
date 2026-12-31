@@ -42,8 +42,12 @@ def nothing (w : Wired) (root name : String) : IO String := do
   let line : Bool := (name.splitOn ":").getLast?.any (·.isNat)
   let far (s : Mitos.State) : Nat := (far? asked s.name).getD asked.length
   let same := (w.near name).mergeSort fun a b => far a ≤ far b
+  let within := if line then [] else inside asked w.spots
   let near : List Mitos.State := if line then same else unique (same ++ (nearestNames 5 asked w.spots).map fun (k, n) => ⟨k, n⟩)
-  let hint := match near with
+  let hint := if !within.isEmpty then
+      s!"It has {many within.length "name"} in it, so it is a type or a package. Ask about these:" :: ((within.take 10).map fun (k, n) => s!"  {k}:{n}") ++
+        (if within.length > 10 then [s!"  … and {within.length - 10} more"] else []) ++
+        [s!"Who writes {lastPart asked} itself is no link here: git grep -nw {lastPart asked}"] else match near with
     | [] => if line then ["A line is no name. Ask about a function or a type that is there."] else
         ["A name is a folder, a type and a function, as in `server/app.Server.Get`, or the end of that. In TypeScript the file stands for the folder: `web/src/orders.Page.submit`."]
     | near => s!"Named alike:" :: (near.take 5).map (fun s => s!"  {s.point}:{s.name}") ++ if same.length > 5 then [s!"  … and {same.length - 5} more"] else []
@@ -131,12 +135,12 @@ def askNamed (args : List String) : IO UInt32 := do
     IO.println (if o.json then j.pretty else r.text o.all)
     return 0
   -- With several names, one that is not there takes no answer away from the others.
-  let mut (texts, all, lost) := (#[], #[], false)
+  let mut (reports, all, lost) := (#[], #[], false)
   for name in unique o.names do
     match ← (asking.answer name).toBaseIO with
-    | .ok (r, j) => (texts, all) := (texts.push (r.text o.all), all.push (j.setObjVal! "asked" name))
-    | .error e => (texts, all, lost) := (texts.push s!"mitos: {e}", all.push (.mkObj [("asked", name), ("error", toString e)]), true)
-  IO.println (if o.json then (Lean.Json.arr all).pretty else "\n\n".intercalate texts.toList)
+    | .ok (r, j) => (reports, all) := (reports.push (.ok r), all.push (j.setObjVal! "asked" name))
+    | .error e => (reports, all, lost) := (reports.push (.error (toString e)), all.push (.mkObj [("asked", name), ("error", toString e)]), true)
+  IO.println (if o.json then (Lean.Json.arr all).pretty else together reports.toList o.all)
   return if lost then 1 else 0
 
 end Cli.Commands

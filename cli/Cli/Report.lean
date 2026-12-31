@@ -1,6 +1,7 @@
 module
 
 public import Cli.RuleBook
+meta import Cli.RuleBook
 public import Cli.Found.Basic
 public import Lean.Data.Json
 
@@ -63,15 +64,40 @@ private def brief (all : Bool) (why : String) : String :=
 /-- What to do next, from the rules that the answer cites. -/
 def Report.next (r : Report) : List String := (unique ((r.lacks.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
 
-def Report.text (r : Report) (all : Bool) : String :=
+/-- All but the last lines, `next` and `basis`. -/
+def Report.body (r : Report) (all : Bool) : List String :=
   let reasons := match r.lacks with
     | none => []
     | some l => cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
   let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (·.text)).toList
   let groups := r.groups.flatMap fun g =>
     s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
-  "\n".intercalate (r.head :: doubt ++ reasons ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more ++
-    (r.next.take 3).map ("next: " ++ ·) ++ if r.basis.isEmpty then [] else ["basis: " ++ "; ".intercalate r.basis])
+  r.head :: doubt ++ reasons ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more
+
+def Report.nextLines (r : Report) : List String := (r.next.take 3).map ("next: " ++ ·)
+def Report.basisLines (r : Report) : List String := if r.basis.isEmpty then [] else ["basis: " ++ "; ".intercalate r.basis]
+
+def Report.text (r : Report) (all : Bool) : String := "\n".intercalate (r.body all ++ r.nextLines ++ r.basisLines)
+
+/-- The one list that all of these are, if they are the same. -/
+def common : List (List String) → Option (List String)
+  | [] => none
+  | x :: xs => if xs.all (· == x) then some x else none
+
+/-- Answers about several names, each a report or why there is none. What all of them say at the end is said once, after the last one. An answer that
+says nothing to do next does not count for `next`. -/
+def together (rs : List (Except String Report)) (all : Bool) : String :=
+  let own := rs.filterMap (·.toOption)
+  let next := common ((own.map fun r => r.nextLines.mergeSort (· ≤ ·)).filter (!·.isEmpty))
+  let basis := common (own.map (·.basisLines))
+  let one : Except String Report → String
+    | .error e => s!"mitos: {e}"
+    | .ok r => "\n".intercalate (r.body all ++ (if next.isSome then [] else r.nextLines) ++ if basis.isSome then [] else r.basisLines)
+  let last := next.getD [] ++ basis.getD []
+  "\n\n".intercalate (rs.map one ++ if last.isEmpty then [] else ["\n".intercalate last])
+
+#guard let r (n b : String) : Except String Report := .ok { asks := .uses, head := n, basis := [b] }
+  together [r "a" "Go", .error "no b", r "c" "Go"] false == "a\n\nmitos: no b\n\nc\n\nbasis: Go" && together [r "a" "Go", r "c" "TS"] false == "a\nbasis: Go\n\nc\nbasis: TS"
 
 /-- The fields that all answers have. The others are of the question. -/
 def Report.json (r : Report) : List (String × Lean.Json) :=

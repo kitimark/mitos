@@ -40,6 +40,8 @@ inductive Fact where
   | group (g : GroupLine)
   /-- Something general leads to these names. No answer rests on it. -/
   | apart (why : String) (names : List String)
+  /-- What a person has to know so that no link is missing at the holes with these reasons. No answer rests on it. -/
+  | unless (sentence : String) (reasons : List String)
   | files (read : List String)
   /-- No program has code of the first package and of one of the last. -/
   | program (name : String) (rels without : List String)
@@ -56,6 +58,7 @@ def fields : List (String × List String) := [
   ("lost call", ["unit", "call", "hole", "to"]),
   ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
   ("list apart", ["apart", "names"]),
+  ("sentence", ["unless", "holes"]),
   ("list of files", ["unit", "files"]),
   ("program", ["program", "rels", "without"]),
   ("question", ["unit", "asked", "path", "ends", "name", "run"]),
@@ -122,6 +125,13 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
     Line.only j "list apart"
     let .ok names := j.getObjValAs? (Array String) "names" | throw s!"a list apart has no names: {j.compress}"
     return .apart why names.toList
+  if has "unless" then
+    Line.only j "sentence"
+    let s := ((← j.getObjValAs? String "unless").trimAscii).copy
+    -- An answer writes it after "none, unless".
+    if s == "" || s.contains '\n' then throw s!"a sentence has to be one line of text: {j.compress}"
+    let .ok reasons := j.getObjValAs? (Array String) "holes" | throw s!"a sentence has no holes: {j.compress}"
+    return .unless s reasons.toList
   if has "files" then
     Line.only j "list of files"
     return .files (← j.getObjValAs? (Array String) "files").toList

@@ -84,7 +84,7 @@ go/assert-interface	reached	reached
 go/atomic-pointer	reached	reached
 go/atomic-value	reached	reached
 go/bufio-wraps	reached	reached
-go/build-tag-goflags	missed	missed
+go/build-tag-goflags	open	open
 go/capture-assign	reached	reached
 go/cgo-export	reached	reached
 go/chan-function	reached	reached
@@ -178,6 +178,8 @@ go/json-unmarshal-list	reached	reached
 go/json-unmarshal-map	reached	reached
 go/json-v2	reached	reached
 go/library-callback	reached	reached
+go/library-field-called-apart	apart	apart
+go/library-field-given-back	reached	reached
 go/linkname	reached	reached
 go/linkname-method	reached	reached
 go/linkname-push	reached	reached
@@ -260,8 +262,14 @@ go/sql-driver-init	reached	reached
 go/statements	reached	reached
 go/static-false-apart	too-wide	too-wide
 go/stored-generic-container-apart	too-wide	too-wide
+go/stored-pool-copied	reached	reached
+go/stored-pool-embedded	reached	reached
 go/stored-pool-field	reached	reached
 go/stored-pool-new-set	reached	reached
+go/stored-pool-other-apart	apart	apart
+go/stored-pool-pointer	reached	reached
+go/stored-pool-pointer-variable	reached	reached
+go/stored-pool-variables-apart	apart	apart
 go/stored-reflect-make-func	reached	reached
 go/stored-reflect-set	reached	reached
 go/stored-sync-map	reached	reached

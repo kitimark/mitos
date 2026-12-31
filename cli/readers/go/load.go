@@ -34,12 +34,17 @@ func generated(p *packages.Package) bool {
 // imports would look unused, as in a package that does not compile.
 func (r *reader) parse(fset *token.FileSet, name string, src []byte) (*ast.File, error) {
 	if !r.elsewhere(name) || r.speaksGrpc(filepath.Dir(name)) {
-		return parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
+		f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
+		if f != nil {
+			r.work.mentions.note(name, f)
+		}
+		return f, err
 	}
 	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
 	if f == nil {
 		return f, err
 	}
+	r.work.mentions.note(name, f)
 	for _, d := range f.Decls {
 		if d, ok := d.(*ast.FuncDecl); ok {
 			d.Body = onlyAsks(d.Body)

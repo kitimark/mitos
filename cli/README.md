@@ -73,39 +73,42 @@ afterwards. What Lake built is copied there. The packages of `.lake` are shared,
 
 ## What an answer says
 
-`ask`, `ask --to` and `uses` have one form. This is `mitos uses raft.RaftState.String` on the main module of hashicorp/raft, with some lines left out (`…`):
+`ask`, `ask --to` and `uses` have one form. This is `mitos uses raft.RaftState.String` on the main module of hashicorp/raft, with some lines left out (`…`). If a link can be missing, the places follow after `?`:
 
 ```text
-raft.RaftState.String, who uses it: 4 users
-missing: can be, for 3 reasons
-  ? log_test.go has the word String, and no reader says anything of it [2 more like this]
-wrong: can be for 3 of 4 names: the code gets there only through an interface or a stored function, or a library gets the value
+raft.RaftState.String, who uses it: 4 users, and 8 in tests
+missing: none
+wrong: can be for 11 of 12 names: the code gets there only through an interface or a stored function, or a library gets the value
   written
     raft.Raft.Stats  api.go:1215   "state":                r.getState().String(),
   fits
     raft.Raft.String  api.go:1171   return fmt.Sprintf("Node at %s [%v]", r.localAddr, r.getState())
     raft.Raft.setState  raft.go:2180   r.observe(state)
+    raft.cluster.GetInState  testing.go:412 (and 472, 483, 484)   c.logger.Info("starting stability test", "raft-state", s)
+  in tests
+    raft.WaitFor  integ_test.go:137 [fits]   return fmt.Errorf("failed to transition to state %v", state)
     …
-Found as text in files that open the answer:
-  log_test.go:154  t.Log(buf.String())
-  …
-next: read the lines of these files that are listed here as text
-basis: Go's type checker (go1.27.5, linux/amd64, without tests); walk proved, readers tested
+basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, readers tested
 ```
 
 | Line | It says | What is proved |
 |---|---|---|
 | `missing: none` | The walk met no place where a link can be missing | Then the code lacks what the answer lacks, if the readers told the truth |
-| `missing: none, unless …` | The same, if this sentence is true. It is about a library or a language, and you check it once | The same, with the sentence |
-| `missing: can be` | A link can be missing at the places after `?` | What is missing is behind one of them |
+| `missing: none, unless …` | The same, if this sentence is true. It is about a library or a language, and you check it once | The same, if the sentence belongs to a place that a reader found. See below for the two that do not |
+| `missing: can be` | A link can be missing at the places after `?`. Those that say the name come first, then those whose line or file has it | What is missing is behind one of them |
 | `wrong: none` | The code writes each name. For Lean: a compiled term has it | A way of such links leads to each |
 | `wrong: can be for …` | Some names need a link that only fits. They are in the group `fits` | They have no way of written links |
 | `wrong: likely for …` | Some need one of more than 10 that fit, an interceptor or code for tests. They are in the group `wide` | They have no better way |
 
+Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
+`complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.
+
+The first line has two numbers if there are more names than an answer lists and the code writes less than half of them, as in `30 names written, and 3069 names less sure`.
+
 A `written` name can still be wrong for the program: the line is there, and nobody checked its conditions. **The word "proved" stands only next to the walk.** That a
 reader tells the truth is tested.
 
-`ask` and `uses` end with 0 for each answer, and with 1 on an error. At most 25 names have a line, the surest first. `--all` has no limit. With `--json` the same lines are
+`ask` and `uses` end with 0 for each answer, and with 1 on an error. At most 25 names of the program and 5 of tests have a line, the surest first. `--all` has no limit. With `--json` the same lines are
 under `question`, `missing`, `wrong`, `groups`, `next` and `basis`, and each name has its `grade`. `complete` is true exactly if the walk met no place where a
 link can be missing. [`RuleBook.lean`](Cli/RuleBook.lean) has each sentence, and [`Graded.lean`](Cli/Graded.lean) says which link and which reason gets which.
 

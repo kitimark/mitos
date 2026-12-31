@@ -60,6 +60,10 @@ def oneOfMany : Rule := ⟨"one-of-many", s!"it is one of more than {many} that 
 /-- An interceptor, or code for tests. The reader says what it is. -/
 def general : Rule := ⟨"general", "only something general leads there", .finds .wide, ""⟩
 
+/-! The next two are **exceptions to what a reader is trusted for**, and no holes. A reader does not look for such links, and it prints no hole for them. So
+`complete` can be true next to them, and no theorem speaks of them: `Honest` in `Cli/Claims.lean` holds only if `T` leaves them out. An answer that needs one says
+it (`lacks_also`). -/
+
 /-- What a value does that leaves the code. One goroutine sends it, and another one acts on it. Which one, no type says. -/
 def data : Rule := ⟨"data", "the code hands it on as data, through a queue, a log, a database or HTTP", .unless, "a [[link]] in mitos.toml adds such a way"⟩
 def noTrace : Rule := ⟨"no-trace", "Lean takes it by itself, as an instance or a `simp` theorem, in a way that leaves no trace", .unless, ""⟩
@@ -72,6 +76,7 @@ private def opened : List (List String × Rule) := [
   (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
   (["does not compile"], ⟨"broken", "code does not compile", .opens, "repair that code, or read it yourself"⟩),
   (["and no reader says anything of it"], ⟨"not-read", "a file that no reader reads has the word", .opens, "read the lines of these files that are listed here as text"⟩),
+  (["There is no node_modules"], ⟨"no-packages", "the packages are not installed", .opens, "install the packages, then ask again: without them many types are `any`"⟩),
   (["nobody read `"], ⟨"nobody-read", "nobody read this relation", .opens, ""⟩)]
 
 def place : Rule := ⟨"place", "a place that could not be followed", .opens, "read the places after `?`"⟩
@@ -80,6 +85,9 @@ private def contains (text part : String) : Bool := (text.splitOn part).length >
 
 /-- The rule of a hole, by its reason in words. -/
 def ofReason (why : String) : Rule := ((opened.find? fun (signs, _) => signs.any (contains why)).map (·.2)).getD place
+
+/-- What a reader itself says of a hole: a sentence that a person can check once. If it is true, no link is missing there. -/
+def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unless, ""⟩
 
 def book : List Rule := [names, fits, handed, oneOfMany, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
@@ -122,8 +130,27 @@ structure Lacks where
   /-- The sentences that have to be true. -/
   cites : List Doubt := []
 
+/-- The same reasons with the ones first that `far` puts near. It is an order and no choice: `Doubt.sorted_mem`. -/
+def Doubt.sorted (far : String → Nat) (d : Doubt) : Doubt :=
+  let rows := d.reasons.map fun r => (far r, r)
+  { d with reasons := (rows.mergeSort fun a b => a.1 ≤ b.1).map (·.2) }
+
+theorem Doubt.sorted_mem {far : String → Nat} {d : Doubt} {r : String} : r ∈ (d.sorted far).reasons ↔ r ∈ d.reasons := by
+  simp [Doubt.sorted, List.mem_mergeSort]
+
+/-- The rule with the nearest reason comes first. -/
+def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
+  let near (d : Doubt) := (d.reasons.head?.map far).getD 0
+  { l with opens := (l.opens.map (·.sorted far)).mergeSort fun a b => near a ≤ near b }
+
+#guard let far (s : String) := if s == "near" then 0 else 1
+  let l : Lacks := { word := .canBe, opens := [⟨names, ["a", "b"]⟩, ⟨fits, ["c", "near"]⟩] }
+  ((l.sorted far).opens.map fun d => (d.rule.id, d.reasons)) == [("fits", ["near", "c"]), ("names", ["a", "b"])]
+
 /-- After "missing: none" and after "no": the same words, so the two never say different things. -/
-def Lacks.cited (l : Lacks) : String := if l.cites.isEmpty then "" else s!", unless {", or ".intercalate (l.cites.map (·.rule.says))}"
+def Lacks.cited (l : Lacks) : String :=
+  let one (d : Doubt) := d.rule.says ++ if d.reasons.length > 1 then s!" ({d.reasons.length} places)" else ""
+  if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map one ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
 
 def Lacks.text (l : Lacks) : String := match l.word with
   | .none => "missing: none"
@@ -131,6 +158,16 @@ def Lacks.text (l : Lacks) : String := match l.word with
   | .canBe =>
     let n := (l.opens.map (·.reasons.length)).sum
     s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if l.cites.isEmpty then "" else s!". Else none{l.cited}"}"
+
+/-! ### The first line -/
+
+/-- How many there are. If more are unsure than sure, one number would say too much: in graphql-js 3,099 names were 30 that the code writes. An answer with at most
+`listed` names shows each in its group, and needs no second number. -/
+def counts (listed sure unsure : Nat) (all sureText unsureText : String) : String :=
+  if unsure ≤ sure || sure + unsure ≤ listed then all else s!"{if sure == 0 then "none" else sureText} written, and {unsureText} less sure"
+
+#guard counts 25 20 30 "50 users" "20 users" "30 users" == "20 users written, and 30 users less sure" && counts 25 30 3069 "3099 names" "30 names" "3069 names" == "30 names written, and 3069 names less sure"
+#guard counts 25 0 26 "26 users" "0 users" "26 users" == "none written, and 26 users less sure" && counts 25 0 25 "25 users" "" "" == "25 users" && counts 25 30 30 "60 users" "" "" == "60 users"
 
 /-! ### The line "wrong" -/
 

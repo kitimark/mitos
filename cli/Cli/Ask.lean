@@ -112,7 +112,9 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   let place := (code.spans[start.name]?).elim "" fun s => s!" ({s.file}:{((code.head start.name 1).headD "").splitOn ":" |>.getLastD ""})"
   let asks : Book.Asks := if w.back then .reachedFrom else .reaches
   let head := s!"{start.point} {start.name}{place}, {asks.text}{if w.folder == "" then "" else s!" in {w.folder}"}: " ++
-    if graded.isEmpty then "nothing" else count (shown ++ rest)
+    if graded.isEmpty then "nothing" else
+      let shownFirst (ss : List State) := let (a, b) := ss.partition fun s => main.contains s.point; count (a ++ b)
+      Book.counts rowsShown sure.length (likely.length + wide.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide))
   let part (g : Book.Grade) (seen : Option Seen) (names : List State) (room : Nat) : List Graded :=
     if names.isEmpty then [] else [{ grade := g, names := names.map (·.name), lines := w.lines code (seen.getD w.answer) (fun l => (w.grade l).rank ≤ g.rank) names room all }]
   -- Of many that fit few are meant, so they have a count, where they come from and three names.
@@ -135,10 +137,10 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
     | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer:" :: cutTo (if all then 100000 else 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
   let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length }
-  { asks, head, lacks := some (lacks w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
+  { asks, head, lacks := some (lacks w.ruleOf w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
     weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
-    more := stuck ++ text, basis := Book.basis w.given c.notFollowed.isSome }
+    more := stuck ++ text, basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome }
 
 def Walked.json (w : Walked) (r : Report) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
