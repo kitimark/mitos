@@ -99,7 +99,7 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 | Line | It says | What is proved |
 |---|---|---|
 | `missing: none` | The walk met no place where a link can be missing | Then the code lacks what the answer lacks, if the readers told the truth |
-| `missing: none that TypeScript resolves` | Only `mitos uses`: what the type checker resolves is listed, and the places after `?` were not resolved | Each place that a reader names is in the answer (`lacks_resolved`). See below |
+| `missing: none that TypeScript resolves` | What the type checker resolves is listed, and the places after `?` were not resolved | Each place that a reader names is in the answer (`lacks_resolved`, `walkLacks_resolved`). See below |
 | `missing: none, unless …` | The same as `none`, if this sentence is true. It is about a library or a language, and you check it once | The same, if the sentence belongs to a place that a reader found. See below for the two that do not |
 | `missing: can be` | A link can be missing at the places after `?`. Those that say the name come first, then those whose line or file has it | What is missing is behind one of them |
 | `wrong: none` | The code writes each name. For Lean: a compiled term has it | A way of such links leads to each |
@@ -114,8 +114,9 @@ An answer about Go says `none that Go resolves` in the same way if a file or a p
 `json.Unmarshal` or a template, is followed only in [some forms](#how-good-the-grpc-reader-is).
 And if a file that somebody generates is not there and nothing asks for a name of it, such as one with only a `func init()`, Go gives no error, and nobody sees that it is gone.
 
-`mitos ask` leaves out the places that are for direct uses alone, or nearly each walk would be open. So it can say `no` past these: `o[k as keyof T]()` with a cast of the key, a member of a value that has more than its type says,
-such as `(x as unknown as Record<string, F>).run`, a getter where the type has a plain value, `Reflect.get`, `Object.getOwnPropertyDescriptors`, and `Object.values(x as any)`.
+**`mitos ask` is never surer.** A walk that goes through a name of TypeScript says the same words, with the places that it met, the nearest first, and `mitos uses <name>` has those of one name. `mitos ask A --to B` says `no, as far as TypeScript
+resolves`. In the JSON `leads` is `unknown` then and `complete` is false, so a program does not take it for a "no". If the walk also meets a hole of another kind, such as a call of a value whose type is `any`, the answer is `can be`, and one line
+counts the places that were not resolved.
 
 `ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client of Go such as `http.Client`, with the first place and its line of code.
 It is not there if the answer has a part `over HTTP`.
@@ -312,7 +313,8 @@ A wire `from = "code at the start"` is followed only from the code that a questi
 The second name is never shown.
 
 A few links can be written by hand as `[[link]]` with `rel`, `from`, `to` and `at`. `complete = ["publishes"]` says that all of that
-relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[not known]` when the answer is open.
+relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[not known]` when the answer is open. Over code of TypeScript it is `[holds, as far as TypeScript resolves]`,
+and `mitos rules` ends as if it held.
 
 ## Ask what a web page reaches
 

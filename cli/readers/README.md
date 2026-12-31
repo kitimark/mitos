@@ -14,7 +14,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
 | Files | `files` | these files were read whole, also if no line comes from them. What is not known of one is a hole |
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
-| Sentence | `unless` (one line, in words), `holes` (reasons, as the holes have them), and if so `"direct": true` and `"only": true` | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts. With `direct` only a question about who uses a thing directly has it, [below](#what-a-type-checker-does-not-resolve) |
+| Sentence | `unless` (one line, in words), `holes` (reasons, as the holes have them), and if so `"direct": true` and `"only": true` | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts. With `direct` only a question about who uses a thing directly has it, and with `only` a walk too, [below](#what-a-type-checker-does-not-resolve) |
 | Resolver | `resolves` (who) | an answer about who uses a name of this reader says no more than what this resolved, [below](#what-a-type-checker-does-not-resolve) |
 | Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
 | Files that run alone | `alone` (files) and `rels` | no program has code of two of these files, such as two files of tests that Vitest gives a process each. An answer for a name of one leaves out the others |
@@ -285,7 +285,7 @@ A reader that cannot know all ways to a thing prints one line `{"resolves": "Typ
 None of them opens the answer, so one picture that is not found does not take the rest away. Each reason gets its kind by a sentence with `direct`, and the answer has one line for each kind. The one for TypeScript has them in
 [`lines.ts`](ts/lines.ts). The one for Go prints this only in a module where a file or a package is missing or has an error.
 
-With `"only": true` the holes with these reasons are for direct uses alone, and `ask` leaves them out. `o[key]()` has one, since `o` can have more than its type says. In a walk nearly each answer would be open for that.
+With `"only": true` the holes with these reasons are places where a name can be used and nobody resolved it. `o[key]()` has one, since `o` can have more than its type says. They do not open a walk of `mitos ask`: with no other hole it says `none that TypeScript resolves` and names them.
 
 **What the checker resolves has to be printed, always, and with each line.** That is what `uses` promises ([`Wired.direct_resolved`](../Cli/Proofs/Uses.lean)). It is compared with `findReferences` of TypeScript, and with
 [`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean), where each program hides a use that has to be listed or named as a place.

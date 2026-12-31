@@ -44,6 +44,7 @@ type line struct {
 	Unless string   `json:"unless,omitempty"`
 	Holes  []string `json:"holes,omitempty"`
 	Direct bool     `json:"direct,omitempty"`
+	Only   bool     `json:"only,omitempty"`
 	// Who resolved all that is here, if an answer can say no more than that.
 	Resolves string `json:"resolves,omitempty"`
 	// A group has only names of Go.
@@ -155,6 +156,7 @@ func (r *reader) groupOf(name string, under []string, words set, own bool) strin
 		l.Words = slices.AppendSeq([]string{}, maps.Keys(words))
 		slices.Sort(l.Words)
 	}
+	under = slices.Clone(under) // the caller can have it in another group too
 	slices.Sort(under)
 	has := set{}
 	for _, u := range slices.Compact(under) {

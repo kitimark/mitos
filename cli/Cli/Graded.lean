@@ -47,8 +47,22 @@ def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link 
 
 /-- The rule for the reason of a hole: the sentence of a reader, or what the words say. A question about who uses a thing directly has sentences of its own. -/
 def Wired.ruleOf (w : Wired) (direct : Bool := false) (why : String) : Book.Rule :=
-  let told := w.read.findSome? fun f => f.sentences[why]?.or (if direct then f.directSentences[why]? else none)
+  let told := w.read.findSome? fun f => f.sentences[why]?.or (if direct then f.directSentences[why]? else f.aside[why]?)
   (told.map Book.told).getD (Book.ofReason why)
+
+/-- Whether this is only a place where a name can be used and nobody resolved it. -/
+def Wired.unresolved (w : Wired) (why : String) : Bool := w.read.any (·.aside.contains why)
+
+/-- Who resolved what is known of one of these names, if nobody can know more than that. The start can be a name that only a link has. -/
+def Wired.resolvers (w : Wired) (start : Name) (names : List Name) : List String :=
+  unique (w.read.filterMap fun f => f.resolves.filter fun _ => f.knows start ||
+    let listed := Std.HashSet.ofList (f.names.map (·.2))
+    names.any listed.contains)
+
+/-- **What `mitos uses` does not know all of, `mitos ask` does not either.** -/
+theorem Wired.resolvers_start {w : Wired} {start : Name} {names : List Name} {f : Found} {b : String} (hf : f ∈ w.read) (hr : f.resolves = some b) (hk : f.knows start = true) :
+    b ∈ w.resolvers start names :=
+  mem_unique.2 (List.mem_filterMap.2 ⟨f, hf, by simp [hr, hk]⟩)
 
 /-- Whether a link can be missing at a hole with this rule, and no written sentence says that none is. -/
 def opens (rule : String → Book.Rule) (h : Hole) : Bool := (rule h.why).effect != .unless
@@ -97,6 +111,26 @@ theorem lacks_resolved {r : String → Book.Rule} {hs : List Hole} {also : List 
     exact ⟨d, List.mem_append_right _ (List.mem_append_left _ hd), hr⟩
   · obtain ⟨d, hd, hr⟩ := kept ((unique (hs.map (·.why))).filter (resolvedNothing r)) h.why (List.mem_filter.2 ⟨hw, hl⟩)
     exact ⟨d, List.mem_append_left _ hd, hr⟩
+
+/-- The line "missing" of a walk. If it met a name of somebody in `by_`, and no hole but those where a name can be used and nobody resolved it (`aside`), it says what was
+resolved and names these places. Another hole opens it, as before. -/
+def walkLacks (ruleOf : String → Book.Rule) (aside : String → Bool) (hs : List Hole) (also : List Book.Rule) (by_ : List String) : Book.Lacks :=
+  if by_.isEmpty then lacks ruleOf hs also else
+  let (places, others) := hs.partition (aside ·.why)
+  let l := lacks ruleOf others also
+  { l with word := if l.word == .canBe then .canBe else .resolved, cites := kindsOf ruleOf (unique (places.map (·.why))) ++ l.cites, by_ }
+
+/-- **A walk through a name of TypeScript never says a plain "none"**, and the reason of each place that it met and nobody resolved is in the answer. -/
+theorem walkLacks_resolved {r : String → Book.Rule} {aside : String → Bool} {hs : List Hole} {also : List Book.Rule} {by_ : List String} (hb : by_ ≠ []) :
+    (walkLacks r aside hs also by_).word ≠ .none ∧ (walkLacks r aside hs also by_).word ≠ .unless ∧
+      ∀ h ∈ hs, aside h.why = true → ∃ d ∈ (walkLacks r aside hs also by_).cites, h.why ∈ d.reasons := by
+  have hb : by_.isEmpty = false := by cases by_ <;> simp_all
+  unfold walkLacks
+  simp only [hb, Bool.false_eq_true, ite_false]
+  refine ⟨by split <;> simp, by split <;> simp, fun h hh ha => ?_⟩
+  have hw : h.why ∈ unique ((hs.partition (aside ·.why)).1.map (·.why)) := mem_unique.2 (List.mem_map.2 ⟨h, by simp [hh, ha], rfl⟩)
+  exact ⟨⟨r h.why, (unique ((hs.partition (aside ·.why)).1.map (·.why))).filter (r · == r h.why)⟩,
+    List.mem_append_left _ (List.mem_map.2 ⟨r h.why, mem_unique.2 (List.mem_map.2 ⟨h.why, hw, rfl⟩), rfl⟩), List.mem_filter.2 ⟨hw, by simp⟩⟩
 
 /-- **An exception is never left out.** Each sentence of `also` is in the answer, and with one the answer does not say a plain "none". Such a sentence is about links that no
 reader looks for, so it is no hole, and `missing_unless`, `leads_unless` and `ask_unless` say nothing of it. -/

@@ -8,14 +8,14 @@ import (
 // incomplete is what an answer calls the places where a file or a package is missing or has an error.
 const incomplete = "a file or a package is missing or has an error"
 
-// unsure is for a question about direct uses. If a file or a package is missing or has an error, its code can use each name that it can lead to, also one that no text here
-// has: `start()` of a file that is not there. Then the answer says no more than what Go resolved, and it lists these places.
+// unsure says what a file or a package that is missing or has an error can use: each name that it can lead to, also one that no text here has, such as `start()` of a file that
+// is not there. Then an answer says no more than what Go resolved, and it lists these places. A walk has the holes of `brokenHoles` too, and those open it. These do not.
 func (r *reader) unsure() {
-	if !r.withTests {
-		return
-	}
 	whys := []string{}
 	open := func(why, name string, under []string) {
+		if !r.withTests {
+			why += ". What it uses is not known"
+		}
 		whys = append(whys, why)
 		to := r.group("all that "+name+" can lead to", under, nil)
 		for _, rel := range []string{"uses", "can-be"} {
@@ -58,5 +58,5 @@ func (r *reader) resolved(whys []string) {
 		}
 	}
 	slices.Sort(holes)
-	r.lines = append(r.lines, line{Unless: incomplete, Holes: slices.Compact(holes), Direct: true})
+	r.lines = append(r.lines, line{Unless: incomplete, Holes: slices.Compact(holes), Direct: true, Only: !r.withTests})
 }

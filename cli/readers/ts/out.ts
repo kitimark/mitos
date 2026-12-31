@@ -164,7 +164,7 @@ export class Out {
 
   call(call: Omit<Call, "unit" | "call">): void { this.say({ unit: this.unit, call: true, ...call }); }
 
-  /** The kinds of each reason, and whether a hole with it matters to more than direct uses. */
+  /** The kinds of each reason, and whether a hole with it opens a walk. */
   private readonly reasons = new Map<string, { kind: Kind; only: boolean }>();
 
   hole(rel: Relation, from: string | undefined, why: string, end: End = {}, kind: Kind = "operation", only = false): void {

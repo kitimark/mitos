@@ -114,7 +114,9 @@ def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) : List String :
   let doubts := let old := Std.HashSet.ofList near.doubts; w.doubts.filter (!old.contains ·)
   if new.isEmpty && doubts.isEmpty then [] else
     let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
-    let open_ := if doubts.isEmpty then "" else s!". Links can be missing there, for {many doubts.length "reason"}"
+    let (soft, hard) := doubts.partition w.aside
+    let open_ := if !hard.isEmpty then s!". Links can be missing there, for {many hard.length "reason"}"
+      else if !soft.isEmpty then s!". Not resolved there: {many soft.length "place"}" else ""
     -- Each thing once, with the first place and how sure that step is.
     let step (hops : List Hop) : List Hop := let first := hops.foldl (init := (∅ : Std.HashMap State Hop)) fun m h => m.insertIfNew h.after h
       ((unique (hops.map (·.after))).filterMap (first[·]?)).mergeSort fun a b => (w.grade a.link).rank ≤ (w.grade b.link).rank
@@ -134,6 +136,20 @@ def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) : List String :
       (if all then w.lines code w.answer (fun _ => true) new new.length true ++ doubts.map ("  ? " ++ ·) ++ deadEnds w.back (w.stuck.filter fun s => !near.stuck.contains s) true
        -- What a page sends is a place that a person can read. Behind a server it can be a thousand places.
        else (if w.back then [] else (doubts.take 2).map ("  ? " ++ ·)) ++ near2 ++ deadEnds w.back stuck false)
+
+/-- The line "missing", with the nearest places first: those that say the word that was asked for, and then those after few steps. -/
+def Walked.lacks (w : Walked) : Book.Lacks :=
+  let l := walkLacks w.ruleOf w.aside w.answer.holes (if w.note.isSome then [Book.noTrace] else []) w.resolves
+  if l.word != .resolved then l else
+    let steps := Std.HashMap.ofList (w.answer.nearest.map fun (s, d) => (s.name, d)).reverse
+    let far := w.answer.holes.foldl (init := (∅ : Std.HashMap String Nat)) fun m h =>
+      let d := ((h.src.name?.bind (steps[·]?)).or (h.dst.name?.bind (steps[·]?))).getD 1000000
+      m.insert h.why (min d (m.getD h.why d))
+    let x := lastPart w.start.name
+    l.sorted fun why => if w.back && hasWord x why then 0 else far.getD why 1000000 + 1
+
+/-- Whether nothing can be missing. -/
+def Walked.complete (w : Walked) : Bool := w.answer.complete && w.resolves.isEmpty
 
 def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report :=
   let start := w.start
@@ -176,16 +192,17 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
     let p := h.link.place
     (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
   let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
-  { asks, head, ends, lacks := some (lacks w.ruleOf w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
+  let lacks := w.lacks
+  { asks, head, ends, lacks := some lacks
     weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
-    more := stuck ++ text, basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
+    more := stuck ++ text ++ (if lacks.word == .resolved && !lacks.cites.isEmpty then [s!"The places of one name: `mitos uses {start.name}`"] else []), basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
 
 /-- `more` is the walk with HTTP, if the answer itself is the one without. -/
 def Walked.json (w : Walked) (r : Report) (more : Option Walked := none) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  .mkObj (r.json ++ ([("complete", w.answer.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
+  .mkObj (r.json ++ ([("complete", w.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
     ("start", s w.start), ("back", w.back),
     ("apart", match w.apart (w.reached.filter (w.main.contains ·.point)) with
       | none => .null
@@ -195,7 +212,7 @@ def Walked.json (w : Walked) (r : Report) (more : Option Walked := none) : Lean.
     match more with
     | none => []
     | some m => let known := Std.HashSet.ofList w.reached
-      [("over_http", .mkObj [("complete", m.answer.complete), ("open_because", strs m.doubts), ("dead_ends", .arr (m.stuck.map (s ·)).toArray),
+      [("over_http", .mkObj [("complete", m.complete), ("missing", m.lacks.word.text), ("open_because", strs m.doubts), ("dead_ends", .arr (m.stuck.map (s ·)).toArray),
         ("reached", .arr ((m.reached.filter (!known.contains ·)).map fun x => s x [("grade", (m.best x).1.word)]).toArray),
         ("hops", .arr (m.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_), ("grade", (m.grade h.link).word)]).toArray)])])
 
