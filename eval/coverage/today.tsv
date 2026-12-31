@@ -1,4 +1,4 @@
-# cli-1bd3649b3d9d
+# cli-03e5fd05aab5
 # case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
 go-grpc/client-interceptor-joined-in-main	reached	reached
@@ -770,6 +770,7 @@ ts/hidden-values-each	open	open
 ts/hidden-values-interface	open	open
 ts/http-alias	open	open
 ts/http-alias-old	open	open
+ts/http-any	open	open
 ts/http-asked-twice	open	open
 ts/http-axios	reached	reached
 ts/http-choice	apart	apart
@@ -782,6 +783,7 @@ ts/http-helper	reached	reached
 ts/http-helper-other	apart	apart
 ts/http-library	reached	reached
 ts/http-library-other	open	open
+ts/http-library-whole	open	open
 ts/http-list	reached	reached
 ts/http-own-client	reached	reached
 ts/http-own-fetch	apart	apart

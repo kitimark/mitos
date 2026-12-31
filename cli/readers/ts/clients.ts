@@ -96,6 +96,12 @@ function nameOf(d: ts.Node): string | undefined {
 /** What stands for a function in a declaration file: `declare const get: (u: string) => …` has it in its type. */
 const codeDeclaration = (d: ts.Node): ts.Node => (ts.isVariableDeclaration(d) && d.type && ts.isFunctionTypeNode(d.type) ? d.type : d);
 
+/** What `fetch` takes, in the types of a library. */
+const takesRequest = /\bRequestInit\b|\bRequestInfo\b|\btypeof (globalThis\.|window\.)?fetch\b/;
+
+/** `window`, also as `(window as any)`. */
+const isGlobalObject = (e: ts.Expression): boolean => /^(globalThis|window|self|global)$/.test(bare(e).getText());
+
 const isGlobalFetch = (e: ts.Expression): boolean => /^(globalThis|window|self|global)\.fetch$/.test(bare(e).getText());
 
 /** Whether a function gives all that it gets to `fetch`, each time and unchanged: `f(...args)`, `f(u, o)` or `f.apply(x, args)`. Its parameters are for nothing else but to be read. `isFetch` knows the other
@@ -160,8 +166,13 @@ export class Clients {
     if (named?.length && named.every((d) => (ts.isFunctionLike(d) || ts.isClassLike(d)) && !this.canDeclare(d, n))) return false;
     if (ts.isCallExpression(n) && isFunctionValue(f)) return false;
     const t = this.p.checker.getTypeAtLocation(f);
-    const all = this.p.checker.getSignaturesOfType(t, ts.isNewExpression(n) ? ts.SignatureKind.Construct : ts.SignatureKind.Call);
+    const all = this.signatures(t, n);
     return !all.length || all.some((s) => !s.declaration || this.canDeclare(s.declaration, n));
+  }
+
+  /** The signatures of a call, also of each function that can be there: `(on ? fetch : other)(url)`. */
+  private signatures(t: ts.Type, n: ts.CallExpression | ts.NewExpression): readonly ts.Signature[] {
+    return t.isUnion() ? t.types.flatMap((x) => this.signatures(x, n)) : this.p.checker.getSignaturesOfType(t, ts.isNewExpression(n) ? ts.SignatureKind.Construct : ts.SignatureKind.Call);
   }
 
   private canDeclare(d: ts.Node, n: ts.CallExpression | ts.NewExpression): boolean {
@@ -174,30 +185,25 @@ export class Clients {
     return /^(fetch|EventSource|WebSocket|Request|sendBeacon|open|request|get|stream|pipeline|connect|call|apply|bind)$/.test(nameOf(d) ?? "");
   }
 
-  private names: ReadonlySet<string> | undefined;
-  /** The names that hold an object of a client somewhere: of an import, a variable, a parameter or a member. */
-  get holders(): ReadonlySet<string> {
-    if (this.names) return this.names;
-    const all = new Set<string>();
-    const isFrom = (text: string): boolean => /\b(axios|superagent)/i.test(text) || (text.match(/[\w$]+/g) ?? []).some((x) => all.has(x));
-    const files = this.p.program.getSourceFiles().filter((f) => !f.isDeclarationFile && this.p.names.inside(f.fileName) !== undefined);
-    if (files.some((f) => /["'](axios|superagent)["']/.test(f.text))) for (let last = -1; last !== all.size;) {
-      last = all.size;
-      const visit = (n: ts.Node): void => {
-        const value = ts.isVariableDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n) ? n.initializer ?? n.type : ts.isPropertyAssignment(n) ? n.initializer : undefined;
-        if (value && (value.kind !== ts.SyntaxKind.ArrowFunction) && value.getWidth() < 300 && isFrom(value.getText()) && "name" in n && this.isObjectType(this.p.checker.getTypeAtLocation(n))) { const name = memberName(n.name as ts.Node); if (name) all.add(name); }
-        if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && /^(axios|superagent)$/.test(n.moduleSpecifier.text) && n.importClause?.name) all.add(n.importClause.name.text);
-        if ((ts.isImportSpecifier(n) || ts.isExportSpecifier(n)) && n.propertyName && all.has(n.propertyName.text)) all.add(n.name.text);
-        if (ts.isImportClause(n) && n.name && !all.has(n.name.text) && this.isObjectType(this.p.checker.getTypeAtLocation(n.name))) all.add(n.name.text);
-        ts.forEachChild(n, visit);
-      };
-      files.forEach(visit);
-    }
-    return this.names = all;
-  }
-
   isObject(e: ts.Expression): boolean { return this.objectOf(e) !== undefined; }
   isObjectType(t: ts.Type): boolean { return this.rowOfType(t) !== undefined; }
+
+  private readonly holders = new Map<ts.Type, boolean>();
+  /** Whether an object of the repository has such an object in a member, also two members down. */
+  holds(t: ts.Type, depth = 2): boolean {
+    const known = this.holders.get(t);
+    if (known !== undefined) return known;
+    if (!(t.flags & ts.TypeFlags.Object) || depth === 0) return false;
+    this.holders.set(t, false);
+    const is = this.p.checker.getPropertiesOfType(t).some((s) => {
+      const d = s.valueDeclaration;
+      if (!d || !this.p.names.isInside(d) || ts.isMethodDeclaration(d)) return false;
+      const own = this.p.checker.getTypeOfSymbol(s);
+      return this.isObjectType(own) || this.holds(own, depth - 1);
+    });
+    if (is || depth === 2) this.holders.set(t, is); else this.holders.delete(t);
+    return is;
+  }
 
   private readonly handers = new Map<ts.Node, "same" | "unknown" | undefined>();
   /** Whether a function of a library takes what `fetch` takes, by its type, and then whether its JavaScript hands all of that on to `fetch`. */
@@ -208,25 +214,21 @@ export class Clients {
     const name = nameOf(d);
     if (!name || !("parameters" in d) || !sf.isDeclarationFile || !/\/node_modules\//.test(sf.fileName) || this.packages.has(this.p.names.module(sf))) return undefined;
     const takes = (d.parameters as ts.NodeArray<ts.ParameterDeclaration>).map((x) => x.type?.getText() ?? "").join(" ");
-    if (!/\bRequestInit\b|\bRequestInfo\b|\btypeof (globalThis\.|window\.)?fetch\b/.test(takes) || (ts.isConstructorDeclaration(d) || ts.isConstructSignatureDeclaration(d))) return undefined;
+    if (!takesRequest.test(takes) || (ts.isConstructorDeclaration(d) || ts.isConstructSignatureDeclaration(d))) return undefined;
     const file = sf.fileName.replace(/\.d\.([cm]?)ts$/, ".$1js");
     const is = fs.existsSync(file) && passesOn(ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true), name) ? "same" as const : "unknown" as const;
     this.handers.set(d, is);
     return is;
   }
 
-  /** The names under which the repository imports such a function. */
   private takers: ReadonlySet<string> | undefined;
-  get library(): ReadonlySet<string> {
+  /** The names of all such functions in the libraries of the program, also in a class. A name in the repository says nothing, since `import * as lib` or another export can bring it. */
+  private get library(): ReadonlySet<string> {
     if (this.takers) return this.takers;
     const all = new Set<string>();
-    this.takers = all;
-    for (const sf of this.p.program.getSourceFiles()) if (!sf.isDeclarationFile && this.p.names.inside(sf.fileName) !== undefined) for (const s of sf.statements) {
-      const b = ts.isImportDeclaration(s) ? s.importClause : undefined;
-      const names = !b ? [] : [...(b.name ? [b.name] : []), ...(b.namedBindings && ts.isNamedImports(b.namedBindings) ? b.namedBindings.elements.map((e) => e.name) : [])];
-      if (names.length && /^[^.#/~]/.test((s as ts.ImportDeclaration).moduleSpecifier.getText().slice(1))) for (const n of names) if (this.p.meaning(n).symbol?.declarations?.some((d) => this.handsOn(codeDeclaration(d)))) all.add(n.text);
-    }
-    return all;
+    const visit = (n: ts.Node): void => { if (this.handsOn(n)) all.add(nameOf(n)!); ts.forEachChild(n, visit); };
+    for (const sf of this.p.program.getSourceFiles()) if (sf.isDeclarationFile && /\/node_modules\//.test(sf.fileName) && takesRequest.test(sf.text) && !this.packages.has(this.p.names.module(sf))) visit(sf);
+    return this.takers = all;
   }
 
   /** The row of a function of the runtime or of a package: one of a library, or `declare class EventSource` in a file. */
@@ -334,7 +336,10 @@ export class Clients {
       const by = this.packageOf(f);
       row = clients.find((r) => r.name === (by?.name ?? f.text) && r.from.includes(by?.package ?? "js"));
     }
+    // `(window as any).fetch("/users")`
+    if (!row && !d && ts.isPropertyAccessExpression(f) && isGlobalObject(f.expression)) row = clients.find((r) => r.name === f.name.text && r.from.includes("js"));
     if (row) {
+      if (!this.isAlways(f)) return "one of several functions is called";
       const changed = this.changedAt(row.name!, texts);
       if (changed !== undefined) return changed;
       if (row.options === undefined) return plainRequest(none, at(0));
@@ -651,31 +656,57 @@ export class Clients {
     return m ? plainRequest(verb ? said(verb[0]) : lost, verb ? url : lost, this.base(m.row, m.object, none, texts)) : plainRequest(none, url);
   }
 
-  /** Whether the word alone allows that this names a function that sends. */
-  mayBeFunction(id: ts.Identifier): boolean {
-    if (this.library.has(id.text)) return true;
-    return clients.some((r) => r.name === id.text || (r.verbs && Object.hasOwn(r.verbs, id.text))) || id.text === "Request";
-  }
-
-  /** Whether this stands for a function that sends, such as `fetch` and `axios.get`. */
+  /** Whether this stands for a function that sends, such as `fetch` and `axios.get`, by its type also under another name. */
   isFunction(e: ts.Expression): boolean {
     const f = bare(e);
     const m = this.memberOf(f);
     if (m) return m.name === "request" || Object.hasOwn(m.row.verbs ?? {}, m.name);
     const id = ts.isIdentifier(f) ? f : ts.isPropertyAccessExpression(f) && ts.isIdentifier(f.name) ? f.name : undefined;
-    if (!id) return false;
+    if (!id) return this.isTyped(f);
+    if (this.isTarget(f)) return false;
     const { symbol, known } = this.p.meaning(id);
-    if (!symbol) return !known && ts.isIdentifier(f) && id.text === "fetch";
-    return (symbol.declarations ?? []).some((d) => this.rowOf(d) !== undefined);
+    if (!symbol && !ts.isIdentifier(f)) return this.isSenderName(id.text) && this.p.isAny(this.p.checker.getTypeAtLocation(f));
+    if (!symbol) return !known && id.text === "fetch";
+    return (symbol.declarations ?? []).some((d) => this.rowOf(d) !== undefined || this.handsOn(codeDeclaration(d)) !== undefined) || this.isTyped(f);
+  }
+
+  private isTyped(e: ts.Expression): boolean { return this.typed(e).some((d) => this.rowOf(d) !== undefined || this.isMember(d) !== undefined || this.handsOn(d) !== undefined); }
+
+  /** Whether each choice of `on ? fetch : other` sends. If `on` decides the address too, the two belong together, and nobody follows that. */
+  private isAlways(value: ts.Expression, depth = 4): boolean {
+    const e = bare(value);
+    if (ts.isConditionalExpression(e)) return [e.whenTrue, e.whenFalse].every((x) => this.isFunction(x) && this.isAlways(x, depth));
+    if (ts.isBinaryExpression(e)) return [e.left, e.right].every((x) => this.isFunction(x) && this.isAlways(x, depth));
+    const d = ts.isIdentifier(e) && depth > 0 ? this.p.meaning(e).symbol?.valueDeclaration : undefined;
+    return !d || !this.p.names.isInside(d) || !ts.isVariableDeclaration(d) || !d.initializer || this.isAlways(d.initializer, depth - 1);
+  }
+
+  /** Whether this is the `fetch` that `window.fetch = new Proxy(fetch, { apply(target, …) {} })` gets and only passes on. */
+  private isTarget(e: ts.Expression): boolean {
+    const d = ts.isIdentifier(e) ? this.p.meaning(e).symbol?.valueDeclaration : undefined;
+    const set = d && ts.isParameter(d) ? ts.findAncestor(d, (n) => ts.isNewExpression(n)) : undefined;
+    const at = set && whole(set).parent;
+    return !!d && !!at && ts.isBinaryExpression(at) && this.isSameFetch(at.left) && ts.isNewExpression(set!) && !!set.arguments?.[1] && ts.findAncestor(d.parent.parent, (n) => n === set!.arguments![1]) !== undefined;
+  }
+
+  /** The declarations of the signatures that a value has by its type. */
+  typed(e: ts.Expression): ts.Node[] {
+    const of = (t: ts.Type): ts.Node[] => (t.isUnion() ? t.types.flatMap(of) : t.getCallSignatures().flatMap((s) => s.declaration ?? []));
+    return of(this.p.checker.getTypeAtLocation(e));
   }
 
   /** The name of a client that is known and not read, if this calls one. */
   unread(n: ts.CallExpression | ts.NewExpression): string | undefined {
     const f = bare(n.expression);
     const d = this.p.checker.getResolvedSignature(n)?.declaration;
-    // `axios[method](url)`
-    if (ts.isElementAccessExpression(f)) return this.objectOf(f.expression) && "a method whose name is computed";
     const isAny = this.p.isAny(this.p.checker.getTypeAtLocation(f));
+    // `axios[method](url)`
+    if (ts.isElementAccessExpression(f) && !ts.isStringLiteralLike(f.argumentExpression) && (this.objectOf(f.expression) || isGlobalObject(f.expression))) return "a method whose name is computed";
+    const on = ts.isPropertyAccessExpression(f) || ts.isElementAccessExpression(f) ? this.p.checker.getTypeAtLocation(f.expression) : undefined;
+    if (on?.isUnion() && on.types.some((x) => this.isObjectType(x))) return "one of several objects";
+    const word = isAny && !d ? this.wordOf(f) : undefined;
+    if (word !== undefined && this.isSenderName(word)) return `${word} of a value whose type is any`;
+    if (!isAny && this.signatures(this.p.checker.getTypeAtLocation(f), n).some((x) => x.declaration && x.declaration !== d && (this.rowOf(x.declaration) || this.handsOn(x.declaration)))) return "one of several functions";
     if (d && this.p.names.isInside(d) && !isAny) return undefined;
     if (d && this.handsOn(d) === "unknown") return `${nameOf(d) ?? "a function"} of ${this.p.names.module(d.getSourceFile())}`;
     const first = isAny ? this.importOf(f) : undefined;
@@ -695,11 +726,19 @@ export class Clients {
     return by.names ? names.find((x) => by.names!.test(x)) : module;
   }
 
+  /** Whether a member with this name most likely sends, where no type says what it is. */
+  private isSenderName(word: string): boolean { return /^(XMLHttpRequest|WebSocket|sendBeacon)$/.test(word) || clients.some((r) => r.name === word) || this.library.has(word); }
+
+  /** The member that is called: `fetch` for `x.fetch`, and for a name that was taken out of `x`. */
+  private wordOf(f: ts.Expression): string | undefined {
+    if (ts.isPropertyAccessExpression(f)) return f.name.text;
+    if (ts.isElementAccessExpression(f) && ts.isStringLiteralLike(f.argumentExpression)) return f.argumentExpression.text;
+    const d = ts.isIdentifier(f) ? this.p.meaning(f).symbol?.valueDeclaration : undefined;
+    return d && ts.isBindingElement(d) ? memberName(d.propertyName ?? d.name) : undefined;
+  }
+
   private importOf(e: ts.Expression): { package: string; name: string | undefined } | undefined {
     const f = bare(e);
     return this.packageOf(f) ?? (ts.isPropertyAccessExpression(f) ? this.packageOf(f.expression) : undefined);
   }
-
-  /** The words of which a file needs one before it can send something. */
-  static readonly words = new RegExp(`\\b(${["fetch", "fetchEventSource", "Request", "EventSource", "superagent", "axios", "swr", "WebSocket", "sendBeacon", "XMLHttpRequest", "https?", ...others.at(-1)!.from].join("|")})\\b`);
 }
