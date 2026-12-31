@@ -37,6 +37,14 @@ type origin struct {
 	at      types.Object
 	env     *env
 	unknown bool
+	passed  ast.Expr // for a call that gives a function a router: that function
+}
+
+func (o origin) typeOf() types.Type {
+	if o.expr == nil {
+		return o.zero
+	}
+	return o.info.TypeOf(o.expr)
 }
 
 // put is a value that a variable gets.
@@ -192,6 +200,23 @@ func newWhence(v *values) *whence {
 		}
 	}
 	return w
+}
+
+// passes notes that a call of a router runs a function with a part of that router, as in `r.Route("/users", func(r chi.Router) { … })`.
+func (w *whence) passes(info *types.Info, c *ast.CallExpr, f ast.Expr) {
+	for _, o := range w.origins(info, f, nil, never) {
+		var of any
+		if l, ok := o.expr.(*ast.FuncLit); ok {
+			of = l
+		} else if o.expr != nil {
+			if g := function(o.info, o.expr); g != nil {
+				of = g.Origin()
+			}
+		}
+		if of != nil {
+			w.calls[of] = append(w.calls[of], origin{info: info, expr: c, passed: o.expr})
+		}
+	}
 }
 
 func (w *whence) declares(info *types.Info, f any, sig *types.Signature) {
@@ -461,7 +486,11 @@ func (w *whence) bind(of any, c origin) map[*types.Var]origin {
 	call, _ := c.expr.(*ast.CallExpr)
 	for i := range sig.Params().Len() {
 		o := origin{unknown: true}
-		if call != nil {
+		if c.passed != nil {
+			if routerOf(sig.Params().At(i).Type()) != nil {
+				o = origin{info: c.info, expr: call}
+			}
+		} else if call != nil {
 			if last := sig.Params().Len() - 1; sig.Variadic() && i == last && !call.Ellipsis.IsValid() && len(call.Args) >= last {
 				o = origin{info: c.info, list: call.Args[last:], isList: true, env: c.env}
 			} else if i < len(call.Args) {
@@ -473,7 +502,11 @@ func (w *whence) bind(of any, c origin) map[*types.Var]origin {
 	if sig.Recv() != nil {
 		b[sig.Recv()] = origin{unknown: true}
 		if call != nil {
-			if s, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && c.info.Selections[s] != nil {
+			f := call.Fun
+			if c.passed != nil {
+				f = c.passed
+			}
+			if s, ok := ast.Unparen(f).(*ast.SelectorExpr); ok && c.info.Selections[s] != nil {
 				b[sig.Recv()] = origin{info: c.info, expr: s.X, env: c.env}
 			}
 		}

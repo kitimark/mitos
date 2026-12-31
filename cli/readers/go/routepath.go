@@ -72,6 +72,43 @@ func muxPath(path string) taken {
 	return s
 }
 
+// colonPath reads a path like `/label/:name/values`, and `/static/*file` for everything below.
+func colonPath(path string) taken { return otherPath(path, true) }
+
+// bracePath reads a path like `/label/{name}/values` or `/label/{name:[a-z]+}`, and `/static/*` for everything below.
+func bracePath(path string) taken { return otherPath(path, false) }
+
+func otherPath(path string, colon bool) taken {
+	var parts []string
+	for path = strings.TrimPrefix(path, "/"); path != ""; {
+		end, depth := len(path), 0
+		for i, c := range path { // the pattern of a parameter can have a `/`
+			if c == '{' && !colon {
+				depth++
+			} else if c == '}' && !colon {
+				depth--
+			} else if c == '/' && depth <= 0 {
+				end = i
+				break
+			}
+		}
+		part := path[:end]
+		path = strings.TrimPrefix(path[end:], "/")
+		_, pattern, _ := strings.Cut(part, ":")
+		switch {
+		case colon && strings.Contains(part, "*"), !colon && strings.HasPrefix(part, "*"),
+			!colon && strings.Contains(part, "{") && (strings.Contains(pattern, ".*") || strings.Contains(pattern, ".+")): // this can have a `/` in it
+			return taken{path: "/" + strings.Join(parts, "/"), below: true}
+		case part == "": // two next to each other
+		case strings.Contains(part, "{") && !colon, colon && strings.Contains(part, ":"):
+			parts = append(parts, anyPart)
+		default:
+			parts = append(parts, part)
+		}
+	}
+	return taken{path: "/" + strings.Join(parts, "/")}
+}
+
 // meets says that a route can get a request for another path, which can have parameters itself.
 func (s taken) meets(path string) bool {
 	a, b := strings.Split(strings.Trim(s.path, "/"), "/"), strings.Split(strings.Trim(path, "/"), "/")
