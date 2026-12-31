@@ -517,7 +517,11 @@ export class Code {
       this.imports.require(node, node.arguments[0], from);
     } else if (imports || (ts.isIdentifier(f) && f.text === "require")) {
       const module = ts.isTaggedTemplateExpression(node) ? undefined : node.arguments?.[0];
-      if (!module || !ts.isStringLiteralLike(module)) anything(`${this.p.at(node)} loads a module whose name is computed`);
+      if (!module || !ts.isStringLiteralLike(module)) {
+        anything(`${this.p.at(node)} loads a module whose name is computed`);
+        // `./${x}/index.ts` can be many files, and all have the name that the text has.
+        if (!module || !ts.isTemplateExpression(module) || !module.templateSpans.at(-1)!.literal.text.includes("/")) this.p.out.computed.add(this.p.names.one(node.getSourceFile()));
+      }
       else {
         const to = this.checker.getSymbolAtLocation(module);
         // To load a file runs the code at its top.

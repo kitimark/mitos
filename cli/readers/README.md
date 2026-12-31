@@ -3,7 +3,7 @@
 A reader is a program that turns code into links for `mitos ask`. Mitos runs it with the root of the repository, and
 reads one JSON object per line from its output. The core knows no language: a new language is a new reader.
 
-Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, `unless` and `program`, and a group can leave it out.
+Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, `unless`, `program` and `alone`, and a group can leave it out.
 
 | Line | Fields | It says |
 |---|---|---|
@@ -16,6 +16,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
 | Sentence | `unless` (one line, in words), and `holes` (reasons, as the holes have them) | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts |
 | Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
+| Files that run alone | `alone` (files) and `rels` | no program has code of two of these files, such as two files of tests that Vitest gives a process each. An answer for a name of one leaves out the others |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
 | Asked | `asked`, and `path`, `ends`, `name` or `run`, and if a unit rests on it `unit` | the reader asked the disk this, [below](#what-a-reader-asks-the-disk) |
 | Lost call | `"call": true`, `hole` (why), and `to`, as the extension asked for it | a call of `to` can be missing here |
@@ -287,6 +288,9 @@ somebody gets it as a value, and a generated method whose name is not found. A s
 Most parameters are `any` there, so a name can be missing from more answers: `x.get()` can be each `get`, also one that is stored in an object inside of
 another function. A value of a package without types counts as code of that package, as it would with types. `inherits(Dog, Animal)` and
 `Dog.prototype = Object.create(Animal.prototype)` give `can-be`. Mixins such as `Object.assign(X.prototype, …)` do not: the call is a hole.
+
+**Files of tests** that Vitest or Jest runs are in a line `alone`. [`alone.ts`](ts/alone.ts) decides which, from the files `package.json`, the configs and the text of
+the code, and [the README of `mitos`](../README.md) says when it leaves one out.
 
 **When it runs.** If the repository has a `tsconfig.json` or a file of JavaScript, but not for one in `node_modules` or `testdata`. A program in Go can have a few such
 files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc`, `connectrpc` or `protobuf-ts` in small letters, the failure opens no answer: that code
