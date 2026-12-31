@@ -31,13 +31,15 @@ def Wired.inTest (w : Wired) (n : Name) : Bool := w.read.findSome? (·.apart[n]?
 /-- The rule by which each of these links was found. `writes` says if the line of a link has the name. What only something general leads to is wide, but
 not in a question about that thing itself. Who has to change (`edit`) can be a test like any other code. It is a table and no function: an answer asks for a link many times, and a function would work it all out each time. -/
 def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link → Bool) (edit : Bool := false) : Std.HashMap Link Book.Rule :=
-  let targets (n : Name) := (Std.HashSet.ofList ((w.graph.idx.look (oneSignature, .src, n)).map (·.dst))).size
-  let crowded := Std.HashSet.ofList ((unique ((links.filter (·.rel == oneSignature)).map (·.src))).filter fun n => targets n > Book.many)
+  let targets (k : String × Name) := (Std.HashSet.ofList ((w.graph.idx.look (k.1, .src, k.2)).map (·.dst))).size
+  let crowded := Std.HashSet.ofList ((unique ((links.filter fun l => l.rel == oneSignature || l.rel == meets).map fun l => (l.rel, l.src))).filter fun k => targets k > Book.many)
   let general := w.read.foldl (init := (∅ : Std.HashSet Name)) fun s f => f.apart.fold (fun s n why => if n == start.name || edit && why == onlyTests then s else s.insert n) s
   Answer.memo (ks := links) fun l =>
     if general.contains l.src || general.contains l.dst then Book.general
-    else if l.rel != oneSignature then if writes l then Book.names else Book.handed
-    else if crowded.contains l.src then Book.oneOfMany else Book.fits
+    else if l.rel == meets && w.clear.contains (l.src, l.dst) then Book.route
+    else if crowded.contains (l.rel, l.src) then Book.oneOfMany
+    else if l.rel == meets then Book.oneRoute
+    else if l.rel == oneSignature then Book.fits else if writes l then Book.names else Book.handed
 
 def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
   (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide

@@ -57,6 +57,9 @@ def names : Rule := ⟨"names", "the code names it", .finds .written, ""⟩
 def fits : Rule := ⟨"fits", "it goes through an interface or a stored function, and this one fits", .finds .fits, ""⟩
 def handed : Rule := ⟨"handed", "the line does not write its name, as where a library gets the value and can call it", .finds .fits, ""⟩
 def oneOfMany : Rule := ⟨"one-of-many", s!"it is one of more than {many} that fit there", .finds .wide, ""⟩
+/-- `Route.clear_narrowest`. -/
+def route : Rule := ⟨"route", "the route takes each request that is sent there, and no narrower one is known", .finds .written, ""⟩
+def oneRoute : Rule := ⟨"one-route", "the route can take a request that is sent there, and it need not", .finds .fits, ""⟩
 /-- An interceptor, or code for tests. The reader says what it is. -/
 def general : Rule := ⟨"general", "only something general leads there", .finds .wide, ""⟩
 
@@ -64,8 +67,11 @@ def general : Rule := ⟨"general", "only something general leads there", .finds
 `complete` can be true next to them, and no theorem speaks of them: `Honest` in `Cli/Claims.lean` holds only if `T` leaves them out. An answer that needs one says
 it (`lacks_also`). -/
 
+/-- Where data goes that nobody follows. With HTTP followed, this is a library that no reader knows. -/
+def away (http : Bool) : String := "a queue, a log, a database or " ++ if http then "an HTTP library that mitos does not know" else "HTTP"
+
 /-- What a value does that leaves the code. One goroutine sends it, and another one acts on it. Which one, no type says. -/
-def data : Rule := ⟨"data", "the code hands it on as data, through a queue, a log, a database or HTTP", .unless, "a [[link]] in mitos.toml adds such a way"⟩
+def data (http : Bool := false) : Rule := ⟨"data", s!"the code hands it on as data, through {away http}", .unless, "a [[link]] in mitos.toml adds such a way"⟩
 def noTrace : Rule := ⟨"no-trace", "Lean takes it by itself, as an instance or a `simp` theorem, in a way that leaves no trace", .unless, ""⟩
 
 /-- Whether a function of a library sends a request over HTTP, by the names that the readers give. It is a written list: a client that is not on it is not seen.
@@ -97,7 +103,7 @@ def ofReason (why : String) : Rule := ((opened.find? fun (signs, _) => signs.any
 /-- What a reader itself says of a hole: a sentence that a person can check once. If it is true, no link is missing there. -/
 def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unless, ""⟩
 
-def book : List Rule := [names, fits, handed, oneOfMany, general, data, noTrace] ++ opened.map (·.2) ++ [place]
+def book : List Rule := [names, fits, handed, oneOfMany, route, oneRoute, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
 #guard (book.map (·.id)).Nodup
 #guard (ofReason "a.go has the word F, and no reader says anything of it").id == "not-read" && (ofReason "a.ts:4 calls f of a value whose type is any").id == "place"
@@ -197,6 +203,8 @@ structure Weak where
   of_ : Nat
   fits : Nat := 0
   wide : Nat := 0
+  /-- Whether one of them is a route that only can take a request. -/
+  routes : Bool := false
 
 /-- Where a sure link stands. In Lean it is in a term, also if a tactic put it there and no line writes it, or in an attribute that the compiled file keeps, such
 as the C name of an `extern`, or only in the source. -/
@@ -208,7 +216,7 @@ def sureBy : (readers : List String) → String
 /-- `what` is "names" or "steps". -/
 def Weak.text (w : Weak) (what : String := "names") : String :=
   let part (n : Nat) := if n == w.of_ && n > 1 then s!"all {n} {what}" else s!"{n} of {w.of_} {what}"
-  let fits := if w.fits == 0 then [] else [s!"can be for {part w.fits}: the code gets there only through an interface or a stored function, or a library gets the value"]
+  let fits := if w.fits == 0 then [] else [s!"can be for {part w.fits}: the code gets there only through an interface or a stored function, or a library gets the value{if w.routes then ", or a request can also go to another route" else ""}"]
   let wide := if w.wide == 0 then [] else [s!"likely for {part w.wide}, each one of many that fit or behind something general"]
   "wrong: " ++ if w.fits + w.wide == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide)
 
@@ -229,8 +237,8 @@ private def source (who : String) : String :=
     | _, _ => who
 
 /-- The word "proved" stands only next to the walk: the readers are tested, and nothing more. -/
-def basis (sources : List String) (calls : Bool) : List String :=
-  sources.map source ++ (if calls then ["only what the code calls or names, and no data that goes through a queue, a log, a database or HTTP"] else []) ++
+def basis (sources : List String) (calls : Bool) (http : Bool := false) : List String :=
+  sources.map source ++ (if calls then [s!"only what the code calls or names, and no data that goes through {away http}"] else []) ++
     [if sources.all (· == "mitos.toml") then "walk proved" else "walk proved, readers tested"]
 
 #guard basis ["acme (proved)"] false == ["acme, with a proof that Lean checked", "walk proved, readers tested"]

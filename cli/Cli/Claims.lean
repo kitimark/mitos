@@ -4,6 +4,7 @@ public import Cli.Proofs.Apart
 public import Cli.Proofs.Assemble
 public import Cli.Proofs.Found
 public import Cli.Proofs.Lead
+public import Cli.Proofs.Routes
 public import Cli.Proofs.Uses
 public import Cli.Proofs.Walk
 import all Cli.Found.Basic
@@ -62,6 +63,10 @@ structure Honest {ι : Type} (G : Gathered) (real : Groups) (T : String → Worl
   vouched : ∀ p ∈ G.vouched, p.True real (T p.unit)
   /-- and the links of the file are all that a person has to say. -/
   mine : ∀ p ∈ G.mine, p.True real (T p.unit)
+  /-- `meets` is a word of this program: with HTTP it stands between two operations that somebody named, if one request can be both (`Meeting`), and nowhere else. What a reader
+  could not name is a hole of its own `sends` or `serves`. That a server takes no request in another way than `Op.mayTake` says is trusted here. -/
+  routes : G.config.http = true → ∀ u l, T u l → (u = byRoute → l.rel = meets ∧ Meeting (operations G.told) l) ∧
+    (l.rel = meets → u = byRoute ∨ u = byHand ∨ ∃ f ∈ G.all, ∃ p ∈ f.parts, p.unit = u ∧ meets ∈ p.read)
   /-- No program has names together of which a reader says that none has. `has i` is what is really in program `i`. -/
   programs : G.assemble.Apart has
   /-- A name that is really in a group passes for one: the groups of the program are never too small. -/
@@ -96,9 +101,9 @@ theorem Truly.parts {f : Found} (h : Truly real T f) : ∀ p ∈ f.parts, p.True
 /-- Then each part of the ledger is true. -/
 theorem Honest.parts (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledger.parts, p.True real (T p.unit) := by
   intro p hp
-  have hp : p ∈ G.all.flatMap (·.parts) ++ G.filled ++ G.apart ++ G.vouched ++ G.mine := hp
+  have hp : p ∈ G.all.flatMap (·.parts) ++ G.filled ++ G.apart ++ G.vouched ++ G.mine ++ G.routed := hp
   simp only [List.mem_append] at hp
-  rcases hp with (((hp | hp) | hp) | hp) | hp
+  rcases hp with ((((hp | hp) | hp) | hp) | hp) | hp
   · obtain ⟨q, hq, hk⟩ := Gathered.from_source hp
     refine hk.1 ▸ hk.part_true ?_
     obtain ⟨f, hf, hq⟩ := List.mem_flatMap.1 hq
@@ -109,6 +114,7 @@ theorem Honest.parts (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledg
   · exact h.apart p hp
   · exact h.vouched p hp
   · exact h.mine p hp
+  · exact Gathered.routed_true h.routes p hp
 
 /-- The same for the groups of the program. -/
 theorem Honest.wider (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledger.parts, p.True G.assemble.graph.ledger.inGroup (T p.unit) := by
