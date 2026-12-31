@@ -10,4 +10,3 @@ func main() { start() }
 == case
 form: url.Error.Timeout asks for a method with an interface that has no name
 true: yes
-cause: go-library-asks

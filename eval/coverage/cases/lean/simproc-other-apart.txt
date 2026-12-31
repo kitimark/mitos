@@ -1,0 +1,37 @@
+== A/S.lean
+import Lean
+
+def target : Nat := 7
+
+def other : Nat := 5
+== A/G.lean
+import A.S
+
+@[irreducible] def ka : Nat := 5
+simproc sa (ka) := fun _ => return .done { expr := Lean.mkNatLit other }
+== A.lean
+import A.G
+
+theorem start : ka = 5 := by simp
+== A/H.lean
+import A.S
+
+@[irreducible] def kb : Nat := 7
+simproc sb (kb) := fun _ => return .done { expr := Lean.mkNatLit target }
+== A/R.lean
+import A.H
+
+theorem rest : kb = 7 := by simp
+== lakefile.toml
+name = "a"
+defaultTargets = ["A"]
+
+[[lean_lib]]
+name = "A"
+globs = ["A.*"]
+== case
+form: two simprocs, each behind its own theorem
+true: no
+truth: change
+cause: lean-simp-no-trace
+note: Both theorems have a hole, since simp says of no simproc that it ran. The one of start cannot lead to target

@@ -17,3 +17,4 @@ A.target();
 form: a static method with the same name of another class
 true: no
 target: A.target
+cause: ts-same-member-name

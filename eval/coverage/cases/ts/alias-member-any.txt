@@ -10,3 +10,4 @@ start(o)
 == case
 form: an any goes into a member of a named function type
 true: yes
+cause: ts-through-any

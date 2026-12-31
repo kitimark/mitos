@@ -10,4 +10,3 @@ func main() { start() }
 == case
 form: fs.PathError.Timeout asks for an interface without a name
 true: yes
-cause: go-library-asks

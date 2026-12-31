@@ -11,3 +11,4 @@ func main() { start() }
 == case
 form: a struct gets one more field: a literal in a list names neither the type nor its fields
 true: yes
+cause: uses-only

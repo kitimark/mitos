@@ -9,4 +9,3 @@ func main() { start() }
 == case
 form: text/template calls a method by its name
 true: yes
-cause: go-library-by-name

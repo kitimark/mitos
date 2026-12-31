@@ -23,3 +23,4 @@ form: a generic interface, and a function that calls it for another type argumen
 true: no
 target: A.Next
 issue: #1962
+cause: go-generic-by-name

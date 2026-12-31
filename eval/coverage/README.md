@@ -97,6 +97,8 @@ lake --dir cli exe mitos-coverage run --save <version>
 `mitos` also reads the library of Go, so a result can depend on the version of Go. `json` calls `IsZero` in a way that `mitos` follows in Go 1.24.7 and not in
 1.27.5. A case like this is left out, because one stored result cannot hold for both. CI uses the version in [`.go-version`](../diff/.go-version).
 
+What one day of work changed, for the cases, random programs and real projects, is in [`2026-12-30.md`](2026-12-30.md).
+
 ## Add a case
 
 Put a file in a folder of `cases/`, and run with `--save`:

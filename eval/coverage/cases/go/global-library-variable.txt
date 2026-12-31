@@ -10,4 +10,3 @@ func main() { start() }
 == case
 form: a variable of a library gets a value in init
 true: yes
-cause: go-library-keeps

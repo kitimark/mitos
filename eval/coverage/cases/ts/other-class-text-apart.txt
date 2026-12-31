@@ -12,3 +12,4 @@ export const other = `${new A()}`;
 == case
 form: a text of a value of another class
 true: no
+cause: ts-same-member-name
