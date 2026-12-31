@@ -99,6 +99,8 @@ func (r *reader) bound(near []string) {
 	for _, l := range r.lines {
 		if l.Rel == "sends" || l.Rel == "serves" {
 			operations[l.Among] = true
+		} else if l.Rel == "forwards" {
+			operations[l.FromAmong], operations[l.Among] = true, true
 		}
 	}
 	all := "what " + r.unit + " can lead to"
@@ -107,7 +109,7 @@ func (r *reader) bound(near []string) {
 		if l.Group != "" && l.Under == nil && !operations[l.Group] {
 			l.Under = near
 		}
-		if l.Hole == "" || l.Call {
+		if l.Hole == "" || l.Call || l.Rel == "forwards" { // it leads from an operation to another one
 			continue
 		}
 		if l.From == "" && l.FromAmong == "" {

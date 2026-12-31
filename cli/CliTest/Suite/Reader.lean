@@ -16,7 +16,7 @@ write to `log` that they ran. -/
 private def slowGo (log : System.FilePath) : String :=
   let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}"
   let out := [line "\"rel\":\"uses\",\"name\":\"p.main\"", line "\"rel\":\"uses\",\"name\":\"p.other\""] ++
-    ["uses", "can-be", "takes", "sends", "serves"].map (fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ [line "\"asked\":\"file\",\"path\":\"go.mod\""]
+    ["uses", "can-be", "takes", "sends", "serves", "forwards"].map (fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ [line "\"asked\":\"file\",\"path\":\"go.mod\""]
   "\n".intercalate ["#!/bin/sh", "[ \"$1\" = build ] || exit 0", s!"echo build >> '{log}'",
     "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", "cat > reader <<'END'", "#!/bin/sh",
     s!"echo read >> '{log}'", "sleep 1", "cat <<'LINES'"] ++ "\n" ++ "\n".intercalate out ++ "\nLINES\nEND\n"
@@ -304,7 +304,7 @@ private def table : CheckM Unit := do
 /-- The reader reads a file that then goes back to what it was. What it printed is not kept for that. -/
 private def editedWhileItReads (c : Context) : CheckM Unit := do
   let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}\n"
-  let read := String.join (["uses", "can-be", "takes", "sends", "serves"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ line "\"asked\":\"file\",\"path\":\"lines\""
+  let read := String.join (["uses", "can-be", "takes", "sends", "serves", "forwards"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ line "\"asked\":\"file\",\"path\":\"lines\""
   let names := line "\"rel\":\"uses\",\"name\":\"p.main\"" ++ line "\"rel\":\"uses\",\"name\":\"p.other\""
   let whole := names ++ line "\"rel\":\"uses\",\"from\":\"p.main\",\"to\":\"p.other\",\"at\":\"a.go:1\"" ++ read
   let p ← c.project "race" [("go.mod", "module x\n"), ("lines", whole)]
