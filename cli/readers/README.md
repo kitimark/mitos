@@ -145,6 +145,8 @@ So is a file that is only read as text or does not compile, if it has a word of 
 The reason of a hole has what is known: `no part of its path is known: …user` is a base address with `user` behind it. The base can end in the middle of a part, so this is no `/{prefix}/user`. The most common holes in real
 code are this one, `/api/files${path}` where `path` can have a `/`, and an address that a loop puts together.
 
+`CliTest/testdata/pages` makes small pages with such forms, runs them in Node, and compares the output with what a server saw (suite `Pages`).
+
 ## Relations
 
 A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../wiring) follow these:
