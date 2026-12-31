@@ -138,7 +138,8 @@ hold a function, and a function without a name. The one for TypeScript gives non
 A parameter leads on to each caller, and **the operation is at the function that makes it known**. With `get = (url) => fetch("/api" + url)`, who calls `get("/users")` sends `GET /api/users`.
 What `get` sends for all of its callers is at `get(url)`, and `get` leads there by `takes`, so a question about `get` has it and one about a caller has only its own.
 For that each mention of `get` is looked at, not only the calls. One that takes it out of an object, gives it another name, or hands it on is followed or is a hole there, and so is a call of `x.get()` where `x` is `any`.
-An object of a client counts in each file that gets it. If it goes to a place whose type says something else, as in `run(axios)` with `run = (c: any) => …`, that is a hole.
+An object of a client counts in each file that gets it. If it goes to a place whose type says something else, that is a hole: `run(axios)` with `run = (c: any) => …`, `on ? axios : other`, and `run(api)` if `api` has a client in a member.
+So it is for a function that sends, under each name: `run(send)` after `const send = fetch`, or a function of a library. `(window as any).fetch` is `fetch`. For any other value of type `any`, a call of a member with the name of a client, such as `x.fetch(url)`, is a hole.
 A hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
 
 `useSWR("/users", get)` counts as the call `get("/users")`, also with a function that gives the key, and `useSWRInfinite`. Without a function it calls the one that `SWRConfig` has. If the code has several there, it is a hole.
