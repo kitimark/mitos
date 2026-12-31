@@ -1,0 +1,24 @@
+== a.go
+package main
+
+func target() {} // target
+
+func other() {}
+
+func main() { target(); other() }
+== a_test.go
+package main
+
+import (
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	target()
+	os.Exit(m.Run())
+}
+== case
+form: TestMain
+true: yes
+start: TestMain

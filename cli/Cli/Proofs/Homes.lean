@@ -23,8 +23,8 @@ structure Homes.True (h : Homes) (file : Name → Path) (real : Groups) : Prop w
     | .folder d => pathOf d = (file n).dropLast ∨ pathOf d = (file n).stem
   /-- A name that is really in a group is in one of its files, -/
   files : ∀ g n G fs, h.read.findSome? (·.groups[g]?) = some G → real g n = true → G.files = some fs → ∃ f ∈ fs, pathOf f = file n
-  /-- and below one folder of each list, or it has the name of the module at the root. -/
-  under : ∀ g n G, h.read.findSome? (·.groups[g]?) = some G → real g n = true → ∀ ds ∈ G.under, ∃ d ∈ ds, h.top = some d ∨ pathOf d <+: (file n).dropLast
+  /-- and below one folder of each list, or the list has the name of the module at the root, or one that no file is in, such as `api_test`. -/
+  under : ∀ g n G, h.read.findSome? (·.groups[g]?) = some G → real g n = true → ∀ ds ∈ G.under, ∃ d ∈ ds, h.top = some d ∨ (h.folders.contains d || h.files.any (below d)) = false ∨ pathOf d <+: (file n).dropLast
 
 theorem prefix_dropLast {a f : Path} (h : a <+: f) (hn : a ≠ f) : a <+: f.dropLast := by
   obtain ⟨t, rfl⟩ := h
@@ -92,6 +92,8 @@ theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real :
         simp only [Bool.or_eq_true, beq_iff_eq]
         rcases hp with hp | hp
         · exact .inl (.inr hp)
+        rcases hp with hp | hp
+        · exact .inl (.inl (by simpa using hp))
         · refine .inr ?_
           simp only [Scope.meets, Bool.or_eq_true, List.isPrefixOf_iff_prefix]
           by_cases he : c.path = file n

@@ -32,7 +32,7 @@ func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
 	clear(r.out)
 	for i, l := range r.lines {
 		if !l.Call {
-			r.out[l.key()] = i
+			r.out[r.key(l)] = i
 		}
 	}
 	for _, rel := range relations {

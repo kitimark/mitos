@@ -13,8 +13,8 @@ public section
 namespace Cli
 open Mitos
 
-/-- What `mitos.toml` asks for, read. -/
-def readAll (root : String) (use : List String) : IO Gathered := do
+/-- What `mitos.toml` asks for, read. `direct` is for a question about who has to change, so the tests count. A walk from a program must not come to one. -/
+def readAll (root : String) (use : List String) (direct : Bool := false) : IO Gathered := do
   let file := s!"{root}/mitos.toml"
   let text ← if ← System.FilePath.pathExists file then IO.FS.readFile file else pure ""
   let c ← Config.load "mitos.toml" text use
@@ -36,12 +36,12 @@ def readAll (root : String) (use : List String) : IO Gathered := do
   let mut read : List Said := []
   for name in c.readers do
     let some r := readers.find? (·.name == name) | throw (.userError s!"no reader is named {name}")
-    if onDisk.any (named r) then read := ⟨r.rels, ← r.read root tree onDisk calls⟩ :: read
+    if onDisk.any (named r) then read := ⟨r.rels, ← r.read root tree onDisk calls direct⟩ :: read
   let given := read.flatMap (·.found.calls)
   let wrote ← own.mapM fun w => do return (w, ← w.read root tree onDisk given (hash (given.map (·.compress))))
   return { config := c, read, wrote, files := onDisk }
 
 /-- The readers that the wiring needs and the links of the file, as one ledger. -/
-def wired (root : String) (use : List String) : IO Wired := return (← readAll root use).assemble
+def wired (root : String) (use : List String) (direct : Bool := false) : IO Wired := return (← readAll root use direct).assemble
 
 end Cli

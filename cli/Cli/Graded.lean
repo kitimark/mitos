@@ -20,19 +20,25 @@ open Mitos
 the parameter that it is put into. Nothing in the code says that the one is the other at this place. -/
 def oneSignature := "can-be"
 
+/-- Why the reader for Go tells apart code that a test has, or that only tests import. -/
+def onlyTests := "code that nothing but a test of this repository imports"
+
+/-- Whether only a test runs this. -/
+def Wired.inTest (w : Wired) (n : Name) : Bool := w.read.findSome? (·.apart[n]?) == some onlyTests
+
 /-- The rule by which each of these links was found. `writes` says if the line of a link has the name. What only something general leads to is wide, but
-not in a question about that thing itself. It is a table and no function: an answer asks for a link many times, and a function would work it all out each time. -/
-def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link → Bool) : Std.HashMap Link Book.Rule :=
+not in a question about that thing itself. Who has to change (`edit`) can be a test like any other code. It is a table and no function: an answer asks for a link many times, and a function would work it all out each time. -/
+def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link → Bool) (edit : Bool := false) : Std.HashMap Link Book.Rule :=
   let targets (n : Name) := (Std.HashSet.ofList ((w.graph.idx.look (oneSignature, .src, n)).map (·.dst))).size
   let crowded := Std.HashSet.ofList ((unique ((links.filter (·.rel == oneSignature)).map (·.src))).filter fun n => targets n > Book.many)
-  let general := w.read.foldl (init := (∅ : Std.HashSet Name)) fun s f => f.apart.fold (fun s n _ => if n == start.name then s else s.insert n) s
+  let general := w.read.foldl (init := (∅ : Std.HashSet Name)) fun s f => f.apart.fold (fun s n why => if n == start.name || edit && why == onlyTests then s else s.insert n) s
   Answer.memo (ks := links) fun l =>
     if general.contains l.src || general.contains l.dst then Book.general
     else if l.rel != oneSignature then if writes l then Book.names else Book.handed
     else if crowded.contains l.src then Book.oneOfMany else Book.fits
 
-def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) : Std.HashMap Link Book.Grade :=
-  (w.found start links writes).map fun _ r => match r.effect with | .finds g => g | _ => .wide
+def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
+  (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide
 
 /-- The rule of a hole. -/
 def ruleOf (h : Hole) : Book.Rule := Book.ofReason h.why

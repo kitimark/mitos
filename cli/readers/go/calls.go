@@ -12,6 +12,9 @@ import (
 
 // call prints a call as it is written. A function that is named and not called has no arguments.
 func (r *reader) call(info *types.Info, from string, f *types.Func, at token.Pos, args []ast.Expr) {
+	if r.inTests[info] { // it is not for the extensions, which speak of the program
+		return
+	}
 	where := r.at(at)
 	i := strings.LastIndexByte(where, ':')
 	l := line{Unit: r.unit, Call: true, From: from, To: r.name(f), Path: where[:i], Line: r.fset.PositionFor(at, false).Line, Args: []arg{}}
@@ -54,6 +57,9 @@ func (r *reader) lostCall(wanted, why string) {
 // use a package that has one, or that is not read whole itself.
 func (r *reader) lostCalls(b *broken, words set, reach []*packages.Package, known bool, wantedIn func(*packages.Package) set) {
 	for _, w := range r.wants {
+		if b.tests {
+			break
+		}
 		if hasAny(words, last(w)) && (!known || slices.ContainsFunc(reach, func(q *packages.Package) bool {
 			return r.broken[q] != nil && r.broken[q].types || wantedIn(q)[w]
 		})) {

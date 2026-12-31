@@ -56,6 +56,8 @@ structure Homes where
   files : Std.HashSet String
   /-- Folders with a file right in them, and files without their ending. -/
   folders : Std.HashSet String
+  /-- What the names start with in a Go package of tests next to the one of a folder: `api_test` for `api`. -/
+  tests : Std.HashSet String := {}
   /-- What the names of a Go package at the root start with: the end of its path. -/
   top : Option String
 
@@ -80,7 +82,8 @@ def Wired.homes (w : Wired) (root : String) : IO Homes := do
   let seen := w.read.foldl (init := (∅ : Std.HashSet String)) fun s f => f.links.foldl (fun s l => s.insert l.place.path) s
   let made ← (unique (seen.toList.map folderOf)).filterM fun d =>
     if d == "" || d.startsWith "/" || known.contains d then pure false else System.FilePath.isDir s!"{root}/{d}"
-  return { read := w.read, files := .ofList w.files, folders := known.insertMany made, top }
+  return { read := w.read, files := .ofList w.files, folders := known.insertMany made, top
+           tests := .ofList ((w.files.filter (·.endsWith "_test.go")).map fun f => folderOf f ++ "_test") }
 
 /-- The files or folders that can have a name. Two names can look alike, so it can be more than one, and none if nobody knows. -/
 inductive Home where
@@ -95,7 +98,8 @@ def Homes.of (h : Homes) (n : String) : List Home :=
   | [] =>
     let parts := n.splitOn "."
     let starts := (List.range parts.length).map fun i => ".".intercalate (parts.take (i + 1))
-    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ if h.top.any fun t => n.startsWith (t ++ ".") then [.folder ""] else []
+    (starts.filter fun d => d != "" && h.folders.contains d).map .folder ++ (starts.filter h.tests.contains).map (fun d => .folder (d.dropEnd "_test".length).copy) ++
+      if h.top.any fun t => n.startsWith (t ++ ".") || n.startsWith (t ++ "_test.") then [.folder ""] else []
 
 /-- Nobody knows a file for it: code of a library, or a thing that is no code. -/
 def Homes.unknown (h : Homes) (n : String) : Bool := (h.of n).isEmpty

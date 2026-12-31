@@ -43,6 +43,8 @@ structure Reader where
   /-- What it reads that the Git tree of the repository can lack. -/
   besides : Option Besides := none
   build : String × List String
+  /-- What to add to the call for a question about direct uses. Then it reads the tests too, if it does not read them like other code. -/
+  direct : List String := []
   /-- The build also needs the text of `file`, because the reader has to fit the project. -/
   fits : Bool := false
 
@@ -87,6 +89,7 @@ def readers : List Reader := [
       ("statements.go", include_str ".." / "readers" / "go" / "statements.go"),
       ("syntax.go", include_str ".." / "readers" / "go" / "syntax.go"),
       ("testonly.go", include_str ".." / "readers" / "go" / "testonly.go"),
+      ("tests.go", include_str ".." / "readers" / "go" / "tests.go"),
       ("together.go", include_str ".." / "readers" / "go" / "together.go"),
       ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
       ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
@@ -96,6 +99,7 @@ def readers : List Reader := [
     env := [("go", ["env", "GOVERSION", "GOOS", "GOARCH", "GOFLAGS", "GOWORK", "CGO_ENABLED"])]
     -- Such as generated code that Git ignores, a submodule, and a folder that a `replace` names.
     besides := some { leads := ["go.mod", "go.work"], names := ["go.sum", "go.work.sum", "modules.txt"], endings := [".go", ".c", ".h", ".s"] }
+    direct := ["--direct"]
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs"], fits := true
@@ -236,7 +240,8 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
   -- Git ends with 1 if it found nothing.
   return if code.exitCode == 1 && page.exitCode == 1 then { failed := all.failed } else all
 
-def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) : IO Found := do
+def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls : List String) (direct : Bool := false) : IO Found := do
+  let more := if direct then r.direct else []
   try
     let key (tree : String) (onDisk : List String) : IO UInt64 := do
       let env ← r.env.mapM fun (c, as) => sh c as.toArray root
@@ -249,8 +254,8 @@ def Reader.read (r : Reader) (root tree : String) (onDisk : List String) (calls 
           let texts ← work.mapM fun (f : String) => try hash <$> IO.FS.readBinFile f catch _ => pure 0
           let all ← (root :: far).foldlM (init := #[]) fun out (d : String) => hashes b d out
           pure (all.qsort (·.1 < ·.1) ++ (work.zip texts).toArray)
-      return hash (tree, env, seen, r.source, calls)
-    let text ← kept root r.name (← key tree onDisk) (do key (← treeOf root) (← files root)) do sh (← built r root onDisk).toString (root :: calls).toArray root
+      return hash (tree, env, seen, r.source, more ++ calls)
+    let text ← kept root (if more.isEmpty then r.name else s!"direct-{r.name}") (← key tree onDisk) (do key (← treeOf root) (← files root)) do sh (← built r root onDisk).toString (root :: more ++ calls).toArray root
     match Found.parse r.name r.rels text with
     | .ok f => return f
     | .error e => r.failed root e

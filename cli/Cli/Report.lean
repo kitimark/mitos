@@ -19,6 +19,8 @@ open Book (Grade Lacks Weak)
 /-- Names that are equally sure. -/
 structure Graded where
   grade : Grade
+  /-- They are tests, sure or not. Then `grade` says nothing, and a line says so if it is not `written`. -/
+  tests : Bool := false
   /-- What the names have in common, such as the interface that all of them fit. -/
   through : String := ""
   names : List String
@@ -45,6 +47,9 @@ def counted (xs : List String) : List (String × Nat) :=
   let sizes := xs.foldl (init := (∅ : Std.HashMap String Nat)) fun m x => m.insert x (m.getD x 0 + 1)
   ((unique xs).map fun x => (x, sizes.getD x 0)).mergeSort fun a b => a.2 ≥ b.2
 
+/-- What stands above the names. -/
+def Graded.word (g : Graded) : String := if g.tests then "in tests" else g.grade.word
+
 /-- At most so many lines, and then how many are left. -/
 def cutTo (most : Nat) (xs : List String) (pad : String := "  ") : List String :=
   xs.take most ++ if xs.length > most then [s!"{pad}… and {xs.length - most} more (--all)"] else []
@@ -64,7 +69,7 @@ def Report.text (r : Report) (all : Bool) : String :=
     | some l => cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
   let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (·.text)).toList
   let groups := r.groups.flatMap fun g =>
-    s!"  {g.grade.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
+    s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
   "\n".intercalate (r.head :: doubt ++ reasons ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more ++
     (r.next.take 3).map ("next: " ++ ·) ++ if r.basis.isEmpty then [] else ["basis: " ++ "; ".intercalate r.basis])
 
@@ -75,7 +80,7 @@ def Report.json (r : Report) : List (String × Lean.Json) :=
   [("question", r.asks.text), ("result", r.head),
     ("missing", r.lacks.elim .null fun l => .mkObj [("word", l.word.text), ("opens", doubts l.opens), ("unless", doubts l.cites)]),
     ("wrong", r.weak.elim .null fun (w, _) => .mkObj [("of", w.of_), ("fits", w.fits), ("wide", w.wide)]),
-    ("groups", .arr (r.groups.map fun g => .mkObj [("grade", g.grade.word), ("through", g.through), ("count", g.names.length), ("names", strs g.names)]).toArray),
+    ("groups", .arr (r.groups.map fun g => .mkObj [("grade", g.word), ("through", g.through), ("count", g.names.length), ("names", strs g.names)]).toArray),
     ("next", strs r.next), ("basis", strs r.basis)]
 
 end Cli

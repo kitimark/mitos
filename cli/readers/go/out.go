@@ -46,17 +46,31 @@ type arg struct {
 	Name string  `json:"name,omitempty"`
 }
 
-type link struct{ rel, from, to, hole, name, fromAmong, among, group string }
+// link is what makes a line another one. `at` is empty, unless each place of a use is asked for: then the place counts too.
+type link struct{ rel, from, to, hole, name, fromAmong, among, group, at string }
 
 func (l line) key() link {
-	return link{l.Rel, l.From, l.To, l.Hole, l.Name, l.FromAmong, l.Among, l.Group}
+	return link{l.Rel, l.From, l.To, l.Hole, l.Name, l.FromAmong, l.Among, l.Group, ""}
+}
+
+// key tells two lines apart. Without a question about direct uses, only the first place of a link is of interest.
+func (r *reader) key(l line) link {
+	k := l.key()
+	if r.withTests && l.Rel == "uses" && l.To != "" {
+		k.at = l.At
+	}
+	return k
 }
 
 func (r *reader) emit(l line) {
 	if l.Group == "" {
 		l.Unit = r.unit
 	}
-	key := l.key()
+	// Each use in a function without a name is one of the function around it too, at the same place. For a person who edits it is one.
+	if r.withTests && r.unnamed[l.From] && l.To != "" && (l.Rel == "uses" || l.Rel == "takes") {
+		return
+	}
+	key := r.key(l)
 	if i, ok := r.out[key]; !ok {
 		r.out[key] = len(r.lines)
 		r.lines = append(r.lines, l)

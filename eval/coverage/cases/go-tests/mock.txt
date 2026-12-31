@@ -1,0 +1,33 @@
+== a.go
+package main
+
+type I interface {
+	target() // target
+}
+
+type A struct{}
+
+func (A) target() {} // target
+
+func call(i I) { i.target() }
+
+func main() { call(A{}) }
+== a_test.go
+package main
+
+import "testing"
+
+type mock struct{}
+
+func (mock) target() {} // target
+
+func TestUse(t *testing.T) {
+	var i I = mock{}
+	i.target()
+}
+== case
+form: a test that calls through an interface, with a mock behind it
+true: yes
+target: A.target
+same: I.target
+start: TestUse

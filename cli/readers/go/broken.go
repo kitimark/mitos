@@ -34,6 +34,8 @@ type broken struct {
 	embeds bool
 	// Its imports are not all known.
 	imports bool
+	// It is a version for tests.
+	tests bool
 }
 
 // missing says whether an import was not found. Go can give it a file of the package that imports it, and a name.
@@ -61,7 +63,7 @@ func (r *reader) findBroken(roots []*packages.Package) {
 		if p.PkgPath == "unsafe" {
 			return
 		}
-		b := &broken{}
+		b := &broken{tests: p.ForTest != ""}
 		if missing(p) {
 			why := p.PkgPath + " is not found"
 			if len(p.Errors) > 0 {
@@ -76,7 +78,7 @@ func (r *reader) findBroken(roots []*packages.Package) {
 				continue
 			}
 			if b.why == "" {
-				b.why = p.PkgPath + " does not compile: " + e.Msg + newerGo(e.Msg)
+				b.why = p.ID + " does not compile: " + e.Msg + newerGo(e.Msg)
 			}
 			if e.Kind != packages.TypeError {
 				b.types, b.embeds, b.imports = true, true, b.imports || !r.knowsImports(p)
@@ -112,7 +114,7 @@ func (r *reader) findBroken(roots []*packages.Package) {
 					}
 					if bad {
 						if b.why == "" {
-							b.why = p.PkgPath + " uses code that does not compile: " + r.at(x.Pos())
+							b.why = p.ID + " uses code that does not compile: " + r.at(x.Pos())
 						}
 						where, _ := astutil.PathEnclosingInterval(f, x.Pos(), x.Pos())
 						b.note(where)

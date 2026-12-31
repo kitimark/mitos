@@ -41,6 +41,7 @@ def endOf (name full : String) : Bool := full == name || full.endsWith s!".{name
 
 /-- Whether one of the lists has one of these names: `reached` of `mitos ask target --back --all --json`, or `uses` of a question about direct uses. -/
 def saidIn (lists : List String) (names : List String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
+  let lists := lists.filter fun l => l != "itself" || (j.getObjVal? l).toOption.isSome -- a `mitos` from before has none
   let listed ← (← lists.toArray.flatMapM (j.getObjValAs? (Array Json) ·)).mapM (·.getObjValAs? String "name")
   let complete ← j.getObjValAs? Bool "complete"
   return if listed.any fun full => names.any (endOf · full) then .yes else if complete then .no else .unknown
@@ -131,7 +132,7 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
     let said := read r.code r.out
     return (judge gets said, if said == .error then [r.why] else [])
   -- What needs the same signature has to be edited too, and `mitos` lists it apart. A `mitos` without `--signature` always answers for it.
-  let both := if c.byName then ["uses"] else ["uses", "same_signature"]
+  let both := if c.byName then ["uses", "itself"] else ["uses", "same_signature", "itself"]
   let signature := if !c.byName && ((← call mitos #["--help"]).out.splitOn "--signature").length > 1 then #["--signature"] else #[]
   let ((to, why), (back, whyBack)) ← match c.language.judge with
     | .run _ => pure (← ask #["ask", c.start, "--to", c.target] saidTo, ← ask #["ask", c.target, "--back", "--all"] (saidIn ["reached"] [c.start]))

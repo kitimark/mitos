@@ -1,0 +1,23 @@
+== a.go
+package main
+
+import "a/pay"
+
+func main() { pay.Target() }
+== pay/pay.go
+package pay
+
+func Target() {} // target
+== pay/pay_test.go
+package pay_test
+
+import "testing"
+
+func Target() {}
+
+func TestUse(t *testing.T) { Target() }
+== case
+form: a function of the package p_test with the same name
+true: no
+target: pay.Target
+start: TestUse
