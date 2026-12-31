@@ -36,7 +36,7 @@ structure Project where
   reads : Array Read
   /-- Files that could not be read, and why. -/
   bad : Array (String × String)
-  /-- The text of each of them. -/
+  /-- The text of each of them, without its comments. -/
   texts : Std.HashMap String String
   /-- Path, package, the module if it is known, and what it imports now. -/
   nodes : Array (String × String × Option Name × Option (Array Name))
@@ -81,11 +81,12 @@ def Project.load (root : String) : IO Project := do
   let whole := (← IO.FS.realPath root).toString
   let mut reads := #[]
   let mut bad := #[]
-  for f in files do
-    unless isLake f do
-      match ← (_root_.load whole packages files f : IO _) with
-      | .ok r => reads := reads.push r
-      | .error e => bad := bad.push (f, e)
+  -- Each file is read apart from the others, so all cores can read.
+  let loads ← (files.filter (!isLake ·)).mapM fun f => return (f, ← IO.asTask (_root_.load whole packages files f))
+  for (f, t) in loads do
+    match ← IO.ofExcept t.get with
+    | .ok r => reads := reads.push r
+    | .error e => bad := bad.push (f, e)
   let header (f : String) := headerOf s!"{root}/{f}"
   let package (f : String) := (packageOf packages f).getD ""
   let nodes := (← reads.mapM fun r => do
@@ -118,7 +119,7 @@ def Project.load (root : String) : IO Project := do
         if (homes.getD n #[]).any below.contains then loud := loud.insert n
   let texts ← bad.foldlM (init := (∅ : Std.HashMap String String)) fun m (f, _) => do
     match ← (IO.FS.readFile s!"{root}/{f}").toBaseIO with
-    | .ok t => return m.insert f t
+    | .ok t => return m.insert f (bare t)
     | .error _ => return m
   let alike := homes.fold (init := (∅ : Std.HashMap Name Nat)) fun m n _ =>
     let u := (privateToUserName? n).getD n

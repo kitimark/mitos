@@ -20,7 +20,7 @@ structure Led where
   start : State
   back : Bool
   /-- What a `NO` is not about. -/
-  limit : Option String
+  limits : List String
   /-- What is general on the way, or nothing. -/
   through : String := ""
 
@@ -32,6 +32,11 @@ def Wired.decide (w : Wired) (asked goal : String) (A B : List State) (back : Bo
   let q := w.query back
   let a := w.asks A B back (asked.contains '*')
   leads w.graph a.query a.starts a.goals (w.more asked q).isEmpty (w.more goal q.flip).isEmpty
+
+/-- What the readers say of names that somebody can use without a trace. It belongs to a `NO` about them, as it does to the list of their users. -/
+def Wired.notes (w : Wired) (used : List State) : List String :=
+  let all := unique (used.filterMap fun s => w.note s true true)
+  all.take 3 ++ if all.length > 3 then [s!"The same holds for {all.length - 3} more of these names."] else []
 
 /-- How one of `A` leads to one of `B`. A name with a `*` stands for all that it fits, also for names that nobody listed. -/
 def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool) : IO Led := do
@@ -51,7 +56,7 @@ def Wired.lead (w : Wired) (asked goal : String) (A B : List State) (back : Bool
     | [s] => if name.contains '*' then name else s!"{s.point} {s.name}"
     | _ => name
   let r : Leads := match r with | .way t steps => .way (shownState t) (steps.map fun (s, l) => (shownState s, l)) | r => r
-  return { asked := whole asked A, goal := whole goal B, result := r, start := shownState start, back, limit := w.config.notFollowed
+  return { asked := whole asked A, goal := whole goal B, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A else B)
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
 def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result with
@@ -68,7 +73,7 @@ def Led.text (l : Led) (c : Code) (limit : Nat) : String :=
     | .way t steps => s!"YES: {l.start.point} {l.start.name} leads to {t.point} {t.name} in {many steps.length "step"}{if l.back then ", backwards" else ""}." ::
         (if l.through == "" then [] else [s!"This way goes through {l.through}."]) ++
         steps.map fun (s, k) => s!"  {s.name}  {k.place.text}" ++ (c.line k.place).elim "" ("\n      " ++ ·)
-    | .no given => ["NO" ++ givenText (unique (given.flatMap (·.who))), s!"No link leads {backwards}from {l.asked} to {l.goal}, however far."] ++ l.limit.toList
+    | .no given => ["NO" ++ givenText (unique (given.flatMap (·.who))), s!"No link leads {backwards}from {l.asked} to {l.goal}, however far."] ++ l.limits
     | .unknown near far => s!"OPEN: no way {backwards}from {l.asked} to {l.goal} is known, and there can be one." ::
         "Not known after the start:" :: cut near ++ "Not known before the end:" :: cut far
 
@@ -78,7 +83,7 @@ def Led.json (l : Led) : Lean.Json :=
   .mkObj <| ("complete", l.exit == 0) :: match l.result with
     | .way t steps => [("leads", "yes"), ("through", if l.through == "" then .null else l.through), ("start", s l.start), ("end", s t),
         ("way", .arr (steps.map fun (u, k) => .mkObj [("rel", k.rel), ("to", s u), ("at", k.at_)]).toArray)]
-    | .no given => [("leads", "no"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limit.toList)]
+    | .no given => [("leads", "no"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limits)]
     | .unknown near far => [("leads", "unknown"), ("open_because", strs ((near ++ far).map (·.why)))]
 
 end Cli

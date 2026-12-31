@@ -1,0 +1,16 @@
+== A.lean
+import A.B
+import A.C
+theorem start (n : Nat) (m : Mid) (h : m = target n) : m.mid = n := by simp [h, target]
+def other (n : Nat) : Mid := n
+== A/B.lean
+structure Mid where
+  mid : Nat
+instance natMid : Coe Nat Mid := ⟨Mid.mk⟩
+== A/C.lean
+import A.B
+def target (n : Nat) : Mid := n
+== case
+form: an equation of a definition that Lean makes in a later file
+true: yes
+issue: #1965

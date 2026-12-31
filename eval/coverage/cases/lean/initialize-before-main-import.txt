@@ -1,0 +1,12 @@
+== A.lean
+import A.B
+def main : IO Unit := IO.println "main"
+== A/B.lean
+def target : IO Unit := IO.println "ran"
+initialize target
+== case
+form: `initialize` of a file that a program imports
+true: yes
+truth: hand
+start: main
+note: the program prints ran before main

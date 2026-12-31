@@ -82,4 +82,12 @@ def Acts.acting (a : Acts) (can here : Name → Bool) (start more : List Name) :
     | .act n => some n
     | _ => none
 
+/-- What is known in a source whatever it writes, for `Acts.after`. -/
+def Acts.before (a : Acts) (can here : Name → Bool) : Derive.State Fact :=
+  Derive.begin (a.rules can here) (3 * a.size) (a.start can here [] [])
+
+/-- The same as `facts`, from what `before` gives for the same `can` and `here`. The declarations of one source have most of it in common. -/
+def Acts.after (a : Acts) (can here : Name → Bool) (before : Derive.State Fact) (start more : List Name) : Std.HashSet Fact :=
+  before.add (a.rules can here) (3 * (a.size + start.length + more.length)) (((start ++ more).filter can).map .term ++ (more.filter can).map .act)
+
 end Registered

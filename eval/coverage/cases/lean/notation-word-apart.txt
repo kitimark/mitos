@@ -1,0 +1,12 @@
+== A.lean
+import A.B
+def start (x : M) : Nat := x.wide
+def other : Nat := wide
+== A/B.lean
+structure M where
+  wide : Nat
+def two : Nat := 2
+notation (name := target) "wide" => two
+== case
+form: a field with the word of a notation
+true: no

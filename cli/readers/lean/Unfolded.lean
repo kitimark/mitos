@@ -10,7 +10,7 @@ open Lean Registered
 /-- An instance that Lean unfolds while it reads a declaration leaves nothing in it. It can be missing in each declaration that gets to
 what the instance needs, in a file that Lean says has taken something of that module, or in its own file. -/
 def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : Usages) : IO Unit := do
-  let taken := (unfoldedFrom u.r.mod).foldl (init := (∅ : Std.HashSet String)) fun s m => s.insert (toString m)
+  let taken := ((tookFrom u.r.mod).getD #[]).foldl (init := (∅ : Std.HashSet String)) fun s m => s.insert (toString m)
   let can (n : Name) : Bool := (p.homes[n]?).all (·.any u.below.contains)
   let here (n : Name) : Bool := (p.homes.getD n #[]).any fun i => i == u.i || u.below.contains i && ((p.nodes[i]?).bind (·.2.2.1)).any fun m => taken.contains (toString m)
   let hints := f.hints.filter can
@@ -48,13 +48,17 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
   let keeps (text : String) (isType : Bool) : Bool :=
     let value := ":=".intercalate ((text.splitOn ":=").drop 1)
     !(wordsOf text).any ["by", "show", "from", "calc"].contains && (isType || !value.contains ':')
+  -- What acts in each declaration, whatever it writes, is found once.
+  let before := a.before can (p.here a u.i can)
+  let said ← IO.mkRef ∅
   for d in u.named do
+    -- A later file can have a part of `f` that Lean made there, such as `f.eq_1`. What Lean unfolded in `f` is said where `f` is.
+    unless u.spans.contains d || p.homes[d]?.all (·.contains u.i) do continue
     let text := u.textOf d
     let copies := copying.contains d
     let these := if copies then copied else coercions
     if these.isEmpty then continue
-    let acting := Std.HashSet.ofList (p.acting a u.i can (starts.getD d []))
-    -- Nothing uses what stands below it.
+    let known := a.after can (p.here a u.i can) before (starts.getD d []) []
     let inside := terms.getD d {}
     let isType := (u.spans[d]?).any fun s => types.any fun t => !s.range.pos.lt t.range.pos && !t.range.endPos.lt s.range.endPos
     let all := keeps text isType
@@ -62,11 +66,10 @@ def Project.sayUnfolded (p : Project) (a : Acts) (f : Unfolds) (u : File) (w : U
     let these := these.filter (!isGone ·)
     let isLater (n : Name) : Bool := match place n, place d with | some x, some y => y.lt x | _, _ => false
     -- Nothing uses what stands below it.
-    let names := these.filter fun n => n != d && (acting.contains n || isLocal.contains n) && !isLater n
+    let names := these.filter fun n => n != d && (known.contains (.act n) || isLocal.contains n) && !isLater n
     -- What a coercion asks for is of no use without one.
     let names := if copies || names.any (!f.asked.contains ·) then names else []
     unless names.isEmpty do
-      let g := s!"unfolded in {p.shown u d}"
-      say [("group", g), ("names", .arr (names.map fun n => (p.shown u n : Json)).toArray)]
+      let g ← sayOnce said s!"unfolded in {p.shown u d}" (names.map (p.shown u))
       for rel in ["states", "computes", "proves"] do
         say [("rel", rel), ("from", p.shown u d), ("among", g), ("hole", s!"{p.shown u d} can have an instance that Lean unfolds, and then nothing says so")]

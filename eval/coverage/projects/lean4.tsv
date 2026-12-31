@@ -1,28 +1,28 @@
-# cli-0fed3184a2b1
+# cli-683f0e3e8c27
 # question	name	result
 Lean.Meta.whnfImp --back --use lean	COMPLETE	open
-Lean.Meta.whnfImp --back --use lean	Lean.Meta.whnfForall	open
-Lean.Meta.isExprDefEqAuxImpl --back --use lean	COMPLETE	reached
-Lean.Meta.isExprDefEqAuxImpl --back --use lean	Lean.Meta.isExprDefEq	missed
+Lean.Meta.whnfImp --back --use lean	Lean.Meta.whnfForall	reached
+Lean.Meta.isExprDefEqAuxImpl --back --use lean	COMPLETE	open
+Lean.Meta.isExprDefEqAuxImpl --back --use lean	Lean.Meta.isExprDefEq	reached
 Lean.Meta.reduceNat? --back --use lean	COMPLETE	open
 Lean.Meta.reduceNat? --back --use lean	Lean.Meta.whnfImp.whnfUncached	reached
 Lean.Meta.reduceNat? --back --use lean	Lean.Meta.whnfImp	reached
-Lean.Meta.reduceNat? --back --use lean	Lean.Meta.whnfForall	open
+Lean.Meta.reduceNat? --back --use lean	Lean.Meta.whnfForall	reached
 Lean.Meta.unfoldDefinition? --back --use lean	COMPLETE	open
 Lean.Meta.unfoldDefinition? --back --use lean	Lean.Meta.whnfImp.whnfUncached	reached
 Lean.Meta.unfoldDefinition? --back --use lean	Lean.Meta.whnfImp	reached
-Lean.Meta.unfoldDefinition? --back --use lean	Lean.Meta.whnfForall	open
+Lean.Meta.unfoldDefinition? --back --use lean	Lean.Meta.whnfForall	reached
 Lean.Meta.synthInstance? --back --use lean	COMPLETE	open
 Lean.Meta.synthInstance? --back --use lean	Lean.Meta.trySynthInstance	reached
-Lean.Compiler.LCNF.main --back --use lean	COMPLETE	reached
-Lean.Compiler.LCNF.main --back --use lean	Lean.compileDecls.doCompile	missed
-Lean.Compiler.LCNF.main --back --use lean	Lean.compileDecls	missed
-Lean.Compiler.LCNF.toDecl --back --use lean	COMPLETE	reached
+Lean.Compiler.LCNF.main --back --use lean	COMPLETE	open
+Lean.Compiler.LCNF.main --back --use lean	Lean.compileDecls.doCompile	reached
+Lean.Compiler.LCNF.main --back --use lean	Lean.compileDecls	reached
+Lean.Compiler.LCNF.toDecl --back --use lean	COMPLETE	open
 Lean.Compiler.LCNF.toDecl --back --use lean	Lean.Compiler.LCNF.PassManager.run	reached
 Lean.Compiler.LCNF.toDecl --back --use lean	Lean.Compiler.LCNF.main	reached
-Lean.Compiler.LCNF.toDecl --back --use lean	Lean.compileDecls.doCompile	missed
-Lean.Compiler.LCNF.toDecl --back --use lean	Lean.compileDecls	missed
-Lean.Compiler.CSimp.replaceConstant? --back --use lean	COMPLETE	reached
+Lean.Compiler.LCNF.toDecl --back --use lean	Lean.compileDecls.doCompile	reached
+Lean.Compiler.LCNF.toDecl --back --use lean	Lean.compileDecls	reached
+Lean.Compiler.CSimp.replaceConstant? --back --use lean	COMPLETE	open
 Lean.Compiler.CSimp.replaceConstant? --back --use lean	Lean.Compiler.LCNF.ToLCNF.constantReplacer.csimp	reached
 Lean.Compiler.CSimp.replaceConstant? --back --use lean	Lean.Compiler.LCNF.ToLCNF.constantReplacer	reached
 Lean.Compiler.CSimp.replaceConstant? --back --use lean	Lean.Compiler.LCNF.ToLCNF.toLCNF.visitApp	reached
@@ -30,49 +30,49 @@ Lean.Compiler.CSimp.replaceConstant? --back --use lean	Lean.Compiler.LCNF.ToLCNF
 Lean.Compiler.CSimp.replaceConstant? --back --use lean	Lean.Compiler.LCNF.ToLCNF.toLCNF.visit	reached
 Lean.Compiler.CSimp.replaceConstant? --back --use lean	Lean.Compiler.LCNF.ToLCNF.toLCNF.visitLambda	reached
 Lean.Compiler.CSimp.replaceConstant? --back --use lean	Lean.Compiler.LCNF.ToLCNF.toLCNF.visitLet	reached
-Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	COMPLETE	reached
+Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	COMPLETE	open
 Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	Lean.Compiler.LCNF.extractClosed	reached
 Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	Lean.Compiler.LCNF.PassManager.run	reached
 Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	Lean.Compiler.LCNF.main	reached
-Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	Lean.compileDecls.doCompile	missed
-Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	Lean.compileDecls	missed
+Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	Lean.compileDecls.doCompile	reached
+Lean.Compiler.LCNF.Decl.extractClosed --back --use lean	Lean.compileDecls	reached
 Lean.Meta.Simp.simpImpl --back --use lean	COMPLETE	open
-Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.Simp.mainCore	open
-Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simpCore	open
-Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simp	open
-Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simpTargetCore	open
-Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simpTarget	open
+Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.Simp.mainCore	reached
+Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simpCore	reached
+Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simp	reached
+Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simpTargetCore	reached
+Lean.Meta.Simp.simpImpl --back --use lean	Lean.Meta.simpTarget	reached
 Lean.Meta.Simp.dsimpImpl --back --use lean	COMPLETE	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpAppUsingCongr.visit	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpAppUsingCongr	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.congrDefault	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpStep	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpLoop.visitPreContinue	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpLoop	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpImpl	open
-Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.mainCore	open
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpAppUsingCongr.visit	reached
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpAppUsingCongr	reached
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.congrDefault	reached
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpStep	reached
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpLoop.visitPreContinue	reached
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpLoop	reached
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.simpImpl	reached
+Lean.Meta.Simp.dsimpImpl --back --use lean	Lean.Meta.Simp.mainCore	reached
 Lean.Meta.Grind.internalizeImpl --back --use lean	COMPLETE	open
-Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.internalizeLocalDecl	open
-Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.processHypotheses.go	open
-Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.processHypotheses	open
-Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.initCore	open
-Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.GrindM.runAtGoal	open
-Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.GrindM.run	open
+Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.internalizeLocalDecl	reached
+Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.processHypotheses.go	reached
+Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.processHypotheses	reached
+Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.initCore	reached
+Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.GrindM.runAtGoal	reached
+Lean.Meta.Grind.internalizeImpl --back --use lean	Lean.Meta.Grind.GrindM.run	reached
 Lean.Meta.Grind.preprocessImpl --back --use lean	COMPLETE	open
-Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.preprocessHypothesis	open
-Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.processHypotheses.go	open
-Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.processHypotheses	open
-Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.initCore	open
-Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.GrindM.runAtGoal	open
-Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.GrindM.run	open
+Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.preprocessHypothesis	reached
+Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.processHypotheses.go	reached
+Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.processHypotheses	reached
+Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.initCore	reached
+Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.GrindM.runAtGoal	reached
+Lean.Meta.Grind.preprocessImpl --back --use lean	Lean.Meta.Grind.GrindM.run	reached
 Lean.Meta.Grind.mkEqProofImpl --back --use lean	COMPLETE	open
-Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.propagateEqUp	open
-Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.mkMethods	open
-Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.processToDoImpl	open
-Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addEqCore	open
-Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addFactStep.goEq	open
-Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addFactStep.go	open
-Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addFactStep	open
+Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.propagateEqUp	reached
+Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.mkMethods	reached
+Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.processToDoImpl	reached
+Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addEqCore	reached
+Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addFactStep.goEq	reached
+Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addFactStep.go	reached
+Lean.Meta.Grind.mkEqProofImpl --back --use lean	Lean.Meta.Grind.addFactStep	reached
 Lean.Compiler.getImplementedBy? --back --direct --use lean	COMPLETE	reached
 Lean.Compiler.getImplementedBy? --back --direct --use lean	Lean.Compiler.LCNF.Code.toMono	reached
 Lean.Compiler.getImplementedBy? --back --direct --use lean	Lean.Compiler.LCNF.PassManager.run	reached
@@ -334,6 +334,6 @@ Lean.Compiler.LCNF.Decl.extractClosed --use lean	Lean.Meta.Closure.mkValueTypeCl
 Lean.Compiler.LCNF.Decl.extractClosed --use lean	Lean.Kernel.Environment.replay	open
 Lean.compileDecls --use lean	COMPLETE	open
 Lean.compileDecls --use lean	Lean.compileDeclsRef	reached
-Lean.compileDecls --use lean	Lean.Compiler.LCNF.main	open
-Lean.compileDecls --use lean	Lean.Compiler.LCNF.PassManager.run	open
-Lean.compileDecls --use lean	Lean.Compiler.LCNF.toDecl	open
+Lean.compileDecls --use lean	Lean.Compiler.LCNF.main	reached
+Lean.compileDecls --use lean	Lean.Compiler.LCNF.PassManager.run	reached
+Lean.compileDecls --use lean	Lean.Compiler.LCNF.toDecl	reached

@@ -99,7 +99,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 
 | `rel` | From | To | In Go (`grpc.toml`) | In TypeScript (`grpc.toml`) | In Lean (`lean.toml`) |
 |---|---|---|---|---|---|
-| `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in four parts, below |
+| `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in five parts, below |
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
 | `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method | – |
@@ -107,10 +107,12 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
 | `proves` | – | – | – | – | a proof that needs `two`, also if only a tactic took it |
-| `names` | – | – | – | – | the source writes `two`, and the compiled file does not keep it |
+| `names` | – | – | – | – | the source writes `two`, or a sign of a syntax `two` of the project, and the compiled file does not keep it |
+| `runs` | – | – | – | – | the compiled program runs `two` for it, or before it, and no term names it: `@[extern "c"]` and `@[export c]`, `implemented_by`, `csimp`, and `initialize`. A syntax `runs` its macros too |
 
 - **`uses`** says that one names the other. It does not say that a call happens. A function that is stored here and called
-  there is found here, and the next point says how it is found there. Lean splits it, because a change to a proof goes no further than the proof.
+  there is found here, and the next point says how it is found there. Lean splits it, because a change to a proof goes no further than the proof,
+  and because what a declaration rests on is not all that runs for it.
 - **A call through a value** is the easy one to lose: `b.sync()` where `sync` is a field, or `f()` where `f` is a parameter. A reader that says
   `read` for `uses` has to lead to each function that can be there, or give a hole ([#1769](https://github.com/kitimark/mitos/issues/1769)).
   The one for TypeScript follows the place: `can-be` leads from the field, the property or the function with the parameter to what is put
@@ -162,7 +164,7 @@ Print one for each place where a link can be that you did not print. These are t
 | Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole in each relation, from each name of the file. An error of types only is no hole, but a name that is not found is one | a hole from the file, to what its text names |
 | A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known, to each function that is used as a value if the type has none, and to everything if the type is not known | `#eval` that makes a name from a text: a hole from the file |
 | A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
-| Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl` |
+| Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl`, and a `simproc` |
 | A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
 | Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `grpc-web`, connect-query or Connect 1, or an interceptor of `@protobuf-ts` | – |
 | Code in a file that is not read | – | a bundle or a minified `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
@@ -177,7 +179,7 @@ it. Today these are:
 - **TypeScript:** a getter that `Object.defineProperty` makes, and an object that is used as a key. A function that a library returns and that the
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. A package in node_modules that was edited by hand. Tests are read like all other code.
-- **Lean:** a changed option in a lakefile, and a name that a tactic puts together from parts of words.
+- **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## The calls that an extension wants
 

@@ -1,0 +1,10 @@
+== A.lean
+def target : IO Unit := IO.println "ran"
+initialize target
+def main : IO Unit := IO.println "main"
+== case
+form: `initialize` in a program, which runs before its main
+true: yes
+truth: hand
+start: main
+note: the program prints ran before main

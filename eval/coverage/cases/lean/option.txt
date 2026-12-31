@@ -11,5 +11,4 @@ elab "pick" : tactic => do
 form: an option of the project that a declaration sets
 true: yes
 truth: hand
-cause: lean-elaborator
 note: with another name for the option the file does not compile. The compiled file does not keep it

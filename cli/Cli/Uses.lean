@@ -163,8 +163,9 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   for h in read.holes do
     let src := h.src.name?.getD ""
     match h.dst.name?, places[src]? with
-    -- A use of one name that leaves no trace.
-    | some d, f => if seen.contains d then unsure := unsure.insert (f.getD src)
+    -- A use of one name that leaves no trace. A group can stand for those that may use it.
+    | some d, f => if seen.contains d then
+        unsure := if src != "" then unsure.insert (f.getD src) else places.fold (fun s n f => if h.src.has read.inside n then s.insert f else s) unsure
     -- A file built before a change above it still has its own uses, because its own text is the same.
     | _, none =>
       let near := !known || h.dst == .any || seen.any (h.dst.has read.inside)

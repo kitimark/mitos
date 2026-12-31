@@ -19,6 +19,10 @@ def Project.lints (p : Project) (a : Acts) (i : Nat) (commands : List String) : 
       names := (a.needs.toList.map (·.1)).filter (fun n => (p.homes.getD n #[]).contains i) ++ names
   return (names, all)
 
+/-- Where a registered name can act, in the file `i`, which `can` only use what it imports. -/
+def Project.here (p : Project) (a : Acts) (i : Nat) (can : Name → Bool) (n : Name) : Bool :=
+  can n && (!a.local_.contains n || (p.homes.getD n #[]).contains i)
+
 /-- The names that act in a source which writes the names `start` and uses `more`, in the file `i`. It `can` only use what it imports. -/
 def Project.acting (p : Project) (a : Acts) (i : Nat) (can : Name → Bool) (start : List Name) (more : List Name := []) : List Name :=
-  a.acting can (fun n => can n && (!a.local_.contains n || (p.homes.getD n #[]).contains i)) start more
+  a.acting can (p.here a i can) start more

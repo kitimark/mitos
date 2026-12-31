@@ -1,6 +1,8 @@
 module
 
 public import CliTest.Suite.Grpc
+-- The proofs about what this suite tries out. Nothing else builds them.
+import Cli.Registered.QuietProofs
 
 public section
 
@@ -90,6 +92,8 @@ private def users : List (String × String × String × String) := [
   ("ForOne", "useOnce", "midOf", "attribute [local instance] midOf in\ndef useOnce (s : String) : Mid := s"),
   ("Condition", "useTag", "deepTagged", "def useTag (m : Tagged) : String := m"),
   ("Cast", "viaCast", "cast_twice", "theorem viaCast (n : Nat) (m : Int) (h : ((twice n : Nat) : Int) = m) : twiceInt n = m := by exact_mod_cast h"),
+  ("Simproc", "viaProc", "nilProc", "theorem viaProc (g : Nat → Nat) (h : g 0 = 5) : g (nil 3) = 5 := by simp [h]"),
+  ("SimpSet", "viaSet", "zero_eq", "theorem viaSet (g : Nat → Nat) (h : g 0 = 5) : g (zero 3) = 5 := by simp only [mine, h]"),
   ("Hint", "useHint", "natOp", "unif_hint natOp (h : Hint) where\n  h ≟ natHint\n  ⊢ h.Car ≟ Nat\ndef useHint (n : Nat) : Nat := Hint.op _ n")]
 
 def leanUnfolds : Suite where
@@ -99,11 +103,16 @@ def leanUnfolds : Suite where
       ("lakefile.toml", "name = \"unfolds\"\ndefaultTargets = [\"K\"]\n[[lean_lib]]\nname = \"K\"\nglobs = [\"K.+\"]\n"), ("K/Kit.lean", kit),
       ("K/Own.lean", "structure In where\n  n : Nat\ndef before (n : Nat) : In := ⟨n⟩\ninstance natIn : Coe Nat In := ⟨In.mk⟩\ndef after (n : Nat) : In := n\n"),
       ("K/Pal.lean", "import K.Kit\nstructure Lone where\n  n : Nat\nstructure Pal where\n  n : Nat\ninstance lonePal : Coe Lone Pal := ⟨fun x => ⟨x.n⟩⟩\n"),
-      ("K/Plain.lean", "import K.Kit\ndef plain (n : Nat) : Nat := n + 1\ndef made (n : Nat) : Mid := Mid.mk n\n"),
+      ("K/Plain.lean", "import K.Kit\ndef plain (n : Nat) : Nat := n + 1\ntheorem proved (n : Nat) : n + 0 = n := by simp\ndef made (n : Nat) : Mid := Mid.mk n\n"),
+      ("K/Set.lean", "import Lean\nregister_simp_attr mine\n"),
+      ("K/Simp.lean", "import K.Set\ndef zero (_ : Nat) : Nat := 0\n@[mine] theorem zero_eq (n : Nat) : zero n = 0 := rfl\ndef nil (_ : Nat) : Nat := 0\n" ++
+        "simproc nilProc (nil _) := fun _ => return .done { expr := Lean.mkNatLit 0 }\ntheorem viaOwn (g : Nat → Nat) (h : g 0 = 5) : g (nil 3) = 5 := by simp [h]\n"),
       -- A module keeps what is private in another file than what it shows.
       ("K/Base.lean", "module\npublic structure Pub where\n  public n : Nat\npublic instance natPub : Coe Nat Pub := ⟨Pub.mk⟩\n"),
-      ("K/Module.lean", "module\nimport K.Base\ndef usePub (n : Nat) : Pub := n\n")] ++
-      users.map fun (f, _, _, text) => (s!"K/{f}.lean", s!"import K.Kit\n\n{text}\n"))
+      ("K/Module.lean", "module\nimport K.Base\ndef usePub (n : Nat) : Pub := n\n"),
+      -- `simp` makes `useMid.eq_1` here, and this file has a coercion of its own.
+      ("K/Again.lean", "import K.Value\ntheorem again (n : Nat) (m : Mid) (h : m = useMid n) : m.mid = n := by simp [h, useMid]\ndef more (n : Nat) : Mid := n\n")] ++
+      users.map fun (f, _, _, text) => (s!"K/{f}.lean", s!"import K.{if f.startsWith "Sim" then "Simp" else "Kit"}\n\n{text}\n"))
     discard <| must p.dir "lake" #["build"]
     /- The names that use `n`, and those that may. -/
     let about (n : String) : CheckM (List String × List String) := do
@@ -111,7 +120,7 @@ def leanUnfolds : Suite where
       return (← (← items j "reached").mapM (text · "name"), ← texts j "open_because")
     let may (n user : String) : CheckM Bool := do
       let (users, why) ← about n
-      return users.contains user || why.any fun w => has w s!"{user} can have an instance that Lean unfolds" || has w s!"{n} is a simp theorem that holds by rfl"
+      return users.contains user || why.any fun w => has w s!"{user} can have an instance that Lean unfolds" || has w s!"{n} is a simp theorem that holds by rfl" || has w s!"{n} is a simproc"
     for (f, user, n, _) in users do
       p.case s!"{f}: {user} needs {n}" do
         expect "it is a user, or it can be one" (← may n user)
@@ -119,6 +128,15 @@ def leanUnfolds : Suite where
       expect "below it" (← may "natIn" "after")
       expect "a private use in a module" (← may "natPub" "usePub")
       expectEq "what stands above it cannot use it" ((← about "natIn").2.filter (has · "before can")) []
+    p.case "a later file in which Lean made an equation of `useMid`" do
+      reaches (← p.answer 3 ["ask", "again"]) "declaration:useMid"
+      let (_, why) ← about "natMid"
+      expectEq "`useMid` has the hole once, where it is" (why.filter (·.startsWith "useMid can")).length 1
+    p.case "what simp leaves no trace of" do
+      expect "a simproc in the same file" (← may "nilProc" "viaOwn")
+      -- Lean says that this file took nothing of `K.Kit`.
+      discard <| p.answer 0 ["ask", "proved"]
+      expectEq "a theorem that stands above it" ((← texts (← p.answer 0 ["ask", "zero_eq"]) "open_because")) []
     p.case "what cannot have it" do
       let (_, why) ← about "natMid"
       for d in ["plain", "made", "useFn", "useLift"] do expectEq d (why.filter (·.startsWith s!"{d} can")) []
@@ -128,6 +146,17 @@ def leanUnfolds : Suite where
       (← p.run ["ask", "lonePal", "--back", "--direct"]).says ["COMPLETE", note]
       for more in [[], ["--direct"]] do
         expectEq "in the JSON" (← texts (← p.answer 0 (["ask", "lonePal", "--back"] ++ more)) "not_followed") [note]
+    p.case "a NO and a rule about such a name say it too" do
+      let note := "Lean can use lonePal without a trace. The known ways are followed (README)."
+      for args in [["ask", "plain", "--to", "lonePal"], ["ask", "lonePal", "--to", "plain", "--back"]] do
+        let r ← p.run args; r.code? 0; r.says ["NO, given lean.", note]
+        expectEq "in the JSON" (← texts (← p.answer 0 args) "not_followed") [note]
+      -- What the way starts with is not used by it.
+      for args in [["ask", "lonePal", "--to", "plain"], ["ask", "plain", "--to", "made"]] do
+        let r ← p.run args; r.code? 0; r.silent "without a trace"
+      p.write "mitos.toml" "use = [\"lean\"]\n[[rule]]\nfrom = \"plain\"\nnever = [\"lonePal\"]\nsays = \"apart\"\n"
+      (← p.run ["rules"]).says ["[holds]", note]
+      p.write "mitos.toml" "use = [\"lean\"]\n"
     p.case "the line about uses without a trace is only there where it says something" do
       -- What it uses itself, a name that acts nowhere by itself, and an answer that is open anyway.
       for (code, args) in [((0 : UInt32), ["ask", "lonePal"]), (0, ["ask", "plain", "--back"]), (3, ["ask", "natMid", "--back"])] do

@@ -3,8 +3,9 @@
 CSLib at `9d63f629` (Lean v4.38.0-rc2, with Mathlib), the newest Mitos download of 2026-12-28. One run of each, on 4 cores. `lake exe cache
 get` took 75 s, then `lake build` and the tests 4 minutes. The checkout was 7.8 GB after the download of Mathlib.
 
-**Now** (29 Dec 2026, `cli-252c05b18ab7`): each question about CSLib ends with an error, `the group lean: unfolded in
-Cslib.DistributedConsistency.AbstractExecution.nonVisibleEvents is described twice`. So `cslib.tsv` has only `error`.
+**Now** (30 Dec 2026, `cli-683f0e3e8c27`): each question is answered again. All 53 names are reached, and the five answers as a whole are `OPEN`. The reader takes
+4 s. From `cli-252c05b18ab7` on each question had ended with an error, `the group lean: unfolded in … is described twice`: a later file had an equation that Lean
+made of a declaration of an earlier one.
 
 ## What a person has to do
 

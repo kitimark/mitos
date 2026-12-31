@@ -1,0 +1,9 @@
+== A.lean
+def f (n : Nat) : Nat := n + 1
+def start (n : Nat) : Nat := f n
+def g (n : Nat) : Nat := 1 + n
+@[csimp] theorem target : @f = @g := by funext n; exact Nat.add_comm n 1
+def other (n : Nat) : Nat := f n
+== case
+form: a csimp theorem below a definition, which it does not change
+true: no

@@ -4,7 +4,8 @@ prepare = '''
 set -e
 # See go.md. It needs Go 1.27.5, and GOROOT=/tmp/mitos-goroot for the whole run.
 real=$(env -u GOROOT go env GOROOT)
-[ "$(env -u GOROOT go env GOVERSION)" = go1.27.5 ]
+[ "$(env -u GOROOT go env GOVERSION)" = go1.27.5 ] || { echo "this needs Go 1.27.5 on PATH" >&2; exit 1; }
+[ "$GOROOT" = /tmp/mitos-goroot ] || { echo "this needs GOROOT=/tmp/mitos-goroot for the whole run" >&2; exit 1; }
 git rm -rqf test $(git ls-files '*.js')
 git ls-files '*/go.mod' | grep -v '^src/go.mod$\|^src/cmd/go.mod$' | xargs -n1 dirname | xargs git rm -rqf
 for f in cmd/cgo/zdefaultcc.go cmd/go/internal/cfg/zdefaultcc.go cmd/internal/objabi/zbootstrap.go internal/buildcfg/zbootstrap.go internal/runtime/sys/zversion.go time/tzdata/zzipdata.go; do

@@ -1,0 +1,11 @@
+== A.lean
+import A.B
+set_option target true in
+def other : Nat := 1
+def start : Nat := 2
+== A/B.lean
+import Lean
+register_option target : Bool := { defValue := false }
+== case
+form: an option that is set for the declaration above
+true: no

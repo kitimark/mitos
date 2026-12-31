@@ -153,9 +153,9 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | [argo-cd](projects/argo-cd.toml) | Go, gRPC | [what a trial showed](projects/argo-cd.md) |
 | [batteries](projects/batteries.toml) | Lean | [what a trial showed](projects/batteries.md) |
 | [cslib](projects/cslib.toml) | Lean, Mathlib | [what a trial showed](projects/cslib.md) |
-| [go](projects/go.toml), the source of Go itself | Go | [what a trial showed](projects/go.md) |
-| [typescript](projects/typescript.toml), the compiler itself | TypeScript | [what a trial showed](projects/typescript.md) |
-| [lean4](projects/lean4.toml), Lean itself | Lean | [what a trial showed](projects/lean4.md) |
+| [go](projects/go.toml) | Go, its compiler and its library | [what it needs](projects/go.md): Go 1.27.5 on PATH, and `GOROOT=/tmp/mitos-goroot` before the command |
+| [typescript](projects/typescript.toml) | TypeScript, its compiler | [what a trial showed](projects/typescript.md). 4.3 GB of memory |
+| [lean4](projects/lean4.toml) | Lean, a part of its compiler | [what a trial showed](projects/lean4.md). Lean 4.37.1, and nothing is built |
 
 ## Not covered
 
