@@ -19,7 +19,7 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
   let text ← if ← System.FilePath.pathExists file then IO.FS.readFile file else pure ""
   let c ← Config.load "mitos.toml" text use
   if c.wires.isEmpty then
-    throw (.userError ("nothing says how this project is wired. Add --use, or write `use = [\"grpc\"]` or a [[wire]] in mitos.toml. Mitos has " ++ wirings))
+    throw (.userError "mitos.toml has no [[wire]], so nothing says what its extensions lead to")
   let onDisk ← files root
   let rels := (c.wires.map (·.rel)).eraseDups
   -- An extension can read every file.

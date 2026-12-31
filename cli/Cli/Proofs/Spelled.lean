@@ -57,6 +57,16 @@ theorem Wired.look_listed {w : Wired} {asked : String} {s : State} (h : s ∈ w.
     · exact find h
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (List.mem_filter.1 h).1; exact hx
 
+/-- **No kind of thing is passed over.** What is listed and fits is in `hidden`, or something of its kind was found. -/
+theorem Wired.look_or_hidden {w : Wired} {asked : String} {s : State} (hs : asked.contains '*' = false) (hx : (s.point, s.name) ∈ w.spots) (hf : w.fits asked s = true) :
+    s ∈ w.hidden asked ∨ ∃ t ∈ w.look asked, t.point = s.point := by
+  by_cases h : (w.look asked).any (·.point == s.point) = true
+  · obtain ⟨t, ht, he⟩ := List.any_eq_true.1 h
+    exact .inr ⟨t, ht, by simpa using he⟩
+  · refine .inl ?_
+    simp only [hidden, hs, Bool.false_eq_true, ite_false, List.mem_filter, List.mem_map, Prod.exists]
+    exact ⟨⟨s.point, s.name, hx, rfl⟩, by simp [hf, h]⟩
+
 theorem mem_firstOf {α : Type} {ls : List (List α)} {x : α} (h : x ∈ firstOf ls) : ∃ l ∈ ls, x ∈ l := by
   unfold firstOf at h
   cases hf : ls.find? (!·.isEmpty) with

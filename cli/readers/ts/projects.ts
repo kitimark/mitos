@@ -54,7 +54,9 @@ export function projectsOf(root: string, files: readonly string[]): Project[] {
   const known = new Set([...all.values()].flatMap((p) => p.files));
   const left = files.filter((f) => /\.[cm]?[jt]sx?$/.test(f) && isOurs(f)).map((f) => `${root}/${f}`).filter((f) => !known.has(f) && fs.existsSync(f));
   const isJs = (f: string): boolean => /\.[cm]?jsx?$/.test(f);
-  const rest = left.filter((f) => !isJs(f) || !isBundle(f, fs.readFileSync(f, "utf8")));
+  // A translation of Qt has this ending too, and is XML.
+  const isXml = (f: string): boolean => /\.ts$/.test(f) && /^\uFEFF?\s*<(\?xml|!DOCTYPE)/.test(fs.readFileSync(f, "utf8"));
+  const rest = left.filter((f) => !isXml(f) && (!isJs(f) || !isBundle(f, fs.readFileSync(f, "utf8"))));
   const unit = rest.every(isJs) ? "JavaScript" : rest.some(isJs) ? "TypeScript and JavaScript without a tsconfig.json" : "TypeScript without a tsconfig.json";
   const plain: ts.CompilerOptions = {
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve,
