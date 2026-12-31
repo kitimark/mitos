@@ -154,9 +154,11 @@ type route struct {
 	method, path string
 	below, mount bool
 	to           answers
+	forwards     []string // operations of gRPC
 	at           token.Pos
 	ways         map[string]bool // the conditions that it needs
 	quiet        bool            // it says nothing if the place of its router is not known
+	silent       bool            // it is not known which call of gRPC it makes
 	why          string          // if the path is not known
 }
 
@@ -196,7 +198,10 @@ type routing struct {
 	fit    map[*types.Interface]*router
 	owns   map[*types.Func]bool // see hasRouter
 	looked map[[2]any]pathUse
-	old    bool                   // before Go 1.22 a pattern had no method and no parameter. What it is there is not known.
+	old    bool // before Go 1.22 a pattern had no method and no parameter. What it is there is not known.
+	// see gateway.go
+	sends  map[string][]string
+	offers map[*types.Func][]string
 	wraps  []string               // the reasons of holes for `aroundRoutes`
 	uses   map[*types.Var]int     // how many statements change the route of gorilla in this variable
 	given  []found                // calls of a library that get a router
@@ -587,10 +592,18 @@ func (g *routing) found(f found, once set) bool {
 		return true
 	}
 	path, verbs := "", []string{f.row.verb}
+	var forwards []string
+	silent := false
+	if f.router.pkg == gateway && len(args) == 3 {
+		if l, ok := ast.Unparen(args[2]).(*ast.FuncLit); ok {
+			forwards, silent = g.forwarded(l)
+			g.r.gateway = g.r.gateway || silent || len(forwards) > 0
+		}
+	}
 	if pair(f) {
 		path = w.text(origin{info: f.info, expr: args[0], part: 1})
 	} else if f.row.path > 0 && !isText(typeIn(f.info, args[f.row.path-1])) {
-		path = unknown
+		path = w.compiledPath(arg(f.row.path))
 	} else if f.row.path > 0 {
 		path = w.text(arg(f.row.path))
 	}
@@ -643,7 +656,7 @@ func (g *routing) found(f found, once set) bool {
 			if verb == "" {
 				continue
 			}
-			new := route{f.router, in.id, verb, f.router.joined(in.prefix, path), below, f.row.kind == aMount, to, f.call.Lparen, maps.Clone(w.chosen), false, why}
+			new := route{f.router, in.id, verb, f.router.joined(in.prefix, path), below, f.row.kind == aMount, to, forwards, f.call.Lparen, maps.Clone(w.chosen), false, silent, why}
 			if k := g.key(new); !once[k] {
 				once[k] = true
 				g.routes = append(g.routes, new)
@@ -909,7 +922,9 @@ func (g *routing) print(r route) {
 			}
 		}
 		by := r.to.by
-		if r.to.unknown {
+		if len(r.forwards) > 0 || r.silent {
+			by = nil // the generated function does nothing else
+		} else if r.to.unknown {
 			by = append(slices.Clone(by), server{})
 		}
 		for _, f := range by {
@@ -937,9 +952,25 @@ func (g *routing) print(r route) {
 			g.decides(r.to.around, s)
 		}
 		if computed {
+			if r.silent {
+				g.r.emit(line{Rel: "forwards", FromAmong: g.r.httpGroup(s.method, tail(s)), Hole: g.r.at(r.at) + " does not show which call of gRPC this makes"})
+			}
+			for _, to := range r.forwards {
+				g.r.emit(line{Rel: "forwards", FromAmong: g.r.httpGroup(s.method, tail(s)), To: to, Hole: g.r.at(r.at) + " serves a path that is computed"})
+			}
 			continue
 		}
-		if len(by) == 0 {
+		for _, op := range s.names() {
+			if r.silent {
+				g.r.emit(line{Rel: "forwards", From: op, Hole: g.r.at(r.at) + " does not show which call of gRPC this makes"})
+			}
+		}
+		for _, to := range r.forwards {
+			for _, op := range s.names() {
+				g.r.emit(line{Rel: "forwards", From: op, To: to, At: g.r.at(r.at)})
+			}
+		}
+		if len(by)+len(r.forwards) == 0 {
 			continue
 		}
 		for _, f := range slices.Concat(l.around, r.to.around, g.inFront(r.in)) {

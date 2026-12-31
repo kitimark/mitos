@@ -121,7 +121,7 @@ def allUnder (whole broken : Output) (deleted : Option String := none) : CheckM 
 
 /-- The program reads the same holes as this suite. It refuses a group that is not written as `readers/README.md` says. -/
 def understood (o : Output) : CheckM Unit := do
-  match Cli.Found.parse "go" ["uses", "can-be", "takes", "sends", "serves"] o.text with
+  match Cli.Found.parse "go" ["uses", "can-be", "takes", "sends", "serves", "forwards"] o.text with
   | .ok f => expectEq "the program finds each hole" f.holes.length o.holes.length
   | .error e => expect "the program understands each line" false e
 
