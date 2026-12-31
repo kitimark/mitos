@@ -230,7 +230,7 @@ them after the others. The package `api_test` in the folder `api` has the names 
 
 A reader that cannot know all ways to a thing prints one line `{"resolves": "TypeScript"}`. `uses` then never says a plain "none" of a name of it: it lists what is resolved, and the holes that can reach the name.
 None of them opens the answer, so one picture that is not found does not take the rest away. Each reason gets its kind by a sentence with `direct`, and the answer has one line for each kind. The one for TypeScript has them in
-[`lines.ts`](ts/lines.ts).
+[`lines.ts`](ts/lines.ts). The one for Go prints this only in a module where a file or a package is missing or has an error.
 
 With `"only": true` the holes with these reasons are for direct uses alone, and `ask` leaves them out. `o[key]()` has one, since `o` can have more than its type says. In a walk nearly each answer would be open for that.
 
