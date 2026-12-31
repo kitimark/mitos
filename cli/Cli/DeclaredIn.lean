@@ -27,7 +27,13 @@ private def shower (name language : String) (endings : List String) (tool : Stri
 def showers : List Shower := [
   shower "show-go" "Go" [".go"] ("go", "version") true
     [("main.go", include_str ".." / "readers" / "show" / "main.go"), ("go.mod", include_str ".." / "readers" / "show" / "go.mod")]
-    ("go", ["build", "-o", "reader", "."])]
+    ("go", ["build", "-o", "reader", "."]),
+  -- It is built like the reader for TypeScript, and gives the names that it gives.
+  shower "show-ts" "TypeScript or JavaScript" [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] ("node", "--version") false
+    [("main.ts", include_str ".." / "readers" / "ts" / "show.ts"), ("start.sh", include_str ".." / "readers" / "ts" / "show.sh"),
+      ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
+      ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
+    ("npm", ["run", "--silent", "build"])]
 
 def shownLanguages : String := ", ".intercalate (showers.map (·.language))
 
