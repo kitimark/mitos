@@ -1,0 +1,22 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+hit("GET /api/b")
+function send(path: string) { return fetch("/api" + path) }
+export function other() { return send("/a") }
+function start() { return send("/c") }
+start()
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: another caller of that function sends the request
+true: no
+target: GET /api/a

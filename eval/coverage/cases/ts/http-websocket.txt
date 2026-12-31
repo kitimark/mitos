@@ -1,0 +1,10 @@
+== a.ts
+globalThis.WebSocket = class { constructor(url: string) { if (url === "/a") console.log("HIT") } } as any
+function start() { return new WebSocket("/a") }
+export function other() { return fetch("/a") }
+start()
+== case
+form: an HTTP request by a client that is not read
+true: yes
+target: GET /a
+cause: http-client
