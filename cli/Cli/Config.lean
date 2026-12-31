@@ -1,6 +1,8 @@
 module
 
 public import Cli.Found
+public import Cli.Routes
+public import Cli.RuleBook
 public import Cli.Lake
 public import Mitos.Walk
 
@@ -61,21 +63,24 @@ def Config.append (a b : Config) : Config :=
   ⟨a.uses ++ b.uses, (a.readers ++ b.readers).eraseDups, a.extensions ++ b.extensions, (a.wires ++ b.wires).eraseDups, a.points ++ b.points,
     a.links ++ b.links, a.complete ++ b.complete, a.rules ++ b.rules⟩
 
+/-- Whether what a client sends over HTTP is followed to the routes that can take it. -/
+def Config.http (c : Config) : Bool := c.wires.contains ⟨"operation at the start", meets, false, "operation"⟩
+
 /-- What a `NO` about Go or TypeScript is not about, or nothing. There a value can lead on without a call: one goroutine
 sends it, and another one acts on it. Which one, no type says. Lean has no such thing. -/
 def Config.notFollowed (c : Config) : Option String :=
   if c.readers.any (· != "lean") then
-    some "This is about calls. What goes through a queue, a log, a database or HTTP is not followed. A [[link]] in mitos.toml adds it."
+    some s!"This is about calls. What goes through {Book.away c.http} is not followed. A [[link]] in mitos.toml adds it."
   else none
 
 def Config.keys : List Lean.Name := [`use, `extensions, `wire, `point, `link, `complete, `rule]
 
 /-- The wirings that come with Mitos. They are written as a project would write them. -/
 def builtIn : List (String × String) := [
-  ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("lean", include_str ".." / "wiring" / "lean.toml")]
+  ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("http", include_str ".." / "wiring" / "http.toml"), ("lean", include_str ".." / "wiring" / "lean.toml")]
 
 /-- What each wiring reads, in the words that people type. `grpc` also follows code without gRPC, so its name alone misleads. -/
-def languages : List (String × List String) := [("grpc", ["Go", "TypeScript", "JavaScript"]), ("lean", ["Lean"])]
+def languages : List (String × List String) := [("grpc", ["Go", "TypeScript", "JavaScript"]), ("http", ["Go", "TypeScript", "JavaScript"]), ("lean", ["Lean"])]
 
 /-- The wiring that a name in `use` means: its own name, or a language that it reads. -/
 def wiringOf (asked : String) : Option String :=

@@ -99,11 +99,13 @@ def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   -- A project can have half a million holes, so they are looked through once.
   let holes := a.holes
   let hops := a.hops.map fun (s, l, t) => (shownState s, l, shownState t)
+  -- A client leads to its routes from the operation at the start, and people see one operation.
+  let leads := Std.HashSet.ofList (hops.map (·.1))
   -- One link can lead on in the program of the start and in another one.
   let hops := (if asked.query.wires.length == w.config.wires.length then hops else unique hops).map fun (s, l, t) => ⟨s, l, t⟩
   let plain (s : State) := { s with point := cutOff own s.point }
   return { start, back, answer := a.seen holes, hops, doubts := unique (holes.map (·.why)), given := givenOf a
-           stuck := unique ((a.stuck fun s => must.contains (plain s).point).map plain), note := w.note start back holes.isEmpty
+           stuck := unique ((a.stuck fun s => must.contains (plain s).point && !leads.contains (shownState s)).map plain), note := w.note start back holes.isEmpty
            only := fun ok => (ask (a.strong ok) asked.query asked.starts).map (·.seen [])
            ruleOf := w.ruleOf, why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
 

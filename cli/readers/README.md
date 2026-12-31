@@ -71,7 +71,6 @@ makes an answer wrong.
 - A gRPC operation is `package.Service/Method`, as in the `.proto` file, in every language. This is how a client in one
   language meets a server in another one.
 - An HTTP operation is `METHOD /path`, such as `GET /api/users/{}`, below.
-
 - A function without a name belongs to the named one around it. Two things that would get one name are told apart by their
   place, such as `server/app.box@server/app/box.go:12.Get` for a type inside of a function.
 
@@ -118,7 +117,8 @@ hold a function, and a function without a name. The one for TypeScript gives non
 - **`{prefix}`** as the first part, `GET /{prefix}/api/users`, is zero or more parts that only a run knows, for a client: a path prefix, a base address or the folder of a relative address.
   An address with a written host, such as `https://api.github.com/user`, has it too, since that server may not be ours. Only `location.host` and the like are. It is also
   right where nothing comes first. Such a prefix does not end with `/`.
-- Each side prints what its own code writes. No reader says that two operations meet.
+- **`{**}`** at the end is one or more parts.
+- Each side prints what its own code writes. No reader says that two operations meet: [`Cli/Route.lean`](../Cli/Route.lean) decides it. A name of this form that it cannot read is a hole.
 
 **What the reader for TypeScript does** (`http.ts`). It starts at each place that has a client of the table in `clients.ts`, which it knows by its declaration, and works out the text of the address (`texts.ts`).
 **An address, a method or a caller is known only by a form on this short list. Everything else is a hole with its place**:
@@ -151,7 +151,7 @@ code are this one, `/api/files${path}` where `path` can have a `/`, and an addre
 
 ## Relations
 
-A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../wiring) follow these:
+A project follows a relation with a `[[wire]]`. The three files in [`wiring/`](../wiring) follow these:
 
 | `rel` | From | To | In Go (`grpc.toml`) | In TypeScript (`grpc.toml`) | In Lean (`lean.toml`) |
 |---|---|---|---|---|---|
@@ -160,7 +160,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
 | `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method. For HTTP the function that knows the address, above | – |
 | `serves` | code | operation | the method that a server registers for it, and the function that a router of HTTP has for a path | the function that `router.service` or `router.rpc` gets for it | – |
-| `forwards` | operation | operation | a gateway that turns a request of HTTP into a call of gRPC | – | – |
+| `forwards` | operation | operation | a gateway that turns a request of HTTP into a call of gRPC (`http.toml`) | – | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
 | `proves` | – | – | – | – | a proof that needs `two`, also if only a tactic took it |
@@ -234,6 +234,10 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 - **`sends` and `serves`** both point at the operation, so that neither side has to know the other. What a server runs around each of its operations, such as an
   interceptor, serves them too. Give the function that
   has the name of the operation in its hand. `uses` leads from there to its callers.
+
+- **A hole of `sends` or `serves` can end at an operation of HTTP** that says what is known, such as `"to": "GET /api/{**}"`. Then it opens only the answers about what
+  meets it, and not all. Without an end it opens each answer that comes to an operation, also one of gRPC, so give it at least a group: `"under": ["GET ", "POST "]` has each
+  operation with one of these methods.
 
 ## When a hole is needed
 

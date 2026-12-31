@@ -1,0 +1,51 @@
+# HTTP between a client and a server. A project turns it on with `use = ["http"]` in its mitos.toml.
+# An operation is `GET /api/v1/rules/{}`. A reader prints what its own side sends or serves, and no reader knows the other side.
+readers = ["go", "ts"]
+
+[[wire]]
+from = "code"
+follow = "uses"
+to = "code"
+
+[[wire]]
+from = "code"
+follow = "can-be"
+to = "code"
+
+[[wire]]
+from = "code at the start"
+follow = "takes"
+to = "code"
+
+[[wire]]
+from = "code"
+follow = "sends"
+to = "operation"
+
+[[wire]]
+from = "operation"
+follow = "serves"
+back = true
+to = "code"
+
+[[wire]]
+from = "operation"
+follow = "forwards"    # a gateway makes a call of gRPC of it
+to = "operation"
+
+# The next two lead from what a client sends to each route that can take it. No reader prints `meets`: Mitos finds these links itself
+# (Cli/Routes.lean). It is one step from the client and never two, because `GET /{}` can be `GET /a` and `GET /b`, and these two never meet.
+[[wire]]
+from = "code"
+follow = "sends"
+to = "operation at the start"
+
+[[wire]]
+from = "operation at the start"
+follow = "meets"
+to = "operation"
+
+[[point]]
+name = "operation"
+show = true
+must_lead = true
