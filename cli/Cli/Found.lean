@@ -68,6 +68,7 @@ def Found.ofFacts (fs : List Fact) : Except String Found := do
            files := fs.flatMap fun | .files r => r | _ => []
            notes := fs.foldl (init := ∅) fun m f => match f with | .name _ _ n _ (some t) .. => m.insert n t | _ => m
            apart := fs.foldl (init := ∅) fun m f => match f with | .apart why ns => ns.foldl (·.insert · why) m | _ => m
+           programs := fs.filterMap fun | .program name rels without => some { name, rels, without := .ofList without } | _ => none
            registered := fs.foldl (init := ∅) fun s f => match f with | .name _ _ n _ _ true _ => s.insert n | _ => s }
 
 /-- Every line is a link, a hole, a name, a group or "I read this relation". A line that is none of them is an error. -/

@@ -22,6 +22,8 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
     compile: yes        a form of TypeScript that Node cannot run by only taking out the types, such as a decorator. It can be left out
     cause: <id>         why `mitos` cannot do it: a row of `causes.tsv`. It can be left out
     issue: #<number>    can be left out. Not needed next to a cause that has it
+    asks: name          in `go-uses/` and `ts-uses/`: `start` uses `target` if only another name for it is an error there. Then `mitos uses target` is
+                        asked, and else `mitos uses target --signature`. It can be left out
     note: <text>        can be left out
 -/
 
@@ -84,6 +86,8 @@ structure Case where
   target : String
   same : Option String
   cause : Option String
+  /-- Only another name for `target` counts, and no other signature. -/
+  byName : Bool
   issue : Option String
   files : List File
   /-- So no file is written outside of the folder of the case. -/
@@ -116,7 +120,7 @@ theorem Case.stays (c : Case) {f : File} (hf : f ∈ c.files) (folder : List Str
     simp only [List.all_cons, Bool.and_eq_true] at fits
     simp [step_fits fits.1, ih _ fits.2]
 
-private def known := ["form", "true", "truth", "start", "target", "same", "compile", "cause", "issue", "note"]
+private def known := ["form", "true", "truth", "start", "target", "same", "asks", "compile", "cause", "issue", "note"]
 
 /-- The rows of the file `case`. A row that is misspelled or there twice is an error, since it would change the case without a word. -/
 def rowsOf (lines : List String) : Except String (List (String × String)) :=
@@ -148,6 +152,10 @@ def readCase (name text : String) : Except String Case := do
     | none => pure false
     | some "hand" => pure true
     | some v => throw s!"`truth: {v}` can only be hand. Without this row the program decides"
+  let byName ← match rows.lookup "asks", language.judge with
+    | none, _ => pure false
+    | some "name", .edit .. => pure true
+    | some v, _ => throw s!"`asks: {v}` can only be name, and only in go-uses/ and ts-uses/"
   let judge ← match rows.lookup "compile" with
     | none => pure language.judge
     | some "yes" => if folder == "ts" then pure (.run fun _ _ => compiled) else throw s!"`compile: yes` is only for a case in ts/"
@@ -156,7 +164,7 @@ def readCase (name text : String) : Except String Case := do
   let files := own ++ language.common.filter fun f => own.all (·.path != f.path)
   if h : files.all (Cli.Case.pathFits ·.path) then
     return { name, language := { language with judge }, form := ← need "form", gets, hand, start := (rows.lookup "start").getD "start", target := (rows.lookup "target").getD "target"
-             same := rows.lookup "same", cause := rows.lookup "cause", issue := rows.lookup "issue", files
+             same := rows.lookup "same", byName, cause := rows.lookup "cause", issue := rows.lookup "issue", files
              inside := List.all_eq_true.1 h }
   else throw s!"a file is not below the folder of the case: {", ".intercalate ((files.filter (!Cli.Case.pathFits ·.path)).map (·.path))}"
 

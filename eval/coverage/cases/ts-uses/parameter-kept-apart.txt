@@ -1,0 +1,17 @@
+== a.ts
+const kept: (() => void)[] = [];
+
+function check(f?: () => void, mark?: () => void) { if (mark) kept.push(mark); f?.(); }
+
+function first(f: () => void) { check(f, f); }
+
+export function other() { first(target); }
+
+function target() {} // target
+
+function start() { check(); }
+
+start();
+== case
+form: a function keeps what another caller hands over
+true: no

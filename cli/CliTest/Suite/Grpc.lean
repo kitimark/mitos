@@ -138,8 +138,8 @@ var proxyDesc = grpc.ServiceDesc{ServiceName: \"p.Proxy\", HandlerType: (*ProxyS
 func serveProxy(s *grpc.Server) { s.RegisterService(&proxyDesc, proxy{}) }
 func (proxy) Open() { grpc.NewServer(" ++ option ++ ") }\n" ++ code
     let unary := "func logs(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) { return h(ctx, req) }\n"
-    let only (name target own code : String) : CheckM Unit := p.case name do
-      p.write "checkout/cmd/checkout/proxy.go" code
+    let only (name target own code : String) (program : String := "checkout/cmd/checkout") : CheckM Unit := p.case name do
+      p.write s!"{program}/proxy.go" code
       let args := ["ask", target, "--back", "--use", "grpc"]
       let j ← p.answer 0 args
       reaches j s!"operation:{own}"; reaches j "operation:p.Proxy/Open"
@@ -147,7 +147,11 @@ func (proxy) Open() { grpc.NewServer(" ++ option ++ ") }\n" ++ code
       (← p.run args).says ["COMPLETE", "1 operation of these only through an interceptor of gRPC", "operation p.Proxy/Open"]
       (← p.run ["ask", "p.Proxy/Open", "--to", target, "--use", "grpc"]).says ["YES: ", "This way goes through an interceptor of gRPC"]
       (← p.run ["ask", own, "--to", target, "--use", "grpc"]).silent "This way goes through"
-    only "an operation that an interceptor leads to" "handler.Status.Check" "mitos.status.v1.Status/Check" (proxy "grpc.UnaryInterceptor(logs)" unary)
+    only "an operation that an interceptor leads to" "handler.Status.Check" "mitos.status.v1.Status/Check" (proxy "grpc.UnaryInterceptor(logs)" unary) "status/cmd/north"
+    p.case "an interceptor in a program that does not have the handler" do
+      p.write "checkout/cmd/checkout/proxy.go" (proxy "grpc.UnaryInterceptor(logs)" unary)
+      let j ← p.answer 0 ["ask", "handler.Status.Check", "--back", "--use", "grpc"]
+      reaches j "operation:mitos.status.v1.Status/Check"; noReach j "p.Proxy/Open"
     only "one that an interceptor of streams leads to" "checkout.watch.See" "w.Watch/See" (proxy "grpc.StreamInterceptor(logs)" "
 func logs(srv any, s grpc.ServerStream, _ *grpc.StreamServerInfo, h grpc.StreamHandler) error { return h(srv, s) }
 type WatchServer interface{ See() }

@@ -1,0 +1,11 @@
+== a.ts
+export const kept: object[] = [];
+
+function start(f: () => void) { kept.push(f); f(); }
+
+function target() { console.log("HIT"); }
+
+start(target);
+== case
+form: a function calls and keeps what it gets
+true: yes

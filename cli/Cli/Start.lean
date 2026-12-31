@@ -17,7 +17,12 @@ nobody sees the second point. -/
 
 def mark := " at the start"
 
-def onePoint (point : String) : String := ((point.dropSuffix? mark).map (·.copy)).getD point
+/-- What is behind a point while the walk is in the program of its start. See `Mitos/Programs.lean`. -/
+def own := " in its program"
+
+def cutOff (suffix point : String) : String := ((point.dropSuffix? suffix).map (·.copy)).getD point
+
+def onePoint (point : String) : String := cutOff mark (cutOff own point)
 
 def shownState (s : State) : State := { s with point := onePoint s.point }
 

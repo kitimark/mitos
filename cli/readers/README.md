@@ -3,7 +3,7 @@
 A reader is a program that turns code into links for `mitos ask`. Mitos runs it with the root of the repository, and
 reads one JSON object per line from its output. The core knows no language: a new language is a new reader.
 
-Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, and a group can leave it out.
+Every line has `unit`, the thing that was read as one, such as one Go module, except `apart` and `program`, and a group can leave it out.
 
 | Line | Fields | It says |
 |---|---|---|
@@ -14,6 +14,7 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
 | Files | `files` | these files were read whole, also if no line comes from them. What is not known of one is a hole |
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
+| Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
 | Lost call | `"call": true`, `hole` (why), and `to`, as the extension asked for it | a call of `to` can be missing here |
 
@@ -78,8 +79,8 @@ makes an answer wrong.
 - **No name, and put somewhere:** in `ctx.getApp = () => 2` in `Story`, `getApp` can be `story.Story.func1`, and not `Story`. This name
   has the links of its own code, and `Story` has them too. Any other expression that is put somewhere, such as `make()`, has its place in
   its name: `story.Story.func@7:12`.
-- **Members with a name of their own:** methods, accessors and fields with a function in them, of a class at the top of a file, and
-  functions in a constant object, such as `web/src/server.orders.get`. A constructor and the fields of a class belong to the
+- **Members with a name of their own:** methods, accessors and fields that can hold a function, of a class at the top of a file, and
+  such properties of a constant object, as in `web/src/server.orders.get`. A constructor and fields with plain values belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
 - **The code at the top of a file** has the name of the file, `web/src/main`. Who imports the file runs it, and that is a link.
 - **JavaScript before modules and classes:** `exports.get = …` and `module.exports = { get() {} }` are `lib/orders.get`, `X.prototype.get = …` is
@@ -126,6 +127,9 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   known of the value, it is a hole to them.
 - **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
   member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`.
+- **A whole module as a value** (TypeScript: `import * as users`) is no use of each thing in it. `(users as any).get` names `get`. If an interface or the
+  type of a list gets the module, `can-be` leads from its members to what the module exports. If a library gets it under its own type, that is a hole to all
+  that it exports, unless a text next to it names one, as in `spyOn(users, "get")`.
 - **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
   `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
   object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
@@ -136,7 +140,8 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
   another function can call, or library. A closure that calls the parameter `takes` it too, since a question can start there. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
   interface `takes` the parameters of the methods that it can be. A reader that never prints `takes` is right too.
   The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
-  uses `run` as a value. In any other case `run` stands for its parameter. `run` also `takes` a function without a name in it, since `run` has the
+  uses `run` as a value. In any other case, such as a parameter that goes into a field, `run` uses `run(f)`. Only a list of the rest, `...f`, and a pattern have no
+  name of their own, and there `run` stands for them. The class stands for its constructor, as in `Store(f)`. `run` also `takes` a function without a name in it, since `run` has the
   same links itself, but for what its callers hand over.
 - **What Go runs before `main`:** `main` `takes` the start of each package that its program imports, `app.init`. That is each function with this name, and it
   `uses` each variable of the package that is made with a call of code of the repository. So a question that starts at a `main` has what an `init` sets up, such as the commands

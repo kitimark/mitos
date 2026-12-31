@@ -25,8 +25,8 @@ such as gRPC and the TypeScript compiler.
 There is no sandbox, so read a case of somebody else before you run it.
 
 Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/` or `ts-uses/` is about direct uses. It
-is asked `mitos ask start --direct` and `mitos uses target`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
-try one more parameter, and `start` is a user if it then has an error.
+is asked `mitos ask start --direct` and `mitos uses target --signature`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
+try one more parameter, and `start` is a user if it then has an error. With `asks: name` only the other name counts, and `mitos uses target` is asked.
 
 | Result | The program gets there | `mitos` says |
 |---|---|---|
@@ -91,6 +91,7 @@ true: yes
 - `true: no` is for a program that does not get there, so that an answer that is too wide shows too. Give `target` another caller.
 - In `go-uses/` and `ts-uses/` each line that declares the function ends with `// target`, also the one of an interface, and `start` is declared at the left
   edge. Nothing prints `HIT`.
+- `asks: name` there is for "who uses it" and not "what must I edit with a new signature".
 - `target: A.target` is for a name that would fit two things. `same: I.target` names the method of an interface that counts as one with it.
 - `start: main` asks from another function. `cause: go-init`, `issue: #1862` and `note: …` can be left out. The cause of a gap is a row of `causes.tsv`.
 - `truth: hand` is for a use that the program cannot show. Say in the `note` how you know it, such as "without target the proof fails". If the program prints

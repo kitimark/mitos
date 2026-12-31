@@ -127,7 +127,15 @@ export class Values {
           for (const m of has?.declarations ?? []) for (const to of this.p.code(s)) this.fill(to, m, has!);
         }
       }
-      for (const a of rest) if (name !== "apply" ? this.p.isCallable(a) : this.p.canHoldCode(a)) this.put(d, a);
+      const slots = this.p.parametersOf(d).map((p) => this.p.parameter(p));
+      const spread = rest.findIndex(ts.isSpreadElement);
+      for (const [i, a] of rest.entries()) {
+        if (!(name !== "apply" ? this.p.isCallable(a) : this.p.canHoldCode(a))) continue;
+        this.put(d, a);
+        // `apply` gives a list, and after a spread argument nobody knows which parameter gets what.
+        const own = (name === "apply" || (spread >= 0 && i >= spread) ? slots : slots.slice(i, i + 1)).flatMap((x) => x ?? []);
+        this.p.link(own, "can-be", this.p.functions(a), a);
+      }
     }
   }
 

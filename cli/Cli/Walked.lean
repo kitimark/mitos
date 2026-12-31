@@ -1,6 +1,6 @@
 module
 
-public import Cli.Names
+public import Cli.Programs
 public import Mitos.Find
 public import Mitos.Verdict
 public import Mitos.Ways
@@ -20,7 +20,7 @@ structure Hop where
   link : Link
   after : State
 
-/-- What people see of an answer: `code at the start` is `code`. -/
+/-- What people see of an answer: `code at the start` and `code in its program` are `code`. -/
 structure Seen where
   marks : Marks
   /-- Nearest first. -/
@@ -31,14 +31,23 @@ structure Seen where
   never : (State → Bool) → Verdict
   must : (State → Bool) → Verdict
 
+/-- The points that people see as this one. -/
+def pointsOf (s : State) : List State := let p := shownState s; ["", mark, own, mark ++ own].map fun x => { p with point := p.point ++ x }
+
+/-- A walk can come to one thing at more than one point. The nearest one is shown, and of two that are as near the plain one. -/
+def _root_.Mitos.Mark.before (a : Mark) (s : State) (b : Mark) (t : State) : Bool :=
+  a.depth < b.depth || a.depth == b.depth && s.point.length < t.point.length
+
+def isShown (m : Marks) (s : State) : Bool :=
+  (pointsOf s).all fun t => match m[t]?, m[s]? with | some b, some a => !b.before t a s | _, _ => true
+
 private def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) (holes : List Hole) : Seen :=
-  -- If a walk came to both points, only the plain one leads on.
-  let shown (s : State) := s == shownState s || !a.marks.contains (shownState s)
+  let shown := isShown a.marks
   let marks := a.marks.fold (init := (∅ : Marks)) fun m s k =>
     if shown s then m.insert (shownState s) { k with parent := k.parent.map fun (p, l) => (shownState p, l) } else m
   { marks, holes, complete := holes.isEmpty
     nearest := a.nearest.filterMap fun (s, d) => if shown s then some (shownState s, d) else none
-    way := fun s => (a.way (if a.marks.contains s then s else { s with point := s.point ++ mark })).map fun (t, l) => (shownState t, l)
+    way := fun s => (a.way (((pointsOf s).find? fun t => a.marks.contains t && shown t).getD s)).map fun (t, l) => (shownState t, l)
     never := fun p => a.never (p ∘ shownState), must := fun p => a.must (p ∘ shownState) }
 
 structure Walked where
@@ -74,12 +83,17 @@ def Wired.note (w : Wired) (s : State) (back complete : Bool) : Option String :=
 def Wired.why (w : Wired) (s : State) : Option String := w.read.findSome? (·.apart[s.name]?)
 
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
-  let some a := ask w.graph (w.query back) (w.config.begin [start]) | throw (.userError "the search did not pass its check")
+  let asked := w.asks [start] [] back
+  let some a := ask w.graph asked.query asked.starts | throw (.userError "the search did not pass its check")
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
   -- A project can have half a million holes, so they are looked through once.
   let holes := a.holes
-  return { start, back, answer := a.seen holes, hops := a.hops.map fun (s, l, t) => ⟨shownState s, l, shownState t⟩, doubts := unique (holes.map (·.why)), given := givenOf a
-           stuck := a.stuck fun s => must.contains s.point, note := w.note start back holes.isEmpty
+  let hops := a.hops.map fun (s, l, t) => (shownState s, l, shownState t)
+  -- One link can lead on in the program of the start and in another one.
+  let hops := (if asked.query.wires.length == w.config.wires.length then hops else unique hops).map fun (s, l, t) => ⟨s, l, t⟩
+  let plain (s : State) := { s with point := cutOff own s.point }
+  return { start, back, answer := a.seen holes, hops, doubts := unique (holes.map (·.why)), given := givenOf a
+           stuck := unique ((a.stuck fun s => must.contains (plain s).point).map plain), note := w.note start back holes.isEmpty
            why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
 
 end Cli

@@ -111,16 +111,30 @@ private def goFiles : List (String × String) := [
 private def goCases (c : Context) : CheckM Unit := do
   let p ← c.project "store" goFiles
   p.case "all that has to change with the signature of a method" do
-    let j ← p.answer 0 ["uses", "Disk.Save"]
+    let j ← p.answer 0 ["uses", "Disk.Save", "--signature"]
+    expectEq "the question" (← text j "question") "what has to change with the signature"
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     expectEq "who calls one of them" (← users j) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
-    let r ← p.run ["uses", "Disk.Save"]
+    let r ← p.run ["uses", "Disk.Save", "--signature"]
     r.says ["With the same signature, so these count as one with it:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "4 use disk.Disk.Save directly:", "    6 Handle   if err := s.Save(\"a\"); err != nil {"]
+  p.case "who uses a method" do
+    let j ← p.answer 0 ["uses", "Disk.Save"]
+    expectEq "the question" (← text j "question") "who uses it"
+    -- `mem.Fill` calls the method of another type, which `Disk.Save` can never be.
+    expectEq "who calls it, also through the interface" (← users j) ["api.Handle", "disk.Calls", "store.Top"]
+    expectEq "who else needs the signature" (← (← items j "only_same_signature").mapM (text · "name")) ["mem.Fill"]
+    expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
+    let r ← p.run ["uses", "Disk.Save"]
+    r.says ["A use of one of these can be one of it:\n  api.Saver.Save\n", "3 use disk.Disk.Save directly:", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
+    r.silent "mem.Mem.Save"
+    expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
+    let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`"]
   p.case "in one folder" do
-    for (f, want) in [("api", ["api.Handle"]), ("mem", ["mem.Fill"]), ("disk/disk.go", ["disk.Calls"]), ("root.go", ["store.Top"]),
+    for (f, want) in [("api", ["api.Handle"]), ("mem", []), ("disk/disk.go", ["disk.Calls"]), ("root.go", ["store.Top"]),
       -- By its name it can be in this folder too, so it counts there.
       ("store", ["store.Top"])] do
       expectEq f (← users (← p.answer 0 ["uses", "Disk.Save", "--in", f])) want
+    expectEq "for the signature" (← users (← p.answer 0 ["uses", "Disk.Save", "--signature", "--in", "mem"])) ["mem.Fill"]
   p.case "two of them in one line" do
     p.append "hook/hook.go" "\nfunc Both() { one(\"\"); two(\"\") }\n"
     for f in ["one", "two"] do
@@ -140,6 +154,11 @@ private def goCases (c : Context) : CheckM Unit := do
     let j ← p.answer 0 ["uses", "hook.one"]
     expectEq "who calls it, and who puts one there" (← users j) ["hook.Run", "hook.Set"]
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["hook.flush", "hook.two"]
+    -- Two functions share a variable, and each is a function of its own.
+    p.append "hook/hook.go" "\nfunc First() { one(\"\") }\n\nfunc Second() { two(\"\") }\n"
+    expectEq "who uses this one" (← users (← p.answer 0 ["uses", "hook.one"])) ["hook.First", "hook.Run", "hook.Set"]
+    expectEq "with the other one" (← users (← p.answer 0 ["uses", "hook.one", "--signature"])) ["hook.First", "hook.Run", "hook.Second", "hook.Set"]
+    let r ← p.run ["ask", "hook.Second", "--to", "hook.one"]; r.code? 0; r.says ["NO"]
   p.case "code that Git ignores" do
     p.write ".gitignore" "gen/\n"
     p.write "gen/gen.go" "package gen\n\ntype Keeper interface{ Save(name string) error }\n\nfunc Keep(k Keeper) error { return k.Save(\"\") }\n\nfunc Text() string { return \"\" }\n"

@@ -1,0 +1,10 @@
+== a.ts
+import * as all from "./b.ts";
+
+export function start() { return (all as any).other; }
+== b.ts
+export function target() {} // target
+export function other() {}
+== case
+form: (module as any).other, and another export
+true: no

@@ -62,6 +62,13 @@ def spelling (name : String) : String := String.ofList ((name.toList.filter fun 
 
 #guard ["ListAPIKeys", "listApiKeys", "list_api_keys", "listApiKeys$"].all (spelling · == "listapikeys")
 
+/-- No program has code of the package `name` and of one of `without`. A package is what is in front of the names in it. -/
+structure Program where
+  name : String
+  /-- Links of these relations never lead from one program to another. -/
+  rels : List String
+  without : Std.HashSet String
+
 /-- What a reader printed, in the terms of the ledger. -/
 structure Found where
   parts : List Part := []
@@ -85,6 +92,7 @@ structure Found where
   groups : Std.HashMap String Group := {}
   /-- Files that were read whole, also if no link comes from them. What is not known of one is a hole. -/
   files : List String := []
+  programs : List Program := []
   /-- Why it read nothing at all. -/
   failed : Option String := none
 

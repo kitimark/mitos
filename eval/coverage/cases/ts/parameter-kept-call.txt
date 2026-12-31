@@ -1,0 +1,16 @@
+== a.ts
+let kept: (() => void) | undefined;
+
+function keep(f: () => void) { kept = f; }
+
+export function setup() { keep.call(undefined, target); }
+
+function target() { console.log("HIT"); }
+
+function start() { kept?.(); }
+
+setup();
+start();
+== case
+form: f.call hands over a function that is kept
+true: yes

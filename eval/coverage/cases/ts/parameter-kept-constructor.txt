@@ -1,0 +1,16 @@
+== a.ts
+class S {
+  f: () => void;
+  constructor(f: () => void) { this.f = f; }
+}
+
+const s = new S(target);
+
+function target() { console.log("HIT"); }
+
+function start() { s.f(); }
+
+start();
+== case
+form: a constructor keeps what it gets in a field
+true: yes

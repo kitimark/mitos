@@ -300,8 +300,9 @@ def callers : Suite where
       (← shown q ["ask", "Run"] 1).says ["2 things are named Run. Which one?\n  code:v.Run\n  code:v.T.Run\n"]
     q.case "one step" do
       (← shown q ["ask", "v.Run", "--direct"]).says ["COMPLETE", "v.Run uses 1 directly:"]
-      let users ← (← items (← q.answer 0 ["uses", v "y", "--json"]) "uses").mapM (text · "name")
-      expectEq "who uses y, or what y is put into" users ["v.Run", "v.A", "v.B"]
+      let users (more : List String) := do (← items (← q.answer 0 (["uses", v "y", "--json"] ++ more)) "uses").mapM (text · "name")
+      expectEq "who uses y, or what y is put into" (← users []) ["v.Run", "v.B"]
+      expectEq "and who has to change with its signature: A gives x to the same parameter" (← users ["--signature"]) ["v.Run", "v.A", "v.B"]
       discard <| shown q ["uses", v "y"]
     q.case "rules, and what a project adds" do
       let rule (says from_ : String) := s!"[[rule]]\nsays = \"{says}\"\nfrom = \"{from_}\"\nnever = [\"v.y\"]\n"

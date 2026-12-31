@@ -20,7 +20,7 @@ export interface Read { unit: string; rel: Relation; reader: string; read: true 
 
 /** A set of names, for holes. A name has to be under one of the folders, and to end with one of the words. `loosely` compares
  * them without case, `_` and `$`. */
-export interface Group { group: string; under?: string[]; words?: string[]; loosely?: true }
+export interface Group { group: string; under?: string[]; words?: string[]; names?: string[]; loosely?: true }
 
 /** An argument of a call: a constant text, a function or a variable by its name, or neither. */
 export type Argument = { text: string } | { name: string } | Record<never, never>;
@@ -43,5 +43,7 @@ export type Unknown =
   | { kind: "operation in text"; file: string; words: string[] }
   /** Something of this package, which is not installed. */
   | { kind: "of package"; name: string }
+  /** One of these names, which are all that a module exports. */
+  | { kind: "one of"; names: string[]; of: string }
   /** A function that somebody uses as a value. */
   | { kind: "value" };

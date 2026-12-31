@@ -3,7 +3,7 @@
 `mitos` follows the links of a project and says when some may be missing. It answers three questions:
 
 - **I changed this file. What do I have to build and test?** `mitos checks`, for Lean projects.
-- **I change this function or lemma. What else do I have to edit?** `mitos uses`, for Lean, Go and TypeScript.
+- **Who uses this function or lemma, and what do I have to edit with it?** `mitos uses`, for Lean, Go and TypeScript.
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
   gRPC between Go services comes with it, and so does Lean itself.
 
@@ -76,6 +76,7 @@ afterwards. What Lake built is copied there. The packages of `.lake` are shared,
 ```bash
 mitos uses Step.joins --in core/Mitos/Core   # each direct use in one folder, or in one file
 mitos uses EtcdServer.Range                  # in all of the project
+mitos uses EtcdServer.Range --signature      # all that you have to edit with a new signature
 ```
 
 One call has every direct use with its file and line. The first ten also have their line of code. `mitos uses X` is short for
@@ -95,22 +96,33 @@ name. A name whose file nobody knows counts as in each folder. An operation has 
 - A field or a constructor counts as its structure: `uses Box` has those that use `Box.size`, and `uses Box.size` only these.
 - An `example` or a `#guard` has no name. If it writes the name, the use has the name of the file. If it can use it without that, it opens the answer.
 
-**What counts as direct in Go and TypeScript.** All that you have to edit with a new signature. So all that needs the same signature counts as one:
+**What counts as direct in Go and TypeScript.** Who calls or names it, and who can get to it in one step when the code runs:
+
+- For a method, also who calls it through an interface that it is behind. For a method of an interface, also who calls one that is behind it.
+- For a function, also who calls the field, the variable or the parameter that it is put into.
+
+Another method behind the same interface is another thing, and so is another function in the same variable. Who uses only these stands in no list.
+The answer has one line with their number, and in the JSON they are under `only_same_signature`.
+
+**`--signature` asks what you have to edit with a new signature.** Then all that needs the same signature counts as one:
 
 - A method, each method of an interface that it is behind, and each other method behind one of these, and so on. The answer lists them, and then
   who calls any of them. A method of an interface that nobody calls is not listed.
 - A function, and the field, variable or parameter that it is put into, with the other functions that are put there. In TypeScript the function
   with the parameter stands for it, unless it only calls the parameter, so there the list can be longer than what you have to edit.
   A function without a name that is put there counts by itself, such as `Story.func1`, and the one around it is listed as its user.
-- It stops at code outside of the repository, such as `error.Error`: that one cannot change. The answer says how many uses it has, and
-  `mitos uses error.Error` lists them.
+
+Both stop at code outside of the repository, such as `error.Error`: that one cannot change. The answer says how many uses it has, and
+`mitos uses error.Error` lists them.
+
+[It is proved](Cli/Proofs/Apart.lean) that the two parts of the first answer together have each row of the second one, a row being a user and a line.
 
 A user is there once for each function that it uses, with the first line. A function that calls it twice has one line.
 
 **Tests in Go and code for another system are not read.** If one in the folder has the word of the name, the answer is open and shows
 these lines. A word that is only in a comment does not count, and neither does one with a small letter in another folder.
 
-**Checked on 29 Dec 2026** against a Lean script on the compiled files and against `gopls references`, for 30 names each, in all of the project and
+**Checked on 29 Dec 2026**, for the question with `--signature`, against a Lean script on the compiled files and against `gopls references`, for 30 names each, in all of the project and
 in some folders: no use was missing in the 76 of 101 answers about
 Lean and the 61 of 112 about etcd that were `COMPLETE`. All that the open ones did not list is in tests of Go.
 
@@ -286,6 +298,7 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Walk`](Mitos/Walk.lean) | A question, and what it means (`Reach`) | Nothing |
 | [`Accounted`](Mitos/Accounted.lean) | From sources that tell the truth to a ledger without a gap | If each source tells the truth about its part, each link of the code is there or under a hole (`Ledger.accounted`) |
 | [`Reach`](Mitos/Reach.lean) | Facts about walks | `--back` is the same question from the other end (`Reach.back_iff`) |
+| [`Programs`](Mitos/Programs.lean) | A walk that stays in one program until a link leaves it | It comes to all that runs from the start, if a reader told the truth about what no program has together (`Runs.reach`), and `--back` is the same question (`Runs.back`) |
 | [`Graph`](Mitos/Graph.lean) | The links at each name | The index has each link of the ledger, and no other (`mem_next`) |
 | [`Regions`](Mitos/Regions.lean) | Whether one of many names is in a group, without a look at each | The fast way finds what the plain one does (`anyIn_eq`) |
 | [`Answer`](Mitos/Answer.lean) | The check of what the search found, and the holes that open an answer | The fast way to the holes is the plain one (`holes_eq_once`) |
@@ -293,7 +306,7 @@ It runs your own project's `lake` and `lean`, like any build. Run it on other pe
 | [`Search`](Mitos/Search.lean) | Why the search always finds an answer | What it finds passes the check, for each ledger and each question (`ask_isSome`) |
 | [`Sound`](Mitos/Sound.lean) | What an answer says is so | What a `COMPLETE` answer lacks, the code lacks (`true_of_given`) |
 | [`Exact`](Mitos/Exact.lean) | When an answer is complete | Exactly when nothing can be missing (`complete_iff`) |
-| [`Direct`](Mitos/Direct.lean) | One step, from one part of the code | A `COMPLETE` answer for a folder has each direct use of the code from there, whatever nobody read elsewhere (`steps_of_given`) |
+| [`Direct`](Mitos/Direct.lean) | One step, from one part of the code | A `COMPLETE` answer for a folder has each direct use of the code from there, whatever nobody read elsewhere (`steps_of_given`, and `steps_after` for two questions in a row). The fast way to its holes is the plain one (`stepHoles_eq_once`) |
 | [`Ways`](Mitos/Ways.lean) | Ways, hops and dead ends | No known way is shorter than the one that is shown (`way_shortest`) |
 | [`Verdict`](Mitos/Verdict.lean) | Rules | `[holds]` and `[BROKEN]` are true (`never_holds`, `must_broken`) |
 | [`Leads`](Mitos/Leads.lean) | Whether one thing leads to another | A `NO` is one in the code (`leads_no`), and each step of a `YES` is a link that a source gave (`leads_way`) |
@@ -320,10 +333,12 @@ numbers, and the theorems are about what passes the check. If the check failed, 
 **To review what is claimed, read [`Cli/Claims.lean`](Cli/Claims.lean).** It has what an answer rests on (`Honest`), what is not covered, and what is proved of the functions
 that each command runs, from the lines of the readers to the list that is printed:
 
-- `ask_complete`: what a `COMPLETE` answer of `mitos ask` does not list, the code does not reach. With `--in` the list is shorter, and the answer is
+- `ask_complete`: what a `COMPLETE` answer of `mitos ask` does not list, nothing that runs comes to. What runs stays in one program until a link such as a
+  call of gRPC leaves it (`Runs` in [`Programs`](Mitos/Programs.lean)). With `--in` the list is shorter, and the answer is
   still about all of it.
-- `ask_no`: a `NO` of `ask A --to B` is one in the code, also for a name that a pattern fits and nobody listed.
+- `ask_no`: a `NO` of `ask A --to B` is one in the code, in the same sense, also for a name that a pattern fits and nobody listed.
 - `uses_complete`: a `COMPLETE` answer of `mitos uses` has each use from the folder, if the readers told the truth about places too.
+- `uses_apart`: what `mitos uses` leaves out of the answer for the signature, it counts.
 - `left_out_opens`: a relation that a reader can report and does not say it read opens an answer.
 
 `mitos rules` has no such theorem. What is proved of `mitos checks` is in the table above: `Accounted`
@@ -382,6 +397,13 @@ so if its way goes through one, and a rule does not say it.
 interface. `23 operations of these only through code that nothing but a test of this repository imports` counts those with no other way. It is decided
 from each `import` that is written in the repository, in every module and for every system. Nothing is left out, because a program elsewhere can import
 such a package, as with a driver for a library. In a module that no program of the repository imports, nothing is counted apart.
+
+**A question stays in one program.** Two programs with a `main` of their own never call each other, also if both use one list in a shared package. Go puts a package into
+a program only if its `main` imports it, also through others. So from `cmd/p.main` a way leads only into such packages, and from any other name it does not lead
+into the `main` of a program that lacks the package of this name. `--back` leaves out the same. A call of gRPC leaves the program, and so does a link of
+a relation of your own: behind it, everything counts again. Nothing is left out for a name with a `*`, for a program with an import that is not found, and if `mitos.toml` or an
+extension has links of `uses`, `can-be` or `takes`. If a program can load plugins of Go, it has the plugins of this repository too: each package `main` whose
+`main` is empty or not there. What a plugin from elsewhere brings is not read.
 
 **A function that is kept somewhere and called there is followed.** A field (`backend.backend.fsyncDir`), a variable of a package and a
 parameter (`cli.RetryUntilSucceed(action)`) have a name in the answer, and `can-be` leads from it to each function that is put there

@@ -1,0 +1,11 @@
+== a.ts
+import * as all from "./b.ts";
+
+function start() { Object.values(all).forEach((f) => { f(); }); }
+
+start();
+== b.ts
+export function target() { console.log("HIT"); }
+== case
+form: a library gets a whole module
+true: yes

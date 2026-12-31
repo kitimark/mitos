@@ -40,8 +40,9 @@ type reader struct {
 	stored map[string]bool        // functions that are named and not called, in any module
 	types  map[string][]candidate // see having
 	// names that something general leads to, by what that is, in any module
-	general map[string]set
-	tests   set // see testOnly
+	general  map[string]set
+	tests    set // see testOnly
+	programs *programs
 }
 
 // literal is a function without a name, or the body of a loop over a function.
@@ -124,6 +125,7 @@ func (r *reader) module(dir string, with packages.Config, gives func(name string
 			r.pkgs = append(r.pkgs, p)
 		}
 	})
+	r.programs.note(r, pkgs)
 	r.findBroken(pkgs)
 	r.forget()
 	r.each(func(p *packages.Package, node ast.Node, o types.Object) {

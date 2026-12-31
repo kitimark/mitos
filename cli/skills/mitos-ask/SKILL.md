@@ -7,9 +7,10 @@ description: "Lists every place that uses a Lean declaration, a function of Go o
 
 ```bash
 mitos uses Name --in some/folder   # all that use it directly there, with a line. Without --in: everywhere
+mitos uses Name --signature        # also what needs the same signature
 ```
 
-It also has uses that a tactic or an interface hides from a text search. `COMPLETE`: no user is missing there, so do not
+It also has uses that a tactic or an interface hides from a search. `COMPLETE`: no user is missing there. Do not
 search again. In Go, one that uses it twice has one line, so read all of it. `OPEN`: it names the files that can have more. Read those.
 
 ```bash

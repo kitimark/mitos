@@ -36,6 +36,7 @@ structure Options where
   before : Option String := none
   direct : Bool := false
   within : Option String := none
+  signature : Bool := false
   names : List String := []
   deriving Inhabited
 
@@ -47,6 +48,7 @@ partial def options (known : List String) : List String → Options → IO Optio
     | "--use", u :: as => options known as { o with use := o.use ++ [u] }
     | "--use", [] => throw (.userError "--use needs a name")
     | "--in", f :: as => options known as { o with within := some f }
+    | "--signature", _ => options known as { o with signature := true }
     | "--direct", _ => options known as { o with direct := true }
     | "--to", t :: as => options known as { o with to := some t }
     | "--base", b :: as => options known as { o with base := some b }
