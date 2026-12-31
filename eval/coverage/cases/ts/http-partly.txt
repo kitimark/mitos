@@ -1,0 +1,14 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /v1/a") console.log("HIT")
+  return new Response()
+}
+function start() { return fetch(`/v${atob("MQ==")}/a`) }
+export function other(n: number) { return fetch(`/v${n}/a`) }
+start()
+== case
+form: an HTTP request: a value next to a text can have a / in it
+true: yes
+target: GET /{}/a
+cause: http-computed

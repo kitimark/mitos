@@ -1,0 +1,12 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "PUT /a/b") console.log("HIT")
+  return new Response()
+}
+function start() { return fetch(new Request(new URL("b", "http://h.x/a/"), { method: "put" })) }
+start()
+== case
+form: an HTTP request: new Request and new URL
+true: yes
+target: PUT /a/b

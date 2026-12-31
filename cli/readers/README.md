@@ -109,11 +109,17 @@ hold a function, and a function without a name. The one for TypeScript gives non
 ### Names of HTTP operations
 
 - The method is in upper case. There is no host, no query and no `/` at the end. A server that takes each method has `*` in its place.
-- **`{}`** is one part of the path whose text is not known. A client that writes `/users/${id}` has it there. It is taken that such a value has no `/` in it.
+- **`{}`** is one part of the path whose text is not known. A client that writes `/users/${id}` has it there: the reader for TypeScript takes it that such a value has no `/` in it.
   If a text stands next to the value, as in `/v${n}`, that has to be sure, by its type or by `encodeURIComponent`. In any other case the call is a hole.
 - **`{prefix}`** as the first part, `GET /{prefix}/api/users`, is zero or more parts that only a run knows, for a client: a path prefix, a base address or the folder of a relative address. It is also
   right where nothing comes first. Such a prefix does not end with `/`.
 - Each side prints what its own code writes. No reader says that two operations meet.
+
+**What the reader for TypeScript does** (`http.ts`). It starts at each call of a client of the table in `clients.ts`, which it knows by its declaration, and works out the text of the address from the code: constants, enums,
+templates, conditions, what a variable gets, and functions of the repository. A parameter leads on to each caller, and **the operation is at the function that makes it known**. With
+`get = (url) => fetch("/api" + url)`, who calls `get("/users")` sends `GET /api/users`. What `get` sends for all of its callers is at `get(url)`, and `get` leads there by `takes`, so a question about `get` has it and
+one about a caller has only its own. A caller that is not known is a hole at that caller. The hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
+A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
 
 ## Relations
 
@@ -124,7 +130,7 @@ A project follows a relation with a `[[wire]]`. The two files in [`wiring/`](../
 | `uses` | code | code | a body calls, stores or passes the function | the same, and a file imports another | in five parts, below |
 | `can-be` | code | code | a method of an interface can be the method of this type | a member of an interface, a type or a class can be the one of this class or object | not needed, below |
 | `takes` | code | code | a function to its own parameter, if it only calls what is there | the same, and a function to one without a name in it that is put somewhere | not needed |
-| `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method | – |
+| `sends` | code | operation | the generated client method that calls it | the function that calls `client.get` of a client of Connect or protobuf-ts, and the generated method. For HTTP the function that knows the address, above | – |
 | `serves` | code | operation | the method that a server registers for it | the function that `router.service` or `router.rpc` gets for it | – |
 | `states` | – | – | – | – | `theorem small : two < 3` states `two`: its type has it |
 | `computes` | – | – | – | – | `def big := two * 2` computes with `two`: its value has it |
@@ -208,6 +214,7 @@ Print one for each place where a link can be that you did not print. These are t
 |---|---|---|---|
 | Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole in each relation, from each name of the file. An error of types only is no hole, but a name that is not found is one | a hole from the file, to what its text names |
 | A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known, to each function that is used as a value if the type has none, and to everything if the type is not known | `#eval` that makes a name from a text: a hole from the file |
+| An address that only a run knows | not read yet | `fetch(url)`, where nobody says what `url` is: a hole in `sends`, to the HTTP operations with this method | – |
 | A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl`, a `simproc`, and what an attribute of a library registers, as for `positivity` of Mathlib: each declaration that has something of a library can run it |
 | A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |

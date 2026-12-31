@@ -1,0 +1,13 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "POST /b") console.log("HIT")
+  return new Response()
+}
+function start(a: boolean) { return fetch(a ? "/a" : "/b", { method: a ? "POST" : "PUT" }) }
+export function other() { return fetch("/b", { method: "POST" }) }
+start(true); start(false)
+== case
+form: the method and the address depend on one condition, and never meet the other way
+true: no
+target: POST /b

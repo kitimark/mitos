@@ -1,0 +1,14 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /a") console.log("HIT")
+  return new Response()
+}
+function start() { return fetch(atob("L2E=")) }
+export function other() { return fetch("/a") }
+start()
+== case
+form: an HTTP request whose address is computed
+true: yes
+target: GET /a
+cause: http-computed

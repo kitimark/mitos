@@ -10,6 +10,7 @@ import { alone } from "./alone.js";
 import { Code } from "./code.js";
 import { implementations, inheritance } from "./implementations.js";
 import { relations, type Line, type Read } from "./lines.js";
+import { Http, Waiting } from "./http.js";
 import { Names, memberName, posix } from "./names.js";
 import { Out, lastPart, setOf } from "./out.js";
 import { Program, type Built, type Repository } from "./program.js";
@@ -111,6 +112,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
   const built: { unit: string; file: Built }[] = [];
   /** Folders of projects whose templates can use the code. */
   const angular: string[] = [];
+  const waiting = new Waiting();
 
   for (const project of projects) {
     out.unit = project.unit;
@@ -141,9 +143,11 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
     code.placed();
     out.settle();
     code.placed();
+    new Http(p, waiting).read();
     for (const file of p.built.values()) built.push({ unit: project.unit, file });
     if (program.getSourceFiles().some((f) => f.fileName.includes("/node_modules/@angular/core/"))) angular.push(project.folder);
   }
+  waiting.print();
   out.linkSubclasses();
   linkDescribed(out, repository.files);
   for (const b of built) {

@@ -1,0 +1,15 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /a") console.log("HIT")
+  return new Response()
+}
+function call(f: any) { return f("/a") }
+function start() { return call(fetch) }
+export function other() { return fetch("/a") }
+start()
+== case
+form: fetch goes to a function that does not say what it asks for
+true: yes
+target: GET /a
+cause: http-client

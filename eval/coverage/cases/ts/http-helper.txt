@@ -1,0 +1,15 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "DELETE /api/b") console.log("HIT")
+  return new Response()
+}
+function send(path: string, init?: RequestInit) { return fetch("/api" + path, { cache: "no-store", ...init }) }
+function drop(path: string) { return send(path, { method: "DELETE" }) }
+function other() { return send("/a") }
+function start() { return drop("/b") }
+other(); start()
+== case
+form: an HTTP request through two functions that get the address
+true: yes
+target: DELETE /api/b

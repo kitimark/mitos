@@ -1,0 +1,14 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /api/b") console.log("HIT")
+  return new Response()
+}
+function send(path: string) { return fetch("/api" + path) }
+export function other() { return send("/a") }
+function start() { return send("/c") }
+start()
+== case
+form: another caller of that function sends the request
+true: no
+target: GET /api/a

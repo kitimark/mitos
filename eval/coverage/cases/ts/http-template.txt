@@ -1,0 +1,13 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /api/users/7") console.log("HIT")
+  return new Response()
+}
+const API = "/api"
+function start() { const id = atob("Nw=="); return fetch(`${API}/users/${id}?full=1`) }
+start()
+== case
+form: an HTTP request: a constant and a value in the address
+true: yes
+target: GET /api/users/{}

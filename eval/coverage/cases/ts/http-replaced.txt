@@ -1,0 +1,16 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /d") console.log("HIT")
+  return new Response()
+}
+class Base { path() { return "/b" } send() { return fetch(this.path()) } }
+class Below extends Base { path() { return "/d" } }
+function start() { return new Below().send() }
+export function other() { return fetch("/d") }
+start()
+== case
+form: an HTTP request whose address a class below gives
+true: yes
+target: GET /d
+cause: http-computed

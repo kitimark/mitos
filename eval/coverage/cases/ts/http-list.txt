@@ -1,0 +1,12 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /api/b") console.log("HIT")
+  return new Response()
+}
+function start() { return [{ to: "/a" }, { to: "/b" }].map(({ to }) => fetch("/api" + to)) }
+start()
+== case
+form: an HTTP request for each of a list
+true: yes
+target: GET /api/b

@@ -1,0 +1,16 @@
+== a.ts
+globalThis.fetch = async (u: any, o?: any) => {
+  const m = u.method ?? o?.method ?? "GET"
+  if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === "GET /ranges/all") console.log("HIT")
+  return new Response()
+}
+function start(kind: string) {
+  let path: string
+  switch (kind) { case "one": path = "/one"; break; case "many": path = "/ranges"; path += "/all"; break; default: throw new Error() }
+  return fetch(path)
+}
+start("many")
+== case
+form: an HTTP request: a variable that a switch and `+=` fill
+true: yes
+target: GET /ranges/all

@@ -143,6 +143,19 @@ export class Out {
     this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), ...end, hole: why });
   }
 
+  /** An HTTP request whose operation is not known. It is none of gRPC, and with its `method` it is one of these. */
+  httpHole(from: string, why: string, method: string | undefined): void {
+    const all = method === undefined ? ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "CONNECT", "TRACE"] : [method];
+    const group = method === undefined ? "HTTP operations" : `HTTP operations with ${method}`;
+    // Several projects can have one file.
+    const key = [from, group, why].join("\n");
+    if (this.printed.has(key)) return;
+    this.printed.add(key);
+    this.http.set(group, { group, under: [...all, "*"].map((m) => m + " ") });
+    this.say({ unit: this.unit, rel: "sends", from, among: group, hole: why });
+  }
+  private readonly http = new Map<string, Group>();
+
   /** The code of `from` means something, and it is not known what. */
   unknown(from: string, what: Unknown, why: string): void { this.open.push({ unit: this.unit, from, what, why }); }
 
@@ -293,7 +306,7 @@ export class Out {
         }
       }
     }
-    return [...groups.values()];
+    return [...groups.values(), ...this.http.values()];
   }
 
   /** What the names start with. No link leads from TypeScript to the code of another language, but by an operation. So a
