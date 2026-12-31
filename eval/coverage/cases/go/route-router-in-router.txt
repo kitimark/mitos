@@ -1,0 +1,28 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func register(m *http.ServeMux) { m.HandleFunc("GET /a", target) }
+
+func main() {
+	inner, outer := http.NewServeMux(), http.NewServeMux()
+	register(inner)
+	outer.Handle("/api/v1/", http.StripPrefix("/api/v1", inner))
+	ask(outer, "GET", "/api/v1/a")
+}
+== case
+form: a router below a path of another one, with `http.StripPrefix`
+true: yes
+start: GET /api/v1/a

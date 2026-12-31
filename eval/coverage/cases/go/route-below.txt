@@ -1,0 +1,25 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func main() {
+	m := http.NewServeMux()
+	m.HandleFunc("/a/", target)
+	ask(m, "GET", "/a/b/c")
+}
+== case
+form: a pattern that takes everything below a path
+true: yes
+start: * /a/{**}

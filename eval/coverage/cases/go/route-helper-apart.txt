@@ -1,0 +1,28 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func add(m *http.ServeMux, path string, h http.HandlerFunc) { m.HandleFunc(path, h) }
+
+func main() {
+	m := http.NewServeMux()
+	add(m, "/a", target)
+	add(m, "/b", other)
+	ask(m, "GET", "/b")
+}
+== case
+form: a helper that registers two routes, asked from the other one
+true: no
+start: * /b

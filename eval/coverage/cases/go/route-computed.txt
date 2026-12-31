@@ -1,0 +1,27 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+func main() {
+	m := http.NewServeMux()
+	m.HandleFunc("/a", target)
+	m.HandleFunc("/x"+os.Getenv("HOME"), target)
+	ask(m, "GET", "/a")
+}
+== case
+form: a second path of a handler that is computed, asked from the first
+true: yes
+start: * /a
+note: that the first path leads there is certain, and the other one is a hole

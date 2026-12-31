@@ -199,7 +199,8 @@ type whence struct {
 	callers   map[any][]caller
 	returns   map[any][]result
 	infos     map[any]*types.Info
-	drives    []origin // those that get a request which the program made
+	serving   map[any][]origin // each value whose ServeHTTP a function calls
+	drives    []origin         // those that get a request which the program made
 	within    map[any][]*ast.FuncLit
 	exits     map[any][]exit
 	stands    map[*ast.CallExpr][]step // what stands around each call
