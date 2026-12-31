@@ -68,6 +68,14 @@ def sends : Suite where
       for (f, _) in files do q.remove f
     q.case "nothing is missing" do
       discard <| q.answer 0 ["ask", "GET /a", "--back"]; discard <| q.answer 0 ["ask", "page.Page"]
+    q.case "what is only sent if a text is empty is a hole to that operation, and to no other one" do
+      q.write "named.ts" "export const named = (name: string) => fetch(name ? `/named/${name}` : \"/all\");\nexport const never = (k: \"a\" | \"b\") => fetch(k ? `/never/${k}` : \"/none\");\n"
+      reaches (← q.answer 0 ["ask", "GET /named/{}", "--back"]) "code:named.named"
+      q.write "all.ts" "export const all = () => fetch(\"/all\");\nexport const none = () => fetch(\"/none\");\n"
+      openFor (← q.answer 3 ["ask", "GET /all", "--back"]) "named.ts:1 sends GET /all only if name is empty"
+      let j ← q.answer 0 ["ask", "GET /none", "--back"]
+      reaches j "code:all.none"
+      q.remove "named.ts"; q.remove "all.ts"
     both "a key of an any" "page.ts:1 takes a member whose name is computed: key" [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("table.ts", "import { load } from \"./api.js\";\nexport const table = { load };\n")]
     both "a key of an any that can be a module" "page.ts:1 takes a member whose name is computed: key"
       [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("start.ts", "import * as api from \"./api.js\";\nimport { Page } from \"./page.js\";\nPage(api, \"load\");\n")]

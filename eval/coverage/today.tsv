@@ -685,6 +685,7 @@ ts/given-weak-object	reached	reached
 ts/global-of-module	reached	reached
 ts/helper-apart	apart	apart
 ts/http-any	open	open
+ts/http-empty	open	open
 ts/http-library	reached	reached
 ts/http-library-other	open	open
 ts/http-library-whole	open	open

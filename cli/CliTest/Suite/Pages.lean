@@ -42,7 +42,7 @@ private def compare (found : Found) (seen : List (String × String)) : List Stri
   let covers (k op : String) := holes.any fun h => h.src.name?.any (pageOf · == some k) && match h.dst with
     | .group g => g == "ts: HTTP operations" || g == s!"ts: HTTP operations with {(op.splitOn " ").headD ""}"
     | .any => true
-    | .name n => n == op
+    | .name n => fits n op
   let pages := unique (seen.map (·.1) ++ sends.filterMap (pageOf ·.src))
   let wrong := pages.flatMap fun k => ((known k).filter fun op => !seen.any fun (p, s) => p == k && fits op s).map fun op => s!"{k}: {op} is said to be sent, and it never was"
   let silent := (seen.filter fun (k, s) => !(known k).any (fits · s) && !covers k s).map fun (k, s) => s!"{k}: {s} was sent, and nothing says so"
