@@ -9,6 +9,9 @@ interface Form { before?: string; is: string; top?: string; isAlone?: true; isHi
 /** Code that sends. `@` is the address. */
 interface Sender { before?: string; top?: string; send: string }
 
+/** Its loop is not followed, so only its type is known. */
+const word = `function word(on: boolean): string { for (;;) return on ? "w" : "" }`;
+
 const addresses: Record<string, Form> = {
   text: { is: `"/$/a"` },
   slash: { is: `"/$/a/"` },
@@ -164,8 +167,8 @@ const addresses: Record<string, Form> = {
   either3: { before: `const yes = on; const no = !on;`, is: `yes && no ? "/$/both" : yes || no ? "/$/one" : "/$/none"` },
   early: { top: `function make(on: boolean) { if (on) { if (!on) return "/$/never"; return "/$/a" } else { return "/$/b" } }`, is: `make(on)` },
   // What own clients of real projects have.
-  baseOrRoot: { top: `const settings: { base?: string } = {}; function root() { let base = "/"; if (settings.base) { if (settings.base === "{{.Base}}") { base = "/" } else { base = settings.base } } return base }`, before: `settings.base = on ? atob("L3AvcS8=") : "";`, is: "`${root()}§/a/b`" },
-  baseOrRootSlash: { top: `const settings: { base?: string } = {}; const root = () => settings.base || "";`, before: `settings.base = on ? atob("L3AvcQ==") : "";`, is: "`${root()}/$/a`" },
+  baseOrRoot: { top: `const settings: { base?: string } = {}; function root() { let base = "/"; if (settings.base) { if (settings.base === "{{.Base}}") { base = "/" } else { base = settings.base } } return base }`, before: `settings.base = on ? atob("L3AvcS8=") : "";`, is: "`${root()}§/a/b`", isHidden: true },
+  baseOrRootSlash: { top: `const settings: { base?: string } = {}; const root = () => settings.base || "";`, before: `settings.base = on ? atob("L3AvcQ==") : "";`, is: "`${root()}/$/a`", isHidden: true },
   baseTrimmed: { top: `const trim = (x: string) => x.endsWith("/") ? x.slice(0, -1) : x; const root = trim(atob("L3AvcS8=") || "");`, is: "`${root}/$/a`" },
   rootOnly: { top: `const whole = (x: string) => "/" + x;`, is: `whole(["$", "a", "b"].reduce((a, x) => a + "/" + x))`, isAlone: true },
   built: { top: `function build(o: { kind: string; name?: string; under?: string; query?: URLSearchParams; root?: string }) { let u = o.root === undefined ? "/v1" : o.root; if (o.under !== undefined && o.under.length > 0) { u = u + "/in/" + encodeURIComponent(o.under) } u = u + "/$/" + o.kind; if (o.name !== undefined && o.name.length > 0) u = u + "/" + encodeURIComponent(o.name); if (o.query !== undefined) u = u + "?" + o.query.toString(); return u }`, is: `build({ kind: on ? "one" : "two", name: String(on), query: new URLSearchParams() })` },
@@ -173,6 +176,14 @@ const addresses: Record<string, Form> = {
   builtSuffix: { top: `function build(o: { kind: string; more?: string[] }) { let u = "/$/" + o.kind; if (o.more && o.more.length > 0) u = u + "/" + o.more.join("/"); return u }`, is: `build({ kind: "one", more: on ? ["a", "b"] : [] })`, isHidden: true },
   addedAfterLoop: { top: `function add(u: string, q?: Record<string, string | undefined>) { if (q) { const all: string[] = []; for (const [k, v] of Object.entries(q)) { if (v === undefined) continue; all.push(k + "=" + v) } if (all.length) { u += "?" + all.join("&") } } return u }`, is: `add("/$/a", on ? { x: "1", y: undefined } : undefined)` },
   askedNearTwice: { top: `const settings: { kind?: string } = {};`, before: `settings.kind = on ? "x" : ""; let u = "/$/none"; if (settings.kind) { u = "/$/some"; if (settings.kind) u += "/b"; else u += "/c" }`, is: `u`, isHidden: true },
+  // A text whose type says that it is there, and that is empty.
+  emptyOwn: { top: word, before: `const w = word(on);`, is: `w ? "/$/p/" + encodeURIComponent(w) + "/x" : "/$/x"`, isHidden: true },
+  emptyParameter: { top: word + ` function where(name: string) { if (name) return "/$/p/" + name + "/x"; return "/$/x" }`, is: `where(word(on))`, isHidden: true },
+  emptyMember: { top: word + ` const where = (o: { name: string }) => { if (!o.name) { return "/$/none" } return "/$/p/" + o.name };`, is: `where({ name: word(on) })`, isHidden: true },
+  emptyLength: { top: word + ` function where(name: string) { let u = "/$/b"; if (name.length > 0) u += "/n/" + name; return u }`, is: `where(word(on))`, isHidden: true },
+  emptyOr: { top: word + ` const where = (name: string) => "/$/o/" + (name || "none/at/all");`, is: `where(word(on))`, isHidden: true },
+  emptyQuery: { top: word + ` const where = (name: string) => "/$/q" + (name ? "?n=" + name : "");`, is: `where(word(on))`, isHidden: true },
+  emptyNever: { top: `const where = (kind: "a" | "b") => (kind ? "/$/k/" + kind : "/$/none");`, is: `where(on ? "a" : "b")` },
   // A condition that is asked twice, and has another answer then.
   thisTwice: { top: `class Turn { first = true; at() { const u = this.first ? "/$/first" : "/$/next"; this.first = false; return u + (this.first ? "/again" : "/then") } }`, is: `new Turn().at()` },
   thisTwiceBehind: { top: `class Turn { first = true; bump() { this.first = false } at() { const u = this.first ? "/$/first" : "/$/next"; this.bump(); return u + (this.first ? "/again" : "/then") } }`, is: `new Turn().at()` },
@@ -430,6 +441,9 @@ for (const [n, files] of Object.entries(small)) {
   files["package.json"] = JSON.stringify({ name: n, version: "1.0.0", type: "module", types: "index.d.ts", exports: { ".": { types: "./index.d.ts", default: "./index.js" }, ...more } });
   for (const [f, text] of Object.entries(files)) fs.writeFileSync(`${folder}/node_modules/${n}/${f}`, text);
 }
+// With `strict` a type says whether a text can be `undefined`. About half of the folders have that.
+if (seed === "0" ? count === "2" || count === "4" : Number(seed) % 4 > 1) fs.writeFileSync(folder + "/tsconfig.json", JSON.stringify({ compilerOptions: { strict: true, module: "esnext", moduleResolution: "bundler", lib: ["esnext", "dom", "dom.iterable"], target: "esnext", noEmit: true, allowImportingTsExtensions: true }, include: ["src"] }));
+else fs.rmSync(folder + "/tsconfig.json", { force: true });
 const names: Record<string, string> = {};
 pages.forEach(([name, a, s], i) => { names["k" + i] = name; for (const [f, text] of Object.entries(page("k" + i, a, s, seed !== "0" ? 1 + next(4) : Number(count) || (count === "fills" ? 1 + (i % 4) : 1)))) fs.writeFileSync(`${folder}/src/${f}.ts`, text); });
 if (seed === "0" && count in changed) {
