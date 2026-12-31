@@ -308,7 +308,8 @@ it, also not through a library: Go would read a copy of that module, and its nam
 ## What `mitos show` asks
 
 `mitos show` has readers of its own, [`show/`](show) for Go and [`ts/show.ts`](ts/show.ts), since it asks for something else: where the declarations of some files are. They only parse. One gets the root and maybe a word, and on its
-input the files, one a line. With a word it can leave out each name that does not end with it.
+input the files, one a line. With a word it can leave out each name that does not end with it. Lean needs none, because [`LeanText`](../Cli/LeanText.lean) is a part of `mitos`. The parser of Lean cannot do it: it
+needs what a file imports, built.
 
 A line has six parts with a tab between them: kind, name, file, first line, last line, and the line of a syntax error if the place can be wrong because of it.
 
