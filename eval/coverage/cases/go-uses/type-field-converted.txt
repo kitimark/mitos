@@ -1,0 +1,19 @@
+== a.go
+package main
+
+type T struct {
+	target int // target
+}
+
+type U struct {
+	target int
+}
+
+func start(u U) T { return T(u) }
+
+func main() { start(U{}) }
+== case
+form: a struct is made from one of another type with the same fields
+true: yes
+target: T.target
+cause: uses-only

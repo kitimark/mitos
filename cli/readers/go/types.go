@@ -161,6 +161,25 @@ func (u typeUses) in(node ast.Node, from string) {
 			if t := u.info.TypeOf(x); t != nil && named(t) != nil {
 				ofType(named(t).Origin().Obj(), x.Pos())
 			}
+			// `T{1, 2}` sets each field by its place.
+			if st := structOf(u.info.TypeOf(x)); st != nil && len(x.Elts) > 0 {
+				if _, keyed := x.Elts[0].(*ast.KeyValueExpr); !keyed {
+					for i, e := range x.Elts[:min(len(x.Elts), st.NumFields())] {
+						ofField(st.Field(i), e.Pos())
+					}
+				}
+			}
+		case *ast.CallExpr: // `T(x)` of another struct needs the same fields in both
+			if to, ok := u.info.Types[x.Fun]; ok && to.IsType() && len(x.Args) == 1 {
+				from := u.info.TypeOf(x.Args[0])
+				if a, b := structOf(from), structOf(to.Type); a != nil && b != nil && !types.Identical(from, to.Type) {
+					for _, st := range []*types.Struct{a, b} {
+						for f := range st.Fields() {
+							ofField(f, x.Pos())
+						}
+					}
+				}
+			}
 		case *ast.SelectorExpr: // the fields on the way that are only there because a struct is embedded. The last step has its name in the code.
 			if s := u.info.Selections[x]; s != nil {
 				t := s.Recv()
