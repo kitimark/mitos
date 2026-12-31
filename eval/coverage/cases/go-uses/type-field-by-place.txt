@@ -1,0 +1,18 @@
+== a.go
+package main
+
+type T struct {
+	target int // target
+	other  int
+}
+
+func start() T { return T{1, 2} }
+
+func main() { start() }
+== case
+form: a struct literal sets a field by its place
+true: yes
+truth: hand
+target: T.target
+cause: uses-only
+note: with one more field in front, the value goes to another one or the literal does not compile
