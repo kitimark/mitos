@@ -1,0 +1,14 @@
+== a.go
+package main
+type It[T any] interface{ Next() T }
+type A struct{}
+func (A) Next() int { return 1 }
+type B[T any] struct{}
+func (B[T]) Next() (T, error) { target(); var t T; return t, nil }
+func all[T any](i It[T]) { i.Next() }
+func start() { all[int](A{}) }
+func target() { println("HIT") }
+func main() { start(); if false { B[int]{}.Next() } }
+== case
+form: a method of a generic type with one more result does not fit a generic interface
+true: no

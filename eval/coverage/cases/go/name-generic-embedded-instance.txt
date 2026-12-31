@@ -1,0 +1,26 @@
+== a.go
+package main
+import "a/p"
+type It[T any] interface{ Next() T }
+type Both[T any] interface { It[T]; Close() }
+type T struct{}
+type C[V any] struct{ v V }
+func (c *C[V]) Next() V { target(); return c.v }
+func (c *C[V]) Close() {}
+func start() {
+	var a Both[p.T] = &C[p.T]{}
+	a.Next()
+}
+func other(i It[T]) T { return i.Next() }
+func target() { println("HIT") }
+func main() { start() }
+== p/p.go
+package p
+type T struct{}
+== go.mod
+module a
+
+go 1.27
+== case
+form: a generic interface that embeds another one, for a generic type, with two types of one name
+true: yes

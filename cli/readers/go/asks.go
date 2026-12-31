@@ -119,9 +119,10 @@ func asksByType(c *ast.CallExpr) ast.Expr {
 func (r *reader) readAsks() {
 	r.asks = map[*types.Package][]ask{}
 	for _, p := range r.all {
-		if p.Types == nil || p.TypesInfo == nil || !r.dependency(p) {
+		if _, inside := r.dirs[p.Types]; inside || p.Types == nil || p.TypesInfo == nil {
 			continue
 		}
+		whole := !r.dependency(p) // it speaks gRPC, so it keeps its bodies
 		add := func(t, x ast.Expr) {
 			tv := p.TypesInfo.Types[t]
 			if !tv.IsType() || open(tv.Type) {
@@ -158,23 +159,29 @@ func (r *reader) readAsks() {
 						})
 					}
 				case *ast.FuncDecl:
-					if d.Body == nil {
+					body := d.Body
+					if whole {
+						body = onlyAsks(body)
+					}
+					if body == nil {
 						continue
 					}
-					for i, s := range d.Body.List {
+					for i, s := range body.List {
 						v, ok := s.(*ast.DeclStmt)
 						if !ok || v.Decl.(*ast.GenDecl).Tok != token.VAR {
 							continue
 						}
 						var x ast.Expr
-						if i+1 < len(d.Body.List) {
-							if a, ok := d.Body.List[i+1].(*ast.AssignStmt); ok {
+						if i+1 < len(body.List) {
+							if a, ok := body.List[i+1].(*ast.AssignStmt); ok {
 								x = a.Rhs[0]
 							}
 						}
 						add(v.Decl.(*ast.GenDecl).Specs[0].(*ast.ValueSpec).Type, x)
 					}
-					d.Body = nil
+					if !whole {
+						d.Body = nil
+					}
 				}
 			}
 		}
@@ -223,7 +230,8 @@ func (l *library) askedBehind(link func(by []string, m *types.Func, at token.Pos
 						continue
 					}
 					for _, f := range of[who] {
-						if f.of != nil && !fitsAll(c, f.of) {
+						// What it only declares, as `io` does with `io.Closer`, is not asked for.
+						if !f.asked || f.of != nil && !fitsAll(c, f.of) {
 							continue
 						}
 						for m := range f.it.Methods() {

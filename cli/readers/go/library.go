@@ -23,7 +23,7 @@ import (
 //     each type that became `any` somewhere can be in it, with the interfaces of the module of that code.
 //   - `reflect` makes a value and gives it out as `any`: the same, for each type that `reflect` got somewhere.
 //
-// If the type of the value is a type parameter, see `generics`.
+// If the type of the value is a type parameter, see `generics`. If a function only hands on an `any` that it got, see `flowsOfAny`.
 //
 // A value that is an interface already leads to the method of the interface, and `can-be` leads on. Such code can ask it for more, as
 // `errors.Is` does with an `error`: then the methods of each type that fits both (see `askedBehind`).

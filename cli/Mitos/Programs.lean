@@ -55,6 +55,21 @@ theorem Runs.begun {i : ι} {rels : List String} {t : State} (h : Runs q W rels 
   | stay _ _ _ _ _ ih => exact ih
   | leave _ _ _ _ _ ih => exact ih
 
+/-- A run begins at one of its starts. -/
+theorem Runs.from_one {i : ι} {rels : List String} {t : State} (h : Runs q W rels has starts i t) : ∃ s ∈ starts, Runs q W rels has [s] i t := by
+  induction h with
+  | here hs hi => exact ⟨_, hs, .here List.mem_cons_self hi⟩
+  | stay _ hl ht hr hi ih => obtain ⟨s, hs, ih⟩ := ih; exact ⟨s, hs, ih.stay hl ht hr hi⟩
+  | leave _ hl ht hr hi ih => obtain ⟨s, hs, ih⟩ := ih; exact ⟨s, hs, ih.leave hl ht hr hi⟩
+
+/-- And with more starts there are no fewer runs. -/
+theorem Runs.mono {more : List State} (hs : ∀ s ∈ starts, s ∈ more) {i : ι} {rels : List String} {t : State} (h : Runs q W rels has starts i t) :
+    Runs q W rels has more i t := by
+  induction h with
+  | here h hi => exact .here (hs _ h) hi
+  | stay _ hl ht hr hi ih => exact ih.stay hl ht hr hi
+  | leave _ hl ht hr hi ih => exact ih.leave hl ht hr hi
+
 /-- **Nothing that runs is lost.** If no program with the start has a name of `cut`, then what a run comes to, the walk comes to, at one of the two points. -/
 theorem Runs.reach {i : ι} {t : State} (hp : q.Plain tag) (hk : ∀ t, q.skip t = false → q.skip (t.tagged tag) = false)
     (hc : ∀ i, (∃ s ∈ starts, has i s.name) → ∀ n, has i n → c.cut n = false) (h : Runs q W c.rels has starts i t) :

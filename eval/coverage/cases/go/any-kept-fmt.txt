@@ -1,0 +1,14 @@
+== a.go
+package main
+import "fmt"
+type P struct{}
+func (P) String() string { target(); return "" }
+type event struct{ args []any }
+func (e *event) add(x any) { e.args = append(e.args, x) }
+func (e *event) print() { fmt.Println(e.args...) }
+func start(e *event) { e.print() }
+func target() { println("HIT") }
+func main() { e := &event{}; e.add(P{}); start(e) }
+== case
+form: a list of any in a field, that one method fills and another one prints
+true: yes

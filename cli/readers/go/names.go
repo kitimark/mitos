@@ -37,6 +37,29 @@ func (r *reader) name(o types.Object) string {
 	return pkg + "interface@" + r.at(f.Pos()) + "." + f.Name()
 }
 
+// instanceName gives the name of a method of a generic interface whose type arguments are known: `iter.It.Next(of int)`. Another type can have the
+// method with other arguments, and who calls this one does not come there. It is empty for any other function.
+func (r *reader) instanceName(f *types.Func) string {
+	n := named(receiverType(f))
+	if n == nil || n.TypeArgs().Len() == 0 || !types.IsInterface(n) || open(n) {
+		return ""
+	}
+	var as []string
+	for a := range n.TypeArgs().Types() {
+		as = append(as, types.TypeString(a, func(*types.Package) string { return "" }))
+	}
+	name := r.name(f) + "(of " + strings.Join(as, ", ") + ")"
+	if r.instances == nil {
+		r.instances = map[string]*types.Func{}
+	}
+	// Two types with one name in two packages would share it, so a name is only for one of them. The second one has the name of the method.
+	if old := r.instances[name]; old != nil && !types.Identical(receiverType(old), receiverType(f)) {
+		return ""
+	}
+	r.instances[name] = f
+	return name
+}
+
 // owner gives the name of a type.
 func (r *reader) owner(t *types.TypeName) string {
 	n := r.name(t)

@@ -1,0 +1,62 @@
+== main.go
+package main
+
+import (
+	"a/mw"
+	"a/svc"
+
+	"google.golang.org/grpc"
+)
+
+func start(c grpc.ClientConnInterface) { svc.Ask(c) }
+
+func main() {
+	s := grpc.NewServer(mw.Options()...)
+	svc.Register(s)
+	start(open(s))
+}
+== mw/mw.go
+package mw
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+)
+
+func target() { println("HIT") }
+
+func check(ctx context.Context, q any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	target()
+	return next(ctx, q)
+}
+
+func Options() []grpc.ServerOption { return []grpc.ServerOption{grpc.UnaryInterceptor(check)} }
+== svc/svc.go
+package svc
+
+import (
+	"context"
+
+	"google.golang.org/grpc"
+	health "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+type server struct {
+	health.UnimplementedHealthServer
+}
+
+func (server) Check(context.Context, *health.HealthCheckRequest) (*health.HealthCheckResponse, error) {
+	return &health.HealthCheckResponse{}, nil
+}
+
+func Register(s *grpc.Server) { health.RegisterHealthServer(s, server{}) }
+
+func Ask(c grpc.ClientConnInterface) {
+	health.NewHealthClient(c).Check(context.Background(), &health.HealthCheckRequest{})
+}
+== case
+form: an interceptor of the server is in one package, the service in another one, and only main imports both
+true: yes
+target: mw.target
+issue: #1960

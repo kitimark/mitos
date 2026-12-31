@@ -60,16 +60,21 @@ structure Asked where
   starts : List State
   goals : List State
 
-/-- The question from the things `A` to the things `B`. A name with a `*` can also mean names that nobody listed, so for more than one start nothing is left out. -/
+/-- What a question from all of these leaves out. The parts of a generic name have the packages of that name. If one of them has not, nothing is left out. -/
+def Wired.scopeOf (w : Wired) : List State → Option Scope
+  | [] => none
+  | s :: ss =>
+    let out := strangers w.programs s.name
+    if (s :: ss).all fun x => cutOff own x.point == x.point && strangers w.programs x.name == out then w.scope s.name else none
+
+/-- The question from the things `A` to the things `B`. A name with a `*` can also mean names that nobody listed, so then nothing is left out. -/
 def Wired.asks (w : Wired) (A B : List State) (back : Bool) (many : Bool := false) : Asked :=
   let q := w.query back
   let (A', B') := (w.config.begin A, w.config.begin B)
-  match A with
-  | [s] => match if many || cutOff own s.point != s.point then none else w.scope s.name with
-    | none => ⟨q, A', B'⟩
-    | some c =>
-      let q := q.inside inOwn c
-      ⟨q, A'.map (·.tagged inOwn), (B' ++ B'.map (·.tagged inOwn)).filter (!q.skip ·)⟩
-  | _ => ⟨q, A', B'⟩
+  match if many then none else w.scopeOf A with
+  | none => ⟨q, A', B'⟩
+  | some c =>
+    let q := q.inside inOwn c
+    ⟨q, (A'.map (·.tagged inOwn)).filter (!q.skip ·), (B' ++ B'.map (·.tagged inOwn)).filter (!q.skip ·)⟩
 
 end Cli

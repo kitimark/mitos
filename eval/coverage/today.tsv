@@ -1,10 +1,12 @@
 # cli-0fed3184a2b1
 # case	ask start --to target	ask target --back
 go-grpc/client-interceptor	reached	reached
+go-grpc/client-interceptor-joined-in-main	reached	reached
 go-grpc/client-interceptor-stops	too-wide	too-wide
 go-grpc/server-interceptor	reached	reached
 go-grpc/server-interceptor-apart	apart	apart
 go-grpc/server-interceptor-chain	reached	reached
+go-grpc/server-interceptor-joined-in-main	reached	reached
 go-grpc/server-stream	reached	reached
 go-grpc/stats-handler	reached	reached
 go-grpc/unary	reached	reached
@@ -20,8 +22,10 @@ go-uses/function-returned	missed	reached
 go-uses/function-value	reached	reached
 go-uses/functions-in-map	missed	reached
 go-uses/generic	reached	reached
+go-uses/generic-interface	reached	reached
 go-uses/generic-not-used	reached	reached
-go-uses/generic-other-signature-apart	apart	too-wide
+go-uses/generic-other-instance-apart	apart	too-wide
+go-uses/generic-other-signature-apart	apart	apart
 go-uses/helper-apart	apart	apart
 go-uses/implementation	reached	reached
 go-uses/interface	reached	reached
@@ -40,8 +44,10 @@ go-uses/text-apart	apart	apart
 go-uses/type-only	apart	apart
 go/after-func	reached	reached
 go/anonymous-struct	reached	reached
-go/any-parameter-fmt	missed	missed
-go/any-parameter-json	missed	missed
+go/any-kept-fmt	reached	reached
+go/any-other-caller-apart	apart	apart
+go/any-parameter-fmt	reached	reached
+go/any-parameter-json	reached	reached
 go/append-any	reached	reached
 go/append-spread	reached	reached
 go/args-tuple-any	reached	reached
@@ -52,6 +58,7 @@ go/asks-behind-string-apart	apart	apart
 go/asks-behind-writer	reached	reached
 go/asks-big-word-writer	reached	reached
 go/asks-bufio-reader-from	reached	reached
+go/asks-declared-apart	apart	apart
 go/asks-draw-rgba64	reached	reached
 go/asks-hmac-cloner	reached	reached
 go/asks-http-flush-error	reached	reached
@@ -184,7 +191,14 @@ go/method-value	reached	reached
 go/method-value-interface	reached	reached
 go/name-embedded-hidden	apart	apart
 go/name-embedded-hidden-interface	too-wide	too-wide
-go/name-generic-other-instance	too-wide	too-wide
+go/name-generic-embedded-instance	reached	reached
+go/name-generic-interface	reached	reached
+go/name-generic-interface-argument-apart	apart	apart
+go/name-generic-interface-embedded	reached	reached
+go/name-generic-interface-iterator	reached	reached
+go/name-generic-interface-other-apart	apart	apart
+go/name-generic-other-instance	apart	apart
+go/name-generic-other-shape-apart	apart	apart
 go/named-result	reached	reached
 go/named-result-defer	reached	reached
 go/net-rpc	reached	reached
@@ -253,7 +267,7 @@ go/switch-interface	apart	apart
 go/switch-type-function	reached	reached
 go/switch-type-many	reached	reached
 go/template	reached	reached
-go/template-any	missed	missed
+go/template-any	reached	reached
 go/template-funcs	reached	reached
 go/template-through	reached	reached
 go/template-variable	reached	reached

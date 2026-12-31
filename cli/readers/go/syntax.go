@@ -46,10 +46,10 @@ func method(t types.Type, set *types.MethodSet, it *types.Interface, m *types.Fu
 		return nil
 	}
 	recv, n := named(receiverType(m)), named(t)
-	if n != nil && n.TypeParams().Len() > 0 || recv != nil && recv.TypeParams().Len() > 0 || vague(it) {
-		// Before it is known what the parameters are, the names of the methods have to do.
+	if n != nil && n.TypeParams().Len() > 0 || recv != nil && recv.TypeParams().Len() > 0 && (recv.TypeArgs().Len() == 0 || open(recv)) || vague(it) {
+		// Before it is known what the parameters are, each can be any type.
 		for i := range it.NumMethods() {
-			if set.Lookup(it.Method(i).Pkg(), it.Method(i).Name()) == nil {
+			if s := set.Lookup(it.Method(i).Pkg(), it.Method(i).Name()); s == nil || !fits(s.Obj().Type(), it.Method(i).Type()) {
 				return nil
 			}
 		}

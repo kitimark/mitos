@@ -1,0 +1,25 @@
+== a.go
+package main
+
+type It[T any] interface {
+	Next() T
+}
+
+type A struct{}
+
+func (A) Next() int { return 1 } // target
+
+type B struct{}
+
+func (B) Next() string { return "" }
+
+func ints(i It[int]) int { return i.Next() }
+
+func start(i It[string]) string { return i.Next() }
+
+func main() { ints(A{}); start(B{}) }
+== case
+form: a generic interface, and a function that calls it for another type argument
+true: no
+target: A.Next
+issue: #1962

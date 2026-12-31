@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,7 +76,7 @@ func (r *reader) findBroken(roots []*packages.Package) {
 				continue
 			}
 			if b.why == "" {
-				b.why = p.PkgPath + " does not compile: " + e.Msg
+				b.why = p.PkgPath + " does not compile: " + e.Msg + newerGo(e.Msg)
 			}
 			if e.Kind != packages.TypeError {
 				b.types, b.embeds, b.imports = true, true, b.imports || !r.knowsImports(p)
@@ -308,4 +309,19 @@ func (r *reader) reach(p *packages.Package) ([]*packages.Package, bool) {
 		}
 	})
 	return all, known
+}
+
+var asksForGo = regexp.MustCompile(`requires newer Go version go([0-9.]+)`)
+
+// newerGo says what to do if the type checker in this program is older than what a go.mod asks for. The program is built once, with the Go of that day.
+func newerGo(msg string) string {
+	m := asksForGo.FindStringSubmatch(msg)
+	if m == nil {
+		return ""
+	}
+	v := m[1]
+	if strings.Count(v, ".") == 1 {
+		v += ".0"
+	}
+	return ". Delete ~/.cache/mitos/go-* and .git/mitos-read, and ask once more with GOTOOLCHAIN=go" + v + " or with a newer Go"
 }

@@ -1,0 +1,29 @@
+== a.go
+package main
+
+type It[T any] interface{ At() T }
+
+type X struct{}
+
+func (X) At() int { println("HIT"); return 1 }
+
+type Y struct{}
+
+func (Y) At() string { return "" }
+
+func start() { words(Y{}) }
+
+func words(i It[string]) { i.At() }
+
+func numbers(i It[int]) { i.At() }
+
+func main() {
+	start()
+	if false {
+		numbers(X{})
+	}
+}
+== case
+form: a question about a method of a generic interface for one argument of the type, and a call for another one
+true: no
+target: It.At(of int)
